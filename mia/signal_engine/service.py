@@ -44,7 +44,7 @@ _SYMBOL_RE = re.compile(r"(?=.{1,40}$)[A-Z0-9&-]+(?: [A-Z0-9&-]+)*")
 
 
 def emit(event: str, **fields) -> None:
-    log.info(event, extra={"athena_event": event, "athena_fields": fields})
+    log.info(event, extra={"log_event": event, "log_fields": fields})
 
 
 # --- exchange calendar (read directly: the engine must not import another service) -------------------------------
@@ -105,7 +105,8 @@ def _session_count(history) -> int:
 class SymbolRuntime:
     __slots__ = ("symbol", "token", "kind", "builder", "stack", "ind5", "ind15", "ind60", "state", "pdc", "bars5",
                  "today", "vol_missing", "has_fut", "gap_pending", "last_close", "pending_idx", "fut_vol", "fut_builder",
-                 "vol_hist_ok", "warm", "scan", "pdc_from_tick", "dup_minutes", "hist_sessions", "last_tick", "gap_bar5_open")
+                 "vol_hist_ok", "warm", "scan", "pdc_from_tick", "dup_minutes", "hist_sessions", "last_tick", "gap_bar5_open",
+                 "bar_holes")
 
     def __init__(self, symbol, token, kind, has_fut):
         self.symbol, self.token, self.kind, self.has_fut = symbol, token, kind, has_fut
@@ -115,6 +116,7 @@ class SymbolRuntime:
         self.vol_missing: set = set()
         self.gap_pending = False
         self.gap_bar5_open = None   # a one-minute websocket gap: suppress its containing 5m close, then resume
+        self.bar_holes: list = []   # T-1176: [start, end) IST minutes a gap touched and no refill made whole (GET /bars)
         self.last_close = None
         self.pending_idx: dict = {}
         self.fut_vol: dict = {}
@@ -627,6 +629,9 @@ class Engine:
                 series = await asyncio.to_thread(self._build_series, sym, history, [*rt.today, *rec.backfill], day, rt.pdc, extra)
                 self._install(rt, series)
                 rt.hist_sessions = _session_count(history)
+                if not rec.replace:          # T-1176: the in-memory minutes of this range now agree with Kite
+                    from . import bars_read
+                    bars_read.heal_holes(rt, start, end + timedelta(minutes=1))
                 rt.gap_pending = False
                 if self.collector is not None:
                     self.collector.clear_gap([sym])
@@ -640,12 +645,24 @@ class Engine:
 
     def _on_gap(self, event) -> None:
         emit("gap_detected", symbols=len(event.symbols), minutes=len(event.minutes), seconds=round(event.seconds, 1))
+        if event.minutes:
+            from . import bars_read
+            # T-1176: until a refill makes them whole, these minutes are missing or partial in the served 1m series. A
+            # socket outage hits every subscribed symbol (event.symbols lists only those that had ticked); a queue
+            # overflow only the listed ones.
+            hit = event.symbols if getattr(event, "cause", "ws_outage") == "queue_overflow" else list(self.runtimes)
+            first, last = min(event.minutes), max(event.minutes) + timedelta(minutes=1)
+            for sym in hit:
+                rt = self.runtimes.get(sym)
+                if rt is not None:
+                    bars_read.mark_hole(rt, first, last)
         for sym in event.symbols:
             rt = self.runtimes.get(sym)
             if rt is not None:
                 rt.gap_pending = True
                 rt.gap_bar5_open = None
-        if len(event.minutes) == 1:
+        if len(event.minutes) == 1 and getattr(event, "cause", "ws_outage") != "queue_overflow":
+            # T-1174: ticks dropped by a full queue are lost from the bar itself, so even one minute is refilled.
             # A short outage wholly inside one 1m candle needs no 219-symbol, full-session REST refill. Keep each
             # affected strategy gated through the containing 5m close, while fresh per-symbol ticks/scanner prices
             # can resume immediately. The incomplete 5m candle is never evaluated as a signal.
@@ -697,7 +714,7 @@ class Engine:
             stored = rt.scan.levels.get("close") if rt.scan is not None else None
             rt.pdc, _mismatch = self._mods["bars"].check_pdc(t.prev_close, stored, self.cfg.rules.pdc.mismatch_warn_pct)
             if _mismatch is not None:
-                log.warning("pdc_mismatch", extra={"athena_event": "pdc_mismatch", "athena_fields": {
+                log.warning("pdc_mismatch", extra={"log_event": "pdc_mismatch", "log_fields": {
                     "symbol": t.symbol, "tick_pdc": t.prev_close, "stored_close": stored,
                     "mismatch_pct": _mismatch,
                 }})
@@ -1097,6 +1114,22 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         if view is None:
             return JSONResponse(status_code=404, content={"error": "UNKNOWN_SYMBOL", "symbol": sym})
         return view
+
+    @app.get("/bars/{token}")
+    async def bars_1m(token: int, since: str | None = Query(default=None, max_length=64)):
+        """T-1176: CLOSED 1m bars of one instrument for the Orchestrator (contract: orchestrator/bar_source.py).
+        Read-only, no Kite call; on the event-loop thread on purpose (it reads the live bar deques the loop mutates)."""
+        from fastapi.responses import JSONResponse
+        from . import bars_read
+        if engine is None or engine.disabled:
+            return JSONResponse(status_code=503, content={"error": "ENGINE_UNAVAILABLE"})
+        when = bars_read.parse_since(since) if since is not None else None
+        if since is not None and when is None:
+            return JSONResponse(status_code=422, content={"error": "INVALID_SINCE", "detail": "ISO-8601 with an offset"})
+        rt = bars_read.find_runtime(engine, token)
+        if rt is None:
+            return JSONResponse(status_code=404, content={"error": "UNKNOWN_TOKEN", "token": token})
+        return bars_read.bars_view(engine, rt, when, engine.now())
 
     # -- price watch (8 Oct 2026, "position prices lag"): the Tracker's open-position contracts on the engine's ONE
     # Kite WebSocket. A read leases the tokens (collector.WATCH_LEASE_S); ticks never enter spool, bars or signals.

@@ -58,7 +58,7 @@ TIMING=(
   mia/trade_tracker/tests/test_t261_health_ready.py
   mia/signal_engine/tests/test_scanner.py
   mia/insight_data/tests/test_option_quote.py
-  mia/athena/app/ai/tests/test_v14_session_today_cache.py
+  mia/server/tests/test_v14_session_today_cache.py
 )
 
 # ---------------------------------------------------------------- suite helpers (run inside a job's subshell)
@@ -144,7 +144,7 @@ pysuite() {   # id label dir target nprefix prefix... args...   (a pytest suite,
 }
 
 # --- web clients (T-209, T-618), in web/: vitest, both production builds, AIAD typecheck, client e2e + visual
-CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/athena/app/client/node_modules}"
+CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
 AIAD_WEB_NM="${AIAD_WEB_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
 link_modules() {   # per-entry links: tools write caches (node_modules/.vite) into the work copy, not the deploy
   # 9 Oct 2026: `ln -s` onto an existing directory link writes INSIDE the deploy's node_modules (it left
@@ -155,7 +155,7 @@ aiad_build_fail() { echo "[FAIL] aiad-web production build — no next at $AIAD_
 client_e2e() {   # the serial gate's client e2e block, verbatim except the paths
   if [ -f "$WEB/scripts/client-e2e.sh" ]; then
     local ce_out="$LOGS/client-e2e.out" ce_rc
-    CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$WEB/scripts/client-e2e.sh" "$WEB/mia/athena/app/client" >"$ce_out" 2>&1
+    CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$WEB/scripts/client-e2e.sh" "$WEB/mia/web" >"$ce_out" 2>&1
     ce_rc=$?
     cat "$ce_out"
     [ "$ce_rc" = 0 ] || fail "client-e2e-runner"
@@ -164,7 +164,7 @@ client_e2e() {   # the serial gate's client e2e block, verbatim except the paths
     if [ "$ce_rc" = 1 ] && ! grep -q '^\[FAIL\]' "$ce_out"; then echo "[FAIL] client e2e — runner exited 1 without a result"; fail "client-e2e"; fi
   else echo "[FAIL] client e2e — scripts/client-e2e.sh missing from this commit"; fail "client-e2e"; fi
 }
-WEB_C="$WEB/mia/athena/app/client"; WEB_A="$WEB/aiad/apps/web"
+WEB_C="$WEB/mia/web"; WEB_A="$WEB/aiad/apps/web"
 web_deps=""
 if [ -x "$CLIENT_NM/.bin/vitest" ]; then
   link_modules "$CLIENT_NM" "$WEB_C/node_modules"
@@ -183,7 +183,7 @@ WEB_ON=0; [ -x "$CLIENT_NM/.bin/vitest" ] && WEB_ON=1
 # --- Python suites, in src/ (long ones first)
 pysuite orch "orchestrator+replay" "$WORK/mia" orchestrator/tests 1 "$MIA_PY" -q -p no:cacheprovider
 [ "$WEB_ON" = 1 ] && job cliente2e 2 "$web_deps" "client e2e + visual regression" client_e2e
-pysuite athena "athena" "$WORK/mia/athena/app/ai" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
+pysuite server "server" "$WORK/mia/server" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
 i=0
 for d in trade_tracker/tests market_observability/tests signal_engine/tests strategy_lab/tests data_quality/tests data_backup/tests tests; do
   i=$((i+1)); [ -d "$WORK/mia/$d" ] && pysuite "mia$i" "mia-$d" "$WORK/mia" "$d" 1 "$MIA_PY" -q -p no:cacheprovider
@@ -198,7 +198,7 @@ mutation_floor() { echo "[INFO] $(cd "$WORK" && timeout 900 "$MIA_PY" scripts/mu
 
 # --- O-08: desk browser panels (tests/e2e/*-ui.cjs): one job per script (each serves on its own listen(0) port),
 # 300 s timeout and ONE automatic retry per script, aggregated into the serial gate's single line.
-PW_MOD="${PLAYWRIGHT_MODULE:-/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test}"
+PW_MOD="${PLAYWRIGHT_MODULE:-/opt/marketmind/mia/web/node_modules/@playwright/test}"
 ui_one() {   # script name, path
   local n="$1" f="$2" ulog="$LOGS/e2e-$1.log" ok=0 retried=0 attempt
   for attempt in 1 2; do
@@ -226,7 +226,7 @@ if [ -d "$PW_MOD" ] && ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwrigh
   UI_ON=1
 else UI_ON=0; fi
 
-# --- T-255: dashboard JS syntax, dashboard behaviour (node --test), ops policy + go/no-go, watchdog helpers
+# --- T-255: dashboard JS syntax, dashboard behaviour (node --test), ops policy + go/no-go
 dashboard_js() {
   local js_bad=0 f
   for f in "$WORK"/mia/orchestrator/dashboard/*.js; do node --check "$f" >/dev/null 2>&1 || { echo "[FAIL] node --check $(basename "$f")"; js_bad=1; }; done
@@ -238,7 +238,6 @@ if [ -f "$WORK/mia/tests/test_orchestrator_chart_ui.js" ]; then
 fi
 if [ -d "$WORK/tests/ops" ]; then
   pysuite ops "ops policy + go/no-go" "$WORK" tests/ops 1 "$MIA_PY" -q -p no:cacheprovider
-  job watchdog 1 "" "watchdog helpers" run "watchdog helpers" "$WORK" bash tests/ops/test_watchdog_lib.sh
 fi
 # T-255: browser smoke: Orchestrator + Tracker on spare ports, temp databases, SIMULATED fixtures (no Kite).
 smoke_missing() { echo "[FAIL] browser smoke — tests/e2e/run-smoke.sh missing from this commit"; fail "browser-smoke"; }
@@ -248,7 +247,7 @@ else job smoke 0 "" "browser smoke" smoke_missing; fi
 if [ "$UI_ON" = 1 ]; then job uiagg 0 "$ui_deps" "browser panels (e2e)" ui_aggregate "$ui_n"
 else job uiagg 0 "" "browser panels (e2e)" echo "[SKIP] browser panels (e2e) — Playwright/Chromium not found ($PW_MOD)"; fi
 # O-07: shell tests on temp trees (no root, no network, no machine changes).
-for t in test-session-export test-session-report test-runtime-perms test-signal-engine-installer; do
+for t in test-session-export test-session-report test-signal-engine-installer; do
   [ -f "$WORK/scripts/$t.sh" ] && job "$t" 1 "" "$t" run "$t" "$WORK" bash "scripts/$t.sh"
 done
 # vitest and the AIAD typecheck are shorter than the builds: they fill the slots after the long suites.
@@ -261,8 +260,8 @@ if [ -x "$AIAD_WEB_NM/.bin/tsc" ]; then
 else job aiadtsc 0 "" "aiad-web typecheck" echo "[SKIP] aiad-web typecheck — no node_modules at $AIAD_WEB_NM"; fi
 
 # The serial gate's order of the failed-suite list (the final line names failures in this order).
-FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 athena aiad vitest aiadbuild clientbuild cliente2e aiadtsc djs nodetest ops
-            watchdog smoke uiagg test-session-export test-session-report test-runtime-perms test-signal-engine-installer)
+FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 server aiad vitest aiadbuild clientbuild cliente2e aiadtsc djs nodetest ops
+            smoke uiagg test-session-export test-session-report test-signal-engine-installer)
 
 # ---------------------------------------------------------------- scheduler
 used=0; running=0

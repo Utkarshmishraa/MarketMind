@@ -1,28 +1,28 @@
-"""Scheduler loop for the Docker stack (T-762, C-04): the container equivalent of the WSL systemd timers.
+"""Scheduler loop of the Docker jobs container (T-762, C-04; T-1162: the one scheduler).
 
     python -m batch_scheduler.loop
 
-Docker mode had no timers, so the after-close batches, the F&O ban list and the live-session recorder never ran.
-This loop keeps the same schedule, on any host (the Windows laptop and the Linux cloud VM):
+Every time it uses comes from the `loop:` section of config/batches.yaml (the only schedule, validated at start: an
+invalid schedule refuses startup); the night passes are the night jobs' own at_ist times. On any host (the Windows
+laptop and the Linux cloud VM):
 
-- batches: ``python -m batch_scheduler.cli run`` at the mia-batches.timer times (after-close slots Mon-Fri IST, night
-  slots every day) and once ``BATCH_START_DELAY_MINUTES`` after the loop starts (OnBootSec=5min). The runner itself
-  decides what is due, catches up missed sessions, defers Kite-heavy jobs inside the live window and applies the T-978
-  night rules (night jobs never start in the 08:45-15:45 weekday hold or just before the open; a missed night waits
-  for the next night window); running it only at these times keeps failed jobs from being retried every few minutes.
-  Deliberate difference from OnBootSec: on a weekday a start inside the day hold (08:45 until the first after-close
-  slot) does NOT catch up at once, because a long catch-up would compete with the live session for CPU and Kite
-  limits; the 16:00 slot runs it. T-978: a start before 08:45 (the laptop slept through the night) catches up after
-  the delay, so the night jobs can still finish before the hold; evening and weekend starts catch up as before. A
-  night slot that passed while the machine slept is run on waking, except inside the day hold (the runner would only
-  defer the night jobs there);
+- batches: ``python -m batch_scheduler.cli run`` at the batch slots (Mon-Fri IST), at the night slots (every day) and
+  once ``start_delay_minutes`` after the loop starts. The runner itself decides what is due, catches up missed
+  sessions, defers Kite-heavy jobs inside the live window and applies the T-978 night rules (night jobs never start in
+  the 08:45-15:45 weekday hold or just before the open; a missed night waits for the next night window); running it
+  only at these times keeps failed jobs from being retried every few minutes. On a weekday a start inside the day hold
+  (day_hold_start_ist until the first batch slot) does NOT catch up at once, because a long catch-up would compete
+  with the live session for CPU and Kite limits; the first slot runs it. T-978: a start before the hold (the laptop
+  slept through the night) catches up after the delay, so the night jobs can still finish before the hold; evening and
+  weekend starts catch up as before. A night slot that passed while the machine slept is run on waking, except inside
+  the day hold (the runner would only defer the night jobs there);
 - T-930 retries: a job that failed transiently records when it may run again (``next_attempt_at``, 15 min then
   60 min after the failure); the loop starts one batch pass when that time has passed, so the "will try again at"
-  time on the Operations page is real. Not on a trading day between 08:15 IST and the first slot (16:00 runs it);
-- ban list: ``market_events.cli download --source nse_fo_ban --scheduled-retry`` at the mia-ban-list.timer times
-  (Mon-Fri IST); a slot missed while the container was down runs once on start (Persistent=true);
-- recorder: ``replay_lab.tools.live_session_recorder --stop 15:35`` from 08:50 IST on Mon-Fri, restarted after a
-  crash (mia-recorder.service Restart=on-failure), never started after its stop time.
+  time on the Operations page is real. Not on a trading day between retry_hold_start_ist and the first slot;
+- ban list: ``market_events.cli download --source nse_fo_ban --scheduled-retry`` at the ban-list slots (Mon-Fri IST);
+  slots missed while the container was down run once on start;
+- recorder: ``replay_lab.tools.live_session_recorder --stop <stop>`` inside its window on Mon-Fri, restarted after a
+  crash at most ``max_starts`` times a day, never started after its stop time.
 
 Every action is a child process, so a failing job cannot take the loop down. ``due_actions`` is pure (fixed clock in
 tests). The loop writes a heartbeat file for the container health check. It never places, modifies or cancels orders.
@@ -39,26 +39,22 @@ from datetime import date, datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from batch_scheduler.jobs import load_loop_schedule
+
 IST = ZoneInfo("Asia/Kolkata")
-# deploy/systemd/mia-batches.timer (Mon..Fri, Asia/Kolkata) + OnBootSec=5min. T-978: 16:45 (after paper_ledger is due)
-# replaces 17:05 (backtest_run's old time), so the small labelling jobs finish before 17:00.
-BATCH_SLOTS = tuple(time(h, m) for h, m in ((16, 0), (16, 20), (16, 45), (20, 0)))
-# T-978: the night jobs' due times (config/batches.yaml {at_ist, for: previous_session}); EVERY day, because the night
-# after a Friday session is a Saturday (deploy/systemd/mia-batches.timer "*-*-* HH:MM" lines).
-NIGHT_SLOTS = tuple(time(h, m) for h, m in ((1, 30), (2, 0)))
-# T-978: weekday day hold of the loop: from the night hold start (08:45 = the Kite blackout start = 30 min before the
-# 09:15 open; batch_scheduler.jobs.night_hold_reason is the exact rule) until the first after-close slot.
-DAY_HOLD_START = time(8, 45)
-BATCH_START_DELAY_MINUTES = int(os.getenv("BATCH_START_DELAY_MINUTES", "5"))
-# deploy/systemd/mia-ban-list.timer (Mon..Fri, Asia/Kolkata)
-BAN_SLOTS = tuple(time(h, m) for h, m in ((7, 30), (7, 50), (8, 5), (8, 20), (8, 40), (8, 55), (17, 30), (19, 0),
-                                          (21, 30)))
-RECORDER_START = time(8, 50)       # deploy/systemd/mia-recorder.timer
-RECORDER_STOP = time(15, 35)       # mia-recorder.service --stop 15:35
-RETRY_HOLD_START = time(8, 15)      # T-930: no retry pass from the change-freeze start until the first slot
-RECORDER_MAX_STARTS = 5            # mia-recorder.service StartLimitBurst=5: a crashing recorder is not restarted all day
+# T-1162: config/batches.yaml `loop:` is the only schedule (ConfigError here = the container refuses to start).
+SCHEDULE = load_loop_schedule()
+BATCH_SLOTS = SCHEDULE.batch_slots                # Mon-Fri
+NIGHT_SLOTS = SCHEDULE.night_slots                # every day: the night jobs' at_ist (T-978)
+DAY_HOLD_START = SCHEDULE.day_hold_start          # T-978: weekday hold until the first batch slot
+BATCH_START_DELAY_MINUTES = SCHEDULE.start_delay_minutes
+BAN_SLOTS = SCHEDULE.ban_slots                    # Mon-Fri
+RECORDER_START = SCHEDULE.recorder_start
+RECORDER_STOP = SCHEDULE.recorder_stop
+RETRY_HOLD_START = SCHEDULE.retry_hold_start      # T-930
+RECORDER_MAX_STARTS = SCHEDULE.recorder_max_starts
 HEARTBEAT = Path(os.getenv("SCHEDULER_HEARTBEAT", "/tmp/scheduler-heartbeat"))
-ORCHESTRATOR_URL = os.getenv("SCHEDULER_ORCHESTRATOR_URL", "http://orchestrator:8001")
+ORCHESTRATOR_URL = os.getenv("SCHEDULER_ORCHESTRATOR_URL", "http://decisions:8001")
 
 BATCH = ("batch", [sys.executable, "-m", "batch_scheduler.cli", "run"])
 BAN = ("ban_list", [sys.executable, "-m", "market_events.cli", "download", "--source", "nse_fo_ban",
@@ -110,7 +106,7 @@ def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = Non
     actions: list[str] = []
     if state.started_at is None:
         state.started_at = now
-        # Slots before the start are covered by the on-start run, as systemd's Persistent=true catch-up is.
+        # Slots before the start are covered by the on-start run.
         state.batch_slots_done.update((today, slot) for slot in BATCH_SLOTS + NIGHT_SLOTS if slot <= clock)
     batch_slots = [slot for slot in BATCH_SLOTS if _weekday(today) and slot <= clock
                    and (today, slot) not in state.batch_slots_done]

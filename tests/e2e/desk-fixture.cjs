@@ -197,8 +197,8 @@ function handle(req, res) {
   if (p === '/chart-library.js') { res.writeHead(200, {'content-type': 'text/javascript'}); return res.end(fs.readFileSync(LIB)); }
   const m = /^\/([a-z0-9-]+\.(js|css|json))$/.exec(p);
   if (m && fs.existsSync(path.join(DASH, m[1]))) { res.writeHead(200, {'content-type': m[2] === 'js' ? 'text/javascript' : m[2] === 'css' ? 'text/css' : 'application/json'}); return res.end(fs.readFileSync(path.join(DASH, m[1]))); }
-  // a stand-in for the Athena page (localhost:3000/orchestrator framing 127.0.0.1:8001): a cross-site parent with a fixed-size frame (T-937: w / h set its size, default 1200 x 640)
-  if (p === '/__frame') { res.writeHead(200, {'content-type': 'text/html'}); return res.end(`<!doctype html><html><body style="margin:0;background:#222"><h1 style="color:#ccc;font:16px sans-serif;margin:8px">Athena (SIMULATED parent)</h1><iframe id="f" src="${u.searchParams.get('src')}" style="width:${Number(u.searchParams.get('w')) || 1200}px;height:${Number(u.searchParams.get('h')) || 640}px;border:0" loading="lazy" allow="autoplay"></iframe></body></html>`); }
+  // a stand-in for the web page (localhost:3000/orchestrator framing 127.0.0.1:8001): a cross-site parent with a fixed-size frame (T-937: w / h set its size, default 1200 x 640)
+  if (p === '/__frame') { res.writeHead(200, {'content-type': 'text/html'}); return res.end(`<!doctype html><html><body style="margin:0;background:#222"><h1 style="color:#ccc;font:16px sans-serif;margin:8px">Server (SIMULATED parent)</h1><iframe id="f" src="${u.searchParams.get('src')}" style="width:${Number(u.searchParams.get('w')) || 1200}px;height:${Number(u.searchParams.get('h')) || 640}px;border:0" loading="lazy" allow="autoplay"></iframe></body></html>`); }
   if (p === '/__fixture/slowmon') { slowMonitor = u.searchParams.get('on') === '1'; return json(res, {slowMonitor}); }
   if (p === '/__fixture/t603') { t603 = u.searchParams.get('on') === '1'; t603More = u.searchParams.get('more') === '1'; return json(res, {t603, t603More}); }
   if (p === '/__fixture/t612') { t612 = u.searchParams.get('on') === '1'; return json(res, {t612}); }
@@ -317,7 +317,7 @@ function handle(req, res) {
     {idea_id: 'i-approach', status: 'APPROACHING', symbol: 'SBILIFE', entry: 0, stop: 0, events: [{type: 'APPROACHING', at: iso(12), detail: {level: 1840, spot: 1850.5}}]},
     {idea_id: 'i-watch', status: 'WATCHLIST', symbol: 'DABUR', events: [{type: 'WATCHLIST', at: iso(22)}]}] : []});
   if (p === '/api/orchestrator/ideas/config') return json(res, {risk_limits: {mode: 'SHADOW', idea_gate: {mode: 'enforce', min_override_chars: 10, non_overridable_checks: ['fo_ban']}}, backtest_gate: {mode: 'shadow', allow_override: false}});
-  if (p === '/api/orchestrator/inbox') return json(res, u.searchParams.get('view') === 'queue' ? {forwarding_enabled: false, items: u.searchParams.get('mode') === 'replay' ? [qItem('T1', 3, {test: true, received_at: iso(3)})] : []} : history());
+  if (p === '/api/orchestrator/inbox') return json(res, u.searchParams.get('view') === 'queue' ? {items: u.searchParams.get('mode') === 'replay' ? [qItem('T1', 3, {test: true, received_at: iso(3)})] : []} : history());
   if (p === '/api/orchestrator/test-mode') return json(res, {enabled: true, active: true, label: 'TEST / HISTORICAL REPLAY (SIMULATED)', replay: {default_sessions: ['2026-10-05']}});
   if (p === '/api/orchestrator/alerts/acks') return json(res, {as_of: iso(0), snooze_minutes: [5, 15], acks: [...acks.values()]});
   if (p === '/api/orchestrator/alerts/ack' || p === '/api/orchestrator/alerts/snooze' || /\/inbox\/.+\/(approve|reject)$/.test(p)) {

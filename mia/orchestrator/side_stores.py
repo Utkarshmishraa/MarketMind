@@ -168,12 +168,6 @@ def _has_table(conn: sqlite3.Connection, table: str) -> bool:
     return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is not None
 
 
-def legacy_pending(trading_connect) -> bool:
-    """True while any legacy telemetry/evidence table still exists in the trading database."""
-    with trading_connect() as conn:
-        return any(_has_table(conn, t[0]) for t in LEGACY_TABLES)
-
-
 def migrate_legacy(trading_connect, stores: dict, pause_s: float = 0.02, should_stop=lambda: False) -> dict:
     """Move legacy rows from the trading database into the side stores. Idempotent; never deletes a row that is not
     proven identical in the side store. `stores` = {'observability': SideStore, 'evidence': SideStore}."""
@@ -237,7 +231,7 @@ def migrate_legacy(trading_connect, stores: dict, pause_s: float = 0.02, should_
     report['complete'] = not report['errors'] and all(
         t['status'] in ('absent', 'done') for t in report['tables'].values())
     level = logging.WARNING if report['errors'] else logging.INFO
-    _log.log(level, 'side_store_migration', extra={'athena_event': 'side_store_migration', 'athena_fields': {
+    _log.log(level, 'side_store_migration', extra={'log_event': 'side_store_migration', 'log_fields': {
         'complete': report['complete'], 'seconds': report['seconds'], 'errors': report['errors'][:5],
         **{f'{t}_moved': v['moved'] for t, v in report['tables'].items()},
         **{f'{t}_status': v['status'] for t, v in report['tables'].items()}}})

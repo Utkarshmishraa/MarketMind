@@ -159,7 +159,7 @@ def test_health_keeps_its_keys_and_adds_ready_and_worker_states(build_app):
         response = client.get("/health")
         body = response.json()
     assert response.status_code == 200
-    for key in ("platform", "required", "orchestrator", "athena", "tracker", "zerodha", "last_market_update", "as_of"):
+    for key in ("platform", "required", "orchestrator", "server", "tracker", "zerodha", "last_market_update", "as_of"):
         assert key in body
     assert body["ready"] is True and body["orchestrator"] == "healthy"
     assert body["workers"]["deliver_outbox"]["state"] == "running"

@@ -169,7 +169,7 @@ def _bm25_corpus(monkeypatch):
          "Request logs are kept for thirty days. Size limits apply to uploads and archives of many kinds.",
          "2026-10-01T07:00:00Z")
     _doc(monkeypatch, "noise-2", "2026-10-04T08:00:00+00:00", "Ports",
-         "Athena serves on 8000 and the Orchestrator on 8001; options for logging are configured separately.",
+         "Server serves on 8000 and the Orchestrator on 8001; options for logging are configured separately.",
          "2026-10-01T07:00:00Z")
 
 

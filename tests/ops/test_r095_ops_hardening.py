@@ -1,4 +1,5 @@
-"""R-095 follow-ups: daily disk-guard history timer (installed + listed), ideas credential retry, watchdog holiday check."""
+"""R-095 follow-ups: disk-guard history record, ideas credential retry, collector idle retry (the systemd timer pair
+was retired with the WSL tier, 21 Oct 2026)."""
 from __future__ import annotations
 
 import re
@@ -9,18 +10,6 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def text(rel: str) -> str:
     return (ROOT / rel).read_text(encoding="utf-8")
-
-
-def test_disk_guard_timer_pair_is_daily_1930_ist_persistent_and_installed():
-    timer, svc = text("deploy/systemd/marketmind-disk-guard.timer"), text("deploy/systemd/marketmind-disk-guard.service")
-    assert re.search(r"^OnCalendar=\*-\*-\* 19:30 Asia/Kolkata\s*$", timer, re.M)
-    assert re.search(r"^Persistent=true\s*$", timer, re.M)
-    assert "disk_guard.py record" in svc and "@SUITE_DIR@" in svc and "SuccessExitStatus=1 2" in svc
-    # root: the history file lives in /var/lib/marketmind. T-517 made it explicit (User=root); no User= line is also root.
-    assert [l for l in svc.splitlines() if l.startswith("User=")] in ([], ["User=root"])
-    suite = text("scripts/install-suite.sh")
-    assert "marketmind-disk-guard.service" in suite and "marketmind-disk-guard.timer" in suite
-    assert "marketmind-disk-guard.timer" in text("scripts/post-update.sh")
 
 
 def test_disk_guard_record_is_idempotent_per_day(tmp_path):

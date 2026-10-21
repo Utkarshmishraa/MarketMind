@@ -1,7 +1,7 @@
 """T-956 (audit T-912 row 3): every trading-day / holiday answer comes from market_schedule.
 
 Decisions (documented in market_schedule.day_state):
-  (a) a day no verified holiday list covers (2027 today) is UNKNOWN: never "open" (Athena said open on any weekday),
+  (a) a day no verified holiday list covers (2027 today) is UNKNOWN: never "open" (the server said open on any weekday),
       None from is_trading_day; session COUNTS (days to expiry, staleness) keep the documented weekday approximation.
   (b) a special session whose timings are pending is NOT a trading day (False) until the times are verified; before,
       the Orchestrator said UNKNOWN, the desk / option guide / backtest gate said open and the ban gate said None.
@@ -67,7 +67,7 @@ def test_every_trading_day_answer_agrees(cal, day, state, answer, monkeypatch):
                            PersonalConfig(calendar_path=cal))
     assert ok is (answer is True)
     assert code == {True: "OPEN", False: "MARKET_CLOSED_TODAY", None: "CALENDAR_UNVERIFIED"}[answer]
-    assert _athena(monkeypatch, cal).is_trading_day(day) is answer
+    assert _server(monkeypatch, cal).is_trading_day(day) is answer
 
 
 @pytest.mark.parametrize("day,state,answer", CASES)
@@ -86,8 +86,8 @@ def test_every_session_count_agrees(cal, day, state, answer):
     assert settings_overview.is_trading_day(datetime(day.year, day.month, day.day, 10, tzinfo=IST), files) is want
 
 
-def test_athena_market_state_follows_the_answer(cal, monkeypatch):
-    mod = _athena(monkeypatch, cal)
+def test_server_market_state_follows_the_answer(cal, monkeypatch):
+    mod = _server(monkeypatch, cal)
     sessions = {d: mod.get_market_state(datetime(d.year, d.month, d.day, 10, 0, tzinfo=IST))["session"]
                 for d, _, _ in CASES}
     assert sessions == {OPEN_DAY: "open", SATURDAY: "closed_weekend", HOLIDAY: "closed_holiday",
@@ -109,9 +109,9 @@ def test_session_engine_pending_special_session_is_closed_not_unknown(cal):
     assert engine.calendar_verified(PENDING) is False      # health still says the day is not verified
 
 
-def _athena(monkeypatch, cal):
+def _server(monkeypatch, cal):
     monkeypatch.setenv("MARKET_CALENDAR_FILE", str(cal))
-    path = MIA / "athena" / "app" / "ai" / "src" / "services" / "market_state_service.py"
+    path = MIA / "server" / "src" / "services" / "market_state_service.py"
     spec = importlib.util.spec_from_file_location("t956_market_state_service", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -139,7 +139,7 @@ def test_guard_one_trading_day_implementation():
             found.add(rel)
     assert found <= REMAINING, f"new weekday/holiday rule outside market_schedule.py: {sorted(found - REMAINING)}"
     fixed = {"orchestrator/session.py", "signal_engine/service.py", "trade_tracker/personal_trades.py",
-             "athena/app/ai/src/services/market_state_service.py", "orchestrator/desk_day.py",
+             "server/src/services/market_state_service.py", "orchestrator/desk_day.py",
              "orchestrator/option_guide.py", "orchestrator/settings_overview.py", "orchestrator/ideas/backtest_gate.py",
              "orchestrator/ideas/ban_gate.py"}
     assert not (found & fixed)

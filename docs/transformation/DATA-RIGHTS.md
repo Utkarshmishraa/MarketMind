@@ -40,13 +40,13 @@ keep and use. It is decision support for the owner, not legal advice; where the 
 
 | Dataset | Where | Size | Kept | Use | Archive / backup |
 |---|---|---|---|---|---|
-| Minute and day candles (Kite historical) | `replay-data/minute_history`, `athena-candles` | part of 904 MB / 11 MB | indefinitely (owner) | research, backtests, levels | yes (personal) |
+| Minute and day candles (Kite historical) | `replay-data/minute_history`, `server-candles` | part of 904 MB / 11 MB | indefinitely (owner) | research, backtests, levels | yes (personal) |
 | Live session recordings, engine Parquet bars | `replay-data/live_sessions`, `replay-data/market_minds` | part of 904 MB | indefinitely (owner) | replay, reconcile (DF-5) | yes (personal) |
 | Instrument master (versioned) | `insight-data-state/instrument_master.sqlite3` | part of 46 MB | indefinitely | point-in-time contract identity | yes |
 | Option chain / quote snapshots | `insight-data-state/snapshots.db` | part of 46 MB | as configured by Insight | context, research | yes (personal) |
 | Decisions, ideas, evidence, research ledger | `orchestrator-state/*.sqlite3` | 144 MB | evidence: archive-before-prune; logs 120 days (`config/logging.yaml`) | audit, research | yes |
 | Personal trades (owner's own fills) | `tracker-state/tracker.sqlite3` | 4.3 MB | indefinitely | the owner's journal | yes (never shared) |
-| Kite session / API key | `insight-session`, `athena-state/.env.local` | <1 MB | until replaced | login only | **never** in backups unless `-IncludeSecrets` |
+| Kite session / API key | `insight-session`, `server-state/.env.local` | <1 MB | until replaced | login only | **never** in backups unless `-IncludeSecrets` |
 | AIAD state (local AI) | `aiad-state` | 9.3 MB | indefinitely | local explanations | yes |
 
 ## Open items

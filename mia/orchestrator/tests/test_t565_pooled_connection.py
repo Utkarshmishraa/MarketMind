@@ -230,7 +230,7 @@ def test_t793_a_long_held_write_transaction_is_logged_with_its_caller(tmp_path, 
             conn.execute("INSERT INTO t VALUES (1)")
     held = [r for r in caplog.records if r.getMessage() == "sqlite_write_lock_held"]
     assert len(held) == 1
-    fields = held[0].athena_fields
+    fields = held[0].log_fields
     assert fields["database"] == "t793.sqlite3" and any("test_t565_pooled_connection.py" in c for c in fields["caller"])
     sqlite_pool.close_thread()
 

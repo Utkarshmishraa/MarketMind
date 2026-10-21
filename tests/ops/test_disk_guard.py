@@ -1,7 +1,6 @@
-"""T-285 disk guard and T-291 AIAD advisory/crash-loop checks (scripts/disk_guard.py, deploy units, verify.py)."""
+"""T-285 disk guard and T-291 AIAD advisory/crash-loop checks (scripts/disk_guard.py, deploy units)."""
 from __future__ import annotations
 
-import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -119,23 +118,3 @@ def test_ops_conf_declares_the_thresholds_and_stores():
     stores = disk_guard.parse_stores(conf["DISK_STORES"])
     assert {"replay_lab", "market_minds", "logs", "journald", "sqlite_dbs"} <= set(stores)
 
-
-# --- T-291: AIAD is advisory and its units do not "fail" on a clean stop -------------------------------------------
-
-def test_aiad_web_clean_sigterm_exit_is_not_a_failure():
-    unit = (ROOT / "deploy/systemd/aiad-web.service.in").read_text(encoding="utf-8")
-    assert re.search(r"^SuccessExitStatus=143$", unit, re.M)   # Next.js exits 143 on SIGTERM
-
-
-def test_aiad_units_restart_is_bounded():
-    for name in ("aiad-api", "aiad-web"):
-        unit = (ROOT / f"deploy/systemd/{name}.service.in").read_text(encoding="utf-8")
-        assert "Restart=on-failure" in unit and "StartLimitBurst=5" in unit and "StartLimitIntervalSec=120" in unit
-        assert "PartOf=marketmind.target" in unit and "Requires=" not in unit   # nothing hard-depends on AIAD
-
-
-def test_aiad_is_advisory_in_verify_and_marketmind_health():
-    verify = (ROOT / "scripts/verify.py").read_text(encoding="utf-8")
-    m = re.search(r"^ADVISORY = \{([^}]*)\}", verify, re.M)
-    assert m and '"aiad-api"' in m.group(1) and '"aiad-web"' in m.group(1)
-    assert "AIAD*" in (ROOT / "scripts/marketmind.sh").read_text(encoding="utf-8")

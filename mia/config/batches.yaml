@@ -1,7 +1,8 @@
-# Exchange-aware daily batch scheduler (T-024). Read by `python -m batch_scheduler.cli`.
+# Exchange-aware daily batch scheduler (T-024). Read by `python -m batch_scheduler.cli` and by the Docker jobs container's
+# loop (`python -m batch_scheduler.loop`). T-1162 (owner 21 Oct: one scheduler): this file is the ONLY schedule; the
+# loop's wake-up times are the `loop:` section below and it has no clock literals of its own.
 #
-# One systemd timer (weekdays after close, Persistent=true) plus an on-boot recovery run call
-# `python -m batch_scheduler.cli run`. Every run looks back over the last `recovery_sessions` trading
+# The loop starts `python -m batch_scheduler.cli run` at its slots plus once after it starts (recovery run). Every run looks back over the last `recovery_sessions` trading
 # sessions and runs any job that is due and has not SUCCEEDED for that session (missed-job recovery).
 # A job that succeeded for a session is never run again for it (unless `run --job NAME --force-session DATE`).
 
@@ -39,6 +40,26 @@ settings:
   night_blackout_ist: "config/backtest.yaml"
   night_hold_before_open_minutes: 30
 
+# T-1162: when the jobs container (batch_scheduler.loop, Asia/Kolkata) starts each action. Exact times kept from the
+# retired systemd timers (mia-batches, mia-ban-list, mia-recorder); invalid values refuse the container's startup.
+# The night passes are not listed: they are the night jobs' own at_ist times (schedule {at_ist, for: previous_session}).
+loop:
+  # Mon-Fri batch passes (the runner decides what is due). T-978: 16:45 (after paper_ledger is due) so the small
+  # labelling jobs finish before 17:00.
+  batch_slots_ist: ["16:00", "16:20", "16:45", "20:00"]
+  # T-978: weekday hold of the loop from here until the first batch slot: no on-start catch-up and no missed night
+  # pass in market hours (08:45 = the Kite blackout start = 30 min before the 09:15 open).
+  day_hold_start_ist: "08:45"
+  # T-930: no back-off retry pass from the change-freeze start until the first batch slot on a weekday.
+  retry_hold_start_ist: "08:15"
+  # the recovery run starts this many minutes after the loop starts (was OnBootSec=5min)
+  start_delay_minutes: 5
+  # Mon-Fri F&O ban-list download (market_events.cli download --source nse_fo_ban --scheduled-retry); a slot missed
+  # while the container was down runs once on start
+  ban_list_slots_ist: ["07:30", "07:50", "08:05", "08:20", "08:40", "08:55", "17:30", "19:00", "21:30"]
+  # Mon-Fri live-session recorder: started in this window, restarted after a crash at most max_starts times a day
+  recorder: {start_ist: "08:50", stop_ist: "15:35", max_starts: 5}
+
 # Job fields:
 #   name               unique id (state key)
 #   module             python -m entry point (missing module => SKIPPED with a reason, retried next run)
@@ -56,7 +77,7 @@ settings:
 #                      nothing present is FAILED. A job that reports `deferred` (Kite blackout) is DEFERRED.
 #   config_error_exit_codes  exit codes that mean "configuration / missing input": not retried (T-930)
 # Jobs run in the order listed (oldest session first). Evidence first: archives, labels, THEN the long
-# backtest jobs. The unit's TimeoutStartSec must cover the worst case (tests/test_batch_scheduler).
+# backtest jobs.
 jobs:
   - name: replay_catalogue
     # T-201: index members (public NSE CSVs) + Kite NFO option catalogue, so a new machine builds its own
@@ -199,7 +220,7 @@ jobs:
     schedule: {after_close_minutes: 75}      # 16:45 IST, after scoreboard
     trading_days_only: true
     catch_up: each
-    timeout_seconds: 300                      # local reads, seconds in practice; fits the unit's TimeoutStartSec
+    timeout_seconds: 300                      # local reads, seconds in practice
     max_retries: 0                            # a transient failure is retried by later passes (T-930 back-off)
     kite_heavy: false
     config_error_exit_codes: [2]              # T-930: idea database not found: not retried

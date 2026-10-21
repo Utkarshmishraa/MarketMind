@@ -47,7 +47,8 @@ def test_runner_is_committed_with_unix_line_endings_and_valid_syntax():
 def test_plan_covers_exactly_the_compose_bind_mounts_with_container_owners(tmp_path):
     result = run("plan", env={"MARKETMIND_DATA_ROOT": str(tmp_path)})
     assert result.returncode == 0, result.stderr
-    rows = {Path(line.split()[0]).name: line.split()[1:] for line in result.stdout.splitlines()}
+    # relative to the data root, not the last name: the candle mounts are nested (server-candles/zerodha, /config, /tickers)
+    rows = {Path(line.split()[0]).relative_to(tmp_path).as_posix(): line.split()[1:] for line in result.stdout.splitlines()}
     assert set(rows) == compose_data_dirs()
     assert rows["client-cache"] == ["1000:1000", "0750"]
     assert all(rows[name] == ["10001:10001", "0750"] for name in rows if name != "client-cache")
@@ -90,11 +91,10 @@ def test_build_refuses_committed_credential_or_database_paths(tmp_path):
 def test_images_are_tagged_by_commit_so_the_previous_deployment_can_restart():
     services = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
     images = {service["image"] for service in services.values()}
-    assert images == {"marketmind/python-api:${MARKETMIND_IMAGE_TAG:-prod}",
-                      "marketmind/client:${MARKETMIND_IMAGE_TAG:-prod}",
-                      "marketmind/signal-engine:${MARKETMIND_IMAGE_TAG:-prod}",
-                      "marketmind/aiad:${MARKETMIND_IMAGE_TAG:-prod}",   # T-795
-                      "marketmind/aiad-web:${MARKETMIND_IMAGE_TAG:-prod}"}   # T-1015
+    # T-1201 (owner 21 Oct): one image per service, named by its role like the service and the container
+    assert {name: service["image"] for name, service in services.items()} == {
+        name: f"marketmind/{name}:${{MARKETMIND_IMAGE_TAG:-prod}}" for name in services}
+    assert len(images) == len(services) == 9
     runner = RUNNER.read_text(encoding="utf-8")
     assert 'export MARKETMIND_IMAGE_TAG="${sha:0:12}"' in runner
     rollback = runner.split("    rollback)", 1)[1].split(";;", 1)[0]

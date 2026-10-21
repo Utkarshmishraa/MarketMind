@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Live log of one MIA service for a VS Code split terminal (run inside WSL).
-#   bash scripts/dev/watch-service.sh <athena|orchestrator|tracker|client|insight> [port]
+#   bash scripts/dev/watch-service.sh <server|orchestrator|tracker|client|insight> [port]
 # The service itself runs under systemd (24x7, auto-restart); this terminal only attaches to it,
 # so closing VS Code never stops a server.
 set -u

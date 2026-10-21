@@ -4,7 +4,7 @@ The Orchestrator dashboard provides separate CE and PE contract panels. Default 
 
 Entry, premium stop and targets appear on the option premium axis. NIFTY trigger/breakdown and underlying invalidation appear separately in the contract header because they have different price units.
 
-Click **Load sample CE / PE charts** to inspect synthetic fixtures. These are marked SIMULATED, never persisted as trading decisions and never sent to Telegram. They test chart rendering and indicator structure, not strategy accuracy or historical profitability.
+Click **Load sample CE / PE charts** to inspect synthetic fixtures. These are marked SIMULATED, never persisted as trading decisions and never sent outside the app. They test chart rendering and indicator structure, not strategy accuracy or historical profitability.
 
 Real charts require a triggered alert with immutable selected-contract evidence and a valid Kite instrument token. Missing contract evidence blocks chart retrieval. Charts use closed historical candles, with a bounded cache; they are not a tick stream.
 

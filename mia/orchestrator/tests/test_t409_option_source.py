@@ -25,7 +25,7 @@ from orchestrator.storage import Repository
 from orchestrator.tests.test_contract_facts_refresh import _fresh_nifty_store
 from orchestrator.tests.test_runtime import make_settings
 
-REMOTE = "http://137.23.42.11:8000"   # the remote reference feed from deploy/env/orchestrator.env.example
+REMOTE = "http://137.23.42.11:8000"   # the retired remote reference feed
 OPTION_CODES = ('OPTION_PREMIUM_UNAVAILABLE', 'OPTION_SPREAD_UNAVAILABLE', 'OPTION_OI_UNAVAILABLE',
                 'OPTION_VOLUME_UNAVAILABLE')
 

@@ -3,9 +3,9 @@
 Why (docs/reviews/2026-10/exit-fills-2026-10-16.md): the Tracker kept fills only, so a cancelled exit attempt left no
 trace and "placed" times were inferred from order ids. Now, in session, every ORDER_HISTORY_POLL_SECONDS:
 
-* the order book is read through Athena's ``GET /broker/kite/orders`` (Kite GET /orders) and, for an order whose state
+* the order book is read through the server's ``GET /broker/kite/orders`` (Kite GET /orders) and, for an order whose state
   changed since the last read, its history through ``GET /broker/kite/orders/history?order_id=`` (Kite GET /orders/:id).
-  Athena holds the Kite session and the shared kite_limiter; the Tracker handles no credential. Never outside the
+  The server holds the Kite session and the shared kite_limiter; the Tracker handles no credential. Never outside the
   session, and never any other Kite endpoint: nothing here places, modifies or cancels an order (guard:
   tests/test_t977_order_history.py).
 * for a newly seen placement, the recorded best bid / ask at that moment comes from the Orchestrator's read-only
@@ -34,9 +34,9 @@ log = logging.getLogger(__name__)
 
 FINAL = {"COMPLETE", "CANCELLED", "REJECTED"}
 # The only upstream paths this module may request (all GET). The guard test greps this module for any other.
-ATHENA_ORDERS = "/broker/kite/orders"
+ORDERS_PATH = "/broker/kite/orders"
 # the id goes in the query string: request logs record the path only, so the order id never reaches a log line
-ATHENA_HISTORY = "/broker/kite/orders/history?order_id={order_id}"
+ORDER_HISTORY_PATH = "/broker/kite/orders/history?order_id={order_id}"
 TAPE_BOOK = "/api/orchestrator/quote-tape/book"
 # Owner 17 Oct 2026 (T-977): the pattern summary counts exits that waited more than 30 s. A display cut named by the
 # owner, not a market rule and not a gate.
@@ -130,7 +130,7 @@ class OrderRecorder:
         self.repo, self.pcfg, self.transport = repo, personal_cfg, transport
         self.enabled = os.getenv("ORDER_HISTORY_ENABLED", "true").strip().lower() in {"1", "true", "yes"}
         # "every few minutes" (owner, T-977). One GET /orders per pass plus one history read per changed order, spaced
-        # by Athena's shared kite_limiter (10 req/s "other" family, https://kite.trade/docs/connect/v3/exceptions/).
+        # by the server's shared kite_limiter (10 req/s "other" family, https://kite.trade/docs/connect/v3/exceptions/).
         self.poll_seconds = max(30.0, _env_float("ORDER_HISTORY_POLL_SECONDS", 120))
         self.state: dict[str, Any] = {"last_poll_at": None, "last_status": None, "last_error": None}
         self.beat: Any = lambda: None
@@ -156,8 +156,8 @@ class OrderRecorder:
             return {"status": "SKIPPED", "reason": reason}
         session = local.date().isoformat()
         async with self._client() as client:
-            _local(self.pcfg.athena_base)
-            response = await client.get(self.pcfg.athena_base + ATHENA_ORDERS)
+            _local(self.pcfg.server_base)
+            response = await client.get(self.pcfg.server_base + ORDERS_PATH)
             if response.status_code != 200:
                 self.state.update(last_poll_at=_iso(now), last_status="DEGRADED",
                                   last_error=f"orders HTTP {response.status_code}")
@@ -191,7 +191,7 @@ class OrderRecorder:
 
     async def _history(self, client, order_id: str) -> list[dict] | None:
         try:
-            response = await client.get(self.pcfg.athena_base + ATHENA_HISTORY.format(order_id=order_id))
+            response = await client.get(self.pcfg.server_base + ORDER_HISTORY_PATH.format(order_id=order_id))
             body = response.json() if response.status_code == 200 else None
         except (httpx.HTTPError, ValueError):
             return None

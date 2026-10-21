@@ -104,16 +104,6 @@ class RiskEngine:
         # T-189: lot sizes for sizing come only from Kite contract facts (never config/instruments.yaml).
         self._facts = contract_facts if contract_facts is not None else get_contract_facts()
 
-    def position_quantity(self, underlying: str, lots: int, *,
-                          now: datetime | None = None) -> tuple[int | None, str | None]:
-        """Units for `lots` lots using the fresh Kite lot size, or (None, fail-closed reason code):
-        QUANTITY_INVALID, CONTRACT_FACTS_MISSING / _STALE / _EARLY, LOT_SIZE_AMBIGUOUS."""
-        if isinstance(lots, bool) or not isinstance(lots, int) or lots <= 0:
-            return None, "QUANTITY_INVALID"
-        lot, reason = self._facts.lot_size(underlying, now=now)
-        if lot is None:
-            return None, reason
-        return lot * lots, None
 
     def sync_daily_state(self, state: dict[str, Any] | None) -> None:
         """Replace today's counters with the Trade Tracker's account-wide day state (T-020 part 2), so limits
@@ -414,19 +404,6 @@ class RiskEngine:
         elif valid_levels and (evidence.target_1 - ctx.premium)/(ctx.premium - evidence.option_stop) < min_rr:
             blocks.append('STOCK_RISK_REWARD_INSUFFICIENT')
         return blocks
-
-    def record_trade_entry(self, direction: str) -> None:
-        self._reset_if_new_day()
-        self._stats.trades_taken += 1
-        self._stats.last_trade_at = datetime.now(timezone.utc)
-
-    def record_trade_exit(self, pnl_points: float) -> None:
-        if pnl_points < 0:
-            self._stats.consecutive_losses += 1
-            self._stats.daily_loss_points += abs(pnl_points)
-            self._stats.last_stop_at = datetime.now(timezone.utc)
-        else:
-            self._stats.consecutive_losses = 0
 
     def daily_stats(self) -> DailyStats:
         self._reset_if_new_day()

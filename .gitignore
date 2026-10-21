@@ -1,4 +1,4 @@
-# Built locally by scripts/Install-DesktopLauncher.ps1 (path-specific), never committed
+# Local build output (*.exe); the WSL desktop launcher that built MarketMind.exe was retired 21 Oct 2026
 *.exe
 # Test-day evidence screenshots stay local; markdown reports are versioned
 evidence/**/*.png

@@ -77,7 +77,7 @@ cd /opt/marketmind/mia           # or /mnt/c/DONOTDELETE/MarketMind/mia (data ro
 ```
 
 `fetch` needs the Kite session, read the same way as the other replay fetch tools
-(`orchestrator.config.load_settings()`; credentials never printed). The Athena session file is readable only
+(`orchestrator.config.load_settings()`; credentials never printed). The server session file is readable only
 by the `mia` service user, so run it as that user, the way the `mia-batches` service does:
 
 ```bash

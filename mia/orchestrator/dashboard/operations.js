@@ -27,7 +27,7 @@
       for(const service of data.latest_batch?.services||[]){
         const metric=data.request_metrics[service.service];const row=document.createElement('p');
         const deferred=service.status==='NOT_DEPLOYED';row.className=deferred?'ops-deferred':'';  // F7-10: expected, not a failure
-        row.textContent=deferred?`${service.service} · not deployed (forwarding deferred)`:`${service.service} · ${service.status} · probe ${service.probe_ms}ms · RAM ${service.runtime?.working_set_bytes?Math.round(service.runtime.working_set_bytes/1048576)+'MB':'unmeasured'} · CPU ${service.cpu_percent_one_core??'—'}% of one core · requests ${metric?.sample_size||0} · p50 ${metric?.p50_ms??'—'}ms · p95 ${metric?.p95_ms??'—'}ms · p99 ${metric?.p99_ms??'—'}ms · server errors ${metric?.errors??'—'}`;target.appendChild(row);
+        row.textContent=deferred?`${service.service} · not deployed`:`${service.service} · ${service.status} · probe ${service.probe_ms}ms · RAM ${service.runtime?.working_set_bytes?Math.round(service.runtime.working_set_bytes/1048576)+'MB':'unmeasured'} · CPU ${service.cpu_percent_one_core??'—'}% of one core · requests ${metric?.sample_size||0} · p50 ${metric?.p50_ms??'—'}ms · p95 ${metric?.p95_ms??'—'}ms · p99 ${metric?.p99_ms??'—'}ms · server errors ${metric?.errors??'—'}`;target.appendChild(row);
       }
       records.textContent=JSON.stringify((await events.json()).items.slice(0,15),null,2);
     }catch(error){target.textContent=error.message;}

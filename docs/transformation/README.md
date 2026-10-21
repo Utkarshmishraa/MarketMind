@@ -33,13 +33,13 @@ Two deployments coexist:
 - **WSL + systemd** (historical live): 7 MIA services + AIAD + timers (batches, ban list, recorder, watchdog, disk guard,
   pre-open check, session bundle).
 - **Docker Compose** (`deploy/docker/compose.yaml`, run by Windows-only `Run-Docker.ps1`): 6 services: client :3000
-  (published `127.0.0.1:3300`), athena :8000, orchestrator :8001, tracker :8002, insight-data :8004,
+  (published `127.0.0.1:3300`), server :8000, orchestrator :8001, tracker :8002, insight-data :8004,
   signal-engine :8005. Internal `backend` network; only Kite readers get egress. Non-root, read-only rootfs,
   `cap_drop: ALL`, healthchecks, bounded logs. **No timers, no AIAD, no Project Insight UI (:4173).**
 
 ### 2.2 Market-data path [V]
 ```
-Kite OAuth ─► Athena (only token exchange; writes .env.local; publishes key+token-only session.env, 0600)
+Kite OAuth ─► Server (only token exchange; writes .env.local; publishes key+token-only session.env, 0600)
 Kite REST  ─► insight_data/kite.py (the single REST gateway: instruments, quotes, historical) ─► everyone else via :8004
 Kite WS    ─► signal_engine/collector.py (one KiteTicker, mode full) ─► spool (NDJSON, fsync) ─► bars.py ─► Parquet/DuckDB
                                                                          └─► SSE ─► trade_tracker/live_ticks.py
@@ -47,12 +47,12 @@ Batches    ─► replay_lab/tools/fetch_* (minute history JSON, universe, VIX, 
 ```
 | Component | Files | Disposition |
 |---|---|---|
-| Kite login + token publish | `athena/app/ai/src/services/kite_auth_service.py`, `controllers/broker_controller.py`, client `app/kite-callback/` | **REFACTOR**: one credentials reader, one token-state model (06:00 IST rule), per-host redirect URL |
+| Kite login + token publish | `server/src/services/kite_auth_service.py`, `controllers/broker_controller.py`, client `app/kite-callback/` | **REFACTOR**: one credentials reader, one token-state model (06:00 IST rule), per-host redirect URL |
 | REST gateway | `insight_data/kite.py`, `api.py` | **REFACTOR** into the Data Foundation Kite client: typed session errors, 429/5xx backoff, per-family locks |
 | Rate limiter | `mia/kite_limiter.py` (flock, cross-process) | **REUSE** |
 | Instrument master | `insight_data/kite.py:119-146` (keeps 1 day, deletes older dumps), `replay_lab/tools/catalogue.py` (NFO snapshots) | **REFACTOR**: append-only effective-dated instrument table for all exchanges |
 | Historical fetchers | `replay_lab/tools/fetch_minute_history.py`, `fetch_universe.py`, `fetch_history.py`, `vix_history.py` | **REPLACE** with one checkpointed backfill job modelled on `replay_lab/backtest/data.py` (partitions + `meta.json` coverage) |
-| Athena candle caches | `data_fetcher.py`, `candle_sync.py`, `chart_history_service.py` (mix Yahoo/Stooq/NSE/BSE into untagged `data/zerodha/*.json`) | **RELOCATE/REMOVE**: Kite candles from the canonical store; other vendors in a separately labelled store |
+| Server candle caches | `data_fetcher.py`, `candle_sync.py`, `chart_history_service.py` (mix Yahoo/Stooq/NSE/BSE into untagged `data/zerodha/*.json`) | **RELOCATE/REMOVE**: Kite candles from the canonical store; other vendors in a separately labelled store |
 | WebSocket collector | `signal_engine/collector.py`, `spool.py`, `health.py` | **REUSE** (strongest component): add gap on queue overflow, keep OI/depth fields |
 | Subscription manager | `collector.load_universe` + tracker leases | **REFACTOR** into explicit tiers A–D |
 | Candle builder | `signal_engine/bars.py` | **REUSE**: add explicit volume-source field, handle tickless minutes |
@@ -73,7 +73,7 @@ Batches    ─► replay_lab/tools/fetch_* (minute history JSON, universe, VIX, 
 5. **No time-versioned instrument identity**: old instrument dumps are deleted daily; expired contracts lose identity.
 6. **Queue overflow drops ticks without a GapEvent**; no OHLC-invariant or corporate-action checks at ingest
    (W1-E E-004/E-006/E-010/E-011/E-012 still open).
-7. **Mixed-vendor untagged candle cache** in Athena (honest-data invariant risk).
+7. **Mixed-vendor untagged candle cache** in Server (honest-data invariant risk).
 
 ### 2.4 Deployment, security and operations [V]
 - **No application login.** Trust is the hostname (loopback or `*.ts.net`). Cross-site guards pass requests with no
@@ -84,7 +84,7 @@ Batches    ─► replay_lab/tools/fetch_* (minute history JSON, universe, VIX, 
   watchdog, disk guard, pre-open check, session bundle.
 - **No backups for the Docker data root**; images are tagged `:dev` (no rollback image).
 - Linux blockers: bind-mount dirs are created root-owned (containers run as 10001/1000); the client cache mount targets
-  `/app/.next/cache` but the app lives in `/opt/mia/athena/app/client`; Kite redirect URL hard-coded to the laptop's
+  `/app/.next/cache` but the app lives in `/opt/mia/web`; Kite redirect URL hard-coded to the laptop's
   tailnet name (`compose.yaml:109`, pinned by `tests/ops/test_docker_compose_contract.py`); `Run-Docker.ps1`, watchdog,
   disk guard, session bundle and promote/update are Windows/WSL/systemd-specific.
 - arm64: official multi-arch bases; Next 14 lock has arm64 SWC. **Unverified on aarch64**: numba/llvmlite, duckdb,
@@ -105,7 +105,7 @@ this transformation activates alerts; the signal engine stays observe-only and t
 copies, ~10 indicator implementations, ~8 candle resamplers, ~7 backtest/replay engines, 3 regime modules, 12+ calendar
 readers, two Insight UIs (`Project insight` live on systemd only, `insight-reference` retired), legacy orchestrator
 HTML desk alongside the Next.js client. Likely dead (verify before archiving per D-007): `telegram_bot` (no unit),
-`insight-reference`, `athena/.../fno_analytics.py`, `dedupe.py`, `shared/contracts/recommendation.py`, Fyers paths,
+`insight-reference`, `server/.../fno_analytics.py`, `dedupe.py`, `shared/contracts/recommendation.py`, Fyers paths,
 unused deps (`sqlalchemy`, `sqlmodel`, `aiosqlite`, `diskcache`, `tenacity`, `peewee`, `APScheduler`, test libs in the
 runtime lock).
 
@@ -115,7 +115,7 @@ runtime lock).
 
 | Acceptance criterion | Today | Gap |
 |---|---|---|
-| Kite auth works securely through the cloud app, laptop-independent | Flow exists in Athena + client; redirect pinned to laptop | Per-host redirect; VM tailnet name registered with Kite; app reachable only via tailnet |
+| Kite auth works securely through the cloud app, laptop-independent | Flow exists in Server + client; redirect pinned to laptop | Per-host redirect; VM tailnet name registered with Kite; app reachable only via tailnet |
 | Instrument metadata versioned | 1-day dump, older deleted | Effective-dated instrument table, all exchanges, expired contracts retained |
 | Historical backfills resumable and idempotent | Only `backtest/data.py` has coverage checkpoints | One checkpointed backfill engine; coverage report |
 | Live subscriptions recover after disconnect | Yes (collector), plus spool replay | Gap on overflow; tiered subscriptions |
@@ -178,7 +178,7 @@ spilling to system memory. AIAD stays optional and never a dependency of the clo
 
 Target module boundaries (no code moves in milestone 1):
 ```
-provider/kite      session, REST gateway, WS collector, limiter      (athena auth, insight_data/kite.py, signal_engine/collector.py)
+provider/kite      session, REST gateway, WS collector, limiter      (server auth, insight_data/kite.py, signal_engine/collector.py)
 data/foundation    instruments, backfill, validation, bars, store     (new package grown from bars.py/store.py/backtest/data.py)
 intelligence/*     features, strategies, regime, risk (existing orchestrator; frozen until DF v1 passes)
 ops/               scheduler, backup, archive, health, disk guard

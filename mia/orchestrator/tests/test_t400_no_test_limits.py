@@ -15,8 +15,8 @@ REPO = Path(__file__).resolve().parents[3]
 KEY_NAMES = re.compile(r"per_trade_loss|daily_loss_rupees:\s*\d|max_risk_per_trade_rupees|max_daily_loss_rupees|"
                        r"daily_loss_limit_rupees|effective_per_trade|ceilings|max_drawdown_rupees:\s*\d")
 # code, config and UI (review should-fix 8); history (docs/audit, board archive, dated reviews) is not scanned
-SCAN = ["mia/config", "mia/orchestrator", "mia/trade_tracker", "mia/athena/app/client/components",
-        "mia/athena/app/client/lib", "mia/athena/app/client/app", "aiad/src", "scripts"]
+SCAN = ["mia/config", "mia/orchestrator", "mia/trade_tracker", "mia/web/components",
+        "mia/web/lib", "mia/web/app", "aiad/src", "scripts"]
 SKIP_PARTS = ("node_modules", "__pycache__", "/tests/", "/dashboard/")   # dashboard: another agent's files (listed)
 
 
@@ -95,13 +95,9 @@ NUMERIC_ALLOWED = {
     "aiad/src/aiad/intelligence/text.py": "max_tokens",
     "mia/orchestrator/candles.py": ("bars", "MAX_SIZE"),
     "mia/orchestrator/operations.py": "[:1500]",
-    "mia/athena/app/client/components/personal/CopyKiteSymbol.jsx": "setTimeout",
-    "mia/athena/app/client/components/shell-v2/ShellV2.jsx": "Date.now() - armed",   # g-shortcut chord window (ms)
-    "mia/athena/app/client/components/alerts-global/useGlobalAlerts.js": 'const first = setTimeout(() => { if (coo',   # a timer in ms (T-394.3), not a rupee limit
-    "scripts/MarketMind-Ops.ps1": "Milliseconds",
-    "scripts/ai-diagnose.sh": "BYTES",
-    "scripts/crash_report_wsl.sh": "cut -c1-1500",
-    "scripts/ensure-archive.sh": "timeout 1500",
+    "mia/web/components/personal/CopyKiteSymbol.jsx": "setTimeout",
+    "mia/web/components/shell/Shell.jsx": "Date.now() - armed",   # g-shortcut chord window (ms)
+    "mia/web/components/alerts-global/useGlobalAlerts.js": 'const first = setTimeout(() => { if (!s.lastPoll && coo',   # first-poll timer in ms (T-394.3; T-1181 guard), not a rupee limit
 }
 NUMERIC = re.compile(r"(?<![\d,.])(1,?500|2,?500)(?![\d,])")
 

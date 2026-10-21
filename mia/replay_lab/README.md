@@ -2,7 +2,7 @@
 
 Everything used to test signals with recorded market data lives in this folder: the central
 switch, replay data, the replay engine driver, reference alerts and research tools. Nothing here
-runs during live trading, and nothing here can reach Telegram.
+runs during live trading, and nothing here sends anything outside the app.
 
 ## Central switch — turn it off before live-market operation
 
@@ -25,25 +25,25 @@ runs during live trading, and nothing here can reach Telegram.
 
 ## Run a replay
 
-From the repository root (Athena's venv has the dependencies):
+From the repository root (the server's venv has the dependencies):
 
 ```bash
-athena/app/ai/.venv/Scripts/python.exe -m replay_lab.tools.fetch_universe --intraday-from 2026-09-15 --end-date 2026-10-01
+server/.venv/Scripts/python.exe -m replay_lab.tools.fetch_universe --intraday-from 2026-09-15 --end-date 2026-10-01
 ```
 
 ```bash
-athena/app/ai/.venv/Scripts/python.exe -m replay_lab.replay_ideas --sessions 2026-09-29 2026-09-30 2026-10-01
+server/.venv/Scripts/python.exe -m replay_lab.replay_ideas --sessions 2026-09-29 2026-09-30 2026-10-01
 ```
 
 Staged option alerts at 1-minute resolution (fetch `--minute-from` first), compared with the external
 references and pushed to the TEST inbox; `--calibrate` refits the staged parameters:
 
 ```bash
-athena/app/ai/.venv/Scripts/python.exe -m replay_lab.tools.fetch_universe --minute-from 2026-09-29 --end-date 2026-10-01
+server/.venv/Scripts/python.exe -m replay_lab.tools.fetch_universe --minute-from 2026-09-29 --end-date 2026-10-01
 ```
 
 ```bash
-athena/app/ai/.venv/Scripts/python.exe -m replay_lab.staged_replay --sessions 2026-09-30 2026-10-01
+server/.venv/Scripts/python.exe -m replay_lab.staged_replay --sessions 2026-09-30 2026-10-01
 ```
 
 Each replay clears only its own idea families, so the stock-idea and staged replays coexist.
@@ -75,7 +75,7 @@ warm-up sessions first so ideas already open at the window start are carried in,
 | `data/` | Cached candles, catalogue and `replay.sqlite3` — git-ignored, rebuildable |
 | `reports/` | Generated replay reports — git-ignored |
 
-Credentials are read by `orchestrator.config.load_settings()` from the environment / Athena env
+Credentials are read by `orchestrator.config.load_settings()` from the environment / Server env
 file and are never printed or written here.
 
 ## Known replay limits

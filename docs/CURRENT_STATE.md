@@ -1,187 +1,288 @@
-# Current state — 15/16 Oct 2026 night (update this file at the end of every working session)
+# MarketMind: current state (one document, read top to bottom)
 
-## HAND-OFF 16 Oct 2026 ~00:30 IST (supersedes every block below; those describe the old WSL/systemd runtime)
+Updated 21 Oct 2026, night. **The single read-through document.** The owner, 21 Oct: "don't create many documentation
+files, try to keep all details together so one can read through for entire details". Session notes and hand-offs go
+into this file. Do not start a new file for them. Ticket detail lives only in the task database
+(`python scripts/tasks.py list|show`, or the Development page). This file never copies ticket rows.
 
-- **Runtime:** Docker Desktop on the PC `utkarsh-1` (WSL2 backend), data under `D:\MarketMind\local-data\docker`.
-  Only the client is published (`127.0.0.1:3300`, Tailscale `https://utkarsh-1.tailfa041a.ts.net`). Deploy with
-  `powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action up -Service <names>"`
-  (never `-File`; outside the 08:15-15:45 freeze). The old WSL/systemd stack and its launchers are not the live runtime.
-- **Code:** develop is ahead of main (the owner merges develop -> main PRs; after each merge, merge main back into
-  develop: the merge commit is the only difference). Full release gate PASSED on `21f05152` (15 Oct 23:10); later
-  commits passed their suites and run in the next gate. Push from Windows PowerShell (WSL pushes hang on credentials).
-- **Scheduled tasks (Windows, current user):** `MarketMind Docker watchdog` (every 2 min; ignores one-off run
-  containers), `MarketMind nightly snapshot` (22:00 IST; result line in `local-data\snapshots\nightly.jsonl`, ok only
-  with COMPLETE + DRILL_OK). Windows Time syncs to time.windows.com.
-- **Check on the 16 Oct session:** T-772 NIFTY/BANKNIFTY PDH/PDL in the pre-market plan after ~09:00; T-808 option
-  idea cards with source KITE_WS_LIVE; T-803 Desk sound without re-enabling; T-602 Desk case file loads evidence on open
-  (/monitor bytes with pending cards); T-814 the 16 Oct 22:00 snapshot line ok=true; T-493 CONFLICT flags if engines
-  disagree; T-495 India VIX line on cards (fills after the daily scan stores INDIA_VIX).
-- **Rules learned 15 Oct:** never edit `scripts/release-gate.sh` during a gate; no Docker build/deploy or test runs
-  during a gate (timing tests fail under load); run the whole `tests/ops` suite after adding an HTTP route.
-- **Open work:** docs/BOARD.md (status block). Deferred on purpose to a non-trading day with owner review: T-367 desk
-  login / write guard (design in docs/reviews/2026-10/t367-security-review.md), T-823 FastAPI/Starlette major upgrade,
-  T-808 tier A broad subscriptions. Codex tickets: T-813, T-815..T-818, T-822 (T-819 blocked on an owner decision).
-- **Docs of this cycle:** docs/transformation/ (STATUS-2026-10-15, DATA-RIGHTS, STORAGE-BUDGET,
-  SECURITY-DEPENDENCIES-2026-10-15, LEDGER), docs/reviews/2026-10-15-dashboard-review.md, T-497 closure.
+Contents:
+1. Tonight's checklist (until the 08:15 freeze)
+2. What runs today
+3. What changed on 20–21 Oct (version 1)
+4. Open problems
+5. Design: services on demand
+6. How progress is tracked
+7. Rules
+8. Where everything else is
+9. Old docs that are wrong
 
+---
 
-## HAND-OFF 9 Oct 2026 ~06:40 IST (superseded by the 16 Oct block above)
+## 1. Tonight's checklist: 21 Oct night → 22 Oct 08:15 IST freeze
 
-- **Live = e0bd300** (full gate passed, deployed 06:37). Demo check: only FAIL is the Kite login (user, after 06:00).
-- **Being promoted ~06:40:** develop with T-418, T-428, T-449, T-480, T-417, T-461, T-471, T-438, T-465 (all reviewed).
-  If that gate fails, main stays e0bd300; do not deploy inside 08:15-15:45 except through the hotfix lane.
-- **Outage 04:05-05:11 (T-507):** WSL powered off after Repair because the owner's logon keep-alive task
-  `MarketInteliAssist-WSL` is missing. A keep-alive was started at 05:19 (WMI). The user runs `Move-MarketMind-Owner.cmd`
-  as administrator after 15:45. If pages stop answering: double-click `Launch-MarketMind.cmd`.
-- Deferred on purpose: T-442 (AIAD reads GET /decision), T-463 (Kite holdings field semantics to verify), T-426 (with T-370).
-- Board: 0 IN PROGRESS; many IN REVIEW (Claude reviews / user accepts). Codex tickets left: see docs/BOARD.md.
+22 Oct is a trading day. Nothing is built or deployed between 08:15 and 15:45.
 
+| # | Item | State |
+|---|---|---|
+| 1 | Top bar and footer cut their contents (desktop bar 36 px, footer 28 px) | Built, test t1170 |
+| 2 | Phone needed 50% zoom: the page now fills the screen under a pinned bar, the footer sits below it; System card no longer jumps | Built, test t1171 |
+| 3 | Architecture: five-domain gap audit against the 21 Oct spec, plan and 23 tickets | Done: `docs/architecture/target-2026-10/README.md` "Gap audit and plan" |
+| 4 | Architecture safe steps: candle-history cache, per-row chain freshness, dropped-tick gap refill, decision and Desk log lines, guard tests, one-owner-per-domain table in `docs/ARCHITECTURE.md` | Built, tests written |
+| 5 | Services on demand: AI off by default (`mm ai on/off`), measured memory limits, Ollama unloads at the window end | Built, tests written |
+| 6 | Decisions service memory growth during the session: bounded observed-signal memory, lighter price bars | Built; connection-pool part deferred |
+| 7 | A click before the page finished loading was lost, so alert sound needed a second click | Built, new test |
+| 8 | One commit, then the full gate (all tests run there), push develop and PR after 06:00 | Waiting for Docker Desktop to be running |
+| 9 | Owner decisions: Desk = system alerts only (T-1184), remove Telegram forwarder, one candle owner, retire the server risk gate, v1 pages, service token | Owner |
 
-## HAND-OFF 9 Oct 2026 ~03:25 IST (supersedes the 01:20 block below)
+Not tonight: building the on-demand services (they need the owner's OK and a full gate), the Ollama time limit
+(T-1169, needs the owner's OK), and the NSE bhavcopy download (T-824 part 2, approved, not started).
 
-- **Live = 8899fbf** (main, full gate passed, deployed 03:11, demo-check 0 FAIL / 3 pre-open WARN).
-- **Being promoted at 03:25:** develop 3e50258 (pick clarity, desk tokens, 6 rehearsal fixes, audit fixes T-431 C1 /
-  T-432 C6 / T-435 news, DECISIONS.md, board T-431..T-506). If that gate failed, main stays 8899fbf (stable).
-- **Orchestrator audit fixes** (T-431 C2/C3, T-432 C7, T-433 gap-through-stop, T-434 loopback parsing) were being
-  finished by an agent in `mia/orchestrator/*` (candles, ideas/service, signal_router, pipeline, ideas/lifecycle, the
-  routers, picks, market_context, card_risk + 4 new tests). If they are still UNCOMMITTED: run
-  `cd mia && python -m pytest -q orchestrator/tests`, commit only green files by explicit path, push develop, then
-  `bash scripts/promote-main.sh` (outside 08:15-15:45). The 06:26 scheduled release also promotes develop.
-- Do not commit the T-370 archive moves (`archive/`, the `D` rows under `mia/athena/app/ai/`) until after the session.
-- Stakeholder status: `docs/reviews/2026-10/stakeholder-findings-status-2026-10-09.md`; Codex tickets T-436..T-485.
+---
 
+## 2. What runs today
 
-## HAND-OFF 9 Oct 2026 ~01:20 IST — live CLIENT DEMO today (read this first)
+- **Machine:** the PC `utkarsh-1`, running Docker Desktop (WSL2 backend). Data lives in `D:\MarketMind\local-data\docker`.
+- **Address:** only the web app is published: `http://localhost:3300` locally, and the Tailscale HTTPS address for
+  private remote use (`docs/DOCKER-LOCAL.md`).
+- **Services (9 containers):**
 
-**Rules for today (user/board):** no dummy/demo/replay data on any screen while the market is live (TEST mode only
-before 09:15 / after 15:30, labelled); the Orchestrator desk (v2, now the default) must be shown in action and the AI
-assistant (AIAD, local qwen3.5:9b-q8_0) visibly helping. **Do not promote/deploy to main before 06:00 IST** (user).
+  | Container | Job |
+  |---|---|
+  | web | the app pages |
+  | server | page API and settings |
+  | decisions | Orchestrator: ideas, risk, Desk alerts |
+  | tracker | personal trades |
+  | insight-data | Kite market data, OI, indices |
+  | signal-engine | live scans |
+  | jobs | scheduler, nightly batch, backtests |
+  | aiad | AI analysis |
+  | aiad-web | AI app pages |
 
-**State:** live = 327e35e (main). develop = all demo work (syntax-checked only): desk v2 default + desk AI assistant
-(explain/ask/debrief, AI chip), dummy-data gate (server-checked test mode per app), every-page critical banner + one
-sound owner, live position prices from the Kite stream with on-tick stop/target alerts, give-back + 10-entry advisory,
-AIAD whole-day evidence + personal summary, logs/bundle verify + Windows mirror, risk 2 % / cap 15 % (user).
-Agents still running at hand-off: approve->track end-to-end verification, UX clarity of the trade file / case file,
-NIFTY bias with hysteresis + rule's contract + Insight cross-check + truth checks + morning watchlist + approaching
-chime + louder sound, demo readiness script (scripts/demo-readiness.sh).
+  Ollama (local Qwen) runs on Windows, outside Docker.
+- **Code:**
+  - `main` is `b7c9c4fe` (PR #82 merged, tag `version1` on `67224c2d`).
+  - `develop` is ahead with `c1d6133a` (/health fix) and `ef20b0c1` (architecture reference). Both are in PR #83,
+    which is open and waiting for the owner.
+- **Release:**
+  1. Run the full gate on the exact commit: `scripts/run-gate.sh`, about 5 min.
+  2. Push develop and open a develop → main PR. The owner merges it.
+  3. Deploy with `.\scripts\mm.ps1 deploy <sha>`. It runs a browser smoke check and rolls back by itself if that fails.
+  4. Every command is listed in `docs/COMMANDS.md`.
+- **Target architecture:** the owner's diagrams and spec of 21 Oct (`docs/architecture/target-2026-10/`, also linked at
+  the top of the Development page). Every board meeting and review checks work against them.
 
-**06:00 steps (lead):**
-1. Commit any finished agent work (check `git status`; never commit a file another agent is still editing).
-2. `bash scripts/promote-main.sh` — full release gate on develop's head (~15 min), push main, deploy. Fix any gate
-   failure on develop first; never `--no-verify`.
-3. Verify: `bash scripts/demo-readiness.sh` (or by hand: desk v2 at http://localhost:3000/orchestrator, AI status
-   available, no TEST/DEMO markers, live prices, ban list). Model loaded 100 % GPU (`ollama ps`).
-4. Freeze 08:15-15:45: only hotfixes via the hotfix lane (`marketmind update <sha> --force-reason "..."`).
-5. The user logs in to Kite after 06:00; rotates the Kite API secret after 15:45.
+---
 
-**Push rules now:** develop = syntax-only gate (seconds); main = full gate; Update deploys GitHub main only; promote
-after a major feature or at 10 commits ahead (`scripts/promote-main.sh`).
+## 3. What changed on 20–21 Oct (version 1)
 
-## Session of 7-8 Oct night (live laptop, Claude lead)
-- **Live machine = LAPTOP-33V4IGM1, owner account "Utkarsh Mishra"** (moved from vasun on 7 Oct, T-384; vasun is a
-  guest). Kite API key/secret are stored; the daily Kite login is the user's (after 06:00).
-- **Deployed and on GitHub (develop = main = product-review-2026-10): `c5dabc7`** (8 Oct 04:43, gate passed, all
-  verify checks passed). It contains: T-400 risk and sizing (1R from Kite start-of-day cash, lots min(risk, cash,
-  cap) failing closed, daily budget from entry, test limits removed, trade R from the entry stop); desk v2 (behind
-  "New desk layout" / 127.0.0.1:8001/?desk=v2, full-page; the Athena-embedded page always shows the current desk)
-  with Review view, tour, after-close review; Dashboard v2 (?dash=v2), Market insight v2 (?mi=v2), Personal trades
-  v2 (?pt=v2), Session control v2 (?session=v2), Settings v2 (?settings=v2); Settings security (request token never
-  shown); the Orchestrator event-loop freeze fix;
-  the app-shell scroll fix; the gate now runs the client production build.
-- **Process:** push by exact SHA through the pre-push gate; deploy only that SHA after `git ls-remote` shows it
-  (memory: deploy-only-after-push). Hotfix lane trial 8-15 Oct (docs/PROCESS.md §5a). Scheduled read-only health
-  check every 15 min in market hours: task `marketmind-market-watch`.
-- **Open (backlog):** AIAD answers rejected by the advice guard need a clearer message and a better prompt
-  (request 447); v2 backend tickets (ban-list fetch trigger, T-391 BE1-BE6, masked Kite user id); M8 collateral check
-  on the live machine; the 8 Oct early-morning "Kite token EXPIRED" readings were real, not a
-  misread (checked 05:47): the token was expired at 04:45, a login at 04:49 made it valid (04:58 PASS), and Kite
-  dropped that pre-06:00 session again by 05:08 (first margins SESSION_INVALID). A login before 06:00 IST does not
-  last (Athena already warns about it); log in after 06:00. Athena treats only network errors, 5xx and 429 as
-  "unverified", never as expired; the user's 8 Oct direction notes (docs/backlog/2026-10-08-user-direction.md) await specialist
-  review after market hours.
-- **Design work paused (user, 8 Oct ~02:45: build approved UI first; design resumes after 20:00).** Resume point:
-  the eight review revisions (T-393/394/398/399/401/402/403/404, reviews in docs/reviews/2026-10/ux-T-<n>-review.md)
-  are NOT done; only docs/designs/design-system/tokens.json v1.1 (contrast, target sizes, new status words) is done.
-  Generator scripts for every canvas are in docs/designs/canvases/_tools (ds_build.py = shared CSS, *_pages.py per
-  page, gen_teaching.py); re-running a page script regenerates its canvas with the new base CSS.
-- **Rules from the user this session (all in memory):** knowledge comes from experts and primary sources, the
-  user's feedback is information; every design gets an expert-trader review; charts only on demand except the
-  Live chart page; push gate-passing work to main as it lands (never 08:15-15:45).
+**Release safety**
+- 31 of Codex's tickets were gated and shipped in one release.
+- Deploys run a smoke check and roll back by themselves. The rollback happened twice for real, and both times it worked.
+- A one-service hotfix lane exists for market hours, and market-data capture keeps running through any deploy.
+- The gate sizes itself from the exchange calendar and takes about 5 min.
+- The separate dev stack (`mm dev up`) cannot touch production or its Kite session.
+- Containers have plain names, and Docker logs are one sentence per line.
+- Housekeeping:
+  - A 16:30 cleanup removes unused images.
+  - The watchdog checks every minute. It catches runaway processes and restores ports that stop answering.
 
-## Branch and builds
-- **Branch:** `product-review-2026-10`. `develop`, `main` and the branch are all at `5b3d17e` on GitHub, and the
-  gate passed.
-- **Live machine:** it last reported `8887192` deployed, with GO on the morning check. The user is updating to
-  `5b3d17e`.
-- **Parked work:** git stash `bb166d72be86`, "T-368-partial + unfinished T-372/T-375 tests". It holds the
-  embargoed backtest split (T-368). Its two test files have since been restored and committed. Resume with
-  `git stash apply bb166d72be86` on the dev machine. The stash is local only: see `MIGRATION_CHECKLIST.md`.
-- **Uncommitted:** `mia/athena/app/client/app/orchestrator/page.jsx` holds a partial edit (embed flag) from an
-  agent that hit its usage limit. Review it or discard it.
+**Owner-reported fixes**
+- The jobs container no longer burns 200–400% CPU after a deploy. It runs one backtest rebuild at a time, at the
+  lowest priority, and stops at the open.
+- The F&O ban list sits under the Kite login on System.
+- System settings no longer jump from Kite to Rules. This was a recurring bug, fixed at its root.
+- The desktop app installs, so alert sound no longer needs a click on every load.
 
-## Works (verified by tests and the user on the live machine)
-- **Deploy:** WSL/systemd stack, `marketmind update` with verify and rollback, watchdog, morning go/no-go, the
-  nightly batch chain (11 jobs green on 6 Oct) and the evening session bundle.
-- **Core flows:** Kite login on the live machine, the Orchestrator desk (SHADOW mode) and the approval inbox.
-  Personal trades are captured from fills: on 6 Oct the user thanked us for the trade capture.
-- **Remote app access:** the old Wi-Fi gateway and phone passcode are retired. Local use is `http://localhost:3000`;
-  private remote use is the Tailscale Serve HTTPS URL documented in `docs/DOCKER-LOCAL.md`.
-- **Release gate:** full suites green at `69b7a0d` and later: orchestrator, trade_tracker, insight_data and
-  signal_engine 3,172 passed; athena 452; client vitest 309; ops 305; e2e 9 of 9.
+**Layout (owner approved)**
+- One top bar:
+  - left: MarketMind and the page tabs;
+  - right: session, Kite, Kite WebSocket, sound, alerts and the clock.
+- Mode, data source, readiness and controls sit in the footer. Pages no longer repeat these chips.
+- Charts:
+  - Range and timeframe are dropdowns; indicators, levels and Show are toolbar menus.
+  - With two charts open, a clicked level no longer locks the price axis after a symbol change.
+  - The second chart follows the toolbar timeframe, and both scroll together with the main chart leading.
+  - A Sessions switch hides the day markers.
 
-## Built, awaiting the user's acceptance on the live machine (IN REVIEW)
-- **UI:**
-  - layered header with one clock and one refresh
-  - Orchestrator desk: two-row header, icon ack/snooze, alerts-per-day cap (own-trade alerts never capped),
-    alert history with CSV
-  - personal trades: "No stop set" plus a Set-my-stop form, fills-based charges, a compact KPI strip and a
-    Performance section
-  - dashboard: KPI strip, index table, movers, Kite index names, verified constituent lists, OLD/UNTIMED fix
-  - live chart: ranges 1D–MAX, scroll-back, level groups and indicators
-  - Settings opens on Zerodha API Connection
-- **Audit fixes:** T-360, T-362, T-365, T-369, T-372, T-374, T-375, T-377 and the trader-review must-fixes
-  (`docs/reviews/2026-10-07-orchestrator-desk-trader-review.md`).
+**Kite API usage:** every Kite call from every service is counted per family and per minute. System shows each family
+against Kite's documented limits. The busiest live minute was candle history at 70% during start-up.
 
-## Partially done / broken / open
-- **UI items the user re-raised on 7 Oct**, with agents stopped at the weekly limit before finishing:
-  - a duplicated page title inside pages (the Orchestrator tab shows "Orchestrator" again)
-  - the dashboard heatmap uses ~75% of the screen
-  - Settings long text is not wrapped
-  - Session control is read-only rows, not real toggles
-  - the Market Insight native page is not built
-  - the ManualTradeJournal has no page yet
-  - the Kite symbol copy can still paste garbled text (likely the clipboard API on plain-HTTP pages)
-- **Tailscale access:** Docker uses Tailscale Serve as the only remote app entry point. Confirm the current Serve
-  status with `tailscale serve status` when a remote device cannot resolve the private hostname.
-- **"Scan status unavailable":** seen by the user; cause not yet confirmed.
-- **Option tracking vs label:** option cards now say INTRADAY, exit same session, but the outcome tracking still
-  runs to targets, a stop or expiry week (B-001 follow-up).
-- **Stale-price banner:** it reads the open-positions list. Not yet verified that every row is a taken trade.
-- **Insight materiality:** the median-change threshold may leave early-session buildup classes sparse.
-- **Expiry-holiday rule:** the T-377 rule came from search summaries. Verify it against the NSE page (D-004).
-- **Old lists in `config/instruments.yaml`:** stale lists remain, ignored by the shipped config.
-- **T-375 findings F1–F12:** real defects marked strict xfail, listed in `docs/designs/T-375-tests.md`. Examples:
-  a zero or negative stop passes the live-price check, NaN `minutes_to_close` skips close rules, liquidity fails
-  open on an unreadable limit, and risk_budget accepts NaN equity.
-- **Device approval for remote devices:** deferred. Its half-built code was reverted to the `1e9bddd` state.
-- **The two unexplained live-machine crashes of 6 Oct (T-350):** still unclassified. The next Crash Report includes
-  a market-hours block.
-- **After the costs change:** `backtest_run` must be re-run (delivery NSE charge 0.00307).
+**Insight Index move (recurring):** clicking through the indices no longer collapses the OI ladder column or moves the
+page (measured layout shift was 0.55). The last ladder stays, dimmed and labelled, until the next one arrives.
 
-## Next priorities (also in `ROADMAP.md`)
-1. **The user's 7 Oct UI list.**
-   - Duplicate titles, heatmap, Settings text, Session toggles, Market Insight page, journal mount.
-   - Kite symbol parser and copy fix.
-2. **Tailscale in mirrored mode.**
-3. **T-375 xfail defects** into the gates (fail closed).
-4. **T-368** backtest split from the stash, and **T-376** personal tracking audit.
-5. **Option tracking** aligned with the intraday labels; the bhavcopy calibration ticket (T-378, proposed).
+**Removed:**
+- the remote Fyers-backed Insight provider and its setting `INSIGHT_API_BASE_URL`;
+- the duplicate health probe of the same service, and the unused Fyers adapter.
 
-## Known discrepancies between docs and code (do not trust the older doc)
+The Orchestrator now reads Insight through one setting, `INSIGHT_DATA_BASE_URL`. Decisions are unchanged.
+A leftover line made `/health` fail on every call; it was fixed in `c1d6133a` (PR #83).
+
+**RAM (21 Oct):**
+- With Docker, WSL and Chrome closed, RAM was still at 49%. The cause: Ollama kept qwen3:8b loaded with about 10 GB.
+- After unloading it: RAM 42%, free memory 15.9 → 18.2 GB.
+- Root cause: inside the market window the AI session keeps the model loaded with no end time. The old WSL timer that
+  unloaded it has no Docker equivalent.
+- Fix proposed in T-1169: keep the model only until the window closes. It waits for the owner's OK.
+
+**Lessons**
+- A drive-wide `find /` held 8.9 million handles and 6 GB of kernel memory. Search inside the repository only.
+- Screenshots must come from the gate's own rendering, not a quick test copy.
+- An interaction test must measure what actually broke (column widths, not only card heights) and must fail on the old code.
+- `/dev/shm` in WSL is wiped between sessions, so test builds live on the WSL disk (`/root/mm-e2e`).
+- Run the full gate before saying "done". A subset missed 9 failures.
+
+---
+
+## 4. Open problems
+
+- **Top bar and footer cut their contents.**
+  - Measured with Playwright on every page: at desktop widths (1280 px and wider) 19–23 items sat outside the 28 px bar.
+    Their content needs 34–38 px.
+  - Fixed: the bar is now 40 px and the footer 32 px. `tests/e2e/t1170-shell-fit.spec.ts` checks 10 pages at
+    360, 390, 412, 768, 1024, 1280, 1366, 1536 and 1920 px wide.
+  - Each check: nothing sticks out of the bar or footer, nothing scrolls inside them, and the page is never wider than
+    the screen.
+- **Phone needs 50% zoom (owner, 21 Oct, Chrome on a phone).**
+  - Test data at 360–412 px fits on all ten pages.
+  - Likely causes, all from real data:
+    - wide tables (several have a minimum width of 560–1080 px);
+    - the embedded Desk frame;
+    - the phone's large-text setting.
+  - Next step: a screenshot and the page name from the owner. Then build phone-width fixtures with realistic data and
+    fix each page with proper media queries, so tables scroll inside their own card rather than widening the page.
+  - The fit test above becomes the rule that keeps it fixed.
+- **Ollama never unloads in the market window.** T-1169, waiting for the owner.
+- **Still needs a live session:** the two-chart fix and the Sessions switch, in a session with an option idea.
+- **Long-standing items** are on the board: the T-375 strict-xfail defects, option tracking versus the INTRADAY label,
+  and the T-350 crashes. Run `python scripts/tasks.py list`.
+
+---
+
+## 5. Design: services on demand (owner, 21 Oct: "every service should be on need basis, without losing the system when it's needed")
+
+**Today:** all 9 containers start with Docker and restart forever. Only the jobs container has a limit (6 GB, 4 CPUs).
+Ollama keeps a model loaded with no end time. Nothing is ever idle, so the PC carries the full load all day.
+
+**Rule:**
+- A service runs only when something needs it.
+- Anything a trade decision depends on is never "on demand" during market hours. Losing it fails closed with a
+  visible alert, never silently.
+
+### Tier 1: always on in market hours, 08:30–16:00 on trading days
+
+These run the trading day: web, server, decisions, tracker, insight-data and signal-engine.
+
+- Each gets a memory and CPU limit sized from a week of measured peaks, plus a health check. A failed check restarts
+  the service and shows on System.
+- **Outside market hours** they keep running, but idle:
+  - the signal engine pauses its scans;
+  - insight-data drops the live WebSocket after the evening capture;
+  - the web app stays up, so the owner can always open it.
+
+  The core is never stopped, because a cold start before the open is the riskiest moment of the day.
+
+### Tier 2: scheduled — the jobs container (nightly batch, backtests, snapshots)
+
+- It runs its work in the night window (about 01:30–04:30) and stays idle during market hours.
+- It already stops heavy rebuilds at the open. The design adds a hard rule: a job that would overlap 08:15–15:45 waits
+  for the next night.
+- Keep the 6 GB / 4 CPU limit.
+
+### Tier 3: on demand — aiad, aiad-web and Ollama
+
+AIAD is optional by the architecture: MIA trades without it.
+
+- **Off by default** (a compose profile). Starting it:
+  - the owner presses "Start AI" on System, or runs `mm ai on`;
+  - or the morning check starts it when the machine opts in (`AIAD_ANALYSIS_PROVIDERS`).
+- **Stops by itself** after 30 idle minutes. Ollama unloads its model at the end of the window or after idle
+  (T-1169), so the 10 GB returns to Windows.
+- **When it is off:** every AI panel says "AI is off: start it on System" instead of an error. No decision waits on it.
+
+### How nothing is lost
+
+1. Tier-1 health is checked every minute by the watchdog. Any unhealthy service raises one System alert and one Desk
+   system alert.
+2. Restart is automatic. Market-data capture survives deploys and restarts, as it does today.
+3. Starting on demand uses the same deploy script, so a started service is the same gated image as production.
+4. The morning check (before 09:00) proves that every tier-1 service is up and healthy. It fails closed: a NO-GO
+   alert, never a silent start.
+
+### Expected gain
+
+- Ollama: about 10 GB back outside AI use.
+- AIAD: about 1–2 GB.
+- Idle scanning outside market hours costs no CPU.
+
+To be measured after the change.
+
+### Order of work, after the owner's OK
+
+1. T-1169: the Ollama time limit.
+2. Limits on tier 1, from measured peaks.
+3. The AIAD compose profile, plus `mm ai on/off` and the System button.
+4. Idle mode for tier 1 outside market hours.
+
+Each step has its own ticket, test and gate.
+
+---
+
+## 6. How progress is tracked (owner, 21 Oct: "how to keep asking you how much work is done, can we have a checklist")
+
+There is no new tool. Use the three that already exist:
+
+1. **During a session:** the task list the app pins under Claude's latest message shows each step as done, in
+   progress or pending.
+2. **Across sessions:** the Development page, and `python scripts/tasks.py list`, show every ticket with its status:
+   - TODO
+   - IN PROGRESS
+   - IN REVIEW, with the commit
+   - DONE, with live evidence
+3. **Tonight / today:** §1 of this file is the checklist. Claude updates it at the end of every session.
+
+---
+
+## 7. Rules (full reasons in `docs/DECISIONS.md` and `CLAUDE.md`)
+
+- **Trading safety:**
+  - MarketMind never places, changes or cancels a broker order.
+  - AI never approves, sizes or executes a trade.
+- **Secrets:** they stay on the machine. Never read, print, log or commit them.
+- **Safe defaults:** SHADOW mode, observe-only signals, Orchestrator approval first.
+  Personal limits advise and never block.
+- **Honest data:** demo and replay data are always labelled.
+- **Change freeze:** 08:15–15:45 IST on trading days. No heavy runs in market hours.
+- **Releases:** the full gate runs on the exact commit before any deploy. PRs go develop → main, and the owner merges.
+  Never `--no-verify`.
+- **UI changes:** each one ships with a Playwright test that fails on the old behaviour. A screenshot update needs a
+  stated reason in `tests/e2e/README.md`.
+- **Tooling:** analyse before adding any tool, connector or setting, even when asked.
+- **Dev machine:** it never logs in to Kite.
+
+---
+
+## 8. Where everything else is
+
+| Need | File |
+|---|---|
+| Every command | `docs/COMMANDS.md` |
+| Tickets | `python scripts/tasks.py`; the Development page; `docs/BOARD.md` (generated) |
+| Target architecture | `docs/architecture/target-2026-10/` |
+| Decisions and their reasons | `docs/DECISIONS.md` |
+| Docker runtime | `docs/DOCKER-LOCAL.md` |
+| Day-to-day operations | `docs/OPERATIONS.md` |
+| Moving machines | `docs/MIGRATION_CHECKLIST.md` |
+
+The older hand-off blocks of 7–16 Oct were removed from this file, because they describe the retired WSL/systemd
+runtime. They remain in git history (`git log -p docs/CURRENT_STATE.md`).
+
+---
+
+## 9. Old docs that are wrong (do not trust the older doc)
+
 | Doc | Says | Reality |
 |---|---|---|
-| `mia/CLAUDE.md`, `mia/AGENTS.md`, `mia/SKILL.md` | work in `Market Inteli Assist` on `enable-notification`; tracker `docs/PROJECT_TRACKER.md`; "AI explanation local only" | MarketMind repo, branch above, `docs/BOARD.md`; cloud CLIs allowed via `AIAD_ANALYSIS_PROVIDERS` on opted-in machines |
-| `mia/SERVICE_RESPONSIBILITIES.md` (2 Oct) | Insight is Fyers-backed; Tracker "not built"; breadth stubbed | Insight is Kite-built (`insight_data`); Tracker live with personal trades and analytics |
-| Old memory and early notes | Windows launcher `start-market-stack.ps1`, venv in `athena/app/ai/.venv` | WSL-only stack, `Launch-MarketMind.cmd`, venv `/opt/marketmind/mia/.venv` |
-| `README.md` | from Windows use 127.0.0.1 | localhost is the local entry point; remote access uses private Tailscale Serve |
-| Morning check "YOUR LIMITS AT A GLANCE" | fixed rupee test amounts per trade and per day, and 5 trades, shown as limits | T-400: 1R (your `risk_pct` x Kite start-of-day cash, capped by `trading_capital_cap_rupees`), the daily budget (`daily_limit_r` x 1R) and the capital base, live from GET /api/orchestrator/risk-budget, or "UNAVAILABLE: Kite margins not read yet"; personal limits are advisory, not gates (D-006, T-362) |
+| `mia/CLAUDE.md`, `mia/AGENTS.md`, `mia/SKILL.md` | work in `Market Inteli Assist` on `enable-notification`, tracker `docs/PROJECT_TRACKER.md` | this repository, `develop`, the task database |
+| `mia/SERVICE_RESPONSIBILITIES.md` (2 Oct) | Insight is Fyers-backed; Tracker not built | Insight is Kite-built (`insight_data`), and the Fyers provider was removed 21 Oct; Tracker is live |
+| Old notes, runbooks of 6–9 Oct | WSL/systemd stack, `marketmind update`, `Launch-MarketMind.cmd`, port 3000 | Docker Desktop, `scripts/mm.ps1`, port 3300 |
+| Morning check "YOUR LIMITS AT A GLANCE" (old) | fixed rupee limits per trade/day | 1R from Kite start-of-day cash (T-400); personal limits advise, never block (D-006) |

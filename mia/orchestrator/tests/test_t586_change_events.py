@@ -198,7 +198,6 @@ def server(tmp_path_factory):
     for key, value in {"IDEAS_WORKER_ENABLED": "false", "CONTRACT_FACTS_WORKER_ENABLED": "false",
                        "APPROVAL_INBOX_URL": "", "AIAD_CLIENT_TOKEN": ""}.items():
         mp.setenv(key, value)
-    mp.delenv("NOTIFICATION_FORWARDING_ENABLED", raising=False)
 
     async def fake_batch(self):   # no probes of the live services on this machine
         while True:

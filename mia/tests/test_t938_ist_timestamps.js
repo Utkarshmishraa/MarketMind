@@ -1,4 +1,4 @@
-// T-938: the old dashboard's index tooltips and the related-charts latest-quote line printed raw ISO times
+// T-938: the related-charts latest-quote line printed (the old layout's index tooltips went with it, 21 Oct) raw ISO times
 // ("as of 2026-10-08T15:29:59+05:30"). They now use the desk's one IST formatter (desk-format.js stamp: "HH:MM" today,
 // "8 Oct 15:29" on another day) with an IST label. 17 Oct (T-960 gate fix): the day lost its leading zero ("08 Oct" -> "8 Oct")
 // so the Desk prints the same date as the client's one IST format (lib/ist-format.js istDate "5 Oct"). SIMULATED fixtures; never market evidence.
@@ -12,35 +12,6 @@ const DASH = path.join(__dirname, '../orchestrator/dashboard');
 const F = require(path.join(DASH, 'desk-format.js'));
 const source = name => fs.readFileSync(path.join(DASH, name), 'utf8').replace(/\r\n/g, '\n');
 const AT = '2026-10-08T09:59:59Z';   // 15:29:59 IST, another day than the test run
-const RAW = /2026-10-08T|09:59:59Z/;
-
-function dashboardFn(name) {
-  const src = source('dashboard.js');
-  const start = src.indexOf(`function ${name}`);
-  const end = src.indexOf('\n}\n', start) + 3;
-  const nodes = {};
-  const document = {getElementById: id => (nodes[id] = nodes[id] || {textContent: '—', title: '', className: ''})};
-  const ctx = {document, window: {MIA_FMT: F}};
-  vm.runInNewContext(`${src.slice(start, end)}; this.fn = ${name};`, ctx);
-  return {fn: ctx.fn, nodes};
-}
-
-test('BANK NIFTY and NIFTY tooltips: "as of 8 Oct 15:29 IST", never the raw timestamp', () => {
-  const bank = dashboardFn('renderBankNifty');
-  bank.fn({indices: [{symbol: 'BANKNIFTY', last: 54515.05, change: 12.5, percent_change: 0.02, timestamp: AT}]});
-  assert.equal(bank.nodes['bn-quote'].title, 'BANK NIFTY · Kite via MIA Insight data · as of 8 Oct 15:29 IST');
-  const nifty = dashboardFn('renderNiftyFromIndices');
-  nifty.fn({indices: [{symbol: 'NIFTY', last: 24812.35, change: -41.2, timestamp: AT}]});
-  assert.match(nifty.nodes['nifty-price'].title, / · as of 8 Oct 15:29 IST$/);
-  assert.doesNotMatch(bank.nodes['bn-quote'].title + nifty.nodes['nifty-price'].title, RAW);
-});
-
-test('today\'s quote time reads HH:MM IST (the desk vocabulary)', () => {
-  const now = new Date().toISOString();
-  const bank = dashboardFn('renderBankNifty');
-  bank.fn({indices: [{symbol: 'BANKNIFTY', last: 54515.05, timestamp: now}]});
-  assert.equal(bank.nodes['bn-quote'].title, `BANK NIFTY · Kite via MIA Insight data · as of ${F.hhmm(now)} IST`);
-});
 
 function relatedCharts(quotesBody) {
   const made = [], events = new Map();

@@ -85,16 +85,6 @@ def test_browser_telemetry_batch_is_accepted_and_bad_rows_are_counted(tmp_path):
     assert len(ops.events()) == 3
 
 
-def test_deferred_service_is_not_a_failure_but_an_unreachable_required_one_is(tmp_path):
-    """F7-10: Notifier not deployed while forwarding is deferred reads NOT_DEPLOYED, not UNAVAILABLE."""
-    ops = Operations(Repository(tmp_path/'ops.db'), {'NOTIFIER': 'http://127.0.0.1:9/api/runtime',
-                     'TRACKER': 'http://127.0.0.1:9/api/runtime'}, deferred={'NOTIFIER'})
-    report = asyncio.run(ops.probe())
-    status = {row['service']: row for row in report['services']}
-    assert status['NOTIFIER']['status'] == 'NOT_DEPLOYED' and 'deferred' in status['NOTIFIER']['note']
-    assert status['TRACKER']['status'] == 'UNAVAILABLE'
-
-
 def test_insight_probe_targets_the_local_kite_built_service(monkeypatch):
     """F7-05: the Operations INSIGHT probe is MIA's local Kite-built service (owner 20 Oct: INSIGHT_DATA_BASE_URL is the
     one Insight setting; the remote INSIGHT_API_BASE_URL is retired)."""
@@ -102,18 +92,3 @@ def test_insight_probe_targets_the_local_kite_built_service(monkeypatch):
     source = inspect.getsource(api.create_app)
     assert "'INSIGHT': f\"{config.insight_data_url}/api/runtime\"" in source
     assert "insight_base_url" not in source and "INSIGHT_API_BASE_URL" not in source
-
-
-def test_deferred_service_probe_uses_a_short_timeout(tmp_path, monkeypatch):
-    """UI committee: an absent deferred Notifier must not burn the 3 s default timeout on every 60 s probe."""
-    import httpx
-    seen = {}
-
-    async def fake_get(self, url, **kwargs):
-        seen[url] = kwargs.get('timeout')
-        return httpx.Response(200, json={'pid': 1, 'cpu_seconds': 1.0}, request=httpx.Request('GET', url))
-    monkeypatch.setattr(httpx.AsyncClient, 'get', fake_get)
-    ops = Operations(Repository(tmp_path/'ops.db'), {'NOTIFIER': 'http://n/api/runtime', 'TRACKER': 'http://t/api/runtime'},
-                     deferred={'NOTIFIER'})
-    asyncio.run(ops.probe())
-    assert seen['http://n/api/runtime'] == 0.5 and seen['http://t/api/runtime'] == 3

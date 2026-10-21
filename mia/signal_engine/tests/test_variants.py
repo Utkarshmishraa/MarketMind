@@ -180,7 +180,7 @@ def test_import_boundary_and_no_order_calls():
             mods += [a.name for a in n.names]
         elif isinstance(n, ast.ImportFrom):
             mods.append(n.module or "")
-    assert not any(m.split(".")[0] in ("replay_lab", "orchestrator", "athena") for m in mods)
+    assert not any(m.split(".")[0] in ("replay_lab", "orchestrator", "src") for m in mods)
     assert not any(w in src for w in ("place_order", "modify_order", "cancel_order"))
 
 

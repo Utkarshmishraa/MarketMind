@@ -1,13 +1,13 @@
 "use strict";
-// Market context (R-089 / T-314): the Insight analytics condensed beside the chart dock, in idea evidence and as an index
-// strip. INFORMATION ONLY: no decision, no alert, no approval, never an order. Reads one same-origin Orchestrator
-// endpoint (/api/orchestrator/market-context); every number carries its source and age; when the endpoint is missing,
-// answers anything but a usable payload, or the underlying has no options, the block is simply absent (no error
-// banner, nothing invented). Server text is written with textContent only; nothing is stored in the browser.
+// Market context (R-089 / T-314): the Insight analytics condensed beside the chart dock and in idea evidence (the old
+// layout's index strip was removed with it, 21 Oct). INFORMATION ONLY: no decision, no alert, no approval, never an order.
+// Reads one same-origin Orchestrator endpoint (/api/orchestrator/market-context); every number carries its source and
+// age; when the endpoint is missing, answers anything but a usable payload, or the underlying has no options, the block
+// is simply absent (no error banner, nothing invented). Server text is written with textContent only; nothing is stored
+// in the browser.
 (() => {
   const ENDPOINT = '/api/orchestrator/market-context';
   const POLL_MS = 30000;
-  const STRIP_SYMBOLS = ['NIFTY', 'BANKNIFTY'];
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const real = v => typeof v === 'number' && Number.isFinite(v);
   const fmt = (v, d = 2) => real(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: d}) : '—';
@@ -24,7 +24,7 @@
   style.textContent = `
     .ctx-block{flex:none;display:flex;flex-direction:column;gap:3px;padding:4px 6px;border:1px solid #2b3a55;border-radius:6px;background:#10131c;font-size:12px;
       font-variant-numeric:tabular-nums;min-width:0}
-    .ctx-block[hidden],.ctx-strip[hidden],.ctx-chip[hidden],.ctx-hint[hidden]{display:none!important}
+    .ctx-block[hidden],.ctx-chip[hidden],.ctx-hint[hidden]{display:none!important}
     .ctx-title{flex:none;font-weight:700;font-size:11px;color:#e8e8f4}
     .ctx-chips{display:flex;flex-wrap:wrap;align-content:flex-start;gap:3px 6px;min-height:43px}
     .ctx-chip{padding:0 6px;line-height:19px;font-size:11px;border-radius:10px;background:#1a2133;border:1px solid #2b3a55;color:#c8d2e3;white-space:nowrap;cursor:help}
@@ -37,8 +37,6 @@
     .ctx-meta .ctx-stale{color:#fbbf24;font-weight:700}
     .ctx-meta a{color:#7dd3fc}
     .ctx-evidence{min-height:1px;margin:6px 0}
-    .ctx-strip{display:inline-flex;gap:4px 12px;align-items:center;margin-left:auto;font-size:11.5px;color:#a1aec4;white-space:nowrap;font-variant-numeric:tabular-nums}
-    .ctx-strip .ctx-idx{cursor:help}.ctx-strip .tone-up{color:#86efac}.ctx-strip .tone-down{color:#fca5a5}.ctx-strip .ctx-stale{color:#fbbf24}
     @media (max-width:480px){.ctx-chip{white-space:normal}}`;
   document.head.appendChild(style);
 
@@ -66,7 +64,7 @@
     return `${ENDPOINT}?${q}`;
   };
 
-  // One request per URL at a time and a 5 s memo, so the dock, the strip and several cards never multiply the polling.
+  // One request per URL at a time and a 5 s memo, so the dock and several cards never multiply the polling.
   const memo = new Map();
   function load(spec) {
     const url = urlFor(spec);
@@ -208,7 +206,6 @@
   setInterval(() => {
     views.forEach(v => { if (v.node.isConnected) v.seen = true; else if (v.seen) views.delete(v); });   // cards that were rebuilt or removed
     views.forEach(v => { if (live(v)) v.refresh(); });
-    stripRefresh();
   }, POLL_MS);
 
   // ── the chart dock: one block next to the chart, for the selected row ──────────────────────────────────────────────
@@ -243,59 +240,6 @@
     return wrap;
   }
 
-  // ── index strip: NIFTY and BANKNIFTY on the Engine strip's row when they fit without growing it ────────────────────
-  const strip = el('span', 'ctx-strip');
-  strip.hidden = true;
-  strip.setAttribute('aria-label', 'Index market context (information only)');
-  const idx = {};
-  for (const s of STRIP_SYMBOLS) { idx[s] = el('span', 'ctx-idx'); idx[s].hidden = true; strip.appendChild(idx[s]); }
-  const idxData = {};
-  function fitStrip() {
-    const bar = strip.parentElement;
-    if (!bar) return;
-    if (!STRIP_SYMBOLS.some(s => idxData[s])) { strip.hidden = true; return; }
-    strip.hidden = true;
-    const before = bar.getBoundingClientRect().height;
-    strip.hidden = false;
-    if (bar.getBoundingClientRect().height > before + 2) strip.hidden = true;   // no room: the dock still carries the context
-  }
-  let stripLevel = 0;   // 0 = PCR band + walls, 1 = PCR only (when the Engine strip's row is too full for level 0)
-  function paintStrip() {
-    for (const s of STRIP_SYMBOLS) {
-      const d = idxData[s], n = idx[s];
-      if (!d) { n.hidden = true; continue; }
-      const sup = d.walls?.support?.strike, res = d.walls?.resistance?.strike;
-      const pcr = d.pcr ? `PCR ${d.pcr.value.toFixed(2)} ${words(d.pcr.band).split(' ')[0]}` : '';
-      const text = stripLevel === 0 ? `${s} ${pcr}${real(sup) ? ` · S ${fmt(sup, 0)}` : ''}${real(res) ? ` · R ${fmt(res, 0)}` : ''}${d.stale ? ' · stale' : ''}`
-        : `${s === 'NIFTY' ? 'PCR NIFTY' : 'BN'} ${d.pcr ? d.pcr.value.toFixed(2) : '—'}${d.stale ? '*' : ''}`;
-      if (n.textContent !== text) n.textContent = text;
-      n.className = `ctx-idx${d.stale ? '' : d.pcr && BIAS_TONE[d.pcr.bias] ? ` tone-${BIAS_TONE[d.pcr.bias]}` : ''}`;
-      n.title = `${s} ${d.pcr ? `PCR ${d.pcr.value.toFixed(2)} (${words(d.pcr.band)})` : ''}; support = most put OI, resistance = most call OI. Source ${d.source} · ${d.as_of ? whenText(d.as_of) : 'time unknown'}${d.stale ? ' · STALE' : ''}. Information only.`;
-      n.hidden = false;
-    }
-  }
-  function renderStrip() {
-    for (stripLevel = 0; stripLevel <= 1; stripLevel += 1) {
-      paintStrip();
-      fitStrip();
-      if (!strip.hidden) return;
-    }
-  }
-  async function stripRefresh() {
-    if (!strip.isConnected || document.hidden) return;
-    await Promise.all(STRIP_SYMBOLS.map(async s => { idxData[s] = (await load({symbol: s})) || idxData[s] || null; }));
-    renderStrip();
-  }
-  function mountStrip() {
-    if (window.MIA_DESK_V2_ON) return;                 // T-585: the Engine strip is in the hidden old layout; no index reads
-    const bar = document.querySelector('.engine-strip');
-    if (!bar) return;                                  // no Engine strip on this page: dock only
-    bar.appendChild(strip);
-    stripRefresh();
-    window.addEventListener('resize', () => { if (strip.isConnected) renderStrip(); });
-  }
-
-  window.MIA_CONTEXT = {evidence, specFromDesc, createView, refreshAll: () => { views.forEach(v => { if (live(v)) v.refresh(); }); stripRefresh(); }};
+  window.MIA_CONTEXT = {evidence, specFromDesc, createView, refreshAll: () => { views.forEach(v => { if (live(v)) v.refresh(); }); }};
   mountDock();
-  mountStrip();
 })();

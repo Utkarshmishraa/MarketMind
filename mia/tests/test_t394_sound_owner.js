@@ -27,7 +27,7 @@ test('election: a desk record wins, else the most recently focused; stale record
   assert.ok(fx.OWNER_STALE_MS > 60000, 'longer than the 1-minute timer alignment of hidden tabs');
 });
 
-test('three Athena tabs on one origin: exactly one owner, and it follows focus', () => {
+test('three Server tabs on one origin: exactly one owner, and it follows focus', () => {
   const s = origin();
   const a = tab(s, 'A', {focusedAt: 10}), b = tab(s, 'B', {focusedAt: 20}), c = tab(s, 'C', {focusedAt: 5});
   [a, b, c].forEach(x => x.beat());
@@ -72,11 +72,11 @@ test('deskMayPlay: framed = parent verdict AND own-origin election; not framed o
   assert.equal(fx.deskMayPlay({embedded: true, parent: {owner: true}, localOwner: false}), false);
 });
 
-// Cross-origin: Athena :3000 tab A frames the desk from :8001; tab C is Athena on another page; tab B is a stand-alone
+// Cross-origin: Server :3000 tab A frames the desk from :8001; tab C is Server on another page; tab B is a stand-alone
 // :8001 desk. Shell election on :3000 (A desk-hosting, C), desk election on :8001 (A's frame under A's id, B).
 function crossOrigin(focusA, focusB, focusC) {
-  const athena = origin(), desk8001 = origin();
-  const shellA = tab(athena, 'A', {desk: true, focusedAt: focusA}), shellC = tab(athena, 'C', {focusedAt: focusC});
+  const server = origin(), desk8001 = origin();
+  const shellA = tab(server, 'A', {desk: true, focusedAt: focusA}), shellC = tab(server, 'C', {focusedAt: focusC});
   const frameA = tab(desk8001, 'tmp', {desk: true}), deskB = tab(desk8001, 'B', {desk: true, focusedAt: focusB});
   shellA.beat(); shellC.beat(); deskB.beat();
   frameA.update({id: 'A', adopt: true, focusedAt: focusA});      // the frame adopts its parent's id (postMessage verdict)

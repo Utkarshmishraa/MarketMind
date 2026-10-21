@@ -41,7 +41,7 @@ FAR_FUTURE = date(2100, 1, 1)
 
 
 def _emit(event: str, **fields) -> None:
-    log.info(event, extra={"athena_event": event, "athena_fields": fields})
+    log.info(event, extra={"log_event": event, "log_fields": fields})
 
 
 def sidecar_path(store: ParquetStore, symbol: str, day: date) -> Path:

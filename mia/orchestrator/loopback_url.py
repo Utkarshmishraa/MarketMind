@@ -13,13 +13,13 @@ from urllib.parse import urlparse
 _log = logging.getLogger(__name__)
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 _DOCKER_SERVICES = {
-    "aiad-api": 8766,
-    "athena": 8000,
-    "collector": 8005,
-    "insight-data": 8004,
-    "orchestrator": 8001,
-    "signal-engine": 8005,
-    "tracker": 8002,
+    # T-1201: the compose service names (deploy/docker/compose.yaml), named by their role
+    "ai": 8766,
+    "decisions": 8001,
+    "live-signals": 8005,
+    "market-data": 8004,
+    "server": 8000,
+    "trades": 8002,
 }
 _WARNED: set[str] = set()
 

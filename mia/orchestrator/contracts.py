@@ -13,7 +13,6 @@ else:
 
 
 class Source(StrEnum):
-    ATHENA = "ATHENA"
     INSIGHT = "INSIGHT"
     ZERODHA = "ZERODHA"
     FYERS = "FYERS"
@@ -35,12 +34,6 @@ class DataMode(StrEnum):
     HISTORICAL = "HISTORICAL"
     SIMULATED = "SIMULATED"
     UNKNOWN = "UNKNOWN"
-
-
-class TradingMode(StrEnum):
-    SHADOW = "SHADOW"   # calculate everything, no alerts
-    PAPER = "PAPER"     # generate alerts labelled [PAPER], track paper results
-    ALERT = "ALERT"     # real decision-support Telegram alerts
 
 
 class MarketRegime(StrEnum):

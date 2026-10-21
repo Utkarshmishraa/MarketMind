@@ -93,33 +93,6 @@ def test_unseeded_values_are_none_never_zero():
     assert snap.warm is False
 
 
-# --------------------------------------------------------------------------- agreement with the existing implementation
-
-def test_matches_orchestrator_indicators_same_convention():
-    oi = pytest.importorskip("orchestrator.indicators")
-    from orchestrator.candles import Candle
-
-    python_only()
-    bars = make_bars(300)
-    candles = [Candle(b.ts_open, b.ts_open + timedelta(minutes=5), b.o, b.h, b.l, b.c, b.v, True, "5m") for b in bars]
-    closes = [b.c for b in bars]
-    for p in (9, 21, 44, 200):
-        ref = oi.ema_series(candles, p)
-        got = ind.ema(closes, p)
-        for r, g in zip(ref, got):
-            assert (g is None) == math.isnan(r)
-            if g is not None:
-                assert g == r  # identical operation order: bit for bit
-    ref = oi.rsi_series(candles, 14)
-    got = ind.rsi_wilder(closes, 14)
-    assert [x is None for x in ref] == [x is None for x in got]
-    assert all(r == g for r, g in zip(ref, got) if r is not None)
-    ref = oi.atr_series(candles, 14)
-    got = ind.atr_wilder([b.h for b in bars], [b.l for b in bars], closes, 14)
-    assert [x is None for x in ref] == [x is None for x in got]
-    assert all(r == g for r, g in zip(ref, got) if r is not None)
-
-
 # --------------------------------------------------------------------------- numba == python (1e-9)
 
 def test_numba_matches_reference():

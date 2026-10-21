@@ -9,7 +9,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const PW = process.env.PLAYWRIGHT_MODULE || '/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test';
+const PW = process.env.PLAYWRIGHT_MODULE || '/opt/marketmind/mia/web/node_modules/@playwright/test';
 const SHOTS = process.env.SHOTS || path.join(require('node:os').tmpdir(), 'desk-v2-shots');
 const BUDGET = {renderMs: 4, domNodes: 3000};   // section 12: poll diff + patch <= 4 ms for 100 rows; DOM <= 3,000 nodes
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -43,31 +43,24 @@ const CASES = [];
 const C = (name, fn) => CASES.push({name, fn});
 
 C('switch', async () => {
-    // 1) the switch (9 Oct 2026): desk v2 is the DEFAULT; ?desk=v1 still opens the old layout, for that page load only
+    // 1) one layout (owner 21 Oct cleanup): the Desk opens by default, and ?desk=v1 no longer opens an old layout
     {
       const page = await (await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'})).newPage();
       page.on('pageerror', e => errors.push(`default: ${e}`));
       await page.goto(BASE, {waitUntil: 'domcontentloaded'});
       await page.waitForSelector('#desk-v2 .dv-row', {timeout: 60000});
-      assert.equal(await page.locator('#app').isVisible(), false, 'v2 is the default');
+      assert.equal(await page.locator('#app').isVisible(), false, 'the Desk is the page');
       await page.goto(BASE + '?desk=v1', {waitUntil: 'domcontentloaded'});
-      await page.waitForSelector('tr.mon-row');
-      assert.equal(await page.locator('#desk-v2').count(), 0, '?desk=v1 opens the old layout');
-      assert.equal(await page.locator('#triggered-ideas').isVisible(), true);
-      await page.waitForSelector('#dv-try');
-      await page.screenshot({path: path.join(SHOTS, 'old-layout-v1-1366.png')});
-      await page.goto(BASE, {waitUntil: 'domcontentloaded'});
-      await page.waitForSelector('#desk-v2 .dv-row');                           // a remembered v1 never turns the default off
-      await page.goto(BASE + '?desk=v1', {waitUntil: 'domcontentloaded'});
-      await page.waitForSelector('#dv-try');
-      await Promise.all([page.waitForURL(/desk=v2/), page.locator('#dv-try').click()]);
       await page.waitForSelector('#desk-v2 .dv-row', {timeout: 60000});
+      assert.equal(await page.locator('#app').isVisible(), false, '?desk=v1 opens the Desk too');
+      assert.equal(await page.locator('#triggered-ideas, tr.mon-row, #dv-try').count(), 0, 'no old-layout panel or switch button');
+      assert.equal(await page.evaluate(() => { try { return localStorage.getItem('mia.desk'); } catch { return 'blocked'; } }), null, 'nothing is remembered');
       await page.context().close();
       console.log('[ok] switch');
     }
 });
 C('framed', async () => {
-    // framed (the Athena page): ?desk=v2 inside a cross-site frame renders the desk (not blank) and fits the frame; before
+    // framed (the web page): ?desk=v2 inside a cross-site frame renders the desk (not blank) and fits the frame; before
     // the first /monitor answer the lanes say "Loading…", never "No open trades"
     {
       const page = await (await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'})).newPage();
@@ -75,7 +68,7 @@ C('framed', async () => {
       await page.evaluate(() => 0).catch(() => {});
       await fetchFixture('/__fixture/slowmon?on=1');
       const parent = BASE.replace('127.0.0.1', 'localhost');
-      await page.goto(`${parent}__frame?src=${encodeURIComponent(BASE)}`, {waitUntil: 'domcontentloaded'});   // 9 Oct: no query, as the Athena page frames it
+      await page.goto(`${parent}__frame?src=${encodeURIComponent(BASE)}`, {waitUntil: 'domcontentloaded'});   // 9 Oct: no query, as the web page frames it
       const frame = await (await page.waitForSelector('#f')).contentFrame();
       await frame.waitForSelector('#desk-v2 .dv-lane');
       const early = await frame.locator('.dv-lane[data-lane="active"] .dv-lane-empty').textContent();
@@ -965,7 +958,7 @@ C('T-937', async () => {
   // T-937 (T-452 audit: the framed Desk on a phone shifted 0.109 while it loaded; 0.25 framed / 0.45 stand-alone with these
   // fixture rows): from navigation until every first answer has landed (the rows, the desk-watch panel, the alert banners,
   // the strip pills), nothing drawn moves. The phone draws the desk hidden under its loading mask and shows it in one frame
-  // once each load-time source answered (data-boot hold -> ready, never the 8 s timeout). Framed as the Athena page frames it
+  // once each load-time source answered (data-boot hold -> ready, never the 8 s timeout). Framed as the web page frames it
   // at a 390 px phone (366 px after the host's padding) and stand-alone at 390 x 844.
   const parent = BASE.replace('127.0.0.1', 'localhost');
   for (const [tag, framed] of [['T-937 framed 366x780 in 390x844', true], ['T-937 stand-alone 390x844', false]]) {
@@ -1259,25 +1252,20 @@ C('T-934', async () => {
   await ctx.close();
   await fetchFixture('/__fixture/t652?on=0');
 
+  // 21 Oct: the old layout's Supertrend card (dashboard.js) is removed with that layout; the index picker it shared lives in
+  // Review > Markets (workspace.js, the same panel moved).
   const legacy = await (await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'})).newPage();
-  legacy.on('pageerror', e => errors.push(`T-934 legacy: ${e}`));
-  await legacy.route('**/api/orchestrator/status*', route => route.fulfill({json: {mode: 'SHADOW', providers: [], technical: {close: 22500, supertrend_value: 22491.35, supertrend_direction: 1}}}));
-  await legacy.route('**/api/orchestrator/history*', route => route.fulfill({json: {items: []}}));
-  await legacy.route('**/api/orchestrator/signals*', route => route.fulfill({json: {technical: {close: 22500, supertrend_value: 22491.35, supertrend_direction: 1}, breadth: null}}));
-  await legacy.route('**/api/orchestrator/market/nifty*', route => route.fulfill({json: {observations: []}}));
-  await legacy.route('**/api/market/indices*', route => route.fulfill({json: {items: []}}));
+  legacy.on('pageerror', e => errors.push(`T-934 markets: ${e}`));
   const validIndices = ['NIFTY 50', 'NIFTY BANK', 'NIFTY FIN SERVICE', 'NIFTY MID SELECT', 'NIFTY NEXT 50', 'SENSEX', 'BANKEX'];
   const fixtureIndices = [...validIndices, 'G-SEC 2033', 'HANGSENG BEES-NAV', ...Array.from({length: 90}, (_, i) => `SIMULATED INDEX ${i + 1}`)];
   await legacy.route('**/api/orchestrator/watch/catalogue*', route => route.fulfill({json: {indices: fixtureIndices.map((symbol, i) => ({symbol, instrument_token: i + 1})), stocks: [], option_underlyings: [], membership: {quality: 'SIMULATED'}}}));
-  await legacy.goto(BASE + '?desk=v1', {waitUntil: 'domcontentloaded'});
-  await legacy.waitForFunction(() => document.getElementById('tech-st')?.textContent.includes('22491.35'));
-  const supertrend = await legacy.locator('#tech-st').textContent();
-  await legacy.locator('.workspace-tabs button', {hasText: /^Markets$/}).click();
+  await legacy.goto(BASE, {waitUntil: 'domcontentloaded'});
+  await legacy.waitForSelector('#desk-v2 .dv-lane');
+  await legacy.locator('.dv-viewseg button', {hasText: 'Review'}).click();
+  await legacy.locator('.dv-rnav button[data-section="markets"]').click();
   await legacy.waitForFunction(() => document.querySelectorAll('#market-picker optgroup[label="Indices"] option').length > 0);
   const indexCount = await legacy.locator('#market-picker optgroup[label="Indices"] option').count();
-  assert.deepEqual({hasWord: /Up/.test(supertrend), hasNumericCode: /\s[1-9]$/.test(supertrend), indexCount},
-    {hasWord: true, hasNumericCode: false, indexCount: validIndices.length},
-    `T-934: direction is plain words and the picker lists supported indices only (${JSON.stringify({supertrend, indexCount})})`);
+  assert.equal(indexCount, validIndices.length, `T-934: the picker lists supported indices only (${indexCount})`);
   await legacy.context().close();
   console.log('[ok] T-934 populated Desk wording, score and index picker');
 });

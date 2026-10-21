@@ -6,15 +6,14 @@ Intraday NIFTY and stock F&O research, analysis and decision support (bought CE/
 ## Architecture
 
 ```
-Athena API      :8000  market feed, Kite session, portfolio, news, local AI (Ollama)
+The server API      :8000  market feed, Kite session, portfolio, news, local AI (Ollama)
 Orchestrator    :8001  pipeline, regime, risk, ideas, approval inbox, trade monitor UI
 Trade Tracker   :8002  lifecycle of approved trades
-Notifier        :8003  Telegram delivery (deferred: forwarding stays off)
-Athena Client   :3000  Next.js dashboard  ->  http://localhost:3000
+web client   :3000  Next.js dashboard  ->  http://localhost:3000
 Project Insight        read-only NSE/FYERS data via its remote API (never modified)
 ```
 
-The Orchestrator consumes Athena and Insight over HTTP. Every alert needs Orchestrator approval.
+The Orchestrator consumes Server and Insight over HTTP. Every alert needs Orchestrator approval.
 
 ## Operating rule (strict)
 
@@ -53,7 +52,7 @@ before 09:15 IST). Details and troubleshooting: [docs/setup/NEW_MACHINE_SETUP.md
 wsl -d Ubuntu-22.04 -- mia status                # service states
 wsl -d Ubuntu-22.04 -- mia health                # endpoint checks
 wsl -d Ubuntu-22.04 -- mia doctor                # PASS/WARN/FAIL for every layer (never prints secrets)
-wsl -d Ubuntu-22.04 -- mia logs orchestrator     # follow one service (athena|orchestrator|tracker|client)
+wsl -d Ubuntu-22.04 -- mia logs orchestrator     # follow one service (server|orchestrator|tracker|client)
 wsl -d Ubuntu-22.04 -u root -- mia restart
 wsl -d Ubuntu-22.04 -u root -- mia stop
 wsl -d Ubuntu-22.04 -u root -- mia start
@@ -82,8 +81,8 @@ Edit code in the VS Code window the launcher opens (it runs inside WSL), then fr
 
 | Changed | Task (this machine's layout) |
 |---|---|
-| Python (Athena / Orchestrator / Tracker) | **MIA: Restart all servers** (or `sudo systemctl restart mia-orchestrator`) |
-| Web client (`athena/app/client`) | **MIA: Rebuild & deploy web client** — builds while the site stays up, swaps, restarts, rolls back if unhealthy |
+| Python (Server / Orchestrator / Tracker) | **MIA: Restart all servers** (or `sudo systemctl restart mia-orchestrator`) |
+| Web client (`web`) | **MIA: Rebuild & deploy web client** — builds while the site stays up, swaps, restarts, rolls back if unhealthy |
 
 On machines installed with `bootstrap.ps1` the servers run a released copy in `/opt/mia`: commit and push,
 then `wsl -d Ubuntu-22.04 -u root -- mia update develop`.
@@ -97,21 +96,21 @@ checkout (data moved, automatic rollback). The old `wsl/setup.sh` layout and `st
 
 ```powershell
 python -m pytest orchestrator/tests -q
-cd athena/app/ai; python -m pytest tests -q; cd ../../..
-cd athena/app/client; npm test; npm run build; cd ../../..
+cd server; python -m pytest tests -q; cd ../../..
+cd web; npm test; npm run build; cd ../../..
 ```
 
 Browser checks against a running client (fixture data, no live calls):
-`cd athena/app/client; $env:UI_QA_BASE_URL='http://127.0.0.1:3000'; npx playwright test -c playwright.verification.config.ts`
+`cd web; $env:UI_QA_BASE_URL='http://127.0.0.1:3000'; npx playwright test -c playwright.verification.config.ts`
 
 ## Configuration and credentials
 
 | Where | What |
 |---|---|
-| `/etc/mia/athena.env`, `/etc/mia/orchestrator.env` (installed machine) | Non-secret settings: trading mode (`SHADOW`), forwarding (off), Insight URL, Ollama model |
-| `athena/app/ai/.env.local` | **Only** Kite credential file, written by Settings → Connect Zerodha; mode 600, never committed |
+| `/etc/mia/server.env`, `/etc/mia/orchestrator.env` (installed machine) | Non-secret settings: trading mode (`SHADOW`), forwarding (off), Insight URL, Ollama model |
+| `server/.env.local` | **Only** Kite credential file, written by Settings → Connect Zerodha; mode 600, never committed |
 | `orchestrator/.env` (Windows development) | Copied from `orchestrator/.env.example` |
-| `requirements/runtime.lock.txt`, `athena/app/client/package-lock.json`, `.nvmrc` | Locked dependencies |
+| `requirements/runtime.lock.txt`, `web/package-lock.json`, `.nvmrc` | Locked dependencies |
 
 ## Branches
 
@@ -125,21 +124,19 @@ Browser checks against a running client (fixture data, no live calls):
 
 | Service | Owns | Must NOT |
 |---|---|---|
-| Athena API :8000 | Kite session, market feed, portfolio | Expose tokens to the browser |
-| Orchestrator :8001 | Pipeline, regime, risk, decision inbox | Place orders, import Athena packages |
+| Server API :8000 | Kite session, market feed, portfolio | Expose tokens to the browser |
+| Orchestrator :8001 | Pipeline, regime, risk, decision inbox | Place orders, import Server packages |
 | Trade Tracker :8002 | Approved trade lifecycle | Make trading decisions |
-| Notifier :8003 | Telegram delivery | Hold trading logic |
 | Dashboard :3000 | UI | Call broker APIs directly |
 | Project Insight | FYERS/NSE data (read-only) | Be modified |
 
 ## Project structure
 
 ```
-athena/app/ai/      Athena API (FastAPI)
-athena/app/client/  Next.js dashboard
+server/      Server API (FastAPI)
+web/  Next.js dashboard
 orchestrator/       Orchestrator service and its dashboard
 trade_tracker/      Trade Tracker service
-telegram_bot/       Notifier (deferred)
 market_contracts/   Shared contracts      market_observability/  Shared telemetry
 replay_lab/         Replay, backtesting and live-session recorder
 deploy/             systemd unit and env templates used by the bootstrap

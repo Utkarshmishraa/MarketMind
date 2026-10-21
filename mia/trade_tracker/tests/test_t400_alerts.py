@@ -34,7 +34,7 @@ def fill(side, price, at, tid, qty=65, product="MIS"):
 
 class Up:
     def __init__(self):
-        self.athena_down = False
+        self.server_down = False
         self.clock = NOW
         self.rows: list[dict] = []
         self.fills: list[dict] = []
@@ -47,7 +47,7 @@ class Up:
         path = request.url.path
         stamp = self.clock.astimezone(timezone.utc).isoformat()
         if path == "/broker/kite/positions":
-            if self.athena_down:
+            if self.server_down:
                 return httpx.Response(503, json={"detail": "Kite session not valid on this machine today (T-207)"})
             return httpx.Response(200, json={"status": "AVAILABLE", "as_of": stamp, "day": [],
                                              "open": [r for r in self.rows if r["quantity"]], "net": self.rows})
@@ -262,7 +262,7 @@ def test_watch_lost_once_per_outage_while_positions_are_open(env):
     tracker, up = env
     open_b(up)
     poll(tracker, up, NOW)
-    up.athena_down = True
+    up.server_down = True
     poll(tracker, up, NOW + timedelta(minutes=1))
     poll(tracker, up, NOW + timedelta(minutes=2))
     lost = [e for e in up.inbox if e["event_type"] == "WATCH_LOST"]

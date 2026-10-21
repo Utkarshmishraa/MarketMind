@@ -119,9 +119,7 @@ async def fetch_replay_session(client, settings, session_date: date):
     if window is None:
         raise ValueError(f"No session schedule row covers {session_date.isoformat()}")
     end = min(datetime.combine(session_date, time(window[1] // 60, window[1] % 60), IST), now)
-    candles = await fetch_zerodha_candles(client=client,
-        api_base=settings.zerodha_api_base_url, api_key=api_key,
-        access_token=access_token, instrument_token=instrument.zerodha_token,
+    candles = await fetch_zerodha_candles(client=client, instrument_token=instrument.zerodha_token,
         interval="5m", from_dt=start, to_dt=end)
     bars = [ReplayBar(open_time=c.open_time, close_time=c.close_time,
         open=c.open, high=c.high, low=c.low, close=c.close, volume=c.volume)

@@ -28,7 +28,7 @@ def expired_response() -> httpx.Response:
     return httpx.Response(_STATUS_HTTP[TOKEN_EXPIRED],
                           json={"detail": "Kite session expired: log in again from MIA Settings",
                                 "status": TOKEN_EXPIRED, "provider": "KITE"},
-                          request=httpx.Request("GET", "http://insight-data:8004/api/market/historical/1/minute"))
+                          request=httpx.Request("GET", "http://market-data:8004/api/market/historical/1/minute"))
 
 
 def client(handler) -> httpx.AsyncClient:
@@ -59,7 +59,7 @@ def test_orchestrator_candles_raise_the_login_message():
     async def go():
         async with client(lambda request: expired_response()) as c:
             now = datetime(2026, 10, 15, 4, 0, tzinfo=timezone.utc)
-            return await fetch_zerodha_candles(c, "unused", "k", "t", 256265, "5m", now - timedelta(hours=1), now,
+            return await fetch_zerodha_candles(c, 256265, "5m", now - timedelta(hours=1), now,
                                                strict=True)
 
     with pytest.raises(PermissionError, match="(?i)log in"):
@@ -69,7 +69,7 @@ def test_orchestrator_candles_raise_the_login_message():
 def test_signal_engine_marks_the_failure_as_an_invalid_session():
     async def go():
         async with client(lambda request: expired_response()) as c:
-            return await fetch_today_minutes(c, "http://insight-data:8004", "", 256265, "NIFTY 50",
+            return await fetch_today_minutes(c, "http://market-data:8004", "", 256265, "NIFTY 50",
                                              datetime(2026, 10, 15, 9, 15, tzinfo=IST),
                                              datetime(2026, 10, 15, 9, 20, tzinfo=IST), RateLimiter(1000))
 
@@ -81,7 +81,7 @@ def test_signal_engine_marks_the_failure_as_an_invalid_session():
 def test_signal_engine_ordinary_failures_are_not_session_failures():
     async def go():
         async with client(lambda request: httpx.Response(503, json={"status": "DISCONNECTED"})) as c:
-            return await fetch_today_minutes(c, "http://insight-data:8004", "", 256265, "NIFTY 50",
+            return await fetch_today_minutes(c, "http://market-data:8004", "", 256265, "NIFTY 50",
                                              datetime(2026, 10, 15, 9, 15, tzinfo=IST),
                                              datetime(2026, 10, 15, 9, 20, tzinfo=IST), RateLimiter(1000))
 

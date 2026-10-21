@@ -8,7 +8,7 @@ follows Kite's published convention:
 * monthly option: UNDERLYING + YY + MON + STRIKE + CE/PE                                    -> NIFTY26OCT22400CE
 * future:         UNDERLYING + YY + MON + FUT                                                -> NIFTY26OCTFUT
 
-Athena keeps a copy of ``kite_display_name`` in ``athena/app/ai/src/services/broker_positions.py`` (Athena is a
+The server keeps a copy of ``kite_display_name`` in ``server/src/services/broker_positions.py`` (the server is a
 standalone service); its tests assert both copies agree. Change both together.
 """
 from __future__ import annotations

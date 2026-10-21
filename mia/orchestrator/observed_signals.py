@@ -50,6 +50,8 @@ DEFAULT_EXIT = dtime(14, 30)
 MAX_BUCKETS = 500                # minutes kept per signal (a session is 375)
 PARTIAL_AFTER_MIN = 2.0          # first sample later than this after the signal close -> extremes before it are unknown
 MEMO_SECONDS = 2.0
+MEMO_SESSIONS = 3                # T-1194: built views kept in memory for the 3 latest session dates only (today plus the
+                                 # two before it); any other session is rebuilt from the store on request, never kept
 GAP_MAX_MINUTES = 3              # T-366 (X2a): a sampling gap longer than this before a target touch makes the touch UNCERTAIN
 FROZEN_AFTER_MINUTES = 5.0       # T-366 (X2b): a price that has not changed for this long during the session is flagged stale
 OUTCOME_SETTLE = timedelta(minutes=1)   # T-560: the bar ending at the time exit has closed one minute after it
@@ -158,9 +160,13 @@ def evaluate(side: str, entry: float, stop: float, entry_at: datetime, bars: Seq
 
 class SampleCache:
     """In-memory LTP samples folded into synthetic 1-minute bars, per signal. Nothing is persisted (a restart loses the
-    samples and the block says so through ``partial``)."""
+    samples and the block says so through ``partial``).
+
+    T-1194: each signal remembers its session; ``evict_except(today)`` drops every other session's samples at the day
+    roll, so the cache holds one session at most (samples are only taken while today's session is live)."""
 
     def __init__(self) -> None:
+        self._session: dict[str, str] = {}                           # id -> session (ISO date) the samples belong to
         self._bars: dict[str, dict[datetime, list[float]]] = {}      # id -> {minute: [o, h, l, c]}
         self._last: dict[str, tuple[float, datetime]] = {}
         self._first: dict[str, datetime] = {}
@@ -168,8 +174,10 @@ class SampleCache:
         self._changed: dict[str, datetime] = {}                      # id -> when the price value last differed from the one before
         self._tick_age: dict[str, float] = {}                        # id -> the engine's own tick age in seconds, when supplied
 
-    def add(self, signal_id: str, ltp: float, at: datetime, tick_age_s: float | None = None) -> None:
+    def add(self, signal_id: str, ltp: float, at: datetime, tick_age_s: float | None = None,
+            session: str | None = None) -> None:
         at = to_ist(at)
+        self._session[signal_id] = session or at.date().isoformat()
         previous = self._last.get(signal_id)
         if previous is None or previous[0] != ltp:
             self._changed[signal_id] = at - timedelta(seconds=tick_age_s) if tick_age_s else at
@@ -208,6 +216,17 @@ class SampleCache:
 
     def count(self, signal_id: str) -> int:
         return self._count.get(signal_id, 0)
+
+    def ids(self) -> list[str]:
+        return list(self._session)
+
+    def evict_except(self, session: str) -> int:
+        """Drop the samples of every signal that does not belong to ``session``; returns how many signals went."""
+        gone = [sid for sid, day in self._session.items() if day != session]
+        for sid in gone:
+            for store in (self._session, self._bars, self._last, self._first, self._count, self._changed, self._tick_age):
+                store.pop(sid, None)
+        return len(gone)
 
 
 def levels(side: str, entry: float, stop: float) -> dict:
@@ -342,7 +361,8 @@ class ObservedSignals:
         self.bars_fetch = bars_fetch             # T-560: None -> no bar outcomes (the board says why)
         self.cache = SampleCache()
         self._lock = asyncio.Lock()
-        self._memo: dict[str, tuple[float, dict]] = {}
+        self._memo: dict[str, tuple[float, dict]] = {}   # session -> (built at, view); at most MEMO_SESSIONS entries
+        self._today: str | None = None                   # T-1194: the session the sample cache belongs to
         self._computed: dict[str, dict] = {}       # T-953: final bar outcomes a read computed, until the worker stores them
 
     def _base(self) -> str:
@@ -497,6 +517,9 @@ class ObservedSignals:
         now = self.clock()
         today = to_ist(now).date().isoformat()
         session = session or today
+        if today != self._today:                         # T-1194: day roll -> only today's samples stay in memory
+            self.cache.evict_except(today)
+            self._today = today
         memo = self._memo.get(session)
         if memo and time.monotonic() - memo[0] < MEMO_SECONDS:
             return memo[1]
@@ -505,8 +528,15 @@ class ObservedSignals:
             if memo and time.monotonic() - memo[0] < MEMO_SECONDS:
                 return memo[1]
             out = await self._build(session, today, self.clock())
-            self._memo[session] = (time.monotonic(), out)
+            self._remember(session, out)
             return out
+
+    def _remember(self, session: str, out: dict) -> None:
+        """T-1194: keep the built view for the MEMO_SESSIONS latest session dates (ISO dates sort by day); an older
+        session's view is returned to the caller but not kept, and a later request rebuilds it from the store."""
+        self._memo[session] = (time.monotonic(), out)
+        for old in sorted(self._memo, reverse=True)[MEMO_SESSIONS:]:
+            del self._memo[old]
 
     def _stopped(self, rec: dict) -> bool:
         bars = self.cache.bars(rec["row"]["signal_id"])
@@ -548,7 +578,7 @@ class ObservedSignals:
                         age = res[2] if len(res) > 2 and isinstance(res[2], (int, float)) and not isinstance(res[2], bool) else None
                         for r in wanted:
                             if r["row"]["symbol"] == sym:
-                                self.cache.add(r["row"]["signal_id"], res[0], now, age)
+                                self.cache.add(r["row"]["signal_id"], res[0], now, age, session=session)
                     else:
                         reasons[sym] = res[1] or "NO_LTP"
                 engine_state = "OK" if ok else "UNREACHABLE" if "ENGINE_UNREACHABLE" in reasons.values() else "NO_PRICE"

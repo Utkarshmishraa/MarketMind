@@ -23,7 +23,7 @@ def test_every_live_regime_is_handled_explicitly():
 
 def test_gate_labels_pass_through_and_foreign_labels_are_unmapped():
     assert regime_vocab.to_canonical("TREND_DOWN|NORMAL_VOL", "BACKTEST_GATE")["canonical"] == "TREND_DOWN"
-    assert regime_vocab.to_canonical("TRENDING_LOW", "ATHENA_WEALTH")["canonical"] == "UNMAPPED"
+    assert regime_vocab.to_canonical("TRENDING_LOW", "SERVER_WEALTH")["canonical"] == "UNMAPPED"
     assert regime_vocab.to_canonical(None)["canonical"] == "UNAVAILABLE"
 
 

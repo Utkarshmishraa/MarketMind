@@ -32,7 +32,7 @@ REQUIRED_COLUMNS = ("symbol", "trade_date", "exchange", "trade_type", "quantity"
 
 
 def _shared_db():
-    ai_root = Path(__file__).resolve().parents[1] / "athena" / "app" / "ai"
+    ai_root = Path(__file__).resolve().parents[1] / "server"
     if str(ai_root) not in sys.path:
         sys.path.insert(0, str(ai_root))
     from src.services.wealth_db import connect_db, db_path

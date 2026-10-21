@@ -3,7 +3,7 @@
 // /__fixture/backtest), page clock fixed at 11:30 IST. Run (WSL): node tests/e2e/t978-backtest-freshness-ui.cjs. Exit 0 = passed.
 const assert = require('node:assert/strict');
 const {createServer, T0} = require('./desk-fixture.cjs');
-const {chromium, expect} = require(process.env.PLAYWRIGHT_MODULE || '/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test');
+const {chromium, expect} = require(process.env.PLAYWRIGHT_MODULE || '/opt/marketmind/mia/web/node_modules/@playwright/test');
 
 let browser, base;
 const failures = [];

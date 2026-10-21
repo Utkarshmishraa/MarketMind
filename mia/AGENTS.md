@@ -23,8 +23,8 @@ These rules apply to Codex, Claude Code, Copilot and any other agent working in 
 
 ## Ownership and verification
 
-- Project Insight stays independent and is consumed through its existing APIs. Preserve Athena AI/research behaviour.
-- Orchestrator alone approves F&O setups; Tracker monitors approved trades; Notifier delivers events without trading decisions.
+- Project Insight stays independent and is consumed through its existing APIs. Preserve Server AI/research behaviour.
+- Orchestrator alone approves F&O setups; Tracker monitors approved trades.
 - No automatic broker order execution. Demo, replay and manual charts cannot silently approve live trades.
 - Keep live alerts blocked when required evidence, risk checks or strategy validation is missing.
 - Update the implementation ledger with verified work and pending requirements. Run affected tests and report failures honestly.
@@ -46,7 +46,7 @@ Claude Code agents may also invoke these as `/skill peer-code-review` etc. via `
 
 - Before each batch, read `docs/PROJECT_TRACKER.md`, `docs/COLLABORATION.md`, `docs/MIA_IMPLEMENTATION_PLAN.md` and the current code. `PROJECT_TRACKER.md` is the canonical requirements, ownership, task-state and review sheet; other ledgers hold supporting detail, not competing task assignments.
 - Record new user requirements, changed decisions and outstanding questions in the shared tracker during the same session. Link requirements to tasks, acceptance criteria and evidence. Preserve earlier requirements as superseded rather than erasing their history.
-- Claude leads architecture, Orchestrator/risk/contracts, AI/RAG/chat, replay/backtesting and Insight API integration. Codex leads Athena UI, batch jobs, heatmap/dashboard market data, news, portfolio, settings and launcher operations. Each reviews the other's changes. Insight itself remains untouched.
+- Claude leads architecture, Orchestrator/risk/contracts, AI/RAG/chat, replay/backtesting and Insight API integration. Codex leads the web UI, batch jobs, heatmap/dashboard market data, news, portfolio, settings and launcher operations. Each reviews the other's changes. Insight itself remains untouched.
 - Claim a task and its exact files before edits. Same-checkout subagents must have non-overlapping file ownership; prefer read-only context gathering and independent review. Check for concurrent edits before applying patches. Never attribute a subagent's review to the other product/agent.
 - For an out-of-lane request, record it for the owning agent and supply a concrete handoff prompt. If the user explicitly asks this agent to take over, including when the other session has expired, record the reassignment and check for active overlapping edits before proceeding. Shared coordination documents may be updated by either agent.
 - Completed implementation is `IN REVIEW` until a named independent reviewer checks the change and evidence. Tests passing alone do not establish financial accuracy or permission for live alerts. Log inconsistencies with severity, resolution and verification; do not silently tune trading rules to resolve them.

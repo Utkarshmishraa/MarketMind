@@ -24,9 +24,9 @@ Run only the targeted tests for what you changed (e.g. `npx vitest run tests/<yo
 plus your new test that fails on the old code, then push to develop. Claude batches one release gate for everyone. Sunday: full
 checks for all. Safety rules and commit-by-path stay.
 
-## LANES (user 9 Oct ~22:00): Codex owns ALL Next.js UI (mia/athena/app/client: every page, shell, components) + AIAD web (aiad/apps/web)
+## LANES (user 9 Oct ~22:00): Codex owns ALL Next.js UI (mia/web: every page, shell, components) + AIAD web (aiad/apps/web)
 + the UI test suites and visual baselines; every batch passes precheck.sh and Claude reviews it before release. Claude owns the services
-(Orchestrator, Athena API, Tracker, signal engine, insight_data, security, data correctness), the release gate/deploys, and the
+(Orchestrator, Server API, Tracker, signal engine, insight_data, security, data correctness), the release gate/deploys, and the
 desk v2 (:8001) until the rebuild (T-611/T-612) and the desk login (T-367) are done; then desk UI tickets move to Codex.
 
 ## MANDATORY (user 9 Oct): every UI change ships a Playwright e2e on mocked data (fails on the old code); layout changes add/update a
@@ -67,14 +67,14 @@ by path, board row IN REVIEW + SHA + board_summary, develop only. NOT yours: des
 2. **T-459 leftover** — the desk sound note says why a chime did not play (flood mode / rate cap / merged):
    `mia/orchestrator/dashboard/alerts-fx.js` + `desk-v2.js`, test `mia/tests/test_hidden_counts.js`.
 3. **T-450 leftover** — `news_history` pruning switch (`NEWS_HISTORY_DAYS`, default 0 = keep) in
-   `mia/athena/app/ai/src/services/market_feed.py`, and the 5 MB `market_events` download cap in `mia/market_events/sources.py`.
-4. **T-463 follow-up** — `mia/athena/app/ai/src/services/zerodha_service.py` coerces a missing `dayChangePct` to 0
+   `mia/server/src/services/market_feed.py`, and the 5 MB `market_events` download cap in `mia/market_events/sources.py`.
+4. **T-463 follow-up** — `mia/server/src/services/zerodha_service.py` coerces a missing `dayChangePct` to 0
    (`float(x or 0)`, lines ~105/151/166/197/239): keep it None and render "—" (only after T-370 is committed; that file
    has held edits today).
 5. **T-416 / T-468** — tokens v1.1 colours for Dashboard v2, Market insight v2 and the remaining v2 modules (colours
    only; fonts were raised in T-509, do not change sizes).
 6. **T-522** — home page hydration warning (React #418/#425 on /): render the clock/time text after mount; test with a headless load (see the board row).
-7. **T-462** — news labels (keyword rule, publisher + "via feed", feed counts) in `mia/athena/app/client/app/news/page.jsx`.
+7. **T-462** — news labels (keyword rule, publisher + "via feed", feed counts) in `mia/web/app/news/page.jsx`.
 
 ## After 15:45 only (read-only evidence)
 - **T-429 / T-430 / T-485** — the daily read-only evidence checks listed in their rows.

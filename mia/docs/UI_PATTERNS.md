@@ -1,6 +1,6 @@
-# Athena UI patterns
+# The server UI patterns
 
-Written by Claude for T-077 (R-056), 3 Oct 2026. It describes the code that shipped with T-075 and T-076. Codex owns the Athena UI lane, and new pages should follow these patterns. Change this guide when a pattern changes.
+Written by Claude for T-077 (R-056), 3 Oct 2026. It describes the code that shipped with T-075 and T-076. Codex owns the server UI lane, and new pages should follow these patterns. Change this guide when a pattern changes.
 
 ## 1. Page header: one line, content first
 
@@ -8,7 +8,7 @@ Use `components/ui/PageHeader.jsx` on every page. `PageFrame` already uses it.
 
 ```jsx
 <PageHeader
-  title="Market news"                                  // short noun, no "ATHENA / ..." eyebrow
+  title="Market news"                                  // short noun, no "SERVER / ..." eyebrow
   meta="India & global · context, not trade calls"     // ≤ 1 line: freshness or a material caveat
   status={<StatusPill tone="warn">Quotes offline</StatusPill>}   // only real, current state
   actions={<IconButton icon="refresh" label="Refresh news" busy={refreshing} onClick={reload} />}
@@ -60,8 +60,8 @@ The dashboard pattern is in `components/dashboard/KpiRow.jsx` and `HoverCard.jsx
 | Part | File | Source |
 |---|---|---|
 | Index strip: levels, intraday range bar, VIX, breadth | `dashboard/IndexStrip.jsx` | Orchestrator `/api/providers/fyers/market/indices` (Insight NSE feed, works without Kite) |
-| KPI cards: universe breadth, sector leaders, research, trades, news, system | `dashboard/KpiRow.jsx` | Kite quotes via Athena, Orchestrator ideas/health, Athena news |
-| Heatmap: every company, grouped by sector or ranked, no pagination | `dashboard/Heatmap.jsx` | Athena membership + Kite quotes |
+| KPI cards: universe breadth, sector leaders, research, trades, news, system | `dashboard/KpiRow.jsx` | Kite quotes via Server, Orchestrator ideas/health, Server news |
+| Heatmap: every company, grouped by sector or ranked, no pagination | `dashboard/Heatmap.jsx` | Server membership + Kite quotes |
 | Top 10 rising / falling with proportional bars | `dashboard/Movers.jsx` | same |
 | Research rail: Stocks / F&O | `dashboard/ResearchRail.jsx` | Orchestrator `/ideas/top?n=10` |
 | Polling hooks | `dashboard/useDashboardData.js` | all of the above, paused while the tab is hidden |
@@ -70,5 +70,5 @@ The dashboard pattern is in `components/dashboard/KpiRow.jsx` and `HoverCard.jsx
 
 - Fixture specs: `tests/e2e/dashboard-redesign.spec.ts`, `dashboard-index-selection.spec.ts`, `market-desk-readability.spec.ts`. Fixtures are SIMULATED and stay in tests.
 - Run them against a running server: `UI_QA_BASE_URL=http://127.0.0.1:3000 npx playwright test -c playwright.verification.config.ts`.
-- A dev server on any port other than 3000 cannot reach live backends, because Athena and Orchestrator CORS only allow `:3000`. Only fixture specs are meaningful there.
+- A dev server on any port other than 3000 cannot reach live backends, because Server and Orchestrator CORS only allow `:3000`. Only fixture specs are meaningful there.
 - Look at the screenshots, not just the pass count. Truncated symbols, collapsed panels and duplicated header facts all passed DOM assertions during T-075.

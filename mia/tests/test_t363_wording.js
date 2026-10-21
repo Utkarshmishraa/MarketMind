@@ -26,8 +26,3 @@ test('outbound messages keep the evidence status and "Education, not advice"', (
   const text = fs.readFileSync(path.join(root, 'ideas', 'messages.py'), 'utf8');
   assert.match(text, /UNPROVEN/); assert.match(text, /Education, not advice/); assert.match(text, /ENTRY LEVEL REACHED/);
 });
-test('the approval card shows a real risk verdict and never a green PASS with unavailable checks', () => {
-  const text = fs.readFileSync(path.join(dashDir, 'ideas-view.js'), 'utf8');
-  assert.match(text, /function gateVerdict/); assert.match(text, /UNAVAILABLE/); assert.match(text, /INCOMPLETE/);
-  assert.match(text, /LOSES MONEY in MIA's own backtest/);
-});

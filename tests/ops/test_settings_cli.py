@@ -20,7 +20,7 @@ FAKE = "kite-TOP-SECRET-token-0123456789abcdef"
 def isolated(monkeypatch, tmp_path):
     monkeypatch.setenv("ORCHESTRATOR_DB_PATH", str(tmp_path / "data" / "orchestrator.sqlite3"))
     monkeypatch.setenv("ZERODHA_ACCESS_TOKEN", FAKE)
-    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", FAKE)
+    monkeypatch.setenv("ZERODHA_API_KEY", FAKE)
     monkeypatch.setenv("MIA_SIGNAL_ENGINE_OVERRIDE", str(tmp_path / "no-override.yaml"))
 
 
@@ -37,21 +37,21 @@ def test_json_group_filter_and_secret_flags(capsys):
     data = json.loads(capsys.readouterr().out)
     assert data["read_only"] is True and {r["group"] for r in data["settings"]} == {"safety"}
     assert FAKE not in json.dumps(data)
-    assert len(data["glance"]) == 7   # T-882 / T-874: 1R, daily budget, trades per day, opening window removed
+    assert len(data["glance"]) == 6   # T-882 / T-874: 1R, daily budget, trades per day, opening window removed; T-1183: forwarding
 
 
 def test_changed_without_a_baseline_falls_back_to_the_documented_default(capsys, monkeypatch):
-    monkeypatch.setenv("NOTIFICATION_FORWARDING_ENABLED", "true")   # a deviation the user must see
+    monkeypatch.setenv("MIA_SIGNAL_ENGINE_OVERRIDE", "/srv/elsewhere/override.yaml")   # a deviation the user must see
     assert cli.main(["--changed", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert "No snapshot baseline" in data["baseline"]["note"]
-    assert "alerts.forwarding" in [r["id"] for r in data["settings"]]
+    assert "engine.mode_override_file" in [r["id"] for r in data["settings"]]
     assert all(r["differs_from_default"] for r in data["settings"])
 
 
 def test_glance_block_has_the_user_limits():
     text = cli.glance_text()
-    for label in ("Capital base", "Last entry time", "Signal engine mode", "Forward to Telegram", "Risk gate", "Backtest gate"):
+    for label in ("Capital base", "Last entry time", "Signal engine mode", "Risk gate", "Backtest gate"):
         assert label in text
     for gone in ("1R (risk per trade)", "Daily loss budget", "Trades per day", "No-trade opening window"):   # T-882 / T-874
         assert gone not in text

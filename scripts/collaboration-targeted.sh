@@ -3,7 +3,7 @@
 set -euo pipefail
 app="$1"; shift
 source "$(dirname "$0")/nm-cache.sh"
-nm="$(nm_for "$app" /opt/marketmind/mia/athena/app/client/node_modules)"
+nm="$(nm_for "$app" /opt/marketmind/mia/web/node_modules)"
 test -n "$nm" && test -x "$nm/.bin/vitest"
 # Dependency links individually leave Vitest's .vite cache inside this archive.
 mkdir -p "$app/node_modules"

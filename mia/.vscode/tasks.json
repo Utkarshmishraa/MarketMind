@@ -7,7 +7,7 @@
   "tasks": [
     {
       "label": "MIA: Watch each server separately",
-      "dependsOn": ["Status", "Athena :8000", "Orchestrator :8001", "Tracker :8002", "Client :3000"],
+      "dependsOn": ["Status", "Server :8000", "Orchestrator :8001", "Tracker :8002", "Client :3000"],
       "dependsOrder": "parallel",
       "problemMatcher": []
     },
@@ -20,9 +20,9 @@
       "problemMatcher": []
     },
     {
-      "label": "Athena :8000",
+      "label": "Server :8000",
       "type": "shell",
-      "command": "bash scripts/dev/watch-service.sh athena 8000",
+      "command": "bash scripts/dev/watch-service.sh server 8000",
       "windows": {"command": "echo 'MIA runs only inside WSL.'"},
       "presentation": {"group": "mia-servers", "panel": "dedicated", "reveal": "always", "echo": false, "showReuseMessage": false, "clear": true},
       "problemMatcher": []
@@ -62,7 +62,7 @@
     {
       "label": "MIA: Restart all servers",
       "type": "shell",
-      "command": "sudo systemctl restart mia-athena mia-orchestrator mia-tracker mia-client && echo restarted",
+      "command": "sudo systemctl restart mia-server mia-orchestrator mia-tracker mia-client && echo restarted",
       "windows": {"command": "echo 'MIA runs only inside WSL.'"},
       "presentation": {"reveal": "always", "panel": "shared"},
       "problemMatcher": []

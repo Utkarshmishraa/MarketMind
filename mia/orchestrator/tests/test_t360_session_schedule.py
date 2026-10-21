@@ -216,7 +216,7 @@ _ALLOWED = {
     "replay_lab/replay_ideas.py",                # Kite fetch upper bound (listed)
     "replay_lab/staged_replay.py",               # Kite fetch upper bound (listed)
     "insight_data/options.py",                   # documented fallback when no era covers an expiry
-    "athena/app/ai/src/services/live_prices_service.py",   # a price 1530.0 in a demo payload, not a time
+    "server/src/services/live_prices_service.py",   # a price 1530.0 in a demo payload, not a time
 }
 
 
@@ -224,7 +224,7 @@ def test_no_new_hard_coded_session_close_in_python():
     offenders = []
     for path in MIA.rglob("*.py"):
         rel = path.relative_to(MIA).as_posix()
-        if "/tests/" in f"/{rel}" or rel.startswith(("athena/app/client",)) \
+        if "/tests/" in f"/{rel}" or rel.startswith(("web",)) \
                 or ".venv" in rel or rel in _ALLOWED or rel == "market_schedule.py":
             continue
         try:
@@ -238,11 +238,9 @@ def test_no_new_hard_coded_session_close_in_python():
 
 
 # T-906 (SSOT-07/08): the ops scripts (watchdog, session report, crash report) read the session from the schedule too.
-# Prose in comments is fine; a quoted / tuple / HHMM / 375-minute literal is not. launch_tasks.py keeps its recorder and
-# ban-list launch windows (listed for the lead, not part of SSOT-07).
+# Prose in comments is fine; a quoted / tuple / HHMM / 375-minute literal is not.
 _OPS_LITERAL = re.compile(r"[\"']15:30[\"']|15:30:00|\b1530\b|\(15, ?30\)|SESSION_MINUTES = 375|>= ?375\b|15\*60\+30|"
                           r"AddHours\(15\)\.AddMinutes\(30\)")
-_OPS_ALLOWED = {"scripts/launch_tasks.py"}
 
 
 def test_no_hard_coded_session_close_in_ops_scripts():
@@ -252,15 +250,13 @@ def test_no_hard_coded_session_close_in_ops_scripts():
                     "deploy/docker/*.ps1"):
         for path in sorted(root.glob(pattern)):
             rel = path.relative_to(root).as_posix()
-            if rel in _OPS_ALLOWED:
-                continue
             for n, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
                 if _OPS_LITERAL.search(line):
                     offenders.append(f"{rel}:{n}: {line.strip()[:100]}")
     assert offenders == [], "hard-coded session close in ops scripts (use mm_policy.fo_window):\n" + "\n".join(offenders)
 
 
-def test_athena_and_scripts_load_the_same_reader_file():
+def test_server_and_scripts_load_the_same_reader_file():
     import importlib.util
     import sys
     spec = importlib.util.spec_from_file_location("mm_policy_t360", MIA.parent / "scripts" / "mm_policy.py")
@@ -270,5 +266,5 @@ def test_athena_and_scripts_load_the_same_reader_file():
     assert Path(policy.market_schedule().__file__).resolve() == Path(ms.__file__).resolve()
     assert policy.fo_close(CAS) == time(15, 40) and policy.fo_close(PRE) == time(15, 30)
     assert policy.fo_window(CAS) == (time(9, 15), time(15, 40)) and policy.fo_window(PRE) == (time(9, 15), time(15, 30))
-    athena = (MIA / "athena/app/ai/src/services/market_state_service.py").read_text(encoding="utf-8")
-    assert '"market_schedule.py"' in athena and "spec_from_file_location" in athena
+    server = (MIA / "server/src/services/market_state_service.py").read_text(encoding="utf-8")
+    assert '"market_schedule.py"' in server and "spec_from_file_location" in server

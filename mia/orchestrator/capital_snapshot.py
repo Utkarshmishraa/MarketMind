@@ -1,6 +1,6 @@
 """T-400.2 capital base: Kite start-of-day cash, frozen for the IST day. Decision support only, nothing enforced.
 
-The base is read once a day from Athena's read-only margins route (`GET /broker/kite/margins`, T-400.1: only
+The base is read once a day from the server's read-only margins route (`GET /broker/kite/margins`, T-400.1: only
 `opening_balance`, `live_balance`, `collateral`, `fetched_at`, `source`). The FIRST successful read at or after the
 pre-open (config/session_schedule.yaml, FO preopen start) is stored for that IST date and every later read the same
 day keeps it, so a morning win never raises the afternoon's 1R and a loss is not counted twice (it is already in the

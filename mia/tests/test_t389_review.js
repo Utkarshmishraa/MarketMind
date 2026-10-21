@@ -188,7 +188,7 @@ test('Review view: every old-layout part has a place; sections exist; registered
   assert.ok(html.indexOf('/desk-v2.js') < html.indexOf('/desk-review.js') && html.indexOf('/desk-review.js') < html.indexOf('/desk-tour.js'));
   const api = fs.readFileSync(path.join(dash, '../api.py'), 'utf8').split('async def operational_script', 2)[1].split('raise HTTPException', 1)[0];
   assert.ok(api.includes("'desk-review'") && api.includes("'desk-tour'"));
-  const routes = fs.readFileSync(path.join(dash, '../../athena/app/client/lib/orchestrator-routes.cjs'), 'utf8');
+  const routes = fs.readFileSync(path.join(dash, '../../web/lib/orchestrator-routes.cjs'), 'utf8');
   assert.ok(routes.includes("'desk-review.js'") && routes.includes("'desk-tour.js'"));
   const rv = fs.readFileSync(path.join(dash, 'desk-review.js'), 'utf8');
   assert.doesNotMatch(rv, /innerHTML|place_order|modify_order|cancel_order/);

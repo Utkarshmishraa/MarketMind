@@ -9,7 +9,7 @@
 
 ### 1. Kite access token (REQUIRED)
 - [ ] Log in to Kite web and refresh the access token
-- [ ] Use MIA Settings → Connect Zerodha to persist the session in the installed WSL Athena service. Do not copy tokens into checkout files or launch the Windows stack.
+- [ ] Use MIA Settings → Connect Zerodha to persist the session in the installed WSL Server service. Do not copy tokens into checkout files or launch the Windows stack.
 - [ ] Reconnect after 06:00 IST on the session day; Kite tokens expire at 06:00 the next day ([Kite documentation](https://www.kite.trade/docs/connect/v3/user/)).
 - [ ] No restart is required after reconnect with the 4 Oct credential refresh fix. Verify actual quotes and candles, rather than credential presence alone.
 - [ ] Run `wsl -- marketmind health`; in Orchestrator Markets confirm NIFTY 5m/15m/1h/daily charts. At market open quotes must have genuine fresh exchange timestamps.
@@ -25,7 +25,7 @@
 
 ### 3. Stack health (REQUIRED)
 - [ ] Run `scripts/mia-logs.ps1 -Level error` — no new errors since last restart
-- [ ] `curl http://127.0.0.1:8001/health` → `"orchestrator": "healthy", "athena": "healthy"`
+- [ ] `curl http://127.0.0.1:8001/health` → `"orchestrator": "healthy", "server": "healthy"`
 - [ ] Orchestrator worker running: logs show "Ideas worker started" or "scan pass complete"
 
 ### 4. Alert forwarding (REQUIRED — must be OFF)
@@ -93,8 +93,8 @@
 
 ## Reminder: what this session cannot do
 - **No order execution** — all activity is research and monitoring only
-- **No Telegram forwarding** — alerts stay in the Orchestrator inbox only
-- **No live trade decisions from the AI** — Athena and Orchestrator advise; you decide
+- **Nothing leaves the app** — alerts stay in the Orchestrator inbox only
+- **No live trade decisions from the AI** — Server and Orchestrator advise; you decide
 
 ---
 

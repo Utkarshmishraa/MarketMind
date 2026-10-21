@@ -16,7 +16,6 @@ from orchestrator.pipeline import run_analysis
 from orchestrator.risk import RiskEngine
 from orchestrator.storage import Repository
 from orchestrator.tests.test_runtime import make_settings
-from telegram_bot.api import create_app as telegram_app
 from trade_tracker.api import create_app as tracker_app
 from trade_tracker.storage import TradeRepository
 
@@ -127,16 +126,6 @@ def test_paper_trade_log_requires_the_contract_lot(tmp_path):
         assert client.post("/api/tracker/trades", json={"direction": "CE", "state": "OPEN"}).status_code == 422
         assert client.post("/api/tracker/trades", json={"direction": "CE", "lot_size": 0}).status_code == 422
         assert client.post("/api/tracker/trades", json={"direction": "CE", "lot_size": True}).status_code == 422
-
-
-def test_shadow_telegram_never_sends(monkeypatch):
-    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "test")
-    monkeypatch.setenv("TELEGRAM_CHAT_ID", "test")
-    with patch("telegram_bot.api.send_telegram_message", AsyncMock()) as send:
-        with TestClient(telegram_app()) as client:
-            result = client.post("/api/telegram/alert", json={"decision": "ALERT_CE", "mode": "SHADOW"})
-        assert result.json()["status"] == "skipped"
-        send.assert_not_awaited()
 
 
 @pytest.mark.parametrize("token", ["WATCH_CE", "ARMED_PE", "ALERT_CE"])

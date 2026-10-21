@@ -28,7 +28,7 @@ FAKE_DOCKER = r"""#!/usr/bin/env bash
 [ "$1" = version ] && exit "${FAKE_DOCKER_DOWN:-0}"
 if [ "$1" = compose ]; then
   case " $* " in
-    *" config --images "*) for i in python-api client signal-engine aiad; do echo "marketmind/$i:$MARKETMIND_IMAGE_TAG"; done; exit 0 ;;
+    *" config --images "*) for i in server web live-signals ai; do echo "marketmind/$i:$MARKETMIND_IMAGE_TAG"; done; exit 0 ;;
     *" build "*)
       # like the real CLI: a credsStore whose helper is not on PATH fails the base-image pull
       store="$(sed -n 's/.*"credsStore": *"\([^"]*\)".*/\1/p' "${DOCKER_CONFIG:-$HOME/.docker}/config.json" 2>/dev/null)"
@@ -131,7 +131,7 @@ def test_images_build_from_the_deploy_context_under_a_throwaway_tag_and_touch_no
     assert not (ctx / "aiad" / "apps" / "other").exists() and not (ctx / "docs" / "notes.md").exists()
     # afterwards only this run's throwaway tags are removed; never a deploy tag, a container, a volume or the cache
     removed = sorted(ln.split()[-1] for ln in calls.splitlines() if ln.startswith("ARGV image rm"))
-    assert removed == sorted(f"marketmind/{i}:gate-{sha[:12]}" for i in ("python-api", "client", "signal-engine", "aiad"))
+    assert removed == sorted(f"marketmind/{i}:gate-{sha[:12]}" for i in ("server", "web", "live-signals", "ai"))
     for verb in (" up", " down", " run ", " start", " stop", " restart", " rm -f", "--force", "prune", " push", ":dev"):
         assert verb not in calls, verb
 
@@ -191,13 +191,14 @@ def test_an_unreachable_credential_helper_builds_with_a_gate_config_and_never_re
 def test_the_ai_web_page_is_a_loopback_only_client_of_the_aiad_service():
     # T-1015 (18 Oct): http://127.0.0.1:3100 refused after the move to Docker; the stack had no AI web service
     compose = (ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
-    block = compose.split("\n  aiad-web:\n", 1)[1].split("\nnetworks:\n", 1)[0]
+    block = compose.split("\n  ai-web:\n", 1)[1].split("\nnetworks:\n", 1)[0]
     assert '- "127.0.0.1:3100:3100"' in block                       # loopback only
-    assert "AIAD_API_URL: http://aiad:8766" in block
+    assert "AIAD_API_URL: http://ai:8766" in block
     assert "target: /run/aiad-session" in block and "read_only: true" in block
     assert "kite-egress" not in block and "ollama-egress" not in block
     # owner 18 Oct: the AI service accepts its internal name on the session routes only in Docker (token still required)
-    aiad = compose.split("\n  aiad:\n", 1)[1].split("\n  aiad-web:\n", 1)[0]
-    assert "AIAD_SESSION_SERVICE_HOST: aiad" in aiad
+    # 21-22 Oct: the services took role names (aiad -> ai, aiad-web -> ai-web)
+    aiad = compose.split("\n  ai:\n", 1)[1].split("\n  ai-web:\n", 1)[0]
+    assert "AIAD_SESSION_SERVICE_HOST: ai\n" in aiad
     for script in ("run-docker.sh", "Run-Docker.ps1"):
         assert "aiad/apps/web" in (ROOT / "deploy" / "docker" / script).read_text(encoding="utf-8"), script

@@ -27,11 +27,11 @@ def test_saved_pair_wins_over_stale_environment_and_disconnect(tmp_path, monkeyp
     settings = make_settings(tmp_path / "test.db")
     monkeypatch.setenv("ZERODHA_API_KEY", "old-key")
     monkeypatch.setenv("ZERODHA_ACCESS_TOKEN", "old-token")
-    save_session(settings.athena_kite_env_file)
+    save_session(settings.server_kite_env_file)
     assert current_kite_credentials(settings) == ("new-key", "new-token")
-    save_session(settings.athena_kite_env_file, "rotated-token")
+    save_session(settings.server_kite_env_file, "rotated-token")
     assert current_kite_credentials(settings) == ("new-key", "rotated-token")
-    settings.athena_kite_env_file.write_text("UNRELATED_SETTING=true\n")
+    settings.server_kite_env_file.write_text("UNRELATED_SETTING=true\n")
     assert current_kite_credentials(settings) == (None, None)
 
 
@@ -55,7 +55,7 @@ def test_env_only_and_legacy_session_support(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_provider_requests_refresh_without_restart(tmp_path):
     settings = make_settings(tmp_path / "test.db")
-    save_session(settings.athena_kite_env_file)
+    save_session(settings.server_kite_env_file)
     seen = []
 
     def handler(request):
@@ -69,9 +69,9 @@ async def test_provider_requests_refresh_without_restart(tmp_path):
         repository.initialize()
         manager = ProviderManager(settings, repository, client)
         await manager.fetch_zerodha_quotes(["NSE:INFY"])
-        save_session(settings.athena_kite_env_file, "rotated-token")
+        save_session(settings.server_kite_env_file, "rotated-token")
         await manager.fetch_zerodha_quotes(["NSE:INFY"])
-        settings.athena_kite_env_file.write_text("")
+        settings.server_kite_env_file.write_text("")
         assert manager.zerodha_credentials() == (None, None)
     assert seen == [("/api/market/quotes", None), ("/api/market/quotes", None)]
 
@@ -79,34 +79,34 @@ async def test_provider_requests_refresh_without_restart(tmp_path):
 @pytest.mark.asyncio
 async def test_pipeline_uses_current_saved_session(tmp_path):
     settings = make_settings(tmp_path / "test.db")
-    save_session(settings.athena_kite_env_file)
+    save_session(settings.server_kite_env_file)
     with patch("orchestrator.pipeline.fetch_zerodha_candles", AsyncMock(return_value=[])) as fetch:
         await run_analysis(http_client=None, settings=settings, repo=Repository(settings.database_path),
                            candle_manager=CandleManager(), forecast_engine=ForecastEngine(),
                            risk_engine=RiskEngine(), level_tracker=LevelTracker(), provider_agreement=False)
-    assert fetch.call_args.kwargs["api_key"] == "new-key"
-    assert fetch.call_args.kwargs["access_token"] == "new-token"
+    assert fetch.await_count >= 1          # the saved session passes the credential gate; insight_data holds Kite
+    assert "access_token" not in fetch.call_args.kwargs
 
 
 @pytest.mark.asyncio
 async def test_replay_uses_current_saved_session(tmp_path):
     settings = make_settings(tmp_path / "test.db")
-    save_session(settings.athena_kite_env_file)
+    save_session(settings.server_kite_env_file)
     start = datetime(2020, 1, 2, 3, 45, tzinfo=timezone.utc)
     candle = Candle(start, start + timedelta(minutes=5), 100, 101, 99, 100, 0, True, "5m")
     with patch("orchestrator.candles.fetch_zerodha_candles", AsyncMock(return_value=[candle])) as fetch:
         result = await fetch_replay_session(None, settings, date(2020, 1, 2))
     assert len(result.candles) == 1
-    assert fetch.call_args.kwargs["access_token"] == "new-token"
+    assert "access_token" not in fetch.call_args.kwargs
 
 
 def test_chart_gateway_observes_reconnect_on_running_app(tmp_path, monkeypatch):
     monkeypatch.setenv("IDEAS_WORKER_ENABLED", "false")
     settings = make_settings(tmp_path / "test.db")
-    save_session(settings.athena_kite_env_file)
+    save_session(settings.server_kite_env_file)
     with patch("orchestrator.api.fetch_zerodha_candles", AsyncMock(return_value=[])) as fetch:
         with TestClient(create_app(settings)) as client:
             assert client.get("/api/orchestrator/chart-data?symbol=NIFTY").status_code == 200
-            save_session(settings.athena_kite_env_file, "rotated-token")
+            save_session(settings.server_kite_env_file, "rotated-token")
             assert client.get("/api/orchestrator/chart-data?symbol=NIFTY").status_code == 200
-    assert [call.kwargs["access_token"] for call in fetch.call_args_list] == ["new-token", "rotated-token"]
+    assert fetch.await_count == 2 and all("access_token" not in call.kwargs for call in fetch.call_args_list)

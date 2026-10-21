@@ -194,8 +194,8 @@ class SourceRouter:
                                                          "to": provider}])[-HISTORY_LIMIT:]
                 state["updated_at"] = now
                 await asyncio.to_thread(self.store.save, state)
-                log.info("insight data source changed", extra={"athena_event": "insight_source_changed",
-                         "athena_fields": {"data_type": data_type, "from": previous, "to": provider}})
+                log.info("insight data source changed", extra={"log_event": "insight_source_changed",
+                         "log_fields": {"data_type": data_type, "from": previous, "to": provider}})
         health = await target.health()
         return {"data_type": data_type, "previous": previous, "selected": provider, "changed": previous != provider,
                 "provider_health": health, "selection": state["selection"],

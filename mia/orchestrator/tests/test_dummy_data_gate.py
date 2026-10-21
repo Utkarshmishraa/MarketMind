@@ -71,4 +71,4 @@ def test_replay_routes_serve_labelled_test_data_outside_market_hours(tmp_path, m
         assert c.get("/api/orchestrator/test-mode").json()["available"] is True
         body = c.get("/api/orchestrator/inbox?mode=replay&view=queue&limit=5").json()
         assert body["test"] is True and body["mode"] == "REPLAY" and body["label"] == "TEST / HISTORICAL REPLAY"
-        assert body["forwarding_enabled"] is False
+        assert "forwarding_enabled" not in body   # T-1183

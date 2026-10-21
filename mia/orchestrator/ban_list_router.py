@@ -85,8 +85,8 @@ def build_router(store: ban_mod.BanListStore, *, events_config: Callable[[], dic
                                              "(one request at a time keeps NSE from blocking this machine).")
             attempt = await asyncio.to_thread(ban_mod.fetch_now, store, config, trigger="RETRY", http=http, now=now)
             _log.log(logging.INFO if attempt["status"] == "OK" else logging.WARNING, "ban_list_retry_fetch",
-                     extra={"athena_event": "ban_list_retry_fetch",
-                            "athena_fields": {"status": attempt["status"], "error": attempt.get("error"),
+                     extra={"log_event": "ban_list_retry_fetch",
+                            "log_fields": {"status": attempt["status"], "error": attempt.get("error"),
                                               "file_trade_date": attempt.get("file_trade_date"), "count": attempt.get("count")}})
             return {"attempt": attempt, "state": await asyncio.to_thread(state)}
 

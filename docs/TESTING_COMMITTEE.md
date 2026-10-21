@@ -6,7 +6,7 @@ running WSL install (`http://127.0.0.1:3000`, `:3100`) and the checkouts in this
 ## Ground rules (every agent)
 
 - **No broker writes, ever**: no `place_order`/`modify_order`/`cancel_order`, no Kite login changes, no
-  approval of live trades, Telegram forwarding stays off, trading mode stays SHADOW.
+  approval of live trades, trading mode stays SHADOW.
 - Read-only on code and data unless the charter says otherwise; only agent 1 injects faults.
 - Never print or copy secrets. Never delete data. Fixture data must be labelled SIMULATED.
 - Evidence: write `evidence/testing/<YYYY-MM-DD>/<NN>-<area>.md`, where `<YYYY-MM-DD>` is the date of this run
@@ -24,7 +24,7 @@ running WSL install (`http://127.0.0.1:3000`, `:3100`) and the checkouts in this
 | 3 | **Decision pipeline & risk gates** | Orchestrator engine | SHADOW mode; release gates block ALERT; provider-agreement/conflict → NO_TRADE; ban list blocks banned symbols; bought CE/PE only; zero order paths (grep) |
 | 4 | **Ideas, staged alerts & approval inbox** | `orchestrator/ideas`, inbox | intraday + staged passes produce WATCH/TRIGGER/exit lifecycle; F&O vs Stocks separation; approve/reject recorded only; forwarding OFF; replay/test mode labelled and never forwarded |
 | 5 | **Trade Tracker** | `trade_tracker` | option + equity lifecycle transitions (target/stop/time), stale-quote guard, outbox delivery, restart persistence |
-| 6 | **Dashboard UI** | `athena/app/client` dashboard | Playwright fixture specs (desktop + mobile) 12/12; live: heatmap all members no pagination, top-10 movers, header stats + hover, trades dialog, stale markers; screenshots |
+| 6 | **Dashboard UI** | `web` dashboard | Playwright fixture specs (desktop + mobile) 12/12; live: heatmap all members no pagination, top-10 movers, header stats + hover, trades dialog, stale markers; screenshots |
 | 7 | **Other MIA pages & Orchestrator UI** | news, chart, replay, research lab, portfolio, settings, batches, development, Orchestrator dashboard | every route renders on 127.0.0.1 with no page errors; compact headers/icons; Orchestrator top bar, monitor lanes, replay chart; AI/Data tabs gone, AIAD link works |
 | 8 | **AIAD** | `aiad` | `pytest`, `python scripts/check_workflow.py --base origin/develop`; chat with local model; Market tab via MIA connector; reference ledger; AI incident-analysis path (`scripts/ai-diagnose.sh` on a sample report) |
 | 9 | **Replay, backtest & Liquide benchmark** | `replay_lab`, backtests, AIAD reference ledger | replay of 29 Sep–1 Oct sessions reproduces recorded events; compare with Liquide screenshots (timing lag, symbol overlap, target/stop outcomes); see `LIQUIDE_PLAN.md` |
@@ -59,6 +59,6 @@ cd /mnt/<drive>/.../MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m py
   orchestrator/tests/test_lifecycle_notification_flow.py orchestrator/tests/test_approval_inbox_flow.py \
   orchestrator/tests/test_notification_inbox.py orchestrator/tests/test_daily_risk_state.py \
   orchestrator/tests/test_personal_levels.py
-cd athena/app/ai && /opt/marketmind/mia/.venv/bin/python -m pytest tests -q          # 5 known failures: F-020, F-026, F-027
+cd server && /opt/marketmind/mia/.venv/bin/python -m pytest tests -q          # 5 known failures: F-020, F-026, F-027
 cd ../client && UI_QA_BASE_URL=http://127.0.0.1:3000 npx playwright test -c playwright.verification.config.ts
 ```

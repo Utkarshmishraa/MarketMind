@@ -5,12 +5,12 @@
     marketmind session import <file.tgz>                       (study machine, root)
     marketmind session list                                    (imported studies)
 
-Export takes a consistent online copy of every runtime SQLite database (Orchestrator, Tracker, Notifier and the
+Export takes a consistent online copy of every runtime SQLite database (Orchestrator, Tracker and the
 signal engine's state/engine.sqlite3 with its T-300 signal_outcomes; sqlite3 backup API, read-only source,
 busy_timeout 30 s, WAL-safe), the day's alert-history and ack/snooze rows as CSV (alerts/), plus that day's recorder
-log, Athena session notes/screenshots, Insight archive, batch scheduler state, watchdog incidents, verify reports and
+log, Server session notes/screenshots, Insight archive, batch scheduler state, watchdog incidents, verify reports and
 the journald log of the mia-*/aiad-*/marketmind-* units. Paths come from the same sources the services use:
-/etc/mia/mia.conf (APP_DIR), the whitelisted path keys of /etc/mia/orchestrator.env and /etc/mia/athena.env, the
+/etc/mia/mia.conf (APP_DIR), the whitelisted path keys of /etc/mia/orchestrator.env and /etc/mia/server.env, the
 Environment= lines of the installed mia-* units, mia/config/batches.yaml, else the code defaults. No other line of
 those env files is kept or printed.
 
@@ -42,8 +42,8 @@ from pathlib import Path
 IST = timezone(timedelta(hours=5, minutes=30))
 FORMAT = "marketmind-session/1"
 # Path keys the services read for their data locations. Only these lines are taken from the env files.
-PATH_KEYS = ("ORCHESTRATOR_DB_PATH", "TRACKER_DB_PATH", "NOTIFICATION_DB_PATH", "INSIGHT_DATA_CACHE",
-             "MIA_ARCHIVE_DIR", "BATCH_SCHEDULER_STATE", "ATHENA_DATA_DIR", "MIA_SIGNAL_DATA_DIR",
+PATH_KEYS = ("ORCHESTRATOR_DB_PATH", "TRACKER_DB_PATH", "INSIGHT_DATA_CACHE",
+             "MIA_ARCHIVE_DIR", "BATCH_SCHEDULER_STATE", "SERVER_DATA_DIR", "MIA_SIGNAL_DATA_DIR",
              "MIA_REPORTS_DIR", "MIA_BACKTEST_DATA_DIR")
 # The two keys replay_lab/paths.py reports_dir() resolves the nightly reports home from (T-919).
 REPORTS_KEYS = ("MIA_REPORTS_DIR", "MIA_BACKTEST_DATA_DIR")
@@ -119,7 +119,7 @@ def discover(day: str) -> dict:
     units = Path(os.getenv("SESSION_UNIT_DIR", "/etc/systemd/system"))
     for unit in sorted(units.glob("mia-*.service")):            # Environment= in units (non-secret by design)
         env.update(_assignments(unit, PATH_KEYS, prefix="Environment="))
-    for name in ("orchestrator.env", "athena.env"):             # EnvironmentFile= wins over Environment=
+    for name in ("orchestrator.env", "server.env"):             # EnvironmentFile= wins over Environment=
         env.update(_assignments(etc / name, PATH_KEYS))
 
     def rel(value: str | None, default: Path, base: Path = app) -> Path:
@@ -134,7 +134,7 @@ def discover(day: str) -> dict:
     if m:
         state = m.group(1)
     cache = rel(env.get("INSIGHT_DATA_CACHE"), app / "insight_data" / ".cache")
-    athena_data = rel(env.get("ATHENA_DATA_DIR"), app / "athena" / "app" / "ai" / "data", app / "athena" / "app" / "ai")
+    server_data = rel(env.get("SERVER_DATA_DIR"), app / "server" / "data", app / "server")
     # Signal engine data root: MIA_SIGNAL_DATA_DIR (unit Environment= / env file) else the code default
     # (signal_engine/config.py). Its state/engine.sqlite3 holds signals, transitions and the T-300 signal_outcomes.
     engine_root = rel(env.get("MIA_SIGNAL_DATA_DIR"), app / "replay_lab" / "data" / "market_minds")
@@ -152,7 +152,6 @@ def discover(day: str) -> dict:
         "databases": {
             "orchestrator.sqlite3": orch_db,
             "tracker.sqlite3": rel(env.get("TRACKER_DB_PATH"), app / "trade_tracker" / "data" / "tracker.sqlite3"),
-            "notifications.sqlite3": rel(env.get("NOTIFICATION_DB_PATH"), app / "telegram_bot" / "data" / "notifications.sqlite3"),
             "engine.sqlite3": engine_root / "state" / "engine.sqlite3",
             **{name: path for name, path in side.items() if path.is_file()},
         },
@@ -162,7 +161,7 @@ def discover(day: str) -> dict:
         },
         "dirs": {
             f"recorder/{day}": app / "replay_lab" / "data" / "live_sessions" / day,
-            f"athena_session/{day}": athena_data / "session" / day,
+            f"server_session/{day}": server_data / "session" / day,
             f"insight_archive/{day}": rel(env.get("MIA_ARCHIVE_DIR"), cache / "archive") / day,
         },
         "globs": {"incidents": (logs / "incidents", f"{stamp}-*.md"), "verify": (logs / "verify", f"{stamp}-*.md")},
@@ -530,7 +529,7 @@ Study it (as root inside WSL; every tool below reads the study copy, never the l
   S={s}
   # session review (decisions, ideas, AI, operator notes)
   cd /opt/mia && {run} replay_lab.tools.session_review --date {day} \\
-      --orchestrator-db $S/db/orchestrator.sqlite3 --session-dir $S/files/athena_session --out $S/review
+      --orchestrator-db $S/db/orchestrator.sqlite3 --session-dir $S/files/server_session --out $S/review
   # scoreboard vs reference alerts (bars/catalogue come from this machine's replay data)
   cd /opt/mia && {run} replay_lab.tools.scoreboard --mode live --sessions {day} \\
       --ideas-db $S/db/orchestrator.sqlite3 --out $S/scoreboard

@@ -1,0 +1,30 @@
+import {test, expect} from './support/test';
+import {VISUAL, linuxOnly} from './support/visual';
+import {BASE_URL} from './support/env';
+import audit from '../../../../tests/e2e/cls-check.cjs';
+
+// Legacy Session, Settings, and maintenance routes are redirects; audit their shared destination once.
+const PAGE_ROUTES = audit.routes().filter(route => !['/audit', '/ledger-maintenance', '/session', '/settings', '/batches'].includes(route));
+for (const route of PAGE_ROUTES) for (const viewport of audit.VIEWPORTS) {
+  test(`layout audit ${route} at ${viewport.width}x${viewport.height}`, async ({page}, info) => {
+    const result = await audit.audit(page, BASE_URL, route, viewport);
+    await info.attach('layout-metrics', {body: JSON.stringify(result, null, 2), contentType: 'application/json'});
+    console.log('[T-452] ' + JSON.stringify(result));
+    if (route !== '/orchestrator') {
+      expect(result.browserErrors, 'client page does not crash').toEqual([]);
+      expect(result.writes, 'audit navigation is read-only').toEqual([]);
+    }
+    expect(result.metrics.cls, JSON.stringify(result.metrics.largestShifts)).toBeLessThan(.1);
+    expect(result.metrics.total, 'original accumulated startup-shift budget').toBeLessThan(.1);
+    expect(result.metrics.documentWidth, 'no horizontal page overflow').toBeLessThanOrEqual(viewport.width + 1);
+    expect(result.metrics.small, 'visible text is at least 12px').toEqual([]);
+  });
+}
+
+
+test('visual: phone chart reserves status rows', VISUAL, async ({page}) => {
+  linuxOnly();
+  await audit.audit(page, BASE_URL, '/chart', {width: 390, height: 844});
+  await expect(page.getByTestId('live-chart-stream-status')).not.toContainText('CONNECTING');
+  await expect(page).toHaveScreenshot('chart-phone-status.png', {mask: [page.getByTestId('marketmind-version')]});
+});

@@ -129,7 +129,7 @@ class FakeKite:
                 out[ts] = (self.option_book[ts], None)
         return out
 
-    async def fetch(self, *, client=None, api_base=None, api_key=None, access_token=None, instrument_token: int,
+    async def fetch(self, *, client=None, instrument_token: int,
                     interval: str, from_dt: datetime, to_dt: datetime, strict: bool = False):
         self.requests.append((instrument_token, interval, from_dt, to_dt))
         self.stamps.append(self.stamp_clock())

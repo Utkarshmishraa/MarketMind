@@ -1,6 +1,6 @@
 # Windows Docker app
 
-The Windows Docker build (main) is available at `http://localhost:3300`. The WSL development build remains at `http://localhost:3000` until the WSL cutover is complete. Docker publishes only its client on loopback; Athena, Orchestrator, Tracker, and Insight data keep their service ports inside Docker's private network. Tailscale Serve is the only remote entry point and the tailnet identity and access policy control who can reach the app. Data ownership, migration inventory and the collector cutover plan are documented in [the Windows data and market streaming plan](architecture/windows-market-data.md).
+The Windows Docker build (main) is available at `http://localhost:3300`; the WSL/systemd runtime is retired and deleted. Docker publishes only the web app on loopback (and the AI page on 3100 while AI is on). Every service has one role name, used for the compose service, its image `marketmind/<role>:<tag>`, its container `marketmind-prod-<role>` and its address on Docker's private network (T-1201): `web`, `server` (:8000), `decisions` (:8001), `trades` (:8002), `market-data` (:8004), `live-signals` (:8005), `jobs`, `ai` (:8766) and `ai-web` (:3100). Tailscale Serve is the only remote entry point and the tailnet identity and access policy control who can reach the app. Data ownership, migration inventory and the collector cutover plan are documented in [the Windows data and market streaming plan](architecture/windows-market-data.md).
 
 Install and start Docker Desktop for Windows with its WSL 2 backend and Compose v2.17 or later. From PowerShell at the repository root, run:
 
@@ -9,7 +9,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\docker\Run-Dock
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\docker\Run-Docker.ps1 -Action ps
 ```
 
-Open `http://localhost:3300` for Docker/main and `http://localhost:3000` for WSL/develop. The runner archives only committed `mia/` source and builds the isolated Docker images from that revision. It does not copy ignored local databases, environment files, or build output into the image. Persistent Docker state is bind-mounted from `C:\DONOTDELETE\MarketMind\local-data\docker`; the folder is Git-ignored, so container recreation does not erase it and it is not part of the image.
+Open `http://localhost:3300`. The runner archives only committed `mia/` source and builds the isolated Docker images from that revision. It does not copy ignored local databases, environment files, or build output into the image. Persistent Docker state is bind-mounted from `C:\DONOTDELETE\MarketMind\local-data\docker`; the folder is Git-ignored, so container recreation does not erase it and it is not part of the image.
 
 ## Remote access
 
@@ -26,7 +26,7 @@ Open the HTTPS URL printed by `tailscale serve status` on a signed-in tailnet de
 
 The Kite callback is set per host and kept outside Git (T-760): it is this machine's tailnet HTTPS name followed by `/kite-callback`, as printed by `tailscale serve status`. Save it once with `Run-Docker.ps1 -Action up -KiteRedirectUrl https://<tailnet name>/kite-callback` (Windows) or `run-docker.sh kite-redirect https://<tailnet name>/kite-callback` (Linux); later runs reuse it. Register the exact same address in the Kite developer app. A localhost callback sends remote browsers to their own device, so use it only for logins on the host itself. When no callback is saved, Settings shows NOT CONFIGURED. Use `-MachineRole live` only when this Windows PC should own the Kite session; use `-MachineRole dev` on a development PC. With no role selected, Settings reports “Machine role not set” rather than guessing.
 
-The owner-managed Kite key/session is kept server-side in the ignored local data folder; it is never injected into the client bundle. The stack has no order container or automatic order capability, and currently does not include the AIAD service/model. The Python APIs and Kite WebSocket collector are available only to containers on the internal network. The collector persists its tick spool under the host-mounted replay data directory, and its port is not published. The client image contains no Python source. The production build omits source maps, while browser-delivered JavaScript, HTML, and CSS remain inspectable by design.
+The owner-managed Kite key/session is kept server-side in the ignored local data folder; it is never injected into the client bundle. The stack has no order container or automatic order capability, and the AI services (`ai`, `ai-web`) start only on demand (`scripts/mm.ps1 ai on`). The Python APIs and the Kite WebSocket service (`live-signals`) are available only to containers on the internal network. It persists its tick spool under the host-mounted replay data directory, and its port is not published. The web image contains no Python source. The production build omits source maps, while browser-delivered JavaScript, HTML, and CSS remain inspectable by design.
 
 To stop the local stack while preserving its host data:
 
@@ -34,7 +34,7 @@ To stop the local stack while preserving its host data:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\docker\Run-Docker.ps1 -Action down
 ```
 
-Stopping the Docker stack does not remove the tailnet Serve rule; run `tailscale serve off` if remote access should stop too. The old named volumes are not used by the Windows stack after this storage change. Do not delete them until their contents have been migrated and verified. For the runtime check, confirm all six services are healthy with `Run-Docker.ps1 ps`, open the local URL, and verify that the pages render their expected states.
+Stopping the Docker stack does not remove the tailnet Serve rule; run `tailscale serve off` if remote access should stop too. The old named volumes are not used by the Windows stack after this storage change. Do not delete them until their contents have been migrated and verified. For the runtime check, confirm all seven default services are healthy with `Run-Docker.ps1 ps`, open the local URL, and verify that the pages render their expected states.
 
 ## Linux host (cloud VM, T-759)
 
@@ -50,9 +50,10 @@ deploy/docker/run-docker.sh rollback
 ```
 
 `prepare` creates each data directory owned by the container user (10001 for the Python services, 1000 for the
-client) with mode 0750; without it Docker would create root-owned directories that the services cannot write.
+web app) with mode 0750; without it Docker would create root-owned directories that the services cannot write.
 `up` refuses to start while a directory is missing or has the wrong owner. Images are tagged with the commit, so
-`rollback` restarts the previous deployment's images without rebuilding. Nothing deletes volumes or images; prune old
+`rollback` restarts the previous deployment's images without rebuilding (T-1201: not across the service rename, whose
+images had other names; the first `up` after the rename removes the containers with the old service names, data stays). Nothing deletes volumes or images; prune old
 image tags by hand when disk space needs it. Remote access stays Tailscale Serve to `http://127.0.0.1:3300`.
 
 ## Backup to an external disk (T-769)

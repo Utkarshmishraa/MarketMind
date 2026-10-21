@@ -7,7 +7,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MIA_DIR="${1:-$(cd "$HERE/../../mia" && pwd)}"
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
-PW="${PLAYWRIGHT_MODULE:-/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test}"
+PW="${PLAYWRIGHT_MODULE:-/opt/marketmind/mia/web/node_modules/@playwright/test}"
 TMP="$(mktemp -d /tmp/mm-smoke.XXXXXX)"; pids=()
 cleanup() {
   for p in "${pids[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
@@ -26,9 +26,11 @@ free_port() { "$MIA_PY" -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1
 OP="$(free_port)"; TP="$(free_port)"
 export PYTHONPATH="$MIA_DIR" PYTHONDONTWRITEBYTECODE=1 MARKET_TELEMETRY_URL="http://127.0.0.1:1/none"
 export ORCHESTRATOR_DB_PATH="$TMP/orchestrator.sqlite3" ORCHESTRATOR_PORT="$OP" ORCHESTRATOR_HOST=127.0.0.1
-export TRADE_TRACKER_URL="http://127.0.0.1:$TP" NOTIFICATION_SERVICE_URL="" ATHENA_KITE_ENV_FILE="$TMP/no-kite.env"
+export TRADE_TRACKER_URL="http://127.0.0.1:$TP" SERVER_KITE_ENV_FILE="$TMP/no-kite.env"
 export TRACKER_DB_PATH="$TMP/tracker.sqlite3" APPROVAL_INBOX_URL="http://127.0.0.1:$OP/api/orchestrator/inbox/events" ORCHESTRATOR_API_BASE_URL="http://127.0.0.1:$OP"
 export ORCHESTRATOR_TRADING_MODE=SHADOW
+# the Desk is served from this random port; like production (its default port), its own origin may write (web_guard)
+export MIA_ALLOWED_ORIGINS="http://127.0.0.1:$OP,http://localhost:$OP"
 (cd "$MIA_DIR" && exec "$MIA_PY" -m uvicorn trade_tracker.api:create_app --factory --host 127.0.0.1 --port "$TP" >"$TMP/tracker.log" 2>&1) &
 pids+=($!)
 (cd "$MIA_DIR" && exec "$MIA_PY" -m uvicorn orchestrator.main:app --host 127.0.0.1 --port "$OP" >"$TMP/orch.log" 2>&1) &

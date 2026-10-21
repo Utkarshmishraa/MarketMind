@@ -80,8 +80,8 @@ regime:
   breadth_ema: 20                 # daily breadth = share of universe closing above this EMA (previous close)
 
 news:
-  # Athena news store, opened read-only (never written). First existing path wins.
-  databases: [/opt/marketmind/mia/athena/data/news.db, athena/data/news.db]
+  # The server news store, opened read-only (never written). First existing path wins.
+  databases: [/opt/marketmind/mia/server/data/news.db, server/data/news.db]
   table: news_history
   # A story is known at its FIRST capture (captured_at); publishedAt is ignored because MIA could not have
   # read a story before it captured it. Rows captured after the signal time are never used.

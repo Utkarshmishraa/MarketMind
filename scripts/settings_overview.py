@@ -28,7 +28,7 @@ from orchestrator import settings_overview as so  # noqa: E402
 GROUPS = ("limits", "rules", "engine", "alerts", "data", "ops", "safety")
 # T-887: no 1R, daily budget, trades-per-day or opening-window tile (personal rules removed, T-882 / T-874)
 LABELS = {"capital_base": "Capital base", "last_entry": "Last entry time", "engine_mode": "Signal engine mode",
-          "forwarding": "Forward to Telegram", "risk_gate": "Risk gate", "backtest_gate": "Backtest gate", "trading_mode": "Trading mode"}
+          "risk_gate": "Risk gate", "backtest_gate": "Backtest gate", "trading_mode": "Trading mode"}
 
 
 def data_dir() -> Path:

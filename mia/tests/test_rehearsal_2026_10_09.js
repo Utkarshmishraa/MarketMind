@@ -28,33 +28,6 @@ test('open P&L UNKNOWN: the price ladder carries no rupee figure either (one bas
   assert.equal(known.ladder.find(r => r.label === 'Now').rupees, '−₹1,980');
 });
 
-// NIFTY "—" in the strip while BANKNIFTY showed: with no pipeline candle and no live observation, NIFTY uses the same
-// Kite index quote as BANKNIFTY (labelled), or says "unavailable: <reason>" in the tooltip.
-function niftyFallback() {
-  const fs = require('node:fs'), vm = require('node:vm');
-  // T-811: LF-normalised so the source regexes also hold on a Windows (CRLF) checkout.
-const src = fs.readFileSync(path.join(__dirname, '../orchestrator/dashboard/dashboard.js'), 'utf8').replace(/\r\n/g, '\n');
-  const start = src.indexOf('function renderNiftyFromIndices');
-  const end = src.indexOf('\n}\n', start) + 3;
-  const nodes = {};
-  const document = {getElementById: id => (nodes[id] = nodes[id] || {textContent: '—', title: '', className: ''})};
-  const ctx = {document, window: {MIA_FMT: F}};   // T-938: the tooltip time is the desk's IST stamp
-  vm.runInNewContext(`${src.slice(start, end)}; this.fn = renderNiftyFromIndices;`, ctx);
-  return {fn: ctx.fn, nodes};
-}
-
-test('NIFTY header: the Kite index quote (as BANKNIFTY) when there is no pipeline candle; else unavailable with a reason', () => {
-  const {fn, nodes} = niftyFallback();
-  fn({indices: [{symbol: 'NIFTY', last: 24812.35, change: -41.2, timestamp: '2026-10-08T15:29:59+05:30'}, {symbol: 'BANKNIFTY', last: 54515.05}]});
-  assert.equal(nodes['nifty-price'].textContent, (24812.35).toLocaleString('en-IN', {maximumFractionDigits: 2}));
-  assert.equal(nodes['nifty-change'].textContent, '−41.20');
-  assert.match(nodes['nifty-price'].title, /Kite via MIA Insight data .* as of 8 Oct 15:29 IST$/);   // T-938: never raw ISO; T-960: day without a leading zero, as the client's istDate
-  fn({indices: [{symbol: 'BANKNIFTY', last: 54515.05}], orchestrator: {note: 'Kite not logged in'}});
-  assert.equal(nodes['nifty-price'].textContent, '—');
-  assert.equal(nodes['nifty-price'].title, 'NIFTY unavailable: no pipeline candle yet and no Kite index quote (Kite not logged in)');
-  fn(null);
-  assert.match(nodes['nifty-price'].title, /unavailable: .*MIA Insight data not answering/);
-});
 
 // TEST view: "Nothing to approve" while the 4.5 MB replay queue loaded; 0 rows on a day without a replay run (FT-07
 // kept only today's rows). Now: "Loading test data…", and the latest replay day with its date when today has none.

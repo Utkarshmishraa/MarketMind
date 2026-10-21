@@ -29,6 +29,14 @@ PHRASES = {
     'engine_started': 'Signal engine started',
     'gap_detected': 'Market data gap found: {symbols} symbols, {minutes} minutes (refilling)',
     'ws_reconnected': 'Kite live feed reconnected after {gap_seconds} s',
+    # T-1188 (spec 16): decision outcome, Desk actions, feed state and research runs (one line per event)
+    'decision_outcome': 'Decision {outcome} for {symbol}',
+    'desk_action': 'Desk {action} on {symbol}',
+    'ws_connected': 'Kite live feed connected',
+    'backtest_gate_certify_started': 'Research: certification run started',
+    'backtest_gate_certify': 'Research: certification run finished',
+    'backtest_gate_cache_started': 'Research: gate cache build started',
+    'backtest_gate_cache_written': 'Research: gate cache written',
 }
 STAGE_WORDS = {'build': 'building the list', 'annotate': 'checking each idea', 'quote_feed': 'reading quotes',
                'render': 'preparing the page'}

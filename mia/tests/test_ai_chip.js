@@ -22,19 +22,8 @@ test('the chip says just AI with the short tooltip and is focusable', () => {
   assert.deepEqual(FMT.AI_CHIP, {text: 'AI', title: 'AI-written — please verify.'});
 });
 
-test('the idea narrative (AIAD) carries the chip and no longer prints the model name', () => {
-  const src = fs.readFileSync(path.join(dashboard, 'ideas-view.js'), 'utf8');
-  const line = src.split('\n').find(l => l.includes('if (r.narrative)'));
-  assert.match(line, /aiChip\(document\)/);
-  assert.doesNotMatch(src, /r\.narrative_model/);
-});
-
-test('deterministic review lines and the narrative error do not carry the chip', () => {
-  const src = fs.readFileSync(path.join(dashboard, 'ideas-view.js'), 'utf8');
-  assert.equal((src.match(/aiChip\(/g) || []).length, 1);          // only the narrative
-  const err = src.split('\n').find(l => l.includes('if (r.narrative_error)'));
-  assert.doesNotMatch(err, /aiChip/);
-  for (const file of ['desk-v2.js', 'desk-model.js', 'dashboard.js', 'picks-panel.js', 'plan-panel.js']) {
+test('deterministic Desk text does not carry the AI chip', () => {
+  for (const file of ['desk-v2.js', 'desk-model.js', 'dashboard.js']) {
     assert.doesNotMatch(fs.readFileSync(path.join(dashboard, file), 'utf8'), /aiChip|ai-chip/, file);
   }
 });

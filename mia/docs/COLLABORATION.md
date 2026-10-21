@@ -4,7 +4,7 @@ Agreed scope: the user's collaboration request of 2 October 2026. Applies to Cod
 
 ## One tracker, supporting evidence
 
-`PROJECT_TRACKER.md` is the shared tracker sheet. Its requirements register, ownership table, task board, decisions and review flags are canonical. MIA_IMPLEMENTATION_PLAN.md and ENHANCEMENT_REVIEW_AND_TASKS.md retain detailed implementation history. Athena's older master tracker is a supporting long-term roadmap; it must not override the active shared assignment or current user instructions.
+`PROJECT_TRACKER.md` is the shared tracker sheet. Its requirements register, ownership table, task board, decisions and review flags are canonical. MIA_IMPLEMENTATION_PLAN.md and ENHANCEMENT_REVIEW_AND_TASKS.md retain detailed implementation history. The server's older master tracker is a supporting long-term roadmap; it must not override the active shared assignment or current user instructions.
 
 For each task, retain ID, linked requirement, priority, owner, reviewer, status, dependency, exact file scope, acceptance and evidence. A task starts TODO, is claimed IN PROGRESS, becomes IN REVIEW with implementation evidence, and becomes DONE only after the named opposite-agent reviewer verifies it, unless the user explicitly authorises an exception. Subagent review supplements that handoff rather than impersonating it. BLOCKED must identify the missing input; it does not mean the code is broken. Distinguish implemented, locally tested, independently reviewed and forward-market validated.
 
@@ -12,9 +12,9 @@ Claim files in the tracker before editing. Read Git status/diff before and after
 
 ## Current lanes and handoffs
 
-Claude: architecture, Orchestrator decision/risk/contracts, Tracker/Notifier contracts and workflow, AI/RAG/chat, replay/validation and read-only Insight integration.
+Claude: architecture, Orchestrator decision/risk/contracts, Tracker contracts and workflow, AI/RAG/chat, replay/validation and read-only Insight integration.
 
-Codex: Athena UI, batch scheduling/reporting, heatmap and dashboard market data, news, portfolio/broker-fill learning, settings and root startup/operations. Orchestrator UI is split: Claude owns workflow/data and Codex owns visual refinements after a file-level handoff. Calendar download scheduling belongs to Codex; Claude defines the event/known-at schema and risk consumer.
+Codex: web UI, batch scheduling/reporting, heatmap and dashboard market data, news, portfolio/broker-fill learning, settings and root startup/operations. Orchestrator UI is split: Claude owns workflow/data and Codex owns visual refinements after a file-level handoff. Calendar download scheduling belongs to Codex; Claude defines the event/known-at schema and risk consumer.
 
 Ownership can change at the user's explicit request. Record who takes over and why; check whether the other agent is still editing. An agent cannot assume that the other session expired. Keep useful local work moving while a dependency is pending.
 

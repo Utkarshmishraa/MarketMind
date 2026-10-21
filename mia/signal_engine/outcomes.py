@@ -216,7 +216,7 @@ def run(session: Optional[str], db_path: Path, data_root: Path, exit_at_hhmm: Op
                 tuple(row[c] for c in _COLUMNS))
             counts["written"] += 1
             counts["by_status"][res["status"]] = counts["by_status"].get(res["status"], 0) + 1
-        log.info("signal_outcomes_computed", extra={"athena_event": "signal_outcomes_computed", "athena_fields": counts})
+        log.info("signal_outcomes_computed", extra={"log_event": "signal_outcomes_computed", "log_fields": counts})
         return counts
     finally:
         conn.close()

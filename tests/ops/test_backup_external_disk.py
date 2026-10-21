@@ -29,11 +29,11 @@ def backup(*args):
 def data(tmp_path):
     source = tmp_path / "local-data"
     (source / "docker" / "tracker-state").mkdir(parents=True)
-    (source / "docker" / "athena-state").mkdir(parents=True)
+    (source / "docker" / "server-state").mkdir(parents=True)
     (source / "docker" / "insight-session").mkdir(parents=True)
     (source / "docker" / "client-cache").mkdir(parents=True)
     (source / "docker" / "tracker-state" / "tracker.sqlite3").write_bytes(b"SQLite format 3\x00" + b"x" * 4096)
-    (source / "docker" / "athena-state" / ".env.local").write_text("ZERODHA_API_SECRET=dummy-not-real\n")
+    (source / "docker" / "server-state" / ".env.local").write_text("ZERODHA_API_SECRET=dummy-not-real\n")
     (source / "docker" / "insight-session" / "session.env").write_text("ZERODHA_ACCESS_TOKEN=dummy\n")
     (source / "docker" / "client-cache" / "build.bin").write_bytes(b"cache")
     (source / "docker" / "kite-redirect-url").write_text("https://vm.example.ts.net/kite-callback")
@@ -59,7 +59,7 @@ def test_backup_copies_verifies_and_leaves_secrets_and_cache_behind(data):
     copied = run / "local-data" / "docker"
     assert (copied / "tracker-state" / "tracker.sqlite3").read_bytes() == (source / "docker" / "tracker-state" / "tracker.sqlite3").read_bytes()
     assert (copied / "kite-redirect-url").exists()
-    assert not (copied / "athena-state" / ".env.local").exists()
+    assert not (copied / "server-state" / ".env.local").exists()
     assert not (copied / "insight-session" / "session.env").exists()
     assert not (copied / "client-cache").exists()
     manifest = json.loads((run / "MANIFEST.json").read_text(encoding="utf-8-sig"))
@@ -75,7 +75,7 @@ def test_include_secrets_is_explicit(data):
     result = backup("-Destination", str(dest), "-Source", str(source), "-AllowSameDrive", "-ProjectName", NO_STACK,
                     "-IncludeSecrets", "-Yes")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert (only_backup(dest) / "local-data" / "docker" / "athena-state" / ".env.local").exists()
+    assert (only_backup(dest) / "local-data" / "docker" / "server-state" / ".env.local").exists()
 
 
 @windows_only

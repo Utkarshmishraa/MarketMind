@@ -1,12 +1,12 @@
 """Approval inbox: every outbound notification stops here until a person approves it.
 
 Live items live in the Orchestrator database; TEST / HISTORICAL REPLAY items live in the replay
-database. Approval records a decision; forwarding to the notifier is a separate central switch.
+database. Approval records a decision only: nothing is ever forwarded outside the app (T-1183).
 """
 from __future__ import annotations
 
 import json
-import os
+import logging
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -26,6 +26,7 @@ ALERT_ONLY, LAPSED = "ALERT_ONLY", "LAPSED"
 PERSONAL_NOTE = "T-229: personal event, not approvable"
 SEGMENTS = ("STOCK", "FNO")
 FNO_CATEGORIES = {"OPTION_IDEA", "WATCHLIST", "INDEX_PLAN"}
+_log = logging.getLogger(__name__)
 
 
 def segment_of(category: str, payload: dict | None = None) -> str:
@@ -35,10 +36,6 @@ def segment_of(category: str, payload: dict | None = None) -> str:
     if category in ("TRADE", "PERSONAL_TRADE") and (payload or {}).get("kind") == "EQUITY":
         return "STOCK"
     return "FNO"
-
-
-def forwarding_enabled() -> bool:
-    return os.getenv("NOTIFICATION_FORWARDING_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
 
 
 def _now() -> str:
@@ -95,7 +92,7 @@ class Inbox:
                 event_id TEXT PRIMARY KEY, received_at TEXT NOT NULL, event_at TEXT, source TEXT NOT NULL,
                 category TEXT NOT NULL, symbol TEXT, test INTEGER NOT NULL, title TEXT NOT NULL,
                 message TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL,
-                decided_at TEXT, decision_note TEXT, forwarded_at TEXT, forward_status TEXT)""")
+                decided_at TEXT, decision_note TEXT, forwarded_at TEXT, forward_status TEXT)""")   # T-1183: last two unused
             conn.execute("CREATE INDEX IF NOT EXISTS inbox_status ON notification_inbox(status, received_at)")
             # the alert-service backfill reads WHERE received_at >= ? ORDER BY received_at without a status
             conn.execute("CREATE INDEX IF NOT EXISTS inbox_received ON notification_inbox(received_at)")
@@ -146,11 +143,10 @@ class Inbox:
         history = json.loads(row["history_json"] or "[]")
         at = _now()
         history.append({"at": at, "from": row["status"], "to": status, "note": note[:500], "by": by})
-        forward = "NOT_FORWARDED" if status in (LAPSED, ALERT_ONLY) else None
-        cursor = conn.execute("UPDATE notification_inbox SET status=?, decided_at=?, decision_note=?, forward_status=?,"
+        cursor = conn.execute("UPDATE notification_inbox SET status=?, decided_at=?, decision_note=?,"
                               " history_json=? WHERE event_id=? AND status=?",
                               (status, at if status != "PENDING_APPROVAL" else None,
-                               note[:500] if status != "PENDING_APPROVAL" else None, forward, _json(history),
+                               note[:500] if status != "PENDING_APPROVAL" else None, _json(history),
                                event_id, only_from))
         if cursor.rowcount == 1:
             self._note(conn, event_id, status)
@@ -193,12 +189,11 @@ class Inbox:
                 raise ValueError("event_id already exists with different content")
             return self._row(existing)
         note = PERSONAL_NOTE if status == ALERT_ONLY else None
-        forward = "NOT_FORWARDED" if status == ALERT_ONLY else None
         conn.execute("INSERT INTO notification_inbox (event_id, received_at, event_at, source, category, symbol,"
-                     " test, title, message, payload_json, status, segment, decision_note, forward_status)"
-                     " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                     " test, title, message, payload_json, status, segment, decision_note)"
+                     " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                      (event_id, _now(), event_at, source, category, symbol, int(self.test), title, message, body,
-                      status, segment_of(category, payload), note, forward))
+                      status, segment_of(category, payload), note))
         self._note(conn, event_id, status, category=category, source=source, payload=payload, new=True)
         row = self._row(conn.execute("SELECT * FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone())
         # T-911: the row is the producer's fact; the one alert service decides (same transaction) whether it is an alert
@@ -311,23 +306,26 @@ class Inbox:
             if row["status"] != "PENDING_APPROVAL" and not (also_from and row["status"] == also_from):
                 raise ValueError(f"Already {row['status']}")
             status = "APPROVED" if approve else "REJECTED"
-            forward = None if approve else "NOT_FORWARDED"
-            if approve and self.test:
-                forward = "TEST_NEVER_FORWARDED"
             at = _now()
             history = json.loads(row["history_json"] or "[]")
             history.append({"at": at, "from": row["status"], "to": status, "note": note[:500], "by": "person"})
             cursor = conn.execute(
-                "UPDATE notification_inbox SET status=?, decided_at=?, decision_note=?, forward_status=?,"
+                "UPDATE notification_inbox SET status=?, decided_at=?, decision_note=?,"
                 " history_json=?, decision_snapshot=? WHERE event_id=? AND status IN ('PENDING_APPROVAL', ?)",
-                (status, at, note[:500], forward, _json(history),
+                (status, at, note[:500], _json(history),
                  _json(snapshot) if snapshot is not None else None, event_id, also_from or "PENDING_APPROVAL"))
             if cursor.rowcount != 1:
                 raise ValueError(f"Already {row['status']}")
             if extra is not None:
                 extra(conn)
             self._note(conn, event_id, status)
-        return self.get(event_id)
+        item = self.get(event_id)
+        # T-1188 (spec 16): one INFO line per Desk decision, after the commit; item id, action and symbol only (the
+        # free-text note is never logged).
+        _log.info("desk_action item=%s action=%s symbol=%s status=%s test=%s", event_id,
+                  "APPROVE" if approve else "REJECT", "_".join(str((item or {}).get("symbol") or "-").split()), status,
+                  str(self.test).lower())
+        return item
 
     def amend_snapshot(self, event_id: str, fields: dict) -> bool:
         """T-487: add fields to a decided item's stored decision snapshot (the link id, known only after the approval
@@ -343,29 +341,11 @@ class Inbox:
             conn.execute("UPDATE notification_inbox SET decision_snapshot=? WHERE event_id=?", (_json(snap), event_id))
         return True
 
-    def pending_forward(self) -> list[dict]:
-        with self.connect() as conn:
-            rows = conn.execute("SELECT * FROM notification_inbox WHERE status='APPROVED' AND test=0"
-                                " AND (forward_status IS NULL OR forward_status='FORWARDING_DISABLED')"
-                                " ORDER BY rowid LIMIT 20").fetchall()
-        return [self._row(row) for row in rows]
-
-    def mark_stale_forward(self, cutoff_iso: str) -> int:
-        """T-250 D5: approvals decided before `cutoff_iso` are never forwarded (marked NOT_FORWARDED_STALE)."""
-        with self.connect() as conn:
-            return conn.execute("UPDATE notification_inbox SET forward_status='NOT_FORWARDED_STALE'"
-                                " WHERE status='APPROVED' AND test=0"
-                                " AND (forward_status IS NULL OR forward_status='FORWARDING_DISABLED')"
-                                " AND (decided_at IS NULL OR decided_at < ?)", (cutoff_iso,)).rowcount
-
-    def mark_forward(self, event_id: str, status: str) -> None:
-        with self.connect() as conn:
-            conn.execute("UPDATE notification_inbox SET forward_status=?, forwarded_at=? WHERE event_id=?",
-                         (status, _now() if status == "FORWARDED" else None, event_id))
-
     @staticmethod
     def _row(row: sqlite3.Row) -> dict:
         item = dict(row)
+        for retired in ("forwarded_at", "forward_status"):   # T-1183: no forwarder; old rows keep the columns
+            item.pop(retired, None)
         item["payload"] = json.loads(item.pop("payload_json"))
         item["test"] = bool(item["test"])
         item["history"] = json.loads(item.pop("history_json", None) or "[]")

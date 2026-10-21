@@ -22,18 +22,16 @@ Cross-agent review to catch boundary violations, safety issues and broken tests 
 - No `place_order`, `modify_order`, `cancel_order` calls anywhere in changed files
 - No hardcoded credentials, API keys, or tokens
 - Live data does not flow into demo/mock/replay paths
-- Orchestrator does not import Athena Python packages directly
+- Orchestrator does not import Server Python packages directly
 - Dashboard JS does not call broker APIs
-- Telegram/Notifier bot does not make trading decisions
 
 ### Service boundary checklist (flag violations)
 | Service | Allowed to… | NOT allowed to… |
 |---------|-------------|-----------------|
-| Athena API (:8000) | Own Kite session, market feed, portfolio | Make candle decisions for Orchestrator, expose tokens to browser |
-| Orchestrator (:8001) | Pipeline, regime, forecast, risk, decisions, approval inbox | Place orders, call Athena DB directly, import Athena packages |
+| Server API (:8000) | Own Kite session, market feed, portfolio | Make candle decisions for Orchestrator, expose tokens to browser |
+| Orchestrator (:8001) | Pipeline, regime, forecast, risk, decisions, approval inbox | Place orders, call Server DB directly, import Server packages |
 | Project Insight (:4173) + Insight data (:8004) | Serve Kite-built market data read-only (T-143) | Place orders, take credentials, count as independent of Kite |
 | Trade Tracker (:8002) | Receive decision tokens, record lifecycle | Trade, approve signals |
-| Notifier (:8003) | Deliver Telegram events | Approve signals, hold credentials in logs |
 | Dashboard JS | Poll Orchestrator API, display data | Call broker APIs, store sensitive data in localStorage |
 
 ### Logging rule
@@ -56,11 +54,10 @@ All SQLite connections must use WAL mode + `busy_timeout=30000` (use `wealth_db.
 
 ### Port map (never change without explicit user instruction)
 ```
-Athena API     :8000   (Claude owns)
+Server API     :8000   (Claude owns)
 Orchestrator   :8001   (Claude owns)
 Trade Tracker  :8002   (Claude owns)
-Notifier       :8003   (Claude owns, deferred)
-Athena Client  :3000   (Codex owns)
+web client  :3000   (Codex owns)
 Project Insight :4173  (Kite data via :8004, T-143)
 Insight data    :8004  (Claude owns, read-only Kite market data)
 ```
@@ -68,7 +65,7 @@ Insight data    :8004  (Claude owns, read-only Kite market data)
 ### Ownership lanes
 | Claude (Claude Code) | Codex |
 |---------------------|-------|
-| Architecture & contracts | Athena UI refinements |
+| Architecture & contracts | Web UI refinements |
 | Orchestrator / risk / approval pipeline | Dashboard heatmap & market data |
 | AI / RAG / chat | News, portfolio, settings |
 | Replay / backtesting | Batch jobs |

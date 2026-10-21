@@ -1,0 +1,106 @@
+import {describe, expect, it} from 'vitest';
+import {kiteBreakdown, kitePositionLine, kiteReconcile} from '../components/personal/model.js';
+
+// T-796 (user 15 Oct 12:50 / 13:05 "values are totally off"): Kite's Positions tab averages every buy of the day and its
+// P&L includes lots already sold; its last_price also lags the tick stream (205.20 vs a fresh quote of 200.65), so a
+// reconcile must price both sides at the same live price. Figures from the live reads.
+const KITE = {net: [
+  {tradingsymbol: 'NIFTY26O1922900CE', quantity: 130, average_price: 169.4, buy_quantity: 195, sell_quantity: 65, last_price: 205.2, pnl: 1859, overnight_quantity: 0},   // 65 x 126.40 - 195 x 169.40 + 130 x 205.20
+  {tradingsymbol: 'NIFTY26O1922650CE', quantity: 0, average_price: 0, buy_quantity: 260, sell_quantity: 260, last_price: 383.8, pnl: 17069, overnight_quantity: 0},
+]};
+// MIA: closed 22650 leg +17,069; closed 22900 leg -1,153.75; open 22900 leg 130 @ 182.025 at the live 198.25
+const MIA = {day: {realised: 17069 - 1153.75, total: 99999},   // total is the Tracker's own (older) price: not used
+  items: [{tradingsymbol: 'NIFTY26O1922900CE', status: 'OPEN', side: 'BUY', quantity: 130, avg_price: 182.025, ltp: 198.25}]};
+
+describe('T-796 Kite reconcile', () => {
+  it("prices Kite's open quantity at MIA's live price, so equal fills reconcile exactly", () => {
+    const r = kiteReconcile(KITE, MIA);
+    expect(r.bySymbol.NIFTY26O1922900CE.pnl).toBeCloseTo(1859 + 130 * (198.25 - 205.2));   // 955.5
+    expect(r.state).toBe('match');
+    expect(r.text).toBe('Reconcile: Kite ₹18,025 · MIA ₹18,025 · match');
+  });
+
+  it('calls a real difference in fills a MISMATCH (the old 2% tolerance hid ₹1,372)', () => {
+    const r = kiteReconcile(KITE, {...MIA, day: {realised: MIA.day.realised - 1372}});
+    expect(r.state).toBe('mismatch');
+    expect(r.text).toBe('Reconcile: Kite ₹18,025 · MIA ₹16,653 · MISMATCH (Δ ₹1,372)');
+  });
+
+  // T-825 (16 Oct 06:15 IST: "Kite ₹15,100 · MIA ₹0 · MISMATCH" before the open): only the same session is compared
+  const AT_0615 = Date.parse('2026-10-16T00:45:00Z');   // 06:15 IST
+  const AT_1030 = Date.parse('2026-10-16T05:00:00Z');   // 10:30 IST
+  const YESTERDAY = {net: [{tradingsymbol: 'APOLLOHOSP26OCT8000CE', quantity: 0, buy_quantity: 125, sell_quantity: 125, pnl: 15100, overnight_quantity: 0}]};
+  const TODAY_EMPTY = {day: {date: '2026-10-16', trades: 0, open_legs: 0, realised: 0, total: 0}, items: []};
+
+  it("before 09:00 Kite's previous-session rows are not compared with today's empty day (no false MISMATCH)", () => {
+    const r = kiteReconcile(YESTERDAY, TODAY_EMPTY, {at: AT_0615, now: AT_0615});
+    expect(r.state).toBe('not-comparable');
+    expect(r.text).toBe('Reconcile: from the open');
+    expect(r.title).toMatch(/previous session's closed positions/);
+    expect(kiteReconcile(YESTERDAY, TODAY_EMPTY, {at: AT_1030, now: AT_1030}).state).toBe('mismatch');   // after the open it is real
+  });
+
+  it('a failed latest read or a read from another day is never compared', () => {
+    const failed = kiteReconcile(KITE, {...MIA, day: {...MIA.day, date: '2026-10-16'}}, {at: AT_0615 - 7200000, error: 'HTTP 503', now: AT_1030});
+    expect(failed.state).toBe('not-comparable');
+    expect(failed.text).toBe('Reconcile: Kite not read now');
+    expect(failed.title).toMatch(/HTTP 503.*last good read was at 04:15/);
+    const other = kiteReconcile(KITE, {...MIA, day: {...MIA.day, date: '2026-10-16'}}, {at: Date.parse('2026-10-15T10:00:00Z'), now: AT_1030});
+    expect(other.state).toBe('not-comparable');
+    expect(other.title).toMatch(/2026-10-15.*2026-10-16/);
+  });
+
+  it('says not comparable when a position was carried, and unavailable without data', () => {
+    expect(kiteReconcile({net: [{...KITE.net[0], overnight_quantity: 65}]}, MIA).state).toBe('not-comparable');
+    expect(kiteReconcile(null, MIA).text).toBe('Reconcile: UNAVAILABLE');
+    expect(kiteReconcile(KITE, {items: []}).state).toBe('unavailable');
+    expect(kiteReconcile(KITE, {day: {total: 5}, items: [{tradingsymbol: 'X', status: 'OPEN'}]}).miaTotal).toBe(5);   // no live price: Tracker total
+  });
+
+  it("shows Kite's own position figures beside the open leg, labelled with their basis", () => {
+    const kite = kiteReconcile(KITE, MIA);
+    expect(kitePositionLine(kite, {tradingsymbol: 'NIFTY26O1922900CE'}))
+      .toBe("Kite position: average ₹169.40, P&L +₹955.50 at the live price (all of today's buys; includes 65 sold today). MIA shows the lots still open (FIFO).");
+    expect(kitePositionLine(kite, {tradingsymbol: 'NIFTY26O1922650CE'})).toBeNull();
+    expect(kitePositionLine(null, {tradingsymbol: 'NIFTY26O1922900CE'})).toBeNull();
+  });
+});
+
+
+describe('T-805 per-contract breakdown', () => {
+  const twice = 'NIFTY26O1923000PE';
+  const body = {...MIA, as_of: '2026-10-15T07:22:00Z', items: [...MIA.items,
+    {id:'closed22900', tradingsymbol: KITE.net[0].tradingsymbol, status:'CLOSED', quantity:65, avg_price:144.15, realised:-1153.75},
+    {id:'closed22650', tradingsymbol: KITE.net[1].tradingsymbol, status:'CLOSED', quantity:260, avg_price:318.15, realised:17069},
+    // SIMULATED two round trips in the same contract, to guard against collapsing legs by symbol.
+    {id:'pe1', tradingsymbol:twice, status:'CLOSED', quantity:65, avg_price:100, realised:650},
+    {id:'pe2', tradingsymbol:twice, status:'CLOSED', quantity:65, avg_price:120, realised:-650}]};
+  const kite = {net:[...KITE.net, {tradingsymbol:twice, quantity:0, buy_quantity:130, sell_quantity:130, pnl:0}]};
+  it('explains the 15 Oct figures, keeps both 23000 PE legs and sums to the pill', () => {
+    const reconcile = kiteReconcile(kite, body), b = kiteBreakdown(reconcile, body);
+    expect(b.rows).toHaveLength(3);
+    expect(b.rows[0].kitePnl).toBeCloseTo(955.5);
+    expect(b.rows[0].miaPnl).toBeCloseTo(955.5);
+    expect(b.rows[0].explanation).toContain('all 195 units bought today; includes 65 sold today');
+    expect(b.rows[0].explanation).toContain('182.03');
+    expect(b.rows.find(r => r.symbol === twice).legs.map(l => l.pnl)).toEqual([650, -650]);
+    expect(b.rows.reduce((sum,r) => sum+r.kitePnl,0)).toBeCloseTo(reconcile.kiteTotal);
+    expect(b.rows.reduce((sum,r) => sum+r.miaPnl,0)).toBeCloseTo(reconcile.miaTotal);
+    expect(b.miaTotal).toBeCloseTo(18024.5);
+    expect(b.difference).toBe(0);
+  });
+  it('labels missing leg allocations rather than fabricating contract P&L', () => {
+    const r = kiteReconcile(KITE, MIA), b = kiteBreakdown(r, MIA);
+    expect(b.rows.at(-1).symbol).toBe('Unallocated day P&L');
+    expect(b.rows.at(-1).miaPnl).toBeCloseTo(15915.25);
+    expect(b.rows.reduce((sum,r) => sum+r.miaPnl,0)).toBeCloseTo(r.miaTotal);
+    expect(kiteBreakdown(null, null)).toMatchObject({rows:[], kiteTotal:null, miaTotal:null});
+  });
+  it('does not assign historical closes to today or silently invent unknown leg inputs', () => {
+    const extra = {id:'old',tradingsymbol:'OLD',status:'CLOSED',closed_at:'2026-10-14T07:00:00Z',realised:999};
+    expect(kiteBreakdown(kiteReconcile(kite, body), {...body,items:[...body.items,extra]}).rows.some(r => r.symbol === 'OLD')).toBe(false);
+    const unknown = kiteBreakdown({bySymbol:{},miaTotal:5,kiteTotal:0}, {items:[{tradingsymbol:'X',status:'OPEN'}]});
+    expect(unknown.rows[0].legs[0].pnl).toBeNull();
+    expect(unknown.rows.at(-1).miaPnl).toBe(5);
+  });
+});

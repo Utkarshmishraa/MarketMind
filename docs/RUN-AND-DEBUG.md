@@ -1,76 +1,46 @@
 # Run and debug MarketMind (one page)
 
 Short map for whoever has to start, check or debug the stack. Details live in `docs/OPERATIONS.md` (operator manual)
-and `docs/AGENT_GUIDE.md` (developer commands). Checked by `tests/ops/test_run_and_debug_doc.py`: every systemd unit,
-every port of OPERATIONS §6 and every root `.cmd` must be listed here, and every repository path named here must exist.
+and `docs/AGENT_GUIDE.md` (developer commands). Checked by `tests/ops/test_run_and_debug_doc.py`: every port of OPERATIONS §6 and every root `.cmd` must be listed here, and every repository path named here must exist.
 
 Rules that always apply: the system never places, modifies or cancels a broker order; no changes 08:15-15:45 IST on
 trading days (`docs/PROCESS.md`); never print or read the env files that hold credentials.
 
 ## 1. Where things run
 
-Everything runs inside WSL `Ubuntu-22.04` under systemd. The code in this checkout is deployed to `/opt/mia`
-(MIA) and `/opt/marketmind`; AIAD data lives in `/var/lib/aiad`. Unit templates: `mia/deploy/systemd/` (MIA) and
-`deploy/systemd/` (AIAD + MarketMind ops). Wrapper CLI: `scripts/marketmind.sh` (installed as `marketmind`).
+Since 21 Oct 2026 the services run in Docker (`deploy/docker/compose.yaml`; commands: `docs/COMMANDS.md`). The WSL
+systemd tier is retired (T-1162/T-1178/T-1204, 21-22 Oct 2026): no unit files, no `marketmind` CLI, no WSL launchers.
+WSL keeps only the release gate's test environment (`mia/scripts/bootstrap-wsl.sh`).
 
 ### Services and ports (OPERATIONS §6)
 
 | Unit | Port | What | First check |
 |---|---|---|---|
-| `mia-athena` | 8000 | Kite session, quotes, news, portfolio | `curl -s localhost:8000/health` |
+| `mia-server` | 8000 | Kite session, quotes, news, portfolio | `curl -s localhost:8000/health` |
 | `mia-orchestrator` | 8001 | decisions, risk, ideas, approval inbox, `/dashboard` | `curl -s localhost:8001/health/ready` |
 | `mia-tracker` | 8002 | trade lifecycle, daily risk state | `curl -s localhost:8002/health/ready` |
 | `mia-client` | 3000 | MIA web client | `curl -sI localhost:3000/dashboard` |
 | `mia-insight-data` | 8004 | option chain / OI / minute snapshots from Kite | `curl -s localhost:8004/health` |
 | `mia-collector` | 8005 | signal engine collector, observe-only (optional) | `curl -s localhost:8005/health` |
-| `aiad-api` | 8766 | AI app API (advisory only) | `marketmind health` |
+| `aiad-api` | 8766 | AI app API (advisory only, on demand: `scripts/mm.ps1` ai status) | `curl -s localhost:8766/health` |
 | `aiad-web` | 3100 | AI app web | open `http://localhost:3100/` |
 | Ollama (Windows app) | 11434 | local AI models | `curl -s localhost:11434/api/tags` |
 
-### Timers and one-shot units
+### Schedules
 
-| Unit | When | What |
-|---|---|---|
-| `marketmind-watchdog` (.service + .timer) | every minute | health checks, bounded restarts, incident reports (`scripts/watchdog.sh`) |
-| `marketmind-preopen-check` (.service + .timer) | Mon-Fri 08:35 | read-only go/no-go (`scripts/go_no_go.py`) |
-| `marketmind-session-bundle` (.service + .timer) | Mon-Fri 19:20, rerun 08:00 | nightly session bundle (`scripts/session_bundle.py`) |
-| `marketmind-disk-guard` (.service + .timer) | daily 19:30 | free-space history (`scripts/disk_guard.py`) |
-| `mia-ban-list` (.service + .timer) | Mon-Fri 07:30-21:30 | NSE F&O ban list into the Orchestrator |
-| `mia-batches` (.service + .timer) | Mon-Fri 16:00-20:00 | after-close batch jobs |
-| `mia-recorder` (.service + .timer) | Mon-Fri 08:50 | live-session recorder |
-| `aiad-warm` (.service + .timer) | Mon-Fri 08:55 | load the local model |
-| `aiad-cool` (.service + .timer) | Mon-Fri 16:00 | unload the local model |
-| `aiad-knowledge-intake` (.service + .timer) | every 2 min | Orchestrator evidence into AIAD knowledge |
-| `aiad-knowledge-intake-offhours.timer` | every 30 min outside Mon-Fri 08:45-15:45 (T-447) | same service, slower cadence off hours |
-| `aiad-reference-daily` (.service + .timer) | Mon-Fri 16:30 | daily reference comparison |
-| `mia.target`, `marketmind.target` | - | group units: start/stop the whole stack |
-
-`systemctl list-timers 'mia-*' 'aiad-*' 'marketmind-*'` shows last and next run. The watchdog reports a listed timer
-that has not fired for its period + 5 minutes (advisory, never a restart).
+The one batch schedule is `mia/config/batches.yaml`, run by the Docker jobs container (`batch_scheduler.loop`). The
+Docker watchdog is `deploy/docker/watchdog.py` (scheduled task: `deploy/docker/Install-DockerWatchdog.ps1`, thresholds
+in `deploy/ops.conf`). The morning go/no-go script (`scripts/go_no_go.py`) still targets the retired WSL loopback ports
+and has no Docker launcher yet.
 
 ## 2. Windows one-click files (repository root)
 
 | File | What |
 |---|---|
-| `Launch-MarketMind.cmd` | first run installs; every run starts the stack, icons, tasks and timers |
-| `Update-MarketMind.cmd` | git pull + deploy inside WSL + health (refuses in the freeze) |
-| `Repair-MarketMind.cmd` | check and repair WSL, GPU, local AI, terminal profile |
-| `Status-MarketMind.cmd` | read-only status: role, commit, services, Kite, timers, disk |
-| `Morning-Check.cmd` | read-only GO / NO-GO for the session |
-| `MarketMind-Tools.cmd` | one menu for the tools below |
-| `Crash-Report.cmd` | read-only crash report after a crash |
-| `Export-MarketMind-Session.cmd` | export today's session file |
-| `Import-MarketMind-Session.cmd` | import a session file from another machine |
-| `Study-MarketMind-Session.cmd` | evening study: fresh export, import, aggregate report |
-| `Build-MarketMind-Data.cmd` | build replay/backtest data after the close |
 | `Backup-MarketMind-Data.cmd` | copy local-data to an external disk as a dated, SHA-256 verified backup (outside 08:15-15:45 IST) |
-| `Load-FNO-Ban-List.cmd` | load the NSE F&O ban list (NSE first, else paste) |
-| `Signal-Engine-Mode.cmd` | signal engine observe (safe) or submit (typed confirmation) |
-| `Run-Fault-Drills.cmd` | self-healing drills, after the close only |
-| `Move-MarketMind-Owner.cmd` | hand the stack to another Windows account |
 | `deploy/docker/Run-Docker.ps1` | build or start the Docker app; Tailscale Serve is documented in `docs/DOCKER-LOCAL.md` |
 
-The PowerShell behind them is in `scripts/` (shared helpers in `scripts/MarketMind-Shared.ps1`).
+The PowerShell behind them is in `scripts/` and `deploy/docker/`. The WSL-only launchers (session export/import/study, data build, ban-list load, engine mode, fault drills, crash report, Tools menu) were retired with the systemd tier (T-1204).
 
 ## 3. Everyday commands
 
@@ -80,13 +50,11 @@ The WSL systemd stack (`marketmind ...`, `systemctl`, `journalctl`) is retired: 
 
 | Symptom | Look at |
 |---|---|
-| A service is down or restarting | `marketmind health`, then the newest file in `/var/log/marketmind/incidents/` (watchdog report with health answers, ports and the last 150 log lines) |
-| `/health/ready` says not ready | the failing loop is named in the answer; `journalctl -u <unit>` |
+| A service is down or restarting | `docker ps` (health column), then the Docker watchdog log (`deploy/docker/watchdog.py`) |
+| `/health/ready` says not ready | the failing loop is named in the answer; `docker logs <container>` |
 | Prices stale / Insight empty | Kite session: `curl -s localhost:8000/broker/kite/status`; log in again from Settings |
 | Snapshots missing | `curl -s localhost:8004/api/snapshots/status` (`last_error`) |
-| Batch failed after the close | `/batches` page, `journalctl -u mia-batches`, `/opt/mia/orchestrator/data/batch_scheduler/state.json` |
-| Timer did not run | `systemctl list-timers`, `systemctl status <name>.timer` |
-| Watchdog view of the platform | `/var/lib/marketmind/status.json` (`checked_at`, `written_at`, `required_failing`) |
+| Batch failed after the close | `/batches` page, `docker logs` of the jobs container |
 | Evening numbers | `evidence/sessions/<date>-<host>/REPORT.md` (leading metrics L2-L8, targets proposed) |
 | Disk | `wsl -- df -h /`; disk guard history (`scripts/disk_guard.py`) |
 
@@ -106,10 +74,8 @@ Data locations (all owned by the `mia` service user, read as root):
 | Step | Command |
 |---|---|
 | Ops tests | `wsl.exe -d Ubuntu-22.04 -- bash -c "cd /mnt/c/DONOTDELETE/MarketMind && /opt/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops"` |
-| PowerShell ops tests | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/Test-OpsScripts.ps1` |
-| Watchdog helpers | `bash tests/ops/test_watchdog_lib.sh` |
 | Session report | `bash scripts/test-session-report.sh` (inside WSL) |
 | Release gate | `bash scripts/release-gate.sh` (run by the pre-push hook for `main`) |
-| Promote to main | `bash scripts/promote-main.sh` (outside the freeze) |
+| Release | develop -> main pull request (owner merges), then `scripts/mm.ps1` deploy (`docs/COMMANDS.md`) |
 
 Other suites per folder: `docs/AGENT_GUIDE.md`. Decisions and their reasons: `docs/DECISIONS.md`.

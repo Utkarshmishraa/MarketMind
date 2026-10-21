@@ -71,18 +71,9 @@ def env(tmp_path, monkeypatch):
 
 
 # (3) nightly bundle after the batches + verify ────────────────────────────────
-def test_bundle_timer_runs_after_the_batches_with_a_morning_retry():
-    unit = (ROOT / "deploy" / "systemd" / "marketmind-session-bundle.service").read_text()
-    timer = (ROOT / "deploy" / "systemd" / "marketmind-session-bundle.timer").read_text()
-    assert "After=" in unit and "mia-batches.service" in unit and "session_bundle.py run" in unit
-    assert "OnCalendar=Mon..Fri 19:20 Asia/Kolkata" in timer and "OnCalendar=Tue..Sat 08:00 Asia/Kolkata" in timer
-    assert "Persistent=true" in timer
+def test_bundle_requires_the_batch_jobs():
+    # 21 Oct 2026 (T-1162/T-1178): the systemd bundle timer is retired; the bundle's required jobs stay configured.
     assert set(settings.get("bundle", "required_jobs")) >= {"market_events", "minute_history", "scoreboard"}
-
-
-def test_marketmind_session_verify_is_routed_to_the_bundle_checker():
-    text = (ROOT / "scripts" / "marketmind.sh").read_text()
-    assert 'bundle-verify|verify) shift; exec python3 "$SUITE_DIR/scripts/session_bundle.py" verify' in text
 
 
 def _verify_cli(archive: Path, *extra: str, mirror: str = "") -> subprocess.CompletedProcess:

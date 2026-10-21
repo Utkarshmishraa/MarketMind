@@ -563,8 +563,8 @@ async def _fetch_partitioned(client, base: str, headers: dict, pacer: Pacer, cac
                 record["fetched_at"] = datetime.now(timezone.utc).isoformat()
                 write_partitioned(cache.partition_dir(kind, symbol), rows, record)
     except (httpx.HTTPError, ValueError, KeyError) as exc:
-        log.warning("backtest_fetch_failed", extra={"athena_event": "backtest_fetch_failed",
-                    "athena_fields": {"kind": kind, "symbol": symbol, "error": type(exc).__name__}})
+        log.warning("backtest_fetch_failed", extra={"log_event": "backtest_fetch_failed",
+                    "log_fields": {"kind": kind, "symbol": symbol, "error": type(exc).__name__}})
         return "failed"
     return "written"
 
@@ -745,8 +745,8 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                                                      int(opts.get("chunk_days", 55)), config)
                         except (httpx.HTTPError, ValueError, KeyError) as exc:
                             failed += 1
-                            log.warning("backtest_fetch_failed", extra={"athena_event": "backtest_fetch_failed",
-                                        "athena_fields": {"kind": kind, "error": type(exc).__name__}})
+                            log.warning("backtest_fetch_failed", extra={"log_event": "backtest_fetch_failed",
+                                        "log_fields": {"kind": kind, "error": type(exc).__name__}})
                             continue
                         rows = merge_candles(_read_candles(path) if path.is_file() else [], rows)
                         _write(path, {"symbol": contract.tradingsymbol, "kind": "OPTION", "interval": "minute",
@@ -801,8 +801,8 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                                                        int(spec["chunk_days"]), config)
                     except (httpx.HTTPError, ValueError, KeyError) as exc:
                         failed += 1
-                        log.warning("backtest_fetch_failed", extra={"athena_event": "backtest_fetch_failed",
-                                    "athena_fields": {"kind": kind, "symbol": symbol, "error": type(exc).__name__}})
+                        log.warning("backtest_fetch_failed", extra={"log_event": "backtest_fetch_failed",
+                                    "log_fields": {"kind": kind, "symbol": symbol, "error": type(exc).__name__}})
                         continue
                     rows = merge_candles(_read_candles(path) if path.is_file() else [], fresh)
                     # Requested coverage (with the existing caches): Kite has no bars before a listing date, so

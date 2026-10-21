@@ -1,0 +1,41 @@
+#Requires -Version 5.1
+# T-1172: `scripts/mm.ps1 ai on|off|status`. AI off is a normal state (exit 0), AI present but not healthy is exit 1,
+# on/off go through Run-Docker.ps1 -Action ai-on|ai-off. docker and powershell.exe are stubbed (functions win over
+# programs), so nothing is started, stopped or built and Docker Desktop is never needed.
+#   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-MmAi.ps1
+$mm = Join-Path $PSScriptRoot '..\..\..\scripts\mm.ps1'
+$global:AiRows = @{}
+$global:Child = @()
+$global:ChildExit = 0
+function docker {
+    $svc = ($args | Where-Object { "$_" -like 'label=com.docker.compose.service=*' }) -replace '^label=com\.docker\.compose\.service=', ''
+    if ($args[0] -eq 'ps' -and $svc -and $global:AiRows.ContainsKey("$svc")) { return $global:AiRows["$svc"] }
+}
+function powershell.exe { $global:Child = @($args); Write-Output 'AI is on: stub'; $global:LASTEXITCODE = $global:ChildExit }
+
+$bad = 0
+function Check([string]$name, [bool]$ok) { if (-not $ok) { $script:bad++ }; Write-Output ("{0} {1}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $name) }
+
+$global:AiRows = @{}
+& $mm ai status *> $null; Check 'status with no AI containers = off, exit 0' ($LASTEXITCODE -eq 0)
+& $mm ai *> $null; Check 'bare ai = status' ($LASTEXITCODE -eq 0)
+$global:AiRows = @{ 'ai' = 'marketmind-prod-ai Up 5 minutes (healthy)'; 'ai-web' = 'marketmind-prod-ai-web Up 4 minutes (healthy)' }
+& $mm ai status *> $null; Check 'status healthy = exit 0' ($LASTEXITCODE -eq 0)
+$global:AiRows = @{ 'ai' = 'marketmind-prod-ai Up 1 minute (health: starting)' }
+& $mm ai status *> $null; Check 'status starting = exit 0' ($LASTEXITCODE -eq 0)
+$global:AiRows = @{ 'ai' = 'marketmind-prod-ai Up 9 minutes (unhealthy)' }
+& $mm ai status *> $null; Check 'status unhealthy = exit 1' ($LASTEXITCODE -eq 1)
+& $mm ai bogus *> $null; Check 'unknown verb = usage, exit 2' ($LASTEXITCODE -eq 2)
+
+foreach ($verb in 'on', 'off') {
+    $global:AiRows = @{}; $global:Child = @(); $global:ChildExit = 0
+    & $mm ai $verb *> $null
+    $i = [array]::IndexOf($global:Child, '-Action')
+    Check "ai $verb runs Run-Docker -Action ai-$verb" (($global:Child -match 'Run-Docker\.ps1$').Count -eq 1 -and $i -ge 0 -and $global:Child[$i + 1] -eq "ai-$verb")
+    Check "ai $verb never asks for a build or a service list" (-not ($global:Child -contains '-Service') -and -not ($global:Child -contains 'build'))
+    Check "ai $verb exit 0 when Run-Docker succeeds" ($LASTEXITCODE -eq 0)
+    $global:ChildExit = 1
+    & $mm ai $verb *> $null; Check "ai $verb exit 1 when Run-Docker fails" ($LASTEXITCODE -eq 1)
+}
+if ($bad) { Write-Output "T-1172 mm ai: $bad case(s) wrong"; exit 1 }
+Write-Output 'T-1172 mm ai: all cases right'

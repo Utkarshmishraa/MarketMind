@@ -1,8 +1,8 @@
 """T-408: a planned restart must not raise WATCH_LOST (now a siren); a real loss of the positions read still does.
 
-Live 8 Oct 2026: `marketmind update` at 12:44:33 and 12:58:10 IST restarted Athena and the Tracker together. The
+Live 8 Oct 2026: `marketmind update` at 12:44:33 and 12:58:10 IST restarted the server and the Tracker together. The
 Tracker's first poll after start (12:44:34, 12:58:31) and the old process's last poll during the stop (12:58:10) got
-`ConnectError` from Athena and raised WATCH_LOST on the first failed read (journal: personal_positions_unavailable
+`ConnectError` from the server and raised WATCH_LOST on the first failed read (journal: personal_positions_unavailable
 error=ConnectError at each of those seconds).
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ from trade_tracker.tests.test_t400_alerts import NOW, Up, fill, open_b, row
 
 
 class Down(Up):
-    """Athena not listening (a restart) -> ConnectError, like the live journal."""
+    """The server not listening (a restart) -> ConnectError, like the live journal."""
 
     def __init__(self):
         super().__init__()
@@ -65,20 +65,20 @@ def held(tmp_path):
 
 
 def test_restart_first_read_refused_raises_no_watch_lost(held):
-    """12:44:34 / 12:58:31: a NEW Tracker process whose first poll finds Athena not listening yet."""
+    """12:44:34 / 12:58:31: a NEW Tracker process whose first poll finds the server not listening yet."""
     tmp_path, up, repo, cfg = held
     restarted = PersonalTracker(repo, cfg, transport=httpx.MockTransport(up.handler))
     up.refused = True
     poll(restarted, up, NOW + timedelta(seconds=1))
     poll(restarted, up, NOW + timedelta(seconds=4))      # still starting
     up.refused = False
-    poll(restarted, up, NOW + timedelta(seconds=7))      # Athena up: read OK
+    poll(restarted, up, NOW + timedelta(seconds=7))      # the server up: read OK
     assert lost(up) == []
     assert restarted.positions(NOW)["items"][0]["status"] == "OPEN"
 
 
 def test_planned_update_flag_suppresses_watch_lost_even_after_the_warm_up(held):
-    """12:58:10: the old process's last poll while the update (maintenance flag present) stopped Athena."""
+    """12:58:10: the old process's last poll while the update (maintenance flag present) stopped the server."""
     tmp_path, up, repo, cfg = held
     tracker = PersonalTracker(repo, cfg, transport=httpx.MockTransport(up.handler))
     poll(tracker, up, NOW)                               # had a successful read (no warm-up protection left)
@@ -101,7 +101,7 @@ def test_stale_maintenance_flag_does_not_silence_a_real_outage(held):
     flag.write_text("manual 2026-10-08T08:00:00+05:30", encoding="utf-8")
     old = (NOW - timedelta(hours=2)).timestamp()
     os.utime(flag, (old, old))
-    up.athena_down = True
+    up.server_down = True
     poll(tracker, up, NOW + timedelta(minutes=1))
     poll(tracker, up, NOW + timedelta(minutes=2))
     assert len(lost(up)) == 1
@@ -111,7 +111,7 @@ def test_real_outage_at_start_still_alerts_after_the_warm_up(held):
     """Kite session invalid from the start: no successful read ever; WATCH_LOST once the warm-up has passed."""
     tmp_path, up, repo, cfg = held
     restarted = PersonalTracker(repo, cfg, transport=httpx.MockTransport(up.handler))
-    up.athena_down = True
+    up.server_down = True
     for seconds in (0, 30, 60, 90):
         poll(restarted, up, NOW + timedelta(seconds=seconds))
     assert lost(up) == []                                 # inside the 120 s warm-up

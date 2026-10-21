@@ -1,6 +1,6 @@
 """Personal trades (source PERSONAL): track the user's own broker positions against MIA rule levels.
 
-Evidence and decision support only. The Tracker reads positions from Athena (`GET /broker/kite/positions`,
+Evidence and decision support only. The Tracker reads positions from the server (`GET /broker/kite/positions`,
 which itself only reads Kite), asks the Orchestrator for MIA rule levels (`POST /api/orchestrator/levels`), and
 records events. It never places, modifies or cancels anything, never approves anything and makes no trading
 decision: every event goes to the Orchestrator approval inbox as category PERSONAL_TRADE. Personal trades are
@@ -91,7 +91,7 @@ def _float_env(name: str, default: float) -> float:
 class PersonalConfig:
     """Every interval, window and threshold comes from the environment (defaults documented in PERSONAL_TRADES.md)."""
     enabled: bool = field(default_factory=lambda: _env("PERSONAL_TRADES_ENABLED", "true").lower() in {"1", "true", "yes"})
-    # T-374 (M-013): stop/target breach latency budget = poll + quote age (Athena stamps the fetch, so about 0) +
+    # T-374 (M-013): stop/target breach latency budget = poll + quote age (the server stamps the fetch, so about 0) +
     # inbox/dashboard poll (15 s). Live 8 Oct 2026 ("UI shows my trades late"): a 10 s poll put a fill on screen 0-10 s
     # late before any UI poll (p50 5.8 s, max 10.7 s for exits). 3 s = one Kite /portfolio/positions read per 3 s, 0.33
     # req/s against the documented 10 req/s "other endpoints" limit (https://kite.trade/docs/connect/v3/exceptions/,
@@ -100,7 +100,7 @@ class PersonalConfig:
     # Outside the session positions and levels still load (user, 5 Oct: a carried position must show before the
     # open); price alerts (stop/target/trail) only run in session hours, so a stale close never raises one.
     offhours_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_OFFHOURS_SECONDS", 900))
-    athena_base: str = field(default_factory=lambda: _env("ATHENA_API_BASE_URL", "http://127.0.0.1:8000").rstrip("/"))
+    server_base: str = field(default_factory=lambda: _env("SERVER_API_BASE_URL", "http://127.0.0.1:8000").rstrip("/"))
     orchestrator_base: str = field(default_factory=lambda: _env("ORCHESTRATOR_API_BASE_URL",
                                                                 "http://127.0.0.1:8001").rstrip("/"))
     inbox_path: str = field(default_factory=lambda: _env("PERSONAL_TRADES_INBOX_PATH",
@@ -113,7 +113,7 @@ class PersonalConfig:
     plan_exit_alerts: bool = field(
         default_factory=lambda: _env("PERSONAL_PLAN_EXIT_ALERTS", "true").lower() in {"1", "true", "yes"})
     # T-253: price alerts need a quote at most this old, taken inside the session (no alert from a stale or
-    # off-session price). The positions read carries one timestamp (Athena's fetch time of last_price).
+    # off-session price). The positions read carries one timestamp (the server's fetch time of last_price).
     quote_max_age_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_QUOTE_MAX_AGE_SECONDS", 30))
     # T-887 (owner 16 Oct 2026: no personal rules): the DAILY_BUDGET_LOW / DAILY_BUDGET_USED alerts and their switch
     # PERSONAL_DAILY_LIMIT_ALERT are removed with the personal daily budget (T-882).
@@ -121,13 +121,13 @@ class PersonalConfig:
     sync_min_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_SYNC_MIN_SECONDS", 10))
     http_timeout: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_HTTP_TIMEOUT_SECONDS", 10))
     # T-408 (live 8 Oct 2026: WATCH_LOST at 12:44:34, 12:58:10 and 12:58:31 IST, each a `marketmind update` restart):
-    # the update restarts Athena and the Tracker together, so the new Tracker's first poll (and the old one's last poll
-    # while systemd stopped Athena) got ConnectError and raised WATCH_LOST on the FIRST failed read. These are
+    # the update restarts the server and the Tracker together, so the new Tracker's first poll (and the old one's last poll
+    # while systemd stopped the server) got ConnectError and raised WATCH_LOST on the FIRST failed read. These are
     # operational timings, not market numbers:
     # - while the update's maintenance flag (scripts/marketmind.sh $MAINT) exists and is fresh, no WATCH_LOST;
     # - no WATCH_LOST in the warm-up after the Tracker starts, until its first successful read (or the grace ends);
     # - an outage must last `watch_lost_after_seconds` over at least `watch_lost_min_failures` failed reads.
-    # A real outage (Kite session invalid, Athena down) still raises ONE WATCH_LOST once these hold.
+    # A real outage (Kite session invalid, the server down) still raises ONE WATCH_LOST once these hold.
     maintenance_flag: Path = field(default_factory=lambda: Path(_env("MARKETMIND_MAINTENANCE_FLAG",
                                                                      "/var/lib/marketmind/maintenance")))
     # A flag older than this is ignored (a forgotten manual `marketmind maintenance on` never silences alerts long).
@@ -190,7 +190,7 @@ def _num(value) -> float | None:
 
 
 def lots_of(quantity, lot_size, fallback=None):
-    """Lots = |quantity| / lot_size of THIS record (a closed leg's quantity is the leg's opened quantity). Athena's
+    """Lots = |quantity| / lot_size of THIS record (a closed leg's quantity is the leg's opened quantity). The server's
     `lots` is the live net quantity of the row last read, so a leg scaled out to 1 lot before its last exit kept
     `lots: 1` with quantity 260 / lot 65 (live 8 Oct 2026). Not a whole number of lots, or unknown -> `fallback`."""
     qty, lot = _num(quantity), _num(lot_size)
@@ -503,7 +503,7 @@ def _local(base: str) -> None:
     docker_service = (
         os.getenv("MARKETMIND_DOCKER_NETWORK", "").strip() == "1"
         and parsed.scheme == "http"
-        and (parsed.hostname, parsed.port) in {("athena", 8000), ("orchestrator", 8001), ("signal-engine", 8005)}
+        and (parsed.hostname, parsed.port) in {("server", 8000), ("decisions", 8001), ("live-signals", 8005)}
         and not parsed.username
         and not parsed.password
         and parsed.path in ("", "/")
@@ -570,7 +570,7 @@ class PersonalTracker(LivePriceMixin):
         self._lock = asyncio.Lock()
         self._ready = False
         self._last_manual: float | None = None
-        # T-914: a pending "read now" request (Athena after a Kite login) and when the last one was accepted.
+        # T-914: a pending "read now" request (the server after a Kite login) and when the last one was accepted.
         self._sync_requested = False
         self._last_request: float | None = None
         self._quote_at: datetime | None = None
@@ -619,7 +619,7 @@ class PersonalTracker(LivePriceMixin):
         """Insert once; an existing event_id means it was already raised (dedupe across polls and restarts)."""
         event_id = sha256(f"{pos['id']}|{type_}|{discriminator}".encode()).hexdigest()[:24]
         levels = pos.get("levels") or {}
-        quote_at, quote_basis = self._price_time(pos)   # a live tick's Kite time, else Athena's REST fetch time
+        quote_at, quote_basis = self._price_time(pos)   # a live tick's Kite time, else the server's REST fetch time
         payload = {"event_id": event_id, "category": CATEGORY, "source": SOURCE, "mode": "PERSONAL",
                    "event_type": type_, "position_id": pos["id"], "tradingsymbol": pos["tradingsymbol"],
                    "exchange": pos["exchange"], "underlying": pos.get("underlying"), "kind": pos.get("kind"),
@@ -634,7 +634,7 @@ class PersonalTracker(LivePriceMixin):
                    if pos.get("kind") in ("OPTION", "FUTURE") else None,
                    "event_timestamp": _iso(now),
                    # T-253: alert latency = quote time vs emitted time (the positions read carries one timestamp,
-                   # Athena's fetch time of last_price; the Kite quote itself has none).
+                   # The server's fetch time of last_price; the Kite quote itself has none).
                    "quote_at": _iso(quote_at), "emitted_at": _iso(now), "quote_basis": quote_basis,
                    "price_source": pos.get("price_source"),
                    "latency_seconds": round((now - quote_at).total_seconds(), 1) if quote_at else None,
@@ -707,8 +707,8 @@ class PersonalTracker(LivePriceMixin):
         return httpx.AsyncClient(timeout=self.cfg.http_timeout, transport=self.transport)
 
     async def _fetch_positions(self, client: httpx.AsyncClient) -> dict:
-        _local(self.cfg.athena_base)
-        response = await client.get(self.cfg.athena_base + "/broker/kite/positions")
+        _local(self.cfg.server_base)
+        response = await client.get(self.cfg.server_base + "/broker/kite/positions")
         if response.status_code != 200:
             try:
                 detail = response.json().get("detail")
@@ -785,9 +785,9 @@ class PersonalTracker(LivePriceMixin):
 
     # ── one poll ──
     async def _fetch_gtts(self, client) -> dict:
-        _local(self.cfg.athena_base)
+        _local(self.cfg.server_base)
         try:
-            response = await client.get(self.cfg.athena_base + "/broker/kite/gtts")
+            response = await client.get(self.cfg.server_base + "/broker/kite/gtts")
             response.raise_for_status()
             body = response.json()
             if isinstance(body, dict) and body.get("status") == "AVAILABLE" and isinstance(body.get("items"), list):
@@ -855,11 +855,11 @@ class PersonalTracker(LivePriceMixin):
 
     # ── fills basis (T-253): legs, averages and P&L come from fills, never from Kite's day-average price ──
     async def _fetch_fills(self, client: httpx.AsyncClient) -> list[dict] | None:
-        """Today's executed fills from Athena's read-only trade journal. None when unavailable or unusable: the
+        """Today's executed fills from the server's read-only trade journal. None when unavailable or unusable: the
         Tracker then keeps Kite's position figures and every fills-derived number is unknown (never 0)."""
         try:
-            _local(self.cfg.athena_base)
-            response = await client.get(self.cfg.athena_base + "/broker/kite/trade-journal")
+            _local(self.cfg.server_base)
+            response = await client.get(self.cfg.server_base + "/broker/kite/trade-journal")
             if response.status_code != 200:
                 return None
             body = response.json()
@@ -1153,7 +1153,7 @@ class PersonalTracker(LivePriceMixin):
         """Today's CLOSED leg records whose figures were not computable from fills when they closed, recomputed once
         the fills agree with Kite (stored silently; no alert is raised again).
 
-        Live 8 Oct 2026: Athena caches the trade journal for 15 s (services/trade_journal.capture) while the Tracker
+        Live 8 Oct 2026: The server caches the trade journal for 15 s (services/trade_journal.capture) while the Tracker
         polls positions every 10 s, so a leg that went flat was often seen flat BEFORE its exit fill was in the
         journal; it closed with realised unknown (UNKNOWN_NO_FILLS) and stayed unknown all day, which made the daily
         budget and lots-by-risk UNAVAILABLE. Also repaired: carried legs priced on the retired Kite-`realised` basis
@@ -1730,9 +1730,9 @@ class PersonalTracker(LivePriceMixin):
         minutes after an 11:02 login, until the off-hours timer's next read at 11:08): ask the worker for one positions
         read on its next pass (at most `poll_seconds`, 3 s, away) instead of waiting up to `offhours_seconds`.
 
-        Design: Athena pushes a body-less "read now" after a new Kite token is saved, and the read itself stays in this
-        worker, so the Tracker remains the only positions reader (R-110) and every Kite call still goes through Athena
-        and its shared kite_limiter. Chosen over the Tracker polling Athena's /broker/kite/status for connectedSince,
+        Design: The server pushes a body-less "read now" after a new Kite token is saved, and the read itself stays in this
+        worker, so the Tracker remains the only positions reader (R-110) and every Kite call still goes through the server
+        and its shared kite_limiter. Chosen over the Tracker polling the server's /broker/kite/status for connectedSince,
         which would add a status read every 3 s (and a live Kite profile check whenever its 5 min cache expires).
         Debounced by PERSONAL_SYNC_MIN_SECONDS: repeated logins inside that window add no read."""
         import time as _time
@@ -1909,10 +1909,6 @@ class PersonalTracker(LivePriceMixin):
         except Exception:   # costs are optional: unknown stays unknown
             return None
 
-    @staticmethod
-    def _leg_costs(pos: dict, costs_cfg) -> float | None:
-        """Charges of a closed leg (fills_basis.leg_charges: per executed order, no modelled slippage)."""
-        return fills_basis.leg_charges(pos, costs_cfg).get("total")
 
     def quote_state(self, now: datetime) -> dict:
         """Age of the last price read, said honestly: outside the session (after the close, a weekend or holiday) an
@@ -2331,7 +2327,7 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
 
     @router.post("/api/tracker/personal/sync-request", status_code=202)
     async def personal_sync_request() -> dict[str, Any]:
-        """T-914: Athena calls this right after a new Kite token is saved. Returns at once; the worker reads on its next
+        """T-914: The server calls this right after a new Kite token is saved. Returns at once; the worker reads on its next
         pass (cross-site guard applies; debounced by PERSONAL_SYNC_MIN_SECONDS; no body, no credentials)."""
         return tracker.request_sync()
 

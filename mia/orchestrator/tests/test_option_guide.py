@@ -423,7 +423,7 @@ def test_the_guide_modules_never_touch_orders_credentials_or_kite():
     for name in ("option_guide.py", "option_guide_router.py"):
         text = (root / name).read_text(encoding="utf-8")
         assert not re.search(r"place_order|modify_order|cancel_order|kiteconnect|access_token|api_secret", text), name
-        assert "orchestrator.ideas.risk_gate" not in text and "athena" not in text.lower().replace("athena api", "")
+        assert "orchestrator.ideas.risk_gate" not in text and not re.search(r"^\s*(from|import)\s+src", text, re.M)
 
 
 def test_debit_spread_is_unavailable_with_one_trading_day_left():

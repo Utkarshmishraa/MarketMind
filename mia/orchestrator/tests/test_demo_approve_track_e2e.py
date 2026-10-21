@@ -24,7 +24,6 @@ from fastapi.testclient import TestClient
 from orchestrator.api import create_app
 from orchestrator.ideas import monitor
 from orchestrator.ideas.store import IdeaStore
-from orchestrator.inbox import forwarding_enabled
 from orchestrator.tests.test_monitor_links import Tracker, at, make_idea, position, simulated_eligible_evidence
 from orchestrator.tests.test_runtime import make_settings
 
@@ -194,11 +193,9 @@ def test_pending_to_approved_to_tracked_to_closed(demo):
     assert body["active"] == [] and store.link(link["link_id"])["state"] == "CLOSED"
     assert [h["to"] for h in store.link(link["link_id"])["history"]] == ["WAITING_ENTRY", "ENTERED", "CLOSED"]
 
-    # 7. forwarding is OFF: the approved row is never forwarded; no order endpoint and no Telegram call was made
-    assert forwarding_enabled() is False
-    assert store.inbox.get(event_id)["forward_status"] in (None, "FORWARDING_DISABLED")
-    assert store.inbox.get(event_id)["forwarded_at"] is None
-    assert not [u for u in sent if "/orders" in u or "telegram" in u.lower() or "place_order" in u], sent
+    # 7. nothing leaves the app (T-1183: no forwarder): no order endpoint and no outside call was made
+    assert "forward_status" not in store.inbox.get(event_id)
+    assert not [u for u in sent if "/orders" in u or "place_order" in u], sent
 
     _desk_model_check(monitor_open, at("10:52"))
 

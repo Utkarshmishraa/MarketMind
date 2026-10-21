@@ -34,7 +34,7 @@ class StoreUnavailable(RuntimeError):
 
 
 def _emit(event: str, **fields) -> None:
-    log.info(event, extra={"athena_event": event, "athena_fields": fields})
+    log.info(event, extra={"log_event": event, "log_fields": fields})
 
 
 def safe_symbol(symbol: str) -> str:

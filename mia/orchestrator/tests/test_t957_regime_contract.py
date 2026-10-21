@@ -1,7 +1,7 @@
-"""T-957: the Orchestrator owns the market regime; Athena reads it from GET /api/orchestrator/market/regime.
+"""T-957: the Orchestrator owns the market regime; the server reads it from GET /api/orchestrator/market/regime.
 
 Contract (provider side): the live endpoint keeps returning every field of the shared fixture
-mia/tests/fixtures/t957_orchestrator_market_regime.json with the same JSON type. Athena's consumer test parses the
+mia/tests/fixtures/t957_orchestrator_market_regime.json with the same JSON type. The server's consumer test parses the
 same fixture, so a rename on either side fails one of the two tests.
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ def _fixed_clock(monkeypatch, now):
     monkeypatch.setattr(market_status, "datetime", Fixed)
 
 
-def test_regime_endpoint_returns_every_field_athena_reads(tmp_path, monkeypatch):
+def test_regime_endpoint_returns_every_field_server_reads(tmp_path, monkeypatch):
     expected = {k: v for k, v in json.loads(FIXTURE.read_text(encoding="utf-8")).items() if not k.startswith("_")}
     repo = Repository(tmp_path / "o.sqlite3")
     repo.initialize()

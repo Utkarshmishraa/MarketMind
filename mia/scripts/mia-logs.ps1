@@ -23,7 +23,7 @@
     .\scripts\mia-logs.ps1 -Search "database is locked"
 #>
 param(
-    [ValidateSet('all','orchestrator','athenaapi','athenaclient','insight','tradetracker','notification')]
+    [ValidateSet('all','orchestrator','serverapi','webclient','insight','tradetracker','notification')]
     [string]$Service = 'all',
 
     [ValidateSet('all','error','warn')]
@@ -43,8 +43,8 @@ if (-not (Test-Path $logRoot)) {
 
 $serviceMap = @{
     orchestrator   = 'Orchestrator'
-    athenaapi      = 'AthenaApi'
-    athenaclient   = 'AthenaClient'
+    serverapi      = 'ServerApi'
+    webclient   = 'WebClient'
     insight        = 'Insight'
     tradetracker   = 'TradeTracker'
     notification   = 'NotificationService'

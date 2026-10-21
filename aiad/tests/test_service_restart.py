@@ -2,33 +2,21 @@
 
 - aiad-api crash-looped with "Port 8766 is not available (Address already in use)" right after a stop (old
   connections in TIME_WAIT); T-168 binds with SO_REUSEADDR and waits up to 30 s. These tests pin that behaviour.
-- aiad-web (Next.js) exits 143 on SIGTERM, which systemd logged as a failure on every deploy; the unit now lists
-  143 as a clean exit."""
+  (The aiad-web systemd unit it once also pinned was retired with the WSL tier, 21 Oct 2026.)"""
 from __future__ import annotations
 
 import socket
 import time
-from pathlib import Path
 
 import pytest
 import uvicorn
 
 from aiad.cli import main as cli
 
-UNIT = Path(__file__).resolve().parents[2] / "deploy" / "systemd" / "aiad-web.service.in"
-
-
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
-
-
-def test_aiad_web_unit_treats_sigterm_exit_as_clean():
-    if not UNIT.is_file():
-        pytest.skip("deploy/ is not next to aiad/ in this checkout")
-    lines = [line.strip() for line in UNIT.read_text(encoding="utf-8").splitlines()]
-    assert "SuccessExitStatus=143" in lines
 
 
 def test_serve_waits_for_a_busy_port_then_binds(tmp_path, monkeypatch):

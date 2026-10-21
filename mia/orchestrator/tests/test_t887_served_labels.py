@@ -63,7 +63,6 @@ DESK_REMOVED = re.compile(
     r"\b1R\b|1 R =|your planned risk|personal trade count|personal rules\b", re.I)
 # (file, text on the same line, reason): genuine uses that are not a personal budget
 DESK_ALLOWED = (
-    ("observed-panel.js", "1R", "1R / 1.5R are observed-signal target LEVELS (one times the trade's own risk), not a budget"),
     ("desk-review.js", "1R first", "outcome counts: the observed signal reached its 1R target level first"),
     ("desk-format.js", "no personal 1R exists", "the glossary says no personal 1R exists (a negation, T-882)"),
     ("desk-view.js", "const forbidden=", "the Desk view's own guard regex listing the removed words"),

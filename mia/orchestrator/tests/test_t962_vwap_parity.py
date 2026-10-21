@@ -1,13 +1,13 @@
 """T-962 (audit T-912 row 9): one session VWAP.
 
-orchestrator/ideas/series.py session_vwap owns it: typical price (H+L+C)/3 x volume, cumulative, reset at each IST
+market_contracts/indicators.py session_vwap owns it (T-958; ideas/series.py adapts Bar lists to it): typical price (H+L+C)/3 x volume, cumulative, reset at each IST
 session date, None while the session volume is 0. The shared fixture mia/tests/fixtures/vwap_parity.json holds its
 values on SIMULATED candles spanning two sessions; every copy is held to the same numbers:
   * ideas/early_exit.py now calls session_vwap (its own vwap_series never reset by session);
-  * orchestrator/indicators.py vwap / vwap_bands and signal_engine/scanner.py vwap_from_bars return ONE value over the
+  * market_contracts.indicators vwap / vwap_sigma (the Orchestrator snapshot) and signal_engine/scanner.py vwap_from_bars return ONE value over the
     candles they are given and do not reset themselves -- their callers pass one session (pipeline/replay pass
     session_candles; the scanner passes today's 1m bars), so each is checked per session;
-  * Athena chart_history_service.session_vwap and chart-v2 sessionVwap are checked in their own suites.
+  * The server chart_history_service.session_vwap and chart-v2 sessionVwap are checked in their own suites.
 """
 from __future__ import annotations
 
@@ -17,10 +17,9 @@ from pathlib import Path
 
 import pytest
 
-from orchestrator.candles import Candle
 from orchestrator.ideas import early_exit, series
 from orchestrator.ideas.series import IST, Bar, session_vwap
-from orchestrator.indicators import vwap, vwap_bands
+from market_contracts import indicators as MI
 from signal_engine.scanner import vwap_from_bars
 from signal_engine.types import Bar as EngineBar
 
@@ -84,15 +83,15 @@ def test_early_exit_callers_pass_one_session_today():
 
 
 @pytest.mark.parametrize("which", [0, 1])
-def test_orchestrator_indicators_vwap_matches_per_session(which):
+def test_shared_vwap_matches_per_session(which):
     idx = _sessions()[which]
     for end in range(1, len(idx) + 1):
         rows = [ROWS[i] for i in idx[:end]]
-        candles = [Candle(datetime.fromtimestamp(r["time"], timezone.utc), datetime.fromtimestamp(r["time"] + 300, timezone.utc),
-                          r["open"], r["high"], r["low"], r["close"], r["volume"], True, "5m") for r in rows]
+        hlcv = ([r["high"] for r in rows], [r["low"] for r in rows], [r["close"] for r in rows], [r["volume"] for r in rows])
         exp = EXPECTED[idx[end - 1]]
-        assert _close(vwap(candles), exp)
-        assert _close(vwap_bands(candles)["vwap"], exp)
+        assert _close(MI.vwap(*hlcv), exp)
+        sigma = MI.vwap_sigma(*hlcv)
+        assert _close(sigma[0] if sigma else None, exp)
 
 
 @pytest.mark.parametrize("which", [0, 1])

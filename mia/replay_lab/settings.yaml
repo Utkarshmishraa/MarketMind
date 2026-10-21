@@ -9,7 +9,7 @@ test_mode:
   allow_during_market_hours: false
   # Replay ideas, events and approval inbox live here — never in the live Orchestrator database.
   database: data/replay.sqlite3
-  # Approved TEST items are never forwarded to the Telegram notifier.
+  # Approved TEST items never leave the app.
 
 replay:
   universe: NIFTY TOTAL MARKET

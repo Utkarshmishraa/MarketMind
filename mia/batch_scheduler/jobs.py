@@ -68,6 +68,75 @@ class Job:
         return [a.replace("{session}", session.isoformat()) for a in self.args]
 
 
+@dataclass(frozen=True)
+class LoopSchedule:
+    """T-1162 (owner 21 Oct: one scheduler, one schedule): when the Docker jobs container (batch_scheduler.loop) wakes.
+    Read from the `loop:` section of config/batches.yaml, the only schedule; the loop has no clock literals. The night
+    passes are the night jobs' own at_ist times (jobs with {at_ist, for: previous_session}), so they cannot drift apart."""
+    batch_slots: tuple[time, ...]          # Mon-Fri: one batch pass each (the runner decides what is due)
+    night_slots: tuple[time, ...]          # every day: the night jobs' at_ist times (T-978)
+    day_hold_start: time                   # weekday hold of the loop, until the first batch slot (T-978)
+    retry_hold_start: time                 # T-930: no retry pass from here until the first batch slot on a weekday
+    start_delay_minutes: int               # the on-start catch-up runs this long after the loop starts
+    ban_slots: tuple[time, ...]            # Mon-Fri: the F&O ban-list download
+    recorder_start: time                   # Mon-Fri: the live-session recorder runs from here ...
+    recorder_stop: time                    # ... until here (also its --stop)
+    recorder_max_starts: int               # a crashing recorder is not restarted all day
+
+
+def _slots(value, what: str) -> tuple[time, ...]:
+    if not isinstance(value, list) or not value:
+        raise ConfigError(f"loop.{what}: a non-empty list of HH:MM")
+    slots = tuple(_hhmm(v, f"loop.{what}") for v in value)
+    if list(slots) != sorted(set(slots)):
+        raise ConfigError(f"loop.{what}: times must be ascending and unique")
+    return slots
+
+
+def _bounded(value, what: str, low: int, high: int) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(f"loop.{what}: whole number expected") from exc
+    if not low <= number <= high:
+        raise ConfigError(f"loop.{what}: {low}-{high}")
+    return number
+
+
+def _loop_schedule(raw, jobs: list[Job]) -> LoopSchedule | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ConfigError("loop: a mapping")
+    known = {"batch_slots_ist", "day_hold_start_ist", "retry_hold_start_ist", "start_delay_minutes",
+             "ban_list_slots_ist", "recorder"}
+    unknown = set(raw) - known
+    if unknown:
+        raise ConfigError(f"loop: unknown key(s) {sorted(unknown)}")
+    missing = known - set(raw)
+    if missing:
+        raise ConfigError(f"loop: missing key(s) {sorted(missing)}")
+    recorder = raw.get("recorder")
+    if not isinstance(recorder, dict) or set(recorder) != {"start_ist", "stop_ist", "max_starts"}:
+        raise ConfigError("loop.recorder: {start_ist, stop_ist, max_starts}")
+    batch = _slots(raw["batch_slots_ist"], "batch_slots_ist")
+    night = tuple(sorted({j.at_ist for j in jobs if j.previous_session and j.at_ist is not None}))
+    day_hold = _hhmm(raw["day_hold_start_ist"], "loop.day_hold_start_ist")
+    retry_hold = _hhmm(raw["retry_hold_start_ist"], "loop.retry_hold_start_ist")
+    start, stop = _hhmm(recorder["start_ist"], "loop.recorder.start_ist"), _hhmm(recorder["stop_ist"], "loop.recorder.stop_ist")
+    if not retry_hold <= day_hold < batch[0]:
+        raise ConfigError("loop: retry_hold_start_ist <= day_hold_start_ist < the first batch slot")
+    if not start < stop:
+        raise ConfigError("loop.recorder: start_ist before stop_ist")
+    if any(day_hold <= slot < batch[0] for slot in night):
+        raise ConfigError("loop: a night job's at_ist falls inside the weekday day hold")
+    return LoopSchedule(batch_slots=batch, night_slots=night, day_hold_start=day_hold, retry_hold_start=retry_hold,
+                        start_delay_minutes=_bounded(raw["start_delay_minutes"], "start_delay_minutes", 0, 120),
+                        ban_slots=_slots(raw["ban_list_slots_ist"], "ban_list_slots_ist"),
+                        recorder_start=start, recorder_stop=stop,
+                        recorder_max_starts=_bounded(recorder["max_starts"], "recorder.max_starts", 1, 50))
+
+
 # T-360: defaults are schedule anchors (config/session_schedule.yaml), never clock literals: the cash-market close
 # (15:30 in both eras so far) and the F&O close (15:40 since 3 Aug 2026, 15:30 before).
 DEFAULT_CLOSE_SPEC = "CM_NONCAS.close"
@@ -101,6 +170,7 @@ class Settings:
     night_blackout_end: time = time(15, 45)
     night_blackout_weekdays: tuple[int, ...] = (0, 1, 2, 3, 4)
     night_hold_before_open_minutes: int = 30
+    loop: LoopSchedule | None = None        # T-1162: the jobs container's wake-up schedule (the `loop:` section)
 
     def close_on(self, day: date) -> time:
         if self.market_close_spec is None and self.market_close is not None:
@@ -240,6 +310,7 @@ def parse_config(raw: dict) -> Settings:
                     retry_backoff_minutes=_backoff(settings.get("retry_backoff_minutes", [15, 60])),
                     night_hold_before_open_minutes=_minutes(settings.get("night_hold_before_open_minutes", 30)),
                     **_night_blackout(settings.get("night_blackout_ist")),
+                    loop=_loop_schedule(raw.get("loop"), jobs),
                     jobs=tuple(jobs))
 
 
@@ -308,6 +379,14 @@ def load_settings(path: Path | str | None = None) -> Settings:
             return parse_config(yaml.safe_load(handle) or {})
     except (OSError, yaml.YAMLError) as exc:
         raise ConfigError(str(exc)) from exc
+
+
+def load_loop_schedule(path: Path | str | None = None) -> LoopSchedule:
+    """T-1162: the jobs container's schedule; a missing or invalid `loop:` section refuses startup (ConfigError)."""
+    schedule = load_settings(path).loop
+    if schedule is None:
+        raise ConfigError("config/batches.yaml has no loop: section (the jobs container's schedule)")
+    return schedule
 
 
 class ExchangeCalendar:

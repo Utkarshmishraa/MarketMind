@@ -15,14 +15,14 @@ while :; do
   clear
   printf '\033[1mMarket Inteli Assist — %s IST\033[0m   (servers run under systemd; these terminals only watch)\n\n' "$(TZ=Asia/Kolkata date '+%a %d %b %H:%M:%S')"
   printf '\033[1m%-18s %-6s %-9s %-6s %-8s %s\033[0m\n' SERVICE PORT STATE HTTP RESTARTS SINCE
-  row mia-athena 8000 http://127.0.0.1:8000/health
+  row mia-server 8000 http://127.0.0.1:8000/health
   row mia-orchestrator 8001 http://127.0.0.1:8001/health
   row mia-tracker 8002 http://127.0.0.1:8002/api/tracker/status
   row mia-client 3000 http://127.0.0.1:3000/dashboard
   echo
   health="$(curl -s -m 5 http://127.0.0.1:8001/health 2>/dev/null)"
   if [ -n "$health" ]; then
-    echo "$health" | jq -r '"Platform: \(.platform)   Insight: \(.insight)   Kite: \(.zerodha)   Tracker: \(.tracker)   Telegram: \(.telegram)"' 2>/dev/null
+    echo "$health" | jq -r '"Platform: \(.platform)   Insight: \(.insight)   Kite: \(.zerodha)   Tracker: \(.tracker)"' 2>/dev/null
   else echo "Orchestrator /health unreachable"; fi
   kite="$(curl -s -m 8 http://127.0.0.1:8000/broker/kite/status 2>/dev/null | jq -r 'if .tokenValid then "valid" elif .hasAccessToken then "EXPIRED — log in again in Settings" else "not connected" end' 2>/dev/null)"
   echo "Kite session: ${kite:-unknown}"

@@ -39,13 +39,13 @@ def test_the_limits_at_a_glance_tags_exist_exactly_once(registry):
     tags = [e["glance"] for e in registry["settings"] if e.get("glance")]
     assert sorted(tags) == sorted(set(tags))
     # T-882 / T-874 (owner 16 Oct: no personal rules): 1R, the daily budget, max trades and the opening window are gone
-    assert {"capital_base", "last_entry", "engine_mode", "forwarding", "risk_gate", "backtest_gate", "trading_mode"} <= set(tags)
-    assert not {"one_r", "daily_budget", "max_trades", "no_trade_window"} & set(tags)
+    assert {"capital_base", "last_entry", "engine_mode", "risk_gate", "backtest_gate", "trading_mode"} <= set(tags)
+    assert not {"one_r", "daily_budget", "max_trades", "no_trade_window", "forwarding"} & set(tags)   # T-1183
 
 
 def test_secret_entries_carry_no_value_or_default(registry):
     secrets = [e for e in registry["settings"] if (e.get("source") or {}).get("secret")]
-    assert secrets, "expected at least one secret entry (Telegram, Kite)"
+    assert secrets, "expected at least one secret entry (Kite)"
     for entry in secrets:
         assert entry.get("default") in (None, "")
         assert entry["source"]["kind"] == "env"

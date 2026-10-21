@@ -322,7 +322,7 @@ def project_lapses(store, items: list[dict], now: datetime | None = None, catalo
                    cfg: dict | None = None) -> list[tuple[str, str]]:
     """T-442: the lapse sweep's verdict at read time, written nowhere. Every PENDING queue item in ``items`` whose window
     has passed is changed IN PLACE to exactly what the sweep would store (status LAPSED, decided_at, decision_note
-    'lapsed: <reason>', forward_status NOT_FORWARDED, one history entry), so a GET never shows an expired item as
+    'lapsed: <reason>', one history entry), so a GET never shows an expired item as
     approvable while the database keeps it until the background sweep (monitoring.sweep_seconds) records the lapse.
     Same rule as ``sweep`` (lapse_reason); live store only. Returns [(event_id, reason)] of the projected rows."""
     if getattr(store, "mode", "LIVE") != "LIVE":
@@ -344,7 +344,7 @@ def project_lapses(store, items: list[dict], now: datetime | None = None, catalo
         note = (reason if reason.startswith("lapsed: ") else f"lapsed: {reason}")[:500]   # Inbox.lapse's note
         item["history"] = [*(item.get("history") or []),
                            {"at": at, "from": PENDING, "to": LAPSED, "note": note, "by": "lapse sweep (due, not yet stored)"}]
-        item.update(status=LAPSED, decided_at=at, decision_note=note, forward_status="NOT_FORWARDED")
+        item.update(status=LAPSED, decided_at=at, decision_note=note)
         out.append((item["event_id"], reason))
     return out
 

@@ -57,7 +57,7 @@ The source-specific fields are listed in the table below.
 | Source | Evidence | Status rules | Extra fields |
 |---|---|---|---|
 | `workers` | Orchestrator supervisor heartbeats (in memory). | FAULT if a required loop is failed or stale (alarm `WORKER_NOT_READY`). WARN if an optional loop is failed or stale, or any loop is restarting. UNAVAILABLE if no loop is registered. | `workers[]` with `name`, `state`, `required`, `restarts`, `seconds_since_heartbeat`, `max_silence`, `last_error` (redacted) and `last_error_at`. Also `required_failing`, `optional_failing` and `restarting`. |
-| `services` | The Operations collector's latest 60 s probe report (`operational_reports`). No new probe is made. | FAULT if ORCHESTRATOR, ATHENA or TRACKER is not answering (alarm `SERVICE_DOWN`). WARN if an optional service is not answering. UNAVAILABLE if there is no report, or the report is older than 3 probe intervals. | `services[]` with `service`, `status`, `http_status`, `probe_ms` and `error_type`. Also `down` and `required`. |
+| `services` | The Operations collector's latest 60 s probe report (`operational_reports`). No new probe is made. | FAULT if ORCHESTRATOR, SERVER or TRACKER is not answering (alarm `SERVICE_DOWN`). WARN if an optional service is not answering. UNAVAILABLE if there is no report, or the report is older than 3 probe intervals. | `services[]` with `service`, `status`, `http_status`, `probe_ms` and `error_type`. Also `down` and `required`. |
 | `kite` | Kite session **state** only, the same rules as `/health` (`kite_token_state`). When the Orchestrator's own last call cannot judge the token, the Insight data service's `/health` is asked as a witness. | `connected` is OK. `unverified` and `unconfigured` are WARN (the dev machine is unconfigured by design). `expired` is FAULT (alarm `KITE_EXPIRED`). If the state cannot be read, the source is UNAVAILABLE. | `state`, `detail` (redacted), `judged_by` (`orchestrator` or `insight_data`). The key and token are never returned. |
 | `data` | Last success of the canonical providers (`provider_health`: ZERODHA, FYERS) and the latest decision time. | WARN while the market trades and a configured provider is older than `ORCHESTRATOR_FRESHNESS_SECONDS`. Outside trading hours, OK is labelled "market not trading". UNAVAILABLE if no provider row exists or no provider has ever succeeded. | `providers[]` with `source`, `provider_status`, `last_success_at`, `age_seconds`, `budget_seconds` and `stale`. Also `market_trading`, `latest_decision_at` and `latest_decision_age_seconds`. |
 | `incidents` | Watchdog incident reports in `$SESSION_LOG_DIR/incidents` (default `/var/log/marketmind/incidents`) written today (IST). | FAULT if any report today is `needs-human` (alarm `INCIDENT_NEEDS_HUMAN`). WARN if there are other reports today. UNAVAILABLE if the folder is missing. | `count_today`, `needs_human_today`, `latest[]` (up to 5: `file`, `title`, `needs_human`, `at`), `newest_at` and `window`. |
@@ -68,7 +68,7 @@ Incident report files carry no open or closed state, so "open incidents" means *
 
 Alarm codes: `WORKER_NOT_READY`, `SERVICE_DOWN`, `KITE_EXPIRED`, `INCIDENT_NEEDS_HUMAN` and `WATCHDOG_STALE`.
 
-## Client change needed (Codex lane: `mia/athena/app/client`)
+## Client change needed (Codex lane: `mia/web`)
 
 1. In `lib/use-shell-status.js`, add `fetchSystemStatus(fetcher)`.
    - It GETs `${orchestratorBaseUrl()}/api/system/status` and returns null unless `body.schema === 'mm.system_status.v1'`.

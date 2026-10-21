@@ -145,4 +145,4 @@ def test_guard_no_other_module_computes_option_charges():
 
 def test_option_charges_is_standalone():
     text = (MIA / "option_charges.py").read_text(encoding="utf-8")
-    assert not re.search(r"^\s*(from|import)\s+(orchestrator|replay_lab|trade_tracker|signal_engine|athena)\b", text, re.M)
+    assert not re.search(r"^\s*(from|import)\s+(orchestrator|replay_lab|trade_tracker|signal_engine|src)\b", text, re.M)

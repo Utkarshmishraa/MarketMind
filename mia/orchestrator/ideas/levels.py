@@ -212,7 +212,7 @@ def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_sou
     return base
 
 
-# ── data gathering through the Orchestrator's own Kite paths (no Athena imports) ─────────────────────────────
+# ── data gathering through the Orchestrator's own Kite paths (no server imports) ─────────────────────────────
 
 # T-905 / SSOT-02: the store key of an index from the one index-name home ("NIFTY 50" -> NIFTY_50, "NIFTY BANK" ->
 # BANKNIFTY, the key the staged scanner writes; the old NIFTY-only map read "NIFTY BANK" bars that nothing stores)

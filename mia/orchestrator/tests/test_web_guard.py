@@ -27,13 +27,12 @@ def test_orchestrator_refuses_cross_site_posts(monkeypatch, tmp_path: Path):
     assert evil.status_code == 403 and form.status_code == 403 and read.status_code == 200
 
 
-def test_health_lists_required_optional_deferred_and_version(monkeypatch, tmp_path: Path):
+def test_health_lists_required_optional_and_version(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(api, "load_settings", lambda: make_settings(tmp_path / "o.sqlite3", insight=False))
     with TestClient(api.create_app()) as client:
         health = client.get("/health").json()
         version = client.get("/version").json()
-    assert health["required"] == ["orchestrator", "athena", "tracker"]
-    assert health["deferred"] == ["notifier", "telegram"]
+    assert health["required"] == ["orchestrator", "server", "tracker"]
     all_required_up = all(health[name] == "healthy" for name in health["required"])
     # T-212: an expired Kite session also degrades the platform. The test machine's real session decides that part,
     # so the expectation follows the same rule instead of assuming a logged-in machine (it failed every morning).

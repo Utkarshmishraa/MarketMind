@@ -4,6 +4,7 @@ an unknown exchange is UNAVAILABLE, never the NSE rate. Rates: config/costs.yaml
 NSE/FA/73061). Synthetic prices only."""
 import yaml
 
+import option_charges
 from orchestrator import daily_budget, option_guide, risk_budget
 from orchestrator.risk_budget import COSTS_PATH
 
@@ -14,7 +15,8 @@ BSE_OTHER = COSTS["bse_fo"]["other_options_txn_pct_of_premium"]
 
 
 def test_selection_by_exchange_and_symbol():
-    pick = daily_budget.option_txn_pct
+    def pick(costs, exchange, symbol):
+        return option_charges.txn_pct(costs, exchange, symbol, "OPTION")
     assert NSE != BSE
     assert pick(COSTS, "NFO", "NIFTY26OCT25000CE") == NSE
     assert pick(COSTS, None, "NIFTY") == NSE                       # no exchange, NSE symbol: unchanged

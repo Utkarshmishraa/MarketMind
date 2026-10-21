@@ -300,10 +300,6 @@ class StateStore:
                  json.dumps(response) if response is not None else None, payload))
             return cur.rowcount == 1
 
-    def update_delivery(self, signal_id: str, delivery: str, response: Optional[dict] = None) -> None:
-        with self._lock:
-            self._conn.execute("UPDATE signals SET delivery=?, response_json=? WHERE signal_id=?",
-                               (delivery, json.dumps(response) if response is not None else None, signal_id))
 
     def has_signal(self, signal_id: str) -> bool:
         with self._lock:

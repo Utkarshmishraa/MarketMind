@@ -2,9 +2,9 @@
 
 Architecture review package, 3 October 2026. No application runtime has been implemented.
 
-The project is standalone at `D:\Projects\AIAD`; Athena and Market Inteli Assist remain consumers of its future intelligence API.
+The project is standalone at `D:\Projects\AIAD`; the MIA server and Market Inteli Assist remain consumers of its future intelligence API.
 
-Start with [the architecture report](docs/ARCHITECTURE_REPORT.md), [Athena reuse audit](docs/audits/ATHENA_REUSE_AUDIT.md), [contracts](docs/CORE_CONTRACTS.md), [threat model](docs/THREAT_MODEL.md), [initial board](docs/INITIAL_BOARD.md), and [Qwen onboarding](docs/QWEN_ONBOARDING.md).
+Start with [the architecture report](docs/ARCHITECTURE_REPORT.md), [Server reuse audit](docs/audits/SERVER_REUSE_AUDIT.md), [contracts](docs/CORE_CONTRACTS.md), [threat model](docs/THREAT_MODEL.md), [initial board](docs/INITIAL_BOARD.md), and [Qwen onboarding](docs/QWEN_ONBOARDING.md).
 
 The supplied specification is preserved in [MASTER_BUILD_SPECIFICATION.md](docs/MASTER_BUILD_SPECIFICATION.md). It remains authoritative; proposals here do not relax its constraints.
 

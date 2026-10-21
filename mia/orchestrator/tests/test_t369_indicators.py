@@ -11,7 +11,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from orchestrator.candles import Candle, CandleBuffer, CandleManager
-from orchestrator.indicators import atr_series, compute_snapshot, ema_series, minimum_candles, rsi_series
+from market_contracts import indicators as MI
+from orchestrator.indicators import compute_snapshot, minimum_candles
 from orchestrator.ideas import series as S
 from signal_engine import indicators as SE
 
@@ -129,21 +130,21 @@ def test_minimum_candles_are_read_from_indicators_yaml_and_enforced():
     assert full.ema_200 is not None and full.sufficient_data is True
 
 
-def test_series_module_uses_the_sma_seed_and_returns_none_during_warm_up():
+def test_shared_module_uses_the_sma_seed_and_returns_none_during_warm_up():
     closes = [r[3] for r in walk(400)]
-    mine = S.ema(closes, 200)
+    mine = MI.ema(closes, 200)
     assert mine[:199] == [None] * 199 and mine[199] == pytest.approx(sum(closes[:200]) / 200, abs=1e-9)
     assert mine[-1] == pytest.approx(ref_ema(closes, 200)[-1], abs=1e-9)
-    assert S.ema([1.0, 2.0], 5) == [None, None]
-    rsis = S.rsi(closes)
+    assert MI.ema([1.0, 2.0], 5) == [None, None]
+    rsis = MI.rsi(closes)
     assert rsis[:14] == [None] * 14 and rsis[14] is not None
-    hist = S.macd_histogram(closes)
+    hist = MI.macd(closes)[2]
     assert hist[:33] == [None] * 33 and hist[33] is not None
 
 
 def test_rsi_is_100_without_losses_not_none():
-    assert S.rsi([100.0 + i for i in range(40)])[-1] == 100.0
-    assert rsi_series(candles([(100 + i, 101 + i, 99 + i, 100 + i) for i in range(40)]))[-1] == 100.0
+    assert MI.rsi([100.0 + i for i in range(40)])[-1] == 100.0
+    assert compute_snapshot(candles([(100 + i, 101 + i, 99 + i, 100 + i) for i in range(40)]), "NIFTY").rsi == 100.0
 
 
 def test_atr_is_none_until_the_wilder_seed_exists():
@@ -155,7 +156,7 @@ def test_atr_is_none_until_the_wilder_seed_exists():
 
 # ---- (3) one convention: parity of every EMA/RSI/ATR implementation on a shared fixture ----------------------------
 
-def test_orchestrator_ideas_and_signal_engine_agree_on_ema_rsi_atr():
+def test_shared_module_ideas_and_signal_engine_agree_on_ema_rsi_atr():
     rows = walk(1200)
     closes, highs, lows = [r[3] for r in rows], [r[1] for r in rows], [r[2] for r in rows]
     cs = candles(rows)
@@ -171,14 +172,15 @@ def test_orchestrator_ideas_and_signal_engine_agree_on_ema_rsi_atr():
     for n in (9, 20, 44, 200):
         expected = ref_ema(closes, n)
         same(SE.ema(closes, n), expected)
-        same(S.ema(closes, n), expected)
-        same([None if v != v else v for v in ema_series(cs, n)], expected)
+        same(MI.ema(closes, n), expected)
     same(SE.rsi_wilder(closes, 14), ref_rsi(closes))
-    same(S.rsi(closes, 14), ref_rsi(closes))
-    same(rsi_series(cs, 14), ref_rsi(closes))
+    same(MI.rsi(closes, 14), ref_rsi(closes))
     same(SE.atr_wilder(highs, lows, closes, 14), ref_atr(rows))
     same(S.atr(bars, 14), ref_atr(rows))
-    same(atr_series(cs, 14), ref_atr(rows))
+    snap = compute_snapshot(cs, "NIFTY")   # the Orchestrator snapshot reads the same shared maths
+    assert snap.ema_200 == pytest.approx(ref_ema(closes, 200)[-1], abs=1e-6)
+    assert snap.rsi == pytest.approx(ref_rsi(closes)[-1], abs=1e-6)
+    assert snap.atr == pytest.approx(ref_atr(rows)[-1], abs=1e-6)
 
 
 def test_15m_regime_input_is_the_continuous_history_not_a_300_bar_window():

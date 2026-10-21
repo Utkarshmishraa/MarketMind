@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 # T-1130: Run-Docker refuses, on a trading day 08:45-15:45 IST, a full up/build/down and any rebuild of the capture
-# services (signal-engine, scheduler); one other service may be hotfixed; holidays and after the close are free.
+# services (live-signals, jobs); one other service may be hotfixed; holidays and after the close are free.
 # Fixed clocks via -Now; a fake -Ref stops every allowed case right after the hold, so nothing is built or deployed.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-RunDockerCaptureHold.ps1
 $rd = Join-Path $PSScriptRoot '..\Run-Docker.ps1'
@@ -9,9 +9,9 @@ $cases = @(
     @{n = 'full up in session'; p = @{Action = 'up'; Now = $session}; refused = $true},
     @{n = 'full build in session'; p = @{Action = 'build'; Now = $session}; refused = $true},
     @{n = 'down in session'; p = @{Action = 'down'; Now = $session}; refused = $true},
-    @{n = 'signal-engine in session'; p = @{Action = 'up'; Service = @('signal-engine'); Now = $session}; refused = $true},
-    @{n = 'scheduler in session'; p = @{Action = 'up'; Service = @('client', 'scheduler'); Now = $session}; refused = $true},
-    @{n = 'client hotfix in session'; p = @{Action = 'up'; Service = @('client'); Now = $session}; refused = $false},
+    @{n = 'live-signals in session'; p = @{Action = 'up'; Service = @('live-signals'); Now = $session}; refused = $true},
+    @{n = 'jobs in session'; p = @{Action = 'up'; Service = @('web', 'jobs'); Now = $session}; refused = $true},
+    @{n = 'web hotfix in session'; p = @{Action = 'up'; Service = @('web'); Now = $session}; refused = $false},
     @{n = 'override in session'; p = @{Action = 'up'; Now = $session; AllowInSession = $true}; refused = $false},
     @{n = 'full up at 08:44'; p = @{Action = 'up'; Now = '2026-10-21T08:44:00+05:30'}; refused = $false},
     @{n = 'full up at 15:45'; p = @{Action = 'up'; Now = '2026-10-21T15:45:00+05:30'}; refused = $false},

@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from orchestrator import alert_budget as ab
-from orchestrator import indicators
+from market_contracts import indicators   # T-958: the one indicator implementation
 from orchestrator import option_guide as og
 from orchestrator import risk_budget as rb
 from orchestrator.candles import Candle, CandleBuffer
@@ -195,30 +195,27 @@ def candle(i, o, h, l, c, v=100, closed=True):
 
 def test_i01_scalar_ema_uses_two_over_period_plus_one():
     closes = [10.0, 20.0, 30.0, 40.0]
-    candles = [candle(i, c, c, c, c) for i, c in enumerate(closes)]
     # period 3: seed SMA(10, 20, 30) = 20; alpha 2 / 4 = 0.5; EMA = 0.5 x 40 + 0.5 x 20 = 30
-    assert indicators.ema(candles, 3) == pytest.approx(30.0)
+    assert indicators.ema(closes, 3)[-1] == pytest.approx(30.0)
 
 
 def test_i03_vwap_uses_the_typical_price():
     # typical (12 + 6 + 12) / 3 = 10, not the close 12
-    assert indicators.vwap([candle(0, 11, 12, 6, 12, v=100)]) == pytest.approx(10.0)
+    assert indicators.vwap([12], [6], [12], [100]) == pytest.approx(10.0)
 
 
 def test_i04_zero_volume_vwap_is_unknown():
-    assert indicators.vwap([candle(0, 100, 101, 99, 100, v=0), candle(1, 100, 101, 99, 100, v=0)]) is None
+    assert indicators.vwap([101, 101], [99, 99], [100, 100], [0, 0]) is None
 
 
 def test_i06_true_range_counts_the_gap_down_to_the_low():
-    candles = [candle(0, 100, 100, 100, 100), candle(1, 95, 96, 94, 95)]
     # H - L = 2, |H - prevC| = 4, |L - prevC| = 6 -> 6
-    assert indicators.true_range(candles)[1] == 6.0
+    assert indicators.true_range([100, 96], [100, 94], [100, 95])[1] == 6.0
 
 
 def test_i07_scalar_atr_is_wilder_smoothed():
-    candles = [candle(0, 100, 102, 100, 100), candle(1, 95, 96, 94, 95), candle(2, 96, 97, 95, 96)]
     # TR = 2, 6, 2 ; period 2: seed (2 + 6) / 2 = 4 ; Wilder: (4 x 1 + 2) / 2 = 3
-    assert indicators.atr(candles, 2) == pytest.approx(3.0)
+    assert indicators.atr([102, 96, 97], [100, 94, 95], [100, 95, 96], 2)[-1] == pytest.approx(3.0)
 
 
 def test_k03_closed_never_returns_the_forming_candle():

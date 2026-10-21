@@ -29,9 +29,21 @@ def test_rows_in_the_overview_carry_the_registry_field_not_a_derived_map():
 def test_settings_nothing_reads_are_not_enforced():
     # independent expectation from the audit (S-032 / L-004 / C-007): these have no reader in the code
     registry = {e["id"]: e for e in so.load_registry()["settings"]}
-    for rid in ("rules.max_entry_distance_pct", "rules.max_trigger_latency_s", "rules.indicator_min_candles"):
+    for rid in ("rules.max_entry_distance_pct", "rules.max_trigger_latency_s"):
         if rid in registry:
             assert registry[rid]["enforcement"] == "NOT_ENFORCED", rid
+
+
+def test_indicator_min_candles_is_enforced_because_the_snapshot_reads_it():
+    # C-007 was fixed by T-369: compute_snapshot gates every indicator on indicators.yaml minimum_candles, so the row
+    # must say ENFORCED (it said NOT_ENFORCED until 22 Oct). The label follows the code.
+    import inspect
+    from orchestrator import indicators
+    assert "minimum_candles()" in inspect.getsource(indicators.compute_snapshot)
+    assert set(indicators.minimum_candles()) >= {"EMA_20", "EMA_50", "EMA_200", "SUPERTREND", "RSI", "BOLLINGER_BANDS"}
+    row = {e["id"]: e for e in so.load_registry()["settings"]}["rules.indicator_min_candles"]
+    assert row["enforcement"] == "ENFORCED"
+    assert "minimum_candles()" in row["enforcement_evidence"]
 
 
 def test_the_last_entry_time_label_follows_the_code_that_blocks_it():

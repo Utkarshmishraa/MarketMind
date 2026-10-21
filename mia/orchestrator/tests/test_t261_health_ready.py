@@ -47,7 +47,7 @@ def test_live_is_always_200_and_ready_is_200_with_every_required_loop_beating(bu
     assert ready.status_code == 200, ready.json()
     body = ready.json()
     assert body["ready"] is True and body["failing_workers"] == [] and body["database_readable"] is True
-    for loop in ("deliver_outbox", "deliver_handoffs", "deliver_equity_handoffs", "forward_approved", "lapse_sweeper",
+    for loop in ("deliver_outbox", "deliver_handoffs", "deliver_equity_handoffs", "lapse_sweeper",
                  "decision_scheduler"):
         assert loop in body["required_workers"]
     # every required loop now declares a heartbeat (the ideas worker is disabled in unit tests)
@@ -59,7 +59,7 @@ def test_every_supervised_loop_has_a_heartbeat_limit(build_app):
     app, _ = build_app()
     with TestClient(app):
         states = app.state.supervisor.states()
-    for name in ("deliver_outbox", "deliver_handoffs", "deliver_equity_handoffs", "forward_approved", "lapse_sweeper",
+    for name in ("deliver_outbox", "deliver_handoffs", "deliver_equity_handoffs", "lapse_sweeper",
                  "decision_scheduler"):
         assert states[name]["max_silence"], name
 

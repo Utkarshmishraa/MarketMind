@@ -231,12 +231,9 @@ test('discipline facts are plain text from existing data only', () => {
   assert.ok(ideaFacts.some(t => /opposite direction, same underlying/.test(t)));
 });
 
-test('T-389.3: ideas-view.js uses the shared formatters (one implementation) and they behave as before', () => {
-  const view = fs.readFileSync(path.join(dash, 'ideas-view.js'), 'utf8');
-  assert.match(view, /= window\.MIA_FMT;/);
-  for (const name of ['const money =', 'const stamp =', 'const kiteName =', 'const leftText =', 'const queueKind =']) assert.ok(!view.includes(name), name);
+test('T-389.3: the shared formatters load before the Desk and behave as before', () => {
   const html = fs.readFileSync(path.join(dash, 'index.html'), 'utf8');
-  assert.ok(html.indexOf('/desk-format.js') > 0 && html.indexOf('/desk-format.js') < html.indexOf('/ideas-view.js'));
+  assert.ok(html.indexOf('/desk-format.js') > 0 && html.indexOf('/desk-format.js') < html.indexOf('/desk-v2.js'));
   assert.equal(F.signedMoney(-693.4), '−₹693'); assert.equal(F.price(182.4), '182.40'); assert.equal(F.kiteExpiry('2026-10-13'), '13th Oct');
   assert.equal(F.queueKind({payload: {event_type: 'TARGET_1_HIT'}}), 'lifecycle'); assert.equal(F.queueKind({category: 'INDEX_PLAN', payload: {}}), 'watch');
   assert.equal(F.gateVerdict({verdict: 'PASS', checks: [{status: 'PASS'}, {status: 'UNAVAILABLE'}]}).text, 'UNAVAILABLE');
@@ -383,8 +380,6 @@ test('8 Oct: v1 paper ideas: "Current stop (trailed)" with the stop at entry bes
   assert.deepEqual(F.paperStop({stop: 80, events: [{detail: {stop: 80}}]}), {label: 'Current stop', value: 80, sub: 'stop at entry 80.00'});
   const ideas = [{idea_id: 'a', entry_at: '2026-10-13T09:50:00+05:30'}, {idea_id: 'b', entry_at: '2026-10-13T11:05:00+05:30'}, {idea_id: 'c', entry_at: '2026-10-13T10:20:00+05:30'}];
   assert.deepEqual(ideas.slice().sort(F.newestEntryFirst).map(i => i.idea_id), ['b', 'c', 'a']);
-  const view = fs.readFileSync(path.join(dash, 'ideas-view.js'), 'utf8');
-  assert.match(view, /sort\(newestEntryFirst\)/); assert.match(view, /paperStop\(idea\)/); assert.doesNotMatch(view, /fixed order by trigger time/);
 });
 
 // ── 8 Oct 2026 user decisions: carried option ideas (overnight carry allowed), "Today's summary" from 15:45, counting basis.
@@ -431,7 +426,7 @@ test('8 Oct: option ideas never say "INTRADAY: no overnight carry" in desk v2 / 
   const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8'), model = fs.readFileSync(path.join(dash, 'desk-model.js'), 'utf8');
   assert.doesNotMatch(model, /OPTION: 'INTRADAY'/); assert.match(model, /may be carried; see the overnight risk/);
   assert.match(v2, /tag\(c \? 'MAY BE CARRIED' : 'INTRADAY'/); assert.match(v2, /see the overnight risk/);   // T-611.4: the pointer moved to the tag's title
-  for (const f of ['desk-v2.js', 'desk-model.js', 'ideas-view.js', 'desk-review.js']) assert.doesNotMatch(fs.readFileSync(path.join(dash, f), 'utf8'), /no overnight carry/i);
+  for (const f of ['desk-v2.js', 'desk-model.js', 'desk-review.js']) assert.doesNotMatch(fs.readFileSync(path.join(dash, f), 'utf8'), /no overnight carry/i);
 });
 
 const SUM_POLICY = {new_idea_sound: {mode: 'top_ranked', until_ist: '14:45', summary_from_ist: '15:45', valid: true},

@@ -462,7 +462,7 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
   .dv-hdrrow .dw-slot { grid-column: 1; grid-row: 2; max-width: 100%; justify-self: start; }
   .dv-hdrrow .dv-soundbar { grid-column: 2; grid-row: 2; }
 }
-/* T-531 D5: inside a frame (the Athena page) the shell header already shows the phase + clock, Kite, SHADOW and the
+/* T-531 D5: inside a frame (the web page) the shell header already shows the phase + clock, Kite, SHADOW and the
    refresh time; the desk hides its own copies, so its strip is shorter and the desk keeps the height */
 body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-refreshed, .dv-tourslot, .dv-readonly, .dv-insight) { display: none; }
 /* T-531 D8: at 1600+ the risk/budget pill is capped (a long "UNAVAILABLE: no stop set on <position>" no longer pushes Tour
@@ -771,7 +771,7 @@ body.desk-v2-phone .dv-stagestrip { margin: 0 0 6px; }
   #desk-v2 .dv-strip > .dv-load > :last-child { display: none; }
 }
 
-/* Embedded Athena already displays the trading mode in its shell. */
+/* Embedded server already displays the trading mode in its shell. */
 body.embedded-workspace #desk-v2 .dv-strip > .dv-modepill { display: none; }
 
 /* T-886 step 7: list controls use two compact rows; menus retain every tab and tier. */

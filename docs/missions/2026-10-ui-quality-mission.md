@@ -10,16 +10,16 @@ that stay fixed, proven by automated tests that run in the release gate. It is N
 ## 2. Our actual system (do not assume a generic stack)
 | Surface | Tech | URL | Owner of fixes |
 |---|---|---|---|
-| Athena client (Dashboard, Personal trades, Market insight, Live chart, News, Portfolio, Session, Settings, System, Batches, Development, UX designs, Insight original, Chat, Audit, Backtesting, Ledger maintenance, Login/Kite callback, Orchestrator frame) | Next.js 14 (React), CSS modules + `app/globals.css` tokens, dark default + `data-theme='light'` | http://localhost:3000 | Claude (layout/logic), Codex (small CSS/text fixes) |
+| web client (Dashboard, Personal trades, Market insight, Live chart, News, Portfolio, Session, Settings, System, Batches, Development, UX designs, Insight original, Chat, Audit, Backtesting, Ledger maintenance, Login/Kite callback, Orchestrator frame) | Next.js 14 (React), CSS modules + `app/globals.css` tokens, dark default + `data-theme='light'` | http://localhost:3000 | Claude (layout/logic), Codex (small CSS/text fixes) |
 | Desk v2 (the trading desk) | Plain JS served by the Orchestrator (`mia/orchestrator/dashboard/desk-*.js|css`), no React | http://localhost:8001 | Claude only (one owner, many shared files) |
 | AIAD web (Overview, Chat, History, Knowledge, Market, Registry, Repository, Requests, Storage, Admission) | Next.js + TypeScript | http://localhost:3100 | Codex (typecheck must pass) |
-Back ends the UI reads: Orchestrator :8001, Athena :8000, Tracker :8002, Insight data :8004, signal engine :8005, AIAD API :8766.
+Back ends the UI reads: Orchestrator :8001, Server :8000, Tracker :8002, Insight data :8004, signal engine :8005, AIAD API :8766.
 
 ## 3. What already exists (reuse; do NOT redo)
 - Audits: `docs/reviews/2026-10/t529-live-ui-audit.md` (routes x 1366/1920), `postsession-2026-10-09/C-ui-dynamism.md` (live feel,
   one screen per page), `rereview-2026-10-09/` (T-511 areas), `t583-font-floor-2026-10-09.md` (font floor matrix).
 - Tests: client vitest (84 files, ~1,290 tests), `mia/tests/*.js` node tests (~250, desk), browser suites `tests/e2e/*-ui.cjs` (desk)
-  and `mia/athena/app/client/tests/e2e/*.spec.ts` (mocked single-screen specs: t552, t595, t607, t608, t610), the release gate
+  and `mia/web/tests/e2e/*.spec.ts` (mocked single-screen specs: t552, t595, t607, t608, t610), the release gate
   (`scripts/release-gate.sh`) and the agent pre-check (`scripts/precheck.sh client|python|ops|all`).
 - Design approval: the in-app UX designs page (`/ux-designs`) and `docs/designs/` screenshots. There is no Figma. Where no approved
   design exists, a proposal is a proposal: it goes to the user (decisions as multiple choice), it is never treated as approved.
@@ -27,7 +27,7 @@ Back ends the UI reads: Orchestrator :8001, Athena :8000, Tracker :8002, Insight
 ## 4. Scope adjustments vs the generic brief
 - **Removed / not applicable:** Jira (use BOARD.md), Figma, generic auth flows (we have Kite session states: logged in / expired /
   unreadable, and LAN read-only mode), order placement (never: no order execution, CLAUDE.md), notifications to external services
-  (Telegram stays OFF).
+  (nothing leaves the app).
 - **WebSocket:** the browser does not hold a WebSocket. The desk and pages POLL; the Kite WebSocket lives server-side (signal engine,
   Tracker). Push to the desk is ticket T-586 (SSE on `/api/orchestrator/events`). Audit polling cost and stale-state handling instead.
 - **React-specific checks** (re-renders, effect deps, stale closures) apply to the Next.js apps only; the desk is plain JS (check full

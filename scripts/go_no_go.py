@@ -28,7 +28,7 @@ import disk_guard  # noqa: E402
 import mm_policy  # noqa: E402
 
 PASS, WARN, FAIL = "PASS", "WARN", "FAIL"
-ORCH, ATHENA, TRACKER = "http://127.0.0.1:8001", "http://127.0.0.1:8000", "http://127.0.0.1:8002"
+ORCH, SERVER, TRACKER = "http://127.0.0.1:8001", "http://127.0.0.1:8000", "http://127.0.0.1:8002"
 # Advisory reminder (AI resource panel D6, 8 Oct): never a check, never part of the verdict. Windows' power mode is not
 # readable reliably from WSL (powercfg shows the plan, not the Windows 11 power-mode slider), so it is only a reminder.
 POWER_REMINDER = "Reminder: Windows on AC power and 'Best performance' power mode during market hours (not checked)."
@@ -144,7 +144,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         add("Deployed commit", FAIL, f"deployed {deployed[:8]} but origin/{branch} is {origin[:8]}",
             "run the session on the deployed known-good release; update only in the evening window")
     stale = []
-    for name, base in (("athena", ATHENA), ("orchestrator", ORCH), ("tracker", TRACKER)):
+    for name, base in (("server", SERVER), ("orchestrator", ORCH), ("tracker", TRACKER)):
         code, body = env.http(f"{base}/version", 4)
         running = _get(body, "commit")
         if deployed and running and running != "unknown" and not deployed.startswith(running) and not running.startswith(deployed[:7]):
@@ -165,10 +165,10 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
                 problems.append(f"orchestrator NOT READY ({json.dumps(health.get('ready_detail'))[:160]})")
         else:
             notes.append("orchestrator has no `ready` field in this build")
-        for key in ("orchestrator", "athena", "tracker"):
+        for key in ("orchestrator", "server", "tracker"):
             if health.get(key) != "healthy":
                 problems.append(f"{key} is {health.get(key)}")
-    for name, url in (("athena", f"{ATHENA}/health"), ("tracker", f"{TRACKER}/api/tracker/status"),
+    for name, url in (("server", f"{SERVER}/health"), ("tracker", f"{TRACKER}/api/tracker/status"),
                       ("client :3000", "http://127.0.0.1:3000/dashboard"), ("insight-data :8004", "http://127.0.0.1:8004/health")):
         c, body = env.http(url, 10)
         if c != 200:
@@ -181,7 +181,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         add("Services healthy and ready", PASS if not notes else WARN, "; ".join(notes) or "MarketMind server, Orchestrator, Tracker, web app, Insight data")
 
     # 3. Kite session (status endpoint only; never logs in)
-    code, kite = env.http(f"{ATHENA}/broker/kite/status", 10)
+    code, kite = env.http(f"{SERVER}/broker/kite/status", 10)
     if code == 200 and isinstance(kite, dict) and kite.get("tokenValid") is True:
         add("Kite session", PASS, "token valid")
     else:
@@ -281,19 +281,25 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         add("Clock and timezone", st, f"IST now {now.astimezone(ist):%H:%M:%S}, offset {offset:.0f}s" + (f"; {'; '.join(problems)}" if problems else ""),
             "sync the Windows clock; WSL lags after sleep" if st != PASS else "")
 
-    # 10. AI model (advisory only)
+    # 10. AI model (advisory only). T-1172 (owner 21 Oct): AIAD is on demand (compose profile 'ai', `mm ai on`); an AI
+    # app that does not answer at all is "AI off", a normal state (PASS), and its link check below is skipped.
     code, adm = env.http("http://127.0.0.1:3100/api/aiad/admission", 10)
     loaded = _get(adm, "loaded", default=None)
+    ai_off = not code
     if code == 200 and loaded:
         add("Local AI model (advisory)", PASS, "model loaded")
+    elif ai_off:
+        add("Local AI model (advisory)", PASS, "AI is off (on demand: scripts/mm.ps1 ai on) - never required for the session")
     else:
-        add("Local AI model (advisory)", WARN, "AIAD not answering or no model loaded - never required for the session", "")
+        add("Local AI model (advisory)", WARN, "AIAD answers but no model is loaded - never required for the session", "")
 
     # 10b. T-444 (data review S1c): MIA's own link to AIAD. A revoked or stale client token shows as "AIAD HTTP 401"
-    # in Athena /ai/status: the desk AI panel then says unavailable all day. WARN only (R-069: AI is advisory).
+    # in Server /ai/status: the desk AI panel then says unavailable all day. WARN only (R-069: AI is advisory).
     code, ai = env.http("http://127.0.0.1:8000/ai/status", 8)
     detail = " ".join(str(_get(ai, k, default="") or "") for k in ("detail", "reason", "error", "message"))
-    if code == 401 or "AIAD HTTP 401" in detail:   # ai_gateway.status() answers 200 with error "AIAD HTTP 401"
+    if ai_off:
+        add("MIA -> AIAD link (advisory)", PASS, "not checked: AI is off (on demand)")
+    elif code == 401 or "AIAD HTTP 401" in detail:   # ai_gateway.status() answers 200 with error "AIAD HTTP 401"
         add("MIA -> AIAD link (advisory)", WARN, "AIAD rejects MIA's client token (AIAD HTTP 401): the desk AI panel is unavailable",
             "after the close: marketmind update $(git -C /opt/mia rev-parse HEAD) re-registers the MIA client")
     elif code == 200 and _get(ai, "available", default=False):

@@ -29,7 +29,7 @@ def day(budget):
 def test_unknown_capital_is_null_never_guessed():
     b = rb.build_budget(CFG, None, "Kite margins unavailable: MarketMind server unreachable (ConnectError)")
     assert b["one_r"] is None and b["daily_budget_rupees"] is None and b["equity"] is None
-    # T-882: the base is unknown with the Athena reason; 1R is removed, not merely unknown
+    # T-882: the base is unknown with the server reason; 1R is removed, not merely unknown
     assert "MarketMind server unreachable" in b["unavailable"]["base"] and b["unavailable"]["one_r"].startswith(REMOVED)
     assert b["confirmed"] is False and b["enforced"] is False
     assert "ceilings" not in b and "effective_per_trade" not in b and "effective_daily" not in b
@@ -201,7 +201,7 @@ def test_router_ignores_non_loopback_funds_url():
     assert got is None and "loopback" in why
 
 
-def test_docker_routes_validated_margins_request_to_private_athena_service(monkeypatch):
+def test_docker_routes_validated_margins_request_to_private_server_service(monkeypatch):
     from orchestrator import risk_budget_router as rbr
     requested = []
 
@@ -223,7 +223,7 @@ def test_docker_routes_validated_margins_request_to_private_athena_service(monke
     monkeypatch.setattr(httpx, "AsyncClient", Client)
     monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "1")
     got, why = asyncio.run(rbr.fetch_margins({"equity": {"source_url": "http://127.0.0.1:8000/broker/kite/margins"}}))
-    assert requested == ["http://athena:8000/broker/kite/margins"]
+    assert requested == ["http://server:8000/broker/kite/margins"]
     assert got is not None and why is None
 
 

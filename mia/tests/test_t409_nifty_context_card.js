@@ -4,7 +4,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 const {test} = require('node:test');
 const dash = path.join(__dirname, '../orchestrator/dashboard');
 const M = require(path.join(dash, 'desk-model.js'));
@@ -132,15 +131,3 @@ test('teaching text: what the card is and is not', () => {
  assert.equal(M.ageText(5), '5 s'); assert.equal(M.ageText(3700), '1 h 2 min'); assert.equal(M.ageText(90000, Date.parse('2026-10-17T12:00:00Z')), '16 Oct'); assert.equal(M.ageText(null), 'age unknown');
 });
 
-test('v1 dashboard: the CONTEXT decision reads "Context only", never as a trade state', () => {
-  const src = fs.readFileSync(path.join(dash, 'dashboard.js'), 'utf8');
-  const start = src.indexOf('const CONTEXT_DECISION ='), end = src.indexOf('function decisionPillClass');
-  assert.ok(start > 0 && end > start, 'decisionLabel block present');
-  const ctx = {}; vm.runInNewContext(`${src.slice(start, end)}; this.decisionLabel = decisionLabel; this.T = CONTEXT_DECISION_TEXT;`, ctx);
-  assert.equal(ctx.T, 'Context only — the NIFTY engine does not alert (user decision 8 Oct)');
-  assert.equal(ctx.T, M.CONTEXT_DECISION_TEXT, 'one wording in both desks');
-  const label = ctx.decisionLabel('CONTEXT');
-  assert.equal(label.text, 'CONTEXT ONLY'); assert.match(label.title, /does not alert.*staged NIFTY ideas are the alert source/);
-  assert.equal(ctx.decisionLabel('NO_TRADE').text, 'NO TRADE');
-  assert.match(src, /badge\.textContent = contextOnly \? 'CONTEXT ONLY'/);
-});

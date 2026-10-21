@@ -56,10 +56,10 @@ Options: `-Ref main` (deploy the stable branch), `-SkipModels` (pull AI models l
 ## 3. After install
 
 1. Open <http://localhost:3000/settings> → **Connect Zerodha** with your Kite API key/secret.
-   Credentials are stored only in `/opt/mia/athena/app/ai/.env.local` (mode 600, never committed).
+   Credentials are stored only in `/opt/mia/server/.env.local` (mode 600, never committed).
    Kite tokens expire daily: log in again before 09:15 IST.
 2. `wsl -d Ubuntu-22.04 -- mia doctor` should show no `[FAIL]` lines.
-3. Trading mode stays `SHADOW` and Telegram forwarding stays off (`/etc/mia/orchestrator.env`) until
+3. Trading mode stays `SHADOW` (`/etc/mia/orchestrator.env`) until
    release gates and Orchestrator approval are in place.
 
 ## 4. Where things live
@@ -68,9 +68,9 @@ Options: `-Ref main` (deploy the stable branch), `-SkipModels` (pull AI models l
 |---|---|
 | Production code | `/opt/mia` (git checkout of the deployed ref) |
 | Python venv | `/opt/mia/.venv` |
-| Non-secret config | `/etc/mia/athena.env`, `/etc/mia/orchestrator.env`, `/etc/mia/mia.conf` |
-| Kite credentials | `/opt/mia/athena/app/ai/.env.local` (only copy) |
-| Databases | `/opt/mia/orchestrator/data`, `/opt/mia/trade_tracker/data`, `/opt/mia/athena/data` |
+| Non-secret config | `/etc/mia/server.env`, `/etc/mia/orchestrator.env`, `/etc/mia/mia.conf` |
+| Kite credentials | `/opt/mia/server/.env.local` (only copy) |
+| Databases | `/opt/mia/orchestrator/data`, `/opt/mia/trade_tracker/data`, `/opt/mia/server/candles` |
 | Logs | `journalctl -u 'mia-*'` (capped at 500 MB / 30 days); bootstrap log `/var/log/mia-bootstrap.log` |
 | Deploy history | `/var/log/mia-deploy.log` |
 | AI models | managed by Ollama (`ollama list`) |

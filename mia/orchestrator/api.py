@@ -35,14 +35,6 @@ _INSTRUMENT_PATTERN = re.compile(
 )
 _DOCUMENTATION = {
     "readme": _PROJECT_ROOT / "README.md",   # case matters on the Linux deploy
-    "athena-readme": _PROJECT_ROOT / "athena" / "README.md",
-    "athena-deployment": _PROJECT_ROOT / "athena" / "docs" / "DEPLOYMENT.md",
-    "athena-implementation-plan": (
-        _PROJECT_ROOT / "athena" / "docs" / "MASTER_IMPLEMENTATION_PLAN.md"
-    ),
-    "athena-master-specification": (
-        _PROJECT_ROOT / "athena" / "docs" / "architecture" / "Master_Specification.md"
-    ),
 }
 
 
@@ -124,13 +116,12 @@ def create_app(
     from orchestrator.operations import Operations
     from market_observability.client import configure, RequestTelemetry
     operations = Operations(repo, {
-        'ATHENA': 'http://127.0.0.1:8000/api/runtime',
+        'SERVER': 'http://127.0.0.1:8000/api/runtime',
         'CLIENT': 'http://127.0.0.1:3000/orchestrator',
         'INSIGHT': f"{config.insight_data_url}/api/runtime",   # MIA's Kite-built Insight data service (:8004)
         'ORCHESTRATOR': f'http://127.0.0.1:{config.port}/api/runtime',
         'TRACKER': f"{config.trade_tracker_url or 'http://127.0.0.1:8002'}/api/runtime",
-        'NOTIFIER': f"{config.notification_service_url or 'http://127.0.0.1:8003'}/api/runtime",
-    }, deferred={'NOTIFIER'} if os.getenv('NOTIFICATION_FORWARDING_ENABLED', 'false').strip().lower() not in {'1', 'true', 'yes'} else ())
+    })   # T-1183: no notifier service; the Desk never forwards outside the app
     telemetry = configure('ORCHESTRATOR', operations.accept)
     decision_events.telemetry = telemetry.emit   # T-586: SSE subscriber / resync counters (throttled, non-blocking)
     from orchestrator.operations import KiteTransitions
@@ -141,10 +132,8 @@ def create_app(
     from orchestrator.supervisor import Supervisor
     # T-1002: an event that names its own level (worker_recovered / supervisor_started are INFO) keeps it.
     supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, **{'level': 'ERROR', **data}))
-    from orchestrator.forward_guard import ForwardGuard
-    forward_guard = ForwardGuard(repo.connect)
     from orchestrator.ideas.store import IdeaStore
-    from orchestrator.inbox import forwarding_enabled, trade_event_text
+    from orchestrator.inbox import trade_event_text
     idea_store = IdeaStore(config.database_path, "LIVE")
     from orchestrator.events import attach as attach_change_events
     attach_change_events(idea_store, decision_events)   # T-586: committed idea / inbox writes -> SSE change hints
@@ -157,7 +146,7 @@ def create_app(
     idea_store.regime_source = _idea_regime
 
     async def deliver_outbox():
-        """Durable decision events wait in the approval inbox; nothing goes to the notifier unapproved."""
+        """Durable decision events wait in the approval inbox. T-1183: an approval is recorded only; nothing is forwarded."""
         import asyncio
         while True:
             supervisor.beat("deliver_outbox")   # T-261 heartbeat: one per pass
@@ -182,37 +171,6 @@ def create_app(
                 await asyncio.wait_for(notification_ready.wait(), timeout=2)
             except asyncio.TimeoutError:
                 pass
-
-    async def forward_approved():
-        """Approved live inbox items go to the notifier only while forwarding is switched on."""
-        import asyncio
-        import httpx
-        async with httpx.AsyncClient(timeout=5) as client:
-            while True:
-                supervisor.beat("forward_approved")   # T-261 heartbeat
-                # T-250 D5: nothing approved before the switch-on moment, or older than the max age, is ever sent.
-                enabled_now = forwarding_enabled()
-                cutoff = await asyncio.to_thread(forward_guard.cutoff, enabled_now)
-                if cutoff:
-                    stale = await asyncio.to_thread(idea_store.inbox.mark_stale_forward, cutoff)
-                    if stale:
-                        _log.warning("forwarding_stale_approvals_skipped count=%s", stale)
-                for item in await asyncio.to_thread(idea_store.inbox.pending_forward):
-                    if not enabled_now or not config.notification_service_url:
-                        if item["forward_status"] != "FORWARDING_DISABLED":
-                            await asyncio.to_thread(idea_store.inbox.mark_forward, item["event_id"], "FORWARDING_DISABLED")
-                        continue
-                    payload = {**item["payload"], "event_id": item["event_id"], "message": item["message"]}
-                    payload.setdefault("mode", "ALERT")
-                    try:
-                        response = await client.post(
-                            f"{config.notification_service_url.rstrip('/')}/api/telegram/alert", json=payload)
-                        response.raise_for_status()
-                        if response.json().get("status") == "accepted":
-                            await asyncio.to_thread(idea_store.inbox.mark_forward, item["event_id"], "FORWARDED")
-                    except (httpx.HTTPError, ValueError):
-                        break
-                await asyncio.sleep(3)
 
     async def deliver_equity_handoffs():
         """Approved equity idea handoffs go to Trade Tracker for position monitoring."""
@@ -305,7 +263,6 @@ def create_app(
         sv.spawn("deliver_handoffs", deliver_handoffs, max_silence=180)
         sv.spawn("deliver_equity_handoffs", deliver_equity_handoffs, max_silence=180)
         sv.spawn("operations_probe", operations.batch, required=False)
-        sv.spawn("forward_approved", forward_approved, max_silence=180)
         sv.spawn("lapse_sweeper", lapse_sweeper, max_silence=300)
         # T-948: the day's first Kite capital read is stored here, not by GET /risk-budget.
         if os.getenv("CAPITAL_SNAPSHOT_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
@@ -377,7 +334,7 @@ def create_app(
     from fastapi.middleware.cors import CORSMiddleware
     app.add_middleware(CORSMiddleware, allow_origins=['http://127.0.0.1:3000', 'http://localhost:3000'],
         allow_methods=['GET', 'POST'],
-        # Athena's tracedFetch adds correlation headers; without them preflights fail with HTTP 400.
+        # The server's tracedFetch adds correlation headers; without them preflights fail with HTTP 400.
         allow_headers=['Content-Type', 'X-Request-Id', 'X-Correlation-Id', 'X-Client-Page', 'X-Client-Action',
                        'Last-Event-ID'])   # T-586: EventSource resume from :3000
     app.add_middleware(RequestTelemetry, client=telemetry)
@@ -640,12 +597,10 @@ def create_app(
         cache_key = ('watch', instrument_token, timeframe)
 
         async def build():
-            key, token = manager.zerodha_credentials()
             now = datetime.now(timezone.utc)
             days = {'1m':7, '3m':14, '5m':14, '15m':30, '60m':60, 'day':365}[timeframe]
             try:
                 candles = await fetch_zerodha_candles(client=manager.client,
-                    api_base=config.zerodha_api_base_url, api_key=key, access_token=token,
                     instrument_token=instrument_token, interval=timeframe,
                     from_dt=now-timedelta(days=days), to_dt=now)
             except PermissionError as exc:
@@ -678,7 +633,7 @@ def create_app(
 
     @app.get('/{name}.js', include_in_schema=False)
     async def operational_script(name: str):
-        if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'ideas-view', 'alerts-panel', 'scanner-panel', 'context-panel', 'picks-panel', 'plan-panel', 'observed-panel', 'outcomes-panel', 'alert-acks', 'alerts-fx', 'coach',
+        if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'context-panel', 'alert-acks', 'alerts-fx', 'coach',
                         'desk-live-prices', 'desk-poll', 'desk-format', 'desk-model', 'desk-v2', 'desk-review', 'desk-tour', 'desk-ai', 'desk-watch', 'desk-view'}:   # T-389 shared poller + desk v2 (+ Review view, tour); T-886 desk-view
             raise HTTPException(404, 'Script unavailable')
         return FileResponse(_DASHBOARD_DIR / f'{name}.js', media_type='text/javascript')
@@ -731,8 +686,7 @@ def create_app(
             days={"1m":7,"3m":14,"5m":14,"15m":30,"60m":60,"day":365}[timeframe]
             try:
                 candles=await fetch_zerodha_candles(client=manager.client,
-                    api_base=config.zerodha_api_base_url,api_key=api_key,
-                    access_token=access_token,instrument_token=int(contract["instrument_token"]),
+                    instrument_token=int(contract["instrument_token"]),
                     interval=timeframe,from_dt=now-timedelta(days=days),to_dt=now)
             except PermissionError as exc:
                 raise HTTPException(503,str(exc)) from exc
@@ -923,9 +877,9 @@ def create_app(
             details["insight"] = body.get("kite_token_detail") or f"Kite token state: {state}"
 
         from orchestrator.loopback_url import require_loopback
-        athena_base = require_loopback(
-            getattr(config, "athena_api_url", None) or os.getenv("ATHENA_INTERNAL_URL"),
-            "http://127.0.0.1:8000", "ATHENA_INTERNAL_URL")
+        server_base = require_loopback(
+            getattr(config, "server_api_url", None) or os.getenv("SERVER_INTERNAL_URL"),
+            "http://127.0.0.1:8000", "SERVER_INTERNAL_URL")
         from orchestrator.providers import INSIGHT_DATA_DEFAULT
         # T-409: the configured data service, else the local one (:8004) - the probe now runs even when the URL is unset
         insight_data_base = config.insight_data_url or INSIGHT_DATA_DEFAULT
@@ -936,7 +890,7 @@ def create_app(
         def _probes():
             # built only when they will run: creating them on a cache hit left un-awaited coroutines (a RuntimeWarning
             # on every cached /health call, 8 Oct)
-            out = [_probe(f"{athena_base}/health", "athena"), _probe(f"{tracker_base}/api/tracker/status", "tracker")]
+            out = [_probe(f"{server_base}/health", "server"), _probe(f"{tracker_base}/api/tracker/status", "tracker")]
             if insight_data_base:
                 out.append(_probe_insight_data(insight_data_base))
             return out
@@ -961,7 +915,7 @@ def create_app(
         if has_credentials is None:
             kite = {"state": "unavailable", "checked_at": None, "detail": "Kite credential file could not be read"}
         else:
-            env_file = config.athena_kite_env_file
+            env_file = config.server_kite_env_file
             try:
                 saved_at = datetime.fromtimestamp(env_file.stat().st_mtime, timezone.utc) if env_file.is_file() else None
             except OSError:
@@ -980,9 +934,9 @@ def create_app(
         last_dec = await _bounded(repo.latest_decision, None)
         last_update = last_dec.get("created_at") if last_dec else None
 
-        # Required services decide the platform state; optional ones are reported but do not; deferred ones
-        # are deliberately off (T-088 / T-070). An expired Kite session also degrades it (T-212).
-        required = ["orchestrator", "athena", "tracker"]
+        # Required services decide the platform state; optional ones are reported but do not.
+        # An expired Kite session also degrades it (T-212).
+        required = ["orchestrator", "server", "tracker"]
         optional = ["insight"] if insight_data_base else []
         # T-250 ADR-2: real readiness. A required worker that is failed/stale, or a database that cannot take a
         # write, makes this service (and so the platform) degraded. HTTP status and existing keys are unchanged.
@@ -1008,18 +962,15 @@ def create_app(
             "platform": overall,
             "required": required,
             "optional": optional,
-            "deferred": ["notifier", "telegram"],
             "version": build_info("orchestrator"),
             "orchestrator": results["orchestrator"],
-            "athena": results.get("athena", "unreachable"),
+            "server": results.get("server", "unreachable"),
             "insight": results.get("insight", "unreachable" if insight_data_base else "unconfigured"),
             "insight_detail": details.get("insight"),
             "tracker": results.get("tracker", "unreachable"),
-            "notifier": "deferred",
             "zerodha": zerodha,
             "zerodha_detail": kite["detail"],
             "zerodha_checked_at": kite["checked_at"],
-            "telegram": "disabled",
             "last_market_update": last_update,
             "as_of": utc_iso(now),
         }
@@ -1234,8 +1185,6 @@ def create_app(
         elif clean_symbol == "FINNIFTY":
             token = 257801
         else:
-            # Try NFO catalogue for stock tokens
-            from orchestrator.instruments import _NIFTY50_FALLBACK
             raise HTTPException(
                 status_code=404,
                 detail=f"No instrument token found for '{symbol}'. "
@@ -1250,9 +1199,6 @@ def create_app(
         try:
             candles = await fetch_zerodha_candles(
                 client=manager.client,
-                api_base=config.zerodha_api_base_url,
-                api_key=api_key,
-                access_token=access_token,
                 instrument_token=token,
                 interval=interval,
                 from_dt=from_dt,
@@ -1277,22 +1223,12 @@ def create_app(
             for c in candles
         ]
 
-        # Compute EMA20 and EMA50 inline
-        def _ema(closes: list[float], n: int) -> list[float | None]:
-            result: list[float | None] = [None] * len(closes)
-            if len(closes) < n:
-                return result
-            k = 2 / (n + 1)
-            val = sum(closes[:n]) / n
-            result[n - 1] = val
-            for i in range(n, len(closes)):
-                val = closes[i] * k + val * (1 - k)
-                result[i] = val
-            return result
+        # EMA20 and EMA50 from the one indicator implementation (T-958, market_contracts.indicators)
+        from market_contracts.indicators import ema as _shared_ema
 
         closes = [c.close for c in candles]
-        ema20 = _ema(closes, 20)
-        ema50 = _ema(closes, 50)
+        ema20 = _shared_ema(closes, 20)
+        ema50 = _shared_ema(closes, 50)
 
         indicators = {
             "ema20": [

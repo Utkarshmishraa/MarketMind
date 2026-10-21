@@ -1,0 +1,163 @@
+"""Read-only views of the shared task sheet and existing job evidence.
+
+No second task database, scheduler, broker calls or automatic job reruns.
+"""
+from collections import Counter
+from datetime import datetime, timezone
+from functools import lru_cache
+from hashlib import sha256
+from pathlib import Path
+import json
+import re
+
+ROOT = Path(__file__).resolve().parents[3]
+# One board for MIA + AIAD at the MarketMind root (4 Oct 2026); MIA's own tracker is archived history.
+_SUITE_BOARD = ROOT.parent / 'docs' / 'BOARD.md'
+_PACKAGED_BOARD = ROOT / 'docs' / 'BOARD.md'
+TRACKER = next((path for path in (_SUITE_BOARD, _PACKAGED_BOARD) if path.exists()), ROOT / 'docs' / 'PROJECT_TRACKER.md')
+
+
+def task_state(value: str) -> str:
+    text = re.sub(r'\s+', ' ', value.strip().upper())
+    # Read the declared stage, not incidental words in its explanatory notes.
+    for prefix, state in (
+        ('SUPERSEDED', 'SUPERSEDED'), ('DROPPED', 'SUPERSEDED'),
+        ('BLOCKED', 'BLOCKED'), ('MISSING', 'BLOCKED'),
+        ('ON DISK', 'READY TO DEPLOY'), ('READY TO DEPLOY', 'READY TO DEPLOY'),
+        ('PENDING DEPLOYMENT', 'READY TO DEPLOY'), ('PENDING DEPLOY', 'READY TO DEPLOY'),
+        ('IN PROGRESS', 'IN PROGRESS'), ('RUNNING', 'IN PROGRESS'),
+        ('IN REVIEW', 'IN REVIEW'), ('REVIEWED', 'IN REVIEW'),
+        ('FLAG', 'IN REVIEW'), ('CONFIRM', 'IN REVIEW'),
+        ('TODO', 'TODO'), ('BACKLOG', 'TODO'), ('OPEN', 'TODO'), ('RULE', 'RULE'),
+        ('UNKNOWN', 'UNKNOWN'), ('DONE', 'DONE'),
+    ):
+        if re.match(rf'^{re.escape(prefix)}(?:\b|$)', text):
+            # DONE stays a review task only when the status says the review is still outstanding
+            # ("review pending", "awaiting review", "— confirm"); "reviewed by …", "approved", "superseded" are done.
+            if state == 'DONE' and re.search(r'REVIEW PENDING|PENDING REVIEW|AWAITING REVIEW|NEEDS REVIEW|'
+                                             r'REVIEW NEEDED|UNREVIEWED|\bCONFIRM\b', text):
+                return 'IN REVIEW'
+            return state
+    return 'UNKNOWN'
+
+
+def split_row(line: str) -> list[str]:
+    """Split one Markdown table row into cells. A `|` separates cells unless it is escaped (backslash-pipe) or
+    inside a backtick code span (FT-11: rows such as `marketmind data export|import` lost five tickets)."""
+    text = line.strip()
+    if text.startswith('|'):
+        text = text[1:]
+    if text.endswith('|') and not text.endswith('\\|'):
+        text = text[:-1]
+    cells, current, in_code, i = [], [], False, 0
+    while i < len(text):
+        ch = text[i]
+        if ch == '\\' and i + 1 < len(text) and text[i + 1] == '|':
+            current.append('|')
+            i += 2
+            continue
+        if ch == '`':
+            in_code = not in_code
+        if ch == '|' and not in_code:
+            cells.append(''.join(current).strip())
+            current = []
+        else:
+            current.append(ch)
+        i += 1
+    cells.append(''.join(current).strip())
+    return cells
+
+
+def parse_tracker(text: str) -> list[dict]:
+    """Parse only declared Markdown table rows, never execute document content."""
+    rows, headers, section = {}, [], ''
+    for line in text.splitlines():
+        if line.startswith('#'):
+            section = line.lstrip('# ').strip()
+            headers = []
+        if not line.startswith('|'):
+            continue
+        cells = split_row(line)
+        if cells and cells[0] == 'ID':
+            headers = cells
+            continue
+        if not headers:
+            continue
+        match = re.match(r'^(T-\d+|R-\d+|RV-\d+|C-\d+|F-\d+|D-\d+)(?:\b|\s)', cells[0])
+        if not match:
+            continue
+        # FT-11: a ticket row is never dropped for having the wrong number of cells. Too many (a stray `|` that
+        # code-span aware splitting could not absorb): fold the surplus into the last column. Too few: pad.
+        if len(cells) > len(headers):
+            cells = cells[:len(headers) - 1] + [' | '.join(cells[len(headers) - 1:])]
+        elif len(cells) < len(headers):
+            cells = cells + [''] * (len(headers) - len(cells))
+        data = dict(zip(headers, cells)); identity = match.group(1)
+        reported = data.get('Status', 'TODO')
+        category = 'TASK' if identity.startswith(('T-', 'C-')) else 'REVIEW' if identity.startswith('RV-') else 'REQUIREMENT' if identity.startswith('R-') else 'FINDING' if identity.startswith('F-') else 'DECISION'
+        row = {'id': identity, 'requirement_id': re.findall(r'R-\d+', cells[0]),
+            'title': data.get('Requirement / task') or data.get('Task') or data.get('Item') or data.get('Requirement') or data.get('Finding') or data.get('Decision') or identity,
+            'owner': data.get('Owner') or data.get('Via') or data.get('Raised by') or data.get('By') or 'Unassigned',
+            'reviewer': data.get('Reviewer') or 'See handoff', 'state': task_state(reported),
+            'reported_status': reported, 'category': category, 'section': section,
+            'priority': 'P0' if 'P0' in section or 'P0' in data.get('Task', '') else 'P1' if 'P1' in section or 'Current UI' in section else 'BACKLOG',
+            'scope': '\n'.join(dict.fromkeys(value for value in (
+                data.get('Scope / acceptance'), data.get('Links / notes'),
+                data.get('Tasks'), data.get('Notes'),
+            ) if value and value != '—')),
+            'source': TRACKER.name}
+        rows.setdefault(identity, row)
+    return list(rows.values())
+
+
+@lru_cache(maxsize=2)
+def _board(path: str, modified: int, size: int) -> dict:
+    content = Path(path).read_text(encoding='utf-8')
+    items = parse_tracker(content)
+    tasks = [row for row in items if row['category'] in {'TASK', 'REVIEW'}]
+    counts = dict(Counter(row['state'] for row in tasks))
+    return {'items': items, 'counts': counts, 'task_count': len(tasks),
+        'done_count': counts.get('DONE', 0), 'source': TRACKER.name,
+        'revision': sha256(content.encode()).hexdigest(), 'read_only': True,
+        'completion_basis': 'Reported task status; IN REVIEW is not independently accepted completion.',
+        'updated_at': datetime.fromtimestamp(modified / 1e9, timezone.utc).isoformat()}
+
+
+def board_snapshot() -> dict:
+    stat = TRACKER.stat()
+    return _board(str(TRACKER), stat.st_mtime_ns, stat.st_size)
+
+
+def batch_snapshot() -> dict:
+    from src.services import market_feed, trade_journal
+    from src.services.knowledge_client import aiad_jobs
+    from src.services.aiad_links import AIAD_WEB
+    from src.controllers.knowledge_controller import _knowledge_sync_state
+    now = datetime.now(timezone.utc).isoformat()
+    news = market_feed.news_ingestion_scheduler_state()
+    jobs = [{
+        'id': 'news-ingestion', 'name': 'Market news collection', 'owner': 'MarketMind server / News',
+        'status': 'RUNNING' if news.get('running') else str(news.get('lastStatus', 'UNKNOWN')).upper(),
+        'enabled': news.get('enabled'), 'last_run_at': news.get('lastRunAt'),
+        'next_run_at': news.get('nextRunAt'), 'interval_seconds': news.get('intervalSeconds'),
+        'duration_ms': news.get('lastDurationMs'), 'run_count': news.get('runs'),
+        'has_error': bool(news.get('lastError')), 'error': 'See central Operations for sanitised failure details.' if news.get('lastError') else None,
+        'result': {'published_events': news.get('publishedEvents')}, 'history': [],
+        'coverage': 'Current process scheduler state; a durable per-run news history is not available.',
+        'source': 'market_feed.py:news_ingestion_scheduler_state', 'href': '/news'},
+        {'id': 'knowledge-sync', 'name': 'Publish MIA data to AIAD knowledge', 'owner': 'MIA → AIAD',
+         'status': 'RUNNING' if _knowledge_sync_state.get('running') else str(_knowledge_sync_state.get('lastStatus', 'UNKNOWN')).upper(),
+         'last_run_at': _knowledge_sync_state.get('startedAt'), 'finished_at': _knowledge_sync_state.get('finishedAt'),
+         'interval_seconds': None, 'history': [], 'result': {}, 'coverage': 'Manual job (Research lab button); current process status only.',
+         'source': 'knowledge_controller.py:_knowledge_sync_state', 'href': '/backtesting'}]
+    # Jobs that run in AIAD (evidence intake, daily reference comparison), shown here so one page covers all.
+    for job in aiad_jobs():
+        jobs.append({**job, 'href': AIAD_WEB, 'source': 'AIAD /v1/operations/jobs'})
+    jobs.append({'id': 'broker-fill-capture', 'name': 'Broker fill capture', 'owner': 'MarketMind server / Portfolio',
+        'status': 'WORKER_RUNNING' if trade_journal._worker and trade_journal._worker.is_alive() else 'WORKER_STOPPED',
+        'interval_seconds': 60, 'history': [], 'result': {},
+        'coverage': 'Worker liveness only; successful account capture is verified in Portfolio. No account data is returned here.',
+        'source': 'trade_journal.py', 'href': '/portfolio'})
+    return {'observed_at': now, 'jobs': jobs, 'read_only': True,
+        'limitations': ['Opening this page does not run jobs or call a broker.', 'Unknown schedule or missing history is not a successful run.',
+            'AIAD jobs are read from AIAD; if AIAD is down they show as UNAVAILABLE.', 'Model training is not scheduled.']}

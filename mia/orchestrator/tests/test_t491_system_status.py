@@ -237,12 +237,12 @@ def _incident(folder: Path, name: str, at: datetime, title: str) -> None:
 def test_incidents_source_counts_today_ist_and_alarms_on_needs_human(tmp_path):
     clock = Clock()
     _incident(tmp_path, "20261011-150000-mia-tracker.service-needs-human.md", NOW - timedelta(days=1), "old")
-    _incident(tmp_path, "20261012-093000-mia-athena.service-auto-restart.md", NOW - timedelta(minutes=90),
-              "mia-athena.service — auto-restart")
+    _incident(tmp_path, "20261012-093000-server.service-auto-restart.md", NOW - timedelta(minutes=90),
+              "server.service — auto-restart")
     read = ss.incidents_source(tmp_path, clock.now)
     out = read()
     assert out["status"] == "WARN" and out["count_today"] == 1 and out["needs_human_today"] == 0
-    assert out["latest"][0]["title"] == "mia-athena.service — auto-restart"
+    assert out["latest"][0]["title"] == "server.service — auto-restart"
     _incident(tmp_path, "20261012-103000-mia-orchestrator.service-needs-human.md", NOW - timedelta(minutes=30), "n")
     out = read()
     assert out["status"] == "FAULT" and out["needs_human_today"] == 1 and out["alarms"][0]["code"] == "INCIDENT_NEEDS_HUMAN"
@@ -264,10 +264,13 @@ def test_watchdog_source_faults_when_the_last_check_is_older_than_three_runs(tmp
 def test_http_errors_source_reports_the_5xx_share_and_no_traffic_is_not_ok():
     clock = Clock()
     summary = {"window": "last hour", "request_metrics": {"ORCHESTRATOR": {"sample_size": 200, "errors": 2},
-                                                          "ATHENA": {"sample_size": 0, "errors": 0}}}
+                                                          "SERVER": {"sample_size": 0, "errors": 0}}}
     out = ss.http_errors_source(lambda: summary, clock.now)()
     assert out["status"] == "WARN" and out["rate_5xx"] == 0.01 and out["errors_5xx"] == 2
-    assert out["services"][0] == {"service": "ATHENA", "requests": 0, "errors_5xx": 0, "rate_5xx": None}
+    # services are sorted by name (ORCHESTRATOR before SERVER since the rename of the old first-sorting service)
+    assert [s["service"] for s in out["services"]] == ["ORCHESTRATOR", "SERVER"]
+    assert out["services"][0] == {"service": "ORCHESTRATOR", "requests": 200, "errors_5xx": 2, "rate_5xx": 0.01}
+    assert out["services"][1] == {"service": "SERVER", "requests": 0, "errors_5xx": 0, "rate_5xx": None}
     empty = ss.http_errors_source(lambda: {"request_metrics": {}}, clock.now)()
     assert empty["status"] == "UNAVAILABLE"
 
@@ -297,10 +300,10 @@ class FakeStore:
 def test_services_source_uses_the_latest_probe_report_and_refuses_an_old_one():
     clock = Clock()
     report = {"captured_at": (NOW - timedelta(seconds=20)).isoformat(), "interval_seconds": 60, "services": [
-        {"service": "ATHENA", "status": "UNAVAILABLE", "error_type": "ConnectError"},
-        {"service": "NOTIFIER", "status": "NOT_DEPLOYED"}]}
+        {"service": "SERVER", "status": "UNAVAILABLE", "error_type": "ConnectError"},
+        {"service": "TRACKER", "status": "UP"}]}
     out = ss.services_source(FakeStore(report), clock.now)()
-    assert out["status"] == "FAULT" and out["down"] == ["ATHENA"] and out["alarms"][0]["code"] == "SERVICE_DOWN"
+    assert out["status"] == "FAULT" and out["down"] == ["SERVER"] and out["alarms"][0]["code"] == "SERVICE_DOWN"
     clock.advance(400)
     assert ss.services_source(FakeStore(report), clock.now)()["status"] == "UNAVAILABLE"
     assert ss.services_source(FakeStore(None), clock.now)()["status"] == "UNAVAILABLE"

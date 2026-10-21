@@ -11,11 +11,11 @@
 ### Services and ports
 | Service | Port | Runtime | Start command |
 |---------|------|---------|--------------|
-| Athena API | 8000 | Python (FastAPI + uvicorn) | `uvicorn src.main:app` |
+| Server API | 8000 | Python (FastAPI + uvicorn) | `uvicorn src.main:app` |
 | Orchestrator | 8001 | Python (FastAPI + uvicorn) | `uvicorn orchestrator.main:app` |
 | Trade Tracker | 8002 | Python (FastAPI + uvicorn) | `uvicorn trade_tracker.api:app` |
 | Notifier (Telegram) | 8003 | Python (FastAPI + uvicorn) | `uvicorn telegram_bot.api:app` |
-| Athena Client | 3000 | Node.js (Next.js) | `npm run dev` / `npm run start` |
+| web client | 3000 | Node.js (Next.js) | `npm run dev` / `npm run start` |
 | Project Insight | 4173 | Node.js (Vite) | `npm run preview` |
 
 ### Current startup
@@ -26,12 +26,12 @@
 - Requires VS Code terminal or PowerShell session to remain open
 
 ### Databases
-- Athena: SQLite at `athena/app/ai/data/news.db` (or `DB_PATH` env var)
+- The server: SQLite at `server/data/news.db` (or `DB_PATH` env var)
 - Orchestrator: SQLite at `orchestrator/data/`
 - Trade Tracker: SQLite at `trade_tracker/data/`
 
 ### Existing env var files
-- `athena/app/ai/.env.local` — live Kite credentials (never commit)
+- `server/.env.local` — live Kite credentials (never commit)
 - `orchestrator/.env.example` — safe connection settings template
 - `config/` directory — instrument definitions
 
@@ -39,7 +39,7 @@
 
 ## 2. Problems Preventing Standalone Operation
 
-1. **No auto-restart** — if Athena API crashes, the rest degrade silently
+1. **No auto-restart** — if Server API crashes, the rest degrade silently
 2. **No auto-start on boot** — must be manually launched after every restart
 3. **Single-port access** — user must remember `:3000`, `:8000`, `:8001` etc.
 4. **Logging is scattered** — no unified tail, no rotation policy enforced
@@ -63,7 +63,7 @@ WINDOWS 11
      └── Market Inteli Assist
           │
           ├── systemd (service manager)
-          │    ├── mia-athena.service       :8000
+          │    ├── mia-server.service       :8000
           │    ├── mia-orchestrator.service :8001
           │    ├── mia-tracker.service      :8002
           │    ├── mia-notifier.service     :8003
@@ -72,7 +72,7 @@ WINDOWS 11
           │
           ├── Caddy (reverse proxy)
           │    └── mia.local → :3000 (frontend)
-          │         /api     → :8000 (Athena)
+          │         /api     → :8000 (Server)
           │         /orch    → :8001 (Orchestrator)
           │         /health  → aggregated health endpoint
           │
@@ -95,8 +95,8 @@ Why systemd over Docker Compose:
 ```ini
 [Unit]
 Description=MIA Orchestrator
-After=network.target mia-athena.service
-Requires=mia-athena.service
+After=network.target mia-server.service
+Requires=mia-server.service
 
 [Service]
 Type=simple
@@ -166,7 +166,7 @@ Add a `/api/health` aggregation endpoint to the Orchestrator:
 ```json
 {
   "platform": "healthy",
-  "athena": "healthy",
+  "server": "healthy",
   "insight": "healthy",
   "orchestrator": "healthy",
   "tracker": "healthy",
@@ -179,7 +179,7 @@ Add a `/api/health` aggregation endpoint to the Orchestrator:
 }
 ```
 
-The Athena Client dashboard already has an IndexMonitor component; wire it to this endpoint.
+The web client dashboard already has an IndexMonitor component; wire it to this endpoint.
 
 ---
 
@@ -247,7 +247,7 @@ Application available
 ### Phase 2 — This week
 - [ ] Build Next.js client in production mode (`npm run build`) for standalone
 - [ ] Add `market-intelli` PowerShell wrapper (start / stop / status / logs / update)
-- [ ] Wire health endpoint to Athena dashboard status page
+- [ ] Wire health endpoint to Server dashboard status page
 
 ### Phase 3 — WSL2 migration
 - [ ] Enable systemd in WSL2 (`systemd=true` in `.wslconfig`)

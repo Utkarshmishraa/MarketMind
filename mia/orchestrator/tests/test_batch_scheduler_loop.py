@@ -1,14 +1,19 @@
-"""T-762 (C-04): the Docker scheduler loop keeps the systemd timer schedule (mia-batches, mia-ban-list, mia-recorder).
-Pure schedule checks with a fixed IST clock; no process is started."""
+"""T-762 (C-04): the Docker jobs container's scheduler loop. T-1162: its schedule is config/batches.yaml `loop:` only
+(the times of the retired systemd timers, unchanged). Pure schedule checks with a fixed IST clock; no process is started."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+import ast
+import copy
+from datetime import datetime, time, timedelta
 from pathlib import Path
 
+import pytest
+import yaml
+
 from batch_scheduler import loop
+from batch_scheduler.jobs import CONFIG_PATH, ConfigError, load_loop_schedule, parse_config
 from batch_scheduler.loop import BAN_SLOTS, IST, LoopState, due_actions
 
-ROOT = Path(__file__).resolve().parents[2]
 THU = datetime(2026, 10, 15, tzinfo=IST)       # a weekday
 SAT = datetime(2026, 10, 17, tzinfo=IST)
 
@@ -38,12 +43,63 @@ def test_trading_day_start_inside_the_day_hold_waits_for_the_first_slot():
     assert "batch" in due_actions(at(THU, 16, 0), state)
 
 
-def test_batch_slots_match_the_systemd_timer():
-    timer = (ROOT / "deploy" / "systemd" / "mia-batches.timer").read_text(encoding="utf-8")
-    expected = [line.split()[1] for line in timer.splitlines() if line.startswith("OnCalendar=Mon..Fri")]
-    assert [slot.strftime("%H:%M") for slot in loop.BATCH_SLOTS] == expected
-    night = [line.split()[1] for line in timer.splitlines() if line.startswith("OnCalendar=*-*-*")]
-    assert [slot.strftime("%H:%M") for slot in loop.NIGHT_SLOTS] == night      # T-978
+def hhmm(slots):
+    return [slot.strftime("%H:%M") for slot in slots]
+
+
+def test_batches_yaml_is_the_only_schedule_and_keeps_the_timer_times():
+    raw = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
+    assert hhmm(loop.BATCH_SLOTS) == raw["loop"]["batch_slots_ist"] == ["16:00", "16:20", "16:45", "20:00"]
+    assert hhmm(BAN_SLOTS) == raw["loop"]["ban_list_slots_ist"] == [
+        "07:30", "07:50", "08:05", "08:20", "08:40", "08:55", "17:30", "19:00", "21:30"]
+    # T-978: the night passes are the night jobs' own at_ist times, not a second list
+    night_jobs = {j["schedule"]["at_ist"] for j in raw["jobs"] if j["schedule"].get("for") == "previous_session"}
+    assert hhmm(loop.NIGHT_SLOTS) == sorted(night_jobs) == ["01:30", "02:00"]
+    assert (loop.DAY_HOLD_START, loop.RETRY_HOLD_START) == (time(8, 45), time(8, 15))
+    assert (loop.RECORDER_START, loop.RECORDER_STOP, loop.RECORDER_MAX_STARTS) == (time(8, 50), time(15, 35), 5)
+    assert loop.BATCH_START_DELAY_MINUTES == 5
+    assert loop.RECORDER[1][4] == "15:35"
+
+
+def test_the_loop_has_no_clock_literals_of_its_own():
+    tree = ast.parse(Path(loop.__file__).read_text(encoding="utf-8"))
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "time"
+             and n.args and all(isinstance(a, ast.Constant) for a in n.args)]
+    assert calls == [], "clock times belong in config/batches.yaml loop:"
+    assert 'getenv("BATCH_START_DELAY_MINUTES"' not in Path(loop.__file__).read_text(encoding="utf-8")
+
+
+def _raw():
+    return yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("change", [
+    lambda r: r["loop"].update(batch_slots_ist=["16:20", "16:00"]),          # not ascending
+    lambda r: r["loop"].update(batch_slots_ist=[]),
+    lambda r: r["loop"].update(ban_list_slots_ist=["25:00"]),
+    lambda r: r["loop"].update(day_hold_start_ist="16:30"),                  # hold must end at the first batch slot
+    lambda r: r["loop"].update(retry_hold_start_ist="09:00"),                # retry hold starts before the day hold
+    lambda r: r["loop"].update(start_delay_minutes=-1),
+    lambda r: r["loop"]["recorder"].update(start_ist="15:40"),               # start after stop
+    lambda r: r["loop"]["recorder"].update(max_starts=0),
+    lambda r: r["loop"].update(extra_slots=["10:00"]),                       # unknown key
+    lambda r: r["loop"].pop("ban_list_slots_ist"),                           # missing key
+])
+def test_an_invalid_loop_schedule_refuses_startup(change):
+    raw = copy.deepcopy(_raw())
+    change(raw)
+    with pytest.raises(ConfigError):
+        parse_config(raw)
+
+
+def test_a_config_without_a_loop_section_refuses_the_loop(tmp_path):
+    raw = _raw()
+    raw.pop("loop")
+    path = tmp_path / "batches.yaml"
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    assert parse_config(raw).loop is None               # the batch runner itself does not need it
+    with pytest.raises(ConfigError):
+        load_loop_schedule(path)
 
 
 def test_a_late_start_runs_one_catch_up_batch_not_one_per_missed_slot():
@@ -58,12 +114,6 @@ def test_no_timer_batches_on_weekends():
     due_actions(at(SAT, 9, 0), state)
     due_actions(at(SAT, 9, 10), state)                                     # the on-start run only
     assert "batch" not in due_actions(at(SAT, 16, 0), state)
-
-
-def test_ban_list_slots_match_the_systemd_timer():
-    timer = (ROOT / "deploy" / "systemd" / "mia-ban-list.timer").read_text(encoding="utf-8")
-    expected = [line.split()[1] for line in timer.splitlines() if line.startswith("OnCalendar=Mon..Fri")]
-    assert [slot.strftime("%H:%M") for slot in BAN_SLOTS] == expected
 
 
 def test_ban_list_runs_once_per_slot_and_catches_up_missed_slots_once():
@@ -98,4 +148,4 @@ def test_recorder_runs_inside_its_window_and_restarts_only_a_few_times():
 
 def test_recorder_targets_the_orchestrator_service_not_localhost():
     assert loop.RECORDER[1][-2:] == ["--url", loop.ORCHESTRATOR_URL]
-    assert loop.ORCHESTRATOR_URL == "http://orchestrator:8001"
+    assert loop.ORCHESTRATOR_URL == "http://decisions:8001"

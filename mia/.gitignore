@@ -25,6 +25,7 @@ trade_tracker/data/
 orchestrator/data/
 replay_lab/data/
 replay_lab/reports/
+server/data/
 evidence/**/*.png
 evidence/**/*.jpg
 evidence/**/*.jpeg
@@ -34,8 +35,8 @@ evidence/**/*.jpeg
 !.env.*.example
 
 # Local browser QA artifacts; reports in evidence/reviews are the versioned summary.
-athena/app/client/test-results/
-athena/app/client/playwright-report/
+web/test-results/
+web/playwright-report/
 
 # Runtime/build artifacts (stabilization audit, 3 Oct)
 .venv-wsl/

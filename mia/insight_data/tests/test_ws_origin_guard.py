@@ -50,7 +50,7 @@ def test_foreign_host_only_for_browser_requests():
     assert web_guard.is_foreign_host({"host": "evil.example:8000", "origin": "http://evil.example:8000"}, hosts)
     assert not web_guard.is_foreign_host({"host": "localhost:8000", "sec-fetch-site": "same-origin"}, hosts)
     assert not web_guard.is_foreign_host({"host": "[::1]:8000", "sec-fetch-mode": "cors"}, hosts)
-    assert not web_guard.is_foreign_host({"host": "mia-athena:8000"}, hosts)  # server-to-server, curl
+    assert not web_guard.is_foreign_host({"host": "server:8000"}, hosts)  # server-to-server, curl
     assert not web_guard.is_foreign_host({}, hosts)
 
 
@@ -82,7 +82,7 @@ def test_host_guard_is_opt_in(monkeypatch):
     assert client.get("/data", headers=rebound).status_code == 403
     assert client.get("/data", headers={"Sec-Fetch-Site": "same-origin"}).status_code == 200      # 127.0.0.1
     assert client.get("/data", headers={"Host": "localhost:8000", "Origin": "http://localhost:3000"}).status_code == 200
-    assert client.get("/data", headers={"Host": "mia-athena:8000"}).status_code == 200            # no browser headers
+    assert client.get("/data", headers={"Host": "server:8000"}).status_code == 200            # no browser headers
 
 
 def test_websocket_uses_the_apps_configured_origins(monkeypatch):

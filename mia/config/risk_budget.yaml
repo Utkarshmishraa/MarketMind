@@ -11,7 +11,7 @@ risk_budget:
   # allows.
   # ── capital base (design 4.1, review M8) ──
   equity:
-    # Athena's read-only Kite margins route (T-400.1): loopback only; it refuses LAN / phone requests.
+    # the server's read-only Kite margins route (T-400.1): loopback only; it refuses LAN / phone requests.
     source_url: "http://127.0.0.1:8000/broker/kite/margins"
     timeout_seconds: 3
     # T-882: the personal trading_capital_cap_rupees (300000) is removed: the base is the Kite fact.

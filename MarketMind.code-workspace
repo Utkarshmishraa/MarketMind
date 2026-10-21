@@ -1,7 +1,6 @@
 {
-  // One VS Code window (opened inside WSL by the MarketMind launcher) with both projects and exactly two
-  // split terminals that start automatically: MIA servers | AIAD servers. Servers run under systemd
-  // 24x7; the terminals only watch them, so closing VS Code never stops anything.
+  // One VS Code window with both projects. The services run in Docker Desktop (deploy/docker, scripts/mm.ps1);
+  // the WSL watch/health/restart tasks were retired with the systemd tier (T-1204).
   "folders": [
     { "path": "mia", "name": "MIA" },
     { "path": "aiad", "name": "AIAD" },
@@ -16,77 +15,12 @@
     "version": "2.0.0",
     "tasks": [
       {
-        "label": "MarketMind: Watch servers",
-        "dependsOn": ["MIA servers", "AIAD servers"],
-        "dependsOrder": "parallel",
-        "runOptions": { "runOn": "folderOpen" },
-        "problemMatcher": []
-      },
-      {
-        "label": "MIA servers",
-        "type": "shell",
-        "command": "bash \"${workspaceFolder:MarketMind (suite)}/scripts/watch-stack.sh\" mia",
-        "presentation": { "group": "marketmind", "panel": "dedicated", "reveal": "always", "echo": false, "showReuseMessage": false, "clear": true },
-        "problemMatcher": []
-      },
-      {
-        "label": "AIAD servers",
-        "type": "shell",
-        "command": "bash \"${workspaceFolder:MarketMind (suite)}/scripts/watch-stack.sh\" aiad",
-        "presentation": { "group": "marketmind", "panel": "dedicated", "reveal": "always", "echo": false, "showReuseMessage": false, "clear": true },
-        "problemMatcher": []
-      },
-      {
-        "label": "MarketMind: Health check",
-        "type": "shell",
-        "command": "bash \"${workspaceFolder:MarketMind (suite)}/scripts/marketmind.sh\" health",
-        "presentation": { "reveal": "always", "panel": "shared" },
-        "problemMatcher": []
-      },
-      {
-        "label": "MarketMind: Latest incident",
-        "type": "shell",
-        "command": "bash \"${workspaceFolder:MarketMind (suite)}/scripts/marketmind.sh\" incident",
-        "presentation": { "reveal": "always", "panel": "shared" },
-        "problemMatcher": []
-      },
-      {
-        "label": "MarketMind: Restart all servers",
-        "type": "shell",
-        "command": "sudo bash \"${workspaceFolder:MarketMind (suite)}/scripts/marketmind.sh\" restart",
-        "presentation": { "reveal": "always", "panel": "shared" },
-        "problemMatcher": []
-      },
-      {
-        // The live app (localhost:3000) is a set of systemd services inside WSL: it keeps running when VS Code or
-        // the terminal closes. These two tasks are the on/off switch (Start also clears the operator-stop mark).
-        "label": "MarketMind: Stop all servers",
-        "type": "shell",
-        "command": "sudo bash \"${workspaceFolder:MarketMind (suite)}/scripts/marketmind.sh\" stop",
-        "presentation": { "reveal": "always", "panel": "shared" },
-        "problemMatcher": []
-      },
-      {
-        "label": "MarketMind: Start all servers",
-        "type": "shell",
-        "command": "sudo bash \"${workspaceFolder:MarketMind (suite)}/scripts/marketmind.sh\" start",
-        "presentation": { "reveal": "always", "panel": "shared" },
-        "problemMatcher": []
-      },
-      {
-        "label": "MarketMind: Status (what is running, which build)",
-        "type": "shell",
-        "command": "bash \"${workspaceFolder:MarketMind (suite)}/scripts/marketmind.sh\" overview",
-        "presentation": { "reveal": "always", "panel": "shared" },
-        "problemMatcher": []
-      },
-      {
-        // Change preview: the Athena pages from THIS checkout (uncommitted UI work included) on http://localhost:3017,
+        // Change preview: the web pages from THIS checkout (uncommitted UI work included) on http://localhost:3017,
         // using the live servers' data. The live app on :3000 is untouched. Stop it with Ctrl+C or "Terminate Task".
-        // Orchestrator desk changes (mia/orchestrator/dashboard) show only after Update MarketMind (try ?desk=v2).
+        // Orchestrator desk changes (mia/orchestrator/dashboard) show only after a Docker deploy (try ?desk=v2).
         "label": "MarketMind: Preview UI changes (localhost:3017)",
         "type": "shell",
-        "command": "cd \"${workspaceFolder:MarketMind (suite)}/mia/athena/app/client\" && ( [ -d node_modules ] || npm ci ) && npx next dev -p 3017",
+        "command": "cd \"${workspaceFolder:MarketMind (suite)}/mia/web\" && ( [ -d node_modules ] || npm ci ) && npx next dev -p 3017",
         "isBackground": true,
         "presentation": { "reveal": "always", "panel": "dedicated" },
         "problemMatcher": []

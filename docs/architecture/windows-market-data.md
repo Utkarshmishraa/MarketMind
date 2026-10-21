@@ -13,9 +13,9 @@ named volumes. The Windows Docker runner creates the local directories and expor
 
 | Host directory | Container path | Owner / contents |
 |---|---|---|
-| `local-data/docker/athena-state` | `/opt/mia/athena/app/ai/data` | Athena database, news/cache data and server-side Kite configuration |
-| `local-data/docker/athena-candles` | `/opt/mia/athena/data` | Historical candles, holdings snapshots and related Athena files |
-| `local-data/docker/insight-session` | `/var/lib/mia/insight-session` | Shared Kite session file; writable by Athena and read-only in Insight Data |
+| `local-data/docker/server-state` | `/opt/mia/server/data` | Server database, news/cache data and server-side Kite configuration |
+| `local-data/docker/server-candles` | `/opt/mia/server/candles` | Historical candles, holdings snapshots and related Server files |
+| `local-data/docker/insight-session` | `/var/lib/mia/insight-session` | Shared Kite session file; writable by Server and read-only in Insight Data |
 | `local-data/docker/orchestrator-state` | `/var/lib/mia/orchestrator` | Orchestrator databases and decision evidence |
 | `local-data/docker/tracker-state` | `/var/lib/mia/tracker` | Tracker database |
 | `local-data/docker/insight-data-state` | `/var/lib/mia/insight-data` | Option-chain snapshots and instrument catalogue cache |
@@ -35,15 +35,15 @@ includes (sizes are source file sizes, not a promise that every file remains cur
 - `/opt/marketmind/mia/orchestrator/data/`: `orchestrator.sqlite3` (~762 MB), `orchestrator-evidence.sqlite3`
   (~349 MB), and `orchestrator-observability.sqlite3` (~575 MB).
 - `/opt/marketmind/mia/trade_tracker/data/tracker.sqlite3` (~12 MB).
-- `/opt/marketmind/mia/athena/data/news.db` (~362 MB), plus historical candles under
-  `/opt/marketmind/mia/athena/data/zerodha/`.
+- `/opt/marketmind/mia/server/data/news.db` (~362 MB), plus historical candles under
+  `/opt/marketmind/mia/server/candles/zerodha/`.
 - `/opt/marketmind/mia/replay_lab/data/`: backtest trades (~403 MB), gate database (~70 MB), VIX history, replay
   state and dated recorder sessions.
 - `/var/lib/mia/insight-data/`: snapshot database (~90 MB) and dated NSE/NFO instrument catalogue CSV files.
 - `/var/lib/mia/study/`, `/var/lib/mia/db-backups/`, `/var/lib/mia/state-backups/`, and `/var/lib/aiad/` contain
   dated study snapshots, prior SQLite backups and AIAD state. Preserve them as history, including redundant copies.
 
-The running WSL services included Athena, Client, Orchestrator, Tracker, Insight Data, Insight UI, the Kite WebSocket
+The running WSL services included Server, Client, Orchestrator, Tracker, Insight Data, Insight UI, the Kite WebSocket
 collector, and AIAD API/Web. WSL timers also cover ingestion, after-close batches, backups, recorder and watchdog work.
 The Windows Compose stack now includes the Kite WebSocket collector on the private backend network, but still does
 not replace the Insight UI, AIAD or WSL scheduled jobs. A data copy by itself is not a safe full WSL retirement:
@@ -55,15 +55,15 @@ archived to `local-data/migration/wsl-app-data-20261013.tar` and extracted under
 `local-data/migration/wsl-snapshot/`. The archive excludes `.env*`, key, PEM, and session files. The source-to-snapshot
 comparison checked 23,462 files / 12,289,594,113 bytes with zero SHA-256 mismatches. The active Docker bind-mount
 folders under `local-data/docker/` have been populated from the existing Docker-local state plus the verified WSL
-market/history databases; the historical `athena/data/news.db` is copied to the configured Athena `DB_PATH`. All 10
+market/history databases; the historical `server/data/news.db` is copied to the configured Server `DB_PATH`. All 10
 SQLite databases in the active data root passed read-only `PRAGMA integrity_check`. The original WSL data has not been
 deleted. The Docker stack still needs to read this state successfully, and the owner needs to verify Kite and
 historical charts before the WSL copy can be removed. Keep the C: archive as the recovery copy through a full market-day
 check. Never copy or publish raw secrets into logs or Git.
 
-Docker validation on 13 Oct: The Windows bind-mounted credentials initially appeared as mode `0600`, preventing UID 10001 from starting Athena and Insight Data. With owner approval, inheritance was removed; Windows ACL is limited to the owner, SYSTEM, and Administrators, and container-visible mode `0644` enables UID 10001 reads. Credential contents were never read. The active session files came from the preserved prior Docker volume snapshot because the configured WSL paths were absent.
+Docker validation on 13 Oct: The Windows bind-mounted credentials initially appeared as mode `0600`, preventing UID 10001 from starting Server and Insight Data. With owner approval, inheritance was removed; Windows ACL is limited to the owner, SYSTEM, and Administrators, and container-visible mode `0644` enables UID 10001 reads. Credential contents were never read. The active session files came from the preserved prior Docker volume snapshot because the configured WSL paths were absent.
 
-Runtime validation after the fix: all six Compose services are healthy; `/`, `/settings`, and `/chart` return HTTP 200; Kite DNS resolves from Athena and Insight Data; and the mounted Athena database passes read-only SQLite integrity validation. Persistent Docker data is on Windows `local-data/docker/` bind mounts. Keep WSL originals and the C: recovery archive intact until the owner verifies Kite login and historical charts for a market day.
+Runtime validation after the fix: all six Compose services are healthy; `/`, `/settings`, and `/chart` return HTTP 200; Kite DNS resolves from Server and Insight Data; and the mounted Server database passes read-only SQLite integrity validation. Persistent Docker data is on Windows `local-data/docker/` bind mounts. Keep WSL originals and the C: recovery archive intact until the owner verifies Kite login and historical charts for a market day.
 
 The Windows Compose Signal Engine has its own image and installs the pinned, lock-constrained stack from `mia/requirements/signal-engine.optional.txt`; other Python services do not carry those extra packages. Its single `KiteTickerAdapter` streams live ticks into the bounded collector queue and local spool. REST remains in use for instruments, historical candles, and snapshot/chain queries that the Kite WebSocket does not provide.
 
@@ -81,7 +81,7 @@ The code already contains a good ingestion foundation:
 3. `mia/kite_limiter.py` provides a shared, endpoint-family request budget for REST calls across processes. Keep REST
    for login/session, instrument catalogues, historical backfill, snapshots and recovery; do not use quote REST as a
    substitute for the live stream.
-4. Athena, Insight Data and Orchestrator still have direct Kite REST adapters for required snapshots. Inventory each
+4. The server, Insight Data and Orchestrator still have direct Kite REST adapters for required snapshots. Inventory each
    remaining call and route high-frequency LTP consumers through the shared stream before removing those reads. Do not
    count Insight's Kite-derived values as independent confirmation.
 5. Client pages combine REST polling with SSE/WebSocket routes. Move high-frequency price and status updates to the

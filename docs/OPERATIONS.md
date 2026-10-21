@@ -1,146 +1,63 @@
 # MarketMind operator guide — when nobody is available to help
 
 Everything here is safe to run during market hours unless it says otherwise. MarketMind never places orders, so
-no command in this guide can trade. Run commands in **Windows PowerShell** (Start → "PowerShell") unless a line
-starts with `$` inside WSL. `wsl -u root -- …` runs a command as administrator inside WSL.
+no command in this guide can trade. **Runtime: Docker Desktop** (`deploy/docker/compose.yaml`). Every command lives in
+one place, [docs/COMMANDS.md](COMMANDS.md), run through `scripts/mm.ps1`; this guide does not copy them.
 
-## 0. The Desktop icons
+T-1162/T-1178/T-1204 (21-22 Oct 2026): the WSL/systemd runtime is retired: the desktop launchers (MarketMind, Update,
+Repair, Tools, Morning Check, session export/import/study, data build, ban-list load, engine mode, fault drills, crash
+report), the `marketmind` and `mia` CLIs, the WSL and Windows watchdogs, the permission and post-update scripts and the
+cold-start drill are deleted. WSL Ubuntu-22.04 keeps only the release gate's test environment
+(`mia/scripts/bootstrap-wsl.sh`). Paths such as `/opt/mia` or `/var/lib/mia` in the feature sections further down
+describe the retired WSL layout and are kept as history until each section is rewritten.
 
-| Icon | What it does | When |
-|---|---|---|
-| **MarketMind** | Starts WSL and every service, opens VS Code (two log terminals) and the dashboards | Every morning, and after any reboot |
-| **Update MarketMind** | Fetches `origin/main`, deploys that exact SHA, and runs health checks; it leaves the active checkout and local files untouched | Only outside market hours (it asks first during 09:00–15:35) |
-| **Repair MarketMind** | Checks GPU/WSL/local AI/VS Code/terminal profile and fixes what it can; `-CheckOnly` changes nothing | When something about the machine (not the app) looks wrong |
-| **MarketMind Terminal** | A WSL shell | To run the `$` commands below |
+## 0. Starting points
+
+| Need | Where |
+|---|---|
+| Deploy, smoke, hotfix, gate, dev stack, on-demand AI | `scripts/mm.ps1` ([docs/COMMANDS.md](COMMANDS.md)) |
+| Start/stop/rebuild the Docker app | `deploy/docker/Run-Docker.ps1` (through `scripts/mm.ps1`) |
+| Self-healing | `deploy/docker/watchdog.py` (scheduled task `deploy/docker/Install-DockerWatchdog.ps1`; thresholds in `deploy/ops.conf`) |
+| Nightly snapshot and daily cleanup | `deploy/docker/Install-NightlySnapshot.ps1`, `deploy/docker/Install-DailyCleanup.ps1` |
+| Backup to an external disk | `Backup-MarketMind-Data.cmd` |
 
 ## 1. Every market morning (before 09:15 IST)
 
-1. Click **MarketMind**. Wait for the browser tabs (≈1–2 min).
-2. MIA → **Settings → Connect Zerodha** (the Kite token expires every day). Everything uses this one session.
-3. Check everything is up:
-   ```
-   wsl -- marketmind health
-   ```
-   All lines must say **PASS**. The last line lists every service as `=ok`.
-4. MIA → **Session control**: the four checks should turn PASS (recorder shows PASS after 09:00).
-5. Snapshots recording (after 09:15 `last_minute` moves every minute):
-   ```
-   curl.exe -s http://localhost:8004/api/snapshots/status
-   ```
+1. MIA → **Settings → Connect Zerodha** (the Kite token expires every day). Everything uses this one session.
+2. `docker ps`: every `marketmind-prod-*` container `(healthy)`; then the read-only smoke (`scripts/mm.ps1 smoke`).
+3. MIA → **Session control**: the checks should turn PASS (recorder shows PASS after 09:00).
+4. The morning go/no-go script (`scripts/go_no_go.py`) is kept, but it still probes the retired WSL loopback ports and
+   has no Docker launcher yet (follow-up ticket); the Session control checks and the smoke are the morning check until then.
 
-## 2. Everyday commands
+## 2. Everyday checks
 
-| Goal | Command |
+| Goal | Where |
 |---|---|
-| Is everything healthy? | `wsl -- marketmind health` |
-| Full check (every service, every API route, every page, News as the browser sees it) with a written report | `wsl -u root -- marketmind verify` (report: `/var/log/marketmind/verify/<time>.md`) |
-| Which services are running? | `wsl -- marketmind status` |
-| Start everything | `wsl -u root -- marketmind start` |
-| Restart everything (≈1 min, data is safe) | `wsl -u root -- marketmind restart` |
-| Stop everything (also pauses the watchdog) | `wsl -u root -- marketmind stop` |
-| Restart one service | `wsl -u root -- systemctl restart mia-orchestrator` (names in §6) |
-| Live logs of MIA / AIAD | `wsl -- marketmind watch mia` · `wsl -- marketmind watch aiad` |
-| Last log lines of one service | `wsl -u root -- journalctl -u mia-athena -n 100 --no-pager` |
-| What went wrong recently (watchdog reports) | `wsl -- marketmind incidents` then `wsl -- marketmind incident <file>` |
-| Deployed version | `wsl -- mia version` |
-| Deep self-check of MIA | `wsl -- mia doctor` |
-| Kite session state | `curl.exe -s http://localhost:8000/broker/kite/status` |
-| Today's risk state (trades, losses, last stop) | `curl.exe -s http://localhost:8002/api/tracker/risk-day` |
-| Trading mode (must be `"mode":"SHADOW"`) | `curl.exe -s http://localhost:8001/api/orchestrator/status` |
-| Telegram forwarding (must be `"forwarding_enabled": false`) | `curl.exe -s http://localhost:8001/api/orchestrator/inbox` |
-| Runtime data permissions (T-215): report / correct | `wsl -u root -- marketmind perms check` · `wsl -u root -- marketmind perms fix` |
-
-The **watchdog** checks every service each minute and restarts a broken one by itself (at most 3 times per hour
-per service, then it writes an incident and waits for you).
+| Container health | `docker ps` (health column), `docker logs <container>` |
+| Kite session state, trading mode (must be `"mode":"SHADOW"`), today's risk state | the quick checks in [docs/COMMANDS.md](COMMANDS.md) |
+| What restarted and why | the Docker watchdog log and incidents (`deploy/docker/watchdog.py`) |
 
 ## 3. Something is wrong — what to do
 
 | Symptom | Do this |
 |---|---|
-| A `marketmind health` line says **FAIL** | Wait 2 minutes (the watchdog may be fixing it), run health again. Still FAIL: `wsl -u root -- systemctl reset-failed <service>` then `wsl -u root -- systemctl restart <service>` |
-| `AIAD API … FAIL` right after an update or restart | Same as above for `aiad-api`. MIA keeps working without AIAD (AI is advisory only) |
-| Dashboard (localhost:3000) does not open | `wsl -- marketmind health`; if WSL itself is not running, click **MarketMind** |
+| A container is unhealthy | Wait 2 minutes (the Docker watchdog restarts it at most `RESTART_BUDGET` times an hour), then check `docker logs`. Outside market hours redeploy the last good SHA; inside them use the hotfix lane (`scripts/mm.ps1 hotfix`) |
 | "Kite session expired" / prices stale / Insight empty | MIA → Settings → Connect Zerodha again. No restart needed: Insight data reads the new token on its next request (`insight_data/kite.py` `credentials()`) |
-| Desk AI says unavailable; `curl -s localhost:8000/ai/status` shows `"error": "AIAD HTTP 401"` | AIAD rejects MIA's client token (revoked or stale). After 15:45: `marketmind update $(git -C /opt/mia rev-parse HEAD)` re-registers the MIA client; never print the token. The desk keeps working without AI |
-| News page shows "Failed to fetch" | `wsl -u root -- marketmind verify` — the "news from …" lines say whether the API answers and whether the browser is allowed (CORS); the report has Athena's error lines. Quick try: `wsl -u root -- systemctl restart mia-athena`, wait 1 min, reload |
-| Insight panels (Market insights page) empty during the session | Check Kite (above); `curl.exe -s http://localhost:8004/health` must say `"kite_logged_in": true` |
-| Snapshots not recording after 09:15 | `curl.exe -s http://localhost:8004/api/snapshots/status` → read `last_error`; usually Kite login (log in again; the next snapshot picks the token up by itself) |
-| Every decision says NO_TRADE | Normal. Read the reasons in the Orchestrator. `DAILY_RISK_STATE_UNAVAILABLE` → `wsl -u root -- systemctl restart mia-tracker`; `OPTION_*_UNAVAILABLE` → Kite login / before 09:15 |
+| Snapshots not recording after 09:15 | the snapshots status endpoint → read `last_error`; usually Kite login (log in again; the next snapshot picks the token up by itself) |
+| Every decision says NO_TRADE | Normal. Read the reasons in the Orchestrator. `DAILY_RISK_STATE_UNAVAILABLE` → the tracker container; `OPTION_*_UNAVAILABLE` → Kite login / before 09:15 |
 | DAILY_BUDGET_USED "Realised net loss today ₹… has used your daily budget ₹… (3 R)" | Information only (D-006, T-400): nothing is blocked and no order is placed. The daily budget is `daily_limit_r` x 1R, and 1R is your `risk_pct` x Kite start-of-day cash (GET /api/orchestrator/risk-day). You decide whether to trade on |
-| The PC rebooted | Click **MarketMind**, then Connect Zerodha, then health |
-| WSL will not start / everything is down | PowerShell: `wsl --shutdown`, wait 10 s, click **MarketMind** |
-| AI answers are slow or failing | Ignore during the session (advisory only). To switch AI off for MIA: `wsl -u root -- sh -c "echo AIAD_VALIDATION=off >> /etc/mia/orchestrator.env && systemctl restart mia-orchestrator"` |
-| Update reports work in the shared checkout | It leaves those files untouched and deploys the pushed GitHub `main` SHA. The local checkout can be updated later after the work in progress is committed or parked. |
-| Git says `Unable to create '...\.git\index.lock': File exists` | Another Git is running or one crashed. Close VS Code and the Update/Repair windows; `Get-Process git -ErrorAction SilentlyContinue` must print nothing (wait, or restart the PC); then `Remove-Item .git\index.lock` in the MarketMind folder and repeat the command |
-| Update says "Refusing: /opt/mia has local changes" | It now lists the files. Generated `aiad/build` files are discarded automatically; anything else: send the list to the developers |
-| Health shows `AIAD API … HTTP 502` | `wsl -u root -- systemctl reset-failed aiad-api` then `wsl -u root -- systemctl restart aiad-api`; if it keeps failing, run **Update MarketMind** (fix T-168) |
-| Disk getting full | `wsl -- df -h /` and `wsl -u root -- du -sh /var/lib/aiad /var/lib/mia /opt/marketmind`. Retention: AIAD `AIAD_REQUEST_DETAIL_DAYS` in `/etc/aiad/aiad.env`, snapshots `INSIGHT_SNAPSHOT_DAYS` in `/etc/mia/orchestrator.env` (restart the service after changing) |
+| AI answers are slow or failing | Ignore during the session (advisory only, on demand: `scripts/mm.ps1 ai status`) |
+| Git says `Unable to create '...\.git\index.lock': File exists` | Another Git is running or one crashed. `Get-Process git -ErrorAction SilentlyContinue` must print nothing (wait, or restart the PC); then `Remove-Item .git\index.lock` in the MarketMind folder and repeat the command |
 
-## 4. An update broke something — roll back
+## 4. A deploy broke something — roll back
 
-Updates roll back by themselves when the install fails **or when the release check (`marketmind verify`) fails
-afterwards** — the previous version is redeployed and checked again; the FAIL report shows what broke. If the new version installs but behaves badly:
-
-1. See the previous versions: `wsl -- tail -5 /var/log/mia-deploy.log` (each line: `old -> new`).
-2. Go back to a known-good version (tags are listed with `wsl -- git -C /opt/marketmind tag -l "known-good-*"`):
-   ```
-   wsl -u root -- marketmind update known-good-2026-10-05
-   ```
-   or to a commit from the log: `wsl -u root -- marketmind update <commit>`.
-3. `wsl -- marketmind health`.
-
-Do not update during market hours unless something is already broken.
-
-### Restore a SQLite backup (T-565)
-
-Before T-565 (pooled connections + `synchronous=NORMAL`) every live database was copied with the SQLite online
-backup API while the services ran: `/var/lib/marketmind/db-backups/2026-10-09-t565/`. File names are the source path
-with `/` replaced by `__` (e.g. `opt__marketmind__mia__orchestrator__data__orchestrator.sqlite3`). `MANIFEST.json`
-lists source, size, sha256, `quick_check` and row counts per table; `pairs.json` maps each copy to its source.
-Restoring throws away everything written after the backup, so do it only outside 08:15-15:45 and only when needed.
-
-1. Stop the services that write the file (orchestrator.sqlite3: `mia-orchestrator`; tracker.sqlite3: `mia-tracker`;
-   snapshots.db: `mia-insight-data`; news.db: `mia-athena`):
-   `wsl -u root -- systemctl stop mia-orchestrator`
-2. Check the copy: `wsl -u root -- sha256sum /var/lib/marketmind/db-backups/2026-10-09-t565/<copy>` must match the
-   manifest.
-3. Keep the current file, then put the copy in place with its owner and mode (the `-wal`/`-shm` files belong to the
-   old file and must go with it):
-   ```
-   wsl -u root -- bash -c 'D=/opt/marketmind/mia/orchestrator/data; B=/var/lib/marketmind/db-backups/2026-10-09-t565
-     mkdir -p $D/replaced && mv $D/orchestrator.sqlite3* $D/replaced/
-     cp -p $B/opt__marketmind__mia__orchestrator__data__orchestrator.sqlite3 $D/orchestrator.sqlite3'
-   ```
-4. `wsl -u root -- systemctl start mia-orchestrator`, then `wsl -- marketmind health`.
-5. Delete `$D/replaced/` only once the restored service has run a full session without problems.
-
-### Nightly snapshot and keeping one backup (T-814, T-907)
-
-The Windows task `MarketMind nightly snapshot` (04:30 since T-978, after the night backtest jobs at 01:30-~04:00 so it
-holds the fresh results; it was 22:00) does two things, one after the other:
-
-1. `deploy\docker\Nightly-Snapshot.ps1` takes a consistent copy of the Docker data root into
-   `local-data\snapshots\<yyyyMMdd-HHmmss>\` and proves it with a restore drill. `COMPLETE` in the folder means the copy
-   finished; `DRILL_OK` means the restore drill passed. Result line: `local-data\snapshots\nightly.jsonl`. This step
-   only copies, it never deletes.
-2. `deploy\docker\Snapshot-Retention.ps1` keeps one backup (owner, 17 Oct). It deletes older snapshot folders **only
-   when the newest one has both `COMPLETE` and `DRILL_OK`**; if the newest run failed, every older copy stays. It never
-   deletes the newest verified copy, only touches `yyyyMMdd-HHmmss` folders directly inside `local-data\snapshots`
-   (never `restore-drill-*`, `nightly.jsonl` or anything outside), refuses symlinks and junctions, and waits for the
-   Run-Docker lock so it never runs during a snapshot or a deploy. Every deletion and a summary line go to
-   `local-data\snapshots\retention.jsonl` (`event` = delete / would_delete / refuse / summary; `ok`, `kept`,
-   `freed_bytes`).
-
-Check what it would delete, without deleting anything:
-`powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Snapshot-Retention.ps1 -DryRun`.
-Keep more copies with `-Keep 2` (or register the task with `Install-NightlySnapshot.ps1 -RetentionKeep 2`).
-Register or re-register the task (current user, no administrator):
-`powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-NightlySnapshot.ps1`.
-Test: `powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-SnapshotRetention.ps1` (temp folders only).
+A deploy through `scripts/mm.ps1` runs the post-deploy smoke and redeploys the last good SHA by itself when it fails
+(`local-data/deploy-smoke/last-good.txt`). If the new version deploys but behaves badly, redeploy the last good SHA
+after 15:45 (inside the freeze: the hotfix lane). Do not deploy during market hours unless something is already broken.
 
 ## 5. Safety rules (never change these yourself)
 
-- Mode stays **SHADOW** (`/api/orchestrator/status`); Telegram forwarding stays **OFF** (`/api/orchestrator/inbox`).
+- Mode stays **SHADOW** (`/api/orchestrator/status`).
 - MarketMind never places, modifies or cancels orders. Your manual trades are separate — note them on
   **Session control → Note something odd** (contract, side, entry/exit time and price) for the after-close review.
 - Never paste tokens, passwords or account numbers into notes, chats or tickets.
@@ -149,7 +66,7 @@ Test: `powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\T
 
 | Service (unit) | Port | Purpose |
 |---|---|---|
-| `mia-athena` | 8000 | Kite session, quotes, news, portfolio |
+| `mia-server` | 8000 | Kite session, quotes, news, portfolio |
 | `mia-orchestrator` | 8001 | Decisions, risk, ideas, approval inbox (dashboard at /dashboard) |
 | `mia-tracker` | 8002 | Trade lifecycle and the daily risk state |
 | `mia-client` | 3000 | MIA dashboard (Session control, System links, News, Settings) |
@@ -157,38 +74,9 @@ Test: `powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\T
 | `aiad-api` / `aiad-web` | 8766 / 3100 | AI app (advisory only) |
 | Ollama (Windows app) | 11434 | Local AI models |
 
-| Data | Where |
-|---|---|
-| Decisions + evidence + AI validations | `/opt/mia/orchestrator/data/orchestrator.sqlite3` |
-| Option-chain minute snapshots | `/var/lib/mia/insight-data/snapshots.db` |
-| Training-data archive (snapshots + 1-minute bars per session, T-183) | `/var/lib/mia/insight-data/archive/YYYY-MM-DD/` |
-| 1-minute bars (`fetch_minute_history`) | `/opt/mia/replay_lab/data/minute_history/` |
-| Session notes and screenshots | MIA Session control (`/opt/mia/athena/app/ai/data/session/`) |
-| Watchdog incidents | `/var/log/marketmind/incidents` |
-| Deploy history | `/var/log/mia-deploy.log`, `/var/log/marketmind-install.log` |
-
-**Who may touch runtime data (T-215).** Every database (with its `-wal`/`-shm`), log, replay folder and cache above
-belongs to the service user `mia`: directories `2750` (setgid), files `0640`, nothing world-writable. Credentials
-are never group-readable: `/opt/mia/athena/app/ai/.env.local` is `600 mia:mia`; `/etc/mia/athena.env`,
-`/etc/mia/orchestrator.env` and `/etc/aiad/aiad.env` are `600 root:root` (systemd reads them as root). Every
-MIA/AIAD service runs with `UMask=0027`, so new files start that way.
-**Operator read access (T-228 / D-11, user 9 Oct 2026):** the installer adds your WSL login user (`SUDO_USER`, else
-the first uid >= 1000 login account; never root or `mia`) to group `mia` (`scripts/operator-group.sh`), so you can
-read databases and logs without sudo after the next WSL login (`wsl --shutdown`, then reopen). Writing still needs
-`sudo -u mia`.
-
-- `wsl -u root -- marketmind perms check` lists world-writable paths, paths owned by anyone other than `mia`
-  (for example a `replay.sqlite3-wal` left by a replay run as your own user) and wrong credential modes. It never
-  opens credential files.
-- `wsl -u root -- marketmind perms fix` corrects them in place. It is idempotent and safe while services run (they
-  all run as `mia` and keep read/write); install, `marketmind update` and Repair run it automatically.
-- Roots covered: `orchestrator/data`, `trade_tracker/data`, `telegram_bot/data`, `athena/data`,
-  `athena/app/ai/data`, `replay_lab/data`, `replay_lab/reports`, `insight_data/.cache`, `logs` (under `/opt/mia`),
-  `/var/lib/mia/insight-data` and `/var/lib/aiad`. Symlinks are never followed.
-- Run replays or scripts that write this data as the service user, never as yourself:
-  `wsl -u root -- runuser -u mia -- ...` (otherwise the service later hits "attempt to write a readonly database").
-- Reading the data as your own user now needs root (`wsl -u root -- ...`); `mia doctor`, `marketmind status`,
-  `health` and `incidents` still work without root.
+Data: the Docker volumes under `local-data/docker/` (for example `local-data/docker/orchestrator-state/`), as mounted
+in `deploy/docker/compose.yaml`. The WSL paths (`/opt/mia/...`, `/var/lib/mia/...`) and the WSL permission tooling
+(`marketmind perms`, runtime-perms and operator-group scripts) are retired (T-1204).
 
 ## 7. Training-data archive (T-183)
 
@@ -269,7 +157,7 @@ The live session runs on the RTX 5070 Ti; the after-market study can run on anot
 
 **What the archive holds.** Consistent online copies (SQLite backup API, read-only source, `busy_timeout` 30 s,
 WAL included) of the Orchestrator database (decisions, ideas and idea events, approval inbox, Operations events),
-the Trade Tracker database (tracked setups and **personal trades**) and the notifier database when present; that
+the Trade Tracker database (tracked setups and **personal trades**); that
 day's recorder log, Session-control notes/screenshots and Insight archive; the batch scheduler state; that day's
 watchdog incidents and verify reports; the day's journald log of every `mia-*`, `aiad-*` and `marketmind-*` unit
 (credential-looking values redacted); `manifest.json` with hostname, deployed commit, date, sha256 and size of
@@ -277,14 +165,14 @@ every file, table row counts and anything that was not found. Locations are read
 path keys of `/etc/mia/*.env` (no other line is read out), the units' `Environment=` and `config/batches.yaml`.
 
 **Never in the archive.** `.env` files, tokens, secrets, credentials, keys, cookies and symlinks: export refuses
-(exit 3) if any such path would be included. Athena's `news.db` (portfolio/fills) and AIAD data are not exported.
+(exit 3) if any such path would be included. The server's `news.db` (portfolio/fills) and AIAD data are not exported.
 
 **Import never touches the live databases.** It refuses an archive with unsafe paths, a checksum mismatch or an
 already imported study (remove `/var/lib/mia/study/<name>` to import again). Study the copy, for example:
 ```
 S=/var/lib/mia/study/<hostname>-2026-10-05
 cd /opt/mia && runuser -u mia -- env PYTHONPATH=/opt/mia /opt/mia/.venv/bin/python -m replay_lab.tools.session_review \
-    --date 2026-10-05 --orchestrator-db $S/db/orchestrator.sqlite3 --session-dir $S/files/athena_session --out $S/review
+    --date 2026-10-05 --orchestrator-db $S/db/orchestrator.sqlite3 --session-dir $S/files/server_session --out $S/review
 cd /opt/mia && runuser -u mia -- env PYTHONPATH=/opt/mia /opt/mia/.venv/bin/python -m replay_lab.tools.scoreboard \
     --mode live --sessions 2026-10-05 --ideas-db $S/db/orchestrator.sqlite3 --out $S/scoreboard
 cd /opt/mia && runuser -u mia -- env PYTHONPATH=/opt/mia MIA_ARCHIVE_DIR=$S/files/insight_archive INSIGHT_DATA_CACHE=$S \
@@ -321,7 +209,7 @@ all values live in one file, `mia/config/logging.yaml` (override any value with 
 | Application log messages | discarded (only logger name and exception class were kept) | message and traceback in journald and in Operations (message 2,000 / traceback 6,000 characters, credentials redacted) |
 | Operations rows | deleted after 14 days, no copy | archived (compressed, checksummed, verified) then deleted after 14 days |
 | Incident reports | deleted after 30 days | kept in the folder 400 days (T-265), then archived (verified) and only then removed from the folder |
-| Operations volume | 34,306 empty `athena.app` INFO rows/day (23 %), every successful request recorded | plain INFO records stay in journald only; fast successful GETs recorded for 25 % (`sampled` says so), errors, writes and slow requests always |
+| Operations volume | 34,306 empty `server.app` INFO rows/day (23 %), every successful request recorded | plain INFO records stay in journald only; fast successful GETs recorded for 25 % (`sampled` says so), errors, writes and slow requests always |
 | Session record | manual export, or 16:15 Windows task (before minute bars and the scoreboard) | bundle after the batches at 19:20 IST, rerun 08:00 next morning if incomplete; study report published at 19:45 |
 
 **Archive-before-prune.** The Orchestrator archives whole UTC days of `operational_events` and `operational_reports`
@@ -406,7 +294,7 @@ UNCALIBRATED** (no backtest or live record on this system yet); it never places 
 `observe` (default) records signals and shows them in the dashboard **Engine strip**, no inbox item; `submit` lets the
 Orchestrator create an approvable idea (family `INTRADAY_44EMA_PULLBACK`, UNPROVEN) in the approval inbox, where the
 usual risk gate applies (with the committed `targets_r[0]=1.0` most signals will be BLOCKED by the 1.5 reward:risk gate: that is the
-fail-closed behaviour, do not widen targets). Flip the file, then `sudo systemctl restart mia-collector`. Telegram stays off.
+fail-closed behaviour, do not widen targets). Flip the file, then `sudo systemctl restart mia-collector`.
 
 **CPU only.** The unit sets `CUDA_VISIBLE_DEVICES=""`, 2 threads and `DevicePolicy=closed` (no `/dev/dxg`, no NVIDIA node);
 `signal_engine/guard.py` also refuses to import torch/cupy/cudf. Proof: `curl -s localhost:8005/health | jq .cpu_guard` and
@@ -420,7 +308,7 @@ constrained by the lock; a failure only warns). Without them `/health` says `DIS
 1. `marketmind verify`: the engine line may be WARN, never FAIL.
 2. `curl -s localhost:8005/health | jq '.status,.reason,.packages,.cpu_guard,.indicator_backend,.warmup'`: expect `READY`, `OK`, four package versions,
    `cpu_guard.ok: true`, `indicator_backend: "numba"`, `warmup.state: "done"` (warm-up takes about 2-3 minutes after 08:45).
-   Before the 09:15 open `ws` may be `idle`; `session_invalid` means Athena has no Kite token today (log in via MIA Settings).
+   Before the 09:15 open `ws` may be `idle`; `session_invalid` means Server has no Kite token today (log in via MIA Settings).
 3. `free -m` and `.wslconfig`: the engine stays under 400 MB RSS (`rss_mb`), 2 threads.
 4. 09:16: `last_tick_age_s` under 10 and `symbols.ticking` close to `symbols.subscribed`.
 5. Dashboard: Engine strip shows READY, `observe-only`, signals observed/submitted; "Signals today" lists each signal with its eight condition values.
@@ -433,35 +321,19 @@ constrained by the lock; a failure only warns). Without them `/health` says `DIS
 The rules are in `docs/PROCESS.md`; the numbers are in **one file**, `deploy/ops.conf` (freeze window, disk and clock
 limits, watchdog thresholds and back-off, drill budgets). The holiday calendar is `mia/config/market_calendar.json`.
 
-**Change freeze.** On an NSE trading day, 08:30-15:45 IST, `Update MarketMind`, `Repair MarketMind` and
-`marketmind update` **refuse**. Release window: 15:45-20:00. Between 20:00 and 08:30 before a trading day they warn.
-Real incident only: `Update-MarketMind.ps1 -Force -Reason "what is broken"` (or `wsl -u root -- marketmind update
---force-reason "what is broken"`); the typed reason (10+ characters) is logged as an incident
-(`marketmind incidents`, `%LOCALAPPDATA%\MarketMind\incidents`). `-Yes` never bypasses it. `Repair-MarketMind.ps1
--CheckOnly` is always allowed. `marketmind status` prints the machine role and the current freeze state.
+**Change freeze.** On an NSE trading day, 08:15-15:45 IST, `scripts/mm.ps1 gate` and `deploy` refuse
+(`deploy/docker/MarketHoursHold.ps1`, holiday-aware); the hotfix lane (`scripts/mm.ps1 hotfix <service> <sha>`) is the
+only change allowed inside it, never for the capture services.
 
-**Morning check (08:30-09:00).** Double-click **Morning Check** (or `wsl -u root -- marketmind go-no-go`). One screen,
-GO or NO-GO with reasons and the next action; read-only; logged to `/var/log/marketmind/verify/go-no-go-*.md` (a NO-GO
-also writes an incident). Exit codes: 0 GO, 1 NO-GO, 2 not armed (not the live machine; `--any-machine` to look anyway).
-A WARN never blocks (AI model, "not available in this build" fields, an unreachable clock reference). Any red: run the
-session on the deployed release and fix after 15:45. The mia-collector (:8005) and AIAD are never required.
+**Morning check.** `scripts/go_no_go.py` (GO / NO-GO with reasons, read-only, thresholds in `deploy/ops.conf`) is the
+only morning go/no-go and is kept; its WSL launchers (Morning Check icon, `marketmind go-no-go`, the pre-open systemd
+timer) are retired and it still probes the WSL loopback ports, so it needs a Docker launcher (follow-up ticket).
 
-**Machine role.** Live machines are the names in `deploy/live-machines.txt` (WSL's hostname = the Windows computer
-name); override with `MARKETMIND_ROLE=live|dev` or `MIA_ROLE` in `/etc/mia/mia.conf`. The go/no-go, the evening study
-task and the Windows WSL watchdog only arm on live machines.
+**Machine role.** Live machines are the names in `deploy/live-machines.txt`; override with `MARKETMIND_ROLE=live|dev`.
 
-**Self-healing.** `watchdog.sh` (every minute) restarts a required service when its readiness fails (`/health` says
-`ready: false`, or no 200) for `READY_FAIL_LIMIT` minutes, with back-off (`RESTART_BACKOFF_SECONDS`) and at most
-`RESTART_BUDGET` restarts an hour, then files a needs-human incident. AIAD and mia-collector
-are healed and reported but never make `platform` degraded in `/var/lib/marketmind/status.json`. The Windows task
-**MarketMind WSL Watchdog** (live machines, every 2 minutes, installed by Update) starts WSL and the services if they
-are down during market hours, logs `%LOCALAPPDATA%\MarketMind\wsl-watchdog.log` and shows a notification; it never
-runs `wsl --shutdown`, `--update` or a restart. `Watch-MarketMindWsl.ps1 -DryRun` shows its decision.
-
-**Fault drills (after 15:45, dev machine or live with `--i-know`).** `wsl -u root -- bash scripts/fault-drill.sh
-[--dry-run] [--only kill9,stop,freeze,db-lock,kite]`: kill -9, stop and SIGSTOP of each required service (restart within
-the budgets in `ops.conf`), a write-locked COPY of the Orchestrator DB, and a mock Kite-invalid that must turn the morning
-check NO-GO. Refuses in market hours. Report: `/var/log/marketmind/drills/drill-<time>.md`.
+**Self-healing.** `deploy/docker/watchdog.py` restarts a container that stays `unhealthy` for `READY_FAIL_LIMIT` runs,
+at most `RESTART_BUDGET` times an hour (`deploy/ops.conf`). The WSL watchdog and the systemd fault drills are retired
+(T-1204).
 
 **Release gate.** `scripts/release-gate.sh` now also runs the dashboard behaviour test (`node --test`), the ops tests and
 a **browser smoke**: Orchestrator and Tracker from the archived commit on spare ports, temp databases, SIMULATED
@@ -496,9 +368,9 @@ and arguments (pinned by `tests/ops/test_t929_gate_selection_guard.py`); only th
 - The end of the log has a table (duration, start, end per job, longest first) and the critical path.
 
 **Runtime state inside the checkout (ADR-5): design only, nothing moved.** Databases, tokens and data still live under
-`/opt/marketmind`, so a re-clone is not yet a safe repair. Target: `/var/lib/mia/{orchestrator,tracker,athena,replay,
+`/opt/marketmind`, so a re-clone is not yet a safe repair. Target: `/var/lib/mia/{orchestrator,tracker,server,replay,
 batch,ops}` and `/var/lib/mia/secrets/kite.env` (600, service user), set through the existing environment variables
-(`ORCHESTRATOR_DB_PATH`, `TRACKER_DB_PATH`, `ATHENA_KITE_ENV_FILE`, ...). Migration (separate PR, outside market hours):
+(`ORCHESTRATOR_DB_PATH`, `TRACKER_DB_PATH`, `SERVER_KITE_ENV_FILE`, ...). Migration (separate PR, outside market hours):
 stop services, copy with checksums, point units at the new paths, start, verify, keep the old copy until a clean
 session, then remove; rollback = point units back. Prerequisite: a restore test from the nightly session bundle.
 
@@ -563,53 +435,6 @@ INSUFFICIENT_DATA is HTTP 200 with null values; nothing is zero-filled. Weights 
   MIDCPNIFTY show INSUFFICIENT_DATA until their first recorded session (or until Kite is open and the live chain answers).
 - Check: `curl -s localhost:8004/api/confluence/NIFTY?range=2 | jq '.status,.source,.summary.overall_bias,(.strikes|length)'`; tests `insight_data/tests/test_signals.py`.
 
-## Everything is a script
-
-User rule (5 Oct 2026): nobody types a WSL or shell command. Every operational step is either automatic (Update, a timer,
-the watchdog) or ONE Windows icon. The older sections above still show the commands because they are what the icons run;
-read them as "what happens underneath", not as steps to perform. Audit of every place that told a human to run `wsl ...`,
-`marketmind ...`, `systemctl ...`, `curl ...`, `POST ...`, `sudo ...` or to edit a yaml/env file:
-
-| Situation | Automatic mechanism or the icon that does it |
-|---|---|
-| After an update: `marketmind perms fix`, enabling the timers (ban-list retry, session bundle, evening study, WSL watchdog, Insight archive, batches), journald limits, optional engine packages | **Update MarketMind** runs `marketmind post-update` itself after the deploy (idempotent) and prints `POST-UPDATE: OK (N done, M already fine)`; a problem there is reported as ATTENTION but never rolls the release back |
-| Readiness warning "replay universe bars / 1-minute history missing" told you to run `marketmind data bootstrap` | **Build MarketMind Data** icon: checks the Kite login through the status endpoint (says plainly if you are not logged in), refuses on a trading day inside the freeze window (same rule and typed `-Force -Reason` as Update), runs the bootstrap, shows progress. The warnings now say "double-click Build MarketMind Data" |
-| Insight archive missing before an export (`systemctl start mia-insight-archive`) | `marketmind session export` (so **Export MarketMind Session** and **Study MarketMind Session**) starts the archiver itself and waits (`scripts/ensure-archive.sh`) |
-| Fault drills (`bash scripts/fault-drill.sh`, T-224) | **Run Fault Drills** icon (`Run-FaultDrills.ps1`): refuses on a trading day before 15:45 IST (no override); on the live machine you must type `DRILL`; prints PASS/FAIL with timings; report copied to `%LOCALAPPDATA%\MarketMind\incidents` and `/var/log/marketmind/incidents` |
-| Signal engine mode (edit `gateway.mode` in `signal_engine.yaml`) | **Signal Engine Mode** icon (chooser observe / submit / show state). Stored outside git in `/etc/mia/signal_engine.override.yaml` (survives updates; a damaged file means observe). `submit` needs the typed word `SUBMIT` after the replay warning (about 28 signals a day, no edge); only `mia-collector` restarts; refused inside the freeze unless forced with a typed reason |
-| F&O ban list not loaded (`POST /api/orchestrator/ban-list`, "paste into the Batch page") | The retry timer (08:05, 08:40, 17:30 IST) loads it by itself. **Load F&O Ban List** icon: one NSE attempt, otherwise Notepad opens for pasting NSE's list (or just symbols, or `NONE`), then it is validated (same rules as the Batch-page panel) and loaded. The Batch-page panel still works |
-| Update finished: "is it ready?" | **Update MarketMind** ends with the read-only Morning Check summary (GO / NO-GO), a "What to do next" line and one final `UPDATE MARKETMIND: ...` line |
-| Nightly study and session bundle | Timer-driven and idempotent: `marketmind-session-bundle.timer` (19:20 IST, retry 08:00), the "MarketMind Evening Study" task (19:45 IST, rerun 08:00). Re-running either is harmless; **Study MarketMind Session** only triggers the same steps early |
-| `wsl -- marketmind health` / `status` / `incidents`, `curl .../broker/kite/status`, `curl .../risk-day`, `df -h`, `journalctl` to answer "what state is it in?" | **Status MarketMind** icon (read-only): role, deployed commit, services and readiness, Kite state, signal engine mode and state, last night's batch chain and bundle, timers, disk. Before the open use **Morning Check** |
-| `marketmind verify` after a release | Runs inside Update and rolls back by itself on failure; nobody runs it |
-| `marketmind start` / `restart`, `systemctl restart <service>`, `reset-failed` | The **MarketMind** icon starts everything; the watchdog restarts a failed service; **Update** and **Repair MarketMind** restart the stack. Repair now also restarts Ollama itself (after 15:45) |
-| Rolling back to a known-good release (`marketmind update known-good-...`) | Automatic when an update fails verification. Choosing an older release by hand is not a one-click action yet (see "Still needs a decision" below) |
-| WSL hung (`wsl --shutdown`) | The Windows watchdog starts WSL and the services in market hours; **Repair MarketMind** restarts WSL when asked after a WSL update. A user-run `wsl --shutdown` is no longer needed |
-| `marketmind perms check` hints, "run as root" messages in the Linux tools | Messages now point to Update/Repair; the "run as root" lines only appear when a developer runs a tool by hand in a terminal |
-
-Developer-only commands (kept, never required for operation): `marketmind logs ...`, `marketmind session bundle|bundles|report`,
-`marketmind data export|import` (moving data between machines), `marketmind ai ...`, `marketmind attach|detach`, `mia doctor`,
-`journalctl`, the backtest runner in `docs/BACKTEST.md`.
-
-**New commands behind the icons** (run as root inside WSL by the scripts, listed so they are testable and discoverable):
-`marketmind overview`, `post-update [--check]`, `archive ensure`, `drill [--dry-run]`, `ban-list fetch|load|status`,
-`engine mode observe|submit|status`. All print plain English and end with one status line (`POST-UPDATE: OK`,
-`F&O BAN LIST: LOADED`, `SIGNAL ENGINE MODE: OBSERVE`, `MARKETMIND STATUS: OK`, `FAULT DRILLS: OK`, `BUILD MARKETMIND DATA: OK`,
-`UPDATE MARKETMIND: OK`) and exit non-zero on failure. Windows icons (created by `Install-DesktopLauncher.ps1`, which Update runs,
-so they appear after an update): **Status MarketMind**, **Build MarketMind Data**, **Load F&O Ban List**, **Signal Engine Mode**,
-**Run Fault Drills**.
-
-**Still needs a decision or another owner (found by the audit):**
-- One-off layout switch for a machine that still has separate MIA/AIAD clones (`sudo bash scripts/migrate-to-monorepo.sh`, printed by
-  `marketmind update` and `docs/releases/2026-10-05-analysis-machine.md`). Making Update run it by itself stops services for about 2
-  minutes and moves data; it was not automated without the user's go-ahead.
-- Choosing an older release by hand (rollback to a named `known-good-*` tag) has no icon yet.
-- Athena client text (`SessionControl.jsx` "restart (wsl -u root -- marketmind restart)") and the Orchestrator `batch_health.py`
-  manual-load hint (`POST ...`) belong to the Codex/UI lane: handoff to change the wording to "Update MarketMind" / "Load F&O Ban List".
-- Docs owned elsewhere that still show typed commands: `README.md`, `docs/MONDAY_RUNBOOK.md`, `docs/RUNBOOK.md`, `docs/RTX5070TI_SETUP.md`
-  (provider logins for Claude/Codex are interactive by nature), `docs/handoffs/RTX5070-SESSION-STUDY.md`, `docs/BACKTEST.md`.
-- `AIAD_VALIDATION=off` (switching AI validation off by editing `/etc/mia/orchestrator.env`) is an AIAD-lane switch with no icon.
-
 ## Today's picks / breakout watch board (R-093, T-324..T-326)
 
 `GET /api/orchestrator/picks` (Orchestrator :8001): up to `board.max_picks` (5) stocks nearing a breakout / breakdown with entry, stop and
@@ -643,7 +468,7 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
   connect; the app uses the same owner view as localhost. Browser writes still require same-origin requests to block CSRF.
 - **Framing (FT-36):** Next and the Orchestrator send `X-Frame-Options: SAMEORIGIN` and
   `Content-Security-Policy: frame-ancestors 'self'` (the Orchestrator also lists the allowed loopback origins so the
-  Athena page can embed the dashboard). A foreign page cannot frame MIA.
+  web page can embed the dashboard). A foreign page cannot frame MIA.
 - **Host guard (F-5):** optional. When enabled with `MIA_HOST_GUARD=on`, localhost, 127.0.0.1, `[::1]`, configured
   names, and private `*.ts.net` names are allowed; other hosts are refused.
 - **Config snapshot (ADR-11):** the first decision cycle of each IST trading day stores a SHA-256 and a copy of
@@ -653,13 +478,13 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
   (WARN above `MIA_CLOCK_WARN_SECONDS`, default 2) or compares a server `Date` header. It is not yet shown on the
   Operations page and no Kite call was added for it; wiring it into Operations/status is a follow-up.
 - **Import boundaries (ADR-8):** `orchestrator/tests/test_t290_t289_hardening.py` scans imports (Orchestrator may not
-  import Athena or AIAD; Athena may not import Orchestrator). It runs in the existing orchestrator pytest line of
+  import Server or AIAD; Server may not import Orchestrator). It runs in the existing orchestrator pytest line of
   `scripts/release-gate.sh`, so no gate edit was needed.
 - Not done tonight: ADR-16 numbered migrations, ADR-5 secrets move (too risky).
 
 ## T-323 risk budget (display only)
 
-GET /api/orchestrator/risk-budget shows `one_r`, `daily_budget_rupees`, `equity`, `equity_source`, `live_cash`, `your_setting`, `recommended` and `unavailable` (T-400: there are no rupee ceilings and no `ceilings` / `effective_per_trade` keys). 1R = `risk_pct` x the capital base; the base is Kite start-of-day cash (`opening_balance` at the first successful read at or after the 09:00 pre-open, frozen for the day), read through Athena's same-origin GET /broker/kite/margins route. Until the live machine shows whether `opening_balance` includes pledged collateral, base = opening_balance - collateral, labelled "KITE_MARGINS (collateral relation unverified)". The optional `risk_budget.equity.trading_capital_cap_rupees` (was `manual_rupees`) caps it: the lower wins. Margins not read -> 1R and the daily budget are UNAVAILABLE (never a typed fallback). GET /api/orchestrator/risk-day gives the daily budget block (used = realised net loss after charges + each open leg from its average entry to its current stop, charges included). Nothing is enforced (D-006). See docs/designs/T-323-risk-budget.md.
+GET /api/orchestrator/risk-budget shows `one_r`, `daily_budget_rupees`, `equity`, `equity_source`, `live_cash`, `your_setting`, `recommended` and `unavailable` (T-400: there are no rupee ceilings and no `ceilings` / `effective_per_trade` keys). 1R = `risk_pct` x the capital base; the base is Kite start-of-day cash (`opening_balance` at the first successful read at or after the 09:00 pre-open, frozen for the day), read through the server's same-origin GET /broker/kite/margins route. Until the live machine shows whether `opening_balance` includes pledged collateral, base = opening_balance - collateral, labelled "KITE_MARGINS (collateral relation unverified)". The optional `risk_budget.equity.trading_capital_cap_rupees` (was `manual_rupees`) caps it: the lower wins. Margins not read -> 1R and the daily budget are UNAVAILABLE (never a typed fallback). GET /api/orchestrator/risk-day gives the daily budget block (used = realised net loss after charges + each open leg from its average entry to its current stop, charges included). Nothing is enforced (D-006). See docs/designs/T-323-risk-budget.md.
 
 ## T-300 signal engine shadow outcomes (observe-only evidence)
 
@@ -684,17 +509,14 @@ section is filled when the report runs on the recording machine (or `SESSION_ENG
 
 ## Disk guard and AIAD restarts (T-285, T-291)
 
-- `scripts/disk_guard.py` (shown in `marketmind overview` / Status MarketMind, and as the "Disk space" line of the
-  morning go/no-go) measures the Windows drive that holds the WSL disk (`ext4.vhdx`, found through the Lxss registry key
+- `scripts/disk_guard.py` (the "Disk space" line of the morning go/no-go) measures the Windows drive that holds the WSL disk (`ext4.vhdx`, found through the Lxss registry key
   with `reg.exe`; every Windows drive is checked when that is not available). WARN under `DISK_WARN_GB` (20), NO-GO
   under `DISK_FAIL_GB` (10), both in `deploy/ops.conf`. It also lists the stores in `DISK_STORES` (replay lab data,
   market_minds parquet, logs, journald, SQLite databases) with growth per day, from one sample a day in
   `/var/lib/marketmind/disk-guard.json` (written when the overview runs as a user who can write there, or by
   `sudo python3 scripts/disk_guard.py record`). Sizes of root-only folders need root. Nothing is ever deleted.
-- AIAD was never crash-looping: the journal shows clean systemd stops/restarts (deploys, `marketmind restart`). The
-  only "failures" were `aiad-web` exiting 143 (SIGTERM) on every stop, which `SuccessExitStatus=143` now treats as a
-  clean stop. AIAD stays ADVISORY: `scripts/verify.py` ADVISORY set, `watchdog-lib.sh is_required`, `marketmind health`
-  and the go/no-go "Local AI model (advisory)" line report it without failing readiness, update or the watchdog.
+- AIAD stays ADVISORY: the go/no-go "Local AI model (advisory)" line reports it without failing; in Docker it is on
+  demand (`scripts/mm.ps1 ai on|off|status`) and trading never waits on it.
 
 ## Reporting baseline for hit rates (T-293)
 
@@ -830,28 +652,6 @@ Every new switch below defaults to the old behaviour. Config: `mia/config/signal
 - **T-280:** the `INTRADAY_44EMA_PULLBACK` block was not added to `strategies.yaml`: it changes the backtest-gate cache version
   (`docs/designs/T-280-note.md`).
 
-## Cold-start drill: does everything start and schedule itself after a launch? (T-332, R-097)
-
-`marketmind drill coldstart` (root, WSL; nobody needs a browser) prints PASS / FAIL / WARN / SKIP per check and exits 1 on any FAIL. It checks
-that every systemd service (athena, orchestrator, tracker, client, insight-data, insight, collector if enabled, aiad-api,
-aiad-web) and both targets are active, every timer is armed with its next run on the documented minute (recorder 08:50, ban list 08:05/08:40/17:30,
-pre-open check 08:35, nightly bundle 19:20 + 08:00, batches, insight archive, aiad warm/cool/reference, watchdog), the watchdog ran in the last
-3 minutes and is not paused, every health endpoint answers, the signal engine `/health` is READY, and the Orchestrator `/health` reports
-`ready` with each supervised worker running (decision scheduler heartbeat, ideas worker, picks board, contract facts, outbox/handoff workers).
-On the live machine it also checks the Windows task "MarketMind Evening Study" (19:45 IST). WARN = advisory or Kite-token dependent
-(e.g. websocket not connected, a timer-started batch whose last run failed); SKIP = not applicable here. It changes nothing and calls no broker.
-
-`marketmind drill coldstart --restart` first simulates a cold start the way `Start-MarketMind.ps1` does (stop the targets and units, then
-`systemctl start marketmind.target mia-athena ... marketmind-watchdog.timer`, wait for readiness, run the launch-time tasks) and then runs all
-checks. It refuses on a live machine, as non-root, and inside the freeze (08:30-15:45 IST on a trading day); the watchdog is paused only while it runs.
-Dev machine only. Evidence: `evidence/testing/2026-10-06/coldstart-drill.md`.
-
-The schedule logic itself is proven on a fake clock, with no waiting: `tests/ops/test_scheduler_clockdrill.py` runs the decision scheduler,
-picks board re-ranks, pre-open check, recorder, ban-list slots, engine session open/close, scanner flag, after-close batches, quiet window,
-nightly bundle and evening study through a trading day, a weekend and an NSE holiday (run it in WSL from `mia/`:
-`/opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ../tests/ops/test_scheduler_clockdrill.py`). Run both after any change to
-a timer, a scheduler or the calendar.
-
 ## T-335 (6 Oct 2026): idea level coherence
 
 `stop >= entry` on option ideas seen on 6 Oct was the trailed (current) stop after target 1 / 2, not a creation bug (initial
@@ -879,102 +679,9 @@ Their numbers are separate evidence sets; neither approves a trade.
   after the close). Idempotent; never logs in.
 - **Collector reconnect noise.** With an invalid session the collector retries every 60 s only on a trading day between
   08:30 and 15:45 IST; outside that it retries every 900 s (`MARKETMIND_COLLECTOR_IDLE_RETRY_S`).
-- **Watchdog Kite-token advisory** now skips NSE holidays (`is_trading_day` in `scripts/watchdog-lib.sh`, calendar from
-  `deploy/ops.conf` CALENDAR_FILE); an unreadable calendar falls back to weekdays only.
 - **Session bundle day** (`session_bundle.default_day`) walks back to the last NSE trading day, so a holiday no longer
   produces an empty bundle for the holiday itself.
-- **Disk-growth history**: new `marketmind-disk-guard.timer/.service` (daily 19:30 IST, Persistent, root) runs
-  `scripts/disk_guard.py record`; one row per day, replaced if re-run. Installed by `install-suite.sh`, enabled by
-  `post-update.sh` (needs `systemctl daemon-reload` + enable on the live machine; the next Update does this).
 - **Ideas worker** credential-unavailable retry is 60 s (was 300 s); `IDEAS_CREDENTIAL_RETRY_SECONDS` overrides.
-
-## One launcher (T-343, 6 Oct 2026)
-
-Click **MarketMind** and nothing else needs registering. On every launch, after the stack is up, it silently and idempotently
-ensures: the desktop icons (below), the scheduled tasks "MarketMind Evening Study" and "MarketMind WSL Watchdog" (live machines only,
-`deploy/live-machines.txt`), and the WSL timers (`marketmind post-update --check`, fixed with `post-update` when something is
-missing). Inside the freeze window (08:30-15:45 on trading days) it only checks and registers; it never updates or repairs. Each
-step prints one line and is appended to `%LOCALAPPDATA%\MarketMind\launch.log`; a failing step never blocks the launch. Update
-MarketMind runs the same function (`Invoke-MmEnsureRegistrations` in `scripts/MarketMind-Ops.ps1`).
-
-| Desktop icon | Does |
-|---|---|
-| **MarketMind** | Launch + all registrations + the Morning Check verdict |
-| **MarketMind Update** | As before (outside market hours) |
-| **MarketMind Repair** | As before |
-| **MarketMind Tools** | Numbered menu: Morning Check, Study session (export/import), F&O ban list, Signal engine mode, Status, Build data, Fault drills. Also `MarketMind-Tools.cmd morning` etc. |
-
-The older per-task icons are removed from the Desktop (only shortcuts pointing into this folder). Network access is
-managed through Tailscale Serve for Docker as described in `docs/DOCKER-LOCAL.md`.
-
-
-## Legacy WSL multi-user notes (T-382, 6 Oct 2026)
-
-The current shared-app setup is Windows Docker plus Tailscale Serve. Open the tailnet HTTPS URL from a device signed
-in to the permitted tailnet. The WSL and home-Wi-Fi details below describe the former deployment and are retained
-only for existing WSL installations.
-
-**The fact first (Microsoft docs, verified 6 Oct 2026).** "Linux distributions installed with WSL are a per-user
-installation and can't be shared with other Windows user accounts" (learn.microsoft.com/windows/wsl/setup/environment).
-On the live laptop the stack was installed by the account `vasun`, so the Ubuntu-22.04 instance, the `mia`/`aiad` services,
-the databases and the 24x7 logon task exist **only inside that account's WSL**. The other account has no such instance:
-`wsl -l` shows nothing (or an empty new distro), `http://127.0.0.1:3000` answers nothing, and the one-click icons that
-run `wsl.exe -d Ubuntu-22.04` fail there. Do not try to share or copy the distro between accounts: it is unsupported,
-and two copies would mean two databases and two Kite sessions.
-
-**Former WSL setup: ONE account owned and ran the stack; the other used it over the LAN.**
-
-| | Owner account (`vasun`, installed WSL) | Second account (his own) |
-|---|---|---|
-| Starts/stops the stack, Update, Repair, Kite login | yes (logon task keeps it running 24x7) | no (no WSL instance; icons fail) |
-| Opens the app | `http://localhost:3000` | `http://<laptop-LAN-IP>:3000` after LAN access setup, or switch user to the owner account |
-| Session export / study / crash report icons | yes | export/study need WSL: no; crash report runs but its WSL section says "did not answer" |
-| Sees exports, crash reports, launch log, study reports | yes | yes: everything is in `C:\ProgramData\MarketMind\` (below) |
-| Evening study scheduled task | registered from this account (runs only while it is signed in) | not registered |
-
-Switching user (not signing out) keeps the owner's session and the stack alive; signing the owner out stops WSL.
-
-**Owner record and hand-over (T-384, 7 Oct 2026).** `C:\ProgramData\MarketMind\owner.json` names the owner account
-(written by the installer on the first install). In every other account the MarketMind icon opens the owner's
-dashboards, and Update, Repair and the WSL watchdog refuse to start a second copy. To move the stack and all its
-data to another account: in the current owner's account double-click `Move-MarketMind-Owner.cmd`, pick the account,
-type MOVE (exports via `scripts/state_transfer.py` to `C:\ProgramData\MarketMind\Transfer\`, disables this copy's
-units, removes its scheduled tasks); then click the MarketMind icon in the new owner's account (imports, saves the
-previous data to `/var/lib/marketmind/state-backups/`, deletes the transfer file). /etc and every `.env`/token file are
-never moved: enter the Kite API key/secret once in Settings > Zerodha afterwards. Undo in the old account:
-`wsl -u root -- sh -c 'systemctl enable --now $(cat /var/lib/marketmind/handed-over.units)'`.
-**Mirrored networking:** if WSL has no network under `networkingMode=mirrored` (seen with two accounts on one PC),
-the installer switches `.wslconfig` to NAT (backup `.wslconfig.mirrored.bak`); LAN access then uses the port-proxy path.
-
-**Shared Windows-side folder.** Every Windows-side artifact both accounts should see now lives in
-`C:\ProgramData\MarketMind\` instead of one user's Desktop or `%LOCALAPPDATA%` (`scripts/MarketMind-Shared.ps1`):
-
-| What | Shared path | Old per-user path (files are COPIED, never moved or deleted; a README is left there) |
-|---|---|---|
-| Session exports (`mia-<host>-<date>-<HHMM>.tgz` + `mia-<host>-<date>-latest.tgz`) | `Sessions\` | `Desktop\MarketMind-Sessions\` |
-| Crash reports | `CrashReports\` | `%LOCALAPPDATA%\MarketMind\crash-report-*.txt` |
-| Launch log (`launch.log`) | `Logs\` | `%LOCALAPPDATA%\MarketMind\launch.log` |
-| Study report copies (`sessions\<date>-<host>\REPORT.md`, `summary.json`) | `Reports\` | (checkout `evidence\sessions\` stays the committed copy) |
-| System diagnostics | `Diagnostics\` | — |
-
-Permissions: a folder under `ProgramData` created by one user is readable but not writable by the other. **Repair
-MarketMind** (administrator) runs `Install-DesktopLauncher.ps1` elevated, which grants `BUILTIN\Users` Modify
-(`icacls ... /grant *S-1-5-32-545:(OI)(CI)M`) once on `C:\ProgramData\MarketMind`. Until that has run, the other account
-reads but cannot write there; a tool that cannot write the shared folder falls back to the old per-user path with a
-yellow `[WARN]` line and keeps working. Inside WSL nothing changes (one instance, one set of databases).
-Per-user state that must stay per-user (desktop-icon stamp, repair/install logs, Windows Terminal fragment) stays in
-`%LOCALAPPDATA%`.
-
-**Session export never refuses.** Each export gets its own name `mia-<host>-<date>-<HHMM>.tgz`; the `-latest.tgz`
-hard link (or copy) always points at the newest one. Import and Study accept either name; Study picks the newest of the day.
-
-**Crash report without administrator.** `Crash-Report.cmd` runs as a normal user; `powercfg /requests` (admin-only)
-is skipped with a one-line note. Its summary now has a block `MARKET HOURS <date> 09:15-15:30` with three explicit lines:
-`Service restarts during market hours: none | YES, n event(s)` (per unit: count, what, times, from
-`journalctl -u <unit> --since 09:15 --until 15:30`), `WSL restarts: none | YES, the WSL VM booted at ...` (WSL boot time from
-`/proc/uptime` vs Windows boot time) and `No Windows crash in market hours` when no reboot/BugCheck/GPU/WHEA/update/sleep
-event falls in the window (otherwise each event is listed). `-Date YYYY-MM-DD` reports another day; an evening update
-restart (e.g. 18:26, event 19) is reported but no longer confused with an in-session crash.
 
 ## Private access from another device
 

@@ -234,7 +234,7 @@
   // T-883: the desk stays hidden until this sheet has loaded too (cards laid out unstyled moved the desk when it landed)
   if (root.MIA_DESK_V2 && root.MIA_DESK_V2.holdForCss) root.MIA_DESK_V2.holdForCss(css);
   // T-531 D4 (audit 9 Oct: at 1366x768 the 12 approaching ideas were hidden behind a collapsed line): the panel starts
-  // expanded on every desk screen, the Athena frame included; only the phone starts collapsed. The user's own choice is
+  // expanded on every desk screen, the web frame included; only the phone starts collapsed. The user's own choice is
   // remembered on this device (UI preference only).
   const PREF = 'mia-dw-collapsed';
   const savedCollapsed = (() => { try { const v = root.localStorage.getItem(PREF); return v === null ? null : v === '1'; } catch { return null; } })();

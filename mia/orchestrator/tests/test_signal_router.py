@@ -163,7 +163,7 @@ def test_unreadable_config_fails_closed_to_observe(tmp_path, no_gate_block):
 
 
 @pytest.mark.parametrize("over,code", [
-    ({"mode": "REPLAY"}, 422), ({"schema_version": 2}, 422), ({"source": "ATHENA"}, 422), ({"side": "XX"}, 422),
+    ({"mode": "REPLAY"}, 422), ({"schema_version": 2}, 422), ({"source": "SERVER"}, 422), ({"side": "XX"}, 422),
     ({"family": "BREAKOUT"}, 422), ({"trigger_close": float("nan")}, 422), ({"conditions": []}, 422),
     ({"signal_id": "ZZZ"}, 422)])
 def test_invalid_or_replay_payloads_are_refused(tmp_path, cfg_file, over, code):
@@ -305,14 +305,6 @@ def test_app_registers_the_router_and_service_name(tmp_path):
         refused = client.post("/api/orchestrator/signals", json={"schema_version": 1})
         assert refused.status_code in (403, 422)        # TestClient's host is not loopback: refused either way
         assert client.get("/api/orchestrator/inbox").json()["items"] == []
-
-
-def test_engine_strip_script_is_served_and_uses_textcontent_only(tmp_path, cfg_file):
-    h = Harness(tmp_path, cfg_file("observe"))
-    reply = h.call("GET", "/engine-strip.js")
-    assert reply.status_code == 200 and "javascript" in reply.headers["content-type"]
-    assert "innerHTML" not in reply.text and "insertAdjacentHTML" not in reply.text and "eval(" not in reply.text
-    assert "/api/orchestrator/signal-engine" in reply.text and ":8005" not in reply.text
 
 
 @pytest.mark.parametrize("family", ["S01_ORB", "S02_TREND_PULLBACK", "S03_VOL_COMPRESSION"])

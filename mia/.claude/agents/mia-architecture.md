@@ -17,11 +17,10 @@ Before touching any cross-service code, load and apply the constraints below.
 ## Service ports (never change without explicit user instruction)
 | Service | Port | Owner |
 |---------|------|-------|
-| Athena API | 8000 | Claude |
+| Server API | 8000 | Claude |
 | Orchestrator | 8001 | Claude |
 | Trade Tracker | 8002 | Claude |
-| Notifier | 8003 | Claude |
-| Athena Client (Next.js) | 3000 | Codex |
+| web client (Next.js) | 3000 | Codex |
 | Project Insight | 4173 | Never modify |
 
 ## Hard rules (never deviate)
@@ -34,17 +33,16 @@ Before touching any cross-service code, load and apply the constraints below.
 
 ## Communication topology
 ```
-Orchestrator ←─HTTP GET─ Athena   (/zerodha/live-prices, /broker/kite/status)
+Orchestrator ←─HTTP GET─ Server   (/zerodha/live-prices, /broker/kite/status)
 Orchestrator ←─HTTP GET─ Insight  (/api/fyers/status, /api/market/indices)
 Orchestrator ──HTTP GET→ Zerodha Kite API (own adapter, candles direct)
 Dashboard    ←─poll 30s─ Orchestrator API
 TradeTracker ←─HTTP POST─ Orchestrator (ALERT tokens, future)
-Telegram     ←─HTTP POST─ Orchestrator (deferred until Orchestrator approves)
 ```
 
 ## Ownership lanes
 - **Claude** owns: architecture, Orchestrator/risk/contracts, AI/RAG/chat, replay/backtesting, Insight API integration
-- **Codex** owns: Athena UI, batch jobs, heatmap/dashboard market data, news, portfolio, settings, launcher
+- **Codex** owns: the web UI, batch jobs, heatmap/dashboard market data, news, portfolio, settings, launcher
 
 Both agents **must** cross-review each other's changes before marking a task IN REVIEW.
 

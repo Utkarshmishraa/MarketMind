@@ -60,7 +60,7 @@ def _add_events(ops, day, n=6, prefix='e'):
         data = {'status': (200, 404, 503)[i % 3], 'duration_ms': 10 * (i + 1)}
         if i == n - 1:
             data['streaming'] = True
-        rows.append((f'{prefix}-{day}-{i}', ts, 'ATHENA', 'http_request',
+        rows.append((f'{prefix}-{day}-{i}', ts, 'SERVER', 'http_request',
                      json.dumps({'event_id': f'{prefix}-{day}-{i}', 'data': data})))
     with ops.store.connect() as conn:
         conn.executemany('INSERT INTO operational_events VALUES (?,?,?,?,?)', rows)

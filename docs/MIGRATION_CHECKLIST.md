@@ -35,7 +35,7 @@ Facts moved from Claude's local auto-memory into these docs:
 | Session transcripts | `C:\Users\utkar\.claude\projects\...\*.jsonl` | not needed; do not commit |
 | Untracked evidence | `evidence/feedback/2026-10-05/session-notes-handwritten.webp`, `evidence/testing/2026-10-04/*`, `evidence/testing/2026-10-06/` | may contain personal info: copy by hand if wanted, never commit without checking |
 | Private UI screenshots | `evidence/private/` (gitignored) | optional copy |
-| Uncommitted partial edit | `mia/athena/app/client/app/orchestrator/page.jsx` | finish or discard before moving |
+| Uncommitted partial edit | `mia/web/app/orchestrator/page.jsx` | finish or discard before moving |
 | Codex config | `C:\Users\utkar\.codex\` (contains `auth.json`) | never copy into the repo; log in again on the new machine |
 | Dev WSL runtime data (DBs, caches, replay data, history) | `/opt/mia/*/data`, `/var/lib/mia`, `/opt/mia/replay_lab/data` inside WSL | rebuildable; to keep it use **Export MarketMind Session** / **Import MarketMind Session** (`C:\ProgramData\MarketMind\Sessions`) |
 
@@ -58,11 +58,10 @@ Facts moved from Claude's local auto-memory into these docs:
   `git config --global --add safe.directory <checkout path>` as that user.
 
 ## 4. Credentials and secrets: never commit, never copy through the repo
-- **Kite API key and secret, access tokens:** `/opt/mia/athena/app/ai/.env.local`, `/etc/mia/athena.env`,
+- **Kite API key and secret, access tokens:** `/opt/mia/server/.env.local`, `/etc/mia/server.env`,
   `/etc/mia/orchestrator.env`.
 - **AIAD service-client token, cloud CLI logins:** `AIAD_ANALYSIS_PROVIDERS` machines only.
 - **Remote access:** Tailscale account/device authorization. The retired Wi-Fi gateway and passcode files are not used.
-- **Telegram bot token,** if ever configured.
 - **Personal data:** `auth.json` files, Tailscale login, GitHub credentials, and any broker statements or
   screenshots with account data.
 
@@ -72,10 +71,10 @@ Leave the dev machine's Kite unconfigured, or with an expired token.
 ## 5. Install and verify on the new machine
 1. Windows 10 21H2+ or 11, Git, VS Code with the WSL extension, the latest NVIDIA driver (570+ for RTX 50-series),
    and Claude Code.
-2. Run `Launch-MarketMind.cmd` and wait until health is PASS. Then run:
-   ```powershell
-   wsl -- marketmind health
-   ```
+2. Install Docker Desktop and deploy the stack with the commands in `docs/COMMANDS.md` (`scripts/mm.ps1 deploy <sha>`).
+   The WSL test environment (venv, Node and client build the release gate uses) comes from
+   `wsl -d Ubuntu-22.04 -u root -- bash /mnt/<drive>/<path>/MarketMind/mia/scripts/bootstrap-wsl.sh`. The WSL systemd
+   runtime and its launchers (`Launch-MarketMind.cmd`, `mia/bootstrap.ps1`, the `marketmind` CLI) were retired on 21-22 Oct 2026.
 3. Run the release gate on HEAD to prove the toolchain works. Expect PASS:
    ```powershell
    wsl -d Ubuntu-22.04 -- bash /mnt/<drive>/<path>/MarketMind/scripts/release-gate.sh HEAD

@@ -9,7 +9,7 @@ What the old code stored for a position carried overnight (NRML) and closed on a
     listed twice in the closed trades.
 
 The repair keeps ONE record per carried leg: R (the record of the real entry) gets the leg's figures recomputed from
-the broker fills captured by Athena (FILLS_FIFO_V1 across the sessions of the leg); S is marked SUPERSEDED (kept,
+the broker fills captured by the server (FILLS_FIFO_V1 across the sessions of the leg); S is marked SUPERSEDED (kept,
 with a pointer to R, never deleted, never counted). Nothing is guessed:
   * the carried quantity C comes from S (its carried leg's opened quantity less D's same-side fills inside the leg);
   * walking R's session fills backwards from C must reach flat at or before R was first seen (the leg's start);
@@ -76,7 +76,7 @@ def load_records(conn) -> list[dict]:
 
 
 def load_fills(conn, account: str | None = None) -> list[dict]:
-    """Athena's captured broker fills (broker_fills, one account). Every row must parse (fills_basis.parse_fill)."""
+    """The server's captured broker fills (broker_fills, one account). Every row must parse (fills_basis.parse_fill)."""
     accounts = [r[0] for r in conn.execute("SELECT DISTINCT account FROM broker_fills").fetchall()]
     if account is None:
         if len(accounts) != 1:

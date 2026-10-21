@@ -16,7 +16,7 @@ def test_missing_state_is_a_quiet_fresh_start(tmp_path, caplog):
     with caplog.at_level(logging.WARNING, logger="batch_scheduler"):
         data = StateStore(tmp_path / "state.json").load()
     assert data == {"version": 1, "jobs": {}}
-    assert not [r for r in caplog.records if getattr(r, "athena_event", "") == "batch_state_corrupt"]
+    assert not [r for r in caplog.records if getattr(r, "log_event", "") == "batch_state_corrupt"]
 
 
 def test_corrupt_state_is_kept_with_a_warning(tmp_path, caplog):
@@ -27,8 +27,8 @@ def test_corrupt_state_is_kept_with_a_warning(tmp_path, caplog):
     assert data == {"version": 1, "jobs": {}}
     kept = list(tmp_path.glob("state.json.corrupt-*"))
     assert len(kept) == 1 and kept[0].read_text(encoding="utf-8").startswith('{"version": 1')
-    warned = [r for r in caplog.records if getattr(r, "athena_event", "") == "batch_state_corrupt"]
-    assert warned and warned[0].levelno == logging.WARNING and warned[0].athena_fields["kept_as"] == str(kept[0])
+    warned = [r for r in caplog.records if getattr(r, "log_event", "") == "batch_state_corrupt"]
+    assert warned and warned[0].levelno == logging.WARNING and warned[0].log_fields["kept_as"] == str(kept[0])
 
 
 def test_non_object_state_is_treated_as_corrupt(tmp_path):

@@ -1,7 +1,8 @@
 """T-332 / R-097: scheduler clock drill. Every scheduled task is run through a simulated trading day, a weekend day and an
 NSE holiday on a FAKE CLOCK (nothing sleeps, nothing is started, no Kite, no network) and must fire / not fire at the
-right times. Systemd timers are evaluated from their unit files (deploy/systemd, mia/deploy/systemd); the code that
-those timers start is exercised through its own clock seam.
+right times. Each piece of code is exercised through its own clock seam. The WSL systemd timers were retired on
+21 Oct 2026 (T-1162/T-1178); under Docker the one schedule is mia/config/batches.yaml, run by batch_scheduler.loop
+(its fixed-clock tests: mia/orchestrator/tests/test_batch_scheduler_loop.py).
 
 Run (WSL): cd /mnt/d/Projects/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ../tests/ops/test_scheduler_clockdrill.py
 
@@ -11,9 +12,6 @@ Known gaps that the drill documents (xfail / characterisation) are listed in evi
 from __future__ import annotations
 
 import asyncio
-import re
-import shutil
-import subprocess
 import sys
 import types
 from datetime import date, datetime, timedelta, timezone
@@ -28,7 +26,6 @@ for extra in (ROOT / "mia", ROOT / "scripts"):
     if str(extra) not in sys.path:
         sys.path.insert(0, str(extra))
 
-import launch_tasks  # noqa: E402
 import mm_policy  # noqa: E402
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -36,125 +33,10 @@ UTC = timezone.utc
 TRADING, WEEKEND, HOLIDAY = date(2026, 10, 6), date(2026, 10, 10), date(2026, 10, 20)
 DAYS = {"trading": TRADING, "weekend": WEEKEND, "holiday": HOLIDAY}
 CONF = mm_policy.load_conf()
-UNIT_DIRS = (ROOT / "mia" / "deploy" / "systemd", ROOT / "deploy" / "systemd")
 
 
 def at(day: date, hh: int, mm: int = 0, ss: int = 0) -> datetime:
     return datetime(day.year, day.month, day.day, hh, mm, ss, tzinfo=IST)
-
-
-# ------------------------------------------------------------------------------------------------ systemd timers
-def unit(name: str) -> Path:
-    for folder in UNIT_DIRS:
-        if (folder / name).exists():
-            return folder / name
-    raise FileNotFoundError(name)
-
-
-_DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-
-
-def calendar_specs(timer: str) -> list[tuple[set[int], str, str]]:
-    """OnCalendar lines as (weekday numbers, HH:MM, zone). Only the `Dow..Dow HH:MM Zone` and (T-978, every day)
-    `*-*-* HH:MM Zone` shapes these units use."""
-    specs = []
-    for line in unit(timer).read_text(encoding="utf-8").splitlines():
-        m = re.match(r"^OnCalendar=(\w{3})\.\.(\w{3}) (\d\d:\d\d) (\S+)\s*$", line)
-        if m:
-            lo, hi = _DOW.index(m.group(1)), _DOW.index(m.group(2))
-            specs.append((set(range(lo, hi + 1)), m.group(3), m.group(4)))
-        m = re.match(r"^OnCalendar=\*-\*-\* (\d\d:\d\d) (\S+)\s*$", line)
-        if m:
-            specs.append((set(range(7)), m.group(1), m.group(2)))
-    assert specs, f"{timer}: no parseable OnCalendar line"
-    return specs
-
-
-def timer_fires(timer: str, day: date) -> list[str]:
-    """HH:MM IST at which the timer would fire on `day`, by stepping a fake clock minute by minute."""
-    specs, fired = calendar_specs(timer), []
-    for minute in range(24 * 60):
-        now = at(day, minute // 60, minute % 60)
-        for days, hhmm, zone in specs:
-            local = now.astimezone(ZoneInfo(zone))
-            if local.weekday() in days and local.strftime("%H:%M") == hhmm:
-                fired.append(now.strftime("%H:%M"))
-    return fired
-
-
-TIMERS = {  # timer -> (trading-day firings, whether a weekend day fires anything)
-    "mia-recorder.timer": ["08:50"],
-    "marketmind-preopen-check.timer": ["08:35"],
-    "mia-ban-list.timer": ["07:30", "07:50", "08:05", "08:20", "08:40", "08:55", "17:30", "19:00", "21:30"],
-    # T-978: the night slots (backtest jobs for the previous session) fire every day; 16:45 replaced 17:05
-    "mia-batches.timer": ["01:30", "02:00", "16:00", "16:20", "16:45", "20:00"],
-    "aiad-warm.timer": ["08:55"],
-    "aiad-cool.timer": ["16:00"],
-    "aiad-reference-daily.timer": ["16:30"],
-}
-
-
-@pytest.mark.parametrize("timer,expected", sorted(TIMERS.items()))
-def test_timer_fires_at_the_documented_times_on_a_trading_day(timer, expected):
-    assert timer_fires(timer, TRADING) == expected
-
-
-@pytest.mark.parametrize("timer", sorted(set(TIMERS) - {"mia-batches.timer"}))
-def test_timers_never_fire_on_a_weekend(timer):
-    assert timer_fires(timer, WEEKEND) == [] and timer_fires(timer, WEEKEND + timedelta(days=1)) == []
-
-
-def test_batches_fire_only_their_night_slots_on_a_weekend():
-    # T-978: Saturday 01:30 is the night after Friday's session; the runner finds nothing new on Sunday / Monday nights.
-    assert timer_fires("mia-batches.timer", WEEKEND) == ["01:30", "02:00"]
-    assert timer_fires("mia-batches.timer", WEEKEND + timedelta(days=1)) == ["01:30", "02:00"]
-
-
-def test_timers_are_not_holiday_aware_so_the_service_itself_must_be_a_noop_on_a_holiday():
-    # systemd OnCalendar fires on a weekday holiday; R-095 puts the holiday check inside the started code (tests below).
-    assert timer_fires("mia-recorder.timer", HOLIDAY) == ["08:50"]
-    assert timer_fires("marketmind-preopen-check.timer", HOLIDAY) == ["08:35"]
-
-
-@pytest.mark.parametrize("timer", ["mia-recorder.timer", "marketmind-preopen-check.timer", "mia-ban-list.timer",
-                                   "marketmind-session-bundle.timer", "mia-batches.timer"])
-def test_timers_replay_a_slot_missed_while_the_machine_was_off(timer):
-    # R-095 P0: a late launch must not lose the day's recorder / ban list / pre-open check / bundle.
-    assert re.search(r"^Persistent=true\s*$", unit(timer).read_text(encoding="utf-8"), re.M)
-
-
-@pytest.mark.skipif(not shutil.which("systemd-analyze"), reason="systemd-analyze not available")
-@pytest.mark.parametrize("timer", sorted(TIMERS) + ["marketmind-session-bundle.timer"])
-def test_every_oncalendar_line_is_valid_for_systemd(timer):
-    for line in unit(timer).read_text(encoding="utf-8").splitlines():
-        if line.startswith("OnCalendar="):
-            r = subprocess.run(["systemd-analyze", "calendar", line.split("=", 1)[1]], capture_output=True, text=True)
-            assert r.returncode == 0, f"{timer}: {line}: {r.stderr.strip()}"
-
-
-# ------------------------------------------------------------------------------------------------ pre-open 08:35, recorder 08:50
-@pytest.mark.parametrize("hh,mm,expected", [(8, 29, []), (8, 30, ["go-no-go"]), (8, 35, ["go-no-go"]), (10, 0, ["go-no-go"]), (15, 30, ["go-no-go"]),
-                                            (15, 31, [])])
-def test_preopen_check_runs_inside_its_window_on_a_trading_day(hh, mm, expected):
-    assert launch_tasks.plan("preopen", at(TRADING, hh, mm), "live", CONF)[0] == expected
-
-
-@pytest.mark.parametrize("day", ["weekend", "holiday"])
-def test_preopen_and_launch_tasks_do_nothing_on_a_weekend_or_holiday(day):
-    for hh, mm in ((8, 35), (8, 50), (10, 0), (15, 0)):
-        assert launch_tasks.plan("preopen", at(DAYS[day], hh, mm), "live", CONF)[0] == []
-        assert launch_tasks.plan("launch", at(DAYS[day], hh, mm), "live", CONF)[0] == []
-
-
-@pytest.mark.parametrize("hh,mm,recorder", [(8, 49, False), (8, 50, True), (12, 0, True), (15, 30, True), (15, 31, False)])
-def test_recorder_starts_from_08_50_to_15_30_on_a_trading_day(hh, mm, recorder):
-    cmds = launch_tasks.plan("launch", at(TRADING, hh, mm), "live", CONF)[0]
-    assert ("systemctl start --no-block mia-recorder.service" in cmds) is recorder
-
-
-def test_dev_machine_never_runs_launch_tasks():
-    assert launch_tasks.plan("launch", at(TRADING, 10, 0), "dev", CONF)[0] == []
-    assert launch_tasks.plan("preopen", at(TRADING, 9, 0), "dev", CONF)[0] == []
 
 
 # ------------------------------------------------------------------------------------------------ ban-list slots
@@ -514,12 +396,8 @@ def test_opening_quiet_window_is_off_now_that_the_owner_rule_is_removed():
             assert not ab.in_quiet_window(at(day, hh, mm), cfg)
 
 
-# ------------------------------------------------------------------------------------------------ nightly bundle 19:20, study 19:45
-def test_nightly_bundle_timer_matches_its_documented_times_and_fires_on_the_right_days():
-    assert timer_fires("marketmind-session-bundle.timer", TRADING) == ["08:00", "19:20"]            # Tuesday: morning rerun + night
-    assert timer_fires("marketmind-session-bundle.timer", date(2026, 10, 5)) == ["19:20"]           # Monday: no morning rerun
-    assert timer_fires("marketmind-session-bundle.timer", WEEKEND) == ["08:00"]                     # Saturday: rerun of Friday only
-    assert timer_fires("marketmind-session-bundle.timer", date(2026, 10, 11)) == []                 # Sunday
+# ------------------------------------------------------------------------------------------------ nightly bundle 19:20
+def test_nightly_bundle_times_are_configured():
     logging_cfg = yaml.safe_load((ROOT / "mia" / "config" / "logging.yaml").read_text(encoding="utf-8"))["bundle"]
     assert (logging_cfg["bundle_at_ist"], logging_cfg["morning_rerun_at_ist"]) == ("19:20", "08:00")
 
@@ -543,14 +421,3 @@ def test_nightly_bundle_day_skips_nse_holidays():
     assert sb.default_day(at(date(2026, 10, 20), 19, 20)) == "2026-10-19"               # holiday Tue 20 Oct
     assert sb.default_day(at(date(2026, 10, 21), 8, 0)) == "2026-10-19"                 # morning rerun after it
     assert sb.default_day(at(date(2026, 10, 21), 19, 20)) == "2026-10-21"
-
-
-def test_evening_study_task_runs_after_the_bundle_on_weekdays():
-    text = (ROOT / "scripts" / "Install-StudySchedule.ps1").read_text(encoding="utf-8")
-    at_ = re.search(r"\$At = '(\d\d:\d\d)'", text).group(1)
-    rerun = re.search(r"\$RerunAt = '(\d\d:\d\d)'", text).group(1)
-    assert (at_, rerun) == ("19:45", "08:00")
-    assert at_ > "19:20"                                                  # the study needs the nightly bundle first
-    assert "-DaysOfWeek Monday, Tuesday, Wednesday, Thursday, Friday -At $local" in text
-    assert "Tuesday, Wednesday, Thursday, Friday, Saturday -At $rerunLocal" in text
-    assert "-StartWhenAvailable" in text                                  # a missed slot runs when the machine is back

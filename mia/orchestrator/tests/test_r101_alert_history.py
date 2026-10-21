@@ -103,8 +103,6 @@ def test_dashboard_wiring():
     assert "const BASE = '/api/orchestrator'" in hist and "'/alerts/history?date='" in hist and "'/alerts/history.csv?date='" in hist
     assert "'/ui-prefs/alert-cap'" in hist and "'/alerts/history/marks'" in hist
     assert "localStorage" not in hist
-    view = (DASH / "ideas-view.js").read_text(encoding="utf-8") + (DASH / "alerts-panel.js").read_text(encoding="utf-8")
-    assert "cap reached" in view and "'Ack'" not in view
     assert "Snooze ' + m + 'm'" not in js and "aria-haspopup" in js
     api = (ROOT / "mia" / "orchestrator" / "api.py").read_text(encoding="utf-8")
     assert "build_alert_history_router" in api

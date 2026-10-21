@@ -24,8 +24,7 @@ run() { SE_NO_RUNUSER=1 bash "$HELPER" "$1" mia "$1/log"; }
 
 check "helper and bootstrap pass bash -n" 'bash -n "$HELPER" && bash -n "$BOOT"'
 check "bootstrap calls the helper guarded by ||" 'grep -q "install-signal-engine-optional.sh.*|| warn" "$BOOT"'
-check "bootstrap enables the collector outside UNITS with a warning fallback" 'grep -q "mia-collector.service.*" "$BOOT" && grep -q "could not be installed; the platform is unaffected" "$BOOT"'
-check "UNITS (health wait) does not list the collector" '! grep -E "^UNITS=.*mia-collector" "$BOOT"'
+# 21 Oct 2026 (T-1162/T-1178): bootstrap installs no systemd units, so the collector-unit checks are gone.
 check "runtime.lock.txt is not touched by the helper" '! grep -q "runtime.lock.txt\"* *>" "$HELPER" && ! grep -q "lock-hash" "$HELPER"'
 
 A="$(mkapp failpip 1 0)"; run "$A" >"$TMP/out1" 2>&1; rc=$?

@@ -200,15 +200,14 @@ def test_inbox_is_idempotent_and_test_items_never_forward(tmp_path: Path):
     assert live.accept(**item)["event_id"] == "e1"
     with pytest.raises(ValueError):
         live.accept(**{**item, "payload": {"a": 2}})
-    assert live.decide("e1", True)["status"] == "APPROVED"
-    assert [i["event_id"] for i in live.pending_forward()] == ["e1"]
+    approved = live.decide("e1", True)
+    assert approved["status"] == "APPROVED" and "forward_status" not in approved   # T-1183
     with pytest.raises(ValueError):
         live.decide("e1", False)
     test = Inbox(tmp_path / "replay.db", test=True)
     test.initialize()
     test.accept(**item)
-    assert test.decide("e1", True)["forward_status"] == "TEST_NEVER_FORWARDED"
-    assert test.pending_forward() == []
+    assert test.decide("e1", True)["status"] == "APPROVED"
 
 
 def test_test_mode_switch(tmp_path: Path, monkeypatch):

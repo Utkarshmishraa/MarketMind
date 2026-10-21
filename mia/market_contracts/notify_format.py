@@ -1,7 +1,7 @@
-"""Notification message text shared by the Orchestrator inbox and the Telegram notifier (T-453, 01 §4.7, P2-8).
+"""Approval-inbox message text for alert / trade events (T-453, 01 §4.7, P2-8).
 
-Pure formatting: no network, no Telegram, no broker. Moved unchanged from ``telegram_bot.api._format_message`` so the
-Orchestrator no longer imports the notifier service; ``telegram_bot.api`` re-imports it under its old name.
+Pure formatting: no network, no Telegram, no broker. Moved unchanged from the former notifier service, which T-1183
+removed; the approval inbox is its only user.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ _DECISION_EMOJI = {
 
 
 def format_message(alert: dict[str, Any]) -> str:
-    """The notification text for an alert / trade event (T-453: moved unchanged from telegram_bot.api)."""
+    """The notification text for an alert / trade event (T-453: moved unchanged from the former notifier)."""
     if isinstance(alert.get("message"), str) and alert["message"].strip():
         return alert["message"]
     token = alert.get("event_type") or alert.get("decision", "UNKNOWN")

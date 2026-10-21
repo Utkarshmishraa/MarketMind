@@ -4,7 +4,7 @@ import pytest
 
 from trade_tracker.lifecycle import PriceObservation
 from trade_tracker.storage import TradeRepository
-from telegram_bot.api import _format_message
+from market_contracts.notify_format import format_message as _format_message
 from orchestrator.tests.test_tracker_lifecycle import setup
 
 

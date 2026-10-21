@@ -1,7 +1,7 @@
 """GET /api/tracker/analytics — personal trading analytics over the Tracker's stored closed legs (T-353).
 
 Read-only: reads the Tracker's own `personal_positions` table through `PersonalTracker.closed_trades` (the same
-per-leg figures the closed-trades table shows). No broker call, no Athena/Orchestrator call, nothing written.
+per-leg figures the closed-trades table shows). No broker call, no server/Orchestrator call, nothing written.
 """
 from __future__ import annotations
 

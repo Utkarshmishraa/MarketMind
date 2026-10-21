@@ -2,7 +2,7 @@
 // (tests/e2e/*-ui.cjs). Writes the evidence screenshots (idea / position with its CRITICAL / stale, every size) to SHOTS.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {createServer,T0,istAt}=require('./desk-fixture.cjs');
-const {chromium,expect}=require(process.env.PLAYWRIGHT_MODULE||'/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test');
+const {chromium,expect}=require(process.env.PLAYWRIGHT_MODULE||'/opt/marketmind/mia/web/node_modules/@playwright/test');
 const SIZES=[[1280,720],[1366,768],[1536,730],[1536,864],[1673,908],[1920,1080]];
 const pending=__filename.endsWith('.pending'), required=new Set((process.env.REQUIRE_R||'').split(','));
 const known=new Set(['R1','R1b','R2','R3','R4','R5','R6','R7','R8','R9','R10','R12']);

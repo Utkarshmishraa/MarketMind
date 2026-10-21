@@ -16,7 +16,6 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.testclient import TestClient
 
 from orchestrator.api import create_app
-from orchestrator.forward_guard import ForwardGuard
 from orchestrator.http_perf import ChartCache, SelectiveGZip, chart_ttl_seconds
 from orchestrator.operations import Operations
 from orchestrator.providers import ProviderManager
@@ -133,8 +132,7 @@ def test_the_dashboard_no_longer_polls_history_every_2s_or_posts_refresh_on_a_ti
     alarm = (root / "trade-alarm.js").read_text(encoding="utf-8")
     assert "setInterval(poll,2000)" not in alarm and "history/latest" in alarm and "limit=200" not in alarm
     dash = (root / "dashboard.js").read_text(encoding="utf-8")
-    auto = dash[dash.index("async function autoRefresh"):dash.index("async function manualRefresh")]
-    assert "triggerRefresh" not in auto
+    assert "autoRefresh" not in dash and "triggerRefresh" not in dash   # 21 Oct: the old layout's status refresh is removed
 
 
 # ---- chart cache -----------------------------------------------------------------------------------------
@@ -226,68 +224,29 @@ def test_summary_is_computed_in_sql_and_cached(tmp_path, monkeypatch):
     assert ops.summary()["request_metrics"]["ORCHESTRATOR"]["sample_size"] == 5
 
 
-# ---- forwarding safety (D5) ------------------------------------------------------------------------------
-def _approve_old_rows(app, count, hours_ago=30):
-    inbox = app.state.ideas_service.store.inbox
-    old = (datetime.now(timezone.utc) - timedelta(hours=hours_ago)).isoformat()
-    for i in range(count):
-        inbox.accept(event_id=f"old{i}", source="ORCHESTRATOR", category="TRADE", title="t", message="m",
-                     payload={"decision": "ALERT_CE"}, symbol="NIFTY")
-        inbox.decide(f"old{i}", True)
-    with inbox.connect() as conn:
-        conn.execute("UPDATE notification_inbox SET decided_at=?", (old,))
-    return inbox
-
-
-def test_turning_forwarding_on_sends_nothing_retroactively(app_repo, monkeypatch):
+# ---- forwarding safety (D5, T-1183: the forwarder is removed) -------------------------------------------------
+def test_old_and_fresh_approvals_are_never_sent_even_with_the_retired_switch_on(app_repo, monkeypatch):
     app, repo = app_repo
     posts = []
 
     async def fake_post(self, url, **kwargs):
-        posts.append(url)
+        posts.append(str(url))
         return httpx.Response(200, json={"status": "accepted"}, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
-    monkeypatch.setenv("NOTIFICATION_FORWARDING_ENABLED", "true")
-    with TestClient(app) as client:
-        inbox = _approve_old_rows(app, 50)
-        deadline = time.time() + 10
-        while time.time() < deadline:
-            counts = {r["forward_status"] for r in inbox.items(status="APPROVED", category=None, limit=100)}
-            if counts == {"NOT_FORWARDED_STALE"}:
-                break
-            time.sleep(0.2)
-    assert posts == [] and counts == {"NOT_FORWARDED_STALE"}
-
-
-def test_guard_window_after_switch_on_and_max_age(tmp_path, monkeypatch):
-    repo = Repository(tmp_path / "g.sqlite3")
-    repo.initialize()
-    guard = ForwardGuard(repo.connect)
-    t0 = datetime(2026, 10, 5, 4, 0, tzinfo=timezone.utc)
-    assert guard.cutoff(False, t0) is None
-    cutoff = guard.cutoff(True, t0)                               # switched on at t0
-    assert cutoff == t0.isoformat()
-    later = guard.cutoff(True, t0 + timedelta(hours=2))           # restart later: since stays t0, max age (900 s) bites
-    assert later == (t0 + timedelta(hours=2) - timedelta(seconds=900)).isoformat()
-    assert guard.cutoff(False, t0 + timedelta(hours=3)) is None   # off clears the window
-    assert guard.cutoff(True, t0 + timedelta(hours=4)) == (t0 + timedelta(hours=4)).isoformat()
-
-
-def test_a_fresh_approval_after_switch_on_is_forwarded_and_forwarding_is_off_by_default(app_repo, monkeypatch):
-    app, repo = app_repo
-    posts = []
-
-    async def fake_post(self, url, **kwargs):
-        posts.append(kwargs.get("json", {}).get("event_id"))
-        return httpx.Response(200, json={"status": "accepted"}, request=httpx.Request("POST", url))
-
-    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
-    # default: off -> nothing is ever posted, approvals are parked as FORWARDING_DISABLED
-    with TestClient(app) as client:
+    with TestClient(app):
         inbox = app.state.ideas_service.store.inbox
-        inbox.accept(event_id="e-off", source="ORCHESTRATOR", category="TRADE", title="t", message="m",
+        old = (datetime.now(timezone.utc) - timedelta(hours=30)).isoformat()
+        for i in range(5):
+            inbox.accept(event_id=f"old{i}", source="ORCHESTRATOR", category="TRADE", title="t", message="m",
+                         payload={"decision": "ALERT_CE"}, symbol="NIFTY")
+            inbox.decide(f"old{i}", True)
+        with inbox.connect() as conn:
+            conn.execute("UPDATE notification_inbox SET decided_at=?", (old,))
+        inbox.accept(event_id="fresh", source="ORCHESTRATOR", category="TRADE", title="t", message="m",
                      payload={"decision": "ALERT_CE"}, symbol="NIFTY")
-        inbox.decide("e-off", True)
-        time.sleep(4)
-        assert posts == [] and inbox.get("e-off")["forward_status"] == "FORWARDING_DISABLED"
+        inbox.decide("fresh", True)
+        approved = inbox.items(status="APPROVED", category=None, limit=100)
+        assert "forward_approved" not in app.state.supervisor.states()
+    assert len(approved) == 6 and not any("forward_status" in r for r in approved)
+    assert not posts, posts

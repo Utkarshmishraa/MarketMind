@@ -1,4 +1,4 @@
-"""Personal trades: the user's own positions tracked against MIA rule levels (mocked Athena / Orchestrator)."""
+"""Personal trades: the user's own positions tracked against MIA rule levels (mocked the server / Orchestrator)."""
 from __future__ import annotations
 
 import asyncio
@@ -19,17 +19,17 @@ NOW = datetime(2026, 10, 5, 10, 0, tzinfo=IST)
 
 
 class Upstream:
-    """Athena + Orchestrator stand-in. Records every request; only GET to Athena, POST to Orchestrator."""
+    """The server + Orchestrator stand-in. Records every request; only GET to the server, POST to Orchestrator."""
 
     def __init__(self):
-        self.ltp, self.open, self.athena_status = 52.0, True, 200
+        self.ltp, self.open, self.server_status = 52.0, True, 200
         # T-400: 1R and the daily R come from the Orchestrator risk budget (Kite start-of-day cash); None = 404
         self.budget: dict | None = {"one_r": 7000.0, "daily_limit_r": 3, "equity": 350000.0}
         # the underlying's LTP and ATR(14) per timeframe from the signal engine (None = unavailable)
         self.underlying: dict | None = None
         self.clock: datetime | None = None
         self.fills: list[dict] | None = None   # None: the trade-journal endpoint is unavailable (404)
-        self.positions_body: dict | None = None   # explicit Athena body for scenario tests
+        self.positions_body: dict | None = None   # explicit the server body for scenario tests
         self.max_trades = 2
         self.calls: list[tuple[str, str, dict | None]] = []
         self.inbox: list[dict] = []
@@ -46,8 +46,8 @@ class Upstream:
         self.calls.append((request.method, request.url.path, body))
         if request.url.path == "/broker/kite/positions":
             assert request.method == "GET"
-            if self.athena_status != 200:
-                return httpx.Response(self.athena_status, json={"detail": "Kite session not valid on this machine today (T-207)"})
+            if self.server_status != 200:
+                return httpx.Response(self.server_status, json={"detail": "Kite session not valid on this machine today (T-207)"})
             as_of = (self.clock or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
             if self.positions_body is not None:
                 return httpx.Response(200, json={"status": "AVAILABLE", "as_of": as_of, **self.positions_body})
@@ -316,7 +316,7 @@ def test_target_and_trailing_then_close_with_net_pnl(setup):
 def test_failed_read_never_closes_or_emits(setup):
     tracker, upstream, _ = setup
     run(sync(upstream, tracker, NOW))
-    upstream.athena_status = 503
+    upstream.server_status = 503
     state = run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
     assert state["last_sync_status"] == "DEGRADED" and "T-207" in state["last_error"]
     assert tracker.positions(NOW)["items"][0]["status"] == "OPEN"
@@ -357,7 +357,7 @@ def test_market_hours_from_calendar(tmp_path):
 
 def test_non_local_upstream_refused(setup):
     tracker, upstream, _ = setup
-    tracker.cfg.athena_base = "https://example.com"
+    tracker.cfg.server_base = "https://example.com"
     state = run(sync(upstream, tracker, NOW))
     assert state["last_sync_status"] == "DEGRADED" and upstream.calls == []
 
@@ -570,7 +570,7 @@ def _day_budget(tracker):
 
 
 def test_leg_seen_flat_before_its_exit_fill_is_repaired_when_the_fill_arrives(setup):
-    """Live 8 Oct 2026 (22600 PE, 22500 PE): Athena caches the trade journal for 15 s and the Tracker polls every
+    """Live 8 Oct 2026 (22600 PE, 22500 PE): The server caches the trade journal for 15 s and the Tracker polls every
     10 s, so Kite showed the contract flat while the exit fill was not yet in the journal. The leg closed with an
     unknown P&L and stayed unknown all day, so the daily budget (and lots by risk) was UNAVAILABLE. Once the fill
     arrives the leg is recomputed from fills, silently, with no second close alert."""
@@ -771,7 +771,7 @@ def test_personal_poll_reads_kite_every_3_seconds_by_default(monkeypatch):
 
 
 def test_closed_leg_lots_are_its_quantity_over_the_lot_size_not_the_last_kite_row(setup):
-    """Live 8 Oct 2026: NIFTY 13 OCT 22550 PE leg 2 closed with quantity 260, lot 65 but `lots: 1` (Athena's lots of
+    """Live 8 Oct 2026: NIFTY 13 OCT 22550 PE leg 2 closed with quantity 260, lot 65 but `lots: 1` (the server's lots of
     the last row read, after scaling out to one lot). A closed leg's lots = its quantity / lot size (here 700 / 350)."""
     tracker, upstream, repo = setup
     t = [NOW + timedelta(minutes=m) for m in (0, 3, 6, 9)]
@@ -781,7 +781,7 @@ def test_closed_leg_lots_are_its_quantity_over_the_lot_size_not_the_last_kite_ro
     run(sync(upstream, tracker, t[0]))
     scenario(upstream, [kite_row(700, 52.0, 54.0)], [a, b])
     run(sync(upstream, tracker, t[1]))
-    scenario(upstream, [kite_row(350, 52.0, 58.0)], [a, b, c])      # scaled out: Athena now says lots 1
+    scenario(upstream, [kite_row(350, 52.0, 58.0)], [a, b, c])      # scaled out: The server now says lots 1
     run(sync(upstream, tracker, t[2]))
     assert tracker.positions(NOW)["items"][0]["lots"] == 1             # open: the lots held now
     scenario(upstream, [kite_row(0, 0.0, 60.0)], [a, b, c, d])

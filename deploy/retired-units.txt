@@ -1,8 +1,0 @@
-# Retired systemd units (T-506). One unit name per line; '#' starts a comment.
-# A retired unit must never be installed, rendered, enabled or started again by an installer or updater, and every
-# installer that once installed it keeps an idempotent removal loop for it (tests/ops/test_t506_retired_units.py).
-# D-34 (user, 9 Oct 2026): the second Insight copy (:4174, remote Insight server) and its compare timer. T-594.
-mia-insight-compare.timer
-mia-insight-compare.service
-mia-insight-reference.service
-mia-insight.service   # T-899 (17 Oct 2026): the :4173 Project insight copy is no longer served

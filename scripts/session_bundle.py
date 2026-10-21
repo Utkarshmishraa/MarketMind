@@ -121,11 +121,11 @@ class Reporter:
             self.log = logging.getLogger("session_bundle")
 
     def info(self, event: str, **fields) -> None:
-        self.log.info(event, extra={"athena_event": event, "athena_fields": fields})
+        self.log.info(event, extra={"log_event": event, "log_fields": fields})
 
     def warn(self, day: str, kind: str, text: str) -> None:
         self.log.error("session_bundle_%s: %s", kind, text,
-                       extra={"athena_event": f"session_bundle_{kind}", "athena_fields": {"session": day}})
+                       extra={"log_event": f"session_bundle_{kind}", "log_fields": {"session": day}})
         folder = Path(os.getenv("SESSION_LOG_DIR", "/var/log/marketmind")) / "incidents"
         try:
             folder.mkdir(parents=True, exist_ok=True)

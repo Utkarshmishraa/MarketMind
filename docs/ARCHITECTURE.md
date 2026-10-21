@@ -1,49 +1,57 @@
-# Architecture (updated 12 Oct 2026)
+# Architecture (updated 21 Oct 2026)
 
-The canonical boundary matrix is `mia/SERVICE_RESPONSIBILITIES.md`. It is dated 2 Oct and partly outdated: it
-still describes Insight as Fyers-backed, the Tracker as "not built" and breadth as stubbed. This file reflects the
-current code. Where they differ, this file and the code win. The discrepancies are listed in `CURRENT_STATE.md`.
+The target is the owner's architecture of 21 Oct (`docs/architecture/target-2026-10/`): every review checks work
+against it, and its "Gap audit and plan" lists where the code differs, each with a ticket. This file describes the
+code as it runs today. `mia/SERVICE_RESPONSIBILITIES.md` (2 Oct) is superseded by section 2 below.
 
-## 1. Deployment topology
+## 1. Deployment topology (Docker Desktop on the PC, since 16 Oct)
 ```
-Windows 10/11 (live: RTX 5070 Ti; dev: RTX 2060)
-├─ Launch / Update / Repair / Tools .cmd scripts  (repo root, scripts/*.ps1, PowerShell 5.1)
-├─ Ollama for Windows (:11434, reused by WSL via mirrored networking when present)
-└─ WSL Ubuntu-22.04 (systemd)
-   ├─ /opt/marketmind  one clone of this repo (origin = the Windows checkout; deployed by `marketmind update <ref>`)
-   │   ├─ /opt/mia  -> mia/     venv /opt/marketmind/mia/.venv (Python 3.10)
-   │   └─ /opt/aiad -> aiad/    venv (Python 3.11)
-   ├─ secrets: /opt/mia/athena/app/ai/.env.local (600), /etc/mia/athena.env, /etc/mia/orchestrator.env (640)
-   ├─ data: /opt/mia/*/data, /var/lib/mia, /var/lib/aiad; logs: journald, /var/log/marketmind
-   └─ units: marketmind.target -> mia-* and aiad-* services, timers (batches, watchdog, preopen, bundle, disk guard)
+Windows 11 (live PC utkarsh-1)
+|- Docker Desktop (WSL2 backend), compose project deploy/docker/compose.yaml, data under local-data/docker
+|  |- web (the only published port: 127.0.0.1:3300)   |- server   |- decisions   |- trades   |- market-data
+|  |- live-signals (the one Kite WebSocket)   |- jobs (batches.yaml schedule: batches, ban list, recorder)
+|  `- ai, ai-web (AIAD, compose profile "ai": started on demand with `mm ai on`, T-1172)
+|- Ollama for Windows (:11434, local Qwen; the model unloads itself at the market-window end, T-1169)
+|- Scheduled tasks: Docker watchdog (every minute), nightly snapshot, daily cleanup 16:30
+`- Tailscale Serve: private HTTPS to the web port (no Funnel, no router forwarding)
 ```
-The Windows Docker app publishes one loopback entry point on port 3000. Windows Tailscale Serve provides private HTTPS
-access to that same app. Python services remain on private container networks; there is no Wi-Fi gateway or passcode page.
+One name per service (T-1201, owner 21 Oct): the compose service, its image `marketmind/<role>:<tag>`, its container
+`marketmind-prod-<role>` and its address inside the stack (`http://decisions:8001`, `http://market-data:8004`, ...) are
+the same role name. The WSL/systemd runtime is retired and deleted.
+Deploy: `scripts/mm.ps1 deploy <sha>` after the full gate on that commit; it runs a browser smoke and rolls back by
+itself. Secrets stay in the machine env files; containers get them by mount, never in images or logs.
 
-## 2. Services
-| Unit | Port | Owns | Must not |
-|---|---|---|---|
-| `mia-athena` | 8000 | Kite session and login, quotes, holdings/portfolio, news, candle history (`/zerodha/candles/history`), research services, Rules and limits data | expose tokens to the browser; make Orchestrator decisions; import Orchestrator packages |
-| `mia-client` | 3000 | Next.js UI: layered header (`components/AppShell.jsx`, `HeaderStatus.jsx`), the single refresh (`lib/mia-refresh.js`, window event `mia-refresh`), pages under `app/` | call broker APIs; keep secrets in localStorage |
-| `mia-orchestrator` | 8001 | decision scheduler, NIFTY pipeline, idea engine (`orchestrator/ideas/`), risk + alert-quality gates (`ideas/risk_gate.py`, `risk.py`), approval inbox, alert budget/history/acks, early exit, picks, observed signals, provenance (`provenance.py`), desk dashboard (`orchestrator/dashboard/`) | place orders; read Athena's DB; import Athena packages |
-| `mia-tracker` | 8002 | trade lifecycle, personal trades from fills (`personal_trades.py`, `fills_basis.py`), personal stops (`/api/tracker/personal/positions/{id}/plan`), analytics (`/api/tracker/analytics`), risk-day | trade; approve signals |
-| `mia-insight-data` | 8004 | option chain, OI analytics, PCR per window, walls, max pain, buildup (`insight_data/`), minute snapshots | count as independent confirmation of Kite |
-| `mia-collector` | 8005 | signal engine (`signal_engine/`), observe-only | forward alerts |
-| `aiad-api` / `aiad-web` | 8766 / 3100 | AI runtime, routing, chat, knowledge; consumes MIA's public HTTP API only | approve or execute trades |
-| Notifier (`telegram_bot`) | 8003 | Telegram delivery | it is deferred, and forwarding is OFF |
+## 2. Source of truth: one owner per domain
+Each dataset, decision and setting has exactly one owner. Everything else reads it and is non-authoritative.
+Rows marked GAP have a second owner today; the ticket removes it.
 
-Shared modules: `mia/market_schedule.py` + `config/session_schedule.yaml` (one effective-dated session schedule,
-T-360), `mia/kite_limiter.py` (cross-process Kite rate budget, T-374), `market_observability` (logging),
-`index_constituents.py`, `market_rates.py`, `signal_mode.py`.
+| Domain | Owner (container) | Store | Readers | GAP / ticket |
+|---|---|---|---|---|
+| Kite session, login, account (holdings, positions, orders, fills) | server | server env + Kite | decisions, trades, web | - |
+| Kite live ticks (one WebSocket) | live-signals (`signal_engine/collector.py`) | Parquet bars/ticks, `engine.sqlite3` | server price stream, decisions option quotes | dropped ticks leave no gap: T-1174 |
+| Kite market REST (quote, instruments, history) | market-data (`insight_data/kite.py`) via the shared limiter (`mia/kite_limiter.py`) | instrument master, snapshots.db | decisions, server charts, live-signals warm-up, jobs | server probe goes direct (P3); history uncached: T-1173 |
+| Candles | target: live-signals bars + one market-data history endpoint | Parquet `bars_1m`, `minute_history` | all | GAP: 4 builders (decisions ideas/pipeline, server chart cache): T-1176 (owner) |
+| Indicators | target: one module per language (T-958) | - | all | GAP: about 9 copies incl. the browser: T-958, guard T-1180 |
+| Option chain, OI, PCR, walls, max pain | market-data | snapshots.db | decisions, web | per-row freshness: T-1175 |
+| Signals | live-signals (observe-only) | `engine.sqlite3` | decisions (copy in `engine_signals`) | GAP: stored twice (T-904) |
+| Decisions, ideas, risk and alert gates, approval inbox | decisions (`orchestrator/`) | orchestrator SQLite | web, Desk, trades | GAP: second F&O gate and sizing in server: T-1177 (owner) |
+| Alerts, acks, in-app notifications | decisions (T-911 alert service) | orchestrator SQLite | Desk, web | rules copied in 3 browser places: T-1181 |
+| Personal trades (actual fills, P&L) | trades (`trade_tracker/fills_basis.py`) | tracker SQLite | Desk (read-only evidence), web | GAP: link stored 3 ways (T-1044); advice stored with facts: T-1185; notes in server `trade_journal.py` |
+| Desk-to-trade association | target: trades, INFERRED/CONFIRMED | tracker SQLite | Desk | T-1044 |
+| Strategy configs, research, certification | jobs (`replay_lab`, `strategy_lab`) + `mia/config` | trial and certification ledgers | decisions (backtest gate) | no single registry; CERTIFIED cell needs owner approval: T-1152 |
+| Settings and risk policy | `mia/config/*.yaml` + `settings_registry.yaml` | git | all | client parses YAML itself (T-1161); code constants outside the registry: T-1192 |
+| Market calendar and session schedule | `mia/market_schedule.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
+| Schedules (batch jobs) | jobs (`batches.yaml`, its `loop:` section is the only schedule, T-1162) | - | - | AIAD intake and warm-up under Docker: T-1178 |
+| Logs | `market_observability` (one plain-text format) | central collector | System | decision/Desk lines missing: T-1188 |
+| AI analysis | ai (AIAD), optional | AIAD stores | server and decisions adapters (degrade when off) | AI-off wording: T-1195 |
 
 ## 3. Data flows
 ```
-Kite API ──► Athena (session owner) ──HTTP──► Orchestrator, Tracker, client (same-origin proxy)
-Kite API ──► Orchestrator candles (own adapter, shared limiter)          Kite API ──► insight_data, signal engine
-Orchestrator ── ideas/alerts ──► approval inbox ──► desk + client (poll / single header refresh)
-Orchestrator ── approved/taken ──► Tracker (lifecycle)    Tracker ◄── user fills (read-only)
-Batches (16:00-20:00) ──► history, backtest stats, scoreboard, session bundle, evening study
-AIAD ◄── MIA public HTTP API (evidence only) ; AIAD never writes trading state
+Kite WS  -> live-signals (bars, signals) -> decisions (ideas, gates) -> inbox -> Desk / web (poll + SSE)
+Kite REST-> market-data (quotes, chain, history; shared limiter) -> decisions, server charts, jobs
+Kite acct-> server (session, holdings, fills) -> trades (fills -> personal trades, P&L)
+jobs (night window ~01:30-04:30, small jobs 16:30-20:00) -> history, backtests, certification, snapshots
+AIAD <- MIA public HTTP API (evidence only, after decisions are final); AIAD never writes trading state
 ```
 - **Decisions and ideas** are stamped with `code_commit` and `config_id` (T-365). Past-dated items found in the
   live store are quarantined as `REPLAYED_INTO_LIVE` and never deleted.
@@ -52,21 +60,21 @@ AIAD ◄── MIA public HTTP API (evidence only) ; AIAD never writes trading s
   `docs/designs/T-360-session-schedule.md`.
 
 ## 4. AI routing
-- **MIA:** no direct LLM calls in Orchestrator decision paths (checked by grep, 7 Oct). Athena still holds older
+- **MIA:** no direct LLM calls in Orchestrator decision paths (checked by grep, 7 Oct). The server still holds older
   AI services that are scheduled to move to AIAD (`AI_MIGRATION_PLAN.md`, phases 1–5).
 - **AIAD:** local Qwen (`qwen3:8b`, `qwen3:14b`) through Ollama. Cloud CLIs run only where
   `AIAD_ANALYSIS_PROVIDERS` opts in, with evidence only and each answer labelled with its provider.
-- **Kite MCP:** the client in Athena is limited to a 15-name read-only tool allowlist. Order tools are permanently
+- **Kite MCP:** the client in Server is limited to a 15-name read-only tool allowlist. Order tools are permanently
   excluded.
 
 ## 5. Remote access
-Tailscale Serve runs on Windows and forwards private tailnet HTTPS traffic to `http://127.0.0.1:3000`.
+Tailscale Serve runs on Windows and forwards private tailnet HTTPS traffic to `http://127.0.0.1:3300`.
 The app uses the same owner view over localhost and the private `*.ts.net` name. Same-origin checks remain enabled.
 Do not enable Tailscale Funnel or router port forwarding. Setup and checks are in `docs/DOCKER-LOCAL.md`.
 
 ## 6. Release and quality pipeline
 `scripts/release-gate.sh <commit>` runs these against a `git archive` of the commit:
-- orchestrator, insight_data, other mia packages and athena pytest
+- orchestrator, insight_data, other mia packages and server pytest
 - AIAD pytest
 - client vitest
 - AIAD web typecheck
@@ -78,5 +86,5 @@ Do not enable Tailscale Funnel or router port forwarding. Setup and checks are i
 - shell tests
 - the mutation floor (informational)
 
-The pre-push hook runs the gate for `develop` and `main`. `marketmind update <ref>` deploys with verification and
-automatic rollback.
+The pre-push hook runs the gate for `develop` and `main`. `scripts/mm.ps1 deploy <sha>` deploys with a browser smoke
+and automatic rollback.

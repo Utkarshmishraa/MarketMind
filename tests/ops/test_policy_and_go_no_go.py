@@ -106,7 +106,7 @@ def test_machine_role(tmp_path):
 
 # ---- go / no-go ---------------------------------------------------------------------------------------
 SHA = "a" * 40
-GOOD_HEALTH = {"orchestrator": "healthy", "athena": "healthy", "tracker": "healthy", "ready": True,
+GOOD_HEALTH = {"orchestrator": "healthy", "server": "healthy", "tracker": "healthy", "ready": True,
                "ready_detail": {"failed_workers": [], "database_writable": True}}
 GOOD_BATCH = {"ban_list": {"trading_day": True, "loaded": True, "session": "2026-10-06"},
               "jobs": [{"job": "scoreboard", "status": "SUCCESS", "last_success_session": "2026-10-05"}]}
@@ -301,6 +301,15 @@ def test_aiad_401_and_gpu_split_are_named_warnings_never_no_go(capsys):
     assert code == 0 and "[FAIL]" not in out
     assert "AIAD HTTP 401" in out and "re-registers the MIA client" in out
     assert "partly on CPU (60% in GPU memory)" in out
+
+
+def test_t1172_ai_off_is_a_normal_state_never_a_warning(capsys):
+    # T-1172 (owner 21 Oct): AIAD is on demand (compose profile 'ai'); when the AI app does not answer at all it is off.
+    env = FakeEnv({"aiad/admission": (0, None), "8000/ai/status": (200, {"available": False, "error": "connection refused"})})
+    code, out = verdict(env, capsys)
+    ai_lines = [line for line in out.splitlines() if "Local AI model" in line or "MIA -> AIAD" in line]
+    assert code == 0 and len(ai_lines) == 2 and "AI is off" in out
+    assert all("WARN" not in line and "FAIL" not in line for line in ai_lines), ai_lines
 
 
 def test_aiad_link_and_full_gpu_pass(capsys):

@@ -2,7 +2,7 @@
 // /monitor answer below is a fixture, the servers run on spare ports with temp databases and no Kite credentials.
 //   ORCH_URL=http://127.0.0.1:18001 node tests/e2e/smoke.cjs
 // Exit 0 = all assertions pass; non-zero = failures listed. Missing Chromium is a FAILURE (no silent skip).
-const PW = process.env.PLAYWRIGHT_MODULE || '/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test';
+const PW = process.env.PLAYWRIGHT_MODULE || '/opt/marketmind/mia/web/node_modules/@playwright/test';
 const ORCH = (process.env.ORCH_URL || 'http://127.0.0.1:18001').replace(/\/$/, '');
 const {isExpectedOptional503Failure} = require('./smoke-policy.cjs');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -16,7 +16,6 @@ const row = (key, name, openedAt, extra = {}) => ({
   targets: [150, 180], opened_at: openedAt, opened_at_basis: 'ENTRY', source: 'PERSONAL', ...extra,
 });
 const ACTIVE = [row('p-old', 'NIFTY 24400 CE', T(4)), row('p-new', 'NIFTY 24500 PE', T(6)), row('p-mid', 'BANKNIFTY 52000 CE', T(5))];
-const NEWEST_FIRST = ['SIMULATED NIFTY 24500 PE', 'SIMULATED BANKNIFTY 52000 CE', 'SIMULATED NIFTY 24400 CE'];
 const item = (id, category, eventType, status = 'PENDING_APPROVAL') => ({
   event_id: id, category, status, title: `SIMULATED ${eventType || category}`, created_at: T(5), segment: 'FNO',
   payload: {event_type: eventType, symbol: 'NIFTY', name: `SIMULATED ${eventType || category}`}, risk_gate: {verdict: 'N/A'},
@@ -47,46 +46,50 @@ const monitor = (version, reverse = false) => ({
     return route.continue();
   });
   const page = await context.newPage();
-  const consoleErrors = [], failed = [], pageErrors = [];
+  const consoleErrors = [], failed = [], pageErrors = [], clientErrors = [];
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
   page.on('pageerror', e => pageErrors.push(e.message));
   page.on('requestfailed', r => failed.push(`${r.method()} ${r.url()} ${r.failure()?.errorText}`));
-  page.on('response', r => { if (r.status() >= 500) failed.push(`${r.status()} ${r.request().method()} ${r.url()}`); });
+  page.on('response', r => {
+    if (r.status() >= 500) failed.push(`${r.status()} ${r.request().method()} ${r.url()}`);
+    else if (r.status() >= 400) clientErrors.push(`${r.status()} ${r.request().method()} ${r.url()}`);   // names the URL behind a console 4xx
+  });
 
   monitorBody = monitor('v1');
-  await page.goto(`${ORCH}/?desk=v1`, {waitUntil: 'domcontentloaded'});
+  await page.goto(`${ORCH}/`, {waitUntil: 'domcontentloaded'});   // 21 Oct: the Desk is the only layout (no ?desk=v1)
+  await page.waitForSelector('#desk-v2 .dv-lane', {timeout: 30000}).catch(() => {});
   await sleep(6000);
   check((await page.title()).length > 0, 'dashboard page loads');
   check(pageErrors.length === 0, `no uncaught page errors ${pageErrors.slice(0, 3).join(' | ')}`);
   // Expected on a fresh instance with no Kite and no replay data: 404/409/422/503 answers to optional panels.
   const noise = consoleErrors.filter(t => !/Failed to load resource.*(404|409|422|503)/.test(t));
-  check(noise.length === 0, `no console errors ${noise.slice(0, 3).join(' | ')}`);
+  check(noise.length === 0, `no console errors ${noise.slice(0, 3).join(' | ')}${noise.length ? ` (4xx: ${clientErrors.filter(e => !/^(404|409|422|503) /.test(e)).slice(0, 3).join(' | ')})` : ''}`);
   // Optional watch panels fail closed when Kite is not configured; only their local GET 503s are expected.
   const hardFailures = failed.filter(t => !/ERR_ABORTED/.test(t) && !isExpectedOptional503Failure(t));
   check(hardFailures.length === 0, `no failed requests / 5xx ${hardFailures.slice(0, 3).join(' | ')}`);
   check(!notes.some(n => n.startsWith('blocked external')), `no request left the machine ${notes.slice(0, 2).join(' | ')}`);
 
-  // Active trades table: fixture rows, newest first, stable across polls.
-  const names = () => page.$$eval('tr.mon-row .mon-name', els => els.map(e => e.textContent.trim()));
-  const first = await names();
-  check(JSON.stringify(first) === JSON.stringify(NEWEST_FIRST), `Active trades newest first (${first.join(' > ')})`);
-  await page.$$eval('tr.mon-row', els => els.forEach((e, i) => { e.dataset.smokeId = String(i); }));
-  monitorBody = monitor('v2', true);     // new version, answer order reversed, new LTP: the table must not reshuffle
+  // My trades lane: fixture rows, newest first, stable across polls.
+  const ROWS = '#desk-v2 .dv-lane[data-lane="active"] .dv-row:not(.dv-closedgrp)';
+  const NEWEST_KEYS = ['pos:p-new', 'pos:p-mid', 'pos:p-old'];
+  const keys = () => page.$$eval(ROWS, els => els.map(e => e.dataset.key));
+  const first = await keys();
+  check(JSON.stringify(first) === JSON.stringify(NEWEST_KEYS), `My trades newest first (${first.join(' > ')})`);
+  await page.$$eval(ROWS, els => els.forEach((e, i) => { e.dataset.smokeId = String(i); }));
+  monitorBody = monitor('v2', true);     // new version, answer order reversed, new LTP: the lane must not reshuffle
   await sleep(7500);
-  const second = await names();
-  check(JSON.stringify(second) === JSON.stringify(NEWEST_FIRST), `order stable across a poll (${second.join(' > ')})`);
-  const kept = await page.$$eval('tr.mon-row', els => els.length > 0 && els.every(e => e.dataset.smokeId !== undefined));
+  const second = await keys();
+  check(JSON.stringify(second) === JSON.stringify(NEWEST_KEYS), `order stable across a poll (${second.join(' > ')})`);
+  const kept = await page.$$eval(ROWS, els => els.length > 0 && els.every(e => e.dataset.smokeId !== undefined));
   check(kept, 'rows patched in place (same DOM nodes survive a poll)');
-  const ltps = await page.$$eval('tr.mon-row .ltp-val', els => els.map(e => e.textContent));
-  check(ltps.some(t => /134/.test(t)), `new LTP shown after the poll (${ltps.join(', ')})`);
 
-  // Approve buttons exist only on entry ideas, never on lifecycle notices or the index plan (watch).
-  const approveInfo = await page.evaluate(() => {
-    const approves = [...document.querySelectorAll('button')].filter(b => /^Approve/.test(b.textContent.trim()));
-    return approves.map(b => (b.closest('.queue-row, .watch-row, li, article') || b.parentElement).textContent.slice(0, 160));
-  });
-  const bad = approveInfo.filter(t => /STOP_HIT|Stop hit|WATCHLIST|INDEX_PLAN|index plan/i.test(t));
-  check(bad.length === 0, `no Approve button on non-entry rows (${approveInfo.length} Approve button(s) in total)`);
+  // Approve lives in the case header of an entry idea only: the To decide lane never lists a lifecycle notice or the index
+  // plan (watch), and no list row carries an Approve button of its own.
+  const approveKeys = await page.$$eval('#desk-v2 .dv-lane[data-lane="approve"] .dv-row', els => els.map(e => e.dataset.key));
+  const bad = approveKeys.filter(k => /q-stop|q-watch/.test(k));
+  check(bad.length === 0, `no lifecycle notice or watch row to approve (${approveKeys.join(', ') || 'none'})`);
+  const rowApproves = await page.$$eval('#desk-v2 .dv-row button', els => els.filter(b => /^Approve/.test(b.textContent.trim())).length);
+  check(rowApproves === 0, `no Approve button inside a list row (${rowApproves})`);
 
   // Wheel over a chart scrolls the page (chart factory from T-254; an older build without it is tolerated).
   const hasFactory = await page.evaluate(() => typeof window.MIA_CHART?.create === 'function' && typeof window.LightweightCharts !== 'undefined');

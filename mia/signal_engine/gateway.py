@@ -1,6 +1,6 @@
 """Alert gateway (design D1 / section 3.4): a TRIGGERED signal goes to the Orchestrator, never to a notification.
 
-* HTTP + JSON only. This module imports nothing from the Orchestrator, Athena, Insight or the notifier.
+* HTTP + JSON only. This module imports nothing from the Orchestrator, the server, Insight or the notifier.
 * ``observe`` mode (default): the signal is still delivered, flagged ``gateway_mode: observe``; the Orchestrator
   records it for the Engine panel and creates NO idea / inbox item. ``submit``: the Orchestrator may create an
   UNPROVEN idea in the approval inbox. Either way the signal is stored in the engine's own SQLite.
@@ -30,7 +30,7 @@ _LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]"}
 # Docker Compose DNS names are accepted only for services that belong to this
 # stack. Keep this list explicit: a configurable URL must never become an
 # arbitrary external delivery target.
-_STACK_SERVICE_HOSTS = {"orchestrator"}
+_STACK_SERVICE_HOSTS = {"decisions"}
 _ALLOWED_GATEWAY_HOSTS = _LOOPBACK | _STACK_SERVICE_HOSTS
 RETRY_BACKOFF_S = 2.0
 log = logging.getLogger(__name__)

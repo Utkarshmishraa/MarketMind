@@ -31,7 +31,7 @@ groups:
     blurb: Mode observe/submit, thresholds, universe and the scanner.
   alerts:
     title: Alerts
-    blurb: Alert budget, forwarding, personal-trade alerts and approval timing.
+    blurb: Alert budget, personal-trade alerts and approval timing.
   data:
     title: Data and sources
     blurb: Kite, Insight source selection, market context and event downloads.
@@ -1005,29 +1005,6 @@ settings:
   enforcement_evidence: Read only by the replay backtest engine.
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: rules.indicator_evidence_weights
-  group: rules
-  source:
-    kind: yaml
-    file: mia/config/indicators.yaml
-    path: evidence_weights
-  default:
-    VWAP: 20
-    EMA_ALIGNMENT: 20
-    SUPERTREND: 20
-    RSI: 10
-    BREADTH: 15
-    OI: 15
-  label: Evidence weights
-  meaning: Weights of VWAP, EMA alignment, Supertrend, RSI, breadth and OI in the confidence score.
-  unit: block
-  range: points
-  risk_class: TRADING_RULE
-  status: UNVALIDATED
-  enforcement: NOT_ENFORCED
-  enforcement_evidence: No code reads indicators.yaml evidence_weights (C-007).
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.indicator_min_candles
   group: rules
   source:
@@ -1047,8 +1024,8 @@ settings:
   range: candles
   risk_class: TRADING_RULE
   status: VALIDATED
-  enforcement: NOT_ENFORCED
-  enforcement_evidence: No code reads indicators.yaml minimum_candles (C-007).
+  enforcement: ENFORCED
+  enforcement_evidence: mia/orchestrator/indicators.py minimum_candles() reads it as the warm-up gate of the technical snapshot (T-369, C-007 fixed).
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.indicator_set
@@ -1615,72 +1592,6 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Signal Engine Mode icon (or `marketmind engine mode observe|submit`); the switch is per machine and survives updates.
-- id: alerts.forwarding
-  group: alerts
-  source:
-    kind: env
-    name: NOTIFICATION_FORWARDING_ENABLED
-    service: orchestrator
-  default: 'false'
-  label: Forward approvals to the Notifier
-  meaning: 'OFF: nothing is forwarded to Telegram. Stays off until the Orchestrator approval is wired and you say so.'
-  unit: yes/no
-  range: true | false
-  risk_class: SAFETY_LIMIT
-  status: DECISION_PENDING
-  enforcement: ENFORCED
-  decided_by: USER
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-  note: 'Core safety rule: forwarding stays OFF.'
-  glance: forwarding
-- id: alerts.telegram_delivery
-  group: alerts
-  source:
-    kind: env
-    name: TELEGRAM_DELIVERY_ENABLED
-    service: notifier
-  default: 'false'
-  label: Telegram delivery
-  meaning: Whether the Notifier may actually send Telegram messages.
-  unit: yes/no
-  range: true | false
-  risk_class: SAFETY_LIMIT
-  status: DECISION_PENDING
-  enforcement: ENFORCED
-  decided_by: USER
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-- id: alerts.telegram_bot_token
-  group: alerts
-  source:
-    kind: env
-    name: TELEGRAM_BOT_TOKEN
-    service: notifier
-    secret: true
-  label: Telegram bot token
-  meaning: Secret. Only whether it is set is shown, never its value.
-  unit: secret
-  range: set / not set
-  risk_class: SAFETY_LIMIT
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: USER
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-- id: alerts.telegram_chat_id
-  group: alerts
-  source:
-    kind: env
-    name: TELEGRAM_CHAT_ID
-    service: notifier
-    secret: true
-  label: Telegram chat id
-  meaning: Secret. Only whether it is set is shown.
-  unit: secret
-  range: set / not set
-  risk_class: SAFETY_LIMIT
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: USER
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.budget
   group: alerts
   source:
@@ -2618,6 +2529,32 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.batch_loop_schedule
+  group: ops
+  source:
+    kind: yaml
+    file: mia/config/batches.yaml
+    path: loop
+  default:
+    batch_slots_ist: ['16:00', '16:20', '16:45', '20:00']
+    day_hold_start_ist: '08:45'
+    retry_hold_start_ist: '08:15'
+    start_delay_minutes: 5
+    ban_list_slots_ist: ['07:30', '07:50', '08:05', '08:20', '08:40', '08:55', '17:30', '19:00', '21:30']
+    recorder:
+      start_ist: '08:50'
+      stop_ist: '15:35'
+      max_starts: 5
+  label: Jobs container schedule
+  meaning: When the jobs container starts each action on weekdays (IST). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. The F&O ban list is downloaded at its slots. The live-session recorder runs inside its window and is restarted after a crash at most max_starts times a day.
+  unit: IST times
+  range: HH:MM (invalid values stop the container from starting)
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: mia/batch_scheduler/jobs.py load_loop_schedule() validates the loop section and mia/batch_scheduler/loop.py runs on it (T-1162, the one schedule); an invalid value stops the jobs container at start.
+  decided_by: ARCHITECT
+  how_to_change: Edit mia/config/batches.yaml loop outside the freeze window; ask Claude, the change is logged.
 - id: ops.batch_live_window
   group: ops
   source:
@@ -5296,9 +5233,6 @@ ignored:
 - file: mia/config/costs.yaml
   pattern: rounding.*
   reason: Decimal places of cost results.
-- file: mia/config/indicators.yaml
-  pattern: correlation_groups
-  reason: Which indicators are treated as one family when weighing evidence (documentation of overlap).
 - file: mia/config/instruments.yaml
   pattern: nifty50_*
   reason: 'NIFTY 50 membership and sector map: reference data that follows NSE reconstitution, not a setting.'
@@ -5395,9 +5329,6 @@ ignored:
 - file: deploy/ops.conf
   pattern: WIN_WATCHDOG_START_WAIT_SECONDS
   reason: Windows watchdog wait while WSL starts (plumbing).
-- file: deploy/ops.conf
-  pattern: DRILL_*
-  reason: Fault-drill time budgets (test tooling, not live behaviour).
 - file: mia/config/insight_signals.yaml
   pattern: warmup_days
   reason: Insight analytics warm-up history (information only).

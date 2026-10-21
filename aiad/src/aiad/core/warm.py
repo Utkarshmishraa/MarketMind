@@ -5,7 +5,10 @@ keep-alive that lasts through the session, so CE/PE research questions are answe
 `ai-router warm --unload` frees the GPU after the close. Timers run both on weekdays (08:55 and 16:00 IST).
 
 Ollama keeps a model for the keep_alive of the *latest* request, so every chat request also uses the session
-keep-alive while the market window is open (`session_keep_alive`); outside it, AIAD_KEEP_ALIVE (installer 30m).
+keep-alive (`session_keep_alive`). Every service runs on need basis (owner, 21 Oct 2026), so it is always bounded and
+never -1: inside the market window it is the seconds left until the window end, so the model stays warm all session
+and Ollama unloads it by itself at the close (no unload timer needed under Docker); outside the window it is the
+short idle keep-alive AIAD_KEEP_ALIVE (installer 30m). AIAD_SESSION_KEEP_ALIVE is no longer read.
 
 Admission (T-221): warm reports the planner's verdict for the chosen model (`admission` in the result, printed
 by the CLI and so in the timer's journal). It still loads the model when the plan says "reject", because the
@@ -14,6 +17,7 @@ step and the Overview's admission view never silently disagree.
 """
 from __future__ import annotations
 
+import math
 import os
 from datetime import datetime, time, timedelta, timezone
 
@@ -27,6 +31,12 @@ from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, discover
 from aiad.providers.ollama_provider import env_num_thread
 
 IST = timezone(timedelta(hours=5, minutes=30))
+
+# Idle keep-alive when AIAD_KEEP_ALIVE is unset or unbounded: the installer's default (scripts/install-suite.sh).
+DEFAULT_IDLE_KEEP_ALIVE = "30m"
+# Floor for the in-window keep-alive, so a question asked in the last minutes still keeps the model for follow-ups
+# instead of unloading right after the answer; 300 s is Ollama's own default keep-alive (5m).
+SESSION_MIN_KEEP_ALIVE_S = 300
 
 
 def _parse_window(raw: str) -> tuple[time, time] | None:
@@ -43,23 +53,34 @@ def market_window() -> tuple[time, time] | None:
     return _parse_window(raw) if raw else None
 
 
-def session_keep_alive(now: datetime | None = None) -> str | int | None:
-    """AIAD_SESSION_KEEP_ALIVE (default -1 = stay loaded) inside the market window on weekdays, else None."""
-    window = market_window()
-    if window is None:
-        return None
-    local = (now or datetime.now(timezone.utc)).astimezone(IST)
-    if local.weekday() >= 5 or not (window[0] <= local.time() <= window[1]):
-        return None
-    raw = os.environ.get("AIAD_SESSION_KEEP_ALIVE", "-1").strip()
+def idle_keep_alive() -> str | int:
+    """AIAD_KEEP_ALIVE (e.g. "30m", "2h", or seconds) outside the market window. Unset, empty or negative (-1 = stay
+    loaded forever) falls back to DEFAULT_IDLE_KEEP_ALIVE, so the model never stays loaded without a bound."""
+    raw = os.environ.get("AIAD_KEEP_ALIVE", "").strip()
+    if not raw or raw.startswith("-"):
+        return DEFAULT_IDLE_KEEP_ALIVE
     try:
         return int(raw)
     except ValueError:
         return raw
 
 
+def session_keep_alive(now: datetime | None = None) -> str | int:
+    """Bounded keep-alive, never -1. Inside the market window on weekdays: the seconds until the window end (at least
+    SESSION_MIN_KEEP_ALIVE_S) as an Ollama duration string, e.g. "20700s" at 10:00 for 08:55-15:45; else the idle value."""
+    window = market_window()
+    if window is None:
+        return idle_keep_alive()
+    local = (now or datetime.now(timezone.utc)).astimezone(IST)
+    if local.weekday() >= 5 or not (window[0] <= local.time() <= window[1]):
+        return idle_keep_alive()
+    end = datetime.combine(local.date(), window[1], tzinfo=IST)
+    remaining = math.ceil((end - local).total_seconds())
+    return f"{max(remaining, SESSION_MIN_KEEP_ALIVE_S)}s"
+
+
 def warm(endpoint: str = DEFAULT_ENDPOINT, unload: bool = False, model: str | None = None,
-         transport: httpx.BaseTransport | None = None) -> dict:
+         transport: httpx.BaseTransport | None = None, now: datetime | None = None) -> dict:
     snap = snapshot()
     disc = discover(endpoint, transport=transport,
                     include_gguf=not unload and should_probe_gguf(snap),
@@ -73,11 +94,7 @@ def warm(endpoint: str = DEFAULT_ENDPOINT, unload: bool = False, model: str | No
     if not unload:
         rp = plan(snap, chosen, num_ctx=SESSION_CTX)
         admission = {"outcome": rp.outcome, "strategy": rp.strategy, "reasons": rp.reasons}
-    keep = 0 if unload else (os.environ.get("AIAD_SESSION_KEEP_ALIVE", "-1").strip() or "-1")
-    try:
-        keep = int(keep)
-    except ValueError:
-        pass
+    keep: str | int = 0 if unload else session_keep_alive(now)
     # An empty generate request loads (or, with keep_alive 0, unloads) the model without producing text.
     body: dict = {"model": chosen.id, "keep_alive": keep}
     if not unload:   # same load options as every chat request (context, threads), so they reuse this load

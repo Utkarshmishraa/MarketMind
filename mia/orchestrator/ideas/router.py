@@ -25,7 +25,7 @@ from orchestrator.ideas.params import load_params
 from orchestrator.ideas.service import IdeasService, idea_segment, top_view
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from orchestrator.ideas.store import IdeaStore
-from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, INFO_ONLY, SEGMENTS, forwarding_enabled, trade_event_text
+from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, INFO_ONLY, SEGMENTS, trade_event_text
 from orchestrator.option_charts import chart_projection
 
 REPLAY_DATA = Path(__file__).resolve().parents[2] / "replay_lab" / "data" / "universe"
@@ -505,7 +505,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             logging.getLogger(__name__).warning("inbox_lapse_projection_skipped reason=%s", exc)
             return set()
 
-    LAPSE_FIELDS = ("status", "decided_at", "decision_note", "forward_status", "history")
+    LAPSE_FIELDS = ("status", "decided_at", "decision_note", "history")
 
     def due_lapses(store: IdeaStore) -> dict[str, dict]:
         """T-442: every pending queue row the sweep would lapse now (the sweep's own selection), projected, by event_id."""
@@ -764,7 +764,6 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 pending[row["segment"]] = max(0, pending[row["segment"]] - 1)
         return {"mode": mode.upper(), "test": mode == "replay", "items": items,
                 "counts": counts, "pending_by_segment": pending,
-                "forwarding_enabled": forwarding_enabled() and mode == "live",
                 "view": "full" if full else "list",
                 "label": test_mode.status()["label"] if mode == "replay" else None}
 

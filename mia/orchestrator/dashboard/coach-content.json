@@ -301,30 +301,6 @@
       }
     ]
   },
-  "panels": {
-    "scanner-panel": {
-      "title": "Scanner: how to read the list",
-      "what": "A ranked list of liquid stocks by how unusual their movement is today. It is a list to look at, not a list to trade.",
-      "look_at": [
-        "Relative volume: 1.0 is usual; well above it (3x earns full credit in the score) against the same time on recent days means the stock is in play.",
-        "Position against the previous day high or low: a close beyond the level counts for more than a wick.",
-        "Liquidity and spread: a wide spread eats a small move before it starts.",
-        "Market direction: is NIFTY moving the same way as the stock?"
-      ],
-      "careful": "A name on this list is not a signal. Only the approval queue can make a setup actionable, and only you decide there."
-    },
-    "observed-panel": {
-      "title": "Observed signals: how to read them",
-      "what": "Setups the engine noticed and is tracking for evidence only. They are observe-only and cannot be approved.",
-      "look_at": [
-        "Status: running means still open in the record, closed means it reached a target, a stop or expired.",
-        "Entry against now: how far price has moved since the signal, in risk units rather than rupees.",
-        "Compare with your own read of the chart: does the engine's view match what you see?",
-        "Count, not one case: a single winner or loser tells you little."
-      ],
-      "careful": "Observed signals are a record for learning and for building evidence over time. They are not recommendations and carry no promise about future results."
-    }
-  },
   "tour": {
     "next": "Next",
     "back": "Back",

@@ -2,7 +2,6 @@ import unittest
 from datetime import datetime, timezone
 
 from orchestrator.adapters import (
-    AthenaAdapter,
     InsightAdapter,
     ZerodhaAdapter,
 )
@@ -15,19 +14,6 @@ OBSERVED_AT = "2026-10-01T09:15:00+05:30"
 class AdapterContractTests(unittest.TestCase):
     def test_all_adapters_produce_canonical_market_snapshots(self) -> None:
         cases = (
-            (
-                AthenaAdapter(),
-                {
-                    "symbol": "NIFTY",
-                    "timestamp": OBSERVED_AT,
-                    "spot": 25000.0,
-                    "source": "fno-demo-provider",
-                    "provider": "mock-provider",
-                },
-                Source.ATHENA,
-                DataMode.SIMULATED,
-                "fno-demo-provider",
-            ),
             (
                 InsightAdapter(),
                 {

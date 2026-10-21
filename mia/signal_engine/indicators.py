@@ -1,20 +1,18 @@
-"""Indicator maths for the signal engine (T-242, requirement R-084).
+"""Indicator maths for the signal engine (T-242, requirement R-084; T-958 one implementation).
 
-Three equivalent implementations of EMA, SMA, Wilder RSI and Wilder ATR:
+The maths itself lives in ONE place, ``market_contracts/indicators.py`` (T-958): the pure-Python EMA, SMA, Wilder RSI
+and Wilder ATR used here as the always-available fallback and the test oracle. This module adds the two accelerators
+the live engine needs, both held to that module:
 
-1. Numba CPU JIT kernels (lazy import, ``cache=False``, no ``parallel``, never any GPU target).
-2. Pure-Python reference functions (``*_ref``): the always-available fallback and the test oracle.
-3. A streaming :class:`IndicatorSeries` using the same recurrences, O(1) per bar.
+1. Numba CPU JIT kernels (lazy import, ``cache=False``, no ``parallel``, never any GPU target), checked against the
+   shared module to 1e-9 (LLVM may legally differ in the last ulp).
+2. A streaming :class:`IndicatorSeries` using the same recurrences and operation order, O(1) per bar, bit-for-bit
+   equal to the shared module.
 
-Conventions (identical to ``orchestrator/indicators.py``):
-* EMA seeded by the simple mean of the first ``period`` values, then ``a*x + (1-a)*prev`` with ``a = 2/(p+1)``.
-* RSI/ATR: Wilder smoothing seeded by the simple mean of the first ``period`` gains/losses (or true ranges).
-  First true range is ``high - low``. RSI is 100.0 when the average loss is zero.
-* Values are ``None`` until seeded, never 0.
-* The volume MA used by the rules is the SMA of the ``vol_ma`` bars BEFORE the current bar.
-
-The Python implementations and the streaming form are bit-for-bit identical (same operation order). Numba output is
-checked against them to 1e-9 (LLVM may legally differ in the last ulp).
+Conventions (market_contracts.indicators): EMA seeded by the simple mean of the first ``period`` values, then
+``a*x + (1-a)*prev`` with ``a = 2/(p+1)``; RSI/ATR Wilder smoothing seeded by the simple mean of the first ``period``
+gains/losses (or true ranges); first true range ``high - low``; RSI 100.0 when the average loss is zero; values are
+``None`` until seeded, never 0. The volume MA used by the rules is the SMA of the ``vol_ma`` bars BEFORE the current bar.
 """
 from __future__ import annotations
 
@@ -23,85 +21,14 @@ import os
 from collections import deque
 from typing import Optional, Sequence
 
+from market_contracts import indicators as _shared
+from market_contracts.indicators import rsi_value as _rsi_value
+
 from .types import Bar, Snapshot
-
-_NAN = float("nan")
-
-# --------------------------------------------------------------------------- reference (pure Python)
-
-
-def sum_seq(values: Sequence[float]) -> float:
-    s = 0.0
-    for v in values:
-        s += v
-    return s
-
-
-def sma_ref(values: Sequence[float], period: int) -> list[float]:
-    """Plain SMA, NaN until ``period`` values exist. Each window is summed oldest-first (no rolling drift)."""
-    n = len(values)
-    out = [_NAN] * n
-    for i in range(period - 1, n):
-        s = 0.0
-        for j in range(i - period + 1, i + 1):
-            s += values[j]
-        out[i] = s / period
-    return out
-
-
-def ema_ref(values: Sequence[float], period: int) -> list[float]:
-    n = len(values)
-    out = [_NAN] * n
-    if period < 1 or n < period:
-        return out
-    alpha = 2.0 / (period + 1)
-    s = 0.0
-    for i in range(period):
-        s += values[i]
-    cur = s / period
-    out[period - 1] = cur
-    for i in range(period, n):
-        cur = alpha * values[i] + (1.0 - alpha) * cur
-        out[i] = cur
-    return out
-
-
-def _rsi_value(ag: float, al: float) -> float:
-    if al == 0.0:
-        return 100.0
-    return 100.0 - 100.0 / (1.0 + ag / al)
-
-
-def rsi_core_ref(closes: Sequence[float], period: int):
-    """Returns (rsi list with NaN, final avg_gain, final avg_loss); averages NaN when not seeded."""
-    n = len(closes)
-    out = [_NAN] * n
-    if period < 1 or n <= period:
-        return out, _NAN, _NAN
-    sg = 0.0
-    sl = 0.0
-    for i in range(1, period + 1):
-        d = closes[i] - closes[i - 1]
-        sg += d if d > 0.0 else 0.0
-        sl += -d if d < 0.0 else 0.0
-    ag = sg / period
-    al = sl / period
-    out[period] = _rsi_value(ag, al)
-    for i in range(period + 1, n):
-        d = closes[i] - closes[i - 1]
-        g = d if d > 0.0 else 0.0
-        l_ = -d if d < 0.0 else 0.0
-        ag = (ag * (period - 1) + g) / period
-        al = (al * (period - 1) + l_) / period
-        out[i] = _rsi_value(ag, al)
-    return out, ag, al
-
-
-def rsi_ref(closes: Sequence[float], period: int = 14) -> list[float]:
-    return rsi_core_ref(closes, period)[0]
 
 
 def _tr(h: float, l_: float, pc: float) -> float:
+    """One bar's true range for the streaming form (same comparisons as market_contracts.indicators.true_range)."""
     m = h - l_
     b = abs(h - pc)
     c = abs(l_ - pc)
@@ -110,22 +37,6 @@ def _tr(h: float, l_: float, pc: float) -> float:
     if c > m:
         m = c
     return m
-
-
-def atr_ref(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float], period: int = 14) -> list[float]:
-    n = len(closes)
-    out = [_NAN] * n
-    if period < 1 or n < period:
-        return out
-    s = 0.0
-    for i in range(period):
-        s += (highs[i] - lows[i]) if i == 0 else _tr(highs[i], lows[i], closes[i - 1])
-    cur = s / period
-    out[period - 1] = cur
-    for i in range(period, n):
-        cur = (cur * (period - 1) + _tr(highs[i], lows[i], closes[i - 1])) / period
-        out[i] = cur
-    return out
 
 
 # --------------------------------------------------------------------------- Numba kernels (lazy, CPU only)
@@ -269,7 +180,8 @@ def _nb() -> Optional[dict]:
 
 
 def _clean(seq) -> list[Optional[float]]:
-    return [None if (x != x) else float(x) for x in seq]
+    """NaN (numba) or None (shared module) -> None; everything else a float."""
+    return [None if (x is None or x != x) else float(x) for x in seq]
 
 
 # --------------------------------------------------------------------------- public batch API
@@ -278,21 +190,21 @@ def _clean(seq) -> list[Optional[float]]:
 def sma(values: Sequence[float], period: int) -> list[Optional[float]]:
     k = _nb()
     if k is None:
-        return _clean(sma_ref(values, period))
+        return _shared.sma(values, period)
     return _clean(k["sma"](k["np"].asarray(values, dtype=float), int(period)).tolist())
 
 
 def ema(values: Sequence[float], period: int) -> list[Optional[float]]:
     k = _nb()
     if k is None:
-        return _clean(ema_ref(values, period))
+        return _shared.ema(values, period)
     return _clean(k["ema"](k["np"].asarray(values, dtype=float), int(period)).tolist())
 
 
 def _rsi_core(closes: Sequence[float], period: int):
     k = _nb()
     if k is None:
-        return rsi_core_ref(closes, period)
+        return _shared.rsi_core(closes, period)
     out, ag, al = k["rsi"](k["np"].asarray(closes, dtype=float), int(period))
     return out.tolist(), float(ag), float(al)
 
@@ -304,7 +216,7 @@ def rsi_wilder(closes: Sequence[float], period: int = 14) -> list[Optional[float
 def atr_wilder(h: Sequence[float], l: Sequence[float], c: Sequence[float], period: int = 14) -> list[Optional[float]]:  # noqa: E741
     k = _nb()
     if k is None:
-        return _clean(atr_ref(h, l, c, period))
+        return _shared.atr(h, l, c, period)
     np = k["np"]
     out = k["atr"](np.asarray(h, dtype=float), np.asarray(l, dtype=float), np.asarray(c, dtype=float), int(period))
     return _clean(out.tolist())
@@ -368,7 +280,7 @@ class IndicatorSeries:
         for p in self.ema_periods:
             self._ema[p] = ema_cols[p][-1]
             if self._ema[p] is None:
-                self._ema_sum[p] = sum_seq(closes)  # n < p here: still accumulating the seed
+                self._ema_sum[p] = sum(closes, 0.0)  # n < p here: still accumulating the seed
         self._prev_close = closes[-1]
         if n > self.rsi_p:
             self._ag, self._al = ag, al

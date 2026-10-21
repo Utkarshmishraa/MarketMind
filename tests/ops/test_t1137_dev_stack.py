@@ -10,7 +10,7 @@ COMPOSE = (ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-
 def test_dev_stack_has_its_own_project_data_images_port_and_role():
     # owner 20 Oct: the two stacks are prod and dev (production was 'marketmind-local')
     assert "$Project = if ($Stack -eq 'dev') { 'marketmind-dev' } else { 'marketmind-prod' }" in RUN
-    assert "--project-name marketmind-local --file compose.yaml down" in RUN   # one-time switchover from the old name
+    assert "--project-name marketmind-local --file compose.yaml --profile ai down" in RUN   # one-time switchover (T-1172: + AI)
     assert "'--project-name', $Project" in RUN and "'--project-name', 'marketmind-local'" not in RUN
     assert "'local-data\docker-dev'" in RUN
     dev = RUN[RUN.index("$env:MARKETMIND_NAME_PREFIX = 'marketmind-dev'"):]
@@ -19,7 +19,7 @@ def test_dev_stack_has_its_own_project_data_images_port_and_role():
     for want in ("MARKETMIND_ROLE = 'dev'", "MARKETMIND_IMAGE_TAG = 'dev'", "MARKETMIND_WEB_PORT = '3400'",
                  "MARKETMIND_MARKET_SOURCE = 'replay'"):
         assert want in dev
-    assert "$DevServices = @('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine')" in RUN
+    assert "$DevServices = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals')" in RUN
     assert "${MARKETMIND_IMAGE_TAG:-prod}" in COMPOSE and "127.0.0.1:${MARKETMIND_WEB_PORT:-3300}:3000" in COMPOSE
 
 

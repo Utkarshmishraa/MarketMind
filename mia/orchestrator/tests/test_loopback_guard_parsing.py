@@ -39,7 +39,7 @@ def test_canonical_url_guard_rejects_non_string_values():
 
 def test_compose_services_are_private_internal_origins_not_loopback(monkeypatch):
     monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "1")
-    url = "http://tracker:8002"
+    url = "http://trades:8002"
     assert is_internal_service_url(url)
     assert not is_loopback_url(url)
     for module in (risk_budget_router, personal_closed_router, personal_prices_router):

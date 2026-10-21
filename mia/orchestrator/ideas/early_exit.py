@@ -26,7 +26,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from orchestrator.ideas.series import IST, Bar, ema, session_vwap
+from market_contracts.indicators import ema
+from orchestrator.ideas.series import IST, Bar, session_vwap
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
 CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "early_exit.yaml"

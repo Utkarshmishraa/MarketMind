@@ -4,20 +4,20 @@ from trade_tracker.monitor import trusted_orchestrator
 
 
 def test_the_configured_docker_service_name_is_trusted(monkeypatch):
-    monkeypatch.setenv("ORCHESTRATOR_API_BASE_URL", "http://orchestrator:8001")
-    assert trusted_orchestrator("http://orchestrator:8001")
+    monkeypatch.setenv("ORCHESTRATOR_API_BASE_URL", "http://decisions:8001")
+    assert trusted_orchestrator("http://decisions:8001")
 
 
 def test_loopback_is_trusted_and_other_hosts_are_refused(monkeypatch):
-    monkeypatch.setenv("ORCHESTRATOR_API_BASE_URL", "http://orchestrator:8001")
+    monkeypatch.setenv("ORCHESTRATOR_API_BASE_URL", "http://decisions:8001")
     monkeypatch.delenv("ORCHESTRATOR_URL", raising=False)
     assert trusted_orchestrator("http://127.0.0.1:8001")
     assert not trusted_orchestrator("http://evil.example:8001")
-    assert not trusted_orchestrator("ftp://orchestrator:8001")
+    assert not trusted_orchestrator("ftp://decisions:8001")
     assert not trusted_orchestrator("not a url")
 
 
 def test_without_configuration_only_loopback(monkeypatch):
     monkeypatch.delenv("ORCHESTRATOR_API_BASE_URL", raising=False)
     monkeypatch.delenv("ORCHESTRATOR_URL", raising=False)
-    assert not trusted_orchestrator("http://orchestrator:8001")
+    assert not trusted_orchestrator("http://decisions:8001")

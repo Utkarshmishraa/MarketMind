@@ -3,7 +3,7 @@
 set -euo pipefail
 
 C="${1:?usage: collaboration-targeted-playwright.sh <client-dir> <tests/e2e/*.spec.ts...>}"; shift
-AIAD_DIR="$(cd "$C/../../../../aiad/apps/web" && pwd)"
+AIAD_DIR="$(cd "$C/../../aiad/apps/web" && pwd)"   # mia/web is two levels below the repo root (T-1200)
 [ "$#" -gt 0 ] || { echo "no targeted Playwright specs supplied" >&2; exit 2; }
 for spec in "$@"; do
   case "$spec" in tests/e2e/*.spec.js|tests/e2e/*.spec.jsx|tests/e2e/*.spec.ts|tests/e2e/*.spec.tsx) ;;
@@ -13,9 +13,9 @@ for spec in "$@"; do
 done
 
 source "$(dirname "$0")/nm-cache.sh"
-CLIENT_NM="$(nm_for "$C" /opt/marketmind/mia/athena/app/client/node_modules)"
+CLIENT_NM="$(nm_for "$C" /opt/marketmind/mia/web/node_modules)"
 AIAD_NM="$(nm_for "$AIAD_DIR" /opt/marketmind/aiad/apps/web/node_modules)"
-CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/athena/app/client/node_modules}"
+CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
 AIAD_NM="${AIAD_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
 
 link_modules() {

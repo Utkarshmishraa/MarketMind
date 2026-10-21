@@ -1,7 +1,7 @@
 """Read-only Kite Connect client for the Insight data service (T-143).
 
 Only market-data GETs: /quote, /instruments/{exchange}, /instruments/historical. No order endpoints exist here.
-Credentials are read from Athena's Kite session file on every call (Athena replaces it atomically on login),
+Credentials are read from the server's Kite session file on every call (the server replaces it atomically on login),
 never logged, never returned to callers.
 """
 from __future__ import annotations
@@ -31,12 +31,12 @@ class KiteError(RuntimeError):
 
 
 def _kite_env_file() -> Path:
-    default = Path(__file__).resolve().parent.parent / "athena" / "app" / "ai" / ".env.local"
-    return Path(os.getenv("ATHENA_KITE_ENV_FILE", str(default)))
+    default = Path(__file__).resolve().parent.parent / "server" / ".env.local"
+    return Path(os.getenv("SERVER_KITE_ENV_FILE", str(default)))
 
 
 def credentials() -> tuple[str | None, str | None]:
-    """(api_key, access_token) from one snapshot of Athena's session file, else the environment."""
+    """(api_key, access_token) from one snapshot of the server's session file, else the environment."""
     path = _kite_env_file()
     values: dict[str, str] = {}
     if path.is_file():
@@ -69,6 +69,8 @@ class KiteClient:
         self.instruments_fetched_at: str | None = None
         self.last_error: str | None = None
         self.last_ok_at: float | None = None
+        from insight_data.candle_cache import CandleCache
+        self.candle_cache = CandleCache()   # T-1173: completed candles only, single flight per identical window
         # Optional, deliberately metadata-only observer installed by the service app.
         self.request_observer = None
 
@@ -186,6 +188,12 @@ class KiteClient:
             self.master_error = f"{type(exc).__name__}: {exc}"[:200]
 
     async def historical(self, token: int | str, interval: str, start: datetime, end: datetime, oi: bool = True) -> list[list]:
-        data = await self._get(f"/instruments/historical/{token}/{interval}", params={
-            "from": start.strftime("%Y-%m-%d %H:%M:%S"), "to": end.strftime("%Y-%m-%d %H:%M:%S"), "oi": int(oi)})
-        return (data or {}).get("candles") or []
+        """Kite candles through the T-1173 cache: the key is exactly what Kite is sent (token, interval, from, to, oi),
+        so every caller of one window shares it; only completed windows are stored, never an error."""
+        params = {"from": start.strftime("%Y-%m-%d %H:%M:%S"), "to": end.strftime("%Y-%m-%d %H:%M:%S"), "oi": int(oi)}
+        key = (str(token).strip(), interval, params["from"], params["to"], params["oi"])
+
+        async def fetch():
+            data = await self._get(f"/instruments/historical/{token}/{interval}", params=params)
+            return (data or {}).get("candles") or []
+        return await self.candle_cache.get(key, interval, end, fetch)

@@ -144,9 +144,9 @@ def test_lag_monitor_logs_event_loop_lag_ms_when_the_loop_lags_over_threshold(ca
 
     with caplog.at_level(logging.WARNING, logger="orchestrator.loop_watchdog"):
         asyncio.run(main())
-    lags = [r for r in caplog.records if getattr(r, "athena_event", None) == "event_loop_lag"]
+    lags = [r for r in caplog.records if getattr(r, "log_event", None) == "event_loop_lag"]
     assert len(lags) == 1
-    assert 400 <= lags[0].athena_fields["event_loop_lag_ms"] < 2000
+    assert 400 <= lags[0].log_fields["event_loop_lag_ms"] < 2000
 
 
 def test_lag_monitor_is_silent_on_a_healthy_loop(caplog):
@@ -161,7 +161,7 @@ def test_lag_monitor_is_silent_on_a_healthy_loop(caplog):
 
     with caplog.at_level(logging.WARNING, logger="orchestrator.loop_watchdog"):
         asyncio.run(main())
-    assert not [r for r in caplog.records if getattr(r, "athena_event", None)]
+    assert not [r for r in caplog.records if getattr(r, "log_event", None)]
 
 
 def test_stall_sentinel_names_the_blocking_call_while_the_stall_is_going_on(caplog):
@@ -193,12 +193,12 @@ def test_stall_sentinel_names_the_blocking_call_while_the_stall_is_going_on(capl
 
     with caplog.at_level(logging.WARNING, logger="orchestrator.loop_watchdog"):
         asyncio.run(main())
-    blocked = [r for r in caplog.records if getattr(r, "athena_event", None) == "event_loop_blocked"]
+    blocked = [r for r in caplog.records if getattr(r, "log_event", None) == "event_loop_blocked"]
     assert len(blocked) == 1, "one record per stall, logged while the loop was still blocked"
-    assert "blocking_sqlite_write_on_the_loop" in blocked[0].athena_fields["stack"]
-    assert blocked[0].athena_fields["event_loop_lag_ms"] >= 200
-    assert "lock_holder_in_worker_thread" in blocked[0].athena_fields["other_threads"]["holder"]
-    assert [r for r in caplog.records if getattr(r, "athena_event", None) == "event_loop_unblocked"]
+    assert "blocking_sqlite_write_on_the_loop" in blocked[0].log_fields["stack"]
+    assert blocked[0].log_fields["event_loop_lag_ms"] >= 200
+    assert "lock_holder_in_worker_thread" in blocked[0].log_fields["other_threads"]["holder"]
+    assert [r for r in caplog.records if getattr(r, "log_event", None) == "event_loop_unblocked"]
 
 
 def test_orchestrator_lifespan_supervises_the_loop_watchdog(tmp_path, monkeypatch):

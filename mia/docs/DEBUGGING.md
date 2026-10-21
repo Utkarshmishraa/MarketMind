@@ -11,7 +11,7 @@ Expected healthy response:
 {
   "platform": "healthy",
   "orchestrator": "healthy",
-  "athena": "healthy",
+  "server": "healthy",
   "tracker": "healthy",
   "zerodha": "connected"
 }
@@ -23,10 +23,10 @@ Expected healthy response:
 
 ```bash
 # See why a service failed
-journalctl -u mia-athena -n 30 --no-pager
+journalctl -u mia-server -n 30 --no-pager
 
 # Check all at once
-systemctl status mia-athena mia-orchestrator mia-tracker mia-client --no-pager
+systemctl status mia-server mia-orchestrator mia-tracker mia-client --no-pager
 ```
 
 ### Common failure codes
@@ -47,9 +47,9 @@ sudo mkdir -p /etc/mia
 cp orchestrator/.env.example orchestrator/.env
 sudo cp orchestrator/.env /etc/mia/orchestrator.env
 
-# Athena (Kite credentials required for live data)
-sudo cp athena/app/ai/.env.local /etc/mia/athena.env
-sudo chmod 600 /etc/mia/athena.env
+# The server (Kite credentials required for live data)
+sudo cp server/.env.local /etc/mia/server.env
+sudo chmod 600 /etc/mia/server.env
 ```
 
 ### Re-install systemd units after changes
@@ -66,13 +66,13 @@ sudo systemctl restart mia.target
 
 ### `ModuleNotFoundError: No module named 'core.events'`
 
-PYTHONPATH not set. The athena service needs two paths:
+PYTHONPATH not set. The server service needs two paths:
 
 ```bash
 # Check current PYTHONPATH in the unit
-grep PYTHONPATH /etc/systemd/system/mia-athena.service
+grep PYTHONPATH /etc/systemd/system/mia-server.service
 # Should be:
-# Environment="PYTHONPATH=/mnt/d/Projects/Market Inteli Assist/athena:/mnt/d/Projects/Market Inteli Assist/athena/app/ai"
+# Environment="PYTHONPATH=/mnt/d/Projects/Market Inteli Assist/server:/mnt/d/Projects/Market Inteli Assist/server"
 ```
 
 ### `ImportError: cannot import name 'StrEnum' from 'enum'`
@@ -118,9 +118,9 @@ source ~/.bashrc && nvm install 20 && nvm use 20
 `/mnt/d/` (NTFS) doesn't support `chmod`. Build in WSL native filesystem:
 
 ```bash
-cp -r "/mnt/d/Projects/Market Inteli Assist/athena/app/client" ~/mia-client-build
+cp -r "/mnt/d/Projects/Market Inteli Assist/web" ~/mia-client-build
 cd ~/mia-client-build && npm ci && npm run build
-cp -r ~/mia-client-build/.next "/mnt/d/Projects/Market Inteli Assist/athena/app/client/"
+cp -r ~/mia-client-build/.next "/mnt/d/Projects/Market Inteli Assist/web/"
 ```
 
 ### `npm` not found in systemd (runs as root)
@@ -153,7 +153,7 @@ sudo /opt/mia-venv/bin/pip install -r orchestrator/requirements.txt
 Check each service directly:
 
 ```bash
-curl -s http://127.0.0.1:8000/health    # Athena
+curl -s http://127.0.0.1:8000/health    # Server
 curl -s http://127.0.0.1:8002/api/tracker/status  # Tracker
 ss -tlnp | grep -E '8000|8001|8002|3000'  # All ports bound?
 ```
@@ -203,7 +203,7 @@ Then restart: `wsl --shutdown` (PowerShell), reopen WSL.
 ## `sqlite3.OperationalError: no such table: backtest_runs`
 
 The migration path in `wealth_db.py` previously pointed to the wrong directory
-(`athena/data/migrations/` instead of `athena/app/ai/data/migrations/`), so
+(`server/candles/migrations/` instead of `server/data/migrations/`), so
 `_MIGRATION_SQL.exists()` returned `False` and the migration silently never ran.
 
 **Fix already applied** (wealth_db.py now uses `_AI_ROOT / "data" / "migrations"`).
@@ -218,8 +218,8 @@ Or directly:
 ```powershell
 python -c "
 import sqlite3
-db = r'D:\Projects\Market Inteli Assist\athena\data\news.db'
-sql = open(r'D:\Projects\Market Inteli Assist\athena\app\ai\data\migrations\001_add_wealth_features.sql').read()
+db = r'D:\Projects\Market Inteli Assist\server\data\news.db'
+sql = open(r'D:\Projects\Market Inteli Assist\server\app\ai\data\migrations\001_add_wealth_features.sql').read()
 conn = sqlite3.connect(db)
 for s in sql.split(';'):
     s = s.strip()

@@ -8,7 +8,7 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 |---|---|
 | No broker order placement, ever. Kite MCP is limited to a read-only allowlist, and order tools are permanently excluded | the user executes manually; the system is decision support |
 | Secrets only in the machine's env files. Never read, printed, logged or committed | credential leak risk; R-004 fix (host allowlist, https only) |
-| Orchestrator approval first; Telegram forwarding OFF; trading mode SHADOW; signal engine observe-only | no validated edge (audit verdict PREVIEW ONLY) |
+| Orchestrator approval first; trading mode SHADOW; signal engine observe-only | no validated edge (audit verdict PREVIEW ONLY) |
 | AI never approves, sizes or executes trades; AI work lives in AIAD | user 4 Oct; audit confirmed no LLM output reaches trading state |
 | D-004: market rules are verified from primary sources with URL and date; the user's statements are not evidence. The user decides products, the lead decides technical correctness | several believed rules were wrong (15:30 close after 3 Aug 2026) |
 | R-086 (revised by the owner 18 Oct): DONE needs a recorded live check on the live machine; Claude as PM closes tickets | agents marked work DONE on their own review |

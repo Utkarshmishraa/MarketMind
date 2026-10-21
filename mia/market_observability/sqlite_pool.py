@@ -110,7 +110,7 @@ def _note_long_hold(conn: sqlite3.Connection, path: str, started: float) -> None
         return
     frames = [f"{f.filename.rsplit('/', 2)[-1]}:{f.lineno} {f.name}" for f in traceback.extract_stack(limit=14)[:-3]
               if "contextlib" not in f.filename]
-    _log.warning("sqlite_write_lock_held", extra={"athena_event": "sqlite_write_lock_held", "athena_fields": {
+    _log.warning("sqlite_write_lock_held", extra={"log_event": "sqlite_write_lock_held", "log_fields": {
         "database": os.path.basename(path), "held_seconds": round(held, 1), "thread": threading.current_thread().name,
         "caller": frames[-6:]}})
 

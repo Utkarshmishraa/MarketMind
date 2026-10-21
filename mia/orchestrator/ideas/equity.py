@@ -5,7 +5,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import date, time as dtime, timedelta
 
-from orchestrator.ideas.series import IST, Bar, atr, ema, macd_histogram, rsi
+from market_contracts.indicators import ema, macd, rsi
+from orchestrator.ideas.series import IST, Bar, atr
 
 
 @dataclass(frozen=True)
@@ -114,7 +115,7 @@ def daily_contexts(symbol: str, bars: list[Bar], lookback: int | None = None,
     closes = [b.close for b in bars]
     highs, lows = [b.high for b in bars], [b.low for b in bars]
     e9, e20, e50, e200 = (ema(closes, n) for n in (9, 20, 50, 200))
-    rsis, atrs, hist = rsi(closes), atr(bars), macd_histogram(closes)
+    rsis, atrs, hist = rsi(closes), atr(bars), macd(closes)[2]
     hh20, hh50, hh252, high3 = (rolling_extreme(highs, n, True) for n in (20, 50, LONG_HIGH_SESSIONS, 3))
     ll20, ll50, low3 = (rolling_extreme(lows, n, False) for n in (20, 50, 3))
     hhn = hh20 if lookback == 20 else rolling_extreme(highs, lookback, True)
@@ -158,11 +159,6 @@ class EquitySetup:
 
 def _rsi_quality(value: float | None, centre: float, width: float) -> float:
     return 0.0 if value is None else max(0.0, 1 - abs(value - centre) / width)
-
-
-def _score(ctx: DailyContext, side: str, distance: float, params: dict) -> float:
-    """T-876: every weight and centre comes from ideas.yaml equity.setup_score (UNCALIBRATED: no primary source)."""
-    return score_parts(ctx, side, distance, params)["total"]
 
 
 def score_parts(ctx: DailyContext, side: str, distance: float, params: dict) -> dict:

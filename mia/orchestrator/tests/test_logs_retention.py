@@ -99,10 +99,10 @@ def test_operations_keeps_message_and_trimmed_traceback_past_500_chars(tmp_path)
 def test_plain_info_stays_out_of_operations_but_warnings_and_events_go_in(capsys):
     events = []
     client = _configured(events.append)
-    log = logging.getLogger('athena.app')
+    log = logging.getLogger('server.app')
     log.info('plain info')
     log.warning('plain warning')
-    log.info('with fields', extra={'athena_event': 'operation_completed', 'athena_fields': {'ms': 3}})
+    log.info('with fields', extra={'log_event': 'operation_completed', 'log_fields': {'ms': 3}})
     client.close()
     names = [(e['event'], e['data'].get('message')) for e in events]
     assert ('application_log', 'plain info') not in names
@@ -143,7 +143,7 @@ def _ops_repo(tmp_path, days_old=(20, 18, 1)):
             for n in range(3):
                 ts = (now - timedelta(days=age)).replace(hour=3 + n).isoformat()
                 conn.execute('INSERT INTO operational_events VALUES (?,?,?,?,?)',
-                             (f'e-{age}-{n}', ts, 'ATHENA', 'http_request', json.dumps({'n': n, 'age': age})))
+                             (f'e-{age}-{n}', ts, 'SERVER', 'http_request', json.dumps({'n': n, 'age': age})))
             conn.execute('INSERT INTO operational_reports VALUES (?,?)',
                          ((now - timedelta(days=age)).replace(hour=1).isoformat(), json.dumps({'age': age})))
     return repo
@@ -218,14 +218,14 @@ def test_incident_files_are_archived_then_removed_and_bad_archive_keeps_them(tmp
     folder.mkdir()
     old = (datetime.now(timezone.utc) - timedelta(days=40)).strftime('%Y%m%d')
     new = datetime.now(timezone.utc).strftime('%Y%m%d')
-    for name in (f'{old}-101500-athena.md', f'{old}-111500-tracker.md', f'{new}-101500-x.md'):
+    for name in (f'{old}-101500-server.md', f'{old}-111500-tracker.md', f'{new}-101500-x.md'):
         (folder / name).write_text('incident ' + name)
     result = arch.archive_files(folder, '*.md', 30, tmp_path / 'archive', 'incidents')
     assert result['pruned_files'] == 2 and [p.name for p in folder.glob('*.md')] == [f'{new}-101500-x.md']
     tarball = next((tmp_path / 'archive').glob('*/*/incidents-*.tar.gz'))
     assert arch.verify_file(tarball)
     with tarfile.open(tarball) as tar:
-        assert sorted(tar.getnames()) == [f'{old}-101500-athena.md', f'{old}-111500-tracker.md']
+        assert sorted(tar.getnames()) == [f'{old}-101500-server.md', f'{old}-111500-tracker.md']
     (folder / f'{old}-121500-more.md').write_text('more')
     blocked = tmp_path / 'blocked'
     blocked.write_text('x')

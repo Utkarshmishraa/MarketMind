@@ -4,9 +4,9 @@ Every MIA service asks THIS module when the market opens, when continuous tradin
 official close is known and whether a day is verified. Nothing else may hard-code 15:30 / 375 minutes.
 
 Standalone on purpose (like signal_mode.py): standard library only, no imports from orchestrator, signal_engine,
-insight_data, trade_tracker or athena, so every service can use it without importing another service's package.
-Services that run with the mia root on PYTHONPATH ``import market_schedule``; Athena (whose PYTHONPATH does not
-contain the mia root) loads this same file by path (see ``athena/.../market_state_service.py``).
+insight_data, trade_tracker or server, so every service can use it without importing another service's package.
+Services that run with the mia root on PYTHONPATH ``import market_schedule``; the server (whose PYTHONPATH does not
+contain the mia root) loads this same file by path (see ``server/.../market_state_service.py``).
 
 Behaviour:
   * Effective-dated eras: a date uses the era whose [valid_from, valid_to] covers it, so a replay of a session
@@ -14,7 +14,7 @@ Behaviour:
   * Fail closed: a missing/unparsable file, a date with no era, a year with no verified holiday list or a pending
     special session gives state UNVERIFIED (callers stop NEW alerts and show it in health/status).
   * One trading-day answer (T-956): ``Schedule.day_state`` / ``is_trading_day`` is the only weekday / holiday rule
-    in MIA and Athena. A year the calendar does not cover is UNKNOWN (None: never open, shown as unknown); a special
+    in MIA and the server. A year the calendar does not cover is UNKNOWN (None: never open, shown as unknown); a special
     session with pending timings is SPECIAL_PENDING, NOT a trading day (False) until its times are verified. Session
     COUNTS over a span use ``may_be_session`` (an UNKNOWN weekday counts, so staleness / DTE are never under-stated).
   * ``check_observed`` compares observed last-bar times with the schedule and returns contradictions
@@ -399,7 +399,7 @@ class Schedule:
         return DayStatus(day, OPEN, (), era_id, sources)
 
     def day_state(self, day: date) -> str:
-        """T-956: THE trading-day answer every MIA service and Athena use (no other module decides weekday/holiday).
+        """T-956: THE trading-day answer every MIA service and the server use (no other module decides weekday/holiday).
 
         OPEN, WEEKEND, HOLIDAY on a verified day; SPECIAL_PENDING when the only gap is a special session whose timings
         are pending (decision: NOT a trading day until the times are verified from the exchange circular, D-004);

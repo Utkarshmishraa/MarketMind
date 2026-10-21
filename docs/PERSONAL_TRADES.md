@@ -6,23 +6,23 @@ position details, analyse them, track automatically, and suggest target and stop
 
 Personal trades are the user's **own broker positions**. MIA records them as evidence and shows its **rule levels**
 next to them as decision support. MIA never places, modifies or cancels an order, never approves anything, and
-MIA stays in SHADOW mode. Telegram forwarding stays off: events wait in the Orchestrator approval inbox.
+MIA stays in SHADOW mode: events wait in the Orchestrator approval inbox and nothing leaves the app.
 
 ```
-Kite ──GET /portfolio/positions, /instruments, /user/profile──► Athena :8000
-Athena  ◄──GET /broker/kite/positions── Trade Tracker :8002 (poller, market hours only)
+Kite ──GET /portfolio/positions, /instruments, /user/profile──► Server :8000
+The server  ◄──GET /broker/kite/positions── Trade Tracker :8002 (poller, market hours only)
 Tracker ──POST /api/orchestrator/levels──► Orchestrator :8001 (MIA rule levels, existing engines/config)
 Tracker ──POST /api/orchestrator/inbox/personal-events──► Orchestrator approval inbox (category PERSONAL_TRADE)
 ```
 
 ## Safety notes
 
-- Read-only broker access. Athena only calls Kite `GET` endpoints. The Tracker reaches Athena and the Orchestrator
+- Read-only broker access. The server only calls Kite `GET` endpoints. The Tracker reaches Server and the Orchestrator
   on local hosts only (`localhost`, `127.0.0.1`, `::1`). Any other host is refused.
 - Raw account or portfolio bodies are never logged or stored. Positions are normalised to the fields below. Fills
-  are stored in Athena's existing `broker_fills` table, keyed by a SHA-256 of the Kite user id.
+  are stored in the server's existing `broker_fills` table, keyed by a SHA-256 of the Kite user id.
 - Unknown numbers are `null` (T-154), never 0. Kite sends `average_price: 0` when it doesn't know the basis, so
-  Athena reports that as `null`.
+  Server reports that as `null`.
 - Fail-safe tracking. If a position read fails or is incomplete, MIA closes nothing and emits no event. If the
   levels are UNAVAILABLE, no level events are raised. The Tracker asks for levels again after
   `PERSONAL_LEVELS_RETRY_SECONDS`.
@@ -46,7 +46,7 @@ Tracker ──POST /api/orchestrator/inbox/personal-events──► Orchestrator
 - Fill pairs in the history endpoint are same-day FIFO (`same-day-fifo-v1`). Overnight positions are not
   reconstructed; they appear as `unmatched_quantity`.
 - **Fills basis (T-253, R-083; replaces the Kite day-average basis).** Every per-leg figure comes from the day's
-  executed fills (Athena `GET /broker/kite/trade-journal`, read-only), computed once in
+  executed fills (Server `GET /broker/kite/trade-journal`, read-only), computed once in
   `trade_tracker/fills_basis.py` (`FILLS_FIFO_V1`). Kite's day-average buy/sell price is never used: on 5 Oct it showed
   the closed P&L at 3.3x the true figure with the wrong sign on 2 legs.
   - **leg** = one flat-to-flat run in one contract. A re-entry is a new leg with its own entry time and price; a fill
@@ -70,7 +70,7 @@ Tracker ──POST /api/orchestrator/inbox/personal-events──► Orchestrator
   session is valid, or else from the single account already in `broker_fills`. Otherwise the import returns 503.
   MIA never guesses the account.
 
-## Athena (:8000)
+## The server (:8000)
 
 ### `GET /broker/kite/positions`
 
@@ -271,7 +271,7 @@ calendar year is unverified, the market is treated as closed.
 
 Each poll does the following:
 
-1. Reads Athena positions.
+1. Reads Server positions.
 2. Upserts each open position as PERSONAL. Its id is `sha256(PERSONAL|exchange|tradingsymbol|product|first-seen
    IST date)[:16]`; a re-open on the same day adds `#2`, `#3` and so on to the date.
 3. Asks for levels once per new position. It asks again when the average price or quantity changes, when
@@ -305,7 +305,7 @@ stop and its trail. 1R (T-400) is sizing information (see `sizing` below).
 Alert rules (T-253): each alert is evaluated against the leg's own `anchor_entry` and current stop; each fires at most
 once per leg per level (event id = leg id + type + level); no price alert is raised from an undated quote, one older
 than `PERSONAL_QUOTE_MAX_AGE_SECONDS` (180) or one outside the session window. Every event records `quote_at`,
-`emitted_at` and `latency_seconds` (the positions read carries one timestamp: Athena's fetch time of `last_price`).
+`emitted_at` and `latency_seconds` (the positions read carries one timestamp: the server's fetch time of `last_price`).
 Trails only ever move toward price; adding size never moves a stop or target.
 
 Event payload (posted to the inbox):
@@ -347,7 +347,7 @@ T-229 additions:
 
 - `?status=open|closed|all` filters the list. **The default is now `open`** (T-253: live views show open positions;
   closed legs of today are `status=closed`, with their own per-leg P&L). `?open_only=true` is the same as `status=open`.
-- The response carries `day`, the ONE day summary every UI shows (Orchestrator Active trades, Athena Personal trades,
+- The response carries `day`, the ONE day summary every UI shows (Orchestrator Active trades, Server Personal trades,
   the monitor's `closed_today`): `{trades, open_legs, entries_today, entries_limit, entries_label, wins, losses,
   realised, unrealised, total, costs}`. "N entries today (limit 2)" is information only; nothing is blocked. Any figure
   that needs an unknown leg figure is `null`. `GET /api/tracker/personal/day` returns the same block alone.
@@ -359,7 +359,7 @@ T-229 additions:
   is unknown. EXIT = LTP at or through the stop or trailing stop, or every target reached. At T1 with a single lot "book
   part" is not offered: HOLD with "T1 reached: trail stop at <level>" (the lifecycle rule moves the stop to entry at
   T1, or to the trail when it is higher); BOOK is offered only with two or more lots. Levels stay anchored to the first
-  entry. `trade_tracker.personal_trades.verdict_for` is the only implementation; the Athena client renders it
+  entry. `trade_tracker.personal_trades.verdict_for` is the only implementation; the web client renders it
   (the client `positionAdvice` was removed).
 - **`sizing`** (R-083), information only, never a stop or an exit instruction: `{budget, budget_label, risk_at_stop,
   one_lot_risk, lots_that_fit, flag, text, reason}`. `budget` is 1R (T-400: your `risk_pct` x Kite start-of-day cash,
@@ -439,7 +439,7 @@ the quote age limit, or the stream is switched off, the REST snapshot stays the 
 |---|---|---|
 | `PERSONAL_TRADES_ENABLED` [true] | Tracker | Turns the poller on or off |
 | `PERSONAL_TRADES_POLL_SECONDS` [3] | Tracker | Poll interval |
-| `ATHENA_API_BASE_URL` [http://127.0.0.1:8000] | Tracker | Athena base URL (local only) |
+| `SERVER_API_BASE_URL` [http://127.0.0.1:8000] | Tracker | Server base URL (local only) |
 | `ORCHESTRATOR_API_BASE_URL` [http://127.0.0.1:8001] | Tracker | Orchestrator base URL (local only) |
 | `PERSONAL_TRADES_INBOX_PATH` [/api/orchestrator/inbox/personal-events] | Tracker | Inbox path; empty means no delivery |
 | `SIGNAL_ENGINE_URL` [http://127.0.0.1:8005] | Tracker | Underlying LTP and ATR for STOP_NEAR (T-400). `PERSONAL_STOP_NEAR_PCT_OF_RISK` is removed; an old value left in `/etc/mia/*.env` is ignored |
@@ -453,8 +453,8 @@ the quote age limit, or the stream is switched off, the REST snapshot stays the 
 | `PERSONAL_SESSION_OPEN_IST` [09:15] | Tracker | Session window start |
 | `PERSONAL_SESSION_CLOSE_IST` [15:30] | Tracker | Session window end |
 | `MARKET_CALENDAR_PATH` [mia/config/market_calendar.json] | Tracker | Market calendar file |
-| `KITE_API_BASE_URL` [https://api.kite.trade] | Athena | Kite base URL |
-| `BROKER_POSITIONS_TIMEOUT_SECONDS` [8] | Athena | Kite request timeout |
-| `PERSONAL_HISTORY_MAX_DAYS` [400] | Athena | Longest history range |
-| `TRADEBOOK_IMPORT_MAX_BYTES` [5 MB] | Athena | Largest import file |
-| `TRADEBOOK_IMPORT_MAX_ROWS` [50000] | Athena | Most rows per import |
+| `KITE_API_BASE_URL` [https://api.kite.trade] | Server | Kite base URL |
+| `BROKER_POSITIONS_TIMEOUT_SECONDS` [8] | Server | Kite request timeout |
+| `PERSONAL_HISTORY_MAX_DAYS` [400] | Server | Longest history range |
+| `TRADEBOOK_IMPORT_MAX_BYTES` [5 MB] | Server | Largest import file |
+| `TRADEBOOK_IMPORT_MAX_ROWS` [50000] | Server | Most rows per import |

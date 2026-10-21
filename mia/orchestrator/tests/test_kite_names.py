@@ -8,8 +8,8 @@ from market_contracts.kite_names import (format_strike, kite_display_name, kite_
 from orchestrator.ideas.options import Contract
 from orchestrator.ideas.simulate import contract_payload
 
-# (underlying, expiry, strike, option_type, tradingsymbol, monthly) -> display. Athena's copy is checked against
-# these same cases in athena/app/ai/tests/test_broker_positions.py.
+# (underlying, expiry, strike, option_type, tradingsymbol, monthly) -> display. The server's copy is checked against
+# these same cases in server/tests/test_broker_positions.py.
 CASES = [
     (("NIFTY", date(2026, 10, 6), 22400.0, "CE", "NIFTY26O0622400CE", None), "NIFTY 6th w OCT 22400 CE"),
     (("NIFTY", date(2026, 10, 27), 22400.0, "PE", "NIFTY26OCT22400PE", None), "NIFTY OCT 22400 PE"),

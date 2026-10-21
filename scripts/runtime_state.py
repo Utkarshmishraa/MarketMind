@@ -39,12 +39,12 @@ class Paths:
         return self.repo / "mia/trade_tracker/data/tracker.sqlite3"
 
     @property
-    def athena_data(self) -> Path:
-        return self.repo / "mia/athena/app/ai/data"
+    def server_data(self) -> Path:
+        return self.repo / "mia/server/data"
 
     @property
     def kite_source(self) -> Path:
-        return self.repo / "mia/athena/app/ai/.env.local"
+        return self.repo / "mia/server/.env.local"
 
     @property
     def runtime_env(self) -> Path:
@@ -53,7 +53,7 @@ class Paths:
     def destinations(self) -> dict[str, Path]:
         return {"orchestrator_db": self.state / "orchestrator.sqlite3",
                 "tracker_db": self.state / "tracker.sqlite3",
-                "athena_data": self.state / "athena-data",
+                "server_data": self.state / "server-data",
                 "kite_env": self.state / "kite.env"}
 
 
@@ -150,22 +150,22 @@ def _copy_backup(source: Path, backup: Path, kind: str) -> None:
 
 
 def _runtime_env(destinations: dict[str, Path]) -> bytes:
-    athena = destinations["athena_data"]
+    server = destinations["server_data"]
     values = (f"ORCHESTRATOR_DB_PATH={destinations['orchestrator_db']}",
               f"TRACKER_DB_PATH={destinations['tracker_db']}",
-              f"ATHENA_DATA_DIR={athena}",
-              # Athena's platform_service resolves these independently of
-              # ATHENA_DATA_DIR. Keep every writable store under the migrated
+              f"SERVER_DATA_DIR={server}",
+              # the server's platform_service resolves these independently of
+              # SERVER_DATA_DIR. Keep every writable store under the migrated
               # data root rather than silently recreating checkout-local data.
-              f"DATA_DIR={athena}",
-              f"DB_PATH={athena / 'news.db'}",
-              f"CHROMA_DIR={athena / 'chroma'}",
-              f"UPLOADS_DIR={athena / 'uploads'}",
-              f"MODELS_DIR={athena / 'models'}",
-              f"LOGS_DIR={athena / 'logs'}",
-              f"TICKERS_DIR={athena / 'tickers'}",
-              f"ZERODHA_DIR={athena / 'zerodha'}",
-              f"ATHENA_KITE_ENV_FILE={destinations['kite_env']}")
+              f"DATA_DIR={server}",
+              f"DB_PATH={server / 'news.db'}",
+              f"CHROMA_DIR={server / 'chroma'}",
+              f"UPLOADS_DIR={server / 'uploads'}",
+              f"MODELS_DIR={server / 'models'}",
+              f"LOGS_DIR={server / 'logs'}",
+              f"TICKERS_DIR={server / 'tickers'}",
+              f"ZERODHA_DIR={server / 'zerodha'}",
+              f"SERVER_KITE_ENV_FILE={destinations['kite_env']}")
     return ("\n".join(values) + "\n").encode()
 
 
@@ -177,7 +177,7 @@ def migrate(paths: Paths, backup: Path, *, service_uid: int | None = None, servi
     """
     sources = [("orchestrator_db", paths.orchestrator_db, "sqlite"),
                ("tracker_db", paths.tracker_db, "sqlite"),
-               ("athena_data", paths.athena_data, "directory"),
+               ("server_data", paths.server_data, "directory"),
                ("kite_env", paths.kite_source, "secret")]
     if backup.exists():
         raise FileExistsError(f"backup path already exists: {backup}")

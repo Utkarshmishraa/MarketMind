@@ -117,7 +117,7 @@ def test_personal_events_are_alert_only_and_never_pending(tmp_path, pinned):
         assert listed["pending_by_segment"] == {"STOCK": 0, "FNO": 0}
         row = listed["items"][0]
         assert row["payload"]["avg_price"] == 10.0 and row["payload"]["contract"]["label"] == "X OCT 100 CE"  # T-218
-        assert row["forward_status"] == "NOT_FORWARDED" and row["decision_note"].startswith("T-229")
+        assert "forward_status" not in row and row["decision_note"].startswith("T-229")
         assert client.get("/api/orchestrator/inbox", params={"view": "queue"}).json()["items"] == []
         refused = client.post("/api/orchestrator/inbox/p1/approve", json={})
         assert refused.status_code == 409 and "ALERT_ONLY" in refused.json()["detail"]

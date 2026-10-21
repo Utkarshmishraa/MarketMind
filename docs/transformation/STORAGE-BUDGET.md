@@ -7,7 +7,7 @@ is a measurement or is marked as pending; nothing is assumed.
 
 | Fact | Value | How it was measured |
 |---|---|---|
-| Data root size | ~1.15 GB (replay-data 904 MB, orchestrator-state 144 MB, insight-data-state 46 MB, athena-state 29 MB, rest < 12 MB each) | `du`, 15 Oct ~17:45 IST |
+| Data root size | ~1.15 GB (replay-data 904 MB, orchestrator-state 144 MB, insight-data-state 46 MB, server-state 29 MB, rest < 12 MB each) | `du`, 15 Oct ~17:45 IST |
 | Free space on D: | 237 GB | watchdog, 15 Oct 17:25 IST |
 | replay-data growth on a live day | 525 MB -> 904 MB (+379 MB) between 09:00 and 17:45 IST on 15 Oct | `du` before and after (includes the nightly minute-history fetch) |
 | Daily growth per folder | **pending: measured from 16 Oct** | the watchdog records one size sample per IST day (`watchdog/sizes.jsonl`) |
