@@ -1,8 +1,8 @@
 """Data-source selector for the Insight data service (T-150 phase 1).
 
 One provider interface; derived data (option chain analytics, OI analytics, active strikes, option history) is
-built from the provider chosen per data type. Kite is the implemented provider; the remote Insight server
-(Fyers-backed; the old compare.py was removed by T-901) is a second provider for what its HTTP API offers.
+built from the provider chosen per data type. Kite is the one provider (owner 20 Oct: the remote, Fyers-backed
+Insight server is decommissioned); the selector stays so a future provider plugs in the same way.
 
 Rules:
 - Every payload carries `provider` (and keeps its feed `source`), plus `source_selection` naming the data type
@@ -21,21 +21,16 @@ import json
 import logging
 import os
 import tempfile
-import time
-from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-import httpx
-
-from insight_data.chain import CONFIG_DIR, InsightData, active_strikes_from_chain, oi_analytics_from_chain
+from insight_data.chain import InsightData, active_strikes_from_chain, oi_analytics_from_chain
 from insight_data.kite import credentials
-from insight_data.options import IST, analytics, buildup
+from insight_data.options import IST
 
 log = logging.getLogger(__name__)
 
 KITE = "KITE"
-INSIGHT_REMOTE = "INSIGHT_REMOTE"
 # Data types a user can point at a provider. OI analytics and active strikes follow `option_chain`.
 DATA_TYPES = {
     "indices": "Index quotes, VIX and breadth",
@@ -53,13 +48,6 @@ class ProviderError(RuntimeError):
         self.status, self.provider = status, provider
 
 
-def remote_base_url() -> str | None:
-    """Remote Insight base URL from the environment (the same setting Orchestrator uses); None when unset."""
-    url = (os.getenv("INSIGHT_REMOTE_BASE_URL") or os.getenv("INSIGHT_API_BASE_URL") or "").strip().rstrip("/")
-    return url or None
-
-
-# ── providers ─────────────────────────────────────────────────────────────────
 class KiteProvider:
     """Kite via the existing InsightData builders (T-143)."""
     name, label = KITE, "Zerodha Kite (MIA's own data service)"
@@ -88,169 +76,6 @@ class KiteProvider:
 
     async def instrument_facts(self, symbol: str) -> dict:
         return await self.data.instrument_facts(symbol)
-
-
-def _config_lot_sizes() -> dict[str, int]:
-    import yaml
-    try:
-        data = yaml.safe_load((CONFIG_DIR / "instruments.yaml").read_text(encoding="utf-8")) or {}
-    except OSError:
-        return {}
-    return {str(i["instrument_id"]).upper(): int(i["lot_size"]) for i in data.get("instruments", [])
-            if i.get("instrument_id") and isinstance(i.get("lot_size"), int)}
-
-
-def _num(value):
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-
-
-class RemoteInsightProvider:
-    """The remote Insight server's HTTP API (same paths as this service). Its option OI is reported in lots; it is
-    converted to contracts with the lot size in config/instruments.yaml (Kite-verified, T-146) and labelled. Chain
-    analytics are recomputed here with MIA's formulas; the remote's own figures are kept under `upstream_reported`."""
-    name, label = INSIGHT_REMOTE, "Remote Insight server (Fyers-backed)"
-    supports = frozenset({"indices", "option_chain", "history"})
-
-    def __init__(self, base_url: str | None = None, client: httpx.AsyncClient | None = None, ttl: float = 3.0):
-        self.base_url = base_url if base_url is not None else remote_base_url()
-        self.client = client or httpx.AsyncClient(timeout=15.0)
-        self.ttl = ttl
-        self.lot_sizes = _config_lot_sizes()
-        self.last_error: str | None = None
-        self._cache: dict[str, tuple[float, object]] = {}
-        self._status: tuple[float, dict] | None = None
-
-    def configured(self) -> bool:
-        return bool(self.base_url)
-
-    async def _get(self, path: str, params: dict | None = None):
-        if not self.base_url:
-            raise ProviderError("Remote Insight is not configured (set INSIGHT_REMOTE_BASE_URL)", "UNCONFIGURED", self.name)
-        key = path + json.dumps(params or {}, sort_keys=True)
-        hit = self._cache.get(key)
-        if hit and time.monotonic() - hit[0] < self.ttl:
-            return hit[1]
-        try:
-            r = await self.client.get(f"{self.base_url}{path}", params=params)
-        except httpx.HTTPError as exc:
-            self.last_error = f"Remote Insight request failed: {type(exc).__name__}"
-            raise ProviderError(self.last_error, "DISCONNECTED", self.name) from exc
-        if r.status_code != 200:
-            self.last_error = f"Remote Insight returned HTTP {r.status_code} for {path}"
-            raise ProviderError(self.last_error, "MISSING" if r.status_code == 404 else "ERROR", self.name)
-        try:
-            body = r.json()
-        except ValueError as exc:
-            self.last_error = f"Remote Insight returned non-JSON for {path}"
-            raise ProviderError(self.last_error, "ERROR", self.name) from exc
-        self.last_error = None
-        self._cache[key] = (time.monotonic(), body)
-        return body
-
-    async def feed_status(self) -> dict:
-        """The remote's own feed status (/api/fyers/status), cached 30 s; only non-secret flags are kept."""
-        if self._status and time.monotonic() - self._status[0] < 30:
-            return self._status[1]
-        try:
-            raw = await self._get("/api/fyers/status")
-            status = {k: raw.get(k) for k in ("is_configured", "has_token", "token_valid") if k in raw}
-            status["reachable"] = True
-            if raw.get("last_error"):
-                status["last_error"] = str(raw["last_error"])[:200]
-        except ProviderError as exc:
-            status = {"reachable": False, "last_error": str(exc)}
-        self._status = (time.monotonic(), status)
-        return status
-
-    async def health(self) -> dict:
-        if not self.base_url:
-            return {"configured": False, "healthy": False, "last_error": "INSIGHT_REMOTE_BASE_URL is not set"}
-        feed = await self.feed_status()
-        authenticated = feed.get("token_valid") is True or (feed.get("has_token") is True and feed.get("is_configured") is True)
-        return {"configured": True, "reachable": feed.get("reachable", False), "feed": feed,
-                "healthy": bool(feed.get("reachable")) and authenticated,
-                "last_error": self.last_error or feed.get("last_error")}
-
-    def _label(self, payload: dict) -> dict:
-        payload["upstream_source"] = payload.get("source")
-        payload["provider"] = self.name
-        payload["fetched_at"] = datetime.now(IST).isoformat()
-        return payload
-
-    def _lot(self, symbol: str) -> int | None:
-        return self.lot_sizes.get(symbol.upper())
-
-    async def indices(self) -> dict:
-        return self._label(dict(await self._get("/api/market/indices")))
-
-    async def option_chain(self, symbol: str, expiry: str | None = None) -> dict:
-        symbol = symbol.upper()
-        raw = await self._get(f"/api/market/option-chain/{symbol}", {"expiry": expiry} if expiry else None)
-        lot = self._lot(symbol)
-        factor = lot or 1
-
-        def oi(value):
-            value = _num(value)
-            return int(value * factor) if value is not None else None
-
-        rows = []
-        for r in raw.get("strikes") or []:
-            strike = _num(r.get("strikePrice"))
-            if strike is None:
-                continue
-            row = {"strikePrice": float(strike), "expiryDate": r.get("expiryDate")}
-            for side in ("CE", "PE"):
-                s = r.get(side) or {}
-                change, oi_chg = _num(s.get("change")), oi(s.get("changeinOpenInterest"))
-                row[side] = {"strikePrice": float(strike), "expiryDate": s.get("expiryDate", r.get("expiryDate")),
-                             "lastPrice": _num(s.get("lastPrice")), "change": change, "pChange": _num(s.get("pChange")),
-                             "openInterest": oi(s.get("openInterest")), "changeinOpenInterest": oi_chg,
-                             "totalTradedVolume": _num(s.get("totalTradedVolume")),
-                             "impliedVolatility": _num(s.get("impliedVolatility")),
-                             "bidprice": _num(s.get("bidprice")), "askPrice": _num(s.get("askPrice")),
-                             "open": _num(s.get("open")), "buildup": buildup(change, oi_chg),
-                             "tradingsymbol": s.get("tradingsymbol"), "timestamp": s.get("timestamp")}
-            rows.append(row)
-        rows.sort(key=lambda r: r["strikePrice"])
-        strikes = [r["strikePrice"] for r in rows]
-        gaps = [round(b - a, 2) for a, b in zip(strikes, strikes[1:]) if b > a]
-        step = float(Counter(gaps).most_common(1)[0][0]) if gaps else None
-        spot, atm = _num(raw.get("spot_price")), _num(raw.get("atm_strike"))
-        if spot is None or atm is None or step is None or not rows:
-            raise ProviderError(f"Remote Insight option chain for {symbol} has no usable spot/ATM/strikes",
-                                "MISSING", self.name)
-        stats = analytics(rows, spot, float(atm), step)
-        return {"symbol": symbol, "spot_price": spot, "atm_strike": float(atm), "strike_step": step,
-                "lot_size": lot, "expiry": raw.get("expiry"), "expiry_list": raw.get("expiry_list") or [],
-                "pcr": stats["pcr"], "pcr_atm_5": stats["pcr_atm_5"], "max_pain": stats["max_pain"],
-                "total_ce_oi": stats["total_ce_oi"], "total_pe_oi": stats["total_pe_oi"], "strikes": rows,
-                "source": raw.get("source"), "upstream_source": raw.get("source"), "provider": self.name,
-                # Never invented: the remote chain carries no exchange timestamp unless it sends one.
-                "timestamp": raw.get("timestamp"), "fetched_at": datetime.now(IST).isoformat(),
-                "oi_unit": "contracts" if lot else "lots",
-                "oi_conversion": {"from": "lots", "lot_size": lot, "lot_size_source": "config/instruments.yaml"}
-                if lot else {"from": "lots", "lot_size": None, "note": "no configured lot size: OI left in lots"},
-                "oi_change_status": "AS_REPORTED_BY_REMOTE",
-                "upstream_reported": {k: raw.get(k) for k in ("pcr", "pcr_atm_5", "max_pain", "total_ce_oi", "total_pe_oi")},
-                "upstream_feed": await self.feed_status(),
-                "_analytics": stats}
-
-    async def option_candles(self, symbol, strike, option_type, interval) -> dict:
-        params = {"option_type": option_type.upper(), "interval": interval}
-        if strike:
-            params["strike"] = strike
-        body = dict(await self._get(f"/api/option-chart/candles/{symbol.upper()}", params))
-        data = dict(body.get("data") or {})
-        lot = self._lot(symbol)
-        if lot and isinstance(data.get("candles"), list):
-            data["candles"] = [{**c, "oi": int(c["oi"] * lot) if _num(c.get("oi")) is not None else c.get("oi")}
-                               if isinstance(c, dict) else c for c in data["candles"]]
-        data.update({"provider": self.name, "upstream_source": data.get("source"), "oi_unit": "contracts" if lot else "lots"})
-        body["data"] = data
-        return self._label(body)
-
-    async def instrument_facts(self, symbol: str) -> dict:
-        raise ProviderError("Remote Insight has no contract-facts API", "UNSUPPORTED", self.name)
 
 
 # ── persisted selection ───────────────────────────────────────────────────────
@@ -286,7 +111,8 @@ class SourceRouter:
         self._lock = asyncio.Lock()
 
     def selection(self) -> dict:
-        return self.store.load()["selection"]
+        # a saved choice of a provider this service no longer has (the decommissioned remote, owner 20 Oct) reads as Kite
+        return {t: (p if p in self.providers else KITE) for t, p in self.store.load()["selection"].items()}
 
     def provider_for(self, data_type: str):
         name = self.selection()[data_type]

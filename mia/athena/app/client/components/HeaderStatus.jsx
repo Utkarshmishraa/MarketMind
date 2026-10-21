@@ -42,9 +42,9 @@ export function dataSourceChip(payload) {
   const selection = payload && typeof payload === 'object' ? payload.selection || {} : {};
   const names = [...new Set(Object.values(selection).filter(Boolean))];
   if (!names.length) return null;
-  const label = names.map((n) => `${providerLabel(n).tone === 'remote' ? 'REMOTE ' : ''}${providerLabel(n).short}`).join(' + ');
+  const label = names.map((n) => providerLabel(n).short).join(' + ');
   const detail = Object.entries(selection).map(([family, name]) => `${family.replace(/_/g, ' ')}: ${providerLabel(name).long}`).join(' · ');
-  return {label: `Data: ${label}`, detail, remote: names.some((n) => providerLabel(n).tone === 'remote')};
+  return {label: `Data: ${label}`, detail, notKite: names.some((n) => n !== 'KITE')};
 }
 
 export default function HeaderStatus({pageName, inNav = false}) {
@@ -95,7 +95,7 @@ export default function HeaderStatus({pageName, inNav = false}) {
       <div className="statusbar-chips">
         {sessionText ? <span className="statusbar-chip" data-chip="session" data-tone={session ? SESSION_TONE[session.mode] || 'neutral' : 'neutral'} title={sessionTitle}>{sessionText}</span> : null}
         <span className="statusbar-chip" data-chip="kite" data-tone={kiteTone} title="Zerodha Kite session for live market data (read-only; no orders)">{kiteText}</span>
-        {sources ? <span className="statusbar-chip" data-chip="data" data-tone={sources.remote ? 'warn' : 'neutral'} title={sources.detail}>{sources.label}</span> : null}
+        {sources ? <span className="statusbar-chip" data-chip="data" data-tone={sources.notKite ? 'warn' : 'neutral'} title={sources.detail}>{sources.label}</span> : null}
         <span className="statusbar-chip" data-chip="mode" title="Read-only: MIA never places, modifies or cancels orders">Read-only · No live orders</span>
       </div>
       <div className="statusbar-side">

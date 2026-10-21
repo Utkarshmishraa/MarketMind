@@ -211,10 +211,10 @@ for name in athena orchestrator; do
   fi
   chown root:root "/etc/mia/$name.env"; chmod 0600 "/etc/mia/$name.env"   # D-11: operator is in group mia; systemd reads as root
 done
-# T-143: existing machines get the Kite-backed option source once (a value set by hand is kept).
-if ! grep -q '^INSIGHT_OPTION_BASE_URL=' /etc/mia/orchestrator.env; then
-  printf '%s\n' '# T-143: option evidence from the Kite-backed Insight data service' \
-    'INSIGHT_OPTION_BASE_URL=http://127.0.0.1:8004' >> /etc/mia/orchestrator.env
+# Owner 20 Oct: one Insight setting (INSIGHT_DATA_BASE_URL); existing machines get it once (a value set by hand is kept).
+if ! grep -q '^INSIGHT_DATA_BASE_URL=' /etc/mia/orchestrator.env; then
+  printf '%s\n' '# MIA Kite-built Insight data service (local)' \
+    'INSIGHT_DATA_BASE_URL=http://127.0.0.1:8004' >> /etc/mia/orchestrator.env
 fi
 CREDS="$APP_DIR/athena/app/ai/.env.local"
 if [ ! -f "$CREDS" ]; then

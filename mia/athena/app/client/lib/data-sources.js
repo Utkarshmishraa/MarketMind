@@ -6,7 +6,6 @@
 export const DATA_SOURCES_PATH = '/api/data-sources';
 
 export const KITE = 'KITE';
-export const INSIGHT_REMOTE = 'INSIGHT_REMOTE';
 
 // Display order and plain-language names for the backend data types (insight_data/providers.py DATA_TYPES).
 export const FAMILIES = [
@@ -18,13 +17,11 @@ export const FAMILIES = [
 
 export const PROVIDER_LABELS = {
   [KITE]: {short: 'Kite', long: 'Kite via MIA Insight data (:8004)', tone: 'live'},
-  [INSIGHT_REMOTE]: {short: 'Remote Insight', long: 'Remote Insight server (Fyers-backed reference)', tone: 'remote'},
 };
 
 export const SWITCH_WARNING = 'Switching changes where this data comes from for every MIA screen and the Orchestrator. '
   + 'Derived data (OI analytics, active strikes, PCR, max pain) is rebuilt from the chosen source; sources are never mixed '
-  + 'and there is no automatic fallback, so a failing source shows an error naming it. Recorded snapshots stay Kite data. '
-  + 'Remote Insight is a reference feed and is labelled REMOTE wherever it is shown.';
+  + 'and there is no automatic fallback, so a failing source shows an error naming it. Recorded snapshots stay Kite data.';
 
 export function providerLabel(name) {
   return PROVIDER_LABELS[name] || {short: String(name || 'Unknown'), long: String(name || 'Unknown provider'), tone: 'unknown'};

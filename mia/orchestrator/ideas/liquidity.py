@@ -2,7 +2,7 @@
 
 An option idea is approvable only with a live quote: spread %, day volume and open interest, judged against the
 limits already in ``config/risk.yaml`` (``option_quality``). The quote comes from the Kite-built Insight chain on
-loopback (:8004, INSIGHT_OPTION_BASE_URL), which is already cached there: this module NEVER calls Kite, holds no
+loopback (:8004, INSIGHT_DATA_BASE_URL), which is already cached there: this module NEVER calls Kite, holds no
 credentials and uses no order endpoint. To keep inbox reads cheap, one chain read is cached for
 ``IDEAS_QUOTE_TTL_SECONDS`` and concurrent callers share a single in-flight request per chain (every contract of an
 underlying/expiry is one chain).
@@ -69,7 +69,7 @@ def _ttl() -> float:
 
 def _base() -> str:
     from orchestrator.loopback_url import require_loopback
-    return require_loopback(os.getenv("INSIGHT_OPTION_BASE_URL"), "http://127.0.0.1:8004", "INSIGHT_OPTION_BASE_URL")
+    return require_loopback(os.getenv("INSIGHT_DATA_BASE_URL"), "http://127.0.0.1:8004", "INSIGHT_DATA_BASE_URL")
 
 
 def _expiry_iso(contract: dict) -> str | None:

@@ -212,10 +212,8 @@ services:
       AI_BASE_URL: http://athena:8000
       ATHENA_INTERNAL_URL: http://athena:8000
       TRADE_TRACKER_URL: http://tracker:8002
-      INSIGHT_OPTION_BASE_URL: http://insight-data:8004
       INSIGHT_DATA_BASE_URL: http://insight-data:8004
       TRACKER_URL: http://tracker:8002
-      INSIGHT_API_BASE_URL: http://insight-data:8004
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
       ORCH_QUOTE_TAPE_DIR: /opt/mia/replay_lab/data/live_sessions   # T-827: quotes the liquidity gate used, for the REPLAY
       SIGNAL_ENGINE_URL: http://signal-engine:8005
@@ -427,7 +425,6 @@ services:
       ATHENA_INTERNAL_URL: http://athena:8000
       ORCHESTRATOR_URL: http://orchestrator:8001
       INSIGHT_DATA_BASE_URL: http://insight-data:8004
-      INSIGHT_API_BASE_URL: http://insight-data:8004
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history

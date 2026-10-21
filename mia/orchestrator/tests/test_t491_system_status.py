@@ -312,7 +312,7 @@ def test_route_is_served_by_the_orchestrator_and_never_reports_ok_without_eviden
     monkeypatch.setenv("CONTRACT_FACTS_WORKER_ENABLED", "false")
     monkeypatch.setenv("SESSION_LOG_DIR", str(tmp_path / "no-logs"))
     monkeypatch.setenv("MARKETMIND_STATE_DIR", str(tmp_path / "no-state"))
-    settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_option_base_url=None, insight_base_url=None)
+    settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_data_url="http://127.0.0.1:9")
     repo = Repository(settings.database_path)
     manager = ProviderManager(settings, repo, httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))

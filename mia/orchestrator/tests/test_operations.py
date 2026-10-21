@@ -96,11 +96,12 @@ def test_deferred_service_is_not_a_failure_but_an_unreachable_required_one_is(tm
 
 
 def test_insight_probe_targets_the_local_kite_built_service(monkeypatch):
-    """F7-05: the Operations INSIGHT probe is the local :8004 service unless INSIGHT_OPTION_BASE_URL says otherwise."""
+    """F7-05: the Operations INSIGHT probe is MIA's local Kite-built service (owner 20 Oct: INSIGHT_DATA_BASE_URL is the
+    one Insight setting; the remote INSIGHT_API_BASE_URL is retired)."""
     import inspect, orchestrator.api as api
     source = inspect.getsource(api.create_app)
-    assert "config.insight_option_base_url or 'http://127.0.0.1:8004'}/api/runtime" in source
-    assert "'INSIGHT': f\"{config.insight_base_url" not in source
+    assert "'INSIGHT': f\"{config.insight_data_url}/api/runtime\"" in source
+    assert "insight_base_url" not in source and "INSIGHT_API_BASE_URL" not in source
 
 
 def test_deferred_service_probe_uses_a_short_timeout(tmp_path, monkeypatch):

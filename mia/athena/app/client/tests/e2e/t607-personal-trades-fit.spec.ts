@@ -83,7 +83,7 @@ async function mockBackends(page: Page, status: Status = 'calm') {
     : json({mode: 'LIVE', session: 'ACTIVE', trading_day: true, calendar_verified: true, label: 'LIVE', closes_in_seconds: 13_000})));
   await page.route('**/broker/kite/status*', route => route.fulfill(json(warn ? {connected: false, hasCredentials: true, tokenExpired: true} : {connected: true, hasCredentials: true})));
   await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json({indices: [{symbol: 'NIFTY', timestamp: new Date(NOW.getTime() - 3000).toISOString()}]})));
-  await page.route('**/data-sources*', route => route.fulfill(json({selection: warn ? {indices: 'INSIGHT_REMOTE'} : {market_data: 'KITE'}})));
+  await page.route('**/data-sources*', route => route.fulfill(json({selection: warn ? {indices: 'REPLAY'} : {market_data: 'KITE'}})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/settings-overview*', route => route.fulfill(json({settings: [
     {id: 'rules.trading_mode', value: 'SHADOW', display: 'SHADOW'}, {id: 'alerts.forwarding', value: false, display: 'OFF'}]})));
 }
@@ -235,7 +235,7 @@ test('T-607 every warning stays visible in the one-row header at 1280', async ({
   await open(page, 1280, 720, '/personal-trades?pt=v2', 'warnings');
   await expect(page.locator('[data-chip="kite"]')).toContainText(/expired/i, {timeout: 60_000});
   await expect(page.locator('[data-chip="phase"]')).toContainText('UNVERIFIED');
-  await expect(page.locator('[data-chip="data"]')).toContainText('REMOTE');
+  await expect(page.locator('[data-chip="data"]')).toContainText('REPLAY');
   for (const width of [1280, 1360, 1440, 1536, 1600]) {
     await page.setViewportSize({width, height: 720});
     await page.waitForTimeout(80);

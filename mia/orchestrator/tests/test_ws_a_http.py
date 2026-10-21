@@ -29,7 +29,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 @pytest.fixture
 def app_repo(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("CONTRACT_FACTS_WORKER_ENABLED", "false")
-    settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_base_url=None, insight_option_base_url=None)
+    settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_data_url="http://127.0.0.1:9")
     repo = Repository(settings.database_path)
     manager = ProviderManager(settings, repo, httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))

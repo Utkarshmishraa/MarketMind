@@ -265,7 +265,7 @@ def test_a_stale_ideas_worker_makes_ready_503(tmp_path, monkeypatch):
     from orchestrator.tests.test_runtime import make_settings
     monkeypatch.setenv("CONTRACT_FACTS_WORKER_ENABLED", "false")
     monkeypatch.setenv("IDEAS_WORKER_ENABLED", "true")
-    settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_option_base_url=None, insight_base_url=None)
+    settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_data_url="http://127.0.0.1:9")
     repo = Repository(settings.database_path)
     manager = ProviderManager(settings, repo, httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))

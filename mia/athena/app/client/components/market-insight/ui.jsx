@@ -47,18 +47,6 @@ export function BuildupPill({ value, side, full = true }) {
   return <Pill tone={b.tone} title={value ? `${b.name} (backend class)` : 'No class: zero change or below the materiality threshold'}>{full ? b.name : b.short}</Pill>;
 }
 
-/** Provider and source stamp: who produced the numbers and whether they are live. Remote feeds are marked REMOTE. */
-export function SourceBadge({ data }) {
-  if (!data) return null;
-  const provider = String(data.provider || 'KITE').toUpperCase();
-  const remote = provider !== 'KITE';
-  return (
-    <Pill tone={remote ? 'remote' : data.source === 'KITE_LIVE' ? 'live' : 'neutral'}
-      title={remote ? 'Remote Insight server (reference feed)' : PROVIDER_NOTE}>
-      {remote ? `REMOTE · ${provider}` : `KITE · ${data.source || 'source not reported'}`}
-    </Pill>
-  );
-}
 
 /** One line per panel saying whether its numbers can be read as live, and why not. */
 export function DataStateBar({ data, error, loading, session, now, extra }) {
@@ -91,6 +79,19 @@ export function Dial({ value, label, tone }) {
         <span className={s.tiny}>{label}</span>
       </div>
     </div>
+  );
+}
+
+/** Provider and source stamp: who produced the numbers and whether they are live. A provider other than Kite is named
+ *  and marked (owner 20 Oct: the remote Insight server is decommissioned; Kite is the one provider). */
+export function SourceBadge({ data }) {
+  if (!data) return null;
+  const provider = String(data.provider || 'KITE').toUpperCase();
+  const other = provider !== 'KITE';
+  return (
+    <Pill tone={other ? 'remote' : data.source === 'KITE_LIVE' ? 'live' : 'neutral'} title={other ? `${provider}: not Kite` : PROVIDER_NOTE}>
+      {other ? `NOT KITE · ${provider}` : `KITE · ${data.source || 'source not reported'}`}
+    </Pill>
   );
 }
 

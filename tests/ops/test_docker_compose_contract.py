@@ -143,7 +143,8 @@ def test_state_uses_project_local_windows_bind_mounts_and_api_urls_use_service_d
     assert services["athena"]["environment"]["INSIGHT_DATA_BASE_URL"] == "http://insight-data:8004"
     assert services["athena"]["environment"]["SIGNAL_ENGINE_URL"] == "http://signal-engine:8005"
     assert services["orchestrator"]["environment"]["TRADE_TRACKER_URL"] == "http://tracker:8002"
-    assert services["orchestrator"]["environment"]["INSIGHT_OPTION_BASE_URL"] == "http://insight-data:8004"
+    assert services["orchestrator"]["environment"]["INSIGHT_DATA_BASE_URL"] == "http://insight-data:8004"   # owner 20 Oct: the one Insight setting
+    assert not {"INSIGHT_API_BASE_URL", "INSIGHT_OPTION_BASE_URL"} & set(services["orchestrator"]["environment"])
     assert services["orchestrator"]["environment"]["SIGNAL_ENGINE_URL"] == "http://signal-engine:8005"
     assert services["tracker"]["environment"]["ATHENA_API_BASE_URL"] == "http://athena:8000"
     assert services["athena"]["environment"]["TRADE_TRACKER_URL"] == "http://tracker:8002"   # T-914 login nudge

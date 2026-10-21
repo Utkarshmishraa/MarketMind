@@ -46,9 +46,10 @@ describe('layered header (6 Oct UI review)', () => {
     expect(html).toContain('section-tabs');
   });
 
-  it('data-source chip names the provider, and REMOTE when remote', () => {
+  it('data-source chip names the provider and marks one that is not Kite', () => {
     expect(dataSourceChip({ selection: { indices: 'KITE', option_chain: 'KITE' } }).label).toBe('Data: Kite');
-    expect(dataSourceChip({ selection: { indices: 'INSIGHT_REMOTE' } }).remote).toBe(true);
+    expect(dataSourceChip({ selection: { indices: 'REPLAY' } }).notKite).toBe(true);
+    expect(dataSourceChip({ selection: { indices: 'KITE' } }).notKite).toBe(false);
     expect(dataSourceChip(null)).toBeNull();
   });
 });

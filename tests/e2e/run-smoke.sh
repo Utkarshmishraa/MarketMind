@@ -28,7 +28,7 @@ export PYTHONPATH="$MIA_DIR" PYTHONDONTWRITEBYTECODE=1 MARKET_TELEMETRY_URL="htt
 export ORCHESTRATOR_DB_PATH="$TMP/orchestrator.sqlite3" ORCHESTRATOR_PORT="$OP" ORCHESTRATOR_HOST=127.0.0.1
 export TRADE_TRACKER_URL="http://127.0.0.1:$TP" NOTIFICATION_SERVICE_URL="" ATHENA_KITE_ENV_FILE="$TMP/no-kite.env"
 export TRACKER_DB_PATH="$TMP/tracker.sqlite3" APPROVAL_INBOX_URL="http://127.0.0.1:$OP/api/orchestrator/inbox/events" ORCHESTRATOR_API_BASE_URL="http://127.0.0.1:$OP"
-export INSIGHT_API_BASE_URL="" INSIGHT_OPTION_BASE_URL="" ORCHESTRATOR_TRADING_MODE=SHADOW
+export ORCHESTRATOR_TRADING_MODE=SHADOW
 (cd "$MIA_DIR" && exec "$MIA_PY" -m uvicorn trade_tracker.api:create_app --factory --host 127.0.0.1 --port "$TP" >"$TMP/tracker.log" 2>&1) &
 pids+=($!)
 (cd "$MIA_DIR" && exec "$MIA_PY" -m uvicorn orchestrator.main:app --host 127.0.0.1 --port "$OP" >"$TMP/orch.log" 2>&1) &
