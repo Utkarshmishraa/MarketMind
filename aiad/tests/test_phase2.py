@@ -235,7 +235,7 @@ def test_pick_model_prefers_resident_local_qwen_and_excludes_cloud():
 
 def _cold_models():
     out = []
-    for tag, gb in (("qwen3:14b", 8.6), ("qwen3-athena:latest", 8.6001), ("qwen3:8b", 4.9),
+    for tag, gb in (("qwen3:14b", 8.6), ("qwen3-server:latest", 8.6001), ("qwen3:8b", 4.9),
                     ("qwen2.5-coder:1.5b-base", 0.9)):
         m = model(size_gb=gb)
         m.id = tag
@@ -262,20 +262,21 @@ def test_pick_model_configured_model_and_resident_win(monkeypatch):
     assert pick_model(_cold_models(), snap=snap(12)).id == "qwen3:8b"  # explicit setting overrides auto
     models = _cold_models()
     models[1].resident = True
-    assert pick_model(models, snap=snap(12)).id == "qwen3-athena:latest"  # a resident model still wins
+    assert pick_model(models, snap=snap(12)).id == "qwen3-server:latest"  # a resident model still wins
 
 
 def test_keep_alive_comes_from_env_only_when_not_given(monkeypatch):
+    from aiad.core.warm import DEFAULT_IDLE_KEEP_ALIVE
     from aiad.providers.ollama_provider import _build_body
     kw = dict(max_tokens=8, num_ctx=None, json_mode=False, runtime_options=None, stream=False)
     # Outside the market-session window (else the session keep-alive applies and the test depends on the clock).
     monkeypatch.setenv("AIAD_MARKET_WINDOW_IST", "")
     monkeypatch.delenv("AIAD_KEEP_ALIVE", raising=False)
-    assert "keep_alive" not in _build_body("m", [], **kw)
+    assert _build_body("m", [], **kw)["keep_alive"] == DEFAULT_IDLE_KEEP_ALIVE   # always bounded, never Ollama-unset
     monkeypatch.setenv("AIAD_KEEP_ALIVE", "2h")
     assert _build_body("m", [], **kw)["keep_alive"] == "2h"
-    monkeypatch.setenv("AIAD_KEEP_ALIVE", "-1")
-    assert _build_body("m", [], **kw)["keep_alive"] == -1
+    monkeypatch.setenv("AIAD_KEEP_ALIVE", "-1")                                   # never stay loaded forever
+    assert _build_body("m", [], **kw)["keep_alive"] == DEFAULT_IDLE_KEEP_ALIVE
     assert _build_body("m", [], **{**kw, "runtime_options": {"keep_alive": "5m"}})["keep_alive"] == "5m"
 
 

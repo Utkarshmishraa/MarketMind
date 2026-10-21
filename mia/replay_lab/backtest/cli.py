@@ -108,6 +108,9 @@ def write_gate_cache(trades: list[dict], regime_rows: list[dict], config: dict, 
     try:
         library = gate_store.load_strategies()  # refuses a library without evidence/status
         version = gate_store.gate_config_version()
+        logging.getLogger("replay_lab.backtest").info("backtest_gate_cache_started", extra={   # T-1188: start + end
+            "log_event": "backtest_gate_cache_started",
+            "log_fields": {"config_version": version, "trades": len(trades), "as_of": as_of or "all"}})
         result = stats.gate_cells(trades, config, as_of=as_of)
         store = gate_store.GateStore(gate_store.store_path(root, config))
         store.initialize()
@@ -115,8 +118,8 @@ def write_gate_cache(trades: list[dict], regime_rows: list[dict], config: dict, 
         store.finish_run(run_id, version, result["cells"], regime_rows, result["trials"], result["as_of"],
                          samples=gate_store.pick_samples(trades))   # T-1056: example trades as evidence
         logging.getLogger("replay_lab.backtest").info("backtest_gate_cache_written", extra={
-            "athena_event": "backtest_gate_cache_written",
-            "athena_fields": {"cells": len(result["cells"]), "trials": result["trials"], "config_version": version,
+            "log_event": "backtest_gate_cache_written",
+            "log_fields": {"cells": len(result["cells"]), "trials": result["trials"], "config_version": version,
                               "regime_sessions": len(regime_rows)}})
     finally:
         telemetry.close()

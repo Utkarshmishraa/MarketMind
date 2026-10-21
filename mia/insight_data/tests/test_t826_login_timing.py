@@ -25,13 +25,13 @@ def test_unknown_save_time_is_unknown_not_safe():
 
 
 def test_session_saved_at_is_the_recorded_login_time_not_the_file_time(tmp_path, monkeypatch):
-    """T-839 (16 Oct live): Athena rewrote the session file on restart, so its mtime read 10:09 for a 07:39 login.
+    """T-839 (16 Oct live): The server rewrote the session file on restart, so its mtime read 10:09 for a 07:39 login.
     The login time is the ZERODHA_LOGIN_AT line written at login; without it the time is unknown, never a guess."""
     f = tmp_path / "session.env"
     f.write_text("ZERODHA_ACCESS_TOKEN=SIMULATED\nZERODHA_LOGIN_AT=2026-10-16T02:09:00+00:00\n", encoding="utf-8")
-    monkeypatch.setenv("ATHENA_KITE_ENV_FILE", str(f))
+    monkeypatch.setenv("SERVER_KITE_ENV_FILE", str(f))
     assert api.session_saved_at() == datetime(2026, 10, 16, 2, 9, tzinfo=timezone.utc)
     f.write_text("ZERODHA_ACCESS_TOKEN=SIMULATED\n", encoding="utf-8")
     assert api.session_saved_at() is None   # fresh file, but no recorded login time: unknown
-    monkeypatch.setenv("ATHENA_KITE_ENV_FILE", str(tmp_path / "missing.env"))
+    monkeypatch.setenv("SERVER_KITE_ENV_FILE", str(tmp_path / "missing.env"))
     assert api.session_saved_at() is None

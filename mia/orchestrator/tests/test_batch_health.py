@@ -49,7 +49,7 @@ def test_default_emit_logs_failure_at_error_level(tmp_path, caplog):
     levels = {rec.getMessage(): rec.levelno for rec in caplog.records}
     assert levels["batch_job_failed"] == logging.ERROR and levels["batch_job_result"] == logging.INFO
     record = next(rec for rec in caplog.records if rec.getMessage() == "batch_job_failed")
-    assert record.athena_event == "batch_job_failed" and record.athena_fields["severity"] == "INCIDENT"
+    assert record.log_event == "batch_job_failed" and record.log_fields["severity"] == "INCIDENT"
 
 
 # ---------------------------------------------------------------- market_events raises warnings
@@ -63,8 +63,8 @@ def test_unavailable_ban_source_warns_with_manual_route(tmp_path, caplog):
                                       push_transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})))
     assert results["nse_fo_ban"]["status"] == "UNAVAILABLE"
     [record] = [r for r in caplog.records if r.getMessage() == "market_events_source_unavailable"]
-    assert record.levelno == logging.WARNING and record.athena_fields["severity"] == "WARNING"
-    assert "Load F&O ban list" in record.athena_fields["action"] and "Batch page" in record.athena_fields["action"]
+    assert record.levelno == logging.WARNING and record.log_fields["severity"] == "WARNING"
+    assert "Load F&O ban list" in record.log_fields["action"] and "Batch page" in record.log_fields["action"]
 
 
 def test_push_failure_warns(tmp_path, caplog):
@@ -72,7 +72,7 @@ def test_push_failure_warns(tmp_path, caplog):
         events_cli.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(Nse(), tmp_path), now=lambda: FETCHED,
                             push_transport=httpx.MockTransport(lambda r: httpx.Response(503)))
     [record] = [r for r in caplog.records if r.getMessage() == "market_events_ban_push_failed"]
-    assert record.levelno == logging.WARNING and record.athena_fields["trade_date"] == "2026-10-05"
+    assert record.levelno == logging.WARNING and record.log_fields["trade_date"] == "2026-10-05"
 
 
 # ---------------------------------------------------------------- the collector accepts and filters them

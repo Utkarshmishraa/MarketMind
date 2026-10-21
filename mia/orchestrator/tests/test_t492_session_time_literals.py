@@ -15,7 +15,7 @@ from pathlib import Path
 
 MIA = Path(__file__).resolve().parents[2]
 SCOPE = ["orchestrator", "signal_engine", "insight_data", "trade_tracker", "batch_scheduler", "data_quality",
-         "strategy_lab", "athena/app/ai/src"]
+         "strategy_lab", "server/src"]
 LITERAL = re.compile(r"""["'](?:0?9:(?:00|08|15|30)|15:(?:15|20|25|30|35|40))["']|"""
                      r"""time\(\s*(?:9|15)\s*,\s*(?:0|8|15|20|25|30|35|40)\s*\)""")
 
@@ -32,11 +32,10 @@ ALLOWED = {   # path relative to mia/ -> (count, reason)
     "insight_data/chain.py": (1, "ANCHOR: history fetch range start"),
     "insight_data/options.py": (1, "FALLBACK: expiry instant when the schedule has no row (index options settle at the close)"),
     "batch_scheduler/jobs.py": (2, "DEFAULT: live_window_start_ist setting default"),
-    "batch_scheduler/loop.py": (1, "DEFAULT: recorder stop, mirrors the recorder's --stop"),
     "data_quality/validate.py": (1, "ANCHOR: candle bucket anchor for validation"),
     "strategy_lab/strategies.py": (1, "ANCHOR: the first bar of a session must be the 09:15 bar"),
-    "athena/app/ai/src/controllers/session_controller.py": (1, "DEFAULT: SESSION_RECORDER_STOP_IST default"),
-    "athena/app/ai/src/services/market_state_service.py": (1, "RULE: pre-open label from 09:00"),
+    "server/src/controllers/session_controller.py": (1, "DEFAULT: SESSION_RECORDER_STOP_IST default"),
+    "server/src/services/market_state_service.py": (1, "RULE: pre-open label from 09:00"),
 }
 
 

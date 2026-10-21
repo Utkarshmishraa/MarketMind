@@ -26,6 +26,12 @@ OPTION_QUOTE_TTL = 10.0   # T-526: option quote cache (incl. missing contracts):
 OPTION_QUOTE_SERVE_STALE = 60.0   # T-792: an expired quote is still served (its own timestamp) while the refetch runs
 CHAIN_SERVE_STALE = 30.0   # T-951: an expired chain build is served this long while one background rebuild runs
 # (readers still judge freshness from the chain's Kite quote timestamp: the orchestrator rejects one over 60 s old)
+LIVE_MAX_AGE_SECONDS = 120   # a Kite quote older than this is not live (the limit _source has always used)
+ATM_BAND_STEPS = 2   # T-1175: the chain rows that matter for LIVE are ATM +-2 strikes: the band active_strikes_from_chain
+# serves and config/insight_signals.yaml atm_signals.steps (2) / config/market_context.yaml atm_strikes_each_side (2) use
+SOURCE_LIVE, SOURCE_CLOSED, SOURCE_STALE = "KITE_LIVE", "KITE_CLOSED", "KITE_STALE"
+# KITE_STALE (T-1175): the market is open but the rows that matter are older than LIVE_MAX_AGE_SECONDS, or the chain
+# is served while its rebuild failed. Every consumer accepts only an explicit *_LIVE allowlist, so it fails closed.
 
 
 def _instrument_config() -> tuple[dict[str, dict], list[str]]:
@@ -88,6 +94,43 @@ def kite_time(value) -> datetime | None:
     return None if stamp.timestamp() <= 0 else stamp
 
 
+def _age(stamp, now: datetime) -> float | None:
+    ts = kite_time(stamp)
+    return round((now - ts).total_seconds(), 1) if ts else None
+
+
+def label_chain(chain: dict, now: datetime, refresh_error: str | None = None) -> dict:
+    """T-1175: the chain with each leg's and row's own quote age and a source judged from the ATM band only.
+    Before: KITE_LIVE when ANY one quote in the 41-strike window was <= 120 s old, so one fresh far-OTM quote made a
+    chain with stale ATM quotes look live. Now: KITE_LIVE only when the market is open, no rebuild has failed and
+    every CE and PE leg of ATM +-ATM_BAND_STEPS is <= LIVE_MAX_AGE_SECONDS old; KITE_STALE otherwise (in session);
+    KITE_CLOSED out of session. A leg without a Kite timestamp counts as stale (fail closed)."""
+    step, atm = chain.get("strike_step"), chain.get("atm_strike")
+    rows, band_ages, band_rows = [], [], 0
+    for row in chain.get("strikes") or []:
+        legs = {side: {**row[side], "age_seconds": _age(row[side].get("timestamp"), now)} for side in ("CE", "PE")}
+        ages = [legs[s]["age_seconds"] for s in ("CE", "PE")]
+        row_age = None if None in ages else max(ages)
+        rows.append({**row, **legs, "age_seconds": row_age})
+        if step and atm is not None and abs(round((row["strikePrice"] - atm) / step)) <= ATM_BAND_STEPS:
+            band_rows += 1
+            band_ages.append(row_age)
+    band_age = max(band_ages) if band_ages and None not in band_ages else None
+    if not market_session(now)["is_market_open"]:
+        source, reason = SOURCE_CLOSED, "market closed"
+    elif refresh_error:
+        source, reason = SOURCE_STALE, f"served while its rebuild failed: {refresh_error}"
+    elif not band_rows or band_age is None:
+        source, reason = SOURCE_STALE, f"an ATM +-{ATM_BAND_STEPS} leg has no Kite quote timestamp"
+    elif band_age > LIVE_MAX_AGE_SECONDS:
+        source, reason = SOURCE_STALE, f"oldest ATM +-{ATM_BAND_STEPS} quote is {band_age:.0f} s old (limit {LIVE_MAX_AGE_SECONDS} s)"
+    else:
+        source, reason = SOURCE_LIVE, None
+    return {**chain, "strikes": rows, "source": source,
+            "freshness": {"band_steps": ATM_BAND_STEPS, "band_rows": band_rows, "band_age_seconds": band_age,
+                          "max_age_seconds": LIVE_MAX_AGE_SECONDS, "judged_at": now.isoformat(), "reason": reason}}
+
+
 def oi_analytics_from_chain(chain: dict) -> dict:
     """OI analytics derived only from one option chain, so every value shares that chain's provider (T-150)."""
     stats = chain["_analytics"]
@@ -105,7 +148,7 @@ def active_strikes_from_chain(chain: dict) -> dict:
     contracts, matrix = [], []
     for row in chain["strikes"]:
         offset = round((row["strikePrice"] - atm) / step)
-        if abs(offset) > 2:
+        if abs(offset) > ATM_BAND_STEPS:
             continue
         tag = "ATM" if offset == 0 else f"ATM{offset:+d}"
         entry = {"strike": row["strikePrice"], "tag": tag, "label": f"{int(row['strikePrice'])} [{tag}]"}
@@ -202,14 +245,21 @@ class InsightData:
     async def _build_indices(self) -> dict:
         names = {cfg["zerodha_symbol"]: (sym, cfg.get("display_name", sym)) for sym, cfg in self.symbols.items()}
         quotes = await self.kite.quote(list(names) + [VIX] + self.constituents)
-        rows, stamps = [], []
+        rows = []
+        now = datetime.now(IST)
+        live = market_session(now)["is_market_open"]
         for inst, (sym, display) in names.items():
             q = quotes.get(inst) or {}
             last, prev = q.get("last_price"), (q.get("ohlc") or {}).get("close")
             ts = kite_time(q.get("timestamp") or q.get("last_trade_time"))
-            stamps.append(ts)
             change = round(last - prev, 2) if last is not None and prev else None
-            rows.append({"symbol": sym, "name": display, "last": last, "change": change,
+            age = round((now - ts).total_seconds(), 1) if ts else None
+            # T-1175: each index row carries its own age and label (the Orchestrator's Insight adapter reads the
+            # NIFTY row's own `source` first); before, every row took the label of the freshest one.
+            row_source = (SOURCE_CLOSED if not live else
+                          SOURCE_LIVE if age is not None and age <= LIVE_MAX_AGE_SECONDS else SOURCE_STALE)
+            rows.append({"symbol": sym, "name": display, "last": last, "change": change, "age_seconds": age,
+                         "source": row_source,
                          "percent_change": round(change / prev * 100, 2) if change is not None else None,
                          "open": (q.get("ohlc") or {}).get("open"), "high": (q.get("ohlc") or {}).get("high"),
                          "low": (q.get("ohlc") or {}).get("low"), "previous_close": prev,
@@ -224,7 +274,10 @@ class InsightData:
             if last is not None and prev:
                 adv += last > prev
                 dec += last < prev
-        return {"source": self._source(stamps), "provider": "KITE", "indices": rows,
+        # T-1175: the payload is KITE_LIVE only when EVERY index row is live (before: when any one was).
+        payload_source = (SOURCE_CLOSED if not live else
+                          SOURCE_LIVE if rows and all(r["source"] == SOURCE_LIVE for r in rows) else SOURCE_STALE)
+        return {"source": payload_source, "provider": "KITE", "indices": rows,
                 "vix": {"current": v_last, "change": v_chg,
                         "percent_change": round(v_chg / v_prev * 100, 2) if v_chg is not None else None},
                 "breadth": {"advances": adv, "declines": dec, "ratio": round(adv / dec, 2) if dec else None,
@@ -233,9 +286,9 @@ class InsightData:
     def _source(self, stamps) -> str:
         live = market_session()["is_market_open"]
         fresh = [s for s in stamps if s]
-        if live and fresh and (datetime.now(IST) - max(fresh)).total_seconds() <= 120:
-            return "KITE_LIVE"
-        return "KITE_CLOSED"
+        if live and fresh and (datetime.now(IST) - max(fresh)).total_seconds() <= LIVE_MAX_AGE_SECONDS:
+            return SOURCE_LIVE
+        return SOURCE_CLOSED
 
     # ── option chain ───────────────────────────────────────────────────────
     async def contracts(self, symbol: str) -> tuple[list[date], list[dict]]:
@@ -294,7 +347,11 @@ class InsightData:
         hit = self._cache.get(key)
         age = round(time.monotonic() - hit[0], 1) if hit and hit[1] is chain else None
         failed = self._refresh_errors.get(key)
-        return {**chain, "cache_age_seconds": age, "refresh_error": failed[1] if failed else None}
+        # T-1175: ages and the label are judged NOW, not frozen at build time: a chain served from the cache whose ATM
+        # quotes have aged past the limit, or whose rebuild failed, is KITE_STALE (it said KITE_LIVE before).
+        labelled = label_chain(chain, datetime.now(IST), failed[1] if failed else None)
+        return {**labelled, "cache_age_seconds": age, "refresh_error": failed[1] if failed else None,
+                "served_stale": age is not None and age >= self.ttl}
 
     async def _build_chain(self, symbol: str, expiry: str | None) -> dict:
         cfg = self.config(symbol)
@@ -339,15 +396,15 @@ class InsightData:
             chain_rows.append(row)
         stats = analytics(chain_rows, spot, atm, step)
         lot = next((int(r["lot_size"]) for r in contracts if r.get("lot_size")), None)
-        return {"symbol": symbol, "spot_price": spot, "atm_strike": atm, "strike_step": step, "lot_size": lot,
+        return label_chain({"symbol": symbol, "spot_price": spot, "atm_strike": atm, "strike_step": step, "lot_size": lot,
                 "expiry": chosen.isoformat(), "expiry_list": [e.isoformat() for e in expiries[:6]],
                 "pcr": stats["pcr"], "pcr_atm_5": stats["pcr_atm_5"], "max_pain": stats["max_pain"],
                 "total_ce_oi": stats["total_ce_oi"], "total_pe_oi": stats["total_pe_oi"],
-                "strikes": chain_rows, "source": self._source(stamps), "provider": "KITE",
+                "strikes": chain_rows, "source": None, "provider": "KITE",   # source: label_chain (T-1175)
                 "timestamp": as_of.isoformat() if as_of else None,
                 "built_at": datetime.now(IST).isoformat(),   # T-951: when this chain was built (served from cache)
                 "oi_change_status": "READY" if prev_ready else "LOADING (previous-session OI is being fetched)",
-                "iv_basis": IV_BASIS, "_analytics": stats}
+                "iv_basis": IV_BASIS, "_analytics": stats}, datetime.now(IST))
 
     def _ensure_prev_oi(self, session_day: str, tokens: list[str], day: date) -> None:
         missing = [t for t in tokens if (session_day, t) not in self._prev_oi]

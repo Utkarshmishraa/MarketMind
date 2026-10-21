@@ -2,14 +2,15 @@
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 DOCKER_RUNNER = ROOT / "deploy" / "docker" / "Run-Docker.ps1"
-EXPECTED_SERVICES = {"client", "athena", "orchestrator", "tracker", "insight-data", "signal-engine", "scheduler", "aiad", "aiad-web"}
+EXPECTED_SERVICES = {"web", "server", "decisions", "trades", "market-data", "live-signals", "jobs", "ai", "ai-web"}
 # T-795: AIAD is a separate application (its own logging and runtime); the MIA Python-service rules do not apply to it.
-NOT_MIA_PYTHON = {"client", "aiad", "aiad-web"}   # T-1015: aiad-web is AIAD's Next.js page
+NOT_MIA_PYTHON = {"web", "ai", "ai-web"}   # T-1015: ai-web is AIAD's Next.js page
 
 
 def load_compose():
@@ -21,10 +22,10 @@ def test_docker_publishes_only_the_loopback_app_and_no_wifi_gateway():
     services = load_compose()["services"]
     assert set(services) == EXPECTED_SERVICES
     # T-1137: production publishes 3300 (default); the dev stack sets MARKETMIND_WEB_PORT=3400
-    assert services["client"]["ports"] == ["127.0.0.1:${MARKETMIND_WEB_PORT:-3300}:3000"]
+    assert services["web"]["ports"] == ["127.0.0.1:${MARKETMIND_WEB_PORT:-3300}:3000"]
     # T-1015 (owner 18 Oct): the AI app's own page, loopback only like the app; nothing else is published
-    assert services["aiad-web"]["ports"] == ["127.0.0.1:3100:3100"]
-    assert all("ports" not in service for name, service in services.items() if name not in {"client", "aiad-web"})
+    assert services["ai-web"]["ports"] == ["127.0.0.1:3100:3100"]
+    assert all("ports" not in service for name, service in services.items() if name not in {"web", "ai-web"})
     assert not any("MARKETMIND_DOCKER_PORT" in str(service) for service in services.values())
     assert not any("gateway" in name.lower() for name in services)
 
@@ -55,17 +56,17 @@ def test_windows_runner_can_recreate_named_services_only():
     # T-791: a market-hours fix to one service must not restart the signal engine (minutes of warm-up).
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
     assert "[string[]]$Service = @()" in runner
-    assert "& docker @dockerArgs build @Service" in runner
+    assert "& docker @dockerArgs @buildProfile build @Service" in runner   # T-1172: + the ai profile on a full build
     assert "@('up', '--detach', '--no-build', '--no-deps') + $Service" in runner
-    names = runner.split("[ValidateSet('client', 'athena'", 1)[1].split(")]", 1)[0]
-    assert set(re.findall(r"'([a-z-]+)'", "'client', 'athena'" + names)) == EXPECTED_SERVICES
+    names = runner.split("[ValidateSet('web', 'server'", 1)[1].split(")]", 1)[0]
+    assert set(re.findall(r"'([a-z-]+)'", "'web', 'server'" + names)) == EXPECTED_SERVICES
 
 
 def test_retired_wifi_gateway_implementation_and_launchers_are_absent():
     retired = [
-        ROOT / "mia" / "athena" / "app" / "client" / "scripts" / "lan-gateway.mjs",
-        ROOT / "mia" / "athena" / "app" / "client" / "lib" / "web-access.mjs",
-        ROOT / "mia" / "athena" / "app" / "client" / "lib" / "passcode.mjs",
+        ROOT / "mia" / "web" / "scripts" / "lan-gateway.mjs",
+        ROOT / "mia" / "web" / "lib" / "web-access.mjs",
+        ROOT / "mia" / "web" / "lib" / "passcode.mjs",
         ROOT / "mia" / "deploy" / "systemd" / "mia-lan-gateway.service.in",
         ROOT / "mia" / "scripts" / "web-access.sh",
         ROOT / "scripts" / "Set-PhoneAccess.ps1",
@@ -83,16 +84,16 @@ def test_kite_services_have_outbound_network_without_publishing_api_ports():
     assert networks["backend"]["internal"] is True
     assert networks["host-ingress"]["driver"] == "bridge"
     assert networks["host-ingress"]["driver_opts"]["com.docker.network.bridge.enable_ip_masquerade"] == "false"
-    assert set(services["client"]["networks"]) == {"backend", "host-ingress"}
+    assert set(services["web"]["networks"]) == {"backend", "host-ingress"}
     assert networks["kite-egress"]["driver"] == "bridge"
     assert "internal" not in networks["kite-egress"]
-    assert set(services["athena"]["networks"]) == {"backend", "kite-egress"}
-    assert set(services["insight-data"]["networks"]) == {"backend", "kite-egress"}
-    assert set(services["signal-engine"]["networks"]) == {"backend", "kite-egress"}
-    assert set(services["orchestrator"]["networks"]) == {"backend", "kite-egress"}
-    assert services["tracker"]["networks"] == ["backend"]
-    assert set(services["aiad-web"]["networks"]) == {"backend", "host-ingress"}   # T-1015: no egress
-    assert all("ports" not in services[name] for name in EXPECTED_SERVICES - {"client", "aiad-web"})
+    assert set(services["server"]["networks"]) == {"backend", "kite-egress"}
+    assert set(services["market-data"]["networks"]) == {"backend", "kite-egress"}
+    assert set(services["live-signals"]["networks"]) == {"backend", "kite-egress"}
+    assert set(services["decisions"]["networks"]) == {"backend", "kite-egress"}
+    assert services["trades"]["networks"] == ["backend"]
+    assert set(services["ai-web"]["networks"]) == {"backend", "host-ingress"}   # T-1015: no egress
+    assert all("ports" not in services[name] for name in EXPECTED_SERVICES - {"web", "ai-web"})
 
 
 def test_services_use_private_network_health_checks_and_bounded_logs():
@@ -108,7 +109,7 @@ def test_services_use_private_network_health_checks_and_bounded_logs():
             assert mount["source"].startswith("${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/")
             assert not mount["source"].startswith(("/etc/mia", ".env", "../"))
             assert mount["bind"]["create_host_path"] is True
-    assert "secrets" not in config["services"]["client"]
+    assert "secrets" not in config["services"]["web"]
     assert "secrets" not in config
     assert not any("MIA_WEB_ACCESS_FILE" in str(service) for service in config["services"].values())
     assert all(not any(key in str(service.get("environment", {})) for key in
@@ -124,102 +125,142 @@ def test_state_uses_project_local_windows_bind_mounts_and_api_urls_use_service_d
         name: {mount["target"]: mount for mount in service.get("volumes", [])}
         for name, service in services.items()
     }
-    assert mount_targets["client"]["/opt/mia/athena/app/client/.next/cache"]["source"].endswith("/client-cache")
-    assert mount_targets["athena"]["/opt/mia/athena/app/ai/data"]["source"].endswith("/athena-state")
-    assert mount_targets["athena"]["/opt/mia/athena/data"]["source"].endswith("/athena-candles")
-    assert mount_targets["athena"]["/var/lib/mia/insight-session"]["source"].endswith("/insight-session")
-    assert mount_targets["orchestrator"]["/var/lib/mia/orchestrator"]["source"].endswith("/orchestrator-state")
-    assert mount_targets["tracker"]["/var/lib/mia/tracker"]["source"].endswith("/tracker-state")
-    assert mount_targets["insight-data"]["/var/lib/mia/insight-data"]["source"].endswith("/insight-data-state")
-    assert mount_targets["athena"]["/opt/mia/replay_lab/data"]["source"].endswith("/replay-data")
-    assert mount_targets["orchestrator"]["/opt/mia/replay_lab/data"]["source"].endswith("/replay-data")
-    assert mount_targets["insight-data"]["/opt/mia/replay_lab/data"]["source"].endswith("/replay-data")
+    assert mount_targets["web"]["/opt/mia/web/.next/cache"]["source"].endswith("/client-cache")
+    assert mount_targets["server"]["/opt/mia/server/data"]["source"].endswith("/server-state")
+    for sub in ("zerodha", "config", "tickers"):   # T-1200: the candle folder inside the one data root
+        assert mount_targets["server"][f"/opt/mia/server/data/{sub}"]["source"].endswith(f"/server-candles/{sub}")
+    assert mount_targets["server"]["/var/lib/mia/insight-session"]["source"].endswith("/insight-session")
+    assert mount_targets["decisions"]["/var/lib/mia/orchestrator"]["source"].endswith("/orchestrator-state")
+    assert mount_targets["trades"]["/var/lib/mia/tracker"]["source"].endswith("/tracker-state")
+    assert mount_targets["market-data"]["/var/lib/mia/insight-data"]["source"].endswith("/insight-data-state")
+    assert mount_targets["server"]["/opt/mia/replay_lab/data"]["source"].endswith("/replay-data")
+    assert mount_targets["decisions"]["/opt/mia/replay_lab/data"]["source"].endswith("/replay-data")
+    assert mount_targets["market-data"]["/opt/mia/replay_lab/data"]["source"].endswith("/replay-data")
     assert "$env:MARKETMIND_DATA_ROOT = $dataRoot.Replace('\\', '/')" in DOCKER_RUNNER.read_text(encoding="utf-8")
     assert "Join-Path $repoRoot 'local-data\\docker'" in DOCKER_RUNNER.read_text(encoding="utf-8")
-    assert services["client"]["environment"]["ORCHESTRATOR_INTERNAL_URL"] == "http://orchestrator:8001"
-    assert services["client"]["environment"]["ATHENA_INTERNAL_URL"] == "http://athena:8000"
-    assert services["client"]["environment"]["TRACKER_INTERNAL_URL"] == "http://tracker:8002"
-    assert services["client"]["environment"]["INSIGHT_DATA_INTERNAL_URL"] == "http://insight-data:8004"
-    assert services["athena"]["environment"]["INSIGHT_DATA_BASE_URL"] == "http://insight-data:8004"
-    assert services["athena"]["environment"]["SIGNAL_ENGINE_URL"] == "http://signal-engine:8005"
-    assert services["orchestrator"]["environment"]["TRADE_TRACKER_URL"] == "http://tracker:8002"
-    assert services["orchestrator"]["environment"]["INSIGHT_DATA_BASE_URL"] == "http://insight-data:8004"   # owner 20 Oct: the one Insight setting
-    assert not {"INSIGHT_API_BASE_URL", "INSIGHT_OPTION_BASE_URL"} & set(services["orchestrator"]["environment"])
-    assert services["orchestrator"]["environment"]["SIGNAL_ENGINE_URL"] == "http://signal-engine:8005"
-    assert services["tracker"]["environment"]["ATHENA_API_BASE_URL"] == "http://athena:8000"
-    assert services["athena"]["environment"]["TRADE_TRACKER_URL"] == "http://tracker:8002"   # T-914 login nudge
-    assert services["tracker"]["environment"]["SIGNAL_ENGINE_URL"] == "http://signal-engine:8005"
+    assert services["web"]["environment"]["ORCHESTRATOR_INTERNAL_URL"] == "http://decisions:8001"
+    assert services["web"]["environment"]["SERVER_INTERNAL_URL"] == "http://server:8000"
+    assert services["web"]["environment"]["TRACKER_INTERNAL_URL"] == "http://trades:8002"
+    assert services["web"]["environment"]["INSIGHT_DATA_INTERNAL_URL"] == "http://market-data:8004"
+    assert services["server"]["environment"]["INSIGHT_DATA_BASE_URL"] == "http://market-data:8004"
+    assert services["server"]["environment"]["SIGNAL_ENGINE_URL"] == "http://live-signals:8005"
+    assert services["decisions"]["environment"]["TRADE_TRACKER_URL"] == "http://trades:8002"
+    assert services["decisions"]["environment"]["INSIGHT_DATA_BASE_URL"] == "http://market-data:8004"   # owner 20 Oct: the one Insight setting
+    assert not {"INSIGHT_API_BASE_URL", "INSIGHT_OPTION_BASE_URL"} & set(services["decisions"]["environment"])
+    assert services["decisions"]["environment"]["SIGNAL_ENGINE_URL"] == "http://live-signals:8005"
+    assert services["trades"]["environment"]["SERVER_API_BASE_URL"] == "http://server:8000"
+    assert services["server"]["environment"]["TRADE_TRACKER_URL"] == "http://trades:8002"   # T-914 login nudge
+    assert services["trades"]["environment"]["SIGNAL_ENGINE_URL"] == "http://live-signals:8005"
     assert all("MARKETMIND_DOCKER_NETWORK" in service.get("environment", {})
                for name, service in services.items() if name not in NOT_MIA_PYTHON)
-    assert services["orchestrator"]["environment"]["MARKETMIND_API_TOKEN_REQUIRED"] == "1"
+    # T-1189: MARKETMIND_API_TOKEN_REQUIRED is no longer pinned here (no code reads it); see the token-flag tests below
 
 
-def test_kite_credentials_use_writable_persistent_athena_state():
+
+# T-1189: the compose file (and the systemd templates) set MARKETMIND_API_TOKEN_REQUIRED=1, but no code reads it, so
+# pinning it gave false assurance that mutating routes need a token. Honest contract: the flag is either absent or read
+# by code that enforces a token on mutating routes (T-1190 builds that service token).
+TOKEN_FLAG = "MARKETMIND_API_TOKEN_REQUIRED"
+CODE_SUFFIXES = {".py", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".sh", ".ps1"}
+CODE_SKIP = {"node_modules", ".venv", "venv", "__pycache__", ".next", "tests", "test", "e2e", "docs", "local-data"}
+
+
+def token_flag_readers(root=ROOT):
+    readers = {}
+    for base in ("mia", "aiad", "scripts", "deploy"):
+        for path in sorted((root / base).rglob("*")):
+            rel = path.relative_to(root)
+            if (path.suffix in CODE_SUFFIXES and path.is_file() and not CODE_SKIP & set(rel.parts)
+                    and not path.name.startswith("test_")):
+                text = path.read_text(encoding="utf-8", errors="replace")
+                if TOKEN_FLAG in text:
+                    readers[rel.as_posix()] = text
+    return readers
+
+
+def enforces_token(text):
+    """Reader code that actually refuses: it answers 401 and inspects a request header."""
+    return bool(re.search(r"401|HTTP_401", text)) and bool(re.search(r"headers|Header\(|Authorization", text))
+
+
+def test_token_flag_is_never_read_half_way():
+    half = sorted(path for path, text in token_flag_readers().items() if not enforces_token(text))
+    assert not half, f"{TOKEN_FLAG} is read but nothing there refuses an untokened call (401): {half}"
+
+
+@pytest.mark.xfail(strict=True, reason="T-1190 service token not built")
+def test_token_flag_is_absent_or_enforced():
+    flag_set = TOKEN_FLAG in (load_compose()["services"]["decisions"].get("environment") or {})
+    readers = token_flag_readers()
+    assert not flag_set or (readers and all(enforces_token(text) for text in readers.values())), (
+        f"compose sets {TOKEN_FLAG} but no code reads it: mutating routes accept any caller (T-1190)")
+
+def test_kite_credentials_use_writable_persistent_server_state():
     config = load_compose()
-    athena = config["services"]["athena"]
+    server = config["services"]["server"]
 
-    assert athena["read_only"] is True
-    assert athena["environment"]["ATHENA_KITE_ENV_FILE"] == \
-        "/opt/mia/athena/app/ai/data/.env.local"
-    assert any(mount["target"] == "/opt/mia/athena/app/ai/data" for mount in athena["volumes"])
+    assert server["read_only"] is True
+    assert server["environment"]["SERVER_KITE_ENV_FILE"] == \
+        "/opt/mia/server/data/.env.local"
+    assert any(mount["target"] == "/opt/mia/server/data" for mount in server["volumes"])
 
 
-def test_candle_cache_uses_writable_persistent_volume_in_read_only_athena():
+def test_candle_cache_uses_writable_persistent_volume_in_read_only_server():
     config = load_compose()
-    athena = config["services"]["athena"]
+    server = config["services"]["server"]
     dockerfile = config["x-python-defaults"]["build"]["dockerfile_inline"]
 
-    assert athena["read_only"] is True
-    assert any(mount["target"] == "/opt/mia/athena/data" and
-               mount["source"].endswith("/athena-candles") for mount in athena["volumes"])
-    assert "/opt/mia/athena/data/zerodha" in dockerfile
-    assert "chown -R 10001:10001 /var/lib/mia /opt/mia/athena/app/ai/data /opt/mia/athena/data" in dockerfile
+    assert server["read_only"] is True
+    assert any(mount["target"] == "/opt/mia/server/data/zerodha" and
+               mount["source"].endswith("/server-candles/zerodha") for mount in server["volumes"])
+    assert "/opt/mia/server/data/zerodha" in dockerfile
+    assert "chown -R 10001:10001 /var/lib/mia /opt/mia/server/data" in dockerfile
 
 
 def test_insight_data_gets_only_a_read_only_kite_session_volume():
     config = load_compose()
-    athena = config["services"]["athena"]
-    insight = config["services"]["insight-data"]
-    session_mount = next(mount for mount in athena["volumes"]
+    server = config["services"]["server"]
+    insight = config["services"]["market-data"]
+    session_mount = next(mount for mount in server["volumes"]
                          if mount["target"] == "/var/lib/mia/insight-session")
     insight_mount = next(mount for mount in insight["volumes"]
                          if mount["target"] == "/var/lib/mia/insight-session")
     assert session_mount["source"].endswith("/insight-session")
     assert insight_mount["source"] == session_mount["source"]
     assert insight_mount["read_only"] is True
-    assert athena["environment"]["INSIGHT_KITE_SESSION_FILE"] == "/var/lib/mia/insight-session/session.env"
-    assert insight["environment"]["ATHENA_KITE_ENV_FILE"] == "/var/lib/mia/insight-session/session.env"
-    assert all(mount["target"] != "/opt/mia/athena/app/ai/data" for mount in insight["volumes"])
+    assert server["environment"]["INSIGHT_KITE_SESSION_FILE"] == "/var/lib/mia/insight-session/session.env"
+    assert insight["environment"]["SERVER_KITE_ENV_FILE"] == "/var/lib/mia/insight-session/session.env"
+    assert all(mount["target"] != "/opt/mia/server/data" for mount in insight["volumes"])
 
 
-def test_idea_scanner_can_read_the_shared_session_without_access_to_athena_state():
+def test_idea_scanner_can_read_the_shared_session_without_access_to_server_state():
     services = load_compose()["services"]
-    orch = services["orchestrator"]
+    orch = services["decisions"]
     mounts = {mount["target"]: mount for mount in orch["volumes"]}
-    assert orch["environment"]["ATHENA_KITE_ENV_FILE"] == "/var/lib/mia/insight-session/session.env"
+    assert orch["environment"]["SERVER_KITE_ENV_FILE"] == "/var/lib/mia/insight-session/session.env"
     assert mounts["/var/lib/mia/insight-session"]["read_only"] is True
     assert mounts["/var/lib/mia/insight-session"]["source"].endswith("/insight-session")
-    assert "/opt/mia/athena/app/ai/data" not in mounts
+    assert "/opt/mia/server/data" not in mounts
     assert "kite-egress" in orch["networks"]
 
 
 def test_personal_levels_use_the_configured_internal_orchestrator_address():
     services = load_compose()["services"]
-    assert services["tracker"]["environment"]["ORCHESTRATOR_API_BASE_URL"] == "http://orchestrator:8001"
+    assert services["trades"]["environment"]["ORCHESTRATOR_API_BASE_URL"] == "http://decisions:8001"
 
 
 def test_all_core_gateway_readers_have_the_addresses_their_source_consumes():
     services = load_compose()["services"]
-    for name in ("athena", "orchestrator", "signal-engine"):
-        assert services[name]["environment"]["INSIGHT_DATA_BASE_URL"] == "http://insight-data:8004"
-    assert services["athena"]["environment"]["ORCHESTRATOR_API_BASE_URL"] == "http://orchestrator:8001"
-    assert services["tracker"]["environment"]["APPROVAL_INBOX_URL"] == "http://orchestrator:8001/api/orchestrator/inbox/events"
+    for name in ("server", "decisions", "live-signals"):
+        assert services[name]["environment"]["INSIGHT_DATA_BASE_URL"] == "http://market-data:8004"
+    assert services["server"]["environment"]["ORCHESTRATOR_API_BASE_URL"] == "http://decisions:8001"
+    assert services["trades"]["environment"]["APPROVAL_INBOX_URL"] == "http://decisions:8001/api/orchestrator/inbox/events"
 
 
 def test_all_broker_readers_share_one_writable_limiter_directory():
     services = load_compose()["services"]
     sources = set()
-    for name in ("athena", "orchestrator", "insight-data", "signal-engine"):
+    for name in ("server", "decisions", "market-data", "live-signals"):
         service = services[name]
         target = service["environment"]["MIA_KITE_LIMITER_DIR"]
         mount = next(mount for mount in service["volumes"] if mount["target"] == target)
@@ -230,7 +271,7 @@ def test_all_broker_readers_share_one_writable_limiter_directory():
 
 def test_signal_engine_is_private_and_persists_its_spool_on_the_windows_host():
     config = load_compose()
-    service = config["services"]["signal-engine"]
+    service = config["services"]["live-signals"]
     mounts = {mount["target"]: mount for mount in service["volumes"]}
 
     assert service["command"] == ["python", "-m", "signal_engine"]
@@ -243,11 +284,11 @@ def test_signal_engine_is_private_and_persists_its_spool_on_the_windows_host():
 
 
 def test_signal_engine_image_installs_its_locked_streaming_stack():
-    service = load_compose()["services"]["signal-engine"]
+    service = load_compose()["services"]["live-signals"]
     build = service["build"]
     dockerfile = build["dockerfile_inline"]
 
-    assert service["image"] == "marketmind/signal-engine:${MARKETMIND_IMAGE_TAG:-prod}"  # T-759
+    assert service["image"] == "marketmind/live-signals:${MARKETMIND_IMAGE_TAG:-prod}"  # T-759, T-1201
     assert build["context"].endswith("/mia")
     assert "COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt" in dockerfile
     assert "COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt" in dockerfile
@@ -259,7 +300,7 @@ def test_kite_redirect_url_is_configured_per_host_and_never_committed():
     """T-760 (C-02): the callback registered with Kite differs per host (laptop tailnet name, cloud VM tailnet name).
     Compose takes it from the runner; no machine name is committed, and an unset value reaches Settings as
     NOT CONFIGURED instead of another machine's address."""
-    client = load_compose()["services"]["client"]
+    client = load_compose()["services"]["web"]
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
     linux_runner = (ROOT / "deploy" / "docker" / "run-docker.sh").read_text(encoding="utf-8")
 
@@ -274,16 +315,16 @@ def test_kite_redirect_url_is_configured_per_host_and_never_committed():
 
 
 def test_windows_client_image_includes_shared_orchestrator_module_and_build_urls():
-    build = load_compose()["services"]["client"]["build"]
+    build = load_compose()["services"]["web"]["build"]
     dockerfile = build["dockerfile_inline"]
 
     assert build["context"].endswith("/mia")
-    assert "COPY athena/app/client/package.json athena/app/client/package-lock.json ./" in dockerfile
-    assert "COPY athena/app/client/ ./" in dockerfile
+    assert "COPY web/package.json web/package-lock.json ./" in dockerfile
+    assert "COPY web/ ./" in dockerfile
     assert "COPY config/ /opt/mia/config/" in dockerfile
     assert "COPY --from=build --chown=node:node /opt/mia/config /opt/mia/config" in dockerfile
     assert "COPY orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js" in dockerfile
-    assert "ATHENA_INTERNAL_URL=$${ATHENA_INTERNAL_URL}" in dockerfile
+    assert "SERVER_INTERNAL_URL=$${SERVER_INTERNAL_URL}" in dockerfile
     assert "ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL}" in dockerfile
     assert "TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL}" in dockerfile
 
@@ -306,7 +347,7 @@ def test_local_data_directory_is_git_ignored_and_documented_for_windows_storage(
 def test_windows_runner_packages_only_board_and_ux_review_documents():
     # T-1025: the runtime-doc rules live in the one context list both runners read
     runner = (DOCKER_RUNNER.parent / "context-paths.txt").read_text(encoding="utf-8")
-    dockerfile = load_compose()["services"]["client"]["build"]["dockerfile_inline"]
+    dockerfile = load_compose()["services"]["web"]["build"]["dockerfile_inline"]
 
     assert "^docs/BOARD\\.md$" in runner
     assert "^docs/designs/ux-register\\.json$" in runner
@@ -320,7 +361,7 @@ def test_windows_runner_packages_only_board_and_ux_review_documents():
 def test_client_cache_mount_is_the_running_apps_next_cache():
     """T-760 (C-02): the writable cache mount must be the app's own .next/cache (the container root is read-only);
     it used to target /app/.next/cache, a path the app never uses."""
-    client = load_compose()["services"]["client"]
+    client = load_compose()["services"]["web"]
     runtime = client["build"]["dockerfile_inline"].split("AS runtime", 1)[1]
     workdir = re.search(r"^\s*WORKDIR\s+(\S+)", runtime, re.M).group(1)
     targets = [mount["target"] for mount in client["volumes"]]
@@ -329,7 +370,7 @@ def test_client_cache_mount_is_the_running_apps_next_cache():
 
 def test_scheduler_runs_the_timer_jobs_privately_with_capped_resources():
     """T-762 (C-04): Docker mode had no timers, so batches, the F&O ban list and the recorder never ran."""
-    scheduler = load_compose()["services"]["scheduler"]
+    scheduler = load_compose()["services"]["jobs"]
     assert scheduler["command"] == ["python", "-m", "batch_scheduler.loop"]
     assert "ports" not in scheduler
     assert set(scheduler["networks"]) == {"backend", "kite-egress"}
@@ -341,15 +382,15 @@ def test_scheduler_runs_the_timer_jobs_privately_with_capped_resources():
     assert mounts["/var/lib/mia/insight-session"]["read_only"] is True
     env = scheduler["environment"]
     assert env["BATCH_SCHEDULER_STATE"].startswith("/var/lib/mia/orchestrator/")
-    assert env["MARKET_EVENTS_BAN_PUSH_URL"] == "http://orchestrator:8001/api/orchestrator/ban-list"
-    assert env["SCHEDULER_ORCHESTRATOR_URL"] == "http://orchestrator:8001"
+    assert env["MARKET_EVENTS_BAN_PUSH_URL"] == "http://decisions:8001/api/orchestrator/ban-list"
+    assert env["SCHEDULER_ORCHESTRATOR_URL"] == "http://decisions:8001"
     assert "127.0.0.1" not in str(env) and "localhost" not in str(env)
 
 
 def test_orchestrator_default_data_path_is_its_persistent_state():
     """T-762: market events and other orchestrator/data defaults were read-only in the image."""
     services = load_compose()["services"]
-    for name in ("orchestrator", "scheduler"):
+    for name in ("decisions", "jobs"):
         mounts = {mount["target"]: mount for mount in services[name]["volumes"]}
         assert mounts["/opt/mia/orchestrator/data"]["source"].endswith("/orchestrator-state")
         assert not mounts["/opt/mia/orchestrator/data"].get("read_only")
@@ -361,7 +402,7 @@ def test_python_services_send_telemetry_to_the_orchestrator_collector():
     for name, service in services.items():
         if name in NOT_MIA_PYTHON:
             continue
-        assert service["environment"]["MARKET_TELEMETRY_URL"] == "http://orchestrator:8001/api/operations/events", name
+        assert service["environment"]["MARKET_TELEMETRY_URL"] == "http://decisions:8001/api/operations/events", name
 
 
 def test_python_services_receive_the_build_commit_for_provenance():
@@ -373,23 +414,23 @@ def test_python_services_receive_the_build_commit_for_provenance():
 
 def test_t795_aiad_is_private_reaches_only_host_ollama_and_its_token_is_a_read_only_file():
     """T-795 (owner 15 Oct): AIAD runs on the private compose network, never published; only its service routes accept
-    the name 'aiad'; Ollama is the host's (GPU); the client token is a machine-only file, never in the compose file."""
+    the name 'ai'; Ollama is the host's (GPU); the client token is a machine-only file, never in the compose file."""
     config = load_compose()
     services, networks = config["services"], config["networks"]
-    aiad = services["aiad"]
+    aiad = services["ai"]
     assert "ports" not in aiad and "expose" not in aiad
     assert set(aiad["networks"]) == {"backend", "ollama-egress"} and networks["backend"]["internal"] is True
     env = aiad["environment"]
-    assert env["AIAD_SERVICE_HOST"] == "aiad" and env["AIAD_BIND_HOST"] == "0.0.0.0"
+    assert env["AIAD_SERVICE_HOST"] == "ai" and env["AIAD_BIND_HOST"] == "0.0.0.0"
     assert env["AIAD_OLLAMA_URL"] == "http://host.docker.internal:11434" and env["AIAD_OLLAMA_DOCKER_HOST"] == "1"
     assert env["AIAD_ANALYSIS_PROVIDERS"] == "local"                       # no cloud CLI provider in the container
     assert aiad["read_only"] is True and aiad["cap_drop"] == ["ALL"] and aiad["user"] == "10001:10001"
     assert {m["target"]: m["source"] for m in aiad["volumes"]}["/var/lib/aiad"].endswith("/aiad-state")
     gpu = aiad["deploy"]["resources"]["reservations"]["devices"]
     assert gpu == [{"driver": "nvidia", "count": "all", "capabilities": ["gpu"]}]   # VRAM read for GPU-only admission
-    for name in ("orchestrator", "athena"):
+    for name in ("decisions", "server"):
         svc = services[name]
-        assert svc["environment"]["AIAD_URL"] == "http://aiad:8766"
+        assert svc["environment"]["AIAD_URL"] == "http://ai:8766"
         assert svc["environment"]["AIAD_CLIENT_TOKEN_FILE"] == "/run/aiad/client-token"
         mount = {m["target"]: m for m in svc["volumes"]}["/run/aiad"]
         assert mount["source"].endswith("/aiad-client") and mount["read_only"] is True
@@ -419,7 +460,7 @@ def test_t814_nightly_snapshot_reuses_the_running_image_and_never_deletes():
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
     action = runner.split("if ($Action -eq 'snapshot')", 1)[1].split("if ($Action -eq 'aiad-token')", 1)[0]
     assert "[switch]$NoBuild" in runner and "if (-not $NoBuild) {" in action
-    assert action.index("if (-not $NoBuild) {") < action.index("build orchestrator")         # the build is skippable
+    assert action.index("if (-not $NoBuild) {") < action.index("build decisions")         # the build is skippable
     docker_dir = DOCKER_RUNNER.parent
     nightly = (docker_dir / "Nightly-Snapshot.ps1").read_text(encoding="utf-8")
     assert "-Action snapshot -NoBuild" in nightly and "nightly.jsonl" in nightly

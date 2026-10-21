@@ -19,6 +19,7 @@ from uuid import uuid4
 
 import httpx
 
+from orchestrator import bar_source
 from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes, fetch_zerodha_candles
 from orchestrator.ideas import backtest_gate, ban_gate, cash_short, liquidity
 from orchestrator.ideas.barcache import BarCache
@@ -311,6 +312,7 @@ class IdeasService:
         self.quote_limiter = RateLimiter(1.0)    # Kite quote endpoint: separate budget from history
         self.tuning = PassTuning.from_env()
         self.cache = BarCache()
+        self.engine_bars = bar_source.default_engine()   # T-1176: engine 1m bars first, insight_data history second
         self.cache_day: date | None = None
         self.save_lock = asyncio.Lock()          # policy + save of one pass at a time (fetches overlap freely)
         self.lock = asyncio.Lock()
@@ -390,11 +392,16 @@ class IdeasService:
 
     async def _history(self, token: int, interval: str, start: datetime, end: datetime,
                        urgent: bool = True, deadline: float | None = None) -> list[Bar]:
-        key, access = self.manager.zerodha_credentials()
-        await self.limiter.wait(urgent, deadline)
-        candles = await fetch_zerodha_candles(client=self.manager.client, api_base=self.settings.zerodha_api_base_url,
-                                              api_key=key, access_token=access, instrument_token=token,
-                                              interval=interval, from_dt=start, to_dt=end, strict=True)
+        """T-1176: the one bar path (orchestrator.bar_source): the signal engine's completed 1m bars (resampled) when
+        the engine holds the token and covers the window, else the insight_data history endpoint. Only the history
+        read takes a limiter slot; its typed failures (PermissionError, KiteHistoryError) are unchanged."""
+        async def history(token_: int, interval_: str, start_: datetime, end_: datetime):
+            await self.limiter.wait(urgent, deadline)
+            return await fetch_zerodha_candles(client=self.manager.client, instrument_token=token_, interval=interval_,
+                                               from_dt=start_, to_dt=end_, strict=True)
+
+        candles = await bar_source.read_candles(token, interval, start, end, history=history,
+                                                engine=self.engine_bars, client=self.manager.client)
         return to_bars(candles)
 
     async def _bars(self, token: int, interval: str, start: datetime, now: datetime, urgent: bool = True,
@@ -759,12 +766,6 @@ class IdeasService:
                                    "backtest_gate": (entry.get("detail") or {}).get("backtest_gate")}})
         self.store.record_outcomes(rows)
 
-    async def intraday_pass(self, now: datetime | None = None) -> int:
-        """Both families in one call (tests, manual runs): the slow (equity 15m, intraday option 5m) pass, then the
-        fast (staged option) pass. The worker runs them as two independent loops. Returns new inbox items."""
-        now = now or self.clock()
-        created = await self.slow_pass(now)
-        return created + await self.fast_pass(now)
 
     async def slow_pass(self, now: datetime | None = None) -> int:
         """Equity ideas (15m bars of watchlist / active symbols) and intraday option ideas (5m bars of F&O symbols
@@ -926,7 +927,8 @@ class IdeasService:
         self.state["last_intraday_pass"] = now.isoformat()
         self.state.setdefault("timeliness", {}).update(
             last_fast_pass_seconds=round(time.monotonic() - began, 1), requests_granted=self.limiter.granted,
-            cache=self.cache.stats())
+            cache=self.cache.stats(),
+            bar_source=dict(self.engine_bars.counters) if self.engine_bars is not None else None)   # T-1176
         return created
 
     def _equity_setup_levels(self, symbol: str, today: date) -> list[tuple] | None:
@@ -1379,7 +1381,6 @@ class IdeasService:
             # a pass that overran a close starts again at once instead of skipping that close for a whole interval.
             due = next_bar_close(started, minutes) + timedelta(seconds=self.tuning.bar_settle_s)
             await asyncio.sleep(max(0.0, (due - self.clock()).total_seconds()))
-
 
 
 def equity_triggered(levels: dict[str, list[tuple]], prices: dict[str, float],

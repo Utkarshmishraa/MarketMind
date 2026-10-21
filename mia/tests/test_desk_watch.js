@@ -147,7 +147,7 @@ test('wiring: desk-watch is served, allow-listed, proxied and mounted by desk-v2
   const root = path.join(__dirname, '..');
   assert.match(fs.readFileSync(path.join(root, 'orchestrator/api.py'), 'utf8'), /'desk-ai', 'desk-watch'(, '[a-z-]+')*\}/);   // T-886: later desk scripts (desk-view) may follow
   assert.match(fs.readFileSync(path.join(root, 'orchestrator/api.py'), 'utf8'), /desk-watch\.css/);
-  assert.match(fs.readFileSync(path.join(root, 'athena/app/client/lib/orchestrator-routes.cjs'), 'utf8'), /'desk-watch\.js', 'desk-watch\.css'/);
+  assert.match(fs.readFileSync(path.join(root, 'web/lib/orchestrator-routes.cjs'), 'utf8'), /'desk-watch\.js', 'desk-watch\.css'/);
   assert.match(fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8'), /<script src="\/desk-watch\.js"><\/script>/);
   const v2 = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
   assert.match(v2, /watchSlot\.id = 'dv-watchslot'/);

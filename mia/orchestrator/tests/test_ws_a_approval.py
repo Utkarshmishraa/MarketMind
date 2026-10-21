@@ -97,11 +97,11 @@ def test_status_predicate_and_override_cases_are_unchanged(tmp_path):
 def test_reject_and_test_inbox_behave_as_before(tmp_path):
     inbox = _inbox(tmp_path)
     rejected = inbox.decide("e1", False, "no")
-    assert rejected["status"] == "REJECTED" and rejected["forward_status"] == "NOT_FORWARDED"
+    assert rejected["status"] == "REJECTED" and "forward_status" not in rejected
     other = Inbox(tmp_path / "t.sqlite3", test=True)
     other.initialize()
     other.accept(event_id="e2", source="TRACKER", category="TRADE", title="t", message="m", payload={})
-    assert other.decide("e2", True)["forward_status"] == "TEST_NEVER_FORWARDED"
+    assert other.decide("e2", True)["status"] == "APPROVED"
 
 
 def test_migration_is_idempotent_and_adds_the_column_to_a_legacy_table(tmp_path):

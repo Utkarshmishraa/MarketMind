@@ -1,7 +1,8 @@
 name: marketmind-prod   # owner 20 Oct: stacks are prod and dev
 
+# T-1201 (owner 21 Oct: names say the work): every service and its image carry the role name (marketmind/<role>:<tag>);
+# the four API services share this build, so their images are the same layers under four names.
 x-python-defaults: &python-defaults
-  image: marketmind/python-api:${MARKETMIND_IMAGE_TAG:-prod}
   build:
     context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
     dockerfile_inline: |
@@ -13,12 +14,12 @@ x-python-defaults: &python-defaults
           && groupadd --gid 10001 mia \
           && useradd --system --uid 10001 --gid 10001 --create-home mia \
           && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
-             /opt/mia/athena/app/ai/data /opt/mia/athena/data/zerodha \
-          && chown -R 10001:10001 /var/lib/mia /opt/mia/athena/app/ai/data /opt/mia/athena/data
+             /opt/mia/server/data/zerodha \
+          && chown -R 10001:10001 /var/lib/mia /opt/mia/server/data
       COPY . /opt/mia
-      RUN chown -R 10001:10001 /opt/mia/athena/app/ai/data
+      RUN chown -R 10001:10001 /opt/mia/server/data
       USER 10001:10001
-      ENV PYTHONPATH=/opt/mia:/opt/mia/athena:/opt/mia/athena/app/ai
+      ENV PYTHONPATH=/opt/mia:/opt/mia/server
       CMD ["python", "-c", "import time; time.sleep(3600)"]
   user: "10001:10001"
   read_only: true
@@ -29,7 +30,7 @@ x-python-defaults: &python-defaults
   restart: unless-stopped
   networks: [backend]
   environment: &python-environment
-    PYTHONPATH: /opt/mia:/opt/mia/athena:/opt/mia/athena/app/ai
+    PYTHONPATH: /opt/mia:/opt/mia/server
     PYTHONDONTWRITEBYTECODE: "1"
     PYTHONUNBUFFERED: "1"
     MARKETMIND_DOCKER_NETWORK: "1"
@@ -37,7 +38,7 @@ x-python-defaults: &python-defaults
     MIA_KITE_LIMITER_DIR: /var/lib/mia/kite-limiter
     MARKETMIND_API_TOKEN_REQUIRED: "1"
     # T-770: the Operations collector, not each container's own loopback.
-    MARKET_TELEMETRY_URL: http://orchestrator:8001/api/operations/events
+    MARKET_TELEMETRY_URL: http://decisions:8001/api/operations/events
     # Provenance: the commit the image was built from (images carry no git), stamped on every decision.
     MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:-}
   logging: &bounded-logging
@@ -47,48 +48,48 @@ x-python-defaults: &python-defaults
       max-file: "3"
 
 services:
-  client:
+  web:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-web   # T-972: says what it does
-    image: marketmind/client:${MARKETMIND_IMAGE_TAG:-prod}
+    image: marketmind/web:${MARKETMIND_IMAGE_TAG:-prod}
     build:
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
       dockerfile_inline: |
         FROM node:20-bookworm-slim AS build
-        WORKDIR /opt/mia/athena/app/client
-        COPY athena/app/client/package.json athena/app/client/package-lock.json ./
+        WORKDIR /opt/mia/web
+        COPY web/package.json web/package-lock.json ./
         RUN npm ci
-        COPY athena/app/client/ ./
+        COPY web/ ./
         COPY config/ /opt/mia/config/
         COPY docs/ /opt/mia/docs/
         COPY orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
         # T-960: alerts-fx.js requires desk-format.js (one IST formatter); every module it requires is copied (tests/ops guard)
         COPY orchestrator/dashboard/desk-format.js /opt/mia/orchestrator/dashboard/desk-format.js
         ARG MARKETMIND_BUILD_SHA
-        ARG ATHENA_INTERNAL_URL=http://athena:8000
-        ARG ORCHESTRATOR_INTERNAL_URL=http://orchestrator:8001
-        ARG TRACKER_INTERNAL_URL=http://tracker:8002
+        ARG SERVER_INTERNAL_URL=http://server:8000
+        ARG ORCHESTRATOR_INTERNAL_URL=http://decisions:8001
+        ARG TRACKER_INTERNAL_URL=http://trades:8002
         ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 MARKETMIND_BUILD_SHA=$${MARKETMIND_BUILD_SHA} \
-            NEXT_PUBLIC_MARKETMIND_VERSION=$${MARKETMIND_BUILD_SHA} ATHENA_INTERNAL_URL=$${ATHENA_INTERNAL_URL} \
-            AI_BASE_URL=$${ATHENA_INTERNAL_URL} ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL} \
+            NEXT_PUBLIC_MARKETMIND_VERSION=$${MARKETMIND_BUILD_SHA} SERVER_INTERNAL_URL=$${SERVER_INTERNAL_URL} \
+            AI_BASE_URL=$${SERVER_INTERNAL_URL} ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL} \
             ORCHESTRATOR_URL=$${ORCHESTRATOR_INTERNAL_URL} TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL} \
             TRACKER_URL=$${TRACKER_INTERNAL_URL}
         RUN npm run build
         FROM node:20-bookworm-slim AS runtime
-        WORKDIR /opt/mia/athena/app/client
+        WORKDIR /opt/mia/web
         ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
-        COPY --from=build --chown=node:node /opt/mia/athena/app/client /opt/mia/athena/app/client
+        COPY --from=build --chown=node:node /opt/mia/web /opt/mia/web
         COPY --from=build --chown=node:node /opt/mia/config /opt/mia/config
         COPY --from=build --chown=node:node /opt/mia/docs /opt/mia/docs
         COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
         COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-format.js /opt/mia/orchestrator/dashboard/desk-format.js
-        RUN mkdir -p /opt/mia/athena/app/client/.next/cache && chown -R node:node /opt/mia/athena/app/client/.next
+        RUN mkdir -p /opt/mia/web/.next/cache && chown -R node:node /opt/mia/web/.next
         USER node
         CMD ["npm", "start", "--", "--hostname", "0.0.0.0", "--port", "3000"]
       args:
         MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:?Run Run-Docker.ps1 first}
-        ATHENA_INTERNAL_URL: http://athena:8000
-        ORCHESTRATOR_INTERNAL_URL: http://orchestrator:8001
-        TRACKER_INTERNAL_URL: http://tracker:8002
+        SERVER_INTERNAL_URL: http://server:8000
+        ORCHESTRATOR_INTERNAL_URL: http://decisions:8001
+        TRACKER_INTERNAL_URL: http://trades:8002
     ports:
       - "127.0.0.1:${MARKETMIND_WEB_PORT:-3300}:3000"   # T-1137: 3400 for the dev stack
     read_only: true
@@ -97,7 +98,7 @@ services:
     volumes:
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/client-cache
-        target: /opt/mia/athena/app/client/.next/cache
+        target: /opt/mia/web/.next/cache
         bind:
           create_host_path: true
     cap_drop: [ALL]
@@ -107,22 +108,22 @@ services:
     environment:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
-      ATHENA_INTERNAL_URL: http://athena:8000
-      AI_BASE_URL: http://athena:8000
-      ORCHESTRATOR_INTERNAL_URL: http://orchestrator:8001
-      ORCHESTRATOR_URL: http://orchestrator:8001
-      TRACKER_INTERNAL_URL: http://tracker:8002
-      TRACKER_URL: http://tracker:8002
-      INSIGHT_DATA_INTERNAL_URL: http://insight-data:8004
-      COLLECTOR_INTERNAL_URL: http://signal-engine:8005   # T-1141: the top bar's WS status (the engine holds the Kite stream)
+      SERVER_INTERNAL_URL: http://server:8000
+      AI_BASE_URL: http://server:8000
+      ORCHESTRATOR_INTERNAL_URL: http://decisions:8001
+      ORCHESTRATOR_URL: http://decisions:8001
+      TRACKER_INTERNAL_URL: http://trades:8002
+      TRACKER_URL: http://trades:8002
+      INSIGHT_DATA_INTERNAL_URL: http://market-data:8004
+      COLLECTOR_INTERNAL_URL: http://live-signals:8005   # T-1141: the top bar's WS status (the engine holds the Kite stream)
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
       # Per host (T-760): set by run-docker.sh kite-redirect or Run-Docker.ps1 -KiteRedirectUrl; unset = NOT CONFIGURED.
       MIA_KITE_REDIRECT_URL: ${MARKETMIND_KITE_REDIRECT_URL:-}
     depends_on:
-      athena: {condition: service_healthy}
-      orchestrator: {condition: service_healthy}
-      tracker: {condition: service_healthy}
-      insight-data: {condition: service_healthy}
+      server: {condition: service_healthy}
+      decisions: {condition: service_healthy}
+      trades: {condition: service_healthy}
+      market-data: {condition: service_healthy}
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
@@ -131,36 +132,37 @@ services:
       start_period: 45s
     logging: *bounded-logging
 
-  athena:
+  server:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-server   # T-972: says what it does
     <<: *python-defaults
+    image: marketmind/server:${MARKETMIND_IMAGE_TAG:-prod}
     command: [uvicorn, src.app_factory:create_app, --factory, --host, 0.0.0.0, --port, "8000"]
     environment:
       <<: *python-environment
-      ATHENA_DATA_DIR: /opt/mia/athena/app/ai/data
-      ATHENA_KITE_ENV_FILE: /opt/mia/athena/app/ai/data/.env.local
+      SERVER_DATA_DIR: /opt/mia/server/data
+      SERVER_KITE_ENV_FILE: /opt/mia/server/data/.env.local
       INSIGHT_KITE_SESSION_FILE: /var/lib/mia/insight-session/session.env
-      ATHENA_LOG_DIR: /opt/mia/athena/app/ai/data/logs
-      DATA_DIR: /opt/mia/athena/app/ai/data
-      INSIGHT_DATA_BASE_URL: http://insight-data:8004
-      DB_PATH: /opt/mia/athena/app/ai/data/news.db
-      CHROMA_DIR: /opt/mia/athena/app/ai/data/chroma
-      AIAD_URL: http://aiad:8766
+      SERVER_LOG_DIR: /opt/mia/server/data/logs
+      DATA_DIR: /opt/mia/server/data
+      INSIGHT_DATA_BASE_URL: http://market-data:8004
+      DB_PATH: /opt/mia/server/data/news.db
+      CHROMA_DIR: /opt/mia/server/data/chroma
+      AIAD_URL: http://ai:8766
       AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
-      MODELS_DIR: /opt/mia/athena/app/ai/data/models
-      TICKERS_DIR: /opt/mia/athena/app/ai/data/tickers
+      MODELS_DIR: /opt/mia/server/data/models
+      TICKERS_DIR: /opt/mia/server/data/tickers
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
-      AI_BASE_URL: http://orchestrator:8001
-      ORCHESTRATOR_URL: http://orchestrator:8001
-      ORCHESTRATOR_API_BASE_URL: http://orchestrator:8001
-      INSIGHT_DATA_INTERNAL_URL: http://insight-data:8004
-      SIGNAL_ENGINE_URL: http://signal-engine:8005
-      # T-914: after a Kite login Athena asks the Tracker for an immediate positions read.
-      TRADE_TRACKER_URL: http://tracker:8002
-      # T-490: Athena refuses the Kite login / token exchange unless this is 'live' (resolved on the host, T-917).
+      AI_BASE_URL: http://decisions:8001
+      ORCHESTRATOR_URL: http://decisions:8001
+      ORCHESTRATOR_API_BASE_URL: http://decisions:8001
+      INSIGHT_DATA_INTERNAL_URL: http://market-data:8004
+      SIGNAL_ENGINE_URL: http://live-signals:8005
+      # T-914: after a Kite login the server asks the Tracker for an immediate positions read.
+      TRADE_TRACKER_URL: http://trades:8002
+      # T-490: the server refuses the Kite login / token exchange unless this is 'live' (resolved on the host, T-917).
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
     volumes:
-      # T-795: the AIAD client token (read-only), for Athena's AI features.
+      # T-795: the AIAD client token (read-only), for the server's AI features.
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client
         target: /run/aiad
@@ -173,14 +175,26 @@ services:
         bind:
           create_host_path: true
       - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/athena-state
-        target: /opt/mia/athena/app/ai/data
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/server-state
+        target: /opt/mia/server/data
         bind:
           create_host_path: true
-      # Candle services resolve their legacy data/zerodha cache to /opt/mia/athena/data.
+      # T-1200: the server's one data root is /opt/mia/server/data (server-state). The candle folder (server-candles,
+      # migrated from the old name) keeps its own host folder and sub-structure: its zerodha, config and tickers
+      # folders are mounted at the same names inside the data root.
       - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/athena-candles
-        target: /opt/mia/athena/data
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/server-candles/zerodha
+        target: /opt/mia/server/data/zerodha
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/server-candles/config
+        target: /opt/mia/server/data/config
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/server-candles/tickers
+        target: /opt/mia/server/data/tickers
         bind:
           create_host_path: true
       - type: bind
@@ -202,23 +216,24 @@ services:
       start_period: 60s
     logging: *bounded-logging
 
-  orchestrator:
+  decisions:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-decisions   # T-972: says what it does
     <<: *python-defaults
+    image: marketmind/decisions:${MARKETMIND_IMAGE_TAG:-prod}
     command: [uvicorn, orchestrator.main:app, --host, 0.0.0.0, --port, "8001", --timeout-graceful-shutdown, "3"]
     environment:
       <<: *python-environment
       ORCHESTRATOR_DB_PATH: /var/lib/mia/orchestrator/orchestrator.sqlite3
-      AI_BASE_URL: http://athena:8000
-      ATHENA_INTERNAL_URL: http://athena:8000
-      TRADE_TRACKER_URL: http://tracker:8002
-      INSIGHT_DATA_BASE_URL: http://insight-data:8004
-      TRACKER_URL: http://tracker:8002
+      AI_BASE_URL: http://server:8000
+      SERVER_INTERNAL_URL: http://server:8000
+      TRADE_TRACKER_URL: http://trades:8002
+      INSIGHT_DATA_BASE_URL: http://market-data:8004
+      TRACKER_URL: http://trades:8002
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
       ORCH_QUOTE_TAPE_DIR: /opt/mia/replay_lab/data/live_sessions   # T-827: quotes the liquidity gate used, for the REPLAY
-      SIGNAL_ENGINE_URL: http://signal-engine:8005
-      ATHENA_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
-      AIAD_URL: http://aiad:8766
+      SIGNAL_ENGINE_URL: http://live-signals:8005
+      SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
+      AIAD_URL: http://ai:8766
       AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
     networks: [backend, kite-egress]
     volumes:
@@ -239,7 +254,7 @@ services:
         bind:
           create_host_path: true
       # T-762: the same folder at the code's default orchestrator/data path (market events, index constituents),
-      # which was read-only in the image, so the scheduler's writes and the Orchestrator's reads meet.
+      # which was read-only in the image, so the jobs service's writes and the decisions service's reads meet.
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state
         target: /opt/mia/orchestrator/data
@@ -258,8 +273,13 @@ services:
         bind:
           create_host_path: true
     depends_on:
-      athena: {condition: service_healthy}
-      insight-data: {condition: service_healthy}
+      server: {condition: service_healthy}
+      market-data: {condition: service_healthy}
+    # T-1172 limit, sized ~2x the peak in local-data/docker/orchestrator-state/orchestrator-observability.sqlite3
+    # (operational_reports, 9 218 one-minute /api/runtime samples 14-21 Oct 2026: RSS of the service process, CPU % of one core).
+    # Peak RSS 1 321 MiB (19 Oct 10:04 UTC; median 432 MiB) -> 2 700m. Peak CPU 80% of one core (16 Oct 04:33 UTC) -> 2.
+    mem_limit: 2700m
+    cpus: 2
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8001/health/live', timeout=3)"]
       interval: 15s
@@ -268,18 +288,19 @@ services:
       start_period: 60s
     logging: *bounded-logging
 
-  tracker:
+  trades:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-trades   # T-972: says what it does
     <<: *python-defaults
+    image: marketmind/trades:${MARKETMIND_IMAGE_TAG:-prod}
     command: [uvicorn, trade_tracker.api:create_app, --factory, --host, 0.0.0.0, --port, "8002"]
     environment:
       <<: *python-environment
-      ATHENA_API_BASE_URL: http://athena:8000
-      APPROVAL_INBOX_URL: http://orchestrator:8001/api/orchestrator/inbox/events
+      SERVER_API_BASE_URL: http://server:8000
+      APPROVAL_INBOX_URL: http://decisions:8001/api/orchestrator/inbox/events
       TRACKER_DB_PATH: /var/lib/mia/tracker/tracker.sqlite3
-      ORCHESTRATOR_URL: http://orchestrator:8001
-      ORCHESTRATOR_API_BASE_URL: http://orchestrator:8001
-      SIGNAL_ENGINE_URL: http://signal-engine:8005
+      ORCHESTRATOR_URL: http://decisions:8001
+      ORCHESTRATOR_API_BASE_URL: http://decisions:8001
+      SIGNAL_ENGINE_URL: http://live-signals:8005
     volumes:
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/tracker-state
@@ -287,7 +308,13 @@ services:
         bind:
           create_host_path: true
     depends_on:
-      orchestrator: {condition: service_healthy}
+      decisions: {condition: service_healthy}
+    # T-1172 limit, sized ~2x the peak in local-data/docker/orchestrator-state/orchestrator-observability.sqlite3
+    # (operational_reports, 9 218 one-minute /api/runtime samples 14-21 Oct 2026: RSS of the service process, CPU % of one core).
+    # Peak RSS 88 MiB (21 Oct; median 69 MiB) -> 192m. Peak CPU 26% of one core (19 Oct) -> 1: never below one full core, the
+    # start-up imports run on one core at 100% and fall between the one-minute samples.
+    mem_limit: 192m
+    cpus: 1
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8002/health/live', timeout=3)"]
       interval: 15s
@@ -296,14 +323,15 @@ services:
       start_period: 60s
     logging: *bounded-logging
 
-  insight-data:
+  market-data:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-market-data   # T-972: says what it does
     <<: *python-defaults
+    image: marketmind/market-data:${MARKETMIND_IMAGE_TAG:-prod}
     command: [uvicorn, insight_data.api:create_app, --factory, --host, 0.0.0.0, --port, "8004"]
     environment:
       <<: *python-environment
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
-      ATHENA_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
+      SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
       INSIGHT_QUOTE_TAPE_DIR: /opt/mia/replay_lab/data/live_sessions   # T-827: live option quotes for the off-hours replay
     volumes:
@@ -329,6 +357,11 @@ services:
         bind:
           create_host_path: true
     networks: [backend, kite-egress]
+    # T-1172 limit, sized ~2x the peak in local-data/docker/orchestrator-state/orchestrator-observability.sqlite3
+    # (operational_reports, 9 218 one-minute /api/runtime samples 14-21 Oct 2026: RSS of the service process, CPU % of one core).
+    # Peak RSS 315 MiB (19 Oct 08:53 UTC; median 210 MiB) -> 640m. Peak CPU 21% of one core (20 Oct) -> 1 (one-core floor, as tracker).
+    mem_limit: 640m
+    cpus: 1
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8004/health', timeout=3)"]
       interval: 15s
@@ -337,11 +370,11 @@ services:
       start_period: 60s
     logging: *bounded-logging
 
-  signal-engine:
+  live-signals:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-live-signals   # T-972: says what it does
     <<: *python-defaults
-    image: marketmind/signal-engine:${MARKETMIND_IMAGE_TAG:-prod}
-    build: &signal-engine-build
+    image: marketmind/live-signals:${MARKETMIND_IMAGE_TAG:-prod}
+    build: &live-signals-build
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
       dockerfile_inline: |
         FROM python:3.10-slim
@@ -355,21 +388,21 @@ services:
             && groupadd --gid 10001 mia \
             && useradd --system --uid 10001 --gid 10001 --create-home mia \
             && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
-               /opt/mia/athena/app/ai/data /opt/mia/athena/data/zerodha \
-            && chown -R 10001:10001 /var/lib/mia /opt/mia/athena/app/ai/data /opt/mia/athena/data
+               /opt/mia/server/data/zerodha \
+            && chown -R 10001:10001 /var/lib/mia /opt/mia/server/data
         COPY . /opt/mia
-        RUN chown -R 10001:10001 /opt/mia/athena/app/ai/data
+        RUN chown -R 10001:10001 /opt/mia/server/data
         USER 10001:10001
-        ENV PYTHONPATH=/opt/mia:/opt/mia/athena:/opt/mia/athena/app/ai
+        ENV PYTHONPATH=/opt/mia:/opt/mia/server
         CMD ["python", "-c", "import time; time.sleep(3600)"]
     command: [python, -m, signal_engine]
     environment:
       <<: *python-environment
-      ATHENA_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
+      SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
-      INSIGHT_DATA_BASE_URL: http://insight-data:8004
-      SIGNAL_ENGINE_URL: http://signal-engine:8005
+      INSIGHT_DATA_BASE_URL: http://market-data:8004
+      SIGNAL_ENGINE_URL: http://live-signals:8005
     volumes:
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
@@ -395,8 +428,8 @@ services:
           create_host_path: true
     networks: [backend, kite-egress]
     depends_on:
-      athena: {condition: service_healthy}
-      insight-data: {condition: service_healthy}
+      server: {condition: service_healthy}
+      market-data: {condition: service_healthy}
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8005/health', timeout=3)"]
       interval: 15s
@@ -406,31 +439,31 @@ services:
     logging: *bounded-logging
 
   # T-762 (C-04): the after-close batches, F&O ban list and live-session recorder (the WSL systemd timers) for
-  # Docker on any host. batch_scheduler.loop runs each job as a child process on the timers' schedule.
-  scheduler:
+  # Docker on any host. batch_scheduler.loop runs each job as a child process on the mia/config/batches.yaml schedule.
+  jobs:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-jobs   # T-972: says what it does
     <<: *python-defaults
-    # The signal-engine image (runtime + pyarrow/duckdb): nightly jobs read the engine's Parquet bars (T-780).
-    image: marketmind/signal-engine:${MARKETMIND_IMAGE_TAG:-prod}
-    build: *signal-engine-build
+    # The live-signals build (runtime + pyarrow/duckdb): nightly jobs read the engine's Parquet bars (T-780).
+    image: marketmind/jobs:${MARKETMIND_IMAGE_TAG:-prod}
+    build: *live-signals-build
     command: [python, -m, batch_scheduler.loop]
     environment:
       <<: *python-environment
       ORCHESTRATOR_DB_PATH: /var/lib/mia/orchestrator/orchestrator.sqlite3
       BATCH_SCHEDULER_STATE: /var/lib/mia/orchestrator/batch_scheduler/state.json
-      SCHEDULER_ORCHESTRATOR_URL: http://orchestrator:8001
+      SCHEDULER_ORCHESTRATOR_URL: http://decisions:8001
       SCHEDULER_HEARTBEAT: /tmp/scheduler-heartbeat
-      MARKET_EVENTS_BAN_PUSH_URL: http://orchestrator:8001/api/orchestrator/ban-list
-      AI_BASE_URL: http://athena:8000
-      ATHENA_INTERNAL_URL: http://athena:8000
-      ORCHESTRATOR_URL: http://orchestrator:8001
-      INSIGHT_DATA_BASE_URL: http://insight-data:8004
+      MARKET_EVENTS_BAN_PUSH_URL: http://decisions:8001/api/orchestrator/ban-list
+      AI_BASE_URL: http://server:8000
+      SERVER_INTERNAL_URL: http://server:8000
+      ORCHESTRATOR_URL: http://decisions:8001
+      INSIGHT_DATA_BASE_URL: http://market-data:8004
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
       MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
-      SIGNAL_ENGINE_URL: http://signal-engine:8005
-      ATHENA_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
+      SIGNAL_ENGINE_URL: http://live-signals:8005
+      SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
     volumes:
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
@@ -478,8 +511,8 @@ services:
           create_host_path: true
     networks: [backend, kite-egress]
     depends_on:
-      orchestrator: {condition: service_healthy}
-      insight-data: {condition: service_healthy}
+      decisions: {condition: service_healthy}
+      market-data: {condition: service_healthy}
     # Batch jobs (backtests) are CPU heavy: keep them from starving the live services. 17 Oct: the backtest-result
     # rebuild hit 3 GB and thrashed (equity phase, 50 of 755 symbols in ~45 min); heavy jobs run after the close, when the
     # live services are idle (16 CPUs / 12 GB in WSL), so 6 GB and 4 CPUs; still bounded so a runaway job cannot starve them.
@@ -494,11 +527,13 @@ services:
     logging: *bounded-logging
 
   # T-795 (owner 15 Oct): AIAD, the local AI service, for the Desk assistant and decision explanations. Private: no
-  # published port; MIA reaches it as http://aiad:8766 with a client token, and only its bearer-token service routes
-  # accept the Host name 'aiad' (browser routes stay loopback). The model runs in Ollama on the Windows host GPU.
-  aiad:
+  # published port; MIA reaches it as http://ai:8766 with a client token, and only its bearer-token service routes
+  # accept the Host name 'ai' (AIAD_SERVICE_HOST; browser routes stay loopback). The model runs in Ollama on the Windows host GPU.
+  ai:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-ai   # T-972: says what it does
-    image: marketmind/aiad:${MARKETMIND_IMAGE_TAG:-prod}
+    # T-1172 (owner 21 Oct, tier 3: on demand): not started by a plain `up`; `scripts/mm.ps1 ai on|off|status`.
+    profiles: [ai]
+    image: marketmind/ai:${MARKETMIND_IMAGE_TAG:-prod}
     build:
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/aiad
       dockerfile_inline: |
@@ -534,9 +569,9 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
       AIAD_DATA_DIR: /var/lib/aiad
       AIAD_BIND_HOST: 0.0.0.0
-      AIAD_SERVICE_HOST: aiad
-      # T-1015 (owner 18 Oct): the AI page container (aiad-web) calls the session routes by this name; token required
-      AIAD_SESSION_SERVICE_HOST: aiad
+      AIAD_SERVICE_HOST: ai
+      # T-1015 (owner 18 Oct): the AI page container (ai-web) calls the session routes by this name; token required
+      AIAD_SESSION_SERVICE_HOST: ai
       AIAD_OLLAMA_URL: http://host.docker.internal:11434
       AIAD_OLLAMA_DOCKER_HOST: "1"
       AIAD_OLLAMA_HOST: windows_host
@@ -556,11 +591,13 @@ services:
     logging: *bounded-logging
 
   # T-1015: the AI app's own web page (aiad/apps/web) on 127.0.0.1:3100, as the WSL stack served it before Docker.
-  # It is only a client of the aiad service: its server-side proxy reads AIAD's session token from the aiad data
+  # It is only a client of the ai service: its server-side proxy reads AIAD's session token from the AI data
   # folder (mounted read-only, same uid 10001) and the browser never sees it.
-  aiad-web:
+  ai-web:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-ai-web   # T-972: says what it does
-    image: marketmind/aiad-web:${MARKETMIND_IMAGE_TAG:-prod}
+    # T-1172 (owner 21 Oct, tier 3: on demand): not started by a plain `up`; `scripts/mm.ps1 ai on|off|status`.
+    profiles: [ai]
+    image: marketmind/ai-web:${MARKETMIND_IMAGE_TAG:-prod}
     build:
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/aiad/apps/web
       dockerfile_inline: |
@@ -593,7 +630,7 @@ services:
     environment:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
-      AIAD_API_URL: http://aiad:8766
+      AIAD_API_URL: http://ai:8766
       AIAD_TOKEN_FILE: /run/aiad-session/session_token
     volumes:
       - type: bind
@@ -603,7 +640,7 @@ services:
         bind:
           create_host_path: true
     depends_on:
-      aiad: {condition: service_healthy}
+      ai: {condition: service_healthy}
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:3100/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
@@ -619,7 +656,7 @@ networks:
   # service-to-service traffic still uses the isolated backend network.
   kite-egress:
     driver: bridge
-  # T-795: egress for the aiad service only, to reach Ollama on the Windows host.
+  # T-795: egress for the ai service only, to reach Ollama on the Windows host.
   ollama-egress:
     driver: bridge
   host-ingress:

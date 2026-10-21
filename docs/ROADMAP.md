@@ -39,6 +39,5 @@
 ## Explicitly deferred (do not start without the user)
 - Device approval with pairing codes for remote devices (T-381 phase 2).
 - HTTPS for remote write access (read-only until then).
-- Telegram forwarding, which needs the user's explicit enable.
 - Any live-trading-mode change away from SHADOW, and signal-engine forwarding.
 - Paid data vendors or paid tunnels.

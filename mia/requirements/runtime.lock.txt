@@ -1,4 +1,4 @@
-# Deterministic runtime set for all MIA Python services (Athena, Orchestrator, Tracker, Notifier).
+# Deterministic runtime set for all MIA Python services (server, Orchestrator, Tracker, market data, signal engine, jobs).
 # Frozen from the working production venv (Python 3.10, Ubuntu 22.04 WSL) on 2026-10-03.
 # Regenerate deliberately: <venv>/bin/pip freeze --all, excluding pip/setuptools/wheel.
 annotated-doc==0.0.5

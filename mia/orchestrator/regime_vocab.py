@@ -3,7 +3,7 @@
 Inventory of the three sources that disagreed:
   1. Orchestrator live regime (orchestrator/regime.py, ``MarketRegime``): TRENDING_BULLISH, TRENDING_BEARISH,
      RANGE_BOUND, BREAKOUT*, BREAKDOWN*, HIGH/LOW_VOLATILITY, UNCERTAIN, EVENT_RISK - intraday 5m evidence.
-  2. Athena ``/wealth/regime/current`` (TRENDING_LOW ...): a separate Athena label set, not interpretable here.
+  2. The server ``/wealth/regime/current`` (TRENDING_LOW ...): a separate server label set, not interpretable here.
   3. Backtest gate (orchestrator/ideas/backtest_gate.py, replay_lab/selection/regime.py): ``market_trend`` in
      TREND_UP | TREND_DOWN | RANGE | UNAVAILABLE as of the previous daily close, and ``config/strategies.yaml``
      eligible_regimes keyed ``<trend>|<vol>``.

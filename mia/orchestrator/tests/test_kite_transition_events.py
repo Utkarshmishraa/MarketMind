@@ -53,7 +53,7 @@ def test_outbox_conflict_keeps_both_payload_hashes(tmp_path):
 
 def test_deliver_outbox_records_the_conflict_instead_of_dropping_it():
     src = (ROOT / "api.py").read_text(encoding="utf-8")
-    block = src.split("async def deliver_outbox")[1].split("async def forward_approved")[0]
+    block = src.split("async def deliver_outbox")[1].split("async def deliver_equity_handoffs")[0]
     assert "conflict_record" in block and 'telemetry.emit("outbox_conflict"' in block
 
 

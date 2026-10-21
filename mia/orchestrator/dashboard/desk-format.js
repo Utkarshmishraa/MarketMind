@@ -42,7 +42,7 @@
   // User 5 Oct: names as Zerodha Kite shows them.
   const kiteName = c => (c && (c.display_name || c.label)) || '';
   // T-386 follow-up (CURRENT_STATE 7 Oct "the Kite symbol copy can still paste garbled text"): the clipboard gets
-  // exactly the plain Kite tradingsymbol. Same rules as Athena's lib/personal-trades.js kiteSymbol(): NFKC (full-width
+  // exactly the plain Kite tradingsymbol. Same rules as the server's lib/personal-trades.js kiteSymbol(): NFKC (full-width
   // letters), invisible / formatting characters removed (zero-width, BOM, soft hyphen, bidi marks and isolates), edge
   // and non-breaking spaces trimmed, upper case, an exchange prefix ("NFO:") dropped. Anything that is still not a
   // symbol gives '' (never a guessed symbol).

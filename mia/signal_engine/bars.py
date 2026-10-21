@@ -62,7 +62,7 @@ TF_MINUTES = {"5m": 5, "15m": 15, "60m": 60}
 
 def _emit(event: str, **fields) -> None:
     # market_observability.CentralHandler turns these attributes into a telemetry event.
-    log.info(event, extra={"athena_event": event, "athena_fields": fields})
+    log.info(event, extra={"log_event": event, "log_fields": fields})
 
 
 def to_ist(dt: datetime) -> datetime:

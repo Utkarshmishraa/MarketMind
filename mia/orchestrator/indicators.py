@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from market_contracts import indicators as _mi
 from orchestrator.candles import Candle
 
 # T-369 (audit C-007): config/indicators.yaml `minimum_candles` is the warm-up gate of the technical snapshot. It is
@@ -33,328 +33,8 @@ def minimum_candles() -> dict[str, int]:
     return _minimum_candles
 
 
-# ─── VWAP ─────────────────────────────────────────────────────────────────────
-
-def vwap(candles: list[Candle]) -> float | None:
-    """Volume-weighted average price using typical price (H+L+C)/3."""
-    total_vol = sum(c.volume for c in candles)
-    if total_vol == 0:
-        return None
-    return (
-        sum(((c.high + c.low + c.close) / 3.0) * c.volume for c in candles)
-        / total_vol
-    )
-
-
-def vwap_bands(
-    candles: list[Candle],
-    multipliers: tuple[float, ...] = (1.0, 2.0),
-) -> dict[str, float | None]:
-    """Return VWAP plus upper/lower standard deviation bands."""
-    def _key(m: float) -> str:
-        return str(int(m)) if m == int(m) else str(m)
-
-    result: dict[str, float | None] = {"vwap": None}
-    for m in multipliers:
-        k = _key(m)
-        result[f"upper_{k}"] = None
-        result[f"lower_{k}"] = None
-
-    total_vol = sum(c.volume for c in candles)
-    if total_vol == 0:
-        return result
-
-    v = (
-        sum(((c.high + c.low + c.close) / 3.0) * c.volume for c in candles)
-        / total_vol
-    )
-    # Volume-weighted variance for std-dev bands
-    variance = (
-        sum(c.volume * (((c.high + c.low + c.close) / 3.0) - v) ** 2 for c in candles)
-        / total_vol
-    )
-    sigma = math.sqrt(variance)
-
-    result["vwap"] = v
-    for m in multipliers:
-        k = _key(m)
-        result[f"upper_{k}"] = v + m * sigma
-        result[f"lower_{k}"] = v - m * sigma
-
-    return result
-
-
-# ─── EMA ──────────────────────────────────────────────────────────────────────
-
-def ema(candles: list[Candle], period: int) -> float | None:
-    if len(candles) < period:
-        return None
-    closes = [c.close for c in candles]
-    alpha = 2.0 / (period + 1)
-    current = sum(closes[:period]) / period
-    for price in closes[period:]:
-        current = alpha * price + (1.0 - alpha) * current
-    return current
-
-
-def ema_series(candles: list[Candle], period: int) -> list[float]:
-    """Returns EMA value for every candle (nan for early candles)."""
-    n = len(candles)
-    result = [float("nan")] * n
-    if n < period:
-        return result
-    closes = [c.close for c in candles]
-    alpha = 2.0 / (period + 1)
-    seed = sum(closes[:period]) / period
-    result[period - 1] = seed
-    current = seed
-    for i in range(period, n):
-        current = alpha * closes[i] + (1.0 - alpha) * current
-        result[i] = current
-    return result
-
-
-# ─── ATR ──────────────────────────────────────────────────────────────────────
-
-def true_range(candles: list[Candle]) -> list[float]:
-    """TR = max(H-L, |H-PrevC|, |L-PrevC|) for each candle. First candle = H-L."""
-    if not candles:
-        return []
-    trs = [candles[0].high - candles[0].low]
-    for i in range(1, len(candles)):
-        prev_c = candles[i - 1].close
-        tr = max(
-            candles[i].high - candles[i].low,
-            abs(candles[i].high - prev_c),
-            abs(candles[i].low - prev_c),
-        )
-        trs.append(tr)
-    return trs
-
-
-def atr(candles: list[Candle], period: int = 14) -> float | None:
-    """Wilder's ATR: seed with SMA of first `period` TR, then Wilder smoothing."""
-    if len(candles) < period:
-        return None
-    trs = true_range(candles)
-    current = sum(trs[:period]) / period
-    for tr in trs[period:]:
-        current = (current * (period - 1) + tr) / period
-    return current
-
-
-def atr_series(candles: list[Candle], period: int = 14) -> list[float | None]:
-    n = len(candles)
-    result: list[float | None] = [None] * n
-    if n < period:
-        return result
-    trs = true_range(candles)
-    seed = sum(trs[:period]) / period
-    result[period - 1] = seed
-    current = seed
-    for i in range(period, n):
-        current = (current * (period - 1) + trs[i]) / period
-        result[i] = current
-    return result
-
-
-# ─── Supertrend ───────────────────────────────────────────────────────────────
-
-@dataclass(frozen=True)
-class SupertrendPoint:
-    candle_index: int
-    value: float
-    direction: int   # 1 = bullish (price above ST), -1 = bearish
-    crossover: bool  # True on the candle where direction changed
-
-
-def supertrend_series(
-    candles: list[Candle],
-    period: int = 7,
-    multiplier: float = 3.0,
-) -> list[SupertrendPoint | None]:
-    """Return a SupertrendPoint (or None) for each candle."""
-    n = len(candles)
-    result: list[SupertrendPoint | None] = [None] * n
-
-    first_atr_idx = period - 1
-    # Expose results only from period*2 so Wilder ATR is adequately warmed up
-    first_valid_idx = period * 2
-
-    if n <= first_valid_idx:
-        return result
-
-    atr_vals = atr_series(candles, period)
-
-    final_upper = [0.0] * n
-    final_lower = [0.0] * n
-    direction = [0] * n
-
-    # Seed bands at the first candle that has a valid ATR
-    atr0 = atr_vals[first_atr_idx]
-    if atr0 is None:
-        return result
-
-    hl2_seed = (candles[first_atr_idx].high + candles[first_atr_idx].low) / 2.0
-    final_upper[first_atr_idx] = hl2_seed + multiplier * atr0
-    final_lower[first_atr_idx] = hl2_seed - multiplier * atr0
-    # Initial direction: bullish if close is above the lower band, else bearish
-    direction[first_atr_idx] = (
-        1 if candles[first_atr_idx].close >= final_lower[first_atr_idx] else -1
-    )
-
-    for i in range(first_atr_idx + 1, n):
-        atr_i = atr_vals[i]
-        if atr_i is None:
-            direction[i] = direction[i - 1]
-            final_upper[i] = final_upper[i - 1]
-            final_lower[i] = final_lower[i - 1]
-            continue
-
-        hl2_i = (candles[i].high + candles[i].low) / 2.0
-        basic_upper = hl2_i + multiplier * atr_i
-        basic_lower = hl2_i - multiplier * atr_i
-
-        prev_close = candles[i - 1].close
-        prev_fu = final_upper[i - 1]
-        prev_fl = final_lower[i - 1]
-
-        # Ratchet: upper band only narrows; lower band only rises
-        final_upper[i] = (
-            min(basic_upper, prev_fu) if prev_close <= prev_fu else basic_upper
-        )
-        final_lower[i] = (
-            max(basic_lower, prev_fl) if prev_close >= prev_fl else basic_lower
-        )
-
-        # T-875: the flip compares the close with the CURRENT final band (Seban's definition, TradingView ta.supertrend;
-        # replay_lab/tools/user_conditions_study.py), not the previous bar's band, which flipped late or not at all when
-        # the band had just tightened and the close sat between the two
-        prev_dir = direction[i - 1]
-        if prev_dir == -1 and candles[i].close > final_upper[i]:
-            direction[i] = 1
-        elif prev_dir == 1 and candles[i].close < final_lower[i]:
-            direction[i] = -1
-        else:
-            direction[i] = prev_dir
-
-        if i >= first_valid_idx:
-            st_value = final_lower[i] if direction[i] == 1 else final_upper[i]
-            result[i] = SupertrendPoint(
-                candle_index=i,
-                value=st_value,
-                direction=direction[i],
-                crossover=direction[i] != direction[i - 1],
-            )
-
-    return result
-
-
-def supertrend(
-    candles: list[Candle],
-    period: int = 7,
-    multiplier: float = 3.0,
-) -> SupertrendPoint | None:
-    """Return the latest Supertrend value. Returns None if insufficient data."""
-    for pt in reversed(supertrend_series(candles, period, multiplier)):
-        if pt is not None:
-            return pt
-    return None
-
-
-# ─── RSI ──────────────────────────────────────────────────────────────────────
-
-def rsi_series(candles: list[Candle], period: int = 14) -> list[float | None]:
-    n = len(candles)
-    result: list[float | None] = [None] * n
-    # Need at least period+1 candles to produce period deltas and seed the averages
-    if n <= period:
-        return result
-
-    closes = [c.close for c in candles]
-    gains: list[float] = []
-    losses: list[float] = []
-    for i in range(1, n):
-        delta = closes[i] - closes[i - 1]
-        gains.append(max(delta, 0.0))
-        losses.append(max(-delta, 0.0))
-
-    avg_gain = sum(gains[:period]) / period
-    avg_loss = sum(losses[:period]) / period
-
-    def _rsi_value(ag: float, al: float) -> float:
-        if al == 0.0:
-            return 100.0
-        return 100.0 - 100.0 / (1.0 + ag / al)
-
-    # First RSI corresponds to candle index `period` (using deltas[0..period-1])
-    result[period] = _rsi_value(avg_gain, avg_loss)
-
-    for i in range(period + 1, n):
-        avg_gain = (avg_gain * (period - 1) + gains[i - 1]) / period
-        avg_loss = (avg_loss * (period - 1) + losses[i - 1]) / period
-        result[i] = _rsi_value(avg_gain, avg_loss)
-
-    return result
-
-
-def rsi(candles: list[Candle], period: int = 14) -> float | None:
-    """Wilder's RSI. Returns None if insufficient data."""
-    for val in reversed(rsi_series(candles, period)):
-        if val is not None:
-            return val
-    return None
-
-
-# ─── Bollinger Bands ──────────────────────────────────────────────────────────
-
-@dataclass(frozen=True)
-class BollingerPoint:
-    middle: float
-    upper: float
-    lower: float
-    percent_b: float   # (price - lower) / (upper - lower)
-    bandwidth: float   # (upper - lower) / middle
-
-
-def bollinger_bands(
-    candles: list[Candle],
-    period: int = 20,
-    std_dev: float = 2.0,
-) -> BollingerPoint | None:
-    if len(candles) < period:
-        return None
-    closes = [c.close for c in candles[-period:]]
-    middle = sum(closes) / period
-    # Population std dev (not sample) — Bollinger's original specification
-    variance = sum((c - middle) ** 2 for c in closes) / period
-    sigma = math.sqrt(variance)
-    upper = middle + std_dev * sigma
-    lower = middle - std_dev * sigma
-    price = candles[-1].close
-    band_width = upper - lower
-    percent_b = (price - lower) / band_width if band_width != 0.0 else 0.5
-    bandwidth = band_width / middle if middle != 0.0 else 0.0
-    return BollingerPoint(
-        middle=middle,
-        upper=upper,
-        lower=lower,
-        percent_b=percent_b,
-        bandwidth=bandwidth,
-    )
-
-
-# ─── Rate of Change ───────────────────────────────────────────────────────────
-
-def roc(candles: list[Candle], period: int = 14) -> float | None:
-    """Rate of change: (close - close[n periods ago]) / close[n periods ago] * 100"""
-    if len(candles) <= period:
-        return None
-    past_close = candles[-(period + 1)].close
-    if past_close == 0.0:
-        return None
-    return (candles[-1].close - past_close) / past_close * 100.0
-
+# T-958: no indicator maths lives here any more. Every number below comes from market_contracts/indicators.py, the one
+# Python implementation (the same functions the signal engine, the ideas engine and the server use).
 
 # ─── Aggregate Snapshot ───────────────────────────────────────────────────────
 
@@ -403,19 +83,32 @@ def compute_snapshot(
         return None
     n = len(candles)
     need = minimum_candles()
+    highs, lows, closes = [c.high for c in candles], [c.low for c in candles], [c.close for c in candles]
 
+    # VWAP over the session candles the caller passes (it does not reset by itself); bands are volume-weighted sd
     vwap_src = session_candles if session_candles is not None else candles
-    vwap_data = vwap_bands(vwap_src)
+    vs = _mi.vwap_sigma([c.high for c in vwap_src], [c.low for c in vwap_src], [c.close for c in vwap_src],
+                        [c.volume for c in vwap_src])
+    vwap_val, sigma = vs if vs is not None else (None, None)
 
-    ema_20_val = ema(candles, 20) if n >= need["EMA_20"] else None
-    ema_50_val = ema(candles, 50) if n >= need["EMA_50"] else None
-    ema_200_val = ema(candles, 200) if n >= need["EMA_200"] else None
+    def band(m: float) -> float | None:
+        return None if vs is None else vwap_val + m * sigma
 
-    atr_val = atr(candles, 14)
-    st = supertrend(candles, 7, 3.0) if n >= need["SUPERTREND"] else None
-    rsi_val = rsi(candles, 14) if n >= need["RSI"] else None
-    bb = bollinger_bands(candles, 20, 2.0) if n >= need["BOLLINGER_BANDS"] else None
-    roc_val = roc(candles, 14)
+    ema_20_val = _mi.ema(closes, 20)[-1] if n >= need["EMA_20"] else None
+    ema_50_val = _mi.ema(closes, 50)[-1] if n >= need["EMA_50"] else None
+    ema_200_val = _mi.ema(closes, 200)[-1] if n >= need["EMA_200"] else None
+
+    atr_val = _mi.atr(highs, lows, closes, 14)[-1]
+    st_line, st_dir, st_cross = (_mi.supertrend(highs, lows, closes, 7, 3.0) if n >= need["SUPERTREND"]
+                                 else ([None], [None], [None]))
+    rsi_val = _mi.rsi(closes, 14)[-1] if n >= need["RSI"] else None
+    if n >= need["BOLLINGER_BANDS"] and n >= 20:
+        bb_mid, bb_up, bb_lo = (v[-1] for v in _mi.bollinger(closes[-20:], 20, 2.0))
+        band_width = bb_up - bb_lo
+        bb_pct = (closes[-1] - bb_lo) / band_width if band_width != 0.0 else 0.5
+    else:
+        bb_mid = bb_up = bb_lo = bb_pct = None
+    roc_val = _mi.roc(closes, 14)
 
     last = candles[-1]
     atr_pct = (
@@ -429,24 +122,24 @@ def compute_snapshot(
         instrument=instrument,
         interval=last.interval,
         close=last.close,
-        vwap=vwap_data.get("vwap"),
-        vwap_upper_1=vwap_data.get("upper_1"),
-        vwap_lower_1=vwap_data.get("lower_1"),
-        vwap_upper_2=vwap_data.get("upper_2"),
-        vwap_lower_2=vwap_data.get("lower_2"),
+        vwap=vwap_val,
+        vwap_upper_1=band(1.0),
+        vwap_lower_1=band(-1.0),
+        vwap_upper_2=band(2.0),
+        vwap_lower_2=band(-2.0),
         ema_20=ema_20_val,
         ema_50=ema_50_val,
         ema_200=ema_200_val,
         atr=atr_val,
         atr_pct=atr_pct,
-        supertrend_value=st.value if st is not None else None,
-        supertrend_direction=st.direction if st is not None else None,
-        supertrend_crossover=st.crossover if st is not None else None,
+        supertrend_value=st_line[-1],
+        supertrend_direction=st_dir[-1],
+        supertrend_crossover=st_cross[-1],
         rsi=rsi_val,
-        bollinger_middle=bb.middle if bb is not None else None,
-        bollinger_upper=bb.upper if bb is not None else None,
-        bollinger_lower=bb.lower if bb is not None else None,
-        bollinger_percent_b=bb.percent_b if bb is not None else None,
+        bollinger_middle=bb_mid,
+        bollinger_upper=bb_up,
+        bollinger_lower=bb_lo,
+        bollinger_percent_b=bb_pct,
         roc_14=roc_val,
         candle_count=len(candles),
         sufficient_data=n >= max(need.values()),

@@ -4,7 +4,7 @@
 
 ## Product and repository
 
-One local application with a Python core, FastAPI localhost service, CLI, and later Next.js client. SQLite stores metadata and observations; files store bounded artifacts. Athena is an external consumer. No Redis, broker, cloud database, or distributed workers.
+One local application with a Python core, FastAPI localhost service, CLI, and later Next.js client. SQLite stores metadata and observations; files store bounded artifacts. The server is an external consumer. No Redis, broker, cloud database, or distributed workers.
 
 Proposed layout (create components only in their implementation phase):
 
@@ -124,7 +124,7 @@ Test pure planner across 6/8/12/16/24 GB VRAM, 16/32/64 GB RAM, CPU-only, multi-
 
 | Issue | Codex assessment / recommendation | Claude status |
 | --- | --- | --- |
-| Athena reuse | Selective helper extraction; rebuild coupled runtime/router | Pending |
+| Server reuse | Selective helper extraction; rebuild coupled runtime/router | Pending |
 | Phase 4 security placement | Basic restrictions from Phase 1; full sandbox before any paid credential | Pending |
 | GPU/RAM ratio | Estimate and measure; no 70/30 guarantee or fixed Qwen thresholds | Pending |
 | Paid adapter access | Choose supported API/CLI transport and test credential isolation, billing and cancellation | Pending |

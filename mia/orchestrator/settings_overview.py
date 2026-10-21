@@ -38,7 +38,7 @@ PREV_SNAPSHOT_NAME = "settings_snapshot.prev.json"
 DAILY_DIR = "settings_daily"
 NOTICE = "Settings are changed through the validated route, not here."
 # Environment variables the Orchestrator process can see. Others belong to other services and are shown as not visible.
-ORCHESTRATOR_ENV_PREFIXES = ("ORCHESTRATOR_", "DECISION_SCHEDULER_", "IDEAS_WORKER_", "NOTIFICATION_FORWARDING_",
+ORCHESTRATOR_ENV_PREFIXES = ("ORCHESTRATOR_", "DECISION_SCHEDULER_", "IDEAS_WORKER_",
                              "CANDLE_", "MIA_HOST_GUARD", "MIA_ALLOWED_", "MIA_TEST_MODE", "ZERODHA_",
                              "MIA_SIGNAL_ENGINE_OVERRIDE")
 # S-030..032 / T-363: what the CODE does with a setting. Derived from the registry field, never from a build-time map.
@@ -505,8 +505,7 @@ def mark_changes(rows: list[dict], prev: dict | None, current: dict | None) -> N
 
 def glance(rows: list[dict]) -> list[dict]:
     # T-887: no personal 1R, daily budget or trades-per-day tile (removed, T-882 / T-874)
-    order = ["capital_base", "last_entry", "engine_mode", "forwarding",
-             "risk_gate", "backtest_gate", "trading_mode"]
+    order = ["capital_base", "last_entry", "engine_mode", "risk_gate", "backtest_gate", "trading_mode"]
     by_tag = {r["glance"]: r for r in rows if r.get("glance")}
     out = []
     for tag in order:

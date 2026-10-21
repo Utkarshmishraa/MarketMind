@@ -20,12 +20,12 @@ def test_modular_architecture_documents_layers_and_existing_boundaries():
         assert section in document
 
     representative_paths = (
-        "mia/athena/app/client/app/settings/page.jsx",
-        "mia/athena/app/client/app/api/broker/kite/credentials/route.js",
-        "mia/athena/app/client/lib/api-client.js",
-        "mia/athena/app/ai/src/controllers/",
-        "mia/athena/app/ai/src/dto/",
-        "mia/athena/app/ai/src/services/",
+        "mia/web/app/system/page.jsx",
+        "mia/web/app/api/broker/kite/credentials/route.js",
+        "mia/web/lib/api-client.js",
+        "mia/server/src/controllers/",
+        "mia/server/src/dto/",
+        "mia/server/src/services/",
         "mia/orchestrator/ideas/",
         "mia/trade_tracker/",
         "mia/signal_engine/",

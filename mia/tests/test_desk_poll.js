@@ -190,15 +190,15 @@ test('wiring: index.html loads desk-poll.js before the pollers; the consumers su
   const html = fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8');
   const at = name => html.indexOf(`<script src="/${name}"></script>`);
   assert.ok(at('desk-poll.js') > 0);
-  for (const name of ['trade-alarm.js', 'option-alerts.js', 'engine-strip.js', 'alert-acks.js']) assert.ok(at('desk-poll.js') < at(name), name);
+  for (const name of ['trade-alarm.js', 'option-alerts.js', 'alert-acks.js']) assert.ok(at('desk-poll.js') < at(name), name);
   const fx = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
   assert.match(fx, /DESK_POLL\.subscribe\(MONITOR_URL, MONITOR_MS,[\s\S]*whileHidden: true/);
-  for (const name of ['alert-acks.js', 'engine-strip.js', 'option-alerts.js']) {
+  for (const name of ['alert-acks.js']) {   // 21 Oct: option-alerts.js / engine-strip.js polled only for the old layout
     const src = fs.readFileSync(path.join(dashboard, name), 'utf8');
     assert.match(src, /DESK_POLL\.subscribe\(/, name);
     assert.doesNotMatch(src, /whileHidden/, name);       // these pause while the tab is hidden
   }
-  const routes = fs.readFileSync(path.join(__dirname, '../athena/app/client/lib/orchestrator-routes.cjs'), 'utf8');
+  const routes = fs.readFileSync(path.join(__dirname, '../web/lib/orchestrator-routes.cjs'), 'utf8');
   assert.match(routes, /'desk-poll\.js'/);
   const src = fs.readFileSync(path.join(dashboard, 'desk-poll.js'), 'utf8');
   assert.doesNotMatch(src, /method:\s*['"](POST|PUT|DELETE)|place_order|modify_order|cancel_order|innerHTML|localStorage/);

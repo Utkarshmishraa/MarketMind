@@ -129,8 +129,8 @@ class CentralHandler(logging.Handler):
         # The Operations collector is the INDEX (T-251): message and traceback are kept after redaction (the same
         # text goes to journald through JsonLineHandler, the lossless copy). Plain INFO records without an event
         # name or fields stay in journald only (34k empty rows/day, performance report V10).
-        event = getattr(record, 'athena_event', 'application_log')
-        fields = getattr(record, 'athena_fields', {})
+        event = getattr(record, 'log_event', 'application_log')
+        fields = getattr(record, 'log_fields', {})
         if event == 'application_log' and not fields and \
                 record.levelno < _level(get_setting('logging', 'operations_plain_min_level'), logging.WARNING):
             return
@@ -143,7 +143,7 @@ class CentralHandler(logging.Handler):
 
 # Attributes every LogRecord carries; anything else on a record came from `extra=` (T-1002).
 _STANDARD_RECORD_ATTRS = frozenset(logging.LogRecord('', 0, '', 0, '', (), None).__dict__) | {
-    'message', 'asctime', 'taskName', 'athena_event', 'athena_fields'}
+    'message', 'asctime', 'taskName', 'log_event', 'log_fields'}
 
 
 def _redact_values(value):
@@ -156,11 +156,11 @@ def _redact_values(value):
 
 
 def record_fields(record):
-    """T-1002: the structured fields of a record: `athena_fields` plus every `extra=` attribute (for example
+    """T-1002: the structured fields of a record: `log_fields` plus every `extra=` attribute (for example
     error_class, error, request ids), sanitised (credential-named keys dropped to [REDACTED], sizes capped) and
-    redacted. Before this only `athena_fields` were rendered, so `log.warning('x_failed', extra={'error_class': ...})`
+    redacted. Before this only `log_fields` were rendered, so `log.warning('x_failed', extra={'error_class': ...})`
     lost the reason in journald / container logs."""
-    fields = dict(getattr(record, 'athena_fields', None) or {})
+    fields = dict(getattr(record, 'log_fields', None) or {})
     for key, value in record.__dict__.items():
         if key not in _STANDARD_RECORD_ATTRS and not key.startswith('_') and key not in fields:
             fields[key] = value
@@ -202,9 +202,9 @@ class JsonLineHandler(logging.StreamHandler):
         line = {'ts': datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec='milliseconds'),
                 'level': record.levelname, 'service': self.service, 'logger': record.name,
                 'message': redact_text(_message(record), int(get_setting('logging', 'message_max_chars')))}
-        if getattr(record, 'athena_event', None):
-            line['event'] = record.athena_event
-        fields = record_fields(record)   # T-1002: athena_fields and `extra=` fields
+        if getattr(record, 'log_event', None):
+            line['event'] = record.log_event
+        fields = record_fields(record)   # T-1002: log_fields and `extra=` fields
         if fields:
             line['fields'] = fields
         rid = request_id.get()
@@ -301,7 +301,7 @@ class RequestTelemetry:
         token = request_id.set(identifier)
         sample = bytearray()
         response_sample = bytearray()
-        capture = scope['path'].startswith(('/api/trades', '/api/telegram/alert', '/api/notifications'))
+        capture = scope['path'].startswith(('/api/trades', '/api/notifications'))
         async def observed_receive():
             nonlocal received
             message = await receive()

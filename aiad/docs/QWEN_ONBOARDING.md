@@ -19,4 +19,4 @@ Specification section 108 requires Claude approval of the initial approach. No C
 
 No Qwen work is assigned to the hardware/security implementation itself during bootstrap. Max attempts defaults to a configurable 3; missing context can be repaired within that budget. Escalation creates a compact package and follows privacy mode. Cloud calls are unavailable until the gateway release gate; preserve trial findings while blocked.
 
-Review handoff to Claude: MASTER_BUILD_SPECIFICATION, ARCHITECTURE_REPORT, CORE_CONTRACTS, THREAT_MODEL, ATHENA_REUSE_AUDIT, INITIAL_BOARD, this plan. Request architecture/security/resource critique and an explicit onboarding decision. Record actual review and disagreements rather than inferring approval from silence.
+Review handoff to Claude: MASTER_BUILD_SPECIFICATION, ARCHITECTURE_REPORT, CORE_CONTRACTS, THREAT_MODEL, SERVER_REUSE_AUDIT, INITIAL_BOARD, this plan. Request architecture/security/resource critique and an explicit onboarding decision. Record actual review and disagreements rather than inferring approval from silence.

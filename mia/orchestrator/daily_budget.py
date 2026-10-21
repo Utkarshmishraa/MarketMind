@@ -34,11 +34,6 @@ LABEL = ("Day's realised result and open risk at the current stops (information 
 BSE_PREFIXES = option_charges.BSE_PREFIXES   # BSE-only index derivatives (SENSEX 50 included): exchange BFO
 
 
-def option_txn_pct(costs: dict | None, exchange: str | None = None, symbol: str | None = None) -> float | None:
-    """Exchange transaction charge (percent of premium) for an option order: ``option_charges.txn_pct`` (T-955)."""
-    return option_charges.txn_pct(costs, exchange, symbol, "OPTION")
-
-
 def side_charges(price: float, quantity: float, costs: dict | None, side: str, exchange: str | None = None,
                  symbol: str | None = None) -> float | None:
     """Charges of ONE option order of ``quantity`` at ``price`` on ``side`` (BUY: stamp; SELL: STT), rupees, from the

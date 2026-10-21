@@ -11,7 +11,7 @@
 | Watchdog advisories (no restart) | Kite token expired/missing on a market day 08:00–15:45 IST · platform `degraded` · disk < 3 GB | incident report once per window | same |
 | Local AI (AIAD, fallback Ollama) | every incident | appends *likely cause, evidence lines, next commands* (advisory) | bottom of each report |
 
-Health endpoints checked: Athena `:8000/health`, Orchestrator `:8001/health`, Tracker `:8002/api/tracker/status`,
+Health endpoints checked: Server `:8000/health`, Orchestrator `:8001/health`, Tracker `:8002/api/tracker/status`,
 Client `:3000/dashboard`, AIAD API `:8766/v1/health` (session token), AIAD Web `:3100/`.
 
 The watchdog never touches broker orders, credentials, trading mode, approvals or trading rules.
@@ -44,6 +44,6 @@ undone within a minute — use `marketmind stop` or maintenance mode for planned
 ```bash
 sudo systemctl kill -s KILL mia-orchestrator      # expect: systemd restart within ~5 s
 sudo systemctl stop mia-tracker                    # expect: watchdog starts it within 60 s + incident
-sudo systemctl kill -s STOP mia-athena             # freeze: expect health failures, restart after ~3 min + AI analysis
+sudo systemctl kill -s STOP mia-server             # freeze: expect health failures, restart after ~3 min + AI analysis
 wsl -- marketmind incidents                        # reports exist, secrets redacted, analysis appended
 ```

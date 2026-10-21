@@ -24,9 +24,9 @@ def test_non_loopback_falls_back(url):
 
 
 @pytest.mark.parametrize("url", [
-    "http://athena:8000", "http://orchestrator:8001", "http://tracker:8002",
-    "http://insight-data:8004", "http://collector:8005", "http://signal-engine:8005",
-    "http://aiad-api:8766",
+    "http://server:8000", "http://decisions:8001", "http://trades:8002",
+    "http://market-data:8004", "http://live-signals:8005",
+    "http://ai:8766",
 ])
 def test_exact_compose_service_origins_are_allowed_only_on_docker_network(monkeypatch, url):
     monkeypatch.delenv("MARKETMIND_DOCKER_NETWORK", raising=False)
@@ -39,8 +39,11 @@ def test_exact_compose_service_origins_are_allowed_only_on_docker_network(monkey
 
 
 @pytest.mark.parametrize("url", [
-    "http://evil:8001", "http://tracker:8001", "https://tracker:8002", "http://user@tracker:8002",
-    "http://tracker:8002/api", "http://tracker:8002/?x=1", "http://tracker.evil:8002",
+    "http://evil:8001", "http://trades:8001", "https://trades:8002", "http://user@trades:8002",
+    "http://trades:8002/api", "http://trades:8002/?x=1", "http://tracker.evil:8002",
+    # T-1201: the old service names are gone (no compat aliases)
+    "http://orchestrator:8001", "http://tracker:8002", "http://insight-data:8004",
+    "http://signal-engine:8005", "http://aiad-api:8766", "http://collector:8005",
 ])
 def test_compose_mode_still_rejects_non_service_origins(monkeypatch, url):
     monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "1")

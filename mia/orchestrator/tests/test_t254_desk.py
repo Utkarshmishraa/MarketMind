@@ -87,25 +87,13 @@ def test_every_chart_goes_through_the_one_factory_and_the_wheel_never_zooms():
             if hits:
                 callers[path.name] = hits
     assert callers == {"index.html": 1}, callers                       # only the factory touches the library
-    for name in ("ideas-view.js", "option-alerts.js", "related-charts.js", "replay-view.js"):
+    for name in ("option-alerts.js", "related-charts.js", "replay-view.js"):
         assert "MIA_CHART.create(" in read(name), name
     html = read("index.html")
     factory = html[html.index("window.MIA_CHART"):]
     assert "SCROLL = {mouseWheel: false" in factory and "SCALE = {mouseWheel: false" in factory
     assert "...SCROLL" in factory and "...SCALE" in factory            # forced after the caller's own options
     assert "event.ctrlKey || event.metaKey" in factory and "Escape" in factory and "mouseleave" in factory
-
-
-def test_page_always_opens_live_and_orders_newest_first():
-    js = read("ideas-view.js")
-    assert "Item('ideas-mode'" not in js                                      # FT-05: Replay is never remembered
-    assert "let mode = 'live';" in js
-    assert "oldest first" not in js and "newestFirst" in js and "orderActive" in js
-    assert "rerun replay" not in js                                    # developer text never shown to the trader (O-4)
-    assert "hovering(" in js and "GHOST_MS" in js                      # hover-freeze and grey-in-place
-    # the watch card has no approve / reject controls
-    watch = js[js.index("function renderWatch"):js.index("// ── polling")]
-    assert "Approve" not in watch and "Track this trade" not in watch and "Reject" not in watch   # owner 18 Oct wording
 
 
 def test_replay_tab_loads_from_kite_only_on_first_visit():

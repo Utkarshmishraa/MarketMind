@@ -28,7 +28,7 @@ AGENTS = {"claude", "codex"}
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 HOST = f"{socket.gethostname()}:{sys.platform}"
 CRITICAL = ("mia/config/", "mia/orchestrator/ideas/", "mia/signal_engine/",
-            "mia/trade_tracker/", "mia/deploy/", "deploy/", "scripts/promote-main.sh")
+            "mia/trade_tracker/", "mia/deploy/", "deploy/")
 
 
 class Refused(RuntimeError):
@@ -441,7 +441,7 @@ class Coordinator:
     def import_board(self, path):
         """One-time migration to BACKLOG. Historical rows are never auto-assigned."""
         imported = 0
-        parser_path = self.repo / "mia/athena/app/ai/src/services/development_workspace.py"
+        parser_path = self.repo / "mia/server/src/services/development_workspace.py"
         spec = importlib.util.spec_from_file_location("collaboration_board_reader", parser_path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -555,7 +555,7 @@ class Coordinator:
                         'cd "$1" && shift && exec /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider "$@"',
                         "collaboration-tests", wcwd, *test_args]
             return [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *[str(root / p) for p in paths]]
-        client = "mia/athena/app/client/"
+        client = "mia/web/"
         if all(p.startswith(client + "tests/") and p.endswith((".js", ".jsx", ".ts", ".tsx")) and "/e2e/" not in p for p in paths):
             wcwd = str(root / client)
             if os.name == "nt":

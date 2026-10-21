@@ -40,7 +40,8 @@ from insight_data.options import atm_strike
 from orchestrator.ideas.equity import DailyContext, daily_contexts
 from orchestrator.ideas.options import (Contract, bs_price, choose_contract, find_intraday_signal, premium_levels)
 from orchestrator.ideas.params import load_params
-from orchestrator.ideas.series import IST, Bar, ema
+from market_contracts.indicators import ema
+from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.simulate import simulate_equity
 from orchestrator.ideas.rvol import profile_for
 from orchestrator.ideas.staged import simulate_staged

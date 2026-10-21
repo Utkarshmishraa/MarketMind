@@ -115,18 +115,16 @@ def _imports(root: Path):
                 yield path, node.module.split(".")[0]
 
 
-def test_orchestrator_never_imports_athena_or_aiad():
-    athena_top = {"src", "athena", "aiad", "routers", "strategies"}
-    bad = sorted({f"{p.relative_to(MIA)}: {m}" for p, m in _imports(MIA / "orchestrator") if m in athena_top})
+def test_orchestrator_never_imports_server_or_aiad():
+    server_top = {"src", "server", "aiad", "routers", "strategies"}
+    bad = sorted({f"{p.relative_to(MIA)}: {m}" for p, m in _imports(MIA / "orchestrator") if m in server_top})
     assert not bad, bad
 
 
-def test_athena_never_imports_orchestrator():
-    # athena/app/ai/tools/verify_equity_references.py is an offline developer script (not a service) that reuses
-    # Orchestrator replay code; it is the one known exception and is listed so any NEW import is caught.
-    known = {"athena/app/ai/tools/verify_equity_references.py"}
-    bad = sorted({f"{p.relative_to(MIA)}: {m}" for p, m in _imports(MIA / "athena" / "app" / "ai")
-                  if m in {"orchestrator", "trade_tracker", "aiad"} and p.relative_to(MIA).as_posix() not in known})
+def test_server_never_imports_orchestrator():
+    # The one exception (server/tools/verify_equity_references.py, an offline script) was deleted in the 22 Oct sweep.
+    bad = sorted({f"{p.relative_to(MIA)}: {m}" for p, m in _imports(MIA / "server")
+                  if m in {"orchestrator", "trade_tracker", "aiad"}})
     assert not bad, bad
 
 
@@ -142,15 +140,13 @@ def test_t453_orchestrator_never_imports_telegram_bot():
     assert not bad, bad
 
 
-def test_t453_notify_format_is_pure_and_shared():
-    from market_contracts import notify_format
-    from telegram_bot import api as telegram_api
-    assert telegram_api._format_message is notify_format.format_message
+def test_t453_notify_format_is_pure():
+    # T-1183: the Telegram notifier is gone; the formatter is used by the approval inbox only
     mods = {m for _, m in _imports(MIA / "market_contracts")}
     assert not mods & {"orchestrator", "telegram_bot", "httpx", "src", "trade_tracker"}, mods
 
 
-T453_GOLDEN = [   # captured from telegram_bot.api._format_message before the move (message text unchanged)
+T453_GOLDEN = [   # captured from the former notifier's _format_message before the move (message text unchanged)
     ({"message": "Prebuilt text"}, "Prebuilt text"),
     ({"decision": "ALERT_CE", "underlying": "NIFTY", "mode": "SHADOW",
       "setup": {"watch_level": 22400, "entry_trigger": 22450, "invalidation": 22350, "entry": 100.5, "stop": 80,

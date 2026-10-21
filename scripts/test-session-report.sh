@@ -97,9 +97,9 @@ op("o1", f"{D}T10:32:05+00:00", "TRACKER", "insight_archive_verify_failed", "ERR
 op("o2", f"{D}T10:33:05+00:00", "TRACKER", "insight_archive_verify_failed", "ERROR", {"date": D})
 op("o3", f"{D}T10:30:17+00:00", "BATCH_SCHEDULER", "batch_job_start", "INFO", {"job": "backtest_fetch", "session": "2026-10-01", "attempt": 1})
 op("o4", f"{D}T10:31:00+00:00", "BATCH_SCHEDULER", "batch_job_failed", "ERROR", {"job": "market_events"})
-op("o5", f"{D}T03:00:00+00:00", "ATHENA", "kite_token_expired", "WARNING")
-op("o6", f"{D}T03:01:00+00:00", "ATHENA", "http_request", "INFO")
-op("o7", "2026-10-04T10:00:00+00:00", "ATHENA", "old_error", "ERROR")                # previous day: excluded
+op("o5", f"{D}T03:00:00+00:00", "SERVER", "kite_token_expired", "WARNING")
+op("o6", f"{D}T03:01:00+00:00", "SERVER", "http_request", "INFO")
+op("o7", "2026-10-04T10:00:00+00:00", "SERVER", "old_error", "ERROR")                # previous day: excluded
 c.commit(); c.close()
 
 from trade_tracker.personal_migrations import ensure_personal_schema   # T-494: the Tracker's numbered migrations
@@ -234,7 +234,7 @@ cat > "$T/marketmind" <<'EOF'
 case "$1 ${2:-}" in
   "verify ") printf '\033[32m[PASS]\033[0m x\n[WARN] Replay catalogue — missing → run marketmind data bootstrap\nALL CHECKS PASSED · 1 machine readiness warning(s) — report: r\n' ;;
   "perms check") echo "perms: runtime data is owned by mia and not world-accessible" ;;
-  "health ") printf '[PASS] MIA Athena\nDeployed: abc\n' ;;
+  "health ") printf '[PASS] MIA Server\nDeployed: abc\n' ;;
   "data status") echo "catalogue  1 files  newest 2026-10-05" ;;
   *) echo "unexpected $*" >&2; exit 9 ;;
 esac
@@ -245,7 +245,7 @@ SESSION_LIVE=1 SESSION_MARKETMIND_BIN="$T/marketmind" SESSION_NOW="2026-10-05T16
 check "latest resolves the study; live run exits 0" "[ $rc -eq 0 ] && grep -qx 'STUDY=testhost-$D' '$T/live.log'" || cat "$T/live.log"
 check "live extras labelled with their time" "grep -q 'Live at 2026-10-05T16:30:00+05:30' '$T/live/REPORT.md'"
 check "live: verify summary + readiness warning + perms + health + data status" \
-  "grep -q 'ALL CHECKS PASSED · 1 machine readiness' '$T/live/REPORT.md' && grep -q 'Replay catalogue' '$T/live/REPORT.md' && grep -q 'not world-accessible' '$T/live/REPORT.md' && grep -q 'MIA Athena' '$T/live/REPORT.md' && grep -q 'catalogue  1 files' '$T/live/REPORT.md'"
+  "grep -q 'ALL CHECKS PASSED · 1 machine readiness' '$T/live/REPORT.md' && grep -q 'Replay catalogue' '$T/live/REPORT.md' && grep -q 'not world-accessible' '$T/live/REPORT.md' && grep -q 'MIA Server' '$T/live/REPORT.md' && grep -q 'catalogue  1 files' '$T/live/REPORT.md'"
 check "live: backtest_fetch state reported even when unavailable" "grep -q 'backtest_fetch' '$T/live/REPORT.md'"
 
 # Scoreboard against the repository's own tool when its dependencies are importable here (else skipped).

@@ -48,7 +48,7 @@ def test_glitch_is_logged(caplog):
     bb = BarBuilder("X")
     with caplog.at_level(logging.INFO, logger="signal_engine.bars"):
         run(bb, [tk(at(10, 0, 5), 900), tk(at(10, 0, 30), 10)])
-    assert any(getattr(r, "athena_event", None) == "volume_glitch" for r in caplog.records)
+    assert any(getattr(r, "log_event", None) == "volume_glitch" for r in caplog.records)
 
 
 def test_reset_on_first_tick_of_a_new_session_still_works():

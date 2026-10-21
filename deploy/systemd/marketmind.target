@@ -1,8 +1,0 @@
-[Unit]
-Description=MarketMind - MIA + AIAD + watchdog
-# mia.target is made PartOf this target by a drop-in, so stop/restart of MarketMind reaches MIA too.
-Wants=mia.target aiad-api.service aiad-web.service marketmind-watchdog.timer
-After=network-online.target
-
-[Install]
-WantedBy=multi-user.target

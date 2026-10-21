@@ -438,7 +438,7 @@ def regime_for(session: date, nifty: list, vix: list, own: list, side: str, sele
         alignment = "UNAVAILABLE"
         codes.append("ALIGNMENT_UNAVAILABLE")
     else:
-        from orchestrator.ideas.series import ema
+        from market_contracts.indicators import ema
         closes = [b.close for b in own_before]
         fast, slow = ema(closes, cfg["own_ema_fast"])[-1], ema(closes, cfg["own_ema_slow"])[-1]
         sign = 1 if closes[-1] > fast > slow else -1 if closes[-1] < fast < slow else 0
@@ -661,7 +661,7 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
             out[event.event_id] = verdict
         except Exception as exc:
             out[event.event_id] = error_verdict(idea_d, event_d, exc, mode)
-        log.info("backtest_gate_verdict", extra={"athena_event": "backtest_gate_verdict", "athena_fields": {
+        log.info("backtest_gate_verdict", extra={"log_event": "backtest_gate_verdict", "log_fields": {
             "event_id": event.event_id, "family": idea_d.get("family"), "verdict": out[event.event_id]["verdict"],
             "code": out[event.event_id]["code"], "mode": mode}})
     return out

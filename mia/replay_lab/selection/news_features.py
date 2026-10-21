@@ -1,4 +1,4 @@
-"""As-of news features from Athena's stored news (T-014). Read-only; never writes the news store.
+"""As-of news features from the server's stored news (T-014). Read-only; never writes the news store.
 
 A story counts for symbol S at signal time t only when MIA had captured it by t: its known time is the
 FIRST ``captured_at`` of the item (publishedAt is ignored — a story published earlier but captured later

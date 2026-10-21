@@ -58,7 +58,7 @@ EXTRA = {
     "outcomes": [("signal_engine/tests/test_invalid_inputs.py", "test_outcomes_")],
 }
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "node_modules", ".git", "*.sqlite3", "*.sqlite3-*", ".pytest_cache",
-                                "athena", "data", "*.log")
+                                "server", "data", "*.log")
 
 
 def load_catalogue(path: Path):

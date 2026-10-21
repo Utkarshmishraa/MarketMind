@@ -18,6 +18,8 @@
     hotfix <service> <sha>    market-hours lane (T-1131): targeted checks, that one service only, smoke, auto rollback
     dev up|down [-Mirror]     the agents' dev stack (T-1137) on http://localhost:3400: own containers/data/images, Kite
                               login refused; replay data, or -Mirror = production's live market data read-only. Any time.
+    ai on|off|status          the on-demand AI services (T-1172): start/stop only ai + ai-web, from the images the last
+                              full deploy built (Run-Docker -Action ai-on|ai-off); off is a normal state. Any time.
 #>
 param([Parameter(Position = 0)][string]$Command = 'help', [Parameter(Position = 1, ValueFromRemainingArguments = $true)][string[]]$Rest)
 $ErrorActionPreference = 'Continue'
@@ -56,11 +58,23 @@ function Deploy([string]$sha, [string]$service) {
     $bad = @(& docker ps --format '{{.Names}} {{.Status}}' | Where-Object { $_ -notmatch '\(healthy\)' -and $_ -notmatch 'health: starting' })
     if ($bad) { Say "unhealthy after deploy: $($bad -join '; ')" }
 }
+function AiStatus {
+    # T-1172: AI off is a normal state (exit 0); AI present but neither healthy nor starting is exit 1
+    $rows = @()
+    foreach ($svc in 'ai', 'ai-web') {
+        $rows += @(& docker ps -a --filter 'label=com.docker.compose.project=marketmind-prod' --filter "label=com.docker.compose.service=$svc" --format '{{.Names}} {{.Status}}')
+    }
+    $rows = @($rows | Where-Object { $_ })
+    if (-not $rows) { Say 'AI is off (on demand; trading never waits on it). Start it with: mm ai on'; return 0 }
+    $rows | ForEach-Object { Say "  $_" }
+    if (@($rows | Where-Object { $_ -notmatch '\(healthy\)' -and $_ -notmatch 'health: starting' }).Count) { Say 'AI is NOT healthy (see above)'; return 1 }
+    Say 'AI is on'; return 0
+}
 function DeployWithSmoke([string]$sha, [string]$service) {
     $prev = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
     Deploy $sha $service
     for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' marketmind-prod-web 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }   # T-972 name
-    $stamp = if (-not $service -or $service -eq 'client') { $sha } else { 'none' }
+    $stamp = if (-not $service -or $service -eq 'web') { $sha } else { 'none' }
     if ((Smoke $sha $stamp) -eq 0) { Say "DEPLOYED $sha and smoke PASSED"; return 0 }
     if ($prev -and $prev -ne $sha) { Say "smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service; [void](Smoke $prev); return 1 }
     Say "smoke FAILED on $sha and no earlier good SHA is recorded: check local-data\deploy-smoke\$sha"; return 1
@@ -78,10 +92,10 @@ switch ($Command) {
         exit (DeployWithSmoke $Rest[0] ($Rest | Select-Object -Skip 1 -First 1))
     }
     'hotfix' {
-        if ($Rest.Count -lt 2) { Say 'usage: hotfix <service> <sha>   (client, orchestrator, tracker, athena, insight-data, scheduler)'; exit 2 }
+        if ($Rest.Count -lt 2) { Say 'usage: hotfix <service> <sha>   (web, server, decisions, trades, market-data)'; exit 2 }
         $service, $sha = $Rest[0], $Rest[1]
         # T-1131: the market-data services are never rebuilt by a hotfix: they keep capturing through it
-        if ($service -in @('signal-engine', 'scheduler')) { Say "refused: $service captures market data; it is not hotfixed in market hours (T-1130)"; exit 2 }
+        if ($service -in @('live-signals', 'jobs')) { Say "refused: $service captures market data; it is not hotfixed in market hours (T-1130)"; exit 2 }
         $code = InWsl 'scripts/hotfix-check.sh' @($sha, $service)
         if ($code -ne 0) { Say "hotfix checks FAILED for $sha ($service): nothing deployed"; exit 1 }
         exit (DeployWithSmoke $sha $service)
@@ -93,6 +107,20 @@ switch ($Command) {
         Say "dev stack $act$(if ($Rest -contains '-Mirror') { ' (live mirror)' })"
         & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Removed|Error|error:|refus|Could not|FAIL|URL|MIRROR|smoke' } | ForEach-Object { Write-Host "  $_" }
         exit 0
+    }
+    'ai' {
+        # T-1172 (owner 21 Oct, tier 3 on demand): only ai + ai-web, through Run-Docker (same lock, same gated images)
+        $act = if ($Rest) { $Rest[0] } else { 'status' }
+        if ($act -eq 'status') { exit (AiStatus) }
+        if ($act -notin @('on', 'off')) { Say 'usage: ai on|off|status'; exit 2 }
+        $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', "ai-$act")
+        # the commit last deployed and smoke-passed, so Run-Docker reuses its build context (ai-on never builds)
+        if (Test-Path -LiteralPath $lastGood) { $a += @('-Ref', (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim()) }
+        Say "ai $act"
+        & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Stopped|Removed|Error|error:|refus|Could not|FAIL|missing|AI is' } | ForEach-Object { Write-Host "  $_" }
+        $code = $LASTEXITCODE
+        if ($code -ne 0) { Say "ai $act FAILED (exit $code)"; exit 1 }
+        exit (AiStatus)
     }
     default { Get-Help $PSCommandPath -Detailed | Out-String | Write-Output }
 }

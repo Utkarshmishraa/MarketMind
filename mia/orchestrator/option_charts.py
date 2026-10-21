@@ -2,7 +2,7 @@
 import math
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
-from orchestrator.indicators import ema_series, rsi_series, supertrend_series
+from market_contracts import indicators as _mi   # T-958: the one indicator implementation
 
 TIMEFRAMES = ("1m", "3m", "5m", "15m", "60m", "day")
 EMA_PERIODS = (7, 9, 20, 50, 100)
@@ -29,32 +29,26 @@ def chart_projection(candles, contract, timeframe):
     def points(values):
         return [{"time":t,"value":v} for t,v in zip(times,values)
                 if v is not None and math.isfinite(v)]
-    ema = {str(p):points(ema_series(candles,p)) for p in EMA_PERIODS}
-    st = supertrend_series(candles,7,3)
-    rsi = rsi_series(candles,14)
-    weighted=volume=0
-    session=None
-    vwaps=[]
-    for c in candles:
-        day=c.open_time.astimezone(ZoneInfo("Asia/Kolkata")).date()
-        if day!=session:
-            weighted=volume=0
-            session=day
-        weighted+=(c.high+c.low+c.close)/3*c.volume
-        volume+=c.volume
-        vwaps.append(weighted/volume if volume and timeframe != "day" else None)
+    highs, lows, closes = [c.high for c in candles], [c.low for c in candles], [c.close for c in candles]
+    ema = {str(p):points(_mi.ema(closes,p)) for p in EMA_PERIODS}
+    st_line, st_dir, st_cross = _mi.supertrend(highs,lows,closes,7,3)
+    rsi = _mi.rsi(closes,14)
+    # session VWAP (resets each IST date); none on daily candles
+    vwaps = ([None]*len(candles) if timeframe == "day" else
+             _mi.session_vwap(highs,lows,closes,[c.volume for c in candles],
+                              [c.open_time.astimezone(ZoneInfo("Asia/Kolkata")).date() for c in candles]))
     levels={name:contract.get(name) for name in (
         "entry", "trigger_premium", "entry_zone_low", "entry_zone_high",
         "stop", "option_stop", "target_1", "target_2")}
     return {"contract":contract,"timeframe":timeframe,"price_axis":"OPTION_PREMIUM",
         "candles":[{"time":t,"open":c.open,"high":c.high,"low":c.low,"close":c.close}
                    for t,c in zip(times,candles)],
-        "ema":ema,"supertrend":points([p.value if p else None for p in st]),
+        "ema":ema,"supertrend":points(st_line),
         "vwap":points(vwaps),"rsi":points(rsi),
         "volume":[{"time":t,"value":c.volume,"color":"#22c55e" if c.close>=c.open else "#ef4444"}
                   for t,c in zip(times,candles)],
-        "signals":[{"time":t,"supertrend_direction":p.direction,"supertrend_crossover":p.crossover,
-                    "rsi":r} for t,p,r in zip(times,st,rsi) if p],
+        "signals":[{"time":t,"supertrend_direction":d,"supertrend_crossover":x,
+                    "rsi":r} for t,d,x,r in zip(times,st_dir,st_cross,rsi) if d is not None],
         "premium_levels":levels,
         "underlying_levels":{"entry_trigger":contract.get("entry_trigger_level"),
                              "invalidation":contract.get("underlying_invalidation")},

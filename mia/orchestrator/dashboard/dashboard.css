@@ -517,7 +517,7 @@ body,button,input,select { font-family:'IBM Plex Sans',system-ui,sans-serif; }
 .topbar-quote .price-sub { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 @media (max-width: 1250px) { .compact-topbar { flex-wrap:wrap; row-gap:6px; } .topbar-quote { order:5; flex-basis:100%; margin-left:0; } }
 
-/* Athena already supplies the page title; the embedded workspace supplies one compact control bar. */
+/* Server already supplies the page title; the embedded workspace supplies one compact control bar. */
 .embedded-workspace #app { max-width:none; padding:0 12px 24px; }
 .embedded-workspace .compact-topbar .brand,
 .embedded-workspace .topbar-quote,
@@ -1867,7 +1867,7 @@ html.density-comfort .lm-menu button { font-size:14.5px; padding:9px 12px; }
 
 /* ---- header: slim sticky bar at Comfort size, always TWO tidy rows from 701 px up (nothing is hidden):
    row 1 = identity + market (brand, views, NIFTY, session, clock, refresh); row 2 = risk meter, data providers, mode, Learn, sound, density.
-   .topbar-right dissolves (display:contents) so its children can be ordered individually. Not applied inside the Athena iframe. ---- */
+   .topbar-right dissolves (display:contents) so its children can be ordered individually. Not applied inside the web iframe. ---- */
 @media (min-width: 701px) {
   html.density-comfort body:not(.embedded-workspace) .compact-topbar { flex-wrap:wrap; row-gap:6px; column-gap:12px; min-height:52px; padding:6px 0; align-items:center; }
   html.density-comfort body:not(.embedded-workspace) .compact-topbar::after { content:''; order:1; flex:0 0 100%; height:0; }

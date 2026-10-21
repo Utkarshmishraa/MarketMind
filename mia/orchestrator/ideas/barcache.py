@@ -6,6 +6,7 @@ can have closed yet it asks for nothing. Bars are final once closed, so merging 
 """
 from __future__ import annotations
 
+from bisect import bisect_left
 from datetime import datetime, timedelta
 
 from orchestrator.ideas.series import Bar
@@ -17,14 +18,18 @@ class BarCache:
     def __init__(self) -> None:
         self._since: dict[tuple[int, str], datetime] = {}
         self._bars: dict[tuple[int, str], dict[datetime, Bar]] = {}
+        self._keys: dict[tuple[int, str], list[datetime]] = {}    # T-1194: each series' open times, kept sorted on merge
 
     def clear(self) -> None:
         self._since.clear()
         self._bars.clear()
+        self._keys.clear()
 
     def bars(self, token: int, interval: str, start: datetime) -> list[Bar]:
-        rows = self._bars.get((token, interval)) or {}
-        return [b for ts, b in sorted(rows.items()) if ts >= start]
+        rows, keys = self._bars.get((token, interval)), self._keys.get((token, interval))
+        if not rows:
+            return []
+        return [rows[ts] for ts in keys[bisect_left(keys, start):]]   # no re-sort of the whole series per read
 
     def fetch_window(self, token: int, interval: str, start: datetime, now: datetime) -> tuple[datetime, datetime] | None:
         """(from, to) still worth requesting, or None when no new bar can have closed since the cached ones."""
@@ -32,7 +37,7 @@ class BarCache:
         step = timedelta(minutes=INTERVAL_MINUTES[interval])
         rows = self._bars.get(key)
         if rows and self._since.get(key, start) <= start:
-            last = max(rows)
+            last = self._keys[key][-1]
             if now < last + 2 * step:
                 return None
             return last + step, now
@@ -42,13 +47,21 @@ class BarCache:
         key = (token, interval)
         if replace or key not in self._bars:
             self._bars[key] = {}
+            self._keys[key] = []
             self._since[key] = start
-        rows = self._bars[key]
+        rows, keys = self._bars[key], self._keys[key]
+        unsorted = False
         for bar in fresh:
+            if bar.ts not in rows:
+                unsorted = unsorted or (bool(keys) and bar.ts < keys[-1])
+                keys.append(bar.ts)
             rows[bar.ts] = bar
-        horizon = min(self._since[key], start)
-        for ts in [t for t in rows if t < horizon]:
+        if unsorted:                     # rare (Kite returns bars in order): one sort here, never on a read
+            keys.sort()
+        cut = bisect_left(keys, min(self._since[key], start))
+        for ts in keys[:cut]:
             del rows[ts]
+        del keys[:cut]
 
     def stats(self) -> dict:
         return {"series": len(self._bars), "bars": sum(len(v) for v in self._bars.values())}

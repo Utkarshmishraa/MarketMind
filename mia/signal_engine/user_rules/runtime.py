@@ -38,7 +38,7 @@ FINALIZE_EVERY_S = 30.0
 
 
 def emit(event: str, **fields) -> None:
-    log.info(event, extra={"athena_event": event, "athena_fields": fields})
+    log.info(event, extra={"log_event": event, "log_fields": fields})
 
 
 def trigger_id(rule_id: str, symbol: str, bar_open: datetime) -> str:

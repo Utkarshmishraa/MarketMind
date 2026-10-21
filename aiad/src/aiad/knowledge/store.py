@@ -1,4 +1,4 @@
-"""AIAD knowledge store (moved from MIA's Athena rag_repository on 4 Oct 2026, T-104).
+"""AIAD knowledge store (moved from MIA's Server rag_repository on 4 Oct 2026, T-104).
 
 Domain-neutral: host applications publish documents (source_type, source_key, title, body, symbol, url,
 published_at, metadata) through the service-client API; AIAD chunks, indexes (FTS5 + hashed vectors),
@@ -20,13 +20,10 @@ from datetime import UTC, datetime
 from aiad.storage.db import default_data_dir
 
 _DB_LOCK = threading.Lock()
-_BOOTSTRAPPED = False
 _FTS_ENABLED = False
-_BOOTSTRAP_RETRY_AFTER = 0.0
 
 _DB_TIMEOUT_SECONDS = float(os.environ.get("RAG_DB_TIMEOUT_SECONDS", "3"))
 _DB_BUSY_TIMEOUT_MS = int(os.environ.get("RAG_DB_BUSY_TIMEOUT_MS", "3000"))
-_BOOTSTRAP_RETRY_BACKOFF_S = float(os.environ.get("RAG_BOOTSTRAP_RETRY_BACKOFF_S", "5"))
 _DB_READ_TIMEOUT_SECONDS = float(os.environ.get("RAG_DB_READ_TIMEOUT_SECONDS", "3"))
 
 _VECTOR_DIM = 64

@@ -13,12 +13,12 @@ def test_the_capture_hold_runs_before_the_lock_and_any_build():
     assert hold < RUN.index("Enter-RunDockerLock") < RUN.index("git -C $repoRoot archive")
     block = RUN[hold:RUN.index("# T-897")]
     assert "Get-MarketHoursHold" in block and "market_calendar.json" in block   # the one hold rule, holiday-aware
-    assert "$CaptureServices = @('signal-engine', 'scheduler')" in block
+    assert "$CaptureServices = @('live-signals', 'jobs')" in block
     for refusal in ("'down' refused", "a full '$Action' refused", "capture market data and are not rebuilt"):
         assert refusal in block
     assert "-not $AllowInSession" in block
 
 
 def test_the_runner_never_hotfixes_capture_and_its_behaviour_test_exists():
-    assert "$service -in @('signal-engine', 'scheduler')" in MM
+    assert "$service -in @('live-signals', 'jobs')" in MM
     assert (ROOT / "deploy" / "docker" / "tests" / "Test-RunDockerCaptureHold.ps1").is_file()

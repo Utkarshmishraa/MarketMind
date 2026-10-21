@@ -264,7 +264,7 @@ def _report_held(held: dict) -> None:
     if held and held != _last_held:
         _log.warning('operations_prune_held: raw Operations events kept for %d day(s): %s', len(held),
                      '; '.join(f'{d}: {r}' for d, r in sorted(held.items()))[:1500],
-                     extra={'athena_event': 'operations_prune_held', 'athena_fields': {
+                     extra={'log_event': 'operations_prune_held', 'log_fields': {
                          'days': sorted(held)[:20], 'first_reason': next(iter(sorted(held.items())))[1][:300]}})
     _last_held = dict(held)
 

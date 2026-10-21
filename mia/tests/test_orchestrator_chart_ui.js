@@ -66,33 +66,15 @@ test('replay defaults to the last completed session and explains an unavailable 
   assert.match(f.document.getElementById('replay-summary').textContent,/Kite replay unavailable/);
   assert.equal(f.document.getElementById('replay-chart').style.display,'none');
 });
-test('R-090 alert load control is config-driven and keeps CRITICAL always visible',()=>{
-  const view=source('ideas-view.js')+source('alerts-panel.js'),alarm=source('trade-alarm.js');
-  for(const key of ['alerts_policy','alert_stats','sound_min_gap_seconds','queue_visible_max','quiet_until','group_window_seconds'])assert.match(view,new RegExp(key));
-  assert.match(view,/tier === 'critical' \? null : open\.get\(key\)/);          // CRITICAL is never grouped
-  assert.match(view,/document\.title = critical \?/);                              // tab title counts CRITICAL only
-  assert.match(view,/if \(newCritical && ctx\.soundBox\.checked && soundAllowed\(\)\) beep\(\)/);   // sound: critical only, gated
-  assert.doesNotMatch(view,/alert-row[^\n]*is-new|node\.classList\.add\('is-new'\)/);   // no flashing alert rows
-  assert.match(alarm,/MIA_SOUND_GATE/);                                           // trade-alarm shares the one-sound-per-gap gate
-  assert.doesNotMatch(view+alarm,/gap\s*[:=]\s*\d{2,}\b/);                         // the gap value comes from alerts.yaml only
+test('trade-alarm shares the one-sound-per-gap gate and takes the gap from alerts.yaml',()=>{
+  const alarm=source('trade-alarm.js');
+  assert.match(alarm,/MIA_SOUND_GATE/);
+  assert.doesNotMatch(alarm,/gap\s*[:=]\s*\d{2,}\b/);
 });
-test('ideas-view adopts the T-283 hooks and the T-335 / T-278 labels, text only (SIMULATED source checks)',()=>{
-  const view=source('ideas-view.js')+source('alerts-panel.js'), acks=source('alert-acks.js');
-  for(const needle of ['isAckedGroup','MIA_ALERT_ACKS?.ack?.','isSnoozed','mia-alert-acks','dataset.groupId','Current stop','Initial stop','INVALID_LEVELS','LIQUIDITY_','approval-quote','mia-observed-counts','Early-exit warning'])
-    assert.ok(view.includes(needle),`ideas-view.js lacks ${needle}`);
-  for(const needle of ['isAckedGroup','isSnoozed','ack:','mia-alert-acks','row.dataset.groupId'])
-    assert.ok(acks.includes(needle),`alert-acks.js lacks ${needle}`);
-  assert.ok(!/innerHTML|insertAdjacentHTML/.test(view+acks),'server text is written with textContent only');
-  assert.ok(!/place_order|modify_order|cancel_order/.test(view+acks));
-});
-test('lot size comes from the payload and the partial-score / sizing hooks exist (SIMULATED source checks)',()=>{
-  const view=source('ideas-view.js'), picks=source('picks-panel.js');
-  for(const needle of ['lotOf(','idea-lot','Sizing (info)','approval-sizing','by cash','break_even_hit_rate_after_costs','item.risk_day','planned_risk_per_lot'])assert.ok(view.includes(needle),`ideas-view.js lacks ${needle}`);
-  // T-400.10: the removed rupee test-value fields and wordings are gone from the old dashboard (no ₹1,500 / ₹2,500 anywhere)
-  const old=['ideas-view.js','dashboard.js','coach.js','plan-panel.js','alerts-fx.js','coach-content.json'].map(source).join('\n');
+test('the removed rupee test-value fields and wordings stay gone (SIMULATED source checks)',()=>{
+  // T-400.10: no ₹1,500 / ₹2,500 test values in the kept Desk helper files
+  const old=['dashboard.js','coach.js','alerts-fx.js','coach-content.json'].map(source).join('\n');
   for(const gone of ['max_daily_loss_rupees','max_risk_per_trade_rupees','daily_loss_limit_rupees','ceilings still decide','personal daily loss amount','per-trade amount','Personal guardrails (advisory','1R available','daily budget left','your 1R'])
     assert.ok(!old.includes(gone),`old dashboard still has ${gone}`);
   assert.ok(!/(^|[^\d,.])(1,?500|2,?500)(?![\d,])/m.test(old.split('\n').filter(l=>!l.includes('setTimeout')).join('\n').replace(/26OCT1500CE/g,'')),'no 1,500 / 2,500 rupee figure');
-  assert.ok(picks.includes('score_missing')&&picks.includes('pk-partial')&&picks.includes('Lot ${lot}'));
-  assert.ok(!/\b65\b/.test(view+picks.replace(/\d{2,}\.\d+/g,'')),'no hardcoded lot size');
 });

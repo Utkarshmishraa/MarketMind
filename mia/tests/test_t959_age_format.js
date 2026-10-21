@@ -23,7 +23,7 @@ test('T-959 Desk age thresholds live in desk-format.js', () => {
 });
 
 test('T-959 client and dashboard age labels share the same fixed-clock wording', async () => {
-  const client = await import('../athena/app/client/lib/ist-format.js');
+  const client = await import('../web/lib/ist-format.js');
   const now = Date.parse('2026-10-17T12:00:00Z');
   const cases = [[45, '45 s'], [100, '2 min'], [7000, '1 h 57 min'], [90000, '16 Oct']];
   for (const [seconds, expected] of cases) {

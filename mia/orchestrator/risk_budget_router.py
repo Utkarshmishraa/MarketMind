@@ -1,7 +1,7 @@
 """GET /api/orchestrator/risk-budget, GET /api/orchestrator/risk-day and POST /api/orchestrator/risk-budget/size
 (T-323, T-400). Read-only, information only: no enforcement, no order, no broker write.
 
-The capital base comes from Athena's read-only Kite margins route over loopback (T-400.1; the route refuses LAN and
+The capital base comes from the server's read-only Kite margins route over loopback (T-400.1; the route refuses LAN and
 phone requests and returns only opening_balance, live_balance, collateral, fetched_at, source). The day's first read
 is frozen (orchestrator/capital_snapshot.py). The daily budget reads the user's own legs from the Trade Tracker. Every
 unknown is UNAVAILABLE with a reason; nothing is invented.
@@ -20,7 +20,7 @@ from orchestrator import capital_snapshot, daily_budget, risk_budget as rb
 from orchestrator.loopback_url import is_internal_service_url as _loopback
 
 log = logging.getLogger(__name__)
-_ATHENA_REASONS = {"SESSION_INVALID": "Kite session not valid on this machine today",
+_SERVER_REASONS = {"SESSION_INVALID": "Kite session not valid on this machine today",
                    "KITE_NOT_CONFIGURED": "Kite is not configured on this machine",
                    "KITE_MARGINS_UNAVAILABLE": "Kite did not return margins"}
 _state: dict[str, Any] = {"tracker_url": None}
@@ -32,9 +32,9 @@ async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:
     if not _loopback(url):
         return None, "Kite margins unavailable: risk_budget.equity.source_url is not a loopback URL"
     # In the isolated Compose network, 127.0.0.1 refers to this container.
-    # Validate the configured value above, then use Athena's private service DNS.
+    # Validate the configured value above, then use the server's private service DNS.
     if os.getenv("MARKETMIND_DOCKER_NETWORK") == "1":
-        url = "http://athena:8000/broker/kite/margins"
+        url = "http://server:8000/broker/kite/margins"
     try:
         import httpx
         timeout = rb._num((cfg.get("equity") or {}).get("timeout_seconds")) or 3.0
@@ -45,7 +45,7 @@ async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:
                 code = str(response.json().get("detail") or "")
             except ValueError:
                 code = ""
-            return None, f"Kite margins unavailable: {_ATHENA_REASONS.get(code, f'MarketMind server HTTP {response.status_code}')}"
+            return None, f"Kite margins unavailable: {_SERVER_REASONS.get(code, f'MarketMind server HTTP {response.status_code}')}"
         return capital_snapshot.margins_from_body(response.json())
     except Exception as exc:  # noqa: BLE001 - unknown capital is a valid answer, never a number
         log.warning("risk_budget_margins_unavailable error=%s", type(exc).__name__)
@@ -144,7 +144,7 @@ async def fetch_closed_trade_nets(tracker_url: str | None, day: str) -> tuple[li
 
 def account_view(budget: dict) -> dict:
     """T-837 (owner 16 Oct: no balance on Trades): the Kite cash already read for the risk budget (read-only
-    GET /user/margins/equity via Athena), with its read time; UNAVAILABLE with the reason, never a guess."""
+    GET /user/margins/equity via the server), with its read time; UNAVAILABLE with the reason, never a guess."""
     cap = budget.get("capital") or {}
     cash = rb._num(budget.get("live_cash"))
     return {"live_cash": cash, "live_cash_as_of": cap.get("live_cash_as_of"),

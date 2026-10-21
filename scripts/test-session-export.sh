@@ -19,7 +19,7 @@ check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 D=2026-10-05; SECRET_VALUE="sEcReT-$RANDOM-zz9"
 APP="$T/opt/mia"; ETC="$T/etc/mia"; UNITS="$T/systemd"; LOGS="$T/log/marketmind"; STUDY="$T/study"
 mkdir -p "$APP/orchestrator/data" "$APP/trade_tracker/data" "$APP/config" "$APP/replay_lab/data/live_sessions/$D" \
-         "$APP/athena/app/ai/data/session/$D" "$T/custom" "$T/insight/archive/$D" "$ETC" "$UNITS" \
+         "$APP/server/data/session/$D" "$T/custom" "$T/insight/archive/$D" "$ETC" "$UNITS" \
          "$LOGS/incidents" "$LOGS/verify" "$T/state"
 # Configuration as installed: APP_DIR in mia.conf, a relocated orchestrator DB and the batch state in the env file
 # (next to a credential line that must never be copied or printed), the Insight cache in a unit's Environment=.
@@ -29,14 +29,14 @@ printf 'ORCHESTRATOR_DB_PATH=%s\nAIAD_CLIENT_TOKEN=%s\nBATCH_SCHEDULER_STATE=%s\
 printf '[Service]\nEnvironment=INSIGHT_DATA_CACHE=%s\nEnvironmentFile=-/etc/mia/orchestrator.env\n' "$T/insight" \
   > "$UNITS/mia-insight-data.service"
 printf 'settings:\n  state_file: orchestrator/data/batch_scheduler/state.json\n' > "$APP/config/batches.yaml"
-printf 'KITE_ACCESS_TOKEN=%s\n' "$SECRET_VALUE" > "$APP/athena/app/ai/.env.local"
+printf 'KITE_ACCESS_TOKEN=%s\n' "$SECRET_VALUE" > "$APP/server/.env.local"
 echo '{"jobs": {}}' > "$T/state/state.json"
 echo '{"type":"SESSION_START"}' > "$APP/replay_lab/data/live_sessions/$D/session_log.jsonl"
-echo '{"text":"odd fill"}' > "$APP/athena/app/ai/data/session/$D/notes.jsonl"
-printf '\x89PNG fake' > "$APP/athena/app/ai/data/session/$D/liquide-0123456789abcdef.png"
+echo '{"text":"odd fill"}' > "$APP/server/data/session/$D/notes.jsonl"
+printf '\x89PNG fake' > "$APP/server/data/session/$D/liquide-0123456789abcdef.png"
 echo '{"rows": 1}' > "$T/insight/archive/$D/manifest.json"
-echo inc > "$LOGS/incidents/20261005-101500-mia-athena-down.md"
-echo other-day > "$LOGS/incidents/20261004-101500-mia-athena-down.md"
+echo inc > "$LOGS/incidents/20261005-101500-mia-server-down.md"
+echo other-day > "$LOGS/incidents/20261004-101500-mia-server-down.md"
 echo verify > "$LOGS/verify/20261005-160000.md"
 python3 - "$APP/trade_tracker/data/tracker.sqlite3" <<'PY'
 import sqlite3, sys
@@ -83,9 +83,9 @@ check "WAL copy holds every row committed before export ($crows >= $before_rows)
 check "copy passes integrity_check and is self-contained (journal_mode=delete)" "[ '$cint' = ok ] && [ '$cmode' = delete ]"
 check "batch state from BATCH_SCHEDULER_STATE" "[ -f '$X/files/batch_scheduler/state.json' ]"
 check "recorder log for the day" "[ -f '$X/files/recorder/$D/session_log.jsonl' ]"
-check "Athena session notes + screenshot" "[ -f '$X/files/athena_session/$D/notes.jsonl' ] && [ -f '$X/files/athena_session/$D/liquide-0123456789abcdef.png' ]"
+check "Server session notes + screenshot" "[ -f '$X/files/server_session/$D/notes.jsonl' ] && [ -f '$X/files/server_session/$D/liquide-0123456789abcdef.png' ]"
 check "Insight archive via unit Environment=INSIGHT_DATA_CACHE" "[ -f '$X/files/insight_archive/$D/manifest.json' ]"
-check "only that day's incidents and verify reports" "[ -f '$X/logs/incidents/20261005-101500-mia-athena-down.md' ] && [ ! -e '$X/logs/incidents/20261004-101500-mia-athena-down.md' ] && [ -f '$X/logs/verify/20261005-160000.md' ]"
+check "only that day's incidents and verify reports" "[ -f '$X/logs/incidents/20261005-101500-mia-server-down.md' ] && [ ! -e '$X/logs/incidents/20261004-101500-mia-server-down.md' ] && [ -f '$X/logs/verify/20261005-160000.md' ]"
 check "no .env / token files in the archive" "! tar -tzf '$OUT' | grep -qiE '\.env|token|secret|credential'"
 check "credential value appears nowhere in the archive" "! zcat '$OUT' | grep -aq '$SECRET_VALUE'"
 check "manifest sha256 matches every file" "python3 - '$X' <<'PY'
@@ -95,20 +95,20 @@ assert m['session_date'] == '$D' and m['contains_personal_data'] and m['hostname
 assert all(hashlib.sha256((x / f['path']).read_bytes()).hexdigest() == f['sha256'] for f in m['files'])
 assert m['databases']['db/tracker.sqlite3']['tables']['personal_positions'] == 1
 PY"
-check "missing notifications DB reported, not fatal" "grep -q 'notifications.sqlite3' '$T/export.log'"
+check "missing engine DB reported, not fatal" "grep -q 'engine.sqlite3' '$T/export.log'"
 python3 "$PY" export --date "$D" "$OUT" > /dev/null 2>&1; rc=$?
 check "export refuses to overwrite an existing file" "[ $rc -ne 0 ]"
 
 # Exclusion: a secret-looking file or a symlink inside an exported folder is left out (listed by name only); the
 # export still succeeds and the archive never contains it.
 echo x > "$APP/replay_lab/data/live_sessions/$D/kite_token.json"
-ln -s "$APP/athena/app/ai/.env.local" "$APP/athena/app/ai/data/session/$D/link"
+ln -s "$APP/server/.env.local" "$APP/server/data/session/$D/link"
 python3 "$PY" export --date "$D" "$T/out/excluded.tgz" > "$T/refuse.log" 2>&1; rc=$?
 check "secret-looking file and symlink left out, export still written" "[ $rc -eq 0 ] && [ -s '$T/out/excluded.tgz' ] && grep -q 'kite_token' '$T/refuse.log' && grep -q 'link (symlink)' '$T/refuse.log'"
 check "excluded entries absent from the archive" "! tar -tzf '$T/out/excluded.tgz' | grep -qE 'kite_token|/link$'"
 check "excluded entries named in the manifest" "tar -xzOf '$T/out/excluded.tgz' --wildcards '*/manifest.json' | grep -q kite_token"
 rm -f "$T/out/excluded.tgz"
-rm "$APP/replay_lab/data/live_sessions/$D/kite_token.json" "$APP/athena/app/ai/data/session/$D/link"
+rm "$APP/replay_lab/data/live_sessions/$D/kite_token.json" "$APP/server/data/session/$D/link"
 
 check "journal redaction masks credential-like values" "python3 - '$PY' <<'PY'
 import importlib.util, sys

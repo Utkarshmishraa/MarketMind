@@ -1,7 +1,7 @@
 """T-290 / T-289: response hardening headers and a system-clock sanity check. Read-only; no trading behaviour.
 
 * Framing (FT-36): every response carries `Content-Security-Policy: frame-ancestors` (self plus the allowed
-  origins, so the Athena page can still embed the dashboard) and `X-Frame-Options: SAMEORIGIN`. A response that
+  origins, so the server page can still embed the dashboard) and `X-Frame-Options: SAMEORIGIN`. A response that
   already sets either keeps its own value.
 * Host guard (F-5): enforced by `market_observability.web_guard` when MIA_HOST_GUARD=on. DECISION: it stays OFF by
   default because the phone gateway, WSL address and the Next rewrites must be checked live first; the switch is

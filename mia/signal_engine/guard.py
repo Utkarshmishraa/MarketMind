@@ -16,10 +16,6 @@ BLOCKED_MODULES = ("torch", "cupy", "cudf", "pycuda", "cuml", "tensorflow", "jax
 _GPU_LIB_MARKERS = ("libcuda", "libnvidia", "libdxcore", "libcudart", "libcublas")
 
 
-class GpuImportRefused(ImportError):
-    """Raised when something tries to import a GPU library inside the engine process."""
-
-
 class _Blocker(importlib.abc.MetaPathFinder):
     """Marker that the guard is installed. It never raises: libraries such as Polars probe for optional GPU packages
     with importlib.util.find_spec("torch") while they import, and an exception there made Polars unimportable (found

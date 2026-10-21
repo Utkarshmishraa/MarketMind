@@ -470,21 +470,6 @@ def test_both_agents_completed_work_reaches_one_release(c):
     assert (Path(release["worktree"]) / "b.txt").exists()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Deployment marker helper executes under WSL/bash")
-def test_failed_deployment_keeps_previous_marker_and_isolated_rollback_uses_it(tmp_path):
-    # Rehearse the existing marker mechanism; never deploy/restart a service.
-    marker = tmp_path / ".deployed"
-    env = {**m.child_env(), "MM_DEPLOY_MARKER_PATH": str(marker)}
-    helper = ROOT / "scripts/deployed-marker.sh"
-    old, candidate = "a" * 40, "b" * 40
-    subprocess.run(["bash", str(helper), "write", old, "PASS"], env=env, check=True)
-    result = subprocess.run(["bash", str(helper), "write", candidate, "FAIL"], env=env, capture_output=True)
-    assert result.returncode != 0
-    assert f"sha={old}" in marker.read_text()
-    subprocess.run(["bash", str(helper), "write", old, "PASS"], env=env, check=True)
-    assert f"sha={candidate}" not in marker.read_text()
-
-
 def test_fast_failure_marks_task_failed_with_checkpoint_preserved(c, monkeypatch):
     add(c)
     task = start(c)
@@ -504,16 +489,16 @@ def test_nested_python_tests_reach_wsl_with_posix_separators(c, monkeypatch):
     monkeypatch.setattr(m, 'os', SimpleNamespace(name='nt'))
     monkeypatch.setattr(m, 'Path', PureWindowsPath)
     monkeypatch.setattr(m, 'wsl_path', lambda path: '/mnt/c/fixture')
-    task = {'id': 'T-path', 'tests': ['mia/athena/app/ai/tests/test_fixture.py']}
+    task = {'id': 'T-path', 'tests': ['mia/server/tests/test_fixture.py']}
     command = c.targeted(task, 'fixture12345')
-    assert command[-1] == 'athena/app/ai/tests/test_fixture.py'
+    assert command[-1] == 'server/tests/test_fixture.py'
     assert command[:5] == ['wsl.exe', '-d', 'Ubuntu-22.04', '--exec', 'bash']
 
 
 def test_client_e2e_targeted_tests_use_isolated_playwright_runner(c):
     root = c.state / 'snapshots' / 'T-browser-fixture12345'
     root.mkdir(parents=True)
-    task = {'id': 'T-browser', 'tests': ['mia/athena/app/client/tests/e2e/sample.spec.ts']}
+    task = {'id': 'T-browser', 'tests': ['mia/web/tests/e2e/sample.spec.ts']}
     command = c.targeted(task, 'fixture12345')
     assert any('collaboration-targeted-playwright.sh' in str(part) for part in command)
     assert command[-1] == 'tests/e2e/sample.spec.ts'
@@ -522,7 +507,7 @@ def test_client_e2e_targeted_tests_use_isolated_playwright_runner(c):
 def test_client_e2e_targeted_tests_reject_paths_outside_client_e2e(c):
     root = c.state / 'snapshots' / 'T-browser-fixture12345'
     root.mkdir(parents=True)
-    task = {'id': 'T-browser', 'tests': ['mia/athena/app/client/package.json']}
+    task = {'id': 'T-browser', 'tests': ['mia/web/package.json']}
     with pytest.raises(m.Refused, match='targeted test runner not configured'):
         c.targeted(task, 'fixture12345')
 

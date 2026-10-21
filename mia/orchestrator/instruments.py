@@ -173,9 +173,6 @@ class InstrumentRegistry:
         bare = symbol.removeprefix("NSE:").removeprefix("BSE:")
         return self._sector_map.get(bare)
 
-    def zerodha_symbol_for(self, instrument_id: str) -> str | None:
-        inst = self.get(instrument_id)
-        return inst.zerodha_symbol if inst else None
 
     def validate_zerodha_symbol(self, zerodha_symbol: str) -> str | None:
         """Return instrument_id if the Zerodha symbol matches a known instrument."""
@@ -183,13 +180,6 @@ class InstrumentRegistry:
             if inst.zerodha_symbol == zerodha_symbol:
                 return inst.instrument_id
         return None
-
-    def validate_cross_mapping(self, instrument_id: str, zerodha_symbol: str) -> bool:
-        """Return True only if the symbol belongs to the declared instrument. Prevents cross-index contamination."""
-        inst = self.get(instrument_id)
-        if inst is None:
-            return False
-        return inst.zerodha_symbol == zerodha_symbol
 
 
 # Module-level singleton

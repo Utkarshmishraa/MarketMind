@@ -28,9 +28,9 @@ New session? Read in this order: this file → `docs/COMMANDS.md` (the one verif
 - **Agents:** no worktrees and no branch switching unless the user asks. Parallel agents share the checkout with
   disjoint files and never `git stash`, `checkout` or `reset` another agent's work. Only the lead commits.
   **User, 9 Oct 2026: Claude and Codex both have authority** to commit and push their own tickets to `develop` and to
-  release to `main` with `bash scripts/promote-main.sh` (full gate + deploy) outside the 08:15-15:45 freeze (hotfix lane
-  inside it). Never `--no-verify`. Claude reviews Codex's work when back (15 Oct).
-- **Lanes (user, 9 Oct 2026):** Codex owns all Next.js UI (`mia/athena/app/client`) and the AIAD web app plus their UI tests and
+  release to `main` through a develop -> main pull request the owner merges (full gate), then deploy with
+  `scripts/mm.ps1 deploy <sha>` outside the 08:15-15:45 freeze (hotfix lane inside it: `scripts/mm.ps1 hotfix`). Never `--no-verify`. Claude reviews Codex's work when back (15 Oct).
+- **Lanes (user, 9 Oct 2026):** Codex owns all Next.js UI (`mia/web`) and the AIAD web app plus their UI tests and
   visual baselines (precheck + Claude review before release). Claude owns the services, security, data correctness, the release
   gate and deploys, and desk v2 (:8001) until its rebuild and desk login are done.
 - **One board:** the task database is the single source of truth (owner, 17 Oct); `docs/board.json` is its committed
@@ -42,9 +42,10 @@ New session? Read in this order: this file → `docs/COMMANDS.md` (the one verif
 ## Non-negotiable rules (details and reasons: `docs/DECISIONS.md`)
 - **No order execution.** `place_order`, `modify_order` and `cancel_order` are never called. Kite MCP is limited
   to a read-only allowlist.
-- **No credential exposure.** Secrets live only on the machine, in `/opt/mia/athena/app/ai/.env.local` and
-  `/etc/mia/*.env`. Never read, print, log or commit them.
-- **Safe defaults stay on.** Orchestrator approval comes first, Telegram forwarding stays OFF, trading mode is
+- **No credential exposure.** Secrets live only on the machine, in the server's Kite env file
+  (`SERVER_KITE_ENV_FILE`: `/opt/mia/server/data/.env.local` in the server container, on the host
+  `local-data/docker/server-state/.env.local`). Never read, print, log or commit them.
+- **Safe defaults stay on.** Orchestrator approval comes first, trading mode is
   SHADOW, and the signal engine is observe-only.
 - **Honest data.** Demo, replay and simulated data are always labelled.
 - **AI.** AI never approves, sizes or executes trades.
@@ -74,7 +75,7 @@ specialist agent, and is then worked from the board by priority. The ticket row 
 when started, IN REVIEW with the commit SHA when built). Anything noticed along the way becomes a new ticket, not
 extra code: stay on the board, no unrequested development.
 **UI testing and root-cause closure (user, 9 Oct 2026, mandatory for Claude and Codex):** every UI change ships with a
-Playwright end-to-end test on mocked data with a fixed clock (pattern: `mia/athena/app/client/tests/e2e/t552-*.spec.ts`;
+Playwright end-to-end test on mocked data with a fixed clock (pattern: `mia/web/tests/e2e/t552-*.spec.ts`;
 desk: `tests/e2e/*-ui.cjs`) that fails on the old behaviour; layout changes also add or update a visual-regression baseline
 (fixture data only, never live P&L; a baseline update needs a stated reason and the lead's review, never to hide a diff).
 A defect closes only with its root cause written in the board row and a regression test that the release gate runs; no
@@ -95,9 +96,9 @@ from stale); both must pass. Mission detail:
    `develop` never substitutes for that release gate. `git push origin product-review-2026-10:develop` used to run it
    (`.githooks/pre-push` → `scripts/release-gate.sh`); never use `--no-verify`. Once per clone, run
    `git config core.hooksPath .githooks`.
-4. To release, push the same SHA to `:main` (full gate) and `:product-review-2026-10`. **Update MarketMind** deploys
-   GitHub's `main` only. Promote after every major feature and whenever develop is 10 commits ahead of main
-   (user, 8 Oct): `bash scripts/promote-main.sh` (full gate, push main, deploy).
+4. To release, raise a develop -> main pull request (the owner merges; full gate), then deploy the gated SHA with
+   `scripts/mm.ps1 deploy <sha>` (Docker; `docs/COMMANDS.md`). Promote after every major feature and whenever develop
+   is 10 commits ahead of main (user, 8 Oct). The WSL `marketmind update` deploy and `scripts/promote-main.sh` are retired (T-1204).
 
 Folder rules still apply inside `mia/` (`mia/AGENTS.md`, `mia/SKILL.md`, `mia/CLAUDE.md`) and `aiad/`
 (`aiad/AGENTS.md`). Where they name old folders, the `enable-notification` branch or `docs/PROJECT_TRACKER.md`,

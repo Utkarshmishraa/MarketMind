@@ -88,7 +88,7 @@ def journald_conf(args) -> int:
 
 
 # ── show ─────────────────────────────────────────────────────────────────────
-SHORT = {"athena": "mia-athena", "orchestrator": "mia-orchestrator", "tracker": "mia-tracker", "client": "mia-client",
+SHORT = {"server": "mia-server", "orchestrator": "mia-orchestrator", "tracker": "mia-tracker", "client": "mia-client",
          "insight": "mia-insight-data", "batches": "mia-batches", "collector": "mia-collector",
          "watchdog": "marketmind-watchdog", "aiad": "aiad-api", "web": "aiad-web", "bundle": "marketmind-session-bundle"}
 

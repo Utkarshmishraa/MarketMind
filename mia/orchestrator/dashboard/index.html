@@ -47,7 +47,7 @@
         <span class="provider-badge" id="provider-zerodha"><span class="dot dot-grey" id="dot-zerodha"></span><span class="pname">Zerodha</span><span class="pstatus" id="pstatus-zerodha">NO DATA YET</span></span>
         <span class="provider-badge" id="provider-fyers" title="Project Insight upstream; provider provenance is shown in evidence"><span class="dot dot-grey" id="dot-fyers"></span><span class="pname">Insight</span><span class="pstatus" id="pstatus-fyers">NO DATA YET</span></span>
       </div>
-      <span id="mode-badge" class="mode-badge mode-shadow" role="status" title="Trading mode (status, not a button). SHADOW: signals are recorded and analysed, nothing is sent to Telegram and nothing is traded. Changing the mode is deliberately not possible from this page.">SHADOW</span>
+      <span id="mode-badge" class="mode-badge mode-shadow" role="status" title="Trading mode (status, not a button). SHADOW: signals are recorded and analysed, nothing is sent outside the app and nothing is traded. Changing the mode is deliberately not possible from this page.">SHADOW</span>
       <div class="topbar-right topbar-tools"></div>
     </div>
   </header>
@@ -201,7 +201,6 @@
       <div class="svc-chip"><div class="dot dot-grey"></div><div><div class="svc-name">MarketMind server</div><div class="svc-port">:8000</div></div><span class="svc-lat">—</span></div>
       <div class="svc-chip"><div class="dot dot-grey"></div><div><div class="svc-name">Insight</div><div class="svc-port">:4173</div></div><span class="svc-lat">—</span></div>
       <div class="svc-chip"><div class="dot dot-grey"></div><div><div class="svc-name">Tracker</div><div class="svc-port">:8002</div></div><span class="svc-lat">—</span></div>
-      <div class="svc-chip"><div class="dot dot-grey"></div><div><div class="svc-name">Telegram</div><div class="svc-port">:8003</div></div><span class="svc-lat">—</span></div>
     </div>
   </div>
 
@@ -230,15 +229,6 @@
     </div>
   </div>
 
-  <section id="triggered-ideas" class="panel ideas-panel" aria-live="polite">Loading triggered opportunities…</section>
-  <!-- T-310: scanner-panel.js moves this into the desk's left column (below the approval queue and alerts) -->
-  <!-- T-327 (R-093): picks-panel.js moves this into the desk's left column, directly below Active trades -->
-  <!-- T-337: plan-panel.js moves this to the top of the desk, above Active trades -->
-  <details id="plan-panel" class="mon-section pl-panel" hidden></details>
-  <details id="picks-panel" class="mon-section pk-panel" hidden></details>
-  <!-- T-333 (R-098): observed-panel.js moves this directly under Today's picks -->
-  <details id="observed-panel" class="mon-section ob-panel" hidden></details>
-  <details id="scanner-panel" class="mon-section scan-panel" hidden></details>
   <section class="panel sub-tab-panel markets-panel" aria-label="Markets and contract watch">
     <div class="watch-controls">
       <label>Index / NIFTY 50 stock <select id="market-picker"><option>Discovering instruments…</option></select></label>
@@ -262,30 +252,16 @@
     <div id="replay-chart" style="height:340px" aria-label="NIFTY candlestick chart — Ctrl + scroll to zoom, drag to pan"></div>
     <pre id="replay-detail" style="white-space:pre-wrap;font-size:16px"></pre>
   </section>
-  <!-- T-236 (R-082): session outcomes, last on the page; outcomes-panel.js fills it -->
-  <details id="outcomes-panel" class="mon-section oc-panel" hidden></details>
 </div><!-- /app -->
 <script>
-// T-389.16: the desk v2 switch, decided BEFORE the panel scripts load. 9 Oct 2026 (user accepted desk v2 as DONE on 8 Oct):
-// desk v2 is the DEFAULT, standalone (:8001) and inside the Athena page (framed) alike. Only ?desk=v1 opens the old layout,
-// for that page load; a remembered choice never turns v2 off (an old "v1" left in localStorage once kept the frame on v1).
-// With v2 on, the old desk's panel roots are removed so their scripts return at once: no second poll of the same sources and
-// no chart until the user opens one (user 7 Oct). The Markets-tab auto-watch is not started either.
+// The Desk has one layout (owner 21 Oct cleanup: the ?desk=v1 layout and its switch are removed). #app stays only as the
+// hidden home of the panels the Desk's Review tabs move or copy (Markets, Day replay, Diagnostics, Operations) and of the
+// alert controls desk-model.js adoptAlertControls moves into the Desk; it is never shown.
+window.MIA_DESK_V2_ON = true;
+document.body.classList.add('desk-v2-on');
 (function () {
-  var on = true;
-  try {
-    var q = new URLSearchParams(location.search).get('desk');
-    if (q === 'v2' || q === 'v1') { try { localStorage.setItem('mia.desk', q); } catch (e) { /* preference only */ } }
-    on = q !== 'v1';
-  } catch (e) { on = true; }
-  window.MIA_DESK_V2_ON = on;
-  if (!on) return;
-  document.body.classList.add('desk-v2-on');
   var hide = document.createElement('style'); hide.textContent = 'body.desk-v2-on #app{display:none}'; document.head.appendChild(hide);
-  ['triggered-ideas', 'plan-panel', 'picks-panel', 'observed-panel', 'scanner-panel', 'outcomes-panel'].forEach(function (id) {
-    var n = document.getElementById(id); if (n) n.remove();
-  });
-  // held back until the user opens Review › Markets (desk-review.js sets MIA_DV_WATCH): no chart starts by itself
+  // held back until the user opens Review > Markets (desk-review.js sets MIA_DV_WATCH): no chart starts by itself
   window.addEventListener('watch-contract', function (e) { if (!window.MIA_DV_WATCH) e.stopImmediatePropagation(); }, true);
 })();
 </script>
@@ -376,19 +352,11 @@ window.MIA_CHART = (function () {
 <script src="/operations.js"></script>
 <script src="/release-ui.js"></script>
 <script src="/coach.js"></script>
-<script src="/alerts-panel.js"></script>
-<script src="/ideas-view.js"></script>
 <script src="/workspace.js"></script>
 <script src="/replay-view.js"></script>
-<script src="/engine-strip.js"></script>
-<script src="/scanner-panel.js"></script>
-<script src="/picks-panel.js"></script>
-<script src="/plan-panel.js"></script>
-<script src="/observed-panel.js"></script>
-<script src="/outcomes-panel.js"></script>
 <script src="/alert-acks.js"></script>
 <script src="/context-panel.js"></script>
-<!-- T-389 desk v2: the default view since 9 Oct 2026; ?desk=v1 opens the old layout -->
+<!-- the Desk (desk v2, the only layout) -->
 <script src="/desk-model.js"></script>
 <script src="/desk-view.js"></script>   <!-- T-886: pure view helpers (ticket, fact cards, formats) -->
 <script src="/desk-v2.js"></script>
@@ -397,15 +365,14 @@ window.MIA_CHART = (function () {
 <script src="/desk-ai.js"></script>   <!-- 9 Oct: desk AI assistant (AIAD explain / ask / debrief), advisory, labelled AI -->
 <script src="/desk-watch.js"></script>   <!-- 9 Oct: stable NIFTY bias + rule's contract + checks, morning watchlist (read-only) -->
 <script>
-// 8 Oct (framed desk was blank): with v2 switched on, the old layout is hidden before the desk scripts run. If desk v2 did
-// not start (a script that did not load, e.g. a proxy without the new file names), say so instead of a blank page.
+// 8 Oct (framed desk was blank): if the Desk did not start (a script that did not load, e.g. a proxy without the new file
+// names), say so instead of a blank page.
 window.addEventListener('load', function () {
-  if (!window.MIA_DESK_V2_ON || window.MIA_DESK_V2 || document.getElementById('desk-v2')) return;
+  if (window.MIA_DESK_V2 || document.getElementById('desk-v2')) return;
   var p = document.createElement('p'); p.id = 'desk-v2-failed'; p.setAttribute('role', 'alert');
   p.style.cssText = 'margin:24px;padding:14px 16px;border:1px solid #a33c42;border-radius:8px;background:#3a1416;color:#ffd9d5;font:15px system-ui,sans-serif';
-  p.textContent = 'The new desk (desk v2) could not start: one of its scripts did not load. Nothing is inferred. ';
-  var a = document.createElement('a'); a.href = '?desk=v1'; a.textContent = 'Open the current layout'; a.style.color = '#fff';
-  p.appendChild(a); document.body.appendChild(p);
+  p.textContent = 'The desk could not start: one of its scripts did not load. Nothing is inferred. Reload the page; if it stays, check Operations.';
+  document.body.appendChild(p);
 });
 </script>
 </body>

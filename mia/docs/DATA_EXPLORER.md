@@ -1,6 +1,6 @@
 # Data Explorer — user-facing evidence overview
 
-The Athena Data page uses existing read-only metrics, knowledge, instrument-cache and daily-candle APIs. It does not query broker credentials or approve trades.
+The server Data page uses existing read-only metrics, knowledge, instrument-cache and daily-candle APIs. It does not query broker credentials or approve trades.
 
 Implemented:
 
@@ -14,6 +14,6 @@ Implemented:
 
 Corrections: unavailable measurements no longer become invented zero counts; candle sample totals are not presented as whole-universe bar totals; chunk sizing is described in characters; last index observation is not source freshness; no-data markers and source errors are surfaced.
 
-Verification: 59 frontend tests passed; production build/lint/type checking passed. Installed Edge checked four views at desktop and mobile widths without horizontal overflow or JavaScript errors. Only Athena frontend was restarted; concurrent Orchestrator work was preserved.
+Verification: 59 frontend tests passed; production build/lint/type checking passed. Installed Edge checked four views at desktop and mobile widths without horizontal overflow or JavaScript errors. Only Server frontend was restarted; concurrent Orchestrator work was preserved.
 
 Scope remains a data-inspection workflow. Full generative grounded chat, retrieval evaluation, durable review/report ingestion and historical revision storage remain tracked in MIA_IMPLEMENTATION_PLAN.md. Counts and API availability do not establish strategy accuracy.

@@ -86,10 +86,7 @@ def test_report_wires_the_section():
     sr.assert_private({"leading_metrics": sr.leading_section(_summary(), Path("/nonexistent"), DAY)})
 
 
-def test_session_window_and_alert_slots_come_from_the_schedule():
+def test_session_window_comes_from_the_schedule():
     # T-906: CAS era F&O 09:15-15:40; before 3 Aug 2026 09:15-15:30 (both from mia/config/session_schedule.yaml)
     assert sr.fo_session(DAY) == ("09:15", "15:40") and sr.fo_session("2026-07-07") == ("09:15", "15:30")
-    slots = sr.session_slots(DAY)
-    assert slots[0] == "09:00" and slots[-1] == "15:30" and len(slots) == 14
-    assert sr.session_slots("2026-07-07")[-1] == "15:00"
     assert not hasattr(sr, "SESSION_MINUTES") and not hasattr(sr, "SESSION_SLOTS")

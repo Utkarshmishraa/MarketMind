@@ -176,14 +176,14 @@ def test_non_loopback_url_is_refused_without_a_request():
 
 def test_compose_orchestrator_url_is_allowed():
     calls = []
-    c = cfg("observe", url="http://orchestrator:8001/api/orchestrator/signals/intraday")
+    c = cfg("observe", url="http://decisions:8001/api/orchestrator/signals/intraday")
     gw, _ = gateway_with(lambda r: calls.append(r.url.host) or httpx.Response(200, json={"status": "observed"}), c)
     result = run(gw.deliver(make_signal()))
-    assert result["delivery"] == "OBSERVED" and calls == ["orchestrator"]
+    assert result["delivery"] == "OBSERVED" and calls == ["decisions"]
 
 
 def test_default_gateway_url_uses_compose_orchestrator_service():
-    assert C.load_config().gateway.url.startswith("http://orchestrator:8001/")
+    assert C.load_config().gateway.url.startswith("http://decisions:8001/")
 
 
 @pytest.mark.parametrize("host", ["orchestrator.example.com", "orchestrator.evil", "not-orchestrator"])
@@ -210,7 +210,7 @@ def test_package_has_no_order_or_notifier_code():
     for path in root.glob("*.py"):
         text = path.read_text(encoding="utf-8")
         for word in ("place_order", "modify_order", "cancel_order", "api.telegram", "/api/telegram", "import orchestrator",
-                     "from orchestrator", "import athena", "import insight_data", "import replay_lab"):
+                     "from orchestrator", "import src", "import insight_data", "import replay_lab"):
             assert word not in text.lower(), (path.name, word)
 
 

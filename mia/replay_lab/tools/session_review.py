@@ -199,7 +199,7 @@ def main() -> None:
     parser.add_argument("--ideas-db", default=None, help="default: the orchestrator database (live ideas)")
     parser.add_argument("--mode", default="LIVE")
     parser.add_argument("--minute-dir", default=str(ROOT / "replay_lab" / "data" / "minute_history" / "minute"))
-    parser.add_argument("--session-dir", default=str(ROOT / "athena" / "app" / "ai" / "data" / "session"))
+    parser.add_argument("--session-dir", default=str(ROOT / "server" / "data" / "session"))
     parser.add_argument("--out", default=None, help="folder for SESSION_REVIEW.md/.json (default: print)")
     args = parser.parse_args()
     day = date.fromisoformat(args.date).isoformat()

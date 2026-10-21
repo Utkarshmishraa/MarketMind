@@ -1,0 +1,103 @@
+"""T-1201 (owner 21 Oct 2026: "rename the engine/image/name as per their work"; no compat aliases).
+
+Every compose service, its image and its container carry the same role name; every service URL inside the stack names
+a compose service; the old service names are gone from the files that address services. T-1162: the jobs container's
+schedule is config/batches.yaml only (the loop has no clock literals).
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
+MIRROR = ROOT / "deploy" / "docker" / "compose.dev-mirror.yaml"
+ROLES = {"web", "server", "decisions", "trades", "market-data", "live-signals", "jobs", "ai", "ai-web"}
+OLD = ("client", "athena", "orchestrator", "tracker", "insight-data", "signal-engine", "scheduler", "aiad", "aiad-web")  # T-1202
+# hosts a service may call that are not compose services: the Windows host (Ollama), production's market-data
+# container for the dev stack's read-only mirror (T-1137), and loopback inside a container
+NON_SERVICE_HOSTS = {"host.docker.internal", "marketmind-prod-market-data", "127.0.0.1", "localhost"}
+URL = re.compile(r"https?://([A-Za-z0-9.-]+):\d+")
+# files that address the stack's services by name (compose env, code defaults, scripts)
+ADDRESSING = [
+    "deploy/docker/compose.yaml", "deploy/docker/compose.dev-mirror.yaml", "deploy/docker/Run-Docker.ps1",
+    "deploy/docker/run-docker.sh", "deploy/docker/watchdog.py", "scripts/mm.ps1",
+    "mia/batch_scheduler/loop.py", "mia/config/signal_engine.yaml", "mia/orchestrator/loopback_url.py",
+    "mia/orchestrator/risk_budget_router.py", "mia/signal_engine/gateway.py", "mia/trade_tracker/personal_trades.py",
+    "mia/server/src/controllers/system_controller.py",
+]
+
+
+def services() -> dict:
+    return yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
+
+
+def test_service_image_and_container_share_the_role_name():
+    svc = services()
+    assert set(svc) == ROLES
+    for name, service in svc.items():
+        assert service["container_name"] == "${MARKETMIND_NAME_PREFIX:-marketmind-prod}-" + name, name
+        assert service["image"] == "marketmind/" + name + ":${MARKETMIND_IMAGE_TAG:-prod}", name
+
+
+def test_every_service_url_host_is_a_compose_service():
+    for path in (COMPOSE, MIRROR):
+        hosts = set(URL.findall(path.read_text(encoding="utf-8")))
+        assert hosts - ROLES - NON_SERVICE_HOSTS == set(), path.name
+
+
+def test_depends_on_names_compose_services():
+    for name, service in services().items():
+        assert set(service.get("depends_on") or {}) <= ROLES, name
+
+
+def test_no_network_aliases_keep_the_old_names():
+    # owner 21 Oct: a deploy recreates every container; no compat alias
+    for name, service in services().items():
+        nets = service.get("networks")
+        if isinstance(nets, dict):
+            for cfg in nets.values():
+                assert not (cfg or {}).get("aliases"), name
+
+
+def test_old_service_names_are_gone_from_the_files_that_address_services():
+    for rel in ADDRESSING:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        for old in OLD:
+            assert not re.search(rf"//{re.escape(old)}:\d", text), (rel, old)
+            assert not re.search(rf"com\.docker\.compose\.service={re.escape(old)}['\"]", text), (rel, old)
+
+
+def test_data_folders_keep_their_names_so_no_data_moves():
+    # every mount is a bind mount of a host folder whose name did not change with the rename (no named volumes)
+    assert "volumes" not in yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    sources = set()
+    for service in services().values():
+        for mount in service.get("volumes") or []:
+            assert mount["type"] == "bind"
+            sources.add(mount["source"].split("}/", 1)[1].split("/", 1)[0])   # the top host folder (T-1200: server-candles/<sub>)
+    assert sources == {"client-cache", "aiad-client", "kite-limiter", "server-state", "server-candles", "insight-session",
+                       "replay-data", "orchestrator-state", "tracker-state", "insight-data-state", "archive-outbox",
+                       "aiad-state"}
+
+
+def test_first_deploy_replaces_containers_with_the_old_service_names():
+    ps1 = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8")
+    sh = (ROOT / "deploy" / "docker" / "run-docker.sh").read_text(encoding="utf-8")
+    for old in OLD:
+        assert f"'{old}'" in ps1.split("$renamed = @(", 1)[1].split(")", 1)[0]
+        assert old in sh.split("RENAMED_SERVICES=(", 1)[1].split(")", 1)[0].split()
+    assert "& docker rm --force @old" in ps1 and 'docker rm --force $ids' in sh
+    for forbidden in ("down -v", "--volumes", "volume rm"):
+        assert forbidden not in ps1 and forbidden not in sh
+
+
+def test_the_jobs_loop_reads_every_time_from_batches_yaml():
+    loop = (ROOT / "mia" / "batch_scheduler" / "loop.py").read_text(encoding="utf-8")
+    assert "load_loop_schedule()" in loop
+    assert not re.search(r"\btime\(\s*\d", loop), "clock literals belong in mia/config/batches.yaml loop:"
+    raw = yaml.safe_load((ROOT / "mia" / "config" / "batches.yaml").read_text(encoding="utf-8"))
+    assert set(raw["loop"]) == {"batch_slots_ist", "day_hold_start_ist", "retry_hold_start_ist", "start_delay_minutes",
+                                "ban_list_slots_ist", "recorder"}

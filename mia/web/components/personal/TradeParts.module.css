@@ -1,0 +1,54 @@
+/* Shared parts of the Trades page (T-1198: moved from the retired v1 PersonalTrades.module.css; only the classes the
+   remaining components use): copy symbol, P&L contract figures, set-stop form, tradebook import, equity curve. */
+
+.error { margin: 0; color: var(--danger); font-size: 13.5px; }
+
+.empty { margin: 0; padding: 8px 0; font-size: 13.5px; color: var(--muted); }
+.empty a { color: var(--focus); }
+.source { font-size: 12px; color: var(--muted); }
+.pnlContract { display: grid; gap: 2px; min-width: 0; }
+.pnlFigures { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
+.pnlFigures b { color: var(--muted); font-weight: 600; }
+.pnlContract > small { color: var(--muted); font-size: 12px; line-height: 15px; }
+
+.button { display: inline-flex; align-items: center; justify-content: center; height: 26px; padding: 0 10px; border-radius: 7px; font: inherit;
+  font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; background: var(--surface-soft); color: var(--text);
+  border: 1px solid var(--border-strong); text-decoration: none; }
+.button:hover:not(:disabled) { border-color: var(--accent); }
+.button:disabled { opacity: .55; cursor: progress; }
+.button:focus-visible, .field input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.table td[data-tone='up'] { color: var(--buy-text); }
+.table td[data-tone='down'] { color: var(--sell-text); }
+
+/* Form fields and tables */
+.field { display: inline-grid; grid-auto-flow: column; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+.field input { height: 26px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-soft); color: var(--text);
+  font: inherit; font-size: 13px; color-scheme: dark; }
+.field input[type='file'] { padding: 2px 6px; max-width: 260px; }
+
+.table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.table th { position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: left; font-size: 12px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--muted); padding: 5px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.table td { padding: 2px 6px; height: 28px; border-bottom: 1px solid var(--border); color: var(--text); white-space: nowrap; }
+.table tfoot td { position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--border-strong); border-bottom: 0; font-weight: 600; }
+.table .button { height: 20px; padding: 0 6px; font-size: 12px; border-radius: 5px; margin-left: 4px; }
+.table small { display: inline; margin-left: 5px; color: var(--muted); font-size: 12px; }
+.num { text-align: right !important; }
+
+.import { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-top: 6px; border-top: 1px solid var(--border); }
+.result { margin: 0; font-size: 13px; color: var(--text); }
+.result ul { margin: 2px 0 0; padding-left: 16px; color: var(--danger); font-size: 12px; max-height: 80px; overflow: auto; }
+
+.noStop { color: var(--muted); font-style: italic; }
+.stopForm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; font-size: 13.5px; }
+.stopForm input { width: 90px; margin-left: 4px; }
+
+/* Performance (T-353) */
+
+.chart { margin: 0; }
+.chartSvg { width: 100%; height: 180px; display: block; }
+.zero { stroke: var(--border); stroke-dasharray: 3 3; }
+.eqLine { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.eqDot { fill: var(--accent); }
+.ddBand { fill: var(--sell-text); fill-opacity: 0.16; stroke: none; }

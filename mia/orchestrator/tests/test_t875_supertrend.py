@@ -1,4 +1,4 @@
-"""T-875 (industry-standard audit 16 Oct 2026): the live Supertrend (orchestrator/indicators.py, the chart's
+"""T-875 (industry-standard audit 16 Oct 2026): the live Supertrend (now market_contracts/indicators.py, T-958; the chart's
 chart-v2/indicators.js) flipped direction when the close crossed the PREVIOUS bar's final band; the standard
 (Olivier Seban's definition as implemented in TradingView's ta.supertrend, and our own research tool
 replay_lab/tools/user_conditions_study.py) compares the close with the CURRENT final band. SIMULATED random walks."""
@@ -6,11 +6,20 @@ from __future__ import annotations
 
 import random
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 from orchestrator.candles import Candle
-from orchestrator.indicators import supertrend_series
+from market_contracts import indicators as MI
 from orchestrator.ideas.series import Bar
 from replay_lab.tools import user_conditions_study as ref
+
+
+def supertrend_series(candles, period, multiplier):
+    """The shared Supertrend (market_contracts.indicators, T-958) as per-bar points (None before bar 2 x period)."""
+    line, direction, crossover = MI.supertrend([c.high for c in candles], [c.low for c in candles],
+                                               [c.close for c in candles], period, multiplier)
+    return [None if d is None else SimpleNamespace(value=v, direction=d, crossover=x)
+            for v, d, x in zip(line, direction, crossover)]
 
 
 def walk(seed: int, n: int = 400):

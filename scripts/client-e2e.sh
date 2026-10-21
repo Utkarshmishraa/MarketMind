@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# T-618: client end-to-end + visual regression on a production build of the MIA client (mia/athena/app/client).
+# T-618: client end-to-end + visual regression on a production build of the MIA client (mia/web).
 #
 #   bash scripts/client-e2e.sh <client-dir> [extra playwright args, e.g. --grep "visual: dashboard"]
 #
@@ -14,7 +14,7 @@ set -uo pipefail
 
 C="${1:?usage: client-e2e.sh <client-dir> [playwright args]}"; shift
 C="$(cd "$C" && pwd)" || exit 2
-AIAD_DIR="$(cd "$C/../../../../aiad/apps/web" && pwd)" || exit 2
+AIAD_DIR="$(cd "$C/../../aiad/apps/web" && pwd)" || exit 2   # mia/web is two levels below the repo root (T-1200)
 EXTRA=("$@")
 LOGDIR="${CLIENT_E2E_LOGDIR:-$(mktemp -d /tmp/client-e2e.XXXXXX)}"   # not test-results/: Playwright empties it
 mkdir -p "$LOGDIR"

@@ -1,0 +1,42 @@
+import { NextResponse } from 'next/server';
+import { brokerRequestDto, kiteCredentialsDto } from './broker-dto.js';
+import { brokerService } from './broker-service.server.js';
+
+// The two Kite steps the browser cannot send straight to the server proxy: saving the key/secret (the reply is filtered
+// to non-secret fields here) and the login redirect (built on the server, checked here before the browser follows it).
+// Every other broker call goes through lib/backend-transport.js backendUrl() to /mia-backend/server (T-1207).
+const response = (data, status = 200, headers) => NextResponse.json(data, { status, headers });
+
+function backToSettings(code) {
+  return new Response(null, { status: 303, headers: { Location: `/system?${new URLSearchParams({ kite_error: code })}`, 'Cache-Control': 'no-store' } });
+}
+
+export const brokerController = {
+  async saveKiteCredentials(request) {
+    try {
+      const body = brokerRequestDto(await request.json(), ['api_key', 'api_secret']);
+      const result = await brokerService.saveKiteCredentials(body);
+      // T-490: The server's plain refusal on a non-live machine is shown as is (it carries no credential).
+      if (result.status === 403 && typeof result.data?.detail === 'string') return response({ detail: result.data.detail }, 403);
+      if (!result.ok) return response({ detail: 'Kite credentials could not be saved. Check both values and try again.' }, result.status);
+      return response(kiteCredentialsDto(result.data), result.status, { 'Cache-Control': 'no-store' });
+    } catch {
+      return response({ detail: 'Kite credentials could not be saved because the MarketMind server is unavailable.' }, 503);
+    }
+  },
+  async kiteLogin() {
+    try {
+      const result = await brokerService.getKiteLogin();
+      const prefix = 'https://kite.zerodha.com/connect/login?';
+      if (result.status >= 300 && result.status < 400 && result.location.startsWith(prefix)) {
+        const redirected = NextResponse.redirect(result.location, 302);
+        redirected.headers.set('Cache-Control', 'no-store');
+        redirected.headers.set('Referrer-Policy', 'no-referrer');
+        return redirected;
+      }
+      return backToSettings(result.status === 409 ? 'no_saved_key' : result.status === 403 ? 'not_live_machine' : 'unavailable');
+    } catch {
+      return backToSettings('unavailable');
+    }
+  },
+};

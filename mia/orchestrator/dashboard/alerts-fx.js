@@ -482,15 +482,15 @@
 
   // ── T-394.3 sound ownership (docs/designs/T-394-app-shell.md §5; docs/reviews/2026-10/ux-T-394-review.md must-fix 3) ──
   // Exactly ONE MarketMind tab or frame plays alert sounds: a desk tab if one is open, otherwise the most recently focused
-  // tab. Every participant (the Athena shell on any page, a stand-alone desk, the desk frame) writes one small record to
+  // tab. Every participant (the web shell on any page, a stand-alone desk, the desk frame) writes one small record to
   // localStorage on its own origin and runs the same election, so all of them agree without a leader. The desk framed by
-  // Athena from another origin (:8001) follows its parent's verdict (postMessage, deskMayPlay) AND the election among the
+  // Server from another origin (:8001) follows its parent's verdict (postMessage, deskMayPlay) AND the election among the
   // desks of its own origin, so a stand-alone :8001 desk tab and the framed desk never both sound. Sound only: every
   // banner, flash and title change stays in every tab. No storage (blocked): each tab owns itself (never silent by error).
   const OWNER_PREFIX = 'mm-sound-peer:';
   const OWNER_STALE_MS = 90000;   // longer than Chrome's 1-minute timer alignment for long-hidden tabs; a closed tab removes its record
   const OWNER_BEAT_MS = 10000;
-  const OWNER_GRACE_MS = 3000;    // a framed desk waits this long for its parent's verdict, then decides alone (older Athena shell)
+  const OWNER_GRACE_MS = 3000;    // a framed desk waits this long for its parent's verdict, then decides alone (older web shell)
   const DESK_STALE_MS = 90000;    // the shell treats its desk frame as gone after this long without a hello
   // Pure: the winning record id, or null. Desk records first; then the most recent focus; then the smaller id (stable tie).
   function electSoundOwner(peers, now, staleMs = OWNER_STALE_MS) {
@@ -580,7 +580,7 @@
   const toneLength = name => Math.max(0, ...(TONES[name] || []).map(([, at, dur]) => at + dur));
   // How many times an effect's sound plays back to back: the CRITICAL siren twice (loud.critical_siren_times), else once. Pure.
   const soundTimes = (eff, cfg = CONFIG) => (eff && eff.sound === 'siren' && eff.severity === 'critical' ? Math.max(1, Number((cfg.loud || {}).critical_siren_times) || 1) : 1);
-  // WebAudio tone player shared by the desk and the Athena shell. ac: a running AudioContext; volume 0..1; times: back-to-back
+  // WebAudio tone player shared by the desk and the web shell. ac: a running AudioContext; volume 0..1; times: back-to-back
   // plays (CRITICAL siren 2). Every voice goes through outputBus (limiter). Returns played.
   function synth(ac, name, volume, times = 1) {
     if (!ac || ac.state !== 'running' || !TONES[name]) return false;
@@ -607,7 +607,10 @@
     if (eff.repeat && (played || eff.severity === 'critical')) { rec.plays = 1; rec.nextRepeat = now + eff.repeat.every_s * 1000; }
     return rec;
   }
-  const api = {isShellGesture, shellAudioState, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
+  // T-1181: the app-wide CRITICAL banner rule (web shell banner and the top-bar count): a critical event, or a stop
+  // approaching on a held trade. Here, in the one alert rule module, so no page keeps its own copy. Pure.
+  const isBannerEffect = e => Boolean(e) && e.visual !== 'none' && (e.severity === 'critical' || e.event === 'STOP_APPROACHING');
+  const api = {isBannerEffect, isShellGesture, shellAudioState, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
     SOUND_PRIORITY, COALESCE_MS, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote, chimeSuppressionReason,
     OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, OWNER_GRACE_MS, DESK_STALE_MS, electSoundOwner, deskMayPlay, createSoundOwner, synth,
     MERGE_WINDOW_MS, sameEvent, mergeAlertLines, capLines};
@@ -656,7 +659,7 @@
     } catch { return false; }
   }
 
-  // T-394.3 sound ownership (browser). Framed by Athena: the parent shell sends {mm: 'sound-owner'} verdicts and this desk
+  // T-394.3 sound ownership (browser). Framed by Server: the parent shell sends {mm: 'sound-owner'} verdicts and this desk
   // adopts the parent tab's id for the own-origin election; it says hello every few seconds (T-909: sound on / off belongs
   // to the shell's top-bar button, which tells this frame; the desk never sends its own). Not framed, or no verdict within OWNER_GRACE_MS: the own-origin election alone.
   const embedded = (() => { try { return Boolean(root.parent && root.parent !== root); } catch { return true; } })();
@@ -851,7 +854,7 @@
   const moreBtn = el('button', 'btn fx-more'); moreBtn.type = 'button'; moreBtn.hidden = true; moreBtn.setAttribute('aria-expanded', 'false');
   const sideActs = el('div', 'fx-banner-acts'); sideActs.append(ackAllBtn, moreBtn);
   banner.append(bannerList, sideActs);
-  // T-888: set by desk v2 only ({cap, windowMs, critical: () => the desk's unacknowledged CRITICAL groups}); v1 keeps every line
+  // T-888: set by the desk only ({cap, windowMs, critical: () => the desk's unacknowledged CRITICAL groups}); other hosts keep every line
   let deskLayout = null, expanded = false;
   const bannerEffects = () => [...live.values()].filter(r => r.eff.banner);
   const mergedAway = recs => {
@@ -1034,7 +1037,7 @@
     dayPolicy: () => dayPolicy, ideaSoundNote: item => ideaSoundNote(item, dayPolicy, Date.now()), newIdeaSound, rankOf,
     // 8 Oct: desk v2 composes with the "(!)" title flash instead of overwriting it (desk-model.js composeTitle)
     titleFlashing: () => savedTitle !== null,
-    // T-394.3: true = this tab / frame plays alert sounds; false = another one does; null = waiting for the Athena shell
+    // T-394.3: true = this tab / frame plays alert sounds; false = another one does; null = waiting for the web shell
     soundOwner, ownerId: () => owner.id,
     setBaseTitle: t => { if (savedTitle === null) return false; savedTitle = String(t); return true; },
     // T-888: the banner lines (event identity, for the desk's one-line merge) and the desk layout (cap + its CRITICAL groups)

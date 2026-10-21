@@ -16,6 +16,7 @@ acknowledgement hides nothing from the feed, approves nothing, sends nothing and
 """
 from __future__ import annotations
 
+import logging
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -23,6 +24,7 @@ from typing import Any
 DEFAULT_SNOOZE_MINUTES = (5, 15)
 DEFAULT_LOOKBACK_HOURS = 36
 MAX_FIELD = 200
+_log = logging.getLogger(__name__)
 
 
 class AckError(ValueError):
@@ -116,6 +118,10 @@ class AlertAcks:
             row = alert_service.record_ack(c, key, action, symbol=symbol, kind=kind, by=by, source=source,
                                            until=until, now=now)
         alert_service.announce(self.change_bus, "alert_acked", [row["alert_key"], key], action=action)
+        # T-1188 (spec 16): one INFO line per Desk acknowledge / snooze; never who did it beyond the symbol.
+        _log.info("desk_action item=%s action=%s symbol=%s kind=%s until=%s source=%s", "_".join(str(key).split()),
+                  action, "_".join((symbol or "-").split()), "_".join((kind or "-").split()),
+                  until.isoformat(timespec="minutes") if until else "-", "_".join((source or "-").split()))
         return row
 
     def ack(self, key, symbol="", kind="", by="", source="", tier=None) -> dict:

@@ -1,6 +1,6 @@
 > **Start here (9 Oct 2026):** read `docs/CODEX-QUEUE.md` first: it lists what to pick up next, what is held, and whether a release is in flight.
 
-> **User decision 9 Oct 2026 (standing): Claude and Codex both have authority to push to `main`. Claude is away until 15 Oct. Codex owns the Codex tickets on docs/BOARD.md, may commit and push them to `develop` (syntax gate), and may release to `main` with `bash scripts/promote-main.sh` (full release gate + deploy; only outside 08:15-15:45 IST on trading days; never `--no-verify`). Run the affected test suites before every commit. Hotfixes in market hours: `docs/DEMO-DAY-RUNBOOK.md` + the hotfix lane in docs/PROCESS.md 5a. Claude reviews everything on 15 Oct.**
+> **User decision 9 Oct 2026 (standing): Claude and Codex both have authority to push to `main`. Claude is away until 15 Oct. Codex owns the Codex tickets on docs/BOARD.md, may commit and push them to `develop` (syntax gate), and release to `main` only through a develop -> main pull request the owner merges (full release gate; deploy with `scripts/mm.ps1 deploy <sha>` only outside 08:15-15:45 IST on trading days; never `--no-verify`). `scripts/promote-main.sh` is retired (T-1204). Run the affected test suites before every commit. Hotfixes in market hours: `docs/DEMO-DAY-RUNBOOK.md` + the hotfix lane in docs/PROCESS.md 5a. Claude reviews everything on 15 Oct.**
 
 > **Ticket first (user, 9 Oct 2026, mandatory):** never work directly on a chat request. Every request becomes a row in `docs/BOARD.md` first (what, files, acceptance, test, owner); work the board by priority; update your row at every step (IN PROGRESS when started, IN REVIEW + commit SHA when built). Anything else you notice becomes a new TODO row, not extra code.
 
@@ -13,8 +13,8 @@ are no longer true). Repo on the live laptop LAPTOP-33V4IGM1: `C:\DONOTDELETE\Ma
 
 ## 1. Ten rules (no exceptions; reasons in `docs/DECISIONS.md`, `docs/PROCESS.md` §9)
 1. **No orders.** Never call or add code that can call `place_order`, `modify_order`, `cancel_order`. Kite is read-only.
-2. **No secrets.** Never open, print, log or commit `/opt/mia/athena/app/ai/.env.local`, `/etc/mia/*.env`, tokens, `.env*`.
-3. **Safe defaults stay on:** trading mode SHADOW, Orchestrator approval first, Telegram forwarding OFF, signal engine observe-only.
+2. **No secrets.** Never open, print, log or commit `/opt/mia/server/.env.local`, `/etc/mia/*.env`, tokens, `.env*`.
+3. **Safe defaults stay on:** trading mode SHADOW, Orchestrator approval first, signal engine observe-only.
 4. **Freeze 08:15–15:45 IST on trading days** (`deploy/ops.conf FREEZE_START=08:15`): no deploy/restart/config change. Hotfix lane (trial 8–15 Oct, `PROCESS.md` §5a) is the lead's, never yours.
 5. **Release gate:** `git push` runs `.githooks/pre-push` → `scripts/release-gate.sh`. Never `--no-verify`.
 6. **Push by exact SHA, deploy only what GitHub has** (`git ls-remote` shows it on main). You do neither: the lead does.
@@ -44,12 +44,12 @@ rule/threshold edits (`risk.yaml`, `ideas.yaml`, `costs.yaml`, …): those need 
 ## 3. Where things live
 | Service (systemd unit) | Port | Code |
 |---|---|---|
-| mia-athena (Kite session, quotes, news, journal) | 8000 | `mia/athena/app/ai` |
+| mia-server (Kite session, quotes, news, journal) | 8000 | `mia/server` |
 | mia-orchestrator (ideas, risk, desk at `/dashboard`) | 8001 | `mia/orchestrator` (desk JS/CSS `orchestrator/dashboard/`) |
 | mia-tracker (personal trades, risk-day) | 8002 | `mia/trade_tracker` |
 | mia-insight-data (chain, OI, instruments, snapshots) | 8004 | `mia/insight_data` |
 | mia-collector (signal engine, observe-only) | 8005 | `mia/signal_engine` |
-| mia-client (Next.js app) | 3000 | `mia/athena/app/client` (`components/*-v2/`, `tests/`); private remote access via Windows Tailscale Serve |
+| mia-client (Next.js app) | 3000 | `mia/web` (`components/*-v2/`, `tests/`); private remote access via Windows Tailscale Serve |
 | aiad-api / aiad-web / Ollama | 8766 / 3100 / 11434 | `aiad/` |
 - Configs: `mia/config/*.yaml` (instruments, ideas, risk, alerts, session_schedule, settings_registry), `deploy/ops.conf`, `mia/config/market_calendar.json`. Units: `mia/deploy/systemd/`, `deploy/systemd/`.
 - Board `docs/BOARD.md` (read your row only). Designs `docs/designs/` (`T-393-design-system.md`, `ux-register.json`). Reviews `docs/reviews/2026-10/`. Decisions `docs/audit/2026-10/DECISION-LEDGER.md`. Rules matrix `docs/audit/2026-10/RULES-VERIFICATION.md`.

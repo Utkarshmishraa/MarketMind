@@ -14,12 +14,12 @@ LOGS="$(mktemp -d /tmp/precheck-logs.XXXXXX)"; echo "precheck logs: $LOGS"
 git -C "$REPO" archive HEAD | tar -x -C "$W"
 fail=0
 if [ "$WHAT" = client ] || [ "$WHAT" = all ]; then
-  NM=/opt/marketmind/mia/athena/app/client/node_modules
-  C="$W/mia/athena/app/client"
+  NM=/opt/marketmind/mia/web/node_modules
+  C="$W/mia/web"
   AIAD_NM=/opt/marketmind/aiad/apps/web/node_modules
   A="$W/aiad/apps/web"
   . "$REPO/scripts/nm-cache.sh"   # T-659: the commit's own lock when it differs from the deployed one
-  NM="$(nm_for "$C" "$NM")"; NM="${NM:-/opt/marketmind/mia/athena/app/client/node_modules}"
+  NM="$(nm_for "$C" "$NM")"; NM="${NM:-/opt/marketmind/mia/web/node_modules}"
   AIAD_NM="$(nm_for "$A" "$AIAD_NM")"; AIAD_NM="${AIAD_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
   mkdir -p "$C/node_modules"
   for e in "$NM"/* "$NM"/.bin; do b="$(basename "$e")"; [ -e "$C/node_modules/$b" ] || [ -L "$C/node_modules/$b" ] || ln -sn "$e" "$C/node_modules/$b"; done
@@ -33,14 +33,14 @@ if [ "$WHAT" = client ] || [ "$WHAT" = all ]; then
   grep -q '^\[PASS\] client e2e' "$LOGS/client-e2e.out" || { echo "PRECHECK FAIL: client e2e"; fail=1; }
   grep -q '^\[PASS\] visual regression' "$LOGS/client-e2e.out" || { echo "PRECHECK FAIL: visual regression"; fail=1; }
   # UPDATE_SNAPSHOTS=1: copy the regenerated baselines back into the checkout for review (tests/e2e/README.md).
-  if [ "${UPDATE_SNAPSHOTS:-0}" = 1 ]; then cp -r "$C/tests/e2e/__screenshots__/." "$REPO/mia/athena/app/client/tests/e2e/__screenshots__/" && git -C "$REPO" status --short -- mia/athena/app/client/tests/e2e/__screenshots__; fi
+  if [ "${UPDATE_SNAPSHOTS:-0}" = 1 ]; then cp -r "$C/tests/e2e/__screenshots__/." "$REPO/mia/web/tests/e2e/__screenshots__/" && git -C "$REPO" status --short -- mia/web/tests/e2e/__screenshots__; fi
 fi
 if [ "$WHAT" = python ] || [ "$WHAT" = all ]; then
   PY=/opt/marketmind/mia/.venv/bin/python
   for d in orchestrator/tests signal_engine/tests trade_tracker/tests insight_data/tests market_observability/tests strategy_lab/tests data_quality/tests data_backup/tests; do
     (cd "$W/mia" && timeout 900 "$PY" -m pytest -q -p no:cacheprovider "$d" | tail -1) || { echo "PRECHECK FAIL: $d"; fail=1; }
   done
-  (cd "$W/mia/athena/app/ai" && timeout 600 "$PY" -m pytest -q -p no:cacheprovider tests -k "not native_windows" | tail -1) || { echo "PRECHECK FAIL: athena"; fail=1; }
+  (cd "$W/mia/server" && timeout 600 "$PY" -m pytest -q -p no:cacheprovider tests -k "not native_windows" | tail -1) || { echo "PRECHECK FAIL: server"; fail=1; }
 fi
 if [ "$WHAT" = ops ] || [ "$WHAT" = all ]; then
   bash "$REPO/scripts/cleanup-check.sh" || { echo "PRECHECK FAIL: cleanup (scripts/cleanup-check.sh)"; fail=1; }   # owner 18 Oct: cleanup is part of done

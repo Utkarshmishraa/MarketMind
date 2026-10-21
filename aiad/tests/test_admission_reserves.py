@@ -156,6 +156,18 @@ def test_warm_unload_does_not_plan(monkeypatch):
     assert out["status"] == "unloaded" and "admission" not in out and calls[0]["keep_alive"] == 0
 
 
+def test_warm_load_keep_alive_is_bounded_until_the_window_end(monkeypatch):
+    """The warm load used AIAD_SESSION_KEEP_ALIVE (-1) and kept ~10 GB loaded after the close (owner, 21 Oct)."""
+    from datetime import datetime, timedelta, timezone
+    monkeypatch.setattr(warm_mod, "snapshot", lambda: wsl_snap())
+    monkeypatch.setenv("AIAD_SESSION_KEEP_ALIVE", "-1")
+    monkeypatch.delenv("AIAD_MARKET_WINDOW_IST", raising=False)
+    at_ten = datetime(2026, 10, 5, 10, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))
+    calls = []
+    out = warm_mod.warm("http://127.0.0.1:11434", transport=_ollama(calls), now=at_ten)
+    assert calls[0]["keep_alive"] == "20700s" and out["keep_alive"] == "20700s"
+
+
 # ---- workflow gate resolves the aiad package ----
 
 def test_check_workflow_reads_the_record_of_the_aiad_package():

@@ -117,6 +117,31 @@ def test_one_minute_websocket_gap_skips_full_refill_and_gates_its_five_minute_ba
     assert eng._emit_allowed(rt, at(11, 30)) is True
 
 
+def test_queue_overflow_gap_of_one_minute_still_requests_the_rest_refill(tmp_path):
+    """T-1174: dropped ticks are missing from the bar itself, so even a one-minute overflow gap is refilled."""
+    clock = [at(11, 28)]
+    eng, _port, _gw = make_engine(tmp_path, clock)
+    rt = service.SymbolRuntime("AAA", 11, "STOCK", False)
+    eng.runtimes["AAA"] = rt
+    eng.auto_backfill = True
+    calls = []
+
+    async def backfill(symbols, day, full_day=False, gap_start=None, gap_end=None):
+        calls.append((symbols, day, gap_start, gap_end))
+    eng._backfill = backfill
+    minute = at(11, 27)
+    event = GapEvent(minute.astimezone(timezone.utc), at(11, 28).astimezone(timezone.utc), 60.0, (minute,), ("AAA",),
+                     cause="queue_overflow")
+
+    async def run():
+        eng._on_gap(event)
+        await asyncio.sleep(0)
+
+    asyncio.run(run())
+    assert rt.gap_pending is True and rt.gap_bar5_open is None
+    assert calls == [(["AAA"], eng._today(), minute, minute)]
+
+
 def test_multi_minute_gap_backfill_fetches_only_the_affected_range(tmp_path):
     clock = [at(11, 34)]
     eng, _port, _gw = make_engine(tmp_path, clock)

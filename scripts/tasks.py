@@ -198,9 +198,9 @@ def render_markdown(elements: list[dict], status_block=None) -> str:
 # --------------------------------------------------------------------------------------------- status block
 
 def _page_module():
-    """The Development page's own state rule (mia/athena/app/ai/src/services/development_workspace.py), so this block
+    """The Development page's own state rule (mia/server/src/services/development_workspace.py), so this block
     and the page always show the same numbers (user, 5 Oct)."""
-    path = REPO / "mia" / "athena" / "app" / "ai" / "src" / "services" / "development_workspace.py"
+    path = REPO / "mia" / "server" / "src" / "services" / "development_workspace.py"
     spec = importlib.util.spec_from_file_location("development_workspace", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

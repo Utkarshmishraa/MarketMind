@@ -222,7 +222,7 @@ def advisory_jobs(conf_path: Path | None = None) -> set[str]:
 def _log_event(event: str, **fields) -> None:
     """Route a scheduler event through market_observability (configured by the CLI) at its severity."""
     level = logging.WARNING if fields.get("severity") == "WARNING" else EVENT_LEVELS.get(event, logging.INFO)
-    log.log(level, event, extra={"athena_event": event, "athena_fields": fields})
+    log.log(level, event, extra={"log_event": event, "log_fields": fields})
 
 
 class Runner:
@@ -517,11 +517,3 @@ class Runner:
                               "calendar_verified_today": self.calendar.verified(today)}
         return rows
 
-    def worst_case_seconds(self) -> float:
-        """Longest one nightly chain can take: every job at its timeout on every attempt, plus the retry delays. The
-        systemd unit's TimeoutStartSec must be at least this (tests pin it), so the unit never cuts a chain the job
-        timeouts allow."""
-        total = 0.0
-        for job in self.settings.jobs:
-            total += job.timeout_seconds * (job.max_retries + 1) + job.max_retries * self.settings.retry_delay_seconds
-        return total

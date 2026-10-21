@@ -1,15 +1,17 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('up', 'down', 'build', 'ps', 'logs', 'aiad-token', 'snapshot')]
+    # T-1172: ai-on / ai-off start and stop only the on-demand AI services (compose profile 'ai'); scripts/mm.ps1 ai on|off
+    [ValidateSet('up', 'down', 'build', 'ps', 'logs', 'aiad-token', 'snapshot', 'ai-on', 'ai-off')]
     [string]$Action = 'up',
     [ValidateSet('', 'live', 'dev')]
     [string]$MachineRole = '',
     # T-760: this host's Kite redirect URL (registered in the Kite developer app). Saved under local-data, outside Git,
     # and reused by later runs; when never set, Settings shows NOT CONFIGURED.
     [string]$KiteRedirectUrl = '',
-    # T-791: rebuild and recreate only these Compose services (e.g. -Service orchestrator). The others keep running,
+    # T-791: rebuild and recreate only these Compose services (e.g. -Service decisions). The others keep running,
     # so a market-hours fix does not restart the signal engine (minutes of warm-up without stock prices).
-    [ValidateSet('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine', 'scheduler', 'aiad', 'aiad-web')]
+    # T-1201 (owner 21 Oct): role names, the same as the container names (T-972)
+    [ValidateSet('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals', 'jobs', 'ai', 'ai-web')]
     [string[]]$Service = @(),
     # T-814: -Action snapshot without rebuilding the Orchestrator image (the nightly task snapshots with the running image)
     [switch]$NoBuild,
@@ -23,7 +25,7 @@ param(
     [string]$Now = '',
     # T-1137 (owner 20 Oct: "localhost for you and production docker build for me to debug"): 'dev' is a second, separate
     # stack: project marketmind-dev, web on 127.0.0.1:3400, data in local-data\docker-dev, image tag 'dev' (never
-    # production's images), MARKETMIND_ROLE=dev so the server refuses Kite login/keys/token exchange (T-490), no scheduler
+    # production's images), MARKETMIND_ROLE=dev so the server refuses Kite login/keys/token exchange (T-490), no jobs service
     # and no AIAD. Its market data is REPLAY by default (owner decision 20 Oct; no second Kite key).
     [ValidateSet('prod', 'dev')]
     [string]$Stack = 'prod',
@@ -32,12 +34,12 @@ param(
     # T-1137: refresh the dev stack's copy of production's recorded sessions (made automatically on its first start)
     [switch]$ReseedReplay
 )
-$DevServices = @('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine')
+$DevServices = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals')
 $Project = if ($Stack -eq 'dev') { 'marketmind-dev' } else { 'marketmind-prod' }   # owner 20 Oct: stacks are prod and dev
 
 $ErrorActionPreference = 'Stop'
 # ── T-1130: market data capture keeps running through any deploy during the session (one hold rule, MarketHoursHold.ps1) ──
-$CaptureServices = @('signal-engine', 'scheduler')   # live ticks/bars/gap refill; the scheduled Kite archive jobs
+$CaptureServices = @('live-signals', 'jobs')   # live ticks/bars/gap refill; the scheduled Kite archive jobs
 if ($Action -in @('up', 'build', 'down') -and -not $AllowInSession -and $Stack -eq 'prod') {
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
     $hold = Get-MarketHoursHold -Now $Now -CalendarFile (Join-Path $PSScriptRoot '..\..\mia\config\market_calendar.json')
@@ -53,7 +55,7 @@ if ($Action -in @('up', 'build', 'down') -and -not $AllowInSession -and $Stack -
 $smokeFailed = $false   # T-1133: set by the post-deploy smoke
 # T-897: a deploy and the nightly snapshot never run in parallel in the one compose project (RunDockerLock.ps1)
 . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
-if ($Action -in @('up', 'build', 'down', 'snapshot')) {
+if ($Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off')) {
     $lockMinutes = 30
     if ('snapshot' -eq $Action) { $lockMinutes = 20 }   # a deploy waits out a whole snapshot; a snapshot waits less
     $runDockerLock = Enter-RunDockerLock -Action $Action -WaitMinutes $lockMinutes
@@ -165,11 +167,22 @@ if ($Stack -eq 'dev') {
     $env:MARKETMIND_IMAGE_TAG = 'prod'; $env:MARKETMIND_WEB_PORT = '3300'; $env:MARKETMIND_MARKET_SOURCE = 'kite'
 }
 $requiredDataDirs = @(
-    'client-cache', 'athena-state', 'athena-candles', 'insight-session',
+    'client-cache', 'server-state', 'server-candles\zerodha', 'server-candles\config', 'server-candles	ickers', 'insight-session',
     'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data', 'kite-limiter', 'aiad-state', 'aiad-client', 'archive-outbox'
 )
+# T-1200 one-time host folder rename, removed by T-1202: the server's data folders had the old product name. A full 'up'
+# renames them while the containers are stopped (never merged, copied or deleted); both present = stop for the owner.
+$pendingDataDirRenames = @(foreach ($pair in @(@('athena-state', 'server-state'), @('athena-candles', 'server-candles'))) {  # T-1202
+    $oldDir = Join-Path $dataRoot $pair[0]; $newDir = Join-Path $dataRoot $pair[1]
+    if (Test-Path -LiteralPath $oldDir) {
+        if (Test-Path -LiteralPath $newDir) { throw "T-1200: both $oldDir and $newDir exist. Nothing was changed: keep the right one, move the other out of $dataRoot, then run again." }
+        , @($oldDir, $newDir)
+    }
+})
 foreach ($name in $requiredDataDirs) {
-    New-Item -ItemType Directory -Path (Join-Path $dataRoot $name) -Force | Out-Null
+    $dir = Join-Path $dataRoot $name
+    if (@($pendingDataDirRenames | Where-Object { $dir -eq $_[1] -or $dir.StartsWith($_[1] + '') })) { continue }   # created by the rename below
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
 }
 # T-1137 (owner decision 20 Oct: replay by default): the dev stack gets a COPY of production's recorded sessions on its
 # first start (or with -ReseedReplay): ~290 MB of recordings, catalogue, universe, minute history and VIX. Production is
@@ -206,6 +219,39 @@ try {
         $dockerArgs += @('--file', 'compose.dev-mirror.yaml')
         Write-Host 'Dev stack market data: MIRRORED read-only from production (no Kite key here).' -ForegroundColor Cyan
     }
+    # T-1172 (owner 21 Oct, tier 3 on demand): ai and ai-web sit behind the compose profile 'ai', so a plain 'up' does
+    # not start them. Every full build still makes their images from the same gated commit as the rest (ai-on then starts
+    # that image, never a build of its own); a deploy or rollback recreates them only when AI is running now.
+    $AiServices = @('ai', 'ai-web')
+    $aiProfile = @('--profile', 'ai')
+    $aiRunning = $false
+    if ($Stack -eq 'prod') {
+        foreach ($ai in $AiServices) {
+            if (& docker ps -q --filter "label=com.docker.compose.project=$Project" --filter "label=com.docker.compose.service=$ai") { $aiRunning = $true }
+        }
+        # T-1201: the first deploy after the rename finds AI running under its old service names
+        foreach ($ai in 'aiad', 'aiad-web') {
+            if (& docker ps -q --filter "label=com.docker.compose.project=$Project" --filter "label=com.docker.compose.service=$ai") { $aiRunning = $true }
+        }
+    }
+    $aiNamed = @($Service | Where-Object { $_ -in $AiServices }).Count -gt 0
+    if ($Action -in @('ai-on', 'ai-off')) {
+        if ($Stack -ne 'prod') { throw 'T-1172: the dev stack has no AI services' }
+        if ($Action -eq 'ai-on') {
+            foreach ($ai in $AiServices) {
+                $image = "marketmind/${ai}:$($env:MARKETMIND_IMAGE_TAG)"
+                if (-not (& docker image ls -q $image)) { throw "T-1172: image $image is missing: run one full deploy (scripts\mm.ps1 deploy <gated sha>) first; ai-on never builds." }
+            }
+            & docker @dockerArgs @aiProfile up --detach --no-build @AiServices
+            if ($LASTEXITCODE -ne 0) { throw 'docker compose up of the AI services failed' }
+            Write-Host 'AI is on: ai and ai-web (AI app http://127.0.0.1:3100). Stop it with scripts\mm.ps1 ai off.' -ForegroundColor Green
+        } else {
+            & docker @dockerArgs @aiProfile rm --stop --force @AiServices
+            if ($LASTEXITCODE -ne 0) { throw 'docker compose rm of the AI services failed' }
+            Write-Host 'AI is off: ai and ai-web stopped; trading services untouched. Start it with scripts\mm.ps1 ai on.' -ForegroundColor Green
+        }
+        return
+    }
     if ($Action -eq 'snapshot') {
         # T-764 (C-06): an online, consistent snapshot of the data root taken INSIDE the Docker VM (the databases are WAL
         # and their lock files are not shared with Windows), then the restore drill into a scratch folder. Snapshots are
@@ -215,10 +261,10 @@ try {
         New-Item -ItemType Directory -Path $snapRoot -Force | Out-Null
         $snapMount = (Resolve-Path -LiteralPath $snapRoot).Path.Replace('\', '/')
         if (-not $NoBuild) {
-            & docker @dockerArgs build orchestrator
+            & docker @dockerArgs build decisions
             if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
         }
-        $run = @('run', '--rm', '--no-deps', '-v', "${env:MARKETMIND_DATA_ROOT}:/data", '-v', "${snapMount}:/snapshots", 'orchestrator',
+        $run = @('run', '--rm', '--no-deps', '-v', "${env:MARKETMIND_DATA_ROOT}:/data", '-v', "${snapMount}:/snapshots", 'decisions',
                  'python', '-m', 'data_backup.snapshot')
         & docker @dockerArgs @run snapshot --source /data --dest "/snapshots/$stamp"
         if ($LASTEXITCODE -ne 0) { throw "snapshot failed; the folder $snapRoot\$stamp is kept for inspection" }
@@ -235,19 +281,19 @@ try {
     }
     if ($Action -eq 'aiad-token') {
         # T-795: create MIA's AIAD client once. The token is captured in memory and written only to the machine-local
-        # file that Compose mounts read-only into the Orchestrator and Athena; it is never displayed or logged.
+        # file that Compose mounts read-only into the decisions and server services; it is never displayed or logged.
         $tokenFile = Join-Path $dataRoot 'aiad-client\client-token'
         if (Test-Path -LiteralPath $tokenFile) { Write-Host 'AIAD client token already present (not shown). Delete the file to replace it.'; return }
-        & docker @dockerArgs build aiad
-        if ($LASTEXITCODE -ne 0) { throw 'docker compose build aiad failed' }
-        $null = & docker @dockerArgs run --rm --no-deps aiad ai-router client revoke mia
-        $created = & docker @dockerArgs run --rm --no-deps aiad ai-router client add mia --description 'MIA in Docker (T-795)'
+        & docker @dockerArgs @aiProfile build ai
+        if ($LASTEXITCODE -ne 0) { throw 'docker compose build ai failed' }
+        $null = & docker @dockerArgs @aiProfile run --rm --no-deps ai ai-router client revoke mia
+        $created = & docker @dockerArgs @aiProfile run --rm --no-deps ai ai-router client add mia --description 'MIA in Docker (T-795)'
         $token = @($created | Where-Object { $_ -match '^aiad_[A-Za-z0-9_-]{20,}$' }) | Select-Object -First 1
         $created = $null
         if (-not $token) { throw 'AIAD returned no client token; nothing was written.' }
         [System.IO.File]::WriteAllText($tokenFile, $token)
         $token = $null
-        Write-Host "AIAD client token written to $tokenFile (not shown). Restart orchestrator and athena to use it." -ForegroundColor Green
+        Write-Host "AIAD client token written to $tokenFile (not shown). Restart decisions and server to use it." -ForegroundColor Green
         return
     }
     switch ($Action) {
@@ -256,7 +302,9 @@ try {
             $maintenance = Join-Path $dataRoot 'watchdog\maintenance'
             New-Item -ItemType Directory -Path (Split-Path $maintenance) -Force | Out-Null
             Set-Content -LiteralPath $maintenance -Value "deploy $sha" -Encoding utf8
-            & docker @dockerArgs build @Service
+            # T-1172: a full deploy (or a named AI service) also builds the AI images, so they always match the gated commit
+            $buildProfile = if ($Stack -eq 'prod' -and ($Service.Count -eq 0 -or $aiNamed)) { $aiProfile } else { @() }
+            & docker @dockerArgs @buildProfile build @Service
             if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
             # Owner 20 Oct ("we should have prod and dev"): the first production deploy under the new name stops the old
             # 'marketmind-local' project (built first, so the gap is only the restart; data folders are bind mounts and
@@ -266,9 +314,34 @@ try {
                 if ($legacy) {
                     if ($Service.Count -gt 0) { throw "The old 'marketmind-local' stack is still running: do one full deploy (no -Service) outside market hours to switch to 'marketmind-prod'." }
                     Write-Host "Switching from the old 'marketmind-local' project to 'marketmind-prod' (same data folders)." -ForegroundColor Yellow
-                    & docker compose --project-name marketmind-local --file compose.yaml down --remove-orphans 2>&1 | Out-Null
+                    & docker compose --project-name marketmind-local --file compose.yaml --profile ai down --remove-orphans 2>&1 | Out-Null
                 }
             }
+            # T-1201 (owner 21 Oct: services renamed to their role, no compat aliases): containers still labelled with an old
+            # service name hold the container names the renamed services need, so the first deploy after the rename removes
+            # them (built first, so the gap is only the restart; data folders are bind mounts and unchanged, nothing is deleted).
+            # A one-service hotfix waits for that full deploy.
+            $renamed = @('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine', 'scheduler', 'aiad', 'aiad-web')   # T-1202
+            $old = @(foreach ($name in $renamed) { & docker ps -aq --filter "label=com.docker.compose.project=$Project" --filter "label=com.docker.compose.service=$name" })
+            if ($old) {
+                if ($Stack -eq 'prod' -and $Service.Count -gt 0) { throw "T-1201: containers with the old service names are still running: do one full deploy (no -Service) outside market hours first." }
+                Write-Host "T-1201: replacing $($old.Count) containers that carry the old service names (same data folders)." -ForegroundColor Yellow
+                & docker rm --force @old 2>&1 | Out-Null
+            }
+            # T-1200 one-time host folder rename (removed by T-1202): stop every container of this stack, so nothing holds
+            # the old folders, rename them, then the up below recreates the containers on the new names.
+            if ($pendingDataDirRenames.Count -gt 0) {
+                if ($Service.Count -gt 0) { throw "T-1200: the server's data folders still have their old names: do one full deploy (no -Service) outside market hours first." }
+                $running = @(& docker ps -q --filter "label=com.docker.compose.project=$Project")
+                if ($running) { & docker stop @running 2>&1 | Out-Null; if ($LASTEXITCODE -ne 0) { throw 'T-1200: docker stop failed; the data folders were not renamed.' } }
+                foreach ($pair in $pendingDataDirRenames) {
+                    Move-Item -LiteralPath $pair[0] -Destination $pair[1] -ErrorAction Stop
+                    Write-Host "T-1200: renamed $($pair[0]) to $($pair[1])." -ForegroundColor Yellow
+                }
+            }
+            # T-1172: AI running now (or named) -> it is redeployed with the rest; AI off stays off (a normal state)
+            if ($aiRunning -or $aiNamed) { $dockerArgs += $aiProfile }
+            elseif ($Stack -eq 'prod' -and $Service.Count -eq 0) { Write-Host 'AI is off (on demand): its images were rebuilt from this commit; start it with scripts\mm.ps1 ai on.' -ForegroundColor Cyan }
             if ($Service.Count -gt 0) {
                 $dockerArgs += @('up', '--detach', '--no-build', '--no-deps') + $Service
                 Write-Host "Recreating only: $($Service -join ', '); the other services keep their running version." -ForegroundColor Yellow
@@ -276,10 +349,11 @@ try {
                 $dockerArgs += @('up', '--detach', '--no-build', '--remove-orphans')
             }
         }
-        'down' { $dockerArgs += @('down', '--remove-orphans') }
-        'build' { $dockerArgs += @('build') }
-        'ps' { $dockerArgs += @('ps') }
-        'logs' { $dockerArgs += @('logs', '--follow') }
+        # T-1172: down, build, ps and logs include the on-demand AI services (down stops them too; build keeps their images current)
+        'down' { $dockerArgs += $aiProfile + @('down', '--remove-orphans') }
+        'build' { $dockerArgs += $aiProfile + @('build') }
+        'ps' { $dockerArgs += $aiProfile + @('ps') }
+        'logs' { $dockerArgs += $aiProfile + @('logs', '--follow') }
     }
     & docker @dockerArgs
     $composeExit = $LASTEXITCODE
@@ -290,12 +364,12 @@ try {
         else { Write-Host 'Docker/main URL: http://localhost:3300 (develop remains on localhost:3000)' -ForegroundColor Green }
         Write-Host 'Tailnet URL: run tailscale serve --bg http://127.0.0.1:3300, then tailscale serve status.' -ForegroundColor Cyan
         # T-1063 (found live 19 Oct): a deploy can change the backtest gate version; the cache is then stale until it is
-        # rebuilt. Check it now and, outside 08:15-15:45 IST on trading days, start the rebuild in the scheduler (detached;
+        # rebuilt. Check it now and, outside 08:15-15:45 IST on trading days, start the rebuild in the jobs service (detached;
         # log in the replay data folder). Inside that window the nightly backtest_run rebuilds it.
-        $scheduler = (& docker ps --filter "label=com.docker.compose.project=$Project" --filter 'label=com.docker.compose.service=scheduler' --format '{{.Names}}' | Select-Object -First 1)
+        $scheduler = (& docker ps --filter "label=com.docker.compose.project=$Project" --filter 'label=com.docker.compose.service=jobs' --format '{{.Names}}' | Select-Object -First 1)
         # owner 20 Oct (jobs at 400% CPU): only a deploy that can change the backtest version (a full one, or the
         # decisions / jobs services) checks it; a web-only hotfix never starts a rebuild
-        if ($scheduler -and ($Service.Count -eq 0 -or @($Service | Where-Object { $_ -in @('orchestrator', 'scheduler') }))) {
+        if ($scheduler -and ($Service.Count -eq 0 -or @($Service | Where-Object { $_ -in @('decisions', 'jobs') }))) {
             $check = (& docker exec $scheduler sh -c 'cd /opt/mia && python -m replay_lab.backtest.stale_check' 2>&1 | Select-Object -Last 1)
             Write-Host "Backtest: $check" -ForegroundColor Cyan
             if ($LASTEXITCODE -eq 3) {
@@ -312,7 +386,7 @@ try {
         if ($env:MM_SMOKE_BY_CALLER -ne '1') {
             for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' "$($env:MARKETMIND_NAME_PREFIX)-web" 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }
             $wslRepo = '/mnt/' + $repoRoot.Substring(0, 1).ToLower() + ($repoRoot.Substring(2) -replace '\\', '/')
-            & wsl.exe -d Ubuntu-22.04 -u root -- bash "$wslRepo/scripts/wsl-run.sh" "$wslRepo/scripts/post-deploy-smoke.sh" $sha.Substring(0, 8) "http://127.0.0.1:$($env:MARKETMIND_WEB_PORT)" $(if ($Service.Count -eq 0 -or $Service -contains 'client') { $sha.Substring(0, 8) } else { 'none' }) | Out-Host
+            & wsl.exe -d Ubuntu-22.04 -u root -- bash "$wslRepo/scripts/wsl-run.sh" "$wslRepo/scripts/post-deploy-smoke.sh" $sha.Substring(0, 8) "http://127.0.0.1:$($env:MARKETMIND_WEB_PORT)" $(if ($Service.Count -eq 0 -or $Service -contains 'web') { $sha.Substring(0, 8) } else { 'none' }) | Out-Host
             if ($LASTEXITCODE -ne 0) { $smokeFailed = $true; Write-Host "POST-DEPLOY SMOKE FAILED for $($sha.Substring(0, 8)): see local-data\deploy-smoke; roll back with scripts\mm.ps1 deploy <last good sha>" -ForegroundColor Red }
         }
     }

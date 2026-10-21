@@ -163,16 +163,6 @@ def test_hardcoded_fallback_has_no_contract_facts(tmp_path):
     assert inst.lot_size is None and inst.strike_step is None
 
 
-def test_position_sizing_uses_kite_lot_and_fails_closed():
-    store = ContractFactsStore()
-    engine = RiskEngine(contract_facts=store)
-    assert engine.position_quantity('NIFTY', 2, now=at(10, 0)) == (None, 'CONTRACT_FACTS_MISSING')
-    assert engine.position_quantity('NIFTY', 0, now=at(10, 0)) == (None, 'QUANTITY_INVALID')
-    asyncio.run(store.refresh(Fetch({'NIFTY': body(lot=65, fetched=at(9, 0))}), ['NIFTY'], now=at(9, 0)))
-    assert engine.position_quantity('NIFTY', 2, now=at(10, 0)) == (130, None)
-    assert engine.position_quantity('NIFTY', 2, now=at(10, 0, DAY + timedelta(days=1))) == (None, 'CONTRACT_FACTS_STALE')
-
-
 def test_stock_risk_checks_evidence_lot_against_kite():
     ctx = replace(context(), instrument='RELIANCE', stock_evidence=evidence())
     engine = configured_engine()

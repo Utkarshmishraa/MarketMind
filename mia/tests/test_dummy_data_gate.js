@@ -47,11 +47,7 @@ test('desk v2: the TEST switch is driven by the gate (disabled + reason in marke
   assert.match(s, /TEST DATA · /);   // the banner label while TEST is on
 });
 
-test('classic ideas view and Review: same gate, never "enabled" alone', () => {
-  const iv = src('ideas-view.js');
-  assert.match(iv, /replayBtn\.disabled = !gate\.available;/);
-  assert.match(iv, /if \(!gate\.available && mode === 'replay'\) \{ setMode\('live'\); return; \}/);
-  assert.doesNotMatch(iv, /if \(!testMode\.enabled && mode === 'replay'\)/);
+test('Review: the gate, never "enabled" alone', () => {
   const rv = src('desk-review.js');
   assert.match(rv, /showBtn\.disabled = !gate\.available;/);
   assert.doesNotMatch(rv, /showBtn\.disabled = !t\?\.enabled;/);

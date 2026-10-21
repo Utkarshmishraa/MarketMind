@@ -39,7 +39,7 @@ OTHER_FRAMES = 12
 
 def _emit(message: str, level: int, fields: dict) -> None:
     _log.log(level, "%s %s", message, " ".join(f"{k}={v}" for k, v in fields.items() if k != "stack"),
-             extra={"athena_event": message, "athena_fields": fields})
+             extra={"log_event": message, "log_fields": fields})
 
 
 async def lag_monitor(threshold: float = THRESHOLD_SECONDS, interval: float = INTERVAL_SECONDS,
@@ -156,7 +156,7 @@ class StallSentinel:
                    "-- other threads (newest first):%s\n-- full loop stack (outermost first):\n%s",
                    record["event_loop_lag_ms"], record["culprit"], " < ".join(inner),
                    "".join(f"\n{n}: {st}" for n, st in others.items()), stack,
-                   extra={"athena_event": "event_loop_blocked", "athena_fields": record})
+                   extra={"log_event": "event_loop_blocked", "log_fields": record})
         return record
 
     def start(self, loop_thread_id: int | None = None) -> None:

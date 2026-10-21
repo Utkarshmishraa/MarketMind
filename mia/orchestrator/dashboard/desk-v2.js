@@ -1,39 +1,11 @@
 "use strict";
 // T-389 desk v2 (docs/designs/T-389-orchestrator-desk-redesign.md; trader review docs/reviews/2026-10/ux-T-389-trader-review.md):
-// one row per subject in five lanes, one seven-step case file, one status strip and one banner slot. Behind a switch:
-// ?desk=v2 (or the remembered "New desk layout" choice, localStorage mia.desk); ?desk=v1 returns to the current layout,
-// which stays the default and keeps working unchanged. Rows come from desk-model.js (pure); data from the EXISTING
-// same-origin endpoints through the shared poller (desk-poll.js: one poll per source, paused in hidden tabs).
+// one row per subject in five lanes, one seven-step case file, one status strip and one banner slot. The only Desk layout
+// (owner 21 Oct cleanup: the ?desk=v1 layout and its switch are removed). Rows come from desk-model.js (pure); data from
+// the EXISTING same-origin endpoints through the shared poller (desk-poll.js: one poll per source, paused in hidden tabs).
 // Decision support only: no order is placed, modified or cancelled; Approve / Reject record a decision and are click-only;
 // "Open Kite" only opens Kite, where YOU place the order. Charts are reference only: an overlay opened on demand (F).
 (() => {
-  const SWITCH_KEY = 'mia.desk';
-  const wanted = typeof window.MIA_DESK_V2_ON === 'boolean' ? window.MIA_DESK_V2_ON : (() => {   // index.html decides first
-    try {
-      const q = new URLSearchParams(location.search).get('desk');
-      if (q === 'v2' || q === 'v1') { try { localStorage.setItem(SWITCH_KEY, q); } catch { /* preference only */ } return q === 'v2'; }
-      return true;   // 9 Oct 2026: desk v2 is the default (index.html decides first; this is the fallback)
-    } catch { return true; }
-  })();
-  const setSwitch = v => {
-    try { localStorage.setItem(SWITCH_KEY, v); } catch { /* preference only */ }
-    const u = new URL(location.href); u.searchParams.set('desk', v);
-    location.href = u.toString();   // 9 Oct: v2 is the default in the Athena frame too, so the switch stays in place
-  };
-  if (!wanted) {
-    // the current layout stays the default; offer the new one as a small, explicit choice
-    const offer = () => {
-      const host = document.querySelector('.topbar-tools');
-      if (!host || document.getElementById('dv-try')) return;
-      const b = document.createElement('button');
-      b.id = 'dv-try'; b.type = 'button'; b.className = 'btn btn-small'; b.textContent = 'New desk layout';
-      b.title = 'Back to the desk (the default since 9 Oct: one row per trade or idea, one case file).';
-      b.addEventListener('click', () => setSwitch('v2'));
-      host.appendChild(b);
-    };
-    offer(); setTimeout(offer, 1500);
-    return;
-  }
   const M = window.MIA_DESK_MODEL, F = window.MIA_FMT;
   if (!M || !F) return;
   // T-886: the pure view helpers (ticket fields, fact cards, formats); without them the case file keeps the step boxes
@@ -47,7 +19,7 @@
     monitor: `${API}/monitor?mode=live&view=desk`, picks: `${API}/picks`, observed: `${API}/observed-signals`, plan: `${API}/premarket-plan`,
     session: `${API}/session/mode`, budget: `${API}/risk-budget`, riskDay: `${API}/risk-day`, ideas: `${API}/ideas?mode=live&limit=400&notified_only=true`,
     config: `${API}/ideas/config`, history: `${API}/inbox?mode=live&limit=200`, testMode: `${API}/test-mode`,
-    testQueue: `${API}/inbox?mode=replay&view=queue&limit=500`, forwarding: `${API}/inbox?mode=live&view=queue&limit=1`, outcomes: `${API}/session-outcomes`,
+    testQueue: `${API}/inbox?mode=replay&view=queue&limit=500`, outcomes: `${API}/session-outcomes`,
     // the SAME source key alert-acks.js polls (60 s): joining it costs no extra request; its loader adds today's IST date
     alertHistory: `${API}/alerts/history`,
     // 8 Oct 2026: the SAME source key alerts-fx.js polls (new-idea sound policy, ranked shortlist, NSE calendar for carried ideas)
@@ -58,7 +30,7 @@
     familyEvidence: `${API}/family-evidence`,
   };
   const CADENCE = {monitor: 15000, picks: 10000, observed: 10000, plan: 60000, session: 30000, budget: 60000, ideas: 60000, config: 300000,
-    history: 60000, testMode: 60000, testQueue: 15000, forwarding: 60000, outcomes: 60000, alertHistory: 60000, riskDay: 30000, dayPolicy: 300000,
+    history: 60000, testMode: 60000, testQueue: 15000, outcomes: 60000, alertHistory: 60000, riskDay: 30000, dayPolicy: 300000,
     niftyCtx: 30000, familyEvidence: 600000};
   const LOADERS = {alertHistory: async () => {
     const r = await fetch(`${API}/alerts/history?date=${encodeURIComponent(F.todayIst())}`, {cache: 'no-store', headers: {Accept: 'application/json'}});
@@ -88,7 +60,7 @@
 
   // ── state ────────────────────────────────────────────────────────────────────────────────────────────────────────
   const data = {monitor: null, monitorError: null, picks: null, observed: null, plan: null, session: null, budget: null, ideas: null, riskDay: null,
-    limits: null, history: null, testMode: null, testQueue: null, forwarding: null, outcomes: null, alertHistory: null, dayPolicy: null,
+    limits: null, history: null, testMode: null, testQueue: null, outcomes: null, alertHistory: null, dayPolicy: null,
     niftyCtx: undefined, niftyCtxError: null, niftyCtxAt: null};
   // The last /monitor row of each position this page saw while it was open (memory only, never stored): the after-close
   // review reads its stop, link and early-exit evidence, which the closed-trade rows do not carry.
@@ -184,8 +156,6 @@
   }
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/desk-v2.css';
   document.head.appendChild(css);
-  const oldHost = document.getElementById('triggered-ideas');
-  if (oldHost) oldHost.hidden = true;   // the old desk skips its polls while its host is hidden
   const root = el('div'); root.id = 'desk-v2'; root.setAttribute('role', 'application'); root.setAttribute('aria-label', 'Orchestrator desk');
   holdForCss(css);
   holdForCss(document.getElementById('alerts-fx-css'));
@@ -228,7 +198,7 @@
   // T-978: shown only when the night backtest results are not current (GET /desk/day-policy backtest_results)
   const pBt = el('span', 'dv-pill dv-btfresh'); pBt.hidden = true; pBt.dataset.testid = 'backtest-freshness';
   pMode.title = 'Trading mode (status, not a button). Nothing is ordered.';
-  // T-531 D5: the Athena frame's shell header already shows the session phase + clock, Kite and SHADOW and the refresh time;
+  // T-531 D5: the web frame's shell header already shows the session phase + clock, Kite and SHADOW and the refresh time;
   // inside a frame (body.embedded-workspace) the desk hides its copies of those (desk-v2.css), so its strip is shorter
   pInsight.classList.add('dv-insight'); pKite.classList.add('dv-kite'); pMode.classList.add('dv-modepill');
   // T-1141 (owner 20 Oct: no status repeated on a page): framed, READ-ONLY (the shell's mode pill says 'no orders') and the
@@ -568,7 +538,6 @@
       el('h3', null, 'Tour'), btn('Take the tour (5 steps, non-modal)', 'dv-btn-small', () => { togglePop(false); window.MIA_DESK_TOUR?.start?.(); }, 'Replays the first-run tour. Skip ends it at any step; it never blocks a click.'),
       el('h3', null, 'Glossary'), glossary(),
       el('h3', null, 'Layout'), btn('Review', 'dv-btn-small', () => showView('review'), 'Session outcomes, closed-trade review, alert history + CSV, replay, TEST runs, paper ideas, scanner, markets, diagnostics, operations'),
-      btn('Old layout', '', () => setSwitch('v1'), 'Open the old layout for this page load (?desk=v1); the desk is the default'),
       btn('Close', 'dv-btn-small', () => togglePop(false)));
   }
   function togglePop(force, term) {
@@ -608,7 +577,6 @@
   sub('config', d => { data.limits = d?.risk_limits || {}; });
   sub('history', d => { const today = F.todayIst(); data.history = (d?.items || []).filter(i => i.status !== 'PENDING_APPROVAL' && !['PERSONAL_TRADE', 'TRADE'].includes(i.category) && F.istDay(i.decided_at || F.itemTimeIso(i)) === today && F.queueKind(i) === 'entry'); });
   sub('testMode', d => { data.testMode = d; if (!F.testGate(d).available && ui.test) setTest(false); });   // 8 Oct: off in market hours
-  sub('forwarding', d => { data.forwarding = typeof d?.forwarding_enabled === 'boolean' ? d.forwarding_enabled : null; });
   let refreshedAt = null;
   window.addEventListener('mia-alert-acks', () => schedule());
   window.addEventListener('mia-live-prices', () => schedule());   // 8 Oct: live position prices (desk-live-prices.js)
@@ -811,8 +779,8 @@
     setText(pInsight.lastChild, ins.text);
     pInsight.title = ins.title || document.getElementById('provider-fyers')?.title || 'Insight market-data status from the last decision cycle';
     const mode = (document.getElementById('mode-badge')?.textContent || 'SHADOW').trim();
-    setText(pMode, `${mode} · ${innerWidth >= 1200 && innerWidth < 1600 ? 'fwd' : 'forwarding'} ${data.forwarding === true ? 'ON' : data.forwarding === false ? 'OFF' : 'unknown'}`);
-    pMode.title = `Trading mode (status, not a button): ${mode}. Telegram forwarding ${data.forwarding === true ? 'ON' : data.forwarding === false ? 'OFF' : 'unknown'}. MarketMind places no orders; you place every order in Kite.`;
+    setText(pMode, `${mode} · no orders`);   // T-1183: nothing is forwarded, so the pill names no forwarding
+    pMode.title = `Trading mode (status, not a button): ${mode}. MarketMind places no orders; you place every order in Kite.`;
     pMode.dataset.tone = /DEMO|SIMULATED/.test(mode) ? 'warn' : '';
     // T-400 / T-612.7: day budget used · open risk, from GET /risk-day (no P&L figure, Q3); a missing stop makes it
     // UNAVAILABLE with the position named, never a number
@@ -1330,7 +1298,7 @@
     const steps = M.caseSteps(row, srcBundle(), {now, isAcked, isSnoozed, readOnly: readOnly()});
     // T-886 step 8: the ticket (spec 2.5) on the desk; the phone keeps its layout (spec 2.2)
     const T = V && !isPhone() ? V.ticketOf(row, steps, srcBundle(), now) : null;
-    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), data.forwarding, Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T, row.familyEvidence?.text || null]);   // T-870: the measured chip
+    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T, row.familyEvidence?.text || null]);   // T-870: the measured chip
     if (!force && sig === ui.caseSig) return;
     if (typing && ui.caseSig && JSON.parse(ui.caseSig)[0] === row.key) return;   // never rebuild under a half-typed reason
     ui.caseSig = sig;

@@ -17,22 +17,22 @@ def row(service, status="running", health="healthy"):
 
 
 def test_inspect_rows_are_read_with_compose_service_names():
-    rows = wd.containers([row("orchestrator", health="unhealthy"), row("client", health=None)])
-    assert rows == [{"name": "marketmind-local-orchestrator-1", "service": "orchestrator", "status": "running", "health": "unhealthy"},
-                    {"name": "marketmind-local-client-1", "service": "client", "status": "running", "health": None}]
+    rows = wd.containers([row("decisions", health="unhealthy"), row("web", health=None)])
+    assert rows == [{"name": "marketmind-local-decisions-1", "service": "decisions", "status": "running", "health": "unhealthy"},
+                    {"name": "marketmind-local-web-1", "service": "web", "status": "running", "health": None}]
 
 
 def test_one_off_run_containers_are_never_watched():
     # T-814: `docker compose run` (the nightly snapshot) carries the orchestrator's service label and healthcheck but
-    # serves nothing, so it reads unhealthy. Counted as 'orchestrator' it would be SIGUSR1'd and restarted mid-snapshot,
+    # serves nothing, so it reads unhealthy. Counted as 'decisions' it would be SIGUSR1'd and restarted mid-snapshot,
     # and its count would mask (or be masked by) the real Orchestrator's, depending on inspect order.
-    snap = row("orchestrator", health="unhealthy")
+    snap = row("decisions", health="unhealthy")
     snap["Name"] = "/marketmind-local-orchestrator-run-7c2c628c778b"
     snap["Config"]["Labels"]["com.docker.compose.oneoff"] = "True"
-    live = row("orchestrator")
+    live = row("decisions")
     for order in ([snap, live], [live, snap]):
         rows = wd.containers(order)
-        assert [r["name"] for r in rows] == ["marketmind-local-orchestrator-1"]
+        assert [r["name"] for r in rows] == ["marketmind-local-decisions-1"]
         state = {}
         for n in range(5):
             actions, state = wd.decide(rows, state, 1000.0 + n)
@@ -40,30 +40,30 @@ def test_one_off_run_containers_are_never_watched():
 
 
 def test_unhealthy_is_restarted_only_after_the_fail_limit_and_the_orchestrator_is_diagnosed_first():
-    rows = wd.containers([row("orchestrator", health="unhealthy"), row("athena")])
+    rows = wd.containers([row("decisions", health="unhealthy"), row("server")])
     state, now = {}, 1000.0
     for n in (1, 2):
         actions, state = wd.decide(rows, state, now + n, fail_limit=3, budget=3)
-        assert [a["action"] for a in actions] == ["wait"] and state["fails"]["orchestrator"] == n
+        assert [a["action"] for a in actions] == ["wait"] and state["fails"]["decisions"] == n
     actions, state = wd.decide(rows, state, now + 3, fail_limit=3, budget=3)
-    assert actions == [{"service": "orchestrator", "name": "marketmind-local-orchestrator-1", "action": "restart",
+    assert actions == [{"service": "decisions", "name": "marketmind-local-decisions-1", "action": "restart",
                         "diagnose": True, "reason": "unhealthy for 3 runs"}]
-    assert state["fails"]["orchestrator"] == 0 and state["restarts"]["orchestrator"] == [now + 3]
+    assert state["fails"]["decisions"] == 0 and state["restarts"]["decisions"] == [now + 3]
 
 
 def test_the_restart_budget_hands_over_to_a_human_and_resets_after_an_hour():
-    rows = wd.containers([row("tracker", health="unhealthy")])
-    state = {"restarts": {"tracker": [100.0, 200.0, 300.0]}, "fails": {"tracker": 2}}
+    rows = wd.containers([row("trades", health="unhealthy")])
+    state = {"restarts": {"trades": [100.0, 200.0, 300.0]}, "fails": {"trades": 2}}
     actions, _ = wd.decide(rows, state, 400.0, fail_limit=3, budget=3)
     assert actions[0]["action"] == "handover"
     actions, new = wd.decide(rows, state, 100.0 + 3601, fail_limit=3, budget=3)   # the oldest restart left the hour
-    assert actions[0]["action"] == "restart" and actions[0]["diagnose"] is False and len(new["restarts"]["tracker"]) == 3
+    assert actions[0]["action"] == "restart" and actions[0]["diagnose"] is False and len(new["restarts"]["trades"]) == 3
 
 
 def test_a_recovered_or_exited_container_resets_its_count_and_exited_is_only_reported():
-    state = {"fails": {"athena": 2, "client": 1}}
-    actions, new = wd.decide(wd.containers([row("athena"), row("client", status="exited", health=None)]), state, 1.0)
-    assert new["fails"] == {} and actions == [{"service": "client", "action": "report", "reason": "container exited (Docker restarts it)"}]
+    state = {"fails": {"server": 2, "web": 1}}
+    actions, new = wd.decide(wd.containers([row("server"), row("web", status="exited", health=None)]), state, 1.0)
+    assert new["fails"] == {} and actions == [{"service": "web", "action": "report", "reason": "container exited (Docker restarts it)"}]
 
 
 def test_disk_levels_follow_ops_conf_thresholds():
@@ -86,16 +86,16 @@ def test_maintenance_pauses_healing_for_two_hours_only(tmp_path):
 
 def test_a_dry_run_changes_nothing_and_restarts_nothing(tmp_path, monkeypatch):
     calls = []
-    monkeypatch.setattr(wd, "inspect_project", lambda: [row("orchestrator", health="unhealthy")])
+    monkeypatch.setattr(wd, "inspect_project", lambda: [row("decisions", health="unhealthy")])
     monkeypatch.setattr(wd, "_docker", lambda *a, **k: calls.append(a))
     monkeypatch.setattr(wd.shutil, "disk_usage", lambda p: type("U", (), {"free": 200 * wd.GIB})())   # host disk is not under test
     state_dir = tmp_path / "watchdog"
     state_dir.mkdir()
-    (state_dir / "state.json").write_text(json.dumps({"fails": {"orchestrator": 2}}), encoding="utf-8")
+    (state_dir / "state.json").write_text(json.dumps({"fails": {"decisions": 2}}), encoding="utf-8")
     report = wd.run(dry_run=True, data_root=tmp_path)
     assert report["actions"][0]["action"] == "restart" and report["actions"][0]["skipped"] == "dry run"
-    assert calls == [] and json.loads((state_dir / "state.json").read_text(encoding="utf-8")) == {"fails": {"orchestrator": 2}}
-    assert report["telegram"] == "OFF" and wd.exit_code(report) == 1
+    assert calls == [] and json.loads((state_dir / "state.json").read_text(encoding="utf-8")) == {"fails": {"decisions": 2}}
+    assert wd.exit_code(report) == 1
 
 
 def test_a_real_run_dumps_the_orchestrator_stacks_before_the_restart(tmp_path, monkeypatch):
@@ -103,20 +103,20 @@ def test_a_real_run_dumps_the_orchestrator_stacks_before_the_restart(tmp_path, m
 
     class Done:
         returncode, stdout, stderr = 0, "log line\n", ""
-    monkeypatch.setattr(wd, "inspect_project", lambda: [row("orchestrator", health="unhealthy")])
+    monkeypatch.setattr(wd, "inspect_project", lambda: [row("decisions", health="unhealthy")])
     monkeypatch.setattr(wd, "_docker", lambda *a, **k: calls.append(a) or Done())
     monkeypatch.setattr(wd.time, "sleep", lambda s: None)
     (tmp_path / "watchdog").mkdir()
-    (tmp_path / "watchdog" / "state.json").write_text(json.dumps({"fails": {"orchestrator": 2}}), encoding="utf-8")
+    (tmp_path / "watchdog" / "state.json").write_text(json.dumps({"fails": {"decisions": 2}}), encoding="utf-8")
     report = wd.run(data_root=tmp_path)
     assert [c[0] for c in calls] == ["kill", "logs", "restart"] and calls[0][:3] == ("kill", "-s", "USR1")
     assert Path(report["actions"][0]["diagnostics"]).read_text(encoding="utf-8") == "log line\n"
     assert (tmp_path / "watchdog" / "incidents.jsonl").read_text(encoding="utf-8").count("\n") == 1
 
 
-def test_the_watchdog_never_deletes_and_never_touches_brokers_or_telegram():
+def test_the_watchdog_never_deletes_and_never_touches_brokers():
     text = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
-    for word in ("rm ", "unlink(", "rmtree", "remove(", "place_order", "kite.trade", "api.telegram", "docker rm", '"rm"', "prune"):
+    for word in ("rm ", "unlink(", "rmtree", "remove(", "place_order", "kite.trade", "docker rm", '"rm"', "prune"):
         assert word not in text, word
 
 
@@ -163,9 +163,9 @@ def test_kernel_guard_names_a_runaway_handle_holder_and_stays_quiet_when_normal(
 
 def test_a_healthy_container_whose_published_port_refuses_is_restarted_others_are_left_alone():
     """20 Oct 2026: after `wsl --shutdown` port 3300 refused from Windows while the web container reported healthy."""
-    rows = [{"name": "marketmind-prod-web", "service": "client", "status": "running", "health": "healthy"},
-            {"name": "marketmind-prod-ai-web", "service": "aiad-web", "status": "running", "health": "healthy"},
-            {"name": "marketmind-prod-decisions", "service": "orchestrator", "status": "running", "health": "healthy"}]
+    rows = [{"name": "marketmind-prod-web", "service": "web", "status": "running", "health": "healthy"},
+            {"name": "marketmind-prod-ai-web", "service": "ai-web", "status": "running", "health": "healthy"},
+            {"name": "marketmind-prod-decisions", "service": "decisions", "status": "running", "health": "healthy"}]
     acts = wd.port_actions(rows, probe=lambda port: port != 3300)
     assert [(a["name"], a["action"]) for a in acts] == [("marketmind-prod-web", "restart")]
     assert wd.port_actions(rows, probe=lambda port: True) == []

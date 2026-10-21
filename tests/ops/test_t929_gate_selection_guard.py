@@ -26,7 +26,7 @@ REGISTRATIONS = [
     'pysuite orch "orchestrator+replay" "$WORK/mia" orchestrator/tests 1 "$MIA_PY" -q -p no:cacheprovider',
     # T-1132: same job, deps and command; its slot weight is 3 outside market hours (6 Playwright workers), 2 inside
     '[ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e + visual regression" client_e2e',
-    'pysuite athena "athena" "$WORK/mia/athena/app/ai" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"',
+    'pysuite server "server" "$WORK/mia/server" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"',
     'for d in trade_tracker/tests market_observability/tests signal_engine/tests strategy_lab/tests data_quality/tests '
     'data_backup/tests; do',
     'i=$((i+1)); [ -d "$WORK/mia/$d" ] && pysuite "mia$i" "mia-$d" "$WORK/mia" "$d" 1 "$MIA_PY" -q -p no:cacheprovider',
@@ -41,16 +41,15 @@ REGISTRATIONS = [
     'ui_n=$((ui_n+1)); job "ui-$n" 1 "" "e2e $n" ui_one "$n" "$f"; ui_deps="$ui_deps ui-$n"',
     '(cd "$WORK" && SHOTS="$LOGS/e2e-shots/$n" PLAYWRIGHT_MODULE="$PW_MOD" timeout "$UI_TIMEOUT_S" node "$f") >"$ulog" '
     '2>&1 && { ok=1; break; }',
-    'CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$WEB/scripts/client-e2e.sh" "$WEB/mia/athena/app/client" '
+    'CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$WEB/scripts/client-e2e.sh" "$WEB/mia/web" '
     '>"$ce_out" 2>&1',
     'job djs 1 "" "dashboard JS syntax" dashboard_js',
     'job nodetest 1 "" "orchestrator dashboard (node --test)" run "orchestrator dashboard (node --test)" "$WORK/mia" '
     'node --test $(cd "$WORK/mia" && ls tests/*.js)',
     'pysuite ops "ops policy + go/no-go" "$WORK" tests/ops 1 "$MIA_PY" -q -p no:cacheprovider',
-    'job watchdog 1 "" "watchdog helpers" run "watchdog helpers" "$WORK" bash tests/ops/test_watchdog_lib.sh',
     'job smoke 1 "" "browser smoke (Orchestrator dashboard)" run "browser smoke (Orchestrator dashboard)" "$WORK" env '
     'MIA_PY="$MIA_PY" bash tests/e2e/run-smoke.sh "$WORK/mia"',
-    'for t in test-session-export test-session-report test-runtime-perms test-signal-engine-installer; do',
+    'for t in test-session-export test-session-report test-signal-engine-installer; do',
     '[ -f "$WORK/scripts/$t.sh" ] && job "$t" 1 "" "$t" run "$t" "$WORK" bash "scripts/$t.sh"',
     'job vitest 1 "" "mia-client vitest" run "mia-client vitest" "$WEB_C" timeout 600 ./node_modules/.bin/vitest run',
     'job aiadtsc 1 "$( [ "$WEB_ON" = 1 ] && echo aiadbuild)" "aiad-web typecheck" run "aiad-web typecheck" "$WEB_A" '
@@ -68,11 +67,10 @@ mia/orchestrator/tests/test_t412_t262_followup.py mia/orchestrator/tests/test_t5
 mia/orchestrator/tests/test_t566_inbox_diet.py mia/orchestrator/tests/test_ws_a_http.py
 mia/trade_tracker/tests/test_live_ticks.py mia/trade_tracker/tests/test_t261_health_ready.py
 mia/signal_engine/tests/test_scanner.py mia/insight_data/tests/test_option_quote.py
-mia/athena/app/ai/tests/test_v14_session_today_cache.py""".split()
+mia/server/tests/test_v14_session_today_cache.py""".split()
 
-FAIL_ORDER = ("orch adr8 insight mia1 mia2 mia3 mia4 athena aiad vitest aiadbuild clientbuild cliente2e aiadtsc djs "
-              "nodetest ops watchdog smoke uiagg test-session-export test-session-report test-runtime-perms "
-              "test-signal-engine-installer").split()
+FAIL_ORDER = ("orch adr8 insight mia1 mia2 mia3 mia4 server aiad vitest aiadbuild clientbuild cliente2e aiadtsc djs "
+              "nodetest ops smoke uiagg test-session-export test-session-report test-signal-engine-installer").split()
 
 
 def _lines():

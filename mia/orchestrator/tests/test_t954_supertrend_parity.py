@@ -1,23 +1,32 @@
-"""T-954: one Supertrend formula. orchestrator/indicators.py supertrend_series (T-875) owns it; the shared fixture
+"""T-954: one Supertrend formula. market_contracts/indicators.py supertrend (T-875 formula, T-958 one implementation) owns it; the shared fixture
 mia/tests/fixtures/supertrend_parity.json holds its values on SIMULATED candles, and every other copy (chart-v2 vitest,
-Orchestrator dashboard node test, Athena holdings pytest) is held to the same numbers. This file pins the fixture to the
+Orchestrator dashboard node test, the server holdings pytest) is held to the same numbers. This file pins the fixture to the
 server, checks the chart endpoint serves exactly that line and direction (the dashboard draws the served line), and
 checks the independent research oracle agrees once both have flipped."""
 from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from pathlib import Path
 
 from orchestrator.candles import Candle
 from orchestrator.ideas.series import Bar
-from orchestrator.indicators import supertrend_series
+from market_contracts import indicators as MI
 from orchestrator.option_charts import chart_projection
 from replay_lab.tools import user_conditions_study as oracle
 
 FIXTURE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "supertrend_parity.json"
 CASES = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
 T0 = datetime(2026, 10, 1, 3, 45, tzinfo=timezone.utc)
+
+
+def supertrend_series(candles, period, multiplier):
+    """The shared Supertrend (market_contracts.indicators, T-958) as per-bar points (None before bar 2 x period)."""
+    line, direction, crossover = MI.supertrend([c.high for c in candles], [c.low for c in candles],
+                                               [c.close for c in candles], period, multiplier)
+    return [None if d is None else SimpleNamespace(value=v, direction=d, crossover=x)
+            for v, d, x in zip(line, direction, crossover)]
 
 
 def candles(case):

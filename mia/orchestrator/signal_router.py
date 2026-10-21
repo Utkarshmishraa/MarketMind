@@ -30,7 +30,7 @@ from urllib.parse import quote
 import httpx
 import yaml
 from fastapi import APIRouter, Body, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 import market_schedule
@@ -515,11 +515,6 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         if got is None or not isinstance(got[1], dict):
             return JSONResponse(status_code=502, content={"engine": "UNREACHABLE", "symbol": sym, "reason": "ENGINE_UNREACHABLE"})
         return JSONResponse(status_code=got[0] if got[0] in (200, 404, 422) else 502, content=got[1])
-
-    @router.get("/engine-strip.js", include_in_schema=False)
-    async def engine_strip_script():
-        """The dashboard's Engine strip (served here so the shared /{name}.js allow-list stays untouched)."""
-        return FileResponse(Path(__file__).resolve().parent / "dashboard" / "engine-strip.js", media_type="text/javascript")
 
     router.ensure_schema = ensure   # T-948: api.py's startup creates engine_signals, so a first GET finds it made
     return router

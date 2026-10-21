@@ -1,0 +1,75 @@
+/* System › Accounts and imports (T-1198): the section cards moved from the retired v1 Settings page, stacked in one
+   vertical column (owner 17 Oct: cards in vertical columns). */
+.stack {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.section {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.section :global(.panel-title) {
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.section :global(.panel-sub) {
+  max-width: 80ch;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.section :is(input, select, textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+}
+
+.section :is(button, summary) {
+  min-height: 32px;
+}
+
+.section :is(button, input, select, textarea, summary, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.section table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.section :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.section pre {
+  max-width: 100%;
+}
+
+
+
+
+@media (max-width: 600px) {
+  .section { padding: 10px; }
+}
+
+/* 6 Oct: header navigation + 4/3/2/1 grid + Comfort density */
+:global(html[data-density='comfort']) .section { font-size: 15px; padding: 18px; }
+:global(html[data-density='comfort']) .section :global(.panel-sub) { font-size: 14.5px; }
+:global(html[data-density='comfort']) .section :is(th, td) { padding: 10px 12px; }
+:global(html[data-density='comfort']) .section :is(button, summary) { min-height: 38px; font-size: 14px; }

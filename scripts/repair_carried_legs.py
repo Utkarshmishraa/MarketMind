@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T-407 / T-405: audited repair of carried personal legs in the Tracker DB (one record per carried leg).
 
-DRY RUN by default: reads the Tracker DB and Athena's captured broker fills READ-ONLY (sqlite `mode=ro`), prints a
+DRY RUN by default: reads the Tracker DB and the server's captured broker fills READ-ONLY (sqlite `mode=ro`), prints a
 before/after table per record and the plan checksum, and writes the JSON plan under the state-backups folder. Nothing
 in either database is changed.
 
@@ -33,7 +33,7 @@ from trade_tracker import carry_repair  # noqa: E402
 from trade_tracker.storage import TradeRepository  # noqa: E402
 
 DEFAULT_TRACKER_DB = "/opt/mia/trade_tracker/data/tracker.sqlite3"
-DEFAULT_FILLS_DB = "/opt/mia/athena/data/news.db"
+DEFAULT_FILLS_DB = "/opt/mia/server/data/news.db"
 DEFAULT_OUT = "/var/lib/marketmind/state-backups"
 
 
@@ -62,7 +62,7 @@ def _summary(plan: dict) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--tracker-db", default=DEFAULT_TRACKER_DB)
-    ap.add_argument("--fills-db", default=DEFAULT_FILLS_DB, help="Athena DB holding broker_fills (read-only)")
+    ap.add_argument("--fills-db", default=DEFAULT_FILLS_DB, help="Server DB holding broker_fills (read-only)")
     ap.add_argument("--account", default=None, help="broker_fills account hash when more than one is stored")
     ap.add_argument("--out-dir", default=DEFAULT_OUT)
     ap.add_argument("--apply", action="store_true")

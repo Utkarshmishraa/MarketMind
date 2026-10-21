@@ -40,32 +40,8 @@ def risk_yaml_mode_check(settings: Settings) -> dict[str, Any]:
             "status": status}
 
 
-# Forecast states that map to actionable decisions
-_WATCH_STATES = frozenset({"WATCH_CE", "WATCH_PE", "WATCHING"})
-_ARMED_STATES = frozenset({"ARMED"})
-_ENTRY_STATES = frozenset({"ENTRY_TRIGGERED"})
 # T-409 / U1 (user 8 Oct 2026): the token of every usable NIFTY pipeline cycle. Not an entry, not a watch, no sound.
 CONTEXT_DECISION = "CONTEXT"
-_BLOCKED_STATES = frozenset({"CHASE_BLOCKED", "INVALIDATED", "EXPIRED", "CANCELLED"})
-
-
-def _map_decision(forecast_status: str, direction_bias: str) -> str:
-    """Map forecast state + direction to a concise decision token."""
-    if forecast_status in _ENTRY_STATES:
-        if direction_bias == "CE_BIAS":
-            return "ALERT_CE"
-        if direction_bias == "PE_BIAS":
-            return "ALERT_PE"
-    if forecast_status == "WATCH_CE":
-        return "WATCH_CE"
-    if forecast_status == "WATCH_PE":
-        return "WATCH_PE"
-    if forecast_status in _ARMED_STATES:
-        if direction_bias == "CE_BIAS":
-            return "ARMED_CE"
-        if direction_bias == "PE_BIAS":
-            return "ARMED_PE"
-    return "NO_TRADE"
 
 
 def independence_key(snapshot: CanonicalMarketSnapshot) -> str:
@@ -409,6 +385,33 @@ class DecisionEngine:
         })
         # Advisory AI analysis by AIAD runs in the background after the decision is final and saved;
         # it can never block, delay or change the decision (submit never raises).
+        _log_outcome(decision, source["state"])
         from orchestrator import aiad_validation
         aiad_validation.submit(self.repository, decision)
         return decision
+
+
+def decision_outcome(decision: dict[str, Any], source_state: str) -> tuple[str, list[str]]:
+    """T-1188 (spec 16): PASS (usable market context), BLOCK (a risk block or no usable live source: fail closed) or
+    HOLD (sources usable, analysis not ready), with the reason codes behind it."""
+    codes = [str(c) for c in ((decision.get("risk") or {}).get("reasons") or [])]
+    if decision.get("decision") == CONTEXT_DECISION:   # T-409: risk codes on a CONTEXT cycle are informational
+        return "PASS", codes
+    if source_state not in SOURCE_USABLE:
+        return "BLOCK", ["NO_LIVE_SOURCE" if source_state == SOURCE_NONE else f"SOURCE_{source_state}"] + codes
+    if codes:
+        return "BLOCK", codes
+    return "HOLD", ["ANALYSIS_NOT_READY"]
+
+
+def _token(value: Any) -> str:
+    return "_".join(str(value).split()) or "-"
+
+
+def _log_outcome(decision: dict[str, Any], source_state: str) -> None:
+    """One INFO line per saved decision in the existing `event key=value` message form (console_text renders it)."""
+    outcome, codes = decision_outcome(decision, source_state)
+    _log.info("decision_outcome decision_id=%s symbol=%s outcome=%s reasons=%s strategy=%s policy=%s",
+              decision["decision_id"], _token(decision.get("instrument")), outcome,
+              ",".join(_token(c) for c in codes) or "none", _token(decision.get("methodology_version")),
+              _token(str(decision.get("config_id") or decision.get("configuration_version") or "unknown")[:12]))

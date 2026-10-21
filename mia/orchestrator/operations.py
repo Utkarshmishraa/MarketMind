@@ -27,7 +27,7 @@ _log = logging.getLogger('orchestrator.operations')
 
 # Long-running services plus the after-close batch processes (T-216: batch telemetry was rejected as an
 # unknown service, so a failed nightly job never reached the collector).
-SERVICES = frozenset({'ATHENA', 'ORCHESTRATOR', 'TRACKER', 'NOTIFIER', 'CLIENT', 'INSIGHT', 'INSIGHT_DATA',
+SERVICES = frozenset({'SERVER', 'ORCHESTRATOR', 'TRACKER', 'CLIENT', 'INSIGHT', 'INSIGHT_DATA',
                       'BATCH_SCHEDULER', 'MARKET_EVENTS', 'INSIGHT_ARCHIVE', 'BACKTEST', 'SIGNAL_ENGINE'})
 # Batch events that surface as incidents (ERROR) or warnings on the Batch page / Operations tab.
 BATCH_MAX_BYTES, BATCH_MAX_EVENTS = 262144, 100
@@ -162,7 +162,7 @@ class TelemetryWriter:
             return
         count, self._unreported_drops, self._last_warn = self._unreported_drops, 0, time.monotonic()
         _log.warning('telemetry_queue_overflow: %d telemetry events dropped (queue_max %d)', count, self.queue_max,
-                     extra={'athena_event': 'telemetry_queue_overflow', 'athena_fields': {
+                     extra={'log_event': 'telemetry_queue_overflow', 'log_fields': {
                          'dropped': count, 'dropped_total': self.dropped, 'queue_max': self.queue_max}})
 
     def _run(self):
@@ -189,10 +189,8 @@ class TelemetryWriter:
 
 
 class Operations:
-    def __init__(self, repository, urls, deferred=(), store=None, writer=None):
-        # F7-10: `deferred` services are deliberately not deployed (e.g. the Notifier while forwarding is deferred);
-        # an unreachable one is reported as NOT_DEPLOYED, not as a failure.
-        self.repo, self.urls, self.deferred = repository, urls, frozenset(deferred)
+    def __init__(self, repository, urls, store=None, writer=None):
+        self.repo, self.urls = repository, urls
         self.probe_lock = asyncio.Lock()
         self.previous_cpu = {}
         # T-567: operational_events / operational_reports live in <stem>-observability.sqlite3, never in the trading
@@ -315,9 +313,7 @@ class Operations:
                 async def one(name, url):
                     started = time.perf_counter()
                     try:
-                        # A deferred service gets a short timeout: it reads UP if it happens to run, and an absent
-                        # one no longer holds the 60 s batch for the 3 s default (UI committee finding).
-                        response = await client.get(url, timeout=0.5 if name in self.deferred else 3)
+                        response = await client.get(url, timeout=3)
                         metrics = {}
                         if response.is_success and url.endswith('/api/runtime'):
                             runtime = response.json()
@@ -331,9 +327,6 @@ class Operations:
                         return {'service': name, 'status': 'UP' if response.is_success else 'DEGRADED', **metrics,
                             'http_status': response.status_code, 'probe_ms': round((time.perf_counter()-started)*1000, 2)}
                     except httpx.HTTPError as exc:
-                        if name in self.deferred:
-                            return {'service': name, 'status': 'NOT_DEPLOYED', 'note': 'deferred: not deployed while forwarding is deferred',
-                                'probe_ms': round((time.perf_counter()-started)*1000, 2)}
                         return {'service': name, 'status': 'UNAVAILABLE', 'error_type': type(exc).__name__,
                             'probe_ms': round((time.perf_counter()-started)*1000, 2)}
                 results = await asyncio.gather(*(one(name, url) for name, url in self.urls.items()))
@@ -387,7 +380,7 @@ class Operations:
         if result['errors']:
             _log.warning('operations_prune_errors: %s', '; '.join(result['errors'])[:1500])
         if result['events']['pruned_rows'] or result['reports']['pruned_rows'] or result['evidence']['pruned_rows']:
-            _log.info('operations_pruned', extra={'athena_event': 'operations_pruned', 'athena_fields': {
+            _log.info('operations_pruned', extra={'log_event': 'operations_pruned', 'log_fields': {
                 'events_archived': result['events']['archived_rows'], 'events_pruned': result['events']['pruned_rows'],
                 'reports_pruned': result['reports']['pruned_rows'],
                 'evidence_archived': result['evidence']['archived_rows'],
@@ -420,7 +413,7 @@ class Operations:
             except ClientDisconnect:
                 # T-439 (03 V10): the sender went away mid-body (page closed, service restart). One line, no
                 # traceback, nothing recorded; 499 is what the access log shows (the client never reads it).
-                _log.info('telemetry_client_disconnected', extra={'athena_event': 'telemetry_client_disconnected'})
+                _log.info('telemetry_client_disconnected', extra={'log_event': 'telemetry_client_disconnected'})
                 return Response(status_code=499)
             if len(body) > BATCH_MAX_BYTES:
                 raise HTTPException(413, 'Telemetry record too large')

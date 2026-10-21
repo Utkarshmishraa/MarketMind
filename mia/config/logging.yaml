@@ -8,7 +8,7 @@ logging:
   # Application log records at or above this level are written as one JSON line on stderr (-> journald):
   # timestamp, level, service, logger, message, exception type + traceback, request id. Credentials are redacted.
   journal_level: INFO
-  # Plain records (no event name, no fields) below this level stay in journald only: 34,306 empty `athena.app`
+  # Plain records (no event name, no fields) below this level stay in journald only: 34,306 empty `server.app`
   # INFO rows/day (23 % of the Operations table) carried no information (performance report V10).
   operations_plain_min_level: WARNING
   message_max_chars: 2000

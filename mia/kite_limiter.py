@@ -1,6 +1,6 @@
 """One shared request budget per Kite endpoint family (T-374, M-005).
 
-Kite Connect limits are per API key, and one key is shared by every process here (Orchestrator, Athena, Insight data,
+Kite Connect limits are per API key, and one key is shared by every process here (Orchestrator, the server, Insight data,
 the signal engine, batch jobs). Documented limits (https://kite.trade/docs/connect/v3/exceptions/, read 6 Oct 2026):
 historical candles 3 req/s, quote 1 req/s, orders 10 req/s, everything else 10 req/s; HTTP 429 on excess.
 This module spaces calls to a TARGET below each limit. The next-free slot of each family lives in a small file guarded by

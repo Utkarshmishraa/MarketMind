@@ -11,6 +11,7 @@ import httpx
 import market_rates
 
 from orchestrator.breadth import compute_breadth
+from orchestrator import bar_source
 from orchestrator.candles import CandleManager, fetch_zerodha_batch_quotes, fetch_zerodha_candles
 from orchestrator.config import Settings, current_kite_credentials
 from orchestrator.providers import ProviderError
@@ -29,8 +30,8 @@ from orchestrator import data_integrity, nifty_context
 _log = logging.getLogger(__name__)
 
 # D-007 / T-370 (audit L-001, H-008; call-graph proof in docs/designs/T-362.md): the NIFTY pipeline can NEVER produce
-# ALERT_CE / ALERT_PE. (1) ForecastEngine.evaluate never sets ENTRY_TRIGGERED (only contracts.py defines it and
-# engine._map_decision reads it); (2) this module passes option_stop=None / option_target_1=None, so the RiskEngine
+# ALERT_CE / ALERT_PE. (1) ForecastEngine.evaluate never sets ENTRY_TRIGGERED (only contracts.py defines it; the unused
+# mapper engine._map_decision was deleted in the 22 Oct orphan sweep); (2) this module passes option_stop=None / option_target_1=None, so the RiskEngine
 # always blocks OPTION_STOP_UNAVAILABLE / OPTION_TARGET_UNAVAILABLE; (3) nothing produces analysis["trade_setup"].
 # The ALERT hand-off chain downstream (engine.py ALERT branch, handoff.tracked_setup, storage tracker_handoffs,
 # api.deliver_handoffs, release ALERT gate, evidence_image entry plan) is therefore DISABLED BY CONSTRUCTION. This
@@ -72,6 +73,38 @@ def higher_timeframe_closed(candle_manager: CandleManager) -> list:
     return candle_manager.closed_history("15m")
 
 
+_STEP = {"5m": timedelta(minutes=5), "15m": timedelta(minutes=15)}
+
+
+async def refresh_closed(candle_manager: CandleManager, interval: str, history_minutes: int, now: datetime, *,
+                         http_client: httpx.AsyncClient | None) -> int:
+    """T-1176: bring the retained NIFTY ``interval`` buffer up to ``now`` by asking only for bars after its last closed
+    one (the whole ``history_minutes`` window only while the buffer is empty), through the one bar path
+    (orchestrator.bar_source: engine 1m bars, else the insight_data history endpoint). No request at all while no new
+    bar can have closed. Returns the number of candles merged; raises when the read failed (the caller fails closed).
+
+    The pipeline used to re-download 14 days of 5m and 30 days of 15m candles every cycle and merge them into the
+    same buffer; closed bars are final, so asking for the new ones gives the same buffer."""
+    step = _STEP[interval]
+    closed = candle_manager.buffer(interval).closed(1)
+    if closed:
+        last = closed[-1]
+        if now < last.close_time + step:
+            return 0                                  # the next bar cannot have closed yet
+        start = last.open_time + step
+    else:
+        start = now - timedelta(minutes=history_minutes)
+
+    async def history(token: int, interval_: str, start_: datetime, end_: datetime):
+        return await fetch_zerodha_candles(client=http_client, instrument_token=token, interval=interval_,
+                                           from_dt=start_, to_dt=end_, strict=True)
+
+    candles = await bar_source.read_candles(_nifty_token(), interval, start, now, history=history,
+                                            engine=bar_source.default_engine(), client=http_client)
+    candle_manager.update(candles, interval)
+    return len(candles)
+
+
 async def run_analysis(
     *,
     http_client: httpx.AsyncClient,
@@ -105,27 +138,15 @@ async def run_analysis(
 
     now = datetime.now(timezone.utc)
     history_minutes = max(settings.candle_history_minutes, 14 * 24 * 60)
-    from_dt = now - timedelta(minutes=history_minutes)
 
     try:
-        candles_5m = await fetch_zerodha_candles(
-            client=http_client,
-            api_base=settings.zerodha_api_base_url,
-            api_key=api_key,
-            access_token=access_token,
-            instrument_token=_nifty_token(),
-            interval="5m",
-            from_dt=from_dt,
-            to_dt=now,
-        )
-    except Exception as exc:
+        await refresh_closed(candle_manager, "5m", history_minutes, now, http_client=http_client)
+    except Exception as exc:   # fail closed: a failed read never runs the chain on the retained (now stale) bars
         _log.warning("Candle fetch failed: %s", exc)
-        candles_5m = []
-
-    if not candles_5m:
         return _unavailable("No 5m candles returned from Zerodha")
 
-    candle_manager.update(candles_5m, "5m")
+    if not candle_manager.buffer("5m").count():
+        return _unavailable("No 5m candles returned from Zerodha")
 
     # Indicators use only confirmed closed candles (no live partial candle)
     closed = candle_manager.closed_history("5m")   # T-369 (C-001): whole retained history, continuous EMA, no re-seed
@@ -241,19 +262,8 @@ async def run_analysis(
     higher_tf_regime: str | None = None
     try:
         history_minutes_15 = max(settings.candle_history_minutes, 30 * 24 * 60)
-        from_dt_15 = now - timedelta(minutes=history_minutes_15)
-        candles_15m = await fetch_zerodha_candles(
-            client=http_client,
-            api_base=settings.zerodha_api_base_url,
-            api_key=api_key,
-            access_token=access_token,
-            instrument_token=_nifty_token(),
-            interval="15m",
-            from_dt=from_dt_15,
-            to_dt=now,
-        )
-        if candles_15m:
-            candle_manager.update(candles_15m, "15m")
+        await refresh_closed(candle_manager, "15m", history_minutes_15, now, http_client=http_client)   # raises -> no 15m vote
+        if candle_manager.buffer("15m").count():
             closed_15 = higher_timeframe_closed(candle_manager)   # C-001 leftover: continuous EMA200
             if len(closed_15) >= 5:
                 tech_15 = compute_snapshot(closed_15, "NIFTY", session_candles=[c for c in closed_15 if c.open_time >= session_open_utc])

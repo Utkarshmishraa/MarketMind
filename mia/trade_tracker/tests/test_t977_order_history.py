@@ -1,4 +1,4 @@
-"""T-977: the owner's own orders recorded read-only (fake Athena / Orchestrator; SIMULATED orders shaped like the
+"""T-977: the owner's own orders recorded read-only (fake the server / Orchestrator; SIMULATED orders shaped like the
 IEX OCT 107 PE exit of 16 Oct 2026, docs/reviews/2026-10/exit-fills-2026-10-16.md), the execution facts and lesson line
 of the closed leg, the period pattern, the Tracker migration, the read-only GET guard and the no-order guard.
 
@@ -35,7 +35,7 @@ def ist(hms: str) -> datetime:
     return datetime.combine(DAY, datetime.strptime(hms, "%H:%M:%S").time(), IST)
 
 
-def kite_time(hms: str) -> str:   # Athena's normalised order time (IST ISO)
+def kite_time(hms: str) -> str:   # the server's normalised order time (IST ISO)
     return ist(hms).isoformat()
 
 
@@ -72,7 +72,7 @@ ALLOWED = {("GET", "/broker/kite/orders"), ("GET", "/broker/kite/orders/history"
 
 
 class Fake:
-    """Athena (orders, history) + Orchestrator (quote tape). Records every request; anything else is a 404."""
+    """The server (orders, history) + Orchestrator (quote tape). Records every request; anything else is a 404."""
 
     def __init__(self):
         self.calls: list[tuple[str, str]] = []
@@ -209,19 +209,19 @@ def test_a_leg_without_order_records_says_why(world):
 # ── the Tracker never places, modifies or cancels an order ──────────────────────────────────────────────────────
 
 TRACKER = Path(__file__).resolve().parents[1]
-ATHENA_ORDERS_SRC = TRACKER.parents[0] / "athena" / "app" / "ai" / "src" / "services" / "broker_positions.py"
+SERVER_ORDERS_SRC = TRACKER.parents[0] / "server" / "src" / "services" / "broker_positions.py"
 
 
-def test_grep_guard_no_order_writes_anywhere_in_the_tracker_or_the_athena_order_reader():
+def test_grep_guard_no_order_writes_anywhere_in_the_tracker_or_the_server_order_reader():
     pattern = re.compile(r"place_order|modify_order|cancel_order|/orders/[^\"']*/(cancel|modify)|"
                          r"\.(post|put|patch|delete)\(\s*[^)]*orders", re.I)
-    for path in sorted(TRACKER.glob("*.py")) + [ATHENA_ORDERS_SRC]:
+    for path in sorted(TRACKER.glob("*.py")) + [SERVER_ORDERS_SRC]:
         text = path.read_text(encoding="utf-8")
         assert not pattern.search(text), f"{path.name} names an order write"
     recorder = (TRACKER / "order_history.py").read_text(encoding="utf-8")
     assert not re.search(r"client\.(post|put|patch|delete|request|send)\(", recorder), "the recorder only GETs"
-    athena = ATHENA_ORDERS_SRC.read_text(encoding="utf-8")
-    block = athena[athena.index("def orders("):athena.index("def positions(")]
+    server = SERVER_ORDERS_SRC.read_text(encoding="utf-8")
+    block = server[server.index("def orders("):server.index("def positions(")]
     assert not re.search(r"client\.(post|put|patch|delete|request|send)\(", block)
 
 
@@ -310,7 +310,7 @@ def test_every_tracker_get_route_leaves_the_database_unchanged(world, monkeypatc
     asyncio.run(recorder.poll_once(ist("12:10:00")))
     _store_leg(tracker)
     # no upstream service in this test: every outbound call fails fast (a GET that needs one shows its reason)
-    monkeypatch.setenv("ATHENA_API_BASE_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("SERVER_API_BASE_URL", "http://127.0.0.1:9")
     monkeypatch.setenv("ORCHESTRATOR_API_BASE_URL", "http://127.0.0.1:9")
     monkeypatch.setenv("SIGNAL_ENGINE_URL", "http://127.0.0.1:9")
     from fastapi.routing import iter_route_contexts

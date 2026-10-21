@@ -38,7 +38,7 @@ OK, WARN, FAULT, UNAVAILABLE = "OK", "WARN", "FAULT", "UNAVAILABLE"
 STATUSES = (OK, WARN, FAULT, UNAVAILABLE)
 IST = timezone(timedelta(hours=5, minutes=30))
 # Services the platform needs (same set as /health "required"); the others are reported but only warn.
-REQUIRED_SERVICES = frozenset({"ORCHESTRATOR", "ATHENA", "TRACKER"})
+REQUIRED_SERVICES = frozenset({"ORCHESTRATOR", "SERVER", "TRACKER"})
 # marketmind-watchdog.timer fires every 60 s (deploy/systemd/marketmind-watchdog.timer, OnUnitActiveSec=60); three
 # missed runs mean the watchdog is not running.
 WATCHDOG_PERIOD_SECONDS = 60
@@ -416,7 +416,7 @@ def wire(*, supervisor: Any, repo: Any, manager: Any, operations: Any, config: A
             del key, token
         except (ProviderError, OSError):
             return {"state": None, "detail": "Kite credential file could not be read", "checked_at": None}
-        env_file = config.athena_kite_env_file
+        env_file = config.server_kite_env_file
         saved_at = (datetime.fromtimestamp(env_file.stat().st_mtime, timezone.utc) if env_file.is_file() else None)
         row = next((r for r in repo.provider_health() if r["source"] == "ZERODHA"), None)
         return kite_token_state(row, has_credentials=has_credentials, now=clock(), credentials_saved_at=saved_at)

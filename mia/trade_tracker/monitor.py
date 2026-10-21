@@ -61,7 +61,7 @@ def equity_expired(setup, now) -> str | None:
 
 def trusted_orchestrator(base: str) -> bool:
     """The Orchestrator the Tracker may call: loopback, or exactly the host configured in ORCHESTRATOR_API_BASE_URL /
-    ORCHESTRATOR_URL (Docker's service name 'orchestrator'). 18 Oct 2026: the loopback-only check refused the Docker
+    ORCHESTRATOR_URL (Docker's service name 'decisions'). 18 Oct 2026: the loopback-only check refused the Docker
     service name, so both quote monitors failed every 2 s since the move to Docker and never checked stops or targets."""
     parsed = urlparse(base)
     if parsed.scheme not in {'http', 'https'} or not parsed.hostname:

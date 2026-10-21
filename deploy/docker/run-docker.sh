@@ -31,7 +31,7 @@ PYTHON_UID=10001
 CLIENT_UID=1000
 DATA_MODE=0750
 # Every bind-mount source in compose.yaml (tests/ops/test_docker_linux_runner.py keeps the two lists equal).
-PYTHON_DIRS=(athena-state athena-candles insight-session orchestrator-state tracker-state insight-data-state
+PYTHON_DIRS=(server-state server-candles/zerodha server-candles/config server-candles/tickers insight-session orchestrator-state tracker-state insight-data-state
              replay-data kite-limiter aiad-state aiad-client archive-outbox)
 CLIENT_DIRS=(client-cache)
 
@@ -58,9 +58,38 @@ plan() {
     done < <(all_dirs)
 }
 
+# T-1200 one-time host folder rename, removed by T-1202: the server's data folders had the old product name.
+LEGACY_DIR_RENAMES=("athena-state server-state" "athena-candles server-candles")  # T-1202
+PENDING_RENAMES=()
+find_pending_renames() {  # fills PENDING_RENAMES with "old new" per folder still to rename; both present = stop (never merge)
+    local pair old new
+    PENDING_RENAMES=()
+    for pair in "${LEGACY_DIR_RENAMES[@]}"; do
+        read -r old new <<< "$pair"
+        [[ -e "$DATA_ROOT/$old" ]] || continue
+        [[ ! -e "$DATA_ROOT/$new" ]] || die "T-1200: both $DATA_ROOT/$old and $DATA_ROOT/$new exist. Nothing was changed: keep the right one, move the other out of $DATA_ROOT, then run again."
+        PENDING_RENAMES+=("$pair")
+    done
+}
+
+rename_legacy_dirs() {  # prepare (root): stop this stack's containers so nothing holds the old folders, then rename them
+    local pair old new ids
+    find_pending_renames
+    [[ ${#PENDING_RENAMES[@]} -gt 0 ]] || return 0
+    ids="$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT")"
+    # shellcheck disable=SC2086 # one container id per word
+    [[ -z "$ids" ]] || docker stop $ids >/dev/null || die "T-1200: docker stop failed; the data folders were not renamed"
+    for pair in "${PENDING_RENAMES[@]}"; do
+        read -r old new <<< "$pair"
+        mv -T -- "$DATA_ROOT/$old" "$DATA_ROOT/$new" || die "T-1200: could not rename $DATA_ROOT/$old"
+        echo "T-1200: renamed $DATA_ROOT/$old to $DATA_ROOT/$new"
+    done
+}
+
 prepare() {
     [[ "$(id -u)" -eq 0 ]] || die "prepare must run as root (sudo) to set directory owners"
     install -d -m 0755 "$DATA_ROOT"
+    rename_legacy_dirs
     local name uid
     while read -r name; do
         uid="$(owner_of "$name")"
@@ -71,6 +100,8 @@ prepare() {
 
 check_data_dirs() {  # refuse to start when a directory is missing or has the wrong owner
     local name uid actual
+    find_pending_renames
+    [[ ${#PENDING_RENAMES[@]} -eq 0 ]] || die "T-1200: the server's data folders still have their old names; run: sudo $0 prepare"
     while read -r name; do
         uid="$(owner_of "$name")"
         [[ -d "$DATA_ROOT/$name" ]] || die "missing $DATA_ROOT/$name; run: sudo $0 prepare"
@@ -168,6 +199,30 @@ export_env() {  # compose variables for one commit
 }
 
 compose() { docker compose --project-name "$PROJECT" --file "$SCRIPT_DIR/compose.yaml" "$@"; }
+# T-1172 (tier 3 on demand): ai/ai-web sit behind the compose profile 'ai'. Builds always include them (same commit as
+# the rest); up/rollback recreate them only when they are running now, so "AI off" stays off and is never a failure.
+# T-1201: the old names aiad/aiad-web count too, so the first deploy after the rename keeps AI on.
+ai_profile() {
+    local svc
+    for svc in ai ai-web aiad aiad-web; do
+        if [[ -n "$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$svc")" ]]; then
+            echo --profile ai; return
+        fi
+    done
+}
+
+# T-1201 (owner 21 Oct: services renamed to their role, no compat aliases): containers still labelled with an old service
+# name hold the container names the renamed services need; the first up after the rename removes them (data directories
+# are bind mounts and stay; nothing is deleted).
+RENAMED_SERVICES=(client athena orchestrator tracker insight-data signal-engine scheduler aiad aiad-web)  # T-1202
+remove_renamed() {
+    local svc ids
+    for svc in "${RENAMED_SERVICES[@]}"; do
+        ids="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$svc")"
+        # shellcheck disable=SC2086 # one container id per word
+        [[ -z "$ids" ]] || docker rm --force $ids >/dev/null
+    done
+}
 
 record_deploy() {  # current -> previous, new -> current
     local sha="$1"
@@ -212,9 +267,12 @@ case "$ACTION" in
         SHA="$(head_sha)"
         build_context "$SHA"
         export_env "$SHA"
-        compose build
+        compose --profile ai build
         if [[ "$ACTION" == up ]]; then
-            compose up --detach --no-build --remove-orphans
+            profile="$(ai_profile)"
+            remove_renamed
+            # shellcheck disable=SC2086  # ai_profile prints zero or two words
+            compose $profile up --detach --no-build --remove-orphans
             record_deploy "$SHA"
             echo "MarketMind ${SHA:0:12} is up on http://127.0.0.1:3300 (remote: tailscale serve --bg http://127.0.0.1:3300)"
             [[ -n "$MARKETMIND_KITE_REDIRECT_URL" ]] || echo "Kite redirect not set: Settings shows NOT CONFIGURED (run: $0 kite-redirect URL)"
@@ -226,7 +284,8 @@ case "$ACTION" in
         SHA="$(cat "$DEPLOY_STATE/previous")"
         [[ -f "$CONTEXT_BASE/$SHA/.source-sha" ]] || die "context for ${SHA:0:12} is missing; cannot roll back without a rebuild"
         export_env "$SHA"
-        compose up --detach --no-build --remove-orphans
+        # shellcheck disable=SC2046
+        compose $(ai_profile) up --detach --no-build --remove-orphans
         record_deploy "$SHA"
         echo "Rolled back to ${SHA:0:12}"
         ;;
@@ -234,9 +293,9 @@ case "$ACTION" in
         SHA="$(cat "$DEPLOY_STATE/current" 2>/dev/null || head_sha)"
         export_env "$SHA"
         case "$ACTION" in
-            down) compose down --remove-orphans ;;
-            ps|status) compose ps ;;
-            logs) compose logs --follow ;;
+            down) compose --profile ai down --remove-orphans ;;
+            ps|status) compose --profile ai ps ;;
+            logs) compose --profile ai logs --follow ;;
         esac
         ;;
     *) usage 1 ;;

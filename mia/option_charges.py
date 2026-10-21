@@ -7,7 +7,7 @@ fills-based legs (``trade_tracker.fills_basis.charges``). No other module may co
 ``orchestrator/tests/test_t955_option_charges.py``).
 
 Standalone on purpose (like market_schedule.py): standard library only, no imports from orchestrator,
-replay_lab, signal_engine, trade_tracker or athena. It works on the already-loaded config/costs.yaml dict;
+replay_lab, signal_engine, trade_tracker or server. It works on the already-loaded config/costs.yaml dict;
 the rates and their primary sources (NSE circulars FA73061 / FATAX73524, BSE notice 20240927-37, NSE stamp page,
 SEBI Schedule III, zerodha.com/charges) are cited in costs.yaml itself.
 

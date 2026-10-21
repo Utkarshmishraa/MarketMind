@@ -169,6 +169,6 @@ stock_options:
   calibrated: false
   validation_report_id: null
   min_risk_reward: null
-# SHADOW:  calculate everything, send no Telegram trade alerts
+# SHADOW:  calculate everything, send no trade alerts
 # PAPER:   generate alerts labelled [PAPER], track paper results
-# ALERT:   real decision-support Telegram alerts (requires Telegram configured)
+# ALERT:   real decision-support alerts in the app

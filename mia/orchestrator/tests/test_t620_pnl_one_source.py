@@ -3,7 +3,7 @@
 Live 9 Oct 2026: the desk read "loss Rs 1,036.75 before charges (charges UNKNOWN)" while Personal trades read
 "Rs 1,181.42 after Rs 144.67 charges" for the same leg: /monitor's closed rows (desk) and /personal/closed (desk
 Review card) passed only the gross `realised`, and the personal summary (AIAD desk) gave gross only, while the
-Tracker's closed-trades read (Personal trades, served to Athena through the Tracker proxy) added charges.
+Tracker's closed-trades read (Personal trades, served to the server through the Tracker proxy) added charges.
 
 Here ONE real Tracker (mocked Kite, SIMULATED fills) feeds the real Orchestrator readers. Old code: the monitor and
 /personal/closed items had no net_pnl / charges and the summary's closed legs had no realised_net, so this fails."""
@@ -48,7 +48,7 @@ def test_one_closed_leg_has_the_same_gross_charges_and_net_on_every_surface(setu
     assert leg["charges_since_entry"] and leg["charges_since_entry"] > 0
     truth = _figures(-1050.0, leg["charges_since_entry"], round(-1050.0 - leg["charges_since_entry"], 2))
 
-    # Tracker contract (positions item) and Athena Personal trades (Tracker closed-trades item, old names = aliases)
+    # Tracker contract (positions item) and the server Personal trades (Tracker closed-trades item, old names = aliases)
     assert _figures(leg["gross_since_entry"], leg["charges_since_entry"], leg["net_since_entry"]) == truth
     assert _figures(trade["gross_pnl"], trade["costs"]["total"], trade["net_pnl"]) == truth
     assert _figures(trade["gross_since_entry"], trade["charges_since_entry"], trade["net_since_entry"]) == truth

@@ -21,7 +21,6 @@ from orchestrator.ideas import backtest_gate, risk_gate
 from orchestrator.ideas.policy import apply_notification_budget, apply_staged_budget, silence_duplicate_options
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.staged import simulate_staged, staged_defaults
-from orchestrator.inbox import forwarding_enabled
 from orchestrator.tests.test_backtest_gate import (BT, GATE, LAYER, PROMOTING_RISK, RISK,  # noqa: F401
                                                    daily, gate_root, idea, live_store)
 from orchestrator.tests.test_ideas_engine import PARAMS
@@ -78,7 +77,6 @@ def test_committed_config_is_shadow_and_keeps_the_enforce_settings_ready():
     assert gate["mode"] == "shadow" and gate["allow_override"] is False and gate["index_plan"] == "info_only"
     assert backtest_gate.enforce_mode() is False
     assert backtest_gate.pipeline_release_gate() is None     # the release gate exists only in enforce
-    assert forwarding_enabled() is False                    # Telegram forwarding stays off either way
 
 
 def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
@@ -281,7 +279,7 @@ def test_enforce_approve_is_refused_and_override_is_a_config_key(tmp_path, gate_
                          json={"override_reason": "SIMULATED: user accepts the unproven family"})
         assert ok.status_code == 200 and ok.json()["status"] == "APPROVED"
         assert "OVERRIDE of" in ok.json()["decision_note"]   # the risk gate may prepend its own BLOCK override
-        assert ok.json()["forward_status"] is None and not forwarding_enabled()
+        assert "forward_status" not in ok.json()   # T-1183: no forwarder
 
 
 def test_enforce_budget_skips_held_ideas(tmp_path, gate_root, monkeypatch):
@@ -378,7 +376,7 @@ def test_enforce_release_gate_needs_a_pipeline_certification(tmp_path, gate_root
 def test_no_order_calls_in_the_changed_files():
     changed = ["orchestrator/inbox.py", "orchestrator/ideas/store.py", "orchestrator/ideas/service.py",
                "orchestrator/ideas/router.py", "orchestrator/ideas/policy.py", "orchestrator/ideas/backtest_gate.py",
-               "orchestrator/release.py", "orchestrator/dashboard/ideas-view.js", "replay_lab/backtest/gate_store.py",
+               "orchestrator/release.py", "replay_lab/backtest/gate_store.py",
                "config/risk.yaml"]
     for rel in changed:
         text = (MIA / rel).read_text(encoding="utf-8")

@@ -1,7 +1,7 @@
 """Live position prices (user, 8 Oct 2026: "position prices were not updating properly and lagging a lot").
 
 Before: the only price of an open position was `last_price` of Kite's REST `/portfolio/positions`, read every 3-10 s
-through Athena, stamped with Athena's fetch time (so `latency_seconds` read -0.2 s on every event of 8 Oct while Kite
+through the server, stamped with the server's fetch time (so `latency_seconds` read -0.2 s on every event of 8 Oct while Kite
 minute candles show targets crossed 1-47 minutes before the alert). Now:
 
   Kite WebSocket (the signal engine's ONE connection, :8005) -> `/ticks/stream?tokens=` (SSE, loopback) -> TickFeed
@@ -208,8 +208,8 @@ class LivePriceMixin:
     def _price_time(self, pos: dict) -> tuple[datetime | None, str]:
         if pos.get("price_source") == WS_SOURCE and pos.get("price_at"):
             return _parse(pos["price_at"]), "KITE_TICK_TIME"
-        # The REST positions read has no quote time; this is Athena's fetch time (T-253), not the Kite tick time.
-        return self._quote_at, "ATHENA_FETCH_TIME"
+        # The REST positions read has no quote time; this is the server's fetch time (T-253), not the Kite tick time.
+        return self._quote_at, "SERVER_FETCH_TIME"
 
     @staticmethod
     def _unrealised(pos: dict, ltp: float | None) -> float | None:

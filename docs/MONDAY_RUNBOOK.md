@@ -23,7 +23,7 @@ VS Code (two log terminals) and the browsers. Manual: `wsl -u root -- marketmind
 
 | Service | Port | Unit |
 |---|---|---|
-| Athena API / Orchestrator / Tracker | 8000 / 8001 / 8002 | `mia-athena`, `mia-orchestrator`, `mia-tracker` |
+| Server API / Orchestrator / Tracker | 8000 / 8001 / 8002 | `mia-server`, `mia-orchestrator`, `mia-tracker` |
 | MIA dashboard | 3000 | `mia-client` |
 | AIAD API / web | 8766 / 3100 | `aiad-api`, `aiad-web` |
 | Insight data API (Kite data) | 8004 | `mia-insight-data` (T-143; the :4173 Insight UI was retired 17 Oct, T-899) |

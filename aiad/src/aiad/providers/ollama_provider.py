@@ -58,18 +58,6 @@ def _seconds(value: Any) -> float | None:
     return value / NS if isinstance(value, int) else None
 
 
-def _env_keep_alive() -> str | int | None:
-    """AIAD_KEEP_ALIVE (e.g. '2h', '-1' = until stopped) keeps the model on the GPU between requests.
-    Ollama's own default unloads it after 5 minutes, so an idle dashboard shows an empty GPU."""
-    raw = os.environ.get("AIAD_KEEP_ALIVE", "").strip()
-    if not raw:
-        return None
-    try:
-        return int(raw)
-    except ValueError:
-        return raw
-
-
 def env_num_thread() -> int | None:
     """AIAD_NUM_THREAD: CPU threads Ollama may use for the layers that do not fit on the GPU (user, 8 Oct: up to
     half the CPU, so MIA keeps headroom). Unset, invalid or < 1 -> None (Ollama's default: every physical core).
@@ -115,13 +103,10 @@ def _build_body(
     if json_mode:
         body["format"] = "json"
     if keep_alive is None:
-        # During the market window the model stays loaded all session (user, 5 Oct); outside it AIAD_KEEP_ALIVE.
+        # Bounded, never -1 (owner, 21 Oct): until the window end inside the market window, else the idle value.
         from aiad.core.warm import session_keep_alive
         keep_alive = session_keep_alive()
-    if keep_alive is None:
-        keep_alive = _env_keep_alive()
-    if keep_alive is not None:
-        body["keep_alive"] = keep_alive
+    body["keep_alive"] = keep_alive
     return body
 
 

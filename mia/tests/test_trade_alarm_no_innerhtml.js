@@ -15,7 +15,7 @@ test('trade-alarm.js has no innerHTML', () => {
 });
 
 test('early-exit label says review the position, not a stop, and drops the "lost R" claim', () => {
-  for (const f of ['alerts-fx.js', 'ideas-view.js']) {
+  for (const f of ['alerts-fx.js']) {
     const src = read(f);
     assert.doesNotMatch(src, /lost R/, f);
     assert.match(src, /Early-exit warning: review the position \(not a stop; uncalibrated\)/, f);

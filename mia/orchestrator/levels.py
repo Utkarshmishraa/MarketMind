@@ -32,8 +32,6 @@ class LevelTracker:
         level = self._levels.get(name)
         return level.price if level is not None else None
 
-    def all_levels(self) -> list[NamedLevel]:
-        return sorted(self._levels.values(), key=lambda lv: lv.price, reverse=True)
 
     def nearest_resistance(self, price: float) -> float | None:
         """Lowest named level above current price."""
@@ -45,32 +43,6 @@ class LevelTracker:
         candidates = [lv.price for lv in self._levels.values() if lv.price < price]
         return max(candidates) if candidates else None
 
-    def update_from_snapshot(
-        self,
-        *,
-        previous_close: float | None,
-        previous_high: float | None,
-        previous_low: float | None,
-        day_open: float | None,
-        opening_range_high: float | None,
-        opening_range_low: float | None,
-        vwap: float | None,
-    ) -> None:
-        """Bulk-update all named levels from a market snapshot."""
-        if previous_close is not None:
-            self.set("PDC", previous_close, "Previous Day Close")
-        if previous_high is not None:
-            self.set("PDH", previous_high, "Previous Day High")
-        if previous_low is not None:
-            self.set("PDL", previous_low, "Previous Day Low")
-        if day_open is not None:
-            self.set("DAY_OPEN", day_open, "Day Open")
-        if opening_range_high is not None:
-            self.set("ORH", opening_range_high, "Opening Range High (09:15–09:29)")
-        if opening_range_low is not None:
-            self.set("ORL", opening_range_low, "Opening Range Low (09:15–09:29)")
-        if vwap is not None:
-            self.set("VWAP", vwap, "Session VWAP", source="CALCULATED")
 
     def compute_opening_range(
         self,

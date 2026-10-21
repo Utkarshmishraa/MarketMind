@@ -249,10 +249,10 @@ class SnapshotStore:
             fields = {"cutoff": cutoff, "archive_required": required, "pruned_days": pruned,
                       "deleted_snapshots": deleted, "kept_days": kept}
             log.info("snapshot prune: pruned %s, kept %s", pruned, kept,
-                     extra={"athena_event": "insight_snapshot_prune", "athena_fields": fields})
+                     extra={"log_event": "insight_snapshot_prune", "log_fields": fields})
             if kept:
                 log.warning("snapshot prune kept %d unarchived day(s)", len(kept),
-                            extra={"athena_event": "insight_snapshot_prune_kept", "athena_fields": {"kept_days": kept}})
+                            extra={"log_event": "insight_snapshot_prune_kept", "log_fields": {"kept_days": kept}})
         return deleted
 
     def day_counts(self, day: str) -> dict:

@@ -32,7 +32,7 @@ def make_settings(database_path: Path, *, insight: bool = True) -> Settings:
         max_price_disagreement_pct=0.1,
         insight_data_url="http://127.0.0.1:8004" if insight else "http://127.0.0.1:9",
         insight_market_path="/api/market/indices",
-        athena_kite_env_file=database_path.parent / ".env.local",
+        server_kite_env_file=database_path.parent / ".env.local",
         zerodha_api_base_url="http://zerodha.test",
         zerodha_api_key="test-key",
         zerodha_access_token="test-token",
@@ -256,7 +256,7 @@ class ProviderRuntimeTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ApiTests(unittest.TestCase):
-    def test_settings_reuse_kite_credentials_from_athena_env(self) -> None:
+    def test_settings_reuse_kite_credentials_from_server_env(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             env_file = Path(directory) / ".env.local"
             env_file.write_text(
@@ -265,7 +265,7 @@ class ApiTests(unittest.TestCase):
             )
             with patch.dict(
                 os.environ,
-                {"ATHENA_KITE_ENV_FILE": str(env_file)},
+                {"SERVER_KITE_ENV_FILE": str(env_file)},
                 clear=True,
             ):
                 settings = load_settings()
@@ -408,7 +408,7 @@ class ApiTests(unittest.TestCase):
             repository = Repository(settings.database_path)
             repository.initialize()
             repository.initialize_provider_health(
-                Source.ATHENA,
+                Source.INSIGHT,
                 configured=True,
                 status=DataStatus.VALID,
             )
@@ -502,7 +502,7 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(fyers["configured"], 1)
             self.assertEqual(fyers["status"], DataStatus.MISSING.value)
 
-    def test_cors_preflight_accepts_athena_correlation_headers(self) -> None:
+    def test_cors_preflight_accepts_server_correlation_headers(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             app = create_app(make_settings(Path(directory) / "cors.sqlite3", insight=False))
             with TestClient(app) as client:
@@ -592,8 +592,10 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(trades.json()["items"], [])
             self.assertTrue(
                 any(
+                    # owner 20 Oct: the Insight data service always has an address (INSIGHT_DATA_BASE_URL or :8004), so
+                    # its snapshot is configured; with no service answering (insight=False: a dead port) it is never VALID
                     row["source"] == Source.FYERS.value
-                    and row["status"] == "UNCONFIGURED"
+                    and row["status"] != "VALID"
                     for row in status.json()["providers"]
                 )
             )

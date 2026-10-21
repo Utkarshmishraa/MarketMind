@@ -223,17 +223,3 @@ def test_manual_load_clears_the_incident_and_stays_guarded(monkeypatch, tmp_path
         assert batch_health.ban_list_loaded(BanListStore(db), empty_day)
         listing = client.get("/api/orchestrator/ban-list").json()
         assert {row["as_of_date"] for row in listing["loads"]} == {"2026-10-06", "2026-10-07"}
-
-
-# ---------------------------------------------------------------- systemd units
-def test_ban_list_units_follow_the_conventions():
-    unit_dir = Path(__file__).resolve().parents[2] / "deploy" / "systemd"
-    service = (unit_dir / "mia-ban-list.service.in").read_text(encoding="utf-8")
-    timer = (unit_dir / "mia-ban-list.timer").read_text(encoding="utf-8")
-    assert "Type=oneshot" in service and "User=@USER@" in service and "UMask=0027" in service
-    assert "market_events.cli download --source nse_fo_ban --scheduled-retry" in service
-    assert "PYTHONPATH=@APP_DIR@" in service and "WorkingDirectory=@APP_DIR@" in service
-    for slot in ("08:05", "08:40", "17:30"):
-        assert f"OnCalendar=Mon..Fri {slot} Asia/Kolkata" in timer
-    assert "Persistent=true" in timer and "RandomizedDelaySec=" in timer
-    assert "mia-ban-list.timer" in (unit_dir.parents[1] / "scripts" / "bootstrap-wsl.sh").read_text(encoding="utf-8")

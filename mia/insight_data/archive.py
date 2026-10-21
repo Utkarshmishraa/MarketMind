@@ -146,7 +146,7 @@ def _source_commit() -> str | None:
 
 
 def _event(event: str, level: int = logging.INFO, **fields) -> None:
-    log.log(level, event, extra={"athena_event": event, "athena_fields": fields})
+    log.log(level, event, extra={"log_event": event, "log_fields": fields})
 
 
 def day_dir(day: str, root: Path | None = None) -> Path:

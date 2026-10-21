@@ -12,7 +12,7 @@ COMMIT="${1:-HEAD}"
 BASE="${2:-}"
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
-CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/athena/app/client/node_modules}"
+CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
 AIAD_WEB_NM="${AIAD_WEB_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
 G=(git -c safe.directory='*' -C "$REPO")
 
@@ -96,11 +96,11 @@ if has '^mia/signal_engine/'; then
   run "signal_engine" "$WORK/mia" "$MIA_PY" -m pytest signal_engine/tests -q -p no:cacheprovider; ran=1; fi
 if has '^mia/insight_data/'; then
   run "insight_data" "$WORK/mia" "$MIA_PY" -m pytest insight_data/tests -q -p no:cacheprovider; ran=1; fi
-if has '^mia/athena/app/ai/'; then
-  run "athena" "$WORK/mia/athena/app/ai" "$MIA_PY" -m pytest tests -q -p no:cacheprovider -k "not native_windows"; ran=1; fi
-if has '^mia/athena/app/client/' && [ -x "$CLIENT_NM/.bin/vitest" ]; then
-  link_modules "$CLIENT_NM" "$WORK/mia/athena/app/client/node_modules"
-  run "mia-client vitest" "$WORK/mia/athena/app/client" timeout 600 ./node_modules/.bin/vitest run; ran=1; fi
+if has '^mia/server/'; then
+  run "server" "$WORK/mia/server" "$MIA_PY" -m pytest tests -q -p no:cacheprovider -k "not native_windows"; ran=1; fi
+if has '^mia/web/' && [ -x "$CLIENT_NM/.bin/vitest" ]; then
+  link_modules "$CLIENT_NM" "$WORK/mia/web/node_modules"
+  run "mia-client vitest" "$WORK/mia/web" timeout 600 ./node_modules/.bin/vitest run; ran=1; fi
 if has '^mia/(orchestrator/dashboard/|tests/)'; then
   bad=0; shopt -s nullglob
   for f in "$WORK"/mia/orchestrator/dashboard/*.js; do node --check "$f" >/dev/null 2>&1 || { echo "[FAIL] node --check $(basename "$f")"; bad=1; }; done
@@ -112,7 +112,7 @@ if has '^aiad/'; then
     link_modules "$AIAD_WEB_NM" "$WORK/aiad/apps/web/node_modules"
     run "aiad-web typecheck" "$WORK/aiad/apps/web" timeout 600 ./node_modules/.bin/tsc --noEmit; fi
 fi
-if has '^(scripts/|tests/ops/|deploy/|\.githooks/|mia/deploy/|mia/scripts/|bootstrap\.ps1|mia/bootstrap\.ps1)'; then
+if has '^(scripts/|tests/ops/|deploy/|\.githooks/|mia/deploy/|mia/scripts/)'; then
   run "ops" "$WORK" "$MIA_PY" -m pytest tests/ops -q -p no:cacheprovider; ran=1; fi
 
 [ "$ran" = 0 ] && echo "[PASS] nothing to test (docs or other files only)"

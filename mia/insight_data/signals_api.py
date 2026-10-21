@@ -287,7 +287,9 @@ def install(app: FastAPI, data, store, cfg: dict | None = None) -> None:
         if market_session()["is_market_open"]:
             try:
                 chain = await data.option_chain_served(symbol)   # T-951: the served chain, no inline Kite rebuild
-                live = sg.snap_from_chain(chain)
+                # T-1175: only a chain whose ATM band is fresh counts as live; a KITE_STALE one falls back to the
+                # recorded snapshots (its max quote stamp could otherwise pass the live check below)
+                live = sg.snap_from_chain(chain) if chain.get("source") == "KITE_LIVE" else None
                 if chain.get("lot_size"):
                     lot, lot_src = chain["lot_size"], "Kite instrument list"
             except (KiteError, KeyError, ValueError, TypeError) as exc:

@@ -3,7 +3,7 @@
 Run from the repository root:
 
 ```powershell
-& athena/app/ai/.venv/Scripts/python.exe athena/app/ai/tools/evaluate_rag.py --output docs/evaluation/rag-current.json
+& server/.venv/Scripts/python.exe server/tools/evaluate_rag.py --output docs/evaluation/rag-current.json
 ```
 
 The runner creates temporary SQLite databases, loads only explicitly SIMULATED fixtures, prevents application corpus bootstrap, clears cache between retrieval backends and records dataset hash, methodology and per-case rankings. It does not use live broker data, application credentials or trade history.

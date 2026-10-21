@@ -1,6 +1,6 @@
-"""T-482 (UD-9): docs/RUN-AND-DEBUG.md stays short and complete: every systemd unit in mia/deploy/systemd and
-deploy/systemd, every port of docs/OPERATIONS.md section 6 and every root .cmd file is listed, and every repository
-path the page names exists."""
+"""T-482 (UD-9): docs/RUN-AND-DEBUG.md stays short and complete: every port of docs/OPERATIONS.md section 6 and every
+root .cmd file is listed, and every repository path the page names exists. (The systemd units it once listed were
+retired with the WSL tier on 21 Oct 2026, T-1162/T-1178.)"""
 from __future__ import annotations
 
 import re
@@ -9,37 +9,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DOC_PATH = ROOT / "docs" / "RUN-AND-DEBUG.md"
 DOC = DOC_PATH.read_text(encoding="utf-8")
-UNIT_DIRS = (ROOT / "mia" / "deploy" / "systemd", ROOT / "deploy" / "systemd")
 REPO_PREFIXES = ("scripts/", "docs/", "deploy/", "mia/", "aiad/", "tests/", "evidence/")
 
 
 def test_doc_is_under_200_lines():
     assert len(DOC.splitlines()) < 200
-
-
-def _units() -> set[str]:
-    names = set()
-    for d in UNIT_DIRS:
-        for p in d.iterdir():
-            name = p.name.removesuffix(".in")
-            if name.endswith((".service", ".timer", ".target")):
-                names.add(name)
-    return names
-
-
-def test_every_systemd_unit_is_listed():
-    units = _units()
-    assert len(units) > 20
-    missing = []
-    for unit in sorted(units):
-        base, kind = unit.rsplit(".", 1)
-        if kind == "target":
-            ok = f"`{unit}`" in DOC
-        else:
-            ok = f"`{base}`" in DOC or f"`{unit}`" in DOC
-        if not ok:
-            missing.append(unit)
-    assert not missing, f"units missing from RUN-AND-DEBUG.md: {missing}"
 
 
 def _operations_ports() -> set[str]:

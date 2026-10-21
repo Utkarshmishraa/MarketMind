@@ -16,7 +16,7 @@ def test_candle_fetch_rejection_uses_the_one_kite_login_message():
         transport = httpx.MockTransport(lambda request: httpx.Response(403, json={"error_type": "TokenException"}))
         async with httpx.AsyncClient(transport=transport) as client:
             now = datetime.now(timezone.utc)
-            await fetch_zerodha_candles(client, "https://kite.invalid", "k", "t", 256265, "5minute", now - timedelta(days=1), now)
+            await fetch_zerodha_candles(client, 256265, "5minute", now - timedelta(days=1), now)
     with pytest.raises(PermissionError) as raised:
         asyncio.run(run())
     assert KITE_LOGIN_MESSAGE in str(raised.value)
@@ -29,7 +29,7 @@ def test_every_user_facing_surface_shares_the_message():
     api = (root / "api.py").read_text(encoding="utf-8")
     providers = (root / "providers.py").read_text(encoding="utf-8")
     assert api.count("KITE_LOGIN_MESSAGE") >= 4 and providers.count("KITE_LOGIN_MESSAGE") >= 3
-    for old in ("Refresh the token via the Athena auth page", "each machine logs in daily"):
+    for old in ("Refresh the token via the server auth page", "each machine logs in daily"):
         assert old not in api and old not in (root / "candles.py").read_text(encoding="utf-8")
 
 

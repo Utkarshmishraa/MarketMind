@@ -4,9 +4,9 @@
 # through its GET-only relay (lib/server/market-insight/relay-service.server.js), labelled MIRRORED. It holds no Kite key
 # or token, and nothing it does can write to production or log production out.
 services:
-  client:
+  web:
     environment:
-      INSIGHT_DATA_INTERNAL_URL: ${MARKETMIND_MIRROR_MARKET_DATA:-http://marketmind-market-data:8004}
+      INSIGHT_DATA_INTERNAL_URL: ${MARKETMIND_MIRROR_MARKET_DATA:-http://marketmind-prod-market-data:8004}   # production's container name: 'market-data' is also the dev stack's own service
       MARKETMIND_MARKET_SOURCE: mirror
     networks: [backend, host-ingress, production]   # its own two, plus production's internal backend network
 

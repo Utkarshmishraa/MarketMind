@@ -1,0 +1,290 @@
+// Live chart history helpers (6 Oct 2026 feedback): range / timeframe combinations, key-level groups and scroll-back
+// paging. Pure functions (no DOM, no network) so they are unit-tested. Display only: nothing here approves a trade.
+
+// Calendar days each range spans; MAX is "as far back as Kite has" (day candles).
+export const RANGES = [
+  { id: '1D', label: '1D' }, { id: '5D', label: '5D' }, { id: '1M', label: '1M' }, { id: '3M', label: '3M' },
+  { id: '6M', label: '6M' }, { id: '1Y', label: '1Y' }, { id: '5Y', label: '5Y' }, { id: 'MAX', label: 'MAX' },
+];
+export const TIMEFRAMES = [
+  { id: 'minute', label: '1m' }, { id: '5minute', label: '5m' }, { id: '15minute', label: '15m' },
+  { id: '60minute', label: '1h' }, { id: 'day', label: '1D' }, { id: 'week', label: '1W' },
+];
+// Valid combinations: Kite serves minute candles for roughly the last 2 years only and caps each request
+// (minute 60 days, 5/15 minute 100, hour 400, day 2000), so long ranges are offered on coarser candles. The server
+// pages those requests; this table only decides which buttons are enabled. 1W is built from day candles in the browser.
+export const RANGE_TIMEFRAMES = {
+  '1D': ['minute', '5minute', '15minute', '60minute'],
+  '5D': ['minute', '5minute', '15minute', '60minute', 'day'],
+  '1M': ['5minute', '15minute', '60minute', 'day'],
+  '3M': ['15minute', '60minute', 'day', 'week'],
+  '6M': ['60minute', 'day', 'week'],
+  '1Y': ['60minute', 'day', 'week'],
+  '5Y': ['day', 'week'],
+  MAX: ['day', 'week'],
+};
+export const DEFAULT_TIMEFRAME = { '1D': '5minute', '5D': '15minute', '1M': '60minute', '3M': 'day', '6M': 'day', '1Y': 'day', '5Y': 'week', MAX: 'week' };
+// Calendar days fetched per scroll-back page (inside Kite's per-request limits).
+export const PAGE_DAYS = { minute: 10, '5minute': 30, '15minute': 60, '60minute': 180, day: 730, week: 1825 };
+
+export const allowedTimeframes = range => RANGE_TIMEFRAMES[range] || RANGE_TIMEFRAMES['1D'];
+export const isValidCombo = (range, timeframe) => allowedTimeframes(range).includes(timeframe);
+// Keep the user's timeframe when the new range allows it, otherwise the range's default.
+export const timeframeForRange = (range, current) => (isValidCombo(range, current) ? current : DEFAULT_TIMEFRAME[range] || '5minute');
+// The server speaks Kite intervals; a week is aggregated from day candles here.
+export const serverInterval = timeframe => (timeframe === 'week' ? 'day' : timeframe);
+
+const IST_OFFSET = 5.5 * 3600;
+export function aggregateWeeks(candles) {
+  const out = [];
+  let key = null;
+  for (const c of candles || []) {
+    const ist = new Date((c.time + IST_OFFSET) * 1000);
+    const monday = Math.floor((c.time + IST_OFFSET) / 86400) - ((ist.getUTCDay() + 6) % 7);
+    if (monday !== key) { out.push({ ...c }); key = monday; continue; }
+    const w = out[out.length - 1];
+    w.high = Math.max(w.high, c.high); w.low = Math.min(w.low, c.low); w.close = c.close; w.volume = (w.volume || 0) + (c.volume || 0);
+  }
+  return out;
+}
+
+// Merge two candle lists by time (newer rows win), oldest first.
+export function mergeCandles(older, current) {
+  const byTime = new Map();
+  [...(older || []), ...(current || [])].forEach(c => byTime.set(c.time, c));
+  return [...byTime.values()].sort((a, b) => a.time - b.time);
+}
+
+// Scroll-back trigger: ask for older candles when fewer than `threshold` bars remain to the left of the view.
+export function needsOlder(logicalRange, { threshold = 20, loading = false, exhausted = false } = {}) {
+  return !!logicalRange && !loading && !exhausted && logicalRange.from < threshold;
+}
+
+// ---- level groups -----------------------------------------------------------------------------------------------
+// Line styles follow lightweight-charts LineStyle: 0 solid, 1 dotted, 2 dashed, 3 large dashed, 4 sparse dotted.
+export const LEVEL_GROUPS = [
+  { id: 'prev', label: 'Previous day (PDH / PDL / PDC)', defaultOn: true },
+  { id: 'orb', label: 'Opening range (first 15 min)', defaultOn: true },
+  { id: 'swing', label: 'Swing highs / lows', defaultOn: true },
+  { id: 'trend', label: 'Trend lines (through the last two swings)', defaultOn: true },   // T-1029
+  { id: 'long', label: '20-day and 52-week high / low', defaultOn: true },
+  { id: 'range', label: 'Visible range high / low', defaultOn: false },
+  { id: 'idea', label: 'Idea / pick levels (entry, stop, targets)', defaultOn: true },
+];
+export const LEVEL_GROUPS_DEFAULT = Object.fromEntries(LEVEL_GROUPS.map(g => [g.id, g.defaultOn]));
+const STYLE = {
+  PDH: { color: '#f59e0b', lineStyle: 0, lineWidth: 2 }, PDL: { color: '#f59e0b', lineStyle: 0, lineWidth: 2 },
+  PDC: { color: '#fbbf24', lineStyle: 2, lineWidth: 1 },
+  ORH: { color: '#38bdf8', lineStyle: 2, lineWidth: 2 }, ORL: { color: '#38bdf8', lineStyle: 2, lineWidth: 2 },
+  SH: { color: '#c084fc', lineStyle: 1, lineWidth: 1 }, SL: { color: '#c084fc', lineStyle: 1, lineWidth: 1 },
+  '20D H': { color: '#2dd4bf', lineStyle: 3, lineWidth: 1 }, '20D L': { color: '#2dd4bf', lineStyle: 3, lineWidth: 1 },
+  '52W H': { color: '#f472b6', lineStyle: 3, lineWidth: 2 }, '52W L': { color: '#f472b6', lineStyle: 3, lineWidth: 2 },
+  'RNG H': { color: '#94a3b8', lineStyle: 4, lineWidth: 1 }, 'RNG L': { color: '#94a3b8', lineStyle: 4, lineWidth: 1 },
+  ENTRY: { color: '#60a5fa', lineStyle: 0, lineWidth: 2 }, SL_IDEA: { color: '#ef4444', lineStyle: 0, lineWidth: 2 },
+  TARGET: { color: '#22c55e', lineStyle: 0, lineWidth: 2 },
+};
+const num = v => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null);
+const price = v => Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+
+function add(out, group, key, title, value, extra = {}) {
+  const p = num(value);
+  if (p === null) return;
+  out.push({ id: `${group}:${key}:${p}`, group, title, price: p, ...(STYLE[extra.styleKey || key] || STYLE.PDH), ...extra });
+}
+
+// Idea / pick levels for one symbol, from the Orchestrator ideas API ({entry, stop, targets, symbol, status, side}).
+export function ideaLevelsFor(symbol, ideas) {
+  const want = String(symbol || '').toUpperCase().replace(/^NSE:/, '');
+  const out = [];
+  for (const idea of Array.isArray(ideas) ? ideas : []) {
+    const sym = String(idea?.symbol || idea?.underlying || '').toUpperCase().replace(/^NSE:/, '');
+    if (!sym || sym !== want) continue;
+    const kind = idea.kind === 'OPTION' ? 'opt' : 'stk';
+    // Option ideas price the contract, not the underlying: their premium levels would be wrong on a spot chart.
+    if (kind === 'opt') {
+      const inv = num(idea.underlying_invalidation);
+      if (inv !== null) add(out, 'idea', `inv${idea.id}`, `INVALIDATION ${price(inv)}`, inv, { styleKey: 'SL_IDEA', lineStyle: 2 });
+      continue;
+    }
+    const tag = idea.side ? `${String(idea.side).toUpperCase()} ` : '';
+    add(out, 'idea', `e${idea.id}`, `${tag}ENTRY ${price(idea.entry)}`, idea.entry, { styleKey: 'ENTRY' });
+    add(out, 'idea', `s${idea.id}`, `STOP ${price(idea.stop)}`, idea.stop, { styleKey: 'SL_IDEA' });
+    (Array.isArray(idea.targets) ? idea.targets : []).slice(0, 3).forEach((t, i) =>
+      add(out, 'idea', `t${i}${idea.id}`, `T${i + 1} ${price(t)}`, t, { styleKey: 'TARGET' }));
+  }
+  return out;
+}
+
+// All labelled lines: server levels (PDH.. 52W), swings and range high/low recomputed for the visible time range.
+export function buildLevelLines(levels, { candles = [], visible = null, ideas = [], symbol = '', swingsPerSide = 3 } = {}) {
+  const out = [];
+  const lv = levels || {};
+  [['PDH', lv.pdh], ['PDL', lv.pdl], ['PDC', lv.pdc]].forEach(([k, v]) => add(out, 'prev', k, `${k} ${v == null ? '' : price(v)}`, v));
+  [['ORH', lv.or_high], ['ORL', lv.or_low]].forEach(([k, v]) => add(out, 'orb', k, `${k} ${v == null ? '' : price(v)}`, v));
+  [['20D H', lv.high_20d], ['20D L', lv.low_20d], ['52W H', lv.high_52w], ['52W L', lv.low_52w]]
+    .forEach(([k, v]) => add(out, 'long', k, `${k} ${v == null ? '' : price(v)}`, v));
+  const inView = t => !visible || (t >= visible.from && t <= visible.to);
+  const swings = (lv.swings || []).filter(s => inView(s.time));
+  for (const kind of ['swing_high', 'swing_low']) {
+    swings.filter(s => s.kind === kind).slice(-swingsPerSide).forEach(s => {
+      const k = kind === 'swing_high' ? 'SH' : 'SL';
+      // T-845 (owner 16 Oct: "not loading with correct levels"): 'SL 193.9' read as a stop-loss next to the real
+      // 'MY STOP AT ENTRY'; the label says swing, the style key is unchanged.
+      const label = kind === 'swing_high' ? 'SWING H' : 'SWING L';
+      add(out, 'swing', `${k}${s.time}`, `${label} ${price(s.price)}`, s.price, { styleKey: k });
+    });
+  }
+  const seen = (candles || []).filter(c => inView(c.time));
+  if (seen.length) {
+    const hi = Math.max(...seen.map(c => c.high)), lo = Math.min(...seen.map(c => c.low));
+    add(out, 'range', 'RNG H', `RNG H ${price(hi)}`, hi); add(out, 'range', 'RNG L', `RNG L ${price(lo)}`, lo);
+  }
+  out.push(...ideaLevelsFor(symbol, ideas));
+  return out;
+}
+
+// The overlay / pane catalogue shown as toggles. kind: overlay (main pane) | pane (own pane under the price).
+export const INDICATORS = [
+  { id: 'ema9', label: 'EMA 9', kind: 'overlay', color: '#f472b6', on: true },
+  { id: 'ema20', label: 'EMA 20', kind: 'overlay', color: '#f39c12', on: true },
+  { id: 'ema50', label: 'EMA 50', kind: 'overlay', color: '#3498db', on: true },
+  { id: 'ema200', label: 'EMA 200', kind: 'overlay', color: '#a78bfa', on: false },
+  { id: 'vwap', label: 'VWAP', kind: 'overlay', color: '#eab308', on: true },
+  { id: 'bb', label: 'Bollinger 20,2', kind: 'overlay', color: '#64748b', on: false },
+  { id: 'volume', label: 'Volume', kind: 'overlay', color: '#475569', on: true },
+  { id: 'rsi14', label: 'RSI 14', kind: 'pane', color: '#22d3ee', on: false },
+  { id: 'atr14', label: 'ATR 14', kind: 'pane', color: '#fb923c', on: false },
+  { id: 'adx14', label: 'ADX 14', kind: 'pane', color: '#a3e635', on: false },
+];
+export const INDICATORS_DEFAULT = Object.fromEntries(INDICATORS.map(i => [i.id, i.on]));
+
+// Series points from a server indicator array aligned to the candles (null = undefined, skipped).
+export function seriesPoints(candles, values) {
+  const out = [];
+  (values || []).forEach((v, i) => { if (v !== null && v !== undefined && candles[i]) out.push({ time: candles[i].time, value: v }); });
+  return out;
+}
+
+// T-1029 (owner 18 Oct): trend lines drawn through the server's confirmed swing points (the same swings the Levels
+// panel lists; one source). Support = the line through the lowest swing low of each half of the view, resistance = the
+// line through the highest swing high of each half, each extended to the latest closed candle and named by its slope. T-1051 (owner 18 Oct:
+// "trendline button does not draw anything"): both are always drawn when two swings exist; the earlier rule drew only a
+// rising support or a falling resistance, so a range or a pullback drew nothing. A drawing aid, never a signal.
+export const TREND_BREAK_TOLERANCE = 0.0005;
+
+// T-1123 (owner 19 Oct: "keep the short-term lines and also draw the session's main trend lines from bigger swings"):
+// the main trend uses swings that stand above / below the MAIN_TREND_K candles on each side (25 minutes on 5-minute bars).
+export const MAIN_TREND_K = 5;
+
+function recentTrendLines(swings, candles, lastTime, prefix = 'trend', title = '') {
+  const lines = [];
+  const istHM = t => new Date((t + 19_800) * 1000).toISOString().slice(11, 16);
+  for (const [kind, id, noun] of [['swing_low', `${prefix}_support`, 'support (swing lows)'], ['swing_high', `${prefix}_resist`, 'resistance (swing highs)']]) {
+    const pts = swings.filter(s => s.kind === kind).sort((a, b) => a.time - b.time);
+    if (pts.length < 2) continue;
+    const support = kind === 'swing_low';
+    const b = pts[pts.length - 1];
+    let a = null;
+    for (let i = pts.length - 2; i >= 0 && !a; i -= 1) {   // nearest earlier anchor with no close through the line between them
+      const cand = pts[i];
+      const slope = (b.price - cand.price) / (b.time - cand.time);
+      const crossed = candles.some(c => c.time > cand.time && c.time < b.time
+        && (support ? Number(c.close) < cand.price + slope * (c.time - cand.time) : Number(c.close) > cand.price + slope * (c.time - cand.time)));
+      if (!crossed) a = cand;
+    }
+    if (!a) continue;
+    const slope = (b.price - a.price) / (b.time - a.time);
+    const at = t => b.price + slope * (t - b.time);
+    const broke = candles.find(c => c.time > b.time && (support ? Number(c.close) < at(c.time) * (1 - TREND_BREAK_TOLERANCE) : Number(c.close) > at(c.time) * (1 + TREND_BREAK_TOLERANCE)));
+    const end = broke ? Number(broke.time) : lastTime;
+    const points = [{time: a.time, value: a.price}, {time: b.time, value: b.price}];
+    if (end !== null && end > b.time) points.push({time: end, value: Number(at(end).toFixed(2))});
+    const diff = b.price - a.price;
+    let label = `${title}${diff > 0 ? (title ? 'rising' : 'Rising') : diff < 0 ? (title ? 'falling' : 'Falling') : (title ? 'flat' : 'Flat')} ${noun}`;
+    if (broke) label += ` · broken ${istHM(Number(broke.time))}`;
+    lines.push({id, kind, label, points, broken: broke ? Number(broke.time) : null});
+  }
+  return {lines, reason: lines.length ? '' : 'No trend line: fewer than two confirmed swing lows or highs in view. Zoom out or pick a longer range.'};
+}   // a close 0.05 % beyond the line counts as a break (ignores tick noise)
+const istClock = t => new Date((t + 19_800) * 1000).toISOString().slice(11, 16);
+
+/** T-1122: fractal swings from the candles (the server rule, chart_history_service.swing_points: a high above the k bars
+ * on both sides, a low below them), so trend lines follow every newly closed candle instead of the history snapshot. */
+export function swingPoints(candles, k = 2) {
+  const out = [];
+  for (let i = k; i < candles.length - k; i += 1) {
+    const h = Number(candles[i].high), l = Number(candles[i].low);
+    let hi = true, lo = true;
+    for (let j = i - k; j <= i + k; j += 1) {
+      if (j === i) continue;
+      if (!(h > Number(candles[j].high))) hi = false;
+      if (!(l < Number(candles[j].low))) lo = false;
+    }
+    if (hi) out.push({kind: 'swing_high', time: Number(candles[i].time), price: h});
+    if (lo) out.push({kind: 'swing_low', time: Number(candles[i].time), price: l});
+  }
+  return out;
+}
+
+export function trendLines(swings, candles = [], visible = null) {
+  const lastTime = candles.length ? Number(candles[candles.length - 1].time) : null;
+  const inView = t => !visible || (t >= visible.from && t <= visible.to);
+  // T-1122 (owner 19 Oct: "trend line is totally wrong and not dynamic at all"): with OHLC candles the line runs through
+  // the two most recent swings of its kind found in the candles themselves (recomputed on every closed candle), stepping
+  // back to an earlier anchor while a candle between the anchors closed through the line. Without OHLC (old callers),
+  // The server swings and the earlier rule are used.
+  const ohlc = candles.length > 4 && candles.every(c => Number.isFinite(Number(c.high)) && Number.isFinite(Number(c.low)) && Number.isFinite(Number(c.close)));
+  if (ohlc) {
+    const short = recentTrendLines(swingPoints(candles).filter(s => inView(s.time)), candles, lastTime);
+    const main = recentTrendLines(swingPoints(candles, MAIN_TREND_K).filter(s => inView(s.time)), candles, lastTime, 'trend_main', 'Main ');
+    const lines = [...short.lines, ...main.lines];
+    return {lines, reason: lines.length ? '' : short.reason};
+  }
+  // T-1051 (live check 18 Oct): through the LAST two swings the lines were an hour-long stub at the right edge (invisible);
+  // now through the most important swing of each half of the view: the lowest low (support) / highest high (resistance)
+  // of the earlier half and of the later half, so a line spans what you are looking at
+  const pick = kind => {
+    const pts = (swings || []).filter(s => s && s.kind === kind && Number.isFinite(Number(s.price)) && Number.isFinite(Number(s.time)) && inView(Number(s.time)))
+      .sort((a, b) => Number(a.time) - Number(b.time));
+    if (pts.length < 2) return [];
+    const mid = (Number(pts[0].time) + Number(pts[pts.length - 1].time)) / 2;
+    const better = (a, b) => (kind === 'swing_low' ? Number(a.price) <= Number(b.price) : Number(a.price) >= Number(b.price)) ? a : b;
+    const first = pts.filter(s => Number(s.time) <= mid), second = pts.filter(s => Number(s.time) > mid);
+    if (!first.length || !second.length) return pts.slice(-2);
+    return [first.reduce(better), second.reduce(better)];
+  };
+  const lines = [];
+  // T-1118 (owner 19 Oct: "even when trend is changed trend line stays there"): a line was extended to the latest candle
+  // whatever price did. Now the first closed candle that CLOSES through it (beyond TREND_BREAK_TOLERANCE) ends the line
+  // there, labelled 'broken HH:MM'; when two newer swings exist after the break, the line is redrawn through them.
+  const lineFrom = (a, b, noun) => {
+    const slope = (Number(b.price) - Number(a.price)) / (Number(b.time) - Number(a.time));
+    const at = t => Number(b.price) + slope * (t - Number(b.time));
+    const diff = Number(b.price) - Number(a.price);
+    let label = `${diff > 0 ? 'Rising' : diff < 0 ? 'Falling' : 'Flat'} ${noun}`;
+    const points = [{time: Number(a.time), value: Number(a.price)}, {time: Number(b.time), value: Number(b.price)}];
+    const support = noun.startsWith('support');
+    const broke = candles.find(c => Number(c.time) > Number(b.time) && Number.isFinite(Number(c.close))
+      && (support ? Number(c.close) < at(Number(c.time)) * (1 - TREND_BREAK_TOLERANCE) : Number(c.close) > at(Number(c.time)) * (1 + TREND_BREAK_TOLERANCE)));
+    const end = broke ? Number(broke.time) : lastTime;
+    if (end !== null && end > Number(b.time)) points.push({time: end, value: Number(at(end).toFixed(2))});
+    if (broke) label += ` · broken ${istClock(Number(broke.time))}`;
+    return {label, points, broken: broke ? Number(broke.time) : null};
+  };
+  const build = (kind, id, noun) => {
+    const [a, b] = pick(kind);
+    if (!a || !b || Number(b.time) <= Number(a.time)) return;
+    let line = lineFrom(a, b, noun);
+    if (line.broken !== null) {
+      const after = (swings || []).filter(s => s && s.kind === kind && Number(s.time) >= line.broken && inView(Number(s.time)))
+        .sort((x, y) => Number(x.time) - Number(y.time)).slice(-2);
+      if (after.length === 2 && Number(after[1].time) > Number(after[0].time)) line = lineFrom(after[0], after[1], noun);
+    }
+    lines.push({id, kind, label: line.label, points: line.points, broken: line.broken});
+  };
+  build('swing_low', 'trend_support', 'support (swing lows)');
+  build('swing_high', 'trend_resist', 'resistance (swing highs)');
+  const reason = lines.length ? '' : 'No trend line: fewer than two confirmed swing lows or highs in view. Zoom out or pick a longer range.';
+  return {lines, reason};
+}
+

@@ -12,16 +12,15 @@ Read `docs/PROJECT_TRACKER.md` and `SERVICE_RESPONSIBILITIES.md` first so you un
 - [ ] No broker order execution: no `place_order`, `modify_order`, `cancel_order` in changed files
 - [ ] No credentials in code: no hardcoded tokens, API keys, or passwords
 - [ ] No live data leaking to demo/mock paths
-- [ ] Orchestrator does not call Athena DB directly (only via HTTP)
+- [ ] Orchestrator does not call Server DB directly (only via HTTP)
 - [ ] Dashboard JS does not call broker APIs directly
 - [ ] No auto-approval of live trades from demo, replay or manual charts
 
 ### Service boundary (flag if violated)
-- [ ] Athena: only owns Kite session + market feed; does NOT own candle analysis for Orchestrator
-- [ ] Orchestrator: owns pipeline, regime, forecast, risk, decisions; does NOT import Athena Python packages
+- [ ] Server: only owns Kite session + market feed; does NOT own candle analysis for Orchestrator
+- [ ] Orchestrator: owns pipeline, regime, forecast, risk, decisions; does NOT import Server Python packages
 - [ ] Project Insight: consumed read-only via HTTP; never modified
 - [ ] Trade Tracker: receives decision tokens; does NOT trade
-- [ ] Notifier/Telegram: delivers events; does NOT make trading decisions
 - [ ] Logging: routes through `market_observability`; no new per-service file loggers
 
 ### Code quality

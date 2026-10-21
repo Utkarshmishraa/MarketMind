@@ -23,26 +23,26 @@ UTC = timezone.utc
 
 def test_docker_internal_service_dns_is_allowlisted_only_on_private_compose_network(monkeypatch):
     monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "1")
-    personal_trades._local("http://athena:8000")
-    personal_trades._local("http://signal-engine:8005")
-    personal_trades._local("http://orchestrator:8001")
+    personal_trades._local("http://server:8000")
+    personal_trades._local("http://live-signals:8005")
+    personal_trades._local("http://decisions:8001")
     with pytest.raises(ValueError):
-        personal_trades._local("http://orchestrator:8002")
+        personal_trades._local("http://decisions:8002")
     with pytest.raises(ValueError):
-        personal_trades._local("http://external@orchestrator:8001")
+        personal_trades._local("http://external@decisions:8001")
     with pytest.raises(ValueError):
         personal_trades._local("http://other-service:8005")
     with pytest.raises(ValueError):
-        personal_trades._local("http://signal-engine:9000")
+        personal_trades._local("http://live-signals:9000")
     with pytest.raises(ValueError):
-        personal_trades._local("http://athena:8001")
+        personal_trades._local("http://server:8001")
     with pytest.raises(ValueError):
-        personal_trades._local("http://athena:8000?external=true")
+        personal_trades._local("http://server:8000?external=true")
     monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "0")
     with pytest.raises(ValueError):
-        personal_trades._local("http://signal-engine:8005")
+        personal_trades._local("http://live-signals:8005")
     with pytest.raises(ValueError):
-        personal_trades._local("http://athena:8000")
+        personal_trades._local("http://server:8000")
 
 
 def connected_feed(tokens=(1,)) -> TickFeed:
@@ -69,7 +69,7 @@ def test_a_tick_through_the_stop_raises_stop_hit_on_the_tick_without_a_rest_read
     assert checked == 1 and types(tracker) == ["PERSONAL_OPENED", "STOP_HIT"]
     hit = [e for e in upstream.inbox if e["event_type"] == "STOP_HIT"][0]          # delivered at once
     assert hit["price"] == 41.5 and hit["price_source"] == WS_SOURCE and hit["quote_basis"] == "KITE_TICK_TIME"
-    assert hit["latency_seconds"] == 0.3                                # Kite tick time -> emitted, not Athena's
+    assert hit["latency_seconds"] == 0.3                                # Kite tick time -> emitted, not the server's
     assert upstream.count("/broker/kite/positions") == reads           # no extra REST call on the tick path
     view = tracker.positions(NOW)["items"][0]
     assert view["ltp"] == 41.5 and view["price_source"] == WS_SOURCE

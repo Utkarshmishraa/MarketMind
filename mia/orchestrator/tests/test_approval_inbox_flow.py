@@ -20,9 +20,10 @@ def wait_for(check, seconds=10.0):
     raise AssertionError("condition not met in time")
 
 
-def test_outbox_and_tracker_events_wait_for_approval_and_forwarding_switch(tmp_path, monkeypatch):
-    settings = replace(make_settings(tmp_path / "orchestrator.sqlite3", insight=False),
-                       notification_service_url="http://notifier.test", trading_mode="PAPER")
+def test_outbox_and_tracker_events_wait_for_approval_and_an_approval_is_never_forwarded(tmp_path, monkeypatch):
+    """T-1183 (inverted from the old forwarding-switch test): the Desk has no forwarder. An approval is recorded only,
+    the inbox reports no forwarding fields and nothing is posted anywhere."""
+    settings = replace(make_settings(tmp_path / "orchestrator.sqlite3", insight=False), trading_mode="PAPER")
     repo = Repository(settings.database_path)
     repo.initialize()
     watch = {"event_id": "forecast-1:WATCH_CE", "forecast_id": "forecast-1", "decision": "WATCH_CE", "mode": "PAPER",
@@ -33,39 +34,33 @@ def test_outbox_and_tracker_events_wait_for_approval_and_forwarding_switch(tmp_p
     posted = []
 
     async def fake_post(self, url, *args, **kwargs):
-        posted.append(url)
+        posted.append(str(url))
         return httpx.Response(200, json={"status": "accepted"}, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
     with TestClient(create_app(settings, repo)) as client:
-        item = wait_for(lambda: next((i for i in client.get("/api/orchestrator/inbox").json()["items"]
-                                      if i["event_id"] == watch["event_id"]), None))
+        inbox = lambda: client.get("/api/orchestrator/inbox").json()  # noqa: E731
+        item = wait_for(lambda: next((i for i in inbox()["items"] if i["event_id"] == watch["event_id"]), None))
         assert item["status"] == "PENDING_APPROVAL" and item["source"] == "ORCHESTRATOR" and "WATCH CE" in item["message"]
+        assert "forwarding_enabled" not in inbox()
         tracker_event = {"event_id": "trade-1:TARGET_1_HIT", "event_type": "TARGET_1_HIT", "mode": "PAPER",
                          "underlying": "NIFTY", "provider_symbol": "NFO:NIFTY26OCT25000CE",
                          "event_timestamp": "2026-10-01T06:00:00+00:00", "setup": {"entry": 100, "target_1": 120}}
         accepted = client.post("/api/orchestrator/inbox/events", json=tracker_event).json()
         assert accepted["inbox_status"] == "PENDING_APPROVAL"
         assert client.post("/api/orchestrator/inbox/events", json={**tracker_event, "mode": "ALERT"}).status_code == 409
-        time.sleep(0.5)
-        assert posted == []
-        assert client.post(f"/api/orchestrator/inbox/{tracker_event['event_id']}/approve").json()["status"] == "APPROVED"
-        wait_for(lambda: any(i["forward_status"] == "FORWARDING_DISABLED"
-                             for i in client.get("/api/orchestrator/inbox").json()["items"]))
-        assert posted == []
-        monkeypatch.setenv("NOTIFICATION_FORWARDING_ENABLED", "true")
-        # T-250 D5: switching forwarding on never sends an approval made before the switch-on moment ...
-        wait_for(lambda: any(i["forward_status"] == "NOT_FORWARDED_STALE"
-                             for i in client.get("/api/orchestrator/inbox").json()["items"]))
-        assert posted == []
-        # ... only approvals made after it are forwarded.
-        later = {**tracker_event, "event_id": "trade-2:TARGET_1_HIT"}
-        assert client.post("/api/orchestrator/inbox/events", json=later).json()["inbox_status"] == "PENDING_APPROVAL"
-        assert client.post(f"/api/orchestrator/inbox/{later['event_id']}/approve").json()["status"] == "APPROVED"
-        wait_for(lambda: any(i["forward_status"] == "FORWARDED" for i in client.get("/api/orchestrator/inbox").json()["items"]))
-        assert posted == ["http://notifier.test/api/telegram/alert"]
-        pending = [i for i in client.get("/api/orchestrator/inbox").json()["items"] if i["status"] == "PENDING_APPROVAL"]
+        approved = client.post(f"/api/orchestrator/inbox/{tracker_event['event_id']}/approve").json()
+        assert approved["status"] == "APPROVED" and "forward_status" not in approved
+        assert "forward_approved" not in app_workers(client)
+        row = next(i for i in inbox()["items"] if i["event_id"] == tracker_event["event_id"])
+        assert "forward_status" not in row and "forwarded_at" not in row
+        pending = [i for i in inbox()["items"] if i["status"] == "PENDING_APPROVAL"]
         assert [i["event_id"] for i in pending] == [watch["event_id"]]
+    assert not [u for u in posted if "telegram" in u or "notif" in u or ":8003" in u], posted
+
+
+def app_workers(client) -> set[str]:
+    return set(client.app.state.supervisor.states())
 
 
 def test_ideas_endpoints_without_a_scan(tmp_path):

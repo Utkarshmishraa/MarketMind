@@ -6,7 +6,7 @@ Status: PROPOSED by Claude, 3 October 2026, based on a read-only inspection of t
 
 | Concern | Owner | Why |
 | --- | --- | --- |
-| Market data collection (Kite, Fyers, candles, option chain), provider agreement, instrument registry | **MIA** (Orchestrator, Athena, Insight) | Already built and tested; spec 82 forbids rebuilding it in AIAD |
+| Market data collection (Kite, Fyers, candles, option chain), provider agreement, instrument registry | **MIA** (Orchestrator, Server, Insight) | Already built and tested; spec 82 forbids rebuilding it in AIAD |
 | Indicators, regime, direction bias, forecast state machine, **risk gate**, decision tokens | **MIA** | Deterministic engines; they decide what is allowed |
 | Order placement | **Nobody.** MIA has no `place_order` anywhere, and AIAD never gets one | Decision support only |
 | Reasoning over MIA's evidence: explanation, contradiction finding, narrative, review | **AIAD** | Local-first, measured, validated model use |
@@ -38,7 +38,7 @@ Problems AIAD solves for both: free text can contain numbers or claims that are 
 
 ```
                       MIA (WSL2 Ubuntu on the trading machine)
-  Kite/Fyers --> Athena :8000, Insight :4173 --> Orchestrator :8001 --> Trade Tracker :8002
+  Kite/Fyers --> Server :8000, Insight :4173 --> Orchestrator :8001 --> Trade Tracker :8002
                                                         |  HTTP POST, bearer token, advisory only
                                                         v
                                   AIAD  :8766   (one inference at a time, local models)
@@ -47,7 +47,7 @@ Problems AIAD solves for both: free text can contain numbers or claims that are 
                                                      Ollama
 ```
 
-- **One Ollama, owned through AIAD.** MIA's bootstrap installs Ollama inside WSL and Athena also calls it. If AIAD ran a second Ollama, two apps would compete for one GPU and keep reloading the model with different runtime options (AIAD measured exactly this reload on the RTX 2060). The target state is that MIA and Athena send their LLM requests to AIAD instead of calling Ollama themselves.
+- **One Ollama, owned through AIAD.** MIA's bootstrap installs Ollama inside WSL and Server also calls it. If AIAD ran a second Ollama, two apps would compete for one GPU and keep reloading the model with different runtime options (AIAD measured exactly this reload on the RTX 2060). The target state is that MIA and Server send their LLM requests to AIAD instead of calling Ollama themselves.
 - **Where AIAD runs.** Preferred: **inside the same WSL distribution as MIA**, next to its Ollama, so every hop is loopback and AIAD's HardwareDetector sees the resources the runtime actually has (spec 8). Alternative: on Windows, reached from WSL2 via the Windows host address; that requires AIAD to bind a non-loopback interface, which must stay behind client-token authentication and an address allowlist. This is not implemented yet and is an owner decision (open question 1).
 - **Not in the critical path.** MIA's live loop runs about every 30 s and its risk gate must never wait on a model. AIAD calls are asynchronous jobs (section 6) triggered after a decision exists, with timeouts; MIA shows the explanation when it arrives or "analysis unavailable".
 

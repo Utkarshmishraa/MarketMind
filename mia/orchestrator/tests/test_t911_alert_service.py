@@ -259,14 +259,14 @@ def test_ack_by_alert_id_is_seen_under_every_key_and_a_refire_needs_a_new_ack(st
     _accept_personal(store, _personal("p-2", "TARGET_1_HIT"))
     key2 = alert_key(row["alert_id"], 2)
     assert acks.current(keys=[key2])["acks"] == [] or not acks.current(keys=[key2])["acks"][0]["acked"]
-    acks.ack(key2, source="athena-shell")
+    acks.ack(key2, source="web-shell")
     assert acks.current(keys=[key2])["acks"][0]["acked"]
 
 
 def test_an_old_event_key_ack_lands_on_the_alert_and_a_critical_alert_is_never_snoozed(store):
     _accept_personal(store, _personal("p-crit", "STOP_HIT"))
     acks = AlertAcks(Repository(store.database_path))
-    out = acks.ack("p-crit", source="athena-shell")
+    out = acks.ack("p-crit", source="web-shell")
     (row,) = _alerts(store)
     assert out["alert_key"] == row["alert_id"] and row["state"] == "ACKED"
     with pytest.raises(CriticalSnoozeRefused):
@@ -368,7 +368,7 @@ def _sources():
             continue
         if any(part in rel.split("/") for part in ("node_modules", ".next", "tests", "__pycache__", ".venv")):
             continue
-        if rel.startswith(("athena/app/client/out", "Project insight")):
+        if rel.startswith(("web/out", "Project insight")):
             continue
         yield rel, path
 

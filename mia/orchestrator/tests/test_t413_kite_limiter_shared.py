@@ -73,12 +73,12 @@ def test_two_processes_really_wait_for_the_shared_quote_budget(tmp_path, clean_e
 
 def test_separate_dirs_are_separate_budgets_which_was_the_bug(tmp_path, clean_env):
     # The live failure mode: each service saw its own /tmp, so both got "go now" for the same instant.
-    clean_env.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path / "athena-private-tmp"))
+    clean_env.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path / "server-private-tmp"))
     first = kite_limiter.reserve("quote", lambda: CLOCK)
     clean_env.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path / "insight-private-tmp"))
     second = kite_limiter.reserve("quote", lambda: CLOCK)
     assert (first, second) == (0.0, 0.0)
-    clean_env.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path / "athena-private-tmp"))
+    clean_env.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path / "server-private-tmp"))
     assert kite_limiter.reserve("quote", lambda: CLOCK) == pytest.approx(1.25)   # same dir: spaced (0.8/s target)
 
 

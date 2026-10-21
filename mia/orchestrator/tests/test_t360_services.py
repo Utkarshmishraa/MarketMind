@@ -70,19 +70,19 @@ def test_insight_chain_session_cas_era_and_unverified():
     assert unverified["session_state"] == "UNVERIFIED" and unverified["is_market_open"] is False
 
 
-# --- Athena market state (loads the same reader file by path, no package import) -----------------------------------
-def _athena_market_state():
-    path = MIA / "athena" / "app" / "ai" / "src" / "services" / "market_state_service.py"
-    spec = importlib.util.spec_from_file_location("athena_market_state_t360", path)
+# --- the server market state (loads the same reader file by path, no package import) -----------------------------------
+def _server_market_state():
+    path = MIA / "server" / "src" / "services" / "market_state_service.py"
+    spec = importlib.util.spec_from_file_location("server_market_state_t360", path)
     mod = importlib.util.module_from_spec(spec)
-    sys.modules["athena_market_state_t360"] = mod
+    sys.modules["server_market_state_t360"] = mod
     spec.loader.exec_module(mod)
     return mod
 
 
-def test_athena_market_state_follows_the_schedule(monkeypatch):
+def test_server_market_state_follows_the_schedule(monkeypatch):
     monkeypatch.delenv("MARKET_CALENDAR_FILE", raising=False)
-    mod = _athena_market_state()
+    mod = _server_market_state()
     assert mod.get_market_state(at(CAS, 15, 35))["isOpen"] is True        # F&O continuous to 15:40
     assert mod.get_market_state(at(PRE, 15, 35))["isOpen"] is False
     assert mod.get_market_state(at(HOLIDAY, 10, 0))["session"] == "closed_holiday"

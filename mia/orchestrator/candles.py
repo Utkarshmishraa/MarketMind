@@ -89,17 +89,9 @@ class CandleBuffer:
         confirmed = [c for c in self._sorted() if c.is_closed]
         return confirmed[-n:]
 
-    def all_candles(self) -> list[Candle]:
-        return self._sorted()
 
     def count(self) -> int:
         return len(self._data)
-
-    def last_close_time(self) -> datetime | None:
-        confirmed = [c for c in self._data.values() if c.is_closed]
-        if not confirmed:
-            return None
-        return max(confirmed, key=lambda c: c.open_time).close_time
 
 
 def parse_zerodha_candles(
@@ -196,13 +188,6 @@ class CandleManager:
         confirmed = self.buffer(interval).closed(1)
         return confirmed[-1].close if confirmed else None
 
-    def session_open_candle(self, interval: str, session_open: datetime) -> Candle | None:
-        """First candle whose open_time is at or after the session open."""
-        for candle in self.buffer(interval).all_candles():
-            if candle.open_time >= session_open:
-                return candle
-        return None
-
 
 async def fetch_zerodha_batch_quotes(
     client: httpx.AsyncClient,
@@ -251,9 +236,6 @@ class KiteHistoryError(RuntimeError):
 
 async def fetch_zerodha_candles(
     client: httpx.AsyncClient,
-    api_base: str,
-    api_key: str,
-    access_token: str,
     instrument_token: int,
     interval: str,
     from_dt: datetime,   # UTC aware
@@ -261,8 +243,13 @@ async def fetch_zerodha_candles(
     *,
     strict: bool = False,
 ) -> list[Candle]:
-    """Fetch and parse historical candles through the shared Insight data service.
+    """Fetch and parse historical candles through the shared Insight data service (the one Kite history gateway).
 
+    T-1176: the live Orchestrator readers (ideas service, NIFTY pipeline) reach this only through
+    ``orchestrator.bar_source.read_candles``, which serves the signal engine's 1m bars first when it can; the
+    tests/ops/test_t1176_one_history_gateway.py guard keeps Kite historical calls inside insight_data.
+
+    insight_data holds the Kite session, so no Kite base URL or credentials are passed in (orphan sweep 22 Oct).
     A rejected token always raises PermissionError. Any other failure logs a warning and returns [] by default (chart
     and pipeline callers treat that as "no data"); with ``strict=True`` it raises KiteHistoryError instead (E-008)."""
     zerodha_interval = _INTERVAL_MAP.get(interval, interval)

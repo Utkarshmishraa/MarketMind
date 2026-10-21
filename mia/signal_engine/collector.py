@@ -42,7 +42,7 @@ class NoUniverse(RuntimeError):
 
 
 def _emit(event: str, **fields) -> None:
-    log.info(event, extra={"athena_event": event, "athena_fields": fields})
+    log.info(event, extra={"log_event": event, "log_fields": fields})
 
 
 def redact(text) -> str:
@@ -51,12 +51,12 @@ def redact(text) -> str:
 
 # --- credentials (same pattern as insight_data/kite.py:37; engine must not import another service) -----
 def _kite_env_file() -> Path:
-    default = Path(__file__).resolve().parents[1] / "athena" / "app" / "ai" / ".env.local"
-    return Path(os.getenv("ATHENA_KITE_ENV_FILE", str(default)))
+    default = Path(__file__).resolve().parents[1] / "server" / ".env.local"
+    return Path(os.getenv("SERVER_KITE_ENV_FILE", str(default)))
 
 
 def read_credentials(env_file: Optional[Path] = None) -> Tuple[Optional[str], Optional[str]]:
-    """(api_key, access_token) from one snapshot of Athena's session file, else the environment. Read-only."""
+    """(api_key, access_token) from one snapshot of the server's session file, else the environment. Read-only."""
     path = Path(env_file) if env_file else _kite_env_file()
     values: Dict[str, str] = {}
     if path.is_file():
@@ -189,7 +189,7 @@ class TickerPort(Protocol):
 #   | session_invalid (403/token problem) | error
 class KiteTickerAdapter:
     """Real port over ``kiteconnect.KiteTicker`` (Twisted, threaded). One instance = one connection.
-    Credentials are re-read on every ``start`` so a fresh Athena login is picked up; they are never logged."""
+    Credentials are re-read on every ``start`` so a fresh the server login is picked up; they are never logged."""
 
     def __init__(self, credentials: Callable[[], Tuple[Optional[str], Optional[str]]] = read_credentials,
                  mode: str = "full", reconnect_interval_s: float = 5, reconnect_tries: int = 50,
@@ -358,6 +358,7 @@ class GapEvent:
     seconds: float
     minutes: Tuple[datetime, ...]       # IST 1m bucket opens touched by the outage (inside the session)
     symbols: Tuple[str, ...]            # symbols that had ticked before the loss
+    cause: str = "ws_outage"            # T-1174: "queue_overflow" = ticks dropped by the full queue (drop-oldest)
 
 
 class GapTracker:
@@ -445,6 +446,12 @@ class Collector:
         self._stopping = False
         self._pending_state: List[Tuple[str, str]] = []
         self._last_emit: Dict[str, float] = {}
+        # T-1174 (W1-E E-006): ticks dropped by the full queue are a gap, not silent loss. The ticker thread only
+        # widens a per-token [first, last] epoch range here; the supervisor turns closed ranges into GapEvents.
+        self._overflow_raw: Dict[int, List[float]] = {}
+        self._overflow_pending: Dict[str, Tuple[datetime, datetime]] = {}   # symbol -> IST minute range, merged
+        self._overflow_refill: Dict[str, Tuple[datetime, datetime]] = {}    # emitted, awaiting clear_gap
+        self.overflow_gaps = 0
         # Price watch (live position prices for the Tracker, 8 Oct 2026): instrument tokens leased by a local reader
         # (token -> lease end, epoch) are added to the SAME connection; their ticks update `latest` only (never the
         # spool, bars or signals). Kite: 3000 instruments per connection, 3 connections per API key
@@ -475,7 +482,74 @@ class Collector:
                     break
                 self._depth -= len(old)
                 self.dropped += len(old)
+                self._note_dropped(_t, old)
                 self._emit_limited("queue_overflow", 60, dropped=self.dropped)
+
+    def _note_dropped(self, recv_epoch: float, raws: List[dict]) -> None:
+        """Ticker thread, lock held: widen each dropped token's [first, last] tick time. No I/O, no allocation per
+        tick beyond a two-float range per instrument, so the callback stays non-blocking."""
+        for d in raws:
+            tok = d.get("instrument_token") if isinstance(d, dict) else None
+            if tok not in self._token_symbol:
+                continue                                    # unknown or watch-only token: feeds no bar
+            ts = _utc(d.get("exchange_timestamp")) or _utc(d.get("last_trade_time"))
+            epoch = ts.timestamp() if ts is not None else recv_epoch
+            rng = self._overflow_raw.get(tok)
+            if rng is None:
+                self._overflow_raw[tok] = [epoch, epoch]
+            elif epoch < rng[0]:
+                rng[0] = epoch
+            elif epoch > rng[1]:
+                rng[1] = epoch
+
+    def _flush_overflow(self) -> List[GapEvent]:
+        """Supervisor side: merge the dropped ranges per symbol (an index FUT maps to its index, whose refill also
+        fetches the FUT) and, once a range's last minute has closed, hand it to ``on_gap`` like a reconnect gap so
+        the existing REST refill (and its rate limiter) repairs those minutes. A range already handed out and not yet
+        cleared is not requested again."""
+        with self._lock:
+            raw, self._overflow_raw = self._overflow_raw, {}
+        for tok, (first, last) in raw.items():
+            sym = self._token_symbol[tok]
+            sym = sym[:-len(FUT_SUFFIX)] if sym.endswith(FUT_SUFFIX) else sym
+            s = minute_floor(datetime.fromtimestamp(first, IST))
+            e = minute_floor(datetime.fromtimestamp(last, IST))
+            held = self._overflow_refill.get(sym)
+            if held is not None and held[0] <= s and e <= held[1]:
+                continue                                    # inside a refill already requested
+            cur = self._overflow_pending.get(sym)
+            self._overflow_pending[sym] = (min(s, cur[0]), max(e, cur[1])) if cur else (s, e)
+        if not self._overflow_pending:
+            return []
+        now = self._clock()
+        groups: Dict[Tuple[datetime, datetime], List[str]] = {}
+        for sym, (s, e) in list(self._overflow_pending.items()):
+            if now < e.timestamp() + 60:
+                continue                                    # last affected minute still forming: refill later
+            del self._overflow_pending[sym]
+            groups.setdefault((s, e), []).append(sym)
+        events = []
+        for (s, e), syms in sorted(groups.items()):
+            mins: List[datetime] = []
+            m = s
+            while m <= e and len(mins) < 400:
+                if in_session(m):
+                    mins.append(m)
+                m += timedelta(minutes=1)
+            if not mins:
+                continue
+            ev = GapEvent(s.astimezone(UTC), (e + timedelta(minutes=1)).astimezone(UTC), (e - s).total_seconds() + 60,
+                          tuple(mins), tuple(sorted(syms)), cause="queue_overflow")
+            for sym in syms:
+                self._overflow_refill[sym] = (s, e)
+            self._gaps.open_symbols |= set(syms)
+            self.gaps.append(ev)
+            self.overflow_gaps += 1
+            events.append(ev)
+            _emit("gap_detected", cause="queue_overflow", symbols=len(ev.symbols), minutes=len(ev.minutes))
+            if self._on_gap:
+                self._on_gap(ev)
+        return events
 
     def _on_state(self, state: str, detail: str) -> None:
         with self._lock:
@@ -499,6 +573,8 @@ class Collector:
                 self._state, self._reason = "connected", "OK"
                 self._connected_at = now
                 self._ever_connected = True
+                _emit("ws_connected", subscribed=len(self.universe.tokens), watch=len(self._watch_on),
+                      reconnects=self.reconnects)   # T-1188: once per connect, never per tick
                 ev = self._gaps.mark_restored(now, sorted(self._seen))
                 if ev is not None:
                     self.gaps.append(ev)
@@ -702,6 +778,7 @@ class Collector:
         try:
             while not self._stopping:
                 self._apply_states()
+                self._flush_overflow()
                 # Validate queued receipts before the silence watchdog evaluates age.
                 self._drain_once(sink)
                 self._supervise()
@@ -728,6 +805,8 @@ class Collector:
     def clear_gap(self, symbols: Sequence[str]) -> None:
         """Called by the lead's back-fill code once REST minutes are merged."""
         self._gaps.clear(symbols)
+        for sym in symbols:
+            self._overflow_refill.pop(sym, None)
         _emit("gap_backfilled", symbols=len(symbols))
 
     def stats(self) -> dict:
@@ -757,7 +836,7 @@ class Collector:
                             "seen": len(self._seen),
                             "gap_open": len(self._gaps.open_symbols)},
                 "instruments": instruments,
-                "queue": {"depth": self._depth, "dropped": self.dropped},
+                "queue": {"depth": self._depth, "dropped": self.dropped, "overflow_gaps": self.overflow_gaps},
                 "gaps": len(self.gaps), "unknown_tokens": self.unknown_tokens, "bad_ticks": self.bad_ticks,
                 "ticks_in": self.ticks_in,
                 "watch": {"subscribed": len(self._watch_on), "cap": self.watch_max, "refused": self.watch_refused},

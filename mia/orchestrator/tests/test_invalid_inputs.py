@@ -189,15 +189,6 @@ def test_risk_bad_daily_state_is_unavailable_not_a_clean_day(value):
         assert snap["available"] is False and snap["trades_taken"] is None
 
 
-@bad
-def test_risk_bad_position_quantity_is_refused(value):
-    qty, reason = risk_engine().position_quantity("NIFTY", value)
-    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-        assert qty is not None
-    else:
-        assert qty is None and reason == "QUANTITY_INVALID"
-
-
 # ═════════════════════════════════════════════════ picks ═════════════════════════════════════════════════════════════
 
 from orchestrator.tests.test_picks import at as picks_at, lv, make_cfg, scan_row  # noqa: E402

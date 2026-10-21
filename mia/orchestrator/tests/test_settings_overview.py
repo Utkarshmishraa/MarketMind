@@ -15,7 +15,7 @@ from orchestrator import settings_overview as so
 
 IST = timezone(timedelta(hours=5, minutes=30))
 FAKE_TOKEN = "kite-TOP-SECRET-token-9f8e7d6c5b4a"
-FAKE_BOT = "123456:BOT-TOKEN-should-never-appear"
+FAKE_KEY = "kite-API-KEY-should-never-appear"
 
 
 @pytest.fixture
@@ -38,9 +38,9 @@ def mini(tmp_path: Path):
                     {"id": "safety.token", "group": "safety", "label": "Token", "meaning": "secret", "unit": "secret", "range": "set",
                      "risk_class": "SAFETY_LIMIT", "status": "NOT_APPLICABLE", "decided_by": "USER", "how_to_change": "ask",
                      "source": {"kind": "env", "name": "ZERODHA_ACCESS_TOKEN", "secret": True, "service": "orchestrator"}},
-                    {"id": "safety.forwarding", "group": "safety", "default": "false", "label": "Forwarding", "meaning": "m", "unit": "yes/no",
+                    {"id": "safety.switch", "group": "safety", "default": "false", "label": "Switch", "meaning": "m", "unit": "yes/no",
                      "range": "true|false", "risk_class": "SAFETY_LIMIT", "status": "DECISION_PENDING", "decided_by": "USER", "how_to_change": "ask",
-                     "source": {"kind": "env", "name": "NOTIFICATION_FORWARDING_ENABLED", "service": "orchestrator"}},
+                     "source": {"kind": "env", "name": "ORCHESTRATOR_SAFETY_SWITCH", "service": "orchestrator"}},
                     {"id": "safety.personal", "group": "safety", "default": "25", "label": "Personal", "meaning": "m", "unit": "pct",
                      "range": "10-50", "risk_class": "TRADING_RULE", "status": "UNVALIDATED", "decided_by": "ARCHITECT", "how_to_change": "ask",
                      "source": {"kind": "env", "name": "PERSONAL_STOP_NEAR_PCT_OF_RISK", "service": "tracker"}},
@@ -51,24 +51,24 @@ def mini(tmp_path: Path):
     return SimpleNamespace(root=root, registry=registry, files=lambda: so.Files(root))
 
 
-ENV = {"ZERODHA_ACCESS_TOKEN": FAKE_TOKEN, "TELEGRAM_BOT_TOKEN": FAKE_BOT, "PERSONAL_STOP_NEAR_PCT_OF_RISK": "40"}
+ENV = {"ZERODHA_ACCESS_TOKEN": FAKE_TOKEN, "ZERODHA_API_KEY": FAKE_KEY, "PERSONAL_STOP_NEAR_PCT_OF_RISK": "40"}
 NOW = datetime(2026, 10, 6, 10, 0, tzinfo=IST)   # Tuesday
 
 
 def test_effective_values_come_from_the_files_and_the_environment(mini):
-    data = so.build_overview(mini.registry, mini.files(), {"NOTIFICATION_FORWARDING_ENABLED": "true"}, now=NOW)
+    data = so.build_overview(mini.registry, mini.files(), {"ORCHESTRATOR_SAFETY_SWITCH": "true"}, now=NOW)
     rows = {r["id"]: r for r in data["settings"]}
     assert rows["limits.daily_limit_r"]["value"] == 3 and rows["limits.daily_limit_r"]["origin"] == "file"
     assert rows["ops.freeze"]["display"] == "08:30"
-    assert rows["safety.forwarding"]["value"] == "true" and rows["safety.forwarding"]["origin"] == "environment"
-    assert rows["safety.forwarding"]["differs_from_default"] is True
+    assert rows["safety.switch"]["value"] == "true" and rows["safety.switch"]["origin"] == "environment"
+    assert rows["safety.switch"]["differs_from_default"] is True
     assert data["read_only"] is True and "validated route" in data["notice"]
 
 
 def test_unset_environment_shows_the_default_and_is_not_a_difference(mini):
     rows = {r["id"]: r for r in so.build_overview(mini.registry, mini.files(), {}, now=NOW)["settings"]}
-    assert rows["safety.forwarding"]["origin"] == "default (not set)"
-    assert rows["safety.forwarding"]["value"] == "false" and rows["safety.forwarding"]["differs_from_default"] is False
+    assert rows["safety.switch"]["origin"] == "default (not set)"
+    assert rows["safety.switch"]["value"] == "false" and rows["safety.switch"]["differs_from_default"] is False
 
 
 def test_another_services_variable_is_not_pretended_visible(mini):
@@ -96,7 +96,7 @@ def test_secrets_never_leak_into_any_response_or_snapshot(mini, tmp_path):
     for path in data_dir.rglob("*"):
         if path.is_file():
             blob += path.read_text(encoding="utf-8")
-    assert FAKE_TOKEN not in blob and FAKE_BOT not in blob
+    assert FAKE_TOKEN not in blob and FAKE_KEY not in blob
     unset = next(r for r in so.build_overview(mini.registry, mini.files(), {}, now=NOW)["settings"] if r["id"] == "safety.token")
     assert unset["display"] == "not set"
 
@@ -176,10 +176,10 @@ def test_endpoint_is_read_only_and_filters(mini, tmp_path, monkeypatch):
 
 
 def test_the_real_registry_builds_against_the_real_files():
-    data = so.build_overview(environ={"ZERODHA_ACCESS_TOKEN": FAKE_TOKEN, "TELEGRAM_BOT_TOKEN": FAKE_BOT})
+    data = so.build_overview(environ={"ZERODHA_ACCESS_TOKEN": FAKE_TOKEN, "ZERODHA_API_KEY": FAKE_KEY})
     # T-882: the one_r, daily_budget, max_trades and no_trade_window glance tiles are removed (no personal rules)
-    assert data["count"] >= 60 and len(data["glance"]) == 7
-    assert FAKE_TOKEN not in json.dumps(data, default=str) and FAKE_BOT not in json.dumps(data, default=str)
+    assert data["count"] >= 60 and len(data["glance"]) == 6   # T-1183: no forwarding tile
+    assert FAKE_TOKEN not in json.dumps(data, default=str) and FAKE_KEY not in json.dumps(data, default=str)
     tags = {g["tag"]: g for g in data["glance"]}
     risk = yaml.safe_load((so.MIA_DIR / "config" / "risk.yaml").read_text(encoding="utf-8"))
     budget = yaml.safe_load((so.MIA_DIR / "config" / "risk_budget.yaml").read_text(encoding="utf-8"))["risk_budget"]

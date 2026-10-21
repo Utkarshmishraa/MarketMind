@@ -106,7 +106,6 @@
     } };
     details.addEventListener('toggle',load); load();
   }
-  let busy=false;
   window.addEventListener('workspace-visible',event=>{
     if(event.detail!=='Markets')return;
     panels.forEach(panel=>{if(panel.details.open)panel.frames.forEach((node,frame)=>{
@@ -129,89 +128,7 @@
     addPanel({decision_id:id,decision:'MANUAL WATCH',mode:'WATCH_ONLY',trade_setup:contract,created_at:'No trade approval'});
     panels.get(id).details.open=true;
   });
-  // Personal trades (user, 5 Oct): the user's open Kite positions get the same four charts automatically, from the
-  // Tracker via the Orchestrator's read-only /personal/positions; closed positions are removed. Watch-only charts:
-  // nothing here approves, sizes or places anything. T-229: keyed by the Tracker position id, never auto-opened; a
-  // closed position's panel is labelled and removed after monitoring.closed_linger_seconds (0 = at once).
-  function dropPanel(id) {
-    const panel=panels.get(id);
-    if(!panel)return;
-    panel.frames.forEach(node => node.charts?.forEach(chart => chart.remove())); panel.details.remove(); panels.delete(id);
-  }
-  // T-389.1: both polls below (personal 15 s, history 60 s) go through the shared desk poller (one timer each, paused while the tab is hidden).
-  const DESK_POLL = window.MIA_DESK_POLL || null;
-  const PERSONAL_URL = '/api/orchestrator/personal/positions', HISTORY_URL = '/api/orchestrator/history?limit=200';
-  const PERSONAL_POLL_MS = 15000;
-  async function loadPersonal() {   // null = Tracker answered non-2xx: nothing changes
-    const response = await fetch(PERSONAL_URL);
-    return response.ok ? response.json() : null;
-  }
-  async function syncPersonalCharts() {
-    if (DESK_POLL) return DESK_POLL.refreshNow(PERSONAL_URL);
-    try { applyPersonal(await loadPersonal()); } catch { /* Tracker unreachable: personal charts simply not shown */ }
-  }
-  function applyPersonal(body) {
-    try {
-      if (!body) return;
-      const open = new Map((body.items || []).filter(p => p.instrument_token && p.id).map(p => [`personal-${p.id}`, p]));
-      const linger = Number(window.MIA_MONITOR?.config?.closed_linger_seconds) || 0;
-      panels.forEach((panel, id) => {
-        if (!panel.personal || open.has(id) || panel.closing) return;
-        if (linger <= 0) { dropPanel(id); return; }
-        panel.closing = true;
-        const summary = panel.details.querySelector('summary');
-        if (summary) summary.textContent = `CLOSED · ${summary.textContent}`;
-        setTimeout(() => dropPanel(id), linger * 1000);
-      });
-      open.forEach((p, id) => {
-        if (panels.has(id)) return;
-        if (!panels.size) host.textContent = '';
-        addPanel({decision_id: id, decision: 'PERSONAL TRADE', mode: 'WATCH_ONLY', personal: true,
-          created_at: `your position · ${p.side || ''} ${Math.abs(p.quantity ?? 0) || ''} @ ${p.avg_price ?? '—'}`,
-          trade_setup: {instrument_token: Number(p.instrument_token), provider_symbol: p.display_name || p.tradingsymbol,
-            display_name: p.display_name || p.tradingsymbol, underlying: p.underlying, option_type: p.option_type,
-            strike: p.strike, expiry: p.expiry, entry_trigger_level: p.avg_price,
-            underlying_invalidation: p.levels?.underlying_invalidation}});
-      });
-    } catch { /* Tracker unreachable: personal charts simply not shown */ }
-  }
-  // T-585: with desk v2 on, these charts live in the hidden old layout: no position or history polls. The entry alarm does
-  // not depend on them (trade-alarm.js keeps its own event stream and recovery read).
-  const LEGACY = !window.MIA_DESK_V2_ON;
-  // 8 Oct 2026 ("UI shows my trades late"): 15 s, was 60 s; the pass-through is a local Tracker database read.
-  if (!LEGACY) { /* no poll */ }
-  else if (DESK_POLL) DESK_POLL.subscribe(PERSONAL_URL, PERSONAL_POLL_MS, applyPersonal, () => { /* Tracker unreachable: personal charts simply not shown */ }, {load: loadPersonal});
-  else { syncPersonalCharts(); setInterval(syncPersonalCharts, PERSONAL_POLL_MS); }
-  // Active trades "Charts" button (ideas-view.js): open and show this position's panel; nothing else is collapsed.
-  window.addEventListener('focus-position-chart', async event => {
-    const id = `personal-${event.detail?.position_id}`;
-    if (!panels.has(id)) await syncPersonalCharts();
-    const panel = panels.get(id);
-    if (!panel) return;
-    panel.details.open = true;
-    requestAnimationFrame(() => panel.details.scrollIntoView({block: 'start'}));
-  });
-  async function loadHistory() {
-    const response=await fetch(HISTORY_URL);
-    if(!response.ok) throw new Error('Alert history unavailable');
-    return window.readMarketJson(response);
-  }
-  function historyFailed(error) { if(!panels.size) host.textContent=error.message; }
-  function applyHistory(body) {
-    try {
-      const alerts=body.items.filter(a=>['ALERT_CE','ALERT_PE'].includes(a.decision) && a.mode!=='SIMULATED' && a.mode!=='TEST');
-      if(!panels.size) host.textContent=alerts.length?'':'No triggered CE / PE contracts yet. Watch alerts are not entries.';
-      alerts.forEach(alert=>{if(!panels.has(alert.decision_id)) addPanel(alert);window.dispatchEvent(new CustomEvent('orchestrator-entry',{detail:alert}));});
-      panels.forEach(panel=>{if(panel.details.open) panel.frames.forEach((_,frame)=>loadFrame(panel,frame));});
-    } catch(error) { historyFailed(error); }
-  }
-  async function refresh() {
-    if(busy) return; busy=true;
-    try { applyHistory(await loadHistory()); }
-    catch(error) { historyFailed(error); }
-    finally { busy=false; }
-  }
-  if (!LEGACY) { /* no poll */ }
-  else if (DESK_POLL) DESK_POLL.subscribe(HISTORY_URL, 60000, applyHistory, historyFailed, {load: loadHistory});
-  else { refresh(); setInterval(refresh,60000); }
+  // 21 Oct cleanup: the old layout's personal-position charts and alert-history panels (polled only by that layout)
+  // are removed; the Desk shows positions in its own lanes. This file now serves the Markets watch charts
+  // and the entry panels (orchestrator-entry from trade-alarm.js).
 })();

@@ -7,16 +7,16 @@ PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd:)"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 build_dir="$(systemctl show mia-client -p WorkingDirectory --value)"
 [ -n "$build_dir" ] || { echo "mia-client service not found"; exit 1; }
-if git -C "$build_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ "$build_dir" != "$repo/athena/app/client" ]; then
+if git -C "$build_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ "$build_dir" != "$repo/web" ]; then
   echo "This machine uses the standard layout: the client is served from a release checkout ($build_dir)."
   echo "Commit and push, then deploy with:  sudo mia update develop   (or: sudo marketmind update)"
   exit 2
 fi
 node_bin="$(command -v node)"
-if [ "$build_dir" != "$repo/athena/app/client" ]; then
+if [ "$build_dir" != "$repo/web" ]; then
   echo "Syncing client sources -> $build_dir"
   rsync -a --delete --exclude node_modules --exclude '.next*' --exclude test-results --exclude playwright-report \
-    "$repo/athena/app/client/" "$build_dir/"
+    "$repo/web/" "$build_dir/"
 fi
 cd "$build_dir"
 cmp -s package-lock.json node_modules/.package-lock.json 2>/dev/null || npm ci --no-audit --no-fund --loglevel=error

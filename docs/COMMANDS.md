@@ -24,7 +24,8 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | `smoke [sha]` | read-only Playwright smoke of the live stack (`scripts/post-deploy-smoke.sh`, T-1133); records the last good SHA |
 | `cleanup [-DryRun]` | daily cleanup (`deploy/docker/Daily-Cleanup.ps1`, T-1135); skips market hours |
 | `dev up\|down [-Mirror]` | the agents' dev stack on http://localhost:3400 (T-1137): own containers, data and images; Kite login refused; replay data, or `-Mirror` = production's live market data read-only. Never touches production. |
-| `hotfix <service> <sha>` | market-hours lane (T-1131): changed-area checks (`scripts/hotfix-check.sh`), that one service only, smoke, rollback; never the market-data capture service |
+| `hotfix <service> <sha>` | market-hours lane (T-1131): changed-area checks (`scripts/hotfix-check.sh`), that one service only, smoke, rollback; never the capture services `live-signals` / `jobs` |
+| `ai on\|off\|status` | the on-demand AI services (T-1172): `on` / `off` start or stop only `ai` + `ai-web` (compose profile `ai`) through `Run-Docker.ps1 -Action ai-on\|ai-off`, from the images the last full deploy built (never a build); `status` shows them. AI off is a normal state (exit 0); trading never waits on it. Any time, also in market hours. A deploy or rollback redeploys AI only if it is running. New 21 Oct: not yet run on the live PC. |
 
 ### Known problems (add a line whenever a command fails for an environment reason, and fix `mm.ps1` in the same commit)
 
@@ -78,14 +79,14 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
 - **Screenshots changed on purpose?** Put this in a script file and run it with `wsl.exe -d Ubuntu-22.04 -u root -- bash <script>`:
   `cd /mnt/d/MarketMind && UPDATE_SNAPSHOTS=1 TMPDIR=/dev/shm PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin bash scripts/precheck.sh client`.
   It copies the new images into the checkout; look at each one and write the reason in
-  `mia/athena/app/client/tests/e2e/README.md` before committing. Precheck tests the **committed** code, so commit first.
+  `mia/web/tests/e2e/README.md` before committing. Precheck tests the **committed** code, so commit first.
 - **Read the precheck's detailed log in the same script.** The `/tmp/precheck-logs.*` folder it prints is gone by the next
   `wsl.exe` command, so grep `client-e2e-logs/*.log` for `Error:` at the end of that same script.
 - **One client unit-test file (Vitest), without the 20-minute precheck:** in a script file, copy the client to
-  `/dev/shm` without its Windows `node_modules` (`tar -C /mnt/d/MarketMind/mia/athena/app/client --exclude=./node_modules
-  --exclude=./.next -cf - . | tar -C /dev/shm/vt -xf -`), link `/opt/marketmind/mia/athena/app/client/node_modules`
+  `/dev/shm` without its Windows `node_modules` (`tar -C /mnt/d/MarketMind/mia/web --exclude=./node_modules
+  --exclude=./.next -cf - . | tar -C /dev/shm/vt -xf -`), link `/opt/marketmind/mia/web/node_modules`
   into it, then `./node_modules/.bin/vitest run tests/<file>.test.js` and delete the copy.
-- **One Desk browser suite:** `PLAYWRIGHT_MODULE=/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test
+- **One Desk browser suite:** `PLAYWRIGHT_MODULE=/opt/marketmind/mia/web/node_modules/@playwright/test
   timeout 420 node tests/e2e/desk-v2-c-ui.cjs` (from `/mnt/d/MarketMind`, PATH with `/opt/node/bin`).
 - **Cleanup check (part of done, owner 18 Oct):** `bash scripts/cleanup-check.sh` (Git Bash or WSL) fails on untracked files,
   leftover `scripts/.tmp_*`, stale worktree records and merged local branches; `scripts/precheck.sh ops|all` runs it.
@@ -109,13 +110,18 @@ python scripts/tasks.py export --check
 ```powershell
 # All services from new images, at the exact gated commit
 powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action up -Ref <sha>"
-# Only some services (e.g. keep the scheduler running a backtest)
-powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action up -Ref <sha> -Service client,orchestrator"
+# Only some services (e.g. keep the jobs service running a backtest)
+powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action up -Ref <sha> -Service web,decisions"
 # State of the stack
 docker ps --format "{{.Names}} {{.Status}}"
 ```
-- App: http://127.0.0.1:3300 · AI app: http://127.0.0.1:3100 · old 3000 / 8001 addresses are retired.
+- App: http://127.0.0.1:3300 · AI app: http://127.0.0.1:3100 (only while AI is on: `mm ai on`) · old 3000 / 8001 addresses are retired.
+- A full deploy builds the AI images too but starts them only if AI is already running (T-1172, compose profile `ai`).
 - Roll back = deploy the previous gated SHA with `-Ref`; never patch a live container.
+- Service names = container names = image names (T-1201, 21 Oct; not yet run on the live PC): `web`, `server`, `decisions`,
+  `trades`, `market-data`, `live-signals`, `jobs`, `ai`, `ai-web`. The first full deploy after the rename removes the
+  containers that still carry the old names (data folders unchanged); hotfixes are refused until it has run, and a
+  rollback must target a commit from after the rename.
 
 ## Release (owner merges)
 
@@ -124,7 +130,7 @@ docker ps --format "{{.Names}} {{.Status}}"
 3. The owner opens and merges the develop -> main pull request on GitHub (`gh` is not signed in on this PC).
 4. After the merge: `git fetch origin; git merge --ff-only origin/main; git push origin develop` keeps develop level with main.
 
-## Backtest (scheduler container; never during market hours)
+## Backtest (jobs container; never during market hours)
 
 ```powershell
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.cli run --job backtest_run --force-session <YYYY-MM-DD>"

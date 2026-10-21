@@ -109,6 +109,58 @@ def test_queue_overflow_drops_oldest_and_counts(tmp_path):
     assert c.dropped == 12 and c._depth == 8
 
 
+# T-1174 (W1-E E-006): a queue-overflow drop becomes a gap that the REST refill picks up, never silent loss
+def _overflow_collector(tmp_path, clock, events):
+    return make(tmp_path, max_queue=4, on_gap=events.append, clock=lambda: clock[0])[0]
+
+
+def test_queue_overflow_records_gap_for_the_dropped_minutes_and_requests_refill(tmp_path):
+    events, clock = [], [ist(2026, 10, 6, 9, 16, 55).timestamp()]
+    c = _overflow_collector(tmp_path, clock, events)
+    c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 15, 5), 100.0), kite_tick(77, ist(2026, 10, 6, 9, 15, 7), 24000.0)])
+    c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 16, 50), 101.0), kite_tick(22, ist(2026, 10, 6, 9, 16, 1), 50.0)])
+    c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 17, 2), 102.0)] * 4)           # overflow: both older batches drop
+    assert c.dropped == 4 and c._depth == 4
+    (early,) = c._flush_overflow()                                             # 09:15 closed; 09:16 still forming
+    assert early.symbols == ("NIFTY 50",) and events == [early]
+    clock[0] = ist(2026, 10, 6, 9, 17, 0, 1).timestamp()
+    out = [early, *c._flush_overflow()]
+    by_syms = {ev.symbols: ev for ev in out}
+    assert events == out and set(by_syms) == {("AAA",), ("BBB",), ("NIFTY 50",)}   # FUT drop refills its index
+    assert by_syms[("AAA",)].minutes == (ist(2026, 10, 6, 9, 15), ist(2026, 10, 6, 9, 16))
+    assert by_syms[("BBB",)].minutes == (ist(2026, 10, 6, 9, 16),)
+    assert by_syms[("NIFTY 50",)].minutes == (ist(2026, 10, 6, 9, 15),)
+    assert all(ev.cause == "queue_overflow" for ev in out)
+    s = c.stats()
+    assert s["queue"]["overflow_gaps"] == 3 and s["symbols"]["gap_open"] == 3 and s["gaps"] == 3
+
+
+def test_no_overflow_means_no_gap_and_no_refill(tmp_path):
+    events, clock = [], [ist(2026, 10, 6, 9, 30).timestamp()]
+    c = _overflow_collector(tmp_path, clock, events)
+    c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 15, 5), 100.0)] * 4)          # exactly at the cap: nothing drops
+    assert c._flush_overflow() == [] and events == [] and c.dropped == 0 and c.stats()["queue"]["overflow_gaps"] == 0
+
+
+def test_overflow_refill_dedupes_overlapping_ranges(tmp_path):
+    events, clock = [], [ist(2026, 10, 6, 9, 18, 30).timestamp()]
+    c = _overflow_collector(tmp_path, clock, events)
+    c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 15, 5), 100.0), kite_tick(11, ist(2026, 10, 6, 9, 16, 5), 100.0)])
+    c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 16, 30), 100.0)] * 4)         # drops 09:15-09:16
+    c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 17, 0), 100.0)] * 4)          # drops 09:16-09:16 (overlap)
+    c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 17, 5), 100.0)] * 4)          # drops 09:17
+    (ev,) = c._flush_overflow()                                                # one request covering the union
+    assert ev.symbols == ("AAA",) and ev.minutes == tuple(ist(2026, 10, 6, 9, m) for m in (15, 16, 17))
+    c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 16, 0), 100.0)] * 4)          # inside the open refill range
+    c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 18, 0), 100.0)] * 4)
+    assert c._flush_overflow() == [] and len(events) == 1                      # not requested twice
+    c.clear_gap(["AAA"])                                                       # refill done: a new drop asks again
+    clock[0] = ist(2026, 10, 6, 9, 19, 30).timestamp()
+    c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 16, 0), 100.0)] * 4)          # drops the queued 09:18 batch
+    (again,) = c._flush_overflow()
+    assert again.minutes == (ist(2026, 10, 6, 9, 18),) and len(events) == 2
+
+
 def test_tick_conversion_handles_naive_exchange_time_as_host_local():
     local = datetime(2026, 10, 6, 9, 15, 7)                                     # what KiteTicker hands out
     t = tick_from_kite(kite_tick(11, local, 101.5, 10, prev_close=100.0), "AAA", datetime.now(UTC))
@@ -201,7 +253,7 @@ def test_invalid_session_waits_and_picks_up_a_new_token_without_logging_in(tmp_p
     async def drive():
         assert await until(lambda: c.stats()["reason"] == "KITE_SESSION_INVALID")
         assert fake.started == 0
-        creds[0] = ("key", "new-token")                                          # Athena re-login replaced the file
+        creds[0] = ("key", "new-token")                                          # the server re-login replaced the file
         assert await until(lambda: fake.started == 1, 3)
         assert await until(lambda: c.stats()["reason"] == "OK")
 
@@ -330,7 +382,7 @@ def test_stats_and_logs_never_contain_the_token(tmp_path, caplog):
         asyncio.run(run_with(c, lambda t: None, drive))
     assert TOKEN_VALUE not in json.dumps(c.stats()) and TOKEN_VALUE not in caplog.text
     for rec in caplog.records:
-        assert TOKEN_VALUE not in json.dumps(getattr(rec, "athena_fields", {}), default=str)
+        assert TOKEN_VALUE not in json.dumps(getattr(rec, "log_fields", {}), default=str)
 
 
 def test_read_credentials_reads_file_and_falls_back_to_environment(tmp_path, monkeypatch):
@@ -376,7 +428,7 @@ def test_load_universe_from_history_headers_and_fut_csv(tmp_path):
 def test_no_order_api_and_no_other_service_imports_in_the_package():
     pkg = Path(col.__file__).parent
     bad_call = re.compile("place" + "_order|modify" + "_order|cancel" + "_order")
-    bad_import = re.compile(r"^\s*(from|import)\s+(orchestrator|athena|insight_data|replay_lab|trade_tracker)\b", re.M)
+    bad_import = re.compile(r"^\s*(from|import)\s+(orchestrator|src|insight_data|replay_lab|trade_tracker)\b", re.M)
     for f in pkg.glob("*.py"):
         text = f.read_text(encoding="utf-8")
         assert not bad_call.search(text), f.name

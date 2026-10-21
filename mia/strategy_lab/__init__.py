@@ -2,7 +2,7 @@
 closed bars, separate product policies (stock, CE/PE buying, option selling) and a research ledger that records every
 candidate and every rejection.
 
-Pure Python: no broker, no Orchestrator or Athena import, no network. The signal engine calls ``evaluate_bar`` on each
+Pure Python: no broker, no Orchestrator or the server import, no network. The signal engine calls ``evaluate_bar`` on each
 closed 5-minute bar; delivery of a candidate is always observe-only until a strategy is APPROVED (none is).
 """
 from strategy_lab.spec import STAGES, StrategySpec, load_specs

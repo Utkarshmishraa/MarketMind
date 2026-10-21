@@ -1,5 +1,5 @@
 {
-  "_note": "T-957 contract: SIMULATED example of GET /api/orchestrator/market/regime, reduced to the fields Athena reads (src/services/market_regime.py). orchestrator/tests/test_t957_regime_contract.py checks the live endpoint still returns them; athena tests/test_t957_regime_from_orchestrator.py parses this file.",
+  "_note": "T-957 contract: SIMULATED example of GET /api/orchestrator/market/regime, reduced to the fields Server reads (src/services/market_regime.py). orchestrator/tests/test_t957_regime_contract.py checks the live endpoint still returns them; server tests/test_t957_regime_from_orchestrator.py parses this file.",
   "instrument": "NIFTY",
   "regime": "TRENDING_BULLISH",
   "confidence": "STRONG",

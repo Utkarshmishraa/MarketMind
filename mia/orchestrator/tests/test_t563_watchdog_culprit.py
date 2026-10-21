@@ -52,7 +52,7 @@ def _run_stalled_loop(sentinel, blocking, holder_target=None):
 
 
 def _blocked(caplog):
-    records = [r for r in caplog.records if getattr(r, "athena_event", None) == "event_loop_blocked"]
+    records = [r for r in caplog.records if getattr(r, "log_event", None) == "event_loop_blocked"]
     assert len(records) == 1
     return records[0]
 
@@ -79,7 +79,7 @@ def test_blocking_function_name_survives_the_operations_sanitize_cut(caplog):
     with caplog.at_level(logging.WARNING, logger="orchestrator.loop_watchdog"):
         _run_stalled_loop(sentinel, sqlite_wait_in_request_handler, lock_holder_deep_in_worker)
     record = _blocked(caplog)
-    kept = sanitize(record.athena_fields)   # what operational_events stores
+    kept = sanitize(record.log_fields)   # what operational_events stores
     # The old record kept only the outermost 500 chars of the stack: the test really exercises the cut.
     assert "sqlite_wait_in_request_handler" not in kept["stack"]
     assert "sqlite_wait_in_request_handler" in kept["culprit"]

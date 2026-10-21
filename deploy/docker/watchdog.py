@@ -12,7 +12,7 @@ container gets the Docker socket. Each run:
    its log to diagnostics/, so a hang's cause survives the restart that ends it.
 3. Checks free space on the drive that holds the Docker data root (DISK_WARN_GB / DISK_FAIL_GB, deploy/ops.conf).
 
-Never deletes data, never touches Kite, orders, credentials or trading rules; Telegram stays OFF. A maintenance flag
+Never deletes data, never touches Kite, orders, credentials or trading rules. A maintenance flag
 (<state>/maintenance, written by a deploy, expires after 2 hours) pauses healing.
 
   python deploy/docker/watchdog.py               # one run (heals)
@@ -37,7 +37,10 @@ ROOT = Path(__file__).resolve().parents[2]
 PROJECT = "marketmind-prod"   # owner 20 Oct: stacks are prod and dev
 DATA_ROOT = ROOT / "local-data" / "docker"
 STATE_DIR = DATA_ROOT / "watchdog"
-DIAG_SERVICES = {"orchestrator"}          # services that get a stack dump + log capture before a restart
+DIAG_SERVICES = {"decisions"}          # services that get a stack dump + log capture before a restart
+# T-1172 (owner 21 Oct, tier 3 on demand): the AI services sit behind the compose profile 'ai'. Absent or stopped is a
+# normal state ("AI off"): never an action, incident or warning. Running and unhealthy is healed like any other service.
+ON_DEMAND = {"ai", "ai-web"}
 MAINTENANCE_MAX_S = 7200
 HOUR = 3600.0
 GIB = 1024 ** 3
@@ -108,6 +111,8 @@ def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, bu
         svc = row["service"] or row["name"]
         if row["status"] != "running":
             fails.pop(svc, None)
+            if svc in ON_DEMAND:   # T-1172: stopped AI is "AI off" (mm ai off), not an incident
+                continue
             actions.append({"service": svc, "action": "report", "reason": f"container {row['status']} (Docker restarts it)"})
             continue
         if row["health"] != "unhealthy":
@@ -126,6 +131,11 @@ def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, bu
         actions.append({"service": svc, "name": row["name"], "action": "restart", "diagnose": svc in DIAG_SERVICES,
                         "reason": f"unhealthy for {fail_limit} runs"})
     return actions, {"fails": fails, "restarts": restarts}
+
+
+def ai_state(rows: list[dict]) -> str:
+    """T-1172: 'on' when an AI container is running, else 'off' (a normal state)."""
+    return "on" if any(r.get("service") in ON_DEMAND and r.get("status") == "running" for r in rows) else "off"
 
 
 def disk_state(free_bytes: int, *, warn_gb: float, fail_gb: float) -> dict:
@@ -224,7 +234,7 @@ def windows_kernel(find_top: bool = False) -> tuple[int | None, int | None, dict
 
 # 20 Oct 2026: after `wsl --shutdown` Docker Desktop kept the containers healthy but stopped forwarding their published
 # ports, so the owner's browser got "connection refused" while every health check (inside the container) passed.
-PUBLISHED = {"client": 3300, "aiad-web": 3100}   # compose service -> 127.0.0.1 port on Windows
+PUBLISHED = {"web": 3300, "ai-web": 3100}   # compose service -> 127.0.0.1 port on Windows
 
 
 def port_open(port: int, host: str = "127.0.0.1", timeout: float = 3.0) -> bool:
@@ -331,8 +341,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
         with sizes_file.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(sample) + "\n")
     storage = storage_budget(samples, usage.free)
-    report = {"at": stamp, "dry_run": dry_run, "maintenance": paused, "containers": len(rows), "actions": actions,
-              "disk": disk, "storage": storage, "kernel": kernel, "telegram": "OFF"}
+    report = {"at": stamp, "dry_run": dry_run, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows), "actions": actions,
+              "disk": disk, "storage": storage, "kernel": kernel}
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)
         if not paused:
@@ -361,7 +371,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(report, indent=2))
     else:
         d = report["disk"]
-        print(f"{report['at']} containers={report['containers']} disk={d['level']} ({d['free_gb']} GB free)"
+        print(f"{report['at']} containers={report['containers']} ai={report.get('ai', '?')} disk={d['level']} ({d['free_gb']} GB free)"
               f"{' MAINTENANCE' if report['maintenance'] else ''}{' DRY-RUN' if report['dry_run'] else ''}")
         st = report.get("storage") or {}
         print(f"  storage: {st.get('state')} " + (f"(peak {st['peak_growth_mb_per_day']} MB/day, 7-day budget {st['budget_gb']} GB, free covers {st['covers_days']} days)"

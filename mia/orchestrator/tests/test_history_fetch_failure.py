@@ -46,8 +46,7 @@ def _cached_bars(svc, start, n=6):
 def test_strict_fetch_raises_and_default_still_returns_empty(status):
     async def run():
         async with _client(status) as client:
-            kw = dict(client=client, api_base="https://api.kite.invalid", api_key="k", access_token="t",
-                      instrument_token=TOKEN, interval="5m", from_dt=NOW - timedelta(hours=1), to_dt=NOW)
+            kw = dict(client=client, instrument_token=TOKEN, interval="5m", from_dt=NOW - timedelta(hours=1), to_dt=NOW)
             assert await fetch_zerodha_candles(**kw) == []
             with pytest.raises(KiteHistoryError):
                 await fetch_zerodha_candles(**kw, strict=True)

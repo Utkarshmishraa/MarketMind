@@ -87,7 +87,7 @@ _BRACES = re.compile(r"\{[^{}]*\}")
 # the home itself; the desk copy (checked against it by tests/test_t905_index_names.js); one non-alias payload field
 _ALLOWED = {"market_contracts/kite_names.py": None,
             "index_constituents.py": '"index": "NIFTY 50"'}
-_SKIP_DIRS = {"tests", "athena", "node_modules", "__pycache__", "deploy", "data_backup", "evidence", ".venv", "data"}
+_SKIP_DIRS = {"tests", "server", "node_modules", "__pycache__", "deploy", "data_backup", "evidence", ".venv", "data"}
 
 
 def _sources():

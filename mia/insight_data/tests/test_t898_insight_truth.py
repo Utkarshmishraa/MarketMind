@@ -23,7 +23,7 @@ from insight_data.options import IST
 from insight_data.tests.test_signals import CFG, build_store, model
 
 MIA = Path(__file__).resolve().parents[2]
-CLIENT_LABELS = MIA / "athena" / "app" / "client" / "components" / "market-insight" / "lib" / "labels.js"
+CLIENT_LABELS = MIA / "web" / "components" / "market-insight" / "lib" / "labels.js"
 ADVICE = re.compile(r"\b(BUY|SELL)\b (CE|PE)|\b(Buy|Sell) \d", re.I)
 
 

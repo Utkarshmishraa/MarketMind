@@ -2,7 +2,7 @@
 
 R-083 / T-253 (trade-analysis F2): the Tracker used Kite's day-average buy/sell price, which blends every round trip
 in a contract. On 5 Oct that showed closed P&L at 3.3x the true figure and the wrong sign on 2 legs. This module is
-the ONE place those numbers are computed; the Tracker views, the Orchestrator Active-trades panel, Athena Personal
+the ONE place those numbers are computed; the Tracker views, the Orchestrator Active-trades panel, the server Personal
 trades and the day summary all read it through the Tracker.
 
 Definitions (documented in docs/PERSONAL_TRADES.md):
@@ -452,7 +452,7 @@ def day_summary(items: list[dict], day: str, entries_limit: int | None = None) -
 
 
 def parse_fill(raw: dict) -> dict | None:
-    """Athena trade-journal fill -> internal fill (None when it is unusable; never guessed)."""
+    """The server trade-journal fill -> internal fill (None when it is unusable; never guessed)."""
     try:
         quantity, price = int(raw["quantity"]), float(raw["price"])
         side = raw["side"]
@@ -563,7 +563,7 @@ def square_off_charge(source: dict, charge_cfg: dict | None) -> dict | None:
 # Rs 144.67 charges" on Personal trades: the Orchestrator's /monitor closed rows passed only the gross `realised`
 # while the Tracker's closed-trades read added charges, so two surfaces built one figure two ways. Every per-leg
 # gross / charges / net figure is built HERE, once, and every view (Tracker positions + closed trades + day block +
-# risk inputs, Orchestrator monitor / personal closed / personal summary / day facts, Athena Personal trades)
+# risk inputs, Orchestrator monitor / personal closed / personal summary / day facts, the server Personal trades)
 # reads these fields. Older field names (gross_pnl, net_pnl, costs, pnl_since_entry, risk_inputs.charges) are aliases
 # of these values, never a second calculation. Field list and meaning: docs/PERSONAL_TRADES.md "P&L contract (T-620)".
 PNL_CONTRACT_VERSION = "TRACKER_PNL_CONTRACT_V1"

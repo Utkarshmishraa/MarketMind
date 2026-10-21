@@ -9,7 +9,8 @@ from __future__ import annotations
 from bisect import bisect_left
 from datetime import date
 
-from orchestrator.ideas.series import Bar, atr, ema, wilder
+from market_contracts.indicators import ema, wilder
+from orchestrator.ideas.series import Bar, atr
 
 UNAVAILABLE = "UNAVAILABLE"
 

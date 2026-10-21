@@ -1,0 +1,287 @@
+'use client';
+// T-394.3 global critical alerts (a safety feature). One hook per MIA tab:
+//   - reads the Orchestrator /monitor payload the desk already polls (every 15 s; through this origin's proxy). It does NOT
+//     read it while this tab shows the desk frame (the frame polls it and shows its own banner), and while the tab is hidden
+//     only the tab that owns sound keeps reading (review must-fix 3); every other hidden tab pauses;
+//   - applies the desk's own rules (alerts-fx.js classify / plan: CRITICAL, quiet window, flood mode, mute, the new-idea
+//     chime policy) to decide the banner and the sounds;
+//   - plays the siren / coins / chime ONLY when this tab owns sound and no desk frame plays for it (coordinator.js);
+//   - T-909: owns the ONE sound on / off button of the app (shown in the top bar through sound-toggle.js). Its click is the
+//     browser's audio gesture; on / off is saved (mia-fx-prefs) and told to the Desk frame; sounds play at full level.
+// Read-only GETs, plus one POST /alerts/ack when the user presses Acknowledge (= seen; never offered on a read-only session).
+import {useCallback, useEffect, useRef, useState} from 'react';
+import {publishAlertCount} from './alert-count';
+import {publishMonitor, setMonitorRequester} from './monitor-feed';
+import {orchestratorBaseUrl, orchestratorDashboardUrl} from '@/lib/backend-transport';
+import fx from './fx';
+import {createShellSound} from './coordinator';
+import {deskAudioRequest} from './desk-audio';
+import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, DAY_POLICY_PATH, FIRED_KEY, MONITOR_PATH, PREFS_KEY, ackBody, bannerItems,
+  bannerLine, criticalAlertKeys, evaluate, readDaySet, readPrefs, soundsToPlay, writeDaySet, writePrefs} from './model';
+import {isSoundToggleEvent, soundToggle} from './sound-toggle';
+
+const POLICY_MS = 300000;
+const storage = () => { try { return window.localStorage; } catch { return null; } };
+const today = () => fx.istDayOf(Date.now());
+const coalesceMs = () => (Number.isFinite(Number(fx.CONFIG.sound.coalesce_ms)) ? Number(fx.CONFIG.sound.coalesce_ms) : fx.COALESCE_MS);
+
+async function getJson(url, ms = 8000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    const r = await fetch(url, {cache: 'no-store', headers: {Accept: 'application/json'}, signal: controller.signal});
+    if (!r.ok) return null;
+    return await r.json().catch(() => null);
+  } catch { return null; } finally { clearTimeout(timer); }
+}
+
+function dashboardOrigin() {
+  try { return new URL(orchestratorDashboardUrl(window.location), window.location.href).origin; } catch { return null; }
+}
+
+export function useGlobalAlerts(pathname) {
+  const [items, setItems] = useState([]);
+  const [readOnly, setReadOnly] = useState(undefined);
+  const [soundBlocked, setSoundBlocked] = useState(false);
+  const [announce, setAnnounce] = useState('');
+  const r = useRef(null);
+  if (r.current === null) {
+    r.current = {coord: null, monitor: null, policy: null, policyAt: 0, audio: null, budget: {}, coal: {}, ideaState: {},
+      repeats: new Map(), pending: new Map(), serverAcked: new Set(), lastPoll: 0, polling: false, announced: new Set(),
+      savedTitle: null, items: []};
+  }
+  const s = r.current;
+  const soundReady = () => Boolean(s.audio && s.audio.state === 'running');
+
+  const show = useCallback((list) => {
+    s.items = list;
+    setItems(list);
+    publishAlertCount(list.length);   // T-1141: the top bar's Alerts button
+    const fresh = list.find((i) => !s.announced.has(i.id));
+    list.forEach((i) => s.announced.add(i.id));
+    if (fresh) setAnnounce(`Critical: ${bannerLine(fresh)}`);   // announced once per new alert, not on a route change
+  }, [s]);
+
+  // T-909: what the top-bar button shows (on / off, and whether the browser still blocks audio)
+  const publish = useCallback(() => soundToggle.set({muted: readPrefs(storage()).muted, ready: soundReady()}), [s]);
+  // T-803 / T-909: tell every Desk frame this shell's audio state and the on / off (it plays through this audio)
+  const tellFrames = useCallback(() => {
+    const msg = {mm: 'shell-audio', v: 1, running: soundReady(), muted: readPrefs(storage()).muted};
+    const origins = [window.location.origin, dashboardOrigin()].filter(Boolean);
+    for (let i = 0; i < window.frames.length; i++) {
+      for (const origin of origins) { try { window.frames[i].postMessage(msg, origin); } catch { /* other origin */ } }
+    }
+  }, [s]);
+
+  const playEffect = useCallback((e, repeat) => {
+    if (readPrefs(storage()).muted || !soundReady()) return false;
+    if (!fx.soundBudget(s.budget, Date.now(), e.severity, e.dedupe)) return false;
+    if (!repeat && !fx.coalesce(s.coal, Date.now(), e.sound, coalesceMs())) return false;
+    return fx.synth(s.audio, e.sound, 1, fx.soundTimes ? fx.soundTimes(e) : 1);   // full level; 9 Oct: CRITICAL siren twice
+  }, [s]);
+
+  // One payload: banner items for every tab; sounds (and the shared "already handled" ids) only in the tab that plays.
+  const ingest = useCallback((monitor) => {
+    if (!monitor) return;
+    const store = storage(), day = today(), now = Date.now();
+    const fired = readDaySet(store, FIRED_KEY, day), ackedLocal = readDaySet(store, ACKED_KEY, day);
+    const acked = (id) => ackedLocal.has(id) || s.serverAcked.has(id);
+    const prefs = readPrefs(store);
+    const {effects, ctx} = evaluate({monitor, now, fired, acked, prefs, soundReady: soundReady()});
+    const plays = Boolean(s.coord && s.coord.shellPlays());
+    const ideas = Array.isArray(monitor.queue?.items) ? monitor.queue.items : [];
+    // primes on the first payload; T-976: THIN watch-only cards (queue.watch_only) never chime
+    const freshIdeas = fx.newIdeaIds(ideas, s.ideaState, monitor.queue?.watch_only).filter((id) => !fired.has(`idea:${id}`));
+    if (plays) {
+      for (const e of soundsToPlay(effects)) {
+        if (!soundReady()) { s.pending.set(e.id, {eff: e, at: now}); continue; }
+        if (playEffect(e, false) && e.repeat) s.repeats.set(e.id, {eff: e, plays: 1, next: now + e.repeat.every_s * 1000});
+      }
+      if (freshIdeas.length) {
+        const byId = new Map(ideas.map((i) => [String(i && i.event_id), i]));
+        const loud = freshIdeas.filter((id) => fx.newIdeaSound(byId.get(id), s.policy, now).sound);
+        if (loud.length && fx.chimeAllowed(ctx) && soundReady() && !prefs.muted
+          && fx.soundBudget(s.budget, now, 'warn', null) && fx.coalesce(s.coal, now, 'chime', coalesceMs())) fx.synth(s.audio, 'chime', 1);
+      }
+      const handled = [...effects.filter((e) => e.isNew && e.visual !== 'none').map((e) => e.id), ...freshIdeas.map((id) => `idea:${id}`)];
+      if (handled.length) { handled.forEach((id) => fired.add(id)); writeDaySet(store, FIRED_KEY, day, fired); }
+    }
+    setSoundBlocked(plays && s.pending.size > 0 && !soundReady());
+    show(bannerItems(effects, monitor, now));
+  }, [s, playEffect, show]);
+
+  const poll = useCallback(async () => {
+    if (s.polling) return;
+    s.polling = true; s.lastPoll = Date.now();
+    try {
+      const base = orchestratorBaseUrl();
+      const monitor = await getJson(`${base}${MONITOR_PATH}`);
+      if (!monitor) { publishMonitor({error: 'unavailable'}); return; }   // keep the last payload: nothing is inferred
+      // Server acknowledgements of the alerts that would show or sound (the desk may have acknowledged them), plus the
+      // CRITICAL alert ids the Dashboard counts (T-1181: it reads this answer from the feed instead of its own poll).
+      const pre = evaluate({monitor, now: Date.now(), fired: new Set(readDaySet(storage(), FIRED_KEY, today())), acked: () => false});
+      const ids = [...new Set([...pre.effects.filter((e) => e.source === 'alert' && e.visual !== 'none').map((e) => e.id),
+        ...criticalAlertKeys(monitor)])].filter((id) => !s.serverAcked.has(id)).slice(0, 50);
+      let acksError = '';
+      if (ids.length) {
+        const body = await getJson(`${base}${ACKS_PATH}?keys=${encodeURIComponent(ids.join(','))}`);
+        if (!body) acksError = 'unavailable';
+        (body?.acks || []).forEach((a) => { if (a && a.acked) s.serverAcked.add(String(a.key)); });
+      }
+      publishMonitor({data: monitor, at: Date.now(), acks: {acks: [...s.serverAcked].map((key) => ({key, acked: true}))}, acksError});
+      if (s.coord?.shellPlays() && Date.now() - s.policyAt > POLICY_MS) {
+        s.policyAt = Date.now();
+        const p = await getJson(`${base}${DAY_POLICY_PATH}`);
+        if (p && typeof p === 'object') s.policy = p;
+      }
+      s.monitor = monitor;
+      if (s.coord?.deskConnected()) return;   // the desk frame took over while this was loading
+      ingest(monitor);
+    } finally { s.polling = false; }
+  }, [s, ingest]);
+
+  const enableSound = useCallback(async () => {
+    try {
+      if (!s.audio) { const Ctx = window.AudioContext || window.webkitAudioContext; if (Ctx) s.audio = new Ctx(); }
+      if (s.audio && s.audio.state !== 'running' && s.audio.resume) await s.audio.resume();
+    } catch { /* needs a user gesture; retried on the next one */ }
+    publish();
+    if (!soundReady()) return;
+    tellFrames();   // T-803 RECURRING: tell the Desk frame at once (it plays through this audio; it asked once at its load)
+    const now = Date.now(), store = storage();
+    const acked = readDaySet(store, ACKED_KEY, today());
+    for (const [id, p] of s.pending) {   // played once if still fresh and not acknowledged (alerts-fx waitAudio rule)
+      s.pending.delete(id);
+      if (s.coord?.shellPlays() && now - p.at <= fx.CONFIG.fresh_seconds * 1000 && !acked.has(id) && !s.serverAcked.has(id)
+        && playEffect(p.eff, false) && p.eff.repeat) s.repeats.set(id, {eff: p.eff, plays: 1, next: now + p.eff.repeat.every_s * 1000});
+    }
+    setSoundBlocked(false);
+  }, [s, playEffect, publish, tellFrames]);
+
+  // T-909: the top-bar button. Sound off -> on (this click is also the browser's audio gesture); on but the browser still
+  // blocks audio -> only unlock; on -> off. CRITICAL banners never depend on it (only audio is muted).
+  const toggleSound = useCallback(async () => {
+    const act = fx.soundAction({muted: readPrefs(storage()).muted, ready: soundReady()});
+    if (act === 'off') {
+      writePrefs(storage(), true);
+      publish(); tellFrames();
+      return;
+    }
+    if (act === 'on') writePrefs(storage(), false);
+    await enableSound();
+    publish(); tellFrames();
+    // T-1052 (owner 18 Oct: "Sound button does not work"): turning sound on gave no sound at all until the next alert, so it
+    // looked broken. One short chime confirms it (only when the browser allows audio and sound is on).
+    if (soundReady() && !readPrefs(storage()).muted) fx.synth(s.audio, 'chime', 1);
+  }, [s, enableSound, publish, tellFrames]);
+
+  const ack = useCallback((item) => {
+    const store = storage(), day = today();
+    const set = readDaySet(store, ACKED_KEY, day); set.add(item.id); writeDaySet(store, ACKED_KEY, day, set);
+    s.repeats.delete(item.id); s.pending.delete(item.id);
+    show(s.items.filter((i) => i.id !== item.id));
+    if (item.source === 'alert') {
+      fetch(`${orchestratorBaseUrl()}${ACK_PATH}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(ackBody(item))})
+        .then((res) => { if (res && res.ok) s.serverAcked.add(item.id); }).catch(() => {});
+    }
+  }, [s, show]);
+
+  // Mount: the coordinator, window listeners, the 1-second tick (heartbeat, polling schedule, repeats, title).
+  useEffect(() => {
+    const allowed = new Set([window.location.origin, dashboardOrigin()].filter(Boolean));
+    const coord = createShellSound({
+      isPhone: () => { try { return window.matchMedia('(pointer: coarse) and (max-width: 779px)').matches; } catch { return false; } },
+      storage: storage(),
+      id: `s-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`,
+      post: (target, msg, origin) => target.postMessage(msg, origin),
+      originAllowed: (o) => allowed.has(o),
+      onFired: (ids) => { const store = storage(), day = today(), set = readDaySet(store, FIRED_KEY, day); ids.forEach((id) => set.add(id)); writeDaySet(store, FIRED_KEY, day, set); },
+    });
+    s.coord = coord;
+    coord.start();
+    // T-1181: a subscriber's early read (the Dashboard opening with no answer from the last interval); never a second loop
+    setMonitorRequester(() => { if (coord.shouldPoll(document.hidden) && Date.now() - s.lastPoll >= ALERTS_POLL_MS) poll(); });
+    if (document.hasFocus && document.hasFocus()) coord.focus();
+    const onMessage = (ev) => {
+      // T-1052: a click inside the framed Desk unlocks this audio too (the browser counts the frame's gesture for the page)
+      if (ev && ev.data && ev.data.mm === 'desk-gesture' && ev.data.v === 1 && allowed.has(ev.origin)) { enableSound(); return; }
+      // T-803 RECURRING: the framed Desk plays through this AudioContext (it lives for the app session; the frame's
+      // own needs a new gesture on every visit). Only from a same-origin / desk-origin frame, only known tones.
+      const ask = deskAudioRequest(ev, window, allowed, fx.TONES);
+      if (ask) {
+        if (ask.kind === 'state') ev.source.postMessage({mm: 'shell-audio', v: 1, running: soundReady(), muted: readPrefs(storage()).muted}, ev.origin);
+        else if (soundReady() && !readPrefs(storage()).muted) fx.synth(s.audio, ask.name, 1, ask.times);   // T-909: the shell's button decides
+        return;
+      }
+      if (coord.handleMessage(ev) && coord.deskConnected() && s.items.length) show([]);
+    };
+    const onFocus = () => coord.focus();
+    const onVisible = () => {
+      if (document.hidden) return;
+      coord.focus();
+      if (coord.shouldPoll(false)) poll();
+      getJson('/api/shell/context').then((b) => setReadOnly(b ? b.readOnly === true : undefined));
+    };
+    const onStorage = (ev) => {
+      coord.onStorage(ev);
+      if (ev && ev.key === PREFS_KEY) { publish(); tellFrames(); }   // T-909: the button was pressed in another tab
+      if (ev && ev.key === ACKED_KEY && s.monitor && !coord.deskConnected()) ingest(s.monitor);   // acknowledged in another tab
+    };
+    // the first gesture anywhere unlocks audio; the sound button's own click is left to the button (it acts on what it showed)
+    const unlock = (ev) => { if (!isSoundToggleEvent(ev)) enableSound(); };
+    const detach = soundToggle.attach(toggleSound);
+    publish();
+    const onHide = () => coord.leave();
+    window.addEventListener('message', onMessage);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', onVisible);
+    document.addEventListener('pointerdown', unlock, true);
+    document.addEventListener('keydown', unlock, true);
+    // T-803 RECURRING: a gesture made before hydration reached no listener; the root layout's head script kept it.
+    if (window.__mmGesture) unlock(window.__mmGesture);
+    getJson('/api/shell/context').then((b) => setReadOnly(b ? b.readOnly === true : undefined));
+    // the desk frame says hello first; T-1181: skipped when a page's early request already read it
+    const first = setTimeout(() => { if (!s.lastPoll && coord.shouldPoll(document.hidden)) poll(); }, 1500);
+    const tick = setInterval(() => {
+      coord.tick();
+      publish();   // T-909: the button follows the browser suspending or resuming audio
+      const now = Date.now();
+      if (coord.deskConnected()) { if (s.items.length) show([]); }
+      else if (coord.shouldPoll(document.hidden) && now - s.lastPoll >= ALERTS_POLL_MS) poll();
+      for (const [id, rep] of s.repeats) {   // the bounded repeats of a CRITICAL event (alerts-fx repeat rule)
+        if (!coord.shellPlays() || readDaySet(storage(), ACKED_KEY, today()).has(id) || s.serverAcked.has(id)) { s.repeats.delete(id); continue; }
+        if (now >= rep.next && rep.plays < rep.eff.repeat.times) {
+          rep.plays += 1; rep.next = now + rep.eff.repeat.every_s * 1000;   // a muted repeat is still spent
+          playEffect(rep.eff, true);
+        } else if (rep.plays >= rep.eff.repeat.times) s.repeats.delete(id);
+      }
+      // Hidden-tab title for a CRITICAL alert, only in the tab that owns sound (alerts-fx does the same on the desk).
+      const crit = coord.shellPlays() && document.hidden ? s.items.filter((i) => i.severity === 'critical') : [];
+      if (crit.length) {
+        if (s.savedTitle === null) s.savedTitle = document.title;
+        document.title = `(!) ${crit[0].label} · ${crit[0].contract}`;
+      } else if (s.savedTitle !== null) { document.title = s.savedTitle; s.savedTitle = null; }
+    }, 1000);
+    return () => {
+      clearTimeout(first); clearInterval(tick);
+      window.removeEventListener('message', onMessage);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('pagehide', onHide);
+      document.removeEventListener('visibilitychange', onVisible);
+      document.removeEventListener('pointerdown', unlock, true);
+      document.removeEventListener('keydown', unlock, true);
+      detach();
+      coord.stop(); s.coord = null;
+      setMonitorRequester(null);
+      if (s.savedTitle !== null) { document.title = s.savedTitle; s.savedTitle = null; }
+    };
+  }, [s, poll, ingest, show, enableSound, playEffect, publish, tellFrames, toggleSound]);
+
+  useEffect(() => { s.coord?.setPath(pathname); }, [s, pathname]);
+
+  const deskHere = Boolean(s.coord?.deskConnected());
+  return {items: deskHere ? [] : items, readOnly, soundBlocked, announce, ack};
+}

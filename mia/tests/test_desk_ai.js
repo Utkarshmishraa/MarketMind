@@ -185,42 +185,40 @@ test('desk-ai.js is loaded by the page and served by the Orchestrator allowlist'
   assert.match(api, /desk_ai_router import build_router/);
 });
 
-// ── the default-v2 switch (index.html), run in a VM with a fake window, top-level and framed ──────────────────────────
-function runSwitch({search = '', framed = false, stored = null}) {
+// ── the one Desk layout (index.html), run in a VM with a fake window, top-level and framed ───────────────────────────
+// Owner 21 Oct cleanup: the ?desk=v1 layout and its switch are removed; nothing reads ?desk= or a remembered choice.
+function runBoot({search = '', framed = false, stored = null}) {
   const html = fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8');
   const code = html.split('<script>').map(s => s.split('</script>')[0]).find(s => s.includes('MIA_DESK_V2_ON'));
   const store = new Map(stored ? [['mia.desk', stored]] : []);
-  const removed = [];
+  const classes = [];
   const win = {};
   win.self = win; win.top = framed ? {} : win;
   Object.assign(win, {
     location: {search}, URLSearchParams,
     localStorage: {getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v)},
-    document: {body: {classList: {add() {}}}, head: {appendChild() {}}, createElement: () => ({}),
-      getElementById: id => ({remove: () => removed.push(id)})},
+    document: {body: {classList: {add: c => classes.push(c)}}, head: {appendChild() {}}, createElement: () => ({}),
+      getElementById: () => null},
     addEventListener() {},
   });
   win.window = win;
   vm.runInNewContext(code, win);
-  return {on: win.MIA_DESK_V2_ON, removed, store};
+  return {on: win.MIA_DESK_V2_ON, classes, store};
 }
 
-test('desk v2 is the default: standalone, framed, and even with an old remembered v1', () => {
-  assert.equal(runSwitch({}).on, true);
-  assert.equal(runSwitch({framed: true}).on, true, 'the Athena frame opens v2');
-  assert.equal(runSwitch({framed: true, stored: 'v1'}).on, true, 'a remembered v1 never forces the frame to v1');
-  assert.equal(runSwitch({stored: 'v1'}).on, true);
-  assert.ok(runSwitch({}).removed.includes('triggered-ideas'), 'old panel roots removed, no double polling');
+test('the Desk is the only layout: standalone, framed, ?desk=v1 and an old remembered v1 all open it', () => {
+  for (const args of [{}, {framed: true}, {search: '?desk=v1'}, {search: '?desk=v1', framed: true}, {stored: 'v1'}]) {
+    const r = runBoot(args);
+    assert.equal(r.on, true, JSON.stringify(args));
+    assert.ok(r.classes.includes('desk-v2-on'));
+    assert.equal(r.store.get('mia.desk') ?? null, args.stored ?? null, 'nothing is remembered');
+  }
 });
 
-test('?desk=v1 still opens the old layout (standalone and framed); ?desk=v2 opens v2', () => {
-  assert.equal(runSwitch({search: '?desk=v1'}).on, false);
-  assert.equal(runSwitch({search: '?desk=v1', framed: true}).on, false);
-  assert.equal(runSwitch({search: '?desk=v2', stored: 'v1'}).on, true);
-});
-
-test('desk-v2.js no longer sends the framed switch to a new tab and defaults to v2 without index.html', () => {
+test('no ?desk=v1 path is left in the page or the Desk script', () => {
+  const html = fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8');
   const src = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
-  assert.doesNotMatch(src, /window\.self !== window\.top && v === 'v2'/);
-  assert.match(src, /return true;   \/\/ 9 Oct 2026: desk v2 is the default/);
+  for (const text of [html, src]) {
+    assert.doesNotMatch(text, /'\?desk=v1'|searchParams\.set\('desk'|setSwitch|Old layout'/);
+  }
 });

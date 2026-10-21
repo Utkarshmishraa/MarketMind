@@ -3,8 +3,7 @@ lightweight-charts.js stays, served by the Orchestrator for the Desk chart."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-LAUNCHERS = ["mia/scripts/bootstrap-wsl.sh", "scripts/marketmind.sh", "scripts/coldstart_drill.sh",
-             "scripts/Update-MarketMind.ps1", "scripts/Start-MarketMind.ps1"]
+LAUNCHERS = ["mia/scripts/bootstrap-wsl.sh"]
 
 
 def test_no_launcher_installs_starts_or_probes_the_4173_copy():
@@ -13,7 +12,7 @@ def test_no_launcher_installs_starts_or_probes_the_4173_copy():
         assert "mia-insight.service.in" not in text, rel
         assert "http://127.0.0.1:4173/" not in text, rel
     boot = (ROOT / "mia/scripts/bootstrap-wsl.sh").read_text(encoding="utf-8")
-    assert "mia-insight-reference.service mia-insight.service" in boot   # retired on upgrade
+    assert "mia-insight" not in boot   # 21 Oct 2026: bootstrap installs no systemd units at all
 
 
 def test_the_friends_copies_are_deleted_and_the_chart_library_is_vendored():

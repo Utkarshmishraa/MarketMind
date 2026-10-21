@@ -16,5 +16,6 @@ def test_kite_backed_insight_counts_as_zerodha():
 
 
 def test_independent_feeds_keep_their_identity():
-    assert independence_key(snap("INSIGHT / FYERS_LIVE")) == Source.FYERS.value
+    # owner 20 Oct: the remote Fyers feed is retired; a Fyers label gets no key of its own any more
+    assert independence_key(snap("INSIGHT / FYERS_LIVE")) == Source.INSIGHT.value
     assert independence_key(snap("INSIGHT / NSE_LIVE")) == Source.INSIGHT.value

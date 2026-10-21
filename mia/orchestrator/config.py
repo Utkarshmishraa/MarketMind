@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def _kite_credentials(env_file: Path) -> tuple[str | None, str | None]:
-    # Athena atomically replaces this file on reconnect/disconnect. Read both
+    # The server atomically replaces this file on reconnect/disconnect. Read both
     # values from one snapshot; never mix it with stale worker environment data.
     if env_file.is_file():
         values = {}
@@ -31,8 +31,8 @@ def _kite_credentials(env_file: Path) -> tuple[str | None, str | None]:
 
 def current_kite_credentials(settings: Settings) -> tuple[str | None, str | None]:
     """Read the current session, retaining injected settings for env-only installs."""
-    pair = _kite_credentials(settings.athena_kite_env_file)
-    if settings.athena_kite_env_file.is_file() or any(pair):
+    pair = _kite_credentials(settings.server_kite_env_file)
+    if settings.server_kite_env_file.is_file() or any(pair):
         return pair
     return settings.zerodha_api_key, settings.zerodha_access_token
 
@@ -59,7 +59,7 @@ class Settings:
     freshness_seconds: float
     max_price_disagreement_pct: float
     insight_market_path: str
-    athena_kite_env_file: Path
+    server_kite_env_file: Path
     zerodha_api_base_url: str
     zerodha_api_key: str | None
     zerodha_access_token: str | None
@@ -71,7 +71,6 @@ class Settings:
     insight_data_url: str = "http://127.0.0.1:8004"
     config_dir: Path = Path("config")
     trade_tracker_url: str | None = None
-    notification_service_url: str | None = None
     trading_mode: str = "SHADOW"         # SHADOW | PAPER | ALERT
     candle_history_minutes: int = 200
     candle_refresh_interval_seconds: int = 60
@@ -94,10 +93,10 @@ def load_settings() -> Settings:
     ).expanduser()
 
     default_kite_env_file = (
-        Path(__file__).resolve().parent.parent / "athena" / "app" / "ai" / ".env.local"
+        Path(__file__).resolve().parent.parent / "server" / ".env.local"
     )
     kite_env_file = Path(
-        os.getenv("ATHENA_KITE_ENV_FILE", str(default_kite_env_file))
+        os.getenv("SERVER_KITE_ENV_FILE", str(default_kite_env_file))
     ).expanduser()
     from orchestrator.loopback_url import require_loopback
     insight_data_url = require_loopback(os.getenv("INSIGHT_DATA_BASE_URL", "").strip() or None, "http://127.0.0.1:8004",
@@ -132,7 +131,7 @@ def load_settings() -> Settings:
             "/api/market/option-chain/{symbol}",
         ).strip(),
         insight_data_url=insight_data_url,
-        athena_kite_env_file=kite_env_file,
+        server_kite_env_file=kite_env_file,
         zerodha_api_base_url=os.getenv(
             "ZERODHA_API_BASE_URL",
             "http://127.0.0.1:8004",
@@ -148,9 +147,6 @@ def load_settings() -> Settings:
         config_dir=config_dir,
         trade_tracker_url=(
             os.getenv("TRADE_TRACKER_URL", "http://127.0.0.1:8002").strip() or None
-        ),
-        notification_service_url=(
-            os.getenv("NOTIFICATION_SERVICE_URL", "http://127.0.0.1:8003").strip() or None
         ),
         trading_mode=_raw_mode,
         candle_history_minutes=int(os.getenv("CANDLE_HISTORY_MINUTES", "200")),

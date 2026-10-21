@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import re
 from datetime import date, datetime, time
 from pathlib import Path
 from types import SimpleNamespace
@@ -109,13 +108,6 @@ def test_the_backfill_has_its_own_nightly_budget_inside_its_job_timeout():
     fetch = {j.name: j for j in real_settings().jobs}["backtest_fetch"]
     minutes = float(fetch.args[fetch.args.index("--budget-minutes") + 1])
     assert minutes * 60 < fetch.timeout_seconds and fetch.max_retries == 0   # stops itself; never killed mid-write
-
-
-def test_the_unit_time_limit_covers_the_worst_chain_the_job_timeouts_allow():
-    unit = (MIA / "deploy" / "systemd" / "mia-batches.service.in").read_text(encoding="utf-8")
-    hours = float(re.search(r"^TimeoutStartSec=(\d+(?:\.\d+)?)h$", unit, re.M).group(1))
-    worst = Runner(real_settings()).worst_case_seconds()
-    assert hours * 3600 >= worst, (hours, worst / 3600)
 
 
 # ── backfill progress, fetch exit codes ──────────────────────────────────────────────────────────────────────

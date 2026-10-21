@@ -15,7 +15,7 @@ answer correctness and not trading accuracy.
 - **Arms:**
   - `bm25` — SQLite FTS5 ranked by `bm25()`, OR of meaningful query words.
   - `hashed_vector` — the store's 64-dimension hashed bag-of-words cosine (what `store.py` calls an embedding).
-  - `production_hybrid` — `store.search_knowledge` on a temporary store: what MIA/Athena get today.
+  - `production_hybrid` — `store.search_knowledge` on a temporary store: what MIA gets today.
   - `learned` — `nomic-embed-text:v1.5` (137M, F16, 0.32 GB VRAM) cosine; `learned_threshold` keeps only
     similarity ≥ 0.55 (fixed before the run, not tuned); `bm25_learned_rrf` = reciprocal-rank fusion (k=60).
 
@@ -51,7 +51,7 @@ nomic took 0.49 s warm (22.8 s on the first call, which included loading the mod
 
 - **Now (small, safe):** rank the FTS candidates by `bm25()` instead of `updated_at` and keep the hashed vector
   only as a tie-breaker (or drop it). Not measured as a change yet; plain BM25 on this set reached Recall@1 0.79
-  versus 0.50 today. Changing the ranking changes what MIA/Athena receive, so it should be its own ticket with
+  versus 0.50 today. Changing the ranking changes what MIA receives, so it should be its own ticket with
   this evaluation as the acceptance test.
 - **Next:** add an optional learned-embedding column (nomic-embed-text, local, 0.3 GB VRAM) and fuse with BM25 by
   RRF. It is cheap on the RTX 2060 but competes with the chat model for VRAM, so it should be computed at

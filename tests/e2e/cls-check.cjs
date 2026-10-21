@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const ROOT = path.resolve(__dirname, '../..');
-const CLIENT = path.join(ROOT, 'mia/athena/app/client');
+const CLIENT = path.join(ROOT, 'mia/web');
 const DESK = path.join(ROOT, 'mia/orchestrator/dashboard');
 const NOW = '2026-10-08T11:41:58+05:30';
 const VIEWPORTS = [{width: 1366, height: 768}, {width: 1673, height: 908}, {width: 390, height: 844}];
@@ -49,7 +49,7 @@ async function mock(page, base) {
     if (request.resourceType() === 'eventsource') return route.fulfill({contentType: 'text/event-stream', body: ': SIMULATED connected\n\n'});
     let body = {};
     if (pathname.endsWith('/zerodha/holdings/manual')) body = {rows: [], count: 0, source: 'manual-store', updatedAt: null, migratedAt: null, rupees: true};
-    if (pathname.endsWith('/settings-overview')) body = {settings: [{id: 'rules.trading_mode', value: 'SHADOW', display: 'SHADOW'}, {id: 'alerts.forwarding', value: 'false', display: 'false'}]};
+    if (pathname.endsWith('/settings-overview')) body = {settings: [{id: 'rules.trading_mode', value: 'SHADOW', display: 'SHADOW'}]};
     if (pathname.endsWith('/session/today')) body = {checks: [{name: 'Session recorder', status: 'PASS', detail: 'SIMULATED recorder current'}], open_positions: [], closed_positions: []};
     if (pathname.endsWith('/monitor')) body = {as_of: NOW, counts: {queue: 0, active: 0, waiting: 0}, queue: {items: []}, active: [], alerts: [], closed_today: {day: {trades: 0}, items: []}};
     if (pathname.endsWith('/batch-health')) {

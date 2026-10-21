@@ -116,7 +116,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         return {"status": "ok" if state == "VALID" else "degraded", "service": "insight-data", "provider": "KITE",
                 "kite_logged_in": state == "VALID", "kite_token_present": bool(api_key and token),
                 "kite_token_state": state, "kite_token_detail": detail, "last_error": data.kite.last_error,
-                "kite_login_timing": login_timing(session_saved_at()) if token else None}   # T-826
+                "kite_login_timing": login_timing(session_saved_at()) if token else None,   # T-826
+                "historical_cache": cache.stats() if (cache := getattr(data.kite, "candle_cache", None)) else None}   # T-1173
 
     @app.get("/api/market/session")
     async def session():
@@ -173,7 +174,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     async def market_historical(instrument_token: int, interval: str,
                                 from_: str = Query(alias="from", min_length=19, max_length=19),
                                 to: str = Query(min_length=19, max_length=19), oi: bool = False):
-        """Bounded historical candles through the shared, rate-limited Kite client (T-287)."""
+        """Bounded historical candles through the shared, rate-limited Kite client (T-287); completed windows are
+        served from the T-1173 candle cache, identical concurrent reads share one Kite call (counters on /health)."""
         from datetime import datetime
         if interval not in {"minute", "3minute", "5minute", "10minute", "15minute", "30minute", "60minute", "day"}:
             raise KiteError("Unsupported historical interval", "INVALID")
@@ -316,8 +318,8 @@ def login_timing(saved_at, now=None) -> dict:
 
 
 def session_saved_at():
-    """When the current Kite session was created: the ZERODHA_LOGIN_AT line Athena writes with it (T-839), or None.
-    16 Oct: the file's mtime moved on every Athena restart (10:09 for a 07:39 login), so it is not used. Only that one
+    """When the current Kite session was created: the ZERODHA_LOGIN_AT line the server writes with it (T-839), or None.
+    16 Oct: the file's mtime moved on every server restart (10:09 for a 07:39 login), so it is not used. Only that one
     line is parsed; nothing else of the file is returned."""
     from datetime import datetime
     from insight_data.kite import _kite_env_file

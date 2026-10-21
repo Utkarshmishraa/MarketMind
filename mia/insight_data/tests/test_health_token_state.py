@@ -83,7 +83,7 @@ def test_success_before_the_daily_reset_does_not_count():
 def test_kite_credentials_read_the_dedicated_session_file(tmp_path, monkeypatch):
     session = tmp_path / "session.env"
     session.write_text("ZERODHA_API_KEY=fake-key\nZERODHA_ACCESS_TOKEN=fake-token\n", encoding="utf-8")
-    monkeypatch.setenv("ATHENA_KITE_ENV_FILE", str(session))
+    monkeypatch.setenv("SERVER_KITE_ENV_FILE", str(session))
     monkeypatch.delenv("ZERODHA_API_KEY", raising=False)
     monkeypatch.delenv("ZERODHA_ACCESS_TOKEN", raising=False)
 

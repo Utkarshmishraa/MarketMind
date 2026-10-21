@@ -39,7 +39,7 @@
     ['Refresh button, refreshed-ago, countdown', 'desk', 'strip ↻ and its time'],
     ['Risk meter (loss / trades)', 'desk', 'strip: open risk at the stops (GET /risk-day); no P&L and no personal budget on the desk'],
     ['Provider badges Zerodha / Insight', 'desk', 'strip: Kite quote age · Insight status'],
-    ['SHADOW mode badge', 'desk', 'strip: SHADOW · forwarding · no orders'],
+    ['SHADOW mode badge', 'desk', 'strip: SHADOW · no orders'],
     ['Learn menu, Learn mode, tour, discipline sheet', 'desk', '? menu (Learn mode, Take the tour, glossary); discipline facts in steps 4 and 6'],
     ['Sound, density, Alerts/day cap', 'desk', '? menu (the same controls, moved)'],
     ['Demo / SIMULATED banner', 'desk', 'banner slot, hatched'],
@@ -435,7 +435,7 @@
       if (s2 === sig) return;
       sig = s2;
       if (!sm.available) { status.textContent = sm.text; body.replaceChildren(); return; }
-      status.textContent = `Today's summary · ${a.F.todayIst()} · from ${sm.from} IST · read-only, nothing is sent outside the app (Telegram stays OFF).`;
+      status.textContent = `Today's summary · ${a.F.todayIst()} · from ${sm.from} IST · read-only, nothing is sent outside the app.`;
       const kids = [el('h3', 'dv-rh3', 'Alerts today')];
       if (sm.alerts.unavailable) kids.push(el('p', 'dv-empty', sm.alerts.unavailable));
       else {
@@ -994,7 +994,7 @@
       const go = where === 'desk' ? title(where) : btn(title(where), 'dv-btn-small dv-link', () => open(where));
       return [old, go, how];
     })));
-    box.appendChild(el('p', 'dv-note', 'The old layout stays one click away in the ? menu ("Old layout") until desk v2 is accepted after live sessions (T-389.17).'));
+    box.appendChild(el('p', 'dv-note', 'The old layout is retired (21 Oct): this table only says where each old panel now lives.'));
     return null;
   };
 

@@ -306,6 +306,9 @@ def run(root: Path, certify_cells: bool = True, repeat: set | None = None) -> di
         store.initialize()
         latest = store.latest_run("COMPLETE")
         trades = read_trades(root / (bt.get("data") or {}).get("trades_file", "backtest/trades.jsonl"))
+        logging.getLogger("replay_lab.backtest").info("backtest_gate_certify_started", extra={   # T-1188: start + end
+            "log_event": "backtest_gate_certify_started",
+            "log_fields": {"config_version": version, "trades": len(trades), "certify": bool(certify_cells)}})
         report: dict[str, Any] = {"generated_at": datetime.now(timezone.utc).isoformat(), "config_version": version,
                                   "implementation_version": gate_store.implementation_version(),
                                   "cache_run": latest, "thresholds": "UNCALIBRATED", "mode": gate.get("mode")}
@@ -334,8 +337,8 @@ def run(root: Path, certify_cells: bool = True, repeat: set | None = None) -> di
         tmp.write_text(json.dumps(report, indent=1, sort_keys=True, default=str), encoding="utf-8", newline="\n")
         tmp.replace(out)
         logging.getLogger("replay_lab.backtest").info("backtest_gate_certify", extra={
-            "athena_event": "backtest_gate_certify",
-            "athena_fields": {"config_version": version, "recorded": (report.get("certification") or {}).get("recorded"),
+            "log_event": "backtest_gate_certify",
+            "log_fields": {"config_version": version, "recorded": (report.get("certification") or {}).get("recorded"),
                               "status": (report.get("certification") or {}).get("status", "DONE")}})
         report["report_file"] = str(out)
         return report

@@ -22,13 +22,11 @@ def ignored(path: str) -> bool:
                           capture_output=True).returncode == 0
 
 
-@pytest.mark.parametrize("path", ["deploy/.env", ".env", "mia/athena/app/ai/.env.local", "mia/deploy/env/kite.env",
-                                  "aiad/.env.production"])
+@pytest.mark.parametrize("path", ["deploy/.env", ".env", "mia/server/.env.local", "aiad/.env.production"])
 def test_secret_files_are_ignored(path):
     assert ignored(path), path
 
 
-@pytest.mark.parametrize("path", ["deploy/x.env.example", "mia/orchestrator/.env.example",
-                                  "mia/deploy/env/orchestrator.env.example"])
+@pytest.mark.parametrize("path", ["deploy/x.env.example", "mia/orchestrator/.env.example"])
 def test_templates_are_not_ignored(path):
     assert not ignored(path), path

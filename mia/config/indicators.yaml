@@ -93,29 +93,6 @@ indicators:
     bearish_interpretation: price near upper band with RSI overbought (context only; not a sell signal)
     neutral_interpretation: price in middle band
 
-# Correlated indicators — do NOT count these as independent votes
-# They react to the same underlying price movement
-correlation_groups:
-  - name: trend_momentum_correlation
-    members: [EMA_20, EMA_50, SUPERTREND]
-    note: >
-      All three react to the same price trend. A bullish EMA alignment
-      with bullish Supertrend counts as ONE trend confirmation, not three.
-
-  - name: momentum_correlation
-    members: [RSI, BOLLINGER_BANDS]
-    note: Both are momentum oscillators derived from price. Count as one momentum vote.
-
-# Evidence weighting — percentage contribution to directional score
-# Total must sum to 100
-evidence_weights:
-  VWAP: 20
-  EMA_ALIGNMENT: 20    # EMA20 vs EMA50 vs EMA200 together
-  SUPERTREND: 20
-  RSI: 10
-  BREADTH: 15          # market breadth from MarketBreadthEngine
-  OI: 15               # open interest / change-in-OI from derivatives engine
-
 # Minimum candles required before indicators are trusted
 minimum_candles:
   EMA_20: 40           # 2x period for stability

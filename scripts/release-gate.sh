@@ -87,7 +87,7 @@ TIMING=(
   mia/trade_tracker/tests/test_t261_health_ready.py
   mia/signal_engine/tests/test_scanner.py
   mia/insight_data/tests/test_option_quote.py
-  mia/athena/app/ai/tests/test_v14_session_today_cache.py
+  mia/server/tests/test_v14_session_today_cache.py
 )
 
 # ---------------------------------------------------------------- suite helpers (run inside a job's subshell)
@@ -243,7 +243,7 @@ pysuite() {   # id label dir target nprefix prefix... args...   (a pytest suite,
 }
 
 # --- web clients (T-209, T-618), in web/: vitest, both production builds, AIAD typecheck, client e2e + visual
-CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/athena/app/client/node_modules}"
+CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
 AIAD_WEB_NM="${AIAD_WEB_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
 link_modules() {   # per-entry links: tools write caches (node_modules/.vite) into the work copy, not the deploy
   # 9 Oct 2026: `ln -s` onto an existing directory link writes INSIDE the deploy's node_modules (it left
@@ -254,7 +254,7 @@ aiad_build_fail() { echo "[FAIL] aiad-web production build — no next at $AIAD_
 client_e2e() {   # the serial gate's client e2e block, verbatim except the paths
   if [ -f "$WEB/scripts/client-e2e.sh" ]; then
     local ce_out="$LOGS/client-e2e.out" ce_rc
-    CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$WEB/scripts/client-e2e.sh" "$WEB/mia/athena/app/client" >"$ce_out" 2>&1
+    CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$WEB/scripts/client-e2e.sh" "$WEB/mia/web" >"$ce_out" 2>&1
     ce_rc=$?
     cat "$ce_out"
     [ "$ce_rc" = 0 ] || fail "client-e2e-runner"
@@ -263,11 +263,11 @@ client_e2e() {   # the serial gate's client e2e block, verbatim except the paths
     if [ "$ce_rc" = 1 ] && ! grep -q '^\[FAIL\]' "$ce_out"; then echo "[FAIL] client e2e — runner exited 1 without a result"; fail "client-e2e"; fi
   else echo "[FAIL] client e2e — scripts/client-e2e.sh missing from this commit"; fail "client-e2e"; fi
 }
-WEB_C="$WEB/mia/athena/app/client"; WEB_A="$WEB/aiad/apps/web"
+WEB_C="$WEB/mia/web"; WEB_A="$WEB/aiad/apps/web"
 # T-659: a commit whose package-lock differs from the deployed one gets its own cached `npm ci` (scripts/nm-cache.sh).
 if [ -f "$WEB/scripts/nm-cache.sh" ]; then
   . "$WEB/scripts/nm-cache.sh"
-  CLIENT_NM="$(nm_for "$WEB_C" "$CLIENT_NM")"; CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/athena/app/client/node_modules}"
+  CLIENT_NM="$(nm_for "$WEB_C" "$CLIENT_NM")"; CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
   AIAD_WEB_NM="$(nm_for "$WEB_A" "$AIAD_WEB_NM")"; AIAD_WEB_NM="${AIAD_WEB_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
 fi
 web_deps=""
@@ -291,7 +291,7 @@ pysuite orch "orchestrator+replay" "$WORK/mia" orchestrator/tests 1 "$MIA_PY" -q
 # outside market hours it runs 6 Playwright workers on 3 slots (every spec is mocked with a fixed clock).
 if [ "$GATE_MARKET_HOURS" = 1 ]; then E2E_W=2; export PW_WORKERS=4; else E2E_W=3; export PW_WORKERS=6; fi
 [ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e + visual regression" client_e2e
-pysuite athena "athena" "$WORK/mia/athena/app/ai" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
+pysuite server "server" "$WORK/mia/server" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
 i=0
 # mia/tests contains JavaScript; its node/browser jobs below own that coverage.
 # Registering it with pytest produced exit 5 (no tests), never Python coverage.
@@ -310,7 +310,7 @@ mutation_floor() { echo "[INFO] $(cd "$WORK" && timeout 900 "$MIA_PY" scripts/mu
 # UI_TIMEOUT_S (420 s) timeout and ONE automatic retry per script, aggregated into the serial gate's single line.
 # 16 Oct: desk-v2-ui runs ~300 s alone, so the old 300 s cap could kill a passing run under the gate's load, and the
 # retry overwrote the first attempt's log; the first attempt's log and exit code (124 = timeout) are now kept and named.
-PW_MOD="${PLAYWRIGHT_MODULE:-/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test}"
+PW_MOD="${PLAYWRIGHT_MODULE:-/opt/marketmind/mia/web/node_modules/@playwright/test}"
 UI_TIMEOUT_S="${UI_TIMEOUT_S:-420}"
 ui_one() {   # script name, path
   local n="$1" f="$2" ulog="$LOGS/e2e-$1.log" ok=0 retried=0 attempt rc first_rc=""
@@ -345,7 +345,7 @@ else UI_ON=0; fi
 
 # --- T-979 docker images: begin
 # Every image in deploy/docker/compose.yaml is built from the commit's own Docker build context, the one a deploy
-# builds from (17 Oct: gate 23ec67ad passed, then the client image failed to build: desk-format.js was not COPYed; the
+# builds from (17 Oct: gate 23ec67ad passed, then the web (client) image failed to build: desk-format.js was not COPYed; the
 # gate's next builds ran on the full tree). The context comes from the commit's deploy/docker/run-docker.sh `context`
 # (one source of truth with the deploy), the images get a throwaway tag gate-<sha> under the compose project
 # marketmind-gate and are untagged afterwards: no container is created, started or stopped, the deploy tags (dev,
@@ -417,7 +417,7 @@ docker_images() {
 job dockerimg 2 "" "docker images (compose build from the deploy context)" docker_images
 # --- T-979 docker images: end
 
-# --- T-255: dashboard JS syntax, dashboard behaviour (node --test), ops policy + go/no-go, watchdog helpers
+# --- T-255: dashboard JS syntax, dashboard behaviour (node --test), ops policy + go/no-go
 dashboard_js() {
   local js_bad=0 f
   for f in "$WORK"/mia/orchestrator/dashboard/*.js; do node --check "$f" >/dev/null 2>&1 || { echo "[FAIL] node --check $(basename "$f")"; js_bad=1; }; done
@@ -430,7 +430,6 @@ if [ -f "$WORK/mia/tests/test_orchestrator_chart_ui.js" ]; then
 fi
 if [ -d "$WORK/tests/ops" ]; then
   pysuite ops "ops policy + go/no-go" "$WORK" tests/ops 1 "$MIA_PY" -q -p no:cacheprovider
-  job watchdog 1 "" "watchdog helpers" run "watchdog helpers" "$WORK" bash tests/ops/test_watchdog_lib.sh
 fi
 # T-255: browser smoke: Orchestrator + Tracker on spare ports, temp databases, SIMULATED fixtures (no Kite).
 smoke_missing() { echo "[FAIL] browser smoke — tests/e2e/run-smoke.sh missing from this commit"; fail "browser-smoke"; }
@@ -440,7 +439,7 @@ else job smoke 0 "" "browser smoke" smoke_missing; fi
 if [ "$UI_ON" = 1 ]; then job uiagg 0 "$ui_deps" "browser panels (e2e)" ui_aggregate "$ui_n"
 else job uiagg 0 "" "browser panels (e2e)" echo "[SKIP] browser panels (e2e) — Playwright/Chromium not found ($PW_MOD)"; fi
 # O-07: shell tests on temp trees (no root, no network, no machine changes).
-for t in test-session-export test-session-report test-runtime-perms test-signal-engine-installer; do
+for t in test-session-export test-session-report test-signal-engine-installer; do
   [ -f "$WORK/scripts/$t.sh" ] && job "$t" 1 "" "$t" run "$t" "$WORK" bash "scripts/$t.sh"
 done
 # vitest and the AIAD typecheck are shorter than the builds: they fill the slots after the long suites.
@@ -453,15 +452,15 @@ if [ -x "$AIAD_WEB_NM/.bin/tsc" ]; then
 else job aiadtsc 0 "" "aiad-web typecheck" echo "[SKIP] aiad-web typecheck — no node_modules at $AIAD_WEB_NM"; fi
 
 # The serial gate's order of the failed-suite list (the final line names failures in this order).
-FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 athena aiad vitest aiadbuild clientbuild cliente2e aiadtsc djs nodetest ops
-            watchdog smoke uiagg test-session-export test-session-report test-runtime-perms test-signal-engine-installer)
+FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 server aiad vitest aiadbuild clientbuild cliente2e aiadtsc djs nodetest ops
+            smoke uiagg test-session-export test-session-report test-signal-engine-installer)
 
 # T-929: longest chains first (measured 17 Oct under gate load: orchestrator ~460 s of tests in 4 shards, desk-v2-ui ~210 s
 # (T-883: now three parts of ~75-110 s),
-# both next builds then the client e2e ~200 s, mutation floor ~95 s x 2 slots, aiad ~90 s, desk-reramp / alerts-fx ~45-70 s);
+# both next builds then the client e2e ~200 s, mutation floor ~95 s x 2 slots, aiad ~90 s, desk-reramp ~45-70 s);
 # everything else keeps its table order behind them. Same jobs, only the start order changes.
 FIRST=(orch-plan ui-desk-v2-a-ui ui-desk-v2-b-ui ui-desk-v2-c-ui dockerimg clientbuild aiadbuild cliente2e
-       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops orch mutation aiad ui-desk-reramp-ui ui-alerts-fx-ui)
+       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops orch mutation aiad ui-desk-reramp-ui)
 # T-1132 (owner 20 Oct: faster gate): 'ops' (~50 s) was last in the queue and waited ~205 s for a slot, so it sat on the
 # critical path in front of the serial timing-sensitive phase (gate f4404c3e: 5m41s). It now starts right behind the
 # orchestrator shards.

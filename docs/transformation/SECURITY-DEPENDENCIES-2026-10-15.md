@@ -23,7 +23,7 @@ jusText, lxml, lxml_html_clean, RapidFuzz, regex, SQLAlchemy, sqlmodel, structlo
 Verified by importing every non-test module (385) inside the rebuilt python-api and signal-engine images: 0 failures;
 all eight containers healthy after the deploy (15 Oct ~22:50 IST).
 
-## Client (mia/athena/app/client package-lock: 11 advisories)
+## Client (mia/web package-lock: 11 advisories)
 
 | Package | Severity | Ships to production? | Action |
 |---|---|---|---|

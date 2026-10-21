@@ -34,7 +34,7 @@ WARNING_EVENTS = {"market_events_source_unavailable", "market_events_ban_push_fa
 
 def _event(name: str, **fields) -> None:
     level = logging.WARNING if name in WARNING_EVENTS else logging.INFO
-    log.log(level, name, extra={"athena_event": name, "athena_fields": fields})
+    log.log(level, name, extra={"log_event": name, "log_fields": fields})
 
 
 def _manual_ban_action(cfg: dict) -> str:

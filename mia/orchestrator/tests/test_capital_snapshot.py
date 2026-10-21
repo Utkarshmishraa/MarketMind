@@ -69,7 +69,7 @@ def test_t882_old_manual_rupees_key_is_ignored_too():
     assert cap["base"] == 300000.0 and cap["cap_rupees"] is None and cap["source"] == cs.SOURCE
 
 
-def test_athena_unavailable_gives_no_base_and_no_typed_number():
+def test_server_unavailable_gives_no_base_and_no_typed_number():
     cap = cs.capital(CFG, None, "Kite margins unavailable: Kite session not valid on this machine today",
                      datetime(2026, 10, 8, 9, 30, tzinfo=IST))
     b = rb.build_budget(CFG, cap)
@@ -106,8 +106,8 @@ def test_m8_no_collateral_is_plain_kite_margins():
 def test_the_day_row_survives_a_restart(store):
     cs.capital(CFG, margins(), None, datetime(2026, 10, 8, 9, 5, tzinfo=IST), persist=True)
     cs.bind(Repository(store.database_path))          # a new process binding the same database
-    cap = cs.capital(CFG, None, "Athena down", datetime(2026, 10, 8, 12, 0, tzinfo=IST))
-    assert cap["base"] == 300000.0 and cap["live_cash"] is None and cap["unavailable"]["live_cash"] == "Athena down"
+    cap = cs.capital(CFG, None, "the server down", datetime(2026, 10, 8, 12, 0, tzinfo=IST))
+    assert cap["base"] == 300000.0 and cap["live_cash"] is None and cap["unavailable"]["live_cash"] == "the server down"
 
 
 def test_t793_later_reads_of_a_stored_day_take_no_write_lock(monkeypatch):

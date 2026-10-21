@@ -1307,10 +1307,6 @@ class IdeaStore:
                                                               "at": e["at"], "price": e["price"]})
         return found
 
-    def save_equity_handoff(self, idea_id: str, payload: dict) -> None:
-        with self.connect() as conn:
-            conn.execute("INSERT OR IGNORE INTO equity_handoffs(idea_id, payload_json) VALUES (?,?)",
-                         (idea_id, _json(payload)))
 
     def pending_equity_handoffs(self) -> list[dict]:
         with self.connect() as conn:
