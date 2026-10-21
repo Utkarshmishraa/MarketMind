@@ -5,7 +5,8 @@ export const PAGE_NAMES = Object.freeze({
   '/personal-trades': 'Trades',
   '/market-insight': 'Insight',
   '/chart': 'Charts',
-  '/news': 'News',
+  '/ai': 'AI',
+  '/ai/news': 'News',   // T-1223: News moved under AI (/news redirects here)
   '/backtesting': 'Backtest',
   '/system': 'System',
   '/development': 'Development board',

@@ -84,7 +84,7 @@ options:                      # D-001: carry is allowed; cards show overnight/we
   min_days_to_expiry: 7       # CONVENTION (T-878): house margin, no primary source and not calibrated; change only through a recorded replay study
   min_risk_pct: 17.5          # premium stop is at least this far below entry (noise floor)
   targets_r: [1.0, 1.5, 2.33]
-  risk_free_rate: 0.052       # = config/market_rates.yaml (RBI 91-day T-bill cut-off 5.2089 %, 9 Sep 2026)
+  risk_free_rate: 0.0552      # = config/market_rates.yaml (RBI 91-day T-bill cut-off 5.5199 %, 30 Sep 2026)
   exit_days_before_expiry: 7   # calendar-day safety cutoff; exits conservatively before the E-4 session window
 
 ranking:

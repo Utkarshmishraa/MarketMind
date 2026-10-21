@@ -1,0 +1,36 @@
+import { serverBackend } from '@/lib/server-backends.js';
+import { SERVICE_TOKEN_HEADER, serviceTokenHeaders } from '@/lib/server/service-token.server.js';
+
+// T-1190: the browser's writes to decisions, trades and server, forwarded by the Next.js server with the service
+// token attached server-side. middleware.js routes every proxied write here; reads keep the plain next.config.js
+// rewrites. Nothing here decides anything: method, path, query, body and the reply pass through unchanged.
+export const WRITE_BACKENDS = Object.freeze({ server: 'server', orchestrator: 'orchestrator', tracker: 'tracker' });
+const DROP_REQUEST = new Set(['host', 'connection', 'content-length', 'transfer-encoding', 'keep-alive', 'upgrade',
+  'expect', SERVICE_TOKEN_HEADER.toLowerCase()]);
+const DROP_RESPONSE = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive']);
+
+export function createWriteProxyService({
+  backendUrl = (name) => serverBackend(name),
+  request = (...args) => fetch(...args),
+  tokenHeaders = () => serviceTokenHeaders(),
+  timeoutMs = () => Number(process.env.MIA_PROXY_TIMEOUT_MS || 120000),
+} = {}) {
+  return {
+    async forward(backend, path, search, method, incomingHeaders, body) {
+      const name = WRITE_BACKENDS[backend];
+      if (!name) return new Response(JSON.stringify({ detail: 'Not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+      const headers = new Headers();
+      incomingHeaders.forEach((value, key) => { if (!DROP_REQUEST.has(key.toLowerCase())) headers.set(key, value); });
+      for (const [key, value] of Object.entries(tokenHeaders())) headers.set(key, value);
+      const upstream = await request(`${backendUrl(name)}/${path}${search || ''}`, {
+        method, headers, body: body && body.byteLength ? body : undefined,
+        cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(timeoutMs()),
+      });
+      const replyHeaders = new Headers();
+      upstream.headers.forEach((value, key) => { if (!DROP_RESPONSE.has(key.toLowerCase())) replyHeaders.append(key, value); });
+      return new Response(upstream.body, { status: upstream.status, headers: replyHeaders });
+    },
+  };
+}
+
+export const writeProxyService = createWriteProxyService();

@@ -1,7 +1,7 @@
 # Mission: UI/UX audit, root-cause fixes and regression safety for MarketMind (T-616)
 
 Tailored from the user's generic brief (9 Oct 2026). Owners: Claude (lead, integration, heavy work) and Codex (small, well-specified
-tickets via `docs/CODEX-QUEUE.md`). Board: `docs/BOARD.md` (our "Jira"). Rules in `CLAUDE.md` always win over this file.
+tickets in the task database). Board: `docs/BOARD.md` (our "Jira"). Rules in `CLAUDE.md` always win over this file.
 
 ## 1. What we are fixing
 Repeated UI defects on the live laptop, fixes that came back, inconsistent pages, not enough regression coverage. Success = defects

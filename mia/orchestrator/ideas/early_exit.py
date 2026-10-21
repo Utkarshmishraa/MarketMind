@@ -654,4 +654,7 @@ async def worker(store, tracker_url: str | None, interval_seconds: float | None 
                 await run_once(store, tracker_url)
         except Exception as exc:   # noqa: BLE001 - one failed pass never stops the loop
             _log.warning("early_exit_pass_failed error=%s", type(exc).__name__)
+            from orchestrator.ideas import monitor   # T-1187: a failed pass is a monitoring failure (in-app alert)
+            await asyncio.to_thread(monitor.report_monitoring, store, None, None, datetime.now(timezone.utc),
+                                    causes=["PASS_FAILED"])
         await sleep(wait)

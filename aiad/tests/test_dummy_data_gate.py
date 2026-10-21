@@ -18,7 +18,6 @@ LIVE = {"enabled": True, "active": False, "available": False, "market_live": Tru
         "disabled_reason": "TEST data is off while the market session is live.", "label": "TEST / HISTORICAL REPLAY"}
 CLOSED = {"enabled": True, "active": True, "available": True, "market_live": False, "reason": "ENABLED",
           "disabled_reason": None, "label": "TEST / HISTORICAL REPLAY"}
-WEB = Path(__file__).resolve().parents[1] / "apps" / "web"
 
 
 def make_client(tmp_path, test_mode, seen):
@@ -66,11 +65,3 @@ def test_replay_allowed_outside_market_hours(tmp_path):
     assert c.get("/v1/market/test-mode", headers=H).json()["available"] is True
     r = c.get("/v1/market/desk?mode=replay&session=2026-10-07", headers=H)
     assert r.status_code == 200 and r.json()["mode"] == "replay"
-
-
-def test_web_trade_desk_removed_and_test_mode_route_kept():
-    # T-614 (user, 9 Oct 2026): the web Trade desk (the only UI with a replay switch) was removed; the API route and the
-    # server-side market-hours refusal (tested above) stay for the MIA desk's AI assistant.
-    assert not (WEB / "components" / "TradeDesk.tsx").exists()
-    route = (WEB / "app" / "api" / "aiad" / "[...path]" / "route.ts").read_text(encoding="utf-8")
-    assert '"market/test-mode"' in route

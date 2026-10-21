@@ -13,7 +13,6 @@ BASE="${2:-}"
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
 CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
-AIAD_WEB_NM="${AIAD_WEB_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
 G=(git -c safe.directory='*' -C "$REPO")
 
 sha="$("${G[@]}" rev-parse "$COMMIT")" || { echo "Unknown commit $COMMIT"; exit 2; }
@@ -68,6 +67,20 @@ ps_parse() {   # T-1136 (20 Oct: a broken scripts/mm.ps1 was committed): a .ps1 
   local w; w="$(cygpath -w "$1" 2>/dev/null || wslpath -w "$1" 2>/dev/null || echo "$1")"
   powershell.exe -NoProfile -NonInteractive -Command "\$e = \$null; [void][System.Management.Automation.Language.Parser]::ParseFile('$w', [ref]\$null, [ref]\$e); exit [int](\$e.Count -gt 0)" >/dev/null 2>&1
 }
+# Always-run architecture lane (T-1241, owner 22 Oct 2026: "how we can enforce the rules going forward so no future
+# changes can revert it"): the ownership / import / UI-maths / citation guards and the settings-registry tests run on
+# EVERY develop push, whatever changed and whatever DEV_GATE_TESTS says. Budget ARCH_LANE_BUDGET_S (<= 20 s): over it
+# the lane fails, so it can never quietly grow into a slow gate that people skip.
+ARCH_LANE_BUDGET_S="${ARCH_LANE_BUDGET_S:-20}"
+arch_started="$(date +%s)"
+run "architecture lane" "$WORK/mia" "$MIA_PY" -m pytest ../tests/ops/architecture orchestrator/tests/test_settings_registry.py \
+  orchestrator/tests/test_settings_enforcement.py -q -p no:cacheprovider
+arch_seconds=$(( $(date +%s) - arch_started ))
+if [ "$arch_seconds" -gt "$ARCH_LANE_BUDGET_S" ]; then
+  echo "[FAIL] architecture lane took ${arch_seconds} s (budget ${ARCH_LANE_BUDGET_S} s)"; failed+=("architecture lane budget")
+else echo "[PASS] architecture lane budget — ${arch_seconds} s of ${ARCH_LANE_BUDGET_S} s"; fi
+if [ ${#failed[@]} -gt 0 ]; then echo "DEV GATE FAILED for ${sha:0:7}: ${failed[*]} — do not push."; exit 1; fi
+
 if [ "${DEV_GATE_TESTS:-0}" != 1 ]; then
   bad=0
   while IFS= read -r f; do
@@ -108,9 +121,6 @@ if has '^mia/(orchestrator/dashboard/|tests/)'; then
   run "dashboard node tests" "$WORK/mia" node --test tests/; ran=1; fi
 if has '^aiad/'; then
   PYTHONPATH="$WORK/aiad/src" run "aiad" "$WORK/aiad" "$AIAD_PY" -m pytest tests -q -p no:cacheprovider; ran=1
-  if has '^aiad/apps/web/' && [ -x "$AIAD_WEB_NM/.bin/tsc" ]; then
-    link_modules "$AIAD_WEB_NM" "$WORK/aiad/apps/web/node_modules"
-    run "aiad-web typecheck" "$WORK/aiad/apps/web" timeout 600 ./node_modules/.bin/tsc --noEmit; fi
 fi
 if has '^(scripts/|tests/ops/|deploy/|\.githooks/|mia/deploy/|mia/scripts/)'; then
   run "ops" "$WORK" "$MIA_PY" -m pytest tests/ops -q -p no:cacheprovider; ran=1; fi

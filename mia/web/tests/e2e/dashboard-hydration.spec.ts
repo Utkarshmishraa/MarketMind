@@ -85,13 +85,6 @@ for (const route of ROUTES) {
   test(`${route} hydrates without a server/browser mismatch (server zone and clock differ from the browser)`, async ({page}) => {
     await page.setViewportSize({width: 1366, height: 768});
     await mockDashboard(page);
-    const head = await page.request.get(route, {maxRedirects: 0});
-    const location = head.headers()['location'];
-    if (head.status() >= 300 && head.status() < 400 && location && new URL(location, head.url()).origin !== new URL(head.url()).origin) {
-      // /chat sends the visitor to the AIAD app (another origin): this app renders no page there to hydrate.
-      expect(location).toBeTruthy();
-      return;
-    }
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message.slice(0, 300)));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text().slice(0, 300)); });

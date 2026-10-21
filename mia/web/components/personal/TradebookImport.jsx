@@ -1,11 +1,12 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
-import { DASH, fmtInt, importTradebook } from '@/lib/personal-trades';
+import { DASH, fmtInt } from '@/lib/personal-trades';
 import styles from './TradeParts.module.css';
 
 // Uploads the Zerodha Console tradebook CSV to the server, which parses it server-side. The file is not kept in the browser.
-export default function TradebookImport({ fetcher, onImported }) {
+// T-1227: the upload is the page hook's action (usePersonalActions.importTradebook, passed in as onImport).
+export default function TradebookImport({ onImport, onImported }) {
   const id = useId();
   const input = useRef(null);
   const [busy, setBusy] = useState(false);
@@ -17,7 +18,8 @@ export default function TradebookImport({ fetcher, onImported }) {
     const file = input.current?.files?.[0];
     setBusy(true); setError(''); setResult(null);
     try {
-      const data = await importTradebook(file, fetcher);
+      if (!onImport) throw new Error('Import failed');
+      const data = await onImport(file);
       setResult(data);
       if (input.current) input.current.value = '';
       onImported?.();

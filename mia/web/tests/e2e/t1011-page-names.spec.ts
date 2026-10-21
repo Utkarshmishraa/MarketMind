@@ -4,7 +4,7 @@ import {BASE_URL} from './support/env';
 // Independent expected names: do not import the production map into the regression.
 const PAGES = [
   ['/dashboard', 'Dashboard'], ['/orchestrator', 'Desk'], ['/personal-trades', 'Trades'],
-  ['/market-insight', 'Insight'], ['/chart', 'Charts'], ['/news', 'News'],
+  ['/market-insight', 'Insight'], ['/chart', 'Charts'], ['/ai', 'AI'],
   ['/backtesting', 'Backtest'], ['/system', 'System'], ['/development', 'Development board'],
 ] as const;
 

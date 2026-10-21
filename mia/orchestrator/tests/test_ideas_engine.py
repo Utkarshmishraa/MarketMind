@@ -116,7 +116,7 @@ def test_option_ladder_trails_stop_and_messages_carry_identity():
     events = step_option(idea, bar(21, 60, 66, 59, 65, 1), 5, PARAMS)
     assert [e.type for e in events] == ["TARGET_2_HIT"] and idea.stop == 60.0
     text = render(idea, events[0], test=True)
-    assert text.startswith(TEST_LABEL) and "move the stop to ₹60 (Target 1); with one lot, exit or hold" in text and "partial lot" not in text and "X 27 OCT 2140 PE" in text
+    assert text.startswith(TEST_LABEL) and "Stop moved by the engine to ₹60 (Target 1)" in text and "book" not in text.lower() and "X 27 OCT 2140 PE" in text
     assert step_option(idea, bar(22, 64, 64, 59, 60, 1), 5, PARAMS)[0].type == "TRAILING_STOP_HIT"
 
 

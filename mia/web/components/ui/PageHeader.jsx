@@ -1,19 +1,8 @@
 import styles from './ui.module.css';
 import Icon from './Icon';
 
-const EMPTY_ICON = {closed: 'clock', disconnected: 'plug', nodata: 'inbox', portfolio: 'bars'};
-
-// One empty/closed state for every page: icon + what is missing + why, so a blank panel never has to be guessed at.
-// kind: 'closed' (market closed), 'disconnected' (Kite/source not connected), 'nodata' (nothing yet), 'portfolio'.
-/** @param {{kind?: 'closed'|'disconnected'|'nodata'|'portfolio', title: import('react').ReactNode, children?: import('react').ReactNode}} props */
-export function EmptyState({kind = 'nodata', title, children}) {
-  return (
-    <div className="empty-state" data-kind={kind} role="status">
-      <Icon name={EMPTY_ICON[kind] || 'inbox'} size={20} />
-      <div><strong>{title}</strong>{children}</div>
-    </div>
-  );
-}
+// T-1212: the one empty state lives in EmptyState.tsx; re-exported so existing imports keep working.
+export {EmptyState} from './EmptyState';
 
 // Collapsed secondary detail: key numbers stay above, the rest opens on demand.
 export function Details({summary = 'Details', children, open}) {

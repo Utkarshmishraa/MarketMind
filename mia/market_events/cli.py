@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from typing import Callable
 
 import httpx
+from market_observability.service_token import service_headers   # T-1190
 
 import index_constituents
 from market_events import sources as src
@@ -46,7 +47,8 @@ def _manual_ban_action(cfg: dict) -> str:
 def push_ban_list(url: str, trade_date, symbols: list[str], transport: httpx.BaseTransport | None = None) -> None:
     """Reuse the Orchestrator ban-list store (orchestrator/ban_list.py) through its API; no second store."""
     with httpx.Client(timeout=10, transport=transport) as client:
-        response = client.post(url, json={"symbols": symbols, "as_of": trade_date.isoformat(), "source": "NSE"})
+        response = client.post(url, json={"symbols": symbols, "as_of": trade_date.isoformat(), "source": "NSE"},
+                               headers=service_headers())   # T-1190
         response.raise_for_status()
 
 
@@ -60,7 +62,7 @@ def report_ban_attempt(push_url: str, body: dict, transport: httpx.BaseTransport
     Best effort: an Orchestrator that is down is already an incident of its own; the events store keeps the last try."""
     try:
         with httpx.Client(timeout=10, transport=transport) as client:
-            client.post(attempts_url(push_url), json=body).raise_for_status()
+            client.post(attempts_url(push_url), json=body, headers=service_headers()).raise_for_status()   # T-1190
         return True
     except httpx.HTTPError as exc:
         _event("market_events_ban_attempt_not_recorded", source="nse_fo_ban", error=type(exc).__name__)

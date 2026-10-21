@@ -34,6 +34,7 @@ def test_sort_key_newest_first_undated_last():
 
 def test_refresh_cycle_orders_by_published_at(monkeypatch, tmp_path):
     _fresh_db(monkeypatch, tmp_path)
+    monkeypatch.setenv("MARKETMIND_NEWS_WRITER", "server")  # T-1159: the old collector runs only as the rollback writer
     monkeypatch.setattr(market_feed, "_select_active_sources",
                         lambda: [{"id": "s1", "name": "S1", "region": "GLOBAL", "url": "http://x"}])
     monkeypatch.setattr(market_feed, "_fetch_source",

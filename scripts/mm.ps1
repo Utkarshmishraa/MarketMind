@@ -15,11 +15,15 @@
     deploy <sha> [service]    Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA
     smoke [sha]               read-only Playwright smoke of the live stack (T-1133)
     cleanup [-DryRun]         daily cleanup (T-1135); skips market hours
-    hotfix <service> <sha>    market-hours lane (T-1131): targeted checks, that one service only, smoke, auto rollback
+    hotfix <sha> <service>    market-hours lane (T-1131, T-1253): changed-area checks at low priority, refusal rules,
+                              that one service only, its pages' smoke, auto rollback; evidence in
+                              local-data\deploy-smoke\hotfix. Any time; the full gate still runs after 15:45.
     dev up|down [-Mirror]     the agents' dev stack (T-1137) on http://localhost:3400: own containers/data/images, Kite
                               login refused; replay data, or -Mirror = production's live market data read-only. Any time.
-    ai on|off|status          the on-demand AI services (T-1172): start/stop only ai + ai-web, from the images the last
-                              full deploy built (Run-Docker -Action ai-on|ai-off); off is a normal state. Any time.
+    ai on|off|status          the AI service (T-1172, T-1258). ai-mode on-demand: start/stop only the ai container
+                              (its screens are the web app's AI tab, T-1225), from the image the last full deploy built.
+                              ai-mode always (this PC): the container stays up (it writes the news); on/off only load or
+                              unload the model in Ollama; status shows the container and whether a model is loaded (Run-Docker -Action ai-on|ai-off); off is a normal state. Any time.
 #>
 param([Parameter(Position = 0)][string]$Command = 'help', [Parameter(Position = 1, ValueFromRemainingArguments = $true)][string[]]$Rest)
 $ErrorActionPreference = 'Continue'
@@ -42,9 +46,11 @@ function MarketHours {
     return (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held
 }
 $lastGood = Join-Path $repo 'local-data\deploy-smoke\last-good.txt'
-function Smoke([string]$sha, [string]$stamp = '') {
+function Smoke([string]$sha, [string]$stamp = '', [string]$pages = '') {
     if (-not $stamp) { $stamp = $sha }   # 'none': the web app was not part of this deploy, its stamp is not checked
-    $code = InWsl 'scripts/post-deploy-smoke.sh' @($sha, 'http://127.0.0.1:3300', $stamp)
+    $smokeArgs = @($sha, 'http://127.0.0.1:3300', $stamp)
+    if ($pages) { $smokeArgs += $pages }   # T-1253: a hotfix smokes its service's pages
+    $code = InWsl 'scripts/post-deploy-smoke.sh' $smokeArgs
     if ($code -eq 0 -and $sha) { New-Item -ItemType Directory -Force -Path (Split-Path $lastGood) | Out-Null; Set-Content -LiteralPath $lastGood -Value $sha -Encoding ascii }
     return $code
 }
@@ -58,24 +64,46 @@ function Deploy([string]$sha, [string]$service) {
     $bad = @(& docker ps --format '{{.Names}} {{.Status}}' | Where-Object { $_ -notmatch '\(healthy\)' -and $_ -notmatch 'health: starting' })
     if ($bad) { Say "unhealthy after deploy: $($bad -join '; ')" }
 }
+function AiHostMode {
+    # T-1258: this host's ai-mode / news-writer (deploy/docker/AiMode.ps1; the same files Run-Docker.ps1 reads)
+    . (Join-Path $repo 'deploy\docker\AiMode.ps1')
+    $root = if ($env:MM_AI_DATA_ROOT) { $env:MM_AI_DATA_ROOT } else { Join-Path $repo 'local-data\docker' }   # tests point it elsewhere
+    try { return Resolve-AiHostMode -DataRoot $root } catch { Say "$_"; return $null }
+}
+function ModelStatus {
+    # T-1258: is a model loaded in Ollama on this PC (read-only GET /api/ps)? Unloaded is normal outside AI use (T-1169).
+    try {
+        $ps = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/ps' -TimeoutSec 5
+        $names = @($ps.models | ForEach-Object { $_.name })
+        if ($names) { Say "  model loaded: $($names -join ', ')" } else { Say '  model unloaded (normal outside AI use; mm ai on loads it)' }
+    } catch { Say '  model: Ollama not answering on 127.0.0.1:11434' }
+}
 function AiStatus {
     # T-1172: AI off is a normal state (exit 0); AI present but neither healthy nor starting is exit 1
+    # T-1258: on an ai-mode always host the container is required (it writes the news): missing or unhealthy = exit 1
+    $aiHost = AiHostMode
+    if (-not $aiHost) { return 1 }
+    Say "ai-mode $($aiHost.Mode), news writer $($aiHost.NewsWriter)"
     $rows = @()
-    foreach ($svc in 'ai', 'ai-web') {
+    foreach ($svc in @('ai')) {
         $rows += @(& docker ps -a --filter 'label=com.docker.compose.project=marketmind-prod' --filter "label=com.docker.compose.service=$svc" --format '{{.Names}} {{.Status}}')
     }
     $rows = @($rows | Where-Object { $_ })
-    if (-not $rows) { Say 'AI is off (on demand; trading never waits on it). Start it with: mm ai on'; return 0 }
+    if (-not $rows) {
+        if ($aiHost.Mode -eq 'always') { Say 'the ai container is MISSING but required here (it writes the news): run a deploy'; return 1 }
+        Say 'AI is off (on demand; trading never waits on it). Start it with: mm ai on'; return 0
+    }
     $rows | ForEach-Object { Say "  $_" }
+    if ($aiHost.Mode -eq 'always') { ModelStatus }
     if (@($rows | Where-Object { $_ -notmatch '\(healthy\)' -and $_ -notmatch 'health: starting' }).Count) { Say 'AI is NOT healthy (see above)'; return 1 }
     Say 'AI is on'; return 0
 }
-function DeployWithSmoke([string]$sha, [string]$service) {
+function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '') {
     $prev = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
     Deploy $sha $service
     for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' marketmind-prod-web 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }   # T-972 name
     $stamp = if (-not $service -or $service -eq 'web') { $sha } else { 'none' }
-    if ((Smoke $sha $stamp) -eq 0) { Say "DEPLOYED $sha and smoke PASSED"; return 0 }
+    if ((Smoke $sha $stamp $pages) -eq 0) { Say "DEPLOYED $sha and smoke PASSED"; return 0 }
     if ($prev -and $prev -ne $sha) { Say "smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service; [void](Smoke $prev); return 1 }
     Say "smoke FAILED on $sha and no earlier good SHA is recorded: check local-data\deploy-smoke\$sha"; return 1
 }
@@ -92,13 +120,25 @@ switch ($Command) {
         exit (DeployWithSmoke $Rest[0] ($Rest | Select-Object -Skip 1 -First 1))
     }
     'hotfix' {
-        if ($Rest.Count -lt 2) { Say 'usage: hotfix <service> <sha>   (web, server, decisions, trades, market-data)'; exit 2 }
-        $service, $sha = $Rest[0], $Rest[1]
-        # T-1131: the market-data services are never rebuilt by a hotfix: they keep capturing through it
-        if ($service -in @('live-signals', 'jobs')) { Say "refused: $service captures market data; it is not hotfixed in market hours (T-1130)"; exit 2 }
+        # T-1253: `hotfix <sha> <service>` (the old order <service> <sha> still works). The rules (one service, no compose,
+        # migrations, dependency locks or shared config, every changed file reached by a test) live in scripts/hotfix_plan.py.
+        $services = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals', 'jobs', 'ai')
+        if ($Rest.Count -lt 2) { Say 'usage: hotfix <sha> <service>   (web, server, decisions, trades, market-data)'; exit 2 }
+        if ($Rest[0] -in $services) { $service, $sha = $Rest[0], $Rest[1] } else { $sha, $service = $Rest[0], $Rest[1] }
         $code = InWsl 'scripts/hotfix-check.sh' @($sha, $service)
+        $evidenceFile = Join-Path $repo 'local-data\deploy-smoke\hotfix\latest.txt'
+        $evidence = if (Test-Path -LiteralPath $evidenceFile) { (Get-Content -LiteralPath $evidenceFile -TotalCount 1).Trim() -replace '^/mnt/([a-z])/', '$1:/' } else { '' }
+        if ($code -eq 3) { Say "hotfix REFUSED for $sha ($service): it waits for 15:45 IST and the full gate (mm gate, then mm deploy)"; exit 3 }
         if ($code -ne 0) { Say "hotfix checks FAILED for $sha ($service): nothing deployed"; exit 1 }
-        exit (DeployWithSmoke $sha $service)
+        $pages = ''
+        if ($evidence -and (Test-Path -LiteralPath (Join-Path $evidence 'plan.txt'))) {
+            $line = Get-Content -LiteralPath (Join-Path $evidence 'plan.txt') | Where-Object { $_ -like "PAGES`t*" } | Select-Object -First 1
+            if ($line) { $pages = (($line -split "`t", 2)[1].Trim() -split ' ' | Where-Object { $_ }) -join ',' }
+        }
+        $rc = DeployWithSmoke $sha $service $pages
+        if ($evidence) { Set-Content -LiteralPath (Join-Path $evidence 'deploy.txt') -Value "deploy+smoke exit $rc at $(Get-Date -Format o) pages=$(if ($pages) { $pages } else { 'all' })" -Encoding ascii }
+        Say "REMINDER: reduced gate only. After 15:45 IST run the FULL gate on $sha (mm gate) before it reaches main."
+        exit $rc
     }
     'dev' {
         $act = if ($Rest -and $Rest[0] -in @('up', 'down')) { $Rest[0] } else { 'up' }
@@ -109,7 +149,7 @@ switch ($Command) {
         exit 0
     }
     'ai' {
-        # T-1172 (owner 21 Oct, tier 3 on demand): only ai + ai-web, through Run-Docker (same lock, same gated images)
+        # T-1172 (owner 21 Oct, tier 3 on demand): only ai, through Run-Docker (same lock, same gated images)
         $act = if ($Rest) { $Rest[0] } else { 'status' }
         if ($act -eq 'status') { exit (AiStatus) }
         if ($act -notin @('on', 'off')) { Say 'usage: ai on|off|status'; exit 2 }

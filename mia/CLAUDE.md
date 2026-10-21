@@ -5,7 +5,7 @@
 
 Read and follow `AGENTS.md` and `SKILL.md` before any repository work. Use this checkout and the current `enable-notification` branch. Do not create worktrees or alternate checkouts unless the human user explicitly requests one.
 
-Read `docs/PROJECT_TRACKER.md` and `docs/COLLABORATION.md` before each batch. Record requirements, claim files, preserve other agents' changes and cross-review using the shared task IDs. Supporting ledgers do not override the canonical tracker.
+Read the repository-root `CLAUDE.md`, `docs/COLLABORATION.md` and the task database (`python scripts/tasks.py`) before each batch; `mia/docs/PROJECT_TRACKER.md` is history only. Record requirements, claim files, preserve other agents' changes and cross-review using the shared task IDs. Supporting ledgers do not override the canonical tracker.
 
 ## Core safety rules — NEVER violate these
 

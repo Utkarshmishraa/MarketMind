@@ -44,7 +44,7 @@ test('two tabs + the desk frame: one STOP_HIT sounds exactly once', async ({ con
 
   const news = await context.newPage();
   await news.clock.setFixedTime(new Date(NOW));
-  await news.goto('/news');
+  await news.goto('/ai/news');
   const alertText = news.locator('[data-global-alert] [data-testid="global-alert-visible-text"]');
   await expect(alertText).toBeVisible();
   await expect(alertText).toHaveAttribute('aria-hidden', 'true');

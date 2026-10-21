@@ -1,6 +1,6 @@
-> **Start here (9 Oct 2026):** read `docs/CODEX-QUEUE.md` first: it lists what to pick up next, what is held, and whether a release is in flight.
+> **Start here:** read `docs/CURRENT_STATE.md` §1 and your tickets in the task database (`python scripts/tasks.py list`, the Development page). The old `docs/CODEX-QUEUE.md` is retired (22 Oct 2026).
 
-> **User decision 9 Oct 2026 (standing): Claude and Codex both have authority to push to `main`. Claude is away until 15 Oct. Codex owns the Codex tickets on docs/BOARD.md, may commit and push them to `develop` (syntax gate), and release to `main` only through a develop -> main pull request the owner merges (full release gate; deploy with `scripts/mm.ps1 deploy <sha>` only outside 08:15-15:45 IST on trading days; never `--no-verify`). `scripts/promote-main.sh` is retired (T-1204). Run the affected test suites before every commit. Hotfixes in market hours: `docs/DEMO-DAY-RUNBOOK.md` + the hotfix lane in docs/PROCESS.md 5a. Claude reviews everything on 15 Oct.**
+> **User decision 9 Oct 2026 (standing): Claude and Codex both have authority to push to `main`. Claude is away until 15 Oct. Codex owns the Codex tickets on docs/BOARD.md, may commit and push them to `develop` (syntax gate), and release to `main` only through a develop -> main pull request the owner merges (full release gate; deploy with `scripts/mm.ps1 deploy <sha>` only outside 08:15-15:45 IST on trading days; never `--no-verify`). `scripts/promote-main.sh` is retired (T-1204). Run the affected test suites before every commit. Hotfixes in market hours: the hotfix lane in docs/PROCESS.md 5a (commands in docs/COMMANDS.md). Claude reviews everything on 15 Oct.**
 
 > **Ticket first (user, 9 Oct 2026, mandatory):** never work directly on a chat request. Every request becomes a row in `docs/BOARD.md` first (what, files, acceptance, test, owner); work the board by priority; update your row at every step (IN PROGRESS when started, IN REVIEW + commit SHA when built). Anything else you notice becomes a new TODO row, not extra code.
 
@@ -50,7 +50,7 @@ rule/threshold edits (`risk.yaml`, `ideas.yaml`, `costs.yaml`, …): those need 
 | mia-insight-data (chain, OI, instruments, snapshots) | 8004 | `mia/insight_data` |
 | mia-collector (signal engine, observe-only) | 8005 | `mia/signal_engine` |
 | mia-client (Next.js app) | 3000 | `mia/web` (`components/*-v2/`, `tests/`); private remote access via Windows Tailscale Serve |
-| aiad-api / aiad-web / Ollama | 8766 / 3100 / 11434 | `aiad/` |
+| aiad-api (backend only; screens are MIA `/ai`) / Ollama | 8766 / 11434 | `aiad/` |
 - Configs: `mia/config/*.yaml` (instruments, ideas, risk, alerts, session_schedule, settings_registry), `deploy/ops.conf`, `mia/config/market_calendar.json`. Units: `mia/deploy/systemd/`, `deploy/systemd/`.
 - Board `docs/BOARD.md` (read your row only). Designs `docs/designs/` (`T-393-design-system.md`, `ux-register.json`). Reviews `docs/reviews/2026-10/`. Decisions `docs/audit/2026-10/DECISION-LEDGER.md`. Rules matrix `docs/audit/2026-10/RULES-VERIFICATION.md`.
 

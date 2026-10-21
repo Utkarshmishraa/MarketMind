@@ -28,7 +28,7 @@ from orchestrator.ideas.evidence import compute_outcome, entry_event
 from orchestrator.ideas.index_targets import index_targets
 from orchestrator.ideas.lifecycle import Idea, IdeaEvent
 from orchestrator.ideas.options import Contract, option_bias
-from orchestrator.ideas.messages import render_index_levels
+from orchestrator.ideas.messages import LATE_DETAIL_KEY, render_index_levels
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.policy import (STAGED_FAMILIES, apply_notification_budget, apply_staged_budget,
                                        silence_duplicate_options)
@@ -38,6 +38,7 @@ from orchestrator.ideas.staged import (choose_staged_contract, find_breakout_at,
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.simulate import session_close_at, simulate_equity, simulate_options
 from orchestrator.ideas.equity import set_instrument_ticks
+from orchestrator.watch_market import OPTION_EXCHANGES
 from orchestrator.ideas.rvol import profile_for
 from orchestrator.ideas.store import ABSENT_REASON, WITHDRAWN, IdeaStore, rekey_idea, successor_id
 
@@ -54,6 +55,9 @@ ARMED_STATUSES = {"APPROACHING", "WATCH", "PENDING", "ACTIVE"}   # an idea that 
 # sorted by distance then name, so a budget-bound pass reached the P..S tail of watched contracts a minute or more late)
 ENTRY_PENDING_STATUSES = {"APPROACHING", "WATCH", "WATCH_ONLY", "PENDING"}
 IDEA_ENTRY_EVENTS = {"IDEA", "ACTIVATED", "NEW_IDEA"}
+# T-1249: an entry stamped more than PassTuning.latency_target_s after its bar CLOSED (the T-267 timeliness target,
+# the same reading _note_latency reports as within_target_pct) carries this detail key: shown and labelled LATE,
+# never suppressed and never re-timed. (``late`` alone is taken: the T-514 square-off flag on TIME_EXIT.)
 EQUITY_COMMIT_CHUNK = 16   # T-568: equity symbols per save in the slow pass (~8 s of history requests at 2/s)
 
 
@@ -138,6 +142,10 @@ class PassTuning:
     concurrency: int = 4              # overlapping history requests (the limiter still spaces every one of them)
     fast_budget_s: float = 75.0       # a fast pass stops starting new symbols after this long
     slow_budget_s: float = 150.0
+    option_budget_share: float = 0.4  # T-1249: the last share of slow_budget_s reserved for the option lane. The urgent
+                                      # equity sweep stops starting requests at (1 - share) of the budget, so option
+                                      # underlyings always get at least share x budget of the same bounded pass (live
+                                      # 21 Oct: the equity sweep used the whole 150 s and option ideas came hours late)
     cycle_sleep_s: float = 15.0       # pause after a FAILED fast pass (at least 30 s); T-267: a normal pass now waits
                                       # for the next 1-minute bar close + bar_settle_s instead of a fixed pause
     slow_interval_s: float = 300.0    # slow loop cadence, rounded to whole minutes: it starts bar_settle_s after each
@@ -165,6 +173,7 @@ class PassTuning:
         return cls(concurrency=int(number("IDEAS_FETCH_CONCURRENCY", cls.concurrency, 1)),
                    fast_budget_s=number("IDEAS_FAST_BUDGET_SECONDS", cls.fast_budget_s, 5),
                    slow_budget_s=number("IDEAS_SLOW_BUDGET_SECONDS", cls.slow_budget_s, 10),
+                   option_budget_share=min(0.9, number("IDEAS_OPTION_BUDGET_SHARE", cls.option_budget_share, 0.0)),
                    cycle_sleep_s=number("IDEAS_CYCLE_SLEEP_SECONDS", cls.cycle_sleep_s, 1),
                    slow_interval_s=number("IDEAS_SLOW_INTERVAL_SECONDS", cls.slow_interval_s, 30),
                    bar_settle_s=number("IDEAS_BAR_SETTLE_SECONDS", cls.bar_settle_s, 0),
@@ -275,6 +284,32 @@ def expired_staged_ideas(store: IdeaStore, now: datetime) -> list[Idea]:
     return expired
 
 
+def label_late_entries(ideas: list[Idea], known: set[str], detected: datetime, target_s: float) -> list[dict]:
+    """T-1249: mark each NEW entry event (not in ``known``) of today whose bar closed more than ``target_s`` before
+    ``detected`` with ``detail[LATE_DETAIL_KEY]``. The event is still saved and routed exactly as before (no gate, level
+    or rule changes); the label only says it is not fresh. Returns one row per labelled event. An event of an earlier
+    IST day is left alone: a live pass stores it as REPLAYED_INTO_LIVE and never routes it (T-365)."""
+    out = []
+    day = detected.astimezone(IST).date()
+    for idea in ideas:
+        for event in idea.events:
+            if event.type not in IDEA_ENTRY_EVENTS or event.event_id in known:
+                continue
+            if event.at.astimezone(IST).date() != day:
+                continue
+            seconds = round((detected - event.at).total_seconds(), 1)
+            if seconds <= target_s:
+                continue
+            row = {"seconds": seconds, "target_seconds": target_s, "bar_time": event.at.isoformat(),
+                   "detected_at": detected.isoformat(),
+                   "reason": f"seen {f'{seconds:.0f} s' if seconds < 120 else f'{seconds / 60:.0f} min'} after its bar "
+                             f"closed (target {target_s:.0f} s)"}
+            event.detail[LATE_DETAIL_KEY] = row
+            out.append({"idea_id": idea.idea_id, "symbol": idea.symbol, "kind": idea.kind, "type": event.type,
+                        **row})
+    return out
+
+
 def percentile(values: list[float], fraction: float) -> float | None:
     if not values:
         return None
@@ -326,6 +361,7 @@ class IdeasService:
         self.clock = lambda: datetime.now(timezone.utc)   # injectable for tests
         self._latencies: list[dict] = []         # entry-event latencies of the current session
         self._latency_day: date | None = None
+        self.last_late: list[dict] = []          # T-1249: entries the last save labelled LATE
         self.state = {"state": "IDLE", "phase": None, "done": 0, "total": 0, "error": None,
                       "started_at": None, "finished_at": None, "last_intraday_pass": None,
                       "timeliness": {"target_seconds": self.tuning.latency_target_s, "events": 0}}
@@ -372,10 +408,11 @@ class IdeasService:
                               if r["exchange"] == "NSE" and r["segment"] == "NSE" and r.get("tick_size")})
         contracts: dict[str, list[Contract]] = defaultdict(list)
         for r in rows:
-            if r["exchange"] == "NFO":
+            if r["exchange"] in OPTION_EXCHANGES:   # T-1256: the contract keeps its master exchange (NFO / BFO)
                 contracts[r["underlying"]].append(Contract(r["symbol"], r["instrument_token"], r["underlying"],
                                                            date.fromisoformat(r["expiry"]), r["strike"],
-                                                           r["option_type"], r["lot_size"], r.get("tick_size")))
+                                                           r["option_type"], r["lot_size"], r.get("tick_size"),
+                                                           r["exchange"]))
         return tokens, contracts
 
     def _volume_profile(self, token: int, today: date, params: dict):
@@ -675,6 +712,9 @@ class IdeasService:
                 screen = screen.merge(staged_screen)
                 silence_duplicate_options(universe_slow + universe_staged, set(screen.held_ideas) | held_ideas)
             detected = self.clock()
+            # T-1249: a new entry seen after the timeliness target is labelled LATE (shown, never suppressed)
+            known = {e.get("event_id") for item in stored for e in (item.get("events") or [])}
+            self.last_late = label_late_entries(fresh, known, detected, self.tuning.latency_target_s)
             # T-225: saving also reads the backtest gate cache (file + SQLite I/O); keep it off the event loop.
             # T-365 (K-003): a live pass observes today only; past-session ideas it re-simulates are context, never
             # new live records (they belong to the replay store) and past-dated events are never routed as alerts.
@@ -779,6 +819,8 @@ class IdeasService:
             return 0
         began = time.monotonic()
         deadline = began + self.tuning.slow_budget_s
+        # T-1249: the urgent equity sweep may not start requests in the option lane's reserved slice of the budget
+        equity_deadline = began + self.tuning.slow_budget_s * (1.0 - self.tuning.option_budget_share)
         params = self.params()
         tokens, contracts = await self.catalogue()
         today = now.astimezone(IST).date()
@@ -809,7 +851,8 @@ class IdeasService:
         sectors = {s: m.get("industry", s) for s, m in (scan.get("members") or {}).items()}
         # T-267 / T-568: equity entries are saved (and stamped) chunk by chunk as their bars arrive, not after the
         # whole equity sweep (live 9 Oct: every entry stamped ~150 s after the pass started, at its budget end)
-        created = await self._equity_sweep(watch, tokens, start, now, deadline, params, sectors)
+        created = await self._equity_sweep(watch, tokens, start, now, equity_deadline, params, sectors)
+        option_began = time.monotonic()
         collected: list[Idea] = []
         ban = await asyncio.to_thread(self._ban_today, today)   # T-564: ban_list reads off the loop
         indices = ban_gate.index_underlyings()
@@ -851,15 +894,38 @@ class IdeasService:
                 if not any(self.cache.bars(token, "5m", five_start) for token in missing):
                     break   # nothing came back (failed or deadline): do not loop on the same gap
             collected += ideas
-        created += await self._commit(collected, [], now, params, sectors, None)
+        option_created = await self._commit(collected, [], now, params, sectors, None)
+        created += option_created
+        lane = self._option_lane_summary(candidates, done, collected, time.monotonic() - option_began)
         # T-568: the quiet equity symbols last, within the same budget (still visited; they cannot enter now)
         created += await self._equity_sweep(background, tokens, start, now, deadline, params, sectors)
         self.state["last_intraday_pass"] = now.isoformat()
         self.state.setdefault("timeliness", {}).update(
             last_slow_pass_seconds=round(time.monotonic() - began, 1),
             slow_symbols=len(watch) + len(background) + len(candidates),
-            slow_equity_urgent=len(watch), slow_equity_quiet=len(background), slow_equity_triggered=len(triggered))
+            slow_equity_urgent=len(watch), slow_equity_quiet=len(background), slow_equity_triggered=len(triggered),
+            slow_option_lane=lane)
+        _log.info("idea_slow_pass seconds=%.1f equity_urgent=%d equity_quiet=%d option_candidates=%d option_reached=%d"
+                  " option_skipped=%d option_entries=%d option_late=%d option_max_entry_delay_s=%s",
+                  time.monotonic() - began, len(watch), len(background), lane["candidates"], lane["reached"],
+                  lane["skipped"], lane["entries"], lane["late"], lane["max_entry_delay_s"])
         return created
+
+    def _option_lane_summary(self, candidates: list, done: list[bool], collected: list[Idea], seconds: float) -> dict:
+        """T-1249: what the option lane of one slow pass reached, and how old its new entries were when saved (bar
+        CLOSE -> detected_at, the T-267 reading). ``skipped`` underlyings were not fetched within the budget and go
+        first next pass (least recently seen); ``late`` entries were saved labelled LATE."""
+        reached = sum(1 for ok in done if ok)
+        delays, saved = [], bool(collected)   # an empty commit saves nothing (last_save is another save's)
+        if saved:
+            ids = {i.idea_id for i in collected}
+            delays = [x["seconds"] for x in self.store.last_save.get("latencies", [])
+                      if x.get("idea_id") in ids and x.get("type") in IDEA_ENTRY_EVENTS]
+        late = [x for x in (self.last_late if saved else []) if x.get("kind") == "OPTION"]
+        return {"candidates": len(candidates), "reached": reached, "skipped": len(candidates) - reached,
+                "seconds": round(seconds, 1), "entries": len(delays), "late": len(late),
+                "p50_entry_delay_s": percentile(delays, 0.5), "max_entry_delay_s": max(delays) if delays else None,
+                "late_entries": [{k: x[k] for k in ("symbol", "type", "bar_time", "seconds")} for x in late]}
 
     async def _equity_sweep(self, symbols: list[str], tokens: dict[str, int], start: datetime, now: datetime,
                             deadline: float, params: dict, sectors: dict[str, str]) -> int:

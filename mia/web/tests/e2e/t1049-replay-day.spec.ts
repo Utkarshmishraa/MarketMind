@@ -60,7 +60,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(card).toContainText('No day replayed yet');
     await expect(card.getByLabel('Recorded day')).toHaveValue('2026-10-16');
     await card.getByRole('button', {name: 'Replay this day'}).click();
-    expect(posts).toEqual(['2026-10-16']);
+    await expect.poll(() => posts, {message: 'the replay POST reaches the mocked route'}).toEqual(['2026-10-16']);   // the request is async; gate 141de9ea read it too early
     await expect(card.getByTestId('replay-running')).toContainText('42 s of about 3 min 31 s');
     await expect(card.getByRole('button', {name: 'Replaying…'})).toBeDisabled();
     const result = card.getByTestId('replay-result');

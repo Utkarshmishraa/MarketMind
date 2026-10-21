@@ -32,7 +32,7 @@ test('T-1115 a STOP_HIT after a trail names the trailing stop and shows its hist
   await page.route('**/api/shell/context**', route => route.fulfill(json({lan: false, readOnly: false})));
   await page.route('**/api/news**', route => route.fulfill(json({items: [], total: 0, page: {nextOffset: 0, hasMore: false}})));
 
-  await page.goto('/news');
+  await page.goto('/ai/news');
   const visible = page.locator('[data-global-alert] [data-testid="global-alert-visible-text"]');
   await expect(visible).toBeVisible();
   await expect(visible).toContainText('Trailing stop reached: your plan says exit');

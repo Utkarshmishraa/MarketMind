@@ -126,9 +126,8 @@ def test_images_build_from_the_deploy_context_under_a_throwaway_tag_and_touch_no
     assert (ctx / ".source-sha").read_text() == sha
     assert (ctx / "mia" / "needed.js").is_file() and (ctx / "mia" / "docs" / "designs" / "ux-register.json").is_file()
     assert (ctx / "aiad" / "pyproject.toml").is_file()
-    # T-1015: the AI app's web page builds from aiad/apps/web; no other AIAD app enters the context
-    assert (ctx / "aiad" / "apps" / "web" / "package.json").is_file()
-    assert not (ctx / "aiad" / "apps" / "other").exists() and not (ctx / "docs" / "notes.md").exists()
+    # T-1225: the AI app's web page (aiad/apps/web) is retired; no AIAD app enters the context
+    assert not (ctx / "aiad" / "apps").exists() and not (ctx / "docs" / "notes.md").exists()
     # afterwards only this run's throwaway tags are removed; never a deploy tag, a container, a volume or the cache
     removed = sorted(ln.split()[-1] for ln in calls.splitlines() if ln.startswith("ARGV image rm"))
     assert removed == sorted(f"marketmind/{i}:gate-{sha[:12]}" for i in ("server", "web", "live-signals", "ai"))
@@ -188,17 +187,12 @@ def test_an_unreachable_credential_helper_builds_with_a_gate_config_and_never_re
     assert (home / ".docker" / "config.json").read_text() == '{"credsStore": "marketmind-test-absent"}'   # untouched
 
 
-def test_the_ai_web_page_is_a_loopback_only_client_of_the_aiad_service():
-    # T-1015 (18 Oct): http://127.0.0.1:3100 refused after the move to Docker; the stack had no AI web service
+def test_the_retired_ai_web_page_is_gone_from_the_stack_and_the_ai_session_routes_stay_loopback():
+    # T-1225 (owner 22 Oct): the AI screens are MIA pages under /ai; the ai-web container (:3100) and its source are
+    # retired, and the ai service no longer opens its browser-session routes to a compose service name.
     compose = (ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
-    block = compose.split("\n  ai-web:\n", 1)[1].split("\nnetworks:\n", 1)[0]
-    assert '- "127.0.0.1:3100:3100"' in block                       # loopback only
-    assert "AIAD_API_URL: http://ai:8766" in block
-    assert "target: /run/aiad-session" in block and "read_only: true" in block
-    assert "kite-egress" not in block and "ollama-egress" not in block
-    # owner 18 Oct: the AI service accepts its internal name on the session routes only in Docker (token still required)
-    # 21-22 Oct: the services took role names (aiad -> ai, aiad-web -> ai-web)
-    aiad = compose.split("\n  ai:\n", 1)[1].split("\n  ai-web:\n", 1)[0]
-    assert "AIAD_SESSION_SERVICE_HOST: ai\n" in aiad
-    for script in ("run-docker.sh", "Run-Docker.ps1"):
-        assert "aiad/apps/web" in (ROOT / "deploy" / "docker" / script).read_text(encoding="utf-8"), script
+    assert "\n  ai-web:\n" not in compose and "3100" not in compose
+    assert "AIAD_SESSION_SERVICE_HOST" not in compose
+    assert not (ROOT / "aiad" / "apps").exists()
+    for script in ("run-docker.sh", "Run-Docker.ps1", "context-paths.txt"):
+        assert "aiad/apps/web" not in (ROOT / "deploy" / "docker" / script).read_text(encoding="utf-8"), script

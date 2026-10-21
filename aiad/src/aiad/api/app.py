@@ -67,15 +67,6 @@ def service_hosts() -> frozenset[str]:
     return frozenset({name}) if _SERVICE_HOST.match(name) and name not in {"localhost"} else frozenset()
 
 
-def session_service_hosts() -> frozenset[str]:
-    """T-1015 (owner 18 Oct, revises the T-795 rule for one case): in Docker the AI app's own page (the aiad-web
-    container) calls the browser-session routes by the service name. AIAD_SESSION_SERVICE_HOST names that one DNS
-    label; the session token is still required. A browser on the host cannot resolve the name, so the loopback rule's
-    purpose (no DNS-rebinding reach from a web page) holds. Unset or malformed = loopback only (the default)."""
-    name = os.environ.get("AIAD_SESSION_SERVICE_HOST", "").strip().lower()
-    return frozenset({name}) if _SERVICE_HOST.match(name) and name not in {"localhost"} else frozenset()
-
-
 def _hostname(host_header: str) -> str:
     if host_header.startswith("["):  # IPv6 literal, optionally followed by :port
         return host_header.split("]", 1)[0] + "]"
@@ -130,6 +121,7 @@ def create_app(
     db_path: Path | None = None,
     mia_url: str | None = None,
     mia_transport=None,
+    model_warmer=None,
 ) -> FastAPI:
     database = db_path or default_data_dir() / "aiad.sqlite3"
     index_dir = database.parent / "repo-index"
@@ -145,10 +137,9 @@ def create_app(
 
     app = FastAPI(title="AIAD", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
 
-    session_names = session_service_hosts()
-
     def guard(request: Request, x_aiad_token: str | None = Header(default=None)) -> None:
-        if _hostname(request.headers.get("host", "")) not in ALLOWED_HOSTS | session_names:
+        # browser-session routes: loopback only (T-1225 retired the ai-web page container that reached them by name)
+        if _hostname(request.headers.get("host", "")) not in ALLOWED_HOSTS:
             raise HTTPException(status_code=403, detail="host not allowed")
         origin = request.headers.get("origin")
         if origin is not None and origin not in allowed_origins:
@@ -514,31 +505,112 @@ def create_app(
         log_call(client, "knowledge/purge", {"source_type": body.source_type}, {"status": "ok", **out}, started)
         return out
 
+    # ---- news (T-1158/T-1159): AIAD owns ingestion, dedup and the news store; hosts read with capability news/read ----
+
+    @app.get("/v1/news")
+    def news_page(region: str = "IN", large_only: bool = False, include_us_macro: bool = True, min_sources: int = 1,
+                  offset: int = 0, limit: int = 18, window_hours: int = 72, client: str = Depends(client_guard)) -> dict:
+        """A page of stored stories (contract aiad.news.v1). Never fetches feeds itself: the news job is the writer."""
+        import sqlite3
+
+        from aiad.news import contracts as news_contracts
+        from aiad.news import store as news_store
+        from aiad.news.writer import news_writer
+
+        require_capability(client, "news/read")
+        offset, limit = max(0, offset), max(1, min(news_contracts.MAX_PAGE, limit))
+        try:
+            conn = news_store.connect()
+            try:
+                body = news_store.page(conn, region=region, large_only=large_only, include_us_macro=include_us_macro,
+                                       min_sources=max(1, min(100, min_sources)), offset=offset, limit=limit,
+                                       window_hours=window_hours)
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return news_contracts.unavailable(f"the AIAD news store could not be read ({type(exc).__name__})", offset, limit)
+        return news_contracts.NewsPage.model_validate({**body, "writer": news_writer()}).model_dump(mode="json")
+
+    @app.get("/v1/news/items/{key}")
+    def news_item(key: str, client: str = Depends(client_guard)) -> dict:
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        if not re.fullmatch(r"[0-9a-f]{32}", key):
+            raise HTTPException(status_code=404, detail="news item not found")
+        conn = news_store.connect()
+        try:
+            story = news_store.get(conn, key)
+        finally:
+            conn.close()
+        if story is None:
+            raise HTTPException(status_code=404, detail="news item not found")
+        return story
+
     @app.get("/v1/operations/jobs")
     def operations_jobs(client: str = Depends(client_guard)) -> dict:
         """AIAD's scheduled jobs for a host's batch page: evidence intake and daily reference comparison."""
+        from aiad.api import operations_summary
         from aiad.knowledge.intake import recent_runs
 
         runs = recent_runs(20)
         conn = open_db()
         try:
-            refs = conn.execute("SELECT session, created_at, status FROM reference_reports "
-                                "ORDER BY id DESC LIMIT 20").fetchall()
+            return {"jobs": operations_summary.jobs_view(conn, runs)}
         finally:
             conn.close()
-        return {"jobs": [
-            {"id": "aiad-knowledge-intake", "name": "Decision evidence intake", "owner": "AIAD / Knowledge",
-             "interval_seconds": 120, "status": runs[0]["status"] if runs else "NO_RUNS",
-             "last_run_at": runs[0]["at"] if runs else None,
-             "history": [{"at": r["at"], "status": r["status"], "observed": r.get("observed"),
-                          "indexed": r.get("indexed"), "error_count": len(r.get("errors") or [])} for r in runs],
-             "coverage": runs[0]["coverage"] if runs else "Not run yet."},
-            {"id": "aiad-reference-daily", "name": "Daily reference comparison (Liquide vs MIA)",
-             "owner": "AIAD / Reference", "interval_seconds": 86400,
-             "status": refs[0][2] if refs else "NO_RUNS", "last_run_at": refs[0][1] if refs else None,
-             "history": [{"at": r[1], "session": r[0], "status": r[2]} for r in refs],
-             "coverage": "One report per session at 16:30 IST on weekdays; NO_REFERENCE means no alerts were recorded."},
-        ]}
+
+    # T-1221: the board's Start AI button (through MIA's server). Loads the local model in Ollama; never a container.
+    if model_warmer is None:
+        from aiad.api.model_warm import ModelWarmer, loaded_models
+        from aiad.core.warm import warm as warm_model
+
+        model_warmer = ModelWarmer(warm_model, loaded_models)
+
+    @app.get("/v1/model")
+    def model_state(client: str = Depends(client_guard)) -> dict:
+        """loaded | idle | loading | unavailable, with checked_at (read-only)."""
+        return model_warmer.state()
+
+    @app.post("/v1/model/warm", status_code=202)
+    def model_warm(client: str = Depends(client_guard)) -> dict:
+        """Start loading the session model (bounded keep-alive, aiad.core.warm). 429 while one runs or within a minute."""
+        require_capability(client, "model/warm")
+        started, state = model_warmer.start()
+        if not started:
+            raise HTTPException(status_code=429, detail="a model start is already running or ran under a minute ago")
+        return {**state, "started": True}
+    @app.get("/v1/operations/summary")
+    def operations_summary_client(client: str = Depends(client_guard)) -> dict:
+        """T-1215: one read-only summary for a host's AI admin board (runtime, queue, requests, latency, errors,
+        validation, knowledge, jobs). Built only from AIAD's existing stores; no path, prompt, answer or token."""
+        from aiad.api import operations_summary
+        from aiad.hardware import admission
+        from aiad.knowledge.intake import recent_runs
+
+        def models_for(snap):
+            return build_registry(discover(include_gguf=should_probe_gguf(snap),
+                                           max_model_weight_bytes=max_model_weight_for_gguf_probe(snap)))
+
+        def indexed_since(start_iso: str) -> int:
+            with knowledge._connect_db(timeout=2.0) as kconn:
+                return int(kconn.execute("SELECT COUNT(1) FROM rag_documents WHERE indexed_at >= ?",
+                                         (start_iso,)).fetchone()[0])
+
+        now = datetime.now(UTC)
+        conn = open_db()
+        try:
+            runtime = operations_summary.runtime_view(snapshot, models_for,
+                                                      lambda snap, models: admission.status(snap, models, conn))
+            know = operations_summary.knowledge_view(knowledge.get_metrics, indexed_since, now)
+            try:
+                runs = recent_runs(20)
+            except Exception:  # noqa: BLE001 - a locked knowledge store leaves the intake job without history
+                runs = []
+            return operations_summary.build(conn, queue=jobs.counts(), runtime=runtime, knowledge=know,
+                                            jobs=operations_summary.jobs_view(conn, runs), now=now)
+        finally:
+            conn.close()
 
     @app.get("/v1/data/requests", dependencies=[Depends(guard)])
     def requests_ui(limit: int = 50, kind: str | None = None, status: str | None = None,

@@ -187,6 +187,8 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         allow_headers=['Content-Type', 'X-Request-Id', 'X-Correlation-Id', 'X-Client-Page', 'X-Client-Action'])
     from market_observability.web_guard import install_cross_site_guard
     install_cross_site_guard(app)
+    from market_observability.service_token import install_service_token_guard
+    install_service_token_guard(app, 'trades')  # T-1190: every write needs the machine's service token
     from market_observability.version import install_version_route
     install_version_route(app, 'tracker')
     from trade_tracker.manual_trades import manual_trades_router

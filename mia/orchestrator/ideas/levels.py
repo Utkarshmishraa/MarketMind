@@ -87,7 +87,8 @@ def validate(req: dict) -> tuple[dict, list[str]]:
             reasons.append("option contract fields missing (expiry, strike, option_type)")
         elif lot_size:
             contract = Contract(str(req.get("tradingsymbol") or ""), int(req.get("instrument_token") or 0),
-                                underlying, expiry_day, strike, option_type, int(lot_size))
+                                underlying, expiry_day, strike, option_type, int(lot_size),
+                                exchange=str(req.get("exchange") or "").upper() or None)   # T-1256: position's own
     trail = req.get("trail_state") if isinstance(req.get("trail_state"), dict) else None
     return {"kind": kind, "side": side, "entry": entry, "quantity": abs(int(quantity)) if quantity else None,
             "lot_size": int(lot_size) if lot_size else None, "underlying": underlying,

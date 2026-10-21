@@ -28,7 +28,7 @@ async function mockPhone(page: Page) {
   });
 }
 
-for (const path of ['/dashboard', '/news']) {
+for (const path of ['/dashboard', '/ai/news']) {
   test(`phone keeps status words and quote data readable on ${path}`, async ({page}) => {
     await mockPhone(page);
     await page.goto(path);

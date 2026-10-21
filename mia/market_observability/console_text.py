@@ -37,6 +37,19 @@ PHRASES = {
     'backtest_gate_certify': 'Research: certification run finished',
     'backtest_gate_cache_started': 'Research: gate cache build started',
     'backtest_gate_cache_written': 'Research: gate cache written',
+    # Spec 16 (market data, infrastructure, Desk monitoring): one line per state change, never per tick
+    'ws_disconnected': 'Kite live feed {state}',
+    'ws_stale': 'Kite live feed silent for {age_s} s (reconnecting)',
+    'gap_refilled': 'Market data gap refilled: {refilled} of {symbols} symbols',
+    'gap_backfilled': 'Market data gap refilled: {symbols} symbols',
+    'watch_subscription_changed': 'Live price watch changed: {added} added, {dropped} dropped ({watching} watched)',
+    'tick_persist_failed': 'Market data could not be saved ({error})',
+    'queue_overflow': 'Market data queue full: {dropped} ticks dropped (refill follows)',
+    'worker_failing': 'Service degraded: {worker} is failing',
+    'worker_recovered': 'Service recovered: {worker} works again',
+    'desk_monitoring': 'Desk monitoring of {symbol}: {from_state} -> {to_state}',
+    'alert_fired': 'Alert {kind} on {subject}',
+    'monitoring_recovered': 'Desk monitoring works again',
 }
 STAGE_WORDS = {'build': 'building the list', 'annotate': 'checking each idea', 'quote_feed': 'reading quotes',
                'render': 'preparing the page'}
@@ -49,9 +62,17 @@ def _words(event: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def sentence(message: str, event: str | None = None) -> str:
-    """'monitor_build_slow total_s=1.2 view=full' -> 'Desk list was slow to build: 1.2 s (view full)'."""
+def sentence(message: str, event: str | None = None, fields: dict | None = None) -> str:
+    """'monitor_build_slow total_s=1.2 view=full' -> 'Desk list was slow to build: 1.2 s (view full)'.
+    T-1196: ``fields`` (the record's structured fields) fill a phrase's {placeholders} too, so an event whose values
+    arrive as fields never prints braces; fields a phrase used are not repeated."""
+    return _render(message, event, fields)[0]
+
+
+def _render(message: str, event: str | None, fields: dict | None) -> tuple[str, set]:
+    """(sentence, the field names it already shows)."""
     message = (message or '').strip()
+    fields = fields or {}
     m = _EVENT.match(message)
     name = event or (m.group(1) if m else None)
     rest = (m.group(2) or '') if m and (event is None or m.group(1) == event) else ('' if event and message == event else message)
@@ -62,29 +83,38 @@ def sentence(message: str, event: str | None = None) -> str:
         if stages:
             worst = max(stages, key=stages.get)
             return (f"Desk refresh took {pairs.get('total_s', '?')} s (target under 1 s); slowest part: "
-                    f"{STAGE_WORDS.get(worst, worst.replace('_', ' '))} {stages[worst]:.2f} s")
+                    f"{STAGE_WORDS.get(worst, worst.replace('_', ' '))} {stages[worst]:.2f} s"), set()
     if name in PHRASES:
-        try:
-            text = PHRASES[name].format(**pairs)
-        except (KeyError, IndexError):
-            text = PHRASES[name].split(':')[0] if '{' in PHRASES[name] else PHRASES[name]
+        values = {**{k: _text(v) for k, v in fields.items()}, **pairs}   # the message's own pairs win
         used = set(re.findall(r'{(\w+)}', PHRASES[name]))
+        try:
+            text = PHRASES[name].format(**values)
+        except (KeyError, IndexError, ValueError):   # a value is missing: the phrase up to its first placeholder
+            text = re.split(r'[:(]?\s*\{', PHRASES[name])[0].rstrip(' :(')
+            used = set()
         extra = [f'{k.replace("_", " ")} {v}' for k, v in pairs.items() if k not in used][:4]
-        return text + (f' ({", ".join(extra)})' if extra else '')
+        return text + (f' ({", ".join(extra)})' if extra else ''), used & set(fields)
     if name and (m or event):
         extra = [f'{k.replace("_", " ")} {v}' for k, v in pairs.items()][:6]
         tail = rest if not pairs else ''
-        return _words(name) + (f': {", ".join(extra)}' if extra else '') + (f' {tail}' if tail and not extra else '')
-    return message
+        return _words(name) + (f': {", ".join(extra)}' if extra else '') + (f' {tail}' if tail and not extra else ''), set()
+    return message, set()
+
+
+def _text(value) -> str:
+    if isinstance(value, (list, tuple, set)):
+        return ', '.join(str(v) for v in value)
+    return str(value)
 
 
 def text_line(rec: dict) -> str:
     """One console line from the same dict the JSON handler builds (ts, level, service, logger, message, ...)."""
     level = LEVEL.get(rec.get('level', ''), rec.get('level', ''))
-    words = sentence(rec.get('message', ''), rec.get('event'))
     fields = rec.get('fields') or {}
-    if fields:
-        words += ' (' + ', '.join(f'{k.replace("_", " ")} {v}' for k, v in list(fields.items())[:3]) + ')'
+    words, used = _render(rec.get('message', ''), rec.get('event'), fields)
+    rest = [(k, v) for k, v in fields.items() if k not in used]
+    if rest:
+        words += ' (' + ', '.join(f'{k.replace("_", " ")} {v}' for k, v in rest[:3]) + ')'
     line = f"{level:<5} {words}"   # time, container and code location: shown by Docker / kept in the central collector
     if rec.get('traceback'):
         line += '\n' + '\n'.join('    ' + t for t in str(rec['traceback']).rstrip().splitlines()[-12:])

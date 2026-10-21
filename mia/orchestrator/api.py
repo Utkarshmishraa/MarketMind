@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import httpx
+from market_observability.service_token import service_headers   # T-1190
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 
@@ -183,7 +184,8 @@ def create_app(
                     for handoff in await asyncio.to_thread(idea_store.pending_equity_handoffs):
                         try:
                             response = await client.post(
-                                f"{config.trade_tracker_url.rstrip('/')}/api/equity-ideas", json=handoff)
+                                f"{config.trade_tracker_url.rstrip('/')}/api/equity-ideas", json=handoff,
+                                headers=service_headers())   # T-1190
                             response.raise_for_status()
                             if response.json().get("status") == "accepted":
                                 await asyncio.to_thread(idea_store.accept_equity_handoff, handoff["idea_id"])
@@ -224,7 +226,8 @@ def create_app(
                 if config.trade_tracker_url:
                     for setup in await asyncio.to_thread(repo.pending_tracker_handoffs):
                         try:
-                            response = await client.post(f"{config.trade_tracker_url.rstrip('/')}/api/trades", json=setup)
+                            response = await client.post(f"{config.trade_tracker_url.rstrip('/')}/api/trades", json=setup,
+                                                         headers=service_headers())   # T-1190
                             response.raise_for_status()
                             acknowledgement = response.json()
                             if acknowledgement.get('status') != 'accepted' or acknowledgement.get('trade_id') != setup['trade_id']:
@@ -340,6 +343,8 @@ def create_app(
     app.add_middleware(RequestTelemetry, client=telemetry)
     from market_observability.web_guard import install_cross_site_guard
     install_cross_site_guard(app)  # T-089: foreign sites cannot POST to approve, toggle or refresh
+    from market_observability.service_token import install_service_token_guard
+    install_service_token_guard(app, 'decisions')  # T-1190: every write needs the machine's service token
     from orchestrator.security_guards import install_security_headers
     install_security_headers(app)  # T-290 FT-36: frame-ancestors / X-Frame-Options
     from market_observability.version import build_info, install_version_route
@@ -485,8 +490,10 @@ def create_app(
     from orchestrator.session_outcomes_router import build_router as build_session_outcomes_router; app.include_router(build_session_outcomes_router(idea_store, getattr(config, "trade_tracker_url", None)))   # T-236 (R-082) session outcomes
     from orchestrator.quote_tape_router import build_router as build_quote_tape_router; app.include_router(build_quote_tape_router())   # T-977 recorded book at a moment (Tracker execution facts), read-only
     from orchestrator.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only
+    from orchestrator.strategy_register import build_router as build_strategy_register_router; app.include_router(build_strategy_register_router(config.database_path, idea_store))   # owner 22 Oct: rules and strategies with their results and changelog, read-only
     from orchestrator.backtest_summary import build_router as build_backtest_summary_router; app.include_router(build_backtest_summary_router())   # T-1021 Backtest page: per-family results, read-only
     from orchestrator.replay_check import build_router as build_replay_check_router; app.include_router(build_replay_check_router())
+    from orchestrator.user_strategies_router import build_router as build_user_strategies_router; app.include_router(build_user_strategies_router())   # T-1242/T-1245 the user's own strategies: RESEARCH / USER, strategy_lab store only
     from orchestrator.why_quiet import build_router as build_why_quiet_router; app.include_router(build_why_quiet_router(idea_store))   # T-1060 why no alert: per family, ideas vs alerts vs held back, read-only   # T-1049 Backtest page: replay one recorded day through the alert service (own low-priority process, temp DBs)
     from orchestrator.alert_acks import AlertAcks; from orchestrator.alert_acks_router import build_router as build_alert_acks_router; app.include_router(build_alert_acks_router(alert_acks := AlertAcks(repo))); alert_acks.change_bus = decision_events   # T-283 ack/snooze + session mode
     from orchestrator.alerts.router import build_router as build_alerts_router; app.include_router(build_alerts_router(idea_store, alert_acks))   # T-911 the one alert read API (Desk, app shell, AIAD) + ack by alert id

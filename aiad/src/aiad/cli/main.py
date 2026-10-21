@@ -717,6 +717,11 @@ def serve(port: int = 8766) -> None:
     except OSError:
         pass
     typer.echo(f"API on http://{bind_host}:{port}  (session token written to {token_file})")
+    from aiad.news import job as news_job
+
+    # T-1159: AIAD is the news writer unless MARKETMIND_NEWS_WRITER=server (then MIA's server is, never both).
+    if news_job.register_writer():
+        typer.echo("News ingestion: AIAD is the news writer (MARKETMIND_NEWS_WRITER).")
     config = uvicorn.Config(create_app(token), log_level="warning")
     uvicorn.Server(config).run(sockets=[sock])
 
@@ -778,6 +783,26 @@ def knowledge_intake(mia_url: str = typer.Option("", help="MIA Orchestrator (def
     out = run_once(connector)
     typer.echo(json.dumps(out))
     raise typer.Exit(0 if out["status"] == "OK" else 2)
+
+
+news_app = typer.Typer(help="News ingestion (T-1159: AIAD is the single news writer)")
+app.add_typer(news_app, name="news")
+
+
+@news_app.command("ingest")
+def news_ingest() -> None:
+    """Run one news batch now (refused when MARKETMIND_NEWS_WRITER=server: the server is the writer then)."""
+    import json
+
+    from aiad.news.job import run_once
+    from aiad.news.writer import aiad_writes
+
+    if not aiad_writes():
+        typer.echo(json.dumps({"status": "REFUSED", "reason": "MARKETMIND_NEWS_WRITER=server: MIA's server is the news writer"}))
+        raise typer.Exit(2)
+    out = run_once()
+    typer.echo(json.dumps(out))
+    raise typer.Exit(0 if out["status"] in {"OK", "DEGRADED"} else 2)
 
 
 providers_app = typer.Typer(help="Analysis providers: local Qwen and (opt-in per machine) Claude/Codex CLIs")

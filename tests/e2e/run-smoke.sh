@@ -29,6 +29,10 @@ export ORCHESTRATOR_DB_PATH="$TMP/orchestrator.sqlite3" ORCHESTRATOR_PORT="$OP" 
 export TRADE_TRACKER_URL="http://127.0.0.1:$TP" SERVER_KITE_ENV_FILE="$TMP/no-kite.env"
 export TRACKER_DB_PATH="$TMP/tracker.sqlite3" APPROVAL_INBOX_URL="http://127.0.0.1:$OP/api/orchestrator/inbox/events" ORCHESTRATOR_API_BASE_URL="http://127.0.0.1:$OP"
 export ORCHESTRATOR_TRADING_MODE=SHADOW
+# T-1190: every write route needs the service token; a throwaway one for this run (smoke.cjs adds it to the Desk's
+# writes the way the web proxy does in production)
+"$MIA_PY" -c 'import secrets,sys; open(sys.argv[1],"w").write(secrets.token_hex(32))' "$TMP/service-token"
+export MARKETMIND_SERVICE_TOKEN_FILE="$TMP/service-token"
 # the Desk is served from this random port; like production (its default port), its own origin may write (web_guard)
 export MIA_ALLOWED_ORIGINS="http://127.0.0.1:$OP,http://localhost:$OP"
 (cd "$MIA_DIR" && exec "$MIA_PY" -m uvicorn trade_tracker.api:create_app --factory --host 127.0.0.1 --port "$TP" >"$TMP/tracker.log" 2>&1) &

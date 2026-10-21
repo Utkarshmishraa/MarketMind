@@ -7,7 +7,7 @@
 import {useState} from 'react';
 import Link from 'next/link';
 import {readinessLine} from '@/components/dashboard/model';
-import {useAlertCount} from '../alerts-global/alert-count';
+import {ALERT_FOCUS_EVENT, alertsHref, useAlertCount, useAlertFocusId} from '../alerts-global/alert-count';
 import {istClock, istDateWeekday, refreshedAgo, timestampAge} from '@/lib/ist-format';
 import Icon from '../ui/Icon';
 import fx from '../alerts-global/fx';
@@ -100,10 +100,14 @@ export function wsView(stream) {
 }
 
 /** T-1141: incoming alerts from any page (the count the alert banner already holds). */
-function AlertsButton() {
+// T-1261: the link names the alert to focus (?focus=); a click while the Desk is already open also tells the Desk page,
+// which forwards it into its frame (the page stays mounted when only the query changes).
+export function AlertsButton() {
   const n = useAlertCount();
+  const id = useAlertFocusId();
+  const onClick = () => { try { window.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: id || 'latest'}})); } catch { /* the link still opens the Desk */ } };
   return (
-    <Link href="/orchestrator" className={`${styles.pill} ${styles.headLink}`} data-chip="alerts" data-tone={n ? 'critical' : 'info'}
+    <Link href={alertsHref(id)} onClick={onClick} data-focus-id={id || 'latest'} className={`${styles.pill} ${styles.headLink}`} data-chip="alerts" data-tone={n ? 'critical' : 'info'}
       aria-label={n ? `${n} alert${n === 1 ? '' : 's'} waiting: open the Desk` : 'No alerts waiting: open the Desk'} title="Incoming alerts (Desk)">
       <Icon name="bell" size={13} className={styles.pillIcon} /><span className={styles.alertsWord}>Alerts</span>{n ? <b>{n}</b> : null}
     </Link>

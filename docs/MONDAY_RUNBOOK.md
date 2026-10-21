@@ -25,7 +25,7 @@ VS Code (two log terminals) and the browsers. Manual: `wsl -u root -- marketmind
 |---|---|---|
 | Server API / Orchestrator / Tracker | 8000 / 8001 / 8002 | `mia-server`, `mia-orchestrator`, `mia-tracker` |
 | MIA dashboard | 3000 | `mia-client` |
-| AIAD API / web | 8766 / 3100 | `aiad-api`, `aiad-web` |
+| AIAD API | 8766 | `aiad-api` (screens: MIA's AI tab) |
 | Insight data API (Kite data) | 8004 | `mia-insight-data` (T-143; the :4173 Insight UI was retired 17 Oct, T-899) |
 | Ollama | 11434 | Windows app |
 
@@ -53,7 +53,7 @@ A structured form follows later (T-166).
 
 ## 9–10. Verify Qwen and MIA → AIAD
 
-- AIAD: open http://127.0.0.1:3100 → chat "Reply OK" (local model answers).
+- AIAD: open the app's AI tab (http://127.0.0.1:3300/ai) → the AI card shows the model loaded.
 - MIA → AIAD: `curl -s http://127.0.0.1:8001/api/orchestrator/ai-validations?limit=5`
   → `"enabled": true`; after the first WATCH/ARMED/ALERT signal a row appears with `status`
   `SUPPORTED | CONTRADICTED | INCONCLUSIVE | UNAVAILABLE | ERROR`, `error_code`, `model_used`, `latency_ms`.

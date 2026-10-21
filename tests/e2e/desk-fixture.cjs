@@ -45,6 +45,15 @@ let t612 = false;
 // T-652: /__fixture/t652?on=1 adds a bearish option idea as the engine posts it: a PE contract with payload side SELL (= BUY PE,
 // T-049: every engine option idea is a long option). SIMULATED.
 let t652 = false;
+// T-1220: /__fixture/t1220?on=1 adds the "Options to watch" block (desk_watch.tracking_list shape, SIMULATED): one row per
+// state group; &window=closed answers the watchlist as outside its window (the panel then lists the tracked rows only)
+let t1220 = false, t1220Closed = false;
+const trackingBlock = () => ({title: 'Options to watch', available: true, information_only: true, source: 'staged ideas engine (idea store); read-only', as_of: iso(0),
+  counts: {waiting: 2, triggered: 1, ended: 1}, empty: null, rows: [
+    {key: 'tr:a1', idea_id: 'a1', symbol: 'NIFTY', contract: 'SIMULATED NIFTY 28 OCT 25200 CE', side: 'CE', state: 'APPROACHING', group: 'waiting', level: 25200, waits_for: 'NIFTY above 25,200 (previous-day high)', event: 'APPROACHING', since: '11:20', at: iso(10), age_seconds: 600, source: 'staged engine · APPROACHING · kite', watch_only: false},
+    {key: 'tr:w1', idea_id: 'w1', symbol: 'SIMVBL', contract: 'SIMULATED SIMVBL 28 OCT 420 PE', side: 'PE', state: 'WATCHING', group: 'waiting', level: 431.25, waits_for: 'SIMVBL below ₹431.25 (previous-day low)', event: 'WATCHLIST', since: '09:58', at: iso(92), age_seconds: 5520, source: 'staged engine · WATCHLIST · kite', watch_only: false},
+    {key: 'tr:t1', idea_id: 't1', symbol: 'SIMHUL', contract: 'SIMULATED SIMHUL 28 OCT 1860 PE', side: 'PE', state: 'TRIGGERED', group: 'triggered', level: 31.5, waits_for: 'entry ₹31.50 traded · open', event: 'ACTIVATED', since: '10:24', at: iso(66), age_seconds: 3960, source: 'staged engine · ACTIVATED · kite', watch_only: false},
+    {key: 'tr:x1', idea_id: 'x1', symbol: 'SIMBJF', contract: 'SIMULATED SIMBJF 28 OCT 1720 PE', side: 'PE', state: 'ENTRY NOT TRIGGERED', group: 'ended', level: 20, waits_for: 'entry ₹20.00 did not trade before the cut-off', event: 'IDEA_EXPIRED', since: '11:00', at: iso(30), age_seconds: 1800, source: 'staged engine · IDEA_EXPIRED · kite', watch_only: false}]});
 // T-589: /__fixture/t589?on=1 makes the after-close inputs old, as they are at 16:30: the NIFTY context 47 min old and flagged
 // stale by the server, every position quote stale (2,800 s). /__fixture/session?closes=<s>&label=<text> sets the session
 // countdown and the server label (the last 30 min, the closing auction). SIMULATED.
@@ -260,7 +269,13 @@ function handle(req, res) {
   if (p === '/api/orchestrator/premarket-plan') return json(res, {session: 'SIMULATED', as_of: iso(300), backdrop: {indices: {NIFTY: {spot: 25184.3}}, regime: {canonical: 'TREND_UP', confidence: 'MODERATE'}, india_vix: {value: 12.84}}, calendar: {fno_ban: []}, checklist: [], risk: {words: 'Kite start-of-day cash Rs 300,000. No personal risk percent or daily budget (T-882, SIMULATED)'}});
   // 9 Oct 2026: GET /api/orchestrator/desk/watch (desk_watch_router.py shape), SIMULATED; the row count and ages change on
   // every call so the CLS loop below proves the fixed-height panel never moves the desk
-  if (p === '/api/orchestrator/desk/watch') { watchTick += 1; return json(res, deskWatch(watchTick)); }
+  if (p === '/__fixture/t1220') { t1220 = u.searchParams.get('on') === '1'; t1220Closed = u.searchParams.get('window') === 'closed'; return json(res, {t1220, t1220Closed}); }
+  if (p === '/api/orchestrator/desk/watch') {
+    watchTick += 1;
+    const body = deskWatch(watchTick);
+    if (t1220) { body.tracking = trackingBlock(); if (t1220Closed) body.watchlist = {available: true, shown: false, reason: 'shown 08:00–15:00 IST', rows: []}; }
+    return json(res, body);
+  }
   if (p === '/__fixture/watchrows') { watchRows = Number(u.searchParams.get('n')) || 0; return json(res, {watchRows}); }
   if (p === '/__fixture/niftyctx') { niftyCtx = u.searchParams.get('mode') || 'ok'; return json(res, {niftyCtx}); }
   if (p === '/__fixture/t589') { t589 = u.searchParams.get('on') === '1'; return json(res, {t589}); }

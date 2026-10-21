@@ -12,6 +12,10 @@ describe('legacy route redirects', () => {
     expect(redirects).toEqual([
       ...['/fno', '/fno/:path*', '/signals', '/analysis'].map(source => ({ source, destination: '/dashboard', permanent: false })),
       ...['/settings', '/session', '/batches', '/audit', '/ledger-maintenance'].map(source => ({ source, destination: '/system', permanent: false })),
+      { source: '/news', destination: '/ai/news', permanent: false },   // T-1223: News moved under AI
+      { source: '/chat', destination: '/ai/news', permanent: false },   // T-1225: the AIAD web app is retired
     ]);
+    expect(fs.existsSync(path.join(__dirname, '..', 'app', 'news'))).toBe(false);   // T-1223: the old page is retired
+    expect(fs.existsSync(path.join(__dirname, '..', 'app', 'chat'))).toBe(false);   // T-1225: one redirect, no page
   });
 });

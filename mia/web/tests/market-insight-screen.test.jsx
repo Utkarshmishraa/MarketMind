@@ -24,6 +24,7 @@ import { formatOiLakh } from '../components/market-insight/oi-format.js';
 import { istTime } from '../components/market-insight/lib/format.js';
 import { FIXTURE_RENDERERS, SCREEN_DATA } from './market-insight-screen-fixtures.jsx';
 import * as F from './market-insight-fixtures.js';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 // T-392 Market insight, rendered from SIMULATED payloads in the service's shapes. Test data only.
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -71,14 +72,16 @@ describe('T-584 Market insight live feel', () => {
 
 describe('single Market insight page', () => {
   it('renders the new layout for legacy query strings and never mounts the retired page', () => {
-    const v2 = renderToStaticMarkup(<MarketInsightSwitch searchParams={{ mi: 'v1' }} />);
+    // T-1227: the page reads through React Query hooks; the app shell (app/layout QueryProvider) provides the client
+    const withClient = el => <QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider>;
+    const v2 = renderToStaticMarkup(withClient(<MarketInsightSwitch searchParams={{ mi: 'v1' }} />));
     expect(v2).toContain('data-layout="market-insight"');
     expect(text(v2)).not.toContain('Use the new layout (v2)');
     expect(text(v2)).not.toContain('Back to old page');
     expect(text(v2)).not.toContain('Live ATM ± 2 signals & matrix');
     expect(readFileSync(path.resolve(HERE, '../components/market-insight/InsightScreen.module.css'), 'utf8'))
       .toMatch(/@media \(min-width: 1200px\) and \(max-width: 1440px\)[\s\S]*?\.strip\s*\{\s*flex-wrap:\s*nowrap;\s*\}[\s\S]*?\.controlLearn, \.controlTour\s*\{\s*display:\s*none;/);
-    expect(renderToStaticMarkup(<MarketInsightSwitch searchParams={{}} />)).toContain('data-layout="market-insight"');
+    expect(renderToStaticMarkup(withClient(<MarketInsightSwitch searchParams={{}} />))).toContain('data-layout="market-insight"');
   });
 
   it('parses the desk deep link and adds a strike outside ATM ±2 to the Q3 picker', () => {

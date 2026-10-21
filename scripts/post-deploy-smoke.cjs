@@ -15,7 +15,10 @@ const SHA = (arg('sha', '') || '').slice(0, 8);
 // --stamp none so the stamp is checked only when the web app itself was deployed
 const STAMP = (arg('stamp', SHA) || '').slice(0, 8);
 const OUT = arg('out', path.join(__dirname, '..', 'local-data', 'deploy-smoke', SHA || 'latest'));
-const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/portfolio'];
+const ALL_PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/portfolio'];
+// T-1253: a one-service hotfix smokes that service's pages (--pages /a,/b from scripts/hotfix_plan.py); default every page
+const ASKED = String(arg('pages', '') || '').split(',').map(p => p.trim()).filter(p => p.startsWith('/'));
+const PAGES = ASKED.length ? ASKED : ALL_PAGES;
 
 (async () => {
   fs.mkdirSync(OUT, {recursive: true});

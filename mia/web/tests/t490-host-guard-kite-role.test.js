@@ -64,7 +64,8 @@ describe('proxied backend writes are checked before the Origin rewrite', () => {
     const response = await middleware(request('/mia-backend/orchestrator/api/orchestrator/inbox', {
       method: 'POST', host: 'laptop.ts.net', origin: 'https://laptop.ts.net', site: 'same-origin',
     }));
-    expect(response.headers.get('x-middleware-next')).toBe('1');
+    // T-1190: a write is rewritten to the Node proxy that attaches the service token, with the loopback Origin
+    expect(response.headers.get('x-middleware-rewrite')).toBe('http://laptop.ts.net/api/service-write/orchestrator/api/orchestrator/inbox');
     expect(response.headers.get('x-middleware-request-origin')).toBe('http://127.0.0.1:3000');
   });
 });

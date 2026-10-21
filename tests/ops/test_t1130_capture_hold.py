@@ -20,5 +20,9 @@ def test_the_capture_hold_runs_before_the_lock_and_any_build():
 
 
 def test_the_runner_never_hotfixes_capture_and_its_behaviour_test_exists():
-    assert "$service -in @('live-signals', 'jobs')" in MM
+    # T-1253: the runner's one-service path goes through hotfix-check.sh, whose rules (scripts/hotfix_plan.py) refuse the
+    # capture services; Run-Docker keeps its own market-hours hold underneath (Test-RunDockerCaptureHold.ps1)
+    assert "scripts/hotfix-check.sh" in MM
+    plan = (ROOT / "scripts" / "hotfix_plan.py").read_text(encoding="utf-8")
+    assert 'CAPTURE = ("live-signals", "jobs")' in plan
     assert (ROOT / "deploy" / "docker" / "tests" / "Test-RunDockerCaptureHold.ps1").is_file()

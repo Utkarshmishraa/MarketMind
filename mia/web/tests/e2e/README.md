@@ -2,12 +2,11 @@
 
 Every `*.spec.ts` here runs in the release gate (`scripts/release-gate.sh`, step "client e2e" and "visual
 regression") and in `scripts/precheck.sh client`, through `scripts/client-e2e.sh`: the MIA production build is served
-on a free port with dead backend ports, and the AIAD web build is served on isolated loopback port 3110. Both servers
-are stopped on exit; `PLAYWRIGHT_BASE_URL` and `AIAD_WEB_BASE_URL` point the specs at those builds.
+on a free port with dead backend ports and stopped on exit; `PLAYWRIGHT_BASE_URL` points the specs at that build.
+(T-1225: the separate AIAD web app is retired; every AI screen is a MIA page under /ai.)
 
 - **Test app URLs.** MIA specs use relative `page.goto('/dashboard')` paths; `playwright.config.ts` reads
   `PLAYWRIGHT_BASE_URL` (default `http://127.0.0.1:3000`, a dev server it starts). `support/env.ts` exports it.
-  T-617's AIAD view checks use `AIAD_WEB_BASE_URL`; the test runner sets this to its isolated AIAD server.
 - **No live data.** Import `test` from `./support/test`: it answers every unmocked backend request with a 503, so a
   spec cannot read live market data or live personal P&L. Mock what the page needs with `page.route`, and fix the clock
   with `page.clock.setFixedTime`.
@@ -22,8 +21,7 @@ are stopped on exit; `PLAYWRIGHT_BASE_URL` and `AIAD_WEB_BASE_URL` point the spe
 
 ## Visual baselines
 
-`t617-route-coverage.spec.ts` sweeps all 21 MIA routes plus AIAD's seven tabs and the Registry, Storage and Admission
-sections at 1366x768 and 1673x908. It blocks service workers, fixes the clock, mocks backend responses, checks browser
+`t617-route-coverage.spec.ts` sweeps every MIA route (including /ai and /ai/news) at 1366x768 and 1673x908. It blocks service workers, fixes the clock, mocks backend responses, checks browser
 errors, failed requests, HTTP errors, horizontal overflow and visible text below 12 px, and writes fixture screenshots
 under the gitignored `test-results/t617/` directory. It does not fix findings; each confirmed defect gets a BOARD row.
 
@@ -396,6 +394,12 @@ the page now fills the whole screen under the pinned top bar and the footer sits
 Phone captures that grew by that height: Trades performance 390, Performance columns 390, broker risk 390. Inspected
 Trades 390x844: more of the same content shows, nothing cut; fixture data unchanged.
 
+T-1254 (22 Oct 2026): update the two T-1057 Portfolio captures after replacing the horizontal summary strip with the
+shared StatTile/PageGrid vertical-column layout and adding the shared Sparkline's explicit no-history state. Update the
+two T-595 Portfolio captures to show the empty manual-tracker label beside the trade-contract disclosure; this keeps the
+read-only Kite holdings separate from the empty imported list. These are intentional presentation changes required by
+the shared-primitives migration; Kite table values and stock-decision captures remain unchanged.
+
 T-1198 (21 Oct 2026): the v1 shell, Trades, Session and Settings pages are retired (one purpose, one component).
 `?shell=`, `?pt=`, `?session=` and `?settings=` no longer switch anything: every value renders the v2 page
 (`t1198-v1-retired.spec.ts`). The T-1057 legacy-settings captures are gone with LegacySettingsPage (their PNGs are
@@ -407,3 +411,8 @@ Restructuring (owner 21-22 Oct 2026, T-1183/T-1198/T-1200): 7 captures refreshed
 are retired (mode pill "SHADOW · no orders", no notifier line in Service health), the System readiness card has the fixed
 tile face (T-1171 follow-up), and the shell/page renames changed nothing visible otherwise. Inspected System 1366, News 1366,
 Session research tools 1366: fixture data unchanged, no clipped text.
+22 Oct 2026 (owner: AI admin board inside the app, News under AI; T-1217/T-1223): the top bar's News tab is now AI and News
+moved to the footer, so every capture showing the top bar shifted (27 captures: Session tools, Trades performance,
+Performance columns, Portfolio + stock analysis, main text token, Dashboard, Portfolio, Personal trades, Insight, Live chart,
+paired panes, Development, System). The News capture is the new /ai/news board (Feed status, Knowledge (RAG) UNAVAILABLE
+with AI off, pinned stories with themed links). Inspected News and System at 1366x768: fixture data unchanged.

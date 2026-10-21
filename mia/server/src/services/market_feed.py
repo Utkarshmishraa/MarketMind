@@ -24,6 +24,7 @@ from src.services.market_config import (
     GLOBAL_IMPACT_QUERIES,
 )
 from src.core.numbers import finite_or
+from src.services.news_writer import server_writes as _server_writes
 
 
 def _google_rss_url(query: str, hl: str, gl: str, ceid: str) -> str:
@@ -194,7 +195,13 @@ def _news_ingestion_scheduler_loop() -> None:
 
 
 def start_news_ingestion_scheduler() -> bool:
+    """The ROLLBACK writer only (T-1159): AIAD owns news unless MARKETMIND_NEWS_WRITER=server."""
     global _ingestion_scheduler_started
+    if not _server_writes():
+        _ingestion_scheduler_state["enabled"] = False
+        _ingestion_scheduler_state["running"] = False
+        _ingestion_scheduler_state["lastStatus"] = "aiad-writer"
+        return False
     if not bool(_ingestion_scheduler_state.get("enabled", True)):
         _ingestion_scheduler_state["running"] = False
         _ingestion_scheduler_state["lastStatus"] = "disabled"
@@ -415,6 +422,20 @@ def _db_total_records() -> int:
         return int(row[0]) if row else 0
     except Exception:
         return 0
+
+
+def stored_as_of() -> str | None:
+    """When the newest stored headline was captured (T-1159: the age of the read-only fallback). None = no store."""
+    try:
+        _ensure_db()
+        conn = _connect_db(timeout=3)
+        try:
+            row = conn.execute("SELECT MAX(captured_at) FROM news_history").fetchone()
+        finally:
+            conn.close()
+        return str(row[0]) if row and row[0] else None
+    except Exception:
+        return None
 
 
 def _db_scanner_stats() -> dict:
@@ -834,6 +855,8 @@ def _build_market_mood(items: list[dict]) -> dict:
 
 
 def _run_refresh_cycle() -> None:
+    if not _server_writes():   # T-1159: AIAD is the news writer; this store is read-only evidence now
+        return
     started = time.time()
     _state['refresh_started_at'] = started
     _state['sources_completed'] = 0
@@ -954,6 +977,8 @@ def _background_refresh() -> None:
 
 
 def start_news_refresh() -> bool:
+    if not _server_writes():   # T-1159: never a second writer (reads, refresh=true and the old clock all land here)
+        return False
     with _refresh_lock:
         if _state.get("is_refreshing", False):
             return False
@@ -999,7 +1024,10 @@ def refresh_cache(force: bool = False) -> dict:
         start_news_refresh()
         return _state
 
-    _run_refresh_cycle()
+    if _server_writes():
+        _run_refresh_cycle()
+    elif not _state["items"]:
+        _hydrate_state_from_db()   # AIAD writes news: serve the stored headlines read-only
 
     return _state
 

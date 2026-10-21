@@ -368,3 +368,22 @@ test('T-540 an inside day renders the "No index idea today" line with both level
   const src = fs.readFileSync(path.join(dashboard, 'desk-watch.js'), 'utf8');
   assert.match(src, /if \(w\.indexNone\) \{ const n = el\('p', 'dw-indexnone', w\.indexNone\.text\)/);
 });
+
+test('T-1220 options to watch: state, level, since/age and source per row; the panel stays listed after the window', () => {
+  const tracking = {available: true, counts: {waiting: 1, triggered: 1, ended: 1}, source: 'staged ideas engine', empty: null, rows: [
+    {key: 'tr:a1', state: 'APPROACHING', group: 'waiting', contract: 'NIFTY 28 OCT 22700 CE', waits_for: 'NIFTY above 22,700 (previous-day high)', since: '12:20', age_seconds: 600, source: 'staged engine · APPROACHING · kite'},
+    {key: 'tr:t1', state: 'TRIGGERED', group: 'triggered', contract: 'VBL 28 OCT 420 PE', waits_for: 'entry ₹12.00 traded · open', since: '10:24', age_seconds: 7560, source: 'staged engine · ACTIVATED · kite'},
+    {key: 'tr:x1', state: 'ENTRY NOT TRIGGERED', group: 'ended', contract: 'BAJAJFINSV 28 OCT 1720 PE', waits_for: 'entry ₹20.00 did not trade before the cut-off', since: null, age_seconds: null, source: 'staged engine · IDEA_EXPIRED · data source not stamped'}]};
+  const t = dw.trackingView(tracking);
+  assert.equal(t.head, 'Options to watch · 1 waiting · 1 triggered · 1 ended');
+  assert.deepEqual(t.rows.map(r => [r.state, r.tone, r.since]), [['APPROACHING', 'act', '12:20 · 10 min ago'], ['TRIGGERED', 'up', '10:24 · 2 h 6 min ago'], ['ENTRY NOT TRIGGERED', 'mute', 'time unknown']]);
+  assert.equal(t.rows[0].waits, 'NIFTY above 22,700 (previous-day high)');
+  // inside the window the cards panel carries the list; outside it the panel is still shown with the list only
+  const wl = {available: true, shown: true, title: 'Watchlist', window: {earliest: '09:45', latest_watch: '14:30', idea_expiry: '15:00'}, rows: []};
+  assert.equal(dw.view({watchlist: wl, tracking}).watch.tracking.rows.length, 3);
+  const after = dw.view({watchlist: {available: true, shown: false, reason: 'shown 08:00–15:00 IST'}, tracking}).watch;
+  assert.ok(after.shown && after.trackingOnly && after.rows.length === 0 && after.tracking.rows.length === 3);
+  assert.equal(dw.view({watchlist: {available: true, shown: false}, tracking: {...tracking, rows: []}}).watch.shown, false, 'nothing tracked: no panel outside the window');
+  assert.equal(dw.trackingView({available: false, rows: [], reason: "today's ideas could not be read"}).head, "Options to watch: unavailable (today's ideas could not be read)");
+  assert.equal(dw.trackingView(undefined), null, 'an older payload without the field renders nothing');
+});

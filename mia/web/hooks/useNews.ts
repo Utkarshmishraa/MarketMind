@@ -1,0 +1,47 @@
+'use client';
+// T-1214: market news (GET /api/news via lib/api-client getMarketNews). One key per endpoint + parameter set, so the
+// News page and any News card under AI share one request. A forced refresh is an action (refetch on the page), not a
+// key, so it never forks the cache. T-1223: the News page under AI (components/ai/news/NewsBoard) reads through it.
+import {useQuery} from '@tanstack/react-query';
+import {getMarketNews} from '@/lib/api-client';
+import {POLL_DEFAULTS, QUERY_KEYS} from './query-core';
+
+export interface NewsStory {
+  id?: string;
+  title?: string;
+  url?: string;
+  source?: string;
+  published_at?: string;
+  [field: string]: unknown;
+}
+
+export interface NewsPageBody {
+  items: NewsStory[];
+  total?: number;
+  page?: {nextOffset?: number; hasMore?: boolean};
+  [field: string]: unknown;
+}
+
+export interface NewsParams {
+  windowHours?: number;
+  offset?: number;
+  limit?: number;
+}
+
+export const NEWS_POLL_MS = 60_000;
+
+export function newsQuery<T = NewsPageBody>({windowHours = 72, offset = 0, limit = 60}: NewsParams = {}, select?: (body: NewsPageBody) => T) {
+  return {
+    queryKey: QUERY_KEYS.news({windowHours, offset, limit}),
+    // No signal: an AbortSignal would bypass createReadTransport's dedupe.
+    queryFn: () => getMarketNews({windowHours, offset, limit}) as Promise<NewsPageBody>,
+    refetchInterval: NEWS_POLL_MS,
+    staleTime: 15_000,
+    ...POLL_DEFAULTS,
+    select,
+  };
+}
+
+export function useNews<T = NewsPageBody>(params?: NewsParams, select?: (body: NewsPageBody) => T) {
+  return useQuery(newsQuery(params, select));
+}

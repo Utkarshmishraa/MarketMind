@@ -69,6 +69,10 @@ class NewsItem(BaseModel):
     rankScore: float
     whyThisCall: str
     aiPreview: AiPreview
+    # T-1158: citation fields of AIAD's news contract (aiad.news.v1); absent on stories from the old server store
+    dedupKey: str | None = None
+    sourceId: str | None = None
+    ingestedAt: str | None = None
 
 
 class NewsPage(BaseModel):
@@ -100,6 +104,15 @@ class Ingestion(BaseModel):
     refreshElapsedSeconds: float = 0
 
 
+class NewsFreshness(BaseModel):
+    """T-1159: where the page came from. status OK | STALE; source aiad | server-store | server (rollback)."""
+    status: str
+    source: str
+    reason: str | None = None
+    asOf: str | None = None
+    contract: str | None = None  # aiad.news.v1 when the page came from AIAD
+
+
 class NewsListResponse(BaseModel):
     items: List[NewsItem]
     total: int
@@ -109,6 +122,7 @@ class NewsListResponse(BaseModel):
     supportedModels: List[str] = []  # AI models moved to AIAD (T-104); kept optional for old clients
     fetchedAt: str | None
     skippedInvalid: int = 0  # T-175: stories that did not fit the model (logged with the field errors)
+    freshness: NewsFreshness | None = None  # T-1159: OK from AIAD, or STALE stored headlines when AIAD is off
 
 
 class AiExplain(BaseModel):

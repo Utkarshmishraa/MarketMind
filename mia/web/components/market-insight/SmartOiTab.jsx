@@ -2,8 +2,7 @@
 import { useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
 import MultiLine from './MultiLine';
-import { insightApi } from './lib/api';
-import { usePoll } from './usePoll';
+import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { DataStateBar, Empty, Panel, Pill, BtnGroup } from './ui';
 import { DASH, fixed, isNum, price } from './lib/format';
 import { SYMBOLS } from './lib/labels';
@@ -129,11 +128,11 @@ export default function SmartOiTab({ session, now, initialSymbol = 'NIFTY' }) {
   const [mode, setMode] = useState('LIVE');
   const [date, setDate] = useState(null);
   const [range, setRange] = useState('ALL');
-  const datesQ = usePoll(() => insightApi.smartOiDates(symbol), symbol, 0);
+  const datesQ = useInsight(INSIGHT_QUERIES.smartOiDates(symbol));
   const dates = datesQ.data?.dates || [];
   useEffect(() => { if (mode === 'HISTORICAL' && !date && dates.length) setDate(dates[0]); }, [mode, dates, date]);
   const day = mode === 'LIVE' ? null : date;
-  const q = usePoll(() => insightApi.smartOiTrend(symbol, interval, day, range), `${symbol}|${interval}|${day}|${range}`, mode === 'LIVE' ? 10000 : 0);
+  const q = useInsight(INSIGHT_QUERIES.smartOiTrend(symbol, interval, day, range, mode === 'LIVE' ? 10000 : 0));
   const setSymbol = v => { setSymbolRaw(v); setDate(null); };
   return <SmartOiView {...{ symbol, setSymbol, interval, setInterval: setIntervalMin, mode, setMode, dates, date, setDate, range, setRange, session, now }} {...q} />;
 }

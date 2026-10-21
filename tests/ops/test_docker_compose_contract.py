@@ -8,9 +8,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 DOCKER_RUNNER = ROOT / "deploy" / "docker" / "Run-Docker.ps1"
-EXPECTED_SERVICES = {"web", "server", "decisions", "trades", "market-data", "live-signals", "jobs", "ai", "ai-web"}
+EXPECTED_SERVICES = {"web", "server", "decisions", "trades", "market-data", "live-signals", "jobs", "ai"}   # T-1225: ai-web retired
 # T-795: AIAD is a separate application (its own logging and runtime); the MIA Python-service rules do not apply to it.
-NOT_MIA_PYTHON = {"web", "ai", "ai-web"}   # T-1015: ai-web is AIAD's Next.js page
+NOT_MIA_PYTHON = {"web", "ai"}
 
 
 def load_compose():
@@ -23,9 +23,9 @@ def test_docker_publishes_only_the_loopback_app_and_no_wifi_gateway():
     assert set(services) == EXPECTED_SERVICES
     # T-1137: production publishes 3300 (default); the dev stack sets MARKETMIND_WEB_PORT=3400
     assert services["web"]["ports"] == ["127.0.0.1:${MARKETMIND_WEB_PORT:-3300}:3000"]
-    # T-1015 (owner 18 Oct): the AI app's own page, loopback only like the app; nothing else is published
-    assert services["ai-web"]["ports"] == ["127.0.0.1:3100:3100"]
-    assert all("ports" not in service for name, service in services.items() if name not in {"web", "ai-web"})
+    # T-1225: the AI app's own page (ai-web, :3100) is retired; the web app is the only published port
+    assert all("ports" not in service for name, service in services.items() if name != "web")
+    assert "3100" not in COMPOSE.read_text(encoding="utf-8")
     assert not any("MARKETMIND_DOCKER_PORT" in str(service) for service in services.values())
     assert not any("gateway" in name.lower() for name in services)
 
@@ -92,8 +92,7 @@ def test_kite_services_have_outbound_network_without_publishing_api_ports():
     assert set(services["live-signals"]["networks"]) == {"backend", "kite-egress"}
     assert set(services["decisions"]["networks"]) == {"backend", "kite-egress"}
     assert services["trades"]["networks"] == ["backend"]
-    assert set(services["ai-web"]["networks"]) == {"backend", "host-ingress"}   # T-1015: no egress
-    assert all("ports" not in services[name] for name in EXPECTED_SERVICES - {"web", "ai-web"})
+    assert all("ports" not in services[name] for name in EXPECTED_SERVICES - {"web"})
 
 
 def test_services_use_private_network_health_checks_and_bounded_logs():
@@ -153,47 +152,66 @@ def test_state_uses_project_local_windows_bind_mounts_and_api_urls_use_service_d
     assert services["trades"]["environment"]["SIGNAL_ENGINE_URL"] == "http://live-signals:8005"
     assert all("MARKETMIND_DOCKER_NETWORK" in service.get("environment", {})
                for name, service in services.items() if name not in NOT_MIA_PYTHON)
-    # T-1189: MARKETMIND_API_TOKEN_REQUIRED is no longer pinned here (no code reads it); see the token-flag tests below
+    # T-1190: the dead MARKETMIND_API_TOKEN_REQUIRED flag is gone; the service token is checked below
 
 
 
-# T-1189: the compose file (and the systemd templates) set MARKETMIND_API_TOKEN_REQUIRED=1, but no code reads it, so
-# pinning it gave false assurance that mutating routes need a token. Honest contract: the flag is either absent or read
-# by code that enforces a token on mutating routes (T-1190 builds that service token).
-TOKEN_FLAG = "MARKETMIND_API_TOKEN_REQUIRED"
-CODE_SUFFIXES = {".py", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".sh", ".ps1"}
-CODE_SKIP = {"node_modules", ".venv", "venv", "__pycache__", ".next", "tests", "test", "e2e", "docs", "local-data"}
+# T-1190 (replaces T-1189's dead-flag check): every write route of decisions, trades and server needs the service token.
+# The flag MARKETMIND_API_TOKEN_REQUIRED that no code read is deleted; the contract is now the real token: compose mounts
+# the token folder read-only into the web server and every MIA service that writes to another, ai does not get it, the
+# three write services install the guard, and the runners create the token file once.
+DEAD_FLAG = "MARKETMIND_API_TOKEN_REQUIRED"
+TOKEN_ENV = "MARKETMIND_SERVICE_TOKEN_FILE"
+TOKEN_HOLDERS = {"web", "server", "decisions", "trades", "market-data", "live-signals", "jobs"}
+GUARDED_APPS = {"decisions": "mia/orchestrator/api.py", "trades": "mia/trade_tracker/api.py", "server": "mia/server/src/app_factory.py"}
+CODE_SUFFIXES = {".py", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".sh", ".ps1", ".yaml", ".yml"}
+CODE_SKIP = {"node_modules", ".venv", "venv", "__pycache__", ".next", "local-data"}
 
 
-def token_flag_readers(root=ROOT):
-    readers = {}
+def test_dead_token_flag_is_gone_everywhere():
+    found = []
     for base in ("mia", "aiad", "scripts", "deploy"):
-        for path in sorted((root / base).rglob("*")):
-            rel = path.relative_to(root)
-            if (path.suffix in CODE_SUFFIXES and path.is_file() and not CODE_SKIP & set(rel.parts)
-                    and not path.name.startswith("test_")):
-                text = path.read_text(encoding="utf-8", errors="replace")
-                if TOKEN_FLAG in text:
-                    readers[rel.as_posix()] = text
-    return readers
+        for path in (ROOT / base).rglob("*"):
+            rel = path.relative_to(ROOT)
+            if path.suffix in CODE_SUFFIXES and path.is_file() and not CODE_SKIP & set(rel.parts):
+                if DEAD_FLAG in path.read_text(encoding="utf-8", errors="replace"):
+                    found.append(rel.as_posix())
+    assert not found, f"{DEAD_FLAG} was never read by any code (T-1189); T-1190 deleted it: {found}"
 
 
-def enforces_token(text):
-    """Reader code that actually refuses: it answers 401 and inspects a request header."""
-    return bool(re.search(r"401|HTTP_401", text)) and bool(re.search(r"headers|Header\(|Authorization", text))
+def test_service_token_is_mounted_read_only_into_exactly_the_writers():
+    services = load_compose()["services"]
+    holders = set()
+    for name, service in services.items():
+        env = service.get("environment") or {}
+        mounts = [m for m in service.get("volumes", []) if m.get("target") == "/run/marketmind"]
+        if TOKEN_ENV in env or mounts:
+            holders.add(name)
+            assert env[TOKEN_ENV] == "/run/marketmind/service-token", name
+            assert len(mounts) == 1 and mounts[0]["read_only"] is True, name
+            assert mounts[0]["source"].endswith("}/secrets"), name
+    assert holders == TOKEN_HOLDERS, "ai only reads MIA; it must never get the write token"
+    assert services["web"]["group_add"] == ["10001"]   # the client (uid 1000) reads the 0640 file on Linux hosts
 
 
-def test_token_flag_is_never_read_half_way():
-    half = sorted(path for path, text in token_flag_readers().items() if not enforces_token(text))
-    assert not half, f"{TOKEN_FLAG} is read but nothing there refuses an untokened call (401): {half}"
+def test_the_three_write_services_install_the_guard():
+    for service, path in GUARDED_APPS.items():
+        text = (ROOT / path).read_text(encoding="utf-8")
+        assert f"install_service_token_guard(app, '{service}')" in text, path
+    guard = (ROOT / "mia/market_observability/service_token.py").read_text(encoding="utf-8")
+    assert "hmac.compare_digest" in guard and "status_code=401" in guard and TOKEN_ENV in guard
 
 
-@pytest.mark.xfail(strict=True, reason="T-1190 service token not built")
-def test_token_flag_is_absent_or_enforced():
-    flag_set = TOKEN_FLAG in (load_compose()["services"]["decisions"].get("environment") or {})
-    readers = token_flag_readers()
-    assert not flag_set or (readers and all(enforces_token(text) for text in readers.values())), (
-        f"compose sets {TOKEN_FLAG} but no code reads it: mutating routes accept any caller (T-1190)")
+def test_runners_create_the_token_once_and_never_show_it():
+    ps1 = DOCKER_RUNNER.read_text(encoding="utf-8")
+    sh = (ROOT / "deploy" / "docker" / "run-docker.sh").read_text(encoding="utf-8")
+    assert "'secrets'" in ps1 and r"secrets\service-token" in ps1 and "RandomNumberGenerator" in ps1
+    assert "if (-not (Test-Path -LiteralPath $serviceTokenFile)" in ps1
+    assert "ensure_service_token" in sh and '[[ -s "$file" ]] && return 0' in sh and "/dev/urandom" in sh
+    for text in (ps1, sh):
+        assert "(not shown)" in text
+    assert not re.search(r"(Write-Host|echo)[^\r\n]*\$tokenText", ps1)
+
 
 def test_kite_credentials_use_writable_persistent_server_state():
     config = load_compose()
@@ -365,7 +383,7 @@ def test_client_cache_mount_is_the_running_apps_next_cache():
     runtime = client["build"]["dockerfile_inline"].split("AS runtime", 1)[1]
     workdir = re.search(r"^\s*WORKDIR\s+(\S+)", runtime, re.M).group(1)
     targets = [mount["target"] for mount in client["volumes"]]
-    assert targets == [f"{workdir}/.next/cache"]
+    assert sorted(targets) == sorted([f"{workdir}/.next/cache", "/run/marketmind"])   # T-1190: + the read-only service token folder
 
 
 def test_scheduler_runs_the_timer_jobs_privately_with_capped_resources():

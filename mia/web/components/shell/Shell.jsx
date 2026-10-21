@@ -40,7 +40,7 @@ function NavItem({item, pathname, className, onNavigate, short = true}) {
 }
 
 const HELP = [['g d', 'Desk'], ['g t', 'Trades'], ['g i', 'Insight'], ['g h', 'Dashboard'],
-  ['g c', 'Charts'], ['g n', 'News'], ['?', 'this help'], ['Esc', 'close']];
+  ['g c', 'Charts'], ['g a', 'AI'], ['g n', 'News'], ['?', 'this help'], ['Esc', 'close']];
 
 /**
  * `pathname` and `local` default to the current route and to this browser's location (known after mount); tests pass

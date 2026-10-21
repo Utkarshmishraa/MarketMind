@@ -1,0 +1,119 @@
+"""The news ingestion job (T-1159): the one news writer, moved from MIA's server scheduler into AIAD.
+
+`register_writer()` is called by `ai-router serve`; it starts the clock only when MARKETMIND_NEWS_WRITER makes AIAD
+the writer (aiad.news.writer), so the server's old scheduler and this one are never both registered. Each run fetches
+one rotating batch of feeds, stores every story once under its dedup key (aliases catch the same story from another
+feed), indexes new stories into the knowledge store (RAG) with their dedup key and feed id for citations, records the
+run and prunes past retention. `ai-router news ingest` runs one batch by hand; the store's writer lease keeps the two
+from writing at the same time.
+"""
+from __future__ import annotations
+
+import os
+import socket
+import threading
+from datetime import UTC, datetime
+
+from aiad.news import collector, sources, store
+from aiad.news.writer import aiad_writes
+
+_run_lock = threading.Lock()
+_rotation = collector.Rotation(active=int(os.environ.get("AIAD_NEWS_ACTIVE_SOURCES", "24") or 24))
+_stop = threading.Event()
+_started = False
+_start_lock = threading.Lock()
+
+
+def interval_seconds() -> int:
+    try:
+        return max(60, int(os.environ.get("AIAD_NEWS_INTERVAL_SECONDS", "900")))
+    except ValueError:
+        return 900
+
+
+def _index_into_knowledge(conn) -> tuple[int, str | None]:
+    """New stories into RAG, once each (rag_indexed marks them, so a locked store is retried next run)."""
+    from aiad.knowledge import store as knowledge
+
+    pending = store.unindexed(conn)
+    done: list[str] = []
+    try:
+        for story in pending:
+            prov = story.get("provenance") or {}
+            result = knowledge.ingest_document(
+                source_type="news", source_key=story["dedup_key"], title=story["title"],
+                body=f'{story.get("summary", "")}\n\nReported by: {", ".join(prov.get("display_sources") or [])}',
+                symbol=(story.get("symbols") or [""])[0], source_name=story.get("publisher", ""),
+                published_at=story.get("published_at") or story["ingested_at"], url=story.get("url") or "",
+                metadata={"dedup_key": story["dedup_key"], "source_id": story["source_id"], "feed_ids": prov.get("feed_ids", []),
+                          "schema_version": story["schema_version"], "kind": prov.get("kind", "REPORTED_INFORMATION")})
+            if result.get("locked"):
+                return len(done), "knowledge store locked; indexing retried next run"
+            done.append(story["dedup_key"])
+    finally:
+        store.mark_indexed(conn, done)
+    return len(done), None
+
+
+def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = None, holder: str | None = None) -> dict:
+    """One batch. Returns the run summary; status OK, DEGRADED (some feeds failed), ERROR (none answered) or BUSY."""
+    now = now or datetime.now(UTC)
+    holder = holder or f"{socket.gethostname()}:{os.getpid()}"
+    if not _run_lock.acquire(blocking=False):
+        return {"status": "BUSY", "reason": "a news run is already in progress in this process"}
+    try:
+        conn = store.connect(timeout=10.0)
+        try:
+            if not store.acquire_lease(conn, holder, now):
+                return {"status": "BUSY", "reason": "another AIAD process holds the news writer lease"}
+            try:
+                batch = _rotation.select(sources.build_sources())
+                got = collector.collect(batch, **({"fetch": fetch} if fetch else {}),
+                                        workers=int(os.environ.get("AIAD_NEWS_FETCH_WORKERS", "6") or 6),
+                                        timeout=int(os.environ.get("AIAD_NEWS_SOURCE_TIMEOUT_SECONDS", "4") or 4))
+                stories = [(collector.build_story(c), collector.member_keys(c)) for c in got["clusters"] if c]
+                new_keys = store.upsert(conn, stories, now)
+                indexed, index_error = _index_into_knowledge(conn)
+                ok = sum(1 for s in got["stats"] if s["ok"])
+                errors = got["errors"] + ([{"source": "knowledge", "error": index_error}] if index_error else [])
+                result = {"status": "OK" if ok and not got["errors"] else "DEGRADED" if ok else "ERROR",
+                          "source_ok": ok, "source_total": len(got["stats"]), "raw": got["raw_count"],
+                          "stored": len(stories), "new": len(new_keys), "indexed": indexed, "errors": errors}
+                # A partly failed batch still counts as fresh data: OK in the run table means "stories arrived".
+                store.record_run(conn, now, {**result, "status": "OK" if ok else "ERROR"})
+                result["pruned"] = store.prune(conn, now)
+                return result
+            finally:
+                store.release_lease(conn, holder, datetime.now(UTC))
+        finally:
+            conn.close()
+    finally:
+        _run_lock.release()
+
+
+def _loop() -> None:
+    while True:
+        try:
+            run_once()
+        except Exception:  # noqa: BLE001 - the clock keeps running; the failed run is visible as a missing OK row
+            pass
+        if _stop.wait(interval_seconds()):
+            return
+
+
+def register_writer(env: dict[str, str] | None = None) -> bool:
+    """Start the news clock in this process if AIAD is the news writer. Returns True when it started now."""
+    global _started
+    if not aiad_writes(env):
+        return False
+    with _start_lock:
+        if _started:
+            return False
+        _started = True
+        _stop.clear()
+        threading.Thread(target=_loop, daemon=True, name="aiad-news-ingestion").start()
+        return True
+
+
+def registered() -> bool:
+    return _started

@@ -26,8 +26,8 @@ describe the retired WSL layout and are kept as history until each section is re
 1. MIA → **Settings → Connect Zerodha** (the Kite token expires every day). Everything uses this one session.
 2. `docker ps`: every `marketmind-prod-*` container `(healthy)`; then the read-only smoke (`scripts/mm.ps1 smoke`).
 3. MIA → **Session control**: the checks should turn PASS (recorder shows PASS after 09:00).
-4. The morning go/no-go script (`scripts/go_no_go.py`) is kept, but it still probes the retired WSL loopback ports and
-   has no Docker launcher yet (follow-up ticket); the Session control checks and the smoke are the morning check until then.
+4. The morning go/no-go (`scripts/go_no_go.py`, T-1211) runs by itself Mon-Fri 08:30 IST (`deploy/docker/Install-MorningCheck.ps1`):
+   Docker health and every service through 127.0.0.1:3300; a NO-GO shows on the Desk pre-market checklist.
 
 ## 2. Everyday checks
 
@@ -71,7 +71,7 @@ after 15:45 (inside the freeze: the hotfix lane). Do not deploy during market ho
 | `mia-tracker` | 8002 | Trade lifecycle and the daily risk state |
 | `mia-client` | 3000 | MIA dashboard (Session control, System links, News, Settings) |
 | `mia-insight-data` | 8004 | Option chain / OI analytics / instruments from Kite; minute snapshots |
-| `aiad-api` / `aiad-web` | 8766 / 3100 | AI app (advisory only) |
+| `aiad-api` | 8766 | AI backend (advisory only; its screens are the MIA web app's AI tab, T-1225) |
 | Ollama (Windows app) | 11434 | Local AI models |
 
 Data: the Docker volumes under `local-data/docker/` (for example `local-data/docker/orchestrator-state/`), as mounted
@@ -326,8 +326,8 @@ limits, watchdog thresholds and back-off, drill budgets). The holiday calendar i
 only change allowed inside it, never for the capture services.
 
 **Morning check.** `scripts/go_no_go.py` (GO / NO-GO with reasons, read-only, thresholds in `deploy/ops.conf`) is the
-only morning go/no-go and is kept; its WSL launchers (Morning Check icon, `marketmind go-no-go`, the pre-open systemd
-timer) are retired and it still probes the WSL loopback ports, so it needs a Docker launcher (follow-up ticket).
+only morning go/no-go. T-1211: it reads Docker (`docker inspect`, the watchdog's reader) and the services through the
+published web origin only, fails closed, and is scheduled Mon-Fri 08:30 IST by `deploy/docker/Install-MorningCheck.ps1`.
 
 **Machine role.** Live machines are the names in `deploy/live-machines.txt`; override with `MARKETMIND_ROLE=live|dev`.
 
@@ -481,6 +481,15 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
   import Server or AIAD; Server may not import Orchestrator). It runs in the existing orchestrator pytest line of
   `scripts/release-gate.sh`, so no gate edit was needed.
 - Not done tonight: ADR-16 numbered migrations, ADR-5 secrets move (too risky).
+- **Service token on every write (T-1190, 22 Oct 2026):** every POST/PUT/PATCH/DELETE route of decisions, trades and
+  server answers `401 {"detail": "service token required"}` unless it carries `X-MarketMind-Service-Token` equal to the
+  machine's token (`market_observability/service_token.py`, constant-time compare; reads are unchanged). The token is
+  `local-data/docker/secrets/service-token` (git-ignored), created once by `Run-Docker.ps1` / `run-docker.sh` when it
+  is missing and mounted read-only at `/run/marketmind` into web, server, decisions, trades, market-data, live-signals
+  and jobs; ai only reads MIA and does not get it. The browser never sees it: the web server routes proxied writes
+  through `/api/service-write/...`, which adds the header server-side. No token file = every write is refused (fail
+  closed) and the service logs `service_token_unconfigured` once. To rotate: delete the file, run the deploy again
+  (it writes a new one), and restart all seven services together. Never print or paste the token.
 
 ## T-323 risk budget (display only)
 

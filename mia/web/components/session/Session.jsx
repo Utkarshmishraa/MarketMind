@@ -4,15 +4,14 @@
 // for the evening review and an honest controls table. This page owns readiness PASS/FAIL; other pages link here.
 // Decides nothing and never places, modifies or cancels an order. Localhost and Tailscale use the same owner controls.
 import Link from 'next/link';
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {addSessionNote, addSessionScreenshot, confirmSessionStep, getBatchHealth, getSessionNotes, getSessionToday, loadFnoBanList} from '@/lib/api-client';
-import {serverBaseUrl, orchestratorBaseUrl} from '@/lib/backend-transport';
-import {getJson} from '@/lib/get-json';
+import {useEffect, useMemo, useRef, useState} from 'react';
+import {addSessionNote, addSessionScreenshot, confirmSessionStep, loadFnoBanList} from '@/lib/api-client';
+import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {istClock} from '@/lib/ist-format';
-import {loadSettingsOverview} from '@/lib/settings-overview';
 import {plainWords} from '../settings/model';
 import {ALERT_CAP_PATH, alertCapBody} from '@/lib/session-controls';
-import {useNow, usePoll} from '../dashboard/useDashboard';
+import {useNow} from '../dashboard/useDashboard';
+import {useSessionReads} from '@/hooks/useSystem';
 import {
   buildChecks, CHECK_SLOTS, controlRows, nseDate, READ_STEPS, readiness, readMark, riskRows, routineAt,
   validateBanPaste,
@@ -43,8 +42,6 @@ export const READ_PATHS = Object.freeze({
   ideas: '/api/orchestrator/ideas/top?n=10',
   serviceHealth: '/health (Orchestrator)',
 });
-
-const orch = path => getJson(`${orchestratorBaseUrl()}${path}`);
 
 /** T-396 "Retry NSE fetch": the one write this check makes. The Orchestrator does ONE request to NSE (10 s timeout) and
  *  refuses a retry within a minute of the last attempt (429); the reply carries the attempt and the new state. */
@@ -87,7 +84,7 @@ export function noteView(n) {
   return {time: istClock(n?.recorded_at) || '', category: rule ? 'rule / mistake' : n?.category || '', text: rule ? text.slice(RULE_PREFIX.length) : text};
 }
 
-export default function Session({config, compact = false, sharedBatchHealth = null, sharedBatchError = ''}) {
+export default function Session({config, compact = false}) {
   const now = useNow(1000);
   const routine = routineAt(config, now);
   const [mounted, setMounted] = useState(false);
@@ -96,24 +93,10 @@ export default function Session({config, compact = false, sharedBatchHealth = nu
   useEffect(() => setMounted(true), []);
   const [message, setMessage] = useState('');
 
-  const kiteRole = config?.machine?.role === 'dev';
-  const kite = usePoll(useCallback(() => getJson(`${serverBaseUrl()}/broker/kite/status`), []), 60_000, !kiteRole);
-  const healthPoll = usePoll(useCallback(() => getBatchHealth(), []), 60_000, !compact);
-  const health = compact ? {data: sharedBatchHealth, error: sharedBatchError, at: sharedBatchHealth?.observed_at || null} : healthPoll;
-  const banList = usePoll(useCallback(() => orch('/api/orchestrator/ban-list'), []), 60_000);
-  const banState = usePoll(useCallback(() => orch(READ_PATHS.banState), []), 60_000);
-  const facts = usePoll(useCallback(() => orch('/api/orchestrator/contract-facts'), []), 300_000);
-  const plan = usePoll(useCallback(() => getJson(`${orchestratorBaseUrl()}/api/orchestrator/premarket-plan`, 12_000), []), 300_000);
-  const indices = usePoll(useCallback(() => orch('/api/market/indices'), []), 60_000);
-  const chainSnapshots = usePoll(useCallback(() => getJson(`/api/market-insight/snapshots/status?date=${routine.date}`), [routine.date]), 60_000);
-  const risk = usePoll(useCallback(() => orch('/api/orchestrator/risk-budget'), []), 60_000);
-  const riskDay = usePoll(useCallback(() => orch('/api/orchestrator/risk-day'), []), 60_000);
-  const today = usePoll(useCallback(() => getSessionToday(), []), 60_000);
-  const notes = usePoll(useCallback(() => getSessionNotes(), []), 60_000, !compact);
-  const settings = usePoll(useCallback(() => loadSettingsOverview(), []), 300_000, !compact);
-  const testMode = usePoll(useCallback(() => orch('/api/orchestrator/test-mode'), []), 300_000, !compact);
-  const engine = usePoll(useCallback(() => orch('/api/orchestrator/signal-engine'), []), 300_000, !compact);
-  const cap = usePoll(useCallback(() => orch(ALERT_CAP_PATH), []), 300_000, !compact);
+  // T-1227: every read through hooks/useSystem (React Query, one key per endpoint, shared with the System overview). The
+  // compact overview copy polls nothing of its own beyond what it shows: its batch health is the overview's cached read.
+  const {kite, health, banList, banState, facts, plan, indices, chainSnapshots, risk, riskDay, today, notes, settings, testMode,
+    engine, cap} = useSessionReads({date: routine.date, kite: config?.machine?.role !== 'dev', full: !compact});
 
   const iso = v => (v ? new Date(v).toISOString() : null);
   const checks = buildChecks({

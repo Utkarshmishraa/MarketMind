@@ -57,3 +57,15 @@ def test_serve_gives_up_with_a_clear_message_when_the_port_stays_taken(tmp_path,
     assert exit_info.value.exit_code == 1
     assert f"Port {port} is not available" in capsys.readouterr().out
     assert not (tmp_path / "session_token").exists()       # a failed start never replaces a good token
+
+
+def test_serve_in_tests_leaves_no_live_news_clock_running():
+    # 22 Oct gate: cli.serve above started the real news clock, which kept fetching live feeds and wrote stories into
+    # a later test's knowledge store. tests/conftest.py makes the loop a no-op; no ingestion thread may outlive serve.
+    import threading
+    import time
+
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline and any(t.name == "aiad-news-ingestion" and t.is_alive() for t in threading.enumerate()):
+        time.sleep(0.05)
+    assert not [t for t in threading.enumerate() if t.name == "aiad-news-ingestion" and t.is_alive()]

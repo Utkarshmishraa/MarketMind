@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
 import market_schedule
-from market_contracts.kite_names import kite_display_name
+from market_contracts.kite_names import kite_display_name, option_exchange
 from orchestrator.ideas.equity import DailyContext
 from orchestrator.ideas.rvol import SlotProfile, describe, relative_volume, slot_of
 from orchestrator.ideas.series import IST, Bar, session_vwap
@@ -156,6 +156,12 @@ class Contract:
     option_type: str
     lot_size: int
     tick_size: float | None = None   # T-876: Kite instrument master tick_size (None = unknown: 0.05 fallback)
+    exchange: str | None = None      # T-1256: Kite instrument master exchange (NFO / BFO); None = not carried
+
+    @property
+    def kite_exchange(self) -> str:
+        """The instrument master's exchange when carried, else the underlying's F&O exchange (SENSEX/BANKEX: BFO)."""
+        return str(self.exchange).upper() if self.exchange else option_exchange(self.underlying)
 
     @property
     def label(self) -> str:

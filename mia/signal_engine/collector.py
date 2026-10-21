@@ -546,9 +546,10 @@ class Collector:
             self.gaps.append(ev)
             self.overflow_gaps += 1
             events.append(ev)
-            _emit("gap_detected", cause="queue_overflow", symbols=len(ev.symbols), minutes=len(ev.minutes))
-            if self._on_gap:
+            if self._on_gap:   # spec 16: the gap handler logs gap_detected once (signal_engine/service._on_gap)
                 self._on_gap(ev)
+            else:
+                _emit("gap_detected", cause="queue_overflow", symbols=len(ev.symbols), minutes=len(ev.minutes))
         return events
 
     def _on_state(self, state: str, detail: str) -> None:
@@ -580,9 +581,10 @@ class Collector:
                     self.gaps.append(ev)
                     _emit("ws_reconnected", gap_seconds=round(ev.seconds, 1), minutes=len(ev.minutes),
                           symbols=len(ev.symbols))
-                    _emit("gap_detected", symbols=len(ev.symbols), minutes=len(ev.minutes))
-                    if self._on_gap:
+                    if self._on_gap:   # spec 16: one gap_detected line per gap, from the handler
                         self._on_gap(ev)
+                    else:
+                        _emit("gap_detected", symbols=len(ev.symbols), minutes=len(ev.minutes))
             elif state in ("disconnected", "reconnecting", "error"):
                 self._state = state if state != "error" else self._state
                 self._gaps.mark_lost(self._last_tick_at or now)
@@ -680,6 +682,9 @@ class Collector:
         for t in drop:
             self.latest.pop(t, None)
         self._watch_on = want
+        if add or drop:   # spec 16: a subscription change is one line (a lease renewal changes nothing)
+            _emit("watch_subscription_changed", added=len(add), dropped=len(drop), watching=len(want),
+                  cap=self.watch_max)
 
     def watch_state(self) -> dict:
         connected = self._state == "connected"
@@ -757,7 +762,12 @@ class Collector:
                 ev.set()
         if not ticks:
             return 0
-        seq = self.spool.append_many(ticks)                      # durable BEFORE anything else sees them
+        try:
+            seq = self.spool.append_many(ticks)                  # durable BEFORE anything else sees them
+        except Exception as exc:                                 # spec 16: logged once, then the run stops as before
+            log.warning("tick_persist_failed", extra={"log_event": "tick_persist_failed",
+                                                      "log_fields": {"error": type(exc).__name__, "ticks": len(ticks)}})
+            raise
         self.ticks_in += len(ticks)
         for t in ticks:
             self._seen.add(t.symbol)
@@ -806,8 +816,7 @@ class Collector:
         """Called by the lead's back-fill code once REST minutes are merged."""
         self._gaps.clear(symbols)
         for sym in symbols:
-            self._overflow_refill.pop(sym, None)
-        _emit("gap_backfilled", symbols=len(symbols))
+            self._overflow_refill.pop(sym, None)   # spec 16: the refill caller logs one gap_refilled line per refill
 
     def stats(self) -> dict:
         now = self._clock()

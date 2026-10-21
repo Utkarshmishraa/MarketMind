@@ -5,7 +5,7 @@ import {BASE_URL} from './support/env';
 // on all the screens". Every page at phone, tablet and laptop sizes: the top bar and the footer contain every item they
 // hold (nothing sticks out or is clipped), and no page scrolls sideways. Fails on the old shell: from 1280 px the bar was
 // 28 px and its items needed 34-38 px (19-23 items outside it on every page). Mocked data, fixed clock.
-const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/development', '/portfolio'];
+const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/ai', '/ai/news', '/backtesting', '/system', '/development', '/portfolio'];
 const SIZES = [[360, 780], [390, 844], [412, 915], [768, 1024], [1024, 768], [1280, 720], [1366, 768], [1536, 864], [1920, 1080]] as const;
 
 for (const [width, height] of SIZES) {

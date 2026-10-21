@@ -65,6 +65,7 @@ TEXT = {
     "STALE": "cache older than max_stats_age_sessions",
     "NOT_CERTIFIED": "family x regime has no holdout certification",
     "CERTIFICATION_FAILED": "family x regime failed its holdout certification",
+    "NOT_APPROVED": "certified, but no owner approval reference is recorded for this certification",
     "NO_CELL": "no regime-matched backtest cell (own or peer)",
     "INSUFFICIENT_TRADES": "too few regime-matched trades",
     "SYMBOL_CONTRADICTS": "symbol's own trades lose money in this regime",
@@ -297,7 +298,13 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
             hold("NOT_CERTIFIED", f"{who['family']} {who['side']} {market} {layer} has no certification")
         elif cert.get("verdict") != "CERTIFIED":
             hold("CERTIFICATION_FAILED", f"{who['family']} {who['side']} {market}: {cert.get('verdict')}")
-    out["certification"] = ({k: cert.get(k) for k in ("verdict", "evaluated_at", "market_regime", "layer")}
+        elif not str(cert.get("approval_ref") or "").strip():
+            # T-1152 (MASTER-SPEC 11.10): CERTIFIED is statistical evidence, not a promotion; ELIGIBLE also needs the
+            # owner's approval reference recorded next to the certification (certify approve, manual only)
+            hold("NOT_APPROVED", f"{who['family']} {who['side']} {market} {layer} is CERTIFIED without an owner "
+                                 "approval reference")
+    out["certification"] = ({k: cert.get(k) for k in ("verdict", "evaluated_at", "market_regime", "layer",
+                                                       "approval_ref")}
                             if cert else None)
 
     # 4. regime-matched cell meets every minimum (own cell, else shrunk peer)
@@ -788,7 +795,7 @@ def index_plan_marker() -> dict:
 def pipeline_release_gate(config_dir: Path | None = None, decision: dict | None = None) -> dict | None:
     """Release gate ``BACKTEST_GATE`` for NIFTY pipeline ALERT decisions (design 3.1, paths outside the idea store).
     None unless backtest_gate.mode is enforce (the release status is then exactly as before). In enforce it passes
-    only when the gate cache holds a first (non-repeat) CERTIFIED certification of family PIPELINE_V1 (side CE / PE
+    only when the gate cache holds a first (non-repeat) CERTIFIED, owner-approved (T-1152) certification of family PIPELINE_V1 (side CE / PE
     of the decision when it is an ALERT) for the live gate config version. No pipeline-v1 historical replay exists
     yet, so this gate is unmet and ALERT stays blocked (it already is: strategy validation is unmet). Never raises."""
     # The same risk.yaml as the rest of the gate; a settings config_dir is used only when it really holds one (the
@@ -815,7 +822,8 @@ def pipeline_release_gate(config_dir: Path | None = None, decision: dict | None 
             version = gate_store.gate_config_version(folder)
             certified = [c for c in gate_store.GateStore(path, read_only=True).certifications(version)
                          if c.get("family") == PIPELINE_FAMILY and not c.get("repeat")
-                         and c.get("verdict") == "CERTIFIED" and (side is None or c.get("side") == side)]
+                         and c.get("verdict") == "CERTIFIED" and (side is None or c.get("side") == side)
+                         and str(c.get("approval_ref") or "").strip()]   # T-1152: owner-approved only
             if certified:
                 passed, detail = True, f"pipeline-v1 certified for config {version} ({len(certified)} cell(s))"
     except Exception as exc:

@@ -1,0 +1,38 @@
+.card, .recap { background: var(--s1, var(--surface)); border: 1px solid var(--line, var(--border)); border-radius: 8px; padding: 12px 14px; min-width: 0; }
+.card { display: flex; flex-direction: column; gap: 10px; }
+.header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.header h1, .header h2 { margin: 0; font-size: 18px; line-height: 1.2; color: var(--tx, var(--text)); }
+.eyebrow { margin: 0 0 2px; color: var(--dim, var(--muted)); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.badge { border: 1px solid var(--line, var(--border)); border-radius: 999px; padding: 2px 8px; color: var(--mu, var(--muted)); font-size: 11px; }
+.lead { display: grid; grid-template-columns: minmax(145px, .65fr) minmax(0, 2fr); gap: 10px; }
+.bias, .levels { background: var(--s2, var(--surface-soft)); border-radius: 6px; padding: 10px 12px; min-width: 0; }
+.bias { display: flex; flex-direction: column; gap: 2px; }
+.bias > span, .metric > span, .recapMetrics > div > span { color: var(--mu, var(--muted)); font-size: 12px; }
+.bias strong { font-size: 24px; line-height: 1.1; letter-spacing: .02em; }
+.bias small { color: var(--mu, var(--muted)); }
+.levels h2, .columns h2 { margin: 0 0 6px; font-size: 14px; }
+.levels p { margin: 6px 0 2px; color: var(--tx, var(--text)); font-family: var(--font-mono, ui-monospace), monospace; font-size: 15px; font-weight: 700; }
+.level { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 1px 0 2px 8px; }
+.source { display: block; color: var(--dim, var(--muted)); font-size: 10px; line-height: 1.3; overflow-wrap: anywhere; }
+.level strong { font-family: var(--font-mono, ui-monospace), monospace; font-size: 12px; }
+.level[data-stale] strong { color: var(--act); }   /* token defined for both themes in globals.css */
+.columns { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; align-items: start; }
+.columns > section { min-width: 0; background: var(--s2, var(--surface-soft)); border-radius: 6px; padding: 9px; }
+.columns h2 { min-height: 18px; }
+.columns h3 { margin: 9px 0 3px; font-size: 12px; }
+.columns p, .columns ul { margin: 5px 0 0; padding: 0; font-size: 12px; overflow-wrap: anywhere; }
+.columns ul { list-style: none; display: flex; flex-direction: column; gap: 5px; }
+.columns li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 5px; }
+.columns li .source { grid-column: 1 / -1; }
+.metric { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.metric strong { font-size: 16px; overflow-wrap: anywhere; }
+.recap { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.recapMetrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.recapMetrics > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.recapMetrics strong { overflow-wrap: anywhere; }
+@media (max-width: 1100px) { .columns { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 779px) {
+  .lead { grid-template-columns: minmax(0, 1fr); }
+  .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .recapMetrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

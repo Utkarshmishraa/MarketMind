@@ -1,0 +1,46 @@
+// MIA UI primitives (T-1212, owner 22 Oct 2026: "reusable component design ... dumb components which get data and
+// display"). Every page builds from these, so each page has the same layout and look.
+//
+// Component rules
+// 1. Dumb: a primitive imports nothing from lib/ or a domain folder, fetches nothing and decides nothing. States
+//    (LIVE, STALE, UNAVAILABLE ...) arrive from the server through a hook in hooks/use<Domain>.ts; StatusChip only
+//    shows the state it is given. Numbers arrive formatted.
+// 2. Data comes from hooks: pages call hooks/use<Domain>.ts (React Query, one key per endpoint), never fetch() or a
+//    poll of their own, and pass slices down as props.
+// 3. Slots over flags: past ~8 props a primitive takes ReactNode slots (state, actions, footer, sparkline, empty).
+// 4. Styling only from ui.module.css, which uses only app/globals.css tokens (docs/designs/design-system/tokens.json).
+//    No inline colours, no page-level copies of a card, chip or table.
+// 5. Meaning never by colour alone: every state has a word and a shape; up/down has an arrow or sign.
+// 6. Layout (R-108): PageGrid stacks Cards in vertical columns; only a thin `strip` spans the width.
+// 7. Every read shows one of loading (Loading), failed (ErrorState), nothing yet (EmptyState) or the data.
+// 8. Every primitive has a vitest covering each state (tests/ui-primitives.test.tsx).
+
+export {default as PageGrid} from './PageGrid';
+export type {PageGridProps} from './PageGrid';
+export {default as Section} from './Section';
+export type {SectionProps} from './Section';
+export {default as Card} from './Card';
+export type {CardProps} from './Card';
+export {default as StatTile} from './StatTile';
+export type {StatTileProps} from './StatTile';
+export {default as StatusChip, CHIP_STATES} from './StatusChip';
+export type {StatusChipProps, ChipState} from './StatusChip';
+export {default as DataTable} from './DataTable';
+export type {Column, DataTableProps, SortState} from './DataTable';
+export {EmptyState} from './EmptyState';
+export type {EmptyStateProps} from './EmptyState';
+export {default as ErrorState} from './ErrorState';
+export type {ErrorStateProps} from './ErrorState';
+export {default as Loading} from './Loading';
+export type {LoadingProps} from './Loading';
+export {default as Sparkline} from './Sparkline';
+export type {SparklineProps} from './Sparkline';
+
+// Existing primitives (unchanged).
+export {default as KeyValueRows} from './KeyValueRows';
+export {default as PageHeader, Details, PageAbout} from './PageHeader';
+export {default as IconButton} from './IconButton';
+export {default as Icon} from './Icon';
+export {default as AiChip} from './AiChip';
+export {default as AfterMount} from './AfterMount';
+export {default as WarningTooltip} from './WarningTooltip';

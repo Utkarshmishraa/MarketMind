@@ -1,0 +1,116 @@
+# Rule changelog (owner 22 Oct 2026: "list out rules and strategies ... how we are improving the system").
+#
+# One entry per rule-version change of a strategy family: the idea families declared in config/rule_sets.yaml
+# (version = orchestrator/rule_version.py "<label>@<12 hex>") and the research strategies of
+# config/research_strategies.yaml (version = their `version` field). DISPLAY AND HISTORY ONLY: nothing reads this file
+# to decide, gate, rank or size anything; GET /api/orchestrator/strategy-register shows it on Settings.
+#
+# Seeded 22 Oct 2026 from git history only: each rule_version hash below was recomputed by running
+# rule_version.versions() on the config files of the named commit (git show <sha>:mia/config/...), and `what` names the
+# hashed values that changed between the two commits. Facts not in git or docs say "not recorded".
+#
+# Fields: family, from_version (null = the first recorded version), to_version, date (commit date, IST), what, why,
+# evidence (commit and the file / source that states it), approval_ref (owner decision or "not recorded").
+# GUARD (orchestrator/tests/test_strategy_register.py): every CURRENT version of every family has an entry whose
+# to_version equals it, so a rule change cannot ship without its changelog line.
+schema_version: 1
+entries:
+  # ---- 16 Oct 2026: rule versions introduced (T-828). Earlier rule changes are not versioned: not recorded here.
+  - &intro
+    family: STAGED_BREAKOUT
+    from_version: null
+    to_version: staged-v1@d89331407cde
+    date: "2026-10-16"
+    what: First recorded rule version; a per-family rule version is stamped on every idea event and outcome from here on.
+    why: A config change anywhere used to start a new sample for every family; a per-family version keeps samples of different rules apart (never pooled).
+    evidence: commit 87fea942 (T-828), config/rule_sets.yaml header
+    approval_ref: owner go-ahead 16 Oct 2026 (config/rule_sets.yaml header, T-828)
+  - {<<: *intro, family: STAGED_BREAKDOWN}
+  - {<<: *intro, family: INTRADAY_BREAKOUT, to_version: intraday-v1@e3e3eecd2f54}
+  - {<<: *intro, family: INTRADAY_BREAKDOWN, to_version: intraday-v1@e3e3eecd2f54}
+  - {<<: *intro, family: INDEX_LEVELS, to_version: index-levels-v1@62eab159aa3b}
+  - {<<: *intro, family: BREAKOUT, to_version: equity-breakout-v1@effe1b302847}
+  - {<<: *intro, family: PULLBACK, to_version: equity-pullback-v1@e99044834d18}
+  - {<<: *intro, family: POSITIONAL_FOLLOWUP, to_version: positional-followup-v1@f0bebe3bb131}
+  - {<<: *intro, family: INTRADAY_44EMA_PULLBACK, to_version: ema44-v1@e94188affe51}
+
+  # ---- 16 Oct 2026 17:16: stock ideas BUY only (T-871)
+  - &buyonly
+    family: BREAKOUT
+    from_version: equity-breakout-v1@effe1b302847
+    to_version: equity-breakout-v1@abd67418071b
+    date: "2026-10-16"
+    what: Stock ideas are BUY only (ideas.yaml equity.allow_sell false); no SELL stock idea reaches the inbox, Desk, picks or Tracker.
+    why: Cash short selling of stocks is not open to retail beyond intraday under the SEBI short-selling framework (SEBI circular 5 Jan 2024, Annexure cl. 3, read 16 Oct 2026).
+    evidence: commit 6e8f2759 (T-871), ideas.yaml equity.allow_sell comment, https://www.sebi.gov.in/sebi_data/commondocs/ssframe_p.pdf
+    approval_ref: 'owner 16 Oct 2026: "equity should tell which stock to buy only" (ideas.yaml, T-871)'
+  - {<<: *buyonly, family: PULLBACK, from_version: equity-pullback-v1@e99044834d18, to_version: equity-pullback-v1@8c829ca658e0}
+
+  # ---- 16 Oct 2026 17:54: market times from the sourced session schedule (T-873, T-874)
+  - &sched
+    family: INTRADAY_BREAKOUT
+    from_version: intraday-v1@e3e3eecd2f54
+    to_version: intraday-v1@bd416a476382
+    date: "2026-10-16"
+    what: No new intraday option signal after the index spot freezes (ideas.yaml options.last_signal_ist INDEX.close, resolved from the session schedule each day).
+    why: Market times come from the sourced NSE session schedule instead of literals; the owner's personal timing rules were removed.
+    evidence: commit 8f90d923 (T-873, T-874), ideas.yaml options.last_signal_ist comment
+    approval_ref: not recorded
+  - {<<: *sched, family: INTRADAY_BREAKDOWN}
+  - &sched_eq
+    <<: *sched
+    family: BREAKOUT
+    from_version: equity-breakout-v1@abd67418071b
+    to_version: equity-breakout-v1@ab618d12d40c
+    what: The last new stock trigger moved from a 15:00 literal to the end of continuous trading in F&O stocks (ideas.yaml equity.last_trigger_ist CM_CAS.close, 15:15 since 3 Aug 2026).
+    why: The boundary is the sourced exchange time (NSE/CMTR/74466), not a house literal.
+    evidence: commit 8f90d923 (T-873, T-874), ideas.yaml equity.last_trigger_ist comment
+  - {<<: *sched_eq, family: PULLBACK, from_version: equity-pullback-v1@8c829ca658e0, to_version: equity-pullback-v1@9eb4301ab34e}
+
+  # ---- 16 Oct 2026 22:54: former code literals moved into config and labelled (T-876, T-878)
+  - &strike
+    family: STAGED_BREAKOUT
+    from_version: staged-v1@d89331407cde
+    to_version: staged-v1@a9883f6b3fc0
+    date: "2026-10-16"
+    what: The index strike rule is now a config value (ideas.yaml staged.index_strike_rule first_itm), matching what the code already did.
+    why: The key said first_otm while the code used first ITM; the config now states the rule the code applies. UNCALIBRATED (moneyness test not run).
+    evidence: commit 154943a6 (T-876, T-878), ideas.yaml staged.index_strike_rule comment
+    approval_ref: not recorded
+  - {<<: *strike, family: STAGED_BREAKDOWN}
+  - &score
+    <<: *strike
+    family: BREAKOUT
+    from_version: equity-breakout-v1@ab618d12d40c
+    to_version: equity-breakout-v1@1f3eb15ee1f3
+    what: The stock setup score weights and the intraday volume-pace exponent are now config values (ideas.yaml equity.setup_score, equity.volume_pace_exponent), unchanged from the former code literals.
+    why: Unsourced values in code were moved into config and labelled UNCALIBRATED so a change is visible and versioned.
+    evidence: commit 154943a6 (T-876), ideas.yaml equity.setup_score comment
+  - {<<: *score, family: PULLBACK, from_version: equity-pullback-v1@9eb4301ab34e, to_version: equity-pullback-v1@69245e2d9d92}
+
+  # ---- 22 Oct 2026: risk-free rate refreshed from RBI (T-1255, owner approved 22 Oct)
+  - &rfrate
+    family: INTRADAY_BREAKOUT
+    from_version: intraday-v1@bd416a476382
+    to_version: intraday-v1@fd7827bad276
+    date: "2026-10-22"
+    what: Option pricing risk-free rate 0.052 -> 0.0552 (ideas.yaml options.risk_free_rate, with market_rates.yaml and the other copies).
+    why: RBI 91-day T-bill cut-off moved from 5.2089 percent (9 Sep 2026) to 5.5199 percent (30 Sep 2026), above the 25 bp refresh rule; dated market data, not a tuning change.
+    evidence: https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=63694 (retrieved 22 Oct 2026), T-1255
+    approval_ref: owner chat 22 Oct 2026 (T-1255 "Ok")
+  - {<<: *rfrate, family: INTRADAY_BREAKDOWN}
+
+  # ---- research strategies (config/research_strategies.yaml), 15 Oct 2026 (T-776)
+  - &research
+    family: S01_ORB
+    from_version: null
+    to_version: s01-orb-1
+    date: "2026-10-15"
+    what: Opening-range breakout declared as a research strategy, observe-only (SHADOW); every threshold UNCALIBRATED.
+    why: Research families are recorded in the research ledger and shown on the observed board to gather evidence; never an inbox item.
+    evidence: commit 79239525 (T-776), config/research_strategies.yaml
+    approval_ref: not recorded
+  - {<<: *research, family: S02_TREND_PULLBACK, to_version: s02-trend-pullback-1,
+     what: "Trend pullback declared as a research strategy, observe-only (SHADOW); every threshold UNCALIBRATED."}
+  - {<<: *research, family: S03_VOL_COMPRESSION, to_version: s03-vol-compression-1,
+     what: "Volatility compression breakout declared as a research strategy, observe-only (SHADOW); every threshold UNCALIBRATED."}

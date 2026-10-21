@@ -2,7 +2,7 @@ import {test, expect} from './support/test';
 
 const FIXED_NOW = new Date('2026-10-19T10:00:00+05:30');
 const ROUTES = [
-  '/', '/dashboard', '/personal-trades', '/market-insight', '/chart', '/news', '/portfolio',
+  '/', '/dashboard', '/personal-trades', '/market-insight', '/chart', '/ai', '/ai/news', '/portfolio',
   '/session', '/settings', '/system', '/batches', '/development', '/insight', '/audit',
   '/backtesting', '/ledger-maintenance', '/kite-callback', '/orchestrator',
 ];
@@ -29,7 +29,7 @@ test('desktop navigation has nine page tabs and the clock, with no More dropdown
   await useFixtures(page);
   const expectedTabs = [
     ['Dashboard', 'Dashboard'], ['Desk', 'Desk'], ['Trades', 'Trades'], ['Insight', 'Insight'],
-    ['Charts', 'Charts'], ['News', 'News'], ['Backtest', 'Backtest'], ['System', 'System'], ['Development board', 'Dev board'],
+    ['Charts', 'Charts'], ['AI', 'AI'], ['Backtest', 'Backtest'], ['System', 'System'], ['Development board', 'Dev board'],
   ];
   for (const width of [1280, 1366, 1673]) {
     await page.setViewportSize({width, height: 900});

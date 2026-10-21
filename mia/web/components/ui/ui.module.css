@@ -112,3 +112,89 @@
   font-size: 12px; font-weight: 600; letter-spacing: 0.04em; white-space: nowrap; cursor: help; vertical-align: 1px;
 }
 .aiChip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* T-1212 primitives (components/ui/index.ts). Tokens only: app/globals.css / design-system tokens.json. */
+.srOnly { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* PageGrid: vertical columns of cards (R-108); only the strip spans the width. */
+.pageGrid { display: grid; gap: 12px; min-width: 0; }
+.pageStrip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.pageColumns { column-gap: 12px; column-width: 340px; }
+.pageColumns[data-column='sm'] { column-width: 280px; }
+.pageColumns[data-column='lg'] { column-width: 420px; }
+.pageColumns > * { break-inside: avoid; margin-bottom: 12px; }
+@media (max-width: 600px) { .pageColumns { column-width: auto; column-count: 1; } }
+
+/* Section */
+.section { display: grid; gap: 8px; min-width: 0; margin-bottom: 12px; }
+.sectionHead { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.sectionTitle.sectionTitle { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+.sectionMeta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Card */
+.card { display: grid; gap: 6px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.cardHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.cardTitleGroup { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.cardTitle.cardTitle { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
+.cardState { display: inline-flex; }
+.cardActions { display: flex; align-items: center; gap: 4px; margin-left: auto; flex-shrink: 0; }
+.cardMeta { margin: 0; font-size: 13px; color: var(--muted); }
+.cardBody { min-width: 0; }
+.cardFooter { padding-top: 6px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* StatusChip: word + shape, tone is secondary */
+.chip {
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; letter-spacing: 0.04em; white-space: nowrap;
+  border: 1px solid var(--chip-border); background: var(--chip-bg); color: var(--muted);
+}
+.chipShape { flex-shrink: 0; }
+.chipWord { text-transform: uppercase; }
+.chipDetail { font-weight: 500; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; opacity: 0.9; }
+.chip[data-tone='ok'] { color: var(--ok); background: var(--okBg); border-color: transparent; }
+.chip[data-tone='action'] { color: var(--act); background: var(--actBg); border-color: var(--actL); }
+.chip[data-tone='info'] { color: var(--info); background: var(--infoBg); border-color: var(--chip-border); }
+.chip[data-tone='decide'] { color: var(--dec); background: var(--decBg); border-color: var(--decL); }
+.chip[data-tone='muted'] { color: var(--muted); background: var(--chip-bg); border-style: dashed; border-color: var(--border-strong); }
+.chip[data-tone='critical'] { color: var(--crit); background: var(--critBg); border-color: var(--critL); }   /* T-1217: FAULT */
+
+/* StatTile */
+.stat { display: grid; gap: 2px; min-width: 0; }
+.statHead { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
+.statLabel { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.statValueRow { display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
+.statValue { font-family: var(--font-mono); font-size: 17px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.statValue[data-missing='true'] { color: var(--muted); }
+.statUnit { font-size: 12px; color: var(--muted); }
+.statDelta { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.statDelta[data-direction='up'] { color: var(--up); }
+.statDelta[data-direction='down'] { color: var(--down); }
+.statSpark { color: var(--accent); }
+.statFoot { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Sparkline */
+.sparkline { display: block; color: inherit; overflow: visible; }
+
+/* Error / loading / empty action */
+.errorState { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--critL); border-radius: 10px; background: var(--critBg); color: var(--crit); font-size: 14px; line-height: 1.45; }
+.errorState strong { color: var(--crit); }
+.stateText { margin: 2px 0 0; color: var(--text); }
+.stateAction { margin-top: 6px; }
+.loading { display: grid; gap: 6px; padding: 4px 0; }
+.skeleton { display: block; height: 12px; border-radius: 4px; background: var(--surface-soft); animation: pulse 1.4s ease-in-out infinite; }
+.skeleton:nth-child(odd) { width: 80%; }
+@keyframes pulse { 50% { opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+
+/* DataTable */
+.tableWrap { min-width: 0; overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.table th { position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: start; padding: 6px 8px; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border-strong); white-space: nowrap; }
+.table td { padding: 6px 8px; border-bottom: 1px solid var(--border); color: var(--text); }
+.table [data-align='end'] { text-align: end; }
+.table [data-align='center'] { text-align: center; }
+.sortButton { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.sortButton:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sortMark { font-size: 10px; opacity: 0.8; }
+:global(html[data-density='comfort']) .table { font-size: 14.5px; }
+:global(html[data-density='comfort']) .card { padding: 12px 14px; }

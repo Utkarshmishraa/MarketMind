@@ -40,6 +40,17 @@ def _fraction(value: Any, name: str) -> float:
     return float(value)
 
 
+def clear_margin(raw: dict) -> float:
+    """T-1248: alerts.yaml ``approach_hysteresis.clear_margin`` (UNCALIBRATED, ADVISORY): how far past its approach
+    fraction an OPEN approaching alert must move before it clears. Missing or invalid = 0 (one line: clears sooner, so
+    a bad value never keeps an alert open or hides one)."""
+    block = raw.get("approach_hysteresis") if isinstance(raw, dict) else None
+    value = block.get("clear_margin") if isinstance(block, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value < 1:
+        return 0.0
+    return float(value)
+
+
 def parse(raw: dict) -> dict:
     """Validate the ``service`` block. Raises AlertServiceConfigError."""
     block = raw.get("service") if isinstance(raw, dict) else None
@@ -55,6 +66,7 @@ def parse(raw: dict) -> dict:
         supersedes = {str(k).upper(): tuple(str(x).upper() for x in v) for k, v in (block.get("supersedes") or {}).items()}
         approach = (block.get("derived") or {})["approach"]
         approach = {k: _fraction(approach[k], f"service.derived.approach.{k}") for k in SAFE_APPROACH}
+        approach["clear_margin"] = clear_margin(raw)
     except (KeyError, TypeError, AttributeError) as exc:
         raise AlertServiceConfigError(f"service block incomplete or invalid: {exc!r}") from exc
     if ttl["critical"] == SESSION_END:
@@ -70,7 +82,7 @@ def parse(raw: dict) -> dict:
 def safe(error: str) -> dict:
     """The values used when the block is invalid: nothing is suppressed, nothing expires before the critical TTL."""
     return {"ttl": {t: SAFE_TTL_SECONDS for t in TIERS}, "ttl_by_kind": {},
-            "cooldown": {"default": 0.0, "by_kind": {}}, "supersedes": {}, "approach": dict(SAFE_APPROACH),
+            "cooldown": {"default": 0.0, "by_kind": {}}, "supersedes": {}, "approach": {**SAFE_APPROACH, "clear_margin": 0.0},
             "error": error}
 
 

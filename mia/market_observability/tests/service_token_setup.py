@@ -1,0 +1,36 @@
+"""Test-process service token (T-1190), shared by mia/conftest.py and mia/server/tests/conftest.py (the server suite
+runs from mia/server, where mia/conftest.py is not loaded).
+
+Every write route of decisions, trades and server needs the machine's service token
+(market_observability/service_token.py). The test process gets a throwaway token file, and Starlette's TestClient sends
+the header by default, the way the web proxy and the service-to-service writers do in production. Tests that check the
+refusal remove the header from their own client (`client.headers.pop(HEADER)`); the guard itself is never switched off.
+Imported before collection, so module-level clients get it too.
+"""
+from __future__ import annotations
+
+import os
+import tempfile
+from pathlib import Path
+
+from market_observability.service_token import ENV, HEADER
+
+TEST_SERVICE_TOKEN = "test-service-token-t1190"
+_token_dir = Path(tempfile.mkdtemp(prefix="mm-service-token-"))
+TEST_SERVICE_TOKEN_FILE = _token_dir / "service-token"
+TEST_SERVICE_TOKEN_FILE.write_text(TEST_SERVICE_TOKEN, encoding="utf-8")
+os.environ[ENV] = str(TEST_SERVICE_TOKEN_FILE)
+
+try:
+    from starlette.testclient import TestClient
+except ImportError:   # a package whose tests do not use Starlette
+    TestClient = None
+
+if TestClient is not None and not getattr(TestClient, "_t1190_service_token", False):
+    _original_init = TestClient.__init__
+
+    def _init_with_service_token(self, *args, headers=None, **kwargs):
+        _original_init(self, *args, headers={HEADER: TEST_SERVICE_TOKEN, **dict(headers or {})}, **kwargs)
+
+    TestClient.__init__ = _init_with_service_token
+    TestClient._t1190_service_token = True

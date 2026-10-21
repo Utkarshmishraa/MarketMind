@@ -89,6 +89,8 @@ async def _shared(key: str, load) -> object:
     if hit and time.monotonic() - hit[0] < _ttl():
         return hit[1]
     task = _INFLIGHT.get(key)
+    if task is not None and task.get_loop() is not asyncio.get_running_loop():
+        return await load()   # T-1247: a flight of another event loop (the save-time judgement) cannot be awaited here
     if task is None:
         task = _INFLIGHT[key] = asyncio.ensure_future(load())
         task.add_done_callback(lambda _t, k=key: _INFLIGHT.pop(k, None))
@@ -454,6 +456,33 @@ async def quote_feed_state(client_factory=None) -> dict:
                           + (f" ({login['detail']})" if (login or {}).get("in_flush_window") else "")}
     return {"state": "UNKNOWN", "token_state": token or None, "detail": body.get("kite_token_detail") or "token not checked yet",
             "login": login}
+
+
+def judge_entries(entries: list[tuple[str | None, dict | None]], limits: dict) -> dict[str, dict]:
+    """T-1247: the live quote block of each option entry BEFORE its alert is reported (blocking; called from the idea
+    save, which runs in a worker thread). ``entries`` = (underlying, contract) pairs; ``limits`` = risk.yaml
+    option_quality, the same limits and the same checks (option_quote / build_quote) the card read uses. Returns
+    {tradingsymbol: quote block}. One prefetch (the read's own batched path: WebSocket first, then one Insight request,
+    TTL cache, backoff), then one judgement per contract. Never raises; a thread that already runs an event loop gets {}
+    (every entry then stays unjudged, which is today's deferred NO_QUOTE behaviour)."""
+    wanted = [(s, c) for s, c in entries or [] if isinstance(c, dict) and isinstance(c.get("tradingsymbol"), str)]
+    if not wanted:
+        return {}
+    try:
+        asyncio.get_running_loop()
+        return {}
+    except RuntimeError:
+        pass
+
+    async def run() -> dict[str, dict]:
+        await prefetch_contract_quotes([c for _, c in wanted])
+        blocks = await asyncio.gather(*(option_quote(s, c, limits) for s, c in wanted))
+        return {str(c["tradingsymbol"]).upper(): b for (_, c), b in zip(wanted, blocks)}
+    try:
+        return asyncio.run(run())
+    except Exception as exc:   # noqa: BLE001 - unjudged = deferred, never an error
+        _log.warning("idea_entry_quote_failed error=%s", type(exc).__name__)
+        return {}
 
 
 def block_reason(quote: dict | None) -> str | None:

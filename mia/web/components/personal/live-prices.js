@@ -1,20 +1,12 @@
 // Live position prices for Personal trades (user, 8 Oct 2026: "position prices were not updating properly and lagging
 // a lot"). The Tracker's GET /api/tracker/personal/prices gives each open position's price from the Kite stream tick
 // (source KITE_WS_TICK) or, when the stream is down, the REST positions snapshot labelled delayed; with its age, the
-// P&L at that price (the Tracker's one formula) and the quote state. Read every 1 s while a position is open (usePoll
-// pauses hidden tabs). Display only: nothing here decides, sizes or places anything.
+// P&L at that price (the Tracker's one formula) and the quote state. Read every 1 s while a position is open
+// (hooks/usePersonalTrades.ts, paused while the tab is hidden). Display only: nothing here decides, sizes or places anything.
 import {sourceClockSkewTitle, clampAge} from '@/lib/ist-format';
-import {trackerBaseUrl} from '@/lib/backend-transport';
 
 export const LIVE_PRICES_MS = 1000;
 const num = v => typeof v === 'number' && Number.isFinite(v);
-
-export async function loadLivePrices(fetcher = fetch) {
-  const res = await fetcher(`${trackerBaseUrl()}/api/tracker/personal/prices`, {headers: {Accept: 'application/json'}, cache: 'no-store'});
-  if (!res.ok) throw new Error(`Trade Tracker prices HTTP ${res.status}`);
-  const body = await res.json();
-  return {...body, receivedAt: Date.now()};
-}
 
 export function hasOpenPosition(body) {
   return (body?.items || []).some(p => p && String(p.status || 'OPEN').toUpperCase() === 'OPEN' && Number(p.quantity));

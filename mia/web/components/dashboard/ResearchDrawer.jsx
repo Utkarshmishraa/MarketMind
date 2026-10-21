@@ -5,14 +5,13 @@ import {timestampAge} from '@/lib/ist-format';
 // drawn or requested here (charts on demand).
 import {useEffect, useRef, useState} from 'react';
 import {askResearch} from '@/lib/api-client';
-import {aiadKnowledgeUrl} from '@/lib/aiad';
 import styles from './Dashboard.module.css';
 import {ageSeconds, ageText, istClockSeconds, isNum, price, signedPct} from './model';
 
 export const liveChartHref = symbol => `/chart?symbol=${encodeURIComponent(symbol)}`;
 const safeUrl = value => { try { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) ? u.href : null; } catch { return null; } };
 
-export function DrawerBody({symbol, item, indexName, now, research, error, onLocalPc}) {
+export function DrawerBody({symbol, item, indexName, now, research, error}) {
   const has = item && isNum(item.currentPrice) && Number(item.currentPrice) > 0;
   const age = item?.quoteTimestamp ? ageSeconds(item.quoteTimestamp, now) : null;
   const sources = research?.results || [];
@@ -39,7 +38,7 @@ export function DrawerBody({symbol, item, indexName, now, research, error, onLoc
       <p className={styles.from}>Research evidence is context; it does not approve a trade or validate a risk check.</p>
       <div className={styles.actions}>
         <a className={`${styles.btn} ${styles.primary}`} href={liveChartHref(symbol)}>Open in Live chart</a>
-        {onLocalPc && <a className={styles.btn} href={aiadKnowledgeUrl(symbol)} target="_blank" rel="noopener noreferrer">Ask a follow-up in AIAD (this PC only)</a>}
+        <a className={styles.btn} href="/ai/news">More in News &amp; knowledge</a>
       </div>
     </>
   );
@@ -48,14 +47,12 @@ export function DrawerBody({symbol, item, indexName, now, research, error, onLoc
 export default function ResearchDrawer({symbol, item, indexName, now, onClose}) {
   const [research, setResearch] = useState(null);
   const [error, setError] = useState('');
-  const [localPc, setLocalPc] = useState(false);
   const closeRef = useRef(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   useEffect(() => {   // once per opening (the page re-renders every second for the data ages; focus is not moved again)
     const previous = document.activeElement;
     closeRef.current?.focus({preventScroll: true});
-    setLocalPc(['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname));
     const onKey = e => { if (e.key === 'Escape') onCloseRef.current(); };
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('keydown', onKey); if (previous?.isConnected) previous.focus({preventScroll: true}); };
@@ -65,7 +62,7 @@ export default function ResearchDrawer({symbol, item, indexName, now, onClose}) 
     setResearch(null); setError('');
     askResearch({query: `Reported news and research for ${symbol}`, symbol})
       .then(r => { if (active) setResearch(r); })
-      .catch(() => { if (active) setError('Research evidence unavailable. Try again in AIAD Knowledge.'); });
+      .catch(() => { if (active) setError('Research evidence unavailable. Try again in AI -> News & knowledge.'); });
     return () => { active = false; };
   }, [symbol]);
   return (
@@ -75,7 +72,7 @@ export default function ResearchDrawer({symbol, item, indexName, now, onClose}) 
         <span className={styles.grow} />
         <button ref={closeRef} type="button" className={styles.btn} onClick={onClose}>Close (Esc)</button>
       </div>
-      <DrawerBody symbol={symbol} item={item} indexName={indexName} now={now} research={research} error={error} onLocalPc={localPc} />
+      <DrawerBody symbol={symbol} item={item} indexName={indexName} now={now} research={research} error={error} />
     </aside>
   );
 }

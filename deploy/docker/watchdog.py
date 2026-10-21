@@ -38,9 +38,36 @@ PROJECT = "marketmind-prod"   # owner 20 Oct: stacks are prod and dev
 DATA_ROOT = ROOT / "local-data" / "docker"
 STATE_DIR = DATA_ROOT / "watchdog"
 DIAG_SERVICES = {"decisions"}          # services that get a stack dump + log capture before a restart
-# T-1172 (owner 21 Oct, tier 3 on demand): the AI services sit behind the compose profile 'ai'. Absent or stopped is a
+# T-1172 (owner 21 Oct, tier 3 on demand): the AI service sits behind the compose profile 'ai' (T-1225: its ai-web page is retired). Absent or stopped is a
 # normal state ("AI off"): never an action, incident or warning. Running and unhealthy is healed like any other service.
-ON_DEMAND = {"ai", "ai-web"}
+ON_DEMAND = {"ai"}
+AI_MODES = ("always", "on-demand")
+NEWS_WRITERS = ("aiad", "server")
+
+
+def ai_host_mode(data_root: Path = DATA_ROOT) -> dict:
+    """T-1258: this host's AI mode and news writer, the same files and rule as deploy/docker/AiMode.ps1 (read by
+    Run-Docker.ps1, mm.ps1 and the morning check). Unset = on-demand; writer unset = aiad when always, server when
+    on-demand. ``error`` names an unreadable value or the refused pair on-demand + aiad (news would stop when AI is off)."""
+    def read(name: str) -> str:
+        try:
+            return (data_root / name).read_text(encoding="utf-8").strip().lower()
+        except OSError:
+            return ""
+    mode = read("ai-mode") or "on-demand"
+    if mode not in AI_MODES:
+        return {"mode": "on-demand", "news_writer": "server", "error": f"ai-mode holds {mode!r}: it must be always or on-demand"}
+    writer = read("news-writer") or ("aiad" if mode == "always" else "server")
+    if writer not in NEWS_WRITERS:
+        return {"mode": mode, "news_writer": writer, "error": f"news-writer holds {writer!r}: it must be aiad or server"}
+    error = ("ai-mode on-demand with news-writer aiad: news stops whenever AI is off"
+             if mode == "on-demand" and writer == "aiad" else "")
+    return {"mode": mode, "news_writer": writer, "error": error}
+
+
+def on_demand_services(data_root: Path = DATA_ROOT) -> set[str]:
+    """T-1258: ai is on demand unless this host runs it always (then it is a required service like tier 1)."""
+    return set() if ai_host_mode(data_root)["mode"] == "always" else set(ON_DEMAND)
 MAINTENANCE_MAX_S = 7200
 HOUR = 3600.0
 GIB = 1024 ** 3
@@ -102,16 +129,23 @@ def containers(inspect: list[dict]) -> list[dict]:
     return rows
 
 
-def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, budget: int = 3) -> tuple[list[dict], dict]:
-    """Actions for this run and the new state. ``state``: {"fails": {svc: n}, "restarts": {svc: [epoch, ...]}}."""
+def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, budget: int = 3,
+           on_demand: set[str] | None = None) -> tuple[list[dict], dict]:
+    """Actions for this run and the new state. ``state``: {"fails": {svc: n}, "restarts": {svc: [epoch, ...]}}.
+    ``on_demand``: services whose absence or stop is normal (default ON_DEMAND; T-1258: empty on an ai-mode always
+    host, where a missing or stopped ai is reported like any other service)."""
+    on_demand = set(ON_DEMAND) if on_demand is None else on_demand
     fails = dict(state.get("fails") or {})
     restarts = {k: [t for t in v if now - t < HOUR] for k, v in (state.get("restarts") or {}).items()}
     actions: list[dict] = []
+    present = {row["service"] or row["name"] for row in rows}
+    for svc in sorted(set(ON_DEMAND) - on_demand - present):   # required here, but no container at all
+        actions.append({"service": svc, "action": "report", "reason": "container missing (ai-mode always: run a deploy)"})
     for row in rows:
         svc = row["service"] or row["name"]
         if row["status"] != "running":
             fails.pop(svc, None)
-            if svc in ON_DEMAND:   # T-1172: stopped AI is "AI off" (mm ai off), not an incident
+            if svc in on_demand:   # T-1172: stopped AI is "AI off" (mm ai off), not an incident
                 continue
             actions.append({"service": svc, "action": "report", "reason": f"container {row['status']} (Docker restarts it)"})
             continue
@@ -136,6 +170,102 @@ def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, bu
 def ai_state(rows: list[dict]) -> str:
     """T-1172: 'on' when an AI container is running, else 'off' (a normal state)."""
     return "on" if any(r.get("service") in ON_DEMAND and r.get("status") == "running" for r in rows) else "off"
+
+
+# ── T-1221: the local model is loaded in market hours on trading days ─────────────────────────────────────────────────
+# Owner 22 Oct: "default should be on in market hours and need basis when required". Under Docker nothing loaded the
+# model at the window start (the 08:55 warm-up was a WSL timer), so every run checks: a trading day (the ONE calendar,
+# mia/market_schedule.py, loaded by file like the redactor), inside AI_WARM_WINDOW_IST, the ai container running, and
+# Ollama on this host not already holding a model until the window end -> `ai-router warm` in the container (the same
+# load as `mm ai on`). Its keep-alive is bounded to the window end (aiad/core/warm.py), so Ollama unloads by itself
+# after the close; outside the window the board's Start AI button loads it on need. Cheap: one GET /api/ps per run.
+SCHEDULE_MODULE = ROOT / "mia" / "market_schedule.py"
+AI_WARM_WINDOW = "08:55-15:45"
+AI_WARM_RETRY_S = 600          # a failed load is retried after 10 minutes, not every run
+WARM_UNTIL_SLACK_S = 300       # a model that stays loaded to within 5 minutes of the window end counts as warm
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _load_schedule(path: Path = SCHEDULE_MODULE):
+    """The shared Schedule (market_schedule.load()), or None when it cannot load (then: no automatic warm)."""
+    try:
+        spec = importlib.util.spec_from_file_location("mm_market_schedule", path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules.setdefault("mm_market_schedule", module)   # dataclasses resolve their module by name
+        spec.loader.exec_module(module)
+        return module.load()
+    except Exception:   # noqa: BLE001 - an unreadable calendar means "no automatic load", never a crash
+        return None
+
+
+def _hhmm(raw: str) -> tuple[int, int] | None:
+    try:
+        h, m = (int(x) for x in raw.strip().split(":", 1))
+        return (h, m) if 0 <= h < 24 and 0 <= m < 60 else None
+    except ValueError:
+        return None
+
+
+def parse_warm_window(raw: str) -> tuple[tuple[int, int], tuple[int, int]] | None:
+    start, _, end = (raw or "").partition("-")
+    a, b = _hhmm(start), _hhmm(end)
+    return (a, b) if a and b and a < b else None
+
+
+def _expires(raw) -> datetime | None:
+    """Ollama's expires_at ('2026-10-22T15:45:00.123456789+05:30'); year < 2000 = never expires (keep_alive -1)."""
+    import re
+    if not isinstance(raw, str) or not raw:
+        return None
+    text = re.sub(r"(\.\d+)", "", raw.strip()).replace("Z", "+00:00")
+    try:
+        at = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if at.year < 2000:
+        return datetime.max.replace(tzinfo=timezone.utc)
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+def ai_warm_decision(now: datetime, rows: list[dict], models: list[dict] | None, *, day_open: bool | None,
+                     window: str = AI_WARM_WINDOW, last_try: float | None = None, now_epoch: float | None = None) -> dict:
+    """Pure. {"action": "warm" | "none", "reason", "name"?}. ``day_open``: Schedule.is_trading_day (None = the calendar
+    does not cover the day: weekday rule). ``models``: Ollama /api/ps models, None = Ollama not answering."""
+    local = now.astimezone(IST)
+    ai = next((r for r in rows if r.get("service") in ON_DEMAND and r.get("status") == "running"), None)
+    if ai is None:
+        return {"action": "none", "reason": "ai container not running"}
+    trading = (local.weekday() < 5) if day_open is None else bool(day_open)
+    if not trading:
+        return {"action": "none", "reason": "not a trading day"}
+    span = parse_warm_window(window)
+    if span is None:
+        return {"action": "none", "reason": f"AI_WARM_WINDOW_IST {window!r} is not HH:MM-HH:MM"}
+    (sh, sm), (eh, em) = span
+    start = local.replace(hour=sh, minute=sm, second=0, microsecond=0)
+    end = local.replace(hour=eh, minute=em, second=0, microsecond=0)
+    if not (start <= local < end):
+        return {"action": "none", "reason": "outside the market window"}
+    if models is None:
+        return {"action": "none", "reason": "Ollama not answering on this host"}
+    for m in models:
+        exp = _expires(m.get("expires_at"))
+        if exp is not None and exp >= end - timedelta(seconds=WARM_UNTIL_SLACK_S):
+            return {"action": "none", "reason": f"model {m.get('name', '?')} loaded to the window end"}
+    if last_try is not None and now_epoch is not None and now_epoch - last_try < AI_WARM_RETRY_S:
+        return {"action": "none", "reason": "load tried under 10 minutes ago"}
+    reason = "no model loaded" if not models else "model would unload before the window end"
+    return {"action": "warm", "name": ai["name"], "reason": f"market window, {reason}"}
+
+
+def ollama_models(url: str = "http://127.0.0.1:11434", timeout: float = 3.0) -> list[dict] | None:
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"{url.rstrip('/')}/api/ps", timeout=timeout) as resp:   # noqa: S310 - fixed local URL
+            body = json.loads(resp.read().decode("utf-8") or "{}")
+        return [m for m in body.get("models") or [] if isinstance(m, dict)]
+    except (OSError, ValueError):
+        return None
 
 
 def disk_state(free_bytes: int, *, warn_gb: float, fail_gb: float) -> dict:
@@ -234,7 +364,7 @@ def windows_kernel(find_top: bool = False) -> tuple[int | None, int | None, dict
 
 # 20 Oct 2026: after `wsl --shutdown` Docker Desktop kept the containers healthy but stopped forwarding their published
 # ports, so the owner's browser got "connection refused" while every health check (inside the container) passed.
-PUBLISHED = {"web": 3300, "ai-web": 3100}   # compose service -> 127.0.0.1 port on Windows
+PUBLISHED = {"web": 3300}   # compose service -> 127.0.0.1 port on Windows
 
 
 def port_open(port: int, host: str = "127.0.0.1", timeout: float = 3.0) -> bool:
@@ -291,6 +421,36 @@ def diagnose(name: str, diag_dir: Path, stamp: str) -> Path:
     return path
 
 
+def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: float, *, dry_run: bool,
+              models_fn=None, schedule_fn=_load_schedule, docker=None) -> dict:
+    """T-1221 side effects around ai_warm_decision: Ollama is only asked when the ai container runs, the calendar only
+    inside the window; the load runs `ai-router warm` in the ai container. ``new_state['ai_warm_try']`` carries the
+    last attempt so a failure is retried after AI_WARM_RETRY_S."""
+    docker = docker or _docker
+    models_fn = models_fn or (lambda: ollama_models(conf.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")))
+    window = conf.get("AI_WARM_WINDOW_IST", AI_WARM_WINDOW)
+    last_try = state.get("ai_warm_try")
+    if last_try is not None:
+        new_state["ai_warm_try"] = last_try
+    at = datetime.fromtimestamp(now, timezone.utc)
+    pre = ai_warm_decision(at, rows, [], day_open=True, window=window)   # cheap gates first: container + clock
+    if pre["action"] == "none":
+        return pre
+    schedule = schedule_fn()
+    if schedule is None:
+        return {"action": "none", "reason": "market calendar could not load (mia/market_schedule.py)"}
+    decision = ai_warm_decision(at, rows, models_fn(), day_open=schedule.is_trading_day(at.astimezone(IST).date()),
+                                window=window, last_try=last_try, now_epoch=now)
+    if decision["action"] != "warm":
+        return decision
+    if dry_run:
+        return {**decision, "skipped": "dry run or maintenance"}
+    new_state["ai_warm_try"] = now
+    result = docker("exec", decision["name"], "ai-router", "warm", timeout=240)
+    decision["result"] = "loaded" if result.returncode == 0 else f"load failed: {redact(result.stderr.strip()[:200])}"
+    return decision
+
+
 def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
     conf = ops_conf()
     now = time.time()
@@ -303,8 +463,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
         state = {}
     paused = maintenance_active(state_dir / "maintenance", now)
     rows = containers(inspect_project())
+    ai_host = ai_host_mode(data_root)
     actions, new_state = decide(rows, state, now, fail_limit=_int(conf, "READY_FAIL_LIMIT", 3),
-                                budget=_int(conf, "RESTART_BUDGET", 3))
+                                budget=_int(conf, "RESTART_BUDGET", 3), on_demand=on_demand_services(data_root))
     if os.name == "nt":   # the forwarded ports are only seen from the Windows side
         already = {a.get("name") for a in actions}
         actions += [a for a in port_actions(rows) if a["name"] not in already]
@@ -341,13 +502,16 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
         with sizes_file.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(sample) + "\n")
     storage = storage_budget(samples, usage.free)
-    report = {"at": stamp, "dry_run": dry_run, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows), "actions": actions,
+    model_load = warm_step(rows, state, new_state, conf, now, dry_run=dry_run or paused)
+    report = {"at": stamp, "dry_run": dry_run, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
+              "ai_mode": ai_host["mode"], "news_writer": ai_host["news_writer"], "ai_mode_error": ai_host["error"],
+              "ai_warm": model_load, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel}
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)
         if not paused:
             state_file.write_text(json.dumps(new_state), encoding="utf-8")
-        if done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or any(a["action"] in ("handover", "report") for a in actions):
+        if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or any(a["action"] in ("handover", "report") for a in actions):
             with (state_dir / "incidents.jsonl").open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(report) + "\n")
     return report
@@ -376,6 +540,8 @@ def main(argv: list[str] | None = None) -> int:
         st = report.get("storage") or {}
         print(f"  storage: {st.get('state')} " + (f"(peak {st['peak_growth_mb_per_day']} MB/day, 7-day budget {st['budget_gb']} GB, free covers {st['covers_days']} days)"
                                                  if st.get('samples', 0) >= 2 and 'budget_gb' in st else f"({st.get('reason', '')})"))
+        w = report.get("ai_warm") or {}
+        print(f"  ai warm: {w.get('action')} - {w.get('reason')}{' -> ' + w.get('result', w.get('skipped', '')) if w.get('action') == 'warm' else ''}")
         for a in report["actions"]:
             print(f"  {a['service']}: {a['action']} - {a['reason']}{' -> ' + a.get('result', a.get('skipped', '')) if a['action'] == 'restart' else ''}")
     return exit_code(report)

@@ -3,8 +3,7 @@ import { useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
 import AtmSignalsTable from './AtmSignalsTable';
 import CandlesChart, { cleanCandles } from './CandlesChart';
-import { insightApi } from './lib/api';
-import { usePoll } from './usePoll';
+import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, BuildupPill, DataStateBar, Empty, Panel, Pill, Stat } from './ui';
 import { DASH, fixed, isNum, lakhs, rupees, strike as fmtStrike } from './lib/format';
 import { SYMBOLS } from './lib/labels';
@@ -100,12 +99,11 @@ export default function OptionChartTab({ request, atm, session, now, onOpenChart
     if (!request) return;
     setSymbol(request.symbol); setOptionType(request.optionType); setStrike(request.strike);
   }, [request]);
-  const active = usePoll(() => insightApi.activeStrikes(symbol), symbol, 5000);
+  const active = useInsight(INSIGHT_QUERIES.activeStrikes(symbol));
   useEffect(() => {
     if (strike == null && active.data?.atm_strike != null) setStrike(active.data.atm_strike);
   }, [active.data, strike]);
-  const candles = usePoll(() => (strike == null ? Promise.resolve(null) : insightApi.optionCandles(symbol, strike, optionType)),
-    `${symbol}|${strike}|${optionType}`, 5000);
+  const candles = useInsight(INSIGHT_QUERIES.optionCandles(symbol, strike, optionType));
   const pickSymbol = v => { setSymbol(v); setStrike(null); };
   return <OptionChartView {...{ symbol, setSymbol: pickSymbol, optionType, setOptionType, strike, setStrike, active, candles, atm, session, now, onOpenChart }} />;
 }

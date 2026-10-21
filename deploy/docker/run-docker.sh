@@ -5,6 +5,9 @@
 #   sudo run-docker.sh prepare         create the data directories with that owner and mode (once per host)
 #   run-docker.sh up [--role live|dev] build images for HEAD, tag them by commit, start the stack
 #                                      (--role is saved and reused; unset: hostname in deploy/live-machines.txt = live)
+#       [--ai-mode always|on-demand] [--news-writer aiad|server]
+#                                      T-1258: this host's AI mode and news writer, saved and reused (same rule as
+#                                      deploy/docker/AiMode.ps1; default on-demand + server; on-demand + aiad refused)
 #   run-docker.sh rollback             start the previous deployed commit's images again (no rebuild)
 #   run-docker.sh kite-redirect [URL]  show or set this host's Kite redirect URL (registered in the Kite developer app)
 #   run-docker.sh down|ps|logs|build|status
@@ -32,7 +35,7 @@ CLIENT_UID=1000
 DATA_MODE=0750
 # Every bind-mount source in compose.yaml (tests/ops/test_docker_linux_runner.py keeps the two lists equal).
 PYTHON_DIRS=(server-state server-candles/zerodha server-candles/config server-candles/tickers insight-session orchestrator-state tracker-state insight-data-state
-             replay-data kite-limiter aiad-state aiad-client archive-outbox)
+             replay-data kite-limiter aiad-state aiad-client archive-outbox secrets)
 CLIENT_DIRS=(client-cache)
 
 die() { echo "run-docker: $*" >&2; exit 1; }
@@ -96,6 +99,26 @@ prepare() {
         install -d -o "$uid" -g "$uid" -m "$DATA_MODE" "$DATA_ROOT/$name"
     done < <(all_dirs)
     echo "Data directories ready under $DATA_ROOT"
+    ensure_service_token
+}
+
+# T-1190: the machine's service token (every write route of decisions, trades and server needs it). Created once, only
+# when absent: 32 random bytes as hex, owner and group 10001 (the Python services; the client reads it through
+# group_add 10001), mode 0640, in the 0750 secrets folder. Never printed; an existing file is never read or replaced.
+SERVICE_TOKEN_FILE_NAME=service-token
+ensure_service_token() {
+    local file="$DATA_ROOT/secrets/$SERVICE_TOKEN_FILE_NAME" tmp
+    [[ -s "$file" ]] && return 0
+    [[ -d "$DATA_ROOT/secrets" ]] || die "missing $DATA_ROOT/secrets; run: sudo $0 prepare"
+    [[ -w "$DATA_ROOT/secrets" ]] || die "T-1190: no service token yet and $DATA_ROOT/secrets is not writable; run: sudo $0 prepare"
+    tmp="$(mktemp "$DATA_ROOT/secrets/.service-token.XXXXXX")"
+    chmod 0600 "$tmp"
+    head -c 32 /dev/urandom | od -An -tx1 | tr -d '[:space:]' > "$tmp"
+    [[ "$(wc -c < "$tmp")" -eq 64 ]] || { rm -f "$tmp"; die "T-1190: could not generate the service token"; }
+    if [[ "$(id -u)" -eq 0 ]]; then chown "$PYTHON_UID:$PYTHON_UID" "$tmp"; fi
+    chmod 0640 "$tmp"
+    mv -f "$tmp" "$file"
+    echo "T-1190: service token created at $file (not shown)"
 }
 
 check_data_dirs() {  # refuse to start when a directory is missing or has the wrong owner
@@ -157,7 +180,7 @@ build_context() {  # unpack mia/ plus the UI's runtime docs at $sha into $CONTEX
         # T-1025: the one path list (deploy/docker/context-paths.txt) read from the commit being built; a commit from
         # before that file falls back to the list it would have used
         spec="$(git -C "$REPO_ROOT" show "$sha:deploy/docker/context-paths.txt" 2>/dev/null \
-            || printf '%s\n' mia aiad/src aiad/pyproject.toml aiad/apps/web 're:^docs/BOARD\.md$' 're:^docs/designs/ux-register\.json$' \
+            || printf '%s\n' mia aiad/src aiad/pyproject.toml 're:^docs/BOARD\.md$' 're:^docs/designs/ux-register\.json$' \
                 're:^docs/designs/[^/]+\.md$' 're:^docs/designs/design-system/tokens\.json$')"
         paths="$(printf '%s\n' "$spec" | grep -vE '^[[:space:]]*(#|$)' | grep -v '^re:' || true)"
         pattern="$(printf '%s\n' "$spec" | sed -n 's/^re://p' | paste -sd'|' -)"
@@ -188,6 +211,23 @@ machine_role() {  # T-917: same order as Run-Docker.ps1: --role (saved) > saved 
     fi
 }
 
+ai_host_mode() {  # T-1258: same rule as AiMode.ps1: --ai-mode/--news-writer (saved) > saved > on-demand / derived writer
+    local mode writer
+    mkdir -p "$DEPLOY_STATE"
+    [[ -z "${AI_MODE:-}" ]] || printf '%s' "$AI_MODE" > "$DEPLOY_STATE/ai-mode"
+    [[ -z "${NEWS_WRITER:-}" ]] || printf '%s' "$NEWS_WRITER" > "$DEPLOY_STATE/news-writer"
+    mode="$(tr -d '[:space:]' < "$DEPLOY_STATE/ai-mode" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)"
+    mode="${mode:-on-demand}"
+    [[ "$mode" == always || "$mode" == on-demand ]] || die "T-1258: $DEPLOY_STATE/ai-mode holds '$mode'; it must be always or on-demand"
+    writer="$(tr -d '[:space:]' < "$DEPLOY_STATE/news-writer" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)"
+    if [[ -z "$writer" ]]; then if [[ "$mode" == always ]]; then writer=aiad; else writer=server; fi; fi
+    [[ "$writer" == aiad || "$writer" == server ]] || die "T-1258: $DEPLOY_STATE/news-writer holds '$writer'; it must be aiad or server"
+    if [[ "$mode" == on-demand && "$writer" == aiad ]]; then
+        die "T-1258: refused: AI is on demand on this host (ai-mode=on-demand) but AIAD is set as the news writer (news-writer=aiad), so news would stop whenever AI is off. Use --ai-mode always or --news-writer server."
+    fi
+    export MARKETMIND_AI_MODE="$mode" MARKETMIND_NEWS_WRITER="$writer"
+}
+
 export_env() {  # compose variables for one commit
     local sha="$1"
     export MARKETMIND_DOCKER_CONTEXT="$CONTEXT_BASE/$sha"
@@ -196,15 +236,22 @@ export_env() {  # compose variables for one commit
     export MARKETMIND_DATA_ROOT="$DATA_ROOT"
     export MARKETMIND_ROLE="$(machine_role)"   # resolved on the host: a container's hostname is its id
     export MARKETMIND_KITE_REDIRECT_URL="$(cat "$DEPLOY_STATE/kite-redirect-url" 2>/dev/null || true)"
+    ai_host_mode
 }
 
-compose() { docker compose --project-name "$PROJECT" --file "$SCRIPT_DIR/compose.yaml" "$@"; }
-# T-1172 (tier 3 on demand): ai/ai-web sit behind the compose profile 'ai'. Builds always include them (same commit as
-# the rest); up/rollback recreate them only when they are running now, so "AI off" stays off and is never a failure.
-# T-1201: the old names aiad/aiad-web count too, so the first deploy after the rename keeps AI on.
+compose() {  # T-1258: ai-mode always adds the ai service's internet egress and limits (compose.ai-always.yaml)
+    local extra=()
+    [[ "${MARKETMIND_AI_MODE:-on-demand}" != always ]] || extra=(--file "$SCRIPT_DIR/compose.ai-always.yaml")
+    docker compose --project-name "$PROJECT" --file "$SCRIPT_DIR/compose.yaml" "${extra[@]}" "$@"
+}
+# T-1172 (tier 3 on demand): ai sits behind the compose profile 'ai'. Builds always include it (same commit as
+# the rest); up/rollback recreate it only when it is running now, so "AI off" stays off and is never a failure.
+# T-1201: the old name aiad counts too (T-1225: the ai-web page container is retired), so the first deploy after the rename keeps AI on.
 ai_profile() {
     local svc
-    for svc in ai ai-web aiad aiad-web; do
+    # T-1258: on an ai-mode always host ai is a required service: always in the profile set
+    if [[ "${MARKETMIND_AI_MODE:-on-demand}" == always ]]; then echo --profile ai; return; fi
+    for svc in ai aiad; do
         if [[ -n "$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$svc")" ]]; then
             echo --profile ai; return
         fi
@@ -243,15 +290,21 @@ if [[ "$ACTION" == kite-redirect ]]; then
 fi
 ROLE=""
 REF=""
+AI_MODE=""
+NEWS_WRITER=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --role) ROLE="${2:-}"; shift 2 ;;
+        --ai-mode) AI_MODE="${2:-}"; shift 2 ;;
+        --news-writer) NEWS_WRITER="${2:-}"; shift 2 ;;
         --ref) REF="${2:-}"; [[ -n "$REF" ]] || die "--ref needs a commit"; shift 2 ;;
         -h|--help) usage 0 ;;
         *) die "unknown option $1" ;;
     esac
 done
 case "$ROLE" in ""|live|dev) ;; *) die "--role must be live or dev" ;; esac
+case "$AI_MODE" in ""|always|on-demand) ;; *) die "--ai-mode must be always or on-demand" ;; esac
+case "$NEWS_WRITER" in ""|aiad|server) ;; *) die "--news-writer must be aiad or server" ;; esac
 [[ -z "$REF" || "$ACTION" == context ]] || die "--ref is only for: context"
 
 case "$ACTION" in
@@ -263,7 +316,7 @@ case "$ACTION" in
         echo "$CONTEXT_BASE/$SHA"
         ;;
     build|up)
-        [[ "$ACTION" == build ]] || check_data_dirs
+        [[ "$ACTION" == build ]] || { check_data_dirs; ensure_service_token; }
         SHA="$(head_sha)"
         build_context "$SHA"
         export_env "$SHA"
@@ -280,6 +333,7 @@ case "$ACTION" in
         ;;
     rollback)
         check_data_dirs
+        ensure_service_token
         [[ -f "$DEPLOY_STATE/previous" ]] || die "no previous deployment recorded in $DEPLOY_STATE"
         SHA="$(cat "$DEPLOY_STATE/previous")"
         [[ -f "$CONTEXT_BASE/$SHA/.source-sha" ]] || die "context for ${SHA:0:12} is missing; cannot roll back without a rebuild"

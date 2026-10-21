@@ -1,0 +1,103 @@
+"""T-1221 (owner 22 Oct 2026): "a Start AI button. default should be on in market hours and need basis when required."
+
+The board's Start AI button asks AIAD (through MIA's server and its AIAD client token) to load the local model now.
+``ModelWarmer`` runs ``aiad.core.warm.warm`` (the same load as ``ai-router warm`` / ``mm ai on``: bounded keep-alive,
+the model stays warm to the market-window end inside it and for AIAD_KEEP_ALIVE outside it, then Ollama unloads it by
+itself) on one background thread, so the request answers at once and the board shows Loading until Ollama reports the
+model. State words: loaded | idle | loading | unavailable, with the time of the check.
+
+Never stops or starts a container, never touches trading: it only loads a model into Ollama. One load at a time and
+at most one start per WARM_MIN_INTERVAL_S (a second click inside that answers 429 with the current state).
+"""
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
+
+import httpx
+
+from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT
+
+WARM_MIN_INTERVAL_S = 60.0
+
+
+def loaded_models(endpoint: str = DEFAULT_ENDPOINT, transport: httpx.BaseTransport | None = None,
+                  timeout: float = 3.0) -> list[dict] | None:
+    """Ollama's resident models (GET /api/ps) as [{name, expires_at, size_vram}], or None when Ollama does not answer."""
+    try:
+        with httpx.Client(base_url=endpoint, timeout=timeout, transport=transport) as client:
+            response = client.get("/api/ps")
+        if response.status_code != 200:
+            return None
+        rows = (response.json() or {}).get("models") or []
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return None
+    return [{"name": str(m.get("name") or m.get("model") or ""), "expires_at": m.get("expires_at"),
+             "size_vram": m.get("size_vram")} for m in rows if isinstance(m, dict)]
+
+
+class ModelWarmer:
+    def __init__(self, warm_fn: Callable[[], dict], ps_fn: Callable[[], list[dict] | None],
+                 clock: Callable[[], float] = time.monotonic, now: Callable[[], datetime] = lambda: datetime.now(UTC),
+                 min_interval: float = WARM_MIN_INTERVAL_S) -> None:
+        self._warm_fn, self._ps_fn, self._clock, self._now = warm_fn, ps_fn, clock, now
+        self._min_interval = min_interval
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+        self._started_at: float | None = None
+        self._last: dict | None = None   # the last finished load: {status, model?, detail?, at}
+
+    def loading(self) -> bool:
+        with self._lock:
+            return self._thread is not None and self._thread.is_alive()
+
+    def state(self) -> dict:
+        """loaded (a model is resident) | loading (a start is running) | idle (Ollama up, nothing loaded) |
+        unavailable (Ollama does not answer). Always with checked_at (ISO, UTC)."""
+        models = self._ps_fn()
+        loading = self.loading()
+        if models is None:
+            word = "loading" if loading else "unavailable"
+        elif models:
+            word = "loaded"
+        else:
+            word = "loading" if loading else "idle"
+        with self._lock:
+            last = dict(self._last) if self._last else None
+        body: dict = {"state": word, "models": models or [], "checked_at": self._now().isoformat(timespec="seconds")}
+        if last:
+            body["last_start"] = last
+        if models is None:
+            body["detail"] = "Ollama is not answering"
+        return body
+
+    def start(self) -> tuple[bool, dict]:
+        """Start one background load. (False, state) when one is running or the last start was under the interval."""
+        with self._lock:
+            busy = self._thread is not None and self._thread.is_alive()
+            recent = self._started_at is not None and self._clock() - self._started_at < self._min_interval
+            if busy or recent:
+                refused = True
+            else:
+                refused = False
+                self._started_at = self._clock()
+                self._thread = threading.Thread(target=self._run, name="aiad-model-warm", daemon=True)
+                self._thread.start()
+        return (not refused), self.state()
+
+    def _run(self) -> None:
+        try:
+            result = self._warm_fn()
+        except Exception as exc:  # noqa: BLE001 - the board shows the failure in words; the thread must not die silently
+            result = {"status": "error", "detail": f"{type(exc).__name__}: {exc}"[:300]}
+        keep = {k: result[k] for k in ("status", "model", "detail", "keep_alive") if k in result}
+        keep["at"] = self._now().isoformat(timespec="seconds")
+        with self._lock:
+            self._last = keep
+
+    def join(self, timeout: float | None = None) -> None:   # tests
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout)

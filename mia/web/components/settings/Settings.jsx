@@ -1,45 +1,37 @@
 'use client';
 // T-397 Settings. Four sections in a side list, one mounted at a time; read on open and on the
-// header refresh, no polling. Kite status first; Settings opens on Kite when it needs attention, otherwise on Rules.
+// header refresh, no polling. T-1227: every read through hooks/useSystem (React Query; the header refresh re-reads them
+// through QueryProvider), shared with the System overview's Kite card. Kite status first; Settings opens on Kite when it needs attention, otherwise on Rules.
 // Localhost and the private Tailscale Serve entry point use the same full owner settings UI.
 // Decides nothing; never places, modifies or cancels an order; changes no setting.
-import {useCallback, useEffect, useMemo, useState} from 'react';
-import {completeKiteWithSavedSecret, getBrokerAccounts} from '@/lib/api-client';
-import {serverBaseUrl, orchestratorBaseUrl} from '@/lib/backend-transport';
-import {buildRows as buildSourceRows, fetchDataSources} from '@/lib/data-sources';
-import {useMiaRefresh} from '@/lib/mia-refresh';
-import {loadSettingsOverview} from '@/lib/settings-overview';
+import {useEffect, useMemo, useState} from 'react';
+import {completeKiteWithSavedSecret} from '@/lib/api-client';
+import {buildRows as buildSourceRows} from '@/lib/data-sources';
+import {asRead, useBrokerAccounts, useDataSources, useKiteStatus, useRiskBudget, useSettingsOverview, useStrategyRegister} from '@/hooks/useSystem';
 import {consumeRequestToken} from '../../app/kite-callback/consume';
 import {KiteConnection} from './KiteSection';
 import {DataSection, SystemSection} from './OtherSections';
 import {AccountFactsPanel, RulesRegistry} from './RulesSection';
+import StrategiesSection from './StrategiesSection';
 import {
   UNAVAILABLE, baseLine, frozenAt, healthRows, initialSection, keyRows, kiteState, phaseFor,
 } from './model';
 import {Glossary, Tag} from './parts';
 import {TOUR, glossaryItems, readLearn, writeLearn} from './teaching';
 import styles from './Settings.module.css';
-import {getJson} from '@/lib/get-json';
 
 export const SECTIONS = [
   ['Connection', 'kite', 'Zerodha Kite'],
   ['Rules', 'rules', 'Rules and limits'],
+  ['Rules', 'strategies', 'Rules and strategies'],   // owner 22 Oct: each rule's results and changes
   ['Data', 'data', 'Market data and imports'],
   ['System', 'system', 'Status and broker accounts'],
 ];
 
-const settle = async (fn) => { try { return {data: await fn(), error: ''}; } catch (e) { return {data: null, error: e?.message || 'unavailable'}; } };
-
 export default function Settings({config}) {
   const [learn, setLearn] = useState(false);
   const [section, setSection] = useState(null);
-  const [kite, setKite] = useState({data: null, error: '', loading: true});   // T-1080: loading until the first answer
-  const [budget, setBudget] = useState({data: null, error: ''});
-  const [overview, setOverview] = useState({data: null, error: ''});
-  const [sources, setSources] = useState({data: null, error: ''});
-  const [accounts, setAccounts] = useState({data: null, error: ''});
   const [notice, setNotice] = useState('');
-  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     // The request token never stays in the address bar, on this page either (local or tailnet).
     const {token} = consumeRequestToken(window);
@@ -59,22 +51,15 @@ export default function Settings({config}) {
   }, []);
 
   const dev = config?.machine?.role === 'dev';
-  const load = useCallback(async () => {
-    setNow(Date.now());
-    const [k, o, b] = await Promise.all([
-      dev ? Promise.resolve({data: null, error: ''}) : settle(() => getJson(`${serverBaseUrl()}/broker/kite/status`, 10_000)),
-      settle(() => loadSettingsOverview()),
-      settle(() => getJson(`${orchestratorBaseUrl()}/api/orchestrator/risk-budget`, 10_000)),
-    ]);
-    setKite(k); setOverview(o); setBudget(b);
-  }, [dev]);
-  useEffect(() => { load(); }, [load]);
-  useMiaRefresh(load);
-
-  useEffect(() => {
-    if (section === 'data' && !sources.data && !sources.error) settle(() => fetchDataSources()).then(setSources);
-    if (section === 'system' && !accounts.data && !accounts.error) settle(() => getBrokerAccounts()).then(setAccounts);
-  }, [section, sources, accounts]);
+  const kiteQuery = useKiteStatus({enabled: !dev});
+  // T-1080: loading until the first answer (the dev PC never reads Kite, so it is never loading there)
+  const kite = {...asRead(kiteQuery), loading: !dev && kiteQuery.status === 'pending'};
+  const overview = asRead(useSettingsOverview());
+  const budget = asRead(useRiskBudget());
+  const sources = asRead(useDataSources({enabled: section === 'data'}));
+  const accounts = asRead(useBrokerAccounts({enabled: section === 'system'}));
+  const register = asRead(useStrategyRegister({enabled: section === 'strategies'}));
+  const now = useMemo(() => Date.now(), [kiteQuery.dataUpdatedAt, overview.at, budget.at]);   // eslint-disable-line react-hooks/exhaustive-deps -- the phase is taken at each read
 
   // T-1080: the starting section is decided ONCE, when the Kite status first answers, and never flips afterwards
   useEffect(() => {
@@ -87,13 +72,13 @@ export default function Settings({config}) {
     <SettingsView config={config} now={now} learn={learn}
       onLearn={() => { setLearn(v => { writeLearn(!v); return !v; }); }}
       section={section} onSection={setSection} kite={kite} budget={budget} overview={overview} sources={sources}
-      accounts={accounts} notice={notice} onChanged={load} />
+      accounts={accounts} register={register} notice={notice} onChanged={() => Promise.all([kite.reload(), overview.reload(), budget.reload()])} />
   );
 }
 
 /** Pure view (unit-tested with fixtures). */
 export function SettingsView({config, now = Date.now(), learn = false, onLearn, section = null, onSection,
-  kite = {}, budget = {}, overview = {}, sources = {}, accounts = {}, notice = '', onChanged}) {
+  kite = {}, budget = {}, overview = {}, sources = {}, accounts = {}, register = {}, notice = '', onChanged}) {
   const phase = useMemo(() => phaseFor(config, now), [config, now]);
   const state = kiteState({status: kite.data, statusError: kite.error, phase, machineRole: config?.machine?.role, now,
     frozenAt: frozenAt(budget.data), loading: Boolean(kite.loading)});
@@ -153,6 +138,7 @@ export function SettingsView({config, now = Date.now(), learn = false, onLearn, 
               <RulesRegistry overview={overview.data} overviewError={overview.error} rows={rows} learn={learn} />
             </>
           ) : null}
+          {current === 'strategies' ? <StrategiesSection register={register} /> : null}
           {current === 'data' ? <DataSection health={health} error={sources.error} learn={learn} /> : null}
           {current === 'system' ? <SystemSection config={config} overview={overview.data} accounts={accounts.data} accountsError={accounts.error} learn={learn} /> : null}
           <Glossary items={glossaryItems(overview.data?.settings)} />

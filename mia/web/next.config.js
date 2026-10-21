@@ -34,6 +34,10 @@ const nextConfig = {
     return [
       ...['/fno', '/fno/:path*', '/signals', '/analysis'].map(source => ({ source, destination: '/dashboard', permanent: false })),
       ...['/settings', '/session', '/batches', '/audit', '/ledger-maintenance'].map(source => ({ source, destination: '/system', permanent: false })),
+      // T-1223 (owner 22 Oct): News moved out of the trading pages to the AI area.
+      { source: '/news', destination: '/ai/news', permanent: false },
+      // T-1225 (owner 22 Oct): the AIAD web app is retired; old /chat links land on News & knowledge.
+      { source: '/chat', destination: '/ai/news', permanent: false },
     ];
   },
   async rewrites() {

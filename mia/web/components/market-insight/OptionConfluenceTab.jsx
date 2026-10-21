@@ -1,8 +1,7 @@
 'use client';
 import { useState } from 'react';
 import s from './MarketInsight.module.css';
-import { insightApi } from './lib/api';
-import { usePoll } from './usePoll';
+import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, BuildupPill, DataStateBar, Empty, Panel, Pill } from './ui';
 import { DASH, enumLabel, fixed, isNum, price, strike as fmtStrike } from './lib/format';
 import { SCORE_NOTE, SYMBOLS, modelIvNote } from './lib/labels';
@@ -171,6 +170,6 @@ export default function OptionConfluenceTab({ session, now, onOpenChart, initial
   const [symbol, setSymbol] = useState(initialSymbol);
   const [range, setRange] = useState(2);
   const [filter, setFilter] = useState('ALL');
-  const q = usePoll(() => insightApi.confluence(symbol, range), `${symbol}|${range}`, 5000);
+  const q = useInsight(INSIGHT_QUERIES.confluence(symbol, range));
   return <ConfluenceView {...{ symbol, setSymbol, range, setRange, filter, setFilter, session, now, onOpenChart, compact }} {...q} />;
 }

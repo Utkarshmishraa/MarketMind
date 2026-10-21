@@ -1,7 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, notifyManager } from '@tanstack/react-query';
+
+// T-1227 root cause: React Query hands every result to the components through notifyManager, whose default scheduler is
+// setTimeout(0). A frozen page clock (Playwright clock.pauseAt in the fixed-time specs; a throttled background tab)
+// never fires that timer, so a page showed "Checking…" with its answer already in the cache. A microtask flushes the
+// same batch without a timer.
+if (typeof queueMicrotask === 'function') notifyManager.setScheduler(queueMicrotask);
 
 // Single shared QueryClient for the whole app. TanStack Query is the source
 // of truth for all server-derived data: pages seed their cache via

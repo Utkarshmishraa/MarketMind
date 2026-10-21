@@ -604,47 +604,66 @@ class Engine:
         m = self._mods
         limiter = m["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second, shared_family="historical")
         sessions = self._sessions_needed()
-        for sym in symbols:
-            rt = self.runtimes.get(sym)
-            if rt is None or not hasattr(rt, "stack"):
-                continue
-            rt.gap_pending = True
-            try:
-                hist = await self._fetch(rt.token, sym, start, end, limiter)
-                if rt.has_fut:
-                    futs = await self._fetch(self.universe.volume_token[sym], sym, start, end, limiter)
-                    vols = {b.ts_open: b.v for b in futs}
-                    hist = [Bar(b.symbol, b.tf, b.ts_open, b.o, b.h, b.l, b.c, vols.get(b.ts_open, 0), b.source, b.n_ticks)
-                            for b in hist]
-                self.warmup["rest_calls"] = getattr(limiter, "calls", 0)
-                rec = m["bars"].reconcile(rt.today, hist, self.cfg.reconcile.tolerance_pct,
-                                          self.cfg.reconcile.volume_tolerance_pct, upto=end + timedelta(minutes=1))
-                if rec.replace and self.parquet is not None:        # stored data is corrected; published signals are not
-                    await asyncio.to_thread(self.parquet.replace_bars, sym, day, rec.replace)
-                history = await asyncio.to_thread(m["warmup"].load_minute_history, self._history_path(sym), day, sessions,
-                                                  self.parquet.root if self.parquet is not None else None)
-                if rt.has_fut:
-                    history = await self._overlay_index_volume(rt, history, day, limiter)
-                extra = await asyncio.to_thread(self._prev_extra, sym, history, day)
-                series = await asyncio.to_thread(self._build_series, sym, history, [*rt.today, *rec.backfill], day, rt.pdc, extra)
-                self._install(rt, series)
-                rt.hist_sessions = _session_count(history)
-                if not rec.replace:          # T-1176: the in-memory minutes of this range now agree with Kite
-                    from . import bars_read
-                    bars_read.heal_holes(rt, start, end + timedelta(minutes=1))
-                rt.gap_pending = False
-                if self.collector is not None:
-                    self.collector.clear_gap([sym])
-                self.backfills += 1
-            except Exception as exc:                              # stays gap_open
-                self.warmup["failed"] += 1
-                emit("backfill_failed", symbol=sym, error=type(exc).__name__)
-                if getattr(exc, "session_invalid", False):       # Kite 401/403 or gateway TOKEN_EXPIRED (T-763)
-                    emit("kite_session_invalid", where="backfill")
+        refilled = failed = 0
+        try:
+            for sym in symbols:
+                ok = await self._backfill_one(sym, day, start, end, limiter, sessions)
+                if ok is None:
+                    continue
+                refilled, failed = refilled + bool(ok), failed + (not ok)
+                if ok is False and self._session_invalid:
                     break
+        finally:   # spec 16: one line per refill (never per symbol)
+            emit("gap_refilled", symbols=len(symbols), refilled=refilled, failed=failed, full_day=full_day,
+                 start=start.isoformat(), end=end.isoformat())
+
+    async def _backfill_one(self, sym: str, day: date, start: datetime, end: datetime, limiter, sessions) -> bool | None:
+        """One symbol of a refill: True merged, False failed (stays gap_open), None not a runtime."""
+        m = self._mods
+        self._session_invalid = False
+        rt = self.runtimes.get(sym)
+        if rt is None or not hasattr(rt, "stack"):
+            return None
+        rt.gap_pending = True
+        try:
+            hist = await self._fetch(rt.token, sym, start, end, limiter)
+            if rt.has_fut:
+                futs = await self._fetch(self.universe.volume_token[sym], sym, start, end, limiter)
+                vols = {b.ts_open: b.v for b in futs}
+                hist = [Bar(b.symbol, b.tf, b.ts_open, b.o, b.h, b.l, b.c, vols.get(b.ts_open, 0), b.source, b.n_ticks)
+                        for b in hist]
+            self.warmup["rest_calls"] = getattr(limiter, "calls", 0)
+            rec = m["bars"].reconcile(rt.today, hist, self.cfg.reconcile.tolerance_pct,
+                                      self.cfg.reconcile.volume_tolerance_pct, upto=end + timedelta(minutes=1))
+            if rec.replace and self.parquet is not None:        # stored data is corrected; published signals are not
+                await asyncio.to_thread(self.parquet.replace_bars, sym, day, rec.replace)
+            history = await asyncio.to_thread(m["warmup"].load_minute_history, self._history_path(sym), day, sessions,
+                                              self.parquet.root if self.parquet is not None else None)
+            if rt.has_fut:
+                history = await self._overlay_index_volume(rt, history, day, limiter)
+            extra = await asyncio.to_thread(self._prev_extra, sym, history, day)
+            series = await asyncio.to_thread(self._build_series, sym, history, [*rt.today, *rec.backfill], day, rt.pdc, extra)
+            self._install(rt, series)
+            rt.hist_sessions = _session_count(history)
+            if not rec.replace:          # T-1176: the in-memory minutes of this range now agree with Kite
+                from . import bars_read
+                bars_read.heal_holes(rt, start, end + timedelta(minutes=1))
+            rt.gap_pending = False
+            if self.collector is not None:
+                self.collector.clear_gap([sym])
+            self.backfills += 1
+            return True
+        except Exception as exc:                              # stays gap_open
+            self.warmup["failed"] += 1
+            emit("backfill_failed", symbol=sym, error=type(exc).__name__)
+            if getattr(exc, "session_invalid", False):       # Kite 401/403 or gateway TOKEN_EXPIRED (T-763)
+                emit("kite_session_invalid", where="backfill")
+                self._session_invalid = True
+            return False
 
     def _on_gap(self, event) -> None:
-        emit("gap_detected", symbols=len(event.symbols), minutes=len(event.minutes), seconds=round(event.seconds, 1))
+        emit("gap_detected", symbols=len(event.symbols), minutes=len(event.minutes), seconds=round(event.seconds, 1),
+             cause=getattr(event, "cause", "ws_outage"))
         if event.minutes:
             from . import bars_read
             # T-1176: until a refill makes them whole, these minutes are missing or partial in the served 1m series. A

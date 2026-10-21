@@ -5,7 +5,19 @@ from orchestrator.ideas.lifecycle import HORIZONS, INTRADAY_EXIT_LINE, Idea, Ide
 from orchestrator.ideas.series import IST
 
 TEST_LABEL = "🧪 TEST / HISTORICAL REPLAY — not a live recommendation"
+# T-1249: an entry the ideas pass detected more than PassTuning.latency_target_s after its bar CLOSED (the T-267
+# timeliness target) carries detail[LATE_DETAIL_KEY] and is shown with this label, never suppressed. (``late`` alone
+# is taken: the T-514 square-off flag on TIME_EXIT.)
+LATE_LABEL = "⏰ LATE"
+LATE_DETAIL_KEY = "late_detection"
 STAGED_EVENTS = {"APPROACHING", "WATCHLIST", "IDEA", "ACTIVATED", "IDEA_EXPIRED", "IDEA_CANCELLED"}
+# T-1222 (Liquide follow-up study 22 Oct): standard follow-up lines. They describe only what the engine itself tracks:
+# the stop it moved, the targets it reached, the close and its result. Partial booking is not modelled (research only,
+# T-1224), so no line suggests it. Every follow-up is an idea event: stored once per event_id and routed through the
+# inbox to the one alert service (in-app only; nothing is forwarded outside the app).
+NO_TRADE_YET = "⏸ No trade yet: the engine is waiting for its entry level; there is nothing to act on until an entry alert."
+WHOLE_PLAN = "The plan tracks the whole position to the next target or the stop; exit or hold is your decision."
+CLOSING_EVENTS = {"STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT", "TARGET_HIT"}
 FOOTER = ("Market Inteli Assist · UNPROVEN rules: no validated edge; the card shows the backtest n and its sign after costs "
           "(do not trade on this message alone) · most retail F&O traders lose money (SEBI FY25: 91%) · "
           "Education, not advice · no orders placed")
@@ -41,6 +53,58 @@ def pct(value: float) -> str:
 
 def name(idea: Idea) -> str:
     return idea.contract["label"] if idea.contract else idea.symbol
+
+
+def is_final(event: IdeaEvent) -> bool:
+    """The event that closes the idea (a stop, a time / expiry exit, the last target)."""
+    return event.type in CLOSING_EVENTS or (event.type.startswith("TARGET_") and event.type.endswith("_HIT")
+                                            and bool((event.detail or {}).get("final")))
+
+
+def _initial_stop(idea: Idea) -> float | None:
+    """The stop the idea was posted with (the 1R basis): the engine's own record, else the entry event's stop."""
+    stop = (idea.exit_state or {}).get("initial_stop")
+    if stop is None:
+        for e in idea.events:
+            if e.type in ("NEW_IDEA", "IDEA", "ACTIVATED") and isinstance((e.detail or {}).get("stop"), (int, float)):
+                stop = e.detail["stop"]
+                break
+    return float(stop) if isinstance(stop, (int, float)) else None
+
+
+def net_result(idea: Idea, event: IdeaEvent, costs: dict | None) -> dict:
+    """T-1222: net R after costs of the whole tracked position (one lot) closed at ``event.price``.
+    R = (exit - entry) x lot - round-trip charges (option_charges, the one formula), over (entry - initial stop) x lot.
+    ``{"net_r": None, "reason": ...}`` when any input is missing: never a made-up figure."""
+    if idea.kind != "OPTION" or not idea.contract:
+        return {"net_r": None, "reason": "charges are modelled for options only"}
+    if not isinstance(costs, dict) or not costs:
+        return {"net_r": None, "reason": "charges config unavailable"}
+    entry, exit_price, lot = idea.leg_entry or idea.entry, event.price, idea.contract.get("lot_size")
+    stop = _initial_stop(idea)
+    if not isinstance(lot, (int, float)) or lot <= 0 or exit_price is None or stop is None or entry - stop <= 0:
+        return {"net_r": None, "reason": "entry, stop or lot size unknown"}
+    import option_charges
+    exchange = str(idea.contract.get("exchange") or "").upper()
+    charges = option_charges.round_trip(entry, exit_price, lot, costs, exchange if exchange in ("BFO", "BSE") else None,
+                                        idea.contract.get("tradingsymbol"))
+    if charges is None:
+        return {"net_r": None, "reason": "a charge rate is missing"}
+    net_r = ((exit_price - entry) * lot - charges) / ((entry - stop) * lot)
+    return {"net_r": round(net_r, 2), "charges": charges, "lot": int(lot)}
+
+
+def result_line(idea: Idea, event: IdeaEvent, costs: dict | None) -> str:
+    """The standard close line: gross premium move, targets reached, net R after costs (or 'not computed')."""
+    d = event.detail or {}
+    parts = [f"📊 Result: {pct(d['return_pct'])} gross" if isinstance(d.get("return_pct"), (int, float)) else "📊 Result:"]
+    if idea.targets:
+        hit = len(idea.targets) if d.get("final") else d.get("targets_hit", idea.targets_hit)
+        parts.append(f"targets reached {hit} of {len(idea.targets)}")
+    res = net_result(idea, event, costs)
+    parts.append(f"net {res['net_r']:+.2f} R after costs (1 lot of {res['lot']}, charges {money(res['charges'])})"
+                 if res["net_r"] is not None else f"net R after costs: not computed ({res['reason']})")
+    return " · ".join(parts)
 
 
 def _when(event: IdeaEvent) -> str:
@@ -166,13 +230,13 @@ def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
         return [f"👀 {idea.symbol} approaching its {where} {level(idea.symbol, d['level'])}",
                 f"Spot {level(idea.symbol, d['spot'])} is {d['distance_atr']:.2f} ATR away on rising volume ({d['volume_ratio']:.1f}x).",
                 f"Contract to watch: {c['label']} (lot {c['lot_size']}). No entry yet — a watchlist or entry alert "
-                "follows only if the listed conditions are met (a rule match, not a validation)."]
+                "follows only if the listed conditions are met (a rule match, not a validation).", NO_TRADE_YET]
     if event.type == "WATCHLIST":
         where = "above previous-day high" if c["option_type"] == "CE" else "below previous-day low"
         return [f"👀 {idea.symbol} {c['strike_display']} {c['option_type']} - {_expiry_tag(idea)}",
                 "WATCH (rule match, not a validation)",
                 f"{idea.symbol} holding {where} {level(idea.symbol, d['level'])} (spot {level(idea.symbol, d['spot'])}). Entry alert follows only "
-                "if the listed conditions are met (rule match, not a validation)."]
+                "if the listed conditions are met (rule match, not a validation).", NO_TRADE_YET]
     if event.type == "IDEA":
         targets = d["targets"]
         verb = "at" if d.get("condition") == "at" else "above"
@@ -203,11 +267,12 @@ def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
                 "The idea is no longer a rule match; any pending order for it no longer matches the plan."]
     if event.type == "IDEA_EXPIRED":
         if event.price is None or event.price <= 0:
-            return [f"⌛ Idea expired untriggered — {c['label']}",
-                    f"The staged watch ended at {event.at.astimezone(IST):%H:%M} without a posted entry level."]
-        return [f"⌛ Idea expired untriggered — {c['label']}",
-                f"Entry {money(event.price)} did not trade before {event.at.astimezone(IST):%H:%M}; "
-                "any pending order for it no longer matches the plan."]
+            return [f"⌛ Entry not triggered — {c['label']}",
+                    f"The staged watch ended at {event.at.astimezone(IST):%H:%M} without a posted entry level.",
+                    "No trade was opened by this plan; the idea is closed."]
+        return [f"⌛ Entry not triggered — {c['label']}",
+                f"Entry {money(event.price)} did not trade before {event.at.astimezone(IST):%H:%M}; the idea expired.",
+                "No trade was opened by this plan; any pending order for it no longer matches the plan."]
     return None
 
 
@@ -232,7 +297,9 @@ def render_index_levels(levels: dict, at, test: bool = False) -> str:
     return "\n".join(lines)
 
 
-def render(idea: Idea, event: IdeaEvent, test: bool = False) -> str:
+def render(idea: Idea, event: IdeaEvent, test: bool = False, costs: dict | None = None) -> str:
+    """``costs`` = config/costs.yaml (read by the caller before its write transaction); without it the close line says
+    the net R is not computed."""
     d = event.detail
     label = name(idea)
     staged = _staged(idea, event) if idea.contract and event.type in STAGED_EVENTS else None
@@ -248,17 +315,19 @@ def render(idea: Idea, event: IdeaEvent, test: bool = False) -> str:
                  f"Your {label} idea has given {pct(d['return_pct'])} (entry {money(idea.entry)}).",
                  f"Plan rule: take profit at {money(event.price)}. Your decision."]
     elif event.type.startswith("TARGET_") and not d.get("final"):
-        number = event.type.split("_")[1]
-        moved = "cost" if number == "1" else f"Target {int(number) - 1}"
+        number = int(event.type.split("_")[1])
+        moved = "cost" if number == 1 else f"Target {number - 1}"
+        # T-1222: the engine itself moved its stop here (lifecycle.step_option); partial booking is not modelled (T-1224)
+        nxt = (f"Next: Target {number + 1} {money(idea.targets[number])}" if number < len(idea.targets) else "")
         lines = [f"🎯 Target {number} hit — {label}",
-                 f"Price now {money(event.price)} ({pct(d['return_pct'])}).",
-                 # T-456 (05 C5): one lot cannot be split, so the rule never says "book a partial lot"
-                 f"Plan rule: move the stop to {money(d['new_stop'])} ({moved}); with one lot, exit or hold, with more "
-                 "lots you may book part. Your decision."]
+                 f"Premium {money(event.price)} ({pct(d['return_pct'])} from entry {money(idea.entry)}).",
+                 f"🔒 Stop moved by the engine to {money(d['new_stop'])} ({moved}). "
+                 + (f"{nxt}; the idea stays open." if nxt else "The idea stays open."),
+                 WHOLE_PLAN]
     elif event.type.startswith("TARGET_"):
         number = event.type.split("_")[1]
-        lines = [f"🏁 Target {number} hit — {label}",
-                 f"Book full profit at {money(event.price)} ({pct(d['return_pct'])} from entry {money(idea.entry)}).",
+        lines = [f"🏁 Final target {number} hit — {label}",
+                 f"Premium reached {money(event.price)} ({pct(d['return_pct'])} from entry {money(idea.entry)}). "
                  "Idea closed."]
     elif event.type == "CONVERTED":
         cause = (f"Flash stop {money(d['flash_stop'])} was breached" if d["reason"] == "FLASH_STOP_BREACHED"
@@ -275,16 +344,16 @@ def render(idea: Idea, event: IdeaEvent, test: bool = False) -> str:
                  f"Plan rule: the idea continues as {HORIZONS['SHORT_TERM']}. It is POSITIONAL: on an intraday-only"
                  " desk exit by the session close and do not carry it overnight."]
     elif event.type == "STOP_TRAILED":
-        why = ("Stop moved to cost" if d["reason"] == "STOP_TO_COST" else
-               f"Premium made a new high of {money(d['peak'])}")
-        lines = [f"🔒 Trail your stop loss — {label}",
-                 f"The trade is moving in our favour: premium {money(event.price)} ({pct(d['return_pct'])} from entry"
-                 f" {money(idea.entry)}). {why}.",
-                 f"Plan rule: move the stop to {money(d['new_stop'])} (was {money(d['previous_stop'])}; locks"
-                 f" {pct(d['locked_pct'])}).",
+        why = ("moved to cost" if d["reason"] == "STOP_TO_COST" else
+               f"trailed after the premium made a new high of {money(d['peak'])}")
+        # T-1222: only the engine's own move (lifecycle.manage_exits), stated as a fact, never "trail your stop"
+        lines = [f"🔒 Stop moved — {label}",
+                 f"The engine's stop is now {money(d['new_stop'])} (was {money(d['previous_stop'])}; {why}; locks"
+                 f" {pct(d['locked_pct'])} if hit). Premium {money(event.price)} ({pct(d['return_pct'])} from entry"
+                 f" {money(idea.entry)}).",
                  f"🎯 Next target: Target {d['next_target_number']} {money(d['next_target'])} · final target"
                  f" {money(d['final_target'])}.",
-                 "Your decision whether to hold."]
+                 WHOLE_PLAN]
     elif event.type == "STOP_HIT" and d.get("reason") == "UNDERLYING_INVALIDATION":
         side = "above" if (idea.contract or {}).get("option_type") == "PE" else "below"
         lines = [f"❌ Setup invalidated — {label}",
@@ -304,8 +373,13 @@ def render(idea: Idea, event: IdeaEvent, test: bool = False) -> str:
         lines = [f"⌛ Expiry-week exit — {label}", f"Exit at {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]
     else:
         lines = [f"⌛ Time exit — {label}", f"Exit at {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]
+    if staged is None and is_final(event):   # T-1222: every close states its result
+        lines.append(result_line(idea, event, costs))
     if stock_exit is None:
         lines.append(f"🕒 {_when(event)}")
+    late = d.get(LATE_DETAIL_KEY)
+    if late:   # T-1249: an entry seen after the timeliness target is labelled, never sent as fresh
+        lines.insert(0, f"{LATE_LABEL}: {late['reason']}. Check the live price before acting.")
     if test:
         lines.insert(0, TEST_LABEL)
     lines.append(FOOTER)

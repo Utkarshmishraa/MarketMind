@@ -215,7 +215,7 @@ function Risk({p, ctx, open}) {
   return <>
     {open && !isNum(p.risk_now?.stop) ? <>
       <p className={styles.warn}>NO STOP: risk and trade R cannot be measured and no stop alert can fire.</p>
-      <SetStopForm position={p} onSaved={ctx.onStopSaved} />
+      <SetStopForm position={p} onSave={ctx.onSetStop} />
     </> : null}
     <Details>
     <KV items={[

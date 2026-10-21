@@ -46,7 +46,7 @@ async function mock(page:Page) {
   });
 }
 
-for(const route of ['/dashboard','/market-insight','/chart','/personal-trades','/system?view=checks','/news','/portfolio']) {
+for(const route of ['/dashboard','/market-insight','/chart','/personal-trades','/system?view=checks','/ai/news','/portfolio']) {
   test(`T-806 ${route} clamps future source ages and explains the skew`,async({page})=>{
     await mock(page); await page.goto(route);
     const shell=page.locator('[data-chip="kite"]');
@@ -61,7 +61,7 @@ for(const route of ['/dashboard','/market-insight','/chart','/personal-trades','
       await expect(dataCheck).toHaveAttribute('title',TITLE);
       await expect(dataCheck).toContainText('Kite quote age 0 s');
     }
-    if(route==='/news') {await expect(page.locator('article time[title]').filter({hasText:/0 s ago/})).toHaveAttribute('title',TITLE);}
+    if(route==='/ai/news') {await expect(page.locator('article time[title]').filter({hasText:/0 s ago/})).toHaveAttribute('title',TITLE);}
     await expect(page.locator('body')).not.toContainText(/(?:^|[·\s])-[0-9]+(?:\.[0-9]+)? s(?: ago| old)?/);
   });
 }
@@ -83,7 +83,7 @@ test('T-806 the shared critical banner explains a future event stamp',async({pag
     alerts:[{event_id:'future-stop-fixture',event_type:'STOP_HIT',category:'PERSONAL_TRADE',position_id:'fixture',tradingsymbol:'NIFTY26O1922900CE',event_at:FUTURE}],
     active:[{position_id:'fixture',tradingsymbol:'NIFTY26O1922900CE',side:'BUY',avg_price:100,current_stop:99,ltp:98}],queue:{items:[]}}}));
   await page.route('**/api/orchestrator/alerts/acks**',route=>route.fulfill({json:{acks:[]}}));
-  await page.goto('/news');
+  await page.goto('/ai/news');
   const banner=page.getByTestId('global-alert-visible-text');
   await expect(banner).toHaveAttribute('title',TITLE);
   await expect(banner).toContainText('0 s');

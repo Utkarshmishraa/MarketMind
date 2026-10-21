@@ -1,0 +1,50 @@
+{
+  "schema_version": "aiad.news.v1",
+  "status": "OK",
+  "reason": null,
+  "items": [
+    {
+      "schema_version": "aiad.news.v1",
+      "dedup_key": "0f3c9a1b2d4e5f60718293a4b5c6d7e8",
+      "source_id": "et-markets",
+      "url": "https://economictimes.indiatimes.com/markets/stocks/news/reliance-results/articleshow/1.cms",
+      "title": "Reliance Industries shares rise after quarterly results beat estimates",
+      "publisher": "Economic Times Markets",
+      "published_at": "2026-10-21T09:30:00+00:00",
+      "ingested_at": "2026-10-21T09:40:00+00:00",
+      "last_seen_at": "2026-10-21T09:55:00+00:00",
+      "region": "IN",
+      "symbols": ["RELIANCE"],
+      "summary": "Reliance Industries reported quarterly profit above analyst estimates.",
+      "provenance": {
+        "collector": "aiad.news.collector",
+        "kind": "REPORTED_INFORMATION",
+        "feed_ids": ["et-markets", "mc-markets"],
+        "sources": ["Economic Times Markets", "Moneycontrol Markets"],
+        "display_sources": ["Economic Times Markets", "Moneycontrol Markets"],
+        "source_count": 2,
+        "cluster_size": 2,
+        "verified": false
+      },
+      "macro_factors": ["earnings-momentum"],
+      "market_cap_bucket": "LARGE",
+      "india_impact": [],
+      "rank_score": 27.5
+    }
+  ],
+  "total": 1,
+  "page": {"offset": 0, "limit": 18, "returned": 1, "hasMore": false, "nextOffset": null},
+  "market_mood": {"bias": "balanced", "top_factors": [{"factor": "earnings-momentum", "count": 1}]},
+  "ingestion": {
+    "last_run_at": "2026-10-21T09:55:00+00:00",
+    "last_ok_at": "2026-10-21T09:55:00+00:00",
+    "source_ok_count": 2,
+    "source_total_count": 2,
+    "total_raw_fetched": 3,
+    "errors": [],
+    "dedupe_mode": "aiad-cluster+alias"
+  },
+  "fetched_at": "2026-10-21T09:55:00+00:00",
+  "retention_days": 30,
+  "writer": "aiad"
+}

@@ -3,122 +3,18 @@
 Intraday NIFTY and stock F&O research, analysis and decision support (bought CE/PE only).
 **No automatic order execution**: there are no `place_order` / `modify_order` / `cancel_order` calls anywhere.
 
-## Architecture
+MIA is one folder of the MarketMind repository. It runs in Docker Desktop with AIAD; the old WSL/systemd install
+(`bootstrap.ps1`, the `mia` CLI, `/opt/mia` units) is retired. Everything about running, testing and releasing lives
+in the repository root, not here:
 
-```
-The server API      :8000  market feed, Kite session, portfolio, news, local AI (Ollama)
-Orchestrator    :8001  pipeline, regime, risk, ideas, approval inbox, trade monitor UI
-Trade Tracker   :8002  lifecycle of approved trades
-web client   :3000  Next.js dashboard  ->  http://localhost:3000
-Project Insight        read-only NSE/FYERS data via its remote API (never modified)
-```
-
-The Orchestrator consumes Server and Insight over HTTP. Every alert needs Orchestrator approval.
-
-## Operating rule (strict)
-
-**MIA runs only inside WSL and is installed and operated through the MarketMind bundle**
-(<https://github.com/Utkarshmishraa/MarketMind>: MIA + AIAD, one launcher, one VS Code workspace).
-Never start servers from a Windows terminal: a Windows copy on the same ports shadows the real servers and
-shows an old build (the old Windows stack scripts were removed on 4 Oct 2026).
-
-Daily start: double-click **MarketMind** on the Desktop — it starts every server, opens one VS Code window
-inside WSL with two split terminals (MIA servers · AIAD servers) and opens the dashboard at
-<http://127.0.0.1:3000>. AI models, AI runtime and research data views belong to AIAD (<http://127.0.0.1:3100>).
-## How to run
-
-### 1. New machine — one command (production, always-on)
-
-Windows 10 21H2+ / Windows 11, administrator PowerShell. For GPU AI (e.g. RTX 5070 Ti) install the
-latest NVIDIA **Windows** driver first (570+ for RTX 50-series).
-
-```powershell
-git clone -b develop https://github.com/Utkarshmishraa/MIA.git
-cd MIA
-.\bootstrap.ps1
-```
-
-It installs/verifies WSL2 + Ubuntu 22.04 + systemd, then inside WSL: packages, Node 20, a locked Python
-venv, Ollama + `qwen3` models sized to the GPU, the production web build, and supervised services in
-`/opt/mia`. It finishes with a health check and keeps the stack running across reboots. If it asks for
-a reboot or a Linux username, do that and run `.\bootstrap.ps1` again (it is safe to re-run).
-
-Then open <http://localhost:3000> → **Settings → Connect Zerodha** (Kite tokens expire daily; log in
-before 09:15 IST). Details and troubleshooting: [docs/setup/NEW_MACHINE_SETUP.md](docs/setup/NEW_MACHINE_SETUP.md).
-
-### 2. Operate an installed machine
-
-```powershell
-wsl -d Ubuntu-22.04 -- mia status                # service states
-wsl -d Ubuntu-22.04 -- mia health                # endpoint checks
-wsl -d Ubuntu-22.04 -- mia doctor                # PASS/WARN/FAIL for every layer (never prints secrets)
-wsl -d Ubuntu-22.04 -- mia logs orchestrator     # follow one service (server|orchestrator|tracker|client)
-wsl -d Ubuntu-22.04 -u root -- mia restart
-wsl -d Ubuntu-22.04 -u root -- mia stop
-wsl -d Ubuntu-22.04 -u root -- mia start
-```
-
-| URL | What |
+| Need | File |
 |---|---|
-| <http://localhost:3000> | Dashboard |
-| <http://localhost:3000/orchestrator> | Approvals and trade monitor |
-| <http://localhost:8001/health> | Platform health (JSON) |
-
-### 3. Release a new version to the installed machine
-
-Production never auto-pulls. Pull into the Windows clone, then deploy explicitly:
-
-```powershell
-git pull
-wsl -d Ubuntu-22.04 -u root -- mia update develop    # or main, or a tag; rolls back if unhealthy
-wsl -d Ubuntu-22.04 -- mia version
-```
-
-### 4. Developing
-
-Edit code in the VS Code window the launcher opens (it runs inside WSL), then from that window
-(**Terminal → Run Task**):
-
-| Changed | Task (this machine's layout) |
-|---|---|
-| Python (Server / Orchestrator / Tracker) | **MIA: Restart all servers** (or `sudo systemctl restart mia-orchestrator`) |
-| Web client (`web`) | **MIA: Rebuild & deploy web client** — builds while the site stays up, swaps, restarts, rolls back if unhealthy |
-
-On machines installed with `bootstrap.ps1` the servers run a released copy in `/opt/mia`: commit and push,
-then `wsl -d Ubuntu-22.04 -u root -- mia update develop`.
-
-### 5. Existing machines with separate MIA/AIAD clones
-
-Switch once to the single-repository layout: `sudo bash scripts/migrate-to-monorepo.sh` from the MarketMind
-checkout (data moved, automatic rollback). The old `wsl/setup.sh` layout and `start-mia.sh` were removed.
-
-### 6. Run the tests
-
-```powershell
-python -m pytest orchestrator/tests -q
-cd server; python -m pytest tests -q; cd ../../..
-cd web; npm test; npm run build; cd ../../..
-```
-
-Browser checks against a running client (fixture data, no live calls):
-`cd web; $env:UI_QA_BASE_URL='http://127.0.0.1:3000'; npx playwright test -c playwright.verification.config.ts`
-
-## Configuration and credentials
-
-| Where | What |
-|---|---|
-| `/etc/mia/server.env`, `/etc/mia/orchestrator.env` (installed machine) | Non-secret settings: trading mode (`SHADOW`), forwarding (off), Insight URL, Ollama model |
-| `server/.env.local` | **Only** Kite credential file, written by Settings → Connect Zerodha; mode 600, never committed |
-| `orchestrator/.env` (Windows development) | Copied from `orchestrator/.env.example` |
-| `requirements/runtime.lock.txt`, `web/package-lock.json`, `.nvmrc` | Locked dependencies |
-
-## Branches
-
-| Branch | Purpose |
-|---|---|
-| `develop` | Integration branch: clone and develop from here |
-| `main` | Stable, validated baseline for the always-on machine |
-| `feature/*` | Isolated work, merged into `develop` after review |
+| Rules and read order | `../CLAUDE.md` |
+| Every command (gate, deploy, tests, dev stack) | `../docs/COMMANDS.md` |
+| What runs today, open problems | `../docs/CURRENT_STATE.md` |
+| Operator guide, ports, symptom → fix | `../docs/OPERATIONS.md`, `../docs/RUN-AND-DEBUG.md` |
+| Services and boundaries | `../docs/ARCHITECTURE.md`, `SERVICE_RESPONSIBILITIES.md` |
+| Tickets | `python scripts/tasks.py list` (repository root), the Development page |
 
 ## Service boundaries
 
@@ -127,34 +23,8 @@ Browser checks against a running client (fixture data, no live calls):
 | Server API :8000 | Kite session, market feed, portfolio | Expose tokens to the browser |
 | Orchestrator :8001 | Pipeline, regime, risk, decision inbox | Place orders, import Server packages |
 | Trade Tracker :8002 | Approved trade lifecycle | Make trading decisions |
-| Dashboard :3000 | UI | Call broker APIs directly |
-| Project Insight | FYERS/NSE data (read-only) | Be modified |
+| Insight data API :8004 | Option chain, OI analytics, indices built from Kite (read-only) | Write broker state |
+| Dashboard (web) | UI | Call broker APIs directly |
 
-## Project structure
-
-```
-server/      Server API (FastAPI)
-web/  Next.js dashboard
-orchestrator/       Orchestrator service and its dashboard
-trade_tracker/      Trade Tracker service
-market_contracts/   Shared contracts      market_observability/  Shared telemetry
-replay_lab/         Replay, backtesting and live-session recorder
-deploy/             systemd unit and env templates used by the bootstrap
-scripts/            bootstrap-wsl.sh, app.sh (mia), log helpers
-wsl/                Legacy WSL layout for the first machine
-Project insight/    Vendored Insight UI served by the Windows development stack (read-only)
-docs/               Tracker, setup, stabilization audit and guides
-evidence/           Review notes and manifests (screenshots are not committed)
-```
-
-## Key documents
-
-| Doc | Purpose |
-|---|---|
-| [docs/setup/NEW_MACHINE_SETUP.md](docs/setup/NEW_MACHINE_SETUP.md) | Install, operate, update, troubleshoot |
-| [docs/stabilization/STABILIZATION_AUDIT.md](docs/stabilization/STABILIZATION_AUDIT.md) | Runtime and security audit with status |
-| [docs/PROJECT_TRACKER.md](docs/PROJECT_TRACKER.md) | Canonical tasks and requirements |
-| [docs/MONDAY_LIVE_CHECKLIST.md](docs/MONDAY_LIVE_CHECKLIST.md) | Pre-session checklist |
-| [docs/DEBUGGING.md](docs/DEBUGGING.md) | Debugging guide |
-| [docs/UI_PATTERNS.md](docs/UI_PATTERNS.md) | UI conventions |
-| [AGENTS.md](AGENTS.md) · [SERVICE_RESPONSIBILITIES.md](SERVICE_RESPONSIBILITIES.md) | Rules for coding agents, service boundaries |
+`docs/PROJECT_TRACKER.md` in this folder is a superseded tracker kept only for its history; `docs/evaluation/` holds
+frozen evaluation outputs cited by `evidence/`.

@@ -74,7 +74,7 @@ def test_trailing_apply_notifies_moves_and_caps():
     assert event.type == "STOP_TRAILED" and idea.stop == 47.0 == event.detail["new_stop"]   # 56 − 9
     assert event.detail["next_target"] == 60.0 and event.detail["final_target"] == 72.0
     text = render(idea, event, test=True)
-    assert "move the stop to ₹47" in text and "Target 1 ₹60" in text and "final target ₹72" in text
+    assert "The engine's stop is now ₹47" in text and "Target 1 ₹60" in text and "final target ₹72" in text
     assert step_option(idea, bar(22, 55, 58, 54, 57, 1), 5, params) == []          # < 0.25 R beyond 56
     [second] = step_option(idea, bar(23, 57, 59.5, 56, 59, 1), 5, params)
     assert idea.stop == 50.5 and second.detail["previous_stop"] == 47.0

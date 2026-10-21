@@ -47,6 +47,46 @@ def ai_status() -> dict:
     return {**ai_gateway.status(), "usage": ai_gateway.usage_snapshot(), "last": ai_gateway.last_telemetry()}
 
 
+def _ai_model_call(method: str, path: str):
+    """T-1221: the board's Start AI button and model state, relayed to AIAD with the server's AIAD client token
+    (the browser never holds it). AIAD off or unreachable answers state 'unavailable', never an error page."""
+    from datetime import datetime, timezone
+
+    import httpx
+    from fastapi.responses import JSONResponse
+
+    from src.services import ai_gateway
+
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    if not ai_gateway.configured():
+        return {"state": "unavailable", "detail": "AIAD is not configured on this server", "checked_at": now}
+    try:
+        r = ai_gateway.request(method, path, timeout=10.0)
+    except httpx.HTTPError as exc:
+        return {"state": "unavailable", "detail": f"AI service unreachable ({type(exc).__name__}): it may be off",
+                "checked_at": now}
+    try:
+        body = r.json()
+    except ValueError:
+        body = {}
+    if r.status_code >= 400:
+        detail = body.get("detail") if isinstance(body, dict) else None
+        return JSONResponse(status_code=r.status_code if r.status_code in (403, 429) else 502,
+                            content={"detail": str(detail or f"AIAD HTTP {r.status_code}")[:300]})
+    return body if isinstance(body, dict) else {"state": "unavailable", "detail": "AIAD answered no JSON",
+                                                "checked_at": now}
+
+
+@router.get("/ai/model")
+def ai_model():
+    return _ai_model_call("GET", "/v1/model")
+
+
+@router.post("/ai/model/warm", status_code=202)
+def ai_model_warm():
+    return _ai_model_call("POST", "/v1/model/warm")
+
+
 # Every part of MarketMind with a link and a live check (board T-135). Checked from the server, so the page
 # works without cross-origin access to each service. 401/403 means "running, needs a token" (AIAD API).
 SYSTEM_LINKS = [

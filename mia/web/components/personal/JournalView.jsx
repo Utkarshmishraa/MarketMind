@@ -3,7 +3,6 @@
 // Console tradebook import stay reachable here. The nightly reconcile has no backend endpoint yet: owner 17 Oct, a
 // feature that does not exist takes one short line (detail in its tooltip, no ticket id), never a paragraph or a
 // made-up "matched".
-import {backendFetch} from '@/lib/api-client';
 import ManualTradeJournal from '../ManualTradeJournal';
 import TradebookImport from './TradebookImport';
 import {ticket} from './model';
@@ -20,12 +19,12 @@ export function ReconcileBlock() {
   </p>;
 }
 
-export default function JournalView({onImported, schedule = null}) {
+export default function JournalView({onImport, onImported, schedule = null}) {
   return <div className={styles.stack}>
     <ReconcileBlock />
     <section className={styles.panel} aria-labelledby="pt2-import">
       <h2 id="pt2-import">Console tradebook import</h2>
-      <TradebookImport fetcher={backendFetch} onImported={onImported} />
+      <TradebookImport onImport={onImport} onImported={onImported} />
       <p className={styles.dim}>Kite&apos;s API gives only today&apos;s orders and fills; older history comes from the Console tradebook import. The Console export range is UNVERIFIED (cite Zerodha with a date before relying on it).</p>
     </section>
     {/* T-385: Kite rows are not repeated here (kite={false}); records are MANUAL, evidence only, never risk inputs. */}

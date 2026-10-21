@@ -2,8 +2,7 @@
 import { useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
 import MultiLine from './MultiLine';
-import { insightApi } from './lib/api';
-import { usePoll } from './usePoll';
+import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, DataStateBar, Empty, Panel, Pill } from './ui';
 import { DASH, fixed, isNum, lakhs, price, rupees, strike as fmtStrike } from './lib/format';
 import { SYMBOLS } from './lib/labels';
@@ -131,11 +130,11 @@ export default function PriceVsOiTab({ initialSymbol = 'NIFTY', session, now, li
   const [date, setDate] = useState(link?.date || null);
   const [interval, setIntervalMin] = useState(1);
   const [strike, setStrike] = useState(link?.strike ?? null);
-  const datesQ = usePoll(() => insightApi.priceVsOiDates(symbol), symbol, 0);
+  const datesQ = useInsight(INSIGHT_QUERIES.priceVsOiDates(symbol));
   const dates = datesQ.data?.dates || [];
   useEffect(() => { if (!date && dates.length) setDate(dates[0]); }, [dates, date]);
   const day = mode === 'LIVE' ? null : date;
-  const q = usePoll(() => insightApi.priceVsOi(symbol, strike, day, interval), `${symbol}|${strike}|${day}|${interval}`, mode === 'LIVE' ? 5000 : 0);
+  const q = useInsight(INSIGHT_QUERIES.priceVsOi(symbol, strike, day, interval, mode === 'LIVE' ? 5000 : 0));
   const setSymbol = v => { setSymbolRaw(v); setStrike(null); setDate(null); };
   const pin = link && link.at && mode === 'HISTORICAL' && date === link.date ? link.at : null;
   return <PriceVsOiView {...{ symbol, setSymbol, mode, setMode, dates, date, setDate, interval, setInterval: setIntervalMin, strike, setStrike, session, now, pin }} {...q} />;

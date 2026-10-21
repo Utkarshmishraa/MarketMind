@@ -54,6 +54,10 @@ def summarize(cells: list[dict], certifications: list[dict]) -> list[dict]:
             "from_session": min(froms) if froms else None, "to_session": max(tos) if tos else None,
             "certification": (cert or {}).get("verdict") or "NOT_CERTIFIED",
             "certified_at": (cert or {}).get("evaluated_at"),
+            # T-1152: a CERTIFIED cell needs the owner's approval reference before the gate can route it ELIGIBLE
+            "approval": (("APPROVED" if str(cert.get("approval_ref") or "").strip() else "CERTIFIED_NOT_APPROVED")
+                         if (cert or {}).get("verdict") == "CERTIFIED" else None),
+            "approval_ref": (cert or {}).get("approval_ref"),
         })
     return rows
 

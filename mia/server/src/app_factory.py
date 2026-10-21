@@ -28,6 +28,7 @@ from src.core.settings import (
 )
 
 from src.services import market_feed
+from src.services import news_writer
 
 from src.services.company_research_service import (
     ensure_research_schema,
@@ -204,6 +205,11 @@ async def lifespan(app: FastAPI):
     )
 
 
+def news_scheduler_enabled(settings) -> bool:
+    """T-1159: the server's news clock runs only as the rollback writer (MARKETMIND_NEWS_WRITER=server)."""
+    return bool(settings.news_ingestion_enabled) and news_writer.server_writes()
+
+
 def create_app() -> FastAPI:
     # Environment must be loaded before settings.
     _preload_env_local()
@@ -240,6 +246,8 @@ def create_app() -> FastAPI:
     )
     from market_observability.web_guard import install_cross_site_guard
     install_cross_site_guard(app, allowed_origins)  # T-089
+    from market_observability.service_token import install_service_token_guard
+    install_service_token_guard(app, 'server')  # T-1190: every write needs the machine's service token
     from market_observability.version import install_version_route
     install_version_route(app, 'server')
 
@@ -472,8 +480,16 @@ def create_app() -> FastAPI:
                 error=str(exc),
             )
 
+    # T-1159: AIAD is the news writer; this server registers its old clock only as the rollback
+    # (MARKETMIND_NEWS_WRITER=server), so exactly one writer is registered for any configuration.
+    log.event(
+        "news_writer",
+        component="NEWS",
+        writer=news_writer.news_writer(),
+    )
+
     if (
-        settings.news_ingestion_enabled
+        news_scheduler_enabled(settings)
         and "PYTEST_CURRENT_TEST" not in os.environ
     ):
         log.event(
@@ -513,7 +529,7 @@ def create_app() -> FastAPI:
             settings.scanner_enabled
         ),
         news_ingestion=(
-            settings.news_ingestion_enabled
+            news_scheduler_enabled(settings)
         ),
     )
 

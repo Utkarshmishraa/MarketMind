@@ -10,7 +10,7 @@ Windows 11 (live PC utkarsh-1)
 |- Docker Desktop (WSL2 backend), compose project deploy/docker/compose.yaml, data under local-data/docker
 |  |- web (the only published port: 127.0.0.1:3300)   |- server   |- decisions   |- trades   |- market-data
 |  |- live-signals (the one Kite WebSocket)   |- jobs (batches.yaml schedule: batches, ban list, recorder)
-|  `- ai, ai-web (AIAD, compose profile "ai": started on demand with `mm ai on`, T-1172)
+|  `- ai (AIAD backend; per-host ai-mode, T-1258: always on this PC (news writer, internet egress), else on demand, T-1172)
 |- Ollama for Windows (:11434, local Qwen; the model unloads itself at the market-window end, T-1169)
 |- Scheduled tasks: Docker watchdog (every minute), nightly snapshot, daily cleanup 16:30
 `- Tailscale Serve: private HTTPS to the web port (no Funnel, no router forwarding)
@@ -20,11 +20,19 @@ One name per service (T-1201, owner 21 Oct): the compose service, its image `mar
 the same role name. The WSL/systemd runtime is retired and deleted.
 Deploy: `scripts/mm.ps1 deploy <sha>` after the full gate on that commit; it runs a browser smoke and rolls back by
 itself. Secrets stay in the machine env files; containers get them by mount, never in images or logs.
+One role per component (owner 22 Oct, T-1225): **AIAD is backend only** (models, news ingestion, knowledge/RAG, the AI
+JSON APIs) and serves no page; **every screen is in MIA** (`mia/web`, the AI tab at `/ai` and `/ai/news`). The guard in
+`tests/ops/architecture` (domain `ui` in `docs/architecture/owners.yaml`) fails on a web app or HTML route under `aiad/`.
+Morning check (T-1211): `scripts/go_no_go.py` on Windows, scheduled 08:30 IST on trading days, reads the containers and
+the web origin only, and writes GO / NO-GO to `local-data/docker/orchestrator-state/morning-check/`.
 
 ## 2. Source of truth: one owner per domain
 Each dataset, decision and setting has exactly one owner. Everything else reads it and is non-authoritative.
 Rows marked GAP have a second owner today; the ticket removes it.
+The table is generated from `docs/architecture/owners.yaml` (the one ownership file, T-1233); the guards in
+`tests/ops/architecture` fail when code puts a domain's facts outside its owner or a listed exception.
 
+<!-- owners-table: generated from docs/architecture/owners.yaml by scripts/owners_table.py; do not edit -->
 | Domain | Owner (container) | Store | Readers | GAP / ticket |
 |---|---|---|---|---|
 | Kite session, login, account (holdings, positions, orders, fills) | server | server env + Kite | decisions, trades, web | - |
@@ -43,7 +51,11 @@ Rows marked GAP have a second owner today; the ticket removes it.
 | Market calendar and session schedule | `mia/market_schedule.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
 | Schedules (batch jobs) | jobs (`batches.yaml`, its `loop:` section is the only schedule, T-1162) | - | - | AIAD intake and warm-up under Docker: T-1178 |
 | Logs | `market_observability` (one plain-text format) | central collector | System | decision/Desk lines missing: T-1188 |
+| News ingestion, dedup and news store (T-1158/T-1159) | ai (AIAD `aiad.news`), the one writer; switch MARKETMIND_NEWS_WRITER (server = rollback) | AIAD `news.sqlite3` (aiad.news.v1, one dedup key) + RAG | server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines, read-only, labelled STALE | deploy egress T-1258; stored-news copy check T-1257; market_events T-1259 |
 | AI analysis | ai (AIAD), optional | AIAD stores | server and decisions adapters (degrade when off) | AI-off wording: T-1195 |
+| Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places) | web (mia/web) only; AIAD is backend only (models, news ingestion, knowledge/RAG, AI APIs) | - | the owner (browser, phone over Tailscale) | GAP: the Desk page is still served by decisions (mia/orchestrator/dashboard) until its rebuild in mia/web |
+| Service token on every write route (decisions, trades, server) | shared (`market_observability/service_token.py`); web server side `lib/server/service-token.server.js` | token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`) | web, server, decisions, trades, market-data, live-signals, jobs (not ai) | - |
+<!-- /owners-table -->
 
 ## 3. Data flows
 ```
@@ -71,13 +83,15 @@ AIAD <- MIA public HTTP API (evidence only, after decisions are final); AIAD nev
 Tailscale Serve runs on Windows and forwards private tailnet HTTPS traffic to `http://127.0.0.1:3300`.
 The app uses the same owner view over localhost and the private `*.ts.net` name. Same-origin checks remain enabled.
 Do not enable Tailscale Funnel or router port forwarding. Setup and checks are in `docs/DOCKER-LOCAL.md`.
+Inside the stack, every write route of decisions, trades and server needs the machine's service token (T-1190): the web
+server attaches it to proxied browser writes, the services attach it to their own writes, ai (internet access) does not
+hold it. Missing token = writes refused. Details: `docs/OPERATIONS.md` (security hardening).
 
 ## 6. Release and quality pipeline
 `scripts/release-gate.sh <commit>` runs these against a `git archive` of the commit:
 - orchestrator, insight_data, other mia packages and server pytest
 - AIAD pytest
 - client vitest
-- AIAD web typecheck
 - node `--test` for the dashboard
 - `tests/ops` policy and go/no-go
 - watchdog helpers

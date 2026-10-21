@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { loadSessionConfig, machineRole, nestedValue, timerSlots } from '../components/session/server-config.js';
 import {
   attemptLine, banCheck, buildChecks, calendarCheck, CHECK_SLOTS, cashCheck, controlRows, dataCheck, expiryKind, kiteCheck, NEVER_FROM_BROWSER,
@@ -11,6 +12,8 @@ import {
 import { LEARN, readLearn, writeLearn, LEARN_KEY } from '../components/session/teaching.js';
 import Session, { BAN_FETCH_PATH, banFetchMessage, noteBody, noteView, ReadinessSummary, READ_PATHS, retryBanFetch, SessionView } from '../components/session/Session.jsx';
 import AfterMount from '../components/ui/AfterMount.jsx';
+// T-1227: the containers read through React Query hooks, so a render needs a client (no request leaves a server render).
+const withQuery = el => <QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider>;
 
 // T-396 Session and checks. Config comes from MIA's REAL files (schedule, calendar, risk.yaml, broker_rules.yaml, the
 // ban-list timer), so a config change moves these tests with it. Endpoint bodies below are SIMULATED.
@@ -451,7 +454,7 @@ describe('one Session layout (T-1198: the v1 Session control and its ?session= s
   it('T-910: the server renders only the stable placeholder (the layout mounts in the browser)', () => {
     // A server render at the server's clock and zone hydrated other text (React #418/#423/#425); the e2e spec
     // t1198-v1-retired checks ?session=v1 renders v2 in a real browser.
-    expect(renderToStaticMarkup(<AfterMount placeholder={<div data-testid="session-placeholder" aria-busy="true" />}><Session config={config} /></AfterMount>))
+    expect(renderToStaticMarkup(withQuery(<AfterMount placeholder={<div data-testid="session-placeholder" aria-busy="true" />}><Session config={config} /></AfterMount>)))
       .toBe('<div data-testid="session-placeholder" aria-busy="true"></div>');
   });
   it('learn preference survives a blocked storage', () => {
@@ -477,7 +480,7 @@ describe('T-663 System readiness card keeps its shape while it loads and settles
     expect(buildChecks({ config, routine: routineAt(config, at), now: at }).map(c => ({ id: c.id, title: c.title }))).toEqual(CHECK_SLOTS);
   });
   it('before mount the compact card draws one LOADING tile per check, not a one-line placeholder that grows on mount', () => {
-    const html = renderToStaticMarkup(<Session config={config} compact />);
+    const html = renderToStaticMarkup(withQuery(<Session config={config} compact />));
     expect(html).not.toContain('Loading today');
     expect(html).toContain('aria-busy="true"');
     expect(tiles(html).map(m => [m[1], m[2]])).toEqual(CHECK_SLOTS.map(s => [s.id, 'LOADING']));

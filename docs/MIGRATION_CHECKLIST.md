@@ -8,7 +8,7 @@
 | Services, boundaries, data flows, AI routing, topology, remote access | `docs/ARCHITECTURE.md` |
 | What works, what is open, doc-vs-code discrepancies | `docs/CURRENT_STATE.md` |
 | Decisions, rejected approaches, assumptions to revalidate | `docs/DECISIONS.md` |
-| Immediate / short-term / later / deferred | `docs/ROADMAP.md` |
+| Open work, deferred items | `docs/CURRENT_STATE.md` (§4, §7) and the task database (`python scripts/tasks.py list`) |
 | Agent roles, verification, commands, release flow | `docs/AGENT_GUIDE.md` |
 | Tickets and requirements (R-xxx, T-xxx) | `docs/BOARD.md` |
 | Operator guide, ports, data paths | `docs/OPERATIONS.md`, `README.md` |
@@ -81,7 +81,7 @@ Leave the dev machine's Kite unconfigured, or with an expired token.
    ```
    Paths in docs use `D:\Projects\MarketMind`. Adjust if the new checkout lives elsewhere: scripts derive their
    own paths.
-4. Read `CLAUDE.md`, then `docs/CURRENT_STATE.md`, and continue with `docs/ROADMAP.md` "Immediate".
+4. Read `CLAUDE.md`, then `docs/CURRENT_STATE.md` (§1 is the current checklist), then your tickets in the task database.
 
 ## Release-gate prerequisites in WSL (found on the reformatted PC, 15 Oct 2026)
 The gate's environment-dependent suites fail, without saying why, when these are missing:

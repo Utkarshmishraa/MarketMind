@@ -1,0 +1,70 @@
+// SIMULATED fixture of GET /api/orchestrator/strategy-register (orchestrator/strategy_register.py), shared by the vitest
+// (tests/strategy-register.test.jsx) and the Playwright spec (tests/e2e/t1232-strategy-register.spec.ts). Four rows
+// cover every stage the screen words: UNCALIBRATED with a scored result and an IMPROVING trend, SHADOW with too few
+// decided ideas (INSUFFICIENT), a research strategy with an unreadable ledger, and OFF.
+const entry = (family: string, from: string | null, to: string, what: string, extra: Record<string, string> = {}) => ({
+  family, from_version: from, to_version: to, date: '2026-10-16', what, why: 'fixture reason (T-871)',
+  evidence: 'commit 6e8f2759 (T-871)', approval_ref: 'owner 16 Oct 2026 (T-871)', ...extra});
+
+const cell = (over: Record<string, unknown> = {}) => ({
+  rule_version: 'equity-breakout-v1@1f3eb15ee1f3', gate_verdict: 'ELIGIBLE', split: 'development', status: 'OK', n: 42,
+  min_n: 30, hits: 23, stops: 19, expired: 0, open: 1, sessions: 12, hit_rate: 0.5476, hit_rate_ci: [0.4, 0.69],
+  ci_level: 0.95, no_skill_rate: 0.5, break_even_after_costs: 0.53, note: null, expectancy_r: 0.12,
+  expectancy_r_ci: [-0.05, 0.3], expectancy_n: 40, ...over});
+
+export const REGISTER = {
+  schema: 1, decision_support_only: true, min_n: 30, min_n_source: 'config/validation.yaml reporting.min_n',
+  paper_label: 'PAPER / SIMULATED', changelog_file: 'mia/config/rule_changelog.yaml',
+  stage_rule: 'fixture stage rule', trend_basis: 'fixture trend basis (Wilson intervals)',
+  note: 'Information only: never a gate, an approval, a size or an order.',
+  sources: {paper_ledger: 'OK', backtest: 'OK', settings_registry: 'OK', family_evidence: 'OK', observed_signals: 'OK',
+            research_ledger: 'UNAVAILABLE'},
+  families: [
+    {family: 'BREAKOUT', label: 'Stock breakout', kind: 'IDEA_FAMILY', stage: 'UNCALIBRATED',
+     stage_reason: 'reaches the approval inbox (risk.yaml idea_gate.mode enforce); no CERTIFIED backtest verdict',
+     rule_version: {version: 'equity-breakout-v1@1f3eb15ee1f3', label: 'equity-breakout-v1', hash: '1f3eb15ee1f3', previous: 'equity-breakout-v1@ab618d12d40c'},
+     evidence: {class: {state: 'OK', status: 'PUBLISHED_PRIOR', class: 'S3_CHANNEL_BREAKOUT', class_name: 'Channel (Donchian) breakout',
+                        mapping: 'variant', citation_verified: false, evidence: 2, counter_evidence: 2},
+                registry: {state: 'OK', counts: {UNVALIDATED: 2, VALIDATED: 1}, entries: ['rules.equity']},
+                measured_edge: {verdict: 'NOT_MEASURED', reason: 'no study', basis: 'Published channel breakout (D-19)'}},
+     live: {state: 'OK', min_n: 30, cells: [cell()], headline: cell()},
+     backtest: {state: 'OK', sides: [{side: 'BUY', trades: 260, expectancy_rs: 14.2, t1_rate: 0.44, certification: 'FAILED'}]},
+     shadow: {observed: 0, outcomes: null},
+     trend: {state: 'IMPROVING', basis: 'fixture trend basis', current: 'equity-breakout-v1@1f3eb15ee1f3', previous: 'equity-breakout-v1@ab618d12d40c', reason: null,
+             cells: [{gate_verdict: 'ELIGIBLE', split: 'development', state: 'IMPROVING', current_ci: [0.4, 0.69], previous_ci: [0.2, 0.38]}]},
+     changelog: [entry('BREAKOUT', 'equity-breakout-v1@ab618d12d40c', 'equity-breakout-v1@1f3eb15ee1f3', 'Setup score weights moved into config (T-876).'),
+                 entry('BREAKOUT', null, 'equity-breakout-v1@effe1b302847', 'First recorded rule version.')],
+     changelog_state: 'OK'},
+    {family: 'INTRADAY_44EMA_PULLBACK', label: 'EMA44 pullback (engine)', kind: 'SIGNAL_ENGINE', stage: 'SHADOW',
+     stage_reason: 'signal_engine.yaml gateway.mode is observe: recorded and shown only, no inbox item',
+     rule_version: {version: 'ema44-v1@e94188affe51', label: 'ema44-v1', hash: 'e94188affe51', previous: null},
+     evidence: {class: {state: 'NOT_LISTED', reason: 'not in strategies.yaml'}, registry: {state: 'OK', counts: {UNCALIBRATED: 1}, entries: []},
+                measured_edge: {verdict: 'NOT_MEASURED'}},
+     live: {state: 'INSUFFICIENT', min_n: 30, cells: [cell({rule_version: 'ema44-v1@e94188affe51', status: 'INSUFFICIENT_SAMPLE', n: 7, hit_rate: null, hit_rate_ci: null, expectancy_r: null, expectancy_r_ci: null})],
+            headline: cell({rule_version: 'ema44-v1@e94188affe51', status: 'INSUFFICIENT_SAMPLE', n: 7, hit_rate: null, hit_rate_ci: null, expectancy_r: null, expectancy_r_ci: null})},
+     backtest: {state: 'NONE', reason: 'no backtest cell for this family', sides: []},
+     shadow: {observed: 18, outcomes: {n: 15, hit_1r: 6, stops: 9, time_exits: 0, rate: 0.4, note: 'too few to judge (n=15, needs 20)'}},
+     trend: {state: 'INSUFFICIENT', basis: 'fixture trend basis', reason: 'no previous rule version recorded'},
+     changelog: [entry('INTRADAY_44EMA_PULLBACK', null, 'ema44-v1@e94188affe51', 'First recorded rule version.')], changelog_state: 'OK'},
+    {family: 'S01_ORB', label: 'S01_ORB', kind: 'RESEARCH_STRATEGY', stage: 'SHADOW',
+     stage_reason: 'research_strategies.yaml stage SHADOW: observe-only, research ledger and observed board',
+     rule_version: {version: 's01-orb-1', label: 's01-orb-1', hash: null, previous: null},
+     evidence: {class: {state: 'NOT_LISTED', reason: 'research strategy: every threshold UNCALIBRATED'},
+                registry: {state: 'NONE', counts: {}, entries: []}, measured_edge: {verdict: 'NOT_LISTED'}},
+     live: {state: 'NOT_APPLICABLE', reason: 'observe-only: never an inbox item, so no paper-ledger result', cells: []},
+     backtest: {state: 'NOT_APPLICABLE', reason: 'not part of the backtest gate', sides: []},
+     shadow: {observed: 4, outcomes: {n: 0}, ledger: {state: 'UNAVAILABLE', reason: "the signal engine's research ledger is not readable from this service"}},
+     trend: {state: 'INSUFFICIENT', basis: 'fixture trend basis', reason: 'no scored sample per version for research strategies yet'},
+     changelog: [entry('S01_ORB', null, 's01-orb-1', 'Opening-range breakout declared as a research strategy (T-776).')], changelog_state: 'OK'},
+    {family: 'POSITIONAL_FOLLOWUP', label: 'Positional follow-up', kind: 'IDEA_FAMILY', stage: 'OFF',
+     stage_reason: 'ideas.yaml equity.positional_followup_on_flash_stop is false',
+     rule_version: {version: 'positional-followup-v1@f0bebe3bb131', label: 'positional-followup-v1', hash: 'f0bebe3bb131', previous: null},
+     evidence: {class: {state: 'NOT_LISTED', reason: 'not in strategies.yaml'}, registry: {state: 'OK', counts: {UNVALIDATED: 1}, entries: []},
+                measured_edge: {verdict: 'NOT_MEASURED'}},
+     live: {state: 'UNAVAILABLE', reason: 'the paper ledger has not been built yet', cells: []},
+     backtest: {state: 'UNAVAILABLE', reason: 'no backtest cache', sides: []},
+     shadow: {observed: 0, outcomes: null},
+     trend: {state: 'INSUFFICIENT', basis: 'fixture trend basis', reason: 'no previous rule version recorded'},
+     changelog: [], changelog_state: 'MISSING'},
+  ],
+};

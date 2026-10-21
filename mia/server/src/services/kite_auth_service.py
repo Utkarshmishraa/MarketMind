@@ -203,7 +203,8 @@ def notify_tracker_login() -> bool:
 def _post_tracker_sync_request(base: str) -> None:
     try:
         with httpx.Client(timeout=_TRACKER_SYNC_TIMEOUT_SECONDS) as client:
-            response = client.post(base + _TRACKER_SYNC_PATH)
+            from market_observability.service_token import service_headers
+            response = client.post(base + _TRACKER_SYNC_PATH, headers=service_headers())   # T-1190
         if response.status_code >= 400:
             _log.warning("tracker_login_sync_rejected status=%s", response.status_code)
     except Exception as exc:   # noqa: BLE001 - logged by class only; the Tracker's own timer still reads later

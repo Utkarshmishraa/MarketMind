@@ -8,7 +8,7 @@ import yaml
 
 RATES_FILE = Path(__file__).resolve().parent / "config" / "market_rates.yaml"
 # Used only when the file is unreadable; equals the file's value on 7 Oct 2026 (RBI 91-day T-bill 5.2089 %, 9 Sep 2026).
-FALLBACK_RISK_FREE_RATE = 0.052
+FALLBACK_RISK_FREE_RATE = 0.0552
 
 
 def load(path: Path | str | None = None) -> dict:

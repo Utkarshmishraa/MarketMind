@@ -1,0 +1,184 @@
+"""T-1215: one read-only operations summary for a host's AI admin board (MIA reads it with its client token).
+
+Everything comes from stores AIAD already keeps: the service-request log (intelligence_requests), the in-memory
+job queue, the hardware snapshot and admission planner, the knowledge store and its intake runs, the daily
+reference reports and the validation records (capability_observations). Nothing here loads, unloads or runs a
+model, and no path, prompt, answer or token is returned.
+"""
+from __future__ import annotations
+
+import math
+import sqlite3
+from collections import Counter, defaultdict
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta, timezone
+from typing import Any
+
+SCHEMA = "aiad.operations_summary.v1"
+IST = timezone(timedelta(hours=5, minutes=30))
+WINDOW_DAYS = 7                      # requests by day / task / client and the validation rate
+LATENCY_WINDOW_HOURS = 24            # p50 / p95 of model requests
+ERROR_STATUSES = frozenset({"error", "unavailable", "rejected"})
+MODEL_CAPABILITY_PREFIXES = ("market/", "text/")   # requests that ran (or tried) a model; knowledge/* do not
+
+
+def _percentile(values: list[float], p: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return round(ordered[max(0, math.ceil(len(ordered) * p) - 1)], 3)
+
+
+def _parse(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def requests_view(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
+    since = now - timedelta(days=WINDOW_DAYS)
+    rows = conn.execute(
+        "SELECT created_at, client, capability, status, seconds FROM intelligence_requests WHERE created_at >= ?",
+        (since.isoformat(),)).fetchall()
+    by_day: Counter[str] = Counter()
+    by_task: dict[str, Counter[str]] = defaultdict(Counter)
+    by_client: Counter[str] = Counter()
+    latency: list[float] = []
+    errors_24h = total_24h = 0
+    latency_since = now - timedelta(hours=LATENCY_WINDOW_HOURS)
+    for created, client, capability, status, seconds in rows:
+        at = _parse(created)
+        if at is None:
+            continue
+        by_day[at.astimezone(IST).date().isoformat()] += 1
+        by_task[capability][status] += 1
+        by_client[client] += 1
+        if at >= latency_since:
+            total_24h += 1
+            errors_24h += status in ERROR_STATUSES
+            if capability.startswith(MODEL_CAPABILITY_PREFIXES) and isinstance(seconds, (int, float)):
+                latency.append(float(seconds))
+    days = [(now.astimezone(IST).date() - timedelta(days=d)).isoformat() for d in range(WINDOW_DAYS - 1, -1, -1)]
+    return {
+        "window_days": WINDOW_DAYS,
+        "total": len(rows),
+        "by_day": [{"day": d, "count": by_day.get(d, 0)} for d in days],
+        "by_task": [{"task": t, "count": sum(c.values()), "by_status": dict(c)}
+                    for t, c in sorted(by_task.items(), key=lambda kv: -sum(kv[1].values()))],
+        "by_client": [{"client": c, "count": n} for c, n in by_client.most_common()],
+        "latency": {"window_hours": LATENCY_WINDOW_HOURS, "sample_size": len(latency),
+                    "p50_seconds": _percentile(latency, 0.50), "p95_seconds": _percentile(latency, 0.95),
+                    "scope": "model requests (market/*, text/*); knowledge calls excluded"},
+        "errors": {"window_hours": LATENCY_WINDOW_HOURS, "requests": total_24h, "errors": errors_24h,
+                   "error_rate": round(errors_24h / total_24h, 4) if total_24h else None,
+                   "statuses": sorted(ERROR_STATUSES)},
+    }
+
+
+def usefulness_view(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
+    """No user usefulness rating is recorded anywhere yet; the closest evidence is the validator's verdict on each
+    model answer (capability_observations). Shown as such, never as a rating."""
+    since = (now - timedelta(days=WINDOW_DAYS)).isoformat()
+    rows = conn.execute(
+        "SELECT task_category, SUM(outcome='pass'), SUM(outcome='fail'), COUNT(*) FROM capability_observations "
+        "WHERE observed_at >= ? GROUP BY task_category ORDER BY task_category", (since,)).fetchall()
+    by_task = []
+    passed_total = judged_total = 0
+    for category, passed, failed, runs in rows:
+        judged = int(passed or 0) + int(failed or 0)
+        passed_total += int(passed or 0)
+        judged_total += judged
+        by_task.append({"task": category, "runs": int(runs), "validated_pass": int(passed or 0),
+                        "validated_fail": int(failed or 0),
+                        "pass_rate": round(int(passed or 0) / judged, 4) if judged else None})
+    return {"ratings": {"state": "NOT_RECORDED", "count": 0,
+                        "note": "No usefulness rating is collected yet; the validator pass rate is shown instead."},
+            "validation": {"window_days": WINDOW_DAYS, "judged": judged_total, "passed": passed_total,
+                           "pass_rate": round(passed_total / judged_total, 4) if judged_total else None,
+                           "by_task": by_task}}
+
+
+def runtime_view(snapshot_fn: Callable[[], Any], models_fn: Callable[[Any], list],
+                 admission_fn: Callable[[Any, list], dict]) -> dict[str, Any]:
+    """Loaded models, GPU memory/utilisation as the detector already measures them, and the admission decision per
+    service capability. A failure is reported as UNKNOWN with the error type, never raised."""
+    try:
+        snap = snapshot_fn()
+        models = models_fn(snap)
+        admission = admission_fn(snap, models)
+    except Exception as exc:  # noqa: BLE001 - Ollama or the GPU probe being down is a state, not an error
+        return {"state": "UNKNOWN", "reason": type(exc).__name__, "loaded": [], "gpus": [], "admission": {}}
+    decisions = admission.get("decisions") or {}
+    actions = {cap: d.get("action") for cap, d in decisions.items()}
+    state = "READY" if any(a == "run_local" for a in actions.values()) else ("BLOCKED" if actions else "NO_MODEL")
+    return {
+        "state": state,
+        "loaded": admission.get("loaded") or [],
+        "installed": [m["id"] for m in admission.get("models") or []],
+        "gpus": [{"name": g.get("name"), "vram_total": g.get("vram_total"), "vram_free": g.get("vram_free"),
+                  "utilization_percent": g.get("utilization_percent")} for g in admission.get("gpus") or []],
+        "admission": {cap: {"action": d.get("action"), "model_id": d.get("model_id")} for cap, d in decisions.items()},
+    }
+
+
+def knowledge_view(metrics_fn: Callable[[], dict], indexed_since_fn: Callable[[str], int | None],
+                   now: datetime) -> dict[str, Any]:
+    try:
+        metrics = metrics_fn()
+    except Exception as exc:  # noqa: BLE001 - a locked or missing store is shown, not raised
+        return {"state": "UNAVAILABLE", "reason": type(exc).__name__}
+    docs = metrics.get("documents") or {}
+    start_ist = datetime.combine(now.astimezone(IST).date(), datetime.min.time(), IST).astimezone(UTC)
+    try:
+        today = indexed_since_fn(start_ist.isoformat())
+    except Exception:  # noqa: BLE001
+        today = None
+    return {"state": "OK" if metrics.get("status") == "ok" else "UNAVAILABLE",
+            "documents": docs.get("count"), "chunks": docs.get("chunks"), "indexed_today": today,
+            "last_ingest_at": docs.get("latestIndexedAt"),
+            "last_ingest_age_seconds": docs.get("latestIndexedAgeSeconds"),
+            "source_types": docs.get("sourceTypes") or []}
+
+
+def jobs_view(conn: sqlite3.Connection, intake_runs: list[dict]) -> list[dict[str, Any]]:
+    """AIAD's scheduled jobs: evidence intake and the daily reference comparison (also GET /v1/operations/jobs)."""
+    refs = conn.execute("SELECT session, created_at, status FROM reference_reports "
+                        "ORDER BY id DESC LIMIT 20").fetchall()
+    runs = intake_runs
+    return [
+        {"id": "aiad-knowledge-intake", "name": "Decision evidence intake", "owner": "AIAD / Knowledge",
+         "interval_seconds": 120, "status": runs[0]["status"] if runs else "NO_RUNS",
+         "last_run_at": runs[0]["at"] if runs else None,
+         "history": [{"at": r["at"], "status": r["status"], "observed": r.get("observed"),
+                      "indexed": r.get("indexed"), "error_count": len(r.get("errors") or [])} for r in runs],
+         "coverage": runs[0]["coverage"] if runs else "Not run yet."},
+        {"id": "aiad-reference-daily", "name": "Daily reference comparison (Liquide vs MIA)",
+         "owner": "AIAD / Reference", "interval_seconds": 86400,
+         "status": refs[0][2] if refs else "NO_RUNS", "last_run_at": refs[0][1] if refs else None,
+         "history": [{"at": r[1], "session": r[0], "status": r[2]} for r in refs],
+         "coverage": "One report per session at 16:30 IST on weekdays; NO_REFERENCE means no alerts were recorded."},
+    ]
+
+
+def build(conn: sqlite3.Connection, *, queue: dict[str, Any], runtime: dict[str, Any], knowledge: dict[str, Any],
+          jobs: list[dict[str, Any]], now: datetime | None = None) -> dict[str, Any]:
+    at = now or datetime.now(UTC)
+    requests = requests_view(conn, at)
+    return {
+        "schema": SCHEMA,
+        "generated_at": at.isoformat(),
+        "runtime": runtime,
+        "queue": queue,
+        "requests": {k: requests[k] for k in ("window_days", "total", "by_day", "by_task", "by_client")},
+        "latency": requests["latency"],
+        "errors": {**requests["errors"], "timeouts_expired_jobs": (queue.get("by_status") or {}).get("expired", 0),
+                   "timeouts_scope": "jobs that waited past their deadline, in memory (last hour)"},
+        "usefulness": usefulness_view(conn, at),
+        "knowledge": knowledge,
+        "jobs": [{k: j[k] for k in ("id", "name", "status", "last_run_at", "interval_seconds")} for j in jobs],
+        "read_only": True,
+    }

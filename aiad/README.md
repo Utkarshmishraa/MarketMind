@@ -26,19 +26,9 @@ Nothing here calls a cloud provider, downloads a model, or unloads a model. Requ
 already resident (for example, loaded by another application) can make Ollama reload it with different
 placement; the run reports that when observed.
 
-## Quick start: chat with a local model from the browser
+## Screens live in MIA (backend only)
 
-Prerequisites: Ollama running with at least one model (for example `qwen3:8b`), Python 3.11+, Node 20+.
-
-```bash
-python -m venv .venv && .venv/Scripts/pip install -e ".[dev]"
-cd apps/web && npm install --ignore-scripts && cd ../..
-powershell -File scripts/start-aiad.ps1
-```
-
-This starts the backend and the web UI and opens http://127.0.0.1:3100. Stop everything with `powershell -File scripts/stop-aiad.ps1`.
-
-- **Chat**: talk to a local model (Qwen3 8B is preselected; Auto lets the router choose). Streams as it generates; Stop works. Local only, messages are not stored.
-- **Repository**: attach a repo with `ai-router attach PATH`, describe a bug, review the proposed diff, and optionally Apply it (hash-checked, never committed).
-- **History**: every local run with its model, speed and result (no prompts or replies).
-- **Overview**: hardware, models, routing explorer and measured trust.
+AIAD is backend only (T-1225, owner 22 Oct 2026): models, news ingestion, knowledge/RAG and the AI JSON APIs. It serves
+no web pages. Every AI screen (the AI board, News & knowledge) is a page of the MIA web app under `/ai`; in Docker the
+`ai` service starts on demand with `scripts/mm.ps1 ai on`. A guard (`tests/ops/architecture`) fails if a web app or an
+HTML route comes back here.

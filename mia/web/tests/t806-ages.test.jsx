@@ -12,7 +12,7 @@ import {dataCheck, routineAt} from '../components/session/model';
 import {loadSessionConfig} from '../components/session/server-config';
 import {ageLabel, bannerItems} from '../components/alerts-global/model';
 import {computeIndicatorTally} from '../lib/indicator-tally';
-import {formatPublishedAt} from '../components/news/NewsPage';
+import {formatPublishedAt} from '../components/ai/news/model';
 
 const NOW = Date.parse('2026-10-15T07:00:00Z'), FUTURE = '2026-10-15T07:00:06Z';
 const TITLE = 'source clock ahead of this PC by 6 s';

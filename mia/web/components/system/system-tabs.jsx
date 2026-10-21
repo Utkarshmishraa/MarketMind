@@ -4,7 +4,7 @@ import styles from './SystemWorkspace.module.css';
 export const SYSTEM_VIEWS = Object.freeze([
   ['overview', 'Overview', 'Kite login, readiness, services, nightly jobs and every setting on one screen'],
   ['checks', 'Checks and notes', "Each check with why, the fix and its action; Retry NSE fetch; 'I read the checks'; notes and screenshots for the evening review; controls and the alerts-per-day cap"],
-  ['settings', 'Kite, rules and data', 'Kite connection, account facts, the key rules with their enforcement and source, data-source health, broker accounts'],
+  ['settings', 'Kite, rules and data', 'Kite connection, account facts, the key rules with their enforcement and source, rules and strategies with their results and changes, data-source health, broker accounts'],
   ['accounts', 'Accounts and imports', 'Broker accounts (add, sync, remove), holdings import, mutual funds, system status'],
   ['jobs', 'Job details', 'Every nightly job with schedule, duration, error, latest result and run history; incidents and warnings'],
 ]);

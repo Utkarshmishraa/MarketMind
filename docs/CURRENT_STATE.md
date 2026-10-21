@@ -56,7 +56,7 @@ Not tonight: building the on-demand services (they need the owner's OK and a ful
   | signal-engine | live scans |
   | jobs | scheduler, nightly batch, backtests |
   | aiad | AI analysis |
-  | aiad-web | AI app pages |
+  | ~~aiad-web~~ | retired 22 Oct (T-1225): the AI pages are MIA's AI tab |
 
   Ollama (local Qwen) runs on Windows, outside Docker.
 - **Code:**
@@ -188,7 +188,7 @@ These run the trading day: web, server, decisions, tracker, insight-data and sig
   for the next night.
 - Keep the 6 GB / 4 CPU limit.
 
-### Tier 3: on demand — aiad, aiad-web and Ollama
+### Tier 3: on demand — aiad and Ollama (aiad-web retired, T-1225)
 
 AIAD is optional by the architecture: MIA trades without it.
 
@@ -258,6 +258,12 @@ There is no new tool. Use the three that already exist:
   stated reason in `tests/e2e/README.md`.
 - **Tooling:** analyse before adding any tool, connector or setting, even when asked.
 - **Dev machine:** it never logs in to Kite.
+- **Deferred, do not start without the owner** (kept from the retired `docs/ROADMAP.md` of 7 Oct):
+  - any trading-mode change away from SHADOW, and signal-engine forwarding;
+  - device approval with pairing codes for remote devices, and HTTPS for remote write access (read-only until then);
+  - paid data vendors or paid tunnels;
+  - a personal model trained on the owner's trades, only after enough labelled sessions and a promotion gate the
+    owner approves.
 
 ---
 
@@ -276,6 +282,12 @@ There is no new tool. Use the three that already exist:
 The older hand-off blocks of 7–16 Oct were removed from this file, because they describe the retired WSL/systemd
 runtime. They remain in git history (`git log -p docs/CURRENT_STATE.md`).
 
+Repo cleanup, 22 Oct: dated runbooks, checklists, queues, hand-offs and the roadmap of 6–15 Oct were deleted
+(`docs/ROADMAP.md`, `docs/RUNBOOK.md`, `docs/MORNING-CHECKLIST.md`, `docs/DEMO-DAY-RUNBOOK.md`,
+`docs/CODEX-QUEUE.md`, `docs/TESTING_COMMITTEE.md`, `docs/RELEASE-2026-10-06.md`, `docs/AIAD_PAID_ESCALATION.md`,
+most of `docs/handoffs/`, and the WSL-era `mia/docs/` guides and screenshots). Their still-valid content is in this
+file (§7), `docs/OPERATIONS.md` and `docs/COMMANDS.md`; the rest is in git history (`git log --diff-filter=D`).
+
 ---
 
 ## 9. Old docs that are wrong (do not trust the older doc)
@@ -286,3 +298,49 @@ runtime. They remain in git history (`git log -p docs/CURRENT_STATE.md`).
 | `mia/SERVICE_RESPONSIBILITIES.md` (2 Oct) | Insight is Fyers-backed; Tracker not built | Insight is Kite-built (`insight_data`), and the Fyers provider was removed 21 Oct; Tracker is live |
 | Old notes, runbooks of 6–9 Oct | WSL/systemd stack, `marketmind update`, `Launch-MarketMind.cmd`, port 3000 | Docker Desktop, `scripts/mm.ps1`, port 3300 |
 | Morning check "YOUR LIMITS AT A GLANCE" (old) | fixed rupee limits per trade/day | 1R from Kite start-of-day cash (T-400); personal limits advise, never block (D-006) |
+
+---
+
+## Windows memory (deliverable G, 22 Oct)
+
+Spec: `docs/architecture/target-2026-10/MASTER-SPEC.md` §14. Measured read-only on 22 Oct 04:13 IST (uptime 1 d 10 h,
+live Docker stack up, Ollama idle). Nothing was changed.
+
+### Measured breakdown (31.4 GB RAM)
+
+| Item | Value | Meaning |
+|---|---|---|
+| In use (total minus available) | ~24.2 GB (77%) | matches the ~80% seen earlier tonight |
+| Available | 7.2 GB | standby 6.6 GB + free/zero 1.0 GB: reclaimable on demand |
+| Modified page list | 0.05 GB | nothing waiting to be written |
+| Committed / limit | 33.6 / 63.4 GB (52%) | page file 32 GB, 1.07 GB used (peak 1.4) |
+| Kernel paged / nonpaged pool | 2.2 / 1.4 GB | elevated but not runaway; total handles 171 k (normal; the 20 Oct 8.9 M-handle leak is gone) |
+| Memory Compression | 1.07 GB | normal |
+| **vmmemWSL (the Docker VM)** | **11.3 GB private, 9.4 GB working set** | largest single holder; cap is 12 GB |
+| inside the VM (`docker-desktop /proc/meminfo`) | used 2.6 anon + 2.5 page cache + 0.5 slab; **free 6.0 GB**; swap 0.8 of 3 GB used | Linux itself needs ~3.6 GB |
+| Containers (`docker stats`) | ~2.4 GB total: jobs 1.13 GB (6 GB limit), decisions 0.35, server 0.25, market-data 0.20, ai 0.17, web 0.14, ai-web 0.11, trades 0.05, live-signals 0.03 | all within limits |
+| Ollama | 77 MB, `/api/ps` empty (no model loaded) | T-1169's bounded keep_alive works; the earlier ~10 GB is gone |
+| Docker Desktop host processes | ~1.2 GB | normal |
+| Desktop apps | Claude ~2.7 GB, ChatGPT/Codex ~1.4 GB, Chrome ~1.2 GB, Defender 0.7 GB | normal for what is open |
+| GPU (RTX 5070 Ti) | 1.9 of 12 GB dedicated; no compute process | shared system memory not visible via nvidia-smi |
+
+WSL 3.0.3.0, kernel 6.18.54.1; only `docker-desktop` runs (Ubuntu-22.04 stopped). `.wslconfig`: memory=12GB,
+processors=16, autoMemoryReclaim=gradual.
+
+### Is it abnormal?
+
+One finding: Windows holds ~11.3 GB for the VM while Linux reports 6 GB of it free. So ~5 GB that the VM has already
+freed has not been given back to Windows. The same thing happened on 19 Oct (T-1083: VM free 9.7 GB, vmmem 11.2 GB). This
+is not a leak in any container or in Linux; `gradual` reclaim is not returning freed memory after builds and gate runs.
+The rest (standby, pools, apps) is normal and reclaimable.
+
+### Remediation candidates (none applied)
+
+| Candidate | Expected effect | Verify |
+|---|---|---|
+| Gates/builds only off-market (already the rule) | avoids growing the VM before the open | vmmemWSL before 09:15 stays near the 19 Oct clean-start 2.4 GB |
+| Off-market clean start (T-1083) | gives back all VM memory once a day | vmmemWSL after the start |
+| `memory=10GB` in .wslconfig (T-1260, owner OK) | caps worst case at 10 GB, -1.3 GB | jobs batch finishes without an OOM kill; gap check below |
+| `autoMemoryReclaim=dropCache` (T-1260, owner OK) | drops the 2.5 GB page cache when idle; may not return the free pages | 30 min after a gate: vmmemWSL private minus VM used under 1.5 GB |
+| Limits for web/server/live-signals/ai/ai-web (T-1172) | guards only; they use 0.7 GB now | `docker stats` limit column |
+| Docker image/build-cache prune | disk only (4.2 GB images, 20 GB cache reclaimable), **no RAM effect** | `docker system df` |

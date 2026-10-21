@@ -1,0 +1,82 @@
+'use client';
+import styles from './MorningBrief.module.css';
+import {morningBriefView} from './morningBriefModel';
+
+function FactSource({source, asOf, stale}) {
+  return <small className={styles.source}>{source || 'Source unavailable'} · as of {asOf || 'UNAVAILABLE (source timestamp not held)'}{stale ? ' · STALE' : ''}</small>;
+}
+
+function Level({value}) {
+  if (!value) return null;
+  return <span className={styles.level} data-stale={value.stale || undefined}>
+    <strong>{value.text || `UNAVAILABLE (${value.reason || 'level not held'})`}</strong>
+    <FactSource source={value.source} asOf={value.as_of} stale={value.stale} />
+  </span>;
+}
+
+function Metric({label, item}) {
+  return <div className={styles.metric}>
+    <span>{label}</span>
+    <strong>{item?.value == null ? `UNAVAILABLE (${item?.reason || 'value not held'})` : item.value}</strong>
+    {item?.value != null && <FactSource source={item.source} asOf={item.as_of} stale={item.stale} />}
+  </div>;
+}
+
+function SourcedRow({name, value, source, asOf, stale, suffix = ''}) {
+  return <li><span>{name}</span><strong>{value}{suffix}</strong><FactSource source={source} asOf={asOf} stale={stale} /></li>;
+}
+
+export default function MorningBrief({plan, leaders, laggards, movers, source, asOf, stale, loading, error}) {
+  const view = morningBriefView(plan, {leaders, laggards, movers, source, asOf, stale, loading, planError: error});
+  const brief = view.brief;
+  const leader = view.leaders[0], laggard = view.laggards[0];
+  const gainers = view.movers?.rising || [], losers = view.movers?.falling || [];
+  const dashboardUnavailable = view.loading ? 'Loading Dashboard company quotes…'
+    : view.dashboardReason || (view.dashboardStale ? 'STALE Dashboard company quotes' : 'UNAVAILABLE: no priced Dashboard companies');
+  const stampFor = row => row?.quoteTimestamp || view.dashboardAsOf;
+  return (
+    <section className={styles.card} aria-labelledby="morning-brief-title" data-testid="morning-brief">
+      <header className={styles.header}><div><p className={styles.eyebrow}>Market overview</p><h1 id="morning-brief-title">Morning brief</h1></div>
+        <span className={styles.badge}>{view.planStale ? 'STALE plan' : 'Decision support'}</span></header>
+      <div className={styles.lead}>
+        <div className={styles.bias}><span>Bias</span><strong data-testid="brief-bias">{brief?.bias?.value || 'UNAVAILABLE'}</strong>
+          {brief?.bias?.reason && <small>{brief.bias.reason}</small>}
+          <FactSource source={brief?.bias?.source} asOf={brief?.bias?.as_of} stale={brief?.bias?.stale} />
+        </div>
+        <div className={styles.levels}>
+          <h2>Key levels · NIFTY</h2>
+          {brief?.levels ? <>
+            <p data-testid="brief-above">{brief.levels.above.text}</p><Level value={brief.levels.above.trigger} />{brief.levels.above.next.map((v, i) => <Level key={`a-${i}`} value={v} />)}
+            <p data-testid="brief-below">{brief.levels.below.text}</p><Level value={brief.levels.below.trigger} />{brief.levels.below.next.map((v, i) => <Level key={`b-${i}`} value={v} />)}
+          </> : <p>{view.planError ? `UNAVAILABLE (${view.planError})` : 'UNAVAILABLE (premarket plan not loaded)'}</p>}
+        </div>
+      </div>
+      {brief && <div className={styles.columns}>
+        <section><h2>Market signals</h2><Metric label="India VIX" item={brief.india_vix} /><Metric label="PCR · NIFTY" item={brief.pcr} /></section>
+        <section><h2>Today’s calendar</h2><FactSource source={brief.events.source} asOf={brief.events.as_of} stale={view.planStale} />
+          {brief.events.items.length ? <ul>{brief.events.items.map((item, i) => <li key={`${item.kind}-${i}`}>{item.label}{item.symbols?.length ? ` · ${item.symbols.join(', ')}` : ''}</li>)}</ul>
+            : <p>UNAVAILABLE ({brief.events.reason || 'no calendar events reported'})</p>}
+          <h3>F&amp;O ban list</h3><FactSource source={brief.fno_ban.source} asOf={brief.fno_ban.as_of} stale={view.planStale} />
+          {brief.fno_ban.items == null ? <p>UNAVAILABLE ({brief.fno_ban.reason || 'ban list not loaded'})</p>
+            : brief.fno_ban.items.length ? <p>{brief.fno_ban.items.join(', ')}</p> : <p>No symbols listed</p>}
+        </section>
+        <section><h2>Sectors · {leader ? 'Dashboard' : 'UNAVAILABLE'}</h2>
+          {leader ? <ul><SourcedRow name="Leader" value={leader.name} source={view.dashboardSource} asOf={stampFor(leader)} stale={view.dashboardStale} suffix={` · ${leader.displayMove}`} />
+            {laggard && <SourcedRow name="Laggard" value={laggard.name} source={view.dashboardSource} asOf={stampFor(laggard)} stale={view.dashboardStale} suffix={` · ${laggard.displayMove}`} />}</ul>
+            : <p>{dashboardUnavailable}</p>}
+        </section>
+        <section><h2>Top movers · Dashboard</h2>
+          {gainers.length || losers.length ? <ul>
+            {gainers.map((row, i) => <SourcedRow key={`g-${row.symbol}`} name={i ? 'Gainer' : 'Top gainer'} value={row.symbol} source={view.dashboardSource} asOf={stampFor(row)} stale={view.dashboardStale} suffix={` · ${row.displayMove}`} />)}
+            {losers.map((row, i) => <SourcedRow key={`l-${row.symbol}`} name={i ? 'Loser' : 'Top loser'} value={row.symbol} source={view.dashboardSource} asOf={stampFor(row)} stale={view.dashboardStale} suffix={` · ${row.displayMove}`} />)}
+          </ul> : <p>{dashboardUnavailable}</p>}
+        </section>
+        <section><h2>Yesterday’s recap</h2><FactSource source={brief.yesterday.source} asOf={brief.yesterday.as_of} stale={view.planStale} />
+          <p>{brief.yesterday.total_r == null ? `UNAVAILABLE (${brief.yesterday.reason || 'total R not held'})`
+            : `${brief.yesterday.total_r} R · ${brief.yesterday.wins ?? 'UNAVAILABLE'} wins · ${brief.yesterday.losses ?? 'UNAVAILABLE'} losses`}</p>
+          {brief.yesterday.total_r != null && brief.yesterday.wins == null && <p>UNAVAILABLE (outcome counts not held)</p>}
+        </section>
+      </div>}
+    </section>
+  );
+}

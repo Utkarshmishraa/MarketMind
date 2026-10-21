@@ -200,7 +200,7 @@ def contract_payload(contract: Contract) -> dict:
             "underlying": contract.underlying, "expiry": contract.expiry.isoformat(),
             "expiry_display": contract.expiry.strftime("%d %b %Y"), "strike": contract.strike,
             "strike_display": str(strike), "option_type": contract.option_type, "lot_size": contract.lot_size,
-            "exchange": "NFO", "label": contract.label, "display_name": contract.label}
+            "exchange": contract.kite_exchange, "label": contract.label, "display_name": contract.label}
 
 
 def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar], sessions: list[date],

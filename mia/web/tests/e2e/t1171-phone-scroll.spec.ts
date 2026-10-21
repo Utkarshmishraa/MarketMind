@@ -5,7 +5,7 @@ import {BASE_URL} from './support/env';
 // phones and short landscape screens kept the desktop fixed-height box with a pinned 49 px bar and a pinned 131-175 px
 // footer, so each page got 136-416 px and scrolled inside that slot. Now the page scrolls as one document: the top bar
 // stays pinned, the footer follows the content. Fails on the old shell: content 416 px at 360x640, 136 px at 740x360.
-const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/development', '/portfolio'];
+const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/ai', '/ai/news', '/backtesting', '/system', '/development', '/portfolio'];
 const SIZES = [[360, 640], [412, 780], [740, 360], [915, 412]] as const;
 
 for (const [width, height] of SIZES) {

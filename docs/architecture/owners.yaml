@@ -1,0 +1,546 @@
+# ONE OWNER PER DOMAIN: the single machine-readable ownership file (owner, 22 Oct 2026: "one engine one rule",
+# "architecture must be followed", "no assumptions"). docs/ARCHITECTURE.md section 2 is GENERATED from `domains`
+# (python scripts/owners_table.py --write); never edit that table by hand.
+#
+# Guards (tests/ops/architecture, run on every develop push by scripts/dev-gate.sh and by the release gate):
+#   test_owners_table.py        ARCHITECTURE.md section 2 equals the table generated from this file
+#   test_owners_conformance.py  every fact (Kite call, SQLite file, route, schedule, notifier send, /monitor URL,
+#                               indicator / risk / calendar function) sits in its owner or in a listed exception
+#   test_import_boundaries.py   a service imports only its own packages + `shared` (+ import_boundaries.exceptions)
+#   test_ui_no_domain_math.py   no indicator / risk / statistics maths in mia/web
+# Exceptions are a SHRINK-ONLY list: a new fact outside the owner fails, and an exception whose fact is gone fails
+# too (delete the entry). Each exception names its reason and the ticket that removes (or keeps) it. A guard is never
+# weakened to make a change pass: move the code to the owner, or add an exception with a reason and a ticket that the
+# owner reviews in the PR (.github/pull_request_template.md).
+#
+# Path patterns: "dir/" = everything below it, otherwise an exact file or a glob.
+# Facts the index collects (tests/ops/architecture/index.py):
+#   kite            kiteconnect import, KiteConnect(...) / KiteTicker(...), an api.kite.trade URL literal
+#   kite_history    the Kite historical endpoint / historical_data( / get_historical_data (T-1176 pattern, any line)
+#   sqlite_store    a string naming one of a domain's `db_files` in a file of another service
+#   foreign_route   a route decorator whose path starts with another service's `routes` prefix
+#   scheduler       a scheduler library import or a `while True` loop that sleeps or waits
+#   config_schedule a mia/config yaml key named loop / cron / *_slots_ist / at_ist
+#   notifier        an HTTP send to a notifier / Telegram target, a Telegram URL literal or a Telegram import
+#   monitor_url     a browser string literal that is the /monitor URL (a fetch / poll of GET /monitor)
+#   indicator_def / risk_def / calendar_def / statistics_def   a function (Python def, JS function or arrow constant)
+#                   whose snake_case name matches the family pattern below
+schema_version: 1
+
+services:   # role name (docs/ARCHITECTURE.md section 1) -> code paths, top-level import packages, owned route prefixes
+  web: {paths: [mia/web/], packages: [], routes: []}
+  server: {paths: [mia/server/], packages: [src], routes: [/broker/, /zerodha/]}
+  decisions: {paths: [mia/orchestrator/], packages: [orchestrator], routes: [/api/orchestrator/]}
+  trades: {paths: [mia/trade_tracker/], packages: [trade_tracker], routes: [/api/tracker/, /api/trades, /api/equity-ideas]}
+  market-data:
+    paths: [mia/insight_data/]
+    packages: [insight_data]
+    routes: [/api/market/, /api/sources, /api/instruments, /api/oi, /api/snapshots, /api/option-chart, /api/smart-oi,
+             /api/buildup-lab, /api/price-vs-oi, /api/confluence, /api/fyers/, /api/provider/]
+  live-signals: {paths: [mia/signal_engine/], packages: [signal_engine], routes: [/ticks/, /bars/]}
+  jobs:
+    paths: [mia/batch_scheduler/, mia/replay_lab/, mia/strategy_lab/, mia/market_events/, mia/data_quality/]
+    packages: [batch_scheduler, replay_lab, strategy_lab, market_events, data_quality]
+    routes: []
+  ai: {paths: [aiad/src/], packages: [aiad], routes: [/v1/]}
+  ops: {paths: [scripts/, mia/data_backup/, mia/scripts/], packages: [data_backup], routes: []}
+
+shared:   # importable by every service; a shared module imports no service package. Verified from each docstring.
+  - {path: mia/market_contracts/, package: market_contracts, reason: "versioned inter-service contracts without service implementation dependencies"}
+  - {path: mia/market_observability/, package: market_observability, reason: "shared telemetry transport; the only logging path (CLAUDE.md)"}
+  - {path: mia/kite_limiter.py, package: kite_limiter, reason: "one request budget per Kite endpoint family, shared by every process (T-374)"}
+  - {path: mia/market_schedule.py, package: market_schedule, reason: "the single reader of config/session_schedule.yaml (T-360, D-003)"}
+  - {path: mia/market_rates.py, package: market_rates, reason: "the single reader of config/market_rates.yaml (T-377)"}
+  - {path: mia/option_charges.py, package: option_charges, reason: "the one option charges formula (T-955)"}
+  - {path: mia/quote_tape.py, package: quote_tape, reason: "live option-quote tape shared by Insight and decisions (T-827)"}
+  - {path: mia/index_constituents.py, package: index_constituents, reason: "one dated, sourced NIFTY 50 list (T-377)"}
+  - {path: mia/file_integrity.py, package: file_integrity, reason: "streaming file verification helpers"}
+  - {path: mia/signal_mode.py, package: signal_mode, reason: "machine-local signal engine mode override"}
+
+families:   # function-name patterns (names are snake_cased first: sessionVwap -> session_vwap); T-1180
+  indicator: '^(session_|wilder_|cont_)?(ema|atr|rsi|vwap|wilder|rma)(_(series|bands|ref|core|nb|wilder|line|value|win))*$'
+  risk: '(^|_)(position_size|position_sizing|size_position|risk_gate|fno_risk|lots_fit|position_quantity|stop_targets)(_|$)'
+  calendar: '^(is_|load_|previous_|prev_|next_|nearest_|in_)?(trading_days?|trading_sessions|holidays?|market_calendar|session_schedule|session_config|trading_window|market_session|session_window|india_market_open|market_open)(_between|_to|_for)?$|^load_calendar$'
+  statistics: '(^|_)(wilson|wilson_interval|bootstrap|bootstrap_ci|expectancy|sharpe|sortino|profit_factor|kelly|confidence_interval|z_score|zscore|t_stat|p_value)(_|$)'
+
+reasons:   # shared reason texts (YAML anchors), so one wording is used everywhere
+  t958: &T958 "one indicator implementation per service boundary: this copy moves onto market_contracts.indicators"
+  t958_accel: &T958_ACCEL "accelerator over the owner (numba + streaming, bit-for-bit / 1e-9 parity-tested; stays)"
+  t958_adapter: &T958_ADAPTER "adapter over the owner (signature differs, no maths of its own; stays)"
+  t904: &T904 "one source of truth: calendar / session parsing moves to mia/market_schedule.py"
+  ops_reader: &OPS_READER "host-side maintenance tool (session export, report, transfer or repair) that reads the live stores"
+  research_reader: &RESEARCH_READER "research tool that reads the decisions store offline (replay, study or scoreboard)"
+  worker: &WORKER "in-service worker loop (polls, delivers, records or streams while the service runs); not a batch job"
+  wait: &WAIT "bounded wait / retry / lock loop inside one call; not a schedule"
+  clock: &CLOCK "in-service clock schedule outside batches.yaml; under review"
+  RL: &RL "decisions imports research code (replay_lab) in-process: backtest / paper gates and summaries read its ledgers and helpers"
+  BS: &BS "decisions imports batch_scheduler in-process to read batch state / the session engine it shares"
+  ME: &ME "decisions imports market_events in-process to read the ban list / event store"
+  ID: &ID "decisions imports insight_data in-process instead of calling the market-data HTTP API"
+  SL: &SL "decisions imports strategy_lab in-process for the user-strategy sandbox router (in progress 22 Oct)"
+  JO: &JO "research / batch code imports the decision code (orchestrator) in-process to replay the same rules offline"
+  JI: &JI "research tools import the Insight Kite client / stores in-process to download or read history"
+  JS: &JS "jobs import signal_engine in-process to replay or reconcile the engine's bars and rules offline"
+  LS: &LS "live-signals imports the decision / research reference for the user-rule parity check"
+  LR: &LR "live-signals imports strategy_lab in-process for the research view"
+  TO: &TO "trades imports decision modules in-process (supervisor, provenance, budgets, option guide)"
+  TR: &TR "trades imports replay_lab.outcomes.load_costs in-process"
+  TS: &TS "trades console_compare imports the server's wealth_db in-process"
+  OP: &OP "host-side ops script imports a service package in-process"
+
+domains:
+  - id: kite_account
+    domain: "Kite session, login, account (holdings, positions, orders, fills)"
+    owner: {service: server, label: "server", modules: [mia/server/src/services/kite_auth_service.py]}
+    store: "server env + Kite"
+    writers: [mia/server/]
+    readers: "decisions, trades, web"
+    gap: "-"
+    checks:
+      - {fact: kite, allowed: [mia/server/]}
+
+  - id: kite_ticks
+    domain: "Kite live ticks (one WebSocket)"
+    owner: {service: live-signals, label: "live-signals (`signal_engine/collector.py`)", modules: [mia/signal_engine/collector.py]}
+    store: "Parquet bars/ticks, `engine.sqlite3`"
+    db_files: [engine.sqlite3]
+    writers: [mia/signal_engine/]
+    readers: "server price stream, decisions option quotes"
+    gap: "dropped ticks leave no gap: T-1174"
+    checks:
+      - {fact: kite, allowed: [mia/signal_engine/collector.py]}
+      - fact: sqlite_store
+        exceptions:
+          - {path: mia/orchestrator/strategy_register.py, store: engine.sqlite3, reason: "strategy register reads the engine's signal store (in progress 22 Oct)", ticket: T-1251}
+          - {path: scripts/session_bundle.py, store: engine.sqlite3, reason: *OPS_READER, ticket: T-1251}
+          - {path: scripts/session_report.py, store: engine.sqlite3, reason: *OPS_READER, ticket: T-1251}
+          - {path: scripts/session_transfer.py, store: engine.sqlite3, reason: *OPS_READER, ticket: T-1251}
+
+  - id: kite_market_rest
+    domain: "Kite market REST (quote, instruments, history)"
+    owner: {service: market-data, label: "market-data (`insight_data/kite.py`) via the shared limiter (`mia/kite_limiter.py`)", modules: [mia/insight_data/kite.py, mia/kite_limiter.py]}
+    store: "instrument master, snapshots.db"
+    db_files: [instrument_master.sqlite3]
+    writers: [mia/insight_data/]
+    readers: "decisions, server charts, live-signals warm-up, jobs"
+    gap: "server probe goes direct (P3); history uncached: T-1173"
+    checks:
+      - {fact: kite, allowed: [mia/insight_data/kite.py]}
+      - {fact: sqlite_store}
+
+  - id: candles
+    domain: "Candles"
+    owner: {service: market-data, label: "target: live-signals bars + one market-data history endpoint", modules: [mia/insight_data/]}
+    store: "Parquet `bars_1m`, `minute_history`"
+    writers: [mia/signal_engine/, mia/insight_data/]
+    readers: "all"
+    gap: "GAP: 4 builders (decisions ideas/pipeline, server chart cache): T-1176 (owner)"
+    checks:
+      - fact: kite_history   # T-1176: insight_data is the ONE Kite REST history gateway
+        allowed: [mia/insight_data/]
+        exceptions:
+          - {path: mia/kite_limiter.py, reason: "maps the endpoint path to its rate family; makes no call", ticket: T-1176}
+          - {path: mia/server/src/controllers/broker_controller.py, reason: "one-off Kite permission probe (user-run diagnostic)", ticket: T-1176}
+          - {path: mia/server/src/services/candle_sync.py, reason: "Kite MCP day-candle fallback (follow-up: retire onto insight_data)", ticket: T-1176}
+          - {path: mia/server/src/services/mcp_sse_client.py, reason: "read-only MCP tool allowlist (a name, not a call)", ticket: T-1176}
+          - {path: mia/server/src/services/chart_history_service.py, reason: "comment citing the Kite docs URL; reads via insight_data", ticket: T-1176}
+          - {path: mia/server/src/services/data_fetcher.py, reason: "docstring naming the source; reads via insight_data", ticket: T-1176}
+
+  - id: indicators
+    domain: "Indicators"
+    owner: {service: shared, label: "target: one module per language (T-958)", modules: [mia/market_contracts/indicators.py]}
+    store: "-"
+    writers: []
+    readers: "all"
+    gap: "GAP: about 9 copies incl. the browser: T-958, guard T-1180"
+    checks:
+      - fact: indicator_def
+        allowed: [mia/market_contracts/indicators.py]   # the one Python implementation
+        exceptions:
+          - {path: mia/signal_engine/indicators.py, reason: *T958_ACCEL, ticket: T-958}
+          - {path: mia/server/src/services/wilder_indicators.py, reason: *T958_ADAPTER, ticket: T-958}
+          - {path: mia/orchestrator/ideas/series.py, reason: *T958_ADAPTER, ticket: T-958}
+          - {path: mia/insight_data/signals.py, reason: *T958, ticket: T-958}
+          - {path: mia/signal_engine/variants.py, reason: *T958, ticket: T-958}
+          - {path: mia/replay_lab/tools/inspect_history.py, reason: *T958, ticket: T-958}
+          - {path: mia/replay_lab/tools/user_conditions_study.py, reason: *T958, ticket: T-958}
+          - {path: mia/web/components/chart/indicators.js, reason: "browser copy (T-958 extended); one module per language", ticket: T-958}
+          - {path: mia/orchestrator/dashboard/dashboard.js, reason: "Desk browser copy; moves onto the browser module", ticket: T-958}
+
+  - id: option_chain
+    domain: "Option chain, OI, PCR, walls, max pain"
+    owner: {service: market-data, label: "market-data", modules: [mia/insight_data/chain.py]}
+    store: "snapshots.db"
+    db_files: [snapshots.db]
+    writers: [mia/insight_data/]
+    readers: "decisions, web"
+    gap: "per-row freshness: T-1175"
+    checks:
+      - fact: sqlite_store
+        exceptions:
+          - {path: mia/orchestrator/option_guide.py, store: snapshots.db, reason: "option guide opens the Insight snapshot store directly instead of the market-data API", ticket: T-1251}
+          - {path: mia/replay_lab/tools/fetch_session_options.py, store: snapshots.db, reason: "research tool reads the Insight snapshot store offline", ticket: T-1251}
+          - {path: mia/replay_lab/tools/kite_archive.py, store: snapshots.db, reason: "nightly archive copies the Insight snapshot store", ticket: T-1251}
+
+  - id: signals
+    domain: "Signals"
+    owner: {service: live-signals, label: "live-signals (observe-only)", modules: [mia/signal_engine/service.py]}
+    store: "`engine.sqlite3`"
+    writers: [mia/signal_engine/]
+    readers: "decisions (copy in `engine_signals`)"
+    gap: "GAP: stored twice (T-904)"
+
+  - id: decisions
+    domain: "Decisions, ideas, risk and alert gates, approval inbox"
+    owner: {service: decisions, label: "decisions (`orchestrator/`)", modules: [mia/orchestrator/]}
+    store: "orchestrator SQLite"
+    db_files: [orchestrator.sqlite3, orchestrator-evidence.sqlite3, orchestrator-observability.sqlite3]
+    writers: [mia/orchestrator/]
+    readers: "web, Desk, trades"
+    gap: "GAP: second F&O gate and sizing in server: T-1177 (owner)"
+    checks:
+      - fact: risk_def
+        allowed: [mia/orchestrator/option_guide.py]   # lots-fit; T-1177 retired the server copies (21 Oct)
+      - fact: sqlite_store
+        exceptions:
+          - {path: mia/replay_lab/alert_check.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
+          - {path: mia/replay_lab/tools/fetch_session_options.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
+          - {path: mia/replay_lab/tools/opening_block_study.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
+          - {path: mia/replay_lab/tools/scoreboard.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
+          - {path: mia/replay_lab/tools/session_review.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
+          - {path: mia/replay_lab/tools/stop_slippage_study.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
+          - {path: scripts/runtime_state.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
+          - {path: scripts/session_bundle.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
+          - {path: scripts/session_report.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
+          - {path: scripts/session_report.py, store: orchestrator-observability.sqlite3, reason: *OPS_READER, ticket: T-1251}
+          - {path: scripts/session_transfer.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
+          - {path: scripts/session_transfer.py, store: orchestrator-evidence.sqlite3, reason: *OPS_READER, ticket: T-1251}
+          - {path: scripts/session_transfer.py, store: orchestrator-observability.sqlite3, reason: *OPS_READER, ticket: T-1251}
+          - {path: scripts/settings_overview.py, store: orchestrator.sqlite3, reason: "settings CLI locates the decisions store for the overview", ticket: T-1251}
+
+  - id: alerts
+    domain: "Alerts, acks, in-app notifications"
+    owner: {service: decisions, label: "decisions (T-911 alert service)", modules: [mia/orchestrator/alerts/]}
+    store: "orchestrator SQLite"
+    writers: [mia/orchestrator/]
+    readers: "Desk, web"
+    gap: "rules copied in 3 browser places: T-1181"
+    checks:
+      - fact: notifier   # T-1182 / T-1183: the Desk never forwards outside the app; no forwarder is allowed anywhere
+        allowed: []
+
+  - id: personal_trades
+    domain: "Personal trades (actual fills, P&L)"
+    owner: {service: trades, label: "trades (`trade_tracker/fills_basis.py`)", modules: [mia/trade_tracker/fills_basis.py]}
+    store: "tracker SQLite"
+    db_files: [tracker.sqlite3]
+    writers: [mia/trade_tracker/]
+    readers: "Desk (read-only evidence), web"
+    gap: "GAP: link stored 3 ways (T-1044); advice stored with facts: T-1185; notes in server `trade_journal.py`"
+    checks:
+      - fact: sqlite_store
+        exceptions:
+          - {path: mia/replay_lab/tools/kite_archive.py, store: tracker.sqlite3, reason: "nightly archive copies the tracker store", ticket: T-1251}
+          - {path: scripts/repair_carried_legs.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
+          - {path: scripts/runtime_state.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
+          - {path: scripts/session_report.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
+          - {path: scripts/session_transfer.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
+
+  - id: desk_trade_link
+    domain: "Desk-to-trade association"
+    owner: {service: trades, label: "target: trades, INFERRED/CONFIRMED", modules: [mia/trade_tracker/]}
+    store: "tracker SQLite"
+    writers: [mia/trade_tracker/]
+    readers: "Desk"
+    gap: "T-1044"
+
+  - id: research
+    domain: "Strategy configs, research, certification"
+    owner: {service: jobs, label: "jobs (`replay_lab`, `strategy_lab`) + `mia/config`", modules: [mia/replay_lab/, mia/strategy_lab/]}
+    store: "trial and certification ledgers"
+    db_files: [gate.sqlite3, replay.sqlite3, alerts_replay.sqlite3]
+    writers: [mia/replay_lab/, mia/strategy_lab/]
+    readers: "decisions (backtest gate)"
+    gap: "no single registry; CERTIFIED cell needs owner approval: T-1152"
+    checks:
+      - {fact: sqlite_store}
+
+  - id: settings
+    domain: "Settings and risk policy"
+    owner: {service: shared, label: "`mia/config/*.yaml` + `settings_registry.yaml`", modules: [mia/config/settings_registry.yaml]}
+    store: "git"
+    writers: [mia/config/]
+    readers: "all"
+    gap: "client parses YAML itself (T-1161); code constants outside the registry: T-1192"
+
+  - id: market_calendar
+    domain: "Market calendar and session schedule"
+    owner: {service: shared, label: "`mia/market_schedule.py` + `config/session_schedule.yaml`", modules: [mia/market_schedule.py]}
+    store: "git"
+    writers: [mia/config/session_schedule.yaml]
+    readers: "all"
+    gap: "read in 15+ client files (T-904)"
+    checks:
+      - fact: calendar_def
+        allowed: [mia/market_schedule.py]
+        exceptions:
+          - {path: mia/server/src/services/market_state_service.py, reason: *T904, ticket: T-904}
+          - {path: mia/batch_scheduler/jobs.py, reason: *T904, ticket: T-904}
+          - {path: mia/insight_data/chain.py, reason: *T904, ticket: T-904}
+          - {path: mia/orchestrator/alert_budget.py, reason: *T904, ticket: T-904}
+          - {path: mia/orchestrator/desk_day.py, reason: *T904, ticket: T-904}
+          - {path: mia/orchestrator/ideas/backtest_gate.py, reason: *T904, ticket: T-904}
+          - {path: mia/orchestrator/ideas/ban_gate.py, reason: *T904, ticket: T-904}
+          - {path: mia/orchestrator/ideas/event_check.py, reason: *T904, ticket: T-904}
+          - {path: mia/orchestrator/ideas/monitor.py, reason: *T904, ticket: T-904}
+          - {path: mia/orchestrator/ideas/risk_gate.py, reason: *T904, ticket: T-904}
+          - {path: mia/orchestrator/option_guide.py, reason: *T904, ticket: T-904}
+          - {path: mia/orchestrator/session.py, reason: *T904, ticket: T-904}
+          - {path: mia/orchestrator/settings_overview.py, reason: *T904, ticket: T-904}
+          - {path: mia/replay_lab/backtest/engine.py, reason: *T904, ticket: T-904}
+          - {path: mia/replay_lab/tools/kite_archive.py, reason: *T904, ticket: T-904}
+          - {path: mia/signal_engine/bars.py, reason: *T904, ticket: T-904}
+          - {path: mia/signal_engine/collector.py, reason: *T904, ticket: T-904}
+          - {path: mia/signal_engine/service.py, reason: *T904, ticket: T-904}
+          - {path: mia/signal_engine/validation.py, reason: *T904, ticket: T-904}
+          - {path: mia/trade_tracker/personal_trades.py, reason: *T904, ticket: T-904}
+          - {path: scripts/mm_policy.py, reason: *T904, ticket: T-904}
+          - {path: mia/web/components/market-insight/model.js, reason: *T904, ticket: T-904}
+          - {path: mia/web/components/portfolio/PortfolioPage.jsx, reason: *T904, ticket: T-904}
+          - {path: mia/web/components/session/model.js, reason: *T904, ticket: T-904}
+          - {path: mia/web/components/session/server-config.js, reason: *T904, ticket: T-904}
+          - {path: mia/web/lib/trading-window.js, reason: "browser owner of the session window (T-904)", ticket: T-904}
+          - {path: mia/orchestrator/dashboard/alerts-fx.js, reason: *T904, ticket: T-904}
+          - {path: mia/orchestrator/dashboard/desk-model.js, reason: *T904, ticket: T-904}
+
+  - id: schedules
+    domain: "Schedules (batch jobs)"
+    owner: {service: jobs, label: "jobs (`batches.yaml`, its `loop:` section is the only schedule, T-1162)", modules: [mia/batch_scheduler/loop.py, mia/config/batches.yaml]}
+    store: "-"
+    writers: [mia/config/batches.yaml]
+    readers: "-"
+    gap: "AIAD intake and warm-up under Docker: T-1178"
+    checks:
+      - {fact: config_schedule, allowed: [mia/config/batches.yaml]}
+      - fact: scheduler
+        allowed: [mia/batch_scheduler/]
+        exceptions:
+          - {path: aiad/src/aiad/api/jobs.py, reason: *WAIT, ticket: T-1162}
+          - {path: aiad/src/aiad/cli/main.py, reason: "local server accept loop (serve)", ticket: T-1162}
+          - {path: aiad/src/aiad/news/job.py, reason: "AIAD news clock, the one news writer (moved from the server's market_feed clock; under Docker AIAD runs no batches.yaml loop: T-1178)", ticket: T-1159}
+          - {path: mia/insight_data/api.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/insight_data/chain.py, reason: *WAIT, ticket: T-1162}
+          - {path: mia/insight_data/snapshots.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/kite_limiter.py, reason: *WAIT, ticket: T-1162}
+          - {path: mia/market_events/sources.py, reason: *WAIT, ticket: T-1162}
+          - {path: mia/market_observability/client.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/orchestrator/api.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/orchestrator/decision_scheduler.py, reason: *CLOCK, ticket: T-1252}
+          - {path: mia/orchestrator/ideas/early_exit.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/orchestrator/ideas/picks.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/orchestrator/ideas/service.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/orchestrator/instruments.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/orchestrator/loop_watchdog.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/orchestrator/market_context.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/orchestrator/observed_signals.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/orchestrator/operations.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/orchestrator/risk_budget_router.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/orchestrator/side_stores.py, reason: "one-off legacy migration loop (chunked copy)", ticket: T-1162}
+          - {path: mia/replay_lab/tools/live_session_recorder.py, reason: "session recorder started by the jobs loop (batches.yaml loop.recorder); stops itself at the stop time", ticket: T-1162}
+          - {path: mia/server/src/controllers/news_controller.py, reason: "WebSocket push loop per connected client", ticket: T-1162}
+          - {path: mia/server/src/controllers/ticker_controller.py, reason: "SSE stream loop per connected client", ticket: T-1162}
+          - {path: mia/server/src/services/market_feed.py, reason: *CLOCK, ticket: T-1252}
+          - {path: mia/server/src/services/ticker_intelligence_service.py, reason: *CLOCK, ticket: T-1252}
+          - {path: mia/signal_engine/service.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/signal_engine/user_rules/runtime.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/trade_tracker/api.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/trade_tracker/live_ticks.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/trade_tracker/order_history.py, reason: *WORKER, ticket: T-1162}
+          - {path: mia/trade_tracker/personal_trades.py, reason: *WORKER, ticket: T-1162}
+          - {path: scripts/collaboration.py, reason: *WAIT, ticket: T-1162}
+          - {path: scripts/session_bundle.py, reason: *WAIT, ticket: T-1162}
+
+  - id: logs
+    domain: "Logs"
+    owner: {service: shared, label: "`market_observability` (one plain-text format)", modules: [mia/market_observability/]}
+    store: "central collector"
+    writers: [mia/market_observability/]
+    readers: "System"
+    gap: "decision/Desk lines missing: T-1188"
+
+  - id: news
+    domain: "News ingestion, dedup and news store (T-1158/T-1159)"
+    owner: {service: ai, label: "ai (AIAD `aiad.news`), the one writer; switch MARKETMIND_NEWS_WRITER (server = rollback)", modules: [aiad/src/aiad/news/]}
+    store: "AIAD `news.sqlite3` (aiad.news.v1, one dedup key) + RAG"
+    db_files: [news.sqlite3]
+    writers: [aiad/src/aiad/news/]
+    readers: "server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines, read-only, labelled STALE"
+    gap: "deploy egress T-1258; stored-news copy check T-1257; market_events T-1259"
+    checks:
+      - {fact: sqlite_store}
+
+  - id: ai_analysis
+    domain: "AI analysis"
+    owner: {service: ai, label: "ai (AIAD), optional", modules: [aiad/src/aiad/]}
+    store: "AIAD stores"
+    db_files: [aiad.sqlite3, knowledge.sqlite3, eval.sqlite3, repository-index.sqlite3]
+    writers: [aiad/src/]
+    readers: "server and decisions adapters (degrade when off)"
+    gap: "AI-off wording: T-1195"
+    checks:
+      - {fact: sqlite_store}
+
+  - id: ui
+    domain: "Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places)"
+    owner: {service: web, label: "web (mia/web) only; AIAD is backend only (models, news ingestion, knowledge/RAG, AI APIs)", modules: [mia/web/]}
+    store: "-"
+    readers: "the owner (browser, phone over Tailscale)"
+    gap: "GAP: the Desk page is still served by decisions (mia/orchestrator/dashboard) until its rebuild in mia/web"
+    # guard: tests/ops/architecture/test_ui_owner.py (no web app, page or HTML route under aiad/; T-1225)
+
+  # ---- rules that are not rows of the section 2 table (table: false) ----
+  - id: server_stores
+    table: false
+    domain: "Server research and news stores"
+    owner: {service: server, modules: [mia/server/src/services/]}
+    store: "news.db"
+    db_files: [news.db]
+    writers: [mia/server/]
+    readers: "server"
+    checks:
+      - fact: sqlite_store
+        exceptions:
+          - {path: scripts/repair_carried_legs.py, store: news.db, reason: *OPS_READER, ticket: T-1251}
+          - {path: scripts/runtime_state.py, store: news.db, reason: *OPS_READER, ticket: T-1251}
+
+  - id: task_board
+    table: false
+    domain: "Task board (the one work record, owner 17 Oct)"
+    owner: {service: ops, modules: [scripts/tasks.py]}
+    store: ".collaboration/tasks.sqlite3"
+    db_files: [tasks.sqlite3]
+    writers: [scripts/tasks.py, scripts/collaboration.py]
+    readers: "docs/board.json, docs/BOARD.md"
+    checks:
+      - {fact: sqlite_store}
+
+  - id: service_auth
+    domain: "Service token on every write route (decisions, trades, server)"
+    owner: {service: shared, label: "shared (`market_observability/service_token.py`); web server side `lib/server/service-token.server.js`", modules: [mia/market_observability/service_token.py, mia/web/lib/server/service-token.server.js]}
+    store: "token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`)"
+    writers: [deploy/docker/Run-Docker.ps1, deploy/docker/run-docker.sh]
+    readers: "web, server, decisions, trades, market-data, live-signals, jobs (not ai)"
+    gap: "-"
+    checks: []
+
+  - id: http_routes
+    table: false
+    domain: "HTTP routes: a route prefix is served by its owning service only (services.*.routes)"
+    owner: {service: all, modules: []}
+    checks:
+      - fact: foreign_route
+        exceptions:
+          - {path: mia/orchestrator/api.py, route: /api/market/indices, reason: "decisions serves a market-data path for the Desk instead of proxying the market-data API", ticket: T-1251}
+          - {path: mia/orchestrator/api.py, route: /api/market/quotes, reason: "decisions serves a market-data path for the Desk instead of proxying the market-data API", ticket: T-1251}
+
+  - id: monitor_poll
+    table: false
+    domain: "GET /monitor is polled from one module per browser app (T-602: one shared request)"
+    owner: {service: web, modules: [mia/web/components/alerts-global/model.js, mia/orchestrator/dashboard/desk-v2.js]}
+    checks:
+      - fact: monitor_url
+        allowed: [mia/web/components/alerts-global/model.js, mia/orchestrator/dashboard/desk-v2.js]
+        exceptions:
+          - {path: mia/orchestrator/dashboard/alerts-fx.js, reason: "second copy of the Desk's /monitor URL (same url so the shared poller sends one request, T-602)", ticket: T-1251}
+          - {path: mia/orchestrator/dashboard/desk-live-prices.js, reason: "third copy of the Desk's /monitor URL (same url so the shared poller sends one request, T-602)", ticket: T-1251}
+
+  - id: ui_domain_math
+    table: false
+    domain: "No indicator, risk or statistics maths in the web app (mia/web): it shows what the services computed"
+    owner: {service: all, modules: []}
+    checks:
+      - {fact: statistics_def, scope: [mia/web/], allowed: []}
+      # indicator_def / risk_def / calendar_def in mia/web are held by the indicators / decisions / market_calendar rows
+
+import_boundaries:   # (importing file, imported service package) pairs allowed today; shrink-only (T-1250)
+  exceptions:
+    - {path: mia/batch_scheduler/jobs.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/batch_scheduler/loop.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/data_quality/reconcile_day.py, imports: signal_engine, reason: *JS, ticket: T-1250}
+    - {path: mia/orchestrator/backtest_freshness.py, imports: batch_scheduler, reason: *BS, ticket: T-1250}
+    - {path: mia/orchestrator/backtest_freshness.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/backtest_summary.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/ban_list.py, imports: market_events, reason: *ME, ticket: T-1250}
+    - {path: mia/orchestrator/ban_list_router.py, imports: market_events, reason: *ME, ticket: T-1250}
+    - {path: mia/orchestrator/batch_health.py, imports: batch_scheduler, reason: *BS, ticket: T-1250}
+    - {path: mia/orchestrator/batch_health.py, imports: market_events, reason: *ME, ticket: T-1250}
+    - {path: mia/orchestrator/ideas/backtest_gate.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/ideas/ban_gate.py, imports: batch_scheduler, reason: *BS, ticket: T-1250}
+    - {path: mia/orchestrator/ideas/event_check.py, imports: market_events, reason: *ME, ticket: T-1250}
+    - {path: mia/orchestrator/ideas/picks.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/ideas/router.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/ideas/stock_profile.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/market_context.py, imports: insight_data, reason: *ID, ticket: T-1250}
+    - {path: mia/orchestrator/option_guide.py, imports: insight_data, reason: *ID, ticket: T-1250}
+    - {path: mia/orchestrator/paper_ledger.py, imports: batch_scheduler, reason: *BS, ticket: T-1250}
+    - {path: mia/orchestrator/paper_ledger.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/paper_replay.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/paper_scores.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/pipeline.py, imports: insight_data, reason: *ID, ticket: T-1250}
+    - {path: mia/orchestrator/replay_check.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/session_outcomes.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/session_outcomes_router.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/settings_overview.py, imports: replay_lab, reason: *RL, ticket: T-1250}
+    - {path: mia/orchestrator/user_strategies_router.py, imports: strategy_lab, reason: *SL, ticket: T-1250}
+    - {path: mia/replay_lab/alert_check.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/backtest/certify.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/backtest/cli.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/backtest/data.py, imports: insight_data, reason: *JI, ticket: T-1250}
+    - {path: mia/replay_lab/backtest/data.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/backtest/engine.py, imports: insight_data, reason: *JI, ticket: T-1250}
+    - {path: mia/replay_lab/backtest/engine.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/backtest/gate_store.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/backtest/incremental.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/backtest/model_health.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/backtest/stale_check.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/replay_ideas.py, imports: insight_data, reason: *JI, ticket: T-1250}
+    - {path: mia/replay_lab/replay_ideas.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/selection/dataset.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/selection/features.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/selection/regime.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/selection/walkforward.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/staged_replay.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/catalogue.py, imports: insight_data, reason: *JI, ticket: T-1250}
+    - {path: mia/replay_lab/tools/catalogue.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/dte_floor_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/early_exit_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/exit_experiments.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/fetch_history.py, imports: insight_data, reason: *JI, ticket: T-1250}
+    - {path: mia/replay_lab/tools/fetch_minute_history.py, imports: insight_data, reason: *JI, ticket: T-1250}
+    - {path: mia/replay_lab/tools/fetch_session_options.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/fetch_universe.py, imports: insight_data, reason: *JI, ticket: T-1250}
+    - {path: mia/replay_lab/tools/fo_bhavcopy_iv.py, imports: insight_data, reason: *JI, ticket: T-1250}
+    - {path: mia/replay_lab/tools/kite_archive.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/late_trigger_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/opening_block_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/promote.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/replay_gate.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/reverse_engineer.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/scoreboard.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/stop_slippage_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/target_exit_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/user_conditions_study.py, imports: orchestrator, reason: *JO, ticket: T-1250}
+    - {path: mia/replay_lab/tools/vix_history.py, imports: insight_data, reason: *JI, ticket: T-1250}
+    - {path: mia/signal_engine/research.py, imports: strategy_lab, reason: *LR, ticket: T-1250}
+    - {path: mia/signal_engine/user_rules/parity.py, imports: orchestrator, reason: *LS, ticket: T-1250}
+    - {path: mia/signal_engine/user_rules/parity.py, imports: replay_lab, reason: *LS, ticket: T-1250}
+    - {path: mia/strategy_lab/replay.py, imports: signal_engine, reason: *JS, ticket: T-1250}
+    - {path: mia/strategy_lab/user_replay.py, imports: signal_engine, reason: *JS, ticket: T-1250}
+    - {path: mia/trade_tracker/api.py, imports: orchestrator, reason: *TO, ticket: T-1250}
+    - {path: mia/trade_tracker/console_compare.py, imports: replay_lab, reason: *TR, ticket: T-1250}
+    - {path: mia/trade_tracker/console_compare.py, imports: src, reason: *TS, ticket: T-1250}
+    - {path: mia/trade_tracker/personal_trades.py, imports: orchestrator, reason: *TO, ticket: T-1250}
+    - {path: mia/trade_tracker/personal_trades.py, imports: replay_lab, reason: *TR, ticket: T-1250}
+    - {path: scripts/repair_carried_legs.py, imports: trade_tracker, reason: *OP, ticket: T-1250}
+    - {path: scripts/settings_overview.py, imports: orchestrator, reason: *OP, ticket: T-1250}
+    - {path: scripts/t1023_calibration_study.py, imports: orchestrator, reason: *OP, ticket: T-1250}

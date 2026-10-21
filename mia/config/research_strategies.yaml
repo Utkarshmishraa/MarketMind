@@ -64,3 +64,26 @@ strategies:
     rejection: [after last_entry, gap in data, ATR not warm, no expansion, stock volume below min_rvol x mean]
     params: {compression_bars: 6, max_range_atr: 1.5, expand_atr: 1.2, min_rvol: 1.5, buffer_atr: 0.1,
              last_entry: "14:30", last_exit: "15:10", targets_r: [1.0, 1.5, 2.0]}
+
+# T-1242..T-1245 (owner 22 Oct: "user can also play along with their own strategies and apply their rules"): the bounds
+# of the user's own strategies (mia/strategy_lab/user_spec.py). A user strategy is RESEARCH / USER only: it is replayed
+# at night on the development split (never the holdout), recorded in the trial ledger, never ranked against the families
+# above, never an alert, idea, inbox item or Desk card, and never promoted automatically. Every bound is UNCALIBRATED.
+user_strategies:
+  max_active: 5                  # strategies replayed each night
+  max_conditions: 5              # all of them must hold (AND) on a closed bar
+  timeframes: [1m, 5m, 15m]
+  session: {earliest_entry: "09:20", latest_entry: "15:00", latest_exit: "15:20"}
+  stop_atr: {min: 0.5, max: 3.0}       # stop distance = this x ATR(14) of the signal bar's timeframe = 1R
+  target_r: {min: 0.5, max: 4.0}       # target in R
+  lengths:
+    ema: [5, 9, 13, 20, 21, 34, 44, 50, 100, 200]
+    sma: [5, 10, 20, 50, 100, 200]
+    rsi: [7, 9, 14, 21]
+    atr: [7, 14, 21]
+  supertrend: {period: [7, 10, 14], multiplier: [1.5, 2.0, 3.0]}
+  value_ranges: {rsi: [0, 100], atr: [0, 5000]}   # a threshold outside the range is refused
+  night_job:
+    history_sessions: 250          # newest stored sessions considered; the holdout is removed from them
+    minutes_per_strategy: 5        # a strategy still running after this is recorded TIMED_OUT
+    minutes_total: 30              # the whole night pass stops after this (the next night continues)

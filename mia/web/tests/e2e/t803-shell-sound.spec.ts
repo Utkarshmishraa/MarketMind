@@ -161,7 +161,7 @@ test('T-803 unlocking from the shell preserves an existing saved mute', async ({
 // that click, alive for the whole app session), so no "Enable sound" appears after a page change.
 test('T-803 opening the Desk from another page needs no Enable sound', async ({page}) => {
   await setup(page);
-  await page.goto('/news', {waitUntil: 'domcontentloaded'});
+  await page.goto('/ai/news', {waitUntil: 'domcontentloaded'});
   await expect(page.locator('[data-chip="clock"]')).toBeVisible();
   // the clock is server-rendered; a click before hydration is a full page load (a new document with no user gesture, so
   // the browser keeps audio blocked: correct). This case is the in-app page change, so wait until the shell has hydrated

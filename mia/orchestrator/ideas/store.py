@@ -15,7 +15,7 @@ from typing import Iterator
 from orchestrator import rule_version
 from orchestrator.ideas.level_check import ENTRY_TYPES, levels_issue
 from orchestrator.ideas.lifecycle import Idea, IdeaEvent, stable_id
-from orchestrator.ideas.messages import render
+from orchestrator.ideas.messages import LATE_DETAIL_KEY, render
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, Inbox
 
@@ -198,6 +198,18 @@ def idea_payload(idea: Idea) -> dict:
     return data
 
 
+MONITORING_WORDS = {None: "new", "WAITING_ENTRY": "approved", "ENTERED": "monitoring", "CLOSED": "closed",
+                    "LAPSED": "expired", "SKIPPED": "skipped"}
+
+
+def log_monitoring(idea_id, symbol, from_state, to_state, reason) -> None:
+    """Spec 16: one INFO line per Desk monitoring state change of an approved idea (approved -> monitoring -> closed /
+    expired); the stop / target outcome is the alert service's alert_fired line."""
+    _log.info('desk_monitoring idea_id=%s symbol=%s from_state=%s to_state=%s reason="%s"', idea_id, symbol or "-",
+              MONITORING_WORDS.get(from_state, from_state), MONITORING_WORDS.get(to_state, to_state),
+              str(reason or "").replace('"', "'")[:80])
+
+
 class IdeaStore:
     # T-586: the Orchestrator's SSE bus (orchestrator.events.attach); None = silent (replay stores, tests).
     change_bus = None
@@ -207,6 +219,9 @@ class IdeaStore:
         self.inbox = Inbox(self.database_path, test=mode == "REPLAY")
         # T-229: () -> (catalogue rows | None, loaded_at | None) from the cached Kite instrument list (never a fetch).
         self.catalogue_source = None
+        # T-1247: [(underlying, contract)] -> {tradingsymbol: liquidity quote block} (liquidity.judge_entries, wired by
+        # the ideas router for the live store). None = option entries are routed unjudged (replay, tests).
+        self.entry_quote_source = None
         # T-365: where this store's bars come from (stamped on every new event); the live worker reads Kite historical
         self.data_source = "ZERODHA_HISTORICAL" if mode == "LIVE" else "REPLAY"
         self.last_save: dict = {"latencies": [], "terminal": 0, "conflicts": [], "behind": 0, "new_events": 0}
@@ -550,6 +565,12 @@ class IdeaStore:
             sell_ok = False
         guard = live_session if (live_session is not None and not test) else None
         self.last_save["past_session_skipped"] = 0
+        entry_quotes = {} if test else self._entry_quotes(ideas, gate_config[0])   # T-1247: before the transaction
+        try:   # T-1222: the close line's net R after costs (config/costs.yaml), files only, before the transaction
+            from orchestrator import risk_budget
+            costs = risk_budget.load_costs()
+        except Exception:  # noqa: BLE001 - unreadable: the close line says "not computed"
+            costs = None
         with self.connect() as conn:
             try:
                 provenance.record_in(conn)   # the config behind config_id stays reconstructable from this database
@@ -607,7 +628,7 @@ class IdeaStore:
                 for event in idea.events:
                     if event.event_id in known:
                         continue
-                    message = render(idea, event, test=test)
+                    message = render(idea, event, test=test, costs=costs)
                     verdict = gate.get(event.event_id)
                     hold = holds.get(event.event_id)   # enforce only: held by the backtest gate
                     detail = {**event.detail, "backtest_gate": verdict} if verdict is not None else event.detail
@@ -663,11 +684,19 @@ class IdeaStore:
                     category = ("WATCHLIST" if event.type == "WATCHLIST" else
                                 "OPTION_IDEA" if idea.kind == "OPTION" else "STOCK_IDEA")
                     note = f" · {idea.annotations[event.event_id]}" if event.event_id in idea.annotations else ""
+                    if (event.detail or {}).get(LATE_DETAIL_KEY):   # T-1249: labelled LATE, still routed as before
+                        note = f" · LATE{note}"
                     payload = {"idea_id": idea.idea_id, "event_type": event.type, "price": event.price,
                                "detail": event.detail, "mode": "TEST" if test else "ALERT", "kind": idea.kind,
                                "symbol": idea.symbol, "side": idea.side, "contract": idea.contract}
                     if verdict is not None:   # shadow: stored and shown only; status/category/routing unchanged
                         payload["backtest_gate"] = verdict
+                    judged = entry_quotes.get(str((idea.contract or {}).get("tradingsymbol") or "").upper())
+                    if judged is not None and event.type in ENTRY_TYPES:
+                        # T-1247: the live quote judged before the alert is reported; the alert service reads it, so a
+                        # THIN entry is born watch-only (alerts/model.decide) and never fires. Kept in the inbox row.
+                        payload["entry_liquidity"] = {k: judged.get(k) for k in (
+                            "verdict", "reasons", "source", "as_of", "spread_pct", "volume_lots", "oi_lots", "limits")}
                     extra = {}
                     if event.type == "IDEA_CANCELLED":   # T-361: a cancellation notice is shown, never approvable
                         extra["status"] = ALERT_ONLY
@@ -684,6 +713,33 @@ class IdeaStore:
             for payload, event in triggered:
                 aiad_validation.submit_idea(self, payload, event)
         return created
+
+    def _entry_quotes(self, ideas: list[Idea], risk: dict | None) -> dict[str, dict]:
+        """T-1247: the live liquidity verdict of every option idea with a NEW entry event of this save, judged BEFORE
+        the write transaction and before its alert is reported (same option_quality limits and checks as the card read).
+        {} without a quote source, without new option entries or on any trouble (the entry is then routed as before)."""
+        if self.entry_quote_source is None or self.mode != "LIVE":
+            return {}
+        options = [i for i in ideas if i.kind == "OPTION" and isinstance(i.contract, dict)
+                   and i.contract.get("tradingsymbol") and any(e.type in ENTRY_TYPES for e in i.events)]
+        if not options:
+            return {}
+        try:
+            with self.connect() as conn:
+                stored = self._stored_state(conn, [i.idea_id for i in options])
+        except sqlite3.Error:
+            stored = {}
+        known = {k: set(v["event_ids"]) for k, v in stored.items()}
+        fresh = [i for i in options if any(e.type in ENTRY_TYPES and e.event_id not in known.get(i.idea_id, set())
+                                           for e in i.events)]
+        if not fresh:
+            return {}
+        limits = (risk or {}).get("option_quality") if isinstance((risk or {}).get("option_quality"), dict) else {}
+        try:
+            return self.entry_quote_source([(i.symbol, i.contract) for i in fresh], limits) or {}
+        except Exception:  # noqa: BLE001 - unjudged = today's deferred behaviour, never a lost idea
+            _log.warning("idea_entry_quote_source_failed", exc_info=True)
+            return {}
 
     def _log_notify(self, conn: sqlite3.Connection, idea: Idea, event, why: dict | None) -> None:
         """Record whether a new ENTRY event reached the inbox (``why`` None) or which rule kept it out. Evidence only."""
@@ -907,6 +963,7 @@ class IdeaStore:
                           contract.get("underlying") or payload.get("symbol"), session, "WAITING_ENTRY", "approved",
                           None, None, approved_at, lapse_at, None, None, approved_at, _json(history)))
             self._note(conn, "idea_state_changed", [idea_id], link_state="WAITING_ENTRY")
+            log_monitoring(idea_id, contract.get("tradingsymbol"), None, "WAITING_ENTRY", "approved")
             return self._link(conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone())
 
     def insert_adopted_link(self, conn, item: dict, idea: dict, *, at: str, session: str,
@@ -939,6 +996,7 @@ class IdeaStore:
         except sqlite3.IntegrityError as exc:
             raise ValueError("That position or idea was linked by another request") from exc
         self._note(conn, "idea_state_changed", [idea_id], link_state="ENTERED")
+        log_monitoring(idea_id, contract["tradingsymbol"], None, "ENTERED", "adopted after entry")
 
     def link(self, link_id: str) -> dict | None:
         with self.connect() as conn:
@@ -1008,6 +1066,7 @@ class IdeaStore:
                     raise ValueError("That position is already linked to another idea")
                 raise ValueError(f"Link is {now['state']} (changed while this request ran)")
             self._note(conn, "idea_state_changed", [row["idea_id"]], link_state=to)
+            log_monitoring(row["idea_id"], row["tradingsymbol"], row["state"], to, reason)
             return self._link(conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone())
 
     def set_link_attribution(self, link_id: str, state: str, *, expected_position_id: str,

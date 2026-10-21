@@ -1,0 +1,185 @@
+"""T-1253: the market-hours hotfix lane's rules (scripts/hotfix_plan.py) and the faster full gate's scheduling.
+
+Owner, 22 Oct 2026: "keep one light weight hotfix pipeline in place always for market hour fix and also improve
+performance of gates". The lane may deploy one service after a changed-area gate; these tests pin what it refuses and
+which checks it selects, and that the gate's speed-ups changed only the start order and slot counts, never the tests."""
+from __future__ import annotations
+
+import importlib.util
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location("hotfix_plan", ROOT / "scripts/hotfix_plan.py")
+hp = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(hp)
+GATE = (ROOT / "scripts/release-gate.sh").read_text(encoding="utf-8")
+CHECK = (ROOT / "scripts/hotfix-check.sh").read_text(encoding="utf-8")
+MM = (ROOT / "scripts/mm.ps1").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------- refusal rules
+def test_one_service_change_with_docs_and_its_tests_is_allowed():
+    changed = ["mia/trade_tracker/api.py", "mia/trade_tracker/tests/test_api.py", "docs/BOARD.md", "docs/board.json"]
+    assert hp.refusals("trades", changed) == []
+
+
+def test_more_than_one_service_is_refused():
+    r = hp.refusals("trades", ["mia/trade_tracker/api.py", "mia/insight_data/api.py"])
+    assert any("touches 2 services" in x for x in r)
+
+
+def test_a_change_in_another_service_than_named_is_refused():
+    assert any("not trades" in x for x in hp.refusals("trades", ["mia/server/src/app.py"]))
+
+
+def test_a_file_copied_into_two_images_counts_as_two_services():
+    r = hp.refusals("decisions", ["mia/orchestrator/dashboard/alerts-fx.js"])
+    assert any("touches 2 services" in x and "web" in x for x in r)
+
+
+def test_compose_deploy_and_dependency_files_are_refused():
+    for f, why in [("deploy/docker/compose.yaml", "deploy"), ("mia/web/package-lock.json", "dependency lock"),
+                   ("mia/requirements/runtime.lock.txt", "dependency"), ("mia/deploy/systemd/x.service", "deploy")]:
+        assert any(why in x for x in hp.refusals("web" if "web" in f else "decisions", [f])), f
+
+
+def test_schema_migrations_are_refused_by_file_and_by_diff():
+    assert any("schema migration" in x for x in hp.refusals("trades", ["mia/trade_tracker/personal_migrations.py"]))
+    assert any("schema migration" in x for x in hp.refusals("server", ["mia/server/migrations/003_x.sql"]))
+    diff = "+++ b/mia/trade_tracker/store.py\n+    conn.execute('ALTER TABLE trades ADD COLUMN x')\n"
+    assert any("schema change" in x for x in hp.refusals("trades", ["mia/trade_tracker/store.py"], diff))
+    # a test that creates a table in a temp database is not a schema change of the service
+    assert hp.refusals("trades", ["mia/trade_tracker/tests/test_migrations_x.py"], "") == []
+
+
+def test_risk_and_shared_config_and_shared_code_are_refused():
+    assert any("risk limits" in x for x in hp.refusals("decisions", ["mia/config/risk.yaml"]))
+    assert any("shared MIA code" in x for x in hp.refusals("decisions", ["mia/kite_limiter.py"]))
+    assert any("shared MIA code" in x for x in hp.refusals("decisions", ["mia/market_observability/log.py"]))
+
+
+def test_capture_and_unknown_services_are_refused():
+    assert any("captures market data" in x for x in hp.refusals("live-signals", ["mia/signal_engine/x.py"]))
+    assert any("captures market data" in x for x in hp.refusals("jobs", ["mia/batch_scheduler/loop.py"]))
+    assert any("not a hotfix service" in x for x in hp.refusals("ai", ["aiad/src/aiad/x.py"]))
+    assert any("no changed files" in x for x in hp.refusals("web", []))
+
+
+# ---------------------------------------------------------------- python selection
+TESTS = {
+    "orchestrator/tests/test_risk_gate.py": "from orchestrator.risk_gate import evaluate\n",
+    "orchestrator/tests/test_other.py": "import json\n",
+    "orchestrator/tests/test_mod_import.py": "from orchestrator import picks\n",
+    "orchestrator/tests/test_contract_validity.py": "import json\n",
+    "orchestrator/tests/test_t262_monitor_load.py": "from orchestrator.risk_gate import x\n",
+}
+
+
+def test_python_selects_importing_tests_changed_tests_and_contract_tests():
+    chosen, unc = hp.select_python("decisions", ["mia/orchestrator/risk_gate.py", "mia/orchestrator/picks.py"], TESTS)
+    assert unc == []
+    assert chosen == ["orchestrator/tests/test_contract_validity.py", "orchestrator/tests/test_mod_import.py",
+                      "orchestrator/tests/test_risk_gate.py", "orchestrator/tests/test_t262_monitor_load.py"]
+    assert "orchestrator/tests/test_other.py" not in chosen
+
+
+def test_python_source_without_a_test_is_uncovered_and_refused_by_plan():
+    _, unc = hp.select_python("decisions", ["mia/orchestrator/lonely.py"], TESTS)
+    assert unc == ["mia/orchestrator/lonely.py"]
+    files = {f"mia/{k}": v for k, v in TESTS.items()}
+    res = hp.plan("decisions", ["mia/orchestrator/lonely.py"], lambda p: files.get(p, ""),
+                  lambda pre, suf: sorted(f for f in files if f.startswith(pre)))
+    assert "refused" in res and "no test reaches" in res["refused"][0]
+
+
+def test_plan_runs_timing_files_separately_and_always_adds_the_ops_guards():
+    files = {f"mia/{k}": v for k, v in TESTS.items()}
+    files.update({"tests/ops/test_t929_gate_selection_guard.py": "", "tests/ops/test_t1253_hotfix_lane.py": "",
+                  "tests/ops/test_unrelated.py": ""})
+    gate = "TIMING=(\n  mia/orchestrator/tests/test_t262_monitor_load.py\n)\n"
+    res = hp.plan("decisions", ["mia/orchestrator/risk_gate.py"], lambda p: files.get(p, ""),
+                  lambda pre, suf: sorted(f for f in files if f.startswith(pre) and f.endswith(suf)), "", gate)
+    assert res["run_dir"] == "mia"
+    assert "orchestrator/tests/test_t262_monitor_load.py" in res["pytest_timing"]
+    assert "orchestrator/tests/test_t262_monitor_load.py" not in res["pytest"]
+    assert res["ops"] == ["tests/ops/test_t1253_hotfix_lane.py", "tests/ops/test_t929_gate_selection_guard.py"]
+    assert res["pages"] == ["/dashboard", "/orchestrator", "/backtesting"]
+
+
+def test_the_plan_reads_the_real_gate_timing_list():
+    assert "mia/orchestrator/tests/test_t413_kite_limiter_shared.py" in hp.timing_files(GATE)
+
+
+# ---------------------------------------------------------------- web selection
+WEB = {
+    "app/layout.jsx": "import Shell from '@/components/Shell';\n",
+    "app/personal-trades/page.jsx": "import TradesTable from '../../components/trades/TradesTable';\n",
+    "app/news/page.jsx": "import NewsList from '@/components/NewsList';\n",
+    "components/trades/TradesTable.jsx": "import {fmt} from '@/lib/format';\n",
+    "components/NewsList.jsx": "export default function NewsList() {}\n",
+    "components/Shell.jsx": "export default function Shell() {}\n",
+    "components/Orphan.jsx": "export default function Orphan() {}\n",
+    "lib/format.js": "export const fmt = 1;\n",
+    "tests/format.test.js": "import {fmt} from '../lib/format.js';\n",
+}
+SPECS = {
+    "tests/e2e/trades.spec.ts": "await page.goto('/personal-trades');\n",
+    "tests/e2e/trades-q.spec.ts": "await page.goto(`/personal-trades?x=1`);\n",
+    "tests/e2e/news.spec.ts": "await page.goto('/news');\n",
+    "tests/e2e/newsletter.spec.ts": "await page.goto('/newsletter');\n",
+}
+
+
+def test_web_component_reaches_specs_through_its_page_route_and_unit_tests_through_imports():
+    vit, e2e, unc = hp.select_web(["mia/web/lib/format.js"], WEB, SPECS)
+    assert unc == []
+    assert vit == ["tests/format.test.js"]
+    assert e2e == ["tests/e2e/trades-q.spec.ts", "tests/e2e/trades.spec.ts"]
+    _, e2e, _ = hp.select_web(["mia/web/components/NewsList.jsx"], WEB, SPECS)
+    assert e2e == ["tests/e2e/news.spec.ts"]          # '/news' never matches '/newsletter'
+
+
+def test_web_layout_change_reaches_every_spec_and_unreached_file_is_uncovered():
+    _, e2e, _ = hp.select_web(["mia/web/components/Shell.jsx"], WEB, SPECS)
+    assert e2e == sorted(SPECS)
+    _, _, unc = hp.select_web(["mia/web/components/Orphan.jsx"], WEB, SPECS)
+    assert unc == ["mia/web/components/Orphan.jsx"]
+
+
+def test_web_plan_refuses_a_shell_wide_change():
+    many = {f"tests/e2e/s{i}.spec.ts": "await page.goto('/news');\n" for i in range(hp.E2E_MAX + 1)}
+    files = {f"mia/web/{k}": v for k, v in {**WEB, **many}.items()}
+    res = hp.plan("web", ["mia/web/components/Shell.jsx"], lambda p: files.get(p, ""),
+                  lambda pre, suf: sorted(f for f in files if f.startswith(pre) and f.endswith(suf)))
+    assert "refused" in res and "e2e specs" in res["refused"][0]
+
+
+# ---------------------------------------------------------------- the lane's runner and the command
+def test_runner_is_low_priority_records_evidence_and_reminds_of_the_full_gate():
+    assert "LOW=(nice -n 15); command -v ionice >/dev/null 2>&1 && LOW+=(ionice -c 3)" in CHECK
+    assert 'JOBS="${HOTFIX_JOBS:-2}"' in CHECK
+    assert "local-data/deploy-smoke/hotfix/" in CHECK and "log.tsv" in CHECK
+    assert "After 15:45 IST run the FULL gate" in CHECK
+    assert 'row REFUSED; exit 3' in CHECK
+    assert "'hotfix' {" in MM and "hotfix-check.sh" in MM and "After 15:45 IST run the FULL gate" in MM
+    assert "DeployWithSmoke $sha $service $pages" in MM
+
+
+# ---------------------------------------------------------------- the faster full gate
+def test_gate_speedups_change_only_order_and_slots():
+    # one archive of the commit, extracted into both trees
+    assert GATE.count('archive "$COMMIT"') == 1 and 'tar -x -C "$WORK" -f "$ROOT/commit.tar"' in GATE
+    # timing files: still one process per file; only the start order (longest first) and the lanes changed
+    assert '-m pytest "$f" "$@") >"$log.one.$k" 2>&1' in GATE
+    assert '[ "$GATE_MARKET_HOURS" = 1 ] && par=1' in GATE
+    assert 'if [ "$GATE_MARKET_HOURS" = 1 ] || [ "${GATE_TIMING_LANES:-2}" = 1 ]; then timing_lane' in GATE
+
+
+def test_docker_reuse_is_keyed_by_content_and_can_be_forced():
+    assert r"find . \( -path ./.source-sha -o -path ./mia/web/lib/build-info.json \) -prune -o -type f -print0" in GATE
+    # the two left-out files carry only the commit id; build-info.json is the one export-subst file
+    attrs = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+    assert [ln.split()[0] for ln in attrs.splitlines() if "export-subst" in ln] == ["mia/web/lib/build-info.json"]
+    assert 'GATE_DOCKER_REBUILD:-0}" != 1' in GATE
+    assert 'if [ -n "${GATE_CACHE:-}" ]' in GATE                      # no cache dir (tests, CI): always builds

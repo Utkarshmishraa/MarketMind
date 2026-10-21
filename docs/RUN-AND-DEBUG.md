@@ -23,15 +23,14 @@ WSL keeps only the release gate's test environment (`mia/scripts/bootstrap-wsl.s
 | `mia-insight-data` | 8004 | option chain / OI / minute snapshots from Kite | `curl -s localhost:8004/health` |
 | `mia-collector` | 8005 | signal engine collector, observe-only (optional) | `curl -s localhost:8005/health` |
 | `aiad-api` | 8766 | AI app API (advisory only, on demand: `scripts/mm.ps1` ai status) | `curl -s localhost:8766/health` |
-| `aiad-web` | 3100 | AI app web | open `http://localhost:3100/` |
 | Ollama (Windows app) | 11434 | local AI models | `curl -s localhost:11434/api/tags` |
 
 ### Schedules
 
 The one batch schedule is `mia/config/batches.yaml`, run by the Docker jobs container (`batch_scheduler.loop`). The
 Docker watchdog is `deploy/docker/watchdog.py` (scheduled task: `deploy/docker/Install-DockerWatchdog.ps1`, thresholds
-in `deploy/ops.conf`). The morning go/no-go script (`scripts/go_no_go.py`) still targets the retired WSL loopback ports
-and has no Docker launcher yet.
+in `deploy/ops.conf`). The morning go/no-go is `scripts/go_no_go.py` (Docker + the web origin; scheduled task:
+`deploy/docker/Install-MorningCheck.ps1`, Mon-Fri 08:30 IST).
 
 ## 2. Windows one-click files (repository root)
 

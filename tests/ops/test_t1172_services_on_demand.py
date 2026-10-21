@@ -1,7 +1,7 @@
 """T-1172 (owner 21 Oct 2026, docs/CURRENT_STATE.md section 5, steps 2 and 3): services on demand.
 
-* Tier 3 (ai, ai-web) sits behind the compose profile 'ai': a plain `up` no longer starts it; `scripts/mm.ps1 ai
-  on|off|status` starts and stops only those two through Run-Docker.ps1, from the images the last full deploy built.
+* Tier 3 (ai; T-1225 retired its ai-web page) sits behind the compose profile 'ai': a plain `up` no longer starts it;
+  `scripts/mm.ps1 ai on|off|status` starts and stops only that service through Run-Docker.ps1, from the images the last full deploy built.
   "AI off" is a normal state for the watchdog and the morning go / no-go; a deploy or rollback redeploys AI if it runs.
 * Tier 1 gets memory / CPU limits only where a measured peak exists (about 2x the peak, source in a comment).
 Behaviour of `mm ai` with a stubbed docker is tested on Windows by deploy/docker/tests/Test-MmAi.ps1; this checks the
@@ -18,7 +18,7 @@ RUNNER = ROOT / "deploy" / "docker" / "Run-Docker.ps1"
 LINUX_RUNNER = ROOT / "deploy" / "docker" / "run-docker.sh"
 MM = ROOT / "scripts" / "mm.ps1"
 COMMANDS = ROOT / "docs" / "COMMANDS.md"
-AI = {"ai", "ai-web"}
+AI = {"ai"}
 # Peak RSS (MiB) and CPU (% of one core) of 9 218 one-minute /api/runtime samples, 14-21 Oct 2026, in
 # local-data/docker/orchestrator-state/orchestrator-observability.sqlite3 (operational_reports).
 MEASURED = {"decisions": (1321, 80.35), "trades": (88, 26.3), "market-data": (315, 20.65)}
@@ -60,7 +60,7 @@ def test_run_docker_has_ai_on_and_off_that_never_build_and_never_touch_other_ser
     assert "'ai-on'" in actions and "'ai-off'" in actions
     assert "$Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off')" in text   # the T-897 lock
     block = text.split("if ($Action -in @('ai-on', 'ai-off')) {", 1)[1].split("        return\n    }", 1)[0]
-    assert "$AiServices = @('ai', 'ai-web')" in text and "$aiProfile = @('--profile', 'ai')" in text
+    assert "$AiServices = @('ai')" in text and "$aiProfile = @('--profile', 'ai')" in text
     assert "& docker @dockerArgs @aiProfile up --detach --no-build @AiServices" in block
     assert "& docker @dockerArgs @aiProfile rm --stop --force @AiServices" in block
     assert "docker image ls -q $image" in block            # a missing gated image is refused, never built here
@@ -133,7 +133,7 @@ def test_watchdog_reads_absent_or_stopped_ai_as_off_with_no_action():
     rows = wd.containers(tier1)
     actions, _ = wd.decide(rows, {}, 1.0)
     assert actions == [] and wd.ai_state(rows) == "off"
-    rows = wd.containers(tier1 + [row("ai", status="exited", health=None), row("ai-web", status="exited", health=None)])
+    rows = wd.containers(tier1 + [row("ai", status="exited", health=None)])
     actions, _ = wd.decide(rows, {}, 1.0)
     assert actions == [] and wd.ai_state(rows) == "off"
 

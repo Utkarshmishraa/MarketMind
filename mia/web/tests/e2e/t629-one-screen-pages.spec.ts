@@ -9,7 +9,7 @@ async function mockReadOnlyBackends(page: import('@playwright/test').Page) {
       if (url.pathname.endsWith('/api/operations/events')) return route.fulfill({status: 204});
       return route.abort();
     }
-    if (url.origin === app.origin && (['/session', '/settings', '/system', '/development', '/news'].includes(url.pathname) || url.pathname.startsWith('/_next/') || url.pathname === '/favicon.ico')) {
+    if (url.origin === app.origin && (['/session', '/settings', '/system', '/development', '/ai/news'].includes(url.pathname) || url.pathname.startsWith('/_next/') || url.pathname === '/favicon.ico')) {
       return route.continue();
     }
     if (url.pathname.endsWith('/news')) {
@@ -124,7 +124,7 @@ test('T-629 News keeps filters and the newest fixture story on one screen at 136
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
   await mockReadOnlyBackends(page);
-  await page.goto('/news');
+  await page.goto('/ai/news');
   const root = page.getByRole('heading', {name: 'News'}).locator('xpath=ancestor::main[1]');
   await expect(root).toBeVisible();
   await expect(root.getByLabel('Publication window')).toBeVisible();
