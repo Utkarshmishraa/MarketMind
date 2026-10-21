@@ -592,8 +592,10 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(trades.json()["items"], [])
             self.assertTrue(
                 any(
+                    # owner 20 Oct: the Insight data service always has an address (INSIGHT_DATA_BASE_URL or :8004), so
+                    # its snapshot is configured; with no service answering (insight=False: a dead port) it is never VALID
                     row["source"] == Source.FYERS.value
-                    and row["status"] == "UNCONFIGURED"
+                    and row["status"] != "VALID"
                     for row in status.json()["providers"]
                 )
             )

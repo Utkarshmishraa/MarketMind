@@ -939,8 +939,6 @@ def create_app(
             out = [_probe(f"{athena_base}/health", "athena"), _probe(f"{tracker_base}/api/tracker/status", "tracker")]
             if insight_data_base:
                 out.append(_probe_insight_data(insight_data_base))
-            if reference_base:
-                out.append(_probe_reference(reference_base))
             return out
         # M-008: /health is polled by the dashboard, the launchers and the watchdog; the outbound probes (short timeouts)
         # are shared for HEALTH_PROBE_CACHE_SECONDS (default 10) so a poll costs no network work.
