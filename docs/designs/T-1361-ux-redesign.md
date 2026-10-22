@@ -19,7 +19,9 @@ on every page: top bar (open trades + open risk in rupees; no P&L figure, owner 
 own job).
 
 Mockup (fixture data only, no live data, no external scripts): `docs/designs/T-1361-mockup/index.html` - Desk at 1366
-and 1920, Dashboard, Trades, Alert box states (new CRITICAL flashing, mixed, empty, feed unreadable, phone).
+and 1920, Dashboard, Trades, Alert box states (new CRITICAL flashing, mixed, empty, feed unreadable, phone); since
+T-1382 also the Desk Board view with its detail drawer, the space-optimised List, List | Board side by side and the space
+budget (section 2.1).
 
 ---
 
@@ -236,6 +238,82 @@ Wording: "Ended today · read-only" -> "Ended 10:02 · withdrawn (the price fell
 "ENTRY >= 88.00 premium" -> "Buy above Rs 88.00". "STOP 75.50 -Rs 5,938/lot" -> "Stop Rs 75.50 · lose Rs 5,938 per lot".
 States: no selection -> "Pick a trade or idea on the left."; price stale -> amber "Price 2 min old" chip on the card and
 Money card greyed; Orchestrator down -> box DATA item + cards keep last values with "as of 12:01".
+
+#### Board view (option, owner comparing) — T-1382, mockup only
+
+Owner 22 Oct ~18:10 asked to compare a Board with the list Desk before anything is built. Mockup views "Desk — Board
+1366 / 1920" and "List | Board side by side". Nothing is built until the owner chooses.
+- **Layout:** top bar (open risk only, never P&L) + one 30 px market line (indices, "NIFTY: no clear side ?", losing-streak
+  chip, List · Board toggle) + four equal-width columns + one 26 px footer + the one Alert box (280 / 320 px).
+- **Columns and how a card moves** (each head says it in one line): **Waiting for entry** (nearest to the entry or trigger
+  first; the rest behind "more (n)"; moves to Decide now at the entry price) -> **Decide now** (entry reached, newest
+  first; Track it and buy in Kite, or Not for me) -> **In my trades** (matched Kite buys, money at risk first; leaves on
+  exit) -> **Done today** (exits, ended ideas, Not for me; compact 46 px cards; clears tomorrow). A move is announced in
+  the Alert box as a NEW IDEA-tier item ("INFY 1140 PE moved to Decide now: the premium reached the entry Rs 38.20") and
+  the card glides to its new column (one 1 s pulse; reduced motion: no animation). Demo button "Play: INFY reaches its entry".
+- **Card:** the list Desk's 4-line card exactly (T-1348): contract · price, age, source + % to entry · E / SL / T1 + R:R ·
+  four plain-words dots + side + chips; held trades show rupees now on line 2. The column says the phase, so WAITING /
+  ENTRY REACHED / DECIDE chips are not repeated; only exception chips show (CHASE, Weak R:R, STOP REACHED, NEAR STOP,
+  TARGET 1 SOON). Equal heights per column (86 px; Done 46 px); a column never cuts a card.
+- **Hard to exit / Held by backtest:** one folded footer line with counts (never alert, never chime).
+- **Detail drawer:** a click on any card slides a drawer over the board from the right, left of the Alert box, 45 % of
+  the board width; Esc or "Close · Esc" shuts it. Inside: the 3-line case card (contract + phase + Close; E / SL / T1 in
+  rupees + now; Track this idea / Not for me / Copy / Kite / Chart) and the half-height card grid, Four questions and
+  Money first (1 column x 4 rows at 1366, 2 x 4 at 1920; "more" on a card opens it to 2 rows).
+- **Trade-off (measured):** the drawer covers In my trades and Done today while open; on a normal day (3 trades,
+  3 decisions) the board is 69-76 % empty space. Designer's recommendation: the space-optimised List (below) as the
+  default Desk, the Board as the second view for busy mornings with many waiting ideas. Owner decides.
+
+#### Space budget (owner 22 Oct ~18:20: "ux is required here.. we need to space optimization") — T-1382
+
+Measured: "built" = the list Desk as built under T-1348 (working tree 22 Oct) on the Playwright desk fixture (12 trades,
+85 ideas; no plain-language block, so Four questions / Money were absent); the mockup columns are measured live in the
+mockup's "Space budget" view (fixture 3 trades, 3 to decide, 12 waiting). Empty space = card and area pixels with no text,
+dot or chart, as a share of the case (or board) area. Before screenshots: `docs/designs/T-1361-mockup/before-list-*.jpg`.
+
+| 1366x768 | List as built | List, approved mockup | **List, space-optimised** | Board, drawer closed | Board, drawer open |
+|---|---|---|---|---|---|
+| Chrome above the first list card | 118 px | 172 px | **99 px** | 146 px | 146 px |
+| Chrome above the case cards | 262 px | 254 px | **165 px** | - | 135 px |
+| Full-width alert banners | 64 px | 0 | **0** | 0 | 0 |
+| Open trades visible, no scroll | 1 of 12 | 3 | **3** | 3 | 0 (under the drawer) |
+| Decisions visible | 2 | 1 | **3** | 3 | 3 |
+| Waiting ideas visible | 0 | 1 | **1** (one-line nearest) | 6 | 6 |
+| Case cards visible, no scroll | 3 + More | 3 + More | **8** | 0 | 4 |
+| Empty space in the case / board area | 82 % | 52 % | **34 %** | 69 % | 21 % |
+| "?" help buttons in the first view | 7 | 6 | **1** | 1 | 1 |
+| Facts shown twice | 8 | 3 | **0** | 0 | 0 |
+
+| 1920x1080 | List as built | List, approved mockup | **List, space-optimised** | Board, drawer closed | Board, drawer open |
+|---|---|---|---|---|---|
+| Chrome above the first list card | 120 px | 143 px | **99 px** | 146 px | 146 px |
+| Chrome above the case cards | 264 px | 162 px | **165 px** | - | 135 px |
+| Open trades / decisions / waiting visible | 2 of 12 / 2 / 1 | 3 / 2 / 2 | **3 / 3 / 3** | 3 / 3 / 9 | 0 / 3 / 9 |
+| Case cards visible, no scroll | 5 + More | 5 + More | **8** | 0 | 8 |
+| Empty space in the case / board area | 85 % | 51 % | **48 %** | 76 % | 44 % |
+
+Where the pixels go today (built list Desk, 1366): top strip 40 px + NOTE and CRITICAL banners 64 px + a 34 px row of
+count / trend / bias chips + a 97 px case header = 262 px before the first case card; My trades is a short scroll box
+(1 of 12 trades visible); the case pane uses its top half for 4 cards of 122 px and leaves 246 px blank (the T-1377
+reserve); the Decision card repeats the Track / Reject buttons of the case header; the AI card is one "Show" button in a
+122 px box. Facts shown twice: expiry (title and chip), DECIDE / ENTRY REACHED and side (row and case header), open /
+to-decide counts (header chip and section heads), Track / Reject (header and Decision card), NIFTY trend and NIFTY bias
+(two chips), the phase chip on rows inside a section that names the phase, SIMULATED on every row plus the TEST chip.
+
+Space-optimised List (mockup "Desk — List 1366 / 1920 (space-optimised)"), rules for D2 / D3:
+1. Alerts only in the Alert box: no banner rows (0 px). One 30 px market line replaces the top strip + header chip row;
+   counts live in the section heads only; trend and bias are one chip with "?".
+2. Left list = the Board's sections stacked: My trades (money at risk first, always fully shown) -> Decide now (entry
+   reached) -> Waiting for entry (nearest first, fills the rest; if no full card fits, the nearest shows as a 46 px
+   one-line card, never blank) -> one 24 px folded line "Done today n · Hard to exit n · Held by backtest n".
+3. Same 4-line card as the Board; no phase chip (the section says it); exception chips only.
+4. Case header = 3 lines and carries the decision buttons; the Decision card is deleted.
+5. Case cards are half height (T-1377) in 4 equal rows that fill the pane: 2 x 4 = 8 cards at 1366, 3 x 4 at 1920 with
+   Four questions, Money, Past results and Events open tall. "more" on a card opens it to 2 rows (the grid scrolls inside);
+   there is no reserved blank half and no "More (n)" card while all 8 fit. Reconciles T-1377 (half-height + expandable)
+   with R2 (max 10 cards): the old 2 rows hold 4 half rows, still at most 10 cards.
+6. Empty / unavailable states are one 12 px line ("Nothing to decide.", "AI note: not available · last good 12:01"), never
+   a full-size card.
 
 ### 2.2 Dashboard (`/dashboard`) — Codex
 
