@@ -9,7 +9,7 @@ x-python-defaults: &python-defaults
     # is copied, so a code-only change reuses the package layer; pip's downloads live in a BuildKit cache mount (never in
     # the image), so a requirements change or a pruned layer cache downloads only what changed. Same files, same versions.
     dockerfile_inline: |
-      FROM python:3.10-slim
+      FROM python:3.11-slim
       ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
       WORKDIR /opt/mia
       COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
@@ -488,7 +488,7 @@ services:
     build: &live-signals-build
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
       dockerfile_inline: |
-        FROM python:3.10-slim
+        FROM python:3.11-slim
         ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
         WORKDIR /opt/mia
         COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
