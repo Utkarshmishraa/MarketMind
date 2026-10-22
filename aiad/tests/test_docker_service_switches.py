@@ -53,27 +53,17 @@ def _health(app, host, token="ui-session-token"):
     return TestClient(app, base_url=f"http://{host}:8766").get("/v1/health", headers=headers).status_code
 
 
-def test_session_routes_accept_the_service_name_only_when_the_page_switch_is_set(db, monkeypatch):
-    # T-1015 (owner 18 Oct): the AI page container calls the session routes as http://aiad:8766
-    path, _ = db
-    monkeypatch.setenv("AIAD_SERVICE_HOST", "aiad")
-    monkeypatch.setenv("AIAD_SESSION_SERVICE_HOST", "aiad")
-    app = create_app("ui-session-token", db_path=path)
-    assert _health(app, "aiad") == 200
-    assert _health(app, "aiad", token=None) == 401                 # the session token is still required
-    assert _health(app, "aiad", token="wrong") == 401
-    assert _health(app, "aiad-evil") == 403 and _health(app, "evil.example") == 403
-    assert _health(app, "127.0.0.1") == 200
-
-
-@pytest.mark.parametrize("value", ["", "Bad Name", "a.b", "localhost", "aiad;rm", "-x"])
-def test_without_a_valid_page_switch_session_routes_stay_loopback_only(db, monkeypatch, value):
+@pytest.mark.parametrize("value", ["", "aiad", "Bad Name", "localhost"])
+def test_session_routes_stay_loopback_only(db, monkeypatch, value):
+    # T-1225 (owner 22 Oct): the ai-web page container that reached the session routes by service name is retired,
+    # and so is its switch (AIAD_SESSION_SERVICE_HOST): setting it no longer opens anything
     path, _ = db
     monkeypatch.setenv("AIAD_SERVICE_HOST", "aiad")                # the MIA service switch alone never opens them
     monkeypatch.setenv("AIAD_SESSION_SERVICE_HOST", value)
     app = create_app("ui-session-token", db_path=path)
-    assert _health(app, "aiad") == 403
+    assert _health(app, "aiad") == 403 and _health(app, "evil.example") == 403
     assert _health(app, "127.0.0.1") == 200
+    assert _health(app, "127.0.0.1", token=None) == 401
 
 
 @pytest.mark.parametrize("bind,service,expected", [

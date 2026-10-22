@@ -23,7 +23,7 @@ launchers, the `marketmind` and `mia` CLIs, the WSL watchdog and the systemd uni
 21-22 Oct 2026). WSL Ubuntu-22.04 keeps only the release gate's test environment (`mia/scripts/bootstrap-wsl.sh`).
 
 Symptom → fix table, ports and data locations: [docs/OPERATIONS.md](docs/OPERATIONS.md) and
-[docs/RUN-AND-DEBUG.md](docs/RUN-AND-DEBUG.md). Testing: [docs/TESTING_COMMITTEE.md](docs/TESTING_COMMITTEE.md).
+[docs/RUN-AND-DEBUG.md](docs/RUN-AND-DEBUG.md).
 Developing: commit on `develop`, run the release gate (`scripts/mm.ps1 gate`), raise a develop -> main pull request
 the owner merges, then deploy the gated SHA (`scripts/mm.ps1 deploy <sha>`).
 

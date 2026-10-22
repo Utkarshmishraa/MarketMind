@@ -18,6 +18,10 @@
 # delivers). ADVISORY = read only to warn, label, order or display; nothing is blocked by it. NOT_ENFORCED = no code
 # reads it, or no blocking path does. `status` says whether a VALUE was validated; `enforcement` says whether the code
 # USES it; `decided_by` says who chose it. Optional `enforcement_evidence` gives the code reference for contested rows.
+# evidence (T-1239, owner 22 Oct 2026: "every information must be verified with reliable resources", D-004): a
+# TRADING_RULE or SAFETY_LIMIT row with status VALIDATED carries evidence: [{url, title, retrieved: YYYY-MM-DD}] from a
+# primary source (SEBI, NSE, BSE, Kite/Zerodha docs, RBI, DOI/journal); otherwise it is UNVALIDATED / UNCALIBRATED and
+# ADVISORY or fail-closed. GUARD: tests/ops/architecture/test_rule_citations.py (22 Oct uncited rows: shrink-only, T-1240).
 schema_version: 1
 groups:
   limits:
@@ -186,6 +190,11 @@ settings:
   status: VALIDATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  evidence:
+  - url: https://www.nseindia.com/static/market-data/market-timings
+    title: 'NSE market timings: Equities normal market open 09:15, Equity Derivatives normal market open 09:15'
+    retrieved: '2026-10-22'
+  note: 'T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal. CM_CAS.open resolves to 09:15 in config/session_schedule.yaml (NSE-CAS-2026-08 era).'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: limits.stock_options
   group: limits
@@ -338,11 +347,11 @@ settings:
   unit: mode
   range: enforce | annotate
   risk_class: SAFETY_LIMIT
-  status: VALIDATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Gate design (route only PASS ideas, written reason to approve a BLOCK) recommended by the lead (T-198, T-181 phase 2); built on the owner''s go-ahead of 5 Oct 2026 ("wrap up T-198", commit de282757). T-879.'
+  note: 'Gate design (route only PASS ideas, written reason to approve a BLOCK) recommended by the lead (T-198, T-181 phase 2); built on the owner''s go-ahead of 5 Oct 2026 ("wrap up T-198", commit de282757). T-879. T-1240 (22 Oct 2026): design or policy value chosen by the lead, built on the owner''s go-ahead, not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. Approval: owner 5 Oct 2026 (T-198, commit de282757).'
   glance: risk_gate
 - id: rules.min_override_chars
   group: rules
@@ -356,11 +365,11 @@ settings:
   unit: characters
   range: 5-100
   risk_class: SAFETY_LIMIT
-  status: VALIDATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Value 10 chosen by the lead when building T-198 (commit de282757, 5 Oct 2026); no owner statement on the number is recorded. T-879.'
+  note: 'Value 10 chosen by the lead when building T-198 (commit de282757, 5 Oct 2026); no owner statement on the number is recorded. T-879. T-1240 (22 Oct 2026): design or policy value chosen by the lead, not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. No owner statement on the number is recorded (T-198, T-879).'
 - id: rules.backtest_gate_mode
   group: rules
   source:
@@ -518,11 +527,11 @@ settings:
   unit: rule
   range: stop_first | open_heuristic
   risk_class: TRADING_RULE
-  status: VALIDATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Recommended by the lead (docs/LIQUIDE_PLAN.md T-053, commit fccc746d, 5 Oct 2026; research docs/research/T-053-ambiguous-bars.md: AmiBroker loss-first default, LEAN worst-case fills); accepted by the owner 5 Oct 2026. T-879.'
+  note: 'Recommended by the lead (docs/LIQUIDE_PLAN.md T-053, commit fccc746d, 5 Oct 2026; research docs/research/T-053-ambiguous-bars.md: AmiBroker loss-first default, LEAN worst-case fills); accepted by the owner 5 Oct 2026. T-879. T-1240 (22 Oct 2026): design or policy value chosen by the lead, accepted by the owner, not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. Approval: owner 5 Oct 2026 (T-053).'
 - id: rules.staged_levels
   group: rules
   source:
@@ -586,7 +595,7 @@ settings:
     - 1.0
     - 1.5
     - 2.33
-    risk_free_rate: 0.052
+    risk_free_rate: 0.0552
     exit_days_before_expiry: 7
   label: Intraday option idea levels
   meaning: Opening-range minutes, volume ratio, minimum risk, targets in R and expiry exit for intraday option ideas. T-876 min_bar_volume_ratio is time-of-day relative volume (relative_volume); unknown = no signal.
@@ -721,8 +730,12 @@ settings:
   status: VALIDATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  evidence:
+  - url: https://zerodha.com/charges
+    title: 'Zerodha charges page (brokerage, STT, transaction, SEBI, stamp, GST, IPFT, DP per segment)'
+    retrieved: '2026-10-22'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Published tariff, as_of in costs.yaml.
+  note: 'Published tariff, as_of in costs.yaml. T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal.'
 - id: rules.costs_stt
   group: rules
   source:
@@ -740,8 +753,15 @@ settings:
   status: VALIDATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  evidence:
+  - url: https://nsearchives.nseindia.com/content/circulars/FATAX73524.pdf
+    title: 'NSE circular NSE/FATAX/73524, 31 Mar 2026: STT rates under the Finance Act 2026, effective 1 Apr 2026'
+    retrieved: '2026-10-22'
+  - url: https://zerodha.com/charges
+    title: 'Zerodha charges page (brokerage, STT, transaction, SEBI, stamp, GST, IPFT, DP per segment)'
+    retrieved: '2026-10-22'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Finance Act 2026 rate, eff. 1 Apr 2026 (NSE circular NSE/FATAX/73524, verified 9 Oct 2026, T-295).
+  note: 'Finance Act 2026 rate, eff. 1 Apr 2026 (NSE circular NSE/FATAX/73524, verified 9 Oct 2026, T-295). T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal.'
 - id: rules.costs_exchange
   group: rules
   source:
@@ -759,6 +779,14 @@ settings:
   status: VALIDATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  evidence:
+  - url: https://zerodha.com/charges
+    title: 'Zerodha charges page (brokerage, STT, transaction, SEBI, stamp, GST, IPFT, DP per segment)'
+    retrieved: '2026-10-22'
+  - url: https://nsearchives.nseindia.com/content/circulars/FA73061.pdf
+    title: 'NSE circular NSE/FA/73061, 27 Feb 2026: revision in transaction charges and NSE IPFT, effective 1 Mar 2026'
+    retrieved: '2026-10-09'
+  note: 'T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal. The NSE/FA/73061 rate table was read 9 Oct 2026 (T-295); Zerodha lists the same NSE 0.03553 percent on 22 Oct 2026.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_sebi
   group: rules
@@ -776,6 +804,14 @@ settings:
   status: VALIDATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  evidence:
+  - url: https://www.sebi.gov.in/acts/stockreg1.pdf
+    title: 'SEBI (Stock Brokers) Regulations, Schedule III: turnover fee 0.0001 percent (Rs 10 per crore)'
+    retrieved: '2026-10-22'
+  - url: https://zerodha.com/charges
+    title: 'Zerodha charges page (brokerage, STT, transaction, SEBI, stamp, GST, IPFT, DP per segment)'
+    retrieved: '2026-10-22'
+  note: 'T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_stamp
   group: rules
@@ -793,6 +829,14 @@ settings:
   status: VALIDATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  evidence:
+  - url: https://www.nseindia.com/static/invest/first-time-investor-stamp-duty-charges-taxes
+    title: 'NSE: stamp duty rates by transaction type (buyer pays)'
+    retrieved: '2026-10-22'
+  - url: https://zerodha.com/charges
+    title: 'Zerodha charges page (brokerage, STT, transaction, SEBI, stamp, GST, IPFT, DP per segment)'
+    retrieved: '2026-10-22'
+  note: 'T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_gst
   group: rules
@@ -815,6 +859,11 @@ settings:
   status: VALIDATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  evidence:
+  - url: https://zerodha.com/charges
+    title: 'Zerodha charges page (brokerage, STT, transaction, SEBI, stamp, GST, IPFT, DP per segment)'
+    retrieved: '2026-10-22'
+  note: 'T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal. GST rate and base are as the broker tariff states them (not re-read at CBIC).'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_slippage
   group: rules
@@ -925,8 +974,24 @@ settings:
   status: VALIDATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  evidence:
+  - url: https://zerodha.com/charges
+    title: 'Zerodha charges page (brokerage, STT, transaction, SEBI, stamp, GST, IPFT, DP per segment)'
+    retrieved: '2026-10-22'
+  - url: https://nsearchives.nseindia.com/content/circulars/FATAX73524.pdf
+    title: 'NSE circular NSE/FATAX/73524, 31 Mar 2026: STT rates under the Finance Act 2026, effective 1 Apr 2026'
+    retrieved: '2026-10-22'
+  - url: https://www.nseindia.com/static/invest/first-time-investor-stamp-duty-charges-taxes
+    title: 'NSE: stamp duty rates by transaction type (buyer pays)'
+    retrieved: '2026-10-22'
+  - url: https://www.sebi.gov.in/acts/stockreg1.pdf
+    title: 'SEBI (Stock Brokers) Regulations, Schedule III: turnover fee 0.0001 percent (Rs 10 per crore)'
+    retrieved: '2026-10-22'
+  - url: https://nsearchives.nseindia.com/content/circulars/FA73061.pdf
+    title: 'NSE circular NSE/FA/73061, 27 Feb 2026: revision in transaction charges and NSE IPFT, effective 1 Mar 2026'
+    retrieved: '2026-10-09'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Sources with URL and date in the header of costs.yaml.
+  note: 'Sources with URL and date in the header of costs.yaml. T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal.'
 - id: rules.costs_bse_fo
   group: rules
   source:
@@ -946,8 +1011,15 @@ settings:
   status: VALIDATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  evidence:
+  - url: https://www.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20240927-37
+    title: 'BSE notice 20240927-37, 27 Sep 2024: equity derivatives transaction charges, effective 1 Oct 2024'
+    retrieved: '2026-10-22'
+  - url: https://zerodha.com/charges
+    title: 'Zerodha charges page (brokerage, STT, transaction, SEBI, stamp, GST, IPFT, DP per segment)'
+    retrieved: '2026-10-22'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: BSE IPFT not confirmed from a BSE source; the Rs 0.01/crore of the option block is used.
+  note: 'BSE IPFT not confirmed from a BSE source; the Rs 0.01/crore of the option block is used. T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal.'
 - id: rules.costs_equity_intraday
   group: rules
   source:
@@ -972,9 +1044,23 @@ settings:
   unit: block
   range: percent / rupees
   risk_class: TRADING_RULE
-  status: VALIDATED
+  status: UNCALIBRATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  evidence:
+  - url: https://zerodha.com/charges
+    title: 'Zerodha charges page (brokerage, STT, transaction, SEBI, stamp, GST, IPFT, DP per segment)'
+    retrieved: '2026-10-22'
+  - url: https://nsearchives.nseindia.com/content/circulars/FATAX73524.pdf
+    title: 'NSE circular NSE/FATAX/73524, 31 Mar 2026: STT rates under the Finance Act 2026, effective 1 Apr 2026'
+    retrieved: '2026-10-22'
+  - url: https://www.nseindia.com/static/invest/first-time-investor-stamp-duty-charges-taxes
+    title: 'NSE: stamp duty rates by transaction type (buyer pays)'
+    retrieved: '2026-10-22'
+  - url: https://www.sebi.gov.in/acts/stockreg1.pdf
+    title: 'SEBI (Stock Brokers) Regulations, Schedule III: turnover fee 0.0001 percent (Rs 10 per crore)'
+    retrieved: '2026-10-22'
+  note: 'T-1240 (22 Oct 2026): every statutory and broker component (brokerage, STT, NSE, SEBI, stamp, DP, GST) re-read from the evidence sources and found equal; slippage_pct_per_side 0.05 is an engineering estimate (costs.yaml: UNCALIBRATED), so the block as a whole is UNCALIBRATED, not VALIDATED. No value changed.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_equity_delivery
   group: rules
@@ -1000,10 +1086,24 @@ settings:
   unit: block
   range: percent / rupees
   risk_class: TRADING_RULE
-  status: VALIDATED
+  status: UNCALIBRATED
   enforcement: ADVISORY
   enforcement_evidence: Read only by the replay backtest engine.
   decided_by: ARCHITECT
+  evidence:
+  - url: https://zerodha.com/charges
+    title: 'Zerodha charges page (brokerage, STT, transaction, SEBI, stamp, GST, IPFT, DP per segment)'
+    retrieved: '2026-10-22'
+  - url: https://nsearchives.nseindia.com/content/circulars/FATAX73524.pdf
+    title: 'NSE circular NSE/FATAX/73524, 31 Mar 2026: STT rates under the Finance Act 2026, effective 1 Apr 2026'
+    retrieved: '2026-10-22'
+  - url: https://www.nseindia.com/static/invest/first-time-investor-stamp-duty-charges-taxes
+    title: 'NSE: stamp duty rates by transaction type (buyer pays)'
+    retrieved: '2026-10-22'
+  - url: https://www.sebi.gov.in/acts/stockreg1.pdf
+    title: 'SEBI (Stock Brokers) Regulations, Schedule III: turnover fee 0.0001 percent (Rs 10 per crore)'
+    retrieved: '2026-10-22'
+  note: 'T-1240 (22 Oct 2026): every statutory and broker component (brokerage, STT, NSE, SEBI, stamp, DP, GST) re-read from the evidence sources and found equal; slippage_pct_per_side 0.05 is an engineering estimate (costs.yaml: UNCALIBRATED), so the block as a whole is UNCALIBRATED, not VALIDATED. No value changed.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.indicator_min_candles
   group: rules
@@ -1023,10 +1123,11 @@ settings:
   unit: block
   range: candles
   risk_class: TRADING_RULE
-  status: VALIDATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   enforcement_evidence: mia/orchestrator/indicators.py minimum_candles() reads it as the warm-up gate of the technical snapshot (T-369, C-007 fixed).
   decided_by: ARCHITECT
+  note: 'T-1240 (22 Oct 2026): design or policy value chosen by the architect (indicator warm-up lengths), not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. T-369.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.indicator_set
   group: rules
@@ -1310,10 +1411,11 @@ settings:
   unit: block
   range: labels
   risk_class: TRADING_RULE
-  status: VALIDATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   enforcement_evidence: Replay/backtest labelling only (replay_lab/backtest/engine.py); no live decision reads it (D-005).
   decided_by: ARCHITECT
+  note: 'T-1240 (22 Oct 2026): design or policy value chosen by the architect (replay labelling scheme), not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. D-005.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.instrument_list
   group: rules
@@ -1399,8 +1501,24 @@ settings:
   status: VALIDATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  evidence:
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP70616.pdf
+    title: 'NSE circular NSE/FAOP/70616, 3 Oct 2025: revision in market lot of index derivatives (NIFTY 65, BANKNIFTY 30, FINNIFTY 60, MIDCPNIFTY 120)'
+    retrieved: '2026-10-22'
+  - url: https://api.kite.trade/instruments/NFO
+    title: 'Kite Connect public instrument dump, NFO (lot_size and strikes of every listed contract)'
+    retrieved: '2026-10-22'
+  - url: https://api.kite.trade/instruments/NSE
+    title: 'Kite Connect public instrument dump, NSE (index instrument tokens)'
+    retrieved: '2026-10-22'
+  - url: https://api.kite.trade/instruments/BFO
+    title: 'Kite Connect public instrument dump, BFO (SENSEX lot_size and strikes)'
+    retrieved: '2026-10-22'
+  - url: https://api.kite.trade/instruments/BSE
+    title: 'Kite Connect public instrument dump, BSE (SENSEX index token 265)'
+    retrieved: '2026-10-22'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Lot sizes verified against the Kite list on 4 Oct 2026 (T-146).
+  note: 'Lot sizes verified against the Kite list on 4 Oct 2026 (T-146). T-1240 (22 Oct 2026): lot sizes, strike steps near the money and Kite index tokens (the trading facts of this row) re-read from the evidence sources: they match the Kite dumps of 22 Oct 2026 on every listed expiry; no NSE lot revision after NSE/FAOP/70616 was found. Names, Fyers and Insight symbols are labels, not market rules. SENSEX 20 becomes 25 for Jan 2027+ expiries (BSE notice 20260930-58, effective 30 Oct 2026, not opened here): re-check after 30 Oct.'
 - id: engine.mode
   group: engine
   source:
@@ -1653,11 +1771,11 @@ settings:
   unit: block
   range: see keys
   risk_class: TRADING_RULE
-  status: VALIDATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: User decisions D1-D5, 5 Oct 2026 (T-229). Window counted from detection = user decision 9 Oct 2026.
+  note: 'User decisions D1-D5, 5 Oct 2026 (T-229). Window counted from detection = user decision 9 Oct 2026. T-1240 (22 Oct 2026): design or policy value chosen by the owner, not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. Approval: owner decisions D1-D5, 5 Oct 2026 (T-229); window from detection, owner 9 Oct 2026.'
 - id: alerts.position_link
   group: alerts
   source:
@@ -1679,11 +1797,11 @@ settings:
   unit: block
   range: see keys
   risk_class: TRADING_RULE
-  status: VALIDATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: User decisions D2 and D5 (T-229).
+  note: 'User decisions D2 and D5 (T-229). T-1240 (22 Oct 2026): design or policy value chosen by the owner, not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. Approval: owner decisions D2 and D5, 5 Oct 2026 (T-229).'
 - id: alerts.monitor_closed_linger
   group: alerts
   source:
@@ -2283,6 +2401,13 @@ settings:
   enforcement: ENFORCED
   enforcement_evidence: 'orchestrator/ideas/ban_gate.py (new stock F&O setups), orchestrator/ideas/risk_gate.py fo_ban (approval, not overridable), orchestrator/signal_router.py (gateway); a list not loaded for the day fails closed.'
   decided_by: ARCHITECT
+  evidence:
+  - url: https://www.sebi.gov.in/legal/circulars/may-2025/measures-for-enhancing-trading-convenience-and-strengthening-risk-monitoring-in-equity-derivatives_94293.html
+    title: 'SEBI circular SEBI/HO/MRD/TPD-1/P/CIR/2025/79, 29 May 2025: MWPL on FutEq OI, 95 percent ban test'
+    retrieved: '2026-10-17'
+  - url: https://nsearchives.nseindia.com/content/circulars/SURV71090.pdf
+    title: 'NSE circular NSE/SURV/71090, 31 Oct 2025: SOP for intraday MWPL monitoring on FutEq basis'
+    retrieved: '2026-10-22'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.events_calendar
   group: data
@@ -2360,11 +2485,11 @@ settings:
   unit: IST HH:MM
   range: 08:00-09:15
   risk_class: SAFETY_LIMIT
-  status: VALIDATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
-  note: docs/PROCESS.md change freeze.
+  note: 'docs/PROCESS.md change freeze. T-1240 (22 Oct 2026): design or policy value chosen by the owner, not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. Approval: owner 8 Oct 2026 (docs/DECISIONS.md release row, docs/PROCESS.md).'
 - id: ops.freeze_end
   group: ops
   source:
@@ -2377,9 +2502,10 @@ settings:
   unit: IST HH:MM
   range: 15:30-16:30
   risk_class: SAFETY_LIMIT
-  status: VALIDATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: USER
+  note: 'T-1240 (22 Oct 2026): design or policy value chosen by the owner, not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. Approval: owner 8 Oct 2026 (docs/DECISIONS.md release row, docs/PROCESS.md).'
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.freeze_tz
   group: ops
@@ -2870,6 +2996,19 @@ settings:
     catch_up: latest
     timeout_seconds: 3600
     max_retries: 1
+  - name: user_strategies_replay
+    module: strategy_lab.user_replay
+    args:
+    - --night
+    - '{session}'
+    schedule:
+      at_ist: '02:00'
+      for: previous_session
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 2400
+    max_retries: 0
+    kite_heavy: true
   label: After-close and night batch jobs
   meaning: 'The jobs that run after the close, in order, with their schedule and time limits. T-978 (owner 17 Oct): the backtest fetch (01:30 IST), run and certification (02:00 IST) run in the night after each session, for that session; the small labelling jobs stay right after the close.'
   unit: list
@@ -3220,11 +3359,11 @@ settings:
   unit: block
   range: see keys
   risk_class: TRADING_RULE
-  status: VALIDATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Holdout of the most recent 25 % of sessions recommended by the lead (docs/LIQUIDE_PLAN.md T-052, commit fccc746d, 5 Oct 2026); accepted by the owner 5 Oct 2026. T-879.'
+  note: 'Holdout of the most recent 25 % of sessions recommended by the lead (docs/LIQUIDE_PLAN.md T-052, commit fccc746d, 5 Oct 2026); accepted by the owner 5 Oct 2026. T-879. T-1240 (22 Oct 2026): design or policy value chosen by the lead, accepted by the owner, not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. Approval: owner 5 Oct 2026 (T-052).'
 - id: ops.validation_minimum
   group: ops
   source:
@@ -3375,7 +3514,7 @@ settings:
     file: mia/config/backtest.yaml
     path: engine.modelled
   default:
-    risk_free_rate: 0.052
+    risk_free_rate: 0.0552
     realised_vol_lookback_sessions: 20
     realised_vol_multiplier: 1.15
     iv_floor: 0.1
@@ -3578,9 +3717,10 @@ settings:
   unit: yes/no
   range: 'false'
   risk_class: SAFETY_LIMIT
-  status: VALIDATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  note: 'T-1240 (22 Oct 2026): design or policy value chosen by the architect (engineering safety default), not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: safety.test_mode_env
   group: safety
@@ -3612,9 +3752,10 @@ settings:
   unit: block
   range: '127.0.0.1 : 8005'
   risk_class: SAFETY_LIMIT
-  status: VALIDATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  note: 'T-1240 (22 Oct 2026): design or policy value chosen by the architect (engineering safety default), not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: safety.strict_stack
   group: safety
@@ -3628,9 +3769,10 @@ settings:
   unit: yes/no
   range: 'true'
   risk_class: SAFETY_LIMIT
-  status: VALIDATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  note: 'T-1240 (22 Oct 2026): design or policy value chosen by the architect (engineering safety default), not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: safety.orchestrator_host
   group: safety
@@ -3644,9 +3786,10 @@ settings:
   unit: address
   range: 127.0.0.1
   risk_class: SAFETY_LIMIT
-  status: VALIDATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  note: 'T-1240 (22 Oct 2026): design or policy value chosen by the architect (engineering safety default), not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged.'
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: safety.orchestrator_port
   group: safety
@@ -4309,9 +4452,10 @@ settings:
   unit: block
   range: see keys
   risk_class: SAFETY_LIMIT
-  status: VALIDATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  note: 'T-1240 (22 Oct 2026): design or policy value chosen by the lead, not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. T-362. The ban_exempt_underlyings list follows the stock-only F&O ban (index derivatives have no MWPL; sources on data.events_fo_ban).'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.relative_volume
   group: rules
@@ -4678,7 +4822,7 @@ settings:
     file: mia/config/option_guide.yaml
     path: model
   default:
-    risk_free_rate: 0.052
+    risk_free_rate: 0.0552
     iv_min_pct: 5.0
     iv_max_pct: 80.0
   label: 'Option guide: pricing model'
@@ -5030,6 +5174,28 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions.'
+- id: alerts.approach_hysteresis
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: approach_hysteresis
+  default:
+    clear_margin: 0.05
+  label: 'Approaching alerts: clear buffer'
+  meaning: 'An open Stop or Target approaching alert on the Desk clears only when the price has moved back this share of
+    the distance beyond its line (stop 0.25 clears above 0.30, target 0.15 above 0.20), so a price sitting on the line
+    raises it once instead of firing and clearing every minute.'
+  unit: fraction of the entry-to-level distance
+  range: 0 to under 1 (invalid or missing = 0, the old single line)
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1248 (21 Oct 2026: DMART, NIFTY 23050 PE and AUROPHARMA approaching alerts fired and cleared within a minute).
+    Presentation bookkeeping, not a market rule: a first guess with no fitted data; re-check against the evening Alert
+    load report. Nothing is blocked by it.'
 - id: data.insight_buildup_materiality
   group: data
   source:
@@ -5076,9 +5242,9 @@ settings:
     kind: yaml
     file: mia/config/market_rates.yaml
     path: risk_free_rate
-  default: 0.052
+  default: 0.0552
   label: Risk-free rate for option pricing
-  meaning: 'Annual rate used by every Black-Scholes calculation (option guide Greeks, intraday option levels, modelled backtest premiums, IV inversion). Dated data: RBI 91-day T-bill cut-off 5.2089 percent (9 Sep 2026). The per-feature values in ideas.yaml, backtest.yaml, selection.yaml and option_guide.yaml must equal it (a test enforces this).'
+  meaning: 'Annual rate used by every Black-Scholes calculation (option guide Greeks, intraday option levels, modelled backtest premiums, IV inversion). Dated data: RBI 91-day T-bill cut-off 5.5199 percent (30 Sep 2026). The per-feature values in ideas.yaml, backtest.yaml, selection.yaml and option_guide.yaml must equal it (a test enforces this).'
   unit: fraction per year
   range: 0-0.2
   risk_class: TRADING_RULE
@@ -5086,8 +5252,15 @@ settings:
   enforcement: ENFORCED
   enforcement_evidence: 'Read by mia/market_rates.py (code default of the option guide and the backtest engine); the four feature yaml copies are checked equal by orchestrator/tests/test_t377_rules_verification.py.'
   decided_by: ARCHITECT
+  evidence:
+  - url: https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=63554
+    title: 'RBI press release, 9 Sep 2026: 91-day T-bill auction cut-off, implicit yield 5.2089 percent'
+    retrieved: '2026-10-22'
+  - url: https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=63694
+    title: 'RBI press release, 30 Sep 2026: 91-day T-bill auction cut-off, implicit yield 5.5199 percent'
+    retrieved: '2026-10-22'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: T-377 (audit R-18). Re-read the RBI sources and bump as_of after each policy review.
+  note: 'T-377 (audit R-18). Re-read the RBI sources and bump as_of after each policy review. T-1255 (22 Oct 2026, owner approved): bumped 0.052 -> 0.0552 from the 30 Sep 2026 cut-off 5.5199 percent (a 31 bp move, above the 25 bp refresh rule); October auction results were not readable (RBI site captcha), re-check them at the next review.'
 - id: rules.rule_sets
   group: rules
   source:
@@ -5184,7 +5357,10 @@ ignored:
   reason: 'Exchange data, not a setting (T-360): NSE session timings per effective-dated era with circular ids and source URLs. Changed only by adding a new era from an NSE circular (never by editing an old era); read by every service through mia/market_schedule.py.'
 - file: mia/config/research_strategies.yaml
   pattern: '*'
-  reason: 'Research strategy specs (T-776, docs/transformation/STRATEGY-LAB.md): every strategy is SHADOW, observe-only and never approvable; read only by the signal engine research ledger, by no gate or approval. Promotion beyond SHADOW needs an owner approval reference in the file itself; per-key registration is a follow-up before any strategy can become actionable.'
+  reason: 'Research strategy specs (T-776, docs/transformation/STRATEGY-LAB.md): every strategy is SHADOW, observe-only and never approvable; read only by the signal engine research ledger, by no gate or approval. The user_strategies section (T-1242..T-1245) holds the UNCALIBRATED bounds of the user''s own research strategies, read only by strategy_lab/user_spec.py (refuses a spec outside them) and the night replay budget of strategy_lab/user_replay.py; research / USER only, never an alert, idea or trade. Promotion beyond SHADOW needs an owner approval reference in the file itself; per-key registration is a follow-up before any strategy can become actionable.'
+- file: mia/config/rule_changelog.yaml
+  pattern: entries
+  reason: 'Display-only history (T-1230): one line per rule-version change of a strategy family, shown on Settings by GET /api/orchestrator/strategy-register; nothing reads it to decide, gate, rank or size anything.'
 - file: mia/config/signal_variants.yaml
   pattern: '*'
   reason: Offline research harness (exit and selection variants for the replay study); nothing here is read by the live system or any gate, so it is not a setting a person changes during trading.

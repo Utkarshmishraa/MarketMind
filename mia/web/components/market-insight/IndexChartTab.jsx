@@ -2,8 +2,7 @@
 import { useState } from 'react';
 import s from './MarketInsight.module.css';
 import CandlesChart, { cleanCandles, istEpoch } from './CandlesChart';
-import { insightApi } from './lib/api';
-import { usePoll } from './usePoll';
+import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, DataStateBar, Empty, Panel, Pill } from './ui';
 import { fixed } from './lib/format';
 import { SYMBOLS } from './lib/labels';
@@ -49,6 +48,6 @@ export function IndexChartView({ symbol, setSymbol, interval, setInterval, data,
 export default function IndexChartTab({ session, now, initialSymbol = 'NIFTY' }) {
   const [symbol, setSymbol] = useState(initialSymbol);
   const [interval, setIntervalMin] = useState(5);
-  const q = usePoll(() => insightApi.smartOiTrend(symbol, interval, null, 'ALL'), `${symbol}|${interval}`, 5000);
+  const q = useInsight(INSIGHT_QUERIES.smartOiTrend(symbol, interval, null, 'ALL', 5000));
   return <IndexChartView symbol={symbol} setSymbol={setSymbol} interval={interval} setInterval={setIntervalMin} session={session} now={now} {...q} />;
 }

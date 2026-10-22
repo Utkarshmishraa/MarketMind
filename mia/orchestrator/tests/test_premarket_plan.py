@@ -194,3 +194,50 @@ def test_t966_an_expired_plan_is_served_at_once_while_one_background_build_repla
     assert "rebuilding" not in latest and "rebuilding" not in first
     _, _, took_old, n_old, _ = asyncio.run(scenario(0.0))
     assert took_old >= 0.35 and n_old == 2   # window 0: the read waits (the reads share one build under the lock)
+
+
+def test_t1218_morning_brief_uses_existing_levels_and_marks_missing_data():
+    plan = pp.build_plan({}, NOW)
+    brief = plan["morning_brief"]
+    assert brief["bias"]["value"] == "UNAVAILABLE" and brief["bias"]["reason"]
+    assert brief["levels"]["above"]["text"].startswith("above UNAVAILABLE")
+    assert brief["levels"]["below"]["text"].startswith("below UNAVAILABLE")
+    assert brief["india_vix"]["value"] is None and brief["india_vix"]["reason"]
+    assert brief["pcr"]["value"] is None and brief["pcr"]["reason"]
+    assert brief["events"]["items"] == [] and brief["events"]["reason"]
+    assert brief["fno_ban"]["items"] is None and brief["fno_ban"]["reason"]
+
+
+def test_t1218_brief_levels_are_existing_values_with_source_and_stale_state():
+    from orchestrator.ideas.series import Bar, IST
+    ctx = {"available": True, "spot": 101, "previous_close": 100, "source": "Insight", "as_of": "2026-10-06T09:00:00+05:30",
+           "stale": True, "pcr": {"value": 1.2}, "max_pain": {"strike": 105},
+           "walls": {"support": {"strike": 95}, "resistance": {"strike": 110}}}
+    daily = {"NIFTY": [Bar(NOW.replace(day=5).astimezone(IST), 100, 102, 98, 100, 0)]}
+    plan = pp.build_plan({"contexts": {"NIFTY": ctx}, "daily": daily, "scanner": {"stale": False}}, NOW)
+    brief = plan["morning_brief"]
+    assert brief["levels"]["above"]["text"] == "above 102 -> next 105 / 110"
+    assert brief["levels"]["below"]["text"] == "below 98 -> next 95"
+    for side in ("above", "below"):
+        assert side in brief["levels"]
+        assert brief["levels"][side]["trigger"]["source"]
+        assert all(level["source"] and level["as_of"] for level in brief["levels"][side]["next"])
+        assert all(level["stale"] for level in brief["levels"][side]["next"])
+    assert brief["pcr"]["stale"] is True
+
+
+def test_t1218_evening_recap_is_hidden_before_close_and_sourced_after_close():
+    outcomes = {"session": "2026-10-06", "as_of": "2026-10-06T15:45:00+05:30",
+                "summary": {"counts": {"triggered": 3, "t1_before_stop": 1, "stop_first": 1}, "realised_r": 0.5},
+                "items": [{"provenance": "LIVE", "symbol": "NIFTY", "r_multiple": 1.5},
+                          {"provenance": "LIVE", "symbol": "BANKNIFTY", "r_multiple": -1.0},
+                          {"provenance": "DEMO", "symbol": "IGNORED", "r_multiple": 99}]}
+    before = pp.build_plan({"today_outcomes": outcomes, "today_outcomes_date": date(2026, 10, 6)}, NOW)
+    assert before["evening_recap"]["visible"] is False
+    after_time = NOW.replace(hour=10, minute=15)
+    after = pp.build_plan({"today_outcomes": outcomes, "today_outcomes_date": date(2026, 10, 6)}, after_time)
+    recap = after["evening_recap"]
+    assert recap["visible"] is True
+    assert (recap["ideas"], recap["hits"], recap["stops"], recap["total_r"]) == (3, 1, 1, 0.5)
+    assert recap["biggest_mover"] == {"symbol": "NIFTY", "r": 1.5, "source": "Orchestrator session outcomes",
+                                      "as_of": outcomes["as_of"]}

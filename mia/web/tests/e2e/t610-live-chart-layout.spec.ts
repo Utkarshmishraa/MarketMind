@@ -463,6 +463,10 @@ for (const [width, height] of [[1720, 800], [1366, 768], [1280, 720]] as const) 
     // T-1142: the indicator and level-group notes moved from the side panel into the toolbar menus; every place that
     // holds a why? note is checked: the side panel and both menus (a note never pushes its box sideways)
     await expect(page.locator('aside[data-side="context"]')).toBeVisible();
+    // 22 Oct gate (2 in 24 runs): the side panel was checked while the chart data was still arriving; the late cards
+    // pushed the ⓘ below the viewport (top 819 px at 720-768 px high) between the scroll and the hit test. Wait for the
+    // loaded chart, as the visual test does, so the panel layout is final before any note is opened.
+    await expect(page.getByTestId('live-chart-legend')).toContainText('closed', {timeout: 30_000});
     let total = 0;
     for (const where of ['aside', 'indicators', 'levels']) {
       if (where !== 'aside') await page.getByTestId(`live-chart-${where}-menu`).locator('summary').click();

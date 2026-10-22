@@ -214,16 +214,34 @@
     const t = Date.parse(str(x.as_of)), asOf = Number.isFinite(t) ? ` (to ${new Date(t).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false})} IST)` : '';
     return {text: str(x.text), title: `${str(x.rule)}. Read from today's closed index 1-minute bars (staged.index_targets)${asOf}; previous day ${str(x.prev_session) || 'unknown'}. Information only.`};
   }
+  // T-1220 (Liquide study 22 Oct): "Options to watch": every staged contract the engine tracks today, waiting / triggered /
+  // ended, with the level, the event that set it, its source and age (GET /desk/watch tracking, desk_watch.tracking_list).
+  // The server computes every value; this only words and tones it. Information only: no click here approves or orders.
+  const OTW_TONE = {waiting: '', triggered: 'up', ended: 'mute'};
+  function trackingView(t) {
+    if (!t || typeof t !== 'object' || !Array.isArray(t.rows)) return null;
+    if (t.available === false) return {rows: [], head: `Options to watch: unavailable (${str(t.reason) || 'no answer'})`, empty: '', source: ''};
+    const c = t.counts || {};
+    const rows = t.rows.map(r => ({key: str(r.key), state: str(r.state), group: str(r.group), tone: r.state === 'APPROACHING' ? 'act' : OTW_TONE[r.group] || '',
+      name: str(r.contract) || str(r.symbol), waits: str(r.waits_for), since: r.since ? `${r.since} · ${ageText(r.age_seconds)} ago` : 'time unknown',
+      source: str(r.source), watchOnly: Boolean(r.watch_only)}));
+    return {rows, head: `Options to watch · ${c.waiting || 0} waiting · ${c.triggered || 0} triggered · ${c.ended || 0} ended`,
+      empty: str(t.empty), source: str(t.source)};
+  }
   function view(payload) {
     const p = payload && typeof payload === 'object' ? payload : {};
     const cv = contractView(p.rule_contract);
-    const watch = watchView(p.watchlist);
+    let watch = watchView(p.watchlist);
+    const tracking = trackingView(p.tracking);
+    // T-1220: after the watchlist window (or before 08:00) the panel still lists today's tracked contracts
+    if (!watch.shown && tracking && tracking.rows.length) watch = {shown: true, rows: [], title: 'Options to watch', empty: '', note: 'Watchlist cards are shown during the entry window; today’s tracked contracts stay listed.', trackingOnly: true};
+    watch.tracking = tracking;
     watch.indexNone = indexNoneView(p.index_why_none);
     return {bias: biasView(p.bias), contract: cv, checks: checksLine(cv), watch};
   }
   // T-531 D7: the chip shows the checks without the failed names (they stay in the title and the details popover)
   const chipChecksText = s => str(s).replace(/ failed \([^)]*\)/, ' failed');
-  const api = {isEquityCard, view, indexNoneView, biasView, contractView, insightView, checksLine, rowView, watchView, valuesView, levelsView, trigView, cardCheck, chipChecksText, orderRows, deskKeyFor, caseRow};
+  const api = {isEquityCard, view, trackingView, indexNoneView, biasView, contractView, insightView, checksLine, rowView, watchView, valuesView, levelsView, trigView, cardCheck, chipChecksText, orderRows, deskKeyFor, caseRow};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   if (typeof document === 'undefined') return;
 
@@ -316,7 +334,7 @@
     if (collapsed) { holdHeight(); return; }
     const list = el('div', 'dw-rows'); list.setAttribute('role', 'list');
     const D = desk(), deskSel = D && D.state ? D.state.selected : null;
-    if (!w.rows.length) list.append(el('p', 'dw-empty', w.tabEmpty || w.empty || 'No staged watchlist rows yet today.'));
+    if (!w.rows.length && !w.trackingOnly) list.append(el('p', 'dw-empty', w.tabEmpty || w.empty || 'No staged watchlist rows yet today.'));
     for (const r of w.rows) {
       const row = el('div', 'dw-row'); row.setAttribute('role', 'listitem'); row.dataset.key = r.key; if (r.idea) row.dataset.idea = r.idea; if (r.tone) row.dataset.tone = r.tone;
       const isT = tracked.has(r.key);
@@ -376,8 +394,26 @@
       row.title = [r.stage, r.title, r.trigger, [v.und, v.prem].filter(Boolean).join(' · '), lv.rows.map(c => c.title).join(' · '), [r.dist, r.win].filter(Boolean).join(" · "), r.instruction, "Click to open the case file in the centre; Charts opens both charts"].filter(Boolean).join(' | ');   // T-520: full text on hover
       list.append(row);
     }
-    panel.append(list);
+    if (!w.trackingOnly) panel.append(list);
+    paintTracking(w.tracking);
     holdHeight();
+  }
+  function paintTracking(t) {   // T-1220: compact list under the cards; server text via textContent only
+    panel.classList.toggle('has-otw', Boolean(t));
+    if (!t) return;
+    const box = el('section', 'dw-otw'); box.dataset.testid = 'watch-tracking'; box.setAttribute('aria-label', 'Options to watch');
+    const head = el('h5', 'dw-otwhead', t.head); head.title = `${t.source}. Information only: nothing here approves or places an order.`;
+    box.append(head);
+    const ul = el('ul', 'dw-otwlist');
+    if (!t.rows.length && t.empty) ul.append(el('li', 'dw-otwempty', t.empty));
+    for (const r of t.rows) {
+      const li = el('li', 'dw-otwrow'); li.dataset.key = r.key; li.dataset.state = r.state; li.dataset.group = r.group; if (r.tone) li.dataset.tone = r.tone;
+      li.title = [r.state, r.name, r.waits, `since ${r.since}`, r.source, r.watchOnly ? 'watch only: the live quote was thin' : ''].filter(Boolean).join(' | ');
+      li.append(el('span', 'dw-otwstate', r.state), el('b', 'dw-otwname', r.name), el('span', 'dw-otwwait', r.waits), el('span', 'dw-otwage', r.since));
+      ul.append(li);
+    }
+    box.append(ul);
+    panel.append(box);
   }
   // T-520: on the wide desk (#desk-v2.dv-3col) the card grid shows every row; its height only grows while shown (high-water
   // mark), so a poll that drops a row never pulls the case file up and down (CLS 0). Reset on collapse and on resize.

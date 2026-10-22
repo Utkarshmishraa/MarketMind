@@ -5,17 +5,15 @@ import dynamic from 'next/dynamic';
 import PageFrame from '@/components/sections/PageFrame';
 import { randomId } from '@/lib/uuid';
 import styles from '@/app/portfolio/portfolio.module.css';
-import { backendFetch, getPortfolioInsights, getLivePrices, getKiteConnection, getKiteHoldingsResult, getManualHoldings, replaceManualHoldings, subscribeLivePricesStream } from '@/lib/api-client';
-import {defaultRange, fmtRupees, getPersonalTrades} from '@/lib/personal-trades';
+import {fmtRupees} from '@/lib/personal-trades';
 import PnlContractFigures from '@/components/personal/PnlContractFigures';
 import { brokerHoldingsState } from '@/lib/portfolio-broker';
 import { useTrustedAppAccess } from '@/lib/app-access';
 import { marketSession } from '@/lib/trading-window';
-import { fetchShellContext } from '@/lib/use-shell-status';
-import {
-  holdingDecisionMissingLayers,
-  holdingDecisionReadiness,
-} from '@/lib/holding-decision';
+import { usePortfolio } from '@/hooks/usePortfolio';
+import { useHoldings } from '@/hooks/useHoldings';
+import { mapPortfolioView, mapPortfolioReadState, dayGainPercentage, applyLivePrices, buildManualHolding, mapKiteHoldings, holdingValue, portfolioDecisionFields, livePriceState, livePriceCounts } from './model';
+import {PageGrid, Section, Card, StatTile, StatusChip, DataTable, EmptyState, ErrorState, Loading, KeyValueRows, Sparkline} from '@/components/ui';
 
 const StockAnalysisModal = dynamic(() => import('@/components/StockAnalysisModal'), {
   ssr: false,
@@ -313,34 +311,7 @@ function extractBestSymbol(rawName) {
   return rawName.toUpperCase();
 }
 
-// ── summary stats ────────────────────────────────────────────────────────────
-function computeSummary(rows) {
-  const totalInvested = rows.reduce((s, r) => s + r.invested, 0);
-  const totalCurVal   = rows.reduce((s, r) => s + r.curVal,   0);
-  const totalPnl      = totalCurVal - totalInvested;
-  const totalPnlPct   = totalInvested > 0 ? (totalPnl / totalInvested) * 100 : 0;
-  const dayGain       = rows.reduce((s, r) => s + (r.dayChg / 100) * r.curVal, 0);
-  const winners       = rows.filter(r => r.pnl >= 0).length;
-  const losers        = rows.length - winners;
-  return { totalInvested, totalCurVal, totalPnl, totalPnlPct, dayGain, winners, losers };
-}
-
 // ── components ───────────────────────────────────────────────────────────────
-function SummaryCard({ label, value, sub, tone }) {
-  const c = tone === 'green' ? 'var(--buy-text)' : tone === 'red' ? 'var(--sell-text)' : 'var(--buy-text)';
-  return (
-    <div style={{
-      flex: '1 1 160px', padding: '14px 16px', borderRadius: 12,
-      background: 'var(--surface)', border: '1px solid var(--border)',
-      display: 'flex', flexDirection: 'column', gap: 4,
-    }}>
-      <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{label}</div>
-      <div style={{ fontSize: 18, fontWeight: 700, color: c }}>{value}</div>
-      {sub && <div style={{ fontSize: 12, color: 'var(--muted)' }}>{sub}</div>}
-    </div>
-  );
-}
-
 function SignalBadge({ value }) {
   const v = n(value);
   const tone = v > 0 ? 'var(--up)' : v < 0 ? 'var(--down)' : 'var(--muted)';
@@ -366,8 +337,7 @@ function PortfolioDecisionCard({ decision, onOpen, showRupees = false }) {
   }
 
   const tone = holdingDecisionTone(decision.recommendation);
-  const readiness = holdingDecisionReadiness(decision);
-  const missingLayers = holdingDecisionMissingLayers(decision);
+  const {readiness, missingLayers} = portfolioDecisionFields(decision);
   const health = decision.healthScores?.overall;
   const position = decision.position || {};
   const addZone = decision.addMoreZone;
@@ -449,190 +419,62 @@ function PortfolioDecisionCard({ decision, onOpen, showRupees = false }) {
 
 // The trusted local and private Tailscale app locations show the same sourced portfolio figures.
 export function HoldingsSummary({ summary, showRupees = false }) {
-  const dayBase = summary.totalCurVal - summary.dayGain;
-  const dayGainPct = dayBase > 0 ? (summary.dayGain / dayBase) * 100 : 0;
+  const dayGainPct = dayGainPercentage(summary);
   return (
-    <div className={styles.metrics}>
-      {!showRupees && <p role="note" style={{ flexBasis: '100%', margin: 0, fontSize: 12, color: 'var(--muted)' }}>Rupee figures appear after the trusted app location is confirmed.</p>}
-      {showRupees && <SummaryCard label="INVESTED" value={fmtCur(summary.totalInvested)} tone="muted" />}
-      {showRupees && <SummaryCard
-        label="CURRENT VALUE"
-        value={fmtCur(summary.totalCurVal)}
-        tone={summary.totalPnl >= 0 ? 'green' : 'red'}
-      />}
-      <SummaryCard
-        label="TOTAL P&L"
-        value={showRupees
-          ? `${summary.totalPnl >= 0 ? '+' : ''}${fmtCur(summary.totalPnl)}`
-          : `${summary.totalPnlPct >= 0 ? '+' : ''}${fmt(summary.totalPnlPct)}%`}
-        sub={showRupees ? `${summary.totalPnlPct >= 0 ? '+' : ''}${fmt(summary.totalPnlPct)}% overall` : 'overall'}
-        tone={summary.totalPnl >= 0 ? 'green' : 'red'}
-      />
-      <SummaryCard
-        label="DAY GAIN"
-        value={showRupees
-          ? `${summary.dayGain >= 0 ? '+' : ''}${fmtCur(summary.dayGain)}`
-          : `${dayGainPct >= 0 ? '+' : ''}${fmt(dayGainPct)}%`}
-        tone={summary.dayGain >= 0 ? 'green' : 'red'}
-      />
-      <SummaryCard
-        label="WINNERS / LOSERS"
-        value={`${summary.winners} ↑  ${summary.losers} ↓`}
-        tone={summary.winners >= summary.losers ? 'green' : 'red'}
-      />
-    </div>
+    <PageGrid column="sm" label="Portfolio summary figures">
+      {!showRupees && <Card title="Portfolio figures"><p role="note">Rupee figures appear after the trusted app location is confirmed.</p>
+        <StatTile label="TOTAL P&L" value={`${summary.totalPnlPct >= 0 ? '+' : ''}${fmt(summary.totalPnlPct)}%`} footnote="Overall return" />
+        <StatTile label="DAY GAIN" value={`${dayGainPct >= 0 ? '+' : ''}${fmt(dayGainPct)}%`} />
+        <StatTile label="WINNERS / LOSERS" value={`${summary.winners} ↑  ${summary.losers} ↓`} />
+      </Card>}
+      {showRupees && <>
+        <StatTile label="INVESTED" value={fmtCur(summary.totalInvested)} />
+        <StatTile label="CURRENT VALUE" value={fmtCur(summary.totalCurVal)} sparkline={<Sparkline points={[]} label="Portfolio value history" />} footnote="Trend unavailable: no history series from the portfolio endpoint." />
+        <StatTile label="TOTAL P&L" value={`${summary.totalPnl >= 0 ? '+' : ''}${fmtCur(summary.totalPnl)}`} footnote={`${summary.totalPnlPct >= 0 ? '+' : ''}${fmt(summary.totalPnlPct)}% overall`} />
+        <StatTile label="DAY GAIN" value={`${summary.dayGain >= 0 ? '+' : ''}${fmtCur(summary.dayGain)}`} />
+        <StatTile label="WINNERS / LOSERS" value={`${summary.winners} ↑  ${summary.losers} ↓`} />
+      </>}
+    </PageGrid>
   );
 }
 
 // D-31: the holdings table. On the LAN the rupee columns (avg cost, LTP, invested, current value, P&L) are left out;
 // quantity, net change % and day change % stay.
 export function HoldingsTable({ rows: sorted, showRupees = false, sortBy, sortDir, onSort, decisionsBySymbol = new Map(), onAnalyse, onDelete }) {
-  const thStyle = (col) => ({
-    padding: '9px 10px', textAlign: 'right', fontSize: 12, color: 'var(--muted)',
-    fontFamily: "'IBM Plex Mono',monospace", cursor: 'pointer', whiteSpace: 'nowrap',
-    background: sortBy === col ? 'color-mix(in srgb, var(--buy-text) 6%, transparent)' : 'transparent',
-    userSelect: 'none',
-  });
-  const thLeft   = (col) => ({ ...thStyle(col), textAlign: 'left' });
-  const thCenter  = (col) => ({ ...thStyle(col), textAlign: 'center' });
-  const sortArrow = (col) => sortBy === col ? (sortDir === 'asc' ? ' ↑' : ' ↓') : '';
-  return (
-    <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Holdings table; scroll to see all columns">
-      <table className={styles.holdingsTable}>
-        <thead>
-          <tr style={{ borderBottom: '1px solid var(--border)', background: 'var(--surface)' }}>
-            <th onClick={() => onSort('instrument')} style={{ ...thLeft('instrument'), paddingLeft: 14 }}>
-              INSTRUMENT{sortArrow('instrument')}
-            </th>
-            <th onClick={() => onSort('qty')} style={thStyle('qty')}>QTY{sortArrow('qty')}</th>
-            {showRupees && <th onClick={() => onSort('avgCost')} style={thStyle('avgCost')}>AVG COST{sortArrow('avgCost')}</th>}
-            {showRupees && <th onClick={() => onSort('ltp')} style={thStyle('ltp')}>LTP{sortArrow('ltp')}</th>}
-            {showRupees && <th onClick={() => onSort('invested')} style={thStyle('invested')}>INVESTED{sortArrow('invested')}</th>}
-            {showRupees && <th onClick={() => onSort('curVal')} style={thStyle('curVal')}>CUR. VAL{sortArrow('curVal')}</th>}
-            {showRupees && <th onClick={() => onSort('pnl')} style={thStyle('pnl')}>P&amp;L{sortArrow('pnl')}</th>}
-            <th onClick={() => onSort('netChg')} style={thStyle('netChg')}>NET CHG%{sortArrow('netChg')}</th>
-            <th onClick={() => onSort('dayChg')} style={thStyle('dayChg')}>DAY CHG%{sortArrow('dayChg')}</th>
-            <th style={{ ...thCenter('_'), cursor: 'default' }}>POSITION ACTION</th>
-            <th style={{ ...thStyle('_'), cursor: 'default' }}></th>
-          </tr>
-        </thead>
-        <tbody>
-          {sorted.map((row, i) => {
-            const isLast = i === sorted.length - 1;
-            const rowBorder = isLast ? 'none' : '1px solid var(--border)';
-            const rowBg = i % 2 === 0 ? 'transparent' : 'var(--surface-soft)';
-            const td = {
-              padding: '10px 10px', borderBottom: rowBorder, textAlign: 'right',
-              background: rowBg, fontFamily: "'IBM Plex Mono',monospace",
-            };
-            const tdL = { ...td, textAlign: 'left', paddingLeft: 14 };
-            return (
-              <tr key={row.id} style={{ transition: 'background 0.15s' }}
-                onMouseEnter={e => e.currentTarget.style.background = 'color-mix(in srgb, var(--buy-text) 4%, transparent)'}
-                onMouseLeave={e => e.currentTarget.style.background = ''}
-              >
-                <td style={tdL}>
-                  <div style={{ fontWeight: 700, color: 'var(--text)', letterSpacing: '0.03em' }}>
-                    {row.instrument}
-                  </div>
-                  {row.name && (
-                    <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                      title={row.name}>
-                      {row.name}
-                    </div>
-                  )}
-                </td>
-                <td style={td}>{fmt(row.qty, 0)}</td>
-                {showRupees && <td style={td}>{fmtRupees(row.avgCost, {signed: false})}</td>}
-                {showRupees && <td style={{ ...td, color: pnlColor(row.ltp - row.avgCost), fontWeight: 600 }}>
-                  {fmtRupees(row.ltp, {signed: false})}
-                </td>}
-                {showRupees && <td style={td}>{fmtCur(row.invested)}</td>}
-                {showRupees && <td style={{ ...td, color: pnlColor(row.pnl) }}>
-                  {fmtCur(row.curVal)}
-                </td>}
-                {showRupees && <td style={{ ...td, color: pnlColor(row.pnl), fontWeight: 700 }}>
-                  {fmtRupees(row.pnl)}
-                </td>}
-                <td style={{ ...td, paddingRight: 8 }}>
-                  <SignalBadge value={row.netChg} />
-                </td>
-                <td style={{ ...td, paddingRight: 8 }}>
-                  <SignalBadge value={row.dayChg} />
-                </td>
-                <td style={{ ...td, textAlign: 'center', paddingRight: 4 }}>
-                  {(() => {
-                    const decision = decisionsBySymbol.get(row.instrument);
-                    if (!decision || decision.status !== 'available') {
-                      return (
-                        <span style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", whiteSpace: 'nowrap' }}>
-                          NOT ANALYZED
-                        </span>
-                      );
-                    }
-                    const health = decision.healthScores?.overall;
-                    const readiness = decision.investmentReadiness?.value;
-                    return (
-                      <div title={(decision.reasons || []).join(' · ')} style={{ lineHeight: 1.35 }}>
-                        <div style={{
-                          fontSize: 12, fontWeight: 800,
-                          color: holdingDecisionTone(decision.recommendation),
-                          fontFamily: "'IBM Plex Mono',monospace", whiteSpace: 'nowrap',
-                        }}>
-                          {decision.recommendationLabel || decision.recommendation}
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", whiteSpace: 'nowrap' }}>
-                          {health == null ? 'Health —' : `Health ${Math.round(health)}`} · {readiness == null ? 'Readiness —' : `${Math.round(readiness)}% ready`}
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </td>
-                <td style={{ ...td, paddingRight: 8, textAlign: 'center' }}>
-                  <div style={{ display: 'flex', gap: 5, justifyContent: 'center' }}>
-                    <button
-                      onClick={() => onAnalyse(row)}
-                      title={`Open detailed analysis for ${row.instrument}`}
-                      aria-label={`Analyze ${row.instrument}`}
-                      style={{
-                        padding: '3px 9px', borderRadius: 5, cursor: 'pointer', fontSize: 12, fontWeight: 700,
-                        background: 'color-mix(in srgb, var(--buy-text) 12%, transparent)', color: 'var(--buy-text)',
-                        border: '1px solid color-mix(in srgb, var(--buy-text) 30%, transparent)',
-                      }}
-                    >⚡ AI</button>
-                    <button
-                      onClick={() => onDelete(row.id)}
-                      title={`Remove ${row.instrument} from this tracker`}
-                      aria-label={`Remove ${row.instrument} from this tracker`}
-                      style={{
-                        background: 'none', border: 'none', cursor: 'pointer',
-                        color: 'var(--muted)', fontSize: 13, padding: '1px 4px',
-                      }}
-                    >✕</button>
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
+  const columns = [
+    {key: 'instrument', header: 'INSTRUMENT', sortValue: row => row.instrument, render: row => <strong>{row.instrument}{row.name ? <small title={row.name}> · {row.name}</small> : null}</strong>},
+    {key: 'qty', header: 'QTY', align: 'end', sortValue: row => row.qty, render: row => fmt(row.qty, 0)},
+    ...(showRupees ? [
+      {key: 'avgCost', header: 'AVG COST', align: 'end', sortValue: row => row.avgCost, render: row => fmtRupees(row.avgCost, {signed: false})},
+      {key: 'ltp', header: 'LTP', align: 'end', sortValue: row => row.ltp, render: row => fmtRupees(row.ltp, {signed: false})},
+      {key: 'invested', header: 'INVESTED', align: 'end', sortValue: row => row.invested, render: row => fmtCur(row.invested)},
+      {key: 'curVal', header: 'CUR. VAL', align: 'end', sortValue: row => row.curVal, render: row => fmtCur(row.curVal)},
+      {key: 'pnl', header: 'P&L', align: 'end', sortValue: row => row.pnl, render: row => fmtRupees(row.pnl)},
+    ] : []),
+    {key: 'netChg', header: 'NET CHG%', align: 'end', sortValue: row => row.netChg, render: row => <SignalBadge value={row.netChg}/>},
+    {key: 'dayChg', header: 'DAY CHG%', align: 'end', sortValue: row => row.dayChg, render: row => <SignalBadge value={row.dayChg}/>},
+    {key: 'position', header: 'POSITION ACTION', render: row => {
+      const decision = decisionsBySymbol.get(row.instrument);
+      if (!decision || decision.status !== 'available') return 'NOT ANALYZED';
+      const health = decision.healthScores?.overall;
+      const readiness = decision.investmentReadiness?.value;
+      return <span title={(decision.reasons || []).join(' · ')}>{decision.recommendationLabel || decision.recommendation} · Health {health ?? '—'} · Readiness {readiness == null ? '—' : `${readiness}% ready`}</span>;
+    }},
+    {key: 'actions', header: '', render: row => <>
+      <button onClick={() => onAnalyse(row)} title={`Open detailed analysis for ${row.instrument}`} aria-label={`Analyze ${row.instrument}`}>⚡ AI</button>
+      <button onClick={() => onDelete(row.id)} title={`Remove ${row.instrument} from this tracker`} aria-label={`Remove ${row.instrument} from this tracker`}>✕</button>
+    </>},
+  ];
+  return <DataTable columns={columns} rows={sorted} rowKey={row => row.id} label="Holdings table" initialSort={{key: sortBy, dir: sortDir}} onSortChange={onSort} />;
 }
 
-const holdingValue = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
 const holdingNumber = value => holdingValue(value) == null ? '—' : fmt(holdingValue(value), 0);
 const holdingRupees = value => holdingValue(value) == null ? '—' : fmtRupees(value, {signed: false});
-const holdingQuantity = row => {
-  const settled = holdingValue(row.settledQuantity);
-  const t1 = holdingValue(row.t1Quantity);
-  // The API's quantity is already settled + T1; use its parts when present, otherwise keep the API total.
-  return settled !== null ? settled + (t1 ?? 0) : holdingValue(row.quantity);
-};
 
 /** Kite's read-only holding snapshot; kept separate from the user's locally imported holdings list. */
 export function KiteHoldingsTable({rows = [], showRupees = false}) {
   if (!Array.isArray(rows) || rows.length === 0) return null;
+  const mappedRows = mapKiteHoldings(rows).valued;
   return (
     <div className={styles.kiteCards} data-testid="kite-holding-tiles">
         <table aria-label="Kite holdings from Kite" data-testid="kite-holdings-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
@@ -644,7 +486,7 @@ export function KiteHoldingsTable({rows = [], showRupees = false}) {
             <th scope="col" style={{ textAlign: 'right', padding: 9 }}>DAY CHG%</th>
             {showRupees && <th scope="col" style={{ textAlign: 'right', padding: 9 }}>P&amp;L</th>}
           </tr></thead>
-          <tbody>{rows.map((row, i) => <tr data-testid="kite-holding-tile" key={`${row.symbol || row.tradingsymbol || 'holding'}-${i}`}>
+          <tbody>{mappedRows.map((row, i) => <tr data-testid="kite-holding-tile" key={`${row.symbol || row.tradingsymbol || 'holding'}-${i}`}>
             <td style={{ textAlign: 'left', padding: 9 }}>
               {row.symbol || row.tradingsymbol || 'UNKNOWN'}
               {showRupees && <small data-testid="kite-market-value" style={{ display: 'block', color: 'var(--muted)' }}>
@@ -652,22 +494,20 @@ export function KiteHoldingsTable({rows = [], showRupees = false}) {
               </small>}
             </td>
             <td style={{ textAlign: 'right', padding: 9 }}>
-              {holdingNumber(holdingQuantity(row))} shares
-              {holdingValue(row.t1Quantity) > 0 && <small style={{ display: 'block', color: 'var(--muted)' }}>T1 {holdingNumber(row.t1Quantity)}</small>}
-              {holdingValue(row.pledgedQuantity) > 0 && <small style={{ display: 'block', color: 'var(--muted)' }}>pledged {holdingNumber(row.pledgedQuantity)}</small>}
+              {holdingNumber(row.displayQuantity)} shares
+              {row.t1Visible && <small style={{ display: 'block', color: 'var(--muted)' }}>T1 {holdingNumber(row.t1Quantity)}</small>}
+              {row.pledgedVisible && <small style={{ display: 'block', color: 'var(--muted)' }}>pledged {holdingNumber(row.pledgedQuantity)}</small>}
             </td>
             {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingRupees(row.avgPrice)}</td>}
             {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingRupees(row.ltp)}</td>}
-            <td data-dir={holdingValue(row.dayChangePct) == null ? 'flat' : Number(row.dayChangePct) > 0 ? 'up' : Number(row.dayChangePct) < 0 ? 'down' : 'flat'} style={{ textAlign: 'right', padding: 9 }}>
-              {holdingValue(row.dayChangePct) == null ? '—' : `${Number(row.dayChangePct) >= 0 ? '+' : '−'}${fmt(Math.abs(Number(row.dayChangePct)))}%`}
-              {holdingValue(row.dayChangePct) !== null && <span className={styles.pnlTrack} role="img"
-                aria-label={`Day change ${Number(row.dayChangePct) >= 0 ? '+' : '−'}${Math.abs(Number(row.dayChangePct)).toFixed(2)} percent`}>
-                <i data-dir={Number(row.dayChangePct) > 0 ? 'up' : Number(row.dayChangePct) < 0 ? 'down' : 'flat'}
-                  style={{width: `${Math.min(100, Math.abs(Number(row.dayChangePct)) / 5 * 100)}%`}} />
+            <td data-dir={row.dayDirection} style={{ textAlign: 'right', padding: 9 }}>
+              {row.dayChangeText}
+              {row.dayChange !== null && <span className={styles.pnlTrack} role="img" aria-label={row.dayChangeAccessible}>
+                <i data-dir={row.dayDirection} style={{width: `${row.dayChangeBar}%`}} />
               </span>}
             </td>
-            {showRupees && <td data-dir={holdingValue(row.pnl) == null ? 'flat' : Number(row.pnl) > 0 ? 'up' : Number(row.pnl) < 0 ? 'down' : 'flat'} style={{ textAlign: 'right', padding: 9 }}>
-              {holdingValue(row.pnl) == null ? '—' : fmtRupees(row.pnl)}
+            {showRupees && <td data-dir={row.pnlDirection} style={{ textAlign: 'right', padding: 9 }}>
+              {row.pnl == null ? '—' : fmtRupees(row.pnl)}
             </td>}
           </tr>)}</tbody>
         </table>
@@ -675,21 +515,8 @@ export function KiteHoldingsTable({rows = [], showRupees = false}) {
   );
 }
 
-const ALLOCATION_COLORS = ['var(--buy-text)', 'var(--muted)', 'var(--buy-text)', 'var(--watch-text)', 'var(--sell-text)', 'var(--buy-text)'];
 export function KiteHoldingsVisual({rows = [], broker = null, showRupees = false, className = ''}) {
-  const valued = rows.map(row => {
-    const qty = holdingQuantity(row), ltp = holdingValue(row.ltp);
-    return {...row, marketValue: qty !== null && ltp !== null && qty > 0 && ltp > 0 ? qty * ltp : null};
-  });
-  const allocation = valued.filter(row => row.marketValue !== null);
-  const total = allocation.reduce((sum, row) => sum + row.marketValue, 0);
-  let cursor = 0;
-  const slices = allocation.map((row, i) => {
-    const start = cursor, pct = total > 0 ? row.marketValue / total * 100 : 0;
-    cursor += pct;
-    return {row, pct, color: ALLOCATION_COLORS[i % ALLOCATION_COLORS.length], start, end: cursor};
-  });
-  const gradient = slices.map(x => `${x.color} ${x.start}% ${x.end}%`).join(', ');
+  const {valued, allocation, total, slices, gradient} = mapKiteHoldings(rows);
   return (
     <aside className={`${styles.kiteVisual} ${className}`} aria-label="Kite holdings overview">
       <div className={styles.kiteVisualHead}><h3>Kite holdings</h3><span>{showRupees ? 'from Kite · read-only' : 'from Kite · read-only · P&L values hidden on this host'}</span></div>
@@ -725,16 +552,7 @@ function AddRowForm({ onAdd }) {
     if (!form.avgCost || n(form.avgCost) <= 0) { setErr('Avg Cost must be > 0.'); return; }
     setErr('');
 
-    const qty     = n(form.qty);
-    const avgCost = n(form.avgCost);
-    const ltp     = n(form.ltp) || avgCost;
-    const invested = qty * avgCost;
-    const curVal   = qty * ltp;
-    const pnl      = curVal - invested;
-    const netChg   = invested > 0 ? (pnl / invested) * 100 : 0;
-    const dayChg   = n(form.dayChg);
-
-    onAdd({ id: randomId(), instrument: form.instrument.trim().toUpperCase(), qty, avgCost, ltp, invested, curVal, pnl, netChg, dayChg });
+    onAdd(buildManualHolding(form, randomId()));
     setForm(EMPTY_ROW);
   };
 
@@ -790,86 +608,53 @@ export default function PortfolioPage() {
   const [csvWarn, setCsvWarn]  = useState('');  // non-error notice (e.g. MFs skipped)
   const [analysisTarget, setAnalysisTarget] = useState(null); // { symbol, row }
   const [insights, setInsights]             = useState(null);
-  const [insightsLoading, setInsightsLoading] = useState(false);
   const [insightsErr, setInsightsErr]         = useState('');
-  const [personalTrades, setPersonalTrades] = useState([]);
-  const [personalTradesError, setPersonalTradesError] = useState('');
   const [lastUpdated, setLastUpdated] = useState(null);
   const [showAddForm, setShowAddForm] = useState(false);
-  const [liveSyncing, setLiveSyncing] = useState(false);
   const [liveSyncMsg, setLiveSyncMsg] = useState('');
   const [liveSyncMsgType, setLiveSyncMsgType] = useState('info'); // 'success' | 'info' | 'warn'
-  const [broker, setBroker] = useState(null); // T-256: true Kite state, shown above the table
-  const [kiteRows, setKiteRows] = useState([]);
+  const portfolio = usePortfolio();
   // null until mounted, then true only on this PC: rupee values stay hidden until the browser is known to be local.
   const showRupees = useTrustedAppAccess();
   const cur = rupeeFormatter(showRupees);
   const fileRef = useRef(null);
   const rowsRef = useRef([]);
   const savedRowsRef = useRef([]);
-  const manualLoadPromiseRef = useRef(null);
   const manualSaveQueueRef = useRef(Promise.resolve());
   const manualSaveSequenceRef = useRef(0);
   // T-913: the session schedule + holiday calendar (undefined while loading, null when unreadable)
-  const [sessionConfig, setSessionConfig] = useState(undefined);
-  const sessionConfigRef = useRef(null);
-  useEffect(() => {
-    let active = true;
-    fetchShellContext().catch(() => null).then(ctx => {
-      if (!active) return;
-      sessionConfigRef.current = ctx || null;
-      setSessionConfig(ctx || null);
-    });
-    return () => { active = false; };
-  }, []);
+  const sessionConfig = portfolio.session.data;
+  const symbols = useMemo(() => rows.map((row) => String(row.instrument || '').trim().toUpperCase()).filter(Boolean), [rows]);
+  const marketOpen = isIndiaMarketOpen(sessionConfig);
+  const livePrices = useHoldings(symbols, rows.length > 0, marketOpen);
+  const broker = brokerHoldingsState(portfolio.kiteConnection.data, portfolio.kiteHoldings.data);
+  const kiteRows = portfolio.kiteHoldings.data?.ok && Array.isArray(portfolio.kiteHoldings.data.rows)
+    ? portfolio.kiteHoldings.data.rows : [];
+  const personalTrades = portfolio.trades.data?.items || [];
+  const personalTradesError = portfolio.trades.error?.message || '';
+  const holdingsRead = mapPortfolioReadState({isLoading: portfolio.holdings.isLoading, isError: portfolio.holdings.isError, data: portfolio.holdings.data});
+  const insightsLoading = portfolio.insights.isPending;
+  const runInsights = portfolio.insights.mutateAsync;
+  const liveSyncing = livePrices.isFetching;
   const decisionsBySymbol = useMemo(
     () => new Map((insights?.holdingDecisions || []).map(decision => [decision.symbol, decision])),
     [insights],
   );
 
-  useEffect(() => {
-    let active = true;
-    getPersonalTrades(defaultRange(), backendFetch)
-      .then(body => { if (active) { setPersonalTrades(Array.isArray(body?.items) ? body.items : []); setPersonalTradesError(''); } })
-      .catch(error => { if (active) setPersonalTradesError(error?.message || 'Tracker trades unavailable'); });
-    return () => { active = false; };
-  }, []);
-
   // Manual holdings live on the server (T-503); the one-time browser-copy import of 9 Oct is retired (T-1200).
   useEffect(() => {
-    let active = true;
-    if (!manualLoadPromiseRef.current) {
-      manualLoadPromiseRef.current = (async () => {
-        try {
-          const server = await getManualHoldings();
-          return { rows: server.rows, error: '' };
-        } catch {
-          return { rows: [], error: 'Manual holdings could not be loaded.' };
-        }
-      })();
-    }
-    manualLoadPromiseRef.current.then(result => {
-      if (!active) return;
-      const loadedRows = Array.isArray(result.rows) ? result.rows : [];
+    if (portfolio.holdings.data) {
+      const loadedRows = Array.isArray(portfolio.holdings.data.rows) ? portfolio.holdings.data.rows : [];
       rowsRef.current = loadedRows;
       savedRowsRef.current = loadedRows;
       setRows(loadedRows);
-      setManualStoreMsg(result.error);
-      setManualStoreReady(!result.error);
-    });
-    return () => { active = false; };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([getKiteConnection(), getKiteHoldingsResult()])
-      .then(([kite, result]) => {
-        if (!active) return;
-        setBroker(brokerHoldingsState(kite, result));
-        setKiteRows(result?.ok && Array.isArray(result.rows) ? result.rows : []);
-      });
-    return () => { active = false; };
-  }, []);
+      setManualStoreMsg('');
+      setManualStoreReady(true);
+    } else if (portfolio.holdings.isError) {
+      setManualStoreMsg('Manual holdings could not be loaded.');
+      setManualStoreReady(false);
+    }
+  }, [portfolio.holdings.data, portfolio.holdings.isError]);
 
   useEffect(() => {
     rowsRef.current = rows;
@@ -886,7 +671,7 @@ export default function PortfolioPage() {
     setLastUpdated(new Date());
     setManualStoreMsg('Saving holdings…');
     manualSaveQueueRef.current = manualSaveQueueRef.current.catch(() => {}).then(async () => {
-      const saved = await replaceManualHoldings(updated);
+      const saved = await portfolio.saveHoldings(updated);
       const confirmedRows = Array.isArray(saved.rows) ? saved.rows : updated;
       savedRowsRef.current = confirmedRows;
       if (sequence === manualSaveSequenceRef.current) {
@@ -901,7 +686,27 @@ export default function PortfolioPage() {
         setManualStoreMsg('Holdings could not be saved. Your previous saved list is shown.');
       }
     });
-  }, [manualStoreReady]);
+  }, [manualStoreReady, portfolio.saveHoldings]);
+
+  useEffect(() => {
+    if (livePrices.data?.prices?.length) {
+      const updated = applyLivePrices(rowsRef.current, livePrices.data.prices);
+      if (updated.some((row, index) => row !== rowsRef.current[index])) {
+        rowsRef.current = updated;
+        setRows(updated);
+      }
+      setLastUpdated(new Date(livePrices.data.asOf || Date.now()));
+    }
+  }, [livePrices.data]);
+
+  useEffect(() => {
+    const disconnected = livePrices.isError || livePrices.data?.source === 'none'
+      || livePrices.data?.ws?.connected === false;
+    if (disconnected) {
+      setLiveSyncMsgType('warn');
+      setLiveSyncMsg(livePrices.error?.message || 'Kite WebSocket is disconnected — holding prices may be stale until it reconnects.');
+    }
+  }, [livePrices.data, livePrices.error, livePrices.isError]);
 
   // File upload (CSV or XLSX)
   const handleFileChange = useCallback((e) => {
@@ -955,25 +760,12 @@ export default function PortfolioPage() {
   }, [persist]);
 
   // Sorting
-  const toggleSort = (col) => {
-    if (sortBy === col) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
-    else { setSortBy(col); setSortDir('desc'); }
+  const toggleSort = (next) => {
+    setSortBy(next.key);
+    setSortDir(next.dir);
   };
 
-  const filtered = rows.filter((r) => {
-    const matchesText = !filter || r.instrument.includes(filter.toUpperCase());
-    if (!matchesText) return false;
-    if (viewMode === 'winners') return n(r.netChg) >= 0;
-    if (viewMode === 'losers') return n(r.netChg) < 0;
-    return true;
-  });
-  const sorted = [...filtered].sort((a, b) => {
-    const av = n(a[sortBy]), bv = n(b[sortBy]);
-    const sv = typeof av === 'string' ? av.localeCompare(bv) : av - bv;
-    return sortDir === 'asc' ? sv : -sv;
-  });
-
-  const summary = computeSummary(rows);
+  const {sorted, summary, best: bestFact, worst: worstFact, topThree, concentration, concentrationRisk, winRate, health} = mapPortfolioView({rows, filter, viewMode, sortBy, sortDir});
 
   const openAnalysis = useCallback((row) => {
     setAnalysisTarget({ symbol: row.instrument, row });
@@ -981,7 +773,7 @@ export default function PortfolioPage() {
 
   const fetchInsights = useCallback(async (currentRows) => {
     if (!currentRows.length) return;
-    setInsightsLoading(true); setInsightsErr(''); setInsights(null);
+    setInsightsErr(''); setInsights(null);
     try {
       const payload = currentRows.map(r => ({
         symbol: r.instrument,
@@ -992,32 +784,22 @@ export default function PortfolioPage() {
         curVal: r.curVal,
         ltp: r.ltp,
       }));
-      const data = await getPortfolioInsights(payload);
+      const data = await runInsights(payload);
       setInsights(data);
     } catch (e) {
       setInsightsErr(e.message || 'Could not fetch insights');
-    } finally {
-      setInsightsLoading(false);
     }
-  }, []);
+  }, [runInsights]);
 
   const refreshLivePrices = useCallback(async (currentRows) => {
     if (!currentRows?.length) return;
-    setLiveSyncing(true);
     setLiveSyncMsg('');
     try {
-      const symbols = currentRows
-        .map(r => String(r.instrument || '').trim().toUpperCase())
-        .filter(Boolean);
-      const live = await getLivePrices(symbols);
-      const liveMap = new Map((live?.prices || []).map(p => [String(p.symbol || '').toUpperCase(), p]));
-      const freshCount = (live?.prices || []).filter(p => Number(p?.ltp || 0) > 0 && p?.ohlcFresh).length;
-      const snapshotCount = (live?.prices || []).filter(p => Number(p?.ltp || 0) > 0 && !p?.ohlcFresh).length;
-
-      const marketOpen = live?.marketOpen ?? false;
-
-      if (!liveMap.size || live?.source === 'none') {
-        if (!marketOpen) {
+      const {data: live} = await livePrices.refetch();
+      const prices = live?.prices || [];
+      const {freshCount, snapshotCount} = livePriceCounts(live);
+      if (!prices.length || live?.source === 'none') {
+        if (!live?.marketOpen) {
           setLiveSyncMsgType('info');
           setLiveSyncMsg('Market is closed — showing last trading session prices.');
         } else {
@@ -1028,26 +810,13 @@ export default function PortfolioPage() {
         return;
       }
 
-      const updated = currentRows.map((r) => {
-        const p = liveMap.get(String(r.instrument || '').toUpperCase());
-        if (!p || !Number(p.ltp || 0)) return r;
-        const qty = n(r.qty);
-        const invested = n(r.invested);
-        const ltp = n(p.ltp);
-        const curVal = qty * ltp;
-        const pnl = curVal - invested;
-        const netChg = invested > 0 ? (pnl / invested) * 100 : 0;
-        const dayChg = Number.isFinite(Number(p.changePercent)) ? n(p.changePercent) : n(r.dayChg);
-        return { ...r, ltp, curVal, pnl, netChg, dayChg };
-      });
-
-      persist(updated);
+      persist(applyLivePrices(currentRows, prices));
       if (freshCount > 0) {
         const source = live?.source && live.source !== 'none' ? live.source : 'live feed';
         setLiveSyncMsgType('success');
         setLiveSyncMsg(`Live prices updated via ${source}.`);
       } else if (snapshotCount > 0) {
-        if (!marketOpen) {
+        if (!live?.marketOpen) {
           setLiveSyncMsgType('info');
           setLiveSyncMsg('Market is closed — showing last trading session prices.');
         } else {
@@ -1058,100 +827,8 @@ export default function PortfolioPage() {
     } catch (e) {
       setLiveSyncMsgType('warn');
       setLiveSyncMsg(e?.message || 'Failed to refresh live prices.');
-    } finally {
-      setLiveSyncing(false);
     }
-  }, [persist]);
-
-  // SSE live price stream — updates rows in background during market hours
-  useEffect(() => {
-    let sub = null;
-
-    const connect = (currentRows) => {
-      if (!currentRows?.length) return;
-      const symbols = currentRows.map(r => String(r.instrument || '').toUpperCase()).filter(Boolean);
-      sub = subscribeLivePricesStream((payload) => {
-        if (payload?.ws?.connected === false) {
-          setLiveSyncMsgType('warn');
-          setLiveSyncMsg('Kite WebSocket is disconnected — holding prices may be stale until it reconnects.');
-          return;
-        }
-        if (payload?.ws?.connected === true && !payload?.prices?.length) {
-          setLiveSyncMsgType('info');
-          setLiveSyncMsg('Kite WebSocket connected — waiting for fresh ticks.');
-          return;
-        }
-        if (!payload?.prices?.length) return;
-        const priceMap = new Map(payload.prices.map(p => [p.symbol.toUpperCase(), p]));
-        setRows(prev => {
-          if (!prev?.length) return prev;
-          return prev.map(r => {
-            const p = priceMap.get(String(r.instrument || '').toUpperCase());
-            if (!p || !Number(p.ltp || 0)) return r;
-            const qty = n(r.qty);
-            const invested = n(r.invested);
-            const ltp = n(p.ltp);
-            const curVal = qty * ltp;
-            const pnl = curVal - invested;
-            const netChg = invested > 0 ? (pnl / invested) * 100 : 0;
-            const dayChg = Number.isFinite(Number(p.changePercent)) ? n(p.changePercent) : n(r.dayChg);
-            return { ...r, ltp, curVal, pnl, netChg, dayChg };
-          });
-        });
-        setLastUpdated(new Date());
-        const src = payload.source && payload.source !== 'none' ? payload.source : null;
-        if (src) setLiveSyncMsg('');
-      }, symbols);
-    };
-
-    const schedule = () => {
-      if (isIndiaMarketOpen(sessionConfigRef.current)) {
-        if (!sub) connect(rowsRef.current);
-      } else {
-        if (sub) { sub.close(); sub = null; }
-      }
-    };
-
-    if (sessionConfig === undefined) return undefined;   // wait for the schedule (a failed read gives null: unknown)
-    schedule();
-    const interval = setInterval(schedule, 60000);
-    return () => { clearInterval(interval); if (sub) sub.close(); };
-  }, [rows.length, sessionConfig]);
-
-  useEffect(() => {
-    if (!rows.length) return undefined;
-
-    let cancelled = false;
-
-    // Always load on mount (gets last-close snapshot when market is closed)
-    if (!cancelled && rowsRef.current.length) refreshLivePrices(rowsRef.current);
-
-    const sync = () => {
-      if (cancelled || !rowsRef.current.length || !isIndiaMarketOpen(sessionConfigRef.current)) return;
-      refreshLivePrices(rowsRef.current);
-    };
-
-    const interval = setInterval(sync, 60000);
-    const handleFocus = () => {
-      if (!rowsRef.current.length) return;
-      refreshLivePrices(rowsRef.current);
-    };
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible' && rowsRef.current.length) {
-        refreshLivePrices(rowsRef.current);
-      }
-    };
-
-    window.addEventListener('focus', handleFocus);
-    document.addEventListener('visibilitychange', handleVisibility);
-
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-      window.removeEventListener('focus', handleFocus);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [rows.length, refreshLivePrices]);
+  }, [livePrices, persist]);
 
   return (
     <PageFrame
@@ -1164,7 +841,7 @@ export default function PortfolioPage() {
     >
 
       <section className={`${styles.section} ${styles.oneScreenSection}`} aria-label="Holdings">
-        <h2 className={styles.heading}>Holdings</h2>
+      <div className={styles.holdingsReadMeta}>
       <details data-testid="portfolio-pnl-contract">
         <summary>Personal trade P&amp;L · Trade Tracker contract</summary>
         {personalTradesError ? <p role="status">Trade Tracker: UNAVAILABLE · {personalTradesError}</p> : null}
@@ -1174,7 +851,11 @@ export default function PortfolioPage() {
           <PnlContractFigures items={trade} scope="today" testid="pnl-contract-today" />
         </div>) : !personalTradesError ? <p>Loading Trade Tracker P&amp;L contract…</p> : null}
       </details>
+      {holdingsRead.state === 'empty' && <span className={styles.emptyHoldingsMeta}>Manual tracker: no imported holdings</span>}
+      </div>
       {/* ── Summary ──────────────────────────────── */}
+      {holdingsRead.state === 'loading' && <Loading label="Loading manual holdings" lines={2} />}
+      {holdingsRead.state === 'error' && <ErrorState title="Manual holdings unavailable" message={portfolio.holdings.error?.message || holdingsRead.reason} action={<button onClick={() => portfolio.holdings.refetch()}>Retry</button>} />}
       {rows.length > 0 && <HoldingsSummary summary={summary} showRupees={showRupees} />}
 
       {/* ── Toolbar ──────────────────────────────── */}
@@ -1193,6 +874,7 @@ export default function PortfolioPage() {
             {liveSyncing ? '⟳ Refreshing Live…' : '↻ Refresh Live Prices'}
           </button>
         )}
+        {rows.length > 0 && <StatusChip state={livePriceState(livePrices.data, livePrices.isError)} detail={livePrices.data?.asOf ? `as of ${livePrices.data.asOf}` : livePrices.error?.message} />}
         <button
           onClick={() => fileRef.current?.click()}
           style={{
@@ -1328,7 +1010,7 @@ export default function PortfolioPage() {
       )}
 
       {/* ── CSV format hint ──────────────────────── */}
-      {rows.length === 0 && !showAddForm && <details className={styles.emptyLine} data-testid="portfolio-empty-import">
+      {rows.length === 0 && !showAddForm && holdingsRead.state === 'empty' && <details className={styles.emptyLine} data-testid="portfolio-empty-import">
         <summary>No imported holdings yet. Kite holdings stay separate.</summary>
         <div><span>Imported holdings are stored in this browser.</span>
           <button type="button" onClick={() => fileRef.current?.click()}>Upload CSV / Excel</button></div>
@@ -1371,7 +1053,7 @@ export default function PortfolioPage() {
 
       </section>
       <section className={styles.section} aria-label="Insights">
-        <h2 className={styles.heading}>Insights</h2>
+      <Section title="Insights">
         {rows.length === 0 && <p className={styles.empty}>Add or upload holdings in the Holdings view to run position insights.</p>}
       {/* ── Portfolio Insights ───────────────────── */}
       {rows.length > 0 && (
@@ -1413,6 +1095,7 @@ export default function PortfolioPage() {
           {insights && (
             <div style={{ padding: '14px 16px' }}>
               {/* Top-level portfolio metrics */}
+              <KeyValueRows label="Portfolio insight source" rows={[{label: 'Source', value: 'Portfolio insights service'}]} />
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
                 {[
                   {
@@ -1575,10 +1258,11 @@ export default function PortfolioPage() {
         </div>
       )}
 
+      </Section>
       </section>
       <section className={styles.section} aria-label="Portfolio summary">
-        <h2 className={styles.heading}>Portfolio summary</h2>
-        {rows.length === 0 && <p className={styles.empty}>Portfolio summary is available after you add or upload holdings.</p>}
+      <Section title="Portfolio summary">
+        {rows.length === 0 && <Card title="Portfolio summary"><EmptyState kind="portfolio" title="Portfolio summary">Portfolio summary is available after you add or upload holdings.</EmptyState></Card>}
       {/* ── Analysis panel ───────────────────────── */}
       {rows.length > 0 && (
         <div style={{
@@ -1587,7 +1271,7 @@ export default function PortfolioPage() {
         }}>
           {/* Best performer */}
           {(() => {
-            const best = [...rows].sort((a, b) => b.netChg - a.netChg)[0];
+            const best = bestFact;
             return (
               <div style={{
                 padding: '14px 16px', borderRadius: 12, background: 'color-mix(in srgb, var(--buy-text) 7%, transparent)',
@@ -1606,7 +1290,7 @@ export default function PortfolioPage() {
 
           {/* Worst performer */}
           {(() => {
-            const worst = [...rows].sort((a, b) => a.netChg - b.netChg)[0];
+            const worst = worstFact;
             return (
               <div style={{
                 padding: '14px 16px', borderRadius: 12, background: 'color-mix(in srgb, var(--sell-text) 7%, transparent)',
@@ -1625,11 +1309,9 @@ export default function PortfolioPage() {
 
           {/* Concentration */}
           {(() => {
-            const totalCur = rows.reduce((s, r) => s + r.curVal, 0);
-            const top3 = [...rows].sort((a, b) => b.curVal - a.curVal).slice(0, 3);
-            const top3Pct = totalCur > 0 ? (top3.reduce((s, r) => s + r.curVal, 0) / totalCur) * 100 : 0;
-            const risk = top3Pct > 60 ? 'HIGH' : top3Pct > 40 ? 'MODERATE' : 'LOW';
-            const riskCol = top3Pct > 60 ? 'var(--sell-text)' : top3Pct > 40 ? 'var(--watch-text)' : 'var(--buy-text)';
+            const top3Pct = concentration;
+            const risk = concentrationRisk;
+            const riskCol = risk === 'HIGH' ? 'var(--sell-text)' : risk === 'MODERATE' ? 'var(--watch-text)' : 'var(--buy-text)';
             return (
               <div style={{
                 padding: '14px 16px', borderRadius: 12, background: 'var(--surface)',
@@ -1640,7 +1322,7 @@ export default function PortfolioPage() {
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: riskCol }}>{risk}</div>
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                  Top 3 ({top3.map(r => r.instrument).join(', ')}) = {fmt(top3Pct, 1)}% of portfolio
+                  Top 3 ({topThree.map(r => r.instrument).join(', ')}) = {fmt(top3Pct, 1)}% of portfolio
                 </div>
               </div>
             );
@@ -1648,9 +1330,7 @@ export default function PortfolioPage() {
 
           {/* Portfolio health */}
           {(() => {
-            const winRate = rows.length > 0 ? (summary.winners / rows.length) * 100 : 0;
-            const health = winRate >= 60 ? 'HEALTHY' : winRate >= 40 ? 'MIXED' : 'STRESSED';
-            const hc = winRate >= 60 ? 'var(--buy-text)' : winRate >= 40 ? 'var(--watch-text)' : 'var(--sell-text)';
+            const hc = health === 'HEALTHY' ? 'var(--buy-text)' : health === 'MIXED' ? 'var(--watch-text)' : 'var(--sell-text)';
             return (
               <div style={{
                 padding: '14px 16px', borderRadius: 12, background: 'var(--surface)',
@@ -1669,6 +1349,7 @@ export default function PortfolioPage() {
         </div>
       )}
 
+      </Section>
       </section>
       {analysisTarget && (
         <StockAnalysisModal

@@ -6,7 +6,7 @@ import re
 
 from src.dto.news_consolidated_dto import ConsolidatedNewsCardDTO, StockDeepDiveDTO
 from src.services.ai_orchestrator import AIOrchestrator
-from src.services.market_feed import list_news, refresh_cache
+from src.services.news_reader import list_news, recent_items  # T-1159: AIAD owns news
 
 
 def _num(value, default: float) -> float:
@@ -233,10 +233,9 @@ class NewsConsolidationService:
 
     @staticmethod
     def stock_deep_dive(ticker: str) -> dict:
-        state = refresh_cache(False)
         ticker = str(ticker or "").upper()
 
-        stories = [item for item in state.get("items", []) if ticker in _valid_tickers(item.get("tickers", []))]
+        stories = [item for item in recent_items(200) if ticker in _valid_tickers(item.get("tickers", []))]
         if not stories:
             raise ValueError("Ticker not found in current live cache")
 

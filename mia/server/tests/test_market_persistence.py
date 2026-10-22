@@ -38,6 +38,7 @@ def test_refresh_persists_to_db_and_metrics_report_size(monkeypatch, tmp_path):
     db_path = tmp_path / "news.db"
     monkeypatch.setenv("DB_PATH", str(db_path))
     monkeypatch.setattr(market_feed, "_ensure_db_done", False)
+    monkeypatch.setenv("MARKETMIND_NEWS_WRITER", "server")  # T-1159: the old collector runs only as the rollback writer
 
     # Reset in-memory state for deterministic assertions.
     market_feed._state["fetched_at"] = None

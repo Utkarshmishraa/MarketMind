@@ -151,7 +151,19 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         out["watchlist"] = await _watchlist(cfg, staged, now, today, quote_stale, spot_val, spot_age, spot_src)
         # 4. T-540: why there is no index idea today (the staged rule's own levels; read-only)
         out["index_why_none"] = await _index_why_none(staged, now, today)
+        # 5. T-1220: options to watch (waiting / triggered today / ended), from the idea store only
+        out["tracking"] = await _tracking(now, today)
         return out
+
+    async def _tracking(now, today) -> dict:
+        if idea_store is None:
+            return {"title": "Options to watch", "rows": [], "available": False, "reason": "idea store not attached"}
+        try:
+            ideas = await asyncio.to_thread(idea_store.ideas, None, 200, today.isoformat(), False, 0, "full")
+        except Exception as exc:  # noqa: BLE001 - unknown: say so, never an empty "nothing tracked"
+            log.warning("desk_watch_tracking_failed error=%s", type(exc).__name__)
+            return {"title": "Options to watch", "rows": [], "available": False, "reason": "today's ideas could not be read"}
+        return {**dw.tracking_list(ideas, now, today), "available": True}
 
     async def _index_why_none(staged, now, today) -> dict:
         try:

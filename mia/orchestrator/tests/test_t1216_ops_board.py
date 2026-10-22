@@ -1,0 +1,172 @@
+"""T-1216: GET /api/operations/board: 7-day same-hour baseline, DEGRADING flag, AI down, cache + single flight."""
+import asyncio
+import json
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+
+from orchestrator import ops_board
+from orchestrator.operations import Operations
+from orchestrator.storage import Repository
+
+NOW = datetime(2026, 10, 22, 6, 30, tzinfo=timezone.utc)
+STATUS = {"overall": "OK", "market_session": "OPEN", "market_open": True, "sources": {
+    "workers": {"status": "OK", "workers": [{"name": "decide", "restarts": 2}]},
+    "data": {"status": "OK", "market_trading": True, "latest_decision_age_seconds": 30.0,
+             "providers": [{"source": "ZERODHA", "age_seconds": 4.0, "budget_seconds": 60.0, "stale": False}]},
+    "watchdog": {"status": "OK", "observed_at": "2026-10-22T06:29:00+00:00", "age_seconds": 60.0},
+    "incidents": {"status": "WARN", "count_today": 1, "needs_human_today": 0, "latest": []}}}
+
+
+def summary_with(metrics):
+    return lambda: {"request_metrics": metrics, "market_data_requests": {"families": {"quote": 12}}}
+
+
+@pytest.fixture
+def store(tmp_path):
+    ops = Operations(Repository(tmp_path / "ops.db"), {})
+    with ops.store.connect() as conn:
+        for day in range(1, 8):
+            at = NOW - timedelta(days=day, minutes=30)
+            for i in range(40):     # 40 requests per baseline hour, 100 ms, no 5xx
+                for service in ("ORCHESTRATOR", "TRACKER"):
+                    payload = {"data": {"duration_ms": 100, "status": 200}}
+                    conn.execute("INSERT INTO operational_events VALUES (?,?,?,?,?)",
+                                 (f"{service}-{day}-{i}", (at + timedelta(seconds=i)).isoformat(), service,
+                                  "http_request", json.dumps(payload)))
+        report = {"captured_at": (NOW - timedelta(minutes=1)).isoformat(), "services": [
+            {"service": "ORCHESTRATOR", "status": "UP", "cpu_percent_one_core": 12.5,
+             "runtime": {"pid": 2, "working_set_bytes": 1000}}]}
+        earlier = {"captured_at": (NOW - timedelta(hours=2)).isoformat(),
+                   "services": [{"service": "ORCHESTRATOR", "status": "UP", "runtime": {"pid": 1}}]}
+        for r in (earlier, report):
+            conn.execute("INSERT INTO operational_reports VALUES (?,?)", (r["captured_at"], json.dumps(r)))
+    return ops.store
+
+
+def make_board(store, metrics, http_get, clock=None, token="aiad_secret_token"):
+    clock = clock or [0.0]
+    async def status_get():
+        return STATUS
+    return ops_board.OpsBoard(status_get=status_get, summary=summary_with(metrics), store=store,
+                              aiad_cfg=lambda: ("http://ai:8766", token), server_base="http://server:8000",
+                              http_get=http_get, ttl=10.0, monotonic=lambda: clock[0], now=lambda: NOW)
+
+
+async def ai_down(url, headers, timeout):
+    raise httpx.ConnectError("refused")
+
+
+def card(board, cid):
+    return next(c for c in board["cards"] if c["id"] == cid)
+
+
+def test_baseline_is_the_same_hour_over_seven_days(store):
+    with store.connect() as conn:
+        base = ops_board.baseline(conn, NOW)
+    assert base["ORCHESTRATOR"] == {"sample_size": 280, "p95_ms": 100.0, "rate_5xx": 0.0}
+
+
+def test_sparkline_has_24_hourly_points_with_the_last_hours_traffic(store):
+    with store.connect() as conn:
+        for i, ms in enumerate((100, 300)):
+            conn.execute("INSERT INTO operational_events VALUES (?,?,?,?,?)",
+                         (f"recent-{i}", (NOW - timedelta(minutes=10)).isoformat(), "SERVER", "http_request",
+                          json.dumps({"data": {"duration_ms": ms, "status": 500 if i else 200}})))
+        points = ops_board.sparklines(conn, NOW)["SERVER"]
+    assert len(points) == 24 and points[-1] == {"hour": "2026-10-22T06", "requests": 2, "errors_5xx": 1,
+                                                "mean_ms": 200.0}
+    assert all(p["requests"] == 0 and p["mean_ms"] is None for p in points[:-1])
+
+
+@pytest.mark.asyncio
+async def test_degrading_flags_only_when_last_hour_exceeds_1_5x_the_baseline(store):
+    metrics = {"ORCHESTRATOR": {"sample_size": 40, "errors": 0, "p50_ms": 90, "p95_ms": 160},   # 1.6x -> DEGRADING
+               "TRACKER": {"sample_size": 40, "errors": 0, "p50_ms": 90, "p95_ms": 140},        # 1.4x -> fine
+               "SERVER": {"sample_size": 5, "errors": 5, "p50_ms": 9000, "p95_ms": 9000}}       # too few to judge
+    board = await make_board(store, metrics, ai_down).get()
+    orch, tracker, server = card(board, "decisions"), card(board, "trades"), card(board, "server")
+    assert orch["degrading"] and "p95 160 ms" in orch["degrading_reasons"][0]
+    assert not tracker["degrading"] and tracker["baseline_comparable"]
+    assert not server["degrading"] and not server["baseline_comparable"]
+    assert board["header"]["degrading"] == ["decisions"]
+    assert orch["cpu_percent"] == 12.5 and orch["rss_bytes"] == 1000
+    assert orch["restarts_24h"] == 1 + 2          # one pid change + two supervised worker restarts
+    assert orch["throughput_per_min"] == round(40 / 60, 2)
+    assert len(orch["sparkline"]) == 24 and all(v is None for v in orch["sparkline"])   # no traffic in the last 24 h
+    assert [c["id"] for c in board["cards"]] == ["decisions", "live-signals", "market-data", "server", "trades",
+                                                 "jobs", "ai", "web"]
+    assert board["thresholds"]["degrading_ratio"] == 1.5 and board["header"]["kite_usage"]["families"]["quote"] == 12
+
+
+@pytest.mark.asyncio
+async def test_error_rate_and_freshness_over_budget_also_flag(store, monkeypatch):
+    metrics = {"TRACKER": {"sample_size": 40, "errors": 2, "p50_ms": 90, "p95_ms": 100}}   # 5 % vs floor 1 %
+    stale = json.loads(json.dumps(STATUS))
+    stale["sources"]["data"]["latest_decision_age_seconds"] = 900.0
+    b = make_board(store, metrics, ai_down)
+    async def status_get():
+        return stale
+    b.status_get = status_get
+    board = await b.get()
+    assert card(board, "trades")["degrading"] and "5xx rate" in card(board, "trades")["degrading_reasons"][0]
+    assert card(board, "decisions")["degrading"] and card(board, "decisions")["freshness"]["over_budget"]
+
+
+@pytest.mark.asyncio
+async def test_ai_down_is_unavailable_never_an_error_and_never_leaks_the_token(store):
+    board = await make_board(store, {}, ai_down).get()
+    assert board["ai"]["state"] == "UNAVAILABLE" and board["ai"]["message"] == ops_board.AI_OFF_MESSAGE
+    assert board["ai"]["helped"]["state"] == "UNAVAILABLE"
+    assert card(board, "ai")["health"] == "UNAVAILABLE"
+    assert "aiad_secret_token" not in json.dumps(board)
+
+
+@pytest.mark.asyncio
+async def test_a_hanging_ai_does_not_slow_the_board(store, monkeypatch):
+    monkeypatch.setattr(ops_board, "AI_TIMEOUT_SECONDS", 0.05)
+    async def hang(url, headers, timeout):
+        await asyncio.sleep(30)
+    started = asyncio.get_running_loop().time()
+    board = await make_board(store, {}, hang).get()
+    assert asyncio.get_running_loop().time() - started < 2.0
+    assert board["ai"]["state"] == "UNAVAILABLE" and "did not answer" in board["ai"]["reason"]
+
+
+@pytest.mark.asyncio
+async def test_ai_up_fills_the_section_and_where_ai_helped(store):
+    seen = []
+    async def up(url, headers, timeout):
+        seen.append((url, headers))
+        if url.endswith("/v1/operations/summary"):
+            return 200, {"runtime": {"state": "READY", "loaded": ["qwen3:8b"], "gpus": []}, "queue": {"queued": 1},
+                         "latency": {"p50_seconds": 2.0, "p95_seconds": 8.0},
+                         "errors": {"requests": 10, "error_rate": 0.1}, "usefulness": {}, "knowledge": {},
+                         "requests": {}, "jobs": []}
+        return 200, {"usage": {"byTask": {"news_summary": {"calls": 3, "ok": 2, "failed": 1}}}}
+    board = await make_board(store, {}, up).get()
+    assert board["ai"]["state"] == "OK" and board["ai"]["runtime"]["loaded"] == ["qwen3:8b"]
+    assert card(board, "ai")["health"] == "OK" and card(board, "ai")["p95_ms"] == 8000.0
+    assert board["ai"]["helped"]["by_task"] == [{"task": "news_summary", "calls": 3, "ok": 2, "failed": 1}]
+    assert ("http://server:8000/ai/status", {}) in seen
+    assert "aiad_secret_token" not in json.dumps(board)
+
+
+@pytest.mark.asyncio
+async def test_cache_and_single_flight(store):
+    clock = [0.0]
+    calls = []
+    async def counted(url, headers, timeout):
+        calls.append(url)
+        raise httpx.ConnectError("refused")
+    board = make_board(store, {}, counted, clock=clock)
+    results = await asyncio.gather(*(board.get() for _ in range(5)))
+    assert board.computations == 1 and len({r["computed_at"] for r in results}) == 1
+    clock[0] = 5.0
+    await board.get()
+    assert board.computations == 1                  # inside the 10 s TTL
+    clock[0] = 11.0
+    await board.get()
+    assert board.computations == 2
+    assert len(calls) == 2                          # AI result cached for AI_CACHE_SECONDS (30 s): one read each

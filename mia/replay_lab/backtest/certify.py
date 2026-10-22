@@ -15,15 +15,29 @@ Certification of one (family, side, market regime, deciding layer) cell:
 2. Holdout: only when the holdout holds >= ``minimum_sample.holdout_trades`` trades of the cell (counting, not
    scoring). The holdout outcome is then evaluated ONCE and recorded (CERTIFIED or FAILED) in the gate cache's
    ``certifications`` table and the append-only ledger ``validation.yaml backtest_gate.certification_ledger``.
-3. A second evaluation of a recorded cell is refused across config versions unless it is requested explicitly
-   with ``--repeat``; a repeat is recorded with ``repeat = 1`` and never replaces the first result (the gate reads
-   only the first). The append-only trial ledger counts every attempted family/regime/layer cell across versions.
+3. T-1155: the holdout is keyed on the SESSIONS it looked at, not on the config version. A cell's holdout sessions
+   spent by any earlier evaluation (any config version, repeat or not) are never evaluated again as untouched: a
+   new config version is evaluated on the cell's still-unspent holdout sessions only, and is refused
+   (REFUSED_SPENT_HOLDOUT) when none are left or too few trades remain on them. A second evaluation under the SAME
+   config version is refused (REFUSED_REPEAT) unless requested with ``--repeat``; a repeat is recorded with
+   ``repeat = 1`` and never replaces the first result (the gate reads only the first). The append-only trial ledger
+   (``trials.jsonl``) counts every attempted cell across runs; that cumulative count is on the certification output
+   (``trials``) and feeds the Deflated Sharpe Ratio (report only, ``strategy_lab.stats.deflated_sharpe``).
 4. T-497: a MODELLED layer cell is never certified (status MODELLED_SCREEN_ONLY, no record, no holdout look):
    modelled evidence may only hold an idea; certification needs real evidence (REAL_OPTION or EQUITY).
 
 Trades come from ``trades.jsonl`` of the last ``run --gate``; certification runs only when the latest completed gate
 run was built for the live config version (otherwise the trades may belong to another configuration).
 Read-only on Kite (no request at all); nothing here approves, routes or places a trade.
+
+T-1152: a CERTIFIED cell is ELIGIBLE at the gate only with the owner's approval reference recorded next to it. That
+is a manual owner action, never automatic (no other code path writes it)::
+
+    python -m replay_lab.backtest.certify approve FAMILY SIDE MARKET_REGIME --ref "<owner approval reference>"
+
+It approves the first CERTIFIED certification of the live config version only (each deciding layer of that family
+x side x regime that is CERTIFIED), refuses anything else and never overwrites an approval; a config change needs a
+new certification and a new approval.
 """
 from __future__ import annotations
 
@@ -39,6 +53,7 @@ from typing import Any, Callable
 from replay_lab.backtest import data_root, load_config
 from replay_lab.backtest.stats import LABELLED, cell_metrics, gate_cells, known_as_of, layer_key, month_folds
 from replay_lab.splits import calibration_sessions, embargo_sessions, embargoed_split, load_validation
+from strategy_lab.stats import deflated_sharpe_from_returns
 
 CERTIFIED, FAILED = "CERTIFIED", "FAILED"
 
@@ -82,11 +97,44 @@ def _summary(metrics: dict) -> dict:
     return {k: metrics.get(k) for k in keys if metrics.get(k) is not None}
 
 
+def session_r(rows: list[dict]) -> list[float] | None:
+    """Per-session mean R (net rupees / the trade's own initial risk), in session order: the observation unit of the
+    gate's session-level t statistic (stats.cell_metrics). None when any trade lacks a positive risk."""
+    by: dict[str, list[float]] = defaultdict(list)
+    for row in rows:
+        risk = row.get("risk_rupees")
+        if risk is None or float(risk) <= 0 or row.get("net_rupees") is None:
+            return None
+        by[row["session"]].append(float(row["net_rupees"]) / float(risk))
+    return [sum(v) / len(v) for _, v in sorted(by.items())]
+
+
+def trial_sharpe(development: dict | None) -> float | None:
+    """Per-session Sharpe of one trial from its stored development summary: SR = t / sqrt(sessions) (the t statistic
+    is mean / (sd / sqrt(sessions)) over session mean R). None when the trial has no t statistic."""
+    t, n = (development or {}).get("t_stat"), (development or {}).get("t_stat_sessions")
+    try:
+        return float(t) / float(n) ** 0.5 if t is not None and n and int(n) >= 2 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _variance(values: list[float]) -> float | None:
+    if len(values) < 2:
+        return None
+    m = sum(values) / len(values)
+    return sum((v - m) ** 2 for v in values) / (len(values) - 1)
+
+
 def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, library: dict, config_version: str,
             recorded: Callable[[tuple], dict | None], repeat: set | None = None, now: datetime | None = None,
-            prior_trials: int = 0) -> dict:
-    """Pure certification pass. ``recorded(key)`` returns the first recorded certification of a cell (or None).
-    Returns {"records": rows to write, "cells": status of every candidate cell, "trials": tests in the FDR}."""
+            prior_trials: int = 0, spent: Callable[[tuple, list[str]], set[str]] | None = None,
+            prior_trial_sharpes: list[float] | None = None) -> dict:
+    """Pure certification pass. ``recorded(key)`` returns the first recorded certification of a cell (any config
+    version, or None); ``spent(key, sessions)`` which of ``sessions`` the cell's holdout already spent (any config
+    version; default: all of them once ``recorded`` finds a record). ``prior_trials`` / ``prior_trial_sharpes`` come
+    from the trial ledger of earlier runs. Returns {"records": rows to write, "cells": status of every candidate cell,
+    "trials": the cumulative trial count across runs, "fdr_trials": tests in this run's FDR}."""
     from orchestrator.ideas.backtest_gate import screen_only, threshold_reasons
 
     repeat = set(repeat or ())
@@ -102,7 +150,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
     dev_set, hold_set = set(dev), set(hold)
     folds = month_folds(dev, int(split.get("walk_forward_min_train", 10)), split_result["embargo_sessions"])
     families, classes = library.get("families") or {}, library.get("classes") or {}
-    results, dev_ok, p_values = [], {}, {}
+    results, dev_ok, p_values, dev_series = [], {}, {}, {}
     for key, rows in sorted(candidate_cells(trades, gate, library).items()):
         family, side, market, layer = key
         fam = families.get(family) or {}
@@ -120,48 +168,72 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
                          note="modelled evidence may only hold; certification needs real-option trades")
             continue
         first = recorded(key)
-        if first and key not in repeat:
-            entry.update(status="REFUSED_REPEAT", recorded=first["verdict"],
-                         note="holdout already evaluated once for this config version; a repeat needs --repeat")
-            continue
+        cell_hold = list(hold)
+        used: set[str] = set()
+        if key not in repeat:
+            if first and first.get("config_version") == config_version:
+                entry.update(status="REFUSED_REPEAT", recorded=first["verdict"],
+                             note="holdout already evaluated once for this config version; a repeat needs --repeat")
+                continue
+            # T-1155: sessions spent by ANY earlier evaluation of this cell are never untouched again, whatever the config
+            used = set(spent(key, list(hold))) if spent else (set(hold) if first else set())
+            cell_hold = [s for s in hold if s not in used]
+            if used and not cell_hold:
+                entry.update(status="REFUSED_SPENT_HOLDOUT", recorded=(first or {}).get("verdict"),
+                             spent_sessions=len(used),
+                             note="every holdout session of this cell was already evaluated (any config version); "
+                                  "a new evaluation needs unspent sessions")
+                continue
         dev_rows = [t for t in rows if t["session"] in dev_set and known_as_of(t, None)
                     and t.get("outcome") in LABELLED]
         metrics = cell_metrics(dev_rows, cache_cfg, "|".join(("CERT",) + key), folds)
         entry["development"] = _summary(metrics)
         reasons = threshold_reasons(metrics, gate, min_trades)
         p_values[key] = metrics.get("p_value")
+        dev_series[key] = session_r(dev_rows)
         if reasons:
             entry.update(status="DEVELOPMENT_FAIL", reasons=[f"{c}: {d}" for c, d in reasons])
         else:
-            dev_ok[key] = (entry, rows, first)
+            dev_ok[key] = (entry, rows, first, cell_hold, used)
     passing = benjamini_hochberg(p_values, q)
     # Modelled cells are display-only screens, not certification attempts. They
     # must not consume trial numbers or inflate the multiple-testing ledger.
     trial_results = [row for row in results if not screen_only(row["layer"])]
     cumulative_trials = int(prior_trials) + len(trial_results)
+    # Deflated Sharpe Ratio (report only, no gate): variance of the trial Sharpe ratios over every run's trials
+    sharpes = list(prior_trial_sharpes or []) + [s for s in (trial_sharpe(r.get("development")) for r in trial_results)
+                                                 if s is not None]
+    sharpe_variance = _variance(sharpes)
+    for key, (entry, _rows, _first, _hold, _used) in dev_ok.items():
+        entry["development"]["deflated_sharpe"] = _dsr(dev_series.get(key), cumulative_trials, sharpe_variance,
+                                                       len(sharpes))
     records = []
-    for key, (entry, rows, first) in dev_ok.items():
+    for key, (entry, rows, first, cell_hold, used) in dev_ok.items():
         if key not in passing:
             entry.update(status="DEVELOPMENT_FAIL", reasons=[f"FDR: p {entry['development'].get('p_value')} not "
                                                              f"significant at q {q} over {len(p_values)} cells"])
             continue
-        hold_rows = [t for t in rows if t["session"] in hold_set and known_as_of(t, None)
+        cell_set = set(cell_hold)
+        hold_rows = [t for t in rows if t["session"] in cell_set and known_as_of(t, None)
                      and t.get("outcome") in LABELLED and t.get("net_rupees") is not None]
         if len(hold_rows) < holdout_min:     # counting only: no holdout outcome is looked at
-            entry.update(status="PENDING_HOLDOUT_SAMPLE", holdout_trades=len(hold_rows))
+            entry.update(status="REFUSED_SPENT_HOLDOUT" if used else "PENDING_HOLDOUT_SAMPLE",
+                         holdout_trades=len(hold_rows), **({"spent_sessions": len(used)} if used else {}))
             continue
         hm = cell_metrics(hold_rows, {**cache_cfg, "bootstrap": {}}, "|".join(("HOLD",) + key), [])
         hold_reasons = threshold_reasons(hm, gate, holdout_min,
                                          checks=("expectancy", "stressed_expectancy", "max_dd_r"))
         verdict = FAILED if hold_reasons else CERTIFIED
         entry.update(status=verdict, holdout=_summary(hm), reasons=[f"{c}: {d}" for c, d in hold_reasons],
-                     repeat=bool(first))
+                     repeat=bool(first) and key in repeat)
         records.append({"family": key[0], "side": key[1], "market_regime": key[2], "layer": key[3],
                         "config_version": config_version, "verdict": verdict, "evaluated_at": stamp,
-                        "repeat": bool(first),
+                        "repeat": bool(first) and key in repeat, "holdout_sessions": list(cell_hold),
                         "dev": {**entry["development"], "sessions_range": [dev[0], dev[-1]] if dev else None,
                                 "fdr_q": q, "trials": cumulative_trials, "fdr_trials": len(p_values)},
-                        "holdout": {**entry["holdout"], "sessions_range": [hold[0], hold[-1]] if hold else None,
+                        "holdout": {**entry["holdout"],
+                                    "sessions_range": [cell_hold[0], cell_hold[-1]] if cell_hold else None,
+                                    "sessions_used": len(cell_hold), "spent_before": len(used),
                                     "reasons": entry["reasons"]}})
     trial_rows = [{"evaluated_at": stamp, "config_version": config_version,
                    "family": row["family"], "side": row["side"], "market_regime": row["market_regime"],
@@ -169,12 +241,25 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
                    "development": row.get("development")}
                   for index, row in enumerate(trial_results)]
     return {"records": records, "cells": results, "trials": cumulative_trials, "fdr_trials": len(p_values),
+            "prior_trials": int(prior_trials), "run_trials": len(trial_results),
+            "trial_sharpe_variance": sharpe_variance, "trial_sharpes": len(sharpes),
             "trial_ledger": trial_rows,
             "split_rule": split_result["rule"],
             "embargo_sessions": split_result["embargo_sessions"],
             "development": {"from": dev[0] if dev else None, "to": dev[-1] if dev else None, "sessions": len(dev)},
             "embargo": {"from": gap[0] if gap else None, "to": gap[-1] if gap else None, "sessions": len(gap)},
             "holdout": {"from": hold[0] if hold else None, "to": hold[-1] if hold else None, "sessions": len(hold)}}
+
+
+def _dsr(series: list[float] | None, trials: int, variance: float | None, counted: int) -> dict:
+    """The Deflated Sharpe Ratio block of one development cell (report only; it gates nothing)."""
+    if variance is None:
+        return {"state": "UNAVAILABLE", "trials": trials,
+                "reason": f"needs the Sharpe ratio of at least 2 trials to estimate their variance ({counted} known)"}
+    if not series:
+        return {"state": "UNAVAILABLE", "trials": trials, "reason": "no per-session R series (a trade lacks its risk)"}
+    out = deflated_sharpe_from_returns(series, trials, variance)
+    return {**out, "unit": "per-session mean R", "basis": "development sessions", "note": "report only: never a gate"}
 
 
 def track_record(trades: list[dict], bt_config: dict, gate: dict, library: dict, months: int,
@@ -230,7 +315,8 @@ def track_record(trades: list[dict], bt_config: dict, gate: dict, library: dict,
                       "peer_kind": peer_kind, "peer_name": peer_name,
                       "real_option": index.get((who["symbol"], t["family"], t["side"], key,
                                                  gate.get("real_option_layer"))),
-                      "certification": {"verdict": CERTIFIED}}
+                      # certification (and so its T-1152 owner approval) is not replayed: see the note
+                      "certification": {"verdict": CERTIFIED, "approval_ref": "TRACK_RECORD_NOT_REPLAYED"}}
             regime = {"session": t["session"], "market_trend": t.get("market_trend"), "market_vol": t.get("market_vol"),
                       "alignment": t.get("alignment"), "codes": []}
             verdict = evaluate(idea, {"event_id": None, "type": "TRACK"}, regime, bundle, config)
@@ -244,6 +330,13 @@ def track_record(trades: list[dict], bt_config: dict, gate: dict, library: dict,
         v["expectancy"] = round(v["net_rupees"] / v["n"], 2) if v["n"] else None
     return {"months": per_month, "total": tally, "codes": dict(sorted(codes.items())),
             "note": "as-of cells per month; certification and the S1 direction filter not replayed"}
+
+
+def approval_state(cert: dict | None) -> str | None:
+    """T-1152: APPROVED (CERTIFIED with an owner approval reference), CERTIFIED_NOT_APPROVED, or None."""
+    if not cert or cert.get("verdict") != CERTIFIED:
+        return None
+    return "APPROVED" if cert.get("approval_ref") else "CERTIFIED_NOT_APPROVED"
 
 
 def cell_report(store, version: str, gate: dict, library: dict) -> list[dict]:
@@ -265,7 +358,9 @@ def cell_report(store, version: str, gate: dict, library: dict) -> list[dict]:
                     "n": c["n"], "expectancy": c.get("expectancy"), "ci_low": c.get("ci_low"),
                     "family_status": (families.get(c["family"]) or {}).get("status", "UNMAPPED"),
                     "thresholds": "PASS" if not reasons else "HOLD", "reasons": [r[0] for r in reasons],
-                    "certification": cert["verdict"] if cert else None})
+                    "certification": cert["verdict"] if cert else None,
+                    # T-1152: APPROVED / CERTIFIED_NOT_APPROVED (only a CERTIFIED cell can be approved)
+                    "approval": approval_state(cert), "approval_ref": (cert or {}).get("approval_ref")})
     return out
 
 
@@ -276,12 +371,21 @@ def _ledger_append(path: Path, records: list[dict]) -> None:
             handle.write(json.dumps(r, sort_keys=True, separators=(",", ":"), default=str) + "\n")
 
 
-def _ledger_count(path: Path) -> int:
-    """Count previous attempted-cell records without changing the append-only audit file."""
+def _ledger_rows(path: Path) -> list[dict]:
+    """Previous attempted-cell records (the cumulative trial count is their number), read only. A line that is not a
+    JSON object still counts as a trial (it never lowers the count)."""
     if not path.is_file():
-        return 0
+        return []
+    out = []
     with path.open("r", encoding="utf-8") as handle:
-        return sum(1 for line in handle if line.strip())
+        for line in handle:
+            if line.strip():
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    row = None
+                out.append(row if isinstance(row, dict) else {})
+    return out
 
 
 def run(root: Path, certify_cells: bool = True, repeat: set | None = None) -> dict:
@@ -317,8 +421,12 @@ def run(root: Path, certify_cells: bool = True, repeat: set | None = None) -> di
                                        f"config version ({(latest or {}).get('config_version')} vs {version})"}
         elif certify_cells:
             trial_path = root / vgate.get("trial_ledger", "backtest/trials.jsonl")
+            prior = _ledger_rows(trial_path)
             result = certify(trades, gate, bt.get("gate_cache") or {}, validation, library, version,
-                             lambda key: store.first_certification(*key), repeat, prior_trials=_ledger_count(trial_path))
+                             lambda key: store.first_certification(*key), repeat, prior_trials=len(prior),
+                             spent=lambda key, sessions: store.spent_holdout(*key, sessions),
+                             prior_trial_sharpes=[s for s in (trial_sharpe(r.get("development")) for r in prior)
+                                                  if s is not None])
             for record in result["records"]:
                 store.record_certification(record)
             _ledger_append(root / vgate.get("certification_ledger", "backtest/certifications.jsonl"),
@@ -353,13 +461,14 @@ def format_report(report: dict) -> str:
     if cert.get("status") == "SKIPPED":
         lines.append(f"  certification skipped: {cert['reason']}")
     elif cert:
-        lines.append(f"  certification: {cert.get('recorded', 0)} recorded, {cert.get('trials')} cells tested (FDR)")
+        lines.append(f"  certification: {cert.get('recorded', 0)} recorded; cumulative trials {cert.get('trials')} "
+                     f"across runs (this run {cert.get('run_trials')}, FDR over {cert.get('fdr_trials')} cells)")
         for c in cert.get("cells") or []:
             lines.append(f"    {c['family']:<19} {c['side']:<4} {c['market_regime']:<22} {c['layer']:<17} {c['status']}"
                          + (f"  ({'; '.join(c.get('reasons') or [])})" if c.get("reasons") else ""))
     eligible = [c for c in report.get("cells") or [] if c["thresholds"] == "PASS" and c["certification"] == CERTIFIED
-                and c["family_status"] == "PUBLISHED_PRIOR"]
-    lines.append(f"  universe cells: {len(report.get('cells') or [])}, policy-eligible (thresholds + certified) {len(eligible)}; policy status only, not evidence of strategy edge")
+                and c.get("approval") == "APPROVED" and c["family_status"] == "PUBLISHED_PRIOR"]
+    lines.append(f"  universe cells: {len(report.get('cells') or [])}, policy-eligible (thresholds + certified + owner approved) {len(eligible)}; policy status only, not evidence of strategy edge")
     for c in report.get("cells") or []:
         lines.append(f"    {c['family']:<19} {c['side']:<4} {c['regime_key']:<33} n={c['n']:<5} "
                      f"{c['thresholds']:<4} cert {c['certification'] or '-':<9} {','.join(c['reasons'])}")
@@ -370,9 +479,42 @@ def format_report(report: dict) -> str:
     return "\n".join(lines)
 
 
+def approve(root: Path, bt: dict, cell: list[str], ref: str | None, layers: dict) -> int:
+    """T-1152 manual owner action: attach ``ref`` to the CERTIFIED certification(s) of one family x side x market
+    regime for the live config version (each deciding layer that is CERTIFIED). Appends an audit line to the
+    certification ledger. Never run by any job."""
+    from replay_lab.backtest import gate_store
+    if len(cell) != 3 or not (ref or "").strip():
+        print("usage: certify approve FAMILY SIDE MARKET_REGIME --ref REFERENCE", file=sys.stderr)
+        return 2
+    version = gate_store.gate_config_version()
+    store = gate_store.GateStore(gate_store.store_path(root, bt))
+    store.initialize()
+    done, errors = [], []
+    for lay in sorted(set(layers.values())):
+        try:
+            done.append(store.record_approval(*cell, lay, version, ref))
+        except ValueError as exc:
+            errors.append(f"{lay}: {exc}")
+    if done:
+        _ledger_append(root / ((load_validation().get("backtest_gate") or {}).get(
+            "certification_ledger", "backtest/certifications.jsonl")),
+            [{"event": "OWNER_APPROVAL", "family": r["family"], "side": r["side"], "market_regime": r["market_regime"],
+              "layer": r["layer"], "config_version": version, "approval_ref": r["approval_ref"],
+              "approved_at": r["approved_at"]} for r in done])
+    for r in done:
+        print(f"approved {r['family']} {r['side']} {r['market_regime']} {r['layer']} config {version}: {r['approval_ref']}")
+    for e in errors:
+        print(f"not approved {e}", file=sys.stderr)
+    return 0 if done else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", nargs="?", default="certify", choices=["certify", "report"])
+    parser.add_argument("command", nargs="?", default="certify", choices=["certify", "report", "approve"])
+    parser.add_argument("cell", nargs="*", metavar="FAMILY SIDE MARKET_REGIME",
+                        help="approve only: the CERTIFIED cell the owner approves")
+    parser.add_argument("--ref", help="approve only: the owner's approval reference (T-1152, manual)")
     parser.add_argument("--repeat", nargs=3, action="append", metavar=("FAMILY", "SIDE", "MARKET_REGIME"),
                         help="explicitly re-evaluate a recorded cell's holdout (recorded as a repeat; never replaces "
                              "the first result)")
@@ -384,6 +526,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     from orchestrator.ideas.risk_gate import load_config as risk_config
     layers = ((risk_config()[0].get("backtest_gate") or {}).get("layers") or {})
+    if args.command == "approve":
+        return approve(root, bt, args.cell, args.ref, layers)
     repeat = {(f, s, m, lay) for f, s, m in (args.repeat or []) for lay in layers.values()}
     report = run(root, certify_cells=args.command == "certify", repeat=repeat)
     print(format_report(report))

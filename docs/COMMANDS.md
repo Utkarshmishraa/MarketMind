@@ -24,8 +24,8 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | `smoke [sha]` | read-only Playwright smoke of the live stack (`scripts/post-deploy-smoke.sh`, T-1133); records the last good SHA |
 | `cleanup [-DryRun]` | daily cleanup (`deploy/docker/Daily-Cleanup.ps1`, T-1135); skips market hours |
 | `dev up\|down [-Mirror]` | the agents' dev stack on http://localhost:3400 (T-1137): own containers, data and images; Kite login refused; replay data, or `-Mirror` = production's live market data read-only. Never touches production. |
-| `hotfix <service> <sha>` | market-hours lane (T-1131): changed-area checks (`scripts/hotfix-check.sh`), that one service only, smoke, rollback; never the capture services `live-signals` / `jobs` |
-| `ai on\|off\|status` | the on-demand AI services (T-1172): `on` / `off` start or stop only `ai` + `ai-web` (compose profile `ai`) through `Run-Docker.ps1 -Action ai-on\|ai-off`, from the images the last full deploy built (never a build); `status` shows them. AI off is a normal state (exit 0); trading never waits on it. Any time, also in market hours. A deploy or rollback redeploys AI only if it is running. New 21 Oct: not yet run on the live PC. |
+| `hotfix <sha> <service>` | the always-available light lane (T-1131, T-1253; the old order `<service> <sha>` still works): rules and changed-area selection in `scripts/hotfix_plan.py`, reduced gate `scripts/hotfix-check.sh` at nice 15 / ionice idle / 2 processes (target under 90 s), then only that service, the smoke of that service's pages, automatic rollback. **Refused** (waits for 15:45 + full gate): more than one service, a service other than the named one, `deploy/` / compose / Dockerfile, `package*.json` / `mia/requirements/` / `pyproject.toml`, schema migrations (a `*migrat*` / `.sql` file or CREATE/ALTER/DROP TABLE in the diff), `mia/config/` (risk limits, calendars, settings), shared MIA code, the capture services `live-signals` / `jobs`, a changed source file no test reaches, a web change reaching more than 15 e2e specs. Evidence: `local-data/deploy-smoke/hotfix/<stamp>-<sha8>-<service>/` (`plan.txt`, `gate.log`, `deploy.txt`) and `hotfix/log.tsv`. It prints the reminder: **full gate on the same SHA after 15:45** (`mm gate`). Dry run of the checks only (WSL): `bash scripts/hotfix-check.sh <sha> <service>` |
+| `ai on\|off\|status` | T-1258: depends on this host's ai-mode (`local-data\dockeri-mode`, set once with `Run-Docker.ps1 -AiMode always\|on-demand`; news writer `-NewsWriter aiad\|server`; unset = on-demand + server; on-demand + aiad is refused). **always** (this PC): `ai` runs with the stack (it writes the news, internet egress via `compose.ai-always.yaml`); `on` / `off` only load or unload the model in Ollama (`ai-router warm [--unload]`), never stop the container; `status` shows the container and whether a model is loaded. **on-demand** (the T-1172 service): `on` / `off` start or stop only `ai` (compose profile `ai`; T-1225: its screens are the web app's AI tab) through `Run-Docker.ps1 -Action ai-on\|ai-off`, from the images the last full deploy built (never a build); `status` shows them. AI off is a normal state (exit 0); trading never waits on it. Any time, also in market hours. A deploy or rollback redeploys AI only if it is running. New 21 Oct: not yet run on the live PC. |
 
 ### Known problems (add a line whenever a command fails for an environment reason, and fix `mm.ps1` in the same commit)
 
@@ -40,7 +40,7 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | 9 | bash: `cd: ...MarketMind
 : No such file`, `trap: EXIT
 : invalid signal` | a script saved by a Windows tool has CRLF line endings | every WSL script runs through `scripts/wsl-run.sh` (normalises to LF first); `.gitattributes` keeps code LF |
-| 10 | After `wsl --shutdown` the app at 127.0.0.1:3300 (and 3100) refuses connections although every container is healthy | Docker Desktop stops forwarding published ports | restart those containers (`docker restart marketmind-prod-web marketmind-prod-ai-web`); the watchdog now does it within a minute |
+| 10 | After `wsl --shutdown` the app at 127.0.0.1:3300 refuses connections although every container is healthy | Docker Desktop stops forwarding published ports | restart the container (`docker restart marketmind-prod-web`); the watchdog now does it within a minute |
 | 8 | `mm gate` refused on an NSE holiday morning | the runner checked weekdays only | it uses `deploy/docker/MarketHoursHold.ps1` (exchange calendar) |
 | 7 | Test results gone after a long WSL run | WSL shuts down when idle and `/dev/shm` is lost | copy results to a Windows path inside the same run |
 
@@ -69,11 +69,17 @@ Rules that keep tripping agents:
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests/test_t911_alert_service.py'
 # Ops / Docker / policy tests (repository root)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops'
+# Architecture guards (ownership, imports, UI maths, citations; T-1233..T-1241, also run by every develop push)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/architecture'
+# Regenerate docs/ARCHITECTURE.md section 2 after editing docs/architecture/owners.yaml (Git Bash; --check to compare)
+python scripts/owners_table.py --write
 # Desk / dashboard JS unit tests
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && /opt/node/bin/node tests/test_t911_alert_ids.js'
 # Precheck before any push (client | python | ops | all); push only on PRECHECK PASSED
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm bash scripts/precheck.sh all'
-# Full release gate on HEAD (about 5 min; evidence in local-data/gate-logs/<sha>)
+# Full release gate on HEAD (about 5 min; evidence in local-data/gate-logs/<sha>). Speed knobs (T-1253): GATE_JOBS, GATE_ORCH_SHARDS,
+# GATE_TIMING_JOBS (4), GATE_TIMING_LANES (2; 1 = old serial lanes), GATE_DOCKER_REBUILD=1 (build images even when the
+# deploy context is byte-identical to one an earlier gate built; cache in ~/.cache/marketmind-gate/docker-ok)
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
 ```
 - **Screenshots changed on purpose?** Put this in a script file and run it with `wsl.exe -d Ubuntu-22.04 -u root -- bash <script>`:
@@ -114,12 +120,17 @@ powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-
 powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action up -Ref <sha> -Service web,decisions"
 # State of the stack
 docker ps --format "{{.Names}} {{.Status}}"
+# Morning go/no-go (T-1211; read-only: Docker health + the web origin 3300; exit 0 GO, 1 NO-GO; holidays skip; result in
+# local-data\docker\orchestrator-state\morning-check, shown on the Desk pre-market checklist). Add --any-day on a holiday.
+.\.venv-win\Scripts\python.exe scripts\go_no_go.py
+# Schedule it Mon-Fri 08:30 IST (once per machine; -Remove unregisters)
+powershell -ExecutionPolicy Bypass -File deploy\docker\Install-MorningCheck.ps1
 ```
-- App: http://127.0.0.1:3300 · AI app: http://127.0.0.1:3100 (only while AI is on: `mm ai on`) · old 3000 / 8001 addresses are retired.
-- A full deploy builds the AI images too but starts them only if AI is already running (T-1172, compose profile `ai`).
+- App: http://127.0.0.1:3300 (AI screens: its AI tab, `/ai`; the AI backend runs always on this PC, on demand elsewhere: `mm ai status`) · old 3000 / 3100 / 8001 addresses are retired.
+- A full deploy builds the AI image too; it starts it always on an ai-mode always host (T-1258), else only if AI is already running (T-1172, compose profile `ai`).
 - Roll back = deploy the previous gated SHA with `-Ref`; never patch a live container.
 - Service names = container names = image names (T-1201, 21 Oct; not yet run on the live PC): `web`, `server`, `decisions`,
-  `trades`, `market-data`, `live-signals`, `jobs`, `ai`, `ai-web`. The first full deploy after the rename removes the
+  `trades`, `market-data`, `live-signals`, `jobs`, `ai` (T-1225: `ai-web` retired). The first full deploy after the rename removes the
   containers that still carry the old names (data folders unchanged); hotfixes are refused until it has run, and a
   rollback must target a commit from after the rename.
 

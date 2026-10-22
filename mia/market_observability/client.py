@@ -18,6 +18,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from market_observability.redact import redact_text
+from market_observability.service_token import service_headers   # T-1190
 from market_observability.settings import get as get_setting
 
 request_id = contextvars.ContextVar('telemetry_request_id', default=None)
@@ -101,7 +102,8 @@ class TelemetryClient:
                     self.sink(pending)
                 else:
                     body = json.dumps(pending, allow_nan=False).encode()
-                    with urlopen(Request(self.url, body, {'Content-Type': 'application/json'}), timeout=2) as response:
+                    headers = {'Content-Type': 'application/json', **service_headers()}   # T-1190: the collector is a write route
+                    with urlopen(Request(self.url, body, headers), timeout=2) as response:
                         response.read(512)
                 pending, attempts = None, 0
                 if self.closed and self.queue.empty():

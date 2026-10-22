@@ -42,20 +42,12 @@ test('FT-29 and FT-39 native Insight reads computed routes and labels Kite', asy
   expect(statuses.map(s => s.status)).toEqual([200, 200, 200, 200]);
 });
 
-test('FT-31 Chat keeps its current redirect contract on a phone', async ({page}, info) => {
+test('FT-31 Chat lands on the in-app News & knowledge page on a phone (T-1225: no separate AIAD app)', async ({page}) => {
   await setup(page);
   await page.setViewportSize({width: 390, height: 844});
-  let target = '';
-  await page.route('**/chat', async route => {
-    const response = await route.fetch({maxRedirects: 0});
-    expect(response.status()).toBe(307);
-    target = response.headers()['location'];
-    expect(new URL(target).searchParams.get('tab')).toBe('knowledge');
-    return route.fulfill({contentType: 'text/html', body: '<main><h1>SIMULATED AIAD redirect target</h1></main>'});
-  });
-  await page.goto('/chat');
-  await expect(page.getByRole('heading')).toContainText('SIMULATED AIAD');
-  await info.attach('redirect-scope', {body: JSON.stringify({target, aiadPhoneGeometryVerified: false}), contentType: 'application/json'});
+  const response = await page.request.get('/chat', {maxRedirects: 0});
+  expect(response.status()).toBe(307);
+  expect(new URL(response.headers()['location'], 'http://x').pathname).toBe('/ai/news');
 });
 
 test('FT-32 and FT-50 Batches uses IST and a working manual ban-list form', async ({page}) => {
@@ -141,50 +133,4 @@ test('FT-53 current chart displays the schedule-based entry close', async ({page
   await page.goto('/chart');
   // T-1141: the session (with its entry cut-off) is shown once, in the app's top bar
   await expect(page.getByTestId('shell-header-status').locator('[data-chip="phase"]')).toContainText('entries to 15:15');
-});
-
-
-test('FT-31 AIAD Knowledge phone geometry on the current web build', async ({page}, info) => {
-  const base = process.env.AIAD_WEB_BASE_URL || 'http://127.0.0.1:3110';
-  await page.setViewportSize({width: 390, height: 844});
-  await page.clock.setFixedTime(new Date(audit.NOW));
-  await mockAiad(page, base);
-  await page.goto(base + '/?tab=knowledge');
-  await expect(page.getByRole('tab', {name: 'Knowledge', exact: true})).toHaveAttribute('aria-selected', 'true');
-  const metrics = await page.evaluate(() => ({width: innerWidth, documentWidth: document.documentElement.scrollWidth,
-    overflowing: [...document.querySelectorAll('main, [role="tabpanel"]')].map(el => ({class: el.className, width: el.clientWidth, content: el.scrollWidth}))}));
-  expect(metrics.documentWidth).toBeLessThanOrEqual(metrics.width + 1);
-  expect(metrics.overflowing.every(item => item.content <= item.width + 1)).toBe(true);
-  await info.attach('AIAD-Knowledge-phone', {body: JSON.stringify(metrics), contentType: 'application/json'});
-  console.log('[FT-31-AIAD] ' + JSON.stringify(metrics));
-});
-
-async function mockAiad(page, base) {
-  await page.route('**/*', route => {
-    const url = new URL(route.request().url());
-    if (url.origin === new URL(base).origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/aiad-backend/')) return route.continue();
-    const body = url.pathname.endsWith('/market/analytics') ? {overall: {n_closed: 0, wins: 0, losses: 0, reliability: {label: 'insufficient', note: 'SIMULATED'}}, breakdowns: {}, excluded: {}, warnings: []}
-      : url.pathname.endsWith('/knowledge/metrics') ? {documents: {count: 0, chunks: 0}}
-      : url.pathname.endsWith('/knowledge/search') ? {query: 'SIMULATED', count: 0, results: []}
-        : url.pathname.endsWith('/status') ? {healthy: true, ollama: {status: 'ok'}, models: [], warnings: [], hardware: {environment: 'SIMULATED', cpu: {model: 'fixture', physical_cores: 8, logical_cores: 16, utilization_percent: 3}, ram: {used: 1, total: 8, available: 7}, gpus: [], missing: []}}
-          : {items: [], assessments: [], models: []};
-    return route.fulfill({json: body});
-  });
-}
-
-
-test('FT-32 AIAD Market timestamp observation', async ({page}, info) => {
-  const base = process.env.AIAD_WEB_BASE_URL || 'http://127.0.0.1:3110';
-  await page.clock.setFixedTime(new Date(audit.NOW));
-  await mockAiad(page, base);
-  await page.route('**/api/aiad/market/status', route => route.fulfill({json: {reachable: true, mia_url: 'SIMULATED', decision: {
-    decision_id: 'SIMULATED', instrument: 'SIMULATED NIFTY', decision: 'WAIT', mode: 'SHADOW', created_at: '2026-10-07T05:10:00+00:00',
-    setup_state: 'WAIT', regime: 'UNKNOWN', risk_status: 'UNAVAILABLE', data_quality: {level: 'UNKNOWN', reasons: ['SIMULATED'], max_age_seconds: null}, reasons: []}}}));
-  await page.goto(base + '/?tab=market');
-  const card = page.locator('.decision-card');
-  await expect(card).toBeVisible();
-  const text = await card.innerText();
-  const observation = {text, rawIsoVisible: text.includes('2026-10-07T05:10:00+00:00')};
-  console.log('[FT-32-AIAD] ' + JSON.stringify(observation));
-  await info.attach('AIAD-Market-time', {body: JSON.stringify(observation), contentType: 'application/json'});
 });

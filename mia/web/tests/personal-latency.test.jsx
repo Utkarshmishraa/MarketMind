@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { PERSONAL_POLL_ACTIVE_MS, PERSONAL_POLL_IDLE_MS, PERSONAL_TRADES_SESSION_POLL_MS, personalPollMs, startClosedTradesPolling } from '../lib/personal-trades';
+import { PERSONAL_POLL_ACTIVE_MS, PERSONAL_POLL_IDLE_MS, PERSONAL_TRADES_SESSION_POLL_MS, personalPollMs } from '../lib/personal-trades';
+import { personalPositionsQuery, personalPricesQuery, personalTradesQuery } from '../hooks/usePersonalTrades';
 import { POSITIONS_POLL_MS } from '../components/chart/LiveChart.jsx';
 import { stripFigures } from '../components/personal/model.js';
 
@@ -24,39 +25,23 @@ describe('personal poll cadence', () => {
   it('the Live chart rail reads the Tracker every 5 s (was 60 s)', () => {
     expect(POSITIONS_POLL_MS).toBe(5000);
   });
-  it('polls closed trades every 30 s only in session, pauses hidden tabs and refreshes on return', () => {
-    vi.useFakeTimers();
-    try {
-      let onVisibility;
-      const visibility = {hidden: false, addEventListener: vi.fn((name, fn) => { if (name === 'visibilitychange') onVisibility = fn; }),
-        removeEventListener: vi.fn()};
-      const load = vi.fn();
-      const stop = startClosedTradesPolling(load, true, visibility);
-      expect(PERSONAL_TRADES_SESSION_POLL_MS).toBe(30_000);
-      vi.advanceTimersByTime(29_999);
-      expect(load).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(1);
-      expect(load).toHaveBeenCalledTimes(1);
-      visibility.hidden = true;
-      vi.advanceTimersByTime(30_000);
-      expect(load).toHaveBeenCalledTimes(1);
-      visibility.hidden = false;
-      onVisibility();
-      expect(load).toHaveBeenCalledTimes(2);
-      stop();
-      vi.advanceTimersByTime(30_000);
-      expect(load).toHaveBeenCalledTimes(2);
-
-      const closedLoad = vi.fn();
-      const stopClosed = startClosedTradesPolling(closedLoad, false, visibility);
-      vi.advanceTimersByTime(60_000);
-      expect(closedLoad).not.toHaveBeenCalled();
-      stopClosed();
-    } finally { vi.useRealTimers(); }
+  it('polls closed trades every 30 s only in session; every poll pauses hidden tabs and refreshes on return (T-1227 React Query)', () => {
+    const range = { from: '2026-10-01', to: '2026-10-08' };
+    expect(PERSONAL_TRADES_SESSION_POLL_MS).toBe(30_000);
+    const inSession = personalTradesQuery(range, true);
+    expect(inSession.refetchInterval).toBe(30_000);
+    expect(inSession.refetchOnWindowFocus).toBe(true);
+    const closed = personalTradesQuery(range, false);
+    expect(closed.refetchInterval).toBe(false);
+    expect(closed.refetchOnWindowFocus).toBe(false);
+    for (const q of [inSession, personalPositionsQuery(), personalPricesQuery(true)]) expect(q.refetchIntervalInBackground).toBe(false);
   });
   it('Trades v2 uses the shared cadence (the desk charts: orchestrator/tests/test_personal_latency_desk.py)', () => {
-    expect(src('components/personal/PersonalTrades.jsx')).toMatch(/usePoll\(useCallback\(\(\) => loadPositionsAll\(\), \[\]\), pollMs(?:,|\))/);
-    expect(src('components/personal/PersonalTrades.jsx')).toMatch(/startClosedTradesPolling\(loadTrades, positions\.data\?\.sync\?\.market === 'OPEN'\)/);
+    const q = personalPositionsQuery();
+    expect(q.refetchInterval({ state: { data: { items: [], sync: { market: 'OPEN' } } } })).toBe(PERSONAL_POLL_ACTIVE_MS);
+    expect(q.refetchInterval({ state: { data: undefined } })).toBe(PERSONAL_POLL_IDLE_MS);
+    expect(personalPricesQuery(true).refetchInterval).toBe(1000);
+    expect(src('components/personal/PersonalTrades.jsx')).not.toMatch(/usePoll|setInterval|backendFetch|fetch\(/);
   });
 });
 

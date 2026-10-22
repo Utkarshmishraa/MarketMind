@@ -476,6 +476,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
 
     if getattr(live, "catalogue_source", None) is None:
         live.catalogue_source = catalogue_snapshot
+    if getattr(live, "entry_quote_source", None) is None:   # T-1247: judge an option entry before its alert
+        from orchestrator.ideas import liquidity as _liquidity
+        live.entry_quote_source = _liquidity.judge_entries
 
     def _underlying_token(name):
         """NSE instrument token for an underlying or index name from the cached catalogue (no Kite call); None if unknown."""
@@ -1120,7 +1123,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                         # T-976: a THIN contract is a watch-only card ("hard to exit: ..."), not an entry alert
                         if (thin := liquidity.watch_only(item["liquidity"])) is not None:
                             item["watch_only"] = thin
-                            # T-911: the one alert service holds the rule (a watch-only card is never an entry alert)
+                            # T-911: the one alert service holds the rule (a watch-only card is never an entry alert).
+                            # T-1247: a THIN entry judged at save never fired; this covers one unjudged then (NO_QUOTE)
                             from orchestrator.alerts import service as alert_service
                             try:
                                 await asyncio.to_thread(alert_service.withdraw_watch_only, store, item)

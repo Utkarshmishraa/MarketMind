@@ -14,7 +14,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 MIRROR = ROOT / "deploy" / "docker" / "compose.dev-mirror.yaml"
-ROLES = {"web", "server", "decisions", "trades", "market-data", "live-signals", "jobs", "ai", "ai-web"}
+ROLES = {"web", "server", "decisions", "trades", "market-data", "live-signals", "jobs", "ai"}   # T-1225: ai-web retired
 OLD = ("client", "athena", "orchestrator", "tracker", "insight-data", "signal-engine", "scheduler", "aiad", "aiad-web")  # T-1202
 # hosts a service may call that are not compose services: the Windows host (Ollama), production's market-data
 # container for the dev stack's read-only mirror (T-1137), and loopback inside a container
@@ -80,7 +80,7 @@ def test_data_folders_keep_their_names_so_no_data_moves():
             sources.add(mount["source"].split("}/", 1)[1].split("/", 1)[0])   # the top host folder (T-1200: server-candles/<sub>)
     assert sources == {"client-cache", "aiad-client", "kite-limiter", "server-state", "server-candles", "insight-session",
                        "replay-data", "orchestrator-state", "tracker-state", "insight-data-state", "archive-outbox",
-                       "aiad-state"}
+                       "aiad-state", "secrets"}   # T-1190: the service token folder
 
 
 def test_first_deploy_replaces_containers_with_the_old_service_names():

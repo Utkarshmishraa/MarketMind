@@ -3,7 +3,6 @@
 // is linked here too. User, 8 Oct: the Orchestrator tab is named "Desk"; /fno, /signals and /analysis (no page) are
 // removed and redirect to the Dashboard (next.config.js).
 import {PAGE_NAMES} from '../../lib/page-names';
-import {AIAD_URL} from '../../lib/aiad';
 
 // T-983: the top bar contains the nine primary page tabs; remaining pages stay linked in the footer.
 export const HOME = {href: '/dashboard', label: PAGE_NAMES['/dashboard'], key: 'h'};
@@ -12,13 +11,15 @@ export const NAV = [
   {href: '/personal-trades', label: PAGE_NAMES['/personal-trades'], key: 't'},
   {href: '/market-insight', label: PAGE_NAMES['/market-insight'], key: 'i'},
   {href: '/chart', label: PAGE_NAMES['/chart'], key: 'c'},
-  {href: '/news', label: PAGE_NAMES['/news'], key: 'n'},
+  {href: '/ai', label: PAGE_NAMES['/ai'], key: 'a'},   // T-1217: the AI board, where the News tab was
   {href: '/portfolio', label: 'Portfolio'},
   {href: '/backtesting', label: PAGE_NAMES['/backtesting']},
   {href: '/system', label: PAGE_NAMES['/system']},
   {href: '/development', label: PAGE_NAMES['/development'], short: 'Dev board', localOnly: true},   // T-1141: room for the top-bar status
-  // AIAD uses a separate local service port that is not exposed by the app's Tailscale Serve entry point.
-  {href: AIAD_URL, label: 'AI & Data (AIAD) ↗', short: 'AIAD ↗', external: true, localOnly: true},
+  // T-1217 / T-1223 (owner 22 Oct): the AI admin board opens inside the app (no separate AIAD page); News moved out of
+  // the trading tabs to sit with AI (it reaches the footer and g n). The footer's "AI & Data" link opens the board too.
+  {href: '/ai/news', label: PAGE_NAMES['/ai/news'], key: 'n'},
+  {href: '/ai', label: 'AI & Data', footerOnly: true},
 ];
 
 // Pages reached outside the bar (links, redirects). Names only, so the strip can name them; routes are untouched.
@@ -29,7 +30,7 @@ export const OTHER_PAGES = {
 
 // T-983: only these nine high-use pages appear in the top bar; remaining pages stay reachable as footer links.
 export const TAB_HREFS = new Set([
-  HOME.href, '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/development',
+  HOME.href, '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/ai', '/backtesting', '/system', '/development',
 ]);
 
 /** Hide this-PC-only items unless the page is open on this PC (`local` true; null = not known yet = hidden). */
@@ -38,13 +39,15 @@ export const visibleItems = (items, local) => items.filter((item) => !item.local
 /** The bar's items for this viewer (this-PC-only items hidden off this PC). */
 export const navItems = (local) => visibleItems(NAV, local);
 
-export const pageTabItems = (local = true) => [HOME, ...navItems(local).filter((item) => TAB_HREFS.has(item.href))];
-export const footerItems = (local = true) => navItems(local).filter((item) => !TAB_HREFS.has(item.href));
-export const pageMenuItems = (local = true) => [HOME, ...navItems(local)];
+// A `footerOnly` item is a second footer entry for a page that also has a tab (e.g. "AI & Data" -> /ai).
+const listed = (local) => navItems(local).filter((item) => !item.footerOnly);
+export const pageTabItems = (local = true) => [HOME, ...listed(local).filter((item) => TAB_HREFS.has(item.href))];
+export const footerItems = (local = true) => navItems(local).filter((item) => item.footerOnly || !TAB_HREFS.has(item.href));
+export const pageMenuItems = (local = true) => [HOME, ...listed(local)];
 
 /** Every link the shell offers (the logo's Dashboard + the bar), for this PC when `local` is true. */
 export function allLinks(local = true) {
-  return [HOME, ...navItems(local)];
+  return [HOME, ...listed(local)];
 }
 
 /** The one page name shown in the strip. */
@@ -68,7 +71,7 @@ export const namedInNav = (pathname, local = true) => pageTabItems(local).some((
 
 export const isActive = (pathname, href) => pathname === href || Boolean(pathname && pathname.startsWith(`${href}/`));
 
-/** `g` + key shortcuts: g d desk, g t trades, g i insight, g h dashboard, g c chart, g n news. */
+/** `g` + key shortcuts: g d desk, g t trades, g i insight, g h dashboard, g c chart, g a AI, g n news. */
 export const SHORTCUTS = Object.fromEntries([HOME, ...NAV].filter((i) => i.key).map((i) => [i.key, i.href]));
 
 /** True when a key event comes from a place where the user types (shortcuts are ignored there). */

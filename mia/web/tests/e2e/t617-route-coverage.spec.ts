@@ -4,19 +4,11 @@ import AxeBuilder from '@axe-core/playwright';
 import {test, expect, type Page, type TestInfo} from './support/test';
 
 const APP_BASE = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3000';
-const AIAD_BASE = process.env.AIAD_WEB_BASE_URL || 'http://127.0.0.1:3101';
 const VIEWPORTS = [[1280, 720], [1366, 768], [1536, 730], [1673, 908]] as const;
 const APP_ROUTES = [
-  '/', '/dashboard', '/personal-trades', '/market-insight', '/chart', '/news', '/portfolio',
+  '/', '/dashboard', '/personal-trades', '/market-insight', '/chart', '/ai', '/ai/news', '/portfolio',
   '/system', '/development', '/insight', '/chat',
   '/backtesting', '/kite-callback', '/orchestrator',
-] as const;
-const AIAD_VIEWS = [
-  ['Overview', 'overview', 'Overview', ''], ['Chat', 'chat', 'Chat', ''], ['History', 'history', 'History', ''],
-  ['Knowledge', 'knowledge', 'Knowledge', ''], ['Market', 'market', 'Market', ''],
-  ['Registry', 'registry', 'Registry', 'Applications'], ['Repository', 'repo', 'Repository', ''],
-  ['Requests', 'requests', 'Requests', ''], ['Storage', 'storage', 'Storage', 'Storage and retention'],
-  ['Admission', 'admission', 'Admission', 'Model admission'],
 ] as const;
 
 test.use({baseURL: APP_BASE, serviceWorkers: 'block'});
@@ -30,58 +22,21 @@ function fixture(pathname: string): unknown {
     atm_strike: 22000,
     strike_comparison: [{strike: 22000, is_atm: true, ce_oi: 125000, pe_oi: 140000, ce_oi_chg: 1000, pe_oi_chg: 1500}],
   };
-  if (pathname.endsWith('/api/aiad/status')) return {
-    healthy: true, ollama: {status: 'ok', version: 'fixture', error: null}, models: [], warnings: [],
-    hardware: {environment: 'SIMULATED', cpu: {model: 'fixture', physical_cores: 8, logical_cores: 16, utilization_percent: 3},
-      ram: {used: 1, total: 8, available: 7}, gpus: [], inference_location: 'local', missing: []},
-  };
-  if (pathname.endsWith('/api/aiad/trust')) return {assessments: []};
-  if (pathname.endsWith('/api/aiad/admission')) return {
-    gpus: [], ram: {total: 8_000_000_000, available: 7_000_000_000}, cpu_percent: 3,
-    reserves: {ram_bytes: 1_000_000, vram_bytes: 0, max_cpu_percent: 90, applied_ram_bytes: 1_000_000, source: 'fixture'},
-    loaded: [], models: [], decisions: {}, note: 'SIMULATED fixture',
-  };
-  if (pathname.endsWith('/api/aiad/clients')) return {clients: [], capabilities: [], note: 'SIMULATED fixture'};
-  if (pathname.endsWith('/api/aiad/models')) return {models: []};
-  if (pathname.endsWith('/api/aiad/runs')) return {runs: [], categories: []};
-  if (pathname.endsWith('/api/aiad/data/storage')) return {
-    data_dir: 'SIMULATED', stores: [], filesystems: [], thresholds: {free_gb: 1, free_percent: 10},
-    request_log_bytes_per_day: 0, warnings: [], retention: {value: 30, source: 'default', env_default: 30,
-      changed_at: null, range: [1, 365]}, mia: {evidence_retention: 'SIMULATED', detail: 'fixture'},
-  };
-  if (pathname.endsWith('/api/aiad/data/requests')) return {
-    items: [], facets: {clients: {}, statuses: {}, kinds: {}}, retention: {value: 30, source: 'default', env_default: 30},
-  };
-  if (pathname.endsWith('/api/aiad/data/knowledge/metrics')) return {documents: {count: 0, chunks: 0}};
-  if (pathname.endsWith('/api/aiad/data/knowledge/search')) return {query: 'fixture', count: 0, results: []};
-  if (pathname.endsWith('/api/aiad/market/status')) return {reachable: true, mia_url: 'SIMULATED', decision: null};
-  if (pathname.endsWith('/api/aiad/market/analytics')) return {
-    overall: {n_closed: 0, wins: 0, losses: 0, win_rate: null, win_rate_ci95: null, expectancy_points: null,
-      avg_win_points: null, avg_loss_points: null, profit_factor: null, max_drawdown_points: null,
-      longest_losing_streak: 0, total_points: null, avg_r: null, r_trades: 0,
-      reliability: {label: 'insufficient', note: 'SIMULATED fixture'}},
-    breakdowns: {}, excluded: {}, warnings: [], records_pulled: 0, records_unreadable: 0, note: 'SIMULATED fixture',
-  };
-  if (pathname.endsWith('/api/aiad/projects')) return {items: []};
   if (pathname.includes('/api/')) return {};
   return {ok: true, mode: 'SIMULATED'};
 }
 
 async function mockBackends(page: Page, base: string) {
   const origin = new URL(base).origin;
-  const appOrigins = new Set([origin, new URL(AIAD_BASE).origin]);
+  const appOrigins = new Set([origin]);
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
-    // T-666: /chat redirects to the local AIAD web origin. Check the redirect, then
-    // render a local fixture so this MIA route sweep never navigates to the live AIAD app.
+    // T-1225: /chat redirects to the same-origin /ai/news page (the separate AIAD web app is retired).
     if (url.origin === origin && url.pathname === '/chat' && request.resourceType() === 'document') {
       const response = await route.fetch({maxRedirects: 0});
-      const location = response.headers()['location'] || '';
-      const target = new URL(location);
       expect(response.status(), 'MIA /chat should redirect').toBe(307);
-      expect(target.origin, 'MIA /chat should target the local AIAD origin').toBe(new URL(AIAD_BASE).origin);
-      expect(target.searchParams.get('tab'), 'MIA /chat should open AIAD Knowledge').toBe('knowledge');
-      return route.fulfill({status: 200, contentType: 'text/html', body: '<!doctype html><html lang="en"><head><title>SIMULATED AIAD Knowledge</title></head><body><main><h1>Knowledge</h1><p>SIMULATED fixture</p></main></body></html>'});
+      expect(new URL(response.headers()['location'] || '', origin).pathname, 'MIA /chat should open News & knowledge').toBe('/ai/news');
+      return route.fulfill({response});   // the browser then follows the redirect to /ai/news
     }
     // T-771: the Desk frame is the Orchestrator dashboard proxied at /orchestrator-ui on this origin (a backend page).
     if (url.origin === origin && url.pathname.startsWith('/orchestrator-ui')) {
@@ -197,19 +152,6 @@ for (const route of APP_ROUTES) {
     test(`MIA route ${route} at ${width}x${height}`, async ({page}, info) => {
       await mockBackends(page, APP_BASE);
       await inspect(page, route, route, width, height, info);
-    });
-  }
-}
-
-for (const [name, tab, selectedTab, heading] of AIAD_VIEWS) {
-  for (const [width, height] of VIEWPORTS) {
-    test(`AIAD ${name} at ${width}x${height}`, async ({page}, info) => {
-      await mockBackends(page, AIAD_BASE);
-      const pathname = `/?tab=${tab}`;
-      await inspect(page, `AIAD-${name}`, `${AIAD_BASE}${pathname}`, width, height, info, async () => {
-        await expect(page.getByRole('tab', {name: selectedTab, exact: true})).toHaveAttribute('aria-selected', 'true');
-        if (heading) await expect(page.getByRole('heading', {name: heading, exact: true})).toBeVisible();
-      }, false);
     });
   }
 }

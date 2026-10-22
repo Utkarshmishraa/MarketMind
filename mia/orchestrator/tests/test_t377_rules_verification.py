@@ -123,20 +123,20 @@ def test_delivery_nse_charge_is_0_00307_in_costs_and_registry():
 # ---------------------------------------------------------------- RV-010 risk-free rate
 def test_risk_free_rate_is_one_dated_sourced_value_used_everywhere():
     rates = yaml.safe_load((CONFIG_DIR / "market_rates.yaml").read_text(encoding="utf-8"))
-    assert rates["as_of"] >= "2026-10-06" and rates["risk_free_rate"] == 0.052
+    assert rates["as_of"] >= "2026-10-22" and rates["risk_free_rate"] == 0.0552
     assert any("rbi.org.in" in s for s in rates["sources"])
-    assert 0.051 < rates["risk_free_rate"] < 0.054                      # 91-day T-bill cut-off 5.2089 % (RBI, 9 Sep 2026)
-    assert market_rates.risk_free_rate() == 0.052
+    assert 0.054 < rates["risk_free_rate"] < 0.057                      # 91-day T-bill cut-off 5.5199 % (RBI, 30 Sep 2026)
+    assert market_rates.risk_free_rate() == 0.0552
     assert market_rates.risk_free_rate(CONFIG_DIR / "does-not-exist.yaml") == market_rates.FALLBACK_RISK_FREE_RATE
     ideas = yaml.safe_load((CONFIG_DIR / "ideas.yaml").read_text(encoding="utf-8"))
     selection = yaml.safe_load((CONFIG_DIR / "selection.yaml").read_text(encoding="utf-8"))
     guide = yaml.safe_load((CONFIG_DIR / "option_guide.yaml").read_text(encoding="utf-8"))
     backtest = load_config()
-    assert ideas["options"]["risk_free_rate"] == 0.052
-    assert selection["features"]["risk_free_rate"] == 0.052
-    assert guide["model"]["risk_free_rate"] == 0.052
-    assert backtest["engine"]["modelled"]["risk_free_rate"] == 0.052
-    assert option_guide.DEFAULTS["model"]["risk_free_rate"] == 0.052
+    assert ideas["options"]["risk_free_rate"] == 0.0552
+    assert selection["features"]["risk_free_rate"] == 0.0552
+    assert guide["model"]["risk_free_rate"] == 0.0552
+    assert backtest["engine"]["modelled"]["risk_free_rate"] == 0.0552
+    assert option_guide.DEFAULTS["model"]["risk_free_rate"] == 0.0552
 
 
 # ---------------------------------------------------------------- RV-006 holiday-aware expiries

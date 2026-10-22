@@ -128,5 +128,5 @@ def test_certification_eligibility_is_labeled_as_policy_not_edge_evidence():
 
     output = format_report(report)
 
-    assert "policy-eligible (thresholds + certified) 0" in output
+    assert "policy-eligible (thresholds + certified + owner approved) 0" in output
     assert "not evidence of strategy edge" in output

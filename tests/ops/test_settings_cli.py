@@ -68,7 +68,7 @@ def test_the_morning_check_ends_with_the_limits_block(monkeypatch, capsys):
         def hostname(self):
             return "test-host"
 
-    assert go_no_go.main(["--any-machine", "--no-log"], env=FakeEnv()) == 0
+    assert go_no_go.main(["--any-machine", "--any-day", "--no-log"], env=FakeEnv()) == 0
     out = capsys.readouterr().out
     assert out.rstrip().splitlines()[-2].strip().startswith("Last entry time") or "YOUR LIMITS AT A GLANCE" in out
     assert out.index("MARKETMIND MORNING CHECK") < out.index("YOUR LIMITS AT A GLANCE")

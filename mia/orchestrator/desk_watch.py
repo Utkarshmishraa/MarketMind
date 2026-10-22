@@ -596,6 +596,80 @@ def watch_rows(ideas: Iterable[dict], prices: dict[str, dict], now: datetime, st
     return rows[:max_rows]
 
 
+# ── T-1220 (Liquide study 22 Oct): options to watch: what the staged engine tracks before, at and after the trigger ───
+TRACK_STATES = {   # idea status -> (desk state, group, the event that set it)
+    "APPROACHING": ("APPROACHING", "waiting", ("APPROACHING",)),
+    "WATCH": ("WATCHING", "waiting", ("WATCHLIST",)),
+    "WATCH_ONLY": ("WATCHING", "waiting", ("WATCHLIST",)),
+    "PENDING": ("WAITING FOR ENTRY", "waiting", ("IDEA",)),
+    "ACTIVE": ("TRIGGERED", "triggered", ("ACTIVATED",)),
+    "CLOSED": ("TRIGGERED", "triggered", ("ACTIVATED",)),
+    "EXPIRED": ("ENTRY NOT TRIGGERED", "ended", ("IDEA_EXPIRED",)),
+    "CANCELLED": ("CANCELLED", "ended", ("IDEA_CANCELLED",)),
+}
+TRACK_GROUPS = ("waiting", "triggered", "ended")
+TRACK_SOURCE = "staged ideas engine (idea store: today's staged ideas and their lifecycle events); read-only"
+
+
+def _last_event(idea: dict, kinds: tuple[str, ...]) -> dict | None:
+    return next((e for e in reversed(idea.get("events") or []) if e.get("type") in kinds), None)
+
+
+def tracking_list(ideas: Iterable[dict], now: datetime, today: date | None = None) -> dict:
+    """T-1220: one compact row per staged contract the engine tracks today: still waiting (APPROACHING, WATCHING,
+    WAITING FOR ENTRY), triggered today, or ended (entry not triggered / cancelled), each with the level it waits for
+    (or the level that traded), the event that set the state, its source and age. Read model only: the idea store's
+    own statuses and events, no new rule, no alert, no order."""
+    from orchestrator.ideas.messages import level as unit_level
+    day = (today or now.astimezone(IST).date()).isoformat()
+    rows = []
+    for idea in ideas:
+        state = TRACK_STATES.get(str(idea.get("status") or ""))
+        if idea.get("family") not in STAGED_FAMILIES or state is None or str(idea.get("opened_session") or day) != day:
+            continue
+        label, group, kinds = state
+        event = _last_event(idea, kinds) or _last_event(idea, ("WATCHLIST", "APPROACHING", "IDEA")) or {}
+        contract = idea.get("contract") or {}
+        symbol = str(idea.get("symbol") or "")
+        ce = str(contract.get("option_type") or ("CE" if idea.get("family") == "STAGED_BREAKOUT" else "PE")).upper() == "CE"
+        detail = event.get("detail") or {}
+        if label in ("APPROACHING", "WATCHING"):
+            value = detail.get("level")
+            word, edge = ("above", "high") if ce else ("below", "low")
+            waits = (f"{symbol} {word} {unit_level(symbol, value)} (previous-day {edge})" if _real(value)
+                     else f"{symbol} level not recorded")
+        elif label == "WAITING FOR ENTRY":
+            value = idea.get("entry")
+            waits = f"premium above {money(value)}" if _real(value) else "entry level not recorded"
+        elif label == "TRIGGERED":
+            value = event.get("price") if _real(event.get("price")) else idea.get("entry")
+            closed = _last_event(idea, ("TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT", "STOP_HIT", "TRAILING_STOP_HIT",
+                                        "TIME_EXIT", "EXPIRY_EXIT")) if idea.get("status") == "CLOSED" else None
+            waits = f"entry {money(value)} traded" + (
+                f" · now closed ({str(closed['type']).replace('_', ' ').lower()})" if closed else " · open")
+        else:
+            value = event.get("price") if _real(event.get("price")) else idea.get("entry")
+            why = detail.get("reason")
+            waits = (f"entry {money(value)} " if _real(value) and value > 0 else "") + (
+                "did not trade before the cut-off" if label == "ENTRY NOT TRIGGERED"
+                else f"cancelled: {str(why).replace('_', ' ').lower()}" if why else "cancelled before entry")
+        at = _parse(event.get("at"))
+        age = max(0.0, round((now - at).total_seconds())) if at else None
+        rows.append({"key": f"tr:{idea.get('idea_id')}", "idea_id": idea.get("idea_id"), "symbol": symbol,
+                     "contract": contract.get("label") or contract.get("tradingsymbol") or symbol,
+                     "side": "CE" if ce else "PE", "state": label, "group": group, "level": value if _real(value) else None,
+                     "waits_for": waits, "event": event.get("type"), "since": hhmm(at), "at": at.isoformat() if at else None,
+                     "age_seconds": age, "source": f"staged engine · {event.get('type') or 'no event'} · "
+                                                   f"{event.get('data_source') or 'data source not stamped'}",
+                     "watch_only": idea.get("status") == "WATCH_ONLY"})
+    rows.sort(key=lambda r: (TRACK_GROUPS.index(r["group"]), -(_parse(r["at"]).timestamp() if r["at"] else 0.0)))
+    counts = {g: sum(1 for r in rows if r["group"] == g) for g in TRACK_GROUPS}
+    return {"title": "Options to watch", "rows": rows, "counts": counts, "source": TRACK_SOURCE, "as_of": now.isoformat(),
+            "empty": None if rows else "No staged contract tracked yet today: the staged engine adds one when a stock or "
+                                       "index nears or holds beyond its previous-day level.",
+            "information_only": True}
+
+
 # ── T-540 (T-538 decision D-A, user 9 Oct): why there is no index idea today ─────────────────────────────────────────
 NIFTY_TOKEN = 256265
 INDEX_RULE = ("staged previous-day breakout (config/ideas.yaml staged): an index idea (staged.index_targets: NIFTY, "

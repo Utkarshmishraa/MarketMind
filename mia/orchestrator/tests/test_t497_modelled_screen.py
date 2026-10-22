@@ -21,7 +21,8 @@ COMMITTED = {**CONFIG, "gate": {**CONFIG["gate"], "layers": dict(RISK["backtest_
 
 def modelled_bundle():
     cell = good_cell(layer=COMMITTED_LAYER)
-    return bundle(own=cell, certification={"verdict": "CERTIFIED", "layer": COMMITTED_LAYER})
+    return bundle(own=cell, certification={"verdict": "CERTIFIED", "layer": COMMITTED_LAYER,
+                                                  "approval_ref": "SIMULATED-OWNER-OK"})
 
 
 # ── MODELLED may only hold ──────────────────────────────────────────────────────────────────────────────────

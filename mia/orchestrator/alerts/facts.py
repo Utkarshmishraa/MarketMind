@@ -11,10 +11,12 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from orchestrator.alerts.model import Fact, parse_time
+from orchestrator.alerts.model import IST, Fact, alert_id, parse_time
 
 DESK_CHECK = "DESK_CHECK"
 DERIVED_KINDS = ("QUOTE_STALE", "STOP_APPROACHING", "TARGET_APPROACHING")
+SIGNAL_INVALIDATED = "SIGNAL_INVALIDATED"
+INVALIDATION_REASON = "UNDERLYING_INVALIDATION"
 NOT_ALERT_STATUSES = ("HELD_BACKTEST", "INFO_ONLY")
 
 
@@ -69,6 +71,10 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
     payload = item.get("payload") or {}
     status, category = item.get("status"), item.get("category")
     kind = str(payload.get("event_type") or payload.get("decision") or "").upper()
+    detail = payload.get("detail") if isinstance(payload.get("detail"), dict) else {}
+    invalidated = kind == "IDEA_CANCELLED" and detail.get("reason") == INVALIDATION_REASON
+    if invalidated:   # T-1187 (spec 7.6 "signal invalidation"): the setup broke before its entry traded
+        kind = SIGNAL_INVALIDATED
     if status in NOT_ALERT_STATUSES or category in ("INDEX_PLAN", "WATCHLIST") or kind == "WATCHLIST" or not kind:
         return None
     if acfg is not None and kind in acfg["retired_events"]:
@@ -81,12 +87,23 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
     severity = "critical" if acfg is None else "action" if entry else alert_budget.tier_of(view, acfg)
     when = parse_time(item.get("event_at")) or parse_time(item.get("received_at")) or at
     as_of, source = data_time(item, payload)
+    # T-1247: an option entry whose live quote was judged THIN when it was saved (ideas/store._entry_quotes; the same
+    # liquidity.watch_only rule the card read applies) is born watch-only: the service never fires it.
+    thin = entry and _thin(payload.get("entry_liquidity"))
     return Fact(kind=kind, subject=subject_of(payload, kind, item["event_id"]), severity=severity,
                 producer=f"{item.get('source') or 'UNKNOWN'}:{category}", producer_ref=item["event_id"], at=when,
                 data_as_of=as_of, data_source=source, entry=entry, symbol=item.get("symbol"), title=item.get("title"),
                 category=category, position_id=payload.get("position_id"), idea_id=payload.get("idea_id"),
                 tradingsymbol=payload.get("tradingsymbol") or _contract(payload).get("tradingsymbol"),
-                test=bool(item.get("test")))
+                test=bool(item.get("test")), watch_only=bool(thin),
+                detail={"watch_only": thin} if thin else (
+                    {"reason": INVALIDATION_REASON, "invalidation": detail.get("invalidation"),
+                     "underlying": detail.get("underlying")} if invalidated else {}))
+
+
+def _thin(quote) -> dict | None:
+    from orchestrator.ideas import liquidity
+    return liquidity.watch_only(quote) if isinstance(quote, dict) else None
 
 
 def _is_long(row: dict) -> bool:
@@ -97,11 +114,20 @@ def _is_long(row: dict) -> bool:
     return stop < avg if stop is not None and avg is not None else True
 
 
-def derived(active: list[dict] | None, now: datetime, cfg: dict) -> list[Fact]:
+def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozenset()) -> list[Fact]:
     """The Desk checks that hold now, one fact per (kind, position). Same rules as alerts-fx.js classify (derived part):
     a stale quote is never used for approach logic; STOP_APPROACHING when the share of the entry-to-stop distance left
-    is <= stop_fraction; TARGET_APPROACHING for the next target likewise (target_fraction)."""
+    is <= stop_fraction; TARGET_APPROACHING for the next target likewise (target_fraction).
+    T-1248 hysteresis: ``open_ids`` = the alert ids of the Desk checks open now. An open approaching check keeps
+    holding until the share left is above its fraction + ``clear_margin`` (alerts.yaml approach_hysteresis), and an
+    open stop check also holds at or through the stop (STOP_HIT, its own producer, supersedes it), so a price sitting
+    on the line raises it once instead of firing and clearing on every poll."""
     ap, out = cfg["approach"], []
+    margin = float(ap.get("clear_margin") or 0.0)
+    session = now.astimezone(IST).date().isoformat()
+
+    def held(kind: str, key: str) -> bool:
+        return alert_id(kind, f"pos:{key}", session) in open_ids
     for r in active or []:
         if r.get("closing"):
             continue
@@ -123,7 +149,9 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict) -> list[Fact]:
         stop = _num(r.get("current_stop") if r.get("current_stop") is not None else r.get("stop"))
         if stop is not None:
             left, denom = sgn * (ltp - stop), max(abs(avg - stop), ltp * ap["min_denominator_pct"])
-            if left > 0 and denom > 0 and left / denom <= ap["stop_fraction"]:
+            hold = held("STOP_APPROACHING", key)
+            line = ap["stop_fraction"] + (margin if hold else 0.0)
+            if (left > 0 or hold) and denom > 0 and left / denom <= line:
                 out.append(Fact(kind="STOP_APPROACHING", severity="action", producer_ref="", data_as_of=as_of,
                                 data_source="quote", detail={"stop": stop, "ltp": ltp}, **base))
         targets = sorted((t for t in (_num(x) for x in (r.get("targets") or [])) if t is not None), key=lambda t: sgn * t)
@@ -131,7 +159,8 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict) -> list[Fact]:
         if nxt is not None:
             idx, target = nxt
             gap, denom = sgn * (target - ltp), max(abs(target - avg), ltp * ap["min_denominator_pct"])
-            if denom > 0 and gap / denom <= ap["target_fraction"]:
+            line = ap["target_fraction"] + (margin if held("TARGET_APPROACHING", key) else 0.0)
+            if denom > 0 and gap / denom <= line:
                 out.append(Fact(kind="TARGET_APPROACHING", severity="info", producer_ref="", data_as_of=as_of,
                                 data_source="quote", detail={"level": idx + 1, "target": target, "ltp": ltp}, **base))
     return out

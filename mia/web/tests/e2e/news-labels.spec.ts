@@ -31,7 +31,7 @@ test('news cards identify the feed and explain that labels are keyword matches',
     }),
   }));
 
-  await page.goto('/news');
+  await page.goto('/ai/news');   // T-1223: News lives under AI
   await expect(page.getByText('The Economic Times · via Google News RSS', { exact: true })).toBeVisible();
   await expect(page.getByText('4 of 7 feeds responded')).toBeVisible();
   await expect(page.getByText('Reported by 3 outlets (not fact verification)', { exact: true })).toBeVisible();
@@ -52,6 +52,8 @@ test('T-664 news stories sort by publication time, with undated stories last', a
       {id: 'undated', title: 'Undated report', url: 'https://publisher.test/undated', source: 'Wire | Publisher', verification: {sourceCount: 1}},
     ], total: 5, page: {hasMore: false, nextOffset: null}, ingestion: {sourceCount: 1, activeSources: 1, sourcesCompleted: 1, refreshing: false}, fetchedAt: '2026-10-09T15:01:00Z'}),
   }));
-  await page.goto('/news');
-  await expect(page.locator('article h2')).toHaveText(['Newest report', 'New report', 'Middle report', 'Older report', 'Undated report']);
+  await page.goto('/ai/news');   // T-1223: News lives under AI
+  // T-1223: story cards (pinned first, then the feed), not the Feed status / Knowledge cards beside them
+  await expect(page.locator('article:has([data-testid="news-story"]) h3'))
+    .toHaveText(['Newest report', 'New report', 'Middle report', 'Older report', 'Undated report']);
 });

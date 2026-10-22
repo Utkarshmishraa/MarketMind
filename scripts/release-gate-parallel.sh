@@ -7,18 +7,18 @@
 #
 # env: GATE_JOBS (worker capacity, default 4; a next build, the client e2e and the mutation floor take 2 each),
 #      GATE_KEEP=1 (keep the temp tree and per-suite logs), plus everything the serial gate reads (MIA_PY, AIAD_PY,
-#      CLIENT_NM, AIAD_WEB_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, MUTATION_FLOOR_SKIP, GATE_ALLOW_NO_BROWSER).
+#      CLIENT_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, MUTATION_FLOOR_SKIP, GATE_ALLOW_NO_BROWSER).
 #
 # How it differs from the serial gate (and why the verdicts stay the same):
-#  * Two exports of the commit: src/ for the Python, node, ops, smoke and desk suites, web/ for vitest, both next builds,
-#    the AIAD typecheck and the client e2e. The serial gate ran the Python suites before node_modules or .next existed;
+#  * Two exports of the commit: src/ for the Python, node, ops, smoke and desk suites, web/ for vitest, the next build
+#    and the client e2e. The serial gate ran the Python suites before node_modules or .next existed;
 #    tree-walking tests (test_t360, test_t400, ADR-8 imports) would otherwise walk a .next that a build is rewriting.
 #  * Logs, screenshots and per-job TMPDIRs live outside both exports, so no test sees another suite's files.
 #  * Wall-clock-sensitive test files (TIMING below: they assert "took < 1 s" and failed under parallel load, e.g.
 #    test_t413_kite_limiter_shared) are left out of their suite's parallel run with --ignore and run afterwards, one pytest
 #    process per file (they leak state into each other without the rest of the suite), in a
 #    serial low-contention phase; the suite's one verdict line covers both runs, so the set of tests is unchanged.
-#  * Order inside a dependency chain is kept: AIAD next build -> AIAD typecheck; both next builds -> client e2e.
+#  * Order inside a dependency chain is kept: the next build -> client e2e (T-1225: the AIAD web app is retired).
 #  * Results print as suites finish; the failed-suite list in the final line keeps the serial gate's order.
 set -uo pipefail
 
@@ -143,15 +143,13 @@ pysuite() {   # id label dir target nprefix prefix... args...   (a pytest suite,
   fi
 }
 
-# --- web clients (T-209, T-618), in web/: vitest, both production builds, AIAD typecheck, client e2e + visual
+# --- web clients (T-209, T-618), in web/: vitest, the production build, client e2e + visual (T-1225: no AIAD web app)
 CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
-AIAD_WEB_NM="${AIAD_WEB_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
 link_modules() {   # per-entry links: tools write caches (node_modules/.vite) into the work copy, not the deploy
   # 9 Oct 2026: `ln -s` onto an existing directory link writes INSIDE the deploy's node_modules (it left
   # @types/@types self-links that broke `next build`); -n never follows an existing link, and existing entries are skipped.
   mkdir -p "$2"; for entry in "$1"/* "$1"/.bin; do [ -e "$2/$(basename "$entry")" ] || [ -L "$2/$(basename "$entry")" ] || ln -sn "$entry" "$2/$(basename "$entry")"; done
 }
-aiad_build_fail() { echo "[FAIL] aiad-web production build — no next at $AIAD_WEB_NM"; fail "aiad-web-build"; }
 client_e2e() {   # the serial gate's client e2e block, verbatim except the paths
   if [ -f "$WEB/scripts/client-e2e.sh" ]; then
     local ce_out="$LOGS/client-e2e.out" ce_rc
@@ -164,19 +162,14 @@ client_e2e() {   # the serial gate's client e2e block, verbatim except the paths
     if [ "$ce_rc" = 1 ] && ! grep -q '^\[FAIL\]' "$ce_out"; then echo "[FAIL] client e2e — runner exited 1 without a result"; fail "client-e2e"; fi
   else echo "[FAIL] client e2e — scripts/client-e2e.sh missing from this commit"; fail "client-e2e"; fi
 }
-WEB_C="$WEB/mia/web"; WEB_A="$WEB/aiad/apps/web"
+WEB_C="$WEB/mia/web"
 web_deps=""
 if [ -x "$CLIENT_NM/.bin/vitest" ]; then
   link_modules "$CLIENT_NM" "$WEB_C/node_modules"
   if [ -x "$CLIENT_NM/.bin/next" ]; then
-    job clientbuild 2 "" "mia-client production build" run "mia-client production build" "$WEB_C" env NEXT_PUBLIC_AIAD_URL=http://127.0.0.1:3110 NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 900 ./node_modules/.bin/next build
+    job clientbuild 2 "" "mia-client production build" run "mia-client production build" "$WEB_C" env NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 900 ./node_modules/.bin/next build
     web_deps="clientbuild"
   fi
-  if [ -x "$AIAD_WEB_NM/.bin/next" ]; then
-    link_modules "$AIAD_WEB_NM" "$WEB_A/node_modules"
-    job aiadbuild 2 "" "aiad-web production build" run "aiad-web production build" "$WEB_A" env NEXT_TELEMETRY_DISABLED=1 timeout 600 ./node_modules/.bin/next build --webpack
-  else job aiadbuild 0 "" "aiad-web production build" aiad_build_fail; fi
-  web_deps="$web_deps aiadbuild"
 fi
 WEB_ON=0; [ -x "$CLIENT_NM/.bin/vitest" ] && WEB_ON=1
 
@@ -250,17 +243,13 @@ else job uiagg 0 "" "browser panels (e2e)" echo "[SKIP] browser panels (e2e) —
 for t in test-session-export test-session-report test-signal-engine-installer; do
   [ -f "$WORK/scripts/$t.sh" ] && job "$t" 1 "" "$t" run "$t" "$WORK" bash "scripts/$t.sh"
 done
-# vitest and the AIAD typecheck are shorter than the builds: they fill the slots after the long suites.
+# vitest is shorter than the build: they fill the slots after the long suites.
 if [ "$WEB_ON" = 1 ]; then
   job vitest 1 "" "mia-client vitest" run "mia-client vitest" "$WEB_C" timeout 600 ./node_modules/.bin/vitest run
 else job vitest 0 "" "mia-client vitest" printf '%s\n' "[SKIP] mia-client vitest — no node_modules at $CLIENT_NM" "[SKIP] client e2e — no node_modules at $CLIENT_NM"; fi
-if [ -x "$AIAD_WEB_NM/.bin/tsc" ]; then
-  link_modules "$AIAD_WEB_NM" "$WEB_A/node_modules"
-  job aiadtsc 1 "$( [ "$WEB_ON" = 1 ] && echo aiadbuild)" "aiad-web typecheck" run "aiad-web typecheck" "$WEB_A" timeout 600 ./node_modules/.bin/tsc --noEmit
-else job aiadtsc 0 "" "aiad-web typecheck" echo "[SKIP] aiad-web typecheck — no node_modules at $AIAD_WEB_NM"; fi
 
 # The serial gate's order of the failed-suite list (the final line names failures in this order).
-FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 server aiad vitest aiadbuild clientbuild cliente2e aiadtsc djs nodetest ops
+FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs nodetest ops
             smoke uiagg test-session-export test-session-report test-signal-engine-installer)
 
 # ---------------------------------------------------------------- scheduler

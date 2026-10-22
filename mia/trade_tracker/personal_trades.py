@@ -26,6 +26,7 @@ from typing import Any
 from urllib.parse import quote, urlparse
 
 import httpx
+from market_observability.service_token import service_headers   # T-1190
 from fastapi import APIRouter, Body, HTTPException, Query
 
 import market_schedule
@@ -776,7 +777,8 @@ class PersonalTracker(LivePriceMixin):
         if trail_state:
             request["trail_state"] = trail_state
         try:
-            response = await client.post(self.cfg.orchestrator_base + "/api/orchestrator/levels", json=request)
+            response = await client.post(self.cfg.orchestrator_base + "/api/orchestrator/levels", json=request,
+                                         headers=service_headers())   # T-1190
             response.raise_for_status()
             body = response.json()
         except (httpx.HTTPError, ValueError) as exc:
@@ -1710,7 +1712,8 @@ class PersonalTracker(LivePriceMixin):
                 # table) and moves on, so one bad event never blocks later alerts (same rule as T-222's outbox).
                 try:
                     response = await client.post(self.cfg.orchestrator_base + self.cfg.inbox_path,
-                                                 json=json.loads(row["payload"]))
+                                                 json=json.loads(row["payload"]),
+                                                 headers=service_headers())   # T-1190
                 except httpx.HTTPError:
                     break
                 if response.status_code >= 500 or response.status_code in (408, 429):

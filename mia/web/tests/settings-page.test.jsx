@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { consumeRequestToken, stripKiteParams } from '../app/kite-callback/consume.js';
 import { CallbackView } from '../app/kite-callback/CallbackView.jsx';
@@ -18,6 +19,8 @@ import {
 import { GLOSSARY, glossaryItems, releaseRule } from '../components/settings/teaching.js';
 import { FACTS_TEXT, registryValue } from '../components/settings/RulesSection.jsx';
 import { kiteRedirect, runtimeKiteRedirect, validRedirect } from '../components/settings/server-config.js';
+// T-1227: the containers read through React Query hooks, so a render needs a client (no request leaves a server render).
+const withQuery = el => <QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider>;
 
 const ROOT = join(__dirname, '..');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -282,7 +285,7 @@ describe('Tailscale uses the full owner settings view', () => {
     expect(html).not.toContain('Read-only (remote)');
   });
   it('server render is not a restricted remote placeholder', () => {
-    const html = renderToStaticMarkup(<Settings config={CONFIG} />);
+    const html = renderToStaticMarkup(withQuery(<Settings config={CONFIG} />));
     expect(html).toContain('data-viewer="owner"');
   });
   it('the PC view has the three steps, a password field and the configured redirect URL; dev PC hides step 2', () => {
@@ -305,8 +308,8 @@ describe('Tailscale uses the full owner settings view', () => {
 // ── 6. the switch ───────────────────────────────────────────────────────────────────────────────────────────────────
 describe('T-1198: one Settings layout (the v1 page and its ?settings= switch are retired)', () => {
   it('renders nothing until mounted, then Settings v2', () => {
-    expect(renderToStaticMarkup(<AfterMount><Settings config={CONFIG} /></AfterMount>)).toBe('');
-    const v2 = renderToStaticMarkup(<AfterMount initialMounted><Settings config={CONFIG} /></AfterMount>);
+    expect(renderToStaticMarkup(withQuery(<AfterMount><Settings config={CONFIG} /></AfterMount>))).toBe('');
+    const v2 = renderToStaticMarkup(withQuery(<AfterMount initialMounted><Settings config={CONFIG} /></AfterMount>));
     expect(v2).toContain('data-viewer=');
     expect(v2).not.toContain('Try the new Settings layout');
   });

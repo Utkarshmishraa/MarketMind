@@ -19,6 +19,8 @@ import {
   DeskCard, GlossaryPanel, HeatBand, MarketLine, MoversCard, PreOpenCard, SectorsCard, TopBar,
 } from './parts';
 import ResearchDrawer from './ResearchDrawer';
+import MorningBrief from './MorningBrief';
+import EveningRecap from './EveningRecap';
 
 const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
 const INDEX_KEY = 'mia.dash.index';
@@ -117,13 +119,23 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
   const gaps = ['NIFTY', 'BANKNIFTY'].map(s => ({symbol: s, name: indexName({symbol: s}), ...gapFor(indexRows.find(r => r.symbol === s), phase)}));
   const prevRanges = ['NIFTY', 'BANKNIFTY'].map(s => ({symbol: s, name: indexName({symbol: s}), text: prevDayRange(plan?.data, s)}));
   const events = eventsView(plan?.data, plan?.error);
+  const moverLists = movers(items, ui.moversBasis, 6, phase);
+  const briefMovers = {unavailable: moverLists.unavailable,
+    rising: moverLists.rising.map(row => ({...row, displayMove: signedPct(row.move)})),
+    falling: moverLists.falling.map(row => ({...row, displayMove: signedPct(row.move)}))};
 
   return {
     phase, kiteAge: {...indexFresh, text: indexFrozen || closeLabel ? `${indexFrozen || closeLabel} · ${indexFresh.text}` : indexFresh.text}, indexRows, indexFresh,
     indexLoading: !insight?.data && !insight?.error, indexFrozen,
     vix, kpis, groups, choices, more, selectable, heatFresh, frozen, sectors, breadth, desk, yourDay, openRisk,
-    gaps, prevRanges, events, showPre: PRE_PHASES.has(phase.id),
-    moverLists: movers(items, ui.moversBasis, 6, phase),
+    gaps, prevRanges, events, showPre: PRE_PHASES.has(phase.id), plan: plan?.data, planError: plan?.error || '',
+    dashboardSource: `Dashboard company quotes · ${universe?.source || 'Kite quote snapshot'}`,
+    dashboardAsOf: newestStamp(items.map(item => item.quoteTimestamp)),
+    dashboardStale: heatFresh.stale || Boolean(frozen),
+    dashboardLoading: universe?.status === 'LOADING' || universe?.status === 'SWITCHING',
+    moverLists, briefMovers,
+    sectorLeaders: best ? [{...best, displayMove: signedPct(best.avg)}] : [],
+    sectorLaggards: worst ? [{...worst, displayMove: signedPct(worst.avg)}] : [],
     rowAge: row => { const s = ageSeconds(row.timestamp, now); return <span title={timestampAge(row.timestamp, now).title}>{s === null ? 'price age unknown' : `price ${ageText(s)} old`}</span>; },
   };
 }
@@ -136,11 +148,14 @@ export function DashboardView({view, ui, set, universe, now, sparks = {}}) {
     <main className={`${styles.root} ${styles.screen}`} data-phase={phase.id} data-tab={ui.phoneTab} data-layout="one-screen">
       <TopBar kiteAge={view.kiteAge} onGlossary={() => set.glossary(!ui.glossary)} />
       {ui.glossary && <GlossaryPanel onClose={() => set.glossary(false)} />}
+      {view.showPre && view.plan?.morning_brief && <MorningBrief plan={view.plan} leaders={view.sectorLeaders} laggards={view.sectorLaggards} movers={view.briefMovers}
+        source={view.dashboardSource} asOf={view.dashboardAsOf} stale={view.dashboardStale} loading={view.dashboardLoading} error={view.planError} />}
+      <EveningRecap plan={view.plan} />
       <div>
         <MarketLine rows={view.indexRows} loading={view.indexLoading} kpis={view.kpis} breadth={view.breadth} phase={phase} fresh={view.indexFresh} frozen={view.indexFrozen}
           selected={ui.selected} selectable={view.selectable} onSelect={set.selected} rowAge={view.rowAge} why={ui.why} onWhy={set.why} sparks={sparks} />
       </div>
-      {view.showPre && <PreOpenCard phaseId={phase.id} gaps={view.gaps} vix={view.vix} events={view.events} prevRanges={view.prevRanges} />}
+      {view.showPre && !view.plan?.morning_brief && <PreOpenCard phaseId={phase.id} gaps={view.gaps} vix={view.vix} events={view.events} prevRanges={view.prevRanges} />}
       <nav className={styles.phoneTabs} aria-label="Dashboard sections">
         {[['idx', 'Indices'], ['mov', 'Movers'], ['desk', 'Desk']].map(([id, label]) => (
           <button key={id} type="button" aria-pressed={ui.phoneTab === id} onClick={() => set.phoneTab(id)}>{label}</button>))}
@@ -214,7 +229,7 @@ function DashboardLive({config}) {
   const [lastCloseCache, setLastCloseCache] = useState(readLastCloseCache);
   const monitor = useMonitor();
   const riskDay = useRiskDay();
-  const plan = usePremarketPlan(PRE_PHASES.has(phaseId));
+  const plan = usePremarketPlan(true);
   const criticalKeys = useMemo(() => (monitor.data?.alerts || []).filter(a => String(a.tier || '').toLowerCase() === 'critical').map(a => a.event_id), [monitor.data]);
   const acks = useAcks(criticalKeys);
 

@@ -923,6 +923,8 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
                           writes), tracker())
     state = await asyncio.to_thread(stage_timing.timed, "build.read", _monitor_read, store, cfg, now, rows, body,
                                     persist_early_exit, writes)
+    if writes and getattr(store, "mode", "LIVE") == "LIVE":   # T-1187: the worker pass only, never a GET
+        await asyncio.to_thread(report_monitoring, store, state, tracker_reason, now)
     if quotes is not None:
         await _exit_values(state, quotes, now)
     await annotate(state["pending"])
@@ -962,6 +964,33 @@ def _report_desk_checks(store, active: list[dict] | None, now: datetime) -> None
             alert_service.report_derived_in(conn, active, now, getattr(store, "change_bus", None))
     except Exception:  # noqa: BLE001 - a failed report is retried on the next pass; the GET preview still shows it
         _log.warning("desk_check_report_failed", exc_info=True)
+
+
+def monitoring_causes(store, state: dict, tracker_reason: str | None) -> list[str]:
+    """T-1187: why this pass could not watch approved trades. POSITIONS_UNREADABLE: the Tracker read failed while an
+    approved idea is waiting or bought; APPROVED_DATA_STALE: every bought approved idea's price is stale (a single stale
+    position is QUOTE_STALE, its own Desk check)."""
+    causes = []
+    if tracker_reason and store.links(states=("WAITING_ENTRY", "ENTERED")):
+        causes.append("POSITIONS_UNREADABLE")
+    approved = [r for r in state.get("active") or [] if r.get("link") and not r.get("closing")]
+    if approved and all(r.get("quote_stale") for r in approved):
+        causes.append("APPROVED_DATA_STALE")
+    return causes
+
+
+def report_monitoring(store, state: dict | None, tracker_reason: str | None, now: datetime,
+                      causes: list[str] | None = None) -> None:
+    """T-1187: report this pass's monitoring health (``causes`` given, else read from the pass) to the one alert
+    service. Never raises into the monitor build or the worker loop."""
+    from orchestrator.alerts import service as alert_service
+    try:
+        causes = monitoring_causes(store, state or {}, tracker_reason) if causes is None else causes
+        with store.connect() as conn:
+            if alert_service.has_tables(conn):
+                alert_service.report_monitoring_in(conn, causes, now, getattr(store, "change_bus", None))
+    except Exception:  # noqa: BLE001 - retried on the next pass
+        _log.warning("monitoring_report_failed", exc_info=True)
 
 
 def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, persist_early_exit: bool,

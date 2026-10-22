@@ -7,7 +7,7 @@ import {orchestratorDashboardUrl} from '../lib/backend-transport';
 const PAGE = {
   '/development':['This local board shows recorded requirements, task ownership and review status. A passing test is not financial validation.','The project board kept on this machine (read-only view).'],
   '/batches':['Job records show what ran and where evidence is missing. Worker availability alone does not mean a job succeeded.','MarketMind server job records and the Orchestrator daily reports (read-only).'],
-  '/news':['Reported news gives context for market moves. Check publication time and the original source; reported explanations are not proven causes or buy/sell instructions.','News collected by the MarketMind server from the configured feeds.'],
+  '/ai/news':['Reported news gives context for market moves. Check publication time and the original source; reported explanations are not proven causes or buy/sell instructions.','News collected by the MarketMind server from the configured feeds.'],
   '/portfolio':['Your holdings and exposure are account information. A research signal is not an executed trade. Price freshness affects displayed unrealised results.','Your holdings plus broker and market prices from the MarketMind server.'],
   '/backtesting':['Historical tests describe how a strategy behaved under its stated assumptions. Fees, fills, period and sample size affect the result.','Deterministic backtest calculations run by the MarketMind server.'],
   '/settings':['Settings control connections and service behaviour. Connected credentials do not guarantee fresh market data.','MarketMind server broker connection and service configuration.'],

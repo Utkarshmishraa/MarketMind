@@ -1,0 +1,483 @@
+"""T-1216: ``GET /api/operations/board``, the AI admin board's one read model (decisions owns operations telemetry).
+
+One cached (``OPS_BOARD_CACHE_SECONDS``, default 10 s), single-flight aggregation of what the Orchestrator already
+holds: the platform-health model (``/api/system/status``), the Operations collector's last-hour summary
+(``/api/operations/summary``), the 60 s probe reports and the raw ``operational_events`` (7-day same-hour baseline,
+24 h sparkline through ``market_observability.ops_minutes.minute_stats``). Functions are called directly, never over
+HTTP; the only network reads are AIAD's ``/v1/operations/summary`` (decisions' existing AIAD client token) and the
+server's ``/ai/status`` usage counts, each with a short timeout and its own cache, so AI being off never slows or
+fails the board: that section is ``UNAVAILABLE``.
+
+DEGRADING (per card): the last-hour p95 or 5xx rate is more than ``DEGRADING_RATIO`` times the same clock hour over the
+previous ``BASELINE_DAYS`` days, or the card's data is older than its freshness budget while the market trades. Both
+sides need ``MIN_SAMPLES`` requests, so a quiet hour never flags. Read-only; no token, path or account in the answer.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+import os
+import sqlite3
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Any, Awaitable, Callable
+
+import httpx
+from fastapi import APIRouter, Request   # module level: with postponed annotations FastAPI resolves 'Request' from these globals
+
+from market_observability.ops_minutes import minute_stats
+from market_observability.redact import redact_text
+
+_log = logging.getLogger("orchestrator.ops_board")
+
+SCHEMA = "mm.operations_board.v1"
+OK, WARN, FAULT, UNAVAILABLE = "OK", "WARN", "FAULT", "UNAVAILABLE"
+_RANK = {OK: 0, UNAVAILABLE: 1, WARN: 2, FAULT: 3}
+AI_OFF_MESSAGE = "AI is off (on demand; trading never waits on it)"
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        value = float(os.getenv(name, "") or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+# Named thresholds (env-overridable; defaults are the owner's 22 Oct spec).
+CACHE_SECONDS = _env_float("OPS_BOARD_CACHE_SECONDS", 10.0)
+HISTORY_CACHE_SECONDS = _env_float("OPS_BOARD_HISTORY_CACHE_SECONDS", 300.0)   # baseline/sparkline/restarts move slowly
+DEGRADING_RATIO = _env_float("OPS_BOARD_DEGRADING_RATIO", 1.5)
+BASELINE_DAYS = int(_env_float("OPS_BOARD_BASELINE_DAYS", 7))
+MIN_SAMPLES = int(_env_float("OPS_BOARD_MIN_SAMPLES", 30))
+ERROR_RATE_FLOOR = _env_float("OPS_BOARD_ERROR_RATE_FLOOR", 0.01)   # a zero-error baseline compares against 1 %
+BASELINE_ROWS_PER_WINDOW = int(_env_float("OPS_BOARD_BASELINE_ROWS_PER_WINDOW", 10000))
+DECISION_FRESHNESS_BUDGET_SECONDS = _env_float("OPS_BOARD_DECISION_FRESHNESS_SECONDS", 300.0)
+AI_TIMEOUT_SECONDS = _env_float("OPS_BOARD_AI_TIMEOUT_SECONDS", 1.5)
+AI_CACHE_SECONDS = _env_float("OPS_BOARD_AI_CACHE_SECONDS", 30.0)
+SPARKLINE_HOURS = 24
+
+# card id -> (label, telemetry service, probe name in the 60 s Operations report)
+CARDS: tuple[tuple[str, str, str, str | None], ...] = (
+    ("decisions", "Decisions", "ORCHESTRATOR", "ORCHESTRATOR"),
+    ("live-signals", "Live signals", "SIGNAL_ENGINE", None),
+    ("market-data", "Market data", "INSIGHT_DATA", "INSIGHT"),
+    ("server", "Server", "SERVER", "SERVER"),
+    ("trades", "Trades", "TRACKER", "TRACKER"),
+    ("jobs", "Jobs", "BATCH_SCHEDULER", None),
+    ("web", "Web", "CLIENT", "CLIENT"),
+)
+PROBE_HEALTH = {"UP": OK, "DEGRADED": WARN, "UNAVAILABLE": FAULT}
+BATCH_FAILURE_EVENTS = ("batch_job_failed",)
+
+
+def _iso(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat()
+
+
+def _stamp(value: datetime) -> str:
+    """The comparison form of operational_events.timestamp (UTC ISO, lexically ordered)."""
+    return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _percentile(values: list[float], p: float) -> float | None:
+    return sorted(values)[max(0, math.ceil(len(values) * p) - 1)] if values else None
+
+
+def _worst(*states: str | None) -> str:
+    present = [s for s in states if s in _RANK]
+    return max(present, key=_RANK.__getitem__) if present else UNAVAILABLE
+
+
+# ── history (thread; cached HISTORY_CACHE_SECONDS) ─────────────────────────────────────────────────────────────
+
+def _http_rows(conn: sqlite3.Connection, lo: str, hi: str) -> list[tuple]:
+    sql = ("SELECT service, json_extract(payload,'$.data.duration_ms'), json_extract(payload,'$.data.status') "
+           "FROM operational_events{idx} WHERE event='http_request' AND timestamp >= ? AND timestamp < ? "
+           "AND COALESCE(json_extract(payload,'$.data.streaming'),0)=0 LIMIT ?")
+    args = (lo, hi, BASELINE_ROWS_PER_WINDOW)
+    try:
+        return conn.execute(sql.format(idx=" INDEXED BY operational_event_time"), args).fetchall()
+    except sqlite3.OperationalError as exc:
+        if "no such index" not in str(exc):
+            raise
+        return conn.execute(sql.format(idx=""), args).fetchall()
+
+
+def baseline(conn: sqlite3.Connection, now: datetime) -> dict[str, dict[str, Any]]:
+    """Per service: p95 and 5xx rate of the same one-hour window (now-1h .. now) on each of the previous
+    BASELINE_DAYS days, pooled."""
+    pooled: dict[str, dict[str, list]] = {}
+    for day in range(1, BASELINE_DAYS + 1):
+        hi = now - timedelta(days=day)
+        for service, duration, status in _http_rows(conn, _stamp(hi - timedelta(hours=1)), _stamp(hi)):
+            row = pooled.setdefault(service, {"durations": [], "statuses": []})
+            if isinstance(duration, (int, float)):
+                row["durations"].append(float(duration))
+            row["statuses"].append(status if isinstance(status, (int, float)) else 0)
+    out = {}
+    for service, row in pooled.items():
+        n = len(row["statuses"])
+        errors = sum(s >= 500 for s in row["statuses"])
+        out[service] = {"sample_size": n, "p95_ms": _percentile(row["durations"], 0.95),
+                        "rate_5xx": round(errors / n, 4) if n else None}
+    return out
+
+
+def sparklines(conn: sqlite3.Connection, now: datetime) -> dict[str, list[dict[str, Any]]]:
+    """24 hourly points per service (requests, 5xx, mean ms) from the one-minute aggregates + raw rows."""
+    end = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    start = end - timedelta(hours=SPARKLINE_HOURS)
+    hours = [(start + timedelta(hours=h)).strftime("%Y-%m-%dT%H") for h in range(SPARKLINE_HOURS)]
+    acc: dict[str, dict[str, list[float]]] = {}
+    for row in minute_stats(conn, start.strftime("%Y-%m-%dT%H:%M"), end.strftime("%Y-%m-%dT%H:%M")):
+        if row["event"] != "http_request":
+            continue
+        point = acc.setdefault(row["service"], {}).setdefault(row["minute"][:13], [0, 0, 0, 0.0])
+        point[0] += row["events"]
+        point[1] += row["server_errors"]
+        point[2] += row["duration_n"]
+        point[3] += row["duration_sum_ms"]
+    return {service: [{"hour": h, "requests": int(p[0]), "errors_5xx": int(p[1]),
+                       "mean_ms": round(p[3] / p[2], 1) if p[2] else None}
+                      for h in hours for p in [points.get(h, [0, 0, 0, 0.0])]]
+            for service, points in acc.items()}
+
+
+def restarts(conn: sqlite3.Connection, now: datetime) -> dict[str, int]:
+    """Process restarts per probed service in the last 24 h: pid changes between consecutive probe reports."""
+    rows = conn.execute("SELECT payload FROM operational_reports WHERE captured_at >= ? ORDER BY captured_at",
+                        (_iso(now - timedelta(hours=24)),)).fetchall()
+    last: dict[str, Any] = {}
+    counts: dict[str, int] = {}
+    for row in rows:
+        try:
+            report = json.loads(row[0])
+        except ValueError:
+            continue
+        for item in report.get("services") or []:
+            pid = (item.get("runtime") or {}).get("pid")
+            name = item.get("service")
+            if pid is None or name is None:
+                continue
+            if name in last and last[name] != pid:
+                counts[name] = counts.get(name, 0) + 1
+            last[name] = pid
+            counts.setdefault(name, 0)
+    return counts
+
+
+def history(store: Any, now: datetime) -> dict[str, Any]:
+    with store.connect() as conn:
+        return {"baseline": baseline(conn, now), "sparklines": sparklines(conn, now), "restarts": restarts(conn, now),
+                "computed_at": _iso(now)}
+
+
+def latest_probe(store: Any, now: datetime) -> dict[str, Any]:
+    """The newest probe report's per-service runtime (CPU %, RSS) and batch failures in the last 24 h."""
+    with store.connect() as conn:
+        row = conn.execute("SELECT payload FROM operational_reports ORDER BY captured_at DESC LIMIT 1").fetchone()
+        try:
+            failures = conn.execute(
+                "SELECT COUNT(*) FROM operational_events INDEXED BY operational_event_time WHERE event IN "
+                f"({','.join('?' * len(BATCH_FAILURE_EVENTS))}) AND timestamp >= ?",
+                (*BATCH_FAILURE_EVENTS, _stamp(now - timedelta(hours=24)))).fetchone()[0]
+        except sqlite3.OperationalError:
+            failures = None
+    report = json.loads(row[0]) if row else {}
+    services = {s.get("service"): s for s in report.get("services") or []}
+    return {"captured_at": report.get("captured_at"), "services": services, "batch_failures_24h": failures}
+
+
+# ── degradation ───────────────────────────────────────────────────────────────────────────────────────────────
+
+def degradation(current: dict[str, Any] | None, base: dict[str, Any] | None,
+                freshness: dict[str, Any] | None = None) -> dict[str, Any]:
+    reasons = []
+    current, base = current or {}, base or {}
+    n, bn = int(current.get("sample_size") or 0), int(base.get("sample_size") or 0)
+    comparable = n >= MIN_SAMPLES and bn >= MIN_SAMPLES
+    if comparable:
+        p95, bp95 = current.get("p95_ms"), base.get("p95_ms")
+        if isinstance(p95, (int, float)) and isinstance(bp95, (int, float)) and bp95 > 0 \
+                and p95 > DEGRADING_RATIO * bp95:
+            reasons.append(f"p95 {p95:g} ms is over {DEGRADING_RATIO:g}x the {BASELINE_DAYS}-day same-hour "
+                           f"baseline ({bp95:g} ms)")
+        rate = (int(current.get("errors") or 0) / n) if n else 0.0
+        brate = base.get("rate_5xx") or 0.0
+        if rate > DEGRADING_RATIO * max(brate, ERROR_RATE_FLOOR):
+            reasons.append(f"5xx rate {rate:.2%} is over {DEGRADING_RATIO:g}x the baseline "
+                           f"({brate:.2%}, floor {ERROR_RATE_FLOOR:.0%})")
+    if freshness and freshness.get("over_budget"):
+        reasons.append(f"data is {freshness.get('age_seconds')} s old (budget {freshness.get('budget_seconds'):g} s)")
+    return {"degrading": bool(reasons), "reasons": reasons, "baseline_comparable": comparable,
+            "baseline": {"days": BASELINE_DAYS, "sample_size": bn, "p95_ms": base.get("p95_ms"),
+                         "rate_5xx": base.get("rate_5xx")}}
+
+
+def _freshness(card: str, sources: dict[str, Any]) -> dict[str, Any] | None:
+    data = sources.get("data") or {}
+    trading = bool(data.get("market_trading"))
+    if card == "market-data":
+        providers = data.get("providers") or []
+        ages = [p["age_seconds"] for p in providers if isinstance(p.get("age_seconds"), (int, float))]
+        if not providers:
+            return None
+        budget = float(providers[0].get("budget_seconds") or 0) or None
+        age = min(ages) if ages else None
+        return {"age_seconds": age, "budget_seconds": budget, "market_trading": trading,
+                "over_budget": bool(trading and any(p.get("stale") for p in providers))}
+    if card == "decisions":
+        age = data.get("latest_decision_age_seconds")
+        return {"age_seconds": age, "budget_seconds": DECISION_FRESHNESS_BUDGET_SECONDS, "market_trading": trading,
+                "over_budget": bool(trading and isinstance(age, (int, float))
+                                    and age > DECISION_FRESHNESS_BUDGET_SECONDS)}
+    return None
+
+
+def build_card(card: str, label: str, service: str, probe_name: str | None, *, status: dict, summary: dict,
+               probe: dict, hist: dict) -> dict[str, Any]:
+    sources = status.get("sources") or {}
+    current = (summary.get("request_metrics") or {}).get(service) or {}
+    n = int(current.get("sample_size") or 0)
+    probed = probe["services"].get(probe_name) if probe_name else None
+    runtime = (probed or {}).get("runtime") or {}
+    health_parts = [PROBE_HEALTH.get((probed or {}).get("status"))] if probed else [OK if n else UNAVAILABLE]
+    restarts_24h = hist.get("restarts", {}).get(probe_name) if probe_name else None
+    if card == "decisions":
+        workers = sources.get("workers") or {}
+        health_parts.append(workers.get("status"))
+        worker_restarts = sum(int(w.get("restarts") or 0) for w in workers.get("workers") or [])
+        restarts_24h = (restarts_24h or 0) + worker_restarts
+    if card == "market-data":
+        health_parts.append((sources.get("data") or {}).get("status"))
+    if card == "jobs" and probe.get("batch_failures_24h"):
+        health_parts.append(WARN)
+    freshness = _freshness(card, sources)
+    deg = degradation(current, hist.get("baseline", {}).get(service), freshness)
+    return {
+        "id": card, "label": label, "service": service,
+        "health": _worst(*[h for h in health_parts if h]) if any(health_parts) else UNAVAILABLE,
+        "degrading": deg["degrading"], "degrading_reasons": deg["reasons"],
+        "p50_ms": current.get("p50_ms"), "p95_ms": current.get("p95_ms"),
+        "rate_5xx": round(int(current.get("errors") or 0) / n, 4) if n else None,
+        "throughput_per_min": round(n / 60, 2) if n else 0.0,
+        "freshness": freshness,
+        "cpu_percent": (probed or {}).get("cpu_percent_one_core"),
+        "rss_bytes": runtime.get("working_set_bytes"),
+        "restarts_24h": restarts_24h,
+        "batch_failures_24h": probe.get("batch_failures_24h") if card == "jobs" else None,
+        # Hourly mean latency, oldest first; null = no request that hour. sparkline_detail has the counts too.
+        "sparkline": ([p["mean_ms"] for p in hist["sparklines"][service]] if service in hist.get("sparklines", {})
+                      else [None] * SPARKLINE_HOURS),
+        "sparkline_metric": "mean_ms per hour, last 24 h",
+        "sparkline_detail": hist.get("sparklines", {}).get(service, []),
+        "baseline": deg["baseline"], "baseline_comparable": deg["baseline_comparable"],
+        "window": "last hour",
+    }
+
+
+def ai_card(ai: dict[str, Any]) -> dict[str, Any]:
+    if ai.get("state") != OK:
+        return {"id": "ai", "label": "AI", "service": "AIAD", "health": UNAVAILABLE, "degrading": False,
+                "degrading_reasons": [], "message": AI_OFF_MESSAGE, "sparkline": []}
+    body = ai.get("summary") or {}
+    latency, errors = body.get("latency") or {}, body.get("errors") or {}
+    runtime = body.get("runtime") or {}
+    seconds = lambda v: round(v * 1000, 1) if isinstance(v, (int, float)) else None   # noqa: E731
+    health = {"READY": OK, "BLOCKED": WARN, "NO_MODEL": WARN}.get(runtime.get("state"), UNAVAILABLE)
+    return {"id": "ai", "label": "AI", "service": "AIAD", "health": health, "degrading": False,
+            "degrading_reasons": [], "baseline_comparable": False,
+            "baseline": {"note": "AIAD keeps no hourly history; no same-hour baseline"},
+            "p50_ms": seconds(latency.get("p50_seconds")), "p95_ms": seconds(latency.get("p95_seconds")),
+            "error_rate": errors.get("error_rate"), "requests_24h": errors.get("requests"),
+            "throughput_per_min": round((errors.get("requests") or 0) / (24 * 60), 3),
+            "loaded_models": runtime.get("loaded") or [], "queue": body.get("queue"),
+            "gpus": runtime.get("gpus") or [], "sparkline": [], "window": "last 24 hours"}
+
+
+# ── network reads (short timeout, own cache) ──────────────────────────────────────────────────────────────────
+
+async def _http_get(url: str, headers: dict[str, str], timeout: float) -> tuple[int, Any]:
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await client.get(url, headers=headers, timeout=timeout)
+    return response.status_code, (response.json() if response.status_code == 200 else None)
+
+
+class _Timed:
+    """A cached async read with its own TTL and single flight; a failure is cached too (AI off stays cheap)."""
+
+    def __init__(self, fn: Callable[[], Awaitable[dict]], ttl: float, monotonic: Callable[[], float]):
+        self.fn, self.ttl, self._monotonic = fn, ttl, monotonic
+        self._cached: tuple[float, dict] | None = None
+        self._lock = asyncio.Lock()
+
+    async def get(self) -> dict:
+        if self._cached and self._monotonic() - self._cached[0] < self.ttl:
+            return self._cached[1]
+        if self._lock.locked() and self._cached:
+            return self._cached[1]
+        async with self._lock:
+            if self._cached and self._monotonic() - self._cached[0] < self.ttl:
+                return self._cached[1]
+            value = await self.fn()
+            self._cached = (self._monotonic(), value)
+            return value
+
+
+def _unavailable(reason: str) -> dict[str, Any]:
+    return {"state": UNAVAILABLE, "message": AI_OFF_MESSAGE, "reason": redact_text(reason, 200)}
+
+
+class OpsBoard:
+    def __init__(self, *, status_get: Callable[[], Awaitable[dict]], summary: Callable[[], dict], store: Any,
+                 aiad_cfg: Callable[[], tuple[str, str]], server_base: str | None,
+                 http_get: Callable[[str, dict, float], Awaitable[tuple[int, Any]]] = _http_get,
+                 ttl: float | None = None, monotonic: Callable[[], float] = time.monotonic,
+                 now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+        self.status_get, self.summary, self.store = status_get, summary, store
+        self.aiad_cfg, self.server_base, self.http_get = aiad_cfg, server_base, http_get
+        self.ttl = ttl if ttl is not None else CACHE_SECONDS
+        self._monotonic, self._now = monotonic, now
+        self._lock = asyncio.Lock()
+        self._cached: tuple[float, dict] | None = None
+        self._history: tuple[float, dict] | None = None
+        self.computations = 0
+        self.ai = _Timed(self._read_ai, AI_CACHE_SECONDS, monotonic)
+        self.helped = _Timed(self._read_helped, AI_CACHE_SECONDS, monotonic)
+
+    async def get(self) -> dict[str, Any]:
+        cached = self._cached
+        if cached and self._monotonic() - cached[0] < self.ttl:
+            return self._serve(cached, refreshing=False)
+        if self._lock.locked() and cached:
+            return self._serve(cached, refreshing=True)       # never queue behind a slow refresh
+        async with self._lock:
+            cached = self._cached
+            if cached and self._monotonic() - cached[0] < self.ttl:
+                return self._serve(cached, refreshing=False)
+            board = await self._compute()
+            self._cached = (self._monotonic(), board)
+            return self._serve(self._cached, refreshing=False)
+
+    def _serve(self, cached: tuple[float, dict], *, refreshing: bool) -> dict[str, Any]:
+        mark, board = cached
+        return {**board, "cache_ttl_seconds": self.ttl, "refreshing": refreshing,
+                "cache_age_seconds": round(max(0.0, self._monotonic() - mark), 1)}
+
+    async def _read_ai(self) -> dict[str, Any]:
+        base, token = self.aiad_cfg()
+        if not token:
+            return _unavailable("AIAD client token is not configured")
+        try:
+            code, body = await asyncio.wait_for(
+                self.http_get(f"{base}/v1/operations/summary", {"Authorization": f"Bearer {token}"},
+                              AI_TIMEOUT_SECONDS), AI_TIMEOUT_SECONDS + 0.5)
+        except (TimeoutError, asyncio.TimeoutError):
+            return _unavailable(f"AIAD did not answer within {AI_TIMEOUT_SECONDS:g} s")
+        except Exception as exc:  # noqa: BLE001 - AI off/unreachable is a state, never an error
+            return _unavailable(f"AIAD unreachable: {type(exc).__name__}")
+        if code != 200 or not isinstance(body, dict):
+            return _unavailable(f"AIAD HTTP {code}")
+        return {"state": OK, "summary": body, "fetched_at": _iso(self._now())}
+
+    async def _read_helped(self) -> dict[str, Any]:
+        if not self.server_base:
+            return {"state": UNAVAILABLE, "reason": "no server URL is configured", "by_task": []}
+        try:
+            code, body = await asyncio.wait_for(
+                self.http_get(f"{self.server_base}/ai/status", {}, AI_TIMEOUT_SECONDS), AI_TIMEOUT_SECONDS + 0.5)
+        except (TimeoutError, asyncio.TimeoutError):
+            return {"state": UNAVAILABLE, "reason": f"the server did not answer within {AI_TIMEOUT_SECONDS:g} s",
+                    "by_task": []}
+        except Exception as exc:  # noqa: BLE001
+            return {"state": UNAVAILABLE, "reason": f"server unreachable: {type(exc).__name__}", "by_task": []}
+        usage = ((body or {}).get("usage") or {}).get("byTask") if code == 200 and isinstance(body, dict) else None
+        if not isinstance(usage, dict):
+            return {"state": UNAVAILABLE, "reason": f"server HTTP {code}: no AI usage snapshot", "by_task": []}
+        rows = [{"task": t, "calls": int(u.get("calls") or 0), "ok": int(u.get("ok") or 0),
+                 "failed": int(u.get("failed") or 0)} for t, u in sorted(usage.items()) if isinstance(u, dict)]
+        return {"state": OK, "by_task": sorted(rows, key=lambda r: -r["calls"]),
+                "window": "since the server started (in memory)", "source": "server ai_gateway usage"}
+
+    def _read_history(self, now: datetime) -> dict[str, Any]:
+        cached = self._history
+        if cached and self._monotonic() - cached[0] < HISTORY_CACHE_SECONDS:
+            return cached[1]
+        try:
+            value = history(self.store, now)
+        except Exception as exc:  # noqa: BLE001 - baseline missing: cards stay up, DEGRADING cannot be judged
+            _log.warning("ops_board_history_failed error=%s", type(exc).__name__)
+            value = {"baseline": {}, "sparklines": {}, "restarts": {}, "error": type(exc).__name__}
+        self._history = (self._monotonic(), value)
+        return value
+
+    async def _compute(self) -> dict[str, Any]:
+        self.computations += 1
+        now = self._now()
+        status, summary, probe, hist, ai, helped = await asyncio.gather(
+            self.status_get(), asyncio.to_thread(self.summary), asyncio.to_thread(latest_probe, self.store, now),
+            asyncio.to_thread(self._read_history, now), self.ai.get(), self.helped.get())
+        cards = [build_card(card, label, service, probe_name, status=status, summary=summary, probe=probe, hist=hist)
+                 for card, label, service, probe_name in CARDS]
+        cards.insert(6, ai_card(ai))      # decisions, live-signals, market-data, server, trades, jobs, ai, web
+        sources = status.get("sources") or {}
+        watchdog, incidents = sources.get("watchdog") or {}, sources.get("incidents") or {}
+        overall = status.get("overall") or UNAVAILABLE
+        if any(c["health"] == FAULT for c in cards if c["id"] != "ai"):
+            overall = FAULT
+        ai_section = {k: v for k, v in ai.items() if k != "summary"}
+        if ai.get("state") == OK:
+            ai_section.update({k: ai["summary"].get(k) for k in ("runtime", "queue", "requests", "latency", "errors",
+                                                                 "usefulness", "knowledge", "jobs")})
+        return {
+            "schema": SCHEMA, "computed_at": _iso(now), "read_only": True,
+            "header": {
+                "overall": overall,
+                "degrading": [c["id"] for c in cards if c.get("degrading")],
+                "market_session": status.get("market_session"), "market_open": status.get("market_open"),
+                "kite_usage": summary.get("market_data_requests"),
+                "watchdog": {k: watchdog.get(k) for k in ("status", "observed_at", "age_seconds", "reason")},
+                "incidents_today": {"status": incidents.get("status"), "count": incidents.get("count_today"),
+                                    "needs_human": incidents.get("needs_human_today"),
+                                    "latest": incidents.get("latest") or []},
+            },
+            "cards": cards,
+            "ai": {**ai_section, "helped": helped},
+            "thresholds": {"degrading_ratio": DEGRADING_RATIO, "baseline_days": BASELINE_DAYS,
+                           "min_samples": MIN_SAMPLES, "error_rate_floor": ERROR_RATE_FLOOR,
+                           "decision_freshness_budget_seconds": DECISION_FRESHNESS_BUDGET_SECONDS,
+                           "history_cache_seconds": HISTORY_CACHE_SECONDS, "ai_timeout_seconds": AI_TIMEOUT_SECONDS},
+            "sources": {"status": "/api/system/status", "summary": "/api/operations/summary",
+                        "history": "operational_events + operational_minutes + operational_reports",
+                        "ai": "AIAD /v1/operations/summary", "helped": "server /ai/status usage"},
+        }
+
+
+def server_base(operations_urls: dict[str, str]) -> str | None:
+    """The server's base URL from existing config: SERVER_INTERNAL_URL (Docker: http://server:8000), else the
+    Operations probe's SERVER address."""
+    explicit = os.getenv("SERVER_INTERNAL_URL", "").strip().rstrip("/")
+    if explicit:
+        return explicit
+    probe = operations_urls.get("SERVER")
+    return probe.removesuffix("/api/runtime") if probe else None
+
+
+def wire(*, status_model: Any, operations: Any) -> OpsBoard:
+    from orchestrator import aiad_text
+    return OpsBoard(status_get=status_model.get, summary=operations.summary, store=operations.store,
+                    aiad_cfg=aiad_text._cfg, server_base=server_base(operations.urls))
+
+
+def build_router(get_board: Callable[[Any], OpsBoard]) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/operations/board")
+    async def operations_board(request: Request) -> dict[str, Any]:
+        """T-1216: the AI admin board's cards (cached 10 s, single flight). Read-only."""
+        return await get_board(request).get()
+
+    return router

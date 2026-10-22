@@ -90,7 +90,7 @@ def journald_conf(args) -> int:
 # ── show ─────────────────────────────────────────────────────────────────────
 SHORT = {"server": "mia-server", "orchestrator": "mia-orchestrator", "tracker": "mia-tracker", "client": "mia-client",
          "insight": "mia-insight-data", "batches": "mia-batches", "collector": "mia-collector",
-         "watchdog": "marketmind-watchdog", "aiad": "aiad-api", "web": "aiad-web", "bundle": "marketmind-session-bundle"}
+         "watchdog": "marketmind-watchdog", "aiad": "aiad-api", "bundle": "marketmind-session-bundle"}
 
 
 def unit_for(service: str) -> str:

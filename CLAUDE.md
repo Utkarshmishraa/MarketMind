@@ -15,7 +15,7 @@ MarketMind is decision support only: **the system never places, modifies or canc
 
 New session? Read in this order: this file → `docs/COMMANDS.md` (the one verified command list) → `docs/CURRENT_STATE.md` → `docs/AGENT_GUIDE.md` →
 `docs/BOARD.md` (status block + your tickets). Deeper: `docs/PROJECT_CONTEXT.md`, `docs/ARCHITECTURE.md`,
-`docs/DECISIONS.md`, `docs/ROADMAP.md`, `docs/OPERATIONS.md`, `docs/PROCESS.md`,
+`docs/DECISIONS.md`, `docs/OPERATIONS.md`, `docs/PROCESS.md`,
 `docs/audit/2026-10/FINAL-VERDICT.md`. Moving to a new machine: `docs/MIGRATION_CHECKLIST.md`.
 
 ## Where to work
@@ -56,6 +56,11 @@ New session? Read in this order: this file → `docs/COMMANDS.md` (the one verif
 - **Market rules from primary sources.** Market rules and trading logic are verified from primary sources (NSE,
   SEBI, exchange or broker docs) with URL and date, never from the user's statements (D-004). The user decides
   WHAT is built; the lead decides technical correctness.
+- **One owner, enforced (owner, 22 Oct 2026).** Ownership is `docs/architecture/owners.yaml`: one owner per domain,
+  and `docs/ARCHITECTURE.md` section 2 is generated from it. A VALIDATED market rule or trading value needs a
+  primary-source citation (URL, title, retrieved date) in the settings registry or `strategies.yaml`, otherwise it is
+  UNVALIDATED / UNCALIBRATED. The guards in `tests/ops/architecture` (run on every develop push) must never be weakened
+  to pass: move the code to its owner, or add a reasoned, ticketed exception for the owner to review.
 - **Shared plumbing.** Logging goes only through `market_observability`. SQLite connections go only through
   `connect_db()` or `Repository.connect()` (WAL + busy_timeout).
 - **Gates.** Alert-quality gates fail CLOSED. Personal limits are advisory, never gates (D-006).

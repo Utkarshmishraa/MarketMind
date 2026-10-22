@@ -4,6 +4,7 @@ import type {Page} from '@playwright/test';
 import {BASE_URL} from './env';
 
 export const AT = '2026-10-08T11:41:58+05:30';   // Thursday 8 Oct 2026, a CAS-era trading day, mid-session
+export const BRIEF_AT = '2026-10-08T09:09:00+05:30';
 export const SECTORS: Record<string, string[]> = {
   'Financial Services': ['HDFCBANK', 'ICICIBANK', 'SBIN', 'KOTAKBANK', 'AXISBANK', 'BAJFINANCE', 'BAJAJFINSV', 'SHRIRAMFIN', 'HDFCLIFE', 'SBILIFE', 'INDUSINDBK', 'JIOFIN'],
   'Information Technology': ['TCS', 'INFY', 'HCLTECH', 'WIPRO', 'TECHM', 'LTIM'],
@@ -40,7 +41,28 @@ export const MONITOR = {as_of: AT, counts: {queue: 3, active: 1, waiting: 2},
       pnl_today: 300, pnl_today_basis: 'exit-day FIFO fills', charges_today: 31.96, charges_today_basis: 'today orders', net_today: 268.04, net_today_basis: 'gross − charges'},
   ]}};
 
-export async function mockBackends(page: Page, monitor = MONITOR) {
+export const PREMARKET_PLAN = {
+  schema: 'premarket_plan/1', as_of: BRIEF_AT, rebuilding: false,
+  morning_brief: {
+    bias: {value: 'RANGE', source: 'Orchestrator regime snapshot', as_of: BRIEF_AT, stale: false},
+    levels: {
+      above: {text: 'above 25,250 -> next 25,300 / 25,400', trigger: {text: '25,250', source: 'Kite daily candle', as_of: BRIEF_AT, stale: false},
+        next: [{text: '25,300', source: 'Insight OI resistance', as_of: BRIEF_AT, stale: false}, {text: '25,400', source: 'Insight max pain', as_of: BRIEF_AT, stale: false}]},
+      below: {text: 'below 25,000 -> next 24,900', trigger: {text: '25,000', source: 'Kite daily candle', as_of: BRIEF_AT, stale: false},
+        next: [{text: '24,900', source: 'Insight OI support', as_of: BRIEF_AT, stale: false}]},
+    },
+    india_vix: {value: 13.12, source: 'Insight index snapshot', as_of: BRIEF_AT, stale: true},
+    pcr: {value: null, reason: 'option data not published yet'},
+    events: {items: [{kind: 'POLICY', label: 'RBI policy', symbols: []}], source: 'config/event_calendar.yaml', as_of: BRIEF_AT},
+    fno_ban: {items: [], source: 'F&O ban list · 8 Oct 2026', as_of: BRIEF_AT},
+    yesterday: {session: '2026-10-07', counts: {t1_before_stop: 2, stop_first: 1}, total_r: 1.5, wins: 2, losses: 1,
+      source: 'Orchestrator session outcomes', as_of: BRIEF_AT},
+  },
+  evening_recap: {visible: false, session: '2026-10-08', ideas: null, hits: null, stops: null, total_r: null, biggest_mover: null,
+    source: 'Orchestrator session outcomes', as_of: null, reasons: {summary: 'today’s outcomes are not available before the close'}},
+};
+
+export async function mockBackends(page: Page, monitor = MONITOR, plan?: typeof PREMARKET_PLAN, quoteAt = AT) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
     const u = new URL(route.request().url());
@@ -54,7 +76,7 @@ export async function mockBackends(page: Page, monitor = MONITOR) {
     if (url.pathname.endsWith('/members')) return route.fulfill(json({status: 'AVAILABLE', source: 'fixture', members: MEMBERS}));
     return route.fulfill(json({quotes: url.searchParams.getAll('symbols').map(instrument => {
       const symbol = instrument.replace('NSE:', '');
-      return {instrument, last_price: 1000 + symbol.length * 137, change_pct: change(symbol), status: symbol === 'WIPRO' ? 'STALE' : 'VALID', timestamp: AT};
+      return {instrument, last_price: 1000 + symbol.length * 137, change_pct: change(symbol), status: symbol === 'WIPRO' ? 'STALE' : 'VALID', timestamp: quoteAt};
     })}));
   });
   await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json(INDICES)));
@@ -67,6 +89,7 @@ export async function mockBackends(page: Page, monitor = MONITOR) {
       close: Number((base + (end - base) * (i / 29) + Math.sin(i / 3) * (Math.abs(end - base) * 0.2)).toFixed(2))}))}));
   });
   await page.route('**/mia-backend/orchestrator/api/orchestrator/monitor*', route => route.fulfill(json(monitor)));
+  if (plan) await page.route('**/mia-backend/orchestrator/api/orchestrator/premarket-plan*', route => route.fulfill(json(plan)));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/alerts/acks*', route => route.fulfill(json({acks: []})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-budget*', route => route.fulfill(json({daily_budget_rupees: null, one_r: null, confirmed: false, equity: 300000, live_cash: 152340.5})));   // T-882 facts-only shape
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({daily_budget: null, one_r: null, used: 2210.4, open_risk: 2210.4, used_pct: null})));   // T-882 facts-only shape

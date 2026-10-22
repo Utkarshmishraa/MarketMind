@@ -455,9 +455,7 @@ class Operations:
         outer = APIRouter()
         outer.include_router(router)
 
-        @outer.get('/api/system/status')
-        async def system_status(request: Request):
-            """Cached platform health for the shell strip (contract: docs/SYSTEM_STATUS.md)."""
+        def status_model(request: Request):
             from orchestrator import system_status as status_module
             state = request.app.state
             model = getattr(state, 'system_status', None)
@@ -466,5 +464,20 @@ class Operations:
                 model = status_module.wire(supervisor=state.supervisor, repo=state.repository, manager=manager,
                                            operations=self, config=manager.settings)
                 state.system_status = model
-            return await model.get()
+            return model
+
+        @outer.get('/api/system/status')
+        async def system_status(request: Request):
+            """Cached platform health for the shell strip (contract: docs/SYSTEM_STATUS.md)."""
+            return await status_model(request).get()
+
+        # T-1216: the AI admin board's one read model (cached, single flight), built on the same status model.
+        from orchestrator import ops_board
+
+        def board(request: Request):
+            state = request.app.state
+            if getattr(state, 'ops_board', None) is None:
+                state.ops_board = ops_board.wire(status_model=status_model(request), operations=self)
+            return state.ops_board
+        outer.include_router(ops_board.build_router(board))
         return outer

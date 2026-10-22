@@ -64,6 +64,16 @@ INDEX_ALIASES = frozenset(INDEX_ROOT_ALIASES)
 INDEX_DAILY_KEYS = {root: ("NIFTY_50" if root == "NIFTY" else root) for root in INDEX_SPOT_NAMES}
 
 
+def option_exchange(underlying: str | None) -> str:
+    """T-1256: the Kite F&O exchange of an option whose instrument-master row is not at hand: "BFO" (BSE F&O) for a
+    BSE index (SENSEX, BANKEX per INDEX_EXCHANGE), "NFO" otherwise. A caller holding the instrument-master row uses
+    its ``exchange`` column instead (Kite public list https://api.kite.trade/instruments/BFO, read 22 Oct 2026:
+    SENSEX options are exchange BFO, segment BFO-OPT; NSE index and stock options are NFO, segment NFO-OPT)."""
+    cleaned = str(underlying or "").strip().upper().split(":")[-1]
+    root = INDEX_ROOT_ALIASES.get(cleaned, cleaned)
+    return "BFO" if INDEX_EXCHANGE.get(root) == "BSE" else "NFO"
+
+
 def index_root(name: str | None) -> str | None:
     """The F&O root of an index in any alias form ("NIFTY FIN SERVICE", "NSE:NIFTY 50", "nifty_bank"); None for a
     stock or an unknown name (never guessed from a prefix)."""

@@ -5,6 +5,7 @@
 const PW = process.env.PLAYWRIGHT_MODULE || '/opt/marketmind/mia/web/node_modules/@playwright/test';
 const ORCH = (process.env.ORCH_URL || 'http://127.0.0.1:18001').replace(/\/$/, '');
 const {isExpectedOptional503Failure} = require('./smoke-policy.cjs');
+const SERVICE_TOKEN = (() => { try { return require('fs').readFileSync(process.env.MARKETMIND_SERVICE_TOKEN_FILE || '', 'utf8').trim(); } catch { return ''; } })();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const failures = [], notes = [];
 const check = (ok, message) => { if (ok) console.log(`[PASS] ${message}`); else { console.log(`[FAIL] ${message}`); failures.push(message); } };
@@ -42,6 +43,10 @@ const monitor = (version, reverse = false) => ({
     if (!/^(http:\/\/127\.0\.0\.1|data:|about:|blob:)/.test(url)) { notes.push(`blocked external request ${url}`); return route.abort(); }
     if (/\/api\/orchestrator\/monitor\b/.test(url)) {
       return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(monitorBody)});
+    }
+    // T-1190: stand in for the web proxy, which attaches the service token server-side to the Desk's writes
+    if (SERVICE_TOKEN && !['GET', 'HEAD', 'OPTIONS'].includes(route.request().method()) && url.startsWith(ORCH)) {
+      return route.continue({headers: {...route.request().headers(), 'x-marketmind-service-token': SERVICE_TOKEN}});
     }
     return route.continue();
   });

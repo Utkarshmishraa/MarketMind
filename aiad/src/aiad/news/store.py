@@ -1,0 +1,212 @@
+"""AIAD's news store (T-1158/T-1159): one row per story under its dedup key, aliases, run history and a writer lease.
+
+File: AIAD_NEWS_DB, else <AIAD data dir>/news.sqlite3 (WAL + busy_timeout through the knowledge store's connect_db).
+Retention: stories not seen for AIAD_NEWS_RETENTION_DAYS (default 30) are pruned after each run. MIA's server keeps
+its own old store (news.db) untouched as evidence until the owner verifies the move.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from aiad.knowledge.store import connect_db
+from aiad.news.contracts import RETENTION_DAYS_DEFAULT, STALE_AFTER_SECONDS, NewsEvidence
+
+LEASE_SECONDS = 15 * 60
+MAX_SCAN = 5000
+
+
+def db_path() -> Path:
+    override = os.environ.get("AIAD_NEWS_DB", "").strip()
+    if override:
+        return Path(override)
+    from aiad.storage.db import default_data_dir
+    return default_data_dir() / "news.sqlite3"
+
+
+def retention_days() -> int:
+    try:
+        days = int(os.environ.get("AIAD_NEWS_RETENTION_DAYS", str(RETENTION_DAYS_DEFAULT)))
+    except ValueError:
+        return RETENTION_DAYS_DEFAULT
+    return max(1, min(3650, days))
+
+
+def connect(timeout: float = 3.0) -> sqlite3.Connection:
+    path = db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = connect_db(str(path), timeout=timeout)
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS news_items (
+            dedup_key TEXT PRIMARY KEY, published_at TEXT, ingested_at TEXT NOT NULL, last_seen_at TEXT NOT NULL,
+            region TEXT NOT NULL, source_count INTEGER NOT NULL, market_cap_bucket TEXT NOT NULL,
+            rag_indexed INTEGER NOT NULL DEFAULT 0, payload_json TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_news_items_published ON news_items(published_at);
+        CREATE TABLE IF NOT EXISTS news_aliases (alias_key TEXT PRIMARY KEY, dedup_key TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS news_runs (run_at TEXT PRIMARY KEY, status TEXT NOT NULL, source_ok INTEGER NOT NULL,
+            source_total INTEGER NOT NULL, raw INTEGER NOT NULL, stored INTEGER NOT NULL, new INTEGER NOT NULL,
+            errors_json TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS news_writer_lease (id INTEGER PRIMARY KEY CHECK (id = 1), holder TEXT NOT NULL,
+            expires_at TEXT NOT NULL);
+    """)
+    return conn
+
+
+def _iso(moment: datetime) -> str:
+    return moment.astimezone(UTC).isoformat()
+
+
+def acquire_lease(conn: sqlite3.Connection, holder: str, now: datetime) -> bool:
+    """One writer at a time across AIAD processes (serve's scheduler and a manual `ai-router news ingest`). A lease
+    left by a crashed run expires after LEASE_SECONDS and is taken over (restart recovery)."""
+    with conn:
+        conn.execute("INSERT OR IGNORE INTO news_writer_lease VALUES (1, '', ?)", (_iso(now - timedelta(seconds=1)),))
+        cur = conn.execute("UPDATE news_writer_lease SET holder = ?, expires_at = ? WHERE id = 1 AND (holder = ? OR expires_at < ?)",
+                           (holder, _iso(now + timedelta(seconds=LEASE_SECONDS)), holder, _iso(now)))
+    return cur.rowcount == 1
+
+
+def release_lease(conn: sqlite3.Connection, holder: str, now: datetime) -> None:
+    with conn:
+        conn.execute("UPDATE news_writer_lease SET expires_at = ? WHERE id = 1 AND holder = ?",
+                     (_iso(now - timedelta(seconds=1)), holder))
+
+
+def _merge(old: dict, new: dict) -> dict:
+    """The same story seen again: the newest text, the union of its sources, its first ingestion time kept."""
+    po, pn = old.get("provenance") or {}, new.get("provenance") or {}
+    union = {f: list(dict.fromkeys((po.get(f) or []) + (pn.get(f) or []))) for f in ("feed_ids", "sources", "display_sources")}
+    merged = {**old, **new, "ingested_at": old["ingested_at"], "dedup_key": old["dedup_key"],
+              "symbols": list(dict.fromkeys((old.get("symbols") or []) + (new.get("symbols") or [])))[:8],
+              "provenance": {**po, **pn, **union, "source_count": len(union["sources"]),
+                             "cluster_size": max(int(po.get("cluster_size") or 1), int(pn.get("cluster_size") or 1))}}
+    return NewsEvidence.model_validate(merged).model_dump(mode="json")
+
+
+def upsert(conn: sqlite3.Connection, stories: list[tuple[dict, list[str]]], now: datetime) -> list[str]:
+    """Store each (story, member keys). A story whose report is already known (any alias) updates that row; the
+    rest are new. Returns the dedup keys of NEW stories. Idempotent: running the same batch twice adds nothing."""
+    stamp, new_keys = _iso(now), []
+    with conn:
+        for story, keys in stories:
+            if not keys:
+                continue
+            placeholders = ",".join("?" * len(keys))
+            hit = conn.execute(f"SELECT dedup_key FROM news_aliases WHERE alias_key IN ({placeholders}) LIMIT 1", keys).fetchone()
+            key = hit[0] if hit else keys[0]
+            row = conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
+            fresh = NewsEvidence.model_validate({**story, "dedup_key": key, "ingested_at": stamp, "last_seen_at": stamp}).model_dump(mode="json")
+            if row:
+                evidence = _merge(json.loads(row[0]), fresh)
+            else:
+                evidence = fresh
+                new_keys.append(key)
+            conn.execute(
+                "INSERT INTO news_items (dedup_key, published_at, ingested_at, last_seen_at, region, source_count, "
+                "market_cap_bucket, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(dedup_key) DO UPDATE SET "
+                "published_at = excluded.published_at, last_seen_at = excluded.last_seen_at, region = excluded.region, "
+                "source_count = excluded.source_count, market_cap_bucket = excluded.market_cap_bucket, "
+                "payload_json = excluded.payload_json",
+                (key, evidence["published_at"], evidence["ingested_at"], stamp, evidence["region"],
+                 evidence["provenance"]["source_count"], evidence["market_cap_bucket"], json.dumps(evidence, sort_keys=True)))
+            conn.executemany("INSERT OR IGNORE INTO news_aliases VALUES (?, ?)", [(k, key) for k in keys])
+    return new_keys
+
+
+def prune(conn: sqlite3.Connection, now: datetime) -> int:
+    cutoff = _iso(now - timedelta(days=retention_days()))
+    with conn:
+        removed = conn.execute("DELETE FROM news_items WHERE last_seen_at < ?", (cutoff,)).rowcount
+        conn.execute("DELETE FROM news_aliases WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items)")
+        conn.execute("DELETE FROM news_runs WHERE run_at NOT IN (SELECT run_at FROM news_runs ORDER BY run_at DESC LIMIT 200)")
+    return removed
+
+
+def record_run(conn: sqlite3.Connection, now: datetime, result: dict) -> None:
+    with conn:
+        conn.execute("INSERT OR REPLACE INTO news_runs VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                     (_iso(now), result["status"], result["source_ok"], result["source_total"], result["raw"],
+                      result["stored"], result["new"], json.dumps(result.get("errors", [])[:20])))
+
+
+def unindexed(conn: sqlite3.Connection, limit: int = 200) -> list[dict]:
+    rows = conn.execute("SELECT payload_json FROM news_items WHERE rag_indexed = 0 ORDER BY ingested_at LIMIT ?", (limit,)).fetchall()
+    return [json.loads(r[0]) for r in rows]
+
+
+def mark_indexed(conn: sqlite3.Connection, keys: list[str]) -> None:
+    with conn:
+        conn.executemany("UPDATE news_items SET rag_indexed = 1 WHERE dedup_key = ?", [(k,) for k in keys])
+
+
+def get(conn: sqlite3.Connection, key: str) -> dict | None:
+    row = conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def ingestion(conn: sqlite3.Connection) -> dict:
+    last = conn.execute("SELECT run_at, source_ok, source_total, raw, errors_json FROM news_runs ORDER BY run_at DESC LIMIT 1").fetchone()
+    ok = conn.execute("SELECT MAX(run_at) FROM news_runs WHERE status = 'OK'").fetchone()
+    if not last:
+        return {"last_run_at": None, "last_ok_at": ok[0] if ok else None}
+    return {"last_run_at": last[0], "last_ok_at": ok[0] if ok else None, "source_ok_count": last[1],
+            "source_total_count": last[2], "total_raw_fetched": last[3], "errors": json.loads(last[4])}
+
+
+def _ts(value: str | None) -> float | None:
+    if not value:
+        return None
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).timestamp()
+
+
+def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = False, include_us_macro: bool = True,
+         min_sources: int = 1, offset: int = 0, limit: int = 18, window_hours: int = 72, now: datetime | None = None) -> dict:
+    """The server's list_news filters over the stored stories, newest publication first (undated last)."""
+    now = now or datetime.now(UTC)
+    cutoff = now.timestamp() - max(24, min(720, window_hours)) * 3600
+    rows = conn.execute("SELECT payload_json FROM news_items ORDER BY COALESCE(published_at, '') DESC LIMIT ?", (MAX_SCAN,)).fetchall()
+    stories = [json.loads(r[0]) for r in rows]
+
+    def fresh(s: dict) -> bool:   # stories without a date are kept rather than hidden (server rule)
+        ts = _ts(s.get("published_at"))
+        return ts is None or ts >= cutoff
+
+    def count(s: dict) -> int:
+        return int((s.get("provenance") or {}).get("source_count") or 0)
+
+    region = (region or "IN").upper()
+    candidates = [s for s in stories if count(s) >= min_sources and fresh(s)]
+    if region == "IN":
+        candidates = [s for s in candidates if s.get("region") == "IN"
+                      or (include_us_macro and s.get("region") == "US" and s.get("market_cap_bucket") == "MACRO")]
+    elif region == "US":
+        candidates = [s for s in candidates if s.get("region") == "US"]
+    if large_only:
+        candidates = [s for s in candidates if s.get("market_cap_bucket") == "LARGE"]
+    if not candidates and min_sources > 1:   # avoid a blank board under a strict threshold (server rule)
+        candidates = [s for s in stories if count(s) >= 1 and fresh(s)]
+    candidates.sort(key=lambda s: (_ts(s.get("published_at")) is not None, _ts(s.get("published_at")) or 0.0,
+                                   float(s.get("rank_score") or 0)), reverse=True)
+    paged = candidates[offset: offset + limit]
+    has_more = offset + limit < len(candidates)
+    info = ingestion(conn)
+    last_ok = _ts(info.get("last_ok_at"))
+    if last_ok is None and not stories:
+        status, reason = "UNAVAILABLE", "no news has been ingested by AIAD yet"
+    elif last_ok is None or now.timestamp() - last_ok > STALE_AFTER_SECONDS:
+        status, reason = "STALE", "the last successful news run is older than 45 minutes; stored stories are shown"
+    else:
+        status, reason = "OK", None
+    from aiad.news.collector import market_mood
+    return {"status": status, "reason": reason, "items": paged, "total": len(candidates),
+            "page": {"offset": offset, "limit": limit, "returned": len(paged), "hasMore": has_more,
+                     "nextOffset": offset + limit if has_more else None},
+            "market_mood": market_mood(candidates), "ingestion": info, "fetched_at": info.get("last_ok_at"),
+            "retention_days": retention_days()}

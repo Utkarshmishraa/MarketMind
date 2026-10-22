@@ -48,13 +48,16 @@ describe('demoPolicy', () => {
 describe('screens use the shared gate (no ad-hoc demo rendering)', () => {
   const read = rel => fs.readFileSync(path.join(HERE, '..', rel), 'utf8');
   it('Personal trades v2 withholds DEMO positions through demoPolicy', () => {
-    const src = read('components/personal/PersonalTrades.jsx');
-    expect(src).toMatch(/const posData = demoView\.show \? (positions\.data|merged) : null;/);   // merged = positions + live prices (8 Oct)
+    // T-1227: the page's mapper (page-model.js) applies the gate; the container builds lanes only from its posData
+    const src = read('components/personal/page-model.js');
+    expect(src).toMatch(/const posData = demoView\.show \? mergeLivePrices\(body, live\?\.data \|\| null\) : null;/);   // positions + live prices (8 Oct)
     expect(src).toMatch(/buildLanes\(\{positions: posData/);
-    expect(src).not.toMatch(/buildLanes\(\{positions: positions\.data/);
+    expect(read('components/personal/PersonalTrades.jsx')).toMatch(/personalLanes\(\{posData: base\.posData/);
+    expect(src + read('components/personal/PersonalTrades.jsx')).not.toMatch(/buildLanes\(\{positions: positions\.data/);
   });
   it('Market insight v2 renders through demoPolicy', () => {
-    expect(read('components/market-insight/InsightScreen.jsx')).toMatch(/demoPolicy\(demo, testStatus\)/);
+    expect(read('components/market-insight/screen-model.js')).toMatch(/demoPolicy\(demo, testStatus\)/);   // T-1227: the screen's mapper
+    expect(read('components/market-insight/InsightScreen.jsx')).toMatch(/insightScreenModel\(\{ data, symbol, testStatus \}\)/);
   });
   it('no client component fabricates prices or demo rows', () => {
     const files = [];

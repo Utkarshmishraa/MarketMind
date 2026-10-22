@@ -17,12 +17,12 @@ gs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gs)
 
 # Registration lines of the gate as of cce044ac (before T-929), verbatim. Each must still be in the gate.
+# T-1225 (owner 22 Oct): the AIAD web app is retired, so its build and typecheck jobs (aiadbuild, aiadtsc) and the
+# client build's NEXT_PUBLIC_AIAD_URL are gone; RETIRED below pins that they stay gone.
 REGISTRATIONS = [
     'job clientbuild 2 "" "mia-client production build" run "mia-client production build" "$WEB_C" env '
-    'NEXT_PUBLIC_AIAD_URL=http://127.0.0.1:3110 NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 '
+    'NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 '
     'timeout 900 ./node_modules/.bin/next build',
-    'job aiadbuild 2 "" "aiad-web production build" run "aiad-web production build" "$WEB_A" env '
-    'NEXT_TELEMETRY_DISABLED=1 timeout 600 ./node_modules/.bin/next build --webpack',
     'pysuite orch "orchestrator+replay" "$WORK/mia" orchestrator/tests 1 "$MIA_PY" -q -p no:cacheprovider',
     # T-1132: same job, deps and command; its slot weight is 3 outside market hours (6 Playwright workers), 2 inside
     '[ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e + visual regression" client_e2e',
@@ -52,8 +52,6 @@ REGISTRATIONS = [
     'for t in test-session-export test-session-report test-signal-engine-installer; do',
     '[ -f "$WORK/scripts/$t.sh" ] && job "$t" 1 "" "$t" run "$t" "$WORK" bash "scripts/$t.sh"',
     'job vitest 1 "" "mia-client vitest" run "mia-client vitest" "$WEB_C" timeout 600 ./node_modules/.bin/vitest run',
-    'job aiadtsc 1 "$( [ "$WEB_ON" = 1 ] && echo aiadbuild)" "aiad-web typecheck" run "aiad-web typecheck" "$WEB_A" '
-    'timeout 600 ./node_modules/.bin/tsc --noEmit',
     # T-979: every compose image built from the deploy's build context (tests/ops/test_t979_gate_docker_images.py)
     'job dockerimg 2 "" "docker images (compose build from the deploy context)" docker_images',
     # the one-process pytest commands (every unsharded suite, and GATE_ORCH_SHARDS=1)
@@ -69,7 +67,7 @@ mia/trade_tracker/tests/test_live_ticks.py mia/trade_tracker/tests/test_t261_hea
 mia/signal_engine/tests/test_scanner.py mia/insight_data/tests/test_option_quote.py
 mia/server/tests/test_v14_session_today_cache.py""".split()
 
-FAIL_ORDER = ("orch adr8 insight mia1 mia2 mia3 mia4 server aiad vitest aiadbuild clientbuild cliente2e aiadtsc djs "
+FAIL_ORDER = ("orch adr8 insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs "
               "nodetest ops smoke uiagg test-session-export test-session-report test-signal-engine-installer").split()
 
 
@@ -81,6 +79,15 @@ def test_every_pre_t929_registration_is_unchanged():
     lines = _lines()
     missing = [r for r in REGISTRATIONS if re.sub(r"\s+", " ", r) not in lines]
     assert missing == [], f"gate registration changed or removed: {missing}"
+
+
+RETIRED = ("aiadbuild", "aiadtsc", "aiad-web", "aiad/apps/web", "NEXT_PUBLIC_AIAD_URL", "AIAD_WEB")
+
+
+def test_the_retired_aiad_web_jobs_stay_out_of_both_gates():
+    for name in ("release-gate.sh", "release-gate-parallel.sh"):
+        text = (ROOT / "scripts" / name).read_text(encoding="utf-8")
+        assert [r for r in RETIRED if r in text] == [], name
 
 
 def test_timing_list_and_failed_suite_order_are_unchanged():

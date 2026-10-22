@@ -30,5 +30,19 @@ if "${G[@]}" rev-parse -q --verify develop >/dev/null; then
   [ -z "$dead" ] || say "merged local branches (git branch -d): $(echo $dead)"
 fi
 
+# 5. committed debris (repo cleanup, 22 Oct 2026): patches, merge leftovers, backups, logs and screenshots belong in
+#    git history or the ignored evidence folders, not in the tree. Allowed: the historical records (docs/audit,
+#    docs/reviews, docs/designs, evidence, mia/evidence) and test baselines / static web assets.
+debris="$("${G[@]}" ls-files | grep -Ei '\.(png|jpe?g|gif|webp|patch|orig|rej|bak|log)$' \
+  | grep -vE '^(docs/(audit|reviews|designs)/|evidence/|mia/evidence/)|/__screenshots__/|-snapshots/|/public/' \
+  | while IFS= read -r f; do [ -e "$f" ] && printf '%s\n' "$f"; done)"
+[ -z "$debris" ] || say "committed debris (delete it; git history keeps it):"$'\n'"$(printf '%s\n' "$debris" | head -20 | sed 's/^/  /')"
+
+# 6. dated one-off notes at the top of docs/ (owner, 21-22 Oct: session notes and hand-offs go into
+#    docs/CURRENT_STATE.md, commands into docs/COMMANDS.md, ticket history into the task database)
+dated="$(ls -1 docs/*.md 2>/dev/null | grep -Ei '/(.*(RUNBOOK|CHECKLIST|HANDOFF|HANDOVER|QUEUE|NOTES?)|RELEASE-.*|.*20[0-9]{2}-[0-9]{2}-[0-9]{2}.*)\.md$' \
+  | grep -vE '^docs/(MONDAY_RUNBOOK|MIGRATION_CHECKLIST)\.md$')"
+[ -z "$dated" ] || say "one-off notes in docs/ (merge into docs/CURRENT_STATE.md and delete): $(echo $dated)"
+
 if [ "$bad" = 0 ]; then echo "CLEANUP PASSED"; else echo "CLEANUP FAILED: remove the debris above before pushing"; fi
 exit "$bad"

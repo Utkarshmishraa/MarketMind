@@ -73,7 +73,7 @@ CREATE INDEX IF NOT EXISTS cells_family ON cells (family, side, regime_key, laye
 CREATE TABLE IF NOT EXISTS certifications (
     family TEXT NOT NULL, side TEXT NOT NULL, market_regime TEXT NOT NULL, layer TEXT NOT NULL,
     config_version TEXT NOT NULL, dev_json TEXT, holdout_json TEXT, verdict TEXT, evaluated_at TEXT NOT NULL,
-    repeat INTEGER NOT NULL DEFAULT 0);
+    repeat INTEGER NOT NULL DEFAULT 0, holdout_sessions TEXT, approval_ref TEXT, approved_at TEXT);
 CREATE TABLE IF NOT EXISTS regime_daily (
     session TEXT PRIMARY KEY, nifty_trend TEXT, adx REAL, ema_slope_atr REAL, vix_level REAL, vix_percentile REAL,
     vix_state TEXT, breadth REAL);
@@ -248,6 +248,13 @@ class GateStore:
                 conn.execute("ALTER TABLE cells ADD COLUMN t_stat_sessions INTEGER")
             if "max_dd_r" not in columns:   # T-878: drawdown in R; old rows stay NULL -> MISSING_STAT -> HOLD
                 conn.execute("ALTER TABLE cells ADD COLUMN max_dd_r REAL")
+            # T-1155: the exact holdout sessions an evaluation looked at (NULL on older rows: their sessions_range is
+            # used). T-1152: the owner's approval reference of a CERTIFIED cell (NULL = not approved -> HOLD
+            # NOT_APPROVED). Nullable additions only; no row is rewritten.
+            cert_columns = {row[1] for row in conn.execute("PRAGMA table_info(certifications)")}
+            for name in ("holdout_sessions", "approval_ref", "approved_at"):
+                if name not in cert_columns:
+                    conn.execute(f"ALTER TABLE certifications ADD COLUMN {name} TEXT")
 
     def pragmas(self) -> dict:
         with self.connect() as conn:
@@ -333,6 +340,52 @@ class GateStore:
                                (family, side, market_regime, layer)).fetchone()
         return dict(row) if row else None
 
+    def spent_holdout(self, family: str, side: str, market_regime: str, layer: str, sessions: list[str]) -> set[str]:
+        """T-1155: which of ``sessions`` this cell's holdout has already spent, across EVERY config version and repeat
+        (the holdout is keyed on the sessions it looked at, not on the configuration). A row that stored its exact
+        sessions spends those; an older row spends every session inside its recorded ``sessions_range``; a row with
+        neither spends all of ``sessions`` (fail closed)."""
+        with self.connect() as conn:
+            rows = conn.execute("SELECT * FROM certifications WHERE family = ? AND side = ? AND market_regime = ? "
+                                "AND layer = ?", (family, side, market_regime, layer)).fetchall()
+        wanted, spent = set(sessions), set()
+        for row in map(dict, rows):
+            if row.get("holdout_sessions"):
+                spent |= wanted & set(json.loads(row["holdout_sessions"]))
+                continue
+            span = (json.loads(row.get("holdout_json") or "null") or {}).get("sessions_range")
+            if isinstance(span, list) and len(span) == 2 and all(span):
+                spent |= {s for s in wanted if span[0] <= s <= span[1]}
+            else:
+                spent |= wanted
+        return spent
+
+    def record_approval(self, family: str, side: str, market_regime: str, layer: str, config_version: str,
+                        approval_ref: str, now: datetime | None = None) -> dict:
+        """T-1152: MANUAL owner action only (``python -m replay_lab.backtest.certify approve ...``; nothing calls this
+        automatically). Attaches the owner's approval reference to the first non-repeat CERTIFIED certification of one
+        cell for ``config_version``. Refuses an empty reference, a cell that is not CERTIFIED for that version, and a
+        cell that already carries an approval (an approval is never overwritten). Returns the approved row."""
+        ref = str(approval_ref or "").strip()
+        if not ref:
+            raise ValueError("an approval reference is required")
+        first = self.certification(family, side, market_regime, layer, config_version)
+        if not first or first.get("verdict") != "CERTIFIED":
+            raise ValueError(f"{family} {side} {market_regime} {layer}: no CERTIFIED certification for config "
+                             f"{config_version} (found {(first or {}).get('verdict')})")
+        if first.get("approval_ref"):
+            raise ValueError(f"already approved ({first['approval_ref']}); an approval is never overwritten")
+        stamp = (now or datetime.now(timezone.utc)).isoformat()
+        with self.connect() as conn:
+            changed = conn.execute(
+                "UPDATE certifications SET approval_ref = ?, approved_at = ? WHERE rowid = (SELECT rowid FROM "
+                "certifications WHERE family = ? AND side = ? AND market_regime = ? AND layer = ? AND config_version = ? "
+                "AND repeat = 0 ORDER BY evaluated_at LIMIT 1) AND approval_ref IS NULL",
+                (ref, stamp, family, side, market_regime, layer, config_version)).rowcount
+        if changed != 1:
+            raise ValueError("approval not recorded (the certification changed meanwhile)")
+        return {**first, "approval_ref": ref, "approved_at": stamp}
+
     def samples(self, config_version: str) -> list[dict]:
         """T-1056: the stored example trades of ``config_version`` ([] for a cache written before they existed)."""
         try:
@@ -354,12 +407,16 @@ class GateStore:
 
     def record_certification(self, row: dict) -> None:
         with self.connect() as conn:
+            # T-1152: a new certification is never born approved (approval_ref stays NULL; record_approval sets it)
+            sessions = row.get("holdout_sessions")
             conn.execute("INSERT INTO certifications (family, side, market_regime, layer, config_version, dev_json, "
-                         "holdout_json, verdict, evaluated_at, repeat) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         "holdout_json, verdict, evaluated_at, repeat, holdout_sessions) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                          (row["family"], row["side"], row["market_regime"], row["layer"], row["config_version"],
                           json.dumps(row.get("dev"), sort_keys=True, default=str),
                           json.dumps(row.get("holdout"), sort_keys=True, default=str), row["verdict"],
-                          row["evaluated_at"], int(bool(row.get("repeat")))))
+                          row["evaluated_at"], int(bool(row.get("repeat"))),
+                          json.dumps(sorted(sessions)) if sessions is not None else None))
 
     def latest_run(self, status: str | None = "COMPLETE") -> dict | None:
         with self.connect() as conn:

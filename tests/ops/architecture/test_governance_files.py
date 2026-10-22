@@ -1,0 +1,59 @@
+"""T-1241 (owner 22 Oct 2026: "how we can enforce the rules going forward so no future changes can revert it"): the
+governance files exist and say what the guards enforce, and the dev gate runs the architecture lane on every push
+within its time budget.
+
+Branch protection (the owner as sole required reviewer, no auto-merge) is a GitHub repository setting the owner
+switches on; CODEOWNERS only takes effect once main requires code-owner review."""
+from __future__ import annotations
+
+import re
+import time
+
+from .index import ROOT, build
+
+GITHUB = ROOT / ".github"
+DEV_GATE = (ROOT / "scripts" / "dev-gate.sh").read_text(encoding="utf-8")
+BUDGET_S = 20
+
+
+def test_codeowners_makes_the_owner_the_reviewer_of_everything():
+    lines = [l.strip() for l in (GITHUB / "CODEOWNERS").read_text(encoding="utf-8").splitlines()
+             if l.strip() and not l.lstrip().startswith("#")]
+    assert lines == ["* @Utkarshmishraa"]
+
+
+def test_pr_template_asks_for_each_rule():
+    text = (GITHUB / "pull_request_template.md").read_text(encoding="utf-8")
+    boxes = re.findall(r"^- \[ \] \*\*(.+?):\*\*", text, re.M)
+    assert boxes[:4] == ["One owner", "No new copy", "Citations", "No order path, no auto-promotion"], boxes
+    for phrase in ("docs/architecture/owners.yaml", "tests/ops/architecture", "primary source", "place_order",
+                   "## Gate result"):
+        assert phrase in text, phrase
+
+
+def test_claude_and_agents_carry_the_enforcement_rule():
+    for name in ("CLAUDE.md", "AGENTS.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        rules = text[text.index("Non-negotiable rules"):]
+        assert "docs/architecture/owners.yaml" in rules, name
+        assert "primary-source citation" in rules, name
+        assert "never be weakened" in rules, name
+
+
+def test_dev_gate_runs_the_architecture_lane_on_every_push_within_budget():
+    lane = DEV_GATE.index('run "architecture lane"')
+    assert lane < DEV_GATE.index('if [ "${DEV_GATE_TESTS:-0}" != 1 ]'), "the lane must run before the syntax-only exit"
+    for part in ("../tests/ops/architecture", "orchestrator/tests/test_settings_registry.py",
+                 "orchestrator/tests/test_settings_enforcement.py"):
+        assert part in DEV_GATE[lane:lane + 400], part
+    budget = int(re.search(r'ARCH_LANE_BUDGET_S="\$\{ARCH_LANE_BUDGET_S:-(\d+)\}"', DEV_GATE).group(1))
+    assert budget <= BUDGET_S
+    assert '-gt "$ARCH_LANE_BUDGET_S"' in DEV_GATE and 'failed+=("architecture lane budget")' in DEV_GATE
+
+
+def test_one_index_build_fits_well_inside_the_lane_budget():
+    started = time.monotonic()
+    idx = build(ROOT)
+    seconds = time.monotonic() - started
+    assert len(idx.py) > 400 and len(idx.js) > 100
+    assert seconds < BUDGET_S / 2, f"the code index took {seconds:.1f} s; the whole lane has {BUDGET_S} s"

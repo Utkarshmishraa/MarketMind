@@ -39,6 +39,8 @@ for candidate in (MIA_ROOT, AI_APP_ROOT):
     if str(candidate) not in sys.path:
         sys.path.insert(0, str(candidate))
 
+# T-1190: the test-process service token (this suite runs from mia/server, so mia/conftest.py is not loaded).
+import market_observability.tests.service_token_setup  # noqa: E402,F401
 from src.services import broker_positions, market_feed  # noqa: E402
 
 _BASELINE_STATE = copy.deepcopy(market_feed._state)

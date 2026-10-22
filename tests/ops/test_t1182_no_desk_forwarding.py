@@ -5,10 +5,11 @@ mia/telegram_bot service, so the allowed-forwarder list is empty:
 1. Behaviour: an APPROVED live inbox row is never posted anywhere, whatever the retired NOTIFICATION_FORWARDING_ENABLED
    variable says, and neither the inbox nor its rows carry a forwarding field any more (21-22 Oct: fully removed).
 2. Static: no Orchestrator module posts to a notifier / Telegram URL or imports a Telegram package, no code, setting or
-   shipped config names the retired switch, the notifier package is gone, and the Desk browser code posts to no notifier."""
+   shipped config names the retired switch, the notifier package is gone, and the Desk browser code posts to no notifier.
+Since T-1235 (22 Oct) the static send check reads the one code index and the `alerts` domain of
+docs/architecture/owners.yaml (fact notifier, no exceptions) and covers all of mia/, aiad/src and scripts."""
 from __future__ import annotations
 
-import ast
 import re
 import sys
 import time
@@ -18,12 +19,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-ROOT = Path(__file__).resolve().parents[2]
+from architecture.index import NOTIFIER_TEXT, ROOT, index
+from architecture.rules import exceptions_of, result_for
+
 ORCH = ROOT / "mia" / "orchestrator"
-# No place is allowed to post to a notifier (T-1183 removed the last one).
-KNOWN_FORWARDERS: set[tuple[str, str]] = set()
-SEND_CALLS = {"post", "put", "patch", "request", "stream", "send", "urlopen", "Request"}
-NOTIFIER_TEXT = re.compile(r"telegram|/api/telegram|api\.telegram\.org|notif", re.I)
 
 
 def _orchestrator_modules(root: Path = ROOT):
@@ -33,48 +32,17 @@ def _orchestrator_modules(root: Path = ROOT):
             yield path
 
 
-def _mentions_notifier(node: ast.AST) -> bool:
-    for sub in ast.walk(node):
-        if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and NOTIFIER_TEXT.search(sub.value):
-            return True
-        if isinstance(sub, ast.Attribute) and NOTIFIER_TEXT.search(sub.attr):
-            return True
-        if isinstance(sub, ast.Name) and NOTIFIER_TEXT.search(sub.id):
-            return True
-    return False
-
-
-def notifier_senders(root: Path = ROOT) -> set[tuple[str, str]]:
-    """(module, enclosing function) of every HTTP send whose URL or arguments name a notifier / Telegram target, plus
-    every Telegram endpoint literal and every telegram import anywhere in the Orchestrator."""
-    sites: set[tuple[str, str]] = set()
-    for path in _orchestrator_modules(root):
-        rel = path.relative_to(root).as_posix()
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-
-        def visit(node: ast.AST, func: str) -> None:
-            for child in ast.iter_child_nodes(node):
-                name = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else func
-                if isinstance(child, ast.Call):
-                    callee = child.func.attr if isinstance(child.func, ast.Attribute) else getattr(child.func, "id", "")
-                    if callee in SEND_CALLS and any(_mentions_notifier(a) for a in [*child.args, *child.keywords]):
-                        sites.add((rel, name))
-                if (isinstance(child, ast.Constant) and isinstance(child.value, str)
-                        and re.search(r"/api/telegram|api\.telegram\.org", child.value)):
-                    sites.add((rel, name))
-                if isinstance(child, (ast.Import, ast.ImportFrom)):
-                    mods = [a.name for a in child.names] + [getattr(child, "module", None) or ""]
-                    if any(m.split(".")[0] in {"telegram", "telegram_bot", "telebot"} for m in mods):
-                        sites.add((rel, name))
-                visit(child, name)
-
-        visit(tree, "<module>")
-    return sites
+def notifier_senders() -> set[tuple[str, str]]:
+    """(module, enclosing function) of every notifier / Telegram send, Telegram endpoint literal or Telegram import in
+    the code index (T-1235: the whole index, not only the Orchestrator)."""
+    return {(f.path, f.detail) for f in result_for(index(), "notifier").facts}
 
 
 def test_no_orchestrator_module_posts_to_a_notifier():
+    # docs/architecture/owners.yaml `alerts` domain: fact notifier, allowed nowhere and no exceptions (T-1183)
+    assert exceptions_of(index().owners, "notifier") == []
     sites = notifier_senders()
-    assert sites == KNOWN_FORWARDERS, f"notifier/Telegram send in the Orchestrator (T-1182/T-1183): {sorted(sites)}"
+    assert sites == set(), f"notifier/Telegram send (T-1182/T-1183): {sorted(sites)}"
 
 
 def test_the_notifier_package_and_the_forwarder_are_gone():
@@ -139,6 +107,9 @@ def test_approved_rows_are_never_forwarded_even_with_the_retired_switch_on(tmp_p
     from orchestrator.tests.test_runtime import make_settings
 
     monkeypatch.setenv("NOTIFICATION_FORWARDING_ENABLED", "true")   # read by nothing since T-1183
+    from market_observability.service_token import ENV, HEADER   # T-1190: writes need the service token
+    (tmp_path / "service-token").write_text("t1182-token", encoding="utf-8")
+    monkeypatch.setenv(ENV, str(tmp_path / "service-token"))
     settings = replace(make_settings(tmp_path / "orchestrator.sqlite3", insight=False), trading_mode="PAPER")
     repo = Repository(settings.database_path)
     repo.initialize()
@@ -152,7 +123,7 @@ def test_approved_rows_are_never_forwarded_even_with_the_retired_switch_on(tmp_p
     event = {"event_id": "t1182:TARGET_1_HIT", "event_type": "TARGET_1_HIT", "mode": "PAPER", "underlying": "NIFTY",
              "provider_symbol": "NFO:NIFTY26OCT25000CE", "event_timestamp": "2026-10-01T06:00:00+00:00",
              "setup": {"entry": 100, "target_1": 120}}
-    with TestClient(create_app(settings, repo)) as client:
+    with TestClient(create_app(settings, repo), headers={HEADER: "t1182-token"}) as client:
         inbox = lambda: {i["event_id"]: i for i in client.get("/api/orchestrator/inbox").json()["items"]}  # noqa: E731
         assert "forwarding_enabled" not in client.get("/api/orchestrator/inbox").json()   # no switch to report
         assert client.post("/api/orchestrator/inbox/events", json=event).json()["inbox_status"] == "PENDING_APPROVAL"

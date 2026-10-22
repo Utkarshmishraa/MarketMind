@@ -111,16 +111,16 @@ test('T-1141 Alerts opens the Desk from any page', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(NOW);
   await mockShell(page);
-  await page.goto('/news');
+  await page.goto('/ai/news');
   await page.getByTestId('shell-header-status').locator('[data-chip="alerts"]').click();
-  await expect(page).toHaveURL(/\/orchestrator$/);
+  await expect(page).toHaveURL(/\/orchestrator\?focus=latest$/);   // T-1261: Alerts opens the Desk on the newest alert
 });
 
 test('T-1141 pages repeat none of the top bar: no second session, Kite, READ-ONLY or Kite stream chip', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(NOW);
   await mockShell(page);
-  for (const path of ['/dashboard', '/market-insight', '/chart', '/personal-trades', '/news', '/system']) {
+  for (const path of ['/dashboard', '/market-insight', '/chart', '/personal-trades', '/ai/news', '/system']) {
     await page.goto(path);
     await expect(page.getByTestId('shell-header-status').locator('[data-chip="kite"]')).toBeVisible();
     const content = page.locator('#shell-content');

@@ -94,7 +94,7 @@ def test_images_are_tagged_by_commit_so_the_previous_deployment_can_restart():
     # T-1201 (owner 21 Oct): one image per service, named by its role like the service and the container
     assert {name: service["image"] for name, service in services.items()} == {
         name: f"marketmind/{name}:${{MARKETMIND_IMAGE_TAG:-prod}}" for name in services}
-    assert len(images) == len(services) == 9
+    assert len(images) == len(services) == 8   # T-1225: ai-web retired
     runner = RUNNER.read_text(encoding="utf-8")
     assert 'export MARKETMIND_IMAGE_TAG="${sha:0:12}"' in runner
     rollback = runner.split("    rollback)", 1)[1].split(";;", 1)[0]

@@ -20,11 +20,11 @@ if ($Remove) {
     return
 }
 $script = Join-Path $root 'deploy\docker\Nightly-Snapshot.ps1'
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`"" -WorkingDirectory $root
+$action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`"" -WorkingDirectory $root
 $actions = @($action)
 if (-not $NoRetention) {
     $retention = Join-Path $root 'deploy\docker\Snapshot-Retention.ps1'
-    $actions += New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$retention`" -Keep $RetentionKeep" -WorkingDirectory $root
+    $actions += New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$retention`" -Keep $RetentionKeep" -WorkingDirectory $root
 }
 $trigger = New-ScheduledTaskTrigger -Daily -At $At
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2) -StartWhenAvailable -Hidden   # T-1031

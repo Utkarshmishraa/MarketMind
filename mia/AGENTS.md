@@ -44,7 +44,7 @@ Claude Code agents may also invoke these as `/skill peer-code-review` etc. via `
 
 ## Shared task ownership and collaboration
 
-- Before each batch, read `docs/PROJECT_TRACKER.md`, `docs/COLLABORATION.md`, `docs/MIA_IMPLEMENTATION_PLAN.md` and the current code. `PROJECT_TRACKER.md` is the canonical requirements, ownership, task-state and review sheet; other ledgers hold supporting detail, not competing task assignments.
+- Before each batch, read the repository-root `CLAUDE.md`, `docs/COLLABORATION.md` and your tickets in the task database (`python scripts/tasks.py`), then the current code. `mia/docs/PROJECT_TRACKER.md` is a superseded history record, not the task list.
 - Record new user requirements, changed decisions and outstanding questions in the shared tracker during the same session. Link requirements to tasks, acceptance criteria and evidence. Preserve earlier requirements as superseded rather than erasing their history.
 - Claude leads architecture, Orchestrator/risk/contracts, AI/RAG/chat, replay/backtesting and Insight API integration. Codex leads the web UI, batch jobs, heatmap/dashboard market data, news, portfolio, settings and launcher operations. Each reviews the other's changes. Insight itself remains untouched.
 - Claim a task and its exact files before edits. Same-checkout subagents must have non-overlapping file ownership; prefer read-only context gathering and independent review. Check for concurrent edits before applying patches. Never attribute a subagent's review to the other product/agent.

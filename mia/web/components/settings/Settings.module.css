@@ -107,9 +107,21 @@
 .foot { color: var(--dim); font-size: 13px; }
 
 @media (max-width: 779px) {
-  .root { padding: 8px 16px 16px; }
-  .split { grid-template-columns: minmax(0, 1fr); }
+  /* One column stacks the nav above the section in content-height rows, so the fixed-height clipping boxes cut off
+     everything below the fold with no scroll to reach it. On a phone the page body (System .viewBody) is the one
+     scroll owner instead. */
+  .root { padding: 8px 16px 16px; height: auto; overflow: visible; }
+  .split { grid-template-columns: minmax(0, 1fr); overflow: visible; }
+  .stack { overflow: visible; }
   .snav { position: static; }
   .chip, .snav button, .btn { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .root * { transition: none !important; animation: none !important; } }
+/* Owner 22 Oct 2026: Rules and strategies (StrategiesSection / StrategyRow / ImprovementLog) */
+.strategyCard { break-inside: avoid; margin-bottom: 12px; min-width: 0; }
+.strategyBody { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.strategyLine { font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+.strategySide { display: block; }
+.strategyStrip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.improve > summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.improveList { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }

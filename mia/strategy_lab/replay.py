@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import random
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -26,6 +25,7 @@ from signal_engine.indicators import IndicatorSeries
 from signal_engine.warmup import load_minute_history
 
 from strategy_lab.spec import load_specs
+from strategy_lab.stats import bootstrap_ci  # noqa: F401  (re-exported: the one session bootstrap)
 from strategy_lab.strategies import Bar5, BarView, Decision, _hhmm, evaluate_bar
 
 LABEL = "UNDERLYING ONLY · gross R · no option premium, spread, theta or costs · research"
@@ -129,22 +129,6 @@ def replay_symbol(path: Path, specs, first: date, last: date) -> tuple[list[Trad
                 if trade is not None:
                     trades.append(trade)
     return trades, dict(rejections)
-
-
-def bootstrap_ci(trades: list[Trade], samples: int = 2000, seed: int = 7) -> tuple[Optional[float], Optional[float]]:
-    by_session = defaultdict(list)
-    for t in trades:
-        by_session[t.session].append(t.r)
-    keys = list(by_session)
-    if len(keys) < 2:
-        return None, None
-    rnd = random.Random(seed)
-    means = []
-    for _ in range(samples):
-        pick = [r for k in (rnd.choice(keys) for _ in keys) for r in by_session[k]]
-        means.append(mean(pick))
-    means.sort()
-    return round(means[int(0.025 * samples)], 4), round(means[int(0.975 * samples) - 1], 4)
 
 
 def summarise(trades: Iterable[Trade]) -> dict:

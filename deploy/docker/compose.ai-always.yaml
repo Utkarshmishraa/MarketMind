@@ -1,0 +1,23 @@
+# T-1258 (owner 22 Oct 2026: "lets keep some ai active so it dont cause an issue for system"; "aiad can be turned on
+# and off based on system but on this system let them have internet access as well"). Added on top of compose.yaml by
+# Run-Docker.ps1 / run-docker.sh ONLY on a host whose ai-mode is `always` (deploy/docker/AiMode.ps1); every command on
+# such a host also passes `--profile ai`, so the ai service starts, is recreated and stops with the stack.
+#
+# Why: AIAD is the one news writer (T-1159), so on this host ai must run all the time and reach the publishers' feeds.
+# The model itself runs in Ollama on Windows with T-1169's bounded keep-alive, so the container holds no model: its
+# limits are small. `scripts/mm.ps1 ai on|off` here only warms or unloads the model; the container keeps running.
+#
+# Egress: plain Docker networks cannot filter by domain (no per-host allow-list without a proxy), so `ai-egress` is
+# full outbound internet for the ai container only. Inbound stays closed (no published port); MIA still reaches it only
+# on the internal backend network with its client token, and ollama-egress stays for Ollama on the Windows host.
+services:
+  ai:
+    networks: [backend, ollama-egress, ai-egress]   # compose.yaml's two, plus internet egress for the news feeds
+    # Not measured yet under Docker (no samples of the ai container in orchestrator-observability.sqlite3 before
+    # T-1258): small by the owner's direction, as it loads no model; re-size from the watchdog's samples (T-1172 rule).
+    mem_limit: 1g
+    cpus: "1.0"
+
+networks:
+  ai-egress:
+    driver: bridge

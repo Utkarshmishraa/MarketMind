@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import PageHeader from '@/components/ui/PageHeader';
 import { orchestratorDashboardUrl } from '@/lib/backend-transport';
 import { PROBE_MS, probeOrchestrator, unreachableText } from '@/lib/orchestrator-frame';
+import { ALERT_FOCUS_EVENT, focusFromSearch } from '@/components/alerts-global/alert-count';
 
 export default function OrchestratorPage() {
   // Keep a gesture that arrives before the lazy frame loads; deliver it once after its receiver can listen.
@@ -15,6 +16,22 @@ export default function OrchestratorPage() {
     target.postMessage({mm: 'shell-gesture', v: 1}, window.location.origin);
     gestureSent.current = true;
   }, []);
+  // T-1261: the Alerts button's focus request (?focus= on arrival, or its click event while this page is open) is posted
+  // to the Desk frame once it can listen; the Desk selects, scrolls to and flashes that card.
+  const pendingFocus = useRef(null);
+  const forwardFocus = useCallback(() => {
+    const target = frameRef.current?.contentWindow;
+    if (!pendingFocus.current || !frameReady.current || !target) return;
+    target.postMessage({mm: 'shell-focus', v: 1, id: pendingFocus.current}, window.location.origin);
+    pendingFocus.current = null;
+  }, []);
+  useEffect(() => {
+    pendingFocus.current = focusFromSearch(window.location.search);
+    forwardFocus();
+    const onFocus = (ev) => { pendingFocus.current = String(ev?.detail?.id || 'latest'); forwardFocus(); };
+    window.addEventListener(ALERT_FOCUS_EVENT, onFocus);
+    return () => window.removeEventListener(ALERT_FOCUS_EVENT, onFocus);
+  }, [forwardFocus]);
   useEffect(() => {
     const events = ['pointerdown', 'keydown'];
     const remove = () => events.forEach(type => document.removeEventListener(type, onGesture, true));
@@ -62,7 +79,7 @@ export default function OrchestratorPage() {
       ) : url ? (
         <iframe
           ref={frameRef}
-          onLoad={() => { frameReady.current = true; forwardGesture(); }}
+          onLoad={() => { frameReady.current = true; forwardGesture(); forwardFocus(); }}
           className="insight-embed-frame"
           src={url}
           title="Market Orchestrator dashboard"

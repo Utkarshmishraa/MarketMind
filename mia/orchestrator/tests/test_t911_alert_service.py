@@ -322,6 +322,64 @@ def test_a_thin_watch_only_card_never_produces_an_entry_alert(store):
         assert service.get(conn, row["alert_id"])["resolve_reason"] == "WATCH_ONLY_THIN"
 
 
+THIN_QUOTE = {"verdict": "THIN", "reasons": ["volume 13 lots below minimum 100"], "source": "KITE_LIVE",
+              "as_of": "2026-10-21T05:12:20+00:00", "spread_pct": 1.2, "volume_lots": 13.0, "oi_lots": 900.0,
+              "limits": {"max_spread_pct": 2.0, "min_volume_lots": 100.0, "min_oi_lots": 500.0}}
+XSIM_CONTRACT = {"tradingsymbol": "XSIM26DEC3250PE", "instrument_token": 424242, "expiry": "2026-12-29",
+                 "exchange": "NFO", "label": "XSIM DEC 3250 PE (SIMULATED)", "expiry_display": "29 Dec 2026",
+                 "strike_display": "3250", "option_type": "PE", "lot_size": 150,
+                 "strike": 3250.0, "underlying": "XSIM"}
+
+
+def _option_idea(idea_id="I-SIM-THIN"):
+    from orchestrator.ideas.lifecycle import Idea
+    from orchestrator.ideas.series import IST
+    at = datetime.now(IST).replace(second=0, microsecond=0) - timedelta(minutes=1)
+    idea = Idea(idea_id=idea_id, kind="OPTION", symbol="XSIM", side="BUY", family="STAGED_BREAKOUT", horizon="OPTION",
+                entry=100.0, entry_at=at, stop=80.0, targets=[120.0, 140.0], reasons=["r"], opened_session=at.date(),
+                contract=XSIM_CONTRACT, status="PENDING")
+    idea.emit("IDEA", at, 100.0, horizon="OPTION", stop=80.0, targets=[120.0, 140.0], reasons=["r"],
+              underlying_invalidation=None, score=None, condition="above", cycle=1)
+    return idea
+
+
+def _saved_with_quote(store, verdict_block):
+    from orchestrator.ideas import risk_gate
+    asked = []
+    store.catalogue_source = lambda: ([{"instrument_token": 424242, "symbol": "XSIM26DEC3250PE", "exchange": "NFO"}],
+                                      datetime.now(UTC).isoformat())
+    store.entry_quote_source = lambda entries, limits: (asked.append((entries, limits)) or
+                                                        ({"XSIM26DEC3250PE": verdict_block} if verdict_block else {}))
+    (item,) = store.save_ideas([_option_idea()])
+    assert asked and asked[0][1] == risk_gate.load_config()[0]["option_quality"]   # the same risk.yaml limits
+    with store.connect() as conn:
+        events = [dict(r) for r in conn.execute("SELECT action, reason FROM alert_events ORDER BY id")]
+        refs = [dict(r) for r in conn.execute("SELECT decision FROM alert_refs WHERE producer_ref=?", (item["event_id"],))]
+    return item, events, refs
+
+
+def test_t1247_thin_option_entry_watch_only_never_fires(store, caplog):
+    """21 Oct: 17 of 19 option entries FIRED and were RESOLVED WATCH_ONLY_THIN 5-40 s later (DMART NOV 3250 PE). The
+    quote is judged before the alert is reported: a THIN entry is one watch-only record, never a fired alert."""
+    caplog.set_level("INFO", logger="orchestrator.alerts.service")
+    item, events, refs = _saved_with_quote(store, THIN_QUOTE)
+    assert _alerts(store) == [] and events == []                       # no FIRED, so no fired-then-resolved pair
+    assert refs == [{"decision": "WATCH_ONLY"}]                         # exactly one watch-only record
+    assert item["payload"]["entry_liquidity"]["verdict"] == "THIN"     # the verdict stays in the history (inbox row)
+    assert service.withdraw_watch_only(store, item) is False           # the read finds nothing to withdraw
+    (line,) = [r.getMessage() for r in caplog.records if r.getMessage().startswith("alert_not_raised")]
+    assert "decision=WATCH_ONLY" in line and "hard to exit: volume 13 lots below minimum 100" in line
+
+
+def test_t1247_ok_and_unjudged_option_entries_fire_as_before(store, tmp_path):
+    item, events, _ = _saved_with_quote(store, {**THIN_QUOTE, "verdict": "OK", "reasons": []})
+    assert [e["action"] for e in events] == ["FIRED"] and item["payload"]["entry_liquidity"]["verdict"] == "OK"
+    other = IdeaStore(tmp_path / "other.sqlite3", "LIVE")
+    other.initialize()
+    item, events, _ = _saved_with_quote(other, None)                   # no usable quote at save: deferred, as before
+    assert [e["action"] for e in events] == ["FIRED"] and "entry_liquidity" not in item["payload"]
+
+
 # ── Desk checks server-side ────────────────────────────────────────────────────────────────────────────────────────
 
 def test_desk_checks_are_reported_with_one_id_and_clear_when_the_condition_clears(store):
@@ -343,6 +401,42 @@ def test_server_approach_rules_match_the_desk(store):
               {"position_id": "P2", "ltp": 92.0, "avg_price": 100.0, "current_stop": 90.0, "targets": [110.0], "side": "BUY"}]
     got = sorted((f.kind, f.subject) for f in facts.derived(active, T0, CFG))
     assert got == [("STOP_APPROACHING", "pos:P2"), ("TARGET_APPROACHING", "pos:P1")]
+
+
+CFG_H = service_config.parse({"service": {
+    "ttl_seconds": {"critical": 259200, "action": 600, "info": 300}, "cooldown_seconds": {"default": 300},
+    "derived": {"approach": {"stop_fraction": 0.25, "target_fraction": 0.15, "min_denominator_pct": 0.03}}},
+    "approach_hysteresis": {"clear_margin": 0.05}})
+
+
+def _desk_states(store, monkeypatch, ltps, **row):
+    """Report the Desk checks for one position over a price sequence (one poll a minute); the alert_events actions
+    that change the alert (a REFRESHED repeat of an open alert is left out)."""
+    monkeypatch.setattr(service, "load_config", lambda: CFG_H)
+    base = {"position_id": "P-SIM-H", "avg_price": 100.0, "side": "BUY", **row}
+    with store.connect() as conn:
+        for n, ltp in enumerate(ltps):
+            service.report_derived_in(conn, [{**base, "ltp": ltp}], T0 + timedelta(seconds=60 * n))
+        return [r[0] for r in conn.execute("SELECT action FROM alert_events WHERE action != 'REFRESHED' ORDER BY id")]
+
+
+def test_t1248_target_approach_hysteresis_one_fire_no_flap(store, monkeypatch):
+    """21 Oct 12:03:24 -> 12:04:26 DMART: TARGET_APPROACHING fired and cleared on one line. Gap share 0.14 / 0.16 /
+    0.14 / 0.18 around the 0.15 line -> one FIRED, no clear; a real move away (0.25 > 0.15 + 0.05) -> cleared."""
+    assert _desk_states(store, monkeypatch, [108.6, 108.4, 108.6, 108.2], targets=[110.0]) == ["FIRED"]
+    assert _desk_states(store, monkeypatch, [107.5], targets=[110.0])[-1] == "RESOLVED"
+
+
+def test_t1248_stop_approach_hysteresis_holds_on_and_through_the_line(store, monkeypatch):
+    assert _desk_states(store, monkeypatch, [92.4, 92.6, 92.4, 89.9, 92.9], current_stop=90.0) == ["FIRED"]
+    assert _desk_states(store, monkeypatch, [94.0], current_stop=90.0)[-1] == "RESOLVED"   # 0.40 > 0.25 + 0.05
+
+
+def test_t1248_clear_margin_is_read_from_alerts_yaml_and_an_invalid_one_is_zero():
+    assert service_config.load()["approach"]["clear_margin"] == 0.05
+    assert service_config.clear_margin({"approach_hysteresis": {"clear_margin": "x"}}) == 0.0
+    assert service_config.clear_margin({"approach_hysteresis": {"clear_margin": 1.5}}) == 0.0
+    assert CFG["approach"]["clear_margin"] == 0.0                      # missing = the old single line
 
 
 def test_the_approach_fractions_are_one_value_in_yaml_and_the_desk_copy():

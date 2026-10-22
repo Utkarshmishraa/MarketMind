@@ -11,7 +11,7 @@ param(
     # T-791: rebuild and recreate only these Compose services (e.g. -Service decisions). The others keep running,
     # so a market-hours fix does not restart the signal engine (minutes of warm-up without stock prices).
     # T-1201 (owner 21 Oct): role names, the same as the container names (T-972)
-    [ValidateSet('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals', 'jobs', 'ai', 'ai-web')]
+    [ValidateSet('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals', 'jobs', 'ai')]
     [string[]]$Service = @(),
     # T-814: -Action snapshot without rebuilding the Orchestrator image (the nightly task snapshots with the running image)
     [switch]$NoBuild,
@@ -32,7 +32,13 @@ param(
     # T-1137: with -Stack dev, read production's live market data read-only (compose.dev-mirror.yaml); default replay
     [switch]$Mirror,
     # T-1137: refresh the dev stack's copy of production's recorded sessions (made automatically on its first start)
-    [switch]$ReseedReplay
+    [switch]$ReseedReplay,
+    # T-1258 (owner 22 Oct): this host's AI mode and news writer, saved under local-data and reused (AiMode.ps1).
+    # always = ai runs with the stack (internet egress for news, required service); on-demand (default) = T-1172 profile.
+    [ValidateSet('', 'always', 'on-demand')]
+    [string]$AiMode = '',
+    [ValidateSet('', 'aiad', 'server')]
+    [string]$NewsWriter = ''
 )
 $DevServices = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals')
 $Project = if ($Stack -eq 'dev') { 'marketmind-dev' } else { 'marketmind-prod' }   # owner 20 Oct: stacks are prod and dev
@@ -90,7 +96,7 @@ if (-not (Test-Path -LiteralPath $miaContext)) {
         $spec = @()
         try { $spec = @(& git -C $repoRoot show "${sha}:deploy/docker/context-paths.txt" 2>$null); if ($LASTEXITCODE -ne 0) { $spec = @() } } catch { $spec = @() }
         if (-not $spec) {
-            $spec = @('mia', 'aiad/src', 'aiad/pyproject.toml', 'aiad/apps/web', 're:^docs/BOARD\.md$', 're:^docs/designs/ux-register\.json$',
+            $spec = @('mia', 'aiad/src', 'aiad/pyproject.toml', 're:^docs/BOARD\.md$', 're:^docs/designs/ux-register\.json$',
                 're:^docs/designs/[^/]+\.md$', 're:^docs/designs/design-system/tokens\.json$')
         }
         $spec = @($spec | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
@@ -156,6 +162,13 @@ if (-not $resolvedRole -and (Test-Path -LiteralPath $liveMachinesFile)) {
     if ($listed -contains $env:COMPUTERNAME.ToUpperInvariant()) { $resolvedRole = 'live' }
 }
 $env:MARKETMIND_ROLE = $resolvedRole
+# T-1258: the per-host AI mode and the one news writer (refuses on-demand + aiad); the dev stack has no AI, so the server
+# writes its news
+. (Join-Path $PSScriptRoot 'AiMode.ps1')
+$aiHost = if ($Stack -eq 'dev') { [pscustomobject]@{ Mode = 'on-demand'; NewsWriter = 'server' } } else { Resolve-AiHostMode -DataRoot $dataRoot -AiMode $AiMode -NewsWriter $NewsWriter }
+$env:MARKETMIND_AI_MODE = $aiHost.Mode
+$env:MARKETMIND_NEWS_WRITER = $aiHost.NewsWriter
+Write-Host "AI mode: $($aiHost.Mode); news writer: $($aiHost.NewsWriter)." -ForegroundColor Cyan
 # T-1137: the stack's identity: separate images, port, role and market-data source for the dev stack
 if ($Stack -eq 'dev') {
     $env:MARKETMIND_NAME_PREFIX = 'marketmind-dev'   # T-972: containers marketmind-dev-web, -decisions, ...
@@ -167,8 +180,8 @@ if ($Stack -eq 'dev') {
     $env:MARKETMIND_IMAGE_TAG = 'prod'; $env:MARKETMIND_WEB_PORT = '3300'; $env:MARKETMIND_MARKET_SOURCE = 'kite'
 }
 $requiredDataDirs = @(
-    'client-cache', 'server-state', 'server-candles\zerodha', 'server-candles\config', 'server-candles	ickers', 'insight-session',
-    'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data', 'kite-limiter', 'aiad-state', 'aiad-client', 'archive-outbox'
+    'client-cache', 'server-state', 'server-candles\zerodha', 'server-candles\config', 'server-candles\tickers', 'insight-session',
+    'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data', 'kite-limiter', 'aiad-state', 'aiad-client', 'archive-outbox', 'secrets'
 )
 # T-1200 one-time host folder rename, removed by T-1202: the server's data folders had the old product name. A full 'up'
 # renames them while the containers are stopped (never merged, copied or deleted); both present = stop for the owner.
@@ -181,8 +194,21 @@ $pendingDataDirRenames = @(foreach ($pair in @(@('athena-state', 'server-state')
 })
 foreach ($name in $requiredDataDirs) {
     $dir = Join-Path $dataRoot $name
-    if (@($pendingDataDirRenames | Where-Object { $dir -eq $_[1] -or $dir.StartsWith($_[1] + '') })) { continue }   # created by the rename below
+    if (@($pendingDataDirRenames | Where-Object { $dir -eq $_[1] -or $dir.StartsWith($_[1] + '\') })) { continue }   # created by the rename below
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
+}
+# T-1190: the machine's service token (every write route of decisions, trades and server needs it; compose mounts the
+# secrets folder read-only into web and the MIA services, not into ai). Created once, only when absent: 32 random bytes
+# as hex, no BOM, never displayed. An existing token file is never read or replaced (delete it to rotate, then restart).
+$serviceTokenFile = Join-Path $dataRoot 'secrets\service-token'
+if (-not (Test-Path -LiteralPath $serviceTokenFile) -or (Get-Item -LiteralPath $serviceTokenFile).Length -eq 0) {
+    $tokenBytes = New-Object byte[] 32
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($tokenBytes) } finally { $rng.Dispose() }
+    $tokenText = -join ($tokenBytes | ForEach-Object { $_.ToString('x2') })
+    [System.IO.File]::WriteAllText($serviceTokenFile, $tokenText, (New-Object System.Text.UTF8Encoding($false)))
+    $tokenText = $null; $tokenBytes = $null
+    Write-Host "T-1190: service token created at $serviceTokenFile (not shown)." -ForegroundColor Cyan
 }
 # T-1137 (owner decision 20 Oct: replay by default): the dev stack gets a COPY of production's recorded sessions on its
 # first start (or with -ReseedReplay): ~290 MB of recordings, catalogue, universe, minute history and VIX. Production is
@@ -219,10 +245,15 @@ try {
         $dockerArgs += @('--file', 'compose.dev-mirror.yaml')
         Write-Host 'Dev stack market data: MIRRORED read-only from production (no Kite key here).' -ForegroundColor Cyan
     }
-    # T-1172 (owner 21 Oct, tier 3 on demand): ai and ai-web sit behind the compose profile 'ai', so a plain 'up' does
-    # not start them. Every full build still makes their images from the same gated commit as the rest (ai-on then starts
-    # that image, never a build of its own); a deploy or rollback recreates them only when AI is running now.
-    $AiServices = @('ai', 'ai-web')
+    # T-1258: ai-mode always adds the ai service's egress network and limits; every command then includes the 'ai'
+    # profile, so ai is built, started, recreated and stopped with the stack like a tier-1 service
+    $aiAlways = $Stack -eq 'prod' -and $aiHost.Mode -eq 'always'
+    if ($aiAlways) { $dockerArgs += @('--file', 'compose.ai-always.yaml') }
+    # T-1172 (owner 21 Oct, tier 3 on demand): ai sits behind the compose profile 'ai', so a plain 'up' does not start
+    # it. Every full build still makes its image from the same gated commit as the rest (ai-on then starts that image,
+    # never a build of its own); a deploy or rollback recreates it only when AI is running now. T-1225: the ai-web page
+    # container is retired (the AI screens are MIA pages under /ai); a full deploy's --remove-orphans removes an old one.
+    $AiServices = @('ai')
     $aiProfile = @('--profile', 'ai')
     $aiRunning = $false
     if ($Stack -eq 'prod') {
@@ -234,9 +265,20 @@ try {
             if (& docker ps -q --filter "label=com.docker.compose.project=$Project" --filter "label=com.docker.compose.service=$ai") { $aiRunning = $true }
         }
     }
+    if ($aiAlways) { $aiRunning = $true }
     $aiNamed = @($Service | Where-Object { $_ -in $AiServices }).Count -gt 0
     if ($Action -in @('ai-on', 'ai-off')) {
         if ($Stack -ne 'prod') { throw 'T-1172: the dev stack has no AI services' }
+        if ($aiAlways) {
+            # T-1258: the container owns news ingestion here and stays up; on/off only loads or unloads the model in
+            # Ollama (ai-router warm, T-1169's bounded keep-alive), never stops the container
+            $warmArgs = @('warm'); if ($Action -eq 'ai-off') { $warmArgs += '--unload' }
+            & docker exec "$($env:MARKETMIND_NAME_PREFIX)-ai" ai-router @warmArgs
+            if ($LASTEXITCODE -ne 0) { throw "ai-router $($warmArgs -join ' ') failed in the ai container" }
+            $word = if ($Action -eq 'ai-on') { 'loaded (warm)' } else { 'unloaded' }
+            Write-Host "AI is on: the model is $word; the ai container keeps running for news (ai-mode always)." -ForegroundColor Green
+            return
+        }
         if ($Action -eq 'ai-on') {
             foreach ($ai in $AiServices) {
                 $image = "marketmind/${ai}:$($env:MARKETMIND_IMAGE_TAG)"
@@ -244,11 +286,11 @@ try {
             }
             & docker @dockerArgs @aiProfile up --detach --no-build @AiServices
             if ($LASTEXITCODE -ne 0) { throw 'docker compose up of the AI services failed' }
-            Write-Host 'AI is on: ai and ai-web (AI app http://127.0.0.1:3100). Stop it with scripts\mm.ps1 ai off.' -ForegroundColor Green
+            Write-Host 'AI is on: the ai service (its screens are the AI tab of the web app). Stop it with scripts\mm.ps1 ai off.' -ForegroundColor Green
         } else {
             & docker @dockerArgs @aiProfile rm --stop --force @AiServices
             if ($LASTEXITCODE -ne 0) { throw 'docker compose rm of the AI services failed' }
-            Write-Host 'AI is off: ai and ai-web stopped; trading services untouched. Start it with scripts\mm.ps1 ai on.' -ForegroundColor Green
+            Write-Host 'AI is off: the ai service stopped; trading services untouched. Start it with scripts\mm.ps1 ai on.' -ForegroundColor Green
         }
         return
     }
@@ -304,6 +346,13 @@ try {
             Set-Content -LiteralPath $maintenance -Value "deploy $sha" -Encoding utf8
             # T-1172: a full deploy (or a named AI service) also builds the AI images, so they always match the gated commit
             $buildProfile = if ($Stack -eq 'prod' -and ($Service.Count -eq 0 -or $aiNamed)) { $aiProfile } else { @() }
+            # T-1201: several role images share one recipe (decisions/server/trades/market-data; live-signals/jobs). Build
+            # one of each recipe first so the full build reuses the layers instead of running the same pip install twice
+            # in parallel (22 Oct 02:40: the duplicate jobs build failed to reach PyPI while live-signals built).
+            if ($Service.Count -eq 0) {
+                & docker @dockerArgs build decisions live-signals
+                if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+            }
             & docker @dockerArgs @buildProfile build @Service
             if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
             # Owner 20 Oct ("we should have prod and dev"): the first production deploy under the new name stops the old

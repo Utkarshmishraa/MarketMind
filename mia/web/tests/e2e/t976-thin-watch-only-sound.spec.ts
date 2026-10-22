@@ -36,7 +36,7 @@ test('a THIN watch-only card never chimes in the app; an ordinary new idea chime
   await page.route('**/api/shell/context', (route) => route.fulfill(json({ lan: false, readOnly: false })));
   await page.route('**/api/news**', (route) => route.fulfill(json({ items: [], total: 0, page: { nextOffset: 0, hasMore: false } })));
   await page.clock.setFixedTime(new Date(NOW));
-  await page.goto('/news');
+  await page.goto('/ai/news');
   await page.locator('body').click({ position: { x: 4, y: 4 } });   // the browser's audio gesture
   await expect.poll(() => polls, { timeout: 15000 }).toBeGreaterThanOrEqual(1);   // the priming payload (never chimes)
   const nextPoll = async (body: Record<string, unknown>, at: number) => {

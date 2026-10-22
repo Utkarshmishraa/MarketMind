@@ -1,17 +1,14 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PageHeader from '@/components/ui/PageHeader';
-import { orchestratorBaseUrl } from '@/lib/backend-transport';
 import s from './InsightScreen.module.css';
 import ContextBand from './ContextBand';
 import { OiTable, QUESTION_VIEWS } from './Questions';
 import OiLadder from './OiLadder';
 import { ChartDrawer, GlossaryCard, Info, Pill, Seg, Term, TourBanner } from './parts';
 import { TOUR } from './teach';
-import {
-  DRAWERS, QUESTIONS, atmEntry, expiryInfo, frozenInfo, isDemoSource, istDate, lotSizeOf, nextListedExpiry,
-  keepLastIndices, keepLastList, previousTradingDay, requestPlan, shortDate, wallsSummary,
-} from './model';
+import { DRAWERS, QUESTIONS, requestPlan, shortDate } from './model';
+import { insightScreenModel } from './screen-model';
 import InsightHeader from './InsightHeader';
 import AtmSignalsTable from './AtmSignalsTable';
 import { OiSymbolBlock } from './OiAnalyticsTab';
@@ -22,26 +19,16 @@ import OptionChartTab from './OptionChartTab';
 import IndexChartTab from './IndexChartTab';
 import OptionConfluenceTab from './OptionConfluenceTab';
 import { ChainView } from './OptionChainTab';
-import { insightApi, insightGet } from './lib/api';
-import { usePoll } from './usePoll';
+import { useMarketInsight } from '@/hooks/useMarketInsight';
 import { StaleAfterContext } from './ui';
-import { DECISION_SUPPORT, PAIRS, PROVIDER_NOTE, changeWindowText, pairOf } from './lib/labels';
-import { demoPolicy } from '@/lib/test-mode';
+import { DECISION_SUPPORT, PAIRS, PROVIDER_NOTE, pairOf } from './lib/labels';
 import { useTestMode } from '@/hooks/useTestMode';
 import {createLearnPreference} from '@/components/ui/learn-preference';
 
 // Market insight: context band first, then five questions and a Reference corner, charts on demand, one shared stale
 // limit from config, and the teaching layer. This is the single supported Insight screen; legacy links resolve here.
 // Read-only: every request is a GET through this app's relays; nothing here writes, sizes, approves or orders.
-
-/** The read-only config route (app/api/market-insight/context): stale limit, option floors, holidays, session times. */
-export async function loadInstrumentCatalogue(fetcher = fetch) {
-  const response = await fetcher(`${orchestratorBaseUrl()}/api/orchestrator/contract-facts`, {cache: 'no-store'});
-  if (!response.ok) throw new Error(`Instrument catalogue HTTP ${response.status}`);
-  return response.json();
-}
-
-export const fetchContextConfig = o => insightGet('context', null, o);
+// T-1227: container = hooks/useMarketInsight (React Query) -> screen-model.js (mapper) -> InsightScreenView.
 
 /** Self-fetching panels: created only when their drawer / question is open. Tests inject fixture-bound views. */
 export const DEFAULT_RENDERERS = {
@@ -55,8 +42,6 @@ export const DEFAULT_RENDERERS = {
 
 const LEARN_KEY = 'marketmind.mi.v2.learn';
 const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY, {enabledValue: '1', disabledValue: '0'});
-
-const off = () => Promise.resolve(null);
 
 export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDERERS, layoutToggle = null }) {
   const [symbol, setSymbol] = useState(initial.index || 'NIFTY');
@@ -74,23 +59,10 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   const plan = requestPlan({ q, drawer });
   const on = k => plan.has(k);
 
-  const config = usePoll(o => fetchContextConfig(o), 'context-config', 300000);
-  const catalogue = usePoll(() => loadInstrumentCatalogue(), 'instrument-catalogue', 300000);
-  const session = usePoll(() => insightApi.session(), 'session', 15000);
-  // T-1139: a refresh that misses an index price keeps the last good row (no blank-and-back flicker)
-  const lastIndices = useRef(null);
-  const indices = usePoll(async () => (lastIndices.current = keepLastIndices(lastIndices.current, await insightApi.indices())), 'indices', 5000);
-  const provider = usePoll(() => insightApi.providerStatus(), 'provider', 30000);
-  // T-1139: last good payload per poll key, so an empty refresh never collapses a panel (never across symbols)
-  const lastGood = useRef({});
-  const keepList = (key, listKey) => next => (lastGood.current[key] = keepLastList(lastGood.current[key], next, listKey));
-  const oi = usePoll(() => insightApi.oiAnalytics(symbol).then(keepList(`oi|${symbol}`, 'strike_comparison')), `oi|${symbol}`, 5000);
-  const atm = usePoll(() => insightApi.atmSignals().then(keepList('atm', 'data')), 'atm', 5000);
-  const smartMoney = usePoll(() => insightApi.smartMoney(symbol), `sm|${symbol}`, 5000);
-  const chainOn = on('market/option-chain');
-  const chain = usePoll(() => (chainOn ? insightApi.optionChain(symbol).then(keepList(`chain|${symbol}`, 'strikes')) : off()), `chain|${symbol}|${chainOn}`, chainOn ? 5000 : 0);
-  const decisionOn = on('signals/decision');
-  const decision = usePoll(() => (decisionOn ? insightApi.decision(symbol) : off()), `dec|${symbol}|${decisionOn}`, decisionOn ? 5000 : 0);
+  // T-1139 (no flicker: an empty refresh keeps the same key's last good rows) lives in the hook; chain and decision are
+  // read only while a question or drawer needs them.
+  const reads = useMarketInsight({ symbol, chainOn: on('market/option-chain'), decisionOn: on('signals/decision') });
+  const { config, catalogue, session, indices, provider, oi, atm, smartMoney, chain, decision } = reads;
 
   const pickSymbol = useCallback(v => { setSymbol(v); setStrike(null); setChartRequest(null); setUi(u => ({ ...u, bandWhy: '' })); }, []);
   const actions = useMemo(() => ({
@@ -132,31 +104,9 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
 
 /** Pure render of the page from the polled queries (the tests render this with fixtures). */
 export function InsightScreenView({ symbol, symbols, pair, q, strike, drawer, chartRequest = null, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null, layoutToggle = null, pvoLink = null }) {
-  const sess = data.session?.data || null;
-  const cfg = data.config?.data || null;
-  const entry = atmEntry(data.atm?.data, symbol);
-  const oiData = data.oi?.data || null;
-  const useLastSessionOi = Boolean(oiData?.last_session && !['OPEN', 'POST-CLOSE'].includes(sess?.session_state));
-  const lotSize = lotSizeOf({ entry, chain: data.chain?.data, decision: data.decision?.data, catalogue: data.catalogue?.data, symbol });
-  const frozen = frozenInfo(sess, cfg?.schedule);
-  const today = sess?.current_date_ist || istDate(oiData?.timestamp) || null;
-  // The Δ baseline is the session before the DATA's own date (after the close, yesterday's snapshot vs the day before).
-  const prev = previousTradingDay(istDate(oiData?.timestamp) || today, cfg?.holidays);
-  // T-898 (audit M18): `baselineText` is ONLY for the live chain's ΔOI (vs the previous session's close, chain.py prev OI).
-  // The ATM ±2 build-up classes and their ΔOI are measured since the first snapshot of the same day: `windowText`.
-  const baselineText = useLastSessionOi ? `last session · ${shortDate(oiData.last_session.date)}`
-    : prev ? `vs previous session (${shortDate(prev)})` : 'vs previous session';
-  const windowText = changeWindowText(entry);
-  const expiryDate = oiData?.expiry || data.chain?.data?.expiry || null;
-  const expiry = expiryInfo({ expiry: expiryDate, today, holidays: cfg?.holidays, holidaysYear: cfg?.holidays_year,
-    nextExpiry: nextListedExpiry(expiryDate, data.chain?.data?.expiries || [], oiData?.expiries || []) });
-  const walls = wallsSummary(oiData, { spot: oiData?.spot_price, nearWallPct: cfg?.near_wall_pct, frozen: frozen.frozen });
-  const source = data.indices?.data?.source || oiData?.source || null;
-  const demo = [source, oiData?.source, data.atm?.data?.source].some(isDemoSource);
-  // 8 Oct (live-demo rule): demo-flagged data is withheld in market hours (no status = withheld), labelled otherwise
-  const demoView = demoPolicy(demo, testStatus);
+  const { sess, cfg, entry, lotSize, frozen, baselineText, useLastSessionOi, windowText, expiry, walls, source, demoView, optionDated } =
+    insightScreenModel({ data, symbol, testStatus });
   const tourTarget = ui.tour ? TOUR[ui.tour - 1].target : null;
-  const optionDated = oiData?.timestamp && today && istDate(oiData.timestamp) !== today ? istDate(oiData.timestamp) : null;
   const mainQuery = id => ({ q1: data.oi, q2: data.atm, q3: data.chain, q4: data.atm, q5: data.indices, ref: data.decision }[id]);
   const ctx = { symbol, symbols, pair, session: sess, now, staleAfter, config: cfg, data, entry, lotSize, walls, pvoLink,
     frozen, expiry, baselineText, useLastSessionOi, windowText, strike, learn: ui.learn, aWhy: ui.aWhy, tourTarget, actions, renderers, mainQuery };

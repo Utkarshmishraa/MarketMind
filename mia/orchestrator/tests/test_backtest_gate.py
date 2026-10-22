@@ -94,7 +94,7 @@ def regime(**over):
 def bundle(**over):
     out = {"status": "OK", "run": {"run_id": "r1", "config_version": "v1"}, "live_config_version": "v1",
            "covered_through": "2026-09-30", "age_sessions": 1, "own": good_cell(), "peer": None,
-           "real_option": None, "certification": {"verdict": "CERTIFIED"}}
+           "real_option": None, "certification": {"verdict": "CERTIFIED", "approval_ref": "SIMULATED-OWNER-OK"}}
     out.update(over)
     return out
 
@@ -159,6 +159,8 @@ def test_config_is_shadow_by_owner_decision_and_every_threshold_comes_from_risk_
     (bundle(), regime(s1_direction=1), "DIRECTION_FILTER_DISAGREES"),
     (bundle(certification=None), regime(), "NOT_CERTIFIED"),
     (bundle(certification={"verdict": "FAILED"}), regime(), "CERTIFICATION_FAILED"),
+    (bundle(certification={"verdict": "CERTIFIED"}), regime(), "NOT_APPROVED"),                  # T-1152
+    (bundle(certification={"verdict": "CERTIFIED", "approval_ref": "  "}), regime(), "NOT_APPROVED"),
     (bundle(own=None), regime(), "NO_CELL"),
     (bundle(own=good_cell(ci_low=None)), regime(), "MISSING_STAT"),
     (bundle(own=good_cell(expectancy=-10.0)), regime(), "NEGATIVE_EXPECTANCY"),
@@ -256,6 +258,7 @@ def gate_root(tmp_path, monkeypatch):
     store.record_certification({"family": "INTRADAY_BREAKDOWN", "side": "PE", "market_regime": "TREND_DOWN|NORMAL_VOL",
                                 "layer": LAYER, "config_version": version, "verdict": "CERTIFIED",
                                 "evaluated_at": "2026-09-30T14:00:00+00:00", "dev": {}, "holdout": {}})
+    store.record_approval("INTRADAY_BREAKDOWN", "PE", "TREND_DOWN|NORMAL_VOL", LAYER, version, "SIMULATED-OWNER-OK")
     vix = [Bar(b.ts, 12.0, 12.5, 11.5, 30.0 - n * 0.06, 0) for n, b in enumerate(daily(100, 0))]
     monkeypatch.setattr(backtest_gate, "_vix_bars", lambda *_: vix)
     return {"root": root, "store": store, "version": version}
@@ -409,9 +412,10 @@ def test_holdout_is_evaluated_once_and_a_second_evaluation_is_refused(tmp_path):
     assert store.certification(*key, "v1")["repeat"] == 0          # the gate reads only the first evaluation
     assert len(store.certifications("v1")) == 2
     other_version = certify(rows, GATE, BT["gate_cache"], validation, LIBRARY, "v2",
-                            lambda k: store.first_certification(*k))
-    assert other_version["records"] == []                         # tuning cannot spend the holdout again
-    assert [c["status"] for c in other_version["cells"] if c["family"] == key[0]] == ["REFUSED_REPEAT"]
+                            lambda k: store.first_certification(*k),
+                            spent=lambda k, sessions: store.spent_holdout(*k, sessions))
+    assert other_version["records"] == []                         # tuning cannot spend the holdout again (T-1155)
+    assert [c["status"] for c in other_version["cells"] if c["family"] == key[0]] == ["REFUSED_SPENT_HOLDOUT"]
 
 
 def test_development_failure_never_looks_at_the_holdout():

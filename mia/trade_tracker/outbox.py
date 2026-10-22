@@ -15,6 +15,7 @@ import os
 from datetime import datetime, timezone
 
 import httpx
+from market_observability.service_token import service_headers   # T-1190
 
 _log = logging.getLogger(__name__)
 _TRANSIENT_STATUS = {408, 429}
@@ -46,7 +47,7 @@ async def deliver_pending(repo, client: httpx.AsyncClient, url: str, attempts_li
         event_id = event["event_id"]
         at = now or datetime.now(timezone.utc)
         try:
-            response = await client.post(url, json=event)
+            response = await client.post(url, json=event, headers=service_headers())   # T-1190
         except httpx.HTTPError as error:  # no response: outage, retry the whole queue later
             counts["transient"] += 1
             _log.warning("tracker_outbox_unreachable", extra={"error_class": type(error).__name__})

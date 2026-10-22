@@ -4,18 +4,19 @@
 // server, sync holdings, remove), the manual holdings import, the mutual-funds note and the System status rows. The rest of
 // the old page lives in one place each: Kite login (system/KiteLoginSection, settings/KiteSection), rules and
 // limits (settings/RulesSection), data sources (Kite is the only provider, T-1166). The header refresh control re-reads
-// this view ('mia-refresh'). Read-only towards brokers: it places, modifies or cancels no order.
-import { useState, useEffect, useCallback } from 'react';
+// this view ('mia-refresh'). Read-only towards brokers: it places, modifies or cancels no order. T-1227: the two reads go
+// through hooks/useSystem (React Query; the header refresh re-reads them through QueryProvider); ./model groups them.
+import { useState, useEffect } from 'react';
 import KeyValueRows from '@/components/ui/KeyValueRows';
-import { markRefreshed, useMiaRefresh } from '@/lib/mia-refresh';
+import { markRefreshed } from '@/lib/mia-refresh';
+import { useBrokerAccounts, useSettingsView } from '@/hooks/useSystem';
+import { accountsView } from './model';
 import styles from './AccountsView.module.css';
 import {
-getBrokerAccounts,
 addBrokerAccount,
 activateBrokerAccount,
 updateBrokerAccount,
 removeBrokerAccount,
-getSettingsView,
 syncHoldingsFromMcp,
 importHoldingsManual,
 } from '@/lib/api-client';
@@ -488,9 +489,10 @@ the MarketMind server will pull your Groww portfolio.
 // T-397: the current Settings page (the default). The same-origin request-token handling applies to localhost and Tailscale.
 
 export default function AccountsView() {
-const [accounts, setAccounts] = useState([]);
-const [sysSettings, setSysSettings] = useState([]);
-const [loading, setLoading] = useState(true);
+const accountsQuery = useBrokerAccounts();
+const settingsQuery = useSettingsView();
+const { accounts, sysSettings, brokerGroups } = accountsView(accountsQuery.data, settingsQuery.data);
+const loading = accountsQuery.isFetching || settingsQuery.isFetching;
 
 const [form, setForm] = useState(EMPTY_FORM);
 const [adding, setAdding] = useState(false);
@@ -507,29 +509,11 @@ const [importBroker, setImportBroker] = useState('zerodha');
 const [importing, setImporting] = useState(false);
 const [importResult, setImportResult] = useState(null);
 
-const refresh = useCallback(async () => {
-setLoading(true);
-try {
-  const [accountsResult, settingsResult] = await Promise.all([
-    getBrokerAccounts().catch((error) => {
-      console.error('[accounts] getBrokerAccounts failed:', error);
-      return [];
-    }),
-    getSettingsView().catch((error) => {
-      console.error('[accounts] getSettingsView failed:', error);
-      return { settings: [] };
-    }),
-  ]);
-  setAccounts(Array.isArray(accountsResult) ? accountsResult : []);
-  setSysSettings(Array.isArray(settingsResult?.settings) ? settingsResult.settings : []);
-  markRefreshed();
-} finally {
-  setLoading(false);
-}
-}, []);
-
-useEffect(() => { refresh(); }, [refresh]);
-useMiaRefresh(refresh);
+// A failed read shows as no accounts / no status rows (as before); the header learns when fresh data arrived.
+const refresh = () => Promise.all([accountsQuery.refetch(), settingsQuery.refetch()]);
+useEffect(() => {
+if (accountsQuery.dataUpdatedAt || settingsQuery.dataUpdatedAt) markRefreshed();
+}, [accountsQuery.dataUpdatedAt, settingsQuery.dataUpdatedAt]);
 
 
 const handleActivate = async (id) => {
@@ -739,28 +723,6 @@ fields
 
 
 };
-
-const brokerGroups =
-accounts.reduce(
-(groups, account) => {
-const broker =
-account.broker ||
-'unknown';
-
-
-    if (!groups[broker]) {
-      groups[broker] = [];
-    }
-
-    groups[broker].push(
-      account
-    );
-
-    return groups;
-  },
-  {}
-);
-
 
 return (
 <div className={styles.stack} data-testid="system-accounts">

@@ -10,6 +10,8 @@
 #               the family x regime cell still needs a passing Indian-data certification.
 #   UNPROVEN  - no published rule set; such a family can never reach approval while the gate enforces (D2).
 #   DISABLED  - listed for completeness, never evaluated (e.g. conflicts with MIA's entry-time rules, D5).
+#   VALIDATED - (none today) needs citation_verified: true and evidence entries {url, title, retrieved: YYYY-MM-DD}
+#               from a DOI / journal or exchange host (T-1239, tests/ops/architecture/test_rule_citations.py).
 # Every eligibility list below is an UNCALIBRATED hypothesis taken from the cited literature; the 10-year
 # regime-matched backtest confirms or rejects it per cell.
 #

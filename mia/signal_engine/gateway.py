@@ -18,6 +18,7 @@ from typing import Any, Callable
 from urllib.parse import urlsplit
 
 import httpx
+from market_observability.service_token import service_headers   # T-1190
 
 from . import ENGINE_VERSION
 from .types import Signal
@@ -125,7 +126,7 @@ class Gateway:
                 return result
             attempts += 1
             try:
-                reply = await self._http().post(gw.url, json=payload)
+                reply = await self._http().post(gw.url, json=payload, headers=service_headers())   # T-1190
                 if reply.status_code < 500 and reply.status_code != 429:
                     body = reply.json() if reply.headers.get("content-type", "").startswith("application/json") else {}
                     status = str(body.get("status", "refused" if reply.status_code >= 400 else "unknown"))

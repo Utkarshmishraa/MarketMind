@@ -185,7 +185,7 @@ async function mockServerApi(page) {
 
 test('news feed is unfiltered and supports pagination', async ({ page }) => {
   await mockServerApi(page);
-  await page.goto('/news');
+  await page.goto('/ai/news');
 
   await expect(page.getByRole('heading', { name: 'News', level: 1, exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Markets open higher on broad buying' })).toBeVisible();
@@ -217,8 +217,8 @@ test('backtesting flow can run a strategy and show results', async ({ page }) =>
   await expect(page.getByRole('region', {name: 'Backtest result'})).toContainText('1.58');
 });
 
-test('old /chat links go to AIAD Knowledge (evidence search moved out of MIA)', async ({ page }) => {
+test('old /chat links go to the in-app News & knowledge page (T-1225: the AIAD web app is retired)', async ({ page }) => {
   const response = await page.request.get('/chat?symbol=RELIANCE', { maxRedirects: 0 });
   expect([307, 308]).toContain(response.status());
-  expect(response.headers()['location']).toContain('tab=knowledge&symbol=RELIANCE');
+  expect(new URL(response.headers()['location'], 'http://x').pathname).toBe('/ai/news');
 });

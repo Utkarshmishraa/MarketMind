@@ -32,7 +32,7 @@ from src.services.holdings_sync_service import sync_holdings, holdings_sync_stat
 from src.services.live_prices_service import get_live_prices
 from src.services.portfolio_service import delete_portfolio, import_csv_holdings, list_portfolios
 from src.services.portfolio_decision_service import build_portfolio_holding_decisions
-from src.services.market_feed import get_news_item, list_news
+from src.services.news_reader import get_news_item, list_news  # T-1159: AIAD owns news; this reads it
 from src.services.news_consolidation_service import NewsConsolidationService
 from src.services.knowledge_client import search_knowledge
 from src.services import broker_config_service

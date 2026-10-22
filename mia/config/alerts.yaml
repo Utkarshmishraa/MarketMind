@@ -130,6 +130,14 @@ service:
     # checked by orchestrator/tests/test_t911_alert_service.py so the two never differ).
     approach: {stop_fraction: 0.25, target_fraction: 0.15, min_denominator_pct: 0.03}
 
+# T-1248 (21 Oct: DMART, NIFTY 23050 PE and AUROPHARMA "approaching" alerts fired and cleared within a minute while the
+# price sat on the line): hysteresis for the Desk's approaching checks. An OPEN Stop/Target approaching alert clears only
+# when the share of the distance left is above its approach fraction + clear_margin (stop 0.25 -> clears above 0.30,
+# target 0.15 -> above 0.20). Presentation bookkeeping, no market rule: UNCALIBRATED first guess, ADVISORY (nothing is
+# blocked by it). An invalid value uses 0 (the old single line: clears sooner, never hides an alert).
+approach_hysteresis:
+  clear_margin: 0.05
+
 # User decisions 8 Oct 2026 (market expert panel docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q4; DECISION-LEDGER
 # NOTE 8 Oct): F&O count limits stay off; the safeguards the owner chose from the panel's recommendations are a sound
 # preference (U-Q4a/b) and a daily summary (panel lead-decides item 4, 15:45). "Every index idea is top-ranked" and the

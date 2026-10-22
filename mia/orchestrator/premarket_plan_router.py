@@ -91,8 +91,12 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
             if engine.is_market_open_today(day):
                 break
             day -= timedelta(days=1)
-        body = await asyncio.to_thread(session_outcomes.build, idea_store, day, _costs(), 500)
-        return {"body": body, "date": day}
+        today = datetime.now(IST).date()
+        costs = _costs()
+        body, today_body = await asyncio.gather(
+            asyncio.to_thread(session_outcomes.build, idea_store, day, costs, 500),
+            asyncio.to_thread(session_outcomes.build, idea_store, today, costs, 500))
+        return {"body": body, "date": day, "today_body": today_body, "today_date": today}
 
     async def static():
         risk, _ = risk_gate.load_config()

@@ -1,0 +1,30 @@
+"""T-1187: the in-app notification kinds of the target spec (MASTER-SPEC 7.6) and the alert kinds the one alert service
+raises for each, with the producer that reports the fact. orchestrator/tests/test_t1187_notification_kinds.py drives
+every producer and fails when a spec kind has no producer or a producer raises a kind missing here. In-app only:
+nothing here sends a message outside the app (Telegram forwarding stays OFF)."""
+from __future__ import annotations
+
+SPEC_7_6 = {
+    "new_status": {"kinds": ("IDEA", "NEW_IDEA", "ACTIVATED", "PERSONAL_OPENED"),
+                   "producer": "idea engine entry rows / Tracker personal events -> inbox -> facts.from_inbox"},
+    "material_change": {"kinds": ("TRAIL_MOVED", "STOP_TRAILED", "STOP_TO_COST", "USER_STOP_MOVED", "EARLY_EXIT_WARNING"),
+                        "producer": "idea lifecycle / Tracker / early exit -> inbox -> facts.from_inbox"},
+    "target_approaching": {"kinds": ("TARGET_APPROACHING",), "producer": "Desk check facts.derived (monitor worker)"},
+    "target_reached": {"kinds": ("TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT", "TARGET_HIT"),
+                       "producer": "idea lifecycle / Tracker -> inbox -> facts.from_inbox"},
+    "stop_approaching": {"kinds": ("STOP_APPROACHING", "STOP_NEAR"),
+                         "producer": "Desk check facts.derived / Tracker STOP_NEAR -> facts.from_inbox"},
+    "stop_triggered": {"kinds": ("STOP_HIT", "TRAILING_STOP_HIT"),
+                       "producer": "idea lifecycle / Tracker -> inbox -> facts.from_inbox"},
+    "signal_invalidation": {"kinds": ("SIGNAL_INVALIDATED",),
+                            "producer": "idea lifecycle IDEA_CANCELLED reason UNDERLYING_INVALIDATION -> facts.from_inbox"},
+    "data_stale": {"kinds": ("QUOTE_STALE", "WATCH_LOST"),
+                   "producer": "Desk check facts.derived / Tracker WATCH_LOST -> facts.from_inbox"},
+    "monitoring_failure": {"kinds": ("MONITORING_FAILED",),
+                           "producer": "monitor worker pass -> service.report_monitoring_in"},
+}
+
+
+def spec_kind_of(alert_kind: str) -> str | None:
+    kind = str(alert_kind or "").upper()
+    return next((name for name, row in SPEC_7_6.items() if kind in row["kinds"]), None)

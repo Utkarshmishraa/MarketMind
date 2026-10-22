@@ -16,7 +16,8 @@ import { istEventTime } from '../lib/ist-format.js';
 import { closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor, underlyingLine } from '../components/personal/plain.js';
 import Performance from '../components/personal/Performance.jsx';
 import AfterMount from '../components/ui/AfterMount.jsx';
-import { loadPositionsAll, loadRiskDay, PersonalTradesView, tickFlash } from '../components/personal/PersonalTrades.jsx';
+import { PersonalTradesView, tickFlash } from '../components/personal/PersonalTrades.jsx';
+import { loadPositionsAll, loadRiskDay } from '../hooks/usePersonalTrades';
 
 // T-391 Personal trades. Config comes from MIA's REAL files (market_calendar.json, early_exit.yaml, broker_rules.yaml,
 // risk.yaml). Every Tracker and risk-day body below is SIMULATED (the trader review's DEMO trades, in the API shape).

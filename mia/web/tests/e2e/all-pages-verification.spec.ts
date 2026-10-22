@@ -17,7 +17,7 @@ test.beforeEach(async ({page}) => {
 });
 
 const pages = [
-  ['/', 'Dashboard'], ['/dashboard', 'Dashboard'], ['/news', 'News'],
+  ['/', 'Dashboard'], ['/dashboard', 'Dashboard'], ['/ai', 'AI'], ['/ai/news', 'News'],
   ['/portfolio', 'Portfolio'], ['/backtesting', 'Backtest'], ['/system', 'System'],
   ['/session', 'System'], ['/settings', 'System'], ['/batches', 'System'],
   ['/development', 'Development board'], ['/chart', 'Charts'],
@@ -78,14 +78,14 @@ for (const [path, heading] of pages) {
     const unexpectedResponses = responses.filter((item:any) => !(item.status === 409 && item.path === '/api/orchestrator/replay/kite'));
     expect.soft(unexpectedResponses, 'Unavailable data or broken endpoints prevent full integration acceptance').toEqual([]);
     expect.soft(metrics.documentWidth, 'No root horizontal overflow').toBeLessThanOrEqual(metrics.width + 2);
-    if (path === '/news') {
+    if (path === '/ai/news') {
       expect.soft(metrics.scrollRegions.filter(region => region.nested), 'News must not have nested vertical scrollbars').toEqual([]);
       expect.soft(metrics.scrollRegions.length, 'One News content scroll owner').toBeLessThanOrEqual(1);
     }
     if (path !== '/orchestrator')
       expect.soft(metrics.documentHeight, 'One viewport; details must scroll internally').toBeLessThanOrEqual(metrics.height + 2);
     // Public-data screenshots only; never capture accounts, settings credentials or chat bodies.
-    if (['/news','/development','/system','/chart'].includes(path))
+    if (['/ai/news','/ai','/development','/system','/chart'].includes(path))
       await info.attach('public-workspace', {body: await page.screenshot(), contentType: 'image/png'});
   });
 }

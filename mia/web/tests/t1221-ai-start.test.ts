@@ -1,0 +1,54 @@
+import {describe, expect, it} from 'vitest';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {createElement} from 'react';
+import {AiModelView, modelChip} from '../components/ai/AiModelCard';
+import {QUERY_KEYS} from '../hooks/query-core';
+import type {AiModelState} from '../hooks/useAiModel';
+
+// T-1221 (owner 22 Oct): the Start AI button and the model state (Loaded / Idle / Loading / Unavailable with the check
+// time). SIMULATED states only. Fails on the old app: there was no AiModelCard and no ai-model query key.
+const at = '2026-10-22T14:00:00+00:00';   // 19:30 IST, outside the market window
+const view = (props: Parameters<typeof AiModelView>[0]) => renderToStaticMarkup(createElement(AiModelView, props));
+const button = (html: string) => /<button[^>]*>([^<]*)<\/button>/.exec(html);
+
+describe('T-1221 Start AI', () => {
+  it('maps each state word to a chip, and an unknown word never reads as loaded', () => {
+    expect(modelChip('loaded')).toEqual({state: 'LIVE', label: 'Loaded'});
+    expect(modelChip('idle')).toEqual({state: 'OFF', label: 'Idle'});
+    expect(modelChip('loading')).toEqual({state: 'DELAYED', label: 'Loading'});
+    expect(modelChip('unavailable')).toEqual({state: 'UNAVAILABLE', label: 'Unavailable'});
+    expect(modelChip('warm?')).toEqual({state: 'UNAVAILABLE', label: 'Unavailable'});
+  });
+
+  it('idle: Start AI is enabled and the check time is shown in IST', () => {
+    const html = view({model: {state: 'idle', checked_at: at, models: []} as AiModelState});
+    expect(button(html)?.[0]).not.toContain(' disabled=""');
+    expect(button(html)?.[1]).toBe('Start AI');
+    expect(html).toContain('Idle');
+    expect(html).toContain('checked 19:30 IST');
+  });
+
+  it('loaded, loading and unavailable keep the button disabled and say why', () => {
+    const loaded = view({model: {state: 'loaded', checked_at: at, models: [{name: 'qwen3.5:9b'}]} as AiModelState});
+    expect(button(loaded)?.[0]).toContain(' disabled=""');
+    expect(loaded).toContain('Model: qwen3.5:9b');
+    const starting = view({model: {state: 'idle', checked_at: at} as AiModelState, starting: true});
+    expect(button(starting)?.[1]).toBe('Starting AI...');
+    expect(button(starting)?.[0]).toContain(' disabled=""');
+    const off = view({model: {state: 'unavailable', checked_at: at, detail: 'AI service unreachable (ConnectError): it may be off'} as AiModelState});
+    expect(button(off)?.[0]).toContain(' disabled=""');
+    expect(off).toContain('it may be off');
+    expect(view({model: null})).toContain('not checked yet');
+  });
+
+  it('a failed start is said in words', () => {
+    const html = view({model: {state: 'idle', checked_at: at, last_start: {status: 'error', detail: 'Ollama 500', at}} as AiModelState,
+      startError: 'a model start is already running or ran under a minute ago'});
+    expect(html).toContain('Last start failed: Ollama 500');
+    expect(html).toContain('already running');
+  });
+
+  it('has one query key', () => {
+    expect(QUERY_KEYS.aiModel).toEqual(['ai-model']);
+  });
+});

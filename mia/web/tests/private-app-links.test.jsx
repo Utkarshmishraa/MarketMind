@@ -1,14 +1,18 @@
-// Private app links: loopback is local to this PC; AIAD remains local because its separate service port is not served.
+// Private app links: loopback is local to this PC. T-1225: the separate AIAD web app is retired, so every AI and
+// knowledge link is a same-origin page of this app (/ai, /ai/news).
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { aiadLinkFor, isTrustedAppLocation, onThisPc } from '../lib/app-access';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { isTrustedAppLocation, onThisPc } from '../lib/app-access';
 import {withSearchParams} from '../lib/page-routing';
 import ResearchWorkspace from '../components/ResearchWorkspace.jsx';
 import {DrawerBody} from '../components/dashboard/ResearchDrawer.jsx';
+// T-1227: the containers read through React Query hooks, so a render needs a client (no request leaves a server render).
+const withQuery = el => <QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider>;
 
 const CLIENT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const loc = (href) => new URL(href);
@@ -26,9 +30,7 @@ describe('lib/app-access', () => {
     expect(onThisPc(null)).toBe(false);   // server render: never assume this PC
   });
 
-  it('trusts the private app hostname for full MIA access while keeping AIAD local', () => {
-    expect(aiadLinkFor(PC, 'nifty')).toMatch(/:3100\/\?tab=knowledge&symbol=NIFTY$/);
-    expect(aiadLinkFor(TAILNET, 'nifty')).toBeNull();
+  it('trusts the private app hostname for full MIA access', () => {
     expect(isTrustedAppLocation(PC)).toBe(true);
     expect(isTrustedAppLocation(TAILNET)).toBe(true);
     expect(isTrustedAppLocation(loc('https://untrusted.example/'))).toBe(false);
@@ -43,11 +45,15 @@ describe('canonical local page routes', () => {
   });
 });
 
-describe('AIAD links in browser components', () => {
-  it('server-rendered Research lab and current research drawer contain no loopback AIAD link', () => {
-    expect(renderToStaticMarkup(<ResearchWorkspace />)).not.toMatch(LOOPBACK_URL);
-    const panel = renderToStaticMarkup(<DrawerBody symbol="NIFTY" item={null} indexName="NIFTY 50" now={Date.parse('2026-10-08T11:41:58+05:30')} research={null} error="" onLocalPc={false} />);
-    expect(panel).not.toMatch(LOOPBACK_URL);
+describe('knowledge links in browser components (T-1225)', () => {
+  it('Backtest page and research drawer link the in-app News & knowledge page, never a loopback or :3100 AIAD page', () => {
+    const page = renderToStaticMarkup(withQuery(<ResearchWorkspace />));
+    const panel = renderToStaticMarkup(<DrawerBody symbol="NIFTY" item={null} indexName="NIFTY 50" now={Date.parse('2026-10-08T11:41:58+05:30')} research={null} error="" />);
+    for (const html of [page, panel]) {
+      expect(html).not.toMatch(LOOPBACK_URL);
+      expect(html).not.toContain(':3100');
+      expect(html).toContain('href="/ai/news"');
+    }
   });
 });
 
@@ -91,13 +97,7 @@ describe('guard: no loopback URLs in browser code', () => {
     expect(files.filter(f => literal.test(readFileSync(f, 'utf8'))).map(rel)).toEqual([]);
   });
 
-  it('guards every aiadKnowledgeUrl() link with an on-this-PC check', () => {
-    // app/chat/page.jsx is a server redirect that follows the Host header (FT-31, lib/aiad.js aiadBaseFor).
-    const SERVER_REDIRECT = ['app/chat/page.jsx'];
-    const unguarded = files.filter(f => {
-      const text = readFileSync(f, 'utf8');
-      return /aiadKnowledgeUrl\(/.test(text) && !/useOnThisPc\(|onLocalPc/.test(text) && !SERVER_REDIRECT.includes(rel(f));
-    }).map(rel);
-    expect(unguarded).toEqual([]);
+  it('links no separate AIAD web page (T-1225: port 3100 and lib/aiad are retired)', () => {
+    expect(files.filter(f => /:3100\b|lib\/aiad['"]/.test(readFileSync(f, 'utf8'))).map(rel)).toEqual([]);
   });
 });

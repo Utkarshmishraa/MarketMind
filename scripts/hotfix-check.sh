@@ -1,11 +1,91 @@
 #!/usr/bin/env bash
-# T-1131 market-hours hotfix checks, run through scripts/mm.ps1 hotfix <service> <sha>.
-# Light enough to run beside the live stack: the changed-area suites of the commits since the last good deployed SHA
-# (scripts/dev-gate.sh with DEV_GATE_TESTS=1), on a git archive of the exact commit. The full gate still runs after the
-# close before the same change reaches main.
+# T-1253 (T-1131) market-hours hotfix lane: the reduced gate, run by `scripts/mm.ps1 hotfix <sha> <service>`.
+#   bash scripts/hotfix-check.sh <sha> <service>        (WSL; exit 0 pass, 1 a check failed, 3 refused, 2 setup)
+# The change since the last good deployed SHA (local-data/deploy-smoke/last-good.txt) must fit the lane's rules
+# (scripts/hotfix_plan.py: one hotfixable service, no compose / deploy / dependency / migration / shared config or
+# shared code, every changed source file reached by a test). Then, on a git archive of the exact commit and at low CPU
+# and I/O priority (nice 15, ionice idle, HOTFIX_JOBS processes) so the live stack keeps its cores, only the changed
+# area runs: the service's selected pytest files (+ contract tests; TIMING files one per process afterwards), desk JS
+# node tests, web: the reached vitest files and e2e specs on a production build, and the ops guards.
+# Evidence: local-data/deploy-smoke/hotfix/<UTC stamp>-<sha8>-<service>/ (plan.txt, changed.txt, gate.log) and one row
+# in local-data/deploy-smoke/hotfix/log.tsv. The full release gate still runs on the same SHA after 15:45 IST.
 set -u
-REPO="$(cd "$(dirname "$0")/.." && pwd)"; SHA="${1:?sha}"; SERVICE="${2:-}"
-BASE="$(cat "$REPO/local-data/deploy-smoke/last-good.txt" 2>/dev/null | tr -d '\r\n')"
-[ -n "$BASE" ] || BASE="$(git -C "$REPO" rev-parse "$SHA~1")"
-echo "[hotfix-check] $SERVICE $SHA (changes since $BASE)"
-cd "$REPO" && DEV_GATE_TESTS=1 TMPDIR=/dev/shm nice -n 10 bash scripts/dev-gate.sh "$SHA" "$BASE"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"; SHA_IN="${1:?usage: hotfix-check.sh <sha> <service>}"; SERVICE="${2:?service}"
+export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/dev/shm
+MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
+CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
+JOBS="${HOTFIX_JOBS:-2}"
+G=(git -c safe.directory='*' -C "$REPO")
+SHA="$("${G[@]}" rev-parse --verify "$SHA_IN^{commit}" 2>/dev/null)" || { echo "[hotfix-check] unknown commit $SHA_IN"; exit 2; }
+BASE="${HOTFIX_BASE:-$(tr -d '\r\n' <"$REPO/local-data/deploy-smoke/last-good.txt" 2>/dev/null)}"   # HOTFIX_BASE: another base
+BASE="$("${G[@]}" rev-parse -q --verify "${BASE:-$SHA~1}^{commit}" 2>/dev/null || "${G[@]}" rev-parse "$SHA~1")"
+OUT="$REPO/local-data/deploy-smoke/hotfix/$(date -u +%Y%m%dT%H%M%SZ)-${SHA:0:8}-$SERVICE"
+mkdir -p "$OUT"; LOG="$OUT/gate.log"
+echo "$OUT" >"$REPO/local-data/deploy-smoke/hotfix/latest.txt"
+WORK="$(mktemp -d /dev/shm/hotfix.XXXXXX)"; trap 'rm -rf "$WORK"' EXIT
+T0=$(date +%s)
+LOW=(nice -n 15); command -v ionice >/dev/null 2>&1 && LOW+=(ionice -c 3)
+say() { echo "$*" | tee -a "$LOG"; }
+
+"${G[@]}" diff --name-only "$BASE" "$SHA" >"$OUT/changed.txt"
+"${G[@]}" diff "$BASE" "$SHA" >"$WORK/diff.txt"
+mkdir -p "$WORK/src" && "${G[@]}" archive "$SHA" | tar -x -C "$WORK/src" || { say "[hotfix-check] git archive failed"; exit 2; }
+say "[hotfix-check] $SERVICE ${SHA:0:8}: $(grep -c . "$OUT/changed.txt") changed file(s) since ${BASE:0:8} (last good deploy)"
+python3 "$WORK/src/scripts/hotfix_plan.py" plan --root "$WORK/src" --service "$SERVICE" --changed "$OUT/changed.txt" \
+  --diff "$WORK/diff.txt" >"$OUT/plan.txt" 2>&1
+pc=$?
+row() { printf '%s\t%s\t%s\t%s\t%s\t%ss\t%s\n' "$(date -u +%FT%TZ)" "${SHA:0:8}" "$SERVICE" "${BASE:0:8}" "$1" "$(( $(date +%s) - T0 ))" "$OUT" \
+          >>"$REPO/local-data/deploy-smoke/hotfix/log.tsv"; }
+if [ "$pc" = 3 ]; then
+  say "[hotfix-check] REFUSED: this change waits for 15:45 IST and the full gate:"; sed 's/^REFUSED\t/  - /' "$OUT/plan.txt" | tee -a "$LOG"
+  row REFUSED; exit 3
+elif [ "$pc" != 0 ]; then say "[hotfix-check] planning failed:"; tee -a "$LOG" <"$OUT/plan.txt"; row ERROR; exit 2; fi
+get() { awk -F'\t' -v k="$1" '$1 == k {print $2}' "$OUT/plan.txt"; }
+read -r -a PYT <<<"$(get PYTEST)"; read -r -a PYTT <<<"$(get PYTEST_TIMING)"; RUN_DIR="$(get RUN_DIR)"
+read -r -a NODE <<<"$(get NODE)"; read -r -a JSC <<<"$(get JSCHECK)"; read -r -a VIT <<<"$(get VITEST)"
+read -r -a E2E <<<"$(get E2E)"; read -r -a OPS <<<"$(get OPS)"
+FAILED="$WORK/failed"; : >"$FAILED"   # a file, so checks run in background subshells count too
+fail() { echo "$1" >>"$FAILED"; }
+check() {   # name, dir, command...   at low priority, output to $WORK/<name>.log
+  local name="$1" dir="$2"; shift 2; local l="$WORK/${name// /-}.log" t=$(date +%s)
+  (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "${LOW[@]}" "$@") >"$l" 2>&1
+  local c=$?
+  if [ "$c" = 0 ]; then say "[PASS] $name — $(grep -E '[0-9]+ passed|Tests +[0-9]|^# pass|passed \(' "$l" | tail -1 | sed 's/\x1b\[[0-9;]*m//g') ($(( $(date +%s) - t )) s)"
+  else say "[FAIL] $name (exit $c)"; tail -30 "$l" | tee -a "$LOG"; fail "$name"; fi
+  cat "$l" >>"$OUT/checks.log"
+}
+S="$WORK/src"
+# Python: the selected files in JOBS processes (whole files), then the wall-clock TIMING files one process each.
+if [ "${#PYT[@]}" -gt 0 ]; then
+  for ((k = 0; k < JOBS; k++)); do
+    part=(); for ((i = k; i < ${#PYT[@]}; i += JOBS)); do part+=("${PYT[$i]}"); done
+    [ "${#part[@]}" -gt 0 ] && check "pytest $SERVICE part $((k+1))" "$S/$RUN_DIR" "$MIA_PY" -m pytest "${part[@]}" -q -p no:cacheprovider -k "not native_windows" &
+  done
+  wait
+fi
+for f in "${PYTT[@]}"; do check "pytest $SERVICE $(basename "$f")" "$S/$RUN_DIR" "$MIA_PY" -m pytest "$f" -q -p no:cacheprovider; done
+for f in "${JSC[@]}"; do (node --check "$S/$f") >/dev/null 2>&1 && say "[PASS] node --check $f" || { say "[FAIL] node --check $f"; fail js-syntax; }; done
+[ "${#NODE[@]}" -gt 0 ] && check "desk node tests" "$S/mia" node --test "${NODE[@]#mia/}"
+link_modules() { mkdir -p "$2"; for e in "$1"/* "$1"/.bin; do [ -e "$2/$(basename "$e")" ] || ln -sn "$e" "$2/$(basename "$e")"; done; }
+if [ "${#VIT[@]}" -gt 0 ] || [ "${#E2E[@]}" -gt 0 ]; then
+  [ -f "$S/scripts/nm-cache.sh" ] && { . "$S/scripts/nm-cache.sh"; CLIENT_NM="$(nm_for "$S/mia/web" "$CLIENT_NM")"; }
+  link_modules "$CLIENT_NM" "$S/mia/web/node_modules"
+fi
+[ "${#VIT[@]}" -gt 0 ] && check "mia-client vitest (${#VIT[@]} files)" "$S/mia/web" timeout 300 ./node_modules/.bin/vitest run "${VIT[@]}"
+if [ "${#E2E[@]}" -gt 0 ]; then
+  check "mia-client production build" "$S/mia/web" env NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 900 ./node_modules/.bin/next build
+  rel=(); for f in "${E2E[@]}"; do rel+=("${f#tests/e2e/}"); done
+  PW_WORKERS="$JOBS" CLIENT_E2E_LOGDIR="$OUT/client-e2e" "${LOW[@]}" bash "$S/scripts/client-e2e.sh" "$S/mia/web" "${rel[@]}" >"$WORK/e2e.out" 2>&1
+  ec=$?; tee -a "$LOG" <"$WORK/e2e.out"
+  [ "$ec" = 0 ] || fail client-e2e
+fi
+[ "${#OPS[@]}" -gt 0 ] && check "ops guards (${#OPS[@]} files)" "$S" "$MIA_PY" -m pytest "${OPS[@]}" -q -p no:cacheprovider
+secs=$(( $(date +%s) - T0 ))
+failed=(); mapfile -t failed <"$FAILED"
+if [ "${#failed[@]}" = 0 ]; then
+  say "HOTFIX CHECK PASSED for ${SHA:0:8} ($SERVICE) in ${secs} s — deploying only $SERVICE. Evidence: $OUT"
+  say "REMINDER: this was a reduced gate. After 15:45 IST run the FULL gate on ${SHA:0:8} (scripts/mm.ps1 gate) before it reaches main."
+  row PASSED; exit 0
+fi
+say "HOTFIX CHECK FAILED for ${SHA:0:8} ($SERVICE): ${failed[*]} — nothing deployed. Evidence: $OUT"
+row FAILED; exit 1

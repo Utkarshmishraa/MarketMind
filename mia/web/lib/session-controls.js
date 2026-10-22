@@ -177,7 +177,7 @@ export function buildControls({overview = null, today = null, testMode = null, e
     id: 'ai', name: 'AI analysis (AIAD)', state: ai?.status === 'PASS' ? 'on' : ai?.status === 'FAIL' ? 'off' : 'unknown',
     value: ai?.detail || 'not reported',
     affects: 'Explanations only (local model). AI never approves a trade.',
-    change: 'AIAD app (AI & Data, this PC only).',
+    change: 'AI page in this app (top tab AI); start or stop it with scripts\\mm.ps1 ai on|off.',
   });
 
   return out;

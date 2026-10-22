@@ -194,3 +194,22 @@ body.desk-v2-phone .dw-lv i { flex: none; } body.desk-v2-phone .dw-lvv { margin-
   #desk-v2.dv-3col .dw-left { grid-template-rows: repeat(4, 18px) 54px; }
   #desk-v2.dv-3col .dw-check { height: 54px; }   /* the Check sentence gets three lines in the narrow column (never cut) */
 }
+/* T-1220: "Options to watch": one compact two-line entry per tracked contract (line 1: contract + since/age; line 2: state +
+   the level it waits for; a long contract or level wraps in the narrow column, never cut), its own scroll so a growing list never
+   moves the desk; the panel grows by a fixed amount while the list is present. */
+.dw-panel.has-otw:not(.is-collapsed) { height: 300px; }
+#desk-v2.dv-3col .dw-panel.has-otw:not(.is-collapsed) { height: auto; }
+.dw-otw { flex: none; border-top: 1px solid var(--dv-line); padding: 2px 8px 4px; }
+.dw-otwhead { margin: 2px 0; font-size: 12.5px; font-weight: 600; color: var(--dv-mu); }
+.dw-otwlist { list-style: none; margin: 0; padding: 0; max-height: 200px; overflow-y: auto; }
+.dw-otwrow { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; grid-template-areas: "name name age" "state wait wait";
+  column-gap: 8px; padding: 2px 0; font-size: 12.5px; line-height: 16px; border-bottom: 1px solid var(--dv-line); }
+.dw-otwrow:last-child { border-bottom: 0; }
+.dw-otwname { grid-area: name; min-width: 0; overflow-wrap: anywhere; }   /* a long name wraps, never cut */
+.dw-otwage { grid-area: age; white-space: nowrap; color: var(--dv-dim); }
+.dw-otwstate { grid-area: state; white-space: nowrap; font-weight: 600; font-size: 11.5px; letter-spacing: .02em; }
+.dw-otwwait { grid-area: wait; min-width: 0; overflow-wrap: anywhere; color: var(--dv-mu); }
+.dw-otwrow[data-tone="act"] .dw-otwstate { color: var(--dv-act); }
+.dw-otwrow[data-tone="up"] .dw-otwstate { color: var(--dv-up); }
+.dw-otwrow[data-tone="mute"], .dw-otwrow[data-tone="mute"] .dw-otwwait { color: var(--dv-dim); }
+.dw-otwempty { color: var(--dv-dim); font-size: 12.5px; }

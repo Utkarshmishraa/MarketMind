@@ -12,7 +12,6 @@ import { allLinks, documentTitleFor, footerItems, HOME, isTypingTarget, namedInN
 import { countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase } from '../components/shell/model.js';
 import { createStatusPoller, kiteBooleans, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import { parseYamlSubset } from '../components/dashboard/schedule.js';
-import { AIAD_URL } from '../lib/aiad.js';
 import { MARKETMIND_VERSION } from '../lib/version.js';
 
 const CONFIG_DIR = path.resolve(__dirname, '../../config');
@@ -65,32 +64,34 @@ describe('the one app shell (T-1198: the v1 shell and its ?shell= switch are ret
 
 describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
   // Every route the retired v1 shell linked (its PRIMARY_GROUPS + MORE_ITEMS, removed by T-1198).
-  const todayRoutes = ['/system', '/personal-trades', '/dashboard', '/market-insight', '/orchestrator', '/news', '/portfolio',
+  const todayRoutes = ['/system', '/personal-trades', '/dashboard', '/market-insight', '/orchestrator', '/ai/news', '/portfolio',
     '/backtesting', '/chart', '/development'];
 
-  it('links every route the retired v1 shell linked, plus AIAD', () => {
+  it('links every route the retired v1 shell linked, plus the in-app AI board (T-1217)', () => {
     expect(todayRoutes.length).toBeGreaterThanOrEqual(10);
     const hrefs = allLinks(true).map(i => i.href);
     for (const route of todayRoutes) expect(hrefs).toContain(route);
-    expect(hrefs).toContain(AIAD_URL);
+    expect(hrefs).toContain('/ai');
+    expect(hrefs.some(h => /^https?:/.test(h))).toBe(false);   // no external AIAD page any more
   });
 
   it('uses the nine approved page tabs and keeps secondary pages in the footer, hiding this-PC-only items off this PC', () => {
-    const html = renderToStaticMarkup(<Shell pathname="/news" local={false}>x</Shell>);
-    expect(pageTabItems(true).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'News', 'Backtest', 'System', 'Development board']);
-    expect(pageTabItems(false).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'News', 'Backtest', 'System']);
-      expect(footerItems(false).map(i => i.label)).toEqual(['Portfolio']);
-    for (const label of ['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'News', 'Backtest', 'System']) {
+    const html = renderToStaticMarkup(<Shell pathname="/ai/news" local={false}>x</Shell>);
+    expect(pageTabItems(true).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Backtest', 'System', 'Development board']);
+    expect(pageTabItems(false).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Backtest', 'System']);
+      expect(footerItems(false).map(i => i.label)).toEqual(['Portfolio', 'News', 'AI & Data']);
+      expect(footerItems(false).find(i => i.label === 'AI & Data').href).toBe('/ai');   // T-1217: opens inside the app, on every device
+    for (const label of ['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Backtest', 'System', 'News', 'AI &amp; Data']) {
       expect(html).toContain(`>${label}</a>`);
     }
-      expect(NAV.map(i => i.label)).toEqual(['Desk', 'Trades', 'Insight', 'Charts', 'News', 'Portfolio', 'Backtest',
-        'System', 'Development board', 'AI & Data (AIAD) ↗']);
+      expect(NAV.map(i => i.label)).toEqual(['Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Portfolio', 'Backtest',
+        'System', 'Development board', 'News', 'AI & Data']);
       expect(navItems(true).map(i => i.href)).not.toEqual(expect.arrayContaining(['/session', '/settings', '/batches']));
     const offPc = navItems(false).map(i => i.label);
     expect(offPc).not.toContain('Development board');
-    expect(offPc).not.toContain('AI & Data (AIAD) ↗');
+    expect(offPc).toContain('AI & Data');
     expect(navItems(null).some(i => i.localOnly)).toBe(false);
-    expect(NAV.find(i => i.external).href).toBe(AIAD_URL);
+    expect(NAV.some(i => i.external)).toBe(false);
   });
 
   it('T-983: Dashboard is a page tab; version sits in the footer and header links are unique', () => {
@@ -101,7 +102,7 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(new Set(hrefs).size).toBe(hrefs.length);
     // T-1141: outside the tabs the top bar links only the status group (System) and Alerts (the Desk inbox)
     const rest = header.slice(header.indexOf('</nav>'));
-    expect([...rest.matchAll(/<a [^>]*href="([^"]+)"/g)].map(m => m[1]).sort()).toEqual(['/orchestrator', '/system']);
+    expect([...rest.matchAll(/<a [^>]*href="([^"]+)"/g)].map(m => m[1]).sort()).toEqual(['/orchestrator?focus=latest', '/system']);
     expect(header).toContain('>MarketMind</b>');
     expect(hrefs).toContain('/dashboard');
     expect(header).not.toContain('data-testid="marketmind-version"');
@@ -113,11 +114,13 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
   });
 
   it('T-983: every page tab is fixed and secondary pages remain in the footer and phone menu', () => {
-    expect(pageTabItems(true).map(i => i.href)).toEqual(['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/development']);
+    expect(pageTabItems(true).map(i => i.href)).toEqual(['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/ai', '/backtesting', '/system', '/development']);
     expect(pageMenuItems(false).map(i => i.href)).toContain('/portfolio');
       expect(pageMenuItems(true).map(i => i.href)).toContain('/system');
       expect(pageMenuItems(true).map(i => i.href)).not.toEqual(expect.arrayContaining(['/session', '/settings', '/batches']));
-    expect(pageMenuItems(true).map(i => i.href)).toContain(AIAD_URL);
+    expect(pageMenuItems(true).map(i => i.href)).toEqual(expect.arrayContaining(['/ai', '/ai/news']));
+    const menu = pageMenuItems(true).map(i => i.href);
+    expect(new Set(menu).size).toBe(menu.length);   // the footer-only "AI & Data" entry is not a second /ai in the menu
   });
 
   it('names pages once, including pages outside the bar; /fno /signals /analysis are gone (redirected)', () => {
@@ -130,14 +133,14 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
   });
 
   it('uses the same names for document titles and navigation', () => {
-    expect(['/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/paper-ledger', '/system'].map(documentTitleFor))
-      .toEqual(['Trades', 'Insight', 'Charts', 'News', 'Backtest', 'Paper ledger', 'System']);
+    expect(['/personal-trades', '/market-insight', '/chart', '/ai', '/ai/news', '/backtesting', '/paper-ledger', '/system'].map(documentTitleFor))
+      .toEqual(['Trades', 'Insight', 'Charts', 'AI', 'News', 'Backtest', 'Paper ledger', 'System']);
     expect(pageNameFor('/personal-trades')).toBe('Trades');
     expect(pageNameFor('/market-insight')).toBe('Insight');
   });
 
   it('phone menu uses the page names; shortcuts g d/t/i/h/c/n; ignored while typing', () => {
-    expect(SHORTCUTS).toEqual({ d: '/orchestrator', t: '/personal-trades', i: '/market-insight', h: '/dashboard', c: '/chart', n: '/news' });
+    expect(SHORTCUTS).toEqual({ d: '/orchestrator', t: '/personal-trades', i: '/market-insight', h: '/dashboard', c: '/chart', a: '/ai', n: '/ai/news' });
     expect(isTypingTarget({ tagName: 'INPUT' })).toBe(true);
     expect(isTypingTarget({ tagName: 'textarea' })).toBe(true);
     expect(isTypingTarget({ tagName: 'DIV', isContentEditable: true })).toBe(true);
@@ -346,7 +349,7 @@ describe('owner status strip', () => {
     expect(loading).toContain('data-control="sound"');
     const known = renderToStaticMarkup(<HeaderStatus status={{ session: null, context: config, stream: { connected: true, subscribed: 42, lastTickAgeS: 1 } }} now={ist('2026-10-08', '11:00')} />);
     expect(known).toContain('Kite stream connected · 42 symbols · last tick 1 s ago');
-    expect(known).toContain('href="/orchestrator"');                       // alerts open the Desk from any page
+    expect(known).toContain('href="/orchestrator?focus=latest"');    // alerts open the Desk on the newest alert (T-1261)
     expect(renderToStaticMarkup(<HeaderStatus status={{ stream: { state: 'unreadable', reason: 'timeout' } }} now={null} />)).toContain('Kite stream unreadable: timeout');
   });
 });

@@ -36,7 +36,6 @@ x-python-defaults: &python-defaults
     MARKETMIND_DOCKER_NETWORK: "1"
     MIA_LOG_FORMAT: text   # T-1138: docker logs read as plain sentences; structured events go to the central collector
     MIA_KITE_LIMITER_DIR: /var/lib/mia/kite-limiter
-    MARKETMIND_API_TOKEN_REQUIRED: "1"
     # T-770: the Operations collector, not each container's own loopback.
     MARKET_TELEMETRY_URL: http://decisions:8001/api/operations/events
     # Provenance: the commit the image was built from (images carry no git), stamped on every decision.
@@ -96,6 +95,13 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,uid=1000,gid=1000,mode=1770
     volumes:
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
+        target: /run/marketmind
+        read_only: true
+        bind:
+          create_host_path: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/client-cache
         target: /opt/mia/web/.next/cache
@@ -103,9 +109,13 @@ services:
           create_host_path: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    # T-1190: the service token folder is group 10001 (the Python services' gid) and 0750 on Linux hosts; the client
+    # (uid 1000) reads it through this supplementary group. Docker Desktop on Windows ignores the mode bits.
+    group_add: ["10001"]
     restart: unless-stopped
     networks: [backend, host-ingress]
     environment:
+      MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
       SERVER_INTERNAL_URL: http://server:8000
@@ -139,6 +149,7 @@ services:
     command: [uvicorn, src.app_factory:create_app, --factory, --host, 0.0.0.0, --port, "8000"]
     environment:
       <<: *python-environment
+      MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       SERVER_DATA_DIR: /opt/mia/server/data
       SERVER_KITE_ENV_FILE: /opt/mia/server/data/.env.local
       INSIGHT_KITE_SESSION_FILE: /var/lib/mia/insight-session/session.env
@@ -149,6 +160,9 @@ services:
       CHROMA_DIR: /opt/mia/server/data/chroma
       AIAD_URL: http://ai:8766
       AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
+      # T-1159/T-1258: the one news writer, set per host by Run-Docker.ps1 / run-docker.sh (deploy/docker/AiMode.ps1);
+      # the same value goes to the ai service, so exactly one of them runs the news clock
+      MARKETMIND_NEWS_WRITER: ${MARKETMIND_NEWS_WRITER:-aiad}
       MODELS_DIR: /opt/mia/server/data/models
       TICKERS_DIR: /opt/mia/server/data/tickers
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
@@ -162,6 +176,13 @@ services:
       # T-490: the server refuses the Kite login / token exchange unless this is 'live' (resolved on the host, T-917).
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
     volumes:
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
+        target: /run/marketmind
+        read_only: true
+        bind:
+          create_host_path: true
       # T-795: the AIAD client token (read-only), for the server's AI features.
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client
@@ -223,6 +244,7 @@ services:
     command: [uvicorn, orchestrator.main:app, --host, 0.0.0.0, --port, "8001", --timeout-graceful-shutdown, "3"]
     environment:
       <<: *python-environment
+      MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       ORCHESTRATOR_DB_PATH: /var/lib/mia/orchestrator/orchestrator.sqlite3
       AI_BASE_URL: http://server:8000
       SERVER_INTERNAL_URL: http://server:8000
@@ -235,8 +257,18 @@ services:
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       AIAD_URL: http://ai:8766
       AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
+      # T-1211: scripts/go_no_go.py (Windows, scheduled 08:30) writes go-no-go-*.md to
+      # local-data/docker/orchestrator-state/morning-check; the Desk pre-market checklist reads it from here.
+      MARKETMIND_VERIFY_DIR: /var/lib/mia/orchestrator/morning-check
     networks: [backend, kite-egress]
     volumes:
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
+        target: /run/marketmind
+        read_only: true
+        bind:
+          create_host_path: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
         target: /var/lib/mia/kite-limiter
@@ -295,6 +327,7 @@ services:
     command: [uvicorn, trade_tracker.api:create_app, --factory, --host, 0.0.0.0, --port, "8002"]
     environment:
       <<: *python-environment
+      MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       SERVER_API_BASE_URL: http://server:8000
       APPROVAL_INBOX_URL: http://decisions:8001/api/orchestrator/inbox/events
       TRACKER_DB_PATH: /var/lib/mia/tracker/tracker.sqlite3
@@ -302,6 +335,13 @@ services:
       ORCHESTRATOR_API_BASE_URL: http://decisions:8001
       SIGNAL_ENGINE_URL: http://live-signals:8005
     volumes:
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
+        target: /run/marketmind
+        read_only: true
+        bind:
+          create_host_path: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/tracker-state
         target: /var/lib/mia/tracker
@@ -330,11 +370,19 @@ services:
     command: [uvicorn, insight_data.api:create_app, --factory, --host, 0.0.0.0, --port, "8004"]
     environment:
       <<: *python-environment
+      MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
       INSIGHT_QUOTE_TAPE_DIR: /opt/mia/replay_lab/data/live_sessions   # T-827: live option quotes for the off-hours replay
     volumes:
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
+        target: /run/marketmind
+        read_only: true
+        bind:
+          create_host_path: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
         target: /var/lib/mia/kite-limiter
@@ -398,12 +446,20 @@ services:
     command: [python, -m, signal_engine]
     environment:
       <<: *python-environment
+      MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
       INSIGHT_DATA_BASE_URL: http://market-data:8004
       SIGNAL_ENGINE_URL: http://live-signals:8005
     volumes:
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
+        target: /run/marketmind
+        read_only: true
+        bind:
+          create_host_path: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
         target: /var/lib/mia/kite-limiter
@@ -449,6 +505,7 @@ services:
     command: [python, -m, batch_scheduler.loop]
     environment:
       <<: *python-environment
+      MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       ORCHESTRATOR_DB_PATH: /var/lib/mia/orchestrator/orchestrator.sqlite3
       BATCH_SCHEDULER_STATE: /var/lib/mia/orchestrator/batch_scheduler/state.json
       SCHEDULER_ORCHESTRATOR_URL: http://decisions:8001
@@ -465,6 +522,13 @@ services:
       SIGNAL_ENGINE_URL: http://live-signals:8005
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
     volumes:
+      # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/secrets
+        target: /run/marketmind
+        read_only: true
+        bind:
+          create_host_path: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
         target: /var/lib/mia/kite-limiter
@@ -532,6 +596,8 @@ services:
   ai:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-ai   # T-972: says what it does
     # T-1172 (owner 21 Oct, tier 3: on demand): not started by a plain `up`; `scripts/mm.ps1 ai on|off|status`.
+    # T-1258: on a host with ai-mode=always (deploy/docker/AiMode.ps1) Run-Docker adds compose.ai-always.yaml and the
+    # 'ai' profile to every command, so ai runs with the stack (the news writer) and has internet egress.
     profiles: [ai]
     image: marketmind/ai:${MARKETMIND_IMAGE_TAG:-prod}
     build:
@@ -570,12 +636,11 @@ services:
       AIAD_DATA_DIR: /var/lib/aiad
       AIAD_BIND_HOST: 0.0.0.0
       AIAD_SERVICE_HOST: ai
-      # T-1015 (owner 18 Oct): the AI page container (ai-web) calls the session routes by this name; token required
-      AIAD_SESSION_SERVICE_HOST: ai
       AIAD_OLLAMA_URL: http://host.docker.internal:11434
       AIAD_OLLAMA_DOCKER_HOST: "1"
       AIAD_OLLAMA_HOST: windows_host
       AIAD_ANALYSIS_PROVIDERS: local
+      MARKETMIND_NEWS_WRITER: ${MARKETMIND_NEWS_WRITER:-aiad}   # T-1258: same value as the server's
     volumes:
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-state
@@ -588,65 +653,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
-    logging: *bounded-logging
-
-  # T-1015: the AI app's own web page (aiad/apps/web) on 127.0.0.1:3100, as the WSL stack served it before Docker.
-  # It is only a client of the ai service: its server-side proxy reads AIAD's session token from the AI data
-  # folder (mounted read-only, same uid 10001) and the browser never sees it.
-  ai-web:
-    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-ai-web   # T-972: says what it does
-    # T-1172 (owner 21 Oct, tier 3: on demand): not started by a plain `up`; `scripts/mm.ps1 ai on|off|status`.
-    profiles: [ai]
-    image: marketmind/ai-web:${MARKETMIND_IMAGE_TAG:-prod}
-    build:
-      context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/aiad/apps/web
-      dockerfile_inline: |
-        FROM node:22-bookworm-slim AS build
-        WORKDIR /opt/aiad-web
-        COPY package.json package-lock.json ./
-        RUN npm ci
-        COPY . ./
-        ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
-        RUN npm run build && npm prune --omit=dev
-        FROM node:22-bookworm-slim AS runtime
-        WORKDIR /opt/aiad-web
-        ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
-        RUN groupadd --gid 10001 aiad && useradd --system --uid 10001 --gid 10001 aiad
-        COPY --from=build --chown=10001:10001 /opt/aiad-web /opt/aiad-web
-        RUN mkdir -p /opt/aiad-web/.next/cache && chown -R 10001:10001 /opt/aiad-web/.next
-        USER 10001:10001
-        CMD ["node_modules/.bin/next", "start", "--hostname", "0.0.0.0", "--port", "3100"]
-    user: "10001:10001"
-    ports:
-      - "127.0.0.1:3100:3100"
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m,uid=10001,gid=10001,mode=1770
-      - /opt/aiad-web/.next/cache:rw,noexec,nosuid,size=64m,uid=10001,gid=10001,mode=1770
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    restart: unless-stopped
-    networks: [backend, host-ingress]
-    environment:
-      NODE_ENV: production
-      NEXT_TELEMETRY_DISABLED: "1"
-      AIAD_API_URL: http://ai:8766
-      AIAD_TOKEN_FILE: /run/aiad-session/session_token
-    volumes:
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-state
-        target: /run/aiad-session
-        read_only: true
-        bind:
-          create_host_path: true
-    depends_on:
-      ai: {condition: service_healthy}
-    healthcheck:
-      test: [CMD, node, -e, "fetch('http://127.0.0.1:3100/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 45s
     logging: *bounded-logging
 
 networks:

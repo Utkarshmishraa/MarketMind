@@ -129,3 +129,11 @@ class JobManager:
             return False
         job.cancel.set()
         return True
+
+    def counts(self) -> dict[str, Any]:
+        """T-1215: queue depth for the operations summary. In memory only: jobs of the last RETENTION_SECONDS."""
+        with self._guard:
+            statuses = [j.status for j in self._jobs.values()]
+        by_status = {s: statuses.count(s) for s in sorted(set(statuses))}
+        return {"queued": by_status.get("queued", 0), "running": by_status.get("running", 0),
+                "by_status": by_status, "window_seconds": RETENTION_SECONDS}

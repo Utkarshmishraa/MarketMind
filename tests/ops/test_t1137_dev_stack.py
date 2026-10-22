@@ -28,7 +28,7 @@ def test_production_keeps_the_capture_hold_and_dev_never_finds_production_contai
     assert '"label=com.docker.compose.project=$Project"' in RUN and '"$($env:MARKETMIND_NAME_PREFIX)-web"' in RUN
     # T-972: containers say what they do; the prefix keeps the two stacks' names apart
     assert "MARKETMIND_NAME_PREFIX = 'marketmind-dev'" in RUN and "MARKETMIND_NAME_PREFIX = 'marketmind-prod'" in RUN
-    for purpose in ("web", "server", "decisions", "trades", "market-data", "live-signals", "jobs", "ai", "ai-web"):
+    for purpose in ("web", "server", "decisions", "trades", "market-data", "live-signals", "jobs", "ai"):
         assert f"container_name: ${{MARKETMIND_NAME_PREFIX:-marketmind-prod}}-{purpose}" in COMPOSE
 
 

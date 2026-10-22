@@ -14,7 +14,9 @@ describe('app access through localhost and private Tailscale Serve', () => {
     const response = await middleware(request('/api/orchestrator/inbox', {
       method: 'POST', host: 'laptop.ts.net', origin: 'https://laptop.ts.net',
     }));
-    expect(response.headers.get('x-middleware-next')).toBe('1');
+    // T-1190: allowed, and sent to the Node proxy that attaches the service token server-side
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-middleware-rewrite')).toBe('http://laptop.ts.net/api/service-write/orchestrator/api/orchestrator/inbox');
   });
 
   it('keeps rejecting cross-site writes', async () => {

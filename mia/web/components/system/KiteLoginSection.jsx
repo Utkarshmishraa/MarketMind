@@ -5,16 +5,13 @@
 // the cash line (T-1072: short); the full card (key, checks, disconnect) is the "Kite, rules and data" tab. The
 // login-error notice (?kite_error=) and the Kite result notice show here. Kite's own return goes to /kite-callback,
 // which completes the login and comes back here. Places, modifies or cancels no order.
-import {useCallback, useEffect, useMemo, useState} from 'react';
-import {serverBaseUrl, orchestratorBaseUrl} from '@/lib/backend-transport';
-import {getJson} from '@/lib/get-json';
-import {useMiaRefresh} from '@/lib/mia-refresh';
+import {useEffect, useMemo, useState} from 'react';
 import {KITE_LOGIN_PATH} from '@/lib/api-client';
+import {useKiteStatus, useRiskBudget} from '@/hooks/useSystem';
 import styles from './SystemWorkspace.module.css';
-import {UNAVAILABLE, baseLine, frozenAt, kiteState, phaseFor} from '@/components/settings/model';
+import {frozenAt, kiteState, phaseFor} from '@/components/settings/model';
 import {Tag} from '@/components/settings/parts';
-
-const settle = async fn => { try { return {data: await fn(), error: ''}; } catch (e) { return {data: null, error: e?.message || 'unavailable'}; } };
+import {cashLine as cashLineOf, readStamp} from './model';
 
 export function loginNotice(search) {
   const code = new URLSearchParams(search || '').get('kite_error');
@@ -25,11 +22,11 @@ export function loginNotice(search) {
 
 export default function KiteLoginSection({config, Section}) {
   const dev = config?.machine?.role === 'dev';
-  const [kite, setKite] = useState({data: null, error: ''});
-  const [budget, setBudget] = useState({data: null, error: ''});
+  // T-1227: the Kite status and the cash line through hooks/useSystem (shared with the checks and the Kite tab); the
+  // header refresh re-reads both (QueryProvider). Never read on the dev PC: a login there logs the live machine out.
+  const kite = useKiteStatus({enabled: !dev});
+  const budget = useRiskBudget();
   const [notice, setNotice] = useState('');
-  const [now, setNow] = useState(() => Date.now());
-  const [readAt, setReadAt] = useState(null);
 
   useEffect(() => {
     let text = loginNotice(window.location.search);
@@ -40,23 +37,13 @@ export default function KiteLoginSection({config, Section}) {
     setNotice(text);
   }, []);
 
-  const load = useCallback(async () => {
-    setNow(Date.now());
-    const [k, b] = await Promise.all([
-      dev ? Promise.resolve({data: null, error: ''}) : settle(() => getJson(`${serverBaseUrl()}/broker/kite/status`, 10_000)),
-      settle(() => getJson(`${orchestratorBaseUrl()}/api/orchestrator/risk-budget`, 10_000)),
-    ]);
-    setKite(k); setBudget(b); setReadAt(new Date().toISOString());
-  }, [dev]);
-  useEffect(() => { load(); }, [load]);
-  useMiaRefresh(load);
-
+  const readAt = readStamp(dev ? [budget] : [kite, budget]);
+  const now = useMemo(() => Date.now(), [readAt]);   // eslint-disable-line react-hooks/exhaustive-deps -- the phase is taken at each read
   const phase = useMemo(() => phaseFor(config, now), [config, now]);
-  const state = kiteState({status: kite.data, statusError: kite.error, phase, machineRole: config?.machine?.role, now,
-    frozenAt: frozenAt(budget.data)});
-  const cashLine = budget.data
-    ? (budget.data.equity != null ? `${baseLine(budget.data)}${frozenAt(budget.data) ? ` · read ${frozenAt(budget.data)}` : ''}` : `${UNAVAILABLE}: ${budget.data.unavailable?.base || 'not read yet'}`)
-    : `${UNAVAILABLE}${budget.error ? `: ${budget.error}` : ''}`;
+  const kiteError = kite.isError ? kite.error?.message || 'unavailable' : '';
+  const state = kiteState({status: kite.data ?? null, statusError: kiteError, phase, machineRole: config?.machine?.role, now,
+    frozenAt: frozenAt(budget.data ?? null)});
+  const cashLine = cashLineOf(budget.data ?? null, budget.isError ? budget.error?.message || 'unavailable' : '');
 
   return <Section id="kite" title={<>Zerodha Kite login <Tag tone={state.tone}>{state.tag}</Tag></>}
     help="Save the Kite key, log in on Kite each morning, check the read-only permissions. MarketMind never places an order."

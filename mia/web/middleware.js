@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { allowedOrigins, crossSiteRefusal } from './lib/cross-site';
 import { hostRefusal } from './lib/host-guard';
+import { serviceWritePath } from './lib/service-write-routes';
 
 const PROXIED_PATHS = /^(?:\/(?:mia-backend|orchestrator-ui|documentation)(?:\/|$)|^\/api\/(?:orchestrator|operations|market|providers)(?:\/|$)|^\/[a-z-]+\.(?:js|css)$)/;
 const LOOPBACK_ORIGIN = 'http://127.0.0.1:3000';
@@ -29,6 +30,14 @@ export async function middleware(request) {
   if (PROXIED_PATHS.test(pathname)) {
     const headers = new Headers(request.headers);
     if (headers.get('origin')) headers.set('origin', LOOPBACK_ORIGIN);
+    headers.delete('x-marketmind-service-token');   // T-1190: only the Next.js server sets it, never the browser
+    // T-1190: a write goes to the Node route that attaches the service token server-side (lib/service-write-routes.js)
+    const writePath = serviceWritePath(request.method, pathname);
+    if (writePath) {
+      const target = request.nextUrl.clone();
+      target.pathname = writePath;
+      return NextResponse.rewrite(target, { request: { headers } });
+    }
     return NextResponse.next({ request: { headers } });
   }
   return NextResponse.next();

@@ -1,8 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
-import { insightApi } from './lib/api';
-import { usePoll } from './usePoll';
+import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, BuildupPill, DataStateBar, Empty, Panel, Pill } from './ui';
 import { DASH, fixed, isNum, lakhs, rupees, price, strike as fmtStrike } from './lib/format';
 import { BUILDUP_KEYS, buildupLabel } from './lib/labels';
@@ -144,14 +143,13 @@ export default function StrikeLabTab({ symbols, session, now }) {
   const [date, setDate] = useState(null);
   const [idx, setIdx] = useState(Number.MAX_SAFE_INTEGER);
   const [playing, setPlaying] = useState(false);
-  const datesQ = usePoll(() => insightApi.buildupDates(symbols[0]), symbols[0], 0);
+  const datesQ = useInsight(INSIGHT_QUERIES.buildupDates(symbols[0]));
   const dates = datesQ.data?.dates || [];
   useEffect(() => { if (!date && dates.length) setDate(dates[0]); }, [dates, date]);
-  const key = `${symbols.join('|')}|${range}`;
-  const live1 = usePoll(() => (mode === 'LIVE' ? insightApi.buildupStrikes(symbols[0], range) : Promise.resolve(null)), `${key}|${mode}`, mode === 'LIVE' ? 10000 : 0);
-  const live2 = usePoll(() => (mode === 'LIVE' ? insightApi.buildupStrikes(symbols[1], range) : Promise.resolve(null)), `${key}|${mode}`, mode === 'LIVE' ? 10000 : 0);
-  const tl1 = usePoll(() => insightApi.buildupTimeline(symbols[0], range, date), `${key}|${date}`, mode === 'LIVE' ? 60000 : 0);
-  const tl2 = usePoll(() => insightApi.buildupTimeline(symbols[1], range, date), `${key}|${date}`, mode === 'LIVE' ? 60000 : 0);
+  const live1 = useInsight(INSIGHT_QUERIES.buildupStrikes(symbols[0], range, mode === 'LIVE'));
+  const live2 = useInsight(INSIGHT_QUERIES.buildupStrikes(symbols[1], range, mode === 'LIVE'));
+  const tl1 = useInsight(INSIGHT_QUERIES.buildupTimeline(symbols[0], range, date, mode === 'LIVE' ? 60000 : 0));
+  const tl2 = useInsight(INSIGHT_QUERIES.buildupTimeline(symbols[1], range, date, mode === 'LIVE' ? 60000 : 0));
   const steps = (tl1.data?.timeline || []).length;
   useEffect(() => {
     if (!playing || !steps) return undefined;

@@ -369,6 +369,10 @@ def test_enforce_release_gate_needs_a_pipeline_certification(tmp_path, gate_root
                                              "market_regime": "TREND_UP|NORMAL_VOL", "layer": "PIPELINE|5minute",
                                              "config_version": gate_root["version"], "verdict": "CERTIFIED",
                                              "evaluated_at": "2026-09-30T14:00:00+00:00"})
+    # T-1152: certified but not owner-approved still fails the release gate
+    assert backtest_gate.pipeline_release_gate(None, {"decision": "ALERT_CE"})["passed"] is False
+    gate_root["store"].record_approval(backtest_gate.PIPELINE_FAMILY, "CE", "TREND_UP|NORMAL_VOL", "PIPELINE|5minute",
+                                       gate_root["version"], "SIMULATED-OWNER-OK")
     assert backtest_gate.pipeline_release_gate(None, {"decision": "ALERT_CE"})["passed"] is True
     assert backtest_gate.pipeline_release_gate(None, {"decision": "ALERT_PE"})["passed"] is False
 

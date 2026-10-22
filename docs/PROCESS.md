@@ -46,8 +46,9 @@ benchmarks, and no GPU-heavy apps (games, video editors, browser hardware accele
 
 - The window and the holiday calendar are configured once: `deploy/ops.conf` (`FREEZE_START`, `FREEZE_END`,
   `EVE_WARN_START`) and `mia/config/market_calendar.json` (the Docker runner reads the calendar through `deploy/docker/MarketHoursHold.ps1`).
-- **The only exception is a declared incident** (section 6): the hotfix lane, `scripts/mm.ps1 hotfix <service> <sha>`
-  (changed-area checks, that one service only, smoke, automatic rollback; never the capture services).
+- **The only exception is a declared incident** (section 6): the hotfix lane, `scripts/mm.ps1 hotfix <sha> <service>`
+  (section 5a: changed-area checks at low priority, that one service only, its pages' smoke, automatic rollback; never
+  the capture services).
 - Codex and Claude commit verified work to the shared `develop` branch using explicit file paths; they never create temporary branches. They never deploy to the live machine outside the release window.
 - A push to `develop` runs `scripts/dev-gate.sh` on the exact commit. The default mode performs syntax checks only;
   setting `DEV_GATE_TESTS=1` runs suites for changed areas. A push to `main` runs the full release gate. The develop
@@ -62,13 +63,16 @@ benchmarks, and no GPU-heavy apps (games, video editors, browser hardware accele
 ## 4. Morning go / no-go (08:15 - 09:00, the user, one screen)
 
 T-1204 (22 Oct 2026): the WSL launcher (**Morning Check**, `marketmind go-no-go`) is retired. The check itself,
-`scripts/go_no_go.py`, is kept as the only morning go/no-go, but it still probes the retired WSL loopback ports and has
-no Docker launcher yet (follow-up ticket). It prints GO or NO-GO with reasons and changes nothing: deployed commit equals origin/main and every service runs it; services healthy **and ready**; Kite
-session valid; contract facts fresh; today's F&O ban list loaded; last night's batch chain succeeded; yesterday's
-session bundled; disk space (WSL and the Windows drive); clock sane; Orchestrator in live mode (not test/replay);
-this machine is the live machine. AIAD and the local AI model are shown as warnings and never block.
+`scripts/go_no_go.py`, is the only morning go/no-go; T-1211 ported it to Docker and it runs by itself Mon-Fri 08:30 IST
+(`deploy/docker/Install-MorningCheck.ps1`; holidays skip). It reads Docker and the services through 127.0.0.1:3300
+only, fails closed, prints GO or NO-GO with reasons and changes nothing: every tier-1 container running and healthy;
+every service runs one commit (a commit other than origin/main is a warning); services healthy **and ready**; Kite
+session connected; contract facts fresh; today's F&O ban list loaded; last night's batch chain succeeded; yesterday's
+session bundled; disk space; clock sane; Orchestrator in live mode (not test/replay); this machine is the live
+machine. The on-demand AI service never blocks.
 **Any red: run the session on the deployed release; do not hot-fix.** The result is logged
-(`/var/log/marketmind/verify/go-no-go-*.md`; a NO-GO also writes an incident).
+(`local-data/docker/orchestrator-state/morning-check/go-no-go-*.md` and `go-no-go-latest.json`; the Desk pre-market
+checklist shows the verdict).
 
 ## 5. Rollback first
 
@@ -76,18 +80,29 @@ Roll back first, diagnose after. Any breach of L1/L3 in session, a failed mornin
 user saying "it is worse" -> `scripts/mm.ps1 deploy <last good sha>` (`local-data/deploy-smoke/last-good.txt`; after 15:45,
 or the hotfix lane inside the freeze). A failed post-deploy smoke already rolls back by itself. No forward-fix during market hours.
 
-## 5a. Hotfix lane during market hours — trial week 8-15 Oct 2026 (user decision 8 Oct)
+## 5a. Lanes: full gate, develop gate, hotfix lane (owner 22 Oct 2026: "keep one light weight hotfix pipeline in place always")
 
-For one week the freeze does not block a **fix** during market hours (the system is a local development install on
-the owner's laptop). Feature work still releases after 15:45. A hotfix:
-1. fixes a defect seen live (wrong data, a broken page, a failed service), nothing else;
-2. passes the full release gate on the exact commit (`git push origin <sha>:refs/heads/develop ...`, never
-   `--no-verify`);
-3. deploys only that SHA after `git ls-remote` shows it on main:
-   `scripts/mm.ps1 hotfix <service> <sha>` (the WSL `marketmind update --force-reason` is retired, T-1204);
-4. is announced first: a deploy restarts the services for about a minute.
-Claude watches the session (live, plus a 15-minute scheduled health check in market hours) and ships hotfixes this
-way. Review the trial on 15 Oct: keep, change or end it.
+| Lane | Command | Runs | When |
+|---|---|---|---|
+| Full release gate | `scripts/mm.ps1 gate` (`scripts/run-gate.sh`) | every suite, ~4.5-5.5 min on utkarsh-1 | outside 08:15-15:45 on trading days; before every push to `main` and every full deploy |
+| Develop gate | pre-push hook (`scripts/dev-gate.sh`) | syntax of the changed files (`DEV_GATE_TESTS=1`: changed-area suites) | any push to `develop` |
+| Hotfix lane | `scripts/mm.ps1 hotfix <sha> <service>` | the reduced gate of `scripts/hotfix-check.sh` (target under 90 s), then one service and its pages' smoke | any time, also in market hours |
+
+A hotfix (T-1253, rules in `scripts/hotfix_plan.py`, tests in `tests/ops/test_t1253_hotfix_lane.py`):
+1. fixes a defect seen live (wrong data, a broken page, a failed service), nothing else, and ships the test that reaches it;
+2. touches ONE hotfixable service (`web`, `server`, `decisions`, `trades`, `market-data`); docs, board and repo tooling
+   may ride along. Refused, so it waits for 15:45 and the full gate: two services, compose / Docker / deploy files,
+   dependency manifests or locks, schema migrations, `mia/config/` (risk limits, calendars, settings), shared MIA code
+   (it is in every Python image), the capture services `live-signals` / `jobs`, a changed source file no test reaches,
+   a web change that reaches more than 15 e2e specs (layout / shell);
+3. passes the reduced gate on a git archive of the exact commit, at nice 15 / ionice idle with 2 processes so the live
+   stack keeps its cores: the service's tests that import or name a changed module, its contract tests and its wall-clock
+   files (one per process), the desk JS node tests, for `web` the vitest files and e2e specs the import graph reaches
+   (a spec through the page route it opens) on a production build, and the ops guards (`tests/ops/*guard*`);
+4. deploys only that service (`Run-Docker.ps1 -Service`), smokes that service's pages, and rolls back by itself when the
+   smoke fails; evidence in `local-data/deploy-smoke/hotfix/` (plan, reduced-gate log, deploy result, one `log.tsv` row);
+5. is announced first (the service restarts for about a minute), and **the full gate runs on the same SHA after 15:45**
+   before it reaches `main` (the lane prints the reminder).
 
 ## 6. Incident (the only freeze exception)
 

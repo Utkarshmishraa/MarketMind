@@ -22,6 +22,15 @@ for (const route of PAGE_ROUTES) for (const viewport of audit.VIEWPORTS) {
 }
 
 
+// The gate box is loaded, so the first paint can come before the whole document is parsed. A CPU-throttled phone load
+// reproduces that every time: with auto grid rows the Backtest panes re-split when the Knowledge pane arrived (CLS 0.14).
+test('layout audit /backtesting at 390x844 on a slow CPU (partly parsed first paint)', async ({page}) => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', {rate: 8});
+  const result = await audit.audit(page, BASE_URL, '/backtesting', {width: 390, height: 844});
+  expect(result.metrics.cls, JSON.stringify(result.metrics.largestShifts)).toBeLessThan(.1);
+});
+
 test('visual: phone chart reserves status rows', VISUAL, async ({page}) => {
   linuxOnly();
   await audit.audit(page, BASE_URL, '/chart', {width: 390, height: 844});

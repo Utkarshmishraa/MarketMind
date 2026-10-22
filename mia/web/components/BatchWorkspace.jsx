@@ -1,7 +1,7 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useState} from 'react';
 import Link from 'next/link';
-import {getBatchHealth,getBatchOverview,getDailyDecisionReports} from '@/lib/api-client';
+import {useBatchHealth,useBatchOverview,useDailyDecisionReports} from '@/hooks/useSystem';
 import {banListHint,batchAlertLines,schedulerJobCards} from '@/lib/batch-health';
 import styles from './WorkspaceOperations.module.css';
 import PageHeader from './ui/PageHeader';
@@ -22,13 +22,17 @@ function ValueLines({value, empty}) {
   const lines = resultLines(value);
   return lines.length ? <ul className={styles.valueLines}>{lines.map(([name, text], index)=><li key={`${name}-${index}`}><strong>{name}:</strong> {text}</li>)}</ul> : <p>{empty}</p>;
 }
+// T-1227: the three reads through hooks/useSystem (React Query, polled every 30 s while the tab is visible; the batch
+// health key is shared with the System overview). A failed read keeps the last answer and says so.
+const POLL_MS=30_000;
 export default function BatchWorkspace(){
-  const [loaded,setLoaded]=useState(false);
-  const [data,setData]=useState(null),[reports,setReports]=useState([]),[errors,setErrors]=useState([]),[selected,setSelected]=useState('news-ingestion'),[busy,setBusy]=useState(false),[reportsLoaded,setReportsLoaded]=useState(false),[health,setHealth]=useState(null);
-  useEffect(()=>{let active=true,loading=false;async function load(){if(loading||document.hidden)return;loading=true;setBusy(true);const results=await Promise.allSettled([getBatchOverview(),getDailyDecisionReports(),getBatchHealth()]);if(active){const failures=[];if(results[0].status==='fulfilled')setData(results[0].value);else failures.push('MarketMind server job status unavailable');if(results[1].status==='fulfilled'){setReports(results[1].value.items||results[1].value.summaries||[]);setReportsLoaded(true);}else failures.push('Orchestrator reports unavailable');if(results[2].status==='fulfilled')setHealth(results[2].value);else failures.push('Orchestrator batch health unavailable (after-close job failures cannot be shown)');setErrors(failures);setBusy(false);setLoaded(true);}loading=false;}load();const timer=setInterval(load,30000);
-    // F7-13: a page opened in a background tab skips its first load; load as soon as it becomes visible.
-    const onVisible=()=>{if(!document.hidden)load();};document.addEventListener('visibilitychange',onVisible);window.addEventListener('focus',onVisible);
-    return()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);window.removeEventListener('focus',onVisible);};},[]);
+  const overview=useBatchOverview({pollMs:POLL_MS}),daily=useDailyDecisionReports({pollMs:POLL_MS}),healthQuery=useBatchHealth({pollMs:POLL_MS});
+  const [selected,setSelected]=useState('news-ingestion');
+  const queries=[overview,daily,healthQuery];
+  const loaded=queries.every(q=>q.status!=='pending'),busy=queries.some(q=>q.isFetching);
+  const data=overview.data??null,health=healthQuery.data??null,reportsLoaded=daily.data!==undefined;
+  const reports=daily.data?.items||daily.data?.summaries||[];
+  const errors=[overview.isError&&'MarketMind server job status unavailable',daily.isError&&'Orchestrator reports unavailable',healthQuery.isError&&'Orchestrator batch health unavailable (after-close job failures cannot be shown)'].filter(Boolean);
   // First reads may add incident cards and open the ban-list form. Do not paint a false empty board first.
   if(!loaded)return <main className={styles.page} aria-busy="true"><p className={styles.empty} role="status">Loading batch job status…</p></main>;
   const banHint=banListHint(health),alerts=batchAlertLines(health).filter(alert=>!(banHint&&alert.kind==='FO_BAN_LIST_NOT_LOADED'));
@@ -36,7 +40,7 @@ export default function BatchWorkspace(){
   const job=jobs.find(item=>item.id===selected)||jobs[0];
   return <main className={styles.page}><PageHeader title="Batch jobs" purpose="Background data jobs that run after the close. Check the incidents first; healthy jobs need no action." meta={busy?'Refreshing…':`Observed ${when(data?.observed_at)} · read-only`} />{errors.length>0&&<p role="alert" className={styles.error}>{errors.join(' · ')}. Retained results may be old.</p>}
     {alerts.length>0&&<section aria-label="Batch incidents and warnings">{alerts.map((alert,index)=>{const target=jobs.find(item=>item.id===`scheduler-${alert.job}`||item.id===alert.job||item.name===alert.job)||jobs[0];return <p key={`${alert.kind}-${index}`} role={alert.severity==='INCIDENT'?'alert':undefined} className={alert.severity==='INCIDENT'?styles.error:styles.warning}><strong>{alert.severity}</strong> · <a href={`#job-${target?.id||''}`} style={{color:'inherit'}} onClick={()=>target&&setSelected(target.id)}>{alert.jobLabel}</a>{alert.summary.slice(alert.jobLabel.length)}</p>;})}{banHint&&<p role="alert" className={styles.error}>{banHint}</p>}</section>}
-    <BanListPanel missing={Boolean(banHint)} onLoaded={()=>{getBatchHealth().then(setHealth).catch(()=>{});}}/>
+    <BanListPanel missing={Boolean(banHint)} onLoaded={()=>{healthQuery.refetch();}}/>
     <div className={styles.jobsLayout}><nav className={styles.jobList} aria-label="Batch jobs">{jobs.map(item=><button id={`job-${item.id}`} key={item.id} aria-pressed={job.id===item.id} className={styles.ticket} onClick={()=>setSelected(item.id)}><strong>{item.name}</strong><small>{item.owner}</small><span className={styles.ticketStatus}>{item.status}</span></button>)}</nav><section className={styles.jobDetail} aria-label="Selected job details"><div className={styles.header}><h2>{job.name}</h2><Link href={job.href}>Open workspace ↗</Link></div><p>{job.coverage}</p><div className={styles.stats}><span>Last run<strong>{when(job.last_run_at)}</strong></span><span>Schedule<strong>{job.interval_seconds?`Every ${job.interval_seconds}s`:'Manual / not recorded'}</strong></span><span>Duration<strong>{typeof job.duration_ms==='number'?`${job.duration_ms}ms`:'Not recorded'}</strong></span></div>{job.error&&<p role="alert">{job.error}</p>}
       <details open><summary>Latest result</summary><ValueLines value={job.result} empty="No result details recorded." /></details>
       <h3>Recorded runs · {job.history?.length||0}</h3>{job.history?.length?<div className={styles.runList}>{job.history.map((run,index)=><details key={`${run.at}-${index}`}><summary>{when(run.at)} · {run.status}</summary><ValueLines value={run} empty="No run details recorded." /></details>)}</div>:<p className={styles.empty}>No run history is recorded for this job.</p>}

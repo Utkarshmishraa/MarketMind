@@ -24,6 +24,7 @@ const PATHS = {
   settings: <><circle cx="12" cy="12" r="3" /><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" /></>,
 };
 
+/** @param {{name: string, size?: number, strokeWidth?: number, className?: string}} props */
 export default function Icon({name, size = 16, strokeWidth = 1.8, className}) {
   return (
     <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"

@@ -162,6 +162,8 @@ def report_in(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None,
             if other and effective_state(other, now) in OPEN_STATES:
                 _resolve(conn, other["alert_id"], now, "SUPERSEDED", f"by {fact.kind}")
         _notify(conn, bus, "alert_raised", [aid], kind=fact.kind)
+        _log.info("alert_fired kind=%s subject=%s severity=%s decision=%s producer=%s alert_id=%s", fact.kind,
+                  fact.subject, fact.severity, decision, fact.producer, aid)   # spec 16: one line per firing
     elif decision == REFRESH:
         stretch = expires_at(fact.kind, existing["severity"], now, cfg, _session_close)
         keep = max(parse_time(existing["expires_at"]) or now, stretch) if existing["state"] in OPEN_STATES else stretch
@@ -175,6 +177,10 @@ def report_in(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None,
     elif decision in (SUPPRESS, WATCH_ONLY):
         if existing is not None:
             _event(conn, aid, now, decision, fact, reason, fact.severity, data_age(now, fact.data_as_of))
+        thin = fact.detail.get("watch_only")
+        why = thin.get("line") if isinstance(thin, dict) else None
+        _log.info("alert_not_raised decision=%s reason=%s kind=%s subject=%s alert_id=%s ref=%s%s", decision, reason,
+                  fact.kind, fact.subject, aid, fact.producer_ref or "-", f" why={why!r}" if why else "")
     _ref(conn, fact, decision, now)
     row = get(conn, aid)
     return {"alert_id": aid, "alert_key": alert_key(aid, row["fire_no"]) if row else aid, "decision": decision,
@@ -281,8 +287,10 @@ def tracked_idea(conn: sqlite3.Connection, fact: Fact) -> Fact:
         acfg = inbox_tiers()
     except Exception:  # noqa: BLE001 - no tier config: nothing to raise
         return fact
-    if not acfg or fact.kind not in acfg["idea_action_events"] or fact.category not in acfg["idea_categories"]:
-        return fact
+    from orchestrator.alerts.facts import SIGNAL_INVALIDATED
+    if not acfg or fact.category not in acfg["idea_categories"] or (
+            fact.kind not in acfg["idea_action_events"] and fact.kind != SIGNAL_INVALIDATED):
+        return fact   # T-1187: an approved idea's invalidation is ACTION like its stop (do not buy it now)
     states = sorted(alert_budget.TRACKED_LINK_STATES)
     try:
         row = conn.execute(f"SELECT 1 FROM idea_position_links WHERE idea_id=? AND state IN ({','.join('?' * len(states))}) LIMIT 1",
@@ -311,9 +319,11 @@ def linked_trade(conn: sqlite3.Connection, fact: Fact) -> Fact:
 
 
 def withdraw_watch_only(store, item: dict, now: datetime | None = None) -> bool:
-    """T-976: an entry card whose live quote is THIN is a watch-only card, never an entry alert. The quote is judged when
-    the card is read, after the entry was reported, so the read reports the watch-only fact here; the service resolves
-    the open entry alert (WATCH_ONLY_THIN). Reads first and writes only when such an alert is still open."""
+    """T-976: an entry card whose live quote is THIN is a watch-only card, never an entry alert. T-1247: the quote is
+    judged when the entry is saved (facts.from_inbox reads that verdict), so a THIN entry is born watch-only and never
+    fires; this read-time path only covers an entry that had no usable quote at save time (NO_QUOTE: deferred) and is
+    THIN at a later read, and resolves that open entry alert (WATCH_ONLY_THIN). Reads first and writes only when such
+    an alert is still open."""
     from dataclasses import replace
 
     from orchestrator.alerts import facts
@@ -547,6 +557,14 @@ def preview(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None, c
 
 # ── the Desk checks (server side) ───────────────────────────────────────────────────────────────────────────────────
 
+def _open_desk_checks(conn: sqlite3.Connection, now: datetime) -> frozenset[str]:
+    """T-1248: the ids of the Desk-check alerts open now (the hysteresis input of facts.derived)."""
+    from orchestrator.alerts.facts import DESK_CHECK
+    rows = _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts WHERE producer=? AND state IN ('FIRING','ACKED')",
+                               (DESK_CHECK,)))
+    return frozenset(r["alert_id"] for r in rows if effective_state(r, now) in OPEN_STATES)
+
+
 def report_derived_in(conn: sqlite3.Connection, active: list[dict] | None, now: datetime | None = None, bus=None) -> dict:
     """Worker pass: report every Desk check that holds now, and clear each open Desk-check alert whose condition no
     longer holds (or whose position is gone). Returns decision counts."""
@@ -554,7 +572,7 @@ def report_derived_in(conn: sqlite3.Connection, active: list[dict] | None, now: 
     now = now or _now()
     cfg = load_config()
     counts: dict[str, int] = {}
-    current = derived(active, now, cfg)
+    current = derived(active, now, cfg, _open_desk_checks(conn, now))   # T-1248: open checks clear with a buffer
     live = set()
     for fact in current:
         bucket = int(now.timestamp() // 60)   # one evidence ref per minute per alert (bounded audit rows)
@@ -570,6 +588,29 @@ def report_derived_in(conn: sqlite3.Connection, active: list[dict] | None, now: 
     return counts
 
 
+MONITOR, MONITOR_SUBJECT, MONITORING_FAILED = "MONITOR", "monitor:desk", "MONITORING_FAILED"
+
+
+def report_monitoring_in(conn: sqlite3.Connection, causes: list[str], now: datetime | None = None, bus=None,
+                         detail: dict | None = None) -> dict:
+    """T-1187 (spec 7.6 "monitoring failure"): the Desk monitor could not watch approved trades on this pass (the pass
+    failed, positions unreadable while approved trades are open, or every approved trade's price is stale). One alert
+    per IST session (``monitor:desk``): repeats refresh it, a healthy pass (no causes) resolves it. In-app only."""
+    now = now or _now()
+    if causes:
+        bucket = int(now.timestamp() // 60)   # one evidence ref per minute (bounded audit rows)
+        fact = Fact(kind=MONITORING_FAILED, subject=MONITOR_SUBJECT, severity="action", producer=MONITOR,
+                    producer_ref=f"monitor:{bucket}", at=now, title="Desk monitoring failed",
+                    detail={"causes": sorted(causes), **(detail or {})})
+    else:
+        fact = Fact(kind=MONITORING_FAILED, subject=MONITOR_SUBJECT, severity="action", producer=MONITOR,
+                    producer_ref="", at=now, status="cleared")
+    out = report_in(conn, fact, now, bus)   # a firing is logged there (alert_fired)
+    if out["decision"] == RESOLVE:
+        _log.info("monitoring_recovered alert_id=%s", out["alert_id"])
+    return out
+
+
 def derived_view(conn: sqlite3.Connection, active: list[dict] | None, now: datetime | None = None) -> list[dict]:
     """GET path: the Desk-check alerts that hold now, with the ids, acknowledgement and cooldown the service gives
     them (nothing written)."""
@@ -577,7 +618,7 @@ def derived_view(conn: sqlite3.Connection, active: list[dict] | None, now: datet
     now = now or _now()
     cfg = load_config()
     out = []
-    for fact in derived(active, now, cfg):
+    for fact in derived(active, now, cfg, _open_desk_checks(conn, now)):
         shown = preview(conn, fact, now, cfg)
         if shown is not None:
             shown["detail"] = {**(shown.get("detail") or {}), **fact.detail}
@@ -586,5 +627,5 @@ def derived_view(conn: sqlite3.Connection, active: list[dict] | None, now: datet
 
 
 __all__ = ["report_in", "not_alert_in", "expire_due", "record_ack", "ack_state", "ack_rows_for", "read", "by_refs",
-           "preview", "report_derived_in", "derived_view", "resolve_keys", "is_critical_alert", "view", "get",
+           "preview", "report_derived_in", "report_monitoring_in", "derived_view", "resolve_keys", "is_critical_alert", "view", "get",
            "DUPLICATE", "FIRE", "REFIRE", "ESCALATE", "REFRESH", "SUPPRESS", "RESOLVE", "WATCH_ONLY", "NOOP"]

@@ -252,7 +252,7 @@ test('T-607 every warning stays visible in the one-row header at 1280', async ({
   await expect(page.getByTestId('shell-header-status').locator('a[href="/system"]')).toHaveCount(1);
 });
 
-for (const path of ['/dashboard', '/portfolio', '/news']) {
+for (const path of ['/dashboard', '/portfolio', '/ai/news']) {
   test(`T-607 the shell header is one row at 1280 on ${path}`, async ({page}) => {
     await open(page, 1280, 720, path);
     await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 60_000});
@@ -324,7 +324,7 @@ test('T-839 Kite chip shows the login time and keeps it across pages', async ({p
   await page.reload();
   const chip = page.locator('[data-chip="kite"]');
   await expect(chip).toContainText(`Kite connected · ${hhmm}`, {timeout: 30_000});
-  await page.goto('/news');
+  await page.goto('/ai/news');
   await expect(page.locator('[data-chip="kite"]')).toContainText(`Kite connected · ${hhmm}`, {timeout: 30_000});
 });
 

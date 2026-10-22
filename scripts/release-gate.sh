@@ -7,20 +7,20 @@
 #
 # env: GATE_JOBS (worker capacity, default 6, 4 on a trading weekday 08:15-15:45 IST; a next build, the client e2e and the mutation floor take 2 each),
 #      GATE_KEEP=1 (keep the temp tree and per-suite logs), plus everything the serial gate reads (MIA_PY, AIAD_PY,
-#      CLIENT_NM, AIAD_WEB_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, MUTATION_FLOOR_SKIP, GATE_ALLOW_NO_BROWSER),
+#      CLIENT_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, MUTATION_FLOOR_SKIP, GATE_ALLOW_NO_BROWSER),
 #      GATE_ALLOW_NO_DOCKER=1 (T-979: an unreachable Docker is a SKIP, not a failure), GATE_DOCKER_PARALLEL (images
 #      built at once), GATE_DOCKER_KEEP_IMAGES=1 (keep the throwaway gate-tagged images).
 #
 # How it differs from the serial gate (and why the verdicts stay the same):
-#  * Two exports of the commit: src/ for the Python, node, ops, smoke and desk suites, web/ for vitest, both next builds,
-#    the AIAD typecheck and the client e2e. The serial gate ran the Python suites before node_modules or .next existed;
+#  * Two exports of the commit: src/ for the Python, node, ops, smoke and desk suites, web/ for vitest, the next build
+#    and the client e2e. The serial gate ran the Python suites before node_modules or .next existed;
 #    tree-walking tests (test_t360, test_t400, ADR-8 imports) would otherwise walk a .next that a build is rewriting.
 #  * Logs, screenshots and per-job TMPDIRs live outside both exports, so no test sees another suite's files.
 #  * Wall-clock-sensitive test files (TIMING below: they assert "took < 1 s" and failed under parallel load, e.g.
 #    test_t413_kite_limiter_shared) are left out of their suite's parallel run with --ignore and run afterwards, one pytest
 #    process per file (they leak state into each other without the rest of the suite), in a
 #    serial low-contention phase; the suite's one verdict line covers both runs, so the set of tests is unchanged.
-#  * Order inside a dependency chain is kept: AIAD next build -> AIAD typecheck; both next builds -> client e2e.
+#  * Order inside a dependency chain is kept: the next build -> client e2e (T-1225: the AIAD web app is retired).
 #  * Results print as suites finish; the failed-suite list in the final line keeps the serial gate's order.
 set -uo pipefail
 
@@ -67,8 +67,12 @@ trap cleanup EXIT
 trap 'echo "Release gate interrupted"; exit 130' INT TERM
 
 sha="$(git -c safe.directory='*' -C "$REPO" rev-parse --short "$COMMIT")" || { echo "Unknown commit $COMMIT"; exit 2; }
-git -c safe.directory='*' -C "$REPO" archive "$COMMIT" | tar -x -C "$WORK" || { echo "git archive failed"; exit 2; }
-git -c safe.directory='*' -C "$REPO" archive "$COMMIT" | tar -x -C "$WEB" || { echo "git archive failed"; exit 2; }
+# T-1253: one git archive (5 s on /mnt/d), extracted into both trees at once (was two archives, ~10 s)
+git -c safe.directory='*' -C "$REPO" archive "$COMMIT" >"$ROOT/commit.tar" || { echo "git archive failed"; exit 2; }
+tar -x -C "$WORK" -f "$ROOT/commit.tar" & _x1=$!
+tar -x -C "$WEB" -f "$ROOT/commit.tar" || { echo "git archive failed"; exit 2; }
+wait "$_x1" || { echo "git archive failed"; exit 2; }
+rm -f "$ROOT/commit.tar"
 echo "Release gate for $sha in $ROOT (parallel, GATE_JOBS=$GATE_JOBS)"
 T_START=$(date +%s)
 shopt -s nullglob
@@ -119,17 +123,29 @@ run_timing() {   # name, directory, nprefix, prefix..., nfiles, files..., args..
   local nf="$1"; shift; local files=("${@:1:$nf}"); shift "$nf"
   local log; log="$(logname "$name").p2"; local f c code=5 tot_p
   : >"$log"
-  # T-1132 (owner 20 Oct: faster gate): up to GATE_TIMING_JOBS files (default 3) at once, still one process per file,
+  # T-1132 (owner 20 Oct: faster gate): up to GATE_TIMING_JOBS files (default 3; T-1253: 4) at once, still one process per file,
   # with nothing else running (the phase starts after the parallel one); serial was 87 s of the 5m32s gate. Each file's
   # exit code is written to its own file, and logs are appended in file order.
-  local par="${GATE_TIMING_JOBS:-3}" i=0 n
+  local par="${GATE_TIMING_JOBS:-4}" i=0 n k
   [ "$GATE_MARKET_HOURS" = 1 ] && par=1   # inside market hours keep the old serial order beside the live stack
-  for f in "${files[@]}"; do
+  # T-1253: longest file first (seconds of the last run in $GATE_CACHE; unknown files first), so the phase is as long as
+  # its longest file, not a queue behind it. Only the start order changes: logs and verdicts stay in file order.
+  local secs="$GATE_CACHE/timing-secs-${name//[^A-Za-z0-9]/_}.txt" order=()
+  mapfile -t order < <(for k in "${!files[@]}"; do
+    printf '%s %s
+' "$(awk -v f="${files[$k]}" '$2 == f {print $1; exit}' "$secs" 2>/dev/null | grep . || echo 9999)" "$k"
+  done | sort -k1,1nr -k2,2n | awk '{print $2}')
+  for k in "${order[@]}"; do
+    f="${files[$k]}"
     while [ "$(jobs -rp | wc -l)" -ge "$par" ]; do wait -n 2>/dev/null || true; done
-    ( (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "${prefix[@]}" -m pytest "$f" "$@") >"$log.one.$i" 2>&1; echo $? >"$log.rc.$i" ) &
-    i=$((i+1))
+    ( (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "${prefix[@]}" -m pytest "$f" "$@") >"$log.one.$k" 2>&1; echo $? >"$log.rc.$k" ) &
   done
+  i="${#files[@]}"
   wait
+  mkdir -p "$GATE_CACHE" 2>/dev/null && for k in "${!files[@]}"; do   # balancing data for the next run only
+    printf '%s %s
+' "$(grep -oE ' in [0-9.]+s' "$log.one.$k" 2>/dev/null | tail -1 | tr -dc '0-9.' | cut -d. -f1 | grep . || echo 0)" "${files[$k]}"
+  done >"$secs.tmp" 2>/dev/null && mv -f "$secs.tmp" "$secs" 2>/dev/null
   for ((n = 0; n < i; n++)); do
     c="$(cat "$log.rc.$n" 2>/dev/null || echo 1)"
     cat "$log.one.$n" >>"$log"
@@ -242,15 +258,13 @@ pysuite() {   # id label dir target nprefix prefix... args...   (a pytest suite,
   fi
 }
 
-# --- web clients (T-209, T-618), in web/: vitest, both production builds, AIAD typecheck, client e2e + visual
+# --- web clients (T-209, T-618), in web/: vitest, the production build, client e2e + visual (T-1225: no AIAD web app)
 CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
-AIAD_WEB_NM="${AIAD_WEB_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
 link_modules() {   # per-entry links: tools write caches (node_modules/.vite) into the work copy, not the deploy
   # 9 Oct 2026: `ln -s` onto an existing directory link writes INSIDE the deploy's node_modules (it left
   # @types/@types self-links that broke `next build`); -n never follows an existing link, and existing entries are skipped.
   mkdir -p "$2"; for entry in "$1"/* "$1"/.bin; do [ -e "$2/$(basename "$entry")" ] || [ -L "$2/$(basename "$entry")" ] || ln -sn "$entry" "$2/$(basename "$entry")"; done
 }
-aiad_build_fail() { echo "[FAIL] aiad-web production build — no next at $AIAD_WEB_NM"; fail "aiad-web-build"; }
 client_e2e() {   # the serial gate's client e2e block, verbatim except the paths
   if [ -f "$WEB/scripts/client-e2e.sh" ]; then
     local ce_out="$LOGS/client-e2e.out" ce_rc
@@ -263,25 +277,19 @@ client_e2e() {   # the serial gate's client e2e block, verbatim except the paths
     if [ "$ce_rc" = 1 ] && ! grep -q '^\[FAIL\]' "$ce_out"; then echo "[FAIL] client e2e — runner exited 1 without a result"; fail "client-e2e"; fi
   else echo "[FAIL] client e2e — scripts/client-e2e.sh missing from this commit"; fail "client-e2e"; fi
 }
-WEB_C="$WEB/mia/web"; WEB_A="$WEB/aiad/apps/web"
+WEB_C="$WEB/mia/web"
 # T-659: a commit whose package-lock differs from the deployed one gets its own cached `npm ci` (scripts/nm-cache.sh).
 if [ -f "$WEB/scripts/nm-cache.sh" ]; then
   . "$WEB/scripts/nm-cache.sh"
   CLIENT_NM="$(nm_for "$WEB_C" "$CLIENT_NM")"; CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/web/node_modules}"
-  AIAD_WEB_NM="$(nm_for "$WEB_A" "$AIAD_WEB_NM")"; AIAD_WEB_NM="${AIAD_WEB_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
 fi
 web_deps=""
 if [ -x "$CLIENT_NM/.bin/vitest" ]; then
   link_modules "$CLIENT_NM" "$WEB_C/node_modules"
   if [ -x "$CLIENT_NM/.bin/next" ]; then
-    job clientbuild 2 "" "mia-client production build" run "mia-client production build" "$WEB_C" env NEXT_PUBLIC_AIAD_URL=http://127.0.0.1:3110 NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 900 ./node_modules/.bin/next build
+    job clientbuild 2 "" "mia-client production build" run "mia-client production build" "$WEB_C" env NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 900 ./node_modules/.bin/next build
     web_deps="clientbuild"
   fi
-  if [ -x "$AIAD_WEB_NM/.bin/next" ]; then
-    link_modules "$AIAD_WEB_NM" "$WEB_A/node_modules"
-    job aiadbuild 2 "" "aiad-web production build" run "aiad-web production build" "$WEB_A" env NEXT_TELEMETRY_DISABLED=1 timeout 600 ./node_modules/.bin/next build --webpack
-  else job aiadbuild 0 "" "aiad-web production build" aiad_build_fail; fi
-  web_deps="$web_deps aiadbuild"
 fi
 WEB_ON=0; [ -x "$CLIENT_NM/.bin/vitest" ] && WEB_ON=1
 
@@ -385,6 +393,22 @@ docker_images() {
          GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*' bash "$WORK/deploy/docker/run-docker.sh" context --ref "$full" 2>"$log")" \
     || { echo "[FAIL] docker images — build context"; tail -5 "$log"; fail "docker-images"; return 0; }
   data="$ROOT/docker-data"; file="$WORK/deploy/docker/compose.yaml"; mkdir -p "$data"   # bind sources only, never mounted
+  # T-1253: a build context and compose file identical (byte for byte) to ones whose images already built in an earlier
+  # gate give the same build: the result is reused, named, and keyed by content. Left out of the key: .source-sha and
+  # mia/web/lib/build-info.json, the two files that only carry the commit id (export-subst; trial 22 Oct: every other
+  # file of two commits' contexts was identical).
+  # GATE_DOCKER_REBUILD=1 always builds. No cache dir (GATE_CACHE unset): always builds.
+  local key="" stamp=""
+  if [ -n "${GATE_CACHE:-}" ] && [ "${GATE_DOCKER_REBUILD:-0}" != 1 ]; then
+    key="$( { (cd "$ctx" && find . \( -path ./.source-sha -o -path ./mia/web/lib/build-info.json \) -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum);
+              sha256sum <"$file"; } 2>/dev/null | sha256sum | cut -c1-24)"
+    stamp="$GATE_CACHE/docker-ok/$key"
+    if [ -n "$key" ] && [ -s "$stamp" ]; then
+      echo "[PASS] docker images — identical deploy context and compose file already built at $(cat "$stamp") (content key $key; GATE_DOCKER_REBUILD=1 rebuilds)"
+      echo "docker: skipped, content key $key built at $(cat "$stamp")" >>"$log"
+      return 0
+    fi
+  fi
   export MARKETMIND_DOCKER_CONTEXT="$ctx" MARKETMIND_DATA_ROOT="$data" MARKETMIND_BUILD_SHA="${full:0:8}" \
          MARKETMIND_IMAGE_TAG="gate-${full:0:12}" COMPOSE_PARALLEL_LIMIT="$GATE_DOCKER_PARALLEL" MARKETMIND_ROLE="" \
          MARKETMIND_KITE_REDIRECT_URL="" DOCKER_BUILDKIT=1
@@ -406,6 +430,7 @@ docker_images() {
   timeout 2400 "${dc[@]}" --progress plain build >>"$log" 2>&1; rc=$?
   n="$("${dc[@]}" config --images 2>/dev/null | sort -u | grep -c ":gate-${full:0:12}$")"
   if [ "$rc" = 0 ]; then echo "[PASS] docker images — $n images built from the deploy context (tag gate-${full:0:12})"
+    [ -n "$stamp" ] && mkdir -p "${stamp%/*}" && echo "${full:0:12}" >"$stamp"
   else echo "[FAIL] docker images — docker compose build exited $rc"; grep -E 'ERROR|failed to|not found' "$log" | tail -8; tail -15 "$log"; fail "docker-images"; fi
   if [ "${GATE_DOCKER_KEEP_IMAGES:-0}" != 1 ]; then   # untag only this run's throwaway tag (never dev / <sha12>)
     for img in $("${dc[@]}" config --images 2>/dev/null | sort -u); do
@@ -442,24 +467,20 @@ else job uiagg 0 "" "browser panels (e2e)" echo "[SKIP] browser panels (e2e) —
 for t in test-session-export test-session-report test-signal-engine-installer; do
   [ -f "$WORK/scripts/$t.sh" ] && job "$t" 1 "" "$t" run "$t" "$WORK" bash "scripts/$t.sh"
 done
-# vitest and the AIAD typecheck are shorter than the builds: they fill the slots after the long suites.
+# vitest is shorter than the build: they fill the slots after the long suites.
 if [ "$WEB_ON" = 1 ]; then
   job vitest 1 "" "mia-client vitest" run "mia-client vitest" "$WEB_C" timeout 600 ./node_modules/.bin/vitest run
 else job vitest 0 "" "mia-client vitest" printf '%s\n' "[SKIP] mia-client vitest — no node_modules at $CLIENT_NM" "[SKIP] client e2e — no node_modules at $CLIENT_NM"; fi
-if [ -x "$AIAD_WEB_NM/.bin/tsc" ]; then
-  link_modules "$AIAD_WEB_NM" "$WEB_A/node_modules"
-  job aiadtsc 1 "$( [ "$WEB_ON" = 1 ] && echo aiadbuild)" "aiad-web typecheck" run "aiad-web typecheck" "$WEB_A" timeout 600 ./node_modules/.bin/tsc --noEmit
-else job aiadtsc 0 "" "aiad-web typecheck" echo "[SKIP] aiad-web typecheck — no node_modules at $AIAD_WEB_NM"; fi
 
 # The serial gate's order of the failed-suite list (the final line names failures in this order).
-FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 server aiad vitest aiadbuild clientbuild cliente2e aiadtsc djs nodetest ops
+FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs nodetest ops
             smoke uiagg test-session-export test-session-report test-signal-engine-installer)
 
 # T-929: longest chains first (measured 17 Oct under gate load: orchestrator ~460 s of tests in 4 shards, desk-v2-ui ~210 s
 # (T-883: now three parts of ~75-110 s),
-# both next builds then the client e2e ~200 s, mutation floor ~95 s x 2 slots, aiad ~90 s, desk-reramp ~45-70 s);
+# the next build then the client e2e ~200 s, mutation floor ~95 s x 2 slots, aiad ~90 s, desk-reramp ~45-70 s);
 # everything else keeps its table order behind them. Same jobs, only the start order changes.
-FIRST=(orch-plan ui-desk-v2-a-ui ui-desk-v2-b-ui ui-desk-v2-c-ui dockerimg clientbuild aiadbuild cliente2e
+FIRST=(orch-plan ui-desk-v2-a-ui ui-desk-v2-b-ui ui-desk-v2-c-ui dockerimg clientbuild cliente2e
        $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops orch mutation aiad ui-desk-reramp-ui)
 # T-1132 (owner 20 Oct: faster gate): 'ops' (~50 s) was last in the queue and waited ~205 s for a slot, so it sat on the
 # critical path in front of the serial timing-sensitive phase (gate f4404c3e: 5m41s). It now starts right behind the
@@ -515,13 +536,26 @@ T_PAR=$(date +%s)
 
 # ---------------------------------------------------------------- serial timing-sensitive phase
 declare -A TT=()
-for id in "${ORDER[@]}"; do
-  [ -n "${SPLIT[$id]:-}" ] || continue
-  t0=$(date +%s)
-  ( export TMPDIR="$TMPS/$id"; FAILED_FILE="$RES/$id.failed"; trap - EXIT INT TERM; eval "${SPLITCMD[$id]}"; split_verdict "${JL[$id]}" ) >"$RES/$id.out2" 2>&1
-  TT[$id]=$(( $(date +%s) - t0 ))
-  cat "$RES/$id.out2"
-done
+timing_lane() {   # ids...: each suite's timing files, one suite after the other, seconds to $RES/<id>.tt
+  local id t0
+  for id in "$@"; do
+    t0=$(date +%s)
+    ( export TMPDIR="$TMPS/$id"; FAILED_FILE="$RES/$id.failed"; trap - EXIT INT TERM; eval "${SPLITCMD[$id]}"; split_verdict "${JL[$id]}" ) >"$RES/$id.out2" 2>&1
+    echo $(( $(date +%s) - t0 )) >"$RES/$id.tt"
+  done
+}
+# T-1253: outside market hours the orchestrator's timing files (8 files, ~65 s of tests) and the other suites' (5 files,
+# ~6 s) run as two lanes at once: at most GATE_TIMING_JOBS + 1 pytest processes on an otherwise idle VM, still one
+# process per file. In market hours one lane, as before. Verdicts print in the old order.
+_tids=(); for id in "${ORDER[@]}"; do [ -n "${SPLIT[$id]:-}" ] && _tids+=("$id"); done
+if [ "$GATE_MARKET_HOURS" = 1 ] || [ "${GATE_TIMING_LANES:-2}" = 1 ]; then timing_lane "${_tids[@]}"
+else
+  _big=(); _rest=(); for id in "${_tids[@]}"; do if [ -n "${SHARDED[$id]:-}" ]; then _big+=("$id"); else _rest+=("$id"); fi; done
+  timing_lane "${_big[@]}" & _lane=$!
+  timing_lane "${_rest[@]}"
+  wait "$_lane"
+fi
+for id in "${_tids[@]}"; do TT[$id]="$(cat "$RES/$id.tt" 2>/dev/null || echo 0)"; cat "$RES/$id.out2" 2>/dev/null; done
 T_END=$(date +%s)
 
 # ---------------------------------------------------------------- wall times, verdict

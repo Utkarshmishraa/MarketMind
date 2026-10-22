@@ -291,3 +291,20 @@ jobs:
     max_retries: 1
     kite_heavy: true        # T-374 (M-007): CPU-heavy; never inside the live window
     config_error_exit_codes: [2]   # T-930: "no replay data root found" (replay_lab.backtest): not retried
+
+
+  - name: user_strategies_replay
+    # T-1243 (owner 22 Oct: the user's own strategies, research only): each ACTIVE user strategy (at most 5) replayed
+    # once per night on the DEVELOPMENT split only (never the holdout, T-1155), each run in the trial ledger
+    # (backtest/trials.jsonl, scope USER). RESEARCH / USER: never ranked against the families, never an alert or a
+    # trade. Refuses 08:15-15:45 IST itself; time budgets in research_strategies.yaml user_strategies.night_job.
+    # Local data only, no Kite call.
+    module: strategy_lab.user_replay
+    args: ["--night", "{session}"]
+    # after backtest_run / backtest_certify in the same night chain (listed after them)
+    schedule: {at_ist: "02:00", for: previous_session}
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 2400   # 40 min hard kill; the job's own budget is 30 min
+    max_retries: 0          # one run per strategy per night; the next night tries again
+    kite_heavy: true        # CPU work beside the live stack: also deferred inside the live window

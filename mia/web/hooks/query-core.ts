@@ -1,0 +1,65 @@
+// T-1214: shared plumbing for the domain hooks (hooks/use<Domain>.ts). React Query is the only fetch layer for pages:
+// - one query key per endpoint (QUERY_KEYS), so every component reading an endpoint shares ONE request and cache entry;
+// - polls use refetchInterval with refetchIntervalInBackground false, so React Query's focusManager pauses them while
+//   the tab is hidden (document visibilitychange) and resumes them when it is visible again;
+// - `select` hands a component only its slice, and it re-renders only when that slice changes;
+// - reads go through lib/api-client backendFetch, so createReadTransport's dedupe and the request telemetry stay
+//   underneath. No AbortSignal is passed down: a signal would bypass that dedupe.
+import {backendFetch} from '@/lib/api-client';
+
+export const QUERY_KEYS = {
+  systemStatus: ['system-status'] as const,
+  opsBoard: ['ops-board'] as const,
+  aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)
+  news: (params: Record<string, string | number | boolean>) => ['news', params] as const,
+  // T-1227: Personal trades (hooks/usePersonalTrades.ts) and Market insight (hooks/useMarketInsight.ts)
+  personalPositions: ['tracker-personal-positions'] as const,
+  personalPrices: ['tracker-personal-prices'] as const,
+  personalTrades: (range: {from?: string; to?: string}) => ['tracker-personal-trades', range] as const,
+  personalAnalytics: (period: string) => ['tracker-personal-analytics', period] as const,
+  riskDay: ['orchestrator-risk-day'] as const,
+  kitePositions: ['broker-kite-positions'] as const,
+  contractFacts: ['orchestrator-contract-facts'] as const,
+  insight: (path: string, params: Record<string, string | number | boolean | null> = {}) => ['market-insight', path, params] as const,
+  // T-1254: Portfolio (hooks/usePortfolio.ts, useHoldings.ts); its trades read reuses personalTrades (same endpoint, one key)
+  portfolioHoldings: ['portfolio-holdings'] as const,
+  portfolioKiteConnection: ['portfolio-kite-connection'] as const,
+  portfolioKiteHoldings: ['portfolio-kite-holdings'] as const,
+  portfolioLivePrices: (symbols: readonly string[]) => ['portfolio-live-prices', symbols] as const,
+  portfolioSession: ['portfolio-session'] as const,
+  portfolioInsights: (holdings: readonly unknown[]) => ['portfolio-insights', holdings] as const,
+} as const;
+
+/** What a page's view reads from one query: the last good data (kept through a failed refresh), the failure in words,
+ * loading only until the first answer, the time of the last good answer, and a reload action. */
+export interface PollState<T> {
+  data: T | null;
+  error: string;
+  loading: boolean;
+  at: number | null;
+  reload: () => Promise<unknown>;
+}
+
+export function pollState<T>(query: {data?: T; error: unknown; isLoading: boolean; dataUpdatedAt: number; refetch: () => Promise<unknown>},
+  fallback = 'unavailable'): PollState<T> {
+  const error = query.error ? (query.error as Error)?.message || fallback : '';
+  return {data: query.data ?? null, error, loading: query.isLoading, at: query.dataUpdatedAt || null, reload: () => query.refetch()};
+}
+
+/** GET a JSON body; a non-2xx answer or a non-JSON body is an error (a page shows ErrorState, never a green panel). */
+export async function getJson<T>(url: string): Promise<T> {
+  const response = await backendFetch(url, {cache: 'no-store'});
+  let body: unknown = null;
+  try { body = await response.json(); } catch { body = null; }
+  if (!response.ok) {
+    const detail = body && typeof body === 'object' ? (body as {detail?: string; message?: string}).detail || (body as {message?: string}).message : null;
+    throw new Error(detail || `${url} answered HTTP ${response.status}`);
+  }
+  if (body === null) throw new Error(`${url} returned no JSON body`);
+  return body as T;
+}
+
+export const POLL_DEFAULTS = {
+  refetchIntervalInBackground: false,
+  refetchOnWindowFocus: false,
+} as const;

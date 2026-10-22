@@ -4,18 +4,17 @@ This ledger covers the complete application surface, not only the Settings/Kite 
 
 ## Current inventory
 
-Baseline: 12 October 2026, source tree used for the Docker MVC work cycle. The retired Wi-Fi login page and its two phone-access API modules are excluded from this inventory. The 21-22 October 2026 retirement deleted five unused web pages (audit, batches, ledger maintenance, session, settings), 47 unused web API route modules, five Server routes (including the F&O risk gate) and two Orchestrator routes; the counts below are after that deletion.
+Baseline: 12 October 2026, source tree used for the Docker MVC work cycle. The retired Wi-Fi login page and its two phone-access API modules are excluded from this inventory. The 21-22 October 2026 retirement deleted five unused web pages (audit, batches, ledger maintenance, session, settings), 47 unused web API route modules, five Server routes (including the F&O risk gate) and two Orchestrator routes; the counts below are after that deletion. T-1225 (22 October) retired the separate AIAD web app (1 page, 1 route module): every screen is a MIA web page, and AIAD is backend only.
 
 | Surface | Pages / route modules | HTTP handlers | Domain owner |
 | --- | ---: | ---: | --- |
 | Web Next.js pages | 15 | — | web client views |
-| Web Next.js API | 0 pages | 9 across 8 route modules | Same-origin controllers; Server, Orchestrator, Tracker, or Insight Data owns the use case |
-| AIAD Next.js web | 1 page | 2 handlers across 1 route module | AIAD |
-| Server FastAPI | — | 128 declarations | Server |
-| Orchestrator FastAPI | — | 139 declarations | Orchestrator |
+| Web Next.js API | 0 pages | 13 across 9 route modules | Same-origin controllers; Server, Orchestrator, Tracker, or Insight Data owns the use case |
+| Server FastAPI | — | 130 declarations | Server |
+| Orchestrator FastAPI | — | 147 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 26 declarations | Tracker |
 | Insight Data FastAPI | — | 35 declarations | Insight Data |
-| **Total** | **16 pages** | **339 HTTP handlers** | **Five independently owned services** |
+| **Total** | **15 pages** | **351 HTTP handlers** | **The web client and four independently owned services** |
 
 The Python count is the current explicit `@app.<method>` / `@router.<method>` route declaration inventory. A route can expose more than one HTTP method. The counts are guardrails for scope, not a target number of classes or folders.
 
@@ -43,4 +42,4 @@ The Python count is the current explicit `@app.<method>` / `@router.<method>` ro
 
 ## Completion tracking
 
-The migration remains incomplete: waves 3–6 are still open, including the other web pages, the remaining Next.js API modules, AIAD, and all four Python service route inventories. The migration is complete only when all 16 pages and all 339 declared HTTP handlers are accounted for in their target layers, the ownership and contract tests pass, no page/controller owns business persistence or cross-service internals, and the exact consolidated source builds and serves in Windows Docker. This ledger must be updated as each feature batch passes its exact-commit validation; a design document or a single Kite flow does not count as application-wide completion.
+The migration remains incomplete: waves 3–6 are still open, including the other web pages, the remaining Next.js API modules and all four Python service route inventories. The migration is complete only when all 15 pages and all 351 declared HTTP handlers are accounted for in their target layers, the ownership and contract tests pass, no page/controller owns business persistence or cross-service internals, and the exact consolidated source builds and serves in Windows Docker. This ledger must be updated as each feature batch passes its exact-commit validation; a design document or a single Kite flow does not count as application-wide completion.

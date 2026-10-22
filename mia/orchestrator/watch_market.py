@@ -19,6 +19,9 @@ def _tick(value):
     return tick if math.isfinite(tick) and tick > 0 else None
 
 
+OPTION_EXCHANGES = ('NFO', 'BFO')   # Kite F&O exchanges: NSE F&O (NFO) and BSE F&O (BFO)
+
+
 def parse_instruments(text, today=None):
     today = today or ist_today()   # T-443
     rows = []
@@ -32,8 +35,9 @@ def parse_instruments(text, today=None):
             side = raw.get('instrument_type', '')
             expiry = raw.get('expiry', '')
             strike = float(raw.get('strike') or 0)
-            if exchange == 'NFO':
-                if segment != 'NFO-OPT' or side not in {'CE', 'PE'}:
+            option = exchange in OPTION_EXCHANGES
+            if option:   # T-1256: BSE F&O (SENSEX/BANKEX) options keep their master exchange BFO, segment BFO-OPT
+                if segment != f'{exchange}-OPT' or side not in {'CE', 'PE'}:
                     continue
                 if date.fromisoformat(expiry) < today or not math.isfinite(strike) or strike <= 0:
                     continue
@@ -43,8 +47,8 @@ def parse_instruments(text, today=None):
                 'display_name': raw.get('name') or raw['tradingsymbol'],
                 'underlying': raw.get('name') or raw['tradingsymbol'],
                 'symbol': raw['tradingsymbol'], 'exchange': exchange, 'segment': segment,
-                'option_type': side if exchange == 'NFO' else None, 'expiry': expiry or None,
-                'strike': strike if exchange == 'NFO' else None,
+                'option_type': side if option else None, 'expiry': expiry or None,
+                'strike': strike if option else None,
                 'lot_size': int(raw.get('lot_size') or 1),
                 # T-876: the instrument's own price tick (Kite instrument master); None when absent or not positive
                 'tick_size': _tick(raw.get('tick_size'))})

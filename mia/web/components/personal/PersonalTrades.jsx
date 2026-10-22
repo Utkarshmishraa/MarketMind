@@ -1,29 +1,27 @@
 'use client';
 import PageHeader from '@/components/ui/PageHeader';
+// T-1227: container = hooks/usePersonalTrades (React Query) -> page-model.js (mapper) -> PersonalTradesView.
 // T-391 Personal trades: "one trade, one file, one lesson". A strip with today's figures, a trade list
 // (Open now · Closed today · Earlier) and one seven-step trade file; Performance (tables, charts on request) and Journal,
 // import and reconcile as separate views. Reads the Trade Tracker personal payloads and GET /api/orchestrator/risk-day
 // (T-400) only; computes no risk of its own. Decision support only: nothing here places, modifies or cancels an order.
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {backendFetch} from '@/lib/api-client';
-import {serverBaseUrl, orchestratorBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
-import {defaultRange, fmtInt, fmtRupees, getPersonalAnalytics, getPersonalTrades, isNum, PERSONAL_POLL_ACTIVE_MS, personalPollMs, startClosedTradesPolling, syncPersonal} from '@/lib/personal-trades';
+import {useEffect, useMemo, useRef, useState} from 'react';
+import {defaultRange, fmtInt, fmtRupees, isNum} from '@/lib/personal-trades';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
-import {demoPolicy} from '@/lib/test-mode';
 import {istDateWeekday} from '@/lib/ist-format';
 import {useTestMode} from '@/hooks/useTestMode';
-import {useNow, usePoll} from '../dashboard/useDashboard';
+import {usePersonalActions, usePersonalTrades} from '@/hooks/usePersonalTrades';
+import {useNow} from '../dashboard/useDashboard';
 import CopyKiteSymbol from './CopyKiteSymbol';
 import {
-  ageText, allRows, bandLine, buildLanes, closedSummary, defaultRow, FILTERS, readBandOpen, readClosedOpen, writeBandOpen, writeClosedOpen, istDay, istHMS, matchesFilter, readPlan, rowView, stripFigures,
-  positionSyncNotice, UNAVAILABLE, kiteReconcile, kiteBreakdown, istHM, marketSession,
+  ageText, allRows, bandLine, closedSummary, defaultRow, FILTERS, readBandOpen, readClosedOpen, writeBandOpen, writeClosedOpen, istDay, istHMS, matchesFilter, readPlan, rowView,
+  UNAVAILABLE, istHM,
 } from './model';
+import {personalLanes, personalPositions, personalScreen} from './page-model';
 import {GLOSSARY, readLearn, TOUR, WHY, writeLearn} from './teaching';
 import TradeFile, {Tag} from './TradeFile';
 import Performance from './Performance';
 import JournalView from './JournalView';
-import {hasOpenPosition, LIVE_PRICES_MS, livePriceLine, loadLivePrices, mergeLivePrices} from './live-prices';
-import {executionPattern} from './execution';
 import styles from './PersonalTrades.module.css';
 
 // T-607: [key, label, short label for the one-row toolbar below 1600 px (the full label stays the button's name)]
@@ -67,22 +65,6 @@ function LoadingStrip() {
     <div className={styles.kpiRow}>{Array.from({length: 7}, (_, i) => <div className={styles.k} key={i}><span className={styles.skeletonLabel} /><b className={styles.skeletonValue} /><small className={styles.skeletonBasis} /></div>)}</div>
   </header>;
 }
-
-async function getJson(url, {bypassReadCache = false} = {}) {
-  let response;
-  const init = {cache: 'no-store'};
-  // Position polling is faster than the shared transport's 15 s GET cache. A caller-owned signal opts this read out
-  // of response sharing so every visible refresh reaches the Tracker for its current snapshot.
-  if (bypassReadCache) init.signal = new AbortController().signal;
-  try { response = await backendFetch(url, init); } catch { throw new Error('unreachable'); }
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`);
-  return body || {};
-}
-export const loadPositionsAll = () => getJson(`${trackerBaseUrl()}/api/tracker/personal/positions?status=all`, {bypassReadCache: true});
-export const loadRiskDay = () => getJson(`${orchestratorBaseUrl()}/api/orchestrator/risk-day`);
-// T-796: Kite's own Positions view (read-only), to show its figures beside MIA's legs and reconcile the day total
-export const loadKitePositions = () => getJson(`${serverBaseUrl()}/broker/kite/positions`);
 
 // T-532 (T-529 V1/V6): the strip is one row of KPI cells (label, value, one-line basis with the full text in its title);
 // the status pills and buttons sit right-aligned on the view row below, so the band has no gaps and no second chip line.
@@ -296,7 +278,7 @@ export function PersonalTradesView(props) {
       <TradeFile key={selected?.id || 'none'} row={selected} ctx={ctx} />
     </div> : null}
     {view === 'performance' ? <Performance {...performance} ctx={ctx} /> : null}
-    {view === 'journal' ? <JournalView onImported={onImported} schedule={ctx?.config?.schedule} /> : null}
+    {view === 'journal' ? <JournalView onImport={props.onImport} onImported={onImported} schedule={ctx?.config?.schedule} /> : null}
     {view === 'trades' ? null : foot}
     {learn && selected ? <p className={styles.dim}>Why this chip: {WHY[rowView(selected, ctx).chip.why] || ''}</p> : null}
   </main>;
@@ -313,38 +295,17 @@ export default function PersonalTrades({config}) {
   const [learn, setLearn] = useState(false);   // Learn mode default OFF (review should-fix); remembered only when turned on
   useEffect(() => setLearn(readLearn()), []);
   const [tourStep, setTourStep] = useState(null);
-  const [trades, setTrades] = useState(null);
-  const [tradesError, setTradesError] = useState('');
   const [period, setPeriod] = useState('month');
-  const [analytics, setAnalytics] = useState(null);
-  const [anaError, setAnaError] = useState('');
-  const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState('');
   const plan = readPlan({view});
 
-  // 5 s while the session or a position is open, else 15 s (personalPollMs); usePoll pauses while the tab is hidden
-  const [pollMs, setPollMs] = useState(PERSONAL_POLL_ACTIVE_MS);
-  const positions = usePoll(useCallback(() => loadPositionsAll(), []), pollMs);
-  useEffect(() => { if (positions.data) setPollMs(personalPollMs(positions.data)); }, [positions.data]);
-  // 8 Oct: live prices (Kite stream tick, or the REST snapshot labelled delayed) every 1 s while a position is open
-  const live = usePoll(useCallback(() => loadLivePrices(backendFetch), []), LIVE_PRICES_MS, hasOpenPosition(positions.data));
-  const riskDay = usePoll(useCallback(() => loadRiskDay(), []), 60_000, plan.riskDay);
-  const kitePositions = usePoll(useCallback(() => loadKitePositions(), []), 15_000);
-  const loadTrades = useCallback(async () => {
-    if (range.from && range.to && range.from > range.to) { setTradesError('"From" must be on or before "To".'); return; }
-    try { setTrades(await getPersonalTrades(range, backendFetch)); setTradesError(''); }
-    catch (e) { setTradesError(e?.message || 'unavailable'); }
-  }, [range]);
-  const loadAnalytics = useCallback(async () => {
-    try { setAnalytics(await getPersonalAnalytics(period, backendFetch)); setAnaError(''); }
-    catch (e) { setAnaError(e?.message || 'unavailable'); }
-  }, [period]);
-  useEffect(() => { loadTrades(); }, [loadTrades]);
-  useEffect(() => startClosedTradesPolling(loadTrades, positions.data?.sync?.market === 'OPEN'),
-    [loadTrades, positions.data?.sync?.market]);
-  useEffect(() => { if (plan.analytics) loadAnalytics(); }, [plan.analytics, loadAnalytics]);
+  // T-1227: every read is a React Query hook (cadence in hooks/usePersonalTrades.ts); the header refresh re-reads them
+  // all through QueryProvider, and the page reports the fresh data to the header.
+  const reads = usePersonalTrades({plan, range, period});
+  const {positions, live, riskDay, kitePositions, trades, analytics} = reads;
+  const acts = usePersonalActions();
   useMiaRefresh(() => {
-    Promise.all([positions.reload(), loadTrades(), plan.riskDay ? riskDay.reload() : null, plan.analytics ? loadAnalytics() : null]).then(() => markRefreshed());
+    Promise.all([positions.reload(), trades.reload(), plan.riskDay ? riskDay.reload() : null, plan.analytics ? analytics.reload() : null]).then(() => markRefreshed());
   });
 
   // deep link ?trade=<position_id> opens that trade's file (shared id with the Tracker)
@@ -363,19 +324,13 @@ export default function PersonalTrades({config}) {
   }, []);
 
   const today = istDay(now);
-  // 8 Oct (live-demo rule): a DEMO-flagged positions body is withheld in market hours (no status = withheld), labelled otherwise
   const {status: testStatus} = useTestMode();
-  const demoView = demoPolicy(positions.data?.demo === true || String(positions.data?.mode || '').toUpperCase() === 'DEMO', testStatus);
-  const merged = useMemo(() => mergeLivePrices(positions.data, live.data), [positions.data, live.data]);
-  const posData = demoView.show ? merged : null;
-  const positionsNotice = positionSyncNotice(posData?.sync);
+  const base = useMemo(() => personalPositions({positions, live, testStatus}), [positions.data, live.data, testStatus]);   // eslint-disable-line react-hooks/exhaustive-deps
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const lanes = useMemo(() => buildLanes({positions: posData, trades, now}), [posData, trades, today]);
-  const strip = stripFigures({day: posData?.day, positions: posData?.items, riskDay: riskDay.data, riskDayError: riskDay.error, sync: posData?.sync,
-    asOf: posData?.as_of, now, staleSeconds: config?.staleSeconds, market: marketSession(config, now)});
-  strip.livePrices = demoView.show ? livePriceLine(live.data, now) : null;   // 8 Oct: live vs delayed, age counting up
-  const kite = demoView.show && kitePositions.data ? kiteReconcile(kitePositions.data, posData, {at: kitePositions.at, error: kitePositions.error, now}) : null;
-  const ctx = {kiteBreakdown: kiteBreakdown(kite, posData), config, now, day: posData?.day, priceQuote: posData?.quote, learn, strip, kite, onStopSaved: () => positions.reload()};
+  const lanes = useMemo(() => personalLanes({posData: base.posData, trades: trades.data, now}), [base.posData, trades.data, today]);
+  const screen = personalScreen({base, positions, live, riskDay, kitePositions, trades, config, now});
+  const ctx = {kiteBreakdown: screen.kiteBreakdown, config, now, day: base.posData?.day, priceQuote: base.posData?.quote, learn, strip: screen.strip, kite: screen.kite,
+    onSetStop: acts.setStop};
 
   // T-532 (T-529 V3): until the user picks a row, the first OPEN trade is selected (else the first row). The closed-trades
   // read often answers before the positions read, so an automatic pick moves to the open trade when it arrives; a row
@@ -388,22 +343,21 @@ export default function PersonalTrades({config}) {
   const select = id => { setSelectedId(id); setPicked(true); setViewed(v => new Set(v).add(id)); };
 
   async function sync() {
-    setSyncing(true); setSyncMsg('');
-    try { const r = await syncPersonal(backendFetch); setSyncMsg(`Sync ${r?.status || 'requested'}`); await Promise.all([positions.reload(), loadTrades()]); }
+    setSyncMsg('');
+    try { const r = await acts.sync(); setSyncMsg(`Sync ${r?.status || 'requested'}`); }
     catch (e) { setSyncMsg(`Sync: ${e?.message || 'failed'}`); }
-    finally { setSyncing(false); }
   }
 
   return <PersonalTradesView
-    strip={strip} now={now} loading={positions.loading}
+    strip={screen.strip} now={now} loading={positions.loading}
     lanes={lanes} filter={filter} onFilter={setFilter} range={range} onRange={setRange} selectedId={selectedId} onSelect={select}
     view={view} onView={setView} learn={learn} onLearn={() => { setLearn(v => { writeLearn(!v); return !v; }); }}
     tourStep={tourStep} onTour={() => setTourStep(0)} onTourNext={() => setTourStep(s => (s + 1 < TOUR.length ? s + 1 : null))} onTourSkip={() => setTourStep(null)}
-    ctx={ctx} viewed={viewed} onSync={sync} syncing={syncing} syncMsg={syncMsg}
-    performance={{data: analytics, error: anaError, period, onPeriod: setPeriod, trades: trades?.items || [], tradesRange: range, holidays: config?.calendar?.holidays || null}}
-    onImported={loadTrades}
-    execPattern={executionPattern(trades?.executionSummary)}
-    positionsNotice={positionsNotice}
-    errors={{positions: demoView.empty || positions.error, trades: tradesError}}
-    demo={Boolean(demoView.label)} />;
+    ctx={ctx} viewed={viewed} onSync={sync} syncing={acts.syncing} syncMsg={syncMsg}
+    performance={{data: analytics.data, error: analytics.error, period, onPeriod: setPeriod, trades: trades.data?.items || [], tradesRange: range, holidays: config?.calendar?.holidays || null}}
+    onImport={acts.importTradebook}
+    execPattern={screen.execPattern}
+    positionsNotice={screen.positionsNotice}
+    errors={screen.errors}
+    demo={screen.demo} />;
 }

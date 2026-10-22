@@ -164,7 +164,6 @@ def test_kernel_guard_names_a_runaway_handle_holder_and_stays_quiet_when_normal(
 def test_a_healthy_container_whose_published_port_refuses_is_restarted_others_are_left_alone():
     """20 Oct 2026: after `wsl --shutdown` port 3300 refused from Windows while the web container reported healthy."""
     rows = [{"name": "marketmind-prod-web", "service": "web", "status": "running", "health": "healthy"},
-            {"name": "marketmind-prod-ai-web", "service": "ai-web", "status": "running", "health": "healthy"},
             {"name": "marketmind-prod-decisions", "service": "decisions", "status": "running", "health": "healthy"}]
     acts = wd.port_actions(rows, probe=lambda port: port != 3300)
     assert [(a["name"], a["action"]) for a in acts] == [("marketmind-prod-web", "restart")]

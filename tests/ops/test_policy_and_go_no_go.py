@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import base64
+import json
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -104,32 +106,45 @@ def test_machine_role(tmp_path):
     assert REAL_ROLE(hostname="laptop-live", env={}, **kw) == "dev"
 
 
-# ---- go / no-go ---------------------------------------------------------------------------------------
+# ---- go / no-go (T-1211: the Docker stack, through the published web origin only) -------------------------------
 SHA = "a" * 40
+WEB = go_no_go.WEB
 GOOD_HEALTH = {"orchestrator": "healthy", "server": "healthy", "tracker": "healthy", "ready": True,
-               "ready_detail": {"failed_workers": [], "database_writable": True}}
+               "ready_detail": {"failed_workers": [], "database_writable": True},
+               "zerodha": "connected", "zerodha_detail": "token valid", "insight": "healthy"}
 GOOD_BATCH = {"ban_list": {"trading_day": True, "loaded": True, "session": "2026-10-06"},
               "jobs": [{"job": "scoreboard", "status": "SUCCESS", "last_success_session": "2026-10-05"}]}
 
 
+def row(service, status="running", health="healthy"):
+    return {"name": f"marketmind-prod-{service}", "service": service, "status": status, "health": health}
+
+
 class FakeEnv(go_no_go.Env):
-    def __init__(self, routes=None, deployed=SHA, origin=SHA, disk=500.0, hostname="LAPTOP-33V4IGM1", clock_offset=0.0):
+    def __init__(self, routes=None, deployed=SHA, origin=SHA, disk=500.0, hostname="LAPTOP-33V4IGM1", clock_offset=0.0,
+                 rows=None, ai=None, ai_host=None):
         self.routes = {
-            "8001/health": (200, GOOD_HEALTH), "8000/health": (200, {}), "8002/api/tracker/status": (200, {}),
-            "3000/dashboard": (200, None), "8004/health": (200, {}),
-            "8000/broker/kite/status": (200, {"tokenValid": True}),
-            "contract-facts": (200, {"symbols": {"NIFTY": {"state": "FRESH"}}}),
-            "batch-health": (200, GOOD_BATCH),
-            "aiad/admission": (200, {"loaded": [{"name": "m"}]}),
-            "8000/ai/status": (200, {"available": True, "provider": "AIAD"}),
-            "11434/api/ps": (200, {"models": [{"name": "qwen3.5:9b-q8_0", "size": 100, "size_vram": 100}]}),
-            "test-mode": (200, {"active": False}), "orchestrator/status": (200, {"mode": "SHADOW"}),
+            "/dashboard": (200, None),
+            "/api/orchestrator/health": (200, GOOD_HEALTH),
+            "/mia-backend/tracker/api/tracker/status": (200, {}),
+            "/api/orchestrator/contract-facts": (200, {"symbols": {"NIFTY": {"state": "FRESH"}}}),
+            "/api/orchestrator/batch-health": (200, GOOD_BATCH),
+            "/api/orchestrator/test-mode": (200, {"active": False}), "/api/orchestrator/status": (200, {"mode": "SHADOW"}),
             "/version": (200, {"commit": deployed[:8]}),
         }
         self.routes.update(routes or {})
+        self.rows = ([row(s) for s in go_no_go.TIER1] + ([ai] if ai else [])) if rows is None else rows
         self.deployed, self.origin, self.disk, self.host, self.offset = deployed, origin, disk, hostname, clock_offset
+        self.urls = []
+        # T-1258: the host's ai-mode is a fixture too (the real Env reads local-data/docker/ai-mode)
+        self.ai_host = ai_host or {"mode": "on-demand", "news_writer": "server", "error": ""}
+
+    def ai_host_mode(self):
+        return self.ai_host
 
     def http(self, url, timeout=8):
+        self.urls.append(url)
+        assert url.startswith(WEB), f"probed outside the web origin: {url}"
         for key, value in sorted(self.routes.items(), key=lambda kv: -len(kv[0])):
             if key in url:
                 return value
@@ -138,21 +153,15 @@ class FakeEnv(go_no_go.Env):
     def http_date(self, url, timeout=8):
         return self.now() + timedelta(seconds=self.offset)
 
-    branch = "main"
+    def containers(self):
+        return self.rows
 
     def git(self, *args):
-        if args[:2] == ("rev-parse", "--abbrev-ref"):
-            return self.branch
-        if args[0] == "rev-parse":
+        if args[0] == "rev-parse" and args[-1] == "HEAD":
             return self.deployed
         if args[0] == "ls-remote":
-            return f"{self.origin}\trefs/heads/{self.branch}" if args[-1].endswith(self.branch) else ""
+            return f"{self.origin}\trefs/heads/main"
         return None
-
-    bundle = None
-
-    def bundle_status(self, day):
-        return self.bundle
 
     def disk_free_gb(self, path):
         return self.disk
@@ -167,7 +176,6 @@ class FakeEnv(go_no_go.Env):
 @pytest.fixture(autouse=True)
 def _dirs(tmp_path, monkeypatch):
     monkeypatch.setattr(go_no_go, "VERIFY_DIR", tmp_path / "verify")
-    monkeypatch.setattr(mm_policy, "INCIDENT_DIR", tmp_path / "inc")
     monkeypatch.setattr(mm_policy, "machine_role", lambda **k: "live" if k.get("hostname") == "LAPTOP-33V4IGM1" else "dev")
 
 
@@ -176,85 +184,133 @@ def verdict(env, capsys, *extra):
     return code, capsys.readouterr().out
 
 
-def test_all_green_is_go_and_logged(capsys, tmp_path):
-    code, out = verdict(FakeEnv(), capsys)
+def test_all_green_is_go_and_logged_where_the_desk_reads_it(capsys, tmp_path):
+    env = FakeEnv()
+    code, out = verdict(env, capsys)
     assert code == 0 and " GO " in out and "[FAIL]" not in out
-    assert list((tmp_path / "verify").glob("go-no-go-*.md"))
-    assert "not available in this build" in out        # WS-B/C fields absent -> WARN, not FAIL
+    md = list((tmp_path / "verify").glob("go-no-go-*.md"))
+    assert len(md) == 1 and md[0].read_text(encoding="utf-8").startswith("# Morning go/no-go - GO")
+    assert json.loads((tmp_path / "verify" / "go-no-go-latest.json").read_text(encoding="utf-8"))["verdict"] == "GO"
+    assert "not available in this build" in out        # bundle/label fields absent -> WARN, not FAIL
+    assert all(u.startswith(WEB) for u in env.urls)    # only the published web origin
 
 
-def test_not_ready_orchestrator_is_no_go_even_with_http_200(capsys, tmp_path):
+def test_no_wsl_service_port_is_probed_any_more():
+    src = (SCRIPTS / "go_no_go.py").read_text(encoding="utf-8")
+    for port in ("8000", "8001", "8002", "3000", "8004", "3100", "11434"):
+        assert f"127.0.0.1:{port}" not in src, port
+    assert "/opt/mia" not in src and "disk_guard" not in src
+
+
+def test_desk_premarket_plan_reads_the_file_this_check_writes(tmp_path):
+    sys.path.insert(0, str(SCRIPTS.parent / "mia"))
+    from orchestrator import premarket_plan as pp
+    results = [go_no_go.Result("Kite session", go_no_go.FAIL, "expired")]
+    go_no_go.write_log("text", results, "NO-GO", datetime(2026, 10, 6, 3, 0, tzinfo=timezone.utc), tmp_path)
+    got = pp.read_go_no_go(tmp_path)
+    assert got["verdict"] == "NO-GO" and got["at"] == "06/10 08:30"
+
+
+def test_a_container_unhealthy_or_missing_is_no_go(capsys, tmp_path):
+    rows = [row(s) for s in go_no_go.TIER1 if s != "jobs"] + [row("jobs", health="unhealthy")]
+    code, out = verdict(FakeEnv(rows=rows), capsys)
+    assert code == 1 and "jobs unhealthy" in out
+    md = next((tmp_path / "verify").glob("go-no-go-*.md")).read_text(encoding="utf-8")
+    assert md.startswith("# Morning go/no-go - NO-GO")
+    code, out = verdict(FakeEnv(rows=[row(s) for s in go_no_go.TIER1 if s != "market-data"]), capsys)
+    assert code == 1 and "market-data missing" in out
+
+
+def test_docker_unreadable_is_no_go(capsys):
+    code, out = verdict(FakeEnv(rows=[]), capsys)
+    assert code == 1
+    env = FakeEnv()
+    env.rows = None
+    code, out = verdict(env, capsys)
+    assert code == 1 and "Docker could not be read" in out
+
+
+def test_web_origin_unreachable_is_no_go_fail_closed(capsys):
+    env = FakeEnv()
+    env.routes = {}
+    code, out = verdict(env, capsys)
+    assert code == 1
+    for needle in ("/dashboard HTTP no answer", "version unreadable", "decisions /health HTTP no answer",
+                   "Kite session", "batch-health HTTP no answer"):
+        assert needle in out, needle
+
+
+def test_not_ready_decisions_is_no_go_even_with_http_200(capsys):
     bad = dict(GOOD_HEALTH, ready=False, ready_detail={"failed_workers": ["ideas"]})
-    code, out = verdict(FakeEnv({"8001/health": (200, bad)}), capsys)
+    code, out = verdict(FakeEnv({"/api/orchestrator/health": (200, bad)}), capsys)
     assert code == 1 and "NOT READY" in out and "ideas" in out
-    assert list((tmp_path / "inc").glob("*go-no-go*"))
-
-
-def test_older_build_without_ready_is_tolerated(capsys):
     old = {k: v for k, v in GOOD_HEALTH.items() if k not in ("ready", "ready_detail")}
-    code, out = verdict(FakeEnv({"8001/health": (200, old)}), capsys)
-    assert code == 0 and "no `ready` field" in out
+    code, out = verdict(FakeEnv({"/api/orchestrator/health": (200, old)}), capsys)
+    assert code == 1    # fail closed: no readiness evidence is not a PASS
+
+
+@pytest.mark.parametrize("state", ["expired", "unverified", "unconfigured", None])
+def test_kite_not_connected_is_no_go(capsys, state):
+    code, out = verdict(FakeEnv({"/api/orchestrator/health": (200, dict(GOOD_HEALTH, zerodha=state))}), capsys)
+    assert code == 1 and "Kite session" in out and "NO-GO because" in out
+
+
+def test_stale_contract_facts_and_mixed_commits_are_no_go(capsys):
+    env = FakeEnv({"/api/orchestrator/contract-facts": (200, {"symbols": {"NIFTY": {"state": "CONTRACT_FACTS_STALE"}}})})
+    code, out = verdict(env, capsys)
+    assert code == 1 and "Contract facts" in out
+    env = FakeEnv({"/mia-backend/server/version": (200, {"commit": "b" * 8})})
+    code, out = verdict(env, capsys)
+    assert code == 1 and "services run different commits" in out
+
+
+def test_a_release_candidate_not_on_main_is_named_not_blocked(capsys):
+    code, out = verdict(FakeEnv(origin="b" * 40), capsys)
+    assert code == 0 and "origin/main is bbbbbbbb" in out
+
+
+def test_ai_off_or_unhealthy_never_blocks(capsys):
+    code, out = verdict(FakeEnv(), capsys)
+    assert code == 0 and "AI is off" in out
+    code, out = verdict(FakeEnv(ai=row("ai", status="exited", health=None)), capsys)
+    assert code == 0 and "AI is off" in out
+    code, out = verdict(FakeEnv(ai=row("ai", health="unhealthy")), capsys)
+    assert code == 0 and "[WARN] Local AI service" in out
 
 
 def test_ban_list_not_loaded_says_load_it(capsys):
-    batch = dict(GOOD_BATCH, ban_list={"trading_day": True, "loaded": False, "session": "2026-10-06",
-                                        "manual_load": {"path": "/api/orchestrator/ban-list"}})
-    code, out = verdict(FakeEnv({"batch-health": (200, batch)}), capsys)
-    assert code == 0 and "LOAD IT" in out and "index ideas unaffected" in out   # WARN, never NO-GO (T-216 interim)
+    batch = dict(GOOD_BATCH, ban_list={"trading_day": True, "loaded": False, "session": "2026-10-06"})
+    code, out = verdict(FakeEnv({"/api/orchestrator/batch-health": (200, batch)}), capsys)
+    assert code == 0 and "LOAD IT" in out and "index ideas unaffected" in out
 
 
 def test_ban_list_previous_day_fallback_is_warn_and_none_in_three_days_is_no_go(capsys):
-    """D-35 (user 9 Oct 2026 ~09:20): today's list missing -> the previous trading day's list is shown for information
-    (WARN, with its label) and stock F&O ideas are blocked until today's loads; no list from the last 3 trading days ->
-    NO-GO (the gates fail closed for stock F&O)."""
-    label = "previous day's ban list (08 Oct) — today's not loaded yet"
+    label = "previous day's ban list (08 Oct) - today's not loaded yet"
     fb = dict(GOOD_BATCH, ban_list={"trading_day": True, "loaded": False, "session": "2026-10-09",
                                      "fallback": {"as_of_date": "2026-10-08", "label": label}})
-    code, out = verdict(FakeEnv({"batch-health": (200, fb)}), capsys)
-    assert code == 0 and label in out and "NO-GO" not in out
-    assert "for information" in out and "stock F&O ideas blocked" in out and "the gates use it" not in out
+    code, out = verdict(FakeEnv({"/api/orchestrator/batch-health": (200, fb)}), capsys)
+    assert code == 0 and label in out and "for information" in out
     none = dict(GOOD_BATCH, ban_list={"trading_day": True, "loaded": False, "session": "2026-10-09", "fallback": None})
-    code, out = verdict(FakeEnv({"batch-health": (200, none)}), capsys)
-    assert code == 1 and "no list from the last 3 trading days" in out and "LOAD IT" in out
+    code, out = verdict(FakeEnv({"/api/orchestrator/batch-health": (200, none)}), capsys)
+    assert code == 1 and "no list from the last 3 trading days" in out
 
 
-def test_failed_nse_dependent_job_is_a_warning_not_no_go(capsys):
+def test_batch_jobs_failed_is_no_go_and_nse_dependent_is_advisory(capsys):
     batch = dict(GOOD_BATCH, jobs=[{"job": "market_events", "status": "FAILED", "last_success_session": "2026-10-01"}])
-    code, out = verdict(FakeEnv({"batch-health": (200, batch)}), capsys)
-    assert code == 0 and "market_events" in out and "advisory" in out
-
-
-def test_failed_batch_job_for_last_session_is_no_go(capsys):
+    code, out = verdict(FakeEnv({"/api/orchestrator/batch-health": (200, batch)}), capsys)
+    assert code == 0 and "advisory" in out
     batch = dict(GOOD_BATCH, jobs=[{"job": "minute_history", "status": "FAILED", "last_success_session": "2026-10-01"}])
-    code, out = verdict(FakeEnv({"batch-health": (200, batch)}), capsys)
+    code, out = verdict(FakeEnv({"/api/orchestrator/batch-health": (200, batch)}), capsys)
     assert code == 1 and "minute_history" in out
 
 
-def test_kite_invalid_facts_stale_and_origin_mismatch_are_no_go(capsys):
-    env = FakeEnv({"broker/kite/status": (200, {"tokenValid": False}),
-                   "contract-facts": (200, {"symbols": {"NIFTY": {"state": "CONTRACT_FACTS_STALE"}}})}, origin="b" * 40)
-    code, out = verdict(env, capsys)
-    assert code == 1
-    for needle in ("Kite session", "Contract facts", "origin/main is bbbbbbbb"):
-        assert needle in out
-
-
-def test_aiad_and_optional_collector_never_block(capsys):
-    env = FakeEnv({"aiad/admission": (0, None), "3100": (0, None), "8005": (0, None)})
-    code, out = verdict(env, capsys)
-    assert code == 0 and "Local AI model (advisory)" in out and "mia-collector" not in out.replace("optional", "")
-
-
-def test_low_disk_and_test_mode_block(capsys):
-    code, out = verdict(FakeEnv(disk=5.0), capsys)
-    assert code == 1 and "Disk space" in out
-    code, out = verdict(FakeEnv({"test-mode": (200, {"active": True})}), capsys)
+def test_low_disk_test_mode_and_clock_drift_block(capsys):
+    assert verdict(FakeEnv(disk=5.0), capsys)[0] == 1
+    code, out = verdict(FakeEnv({"/api/orchestrator/test-mode": (200, {"active": True})}), capsys)
     assert code == 1 and "TEST/REPLAY" in out
-
-
-def test_clock_drift_blocks(capsys):
-    code, out = verdict(FakeEnv(clock_offset=120), capsys)
-    assert code == 1 and "Clock" in out
+    code, out = verdict(FakeEnv({"/api/orchestrator/test-mode": (200, {"active": True, "market_session": "CLOSED"})}), capsys)
+    assert code == 0 and "switches itself off" in out
+    assert verdict(FakeEnv(clock_offset=120), capsys)[0] == 1
 
 
 def test_not_armed_on_a_non_live_machine(capsys):
@@ -264,61 +320,50 @@ def test_not_armed_on_a_non_live_machine(capsys):
     assert code == 0 and "not the live machine" in out
 
 
-def test_yesterdays_bundle_is_checked_when_the_build_has_it(capsys):
+def test_holiday_exits_early_without_a_result(capsys, tmp_path, monkeypatch):
     env = FakeEnv()
-    env.bundle = {"session": "2026-10-05", "exists": True, "complete": True, "reasons": []}
+    monkeypatch.setattr(env, "now", lambda: datetime(2026, 10, 20, 3, 0, tzinfo=timezone.utc))   # Dussehra holiday
     code, out = verdict(env, capsys)
-    assert code == 0 and "not available in this build" not in out
-    env.bundle = {"session": "2026-10-05", "exists": True, "complete": False, "reasons": ["minute history missing"]}
-    code, out = verdict(env, capsys)
-    assert code == 1 and "Yesterday labelled and bundled" in out
-    env.bundle = {"session": "2026-10-05", "exists": False, "complete": False, "reasons": []}
-    code, out = verdict(env, capsys)
-    assert code == 0 and "no session bundle" in out
+    assert code == 0 and "Not a trading day" in out and not env.urls
+    assert not (tmp_path / "verify").exists()
+    code, out = verdict(env, capsys, "--any-day")
+    assert "MARKETMIND MORNING CHECK" in out
 
 
-def test_replay_mode_while_the_market_is_closed_is_expected_but_not_in_session(capsys):
-    # 6 Oct 2026 02:33: the shipped settings keep replay on outside market hours and the Orchestrator switches it off from 09:00.
-    code, out = verdict(FakeEnv({"test-mode": (200, {"active": True, "market_session": "CLOSED"})}), capsys)
-    assert code == 0 and "switches itself off" in out
-    code, out = verdict(FakeEnv({"test-mode": (200, {"active": True, "market_session": "ACTIVE"})}), capsys)
-    assert code == 1 and "TEST/REPLAY" in out
+def test_tier1_matches_compose_minus_the_on_demand_services():
+    compose = (SCRIPTS.parent / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
+    body = compose.split("\nservices:\n", 1)[1].split("\nnetworks:", 1)[0]
+    services = set(re.findall(r"^  ([a-z][a-z0-9-]*):\s*$", body, re.M))
+    assert set(go_no_go.TIER1) == services - go_no_go._watchdog().ON_DEMAND
 
 
-def test_deployed_commit_is_compared_with_the_checkout_branch_not_main(capsys):
-    # 6 Oct 2026: the live machine ran the review branch; comparing with main gave a false NO-GO.
-    env = FakeEnv({})
-    env.branch = "product-review-2026-10"
-    code, out = verdict(env, capsys)
-    assert code == 0 and "origin/product-review-2026-10" in out
+def test_scheduled_before_nine_on_weekdays_headless():
+    src = (SCRIPTS.parent / "deploy" / "docker" / "Install-MorningCheck.ps1").read_text(encoding="utf-8")
+    assert "conhost.exe" in src and "--headless" in src and "go_no_go.py" in src
+    assert "-Weekly" in src and all(d in src for d in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday"))
+    hh, mm = map(int, re.search(r"MorningCheckAt = '(\d\d):(\d\d)'", src).groups())
+    assert (hh, mm) < (9, 0)
 
 
-def test_aiad_401_and_gpu_split_are_named_warnings_never_no_go(capsys):
-    # T-444: the two AI faults of 8 Oct (revoked MIA client -> "AIAD HTTP 401"; model partly on the CPU) are named.
-    env = FakeEnv({"8000/ai/status": (200, {"available": False, "error": "AIAD HTTP 401"}),   # the real shape
-                   "11434/api/ps": (200, {"models": [{"name": "qwen3.5:9b-q8_0", "size": 100, "size_vram": 60}]})})
-    code, out = verdict(env, capsys)
-    assert code == 0 and "[FAIL]" not in out
-    assert "AIAD HTTP 401" in out and "re-registers the MIA client" in out
-    assert "partly on CPU (60% in GPU memory)" in out
+# ---- T-1258: the per-host AI mode ----------------------------------------------------------------------------------
+ALWAYS = {"mode": "always", "news_writer": "aiad", "error": ""}
 
 
-def test_t1172_ai_off_is_a_normal_state_never_a_warning(capsys):
-    # T-1172 (owner 21 Oct): AIAD is on demand (compose profile 'ai'); when the AI app does not answer at all it is off.
-    env = FakeEnv({"aiad/admission": (0, None), "8000/ai/status": (200, {"available": False, "error": "connection refused"})})
-    code, out = verdict(env, capsys)
-    ai_lines = [line for line in out.splitlines() if "Local AI model" in line or "MIA -> AIAD" in line]
-    assert code == 0 and len(ai_lines) == 2 and "AI is off" in out
-    assert all("WARN" not in line and "FAIL" not in line for line in ai_lines), ai_lines
+def test_ai_always_host_requires_the_ai_container_and_an_unloaded_model_is_normal(capsys):
+    code, out = verdict(FakeEnv(ai=row("ai"), ai_host=ALWAYS), capsys)
+    assert code == 0 and "ai-mode always, news writer aiad" in out and "ai included" in out
+    code, out = verdict(FakeEnv(ai_host=ALWAYS), capsys)                  # no ai container at all
+    assert code == 1 and "ai missing" in out
+    code, out = verdict(FakeEnv(ai=row("ai", status="exited", health=None), ai_host=ALWAYS), capsys)
+    assert code == 1 and "ai exited" in out
 
 
-def test_aiad_link_and_full_gpu_pass(capsys):
+def test_ai_on_demand_host_treats_ai_off_as_normal(capsys):
     code, out = verdict(FakeEnv(), capsys)
-    assert "MarketMind server reaches AIAD" in out and "loaded fully in GPU memory" in out
+    assert code == 0 and "AI is off" in out
 
 
-def test_unknown_clock_offset_says_unavailable(capsys, monkeypatch):
-    env = FakeEnv()
-    monkeypatch.setattr(env, "http_date", lambda url, timeout=8: None)
-    code, out = verdict(env, capsys)
-    assert code == 0 and "offset UNAVAILABLE" in out
+def test_an_inconsistent_ai_host_setting_is_no_go(capsys):
+    bad = {"mode": "on-demand", "news_writer": "aiad", "error": "ai-mode on-demand with news-writer aiad: news stops"}
+    code, out = verdict(FakeEnv(ai_host=bad), capsys)
+    assert code == 1 and "AI mode and news writer" in out

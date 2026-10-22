@@ -1,0 +1,101 @@
+'use client';
+// T-1227: every read of the Market insight page (components/market-insight), on React Query: one key per endpoint and
+// parameter set (QUERY_KEYS.insight), so the screen, its drawers and its tabs share one request per endpoint. All Insight
+// reads are GETs through this app's read-only relay (components/market-insight/lib/api.js -> app/api/market-insight);
+// the browser never addresses :8004 or a broker. Nothing here writes, sizes, approves or orders.
+//
+// Cadence is unchanged from the usePoll version: a poll skips while the tab is hidden; `intervalMs` 0 reads once.
+// A failed refresh keeps the last data with the reason (pollState). T-1139 no-flicker: an index price or a strike list
+// that comes back empty keeps the last good value of the SAME key (structuralSharing gets only this key's previous data,
+// so a value is never carried across symbols); T-1145: a symbol picked (again) starts empty (its own key, gcTime 0), never
+// with another symbol's rows or its own old answer.
+import {useQuery, type UseQueryResult} from '@tanstack/react-query';
+import {insightApi as relayApi, insightGet} from '@/components/market-insight/lib/api';
+import {keepLastIndices, keepLastList} from '@/components/market-insight/model';
+import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {pollState, QUERY_KEYS} from './query-core';
+
+type Params = Record<string, string | number | boolean | null>;
+type Keep = (previous: unknown, next: unknown) => unknown;
+// lib/api.js is untyped JS (its optional parameters infer as `null`); the relay functions take plain values.
+const insightApi = relayApi as unknown as Record<keyof typeof relayApi, (...args: unknown[]) => Promise<unknown>>;
+
+/** The read-only instrument catalogue (lot sizes) from the Orchestrator's contract facts. */
+export async function loadInstrumentCatalogue(fetcher: typeof fetch = fetch) {
+  const response = await fetcher(`${orchestratorBaseUrl()}/api/orchestrator/contract-facts`, {cache: 'no-store'});
+  if (!response.ok) throw new Error(`Instrument catalogue HTTP ${response.status}`);
+  return response.json();
+}
+
+/** One Insight read. No AbortSignal is passed: the relay reads are small and every key is shared. */
+export function insightQuery(path: string, params: Params, load: () => Promise<unknown>, {intervalMs = 5000, enabled = true, keep}: {intervalMs?: number; enabled?: boolean; keep?: Keep} = {}) {
+  return {
+    queryKey: QUERY_KEYS.insight(path, params),
+    queryFn: load,
+    enabled,
+    retry: false,
+    refetchInterval: intervalMs > 0 ? intervalMs : (false as const),
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
+    staleTime: intervalMs > 0 ? 0 : 60_000,
+    // T-1145: a key nobody reads is dropped at once, so going back to an index reads it afresh and the ladder says
+    // "loading <index>…" over the last drawn rows, instead of showing that index's old answer as if it were current.
+    gcTime: 0,
+    ...(keep ? {structuralSharing: (previous: unknown, next: unknown) => keep(previous ?? null, next)} : {}),
+  };
+}
+
+const keepList = (listKey: string): Keep => (previous, next) => keepLastList(previous, next, listKey);
+const sym = (s: string) => String(s || 'NIFTY').toUpperCase();
+
+/** The query options per endpoint (the tests drive these through a QueryObserver). */
+export const INSIGHT_QUERIES = {
+  config: () => ({...insightQuery('context', {}, () => insightGet('context', null), {intervalMs: 300_000})}),
+  catalogue: () => ({...insightQuery('contract-facts', {}, () => loadInstrumentCatalogue(), {intervalMs: 300_000}), queryKey: QUERY_KEYS.contractFacts}),
+  session: () => insightQuery('market/session', {}, () => insightApi.session(), {intervalMs: 15_000}),
+  indices: () => insightQuery('market/indices', {}, () => insightApi.indices(), {keep: keepLastIndices}),
+  provider: () => insightQuery('fyers/status', {}, () => insightApi.providerStatus(), {intervalMs: 30_000}),
+  oi: (s: string) => insightQuery('oi/analytics', {symbol: sym(s)}, () => insightApi.oiAnalytics(s), {keep: keepList('strike_comparison')}),
+  atm: () => insightQuery('signals/atm-signals', {}, () => insightApi.atmSignals(), {keep: keepList('data')}),
+  smartMoney: (s: string) => insightQuery('signals/smart-money', {symbol: sym(s)}, () => insightApi.smartMoney(s)),
+  chain: (s: string, enabled: boolean) => insightQuery('market/option-chain', {symbol: sym(s)}, () => insightApi.optionChain(s), {enabled, keep: keepList('strikes')}),
+  decision: (s: string, enabled: boolean) => insightQuery('signals/decision', {symbol: sym(s)}, () => insightApi.decision(s), {enabled}),
+  smartOiTrend: (s: string, interval: number, date: string | null, range: string, intervalMs: number) =>
+    insightQuery('smart-oi/trend', {symbol: sym(s), interval, date, range}, () => insightApi.smartOiTrend(s, interval, date, range), {intervalMs}),
+  smartOiDates: (s: string) => insightQuery('smart-oi/dates', {symbol: sym(s)}, () => insightApi.smartOiDates(s), {intervalMs: 0}),
+  priceVsOi: (s: string, strike: number | null, date: string | null, interval: number, intervalMs: number) =>
+    insightQuery('price-vs-oi/data', {symbol: sym(s), strike, date, interval}, () => insightApi.priceVsOi(s, strike, date, interval), {intervalMs}),
+  priceVsOiDates: (s: string) => insightQuery('price-vs-oi/dates', {symbol: sym(s)}, () => insightApi.priceVsOiDates(s), {intervalMs: 0}),
+  buildupDates: (s: string) => insightQuery('buildup-lab/dates', {symbol: sym(s)}, () => insightApi.buildupDates(s), {intervalMs: 0}),
+  buildupStrikes: (s: string, range: number, enabled: boolean) =>
+    insightQuery('buildup-lab/strikes', {symbol: sym(s), range}, () => insightApi.buildupStrikes(s, range), {intervalMs: 10_000, enabled}),
+  buildupTimeline: (s: string, range: number, date: string | null, intervalMs: number) =>
+    insightQuery('buildup-lab/timeline', {symbol: sym(s), range, date}, () => insightApi.buildupTimeline(s, range, date), {intervalMs}),
+  activeStrikes: (s: string) => insightQuery('option-chart/active-strikes', {symbol: sym(s)}, () => insightApi.activeStrikes(s)),
+  optionCandles: (s: string, strike: number | null, optionType: string) =>
+    insightQuery('option-chart/candles', {symbol: sym(s), strike, optionType}, () => insightApi.optionCandles(s, strike, optionType), {enabled: strike != null}),
+  confluence: (s: string, range: number) => insightQuery('confluence', {symbol: sym(s), range}, () => insightApi.confluence(s, range)),
+};
+
+/** One endpoint as the view reads it: {data, error, loading, at, reload}. A switched-off read (drawer closed, no strike,
+ * HISTORICAL mode) shows nothing, never a cached answer that is no longer refreshed. */
+export function useInsight<T = unknown>(options: {queryKey: readonly unknown[]; enabled?: boolean}) {
+  const state = pollState<T>(useQuery(options as never) as UseQueryResult<T>, 'Request failed');
+  return options.enabled === false ? {...state, data: null, error: '', loading: false} : state;
+}
+
+/** The screen's own reads: context band, OI ladder, questions and the drawers that share them. */
+export function useMarketInsight({symbol, chainOn, decisionOn}: {symbol: string; chainOn: boolean; decisionOn: boolean}) {
+  return {
+    config: useInsight(INSIGHT_QUERIES.config()),
+    catalogue: useInsight(INSIGHT_QUERIES.catalogue()),
+    session: useInsight(INSIGHT_QUERIES.session()),
+    indices: useInsight(INSIGHT_QUERIES.indices()),
+    provider: useInsight(INSIGHT_QUERIES.provider()),
+    oi: useInsight(INSIGHT_QUERIES.oi(symbol)),
+    atm: useInsight(INSIGHT_QUERIES.atm()),
+    smartMoney: useInsight(INSIGHT_QUERIES.smartMoney(symbol)),
+    chain: useInsight(INSIGHT_QUERIES.chain(symbol, chainOn)),
+    decision: useInsight(INSIGHT_QUERIES.decision(symbol, decisionOn)),
+  };
+}

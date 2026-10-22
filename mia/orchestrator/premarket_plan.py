@@ -86,17 +86,24 @@ def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None, prev: dict | No
     # T-772: the closed daily candle first (fixed at the previous close), the scanner's previous session only as fallback
     pdh = _num(prev.get("pdh")) if prev.get("pdh") is not None else _num(sc.get("pdh"))
     pdl = _num(prev.get("pdl")) if prev.get("pdl") is not None else _num(sc.get("pdl"))
-    levels_source = (f"Kite daily candle of {prev['session']} (stored)" if prev.get("pdh") is not None
-                     else "signal-engine scanner (previous session)" if _num(sc.get("pdh")) is not None else None)
+    levels_source = (f"Kite daily candle of {prev['session']} (stored)" if any(_num(prev.get(k)) is not None for k in ("pdh", "pdl", "pdc"))
+                     else "signal-engine scanner (previous session)" if any(_num(sc.get(k)) is not None for k in ("pdh", "pdl", "pdc")) else None)
     spot = _num(ctx.get("spot")) if ctx else None
     if spot is None:
         spot = _num(sc.get("ltp"))
     pcr = (ctx or {}).get("pcr") if isinstance((ctx or {}).get("pcr"), dict) else None
     walls = (ctx or {}).get("walls") if isinstance((ctx or {}).get("walls"), dict) else {}
     mp = (ctx or {}).get("max_pain") if isinstance((ctx or {}).get("max_pain"), dict) else None
+    ctx_source = (ctx or {}).get("source") or "market context"
+    ctx_as_of = (ctx or {}).get("as_of")
+    scanner_stale = bool((scan_ctx or {}).get("stale"))
     out = {
         "symbol": symbol, "spot": spot, "pdc": pdc, "pdh": pdh, "pdl": pdl,
         "levels_source": levels_source, "levels_session": prev.get("session") if prev.get("pdh") is not None else None,
+        "pdc_source": ctx_source if ctx and _num(ctx.get("previous_close")) is not None else levels_source or ("signal-engine scanner (previous session)" if _num(sc.get("pdc")) is not None else None),
+        "pdc_as_of": ctx_as_of if ctx and _num(ctx.get("previous_close")) is not None else prev.get("session") or sc.get("as_of") or sc.get("timestamp"),
+        "pdh_source": levels_source, "pdh_as_of": prev.get("session") if prev.get("pdh") is not None else sc.get("as_of") or sc.get("timestamp"),
+        "pdl_source": levels_source, "pdl_as_of": prev.get("session") if prev.get("pdl") is not None else sc.get("as_of") or sc.get("timestamp"),
         "spot_vs_pdc_pct": round((spot - pdc) / pdc * 100, 2) if spot is not None and pdc else None,
         "gap_pct": _num(sc.get("gap_pct")),
         "pcr": _num(pcr.get("value")) if pcr else None, "pcr_band": pcr.get("band") if pcr else None,
@@ -105,6 +112,7 @@ def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None, prev: dict | No
         "max_pain": _num(mp.get("strike")) if mp else None,
         "source": (ctx or {}).get("source"), "as_of": (ctx or {}).get("as_of"),
         "stale": bool((ctx or {}).get("stale")) if ctx else None,
+        "scanner_stale": scanner_stale,
     }
     why = str((ctx or {}).get("reason") or "INSIGHT_UNREACHABLE")
     no_ctx = "market-context unavailable: " + CONTEXT_REASONS.get(why, why)
@@ -120,19 +128,26 @@ def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None, prev: dict | No
 
 def regime_block(snapshot: dict | None, captured_at: str | None) -> dict:
     if not snapshot:
-        return {"canonical": None, "native": None, "confidence": None, "as_of": None,
+        return {"canonical": None, "native": None, "confidence": None, "as_of": None, "source": "Orchestrator regime snapshot", "stale": None,
                 "reasons": {"canonical": "no regime snapshot stored yet (it is computed during the session)"}}
     c = to_canonical(snapshot.get("regime"), "ORCHESTRATOR_LIVE", captured_at)
     return {"canonical": c["canonical"], "native": c["native"], "confidence": snapshot.get("confidence"), "as_of": captured_at,
+            "source": "Orchestrator regime snapshot", "stale": bool(snapshot.get("stale")),
             "vocabulary": c["vocabulary"], "reasons": {}}
 
 
 def vix_block(indices: Any) -> dict:
     vix = (indices or {}).get("vix") if isinstance(indices, dict) else None
+    status = (indices or {}).get("orchestrator") if isinstance(indices, dict) else None
     value = _num(vix.get("current")) if isinstance(vix, dict) else _num(vix)
     if value is None:
-        return {"value": None, "reasons": {"value": "India VIX not available from the Insight data service"}}
-    return {"value": value, "reasons": {}}
+        return {"value": None, "source": None, "as_of": None, "stale": None,
+                "reasons": {"value": "India VIX not available from the Insight data service"}}
+    return {"value": value, "source": (vix.get("source") if isinstance(vix, dict) else None) or (indices or {}).get("source") or "Insight index snapshot",
+            "as_of": ((vix.get("as_of") if isinstance(vix, dict) else None)
+                      or (status or {}).get("observed_at") or (indices or {}).get("as_of")),
+            "stale": (bool((vix or {}).get("stale")) if isinstance(vix, dict) and "stale" in vix
+                      else (status or {}).get("status") == "STALE"), "reasons": {}}
 
 
 # -- (b) risk budget in words ----------------------------------------------------------------------------------------------
@@ -187,7 +202,7 @@ def risk_block(risk: dict | None, budget: dict | None, guard: dict | None = None
 # -- (c) calendar flags ----------------------------------------------------------------------------------------------------
 def calendar_block(today: date, events: list[dict], banned: list[str] | None, ban_note: str | None,
                    holidays: set[str] | None, ban_label: str | None = None) -> dict:
-    todays = [{"kind": e["kind"], "label": e["label"], "symbols": e["symbols"], "source": e.get("source", "")}
+    todays = [{"kind": e["kind"], "label": e["label"], "symbols": e["symbols"], "source": e.get("source", "config/event_calendar.yaml")}
               for e in events if e.get("date") == today]
     adjacent = None
     reason = None
@@ -288,7 +303,105 @@ def recap_block(outcomes: dict | None, session: date | None) -> dict:
         return {"session": outcomes.get("session"), "counts": counts, "total_r": None, "r_known": 0,
                 "reasons": {"total_r": "no live ideas triggered on that session"}}
     return {"session": outcomes.get("session"), "counts": counts, "total_r": total, "r_known": len(rows), "win_rate": outcomes["summary"].get("win_rate"),
+            "as_of": outcomes.get("as_of"),
             "reasons": {} if total is not None else {"total_r": "no settled trade had a computable R"}}
+
+
+def _source_level(label: str, value: Any, source: str | None, as_of: str | None, stale: bool = False,
+                  reason: str | None = None) -> dict:
+    number = _num(value)
+    stamp = as_of
+    if number is not None and isinstance(stamp, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", stamp):
+        stamp = f"UNAVAILABLE (session date {stamp}; close time not recorded)"
+    return {"label": label, "value": number, "text": _fmt(number) if number is not None else None,
+            "source": source if number is not None else None, "as_of": stamp if number is not None else None,
+            "stale": bool(stale) if number is not None else False,
+            "reason": None if number is not None else (reason or f"{label} is not available in the current plan")}
+
+
+def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: datetime) -> dict:
+    """T-1218: plain display copy and level selection from the existing plan read model only."""
+    regime = backdrop["regime"]
+    raw_bias = regime.get("canonical")
+    bias = raw_bias if raw_bias in ("TREND_UP", "TREND_DOWN", "RANGE") else "UNAVAILABLE"
+    bias_reason = (regime.get("reasons", {}).get("canonical") or "regime value is not one of the supported labels") if bias == "UNAVAILABLE" else None
+    bias = {"value": bias, "source": regime.get("source") or "Orchestrator regime snapshot",
+            "as_of": regime.get("as_of"), "stale": bool(regime.get("stale")), "reason": bias_reason}
+
+    idx = backdrop["indices"].get("NIFTY") or {}
+    source, stamp = idx.get("source") or idx.get("levels_source"), idx.get("as_of") or idx.get("levels_session")
+    pdc_stale = bool(idx.get("stale")) if idx.get("pdc_source") == idx.get("source") else bool(idx.get("scanner_stale")) if "scanner" in str(idx.get("pdc_source") or "").lower() else False
+    pdh_stale = bool(idx.get("scanner_stale")) if "scanner" in str(idx.get("pdh_source") or "").lower() else False
+    pdl_stale = bool(idx.get("scanner_stale")) if "scanner" in str(idx.get("pdl_source") or "").lower() else False
+    pdc = _source_level("previous close", idx.get("pdc"), idx.get("pdc_source") or source,
+                        idx.get("pdc_as_of") or stamp, pdc_stale, idx.get("reasons", {}).get("pdc"))
+    pdh = _source_level("previous-day high", idx.get("pdh"), idx.get("pdh_source") or source,
+                        idx.get("pdh_as_of") or stamp, pdh_stale, idx.get("reasons", {}).get("pdh"))
+    pdl = _source_level("previous-day low", idx.get("pdl"), idx.get("pdl_source") or source,
+                        idx.get("pdl_as_of") or stamp, pdl_stale, idx.get("reasons", {}).get("pdl"))
+    oi_source, oi_stamp = idx.get("source") or "Insight option context", idx.get("as_of")
+    resistance = idx.get("resistance_wall") or {}
+    support = idx.get("support_wall") or {}
+    upper = [pdh, _source_level("OI resistance", resistance.get("strike"), oi_source, oi_stamp, bool(idx.get("stale")), idx.get("reasons", {}).get("resistance_wall")),
+             _source_level("max pain", idx.get("max_pain"), oi_source, oi_stamp, bool(idx.get("stale")), idx.get("reasons", {}).get("max_pain"))]
+    lower = [pdl, _source_level("OI support", support.get("strike"), oi_source, oi_stamp, bool(idx.get("stale")), idx.get("reasons", {}).get("support_wall")),
+             _source_level("max pain", idx.get("max_pain"), oi_source, oi_stamp, bool(idx.get("stale")), idx.get("reasons", {}).get("max_pain"))]
+    # A trigger restates an existing previous-session level (PDC is the documented fallback).
+    high_trigger = pdh if pdh["value"] is not None else pdc
+    low_trigger = pdl if pdl["value"] is not None else pdc
+    high_next = sorted((v for v in upper if high_trigger["value"] is not None and v["value"] is not None and v["value"] > high_trigger["value"]), key=lambda v: v["value"])
+    low_next = sorted((v for v in lower if low_trigger["value"] is not None and v["value"] is not None and v["value"] < low_trigger["value"]), key=lambda v: v["value"], reverse=True)
+
+    def side(direction: str, trigger: dict, targets: list[dict]) -> dict:
+        target_text = " / ".join(t["text"] for t in targets[:2])
+        if trigger["value"] is None:
+            sentence = f"{direction} UNAVAILABLE ({trigger['reason']}) -> next UNAVAILABLE (no reference level)"
+        elif target_text:
+            sentence = f"{direction} {trigger['text']} -> next {target_text}"
+        else:
+            sentence = f"{direction} {trigger['text']} -> next UNAVAILABLE (no higher/lower existing level is held)"
+        return {"trigger": trigger, "next": targets[:2], "text": sentence}
+
+    vix = backdrop["india_vix"]
+    pcr = idx
+    pcr_value = _source_level("NIFTY PCR", pcr.get("pcr"), pcr.get("source"), pcr.get("as_of"), bool(pcr.get("stale")), pcr.get("reasons", {}).get("pcr"))
+    vix_value = _source_level("India VIX", vix.get("value"), vix.get("source"), vix.get("as_of"), bool(vix.get("stale")), vix.get("reasons", {}).get("value"))
+    events = {"items": calendar.get("events_today") or [], "source": "config/event_calendar.yaml", "as_of": now.isoformat(),
+              "reason": calendar.get("events_reason")}
+    bans = {"items": calendar.get("fno_ban"), "source": calendar.get("fno_ban_label") or "F&O ban list",
+            "as_of": now.isoformat(), "reason": calendar.get("reasons", {}).get("fno_ban")}
+    ycounts = yesterday.get("counts") or {}
+    wins, losses = ycounts.get("t1_before_stop"), ycounts.get("stop_first")
+    yesterday_copy = {**yesterday, "wins": wins, "losses": losses,
+                      "source": "Orchestrator session outcomes", "as_of": yesterday.get("as_of"),
+                      "reason": yesterday.get("reasons", {}).get("total_r")}
+    return {"bias": bias, "levels": {"above": side("above", high_trigger, high_next), "below": side("below", low_trigger, low_next)},
+            "india_vix": vix_value, "pcr": pcr_value, "events": events, "fno_ban": bans,
+            "yesterday": yesterday_copy,
+            "source": "GET /api/orchestrator/premarket-plan", "as_of": now.isoformat()}
+
+
+def evening_recap_block(outcomes: dict | None, session: date | None, now: datetime) -> dict:
+    reason = "today's session outcomes are not available yet"
+    if not isinstance(outcomes, dict) or not isinstance(outcomes.get("summary"), dict):
+        return {"visible": now.hour * 60 + now.minute >= 15 * 60 + 30, "session": session.isoformat() if session else None,
+                "ideas": None, "hits": None, "stops": None, "total_r": None, "biggest_mover": None,
+                "source": "Orchestrator session outcomes", "as_of": None,
+                "reasons": {"summary": reason}}
+    counts = outcomes["summary"].get("counts") or {}
+    live = [r for r in outcomes.get("items") or [] if r.get("provenance") == "LIVE"]
+    settled = [r for r in live if _num(r.get("r_multiple")) is not None]
+    biggest = max(settled, key=lambda r: abs(_num(r.get("r_multiple"))), default=None)
+    total = _num(outcomes["summary"].get("realised_r"))
+    return {"visible": now.hour * 60 + now.minute >= 15 * 60 + 30,
+            "session": outcomes.get("session") or (session.isoformat() if session else None),
+            "ideas": counts.get("triggered"), "hits": counts.get("t1_before_stop"), "stops": counts.get("stop_first"),
+            "total_r": total,
+            "biggest_mover": ({"symbol": biggest.get("symbol"), "r": _num(biggest.get("r_multiple")),
+                               "source": "Orchestrator session outcomes", "as_of": outcomes.get("as_of")}
+                              if biggest else None),
+            "source": "Orchestrator session outcomes", "as_of": outcomes.get("as_of"),
+            "reasons": {} if total is not None else {"total_r": "no settled live idea has a computable R"}}
 
 
 # -- (f) checklist ---------------------------------------------------------------------------------------------------------
@@ -376,6 +489,7 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
                                   previous_session_levels(daily.get(s), today))
                 for s in INDICES}
     risk, banned = inp.get("risk"), inp.get("banned")
+    yesterday = recap_block(inp.get("outcomes"), inp.get("outcomes_date"))
     plan = {
         "schema": SCHEMA, "label": LABEL, "as_of": now.isoformat(), "session": today.isoformat(),
         "session_mode": (inp.get("mode") or {}).get("mode") if isinstance(inp.get("mode"), dict) else None,
@@ -384,12 +498,14 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
         "calendar": calendar_block(today, inp.get("events") or [], banned, inp.get("ban_note"), inp.get("holidays"),
                                    inp.get("ban_label")),
         "watch": watch_block(inp.get("picks"), scanner, banned),
-        "yesterday": recap_block(inp.get("outcomes"), inp.get("outcomes_date")),
+        "yesterday": yesterday,
         "checklist": checklist_block(inp.get("kite_state"), inp.get("go_no_go"), scanner, inp.get("mode"), quiet_window(risk, inp.get("alerts"), today),
                                      inp.get("calendar")),
         "notes": ["Built only from data the Orchestrator already holds; nothing here calls Kite, approves a trade or places an order.",
                   "Trigger lines restate existing levels (entry, stop, targets, PDH, PDL, PDC); they are not new rules or signals."],
     }
+    plan["morning_brief"] = morning_brief_block(plan["backdrop"], plan["calendar"], yesterday, now)
+    plan["evening_recap"] = evening_recap_block(inp.get("today_outcomes"), inp.get("today_outcomes_date"), now)
     return plan
 
 
@@ -452,7 +568,8 @@ class PremarketPlanService:
             inp.update(banned=ban.get("symbols"), ban_note=ban.get("note") or ("ban list not available" if not ban else None),
                        ban_label=ban.get("label"))
             out = values.get("outcomes") or {}
-            inp.update(outcomes=out.get("body"), outcomes_date=out.get("date"))
+            inp.update(outcomes=out.get("body"), outcomes_date=out.get("date"),
+                       today_outcomes=out.get("today_body"), today_outcomes_date=out.get("today_date"))
             plan = build_plan(inp, self.clock())
             self._cached = (_time.monotonic(), plan)
             return plan

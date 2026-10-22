@@ -262,7 +262,8 @@
   wcardsToggle.setAttribute('aria-controls', 'dv-watchpanel');
   function syncWcards() {
     const n = watchPanel.querySelectorAll('.dw-row').length;
-    const text = `${wcardsOpen ? '▾' : '▸'} Watchlist (${n})`;
+    const waiting = watchPanel.querySelectorAll('.dw-otwrow[data-group="waiting"]').length;   // T-1220: seen while folded
+    const text = `${wcardsOpen ? '▾' : '▸'} Watchlist (${n})${waiting ? ` · ${waiting} to watch` : ''}`;
     if (wcardsToggle.textContent !== text) wcardsToggle.textContent = text;
     wcardsToggle.setAttribute('aria-expanded', String(wcardsOpen));
     wcardsToggle.hidden = watchPanel.hidden;
@@ -427,7 +428,9 @@
   // T-886 step 12 (spec 5): before the first /monitor answer the list shows five fixed 64 px skeleton rows (CLS 0)
   const skeleton = el('div', 'dv-skeleton'); skeleton.setAttribute('aria-label', 'Loading desk'); skeleton.setAttribute('role', 'status');
   for (let i = 0; i < 5; i += 1) skeleton.appendChild(el('div', 'dv-skeleton-row'));
-  listCol.append(deskTabs, listTools, tabs, alertLine, noticeLine, newPill, skeleton, list, listFoot);
+  // T-1261 (owner 22 Oct): "No active alerts" when the shell's Alerts button opened the Desk and nothing is waiting
+  const focusNote = el('p', 'dv-focusnote', 'No active alerts'); focusNote.hidden = true; focusNote.setAttribute('role', 'status'); focusNote.dataset.testid = 'focus-note';
+  listCol.append(deskTabs, listTools, tabs, focusNote, alertLine, noticeLine, newPill, skeleton, list, listFoot);
   // D case file
   const caseCol = el('section', 'dv-case'); caseCol.setAttribute('aria-label', 'Case file'); caseCol.tabIndex = -1;
   desk.append(listCol, caseCol);
@@ -691,6 +694,7 @@
     const selKind = ui.selected ? rowOf(ui.selected)?.kind : null;
     if (deskModel.phase.id === 'closed' || selKind === 'closed') sub('outcomes', d => { data.outcomes = d; }); else drop('outcomes');
     reportDisplay();
+    applyFocus();
     const ms = performance.now() - t0;
     stats.renders += 1; stats.lastRenderMs = ms; stats.maxRenderMs = Math.max(stats.maxRenderMs, ms);
     ui.firstRender = false;
@@ -1236,6 +1240,46 @@
     if (ui.chart && !overlay.hidden && changed && ui.view === 'desk') openChart();   // the open chart follows the selection (setData, same instance)
   }
   const laneNodeOf = key => { for (const L of laneEls.values()) { const e = L.nodes.get(key); if (e) return e; } return null; };
+  // T-1261 (owner 22 Oct: "when i click alerts i goto desk but nothing shows -- card should flash which has alert"): the
+  // shell's Alerts button opens the Desk with ?focus=<alert id> ('latest' = the newest unacknowledged), or posts
+  // {mm: 'shell-focus', v: 1, id} when the Desk is already open. The Desk selects that card (select() switches the tab,
+  // unfolds a folded lane), scrolls it into view and flashes it (data-focus stays, data-flash for 3 s); with no
+  // unacknowledged alert it says "No active alerts" near the top. Applied once the first /monitor answer is in.
+  let focusReq = null, focusTimer = 0;
+  const atOf = g => Date.parse(g?.latest?.event_at || '') || 0;
+  function focusTarget(model, id) {
+    const hit = g => g && !isAcked(g) && (String(g.id) === id || (g.ids || []).map(String).includes(id));
+    const crit = [...(model.critical || [])].sort((x, y) => atOf(y.group) - atOf(x.group));
+    const byId = id !== 'latest' && crit.find(c => hit(c.group));
+    if (byId) return byId;
+    const open = model.rows.filter(r => r.lane !== 'ended').flatMap(r => (r.alerts || []).filter(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action')).map(g => ({key: r.key, row: r, group: g})));
+    return (id !== 'latest' && open.find(o => hit(o.group))) || crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
+  }
+  function focusAlert(id) { focusReq = {id: String(id || 'latest')}; if (deskModel) applyFocus(); }
+  function applyFocus() {
+    if (!focusReq || !deskModel || !(data.monitor || data.monitorError)) return;
+    const {id} = focusReq; focusReq = null;
+    const t = focusTarget(deskModel, id);
+    clearTimeout(focusTimer);
+    document.querySelectorAll('#desk-v2 [data-focus]').forEach(n => { delete n.dataset.focus; delete n.dataset.flash; });
+    focusNote.hidden = Boolean(t);
+    if (!t) { focusTimer = setTimeout(() => { focusNote.hidden = true; }, 8000); return; }
+    let node = null;
+    if (t.row) {
+      select(t.row.key);
+      node = laneNodeOf(t.row.key)?.n || null;
+      if (!node && !ui.showAll) { ui.showAll = true; render(true); node = laneNodeOf(t.row.key)?.n || null; }   // behind "+N more"
+    }
+    node = node || bannerNodes.get(`crit:${t.group.id}`) || null;   // a CRITICAL on no row: its banner line
+    if (!node) return;
+    node.dataset.focus = 'alert'; node.dataset.flash = '1';
+    node.scrollIntoView({block: 'center'});
+    focusTimer = setTimeout(() => { delete node.dataset.flash; }, 3000);
+  }
+  try { const q = new URLSearchParams(window.location.search).get('focus'); if (q) focusReq = {id: q}; } catch { /* no query: nothing to focus */ }
+  window.addEventListener('message', ev => {   // believed only from the same-origin parent (the app shell), as shell-gesture
+    if (window.parent !== window && ev.source === window.parent && ev.origin === window.location.origin && ev.data && ev.data.mm === 'shell-focus' && ev.data.v === 1) focusAlert(ev.data.id);
+  });
   let contextSpec = null;
   const CONTEXT_WAIT_MS = 6000;   // Insight usually answers in < 1 s; after this the card says unavailable
   // T-602: the open idea card's evidence (server ideas/router.py DESK_DETAIL_KEYS) from GET /inbox/{event_id}, read
@@ -2430,6 +2474,6 @@
     data: () => data, src: () => srcBundle(), model: () => deskModel, alertCap, closedRows: () => (deskModel ? deskModel.closedRows || [] : []),   // T-612: closed legs are Review-only
     tourSlot, strip, helpBtn, viewSeg, listCol, caseCol, switchTab};
   const putRow = row => { if (!row || !/^dw:/.test(String(row.key))) return; const had = extraRows.get(row.key); extraRows.set(row.key, row); if (had && ui.selected === row.key && JSON.stringify(had.src) !== JSON.stringify(row.src)) schedule(); };
-  window.MIA_DESK_V2 = {stats, state: ui, select, switchTab, putRow, openCardModal, updateCardModal, closeCardModal, openChart, closeChart, render: (force = true) => render(force), model: () => deskModel, poller: () => POLL.stats(), push: () => ({...pushStats, stream: POLL.events ? POLL.events.stats() : null}), api: deskApi, showView, holdForCss};
+  window.MIA_DESK_V2 = {stats, state: ui, select, switchTab, putRow, openCardModal, updateCardModal, closeCardModal, openChart, closeChart, render: (force = true) => render(force), focusAlert, model: () => deskModel, poller: () => POLL.stats(), push: () => ({...pushStats, stream: POLL.events ? POLL.events.stats() : null}), api: deskApi, showView, holdForCss};
   render(true);
 })();

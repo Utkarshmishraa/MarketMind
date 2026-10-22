@@ -1,0 +1,274 @@
+"""The news collector (T-1159): moved from MIA's server `market_feed.py`, the same fetch, cluster and tag rules.
+
+Fetches publisher RSS/Atom feeds in bounded rotating batches, clusters reports of the same story by title, counts
+independent publishers and tags symbols, topics and India transmission channels. It writes nothing itself: the job
+(`aiad.news.job`) stores the stories under their dedup key. News is information, never a trading recommendation.
+"""
+from __future__ import annotations
+
+import html
+import re
+import time
+import urllib.request
+import xml.etree.ElementTree as ET
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+
+from aiad.news import sources as cfg
+from aiad.news.contracts import dedup_key
+
+Fetch = Callable[[dict, int], bytes]
+
+
+def _http_fetch(source: dict, timeout: int) -> bytes:
+    request = urllib.request.Request(
+        source["url"], headers={"User-Agent": "MarketMindFeed/1.0", "Accept": "application/rss+xml, application/xml, text/xml, */*"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed https publisher feeds
+        return response.read()
+
+
+def sanitize_text(value: str, max_len: int = 500) -> str:
+    text = html.unescape(str(value or ""))
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"https?://\S+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if max_len and len(text) > max_len:
+        return text[: max_len - 3] + "..."
+    return text
+
+
+def _normalize(value: str) -> str:
+    return re.sub(r"\s+", " ", str(value or "").strip().lower())
+
+
+def _split_google_headline(title: str) -> tuple[str, str]:
+    parts = str(title or "").split(" - ")
+    if len(parts) < 2:
+        return str(title or ""), ""
+    return " - ".join(parts[:-1]).strip(), parts[-1].strip()
+
+
+def _infer_region(source_region: str, body: str) -> str:
+    n = _normalize(body)
+    if re.search(r"nifty|sensex|bank nifty|nse|bse|rbi|india|rupee|fii|dii", n):
+        return "IN"
+    if re.search(r"nasdaq|s&p|federal reserve|fed|wall street|dow", n):
+        return "US"
+    return source_region or "GLOBAL"
+
+
+def _infer_market_cap_bucket(region: str, tickers: list[str], body: str) -> str:
+    n = _normalize(body)
+    if region == "US" and re.search(r"fed|inflation|treasury|yield|tariff|macro", n):
+        return "MACRO"
+    if any(t in {"RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS", "SBIN"} for t in tickers):
+        return "LARGE"
+    if region == "US":
+        return "MACRO"
+    return "LARGE"
+
+
+def _infer_tickers(body: str, keyword_map: list[tuple[str, str]]) -> list[str]:
+    n = _normalize(body)
+    # Aliases such as "LT" and asset names such as "gold" must be whole tokens or phrases.
+    out = [ticker for needle, ticker in keyword_map if re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", n)]
+    return list(dict.fromkeys(out))[:8]
+
+
+def _infer_factors(body: str) -> list[str]:
+    n = _normalize(body)
+    return list(dict.fromkeys(factor for factor, words in cfg.FACTOR_RULES if any(word in n for word in words)))
+
+
+def _similarity(a: str, b: str) -> float:
+    ta, tb = set(_normalize(a).split()), set(_normalize(b).split())
+    if not ta or not tb:
+        return 0.0
+    return len(ta & tb) / max(len(ta), len(tb))
+
+
+_STOP = {"the", "and", "for", "with", "from", "today", "plan", "fund", "funds", "index", "launches", "launch", "opens",
+         "open", "details", "explained", "overview", "performance", "portfolio"}
+
+
+def _canonical_tokens(title: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", _normalize(title)) if len(w) >= 4 and w not in _STOP}
+
+
+def title_match(a: dict, b: dict) -> bool:
+    if _similarity(a.get("title", ""), b.get("title", "")) >= 0.66:
+        return True
+    ta, tb = _canonical_tokens(a.get("title", "")), _canonical_tokens(b.get("title", ""))
+    if not ta or not tb:
+        return False
+    inter = len(ta & tb)
+    return inter >= 3 and inter / min(len(ta), len(tb)) >= 0.6
+
+
+def compute_rank(source_count: int, published_at_iso: str | None, now: float | None = None) -> float:
+    now = time.time() if now is None else now
+    try:
+        published_ts = datetime.fromisoformat(str(published_at_iso).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        published_ts = now
+    age_hours = max(0.0, (now - published_ts) / 3600.0)
+    return round(min(24, source_count * 6) + max(0.0, 16 - min(16, age_hours * 1.2)), 2)
+
+
+def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]]) -> list[dict]:
+    """One feed's articles as raw stories (at most 40)."""
+    try:
+        root = ET.fromstring(content)  # noqa: S314 - publisher RSS, no entity expansion in ElementTree
+    except ET.ParseError as exc:
+        raise ValueError("Publisher returned invalid RSS/Atom XML (possibly HTML)") from exc
+    for element in root.iter():   # Atom publishers often namespace all their tags
+        element.tag = element.tag.rsplit("}", 1)[-1]
+    entries = root.findall(".//item") + root.findall(".//entry")
+    if not entries:
+        raise ValueError("Publisher returned XML with no RSS/Atom articles")
+    raw = []
+    for entry in entries[:40]:
+        title = sanitize_text("".join(entry.findtext("title", default="")), 260)
+        description = sanitize_text(entry.findtext("description", default="") or entry.findtext("summary", default=""), 500)
+        link_node = entry.find("link")
+        link = (entry.findtext("link", default="") or (link_node.get("href", "") if link_node is not None else "")
+                or entry.findtext("id", default="")).strip()[:800]
+        pub = entry.findtext("pubDate", default="") or entry.findtext("published", default="") or entry.findtext("updated", default="") or ""
+        try:
+            if pub and "," in pub:
+                pub_iso = parsedate_to_datetime(pub).astimezone(UTC).isoformat()
+            else:
+                pub_iso = datetime.fromisoformat(pub.replace("Z", "+00:00")).astimezone(UTC).isoformat()
+        except (TypeError, ValueError):
+            pub_iso = ""   # unknown publication time must not look fresh
+        headline, publisher = title, ""
+        if "google" in source["id"] or "news.google.com" in source["url"]:
+            headline, publisher = _split_google_headline(title)
+        body = f"{headline} {description}"
+        tickers = _infer_tickers(body, keyword_map)
+        region = _infer_region(source["region"], body)
+        raw.append({
+            "title": headline or title,
+            "description": description or "No summary provided by source.",
+            "link": link if link.startswith(("http://", "https://")) else "",
+            "source": source["name"],
+            "publisher": publisher or source["name"],
+            "supportingSources": [source["name"]] + ([publisher] if publisher else []),
+            "sourceEvidence": [publisher.strip()] if publisher else [source["name"]],   # independent origin evidence
+            "sourceId": source["id"],
+            "publishedAt": pub_iso,
+            "region": region,
+            "tickers": tickers,
+            "macroFactors": _infer_factors(body),
+            "marketCapBucket": _infer_market_cap_bucket(region, tickers, body),
+        })
+    return raw
+
+
+def build_clusters(raw_items: list[dict]) -> list[list[dict]]:
+    used = [False] * len(raw_items)
+    clusters = []
+    for i, anchor in enumerate(raw_items):
+        if used[i]:
+            continue
+        group, used[i] = [anchor], True
+        for j in range(i + 1, len(raw_items)):
+            if not used[j] and title_match(anchor, raw_items[j]):
+                used[j] = True
+                group.append(raw_items[j])
+        clusters.append(group)
+    return clusters
+
+
+def member_keys(cluster: list[dict]) -> list[str]:
+    """The dedup key of every report in a cluster (the store maps them all to one story)."""
+    return list(dict.fromkeys(dedup_key(s.get("link"), s.get("title", ""), s.get("publisher", "")) for s in cluster))
+
+
+def build_story(cluster: list[dict]) -> dict:
+    """A cluster as one story (contract fields except dedup_key / ingested_at / last_seen_at, set by the store)."""
+    rep = cluster[0]
+    counted = list(dict.fromkeys(s for story in cluster for s in story.get("sourceEvidence", [story.get("source", "")]) if s))
+    shown = list(dict.fromkeys(s for story in cluster for s in story.get("supportingSources", []) if s))
+    factors = list(dict.fromkeys(f for story in cluster for f in story.get("macroFactors", [])))
+    return {
+        "source_id": rep["sourceId"],
+        "url": rep.get("link") or None,
+        "title": rep["title"],
+        "publisher": rep.get("publisher", ""),
+        "published_at": rep.get("publishedAt") or None,
+        "region": rep.get("region", "GLOBAL"),
+        "symbols": list(dict.fromkeys(t for story in cluster for t in story.get("tickers", []))),
+        "summary": rep.get("description", ""),
+        "provenance": {"feed_ids": list(dict.fromkeys(s["sourceId"] for s in cluster)), "sources": counted,
+                       "display_sources": shown, "source_count": len(counted), "cluster_size": len(cluster)},
+        "macro_factors": factors,
+        "market_cap_bucket": rep.get("marketCapBucket", "LARGE"),
+        "india_impact": cfg.india_channels(rep["title"], rep.get("description", "")),
+        "rank_score": compute_rank(len(counted), rep.get("publishedAt")),
+    }
+
+
+def market_mood(stories: list[dict]) -> dict:
+    counts: dict[str, int] = {}
+    for story in stories:
+        for factor in story.get("macro_factors", []):
+            counts[factor] = counts.get(factor, 0) + 1
+    top = sorted(counts.items(), key=lambda x: x[1], reverse=True)[:6]
+    risk_on = sum(v for k, v in top if "relaxation" in k)
+    risk_off = sum(v for k, v in top if k in {"risk-aversion", "market-swing", "fed-path"})
+    bias = "risk-on" if risk_on > risk_off else "risk-off" if risk_off > risk_on else "balanced"
+    return {"bias": bias, "top_factors": [{"factor": k, "count": v} for k, v in top]}
+
+
+class Rotation:
+    """Bounded rotating batches: hundreds of company queries must not delay the first snapshot (server rule)."""
+
+    def __init__(self, active: int = 24) -> None:
+        self.active, self.cursor = active, 0
+
+    def select(self, all_sources: list[dict]) -> list[dict]:
+        total = len(all_sources)
+        if total == 0:
+            return []
+        active, cursor = max(1, min(48, self.active, total)), self.cursor % total
+        glob = [s for s in all_sources if s["region"] == "GLOBAL"]
+        india = [s for s in all_sources if s["region"] != "GLOBAL"]
+        gcount = min(len(glob), max(1, active // 3)) if glob else 0
+        chosen = [glob[(cursor + i) % len(glob)] for i in range(gcount)]
+        chosen += [india[(cursor + i) % len(india)] for i in range(min(len(india), active - gcount))]
+        self.cursor = (cursor + active) % total
+        return chosen
+
+
+def collect(active_sources: list[dict], *, fetch: Fetch = _http_fetch, workers: int = 6, timeout: int = 4) -> dict:
+    """Fetch the batch and return {clusters, stats, errors, raw_count}. A failing feed is an error row, never a crash."""
+    keyword_map = cfg.keyword_ticker_map()
+    raw: list[dict] = []
+    stats: list[dict] = []
+    errors: list[dict] = []
+    overall = timeout * max(2, (len(active_sources) // max(1, workers)) + 1) + 10
+    executor = ThreadPoolExecutor(max_workers=max(2, min(32, workers)))
+    try:
+        futures = {executor.submit(fetch, source, timeout): source for source in active_sources}
+        try:
+            for future in as_completed(futures, timeout=overall):
+                source = futures[future]
+                try:
+                    items = parse_feed(source, future.result(timeout=timeout + 1), keyword_map)
+                    raw.extend(items)
+                    stats.append({"source_id": source["id"], "ok": True, "fetched": len(items)})
+                except Exception as exc:  # noqa: BLE001 - one bad feed is recorded, the run continues
+                    stats.append({"source_id": source["id"], "ok": False, "fetched": 0})
+                    errors.append({"source": source["name"], "error": str(exc)[:220]})
+        except TimeoutError:
+            for future, source in futures.items():
+                if not future.done():
+                    future.cancel()
+                    stats.append({"source_id": source["id"], "ok": False, "fetched": 0})
+                    errors.append({"source": source["name"], "error": "fetch_timeout_cancelled"})
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+    return {"clusters": build_clusters(raw), "stats": stats, "errors": errors, "raw_count": len(raw)}
