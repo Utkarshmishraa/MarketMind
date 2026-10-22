@@ -421,3 +421,7 @@ T-1266 (22 Oct 2026): refresh only captures changed by loading settings-overview
 the shell now labels the mode UNAVAILABLE instead of showing a permanent loading placeholder; no mode is inferred or
 fetched there. This intentional status-text change appears in the shared footer across page screenshots; page geometry
 and fixture market data are unchanged.
+
+T-1097 (22 Oct 2026): refresh the News first-screen capture after defaulting the feed to India and NSE-linked stories,
+adding the NSE-linked filter and placing matched symbols above each headline. These content and filter changes are the
+intended layout difference; the current Linux baseline still needs validation in the WSL release checks.

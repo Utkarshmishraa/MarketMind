@@ -45,7 +45,7 @@ for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {
     await page.goto('/ai/news');
     const feed = page.getByRole('region', {name: 'News feed'});
     await expect(feed.locator('article:has([data-testid="news-story"]) h3'))
-      .toHaveText(['Rates and currency update (fixture)', 'Oil inventories (fixture)', 'Global markets steady (fixture)']);
+      .toHaveText(['RELIANCE · name match · Rates and currency update (fixture)']);
     await expect(feed.getByText('The Economic Times · via Google News RSS', {exact: true})).toBeVisible();
     await expect(feed.getByText('RELIANCE · name match', {exact: true})).toBeVisible();
     await expect(page.locator('#news-feed')).toContainText('4 of 7 feeds responded');
@@ -56,6 +56,10 @@ for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {
     await expect(page.locator('#knowledge')).toContainText('1,840');
     await expect(page.locator('#knowledge')).toContainText('9,120');
     await expect(page.locator('#knowledge')).toContainText('news · market_event · orchestrator_evidence');
+    await page.getByLabel('Region').selectOption('Global');
+    await expect(page.getByLabel('NSE-linked stories')).not.toBeChecked();
+    await expect(feed.locator('article:has([data-testid="news-story"]) h3'))
+      .toHaveText(['Oil inventories (fixture)', 'Global markets steady (fixture)']);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll').toBe(true);
   });
 }
@@ -65,7 +69,7 @@ test('T-1223 while AI is off the stored headlines show, labelled STALE, and Know
   await mock(page, BOARD_AI_OFF);
   await page.goto('/ai/news');
   const feed = page.getByRole('region', {name: 'News feed'});
-  await expect(feed.locator('article:has([data-testid="news-story"])')).toHaveCount(3);
+  await expect(feed.locator('article:has([data-testid="news-story"])')).toHaveCount(1);
   await expect(page.getByTestId('news-feed-state')).toHaveAttribute('data-ai', 'off');
   const stale = page.locator('#news-feed [data-state="STALE"]');
   await expect(stale).toBeVisible();

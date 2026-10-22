@@ -127,6 +127,13 @@ describe('News under AI mapper (T-1223)', () => {
     expect(mapFeed([NEWS_BODY as never], {search: 'oil'}, NOW).matching).toBe(1);
   });
 
+  it('supports the News default of India stories matched to an NSE symbol or index', () => {
+    const feed = mapFeed([NEWS_BODY as never], {region: 'IN', linkedOnly: true}, NOW);
+    expect(feed.matching).toBe(1);
+    expect(feed.pinned.map((s) => s.title)).toEqual(['Rates and currency update (fixture)']);
+    expect(feed.stories).toEqual([]);
+  });
+
   it('no pages yet means waiting, not an empty success', () => {
     expect(mapFeed([undefined]).status).toBe('Waiting for the first source response');
     expect(formatPublishedAt(null)).toBe('Publication time unavailable');
