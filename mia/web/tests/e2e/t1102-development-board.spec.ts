@@ -24,16 +24,18 @@ test('T-1102 board maps five stages, hides retired rows, and shows ten newest wi
 
   await page.goto('/development');
   const root = page.locator('[data-development-board]');
-  for (const name of ['In progress', 'In review', 'Done today', 'Blocked']) {
+  for (const name of ['In progress', 'Done today', 'Blocked']) {
     await expect(root.getByRole('heading', {name: new RegExp(`^${name} 14$`)})).toBeVisible();
   }
+  await expect(root.getByRole('heading', {name: /^In review 28$/})).toBeVisible();
   await expect(root.getByRole('heading', {name: /^To do 28$/})).toBeVisible();
   await expect(root.getByText('Unclassified')).toHaveCount(0);
   await expect(root.getByText('Retired superseded item')).toHaveCount(0);
   await expect(root.getByText('Retired dropped item')).toHaveCount(0);
   await expect(root.getByText('Showing newest 10 of 14').first()).toBeVisible();
-  await expect(root.getByText('T-214 · P2', {exact: true})).toBeVisible();
-  await expect(root.getByText('T-205 · P2', {exact: true})).toHaveCount(0);
+  await expect(root.getByText('T-314 · P2', {exact: true})).toBeVisible();
+  await expect(root.getByText('T-305 · P2', {exact: true})).toBeVisible();
+  await expect(root.getByText('T-304 · P2', {exact: true})).toHaveCount(0);
 
   await root.getByRole('textbox', {name: 'Search tasks'}).fill('newest 1');
   await expect(root.getByText('42 matching tasks/reviews')).toBeVisible();

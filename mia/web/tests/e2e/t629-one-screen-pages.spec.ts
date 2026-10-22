@@ -102,7 +102,7 @@ test('T-629 Development keeps board counts visible and long columns collapsed at
   expect(image.headers()['content-type']).toContain('image/png');
   const todo = root.getByRole('region', {name: 'To do'});
   await expect(todo.getByRole('button')).toHaveCount(10);
-  await expect(root.getByText('Showing newest 10 of 12')).toBeVisible();
+  await expect(todo.getByText('Showing newest 10 of 12')).toBeVisible();
   const bounds = await page.evaluate(() => {
     const heading = Array.from(document.querySelectorAll('h1')).find(item => item.textContent?.includes('Development board'));
     const root = heading?.closest('main') as HTMLElement;
