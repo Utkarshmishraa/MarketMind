@@ -15,10 +15,11 @@
 #                                      (T-979: the release gate builds every image from it; no docker call)
 #
 # Images are built only from committed source (git archive of HEAD), never from the working tree, and are tagged
-# with the commit so the previous deployment can be restarted. Persistent state lives in bind-mounted host
+# with the commit so the previous deployment can be restarted. Secrets and host-written files live in bind-mounted host
 # directories under MARKETMIND_DATA_ROOT; containers run as uid 10001 (Python) and 1000 (client), so the
 # directories must already exist with those owners: Docker would otherwise create them owned by root and the
-# services could not save the Kite session or their databases. Volumes are never deleted.
+# services could not save the Kite session. T-946: the live data is in named volumes <project>-<key>, given the same
+# owners before every up. Volumes are never deleted.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,10 +34,17 @@ PROJECT="marketmind-prod"   # owner 20 Oct: stacks are prod and dev
 PYTHON_UID=10001
 CLIENT_UID=1000
 DATA_MODE=0750
-# Every bind-mount source in compose.yaml (tests/ops/test_docker_linux_runner.py keeps the two lists equal).
-PYTHON_DIRS=(server-state server-candles/zerodha server-candles/config server-candles/tickers insight-session orchestrator-state tracker-state insight-data-state
-             replay-data kite-limiter aiad-state aiad-client archive-outbox secrets watchdog)
-CLIENT_DIRS=(client-cache)
+# Every bind-mount source in compose.yaml (tests/ops/test_docker_linux_runner.py keeps the two lists equal). T-946: the
+# live data is in named volumes (DATA_VOLUMES, the list of deploy/docker/data-volumes.json); the binds left are secrets,
+# host-written and hand-edited files.
+PYTHON_DIRS=(server-state server-candles/config server-candles/tickers insight-session orchestrator-state/morning-check
+             aiad-client archive-outbox secrets watchdog)
+CLIENT_DIRS=()
+# T-946: <volume key>:<uid>:<old host folder> (tests/ops/test_t946_volumes.py keeps it equal to data-volumes.json)
+DATA_VOLUMES=(orchestrator-state:10001:orchestrator-state tracker-state:10001:tracker-state
+              insight-data-state:10001:insight-data-state replay-data:10001:replay-data server-state:10001:server-state
+              server-candles:10001:server-candles/zerodha kite-limiter:10001:kite-limiter aiad-state:10001:aiad-state
+              client-cache:1000:client-cache)
 
 die() { echo "run-docker: $*" >&2; exit 1; }
 
@@ -51,7 +59,7 @@ owner_of() {  # uid of a directory name
     echo "$PYTHON_UID"
 }
 
-all_dirs() { printf '%s\n' "${PYTHON_DIRS[@]}" "${CLIENT_DIRS[@]}"; }
+all_dirs() { printf '%s\n' "${PYTHON_DIRS[@]}" ${CLIENT_DIRS[@]+"${CLIENT_DIRS[@]}"}; }
 
 plan() {
     local name uid
@@ -271,6 +279,28 @@ remove_renamed() {
     done
 }
 
+# T-946: before 'up'/'rollback': each data volume exists (compose labels) and its top folder has the service owner
+# (every mount is nocopy, so nothing from the image lands in it). Refused when a volume is empty while its old host
+# folder still holds data: that data has not been migrated, and starting would give the services empty databases.
+prepare_volumes() {
+    local entry key uid dir name image="marketmind/decisions:${MARKETMIND_IMAGE_TAG}" fix=() mounts=() missing=()
+    for entry in "${DATA_VOLUMES[@]}"; do
+        IFS=: read -r key uid dir <<< "$entry"
+        name="$PROJECT-$key"
+        docker volume inspect "$name" >/dev/null 2>&1 || docker volume create --label "com.docker.compose.project=$PROJECT" \
+            --label "com.docker.compose.volume=$key" "$name" >/dev/null || die "T-946: docker volume create $name failed"
+        if [[ "$key" != client-cache && -n "$(ls -A "$DATA_ROOT/$dir" 2>/dev/null)" ]] &&
+           [[ "$(docker run --rm --network none -v "$name:/v:ro" "$image" sh -c 'ls -A /v | wc -l')" == 0 ]]; then
+            missing+=("$name (from $DATA_ROOT/$dir)")
+        fi
+        mounts+=(-v "$name:/v/$key")
+        fix+=("[ \"\$(stat -c %u /v/$key)\" = $uid ] || chown $uid:$uid /v/$key")
+    done
+    [[ ${#missing[@]} -eq 0 ]] || die "T-946: empty volumes while their host folders hold data: ${missing[*]}. Copy the data in first (docs/COMMANDS.md, data volumes); nothing was started."
+    local IFS=';'
+    docker run --rm --network none --user 0 "${mounts[@]}" "$image" sh -c "${fix[*]}" || die "T-946: could not set the data volumes' owners"
+}
+
 record_deploy() {  # current -> previous, new -> current
     local sha="$1"
     mkdir -p "$DEPLOY_STATE"
@@ -324,6 +354,7 @@ case "$ACTION" in
         if [[ "$ACTION" == up ]]; then
             profile="$(ai_profile)"
             remove_renamed
+            prepare_volumes
             # shellcheck disable=SC2086  # ai_profile prints zero or two words
             compose $profile up --detach --no-build --remove-orphans
             record_deploy "$SHA"
@@ -338,6 +369,7 @@ case "$ACTION" in
         SHA="$(cat "$DEPLOY_STATE/previous")"
         [[ -f "$CONTEXT_BASE/$SHA/.source-sha" ]] || die "context for ${SHA:0:12} is missing; cannot roll back without a rebuild"
         export_env "$SHA"
+        prepare_volumes
         # shellcheck disable=SC2046
         compose $(ai_profile) up --detach --no-build --remove-orphans
         record_deploy "$SHA"

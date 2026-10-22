@@ -6,9 +6,14 @@ warning; the URL itself is never logged (it could carry credentials).
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import ssl
+import threading
 from urllib.parse import urlparse
+
+import httpx
 
 _log = logging.getLogger(__name__)
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
@@ -67,3 +72,33 @@ def require_loopback(url: str | None, default: str, name: str = "service URL") -
         _WARNED.add(name)
         _log.warning("%s is not an approved local service URL; ignoring it and using %s", name, default)
     return default
+
+
+# T-1349 (live 22 Oct 14:51: decisions loop stalled, watchdog restart 14:52:50). ``httpx.AsyncClient()`` builds a new
+# TLS context per client: it loads the whole CA bundle synchronously, ~40 ms of loop-thread CPU and ~150 certificate
+# objects for the garbage collector each time (measured on the runtime venv, httpx 0.28.1), although every local service
+# URL is plain http. One verifying context is built once per process and shared, so a client costs ~0.5 ms.
+_TLS: ssl.SSLContext | None = None
+_TLS_LOCK = threading.Lock()
+DEADLINE_GRACE_S = 0.5   # technical: total bound = the per-phase httpx timeout + this; no trading value
+
+
+def _shared_tls() -> ssl.SSLContext:
+    global _TLS
+    with _TLS_LOCK:
+        if _TLS is None:
+            _TLS = httpx.create_ssl_context()   # exactly httpx's default (certifi / SSL_CERT_FILE), built once
+        return _TLS
+
+
+def service_client(timeout: float, **kwargs) -> httpx.AsyncClient:
+    """An AsyncClient for a local service with the shared TLS context (T-1349); same timeout semantics as before."""
+    return httpx.AsyncClient(timeout=timeout, verify=_shared_tls(), **kwargs)
+
+
+async def within(awaitable, timeout: float):
+    """T-1349: a TOTAL deadline for one local-service call. httpx's timeout is per phase (connect, write, each read), so
+    a slow or dribbling peer could hold a reader for several timeouts; this bounds the whole call at ``timeout`` +
+    DEADLINE_GRACE_S and raises ``asyncio.TimeoutError`` (an Exception), which every caller already treats like any
+    other upstream failure."""
+    return await asyncio.wait_for(awaitable, max(0.0, float(timeout)) + DEADLINE_GRACE_S)

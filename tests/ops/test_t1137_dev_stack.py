@@ -42,6 +42,9 @@ def test_the_live_mirror_is_an_opt_in_read_only_add_on():
 def test_replay_default_copies_production_recordings_only_reading_production():
     block = RUN[RUN.index("T-1137 (owner decision 20 Oct: replay by default)"):]
     block = block[:block.index("Write-Host \"Dev stack: recorded sessions copied")]
-    assert "if ($Stack -eq 'dev' -and $Action -eq 'up')" in block and "robocopy.exe $src" in block
-    assert "/MIR" not in block and "/MOVE" not in block and "Remove-Item" not in block   # production is only read
-    assert "'backtest'" not in block
+    # T-946 (owner 22 Oct: live data in Docker volumes): the copy goes from production's replay volume (the D: folder
+    # before the migration), mounted READ-ONLY, into the dev stack's own replay volume, inside the 'up' of the dev stack
+    assert "if ($Stack -eq 'dev') {" in block and "'up' {" in RUN[:RUN.index("T-1137 (owner decision 20 Oct: replay by default)")]
+    assert '"${prodSource}:/prod:ro"' in block and "cp -a /prod/" in block
+    assert "/MIR" not in block and "/MOVE" not in block and "Remove-Item" not in block and "rm -r" not in block   # production is only read
+    assert "backtest" not in block.split("$subs = ", 1)[1].split("\n", 1)[0]

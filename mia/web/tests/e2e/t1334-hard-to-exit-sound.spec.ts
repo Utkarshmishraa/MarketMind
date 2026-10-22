@@ -1,8 +1,8 @@
-// T-1334 (owner 22 Oct: "hard to exit card should now flow into the main alerts"; replaces the T-976 watch-only rule).
-// A THIN-only entry card is an entry alert: the server keeps its gate BLOCK (approval needs a written reason) and stamps
-// hard_to_exit.entry_alert, and the app's alert shell chimes it once like any new idea. A BLOCK card WITHOUT that flag
-// (e.g. NO_QUOTE, past the stop) never chimes. SIMULATED /monitor payloads, fixed clock; WebAudio is a counter (no sound
-// is played). Old shell: every BLOCK row was skipped, so the hard-to-exit entry never chimed.
+// T-1334, revised by the owner 22 Oct ~15:15 (T-1348): "lets skip hard to exit trades as those are risky, keep on left
+// menu but folded at the footer bar". A THIN-only entry card (gate BLOCK, hard_to_exit.entry_alert) never chimes: the
+// server lists it in queue.hard_to_exit, and even a payload that still carried it in queue.items stays silent. A BLOCK
+// card of any kind never chimes; an ordinary new idea chimes once. SIMULATED /monitor payloads, fixed clock; WebAudio is
+// a counter (no sound is played). Old shell (T-1334 13:45): the thin-only card chimed.
 import { expect, test } from './support/test';
 
 const NOW = Date.parse('2026-10-16T05:25:00Z'); // Fri 16 Oct 2026 10:55 IST
@@ -30,7 +30,7 @@ const thin = card('THIN1334', {
 const refused = card('REFUSED1334', { risk_gate: { verdict: 'BLOCK', checks: [{ name: 'quote_vs_levels', status: 'FAIL' }] },
   liquidity: { verdict: 'NO_QUOTE' } });
 
-test('a hard-to-exit entry chimes once; a blocked card without the flag never chimes; an ordinary idea chimes once', async ({ page }) => {
+test('a hard-to-exit card never chimes; a blocked card never chimes; an ordinary idea chimes once', async ({ page }) => {
   await page.addInitScript(AUDIO_STUB);
   let monitor: Record<string, unknown> = { alerts: [], active: [], queue: { items: [] } };
   let polls = 0;
@@ -52,8 +52,8 @@ test('a hard-to-exit entry chimes once; a blocked card without the flag never ch
   };
   await nextPoll({ alerts: [], active: [], queue: { items: [refused] } }, NOW + 16000);
   expect(await page.evaluate(() => (window as any).__osc), 'a blocked card without entry_alert must not chime').toBe(0);
-  await nextPoll({ alerts: [], active: [], queue: { items: [refused, thin] } }, NOW + 32000);
-  await expect.poll(() => page.evaluate(() => (window as any).__osc), { timeout: 5000 }).toBe(2);   // one chime = two notes
-  await nextPoll({ alerts: [], active: [], queue: { items: [refused, thin, card('OK1334')] } }, NOW + 48000);
-  await expect.poll(() => page.evaluate(() => (window as any).__osc), { timeout: 5000 }).toBe(4);   // the new idea: one more chime
+  await nextPoll({ alerts: [], active: [], queue: { items: [refused, thin], hard_to_exit: [thin] } }, NOW + 32000);
+  expect(await page.evaluate(() => (window as any).__osc), 'the hard-to-exit card is skipped: no chime').toBe(0);
+  await nextPoll({ alerts: [], active: [], queue: { items: [refused, thin, card('OK1334')], hard_to_exit: [thin] } }, NOW + 48000);
+  await expect.poll(() => page.evaluate(() => (window as any).__osc), { timeout: 5000 }).toBe(2);   // the new idea: one chime = two notes
 });

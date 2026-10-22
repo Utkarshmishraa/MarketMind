@@ -7,7 +7,8 @@ routes an idea, and nothing places orders. SQLite rule: WAL + ``busy_timeout = 3
 
 The gate config version is the hash of everything that changes a cell or a verdict: ideas.yaml, strategies.yaml,
 costs.yaml, validation.yaml, the ``backtest_gate`` block of risk.yaml (design section 3.5), plus backtest.yaml's
-``engine`` and ``gate_cache`` blocks (the replay model and the cell statistics themselves).
+``engine`` and ``gate_cache`` blocks (the replay model and the cell statistics themselves), plus the code the backtest
+and the certification load and the other config files it reads (``IMPLEMENTATION_FILES``, T-1358).
 """
 from __future__ import annotations
 
@@ -23,32 +24,48 @@ from typing import Any, Iterator
 import yaml
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
-IMPLEMENTATION_FILES = (
-    "orchestrator/ideas/equity.py", "orchestrator/ideas/evidence.py", "orchestrator/ideas/options.py",
-    "orchestrator/ideas/staged.py", "orchestrator/ideas/series.py", "orchestrator/ideas/simulate.py",
-    "orchestrator/ideas/policy.py", "orchestrator/ideas/index_targets.py", "orchestrator/ideas/service.py",
-    "orchestrator/ideas/backtest_gate.py", "orchestrator/ideas/risk_gate.py",
-    "replay_lab/backtest/engine.py", "replay_lab/backtest/stats.py", "replay_lab/backtest/certify.py",
-    "replay_lab/backtest/gate_store.py", "replay_lab/outcomes.py", "replay_lab/splits.py",
-    "replay_lab/selection/features.py", "replay_lab/selection/model.py", "replay_lab/selection/regime.py",
-    "replay_lab/selection/walkforward.py", "signal_engine/bars.py", "signal_engine/indicators.py",
-    "signal_engine/rules.py", "signal_engine/state.py", "market_schedule.py", "market_rates.py",
-    "orchestrator/ideas/params.py", "orchestrator/ideas/scan.py", "orchestrator/ideas/barcache.py",
-    "orchestrator/ideas/level_check.py", "orchestrator/candles.py", "orchestrator/contract_validity.py",
-    "replay_lab/backtest/data.py", "replay_lab/backtest/model_health.py", "replay_lab/selection/news_features.py",
-    "signal_engine/types.py", "signal_engine/collector.py", "signal_engine/filters.py", "signal_engine/gateway.py",
-    "market_contracts/indicators.py", "orchestrator/bar_source.py",   # T-958 one indicator module, T-1176 one bar path
-    "config/session_schedule.yaml", "config/market_calendar.json", "config/instruments.yaml",
-    # T-971: the incremental store decides which stored trades are kept; T-967: the backtest's ATM strike rule
-    "replay_lab/backtest/incremental.py", "insight_data/options.py",
+# T-1358 (found 22 Oct: daytime deploys of live plumbing left 119 of 222 entry checks without a backtest figure, so
+# enforce_negative held nothing): the implementation fingerprint is EXACTLY the code the backtest build and the
+# certification load: the import closure of CLOSURE_ROOTS (module and function level) without NOT_RESULT_INPUTS,
+# plus the configuration files that code reads. replay_lab/tests/test_t1358_fingerprint.py fails when this list
+# differs from the computed closure, or when the code names a config file that is not hashed.
+CLOSURE_ROOTS = ("replay_lab.backtest.cli", "replay_lab.backtest.engine", "replay_lab.backtest.stats",
+                 "replay_lab.backtest.incremental", "replay_lab.backtest.certify", "replay_lab.backtest.gate_rules")
+NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification depends on them (never traversed)
+    "orchestrator/ideas/backtest_gate.py",   # live verdict + routing; certify uses its evaluate for the report-only
+                                             # track record. The threshold rules are replay_lab/backtest/gate_rules.py
+    "orchestrator/ideas/risk_gate.py",       # certify reads risk.yaml through it; the backtest_gate block is hashed
+    "replay_lab/backtest/lookup.py",         # the advisory stats lookup of `cli show`
+    "replay_lab/kite_session.py",            # the Kite-session exit code of the fetch step
+    "insight_data/gateway_client.py",        # HTTP client of the fetch step; the backtest reads the cached files
+    "market_observability/",                 # logging
+    "batch_scheduler/",                      # the job result line
+    "strategy_lab/__init__.py",              # the package import loads the research-lab strategies (spec.py,
+                                             # strategies.py); certify calls only strategy_lab/stats.py
 )
+IMPLEMENTATION_FILES = (
+    "insight_data/options.py", "market_contracts/indicators.py", "market_contracts/kite_names.py", "market_rates.py",
+    "market_schedule.py", "option_charges.py", "orchestrator/ideas/cash_short.py", "orchestrator/ideas/equity.py",
+    "orchestrator/ideas/evidence.py", "orchestrator/ideas/lifecycle.py", "orchestrator/ideas/messages.py",
+    "orchestrator/ideas/options.py", "orchestrator/ideas/params.py", "orchestrator/ideas/rvol.py",
+    "orchestrator/ideas/series.py", "orchestrator/ideas/simulate.py", "orchestrator/ideas/staged.py",
+    "replay_lab/backtest/__init__.py", "replay_lab/backtest/certify.py", "replay_lab/backtest/cli.py",
+    "replay_lab/backtest/data.py", "replay_lab/backtest/engine.py", "replay_lab/backtest/gate_rules.py",
+    "replay_lab/backtest/gate_store.py", "replay_lab/backtest/incremental.py", "replay_lab/backtest/stats.py",
+    "replay_lab/baseline.py",
+    "replay_lab/outcomes.py", "replay_lab/selection/__init__.py", "replay_lab/selection/regime.py",
+    "replay_lab/splits.py", "strategy_lab/stats.py",
+    "config/session_schedule.yaml", "config/market_calendar.json", "config/instruments.yaml",
+    "config/selection.yaml", "config/market_rates.yaml", "config/broker_rules.yaml",   # T-1358: regime labels, rates, MIS
+)
+VERSIONED_CONFIG = ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml", "risk.yaml", "backtest.yaml")
 STATUSES = ("PUBLISHED_PRIOR", "UNPROVEN", "DISABLED")
 # T-1063 (found live 19 Oct: adding the sample_trades table here changed the version, so every stored result read as
 # stale and the Backtest page was empty for a day): of THIS file only the parts that change a cell or a verdict are
 # fingerprinted (how the strategy library is read and which settings feed the version); the store class, the example
 # trades and the run bookkeeping change no result.
-VERSIONED_HERE = ("IMPLEMENTATION_FILES", "STATUSES", "VERSIONED_HERE", "load_strategies", "_verdict_inputs",
-                  "implementation_version", "gate_config_version", "_versioned_source")
+VERSIONED_HERE = ("IMPLEMENTATION_FILES", "VERSIONED_CONFIG", "STATUSES", "VERSIONED_HERE", "load_strategies",
+                  "_verdict_inputs", "implementation_version", "gate_config_version", "_versioned_source")
 
 CELL_COLUMNS = ("scope", "symbol", "family", "side", "regime_key", "layer", "config_version", "n", "t1_rate",
                 "expectancy", "ci_low", "ci_high", "p_value", "stressed_expectancy", "max_dd", "max_dd_r",
@@ -192,7 +209,7 @@ def gate_config_version(config_dir: Path | None = None, source_root: Path | None
     """Hash of every input that changes a cell or a gate verdict (see the module docstring)."""
     folder = Path(config_dir or CONFIG_DIR)
     digest = sha256()
-    for name in ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml"):
+    for name in VERSIONED_CONFIG[:4]:   # whole files; risk.yaml and backtest.yaml enter as the blocks below
         path = folder / name
         digest.update(f"{name}\n".encode())
         raw = path.read_bytes() if path.is_file() else b"<missing>"

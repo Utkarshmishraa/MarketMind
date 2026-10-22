@@ -71,16 +71,24 @@ def test_old_service_names_are_gone_from_the_files_that_address_services():
 
 
 def test_data_folders_keep_their_names_so_no_data_moves():
-    # every mount is a bind mount of a host folder whose name did not change with the rename (no named volumes)
-    assert "volumes" not in yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    # every bind mount is a host folder whose name did not change with the rename. T-946 (owner 22 Oct 2026: live data
+    # moved to Docker named volumes): the live data folders became volumes named after the SAME folder names (the
+    # migration copies each folder into its volume), so the rename still moves no data
+    volumes = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["volumes"]
+    assert set(volumes) == {"client-cache", "kite-limiter", "server-state", "server-candles", "replay-data",
+                            "orchestrator-state", "tracker-state", "insight-data-state", "aiad-state"}
     sources = set()
     for service in services().values():
         for mount in service.get("volumes") or []:
+            if mount["type"] == "volume":
+                assert mount["source"] in volumes
+                continue
             assert mount["type"] == "bind"
             sources.add(mount["source"].split("}/", 1)[1].split("/", 1)[0])   # the top host folder (T-1200: server-candles/<sub>)
-    assert sources == {"client-cache", "aiad-client", "kite-limiter", "server-state", "server-candles", "insight-session",
-                       "replay-data", "orchestrator-state", "tracker-state", "insight-data-state", "archive-outbox",
-                       "aiad-state", "secrets",   # T-1190: the service token folder
+    assert sources == {"aiad-client", "server-state", "server-candles", "insight-session",
+                       "orchestrator-state",   # T-946: only its host-written morning-check
+                       "archive-outbox",
+                       "secrets",   # T-1190: the service token folder
                        "watchdog"}   # T-1276: the host watchdog's status.json, read-only into decisions
 
 

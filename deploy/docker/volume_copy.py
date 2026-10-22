@@ -1,0 +1,410 @@
+#!/usr/bin/env python3
+"""T-946 (owner 22 Oct 2026: "move live data to Docker volumes tonight with a consistent copy, an hourly safety copy and
+an after-close copy to D:"): the container-side copy tool for the Docker named volumes. Standard library only, so it
+runs in any MarketMind Python image (the host scripts run it in a throwaway `docker run --rm` of the decisions image,
+from the committed copy of this file: `git show <sha>:deploy/docker/volume_copy.py`).
+
+    python volume_copy.py migrate --src /src --dest /dest [--exclude GLOB]... [--owner 10001:10001]
+                                  [--force-recopy] [--dry-run]
+    python volume_copy.py safety  --root /v --dest /safety [--keep 3] [--since EPOCH] [--db-exclude GLOB]...
+                                  [--live GLOB]...
+
+migrate: one-time copy of a stopped service's D: folder into its (empty) named volume. SQLite files go through the
+  SQLite online backup API from a read-only source connection (never a raw copy of a WAL database); every other file is
+  copied with its times. Then the target is verified against the source: PRAGMA integrity_check on both sides, per-table
+  row counts equal, the same file list and sizes. A target that already holds data is refused (exit 3) unless
+  --force-recopy, which empties the TARGET VOLUME only (the D: source is never written: it is mounted read-only).
+  --dry-run reports what would be copied and the target's state, and writes nothing.
+safety: the hourly in-session safety copy from the live volumes (mounted read-only) into the mm-safety volume, at the
+  lowest CPU and I/O priority. Every SQLite database (minus --db-exclude) through the backup API in ONE step: under WAL a
+  reader never blocks the writers, and a stepwise copy restarts from page 1 whenever a service commits between steps
+  (sqlite3_backup_step; T-814 hit that on the nightly snapshot), so "small pages + sleep" would never finish on these
+  databases. Live append-only files (quote tapes, session logs, today's bars) changed since --since are copied
+  append-safe: the bytes present when the copy starts, cut back to the last complete line for line-based formats.
+  Writes <dest>/<YYYYMMDD-HHMM>/<volume>/..., report.json and COMPLETE last; keeps the newest --keep complete copies.
+
+Secrets are never copied (the snapshot tool's name patterns: Kite env files, session.env, tokens, keys). Exit codes:
+0 ok, 1 verification failed, 2 usage/IO error, 3 refused (target not empty).
+"""
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+SECRET_PATTERNS = (".env", ".env.*", "*.env", "session.env", "*.key", "*.pem", "client-token", "session_token",
+                   "service-token", ".kite-env-*", ".kite-session-*")
+SIDE_FILES = ("-wal", "-shm", "-journal")
+SQLITE_HEADER = b"SQLite format 3\x00"
+BUSY_MS = 30_000
+LINE_FORMATS = (".jsonl", ".ndjson", ".csv", ".log", ".txt")
+STAGE = ".t946-stage"   # migration staging folder on the target (removed after the verification)
+STAMP_RE = re.compile(r"^\d{8}-\d{4}$")
+IST = timezone(timedelta(hours=5, minutes=30))
+# safety defaults: the operational log database is 780 MB of request telemetry (rebuilt from nothing a trader needs;
+# kept by the after-close copy and the nightly snapshot); backups/ folders hold the services' own pre-migration copies
+DEFAULT_DB_EXCLUDE = ("orchestrator-observability.sqlite3", "*/backups/*", "backups/*")
+DEFAULT_LIVE = ("replay-data/live_sessions/*", "replay-data/market_minds/ticks/*", "replay-data/market_minds/bars_1m/*",
+                "replay-data/market_minds/spool/*")
+
+
+def is_secret(name: str) -> bool:
+    return any(fnmatch.fnmatch(name, p) for p in SECRET_PATTERNS)
+
+
+def excluded(rel: str, patterns) -> bool:
+    return any(fnmatch.fnmatch(rel, p) or rel == p for p in patterns)
+
+
+def is_sqlite(path: Path) -> bool:
+    try:
+        with path.open("rb") as fh:
+            return fh.read(16) == SQLITE_HEADER
+    except OSError:
+        return False
+
+
+def walk(root: Path, exclude=()) -> tuple[list[str], list[str]]:
+    """(files, skipped) relative posix paths under root. Directories matching an exclude are pruned; -wal/-shm/-journal
+    side files (their content is in the backup) and secrets are never listed as files."""
+    files, skipped = [], []
+    for dirpath, dirs, names in os.walk(root):
+        rel_dir = Path(dirpath).relative_to(root).as_posix()
+        rel_dir = "" if rel_dir == "." else rel_dir + "/"
+        keep = []
+        for d in sorted(dirs):
+            if excluded(rel_dir + d, exclude):
+                skipped.append(rel_dir + d + "/")
+            else:
+                keep.append(d)
+        dirs[:] = keep
+        for name in sorted(names):
+            rel = rel_dir + name
+            if name.endswith(SIDE_FILES):
+                continue
+            if is_secret(name) or excluded(rel, exclude):
+                skipped.append(rel)
+                continue
+            files.append(rel)
+    return files, skipped
+
+
+def _ro(path: Path) -> sqlite3.Connection:
+    """Read-only connection. On a read-only mount SQLite reads a WAL database through its existing -shm (a service
+    holds it open); a database whose last writer closed it cleanly has no -wal/-shm, cannot get a new -shm on a
+    read-only mount, and is then complete in its main file: it is opened immutable. A -wal without a -shm is never
+    opened immutable (that would drop the WAL's commits): the open fails and is reported."""
+    uri = f"file:{path.as_posix()}?mode=ro"
+    try:
+        conn = sqlite3.connect(uri, uri=True, timeout=BUSY_MS / 1000)
+        conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+    except sqlite3.OperationalError:
+        if Path(str(path) + "-wal").exists() or Path(str(path) + "-shm").exists():
+            raise
+        conn = sqlite3.connect(uri + "&immutable=1", uri=True, timeout=BUSY_MS / 1000)
+    conn.execute(f"PRAGMA busy_timeout = {BUSY_MS}")
+    return conn
+
+
+def db_facts(path: Path) -> dict:
+    conn = _ro(path)
+    try:
+        integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
+        tables = [r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+        rows = {t: conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tables}
+        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+    finally:
+        conn.close()
+    return {"integrity": integrity, "rows": rows, "journal_mode": mode}
+
+
+def backup_sqlite(src: Path, dst: Path, keep_wal: bool) -> None:
+    """Consistent copy through the online backup API, ONE step (see the module note); source read-only."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    source = _ro(src)
+    target = sqlite3.connect(dst)
+    try:
+        wal = source.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+        source.backup(target, pages=-1)
+        # a migrated database keeps WAL (the services expect it); a safety copy is one self-contained file
+        target.execute("PRAGMA journal_mode = " + ("WAL" if wal and keep_wal else "DELETE"))
+    finally:
+        target.close()
+        source.close()
+
+
+def copy_append_safe(src: Path, dst: Path) -> int:
+    """The bytes present now; line formats are cut back to the last full line (a writer may be mid-line)."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    size = src.stat().st_size
+    with src.open("rb") as fh:
+        data = fh.read(size)
+    if src.suffix in LINE_FORMATS and data and not data.endswith(b"\n"):
+        data = data[: data.rfind(b"\n") + 1]
+    dst.write_bytes(data)
+    st = src.stat()
+    os.utime(dst, (st.st_atime, st.st_mtime))
+    return len(data)
+
+
+def stage_quiescent(s: Path, stage: Path) -> Path:
+    """Migration fallback when a stopped service's database cannot be opened read-only where it is (a -wal left without
+    a usable -shm): the stack is stopped, so the database and its -wal/-shm are quiescent and are copied byte for byte
+    into a staging folder on the target, opened there (WAL recovery may write) and backed up from there."""
+    stage.parent.mkdir(parents=True, exist_ok=True)
+    for suffix in ("", "-wal", "-shm"):
+        side = Path(str(s) + suffix)
+        if side.exists():
+            shutil.copy2(side, Path(str(stage) + suffix))
+    return stage
+
+
+def copy_tree(src: Path, dst: Path, exclude=(), keep_wal: bool = True, stage_root: Path | None = None) -> list[dict]:
+    """Copy src into dst. Returns entries; a database read through a staging copy has "read_from" (verify uses it)."""
+    files, _ = walk(src, exclude)
+    entries = []
+    for rel in files:
+        s, d = src / rel, dst / rel
+        if is_sqlite(s):
+            try:
+                backup_sqlite(s, d, keep_wal)
+                entries.append({"path": rel, "kind": "sqlite"})
+            except sqlite3.OperationalError:
+                if stage_root is None:
+                    raise
+                staged = stage_quiescent(s, stage_root / rel)
+                backup_sqlite(staged, d, keep_wal)
+                entries.append({"path": rel, "kind": "sqlite", "read_from": str(staged)})
+        else:
+            d.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(s, d)
+            entries.append({"path": rel, "kind": "file", "bytes": d.stat().st_size})
+    for dirpath, dirs, _names in os.walk(src):   # empty folders the services expect (logs/, session/...)
+        rel_dir = Path(dirpath).relative_to(src).as_posix()
+        for d in list(dirs):
+            rel = d if rel_dir == "." else f"{rel_dir}/{d}"
+            if excluded(rel, exclude):
+                dirs.remove(d)
+            else:
+                (dst / rel).mkdir(parents=True, exist_ok=True)
+    return entries
+
+
+def verify_tree(src: Path, dst: Path, exclude=(), read_from: dict | None = None) -> dict:
+    """Source vs target: same file list, same sizes for plain files, integrity ok and equal row counts per table for
+    every SQLite file. read_from: rel -> the byte-identical staging copy to read a source database from."""
+    read_from = read_from or {}
+    src_files, skipped = walk(src, exclude)
+    dst_files, _ = walk(dst, (STAGE + "/*", STAGE))
+    problems, databases, rows = [], 0, 0
+    missing = sorted(set(src_files) - set(dst_files))
+    extra = sorted(set(dst_files) - set(src_files))
+    problems += [f"{p}: missing in the target" for p in missing]
+    problems += [f"{p}: in the target but not in the source" for p in extra]
+    total_bytes = 0
+    for rel in sorted(set(src_files) & set(dst_files)):
+        s, d = src / rel, dst / rel
+        if is_sqlite(s):
+            databases += 1
+            a, b = db_facts(Path(read_from.get(rel, s))), db_facts(d)
+            if a["integrity"] != "ok":
+                problems.append(f"{rel}: SOURCE integrity_check said {a['integrity']!r}")
+            if b["integrity"] != "ok":
+                problems.append(f"{rel}: target integrity_check said {b['integrity']!r}")
+            if a["rows"] != b["rows"]:
+                diff = {t: [a["rows"].get(t), b["rows"].get(t)] for t in set(a["rows"]) | set(b["rows"])
+                        if a["rows"].get(t) != b["rows"].get(t)}
+                problems.append(f"{rel}: row counts differ (table: [source, target]) {diff}")
+            rows += sum(b["rows"].values())
+        else:
+            if s.stat().st_size != d.stat().st_size:
+                problems.append(f"{rel}: size {s.stat().st_size} vs {d.stat().st_size}")
+            total_bytes += d.stat().st_size
+    return {"ok": not problems, "problems": problems, "files": len(src_files), "databases": databases, "rows": rows,
+            "plain_bytes": total_bytes, "left_on_source": skipped}
+
+
+def entries_of(path: Path) -> list[str]:
+    try:
+        return sorted(os.listdir(path))
+    except FileNotFoundError:
+        return []
+
+
+def clear_dir(path: Path) -> None:
+    """--force-recopy: empty the TARGET volume's mount point (never the mount point itself)."""
+    for name in entries_of(path):
+        p = path / name
+        if p.is_dir() and not p.is_symlink():
+            shutil.rmtree(p)
+        else:
+            p.unlink()
+
+
+def chown_tree(path: Path, uid: int, gid: int) -> None:
+    os.chown(path, uid, gid)
+    for dirpath, dirs, names in os.walk(path):
+        for n in dirs + names:
+            os.lchown(os.path.join(dirpath, n), uid, gid)
+
+
+def plan(src: Path, exclude=()) -> dict:
+    files, skipped = walk(src, exclude)
+    dbs = [f for f in files if is_sqlite(src / f)]
+    size = sum((src / f).stat().st_size for f in files)
+    return {"files": len(files), "databases": dbs, "bytes": size, "left_on_source": skipped}
+
+
+def migrate(src: Path, dest: Path, exclude=(), owner: str = "10001:10001", force_recopy: bool = False,
+            dry_run: bool = False) -> tuple[int, dict]:
+    if not src.is_dir():
+        return 2, {"ok": False, "error": f"source {src} is not a folder"}
+    present = entries_of(dest)
+    report = {"source": str(src), "target": str(dest), "target_entries_before": len(present), "plan": plan(src, exclude)}
+    if present and not force_recopy:
+        report.update(ok=False, refused=f"target already holds {len(present)} entries ({', '.join(present[:5])}): "
+                      "nothing was copied; rerun with -ForceRecopy only to replace the volume's content")
+        return 3, report
+    if dry_run:
+        report.update(ok=True, dry_run=True, would=("empty the target, then copy" if present else "copy") +
+                      f" {report['plan']['files']} files ({len(report['plan']['databases'])} SQLite via the backup API)")
+        return 0, report
+    started = time.monotonic()
+    if present:
+        clear_dir(dest)
+    entries = copy_tree(src, dest, exclude, keep_wal=True, stage_root=dest / STAGE)
+    read_from = {e["path"]: e["read_from"] for e in entries if e.get("read_from")}
+    report["verify"] = verify_tree(src, dest, exclude, read_from)
+    report["staged"] = sorted(read_from)
+    if (dest / STAGE).exists():
+        shutil.rmtree(dest / STAGE)
+    uid, gid = (int(x) for x in owner.split(":"))
+    chown_tree(dest, uid, gid)
+    report["seconds"] = round(time.monotonic() - started, 1)
+    report["ok"] = report["verify"]["ok"]
+    return (0 if report["ok"] else 1), report
+
+
+def low_priority() -> None:
+    """Lowest CPU and idle I/O class for this process, so the live services always win (best effort)."""
+    try:
+        os.nice(19)
+    except OSError:
+        pass
+    try:
+        subprocess.run(["ionice", "-c", "3", "-p", str(os.getpid())], check=False, capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def ist_midnight_epoch(now: datetime | None = None) -> float:
+    now = (now or datetime.now(timezone.utc)).astimezone(IST)
+    return now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+
+
+def prune(dest: Path, keep: int) -> list[str]:
+    """Keep the newest `keep` COMPLETE safety copies; remove older stamped folders (and stale incomplete ones). Only
+    folders named like a stamp are ever touched."""
+    stamps = sorted(p.name for p in dest.iterdir() if p.is_dir() and STAMP_RE.match(p.name))
+    complete = [s for s in stamps if (dest / s / "COMPLETE").exists()]
+    keep_set = set(complete[-keep:]) if keep > 0 else set()
+    newest = stamps[-1] if stamps else None
+    removed = []
+    for s in stamps:
+        if s in keep_set or (s == newest and s not in complete):
+            continue
+        if complete and s > complete[-1]:
+            continue   # a newer copy still being written by another run
+        shutil.rmtree(dest / s)
+        removed.append(s)
+    return removed
+
+
+def safety(root: Path, dest: Path, keep: int = 3, since: float | None = None, db_exclude=DEFAULT_DB_EXCLUDE,
+           live=DEFAULT_LIVE, now: datetime | None = None) -> tuple[int, dict]:
+    now = now or datetime.now(timezone.utc)
+    since = ist_midnight_epoch(now) if since is None else since
+    stamp = now.astimezone(IST).strftime("%Y%m%d-%H%M")
+    out = dest / stamp
+    if out.exists():
+        return 3, {"ok": False, "refused": f"{out} exists (a safety copy runs at most once a minute)"}
+    out.mkdir(parents=True)
+    started = time.monotonic()
+    report = {"stamp": stamp, "since": since, "volumes": {}, "problems": []}
+    for vol in sorted(p for p in root.iterdir() if p.is_dir()):
+        files, _ = walk(vol)
+        done = {"databases": [], "live_files": 0, "live_bytes": 0}
+        for rel in files:
+            full = f"{vol.name}/{rel}"
+            s = vol / rel
+            try:
+                if is_sqlite(s):
+                    if excluded(full, db_exclude) or excluded(rel, db_exclude):
+                        continue
+                    d = out / vol.name / rel
+                    backup_sqlite(s, d, keep_wal=False)
+                    facts = db_facts(d)
+                    if facts["integrity"] != "ok":
+                        report["problems"].append(f"{full}: integrity of the copy {facts['integrity']!r}")
+                    done["databases"].append({"path": rel, "rows": sum(facts["rows"].values()),
+                                              "bytes": d.stat().st_size})
+                elif excluded(full, live) and s.stat().st_mtime >= since and not rel.endswith(".lock"):
+                    done["live_bytes"] += copy_append_safe(s, out / vol.name / rel)
+                    done["live_files"] += 1
+            except (OSError, sqlite3.Error) as exc:
+                report["problems"].append(f"{full}: {type(exc).__name__}: {exc}")
+        report["volumes"][vol.name] = done
+    report["seconds"] = round(time.monotonic() - started, 1)
+    report["ok"] = not report["problems"]
+    (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+    if report["ok"]:
+        (out / "COMPLETE").write_text(stamp, encoding="utf-8")
+    report["removed"] = prune(dest, keep)
+    return (0 if report["ok"] else 1), report
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    m = sub.add_parser("migrate")
+    m.add_argument("--src", required=True)
+    m.add_argument("--dest", required=True)
+    m.add_argument("--exclude", action="append", default=[])
+    m.add_argument("--owner", default="10001:10001")
+    m.add_argument("--force-recopy", action="store_true")
+    m.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("safety")
+    s.add_argument("--root", required=True)
+    s.add_argument("--dest", required=True)
+    s.add_argument("--keep", type=int, default=3)
+    s.add_argument("--since", type=float, default=None)
+    s.add_argument("--db-exclude", action="append", default=None)
+    s.add_argument("--live", action="append", default=None)
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "migrate":
+            code, report = migrate(Path(args.src), Path(args.dest), args.exclude, args.owner, args.force_recopy,
+                                   args.dry_run)
+        else:
+            low_priority()
+            code, report = safety(Path(args.root), Path(args.dest), args.keep, args.since,
+                                  tuple(args.db_exclude) if args.db_exclude else DEFAULT_DB_EXCLUDE,
+                                  tuple(args.live) if args.live else DEFAULT_LIVE)
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        code, report = 2, {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+    print(json.dumps(report))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

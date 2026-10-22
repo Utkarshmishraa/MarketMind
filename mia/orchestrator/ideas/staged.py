@@ -497,6 +497,97 @@ def staged_levels(entry: float, spot: float, contract: Contract, at: datetime, a
     return None if inputs is None else levels_from_inputs(inputs)
 
 
+ACTIVATION_FILTER_KEYS = ("close_beyond_range_bars", "compression_atr_ratio", "compression_range_atr",
+                          "underlying_confirm", "min_trigger_volume_lots")
+
+
+def activation_filters(params: dict) -> dict:
+    """T-1342: the staged activation candidates in force (config/ideas.yaml staged.activation_filters). Every key off
+    (0 / false / absent) = the current rule: the first premium bar whose high reaches the entry activates."""
+    raw = params.get("activation_filters") or {}
+    return {k: raw[k] for k in ACTIVATION_FILTER_KEYS if raw.get(k)}
+
+
+def _five_minute_ohlc(bars: list[Bar], at: datetime) -> list[tuple[datetime, float, float, float]]:
+    """(bucket end, high, low, close) of the COMPLETE 5-minute buckets (all five minutes present) closed by ``at``."""
+    buckets: dict[datetime, list[Bar]] = {}
+    for bar in bars:
+        if bar.ts + timedelta(minutes=1) <= at:
+            local = bar.ts.astimezone(IST)
+            buckets.setdefault(local.replace(minute=local.minute // 5 * 5, second=0, microsecond=0), []).append(bar)
+    return [(start + timedelta(minutes=5), max(b.high for b in g), min(b.low for b in g), g[-1].close)
+            for start, g in sorted(buckets.items()) if len(g) == 5 and start + timedelta(minutes=5) <= at]
+
+
+def activation_allowed(filters: dict, bars: list[Bar], at: datetime, side: str, level: float, daily_atr: float,
+                       trigger: Bar, lot_size: int | None) -> bool:
+    """T-1342 candidates (each UNCALIBRATED, off unless configured), decided on bars CLOSED by ``at`` (the premium
+    trigger bar's close), so replay == live:
+    (a) close_beyond_range_bars N: the last completed 5-minute underlying close is beyond the low (PE) / high (CE) of
+        the N completed 5-minute bars before it (a close out of the range, not a wick);
+    (b) compression_atr_ratio r: not while the mean true range of the last 14 completed 5-minute bars / daily ATR < r;
+        compression_range_atr w: not while the high-low width of the last 6 completed 5-minute bars / daily ATR < w;
+    (d) underlying_confirm: the last completed 5-minute bar set a new session low (PE) / high (CE), or closed through
+        the setup level from the other side;
+    (e) min_trigger_volume_lots k: the premium trigger bar traded at least k lots.
+    Too few completed bars to decide = not allowed (fails closed: the idea waits, it is never activated on a guess)."""
+    ce = side == "CE"
+    if filters.get("min_trigger_volume_lots"):
+        if not lot_size or trigger.volume < float(filters["min_trigger_volume_lots"]) * lot_size:
+            return False
+    five = _five_minute_ohlc(bars, at)
+    if not five:
+        return False
+    if filters.get("close_beyond_range_bars"):
+        n = int(filters["close_beyond_range_bars"])
+        if len(five) < n + 1:
+            return False
+        before, close = five[-n - 1:-1], five[-1][3]
+        if not (close > max(h for _, h, _, _ in before) if ce else close < min(lo for _, _, lo, _ in before)):
+            return False
+    if filters.get("compression_atr_ratio") or filters.get("compression_range_atr"):
+        if not daily_atr or daily_atr <= 0:
+            return False
+        if filters.get("compression_atr_ratio"):
+            if len(five) < 15:
+                return False
+            ranges = [max(h, five[i - 1][3]) - min(lo, five[i - 1][3]) for i, (_, h, lo, _) in enumerate(five) if i]
+            if sum(ranges[-14:]) / 14 / daily_atr < float(filters["compression_atr_ratio"]):
+                return False
+        if filters.get("compression_range_atr"):
+            if len(five) < 6:
+                return False
+            recent = five[-6:]
+            width = max(h for _, h, _, _ in recent) - min(lo for _, _, lo, _ in recent)
+            if width / daily_atr < float(filters["compression_range_atr"]):
+                return False
+    if filters.get("underlying_confirm"):
+        _, high, low, close = five[-1]
+        earlier = [b for b in bars if b.ts + timedelta(minutes=6) <= five[-1][0]]
+        new_extreme = bool(earlier) and (high > max(b.high for b in earlier) if ce else low < min(b.low for b in earlier))
+        crossed = len(five) >= 2 and ((five[-2][3] <= level < close) if ce else (five[-2][3] >= level > close))
+        if not (new_extreme or crossed):
+            return False
+    return True
+
+
+def first_activation(premium: list[Bar], bars: list[Bar], posted_at: datetime, expiry: datetime, entry: float,
+                     side: str, level: float, daily_atr: float, lot_size: int | None, params: dict) -> Bar | None:
+    """The premium bar that activates a pending "above" idea. Current rule: the first bar after posting whose high
+    reaches the entry. With T-1342 activation filters on, the first such bar that also passes them AND on which the
+    entry was tradeable (low <= entry), so a deferred activation never books a fill the market had moved away from."""
+    filters = activation_filters(params)
+    for b in premium:
+        if b.ts + timedelta(minutes=1) <= posted_at or b.ts >= expiry or b.high < entry:
+            continue
+        if not filters:
+            return b
+        if b.low <= entry and activation_allowed(filters, bars, b.ts + timedelta(minutes=1), side, level, daily_atr,
+                                                 b, lot_size):
+            return b
+    return None
+
+
 def spot_at(bars: list[Bar], at: datetime) -> float | None:
     known = [b for b in bars if b.ts + timedelta(minutes=1) <= at]
     return known[-1].close if known else None
@@ -602,13 +693,27 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
             if at_market:
                 activated_at = posted_at
             else:
-                activated = next((b for b in premium if b.ts + timedelta(minutes=1) > posted_at and b.ts < expiry
-                                  and b.high >= entry), None)
+                activated = first_activation(premium, bars, posted_at, expiry, entry, side, setup.level, prev.atr,
+                                             contract.lot_size, params)
                 activated_at = activated.ts + timedelta(minutes=1) if activated else None
                 # T-361 (H-004): before activation the underlying must not close beyond the idea's own invalidation.
                 broken = next((b for b in bars if b.ts + timedelta(minutes=1) > posted_at and b.ts < expiry
                                and (b.close < invalidation if side == "CE" else b.close > invalidation)), None)
                 broken_at = broken.ts + timedelta(minutes=1) if broken else None
+                # T-1350 (candidate, staged.cancel_premium_below_stop, default OFF; owner decides): before activation a
+                # CLOSED premium bar at or below the idea's own stop voids it. Bar-based, so replay reproduces it;
+                # risk_gate._quote_vs_levels stays the approval-time quote guard. A bar that both trades the entry and
+                # closes at/below the stop counts as activated (the entry did trade). Replay 16-22 Oct: mixed (some
+                # cancelled ideas later reached T1), so it is not on by default.
+                sunk = next((b for b in premium if b.ts + timedelta(minutes=1) > posted_at and b.ts < expiry
+                             and b.close <= stop), None) if params.get("cancel_premium_below_stop") else None
+                sunk_at = sunk.ts + timedelta(minutes=1) if sunk else None
+                if sunk_at is not None and (activated_at is None or sunk_at < activated_at) and (
+                        broken_at is None or sunk_at < broken_at):
+                    idea.status = "CANCELLED"
+                    idea.emit("IDEA_CANCELLED", sunk_at, entry, reason="PREMIUM_BELOW_STOP", stop=stop,
+                              premium=sunk.close)
+                    break
                 if broken_at is not None and (activated_at is None or broken_at < activated_at):
                     idea.status = "CANCELLED"
                     idea.emit("IDEA_CANCELLED", broken_at, entry, reason="UNDERLYING_INVALIDATION",

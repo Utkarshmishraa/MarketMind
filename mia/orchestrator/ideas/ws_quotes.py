@@ -15,8 +15,6 @@ import contextvars
 import logging
 import os
 
-import httpx
-
 from orchestrator.ideas.liquidity import IncidentLog
 
 _log = logging.getLogger(__name__)
@@ -82,12 +80,16 @@ async def fetch(contracts: dict[str, dict], client_factory=None, timeout: float 
     LAST_FAILURE.set(None)
     if not by_token:
         return {}
-    try:
-        factory = client_factory or (lambda t: httpx.AsyncClient(timeout=t))
-        async with factory(timeout) as client:
+    from orchestrator.loopback_url import service_client, within
+
+    async def call():
+        # T-1349: the shared TLS context (no CA-bundle load on the loop) and a total deadline for the whole read
+        async with (client_factory or service_client)(timeout) as client:
             response = await client.get(f"{_base()}/ticks/latest",
                                         params={"tokens": ",".join(str(t) for t in sorted(by_token)), "tier": "C"})
-            body = response.json() if response.status_code == 200 else None
+            return response.json() if response.status_code == 200 else None
+    try:
+        body = await within(call(), timeout)
     except Exception as exc:   # noqa: BLE001 - the REST batch answers instead
         LAST_FAILURE.set(type(exc).__name__)
         _INCIDENTS.failed("", type(exc).__name__)

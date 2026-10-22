@@ -4,7 +4,7 @@ from pathlib import Path
 
 import yaml
 
-from orchestrator.ideas.backtest_gate import threshold_reasons
+from replay_lab.backtest.gate_rules import threshold_reasons
 from replay_lab.backtest.gate_store import load_strategies
 from replay_lab.backtest.stats import cell_metrics
 

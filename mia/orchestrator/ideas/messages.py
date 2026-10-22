@@ -270,6 +270,11 @@ def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
                 "Targets: " + " · ".join(f"T{i} {money(t)}" for i, t in enumerate(targets, 1)),
                 f"Stoploss: {money(d['stop'])}",
                 "Rule match, unproven; no statistical edge shown. Your decision; check the live quote first."]
+    if event.type == "IDEA_CANCELLED" and d.get("reason") == "PREMIUM_BELOW_STOP":   # T-1350
+        return [f"❌ Idea cancelled before entry — {c['label']}",
+                f"The option premium closed at {money(d['premium'])}, at or below the idea's own stop"
+                f" {money(d['stop'])}, before the entry {money(event.price)} traded.",
+                "The idea is no longer a rule match; any pending order for it no longer matches the plan."]
     if event.type == "IDEA_CANCELLED":   # T-361 (H-004): the setup failed before the entry traded
         side = "below" if c["option_type"] == "CE" else "above"
         return [f"❌ Idea cancelled before entry — {c['label']}",

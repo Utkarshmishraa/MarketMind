@@ -28,8 +28,8 @@ test('an APPROACHING notice is shown as a notice, never as DECIDE with an Approv
   assert.equal(row.approvable, false);
   assert.equal(row.approval.mode, 'none');
   assert.notEqual(row.tier, 'decide');
-  assert.equal(row.lane, 'watching', 'T-520: a notice leaves To approve for Watching (still listed)');
-  assert.equal(desk.lanes.find(l => l.id === 'approve').rows.length, 0, 'T-520: To approve holds only decidable ideas');
+  assert.equal(row.lane, 'entrywait', 'T-520 / T-1348: a notice is a waiting-for-entry card in the Ideas list (still listed)');
+  assert.equal(desk.lanes.find(l => l.id === 'ideas').rows.filter(r => r.lane === 'approve').length, 0, 'T-520: only decidable ideas are To decide');
 });
 
 test('the notice rule follows the server even without the limits list, and a real entry is still DECIDE', () => {
@@ -72,11 +72,12 @@ test('two flags never cut the row status chip (BLOCKED / HELD / DECIDE stays vis
   const start = v2.indexOf('const chips = [...(row.flags');
   const block = v2.slice(start, v2.indexOf('const chipSig', start));
   // run the exact chip code on a row with two flags and a BLOCKED chip
-  const run = new Function('row', `${block}; return chips;`);
-  const chips = run({flags: ['CHASE', 'EXPIRES TODAY'], chip: {text: 'BLOCKED', tone: 'crit'}});
+  const run = new Function('row', 'CHIP_TONE', `${block}; return chips;`);
+  const tone = f => (f === 'CHASE' || /EXIT|EXPIRES/.test(f) ? 'act' : 'info');
+  const chips = run({flags: ['CHASE', 'EXPIRES TODAY'], chip: {text: 'BLOCKED', tone: 'crit'}}, tone);
   assert.equal(chips.length, 2);
   assert.deepEqual(chips.map(c => c[0]), ['CHASE', 'BLOCKED']);
-  assert.deepEqual(run({flags: [], chip: {text: 'HELD', tone: 'act'}, snoozed: true}).map(c => c[0]), ['HELD', 'SNOOZED']);   // unchanged when it fits
+  assert.deepEqual(run({flags: [], chip: {text: 'HELD', tone: 'act'}, snoozed: true}, tone).map(c => c[0]), ['HELD', 'SNOOZED']);   // unchanged when it fits
 });
 
 test('contract refusals are named on the desk silenced line', () => {
@@ -94,6 +95,7 @@ test('entries kept out of the inbox are listed one by one with their rule, per s
   assert.match(all.rows[0].text, /09:45 · New Idea · INOXWIND — score below the minimum/i);
   assert.deepEqual(M.keptForReview(silenced, 'FNO').rows.map(r => r.key), ['e2']);
   assert.deepEqual(M.keptForReview(null, 'ALL'), {rows: [], more: 0});
-  const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /M\.keptForReview\(data\.monitor\?\.silenced, tabSegment\(\)\)/);   // T-603: the segment of the shown desk tab
+  // T-1348: the header day line's why? lists them for every segment (desk tabs are gone)
+  const model = fs.readFileSync(path.join(dash, 'desk-model.js'), 'utf8');
+  assert.match(model, /kept: keptForReview\(monitor\?\.silenced, 'ALL'\)/);
 });

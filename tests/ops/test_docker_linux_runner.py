@@ -20,11 +20,14 @@ needs_bash = pytest.mark.skipif(BASH is None, reason="bash is not installed")
 
 
 def compose_data_dirs() -> set[str]:
-    """Every host directory compose bind-mounts below MARKETMIND_DATA_ROOT."""
+    """Every host directory compose bind-mounts below MARKETMIND_DATA_ROOT (T-946: named volumes are not host folders;
+    run-docker.sh prepares them separately, tests/ops/test_t946_volumes.py)."""
     services = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
     found = set()
     for service in services.values():
         for mount in service.get("volumes", []):
+            if mount["type"] == "volume":
+                continue
             match = re.fullmatch(r"\$\{MARKETMIND_DATA_ROOT:\?[^}]*\}/(.+)", mount["source"])
             assert match, f"bind source outside the data root: {mount['source']}"
             found.add(match.group(1))
@@ -50,8 +53,9 @@ def test_plan_covers_exactly_the_compose_bind_mounts_with_container_owners(tmp_p
     # relative to the data root, not the last name: the candle mounts are nested (server-candles/zerodha, /config, /tickers)
     rows = {Path(line.split()[0]).relative_to(tmp_path).as_posix(): line.split()[1:] for line in result.stdout.splitlines()}
     assert set(rows) == compose_data_dirs()
-    assert rows["client-cache"] == ["1000:1000", "0750"]
-    assert all(rows[name] == ["10001:10001", "0750"] for name in rows if name != "client-cache")
+    # T-946: client-cache (the only uid-1000 folder) is a named volume now; every bind folder left is the Python services'
+    assert "client-cache" not in rows
+    assert all(rows[name] == ["10001:10001", "0750"] for name in rows)
 
 
 @needs_bash

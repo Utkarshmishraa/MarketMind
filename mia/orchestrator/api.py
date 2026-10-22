@@ -246,6 +246,12 @@ def create_app(
         for create_tables in getattr(app.state, "startup_schema", ()):   # T-948: bookkeeping tables, never made by a GET
             create_tables()
         manager.initialize_health()
+        try:   # T-1358: say at startup when this code's backtest version has no results (entry checks without figures)
+            from orchestrator import backtest_version_watch
+            await asyncio.to_thread(backtest_version_watch.log_at_startup, idea_store.connect)
+        except Exception:  # noqa: BLE001 - a status line never stops the start
+            import logging
+            logging.getLogger(__name__).warning("backtest_version_watch_failed", exc_info=True)
         if repo.latest_decision() is None:
             engine.create_decision()
         # T-487 (01 D7, P1-14): continue today's NIFTY setup from the last forecasts row, or mark it
@@ -543,7 +549,7 @@ def create_app(
 
     # T-216: after-close batch failures, UNAVAILABLE event sources and a missing F&O ban list, read-only.
     from orchestrator.batch_health import build_router as build_batch_health_router
-    app.include_router(build_batch_health_router(ban_list_store, operations))
+    app.include_router(build_batch_health_router(ban_list_store, operations, idea_store))
     from orchestrator.market_context import router as market_context_router   # R-089 / T-314: Insight analytics, information only
     app.include_router(market_context_router())
     from orchestrator.option_guide_router import build_router as option_guide_router; app.include_router(option_guide_router(config.insight_data_url))   # R-092 / T-316: information-only option guide

@@ -32,7 +32,7 @@ test('watch: yesterday\'s index-levels watch item and observed signal are not cu
   const item = (id, when) => ({event_id: id, category: 'WATCH', event_type: 'WATCHLIST', created_at: when, payload: {symbol: 'NIFTY', bullish_above: 25230.5, kind: 'INDEX_LEVELS'}});
   const d = M.buildDesk({...src([]), queueWatch: [item('wy', y), item('wt', t)],
     observed: {signals: [{signal_id: 'oy', symbol: 'X', triggered_at: y, state: 'TRIGGERED'}, {signal_id: 'ot', symbol: 'Y', triggered_at: t, state: 'TRIGGERED'}]}}, {now: NOW});
-  const keys = d.rows.map(r => r.key);
+  const keys = [...d.rows, ...d.reviewRows].map(r => r.key);   // T-1348: observed signals are Review › Watching rows
   assert.ok(!keys.includes('obs:oy') && keys.includes('obs:ot'), JSON.stringify(keys));
   const watch = keys.filter(k => k.startsWith('watch:'));
   assert.ok(!watch.includes('watch:wy'), JSON.stringify(watch));

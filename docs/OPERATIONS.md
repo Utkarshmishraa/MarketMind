@@ -74,9 +74,38 @@ after 15:45 (inside the freeze: the hotfix lane). Do not deploy during market ho
 | `aiad-api` | 8766 | AI backend (advisory only; its screens are the MIA web app's AI tab, T-1225) |
 | Ollama (Windows app) | 11434 | Local AI models |
 
-Data: the Docker volumes under `local-data/docker/` (for example `local-data/docker/orchestrator-state/`), as mounted
-in `deploy/docker/compose.yaml`. The WSL paths (`/opt/mia/...`, `/var/lib/mia/...`) and the WSL permission tooling
-(`marketmind perms`, runtime-perms and operator-group scripts) are retired (T-1204).
+Data (T-946, owner 22 Oct 2026): the live data is in **Docker named volumes** (ext4 inside the Docker VM, on the Docker
+Desktop disk), not on D:. T-841 measured the D: bind 100-200x slower per SQLite commit (22 Oct: 1000 commits 2852 ms vs
+22 ms; 20000 tape appends 11202 vs 9 ms), and Windows/WSL processes cannot see its SQLite locks. The one list is
+`deploy/docker/data-volumes.json`; compose mounts them at the same container paths as before.
+
+| Volume (prod) | Former D: folder | Holds (writers) |
+|---|---|---|
+| `marketmind-prod-orchestrator-state` | `orchestrator-state` (minus `morning-check`) | orchestrator / evidence / observability / paper-ledger SQLite, scheduler state, market events, settings snapshots (decisions, jobs) |
+| `marketmind-prod-tracker-state` | `tracker-state` | tracker SQLite (trades; jobs reads it read-only) |
+| `marketmind-prod-insight-data-state` | `insight-data-state` | instrument master, snapshots.db, daily instrument files (market-data, jobs; live-signals reads) |
+| `marketmind-prod-replay-data` | `replay-data` | quote tapes (`live_sessions`), signal-engine ticks/bars/spool + engine.sqlite3, replay.sqlite3, backtest cache, minute history |
+| `marketmind-prod-server-state` | `server-state` (minus `.env.local`) | news.db, chroma, logs, session exports (server) |
+| `marketmind-prod-server-candles` | `server-candles/zerodha` | candle cache (server) |
+| `marketmind-prod-kite-limiter` | `kite-limiter` | shared Kite rate-limiter state (five services) |
+| `marketmind-prod-aiad-state` | `aiad-state` (minus `session_token`, regenerated at start) | AIAD SQLite (ai) |
+| `marketmind-prod-client-cache` | `client-cache` | Next.js cache (web; disposable, not copied) |
+
+Still bind folders under `local-data/docker/` (secrets, host-written or hand-edited, rarely written): `secrets`
+(service token), `aiad-client` (AIAD client token), `insight-session` (`session.env`), `server-state/.env.local` (the
+Kite env file, mounted at `/var/lib/mia/server-kite`; the server writes it by atomic rename), `server-candles/config`
+and `server-candles/tickers`, `orchestrator-state/morning-check` (written by `scripts/go_no_go.py` on Windows),
+`watchdog` (the host watchdog), `archive-outbox` (read by `Mirror-Archive.ps1`). The other D: folders under
+`local-data/docker/` are the frozen pre-migration copy (the rollback), not live data: never edit them.
+
+Copies: hourly 09:00-16:00 IST on trading days a low-priority safety copy of every database and today's tapes into the
+volume `marketmind-prod-safety` (newest 3); after the close (16:10, 20:30) a verified copy of every volume to
+`local-data/volume-backup/<date>/<volume>/` (newest 5 days); the nightly snapshot (04:30, `local-data/snapshots`) reads
+the volumes too. `Backup-MarketMindData.ps1` (robocopy of `local-data` to the external disk) therefore carries the
+snapshots and after-close copies, not the live files. Disk: the volumes grow inside the Docker Desktop disk (C: unless
+its data root was moved): check with `docker system df -v`. Commands, rollback and restore: `docs/COMMANDS.md`, Data volumes.
+The WSL paths (`/opt/mia/...`, `/var/lib/mia/...`) and the WSL permission tooling (`marketmind perms`, runtime-perms and
+operator-group scripts) are retired (T-1204).
 
 ## 7. Training-data archive (T-183)
 

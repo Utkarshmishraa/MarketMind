@@ -45,7 +45,7 @@ const src = (items, observed) => ({session: {mode: 'LIVE', calendar_verified: tr
 
 test('a FINNIFTY CE idea and a "NIFTY FIN SERVICE" PE engine signal are one underlying: both flagged CONFLICT', () => {
   const d = M.buildDesk(src([idea('27000', 'CE')], [{signal_id: 'o1', symbol: 'NIFTY FIN SERVICE', side: 'PE', state: 'RUNNING', triggered_at: iso(3)}]), {now: NOW});
-  const q = d.byKey.get('q:27000'), o = d.rows.find(r => r.kind === 'observed');
+  const q = d.byKey.get('q:27000'), o = d.reviewRows.find(r => r.kind === 'observed');   // T-1348: Review › Watching rows
   assert.ok(q && o, 'both rows built');
   assert.ok(q.flags.includes('CONFLICT') && o.flags.includes('CONFLICT'), `old map: "NIFTY FIN SERVICE" != FINNIFTY (${q.flags} / ${o.flags})`);
   assert.equal(q.conflict.underlying, 'FINNIFTY');

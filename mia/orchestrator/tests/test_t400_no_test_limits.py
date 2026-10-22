@@ -69,13 +69,14 @@ def test_backtest_drawdown_threshold_is_in_r_and_needs_no_daily_budget():
     (the trade's own risk), max_drawdown_r, with no rupee figure and no daily budget behind it."""
     import yaml
     from orchestrator.ideas import backtest_gate
+    from replay_lab.backtest import gate_rules
     risk = yaml.safe_load((REPO / "mia/config/risk.yaml").read_text(encoding="utf-8"))
     gate = risk["backtest_gate"]
     assert "max_drawdown_rupees" not in gate and "max_drawdown_daily_budgets" not in gate
     assert gate["max_drawdown_r"] == 9 and not hasattr(backtest_gate, "resolve_drawdown_limit")
     stats = {"n": 100, "t1_rate": 0.9, "break_even_t1_rate": 0.5, "expectancy": 10, "ci_low": 1,
              "stressed_expectancy": 1, "max_dd": 1.0, "max_dd_r": 1.0, "wf_positive_share": 1.0}
-    codes = {code for code, _ in backtest_gate.threshold_reasons(stats, gate, 30)}
+    codes = {code for code, _ in gate_rules.threshold_reasons(stats, gate, 30)}
     assert "THRESHOLD_MISSING" not in codes and "DRAWDOWN_EXCEEDED" not in codes
 
 

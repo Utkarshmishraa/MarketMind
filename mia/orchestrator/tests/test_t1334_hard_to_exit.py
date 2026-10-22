@@ -1,11 +1,11 @@
-"""T-1334 (owner 22 Oct 2026 13:45: "hard to exit card should now flow into the main alerts. it should be kept under
-check and watch for liquidity"). A pending option entry whose ONLY problem is its thin live quote (risk.yaml
-option_quality spread / volume / OI checks FAIL, nothing else) is an entry alert: it is listed in queue.items with
-hard_to_exit.entry_alert, counted with the entries and chimed by alerts-fx. Approving it still needs the written reason
-(approval OVERRIDE, the server checks min_override_chars). Any other failure keeps the card in queue.blocked:
-quote_vs_levels, premium_chase, fo_ban, INVALID_LEVELS, and NO_QUOTE stays REFUSED.
+"""T-1334, revised by the owner 22 Oct ~15:15 (T-1348): "lets skip hard to exit trades as those are risky, keep on left
+menu but folded at the footer bar". A pending option entry whose ONLY problem is its thin live quote (risk.yaml
+option_quality spread / volume / OI checks FAIL, nothing else) is stamped hard_to_exit.entry_alert and listed in its own
+queue.hard_to_exit: never in queue.items (so the alert shell never chimes it) and never in the counts. Approving it still
+needs the written reason (approval OVERRIDE, the server checks min_override_chars). Any other failure keeps the card in
+queue.blocked: quote_vs_levels, premium_chase, fo_ban, INVALID_LEVELS, and NO_QUOTE stays REFUSED.
 
-Old code (monitor._monitor_finish): every risk-gate BLOCK went to queue.blocked, uncounted and never chimed.
+Old code (T-1334 13:45): the thin-only card was in queue.items, counted and chimed.
 Every quote and card here is SIMULATED; no Kite, no network, no orders."""
 from __future__ import annotations
 
@@ -69,26 +69,28 @@ def desk(tmp_path, monkeypatch):
 
 def _card(body: dict) -> tuple[str, dict]:
     queue = body["queue"]
-    for lane in ("items", "blocked", "held"):
+    for lane in ("items", "blocked", "hard_to_exit", "held"):
         for item in queue[lane]:
             if item["event_id"] == "hte-1":
                 return lane, item
     raise AssertionError("card not listed")
 
 
-def test_hard_to_exit_thin_only_card_is_an_entry_alert_and_counted(desk):
+def test_hard_to_exit_thin_only_card_is_skipped_into_its_own_list(desk):
     client, _store, state = desk
     state["chain"] = _chain(_leg(volume=1_000))                 # 1 lot traded: THIN on volume only
-    for view in (None, "desk", "alerts"):
+    for view in (None, "desk"):
         body = client.get(MONITOR, params={"view": view} if view else {}).json()
-        lane, card = _card(body) if view != "alerts" else ("items", body["queue"]["items"][0])
-        assert lane == "items", "old code listed every gate BLOCK under queue.blocked (never chimed)"
+        lane, card = _card(body)
+        assert lane == "hard_to_exit", "T-1334 (13:45) listed it in queue.items, counted and chimed"
         assert card["hard_to_exit"]["entry_alert"] is True
-        if view != "alerts":
-            assert card["risk_gate"]["verdict"] == "BLOCK" and card["approval"]["state"] == "OVERRIDE"
-            assert card["hard_to_exit"]["line"].startswith("hard to exit: volume ")
-            assert body["counts"]["queue"] == 1 and body["counts"]["blocked"] == 0
-            assert body["queue"]["counts"]["pending_by_segment"]["FNO"] == 1
+        assert card["risk_gate"]["verdict"] == "BLOCK" and card["approval"]["state"] == "OVERRIDE"
+        assert card["hard_to_exit"]["line"].startswith("hard to exit: volume ")
+        assert body["counts"]["queue"] == 0 and body["counts"]["blocked"] == 0
+        assert body["queue"]["counts"]["hard_to_exit"] == 1
+        assert body["queue"]["counts"]["pending_by_segment"]["FNO"] == 0
+    alerts = client.get(MONITOR, params={"view": "alerts"}).json()
+    assert alerts["queue"]["items"] == [], "the alert shell reads queue.items only: nothing to chime"
 
 
 @pytest.mark.parametrize("leg, check", [
@@ -119,7 +121,7 @@ def test_hard_to_exit_no_quote_is_never_an_entry_alert_and_stays_refused(desk):
 def test_hard_to_exit_approve_needs_the_written_reason(desk):
     client, store, state = desk
     state["chain"] = _chain(_leg(volume=1_000))
-    assert _card(client.get(MONITOR).json())[0] == "items"
+    assert _card(client.get(MONITOR).json())[0] == "hard_to_exit"
     bare = client.post("/api/orchestrator/inbox/hte-1/approve", json={})
     assert bare.status_code == 409 and store.inbox.get("hte-1")["status"] == "PENDING_APPROVAL"
     short = client.post("/api/orchestrator/inbox/hte-1/approve", json={"override_reason": "ok"})

@@ -135,6 +135,53 @@ powershell -ExecutionPolicy Bypass -File deploy\docker\Install-MorningCheck.ps1
   containers that still carry the old names (data folders unchanged); hotfixes are refused until it has run, and a
   rollback must target a commit from after the rename.
 
+## Data volumes (T-946, owner 22 Oct 2026; PowerShell, repository root)
+
+The live databases, quote tapes and caches are Docker named volumes `marketmind-prod-<key>` (the list:
+`deploy/docker/data-volumes.json`); secrets and host-written files stay bind folders under `local-data\docker`.
+
+```powershell
+# 1. What the move would do (any time; stops nothing, copies nothing; report in local-data\volume-migration\<stamp>-dry-run).
+#    Before the volume commit exists add -UseWorkingTreeTool (dry run only)
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Migrate-ToVolumes.ps1 -DryRun
+# 2. The move (refused 08:15-15:45 IST on trading days; refused when a volume already holds data). Stops the stack
+#    (docker stop), copies each folder with the committed volume_copy.py of -Ref, verifies integrity + row counts,
+#    writes local-data\volume-migration\<stamp>\report.txt. Starts nothing. Exit 0 = all VERIFIED.
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Migrate-ToVolumes.ps1 -Ref <volume sha>
+# 3. Start on the volumes: deploy the gated volume commit (Run-Docker refuses while a volume is empty and its D: folder has data)
+powershell -ExecutionPolicy Bypass -File scripts\mm.ps1 deploy <volume sha>
+# Re-copy one volume from D: (replaces that volume's content; stack stopped by the script)
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Migrate-ToVolumes.ps1 -Ref <volume sha> -Only tracker-state -ForceRecopy
+# The two scheduled copies (once per machine; -Remove unregisters): hourly in-session safety copy, after-close copy to D:
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-VolumeCopies.ps1
+# Run one by hand (-Force: outside its window). Results: local-data\volume-backup\copies.jsonl (+ watchdog incidents on failure)
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps1 -Mode safety -Force
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps1 -Mode after-close
+# What is in the volumes / the safety copies
+docker volume ls --filter name=marketmind-prod-
+docker run --rm -v marketmind-prod-safety:/s:ro marketmind/decisions:prod ls -la /s
+# Window tests (fixed clock, no Docker)
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-VolumeMigrationHold.ps1
+```
+- **Rollback to the D: folders** (after the migration, before or after the deploy). `Run-Docker.ps1` always uses the
+  WORKING TREE's `deploy/docker/compose.yaml` (only the images come from `-Ref`), so deploying an older SHA alone keeps
+  the volumes. Put the pre-volume deploy files back, then deploy the last good SHA:
+  `git checkout <pre-volume sha> -- deploy/docker/compose.yaml deploy/docker/Run-Docker.ps1 deploy/docker/run-docker.sh`
+  and `scripts\mm.ps1 deploy <pre-volume sha>` (outside 08:15-15:45 IST); afterwards commit the revert
+  (`git revert <volume commit>`) so the working tree and develop agree. The stack is then on the D: folders exactly as
+  the migration found them (it never writes them); anything written to the volumes since is NOT in them (the volumes are
+  kept, never deleted: copy back with the restore line below if needed). If the migration itself failed (exit 1),
+  nothing was deployed: `docker start` the stopped containers (or deploy the current SHA) with the old compose file.
+- A failed post-deploy smoke after the volume deploy makes `mm.ps1` redeploy the last good SHA with the CURRENT
+  (volume) compose file: the data stays on the volumes, nothing is lost.
+- **Restore one volume from a copy** (stack stopped: `Run-Docker.ps1 -Action down`, outside 08:15-15:45 IST), from the
+  safety volume (`<stamp>` = `YYYYMMDD-HHMM`, newest 3 kept) or from the after-close copy on D: (`local-data\volume-backup\<date>\<key>\data`):
+  `docker run --rm --network none --user 0 -v marketmind-prod-safety:/s:ro -v marketmind-prod-<key>:/v marketmind/decisions:prod sh -c "cp -a /s/<stamp>/<key>/. /v/ && chown -R 10001:10001 /v"`
+  or `docker run --rm --network none --user 0 -v "D:/MarketMind/local-data/volume-backup/<date>/<key>/data:/b:ro" -v marketmind-prod-<key>:/v marketmind/decisions:prod sh -c "cp -a /b/. /v/ && chown -R 10001:10001 /v"`,
+  then `python -m data_backup.snapshot verify --backup <the copy>` for the D: copy, then deploy. A safety copy holds the
+  databases and today's tapes only (not the backtest cache or older bars); copy it over the volume, never into an empty
+  one. Restoring the whole data root from the nightly snapshot works the same way per folder (`local-data\snapshots\<stamp>\data\<host folder>`).
+
 ## Release (owner merges)
 
 1. Commit by explicit path. `git push origin develop` from **PowerShell** (runs the syntax-only dev gate).

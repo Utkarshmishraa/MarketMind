@@ -89,7 +89,7 @@ const niftyContext = () => ({kind: 'NIFTY_MARKET_CONTEXT', as_of: iso(0.3), info
   insight: {available: true, source_label: 'Insight (computed from Kite data: not an independent source)', as_of: iso(0.5), stale: false, oi_support: {strike: 25000}, oi_resistance: {strike: 25300}, pcr: {value: 1.12, band: 'NEUTRAL'}, max_pain: {strike: 25100}},
   staged_nifty_ideas: [{idea_id: 'i-n1', status: 'ACTIVE', family: 'STAGED_BREAKOUT', side: 'BULLISH', contract: 'SIMULATED NIFTY OCT 25200 CE', carried: false, context: {agreement: 'AGREES', why: 'context bullish, idea bullish'}}],
   label_note: 'Context label only: it never approves, ranks, gates or sounds an idea (U1).', pre_break_notice: null});
-let watchTick = 0, watchRows = 0;   // T-520: /__fixture/watchrows?n=7 pins the row count (0 = 1-3 rotating)
+let watchTick = 0;
 const deskWatch = n => ({as_of: iso(0), information_only: true, entry_alerts: false,
   bias: {state: 'OK', side: 'CALLS', text: 'NIFTY bias: calls side since 10:05', since_ist: '10:05', why: 'Context, not a signal: the staged ideas are the alert source',
     constants: {confirm_bars: 3, band_atr: 1, bar_minutes: 5, status: 'UNCALIBRATED'}},
@@ -97,33 +97,7 @@ const deskWatch = n => ({as_of: iso(0), information_only: true, entry_alerts: fa
     text: "Rule's contract: SIMULATED NIFTY 13 OCT 25100 CE (weekly)", lot_size: 75, premium: {ltp: 118, age_seconds: 2 + (n % 4)},
     truth: {verified: true, checks: [{name: 'CONTRACT_LISTED', status: 'PASS', detail: 'SIMULATED'}, {name: 'QUOTE_FRESH', status: 'PASS', detail: 'SIMULATED'}]},
     risk: {available: true, lot_size: 75, risk_per_lot: 2100, stop: 90, r: 0.35},
-    insight: {label: 'Kite-derived (not independent)', items: [{name: 'PCR', status: 'DISAGREES', value: 'PCR 0.67 call-heavy', why: 'disagrees with calls side'}]}},
-  watchlist: {available: true, shown: true, title: 'Watchlist', window: {earliest: '09:45', latest_watch: '14:30', idea_expiry: '15:00'},
-    rows: [...Array.from({length: watchRows || 1 + (n % 3)}, (_, i) => watchRow(i, n)), ...(t603 ? [{key: 'wl:simtcs', idea_id: null, stage: 'WATCHLIST', contract: null, symbol: 'SIMTCS', side: 'BUY',
-      trigger: 4020, trigger_text: 'SIMTCS above ₹4,020.00 (20-day high)', distance: {rupees: 7.5, pct: 0.19, reached: false}, price: {value: 4012.5, age_seconds: 2, basis: 'underlying (live)'},
-      window: {state: 'OPEN', earliest: '09:45', closes: '15:00'}, instruction: 'Check: SIMTCS is 0.19% from the level.', underlying: {symbol: 'SIMTCS', kind: 'stock', value: 4012.5, age_seconds: 2, reason: null},
-      levels: {stop: 3980, target1: 4080, target2: null, target3: null, unit: 'price', invalidation: 3950, invalidation_unit: 'stock', reasons: {target2: 'the rule sets 1 target', target3: 'the rule sets 1 target'}}}] : [])]
-      // T-525: the server sorts by distance, which changes every poll; the desk must keep its own stable order
-      .sort((a, b) => a.distance.pct - b.distance.pct)}});
-// T-525 (7-row fixture): every card kind. Row 0 is the idea q:25100 (approvable), 1 an APPROACHING idea with no desk row,
-// 2 a WATCHLIST idea, 3 the 09:30 index plan (no idea id), the rest PENDING ideas. Distances change on every poll.
-function watchRow(i, n) {
-  const base = {key: `wl:i-s${i}`, idea_id: `i-s${i}`, stage: 'PENDING', contract: `SIMULATED NIFTY OCT 25${i}00 CE`, symbol: 'NIFTY', trigger: 120,
-    trigger_text: `BUY SIMULATED NIFTY OCT 25${i}00 CE above ₹120.00`, distance: {rupees: 3, pct: watchRows ? ((i * 7 + n * 3) % 5) + 0.5 : 2.5, reached: false}, price: {value: 117, age_seconds: 2 + (n % 4), basis: 'option premium (live quote)'},
-    window: {state: 'OPEN', earliest: '09:45', closes: '15:00'}, instruction: 'Check: price is 2.50% (₹3.00) from the trigger and the entry window is open until 15:00 (the idea expires 15:00).',
-    levels: {stop: 96.5, target1: 150, target2: 171, target3: 199.5, unit: 'premium', reason: null, invalidation: 25080, invalidation_unit: 'index', reasons: {}}, side: 'CE',
-    underlying: {symbol: 'NIFTY', kind: 'index', value: 25184.3, age_seconds: 1, reason: null}, premium: {label: `SIMULATED NIFTY OCT 25${i}00 CE`, value: 117, age_seconds: 2 + (n % 4), reason: null}};
-  if (!watchRows) return base;
-  if (i === 0) return {...base, key: 'wl:i-25100', idea_id: 'i-25100', contract: 'SIMULATED NIFTY OCT 25100 CE'};
-  if (i === 1) return {...base, stage: 'APPROACHING', trigger: 25200, trigger_text: 'NIFTY above ₹25,200.00 (previous-day high)', price: {value: 25150.5, age_seconds: 3, basis: 'underlying (live)'}, underlying: {symbol: 'NIFTY', kind: 'index', value: 25150.5, age_seconds: 3, reason: null},
-    premium: {label: 'SIMULATED NIFTY OCT 25100 CE', value: 53.1, age_seconds: 4, reason: null}, levels: {stop: null, target1: null, target2: null, target3: null, unit: 'premium', reason: 'set when the engine posts the entry', invalidation: 25120, invalidation_unit: 'index',
-      reasons: {stop: 'set when the engine posts the entry', target1: 'set when the engine posts the entry', target2: 'set when the engine posts the entry', target3: 'set when the engine posts the entry'}}};
-  if (i === 2) return {...base, stage: 'WATCHLIST', trigger: 25300, trigger_text: 'NIFTY above ₹25,300.00 (previous-day high)', price: {value: null, reason: 'no live quote'}, underlying: {symbol: 'NIFTY', kind: 'index', value: null, age_seconds: null, reason: 'no live quote'},
-    premium: {label: 'SIMULATED NIFTY OCT 25200 CE', value: null, age_seconds: null, reason: null}, levels: {stop: null, target1: null, unit: 'premium', reason: 'set when the engine posts the entry'}};
-  if (i === 3) return {...base, key: 'plan:CE', idea_id: null, stage: 'PLAN', contract: null, trigger: 25230.5, trigger_text: 'NIFTY above ₹25,230.50 (09:30 index plan)', price: {value: 25184.3, age_seconds: 1, basis: 'NIFTY spot'}, premium: null, levels: {stop: null, target1: 25270, target2: 25310, target3: 25400, unit: 'points', reason: 'the index plan sets no stop', invalidation: null, invalidation_unit: 'index',
-      reasons: {stop: 'the index plan sets no stop', invalidation: 'the index plan sets no invalidation level'}}};
-  return base;
-}
+    insight: {label: 'Kite-derived (not independent)', items: [{name: 'PCR', status: 'DISAGREES', value: 'PCR 0.67 call-heavy', why: 'disagrees with calls side'}]}}});
 // T-400 server sizing block (risk_budget.idea_sizing field names), SIMULATED figures
 // T-882 (owner 16 Oct 2026: no personal rules): lots that fit by the Kite cash only; no 1R, no capital cap, no R figures
 const sizing = {fit: 'FITS', lots_that_fit: 43, lots_that_fit_by_risk: null, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: null, binding: ['cash'],
@@ -276,7 +250,6 @@ function handle(req, res) {
     if (t1220) { body.tracking = trackingBlock(); if (t1220Closed) body.watchlist = {available: true, shown: false, reason: 'shown 08:00–15:00 IST', rows: []}; }
     return json(res, body);
   }
-  if (p === '/__fixture/watchrows') { watchRows = Number(u.searchParams.get('n')) || 0; return json(res, {watchRows}); }
   if (p === '/__fixture/niftyctx') { niftyCtx = u.searchParams.get('mode') || 'ok'; return json(res, {niftyCtx}); }
   if (p === '/__fixture/t589') { t589 = u.searchParams.get('on') === '1'; return json(res, {t589}); }
   if (p === '/api/orchestrator/nifty-context') return niftyCtx === 'ok' ? json(res, t589 ? {...niftyContext(), as_of: iso(47), age_seconds: 2820, stale: true} : niftyContext()) : json(res, {detail: 'Not Found'}, 404);

@@ -32,7 +32,12 @@ const src = (over = {}) => ({session: {mode: 'LIVE', calendar_verified: true, sc
   ideas: [{idea_id: 'i-paper', status: 'CLOSED', symbol: 'NIFTY', entry: 100, stop: 80, targets: [130], contract: contract('NIFTY26OCTH3CE'),
     events: [{type: 'NEW_IDEA', at: iso(45)}, {type: 'TARGET_1_HIT', at: iso(5)}], approval: {inbox_status: 'LAPSED', approved: false, link_state: null}}],
   ...over});
-const lane = (d, id) => d.lanes.find(l => l.id === id);
+// T-1348: the sections are My trades, ONE Ideas list and the footer; a phase (waiting, approve, entrywait, ended) is the
+// row's own lane inside the Ideas list, so this helper reads a phase from the section that holds it
+const lane = (d, id) => {
+  const sec = d.lanes.find(l => l.id === (M.SECTION_OF[id] || id));
+  return sec && sec.id === id ? sec : {...sec, id, rows: sec.rows.filter(r => r.lane === id)};
+};
 
 test('Active = every OPEN position: the idea-linked one and the personal one, tracked live; no closed row, no fold, no P&L figure', () => {
   const d = M.buildDesk(src(), {now: NOW});
@@ -56,7 +61,7 @@ test('T-737 every Desk idea lane shows its source trigger or lifecycle timestamp
   const d = M.buildDesk(s, {now: NOW});
   assert.match(d.byKey.get('pos:25500').sub, /triggered 13:00 IST · 1 lot · opened 13:00/);
   assert.match(d.byKey.get('wait:wait1').sub, /triggered 13:00 IST · approved 13:40/);
-  const watch = lane(d, 'watching').rows;
+  const watch = lane(d, 'entrywait').rows;   // T-1348: paper watch ideas wait for their entry in the Ideas list
   assert.match(watch.find(r => r.ideaId === 'i-approach').sub, /APPROACHING · approaching since 13:48 IST/);
   assert.match(watch.find(r => r.ideaId === 'i-watch').sub, /WATCHLIST · watching since 13:35 IST/);
   assert.doesNotMatch(watch.find(r => r.ideaId === 'i-watch').sub, /triggered 12:30/);
@@ -71,7 +76,6 @@ test('SAFETY: a stop alert on a PERSONAL open position is CRITICAL: banner entry
   assert.deepEqual(d.criticalRows.map(r => r.key), ['pos:25150']);
   assert.equal(M.composeTitle(d.critical.length, null).title, '(1) Orchestrator desk');
   assert.equal(M.defaultSelection(d), 'pos:25150');
-  assert.equal(d.tabs.optbuy.alerts >= 2, true, 'the tab badge counts both positions with open alerts');
   const acked = M.buildDesk(src(), {now: NOW, isAcked: g => g.id === 'stop-personal'});
   assert.equal(acked.critical.length, 0, 'acknowledged: off the banner and the title');
 });
@@ -101,8 +105,7 @@ test('Ended today: one row per idea, in the time order it FIRST fired (stable ac
   assert.deepEqual(ended[2].flags, ['PAPER']);
   assert.ok(ended.every(r => r.tier === 'info' && !r.alerts.length && !/₹/.test(r.metric)), 'silent, no P&L');
   assert.equal(lane(d, 'active').rows.some(r => r.ideaId === 'i-paper'), false, 'Q8: never Active');
-  assert.equal(lane(d, 'ended').title, 'Ended');
-  assert.equal(lane(d, 'ended').summary, '2 lapsed · 1 rejected');   // owner 19 Oct: counts on the results line
+  assert.equal(lane(d, 'ideas').summary, 'Ended today: 2 lapsed · 1 rejected');   // owner 19 Oct: counts on the results line (T-1348: under Ideas)
   for (let i = 0; i < 3; i += 1) {   // a poll that returns the history in another order never reorders the lane
     const s = src(); s.history = s.history.slice().reverse();
     assert.deepEqual(lane(M.buildDesk(s, {now: NOW + i * 15000}), 'ended').rows.map(r => r.key), ['end:i-H1', 'end:i-H2', 'end:i-paper']);
@@ -130,15 +133,3 @@ test('Tracker down: Active says UNKNOWN, never "no positions"; the strip carries
   assert.doesNotMatch(f.strip + f.text, /−₹1,411|Net /, 'no realised P&L figure on the desk');
 });
 
-test('stage strip counts: per tab; Watch = Watching lane + watch-stage cards (one per idea); Trigger = cards with the trigger set', () => {
-  const s = src({plan: {as_of: iso(300), backdrop: {indices: {NIFTY: {spot: 25184}}}, checklist: []}});
-  s.monitor.waiting = [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'NIFTY26OCT25300CE', approved_at: iso(20), lapse_at: iso(-30), idea: {name: 'SIM', entry: 90, stop: 70, contract: contract('NIFTY26OCT25300CE')}}];
-  const d = M.buildDesk(s, {now: NOW, tab: 'optbuy'});
-  const cards = [{key: 'wl:a', idea_id: 'i-a', stage: 'PENDING', contract: 'SIM NIFTY OCT 25100 CE', side: 'CE'}, {key: 'wl:b', idea_id: 'i-b', stage: 'APPROACHING', contract: 'SIM NIFTY OCT 25200 CE', side: 'CE'},
-    {key: 'plan:CE', idea_id: null, stage: 'PLAN'}, {key: 'wl:s', idea_id: null, stage: 'PENDING', segment: 'STOCK', symbol: 'SIMTCS'}];
-  const c = Object.fromEntries(M.stageCounts(d, cards, 'optbuy').map(x => [x.id, x.count]));
-  assert.deepEqual(c, {watch: 1 + 2, trigger: 1, approve: 0, waiting: 1, active: 2, ended: 3});
-  const eq = Object.fromEntries(M.stageCounts(M.buildDesk(s, {now: NOW, tab: 'equity'}), cards, 'equity').map(x => [x.id, x.count]));
-  assert.equal(eq.trigger, 1, 'the stock card counts on Equity only');
-  assert.equal(eq.active, 0);
-});

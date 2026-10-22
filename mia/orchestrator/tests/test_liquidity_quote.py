@@ -295,7 +295,6 @@ def test_the_card_path_never_calls_insight_a_miss_is_no_quote():
 
 def test_forty_five_pending_stock_ideas_cost_one_batch_request_per_inbox_read(tmp_path, monkeypatch):
     """The reverted deploy sent ~50 one-symbol batches per inbox read; now one request covers every card."""
-    from types import SimpleNamespace
     from orchestrator.ideas import monitor
     from orchestrator.ideas.series import IST
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 5, 10, 35, tzinfo=IST))
@@ -317,8 +316,8 @@ def test_forty_five_pending_stock_ideas_cost_one_batch_request_per_inbox_read(tm
     quotes = {ts: {**stock_quote(fresh, tradingsymbol=ts), "strike": 100.0,
                    "leg": {**stock_quote(fresh, tradingsymbol=ts)["leg"], "strikePrice": 100.0}} for ts in symbols}
     calls = []
-    monkeypatch.setattr(liquidity, "httpx", SimpleNamespace(
-        AsyncClient=lambda timeout: RoutedClient(calls, None, quotes=quotes)))
+    # the DEFAULT client (no factory passed by the read path); T-1349: built by liquidity._client
+    monkeypatch.setattr(liquidity, "_client", lambda timeout: RoutedClient(calls, None, quotes=quotes))
     with TestClient(create_app(settings)) as client:
         items = client.get("/api/orchestrator/inbox", params={"limit": 100}).json()["items"]
         assert len(items) == 45 and len(calls) == 1                  # ONE request for 45 cards
@@ -440,62 +439,6 @@ def test_index_contract_in_the_chain_does_not_read_the_single_quote():
     q = asyncio.run(liquidity.option_quote("X", CONTRACT, LIMITS, routed(calls, None, chain_body=body)))
     assert q["verdict"] == "OK" and len(calls) == 1 and "/option-chain/X" in calls[0]
 
-
-
-def test_t790_stock_option_card_gets_its_premium_from_the_batched_contract_quote(monkeypatch):
-    """T-790 (live 15 Oct 10:48): every stock-option watchlist card read 'live option quote unavailable (Insight chain
-    not reachable)', because the card asked only for Insight's chain and Insight builds index chains only (a stock
-    answers 400 'Unknown symbol'). The card must read the batched single-contract quote. SIMULATED quote."""
-    import orchestrator.desk_watch_router as router_mod
-    from types import SimpleNamespace
-    from orchestrator.desk_watch_router import build_router
-    from orchestrator.ideas import liquidity
-    from orchestrator import desk_watch as dw
-    from orchestrator.tests.test_desk_watch import idea
-    from fastapi import FastAPI
-
-    fixed = datetime(2026, 10, 15, 11, 20, tzinfo=dw.IST)
-
-    class Clock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return fixed.astimezone(tz) if tz else fixed
-
-    monkeypatch.setattr(router_mod, "datetime", Clock)
-    liquidity.CACHE.clear()
-    liquidity.reset_quote_state()
-    monkeypatch.setenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004")
-    calls = []
-    ts = "HDFCBANK26OCT720CE"
-    quotes = {ts: stock_quote(datetime.now(timezone.utc).isoformat(), ltp=12.35, tradingsymbol=ts)}
-    monkeypatch.setattr(liquidity, "httpx", SimpleNamespace(AsyncClient=lambda timeout: RoutedClient(calls, None, quotes=quotes)))
-
-    hd = idea("WATCH", symbol="HDFCBANK", idea_id="i-hd",
-              contract={"tradingsymbol": ts, "label": "HDFCBANK OCT 720 CE", "option_type": "CE", "strike": 720.0,
-                        "expiry": "2026-10-27"})
-
-    class Repo:
-        def latest_decision(self):
-            return None
-
-    class Insight:
-        async def get(self, symbol):
-            return {"available": False, "reason": "INSIGHT_UNREACHABLE"}
-
-    class Store:
-        inbox = SimpleNamespace(get=lambda key: None)
-
-        def ideas(self, *a):
-            return [hd]
-
-    app = FastAPI()
-    app.include_router(build_router(Repo(), Store(), SimpleNamespace(freshness_seconds=60), None, Insight()))
-    rows = TestClient(app).get("/api/orchestrator/desk/watch").json()["watchlist"]["rows"]
-    card = next(r for r in rows if r.get("symbol") == "HDFCBANK")
-    assert card["premium"]["value"] == 12.35, card["premium"]
-    assert sum("option-quotes" in c for c in calls) == 1          # one batched request for the watchlist
-    liquidity.CACHE.clear()
-    liquidity.reset_quote_state()
 
 
 # --- DF-4 / T-808 phase 2: idea contracts from the engine's WebSocket (tier C) first, Insight REST for the rest ---

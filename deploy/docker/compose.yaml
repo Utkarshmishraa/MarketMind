@@ -102,11 +102,11 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/client-cache
+      - type: volume
+        source: client-cache
         target: /opt/mia/web/.next/cache
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     # T-1190: the service token folder is group 10001 (the Python services' gid) and 0750 on Linux hosts; the client
@@ -151,7 +151,7 @@ services:
       <<: *python-environment
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       SERVER_DATA_DIR: /opt/mia/server/data
-      SERVER_KITE_ENV_FILE: /opt/mia/server/data/.env.local
+      SERVER_KITE_ENV_FILE: /var/lib/mia/server-kite/.env.local   # T-946: the D: bind, outside the data volume
       INSIGHT_KITE_SESSION_FILE: /var/lib/mia/insight-session/session.env
       SERVER_LOG_DIR: /opt/mia/server/data/logs
       DATA_DIR: /opt/mia/server/data
@@ -190,24 +190,31 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
+      - type: volume
+        source: kite-limiter
         target: /var/lib/mia/kite-limiter
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
+      # T-946 (owner 22 Oct): the server's data root is a named volume; the D: folder server-state stays a bind only for the
+      # Kite env file (.env.local, written by an atomic rename that a single-file bind mount cannot take): SERVER_KITE_ENV_FILE.
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/server-state
-        target: /opt/mia/server/data
+        target: /var/lib/mia/server-kite
         bind:
           create_host_path: true
+      - type: volume
+        source: server-state
+        target: /opt/mia/server/data
+        volume:
+          nocopy: true
       # T-1200: the server's one data root is /opt/mia/server/data (server-state). The candle folder (server-candles,
       # migrated from the old name) keeps its own host folder and sub-structure: its zerodha, config and tickers
       # folders are mounted at the same names inside the data root.
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/server-candles/zerodha
+      - type: volume
+        source: server-candles
         target: /opt/mia/server/data/zerodha
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/server-candles/config
         target: /opt/mia/server/data/config
@@ -223,11 +230,11 @@ services:
         target: /var/lib/mia/insight-session
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
+      - type: volume
+        source: replay-data
         target: /opt/mia/replay_lab/data
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
     networks: [backend, kite-egress]
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
@@ -273,27 +280,35 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
+      - type: volume
+        source: kite-limiter
         target: /var/lib/mia/kite-limiter
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
         target: /var/lib/mia/insight-session
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state
+      - type: volume
+        source: orchestrator-state
         target: /var/lib/mia/orchestrator
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       # T-762: the same folder at the code's default orchestrator/data path (market events, index constituents),
       # which was read-only in the image, so the jobs service's writes and the decisions service's reads meet.
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state
+      - type: volume
+        source: orchestrator-state
         target: /opt/mia/orchestrator/data
+        volume:
+          nocopy: true
+      # T-946: the morning check is written on the HOST (scripts/go_no_go.py, 08:30 task) into the D: folder, so it stays
+      # a bind, laid over the volume at MARKETMIND_VERIFY_DIR, read-only (the Desk pre-market checklist only reads it).
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state/morning-check
+        target: /var/lib/mia/orchestrator/morning-check
+        read_only: true
         bind:
           create_host_path: true
       # T-795: the AIAD client token, written once by Run-Docker.ps1 -Action aiad-token, mounted read-only.
@@ -309,11 +324,11 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
+      - type: volume
+        source: replay-data
         target: /opt/mia/replay_lab/data
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
     depends_on:
       server: {condition: service_healthy}
       market-data: {condition: service_healthy}
@@ -352,11 +367,11 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/tracker-state
+      - type: volume
+        source: tracker-state
         target: /var/lib/mia/tracker
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
     depends_on:
       decisions: {condition: service_healthy}
     # T-1172 limit, sized ~2x the peak in local-data/docker/orchestrator-state/orchestrator-observability.sqlite3
@@ -394,27 +409,27 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
+      - type: volume
+        source: kite-limiter
         target: /var/lib/mia/kite-limiter
-        bind:
-          create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-data-state
+        volume:
+          nocopy: true
+      - type: volume
+        source: insight-data-state
         target: /var/lib/mia/insight-data
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
         target: /var/lib/mia/insight-session
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
+      - type: volume
+        source: replay-data
         target: /opt/mia/replay_lab/data
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
     networks: [backend, kite-egress]
     # T-1172 limit, sized ~2x the peak in local-data/docker/orchestrator-state/orchestrator-observability.sqlite3
     # (operational_reports, 9 218 one-minute /api/runtime samples 14-21 Oct 2026: RSS of the service process, CPU % of one core).
@@ -471,22 +486,22 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
+      - type: volume
+        source: kite-limiter
         target: /var/lib/mia/kite-limiter
-        bind:
-          create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
+        volume:
+          nocopy: true
+      - type: volume
+        source: replay-data
         target: /opt/mia/replay_lab/data
-        bind:
-          create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-data-state
+        volume:
+          nocopy: true
+      - type: volume
+        source: insight-data-state
         target: /var/lib/mia/insight-data
         read_only: true
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
         target: /var/lib/mia/insight-session
@@ -540,44 +555,44 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
+      - type: volume
+        source: kite-limiter
         target: /var/lib/mia/kite-limiter
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
         target: /var/lib/mia/insight-session
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state
+      - type: volume
+        source: orchestrator-state
         target: /var/lib/mia/orchestrator
-        bind:
-          create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state
+        volume:
+          nocopy: true
+      - type: volume
+        source: orchestrator-state
         target: /opt/mia/orchestrator/data
-        bind:
-          create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-data-state
+        volume:
+          nocopy: true
+      - type: volume
+        source: insight-data-state
         target: /var/lib/mia/insight-data
-        bind:
-          create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
+        volume:
+          nocopy: true
+      - type: volume
+        source: replay-data
         target: /opt/mia/replay_lab/data
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       # T-1066: the nightly Kite archive copies the trader's positions and orders: READ-ONLY (it can never change them)
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/tracker-state
+      - type: volume
+        source: tracker-state
         target: /var/lib/mia/tracker-ro
         read_only: true
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       # T-1066: finished archive days wait here until Mirror-Archive.ps1 has copied and verified them on the external drive
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/archive-outbox
@@ -653,11 +668,11 @@ services:
       AIAD_ANALYSIS_PROVIDERS: local
       MARKETMIND_NEWS_WRITER: ${MARKETMIND_NEWS_WRITER:-aiad}   # T-1258: same value as the server's
     volumes:
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-state
+      - type: volume
+        source: aiad-state
         target: /var/lib/aiad
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
     healthcheck:
       test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8766), 3).close()"]
       interval: 30s
@@ -680,3 +695,32 @@ networks:
     driver: bridge
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
+
+# T-946 (owner 22 Oct 2026: "move live data to Docker volumes"; T-841 measured the D: bind 100-200x slower per SQLite
+# commit, and its locks are not seen by Windows/WSL processes): the live databases, quote tapes and caches are named
+# volumes (ext4 in the Docker VM), one per former D: folder, named <prefix>-<key> so the prod and dev stacks never share
+# one. The ONE list is deploy/docker/data-volumes.json (tests/ops/test_t946_volumes.py keeps it equal to this block).
+# Every mount uses nocopy (no image content is copied into a volume) and Run-Docker.ps1 / run-docker.sh give each volume
+# its service owner before 'up'. Secrets, host-written folders and hand-edited config stay bind mounts above.
+# Copies: Volume-Copy.ps1 (hourly in-session safety copy into <prefix>-safety, after-close copy to
+# local-data\volume-backup) and the nightly snapshot (Run-Docker.ps1 -Action snapshot) read these volumes.
+volumes:
+  orchestrator-state:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-orchestrator-state
+  tracker-state:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-tracker-state
+  insight-data-state:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-insight-data-state
+  replay-data:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-replay-data
+  server-state:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-server-state
+  server-candles:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-server-candles
+  kite-limiter:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-kite-limiter
+  aiad-state:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-aiad-state
+  client-cache:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-client-cache
+

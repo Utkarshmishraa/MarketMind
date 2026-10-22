@@ -38,8 +38,6 @@ import time
 from urllib.parse import quote as _url_quote
 from datetime import date, datetime, timezone
 
-import httpx
-
 from orchestrator.numeric import finite_number as _num
 from quote_tape import DESK_TAPE_FILE, QuoteTape
 
@@ -104,6 +102,30 @@ def _base() -> str:
     return require_loopback(os.getenv("INSIGHT_DATA_BASE_URL"), "http://127.0.0.1:8004", "INSIGHT_DATA_BASE_URL")
 
 
+def _client(timeout: float):
+    """T-1349: the default Insight client, with the process's shared TLS context (no CA-bundle load on the loop)."""
+    from orchestrator.loopback_url import service_client
+    return service_client(timeout)
+
+
+async def _get_json(factory, timeout: float, url: str, lenient: bool = False) -> tuple[int, object]:
+    """T-1349: one GET with a TOTAL deadline (loopback_url.within), returning (status, body). Default: the body is read
+    only on a 200 and an unreadable 200 body raises (the caller's failure path, as before); ``lenient``: the body of
+    any status is read and a non-JSON body is None (the batch's rule, as before)."""
+    from orchestrator.loopback_url import within
+
+    async def call() -> tuple[int, object]:
+        async with factory(timeout) as client:
+            response = await client.get(url)
+            if not lenient:
+                return response.status_code, response.json() if response.status_code == 200 else None
+            try:
+                return response.status_code, response.json()
+            except Exception:   # noqa: BLE001 - a non-JSON body is just an unusable answer
+                return response.status_code, None
+    return await within(call(), timeout)
+
+
 def _expiry_iso(contract: dict) -> str | None:
     for text, fmt in ((contract.get("expiry"), None), (contract.get("expiry_display"), "%d %b %Y")):
         try:
@@ -137,10 +159,8 @@ async def fetch_chain(symbol: str, expiry: str | None, client_factory=None) -> d
     async def load() -> dict | None:
         url = f"{_base()}/api/market/option-chain/{symbol}" + (f"?expiry={expiry}" if expiry else "")
         try:
-            factory = client_factory or (lambda timeout: httpx.AsyncClient(timeout=timeout))
-            async with factory(_env_float("IDEAS_QUOTE_TIMEOUT_SECONDS", 3.0)) as client:
-                response = await client.get(url)
-                chain = response.json() if response.status_code == 200 else None
+            status, body = await _get_json(client_factory or _client, _env_float("IDEAS_QUOTE_TIMEOUT_SECONDS", 3.0), url)
+            chain = body if status == 200 else None
         except Exception as exc:   # noqa: BLE001 - upstream trouble is NO_QUOTE, never an error
             _CHAIN_INCIDENTS.failed(symbol, type(exc).__name__)   # T-1290: one WARN per incident, not one per TTL
             CACHE[key] = (time.monotonic(), None)
@@ -391,22 +411,17 @@ async def _load_batch(symbols: list[str], client_factory) -> dict:
         _QSTATE["backoff_until"], _QSTATE["backoff_reason"] = time.monotonic() + backoff, reason
         _log.warning("idea_quote_batch_failed symbols=%d error=%s backoff_s=%.0f", len(symbols), reason, backoff)
     try:
-        factory = client_factory or (lambda t: httpx.AsyncClient(timeout=t))
-        async with factory(timeout) as client:
-            # T-789: encode each symbol; a raw '&' (GVT&D, M&M) split the query and every later contract read as
-            # "Kite returned no quote", blocking the whole Desk.
-            ts = ",".join(_url_quote(s, safe="") for s in symbols)
-            response = await client.get(f"{_base()}/api/market/option-quotes?ts={ts}")
-            try:
-                body = response.json()
-            except Exception:   # noqa: BLE001 - a non-JSON body is just an unusable answer
-                body = None
+        # T-789: encode each symbol; a raw '&' (GVT&D, M&M) split the query and every later contract read as
+        # "Kite returned no quote", blocking the whole Desk.
+        ts = ",".join(_url_quote(s, safe="") for s in symbols)
+        status, body = await _get_json(client_factory or _client, timeout,
+                                       f"{_base()}/api/market/option-quotes?ts={ts}", lenient=True)
     except Exception as exc:   # noqa: BLE001 - upstream trouble is NO_QUOTE, never an error
         fail(f"Insight not reachable ({type(exc).__name__})")
         return {}
-    if response.status_code != 200 or not isinstance(body, dict):
+    if status != 200 or not isinstance(body, dict):
         detail = body.get("detail") if isinstance(body, dict) else None
-        fail(f"HTTP {response.status_code}" + (f" ({detail})" if detail else ""))
+        fail(f"HTTP {status}" + (f" ({detail})" if detail else ""))
         return {}
     _QSTATE["backoff_until"], _QSTATE["backoff_reason"] = 0.0, None
     quotes = body.get("quotes") if isinstance(body.get("quotes"), dict) else {}
@@ -616,10 +631,8 @@ async def quote_feed_state(client_factory=None) -> dict:
         body = hit[1]
     else:
         try:
-            factory = client_factory or (lambda t: httpx.AsyncClient(timeout=t))
-            async with factory(2.0) as client:
-                response = await client.get(f"{_base()}/health")
-                body = response.json() if response.status_code == 200 else None
+            status, body = await _get_json(client_factory or _client, 2.0, f"{_base()}/health")
+            body = body if status == 200 else None
         except Exception:   # noqa: BLE001 - unknown is an answer
             body = None
         CACHE[key] = (time.monotonic(), body)

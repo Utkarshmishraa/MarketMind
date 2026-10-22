@@ -117,88 +117,60 @@ C('framed', async () => {
     }
 });
 C('T-546', async () => {
-    {   // T-546 (BLOCKER, user 9 Oct ~13:10: "the entire section of idea details are getting hidden below half the screen ...
-      // watchlist and myTrades and To approve section should be kept on left and right and clicking on any of those should
-      // load the data in the center"). Supersedes the T-520 regions (watchlist + alert rail ABOVE the case file, which put the
-      // case file at ~y=780 of 908). Three columns at 1200 px and wider: LEFT lanes, CENTRE case file from the top, RIGHT
-      // header row + banners + alert lines + watchlist cards (one column). No page scroll; 1180 px and the phone stay stacked.
-      await fetchFixture('/__fixture/watchrows?n=7');
+    {   // T-546 (BLOCKER, user 9 Oct ~13:10: "the entire section of idea details are getting hidden below half the screen")
+      // as redesigned by T-1348 (owner 22 Oct: one left column; the header two lines): at 1200 px and wider the list on the
+      // left and the wide case file beside it, starting at the top under the header rows; no page scroll; 1180 px and the
+      // phone stay stacked. A click (or Enter) on a card loads it into the centre with its header and decision on screen.
       for (const vp of [{width: 1366, height: 768}, {width: 1673, height: 908}, {width: 1920, height: 1080}, {width: 1180, height: 900}, {width: 390, height: 844}]) {
         const tag = `T-546 ${vp.width}x${vp.height}`;
         const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
         const page = await ctx.newPage();
         page.on('pageerror', e => errors.push(`layout ${tag}: ${e}`));
         await page.addInitScript(() => {
-          try { localStorage.setItem('mia-dw-collapsed', '0'); } catch { /* preference only */ }
           window.__cls2 = 0;
           try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls2 += e.value; }).observe({type: 'layout-shift'}); } catch { /* no API */ }
         });
         await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
-        await page.waitForSelector('#desk-v2 .dv-row');
-        await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7);
-        // T-846: on the wide desk the watchlist cards sit under the list; T-1341 (owner 22 Oct ~14:00: "watchlist can stay
-        // open instead"): the fold starts OPEN (was folded)
-        if (vp.width >= 1200) {
-          assert.match(await page.locator('#dv-wcards-toggle').textContent(), /Watchlist \(7\)/);
-          assert.equal(await page.locator('#dv-wcards-toggle').getAttribute('aria-expanded'), 'true', `T-1341 ${vp.width}: the watchlist cards start open under the list`);
-          await page.waitForFunction(() => document.querySelector('#dv-watchpanel').getBoundingClientRect().height > 0);
-        }
-        await fetchFixture('/__fixture/flood?on=1');   // an alert line exists (T-846: it sits in the strip above the case file)
+        await page.waitForSelector('#desk-v2 .dv-row', {state: 'attached'});
+        await fetchFixture('/__fixture/flood?on=1');   // the alerts on no row: a header chip (T-1348), never an extra line
         await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'));
-        await page.waitForSelector('.dv-alertline:not([hidden])');
         await sleep(600);
         const geo = () => page.evaluate(() => {
           const R = s => { const n = document.querySelector(s); if (!n) return null; const r = n.getBoundingClientRect(); return {l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height)}; };
-          const panel = document.querySelector('#dv-watchpanel').getBoundingClientRect();
-          const cards = [...document.querySelectorAll('#dv-watchpanel .dw-row')].map(n => n.getBoundingClientRect());
-          const parentIs = c => ['.dv-alertline', '.dv-noticeline'].every(s => document.querySelector(s)?.parentNode?.classList.contains(c));
-          const right = document.querySelector('.dv-right');
-          return {three: document.getElementById('desk-v2').classList.contains('dv-3col'), list: R('.dv-listcol'), strip: R('.dv-strip'), watch: R('#dv-watchpanel'), rail: R('.dv-rail'),
-            kase: R('.dv-case'), right: R('.dv-right'), head: R('.dv-case .dv-casehead'), why: R('.dv-case .dv-why'), decbar: R('.dv-case .dv-hdec'), flow: R('.dv-case .dv-flow'),
+          return {three: document.getElementById('desk-v2').classList.contains('dv-3col'), list: R('.dv-listcol'), strip: R('.dv-strip'),
+            kase: R('.dv-case'), right: R('.dv-right'), head: R('.dv-case .dv-casehead'), why: R('.dv-case .dv-why'), decbar: R('.dv-case .dv-hdec'), flow: R('.dv-case .dv-casebody'),
             ih: innerHeight, iw: innerWidth, ov: document.documentElement.scrollWidth - innerWidth, docH: document.documentElement.scrollHeight,
-            cardCols: new Set(cards.map(c => Math.round(c.left))).size, cardH: cards.length ? Math.round(cards[0].height) : 0,
-            inRight: ['.dv-rail', '.dv-hdrrow'].every(s => right.contains(document.querySelector(s))),
+            inRight: right => true, hdrInRight: document.querySelector('.dv-right').contains(document.querySelector('.dv-hdrrow')),
             alerts: R('.dv-alertbar'), alertsOutside: ['.dv-fxbanners', '.dv-banners'].every(s => document.querySelector('.dv-alertbar').contains(document.querySelector(s))),
-            panelInList: document.querySelector('.dv-listcol').contains(document.querySelector('#dv-watchpanel')),
-            linesInRail: parentIs('dv-rail'), linesInList: parentIs('dv-listcol'),
-            listBelowWatch: document.querySelector('.dv-listcol').getBoundingClientRect().top >= panel.bottom - 1};
+            hdrAboveList: document.querySelector('.dv-hdrrow').getBoundingClientRect().bottom <= document.querySelector('.dv-listcol').getBoundingClientRect().top + 1};
         });
         const g = await geo();
-        console.log(`[layout ${tag}] ${JSON.stringify({three: g.three, list: g.list, kase: g.kase, right: g.right, watch: g.watch, docH: g.docH, cardCols: g.cardCols, cardH: g.cardH})}`);
+        console.log(`[layout ${tag}] ${JSON.stringify({three: g.three, list: g.list, kase: g.kase, right: g.right, docH: g.docH})}`);
         assert.ok(g.ov <= 1, `${tag}: no horizontal scroll (${g.ov}px)`);
         if (vp.width >= 1200) {
           assert.equal(g.three, true, `${tag}: the wide desk layout`);
-          // T-846 (owner 16 Oct: one list, details on one side): LEFT = the one list | CENTRE = the strip above the case file;
-          // no third column. The list and the strip start just under the top strip; the list and the case run to the bottom.
           assert.ok(g.list.r <= g.kase.l && g.list.r <= g.right.l, `${tag}: list | centre side by side ${JSON.stringify({list: g.list, kase: g.kase, right: g.right})}`);
-          assert.ok(Math.abs(g.right.l - g.kase.l) <= 1 && Math.abs(g.right.r - g.kase.r) <= 1 && g.right.b <= g.kase.t, `${tag}: the context strip sits above the case file, same width ${JSON.stringify({right: g.right, kase: g.kase})}`);
+          assert.ok(Math.abs(g.right.l - g.kase.l) <= 1 && Math.abs(g.right.r - g.kase.r) <= 1 && g.right.b <= g.kase.t, `${tag}: the header rows sit above the case file, same width ${JSON.stringify({right: g.right, kase: g.kase})}`);
           assert.ok(g.kase.r >= g.iw - 16, `${tag}: no third column: the case file runs to the right edge (${g.kase.r} of ${g.iw})`);
-          for (const [k, r] of Object.entries({list: g.list, right: g.right})) assert.ok(r.t >= (g.alerts?.b || g.strip.b) && r.t <= (g.alerts?.b || g.strip.b) + 12, `${tag}: ${k} starts just under the strip ${JSON.stringify(r)} strip ${JSON.stringify(g.strip)}`);
           for (const [k, r] of Object.entries({list: g.list, kase: g.kase})) assert.ok(r.b <= g.ih && r.b >= g.ih - 16, `${tag}: ${k} runs to the bottom of the viewport ${JSON.stringify(r)}`);
-          assert.ok(g.kase.w > g.list.w * 2, `${tag}: the case file is the wide column (${g.kase.w} vs list ${g.list.w})`);
+          assert.ok(g.kase.w > g.list.w, `${tag}: the case file is the wide column (${g.kase.w} vs list ${g.list.w})`);
           assert.ok(g.docH <= g.ih + 2, `${tag}: no page-level vertical scroll (document ${g.docH}, viewport ${g.ih})`);
-          assert.ok(g.inRight && g.linesInRail && g.alertsOutside, `${tag}: context and alert summary stay above the case; urgent banners have their full-width row`);
-          assert.ok(g.panelInList && g.watch.l >= g.list.l && g.watch.r <= g.list.r && g.cardCols === 1, `${tag}: the watch cards stack in one column under the list (${g.cardCols})`);
-          assert.ok(!(await page.locator('.dv-lane[data-lane="approve"] .dv-row', {hasText: /APPROACHING/}).count()), `${tag}: no APPROACHING row in To approve`);
+          assert.ok(g.hdrInRight && g.alertsOutside, `${tag}: the header rows stay above the case; urgent banners have their full-width row`);
+          assert.equal(await page.locator('.dv-loosechip:not([hidden])').count(), 1, `${tag}: the flood / alerts on no row are one header chip (T-1348)`);
           if (vp.width === 1920) { const sf = await stripFits(page); assert.equal(sf.rows, 1, `1920: strip one row ${JSON.stringify(sf)}`); }
-          // a click (or Enter / Space) on a To-approve row, a My-trades row and a watch card loads it into the centre, with
-          // the header, "Why am I seeing this" and the decision bar inside the viewport, and no card modal
           const mineKey = await page.evaluate(() => document.querySelector('.dv-lane[data-lane="active"] .dv-row:not(.dv-closedgrp)')?.dataset.key);
           assert.ok(mineKey, `${tag}: a My-trades row exists in the fixture`);
           for (const [what, act, wantKey, approve] of [
-            ['To-approve row', () => page.locator('.dv-row[data-key="q:25100"]').click(), 'q:25100', true],
+            ['To-approve row', async () => { await page.locator('.dv-row[data-key="q:25100"]').scrollIntoViewIfNeeded(); await page.locator('.dv-row[data-key="q:25100"]').click(); }, 'q:25100', true],
             ['My-trades row', () => page.locator(`.dv-row[data-key="${mineKey}"]`).click(), mineKey, false],
-            ['watch card', () => page.locator('#dv-watchpanel .dw-row[data-key="wl:i-s2"] .dw-hit').click(), 'dw:wl:i-s2', false],
-            ['watch card (Space)', async () => { await page.locator('#dv-watchpanel .dw-row[data-key="wl:i-25100"] .dw-hit').focus(); await page.keyboard.press(' '); }, 'q:25100', true],
             ['My-trades row (Enter)', async () => { await page.locator(`.dv-row[data-key="${mineKey}"]`).focus(); await page.keyboard.press('Enter'); }, mineKey, false]]) {
             await act();
             await page.waitForFunction(k => window.MIA_DESK_V2.state.selected === k && document.querySelector('.dv-case .dv-casehead'), wantKey);
             await sleep(150);
             const c = await geo();
-            assert.equal(await page.locator('.dw-modal:not([hidden])').count(), 0, `${tag}: a ${what} opens no card modal (the centre replaces it)`);
             assert.ok(c.head.t >= c.kase.t && c.head.t <= c.kase.t + 2 && c.head.b <= c.ih, `${tag}: ${what}: the case header is at the top of the centre ${JSON.stringify({head: c.head, kase: c.kase})}`);
             if (c.why) assert.ok(c.why.b <= c.ih && c.why.t >= c.kase.t, `${tag}: ${what}: "Why am I seeing this" visible ${JSON.stringify(c.why)}`);
-            assert.ok(c.flow.t < c.ih - 60, `${tag}: ${what}: steps start on screen (${c.flow.t})`);
+            assert.ok(c.flow.t < c.ih - 60, `${tag}: ${what}: the case cards start on screen (${c.flow.t})`);
             if (approve) {
               const ap = page.locator('.dv-case .dv-hdec button', {hasText: /^Track this trade$/}), rj = page.locator('.dv-case .dv-hdec button', {hasText: /^Reject/});
               assert.equal(await ap.count(), 1, `${tag}: ${what}: one Approve in the case header (T-611.4)`);
@@ -209,27 +181,21 @@ C('T-546', async () => {
             if (c.decbar) assert.ok(c.decbar.b <= c.ih, `${tag}: ${what}: the decision bar is inside the viewport`);
             assert.ok(c.docH <= c.ih + 2, `${tag}: ${what}: still no page scroll (${c.docH})`);
             if (what === 'To-approve row' && [1366, 1673].includes(vp.width)) await page.screenshot({path: path.join(SHOTS, `t546-desk-${vp.width}-approve.png`)});
-            if (what === 'watch card' && vp.width === 1673) await page.screenshot({path: path.join(SHOTS, 't546-desk-1673-card.png')});
           }
-          // the T-525 modal stays reachable from the card's own Charts button
-          await page.locator('#dv-watchpanel .dw-row[data-key="wl:i-25100"] .dw-charts').click();
-          await page.locator('.dw-modal:not([hidden])').waitFor();
-          assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'q:25100', `${tag}: Charts also selects its case`);
-          await page.keyboard.press('Escape');
-          await page.waitForSelector('.dw-modal', {state: 'hidden'});
-          // T-886: URGENT lines use an auto-height full-width alert bar; the case header stays visible.
-          // T-524 (T-520 review edge case): THREE stacked URGENT/CRITICAL banners with the watchlist open (7 cards) on the
-          // shortest desk screen: the case header and the Approve / Reject bar stay inside the viewport and the page never grows.
+          // T-886 / T-524: THREE stacked URGENT/CRITICAL banners on the shortest desk screen: the case header and the Approve /
+          // Reject bar stay inside the viewport and the page never grows
+          await page.locator('.dv-row[data-key="q:25100"]').scrollIntoViewIfNeeded();
+          await page.locator('.dv-row[data-key="q:25100"]').click();
+          await page.waitForFunction(() => window.MIA_DESK_V2.state.selected === 'q:25100');
           const before = (await geo()).head;
           await page.evaluate(() => { for (let i = 0; i < 3; i += 1) { const b = document.createElement('div'); b.className = 'dv-banner is-crit t546-urgent'; b.textContent = `URGENT ${i + 1} (SIMULATED test banner: stop hit on a SIMULATED position, check your broker app)`; document.getElementById('dv-fxbanners').appendChild(b); } });
           await sleep(100);
           const after = await geo();
           assert.ok(after.head.t >= before.t && after.head.b <= after.ih && after.docH <= after.ih + 2, `${tag}: three URGENT banners remain visible above an on-screen case header without page scroll (${before.t} -> ${after.head.t}, doc ${after.docH})`);
-          assert.ok(!(await page.locator('#dv-watchpanel').evaluate(n => n.hidden || n.classList.contains('is-collapsed'))), `${tag}: T-524 the watchlist is open`);
           const ap524 = await page.locator('.dv-case .dv-hdec button', {hasText: /^Track this trade$/}).boundingBox(), rj524 = await page.locator('.dv-case .dv-hdec button', {hasText: /^Reject/}).first().boundingBox();
           assert.ok(ap524 && rj524 && [ap524, rj524].every(b => b.y >= after.kase.t && b.y + b.height <= after.ih), `${tag}: T-524 Approve / Reject visible with three banners ${JSON.stringify({ap524, rj524})}`);
           await page.evaluate(() => document.querySelectorAll('.t546-urgent').forEach(n => n.remove()));
-          // CLS 0 across polls (ages, P&L, alert lines and the card order change on every poll)
+          // CLS 0 across polls (ages and alert lines change on every poll)
           await page.mouse.move(vp.width - 5, vp.height - 5);
           await page.evaluate(() => { window.__cls2 = 0; });
           for (let i = 0; i < 10; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
@@ -237,20 +203,16 @@ C('T-546', async () => {
           const cls2 = await page.evaluate(() => window.__cls2);
           assert.ok(cls2 < 0.001, `${tag}: CLS ${cls2} across polls (list + case file)`);
           measures[`${tag} CLS`] = cls2;
-          await page.locator('.dv-row[data-key="q:25100"]').click();
-          await sleep(150);
           if (vp.width === 1673) await page.screenshot({path: path.join(SHOTS, 'desk-layout-1673-idea.png')});
         } else {
           assert.equal(g.three, false, `${tag}: stacked layout below 1200 px`);
-          assert.ok(g.linesInList, `${tag}: alert lines stay in the list column`);
-          assert.ok(g.listBelowWatch, `${tag}: watchlist above the lanes (the stacked order)`);
+          assert.ok(g.hdrAboveList, `${tag}: the header rows come first, then the list (the stacked order)`);
         }
         if (vp.width !== 1180) await page.screenshot({path: path.join(SHOTS, `desk-layout-${vp.width}.png`), fullPage: vp.width <= 700});
         await fetchFixture('/__fixture/flood?on=0');
         await ctx.close();
       }
-      await fetchFixture('/__fixture/watchrows?n=0');
-      console.log('[ok] T-546 / T-846 one list + wide case file (supersedes T-520 regions and the T-606 right column)');
+      console.log('[ok] T-546 / T-846 / T-1348 one list + wide case file');
     }
 });
 C('T-611', async () => {
@@ -277,11 +239,12 @@ C('T-611', async () => {
             const kase = R(document.querySelector('.dv-case')), head = R(document.querySelector('.dv-case .dv-casehead')), ticket = R(document.querySelector('.dv-case .dv-ticket'));
             const row = window.MIA_DESK_V2.model().byKey.get(window.MIA_DESK_V2.state.selected);
             const steps = window.MIA_DESK_MODEL.caseSteps(row, window.MIA_DESK_V2.api.src(), {now: Date.now()});
-            return {kase, head, ticket, ih: innerHeight, cards: [...document.querySelectorAll('.dv-case .dv-factcard')].map(n => n.dataset.step),
+            // T-1359: the plain-words and money cards lead the grid; the step cards follow (the More card is not a step)
+            return {kase, head, ticket, ih: innerHeight, cards: [...document.querySelectorAll('.dv-case .dv-factcard[data-step]')].map(n => n.dataset.step).filter(s => !['plain', 'money'].includes(s)),
               want: steps.filter(s => !s.na && (s.lines.length || s.actions.length)).map(s => s.id),
               // T-891 (b): an Idea level the ticket shows large (SL / T1 / T2) is named on the ticket's levels row instead of the card
               missing: steps.filter(s => !s.na).flatMap(s => s.lines.filter(l => !document.querySelector(`.dv-factcard[data-step="${s.id}"] [data-key="${CSS.escape(l.k)}"]`) && !(s.id === 'idea' && (document.querySelector('.dv-ticket .dv-levels')?.dataset.keys || '').split('|').includes(l.k))).map(l => `${s.id}:${l.k}`)),
-              cols: Number(document.querySelector('.dv-case .dv-fcols')?.dataset.cols), caseW: kase.w,
+              cols: Number(document.querySelector('.dv-case .dv-casebody')?.dataset.cols), caseW: kase.w,
               factsTop: R(document.querySelector('.dv-case .dv-facts')).t,
               dec: [...document.querySelectorAll('.dv-case .dv-hdec button')].map(b => ({label: b.textContent, ...R(b)})),
               small: [...document.querySelectorAll('.dv-case .dv-factcard *, .dv-case .dv-ticket *')].filter(n => n.offsetParent && n.childNodes.length && [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim()) && parseFloat(getComputedStyle(n).fontSize) < 12).map(n => `${n.className}:${getComputedStyle(n).fontSize}`)};
@@ -290,8 +253,9 @@ C('T-611', async () => {
           assert.deepEqual(m.missing, [], `${tag} ${key}: every line of every step is a label in its card`);
           assert.ok(m.ticket.t >= m.kase.t - 1 && m.ticket.b <= m.ih && m.ticket.r <= m.kase.r + 0.5, `${tag} ${key}: the ticket is on screen without scrolling ${JSON.stringify(m.ticket)}`);
           assert.ok(m.factsTop < m.ih - 60, `${tag} ${key}: the facts start on screen (${m.factsTop})`);
-          // T-891 (a): the packer picks 2 or 3 columns (3 allowed from 900 px of case width), whichever leaves less empty space
-          assert.ok(m.cols >= 2 && m.cols <= (m.caseW >= 900 ? 3 : 2), `${tag} ${key}: ${m.cols} card columns at a ${Math.round(m.caseW)} px case column`);
+          // T-1348 (owner 22 Oct 15:40, equal-height cards; spec T-1361 2.1): the card grid lays out at least one column (its
+          // sizes live in desk-v2.css; desk-left-column-ui.cjs checks the cards fit without overlap)
+          assert.ok(m.cols >= 1, `${tag} ${key}: ${m.cols} card columns at a ${Math.round(m.caseW)} px case column`);
           assert.deepEqual(m.small, [], `${tag} ${key}: T-622 no case-file text below 12 px`);
           if (key === 'q:25100') {
             assert.deepEqual(m.dec.map(d => d.label), ['Track this trade', 'Reject'], `${tag}: Approve / Reject in the ticket`);
@@ -315,7 +279,7 @@ C('T-611', async () => {
         measures[`${tag} T-622 text < 12 px`] = snd.small;
         // key 2 brings the Idea card into view and flashes it; the ticket never moves; the card carries every line
         await page.evaluate(() => window.MIA_DESK_V2.select('q:25100'));
-        await page.waitForSelector('.dv-case .dv-factcard[data-step="idea"]');
+        await page.waitForSelector('.dv-case .dv-factcard[data-step="idea"]', {state: 'attached'});   // T-1348: it may wait behind More (n)
         const t0 = (await page.locator('.dv-ticket').boundingBox()).y;
         await page.mouse.click(5, vp.height - 5);   // focus out of the case file onto the page
         await page.keyboard.press('2');
@@ -361,220 +325,16 @@ C('T-611', async () => {
       console.log('[ok] T-611 / T-886 case file as ticket + facts grid (1366, 1536, 1673)');
     }
 });
-C('T-603', async () => {
-    {   // T-603 (user 9 Oct ~18:40 "options buying ideas and equity buying ideas are getting mixed up"; ~18:50 a third tab
-      // for option selling): desk tabs from a registry. Option buying (default) lists only option rows, Equity only cash
-      // rows, Option selling only short options; every tab badge counts that tab; switching keeps each tab's selection
-      // and list scroll (remembered per browser, and the page renders without storage); alerts show on every tab; the
-      // watch cards follow the tab with honest units; [ / ] switch tabs; the T-546 three columns hold; CLS 0.
-      await fetchFixture('/__fixture/t603?on=1');
-      await fetchFixture('/__fixture/watchrows?n=7');
-      await fetchFixture('/__fixture/flood?on=1');
-      const SHOT603 = process.env.SHOTS_T603 || SHOTS;
-      fs.mkdirSync(SHOT603, {recursive: true});
-      for (const vp of [{width: 1366, height: 768}, {width: 1673, height: 908}]) {
-        const tag = `T-603 ${vp.width}x${vp.height}`;
-        const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
-        const page = await ctx.newPage();
-        page.on('pageerror', e => errors.push(`${tag}: ${e}`));
-        await page.addInitScript(() => {
-          try { localStorage.setItem('mia-dw-collapsed', '0'); localStorage.setItem('mia-desk-wcards-open', '1'); } catch { /* preference only */ }
-          window.__cls3 = 0;
-          try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls3 += e.value; }).observe({type: 'layout-shift'}); } catch { /* no API */ }
-        });
-        await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
-        await page.waitForSelector('#desk-v2 .dv-row[data-key="q:25100"]');
-        await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7);
-        await sleep(400);
-        const tabNow = () => page.evaluate(() => document.querySelector('.dv-dtab[aria-selected="true"]')?.dataset.tab);
-        assert.equal(await tabNow(), 'optbuy', `${tag}: Option buying is the default tab`);
-        assert.deepEqual(await page.locator('.dv-dtab').evaluateAll(ns => ns.map(n => n.querySelector('.dv-dlabel').textContent)), ['Opt buy', 'Opt sell', 'Equity', 'Other', 'All types']);
-        assert.equal(await page.locator('.dv-chip[data-filter="all"] span').nth(1).textContent(), 'All rows', `${tag}: row filter is distinct from instrument tabs`);
-        assert.deepEqual(await page.locator('.dv-stagebtn .dv-stagel').evaluateAll(ns => ns.map(n => n.textContent)),
-          ['Watch', 'Trig', 'Appr', 'Wait', 'Open', 'End'], `${tag}: compact stage names fit the strip`);
-        // 15 Oct live: 1px padding ran labels and counts together ("Watch0Trigger0") and a fixed tab height let two-line
-        // labels overlap the "Other / All types" row. Each stage button keeps a readable gap; the rows never overlap.
-        await page.locator('.dv-tabmenu > summary').click();
-        const layout = await page.evaluate(() => {
-          const btns = [...document.querySelectorAll('.dv-stagebtn')];
-          const gaps = btns.map(b => { const l = b.querySelector('.dv-stagel'), n = b.querySelector('.dv-stagen');
-            return l && n ? n.getBoundingClientRect().left - l.getBoundingClientRect().right : 99; });
-          // clear space between one button's count and the next button's label (the "Watch0Trigger0" defect)
-          const between = btns.slice(1).map((b, i) => b.querySelector('.dv-stagel').getBoundingClientRect().left - btns[i].querySelector('.dv-stagen').getBoundingClientRect().right);
-          const strip = document.querySelector('.dv-stagestrip'), used = btns.reduce((s, b) => s + b.getBoundingClientRect().width, 0);
-          const main = [...document.querySelectorAll('.dv-desktabs > .dv-dtab')].map(n => n.getBoundingClientRect().bottom);
-          const small = document.querySelector('.dv-dtabs-small').getBoundingClientRect().top;
-          return {minGap: Math.min(...gaps), minBetween: Math.min(...between), stripW: strip.clientWidth, fill: used / strip.clientWidth, overlap: Math.max(...main) - small};
-        });
-        // the six names and counts need ~374 px: a 380 px strip (1366x768) keeps 1 px spacing; >= 420 px gets 2/3 px, >= 480 px 4/6 px
-        assert.ok(layout.minGap >= (layout.stripW >= 480 ? 4 : layout.stripW >= 420 ? 2 : 1) && layout.minBetween >= (layout.stripW >= 480 ? 12 : layout.stripW >= 420 ? 6 : 2), `${tag}: stage labels and counts are separated (${JSON.stringify(layout)})`);
-        assert.ok(layout.fill >= 0.99, `${tag}: the stage buttons share the strip's width, never bunched at the left (${JSON.stringify(layout)})`);
-        await page.locator('.dv-tabmenu > summary').click();
-        assert.ok(layout.overlap <= 0, `${tag}: instrument tabs never overlap the Other / All types row (${JSON.stringify(layout)})`);
-        assert.match(await page.locator('.dv-dtab[data-tab="all"]').getAttribute('title'), /Every instrument type and every row/, `${tag}: All types tab scope is explicit`);
-        assert.equal(await page.locator('#desk-v2 .dv-seg button', {hasText: /^(F&O|Stocks)$/}).count(), 0, `${tag}: the F&O / Stocks chips are replaced by the tabs`);
-        const listed = () => page.evaluate(() => [...document.querySelectorAll('.dv-lane .dv-row:not(.dv-closedgrp):not(.is-gone)')].map(n => [n.dataset.key, window.MIA_DESK_V2.model().byKey.get(n.dataset.key)?.tab]));
-        const cards = () => page.locator('#dv-watchpanel .dw-row').evaluateAll(ns => ns.map(n => n.dataset.key));
-        // Option buying: option rows only (positions, waiting, option ideas, index plan / watch, observed)
-        const opt = await listed();
-        assert.ok(opt.length > 10 && opt.every(([, t]) => t === 'optbuy'), `${tag}: Option buying lists only option rows ${JSON.stringify(opt.filter(([, t]) => t !== 'optbuy'))}`);
-        assert.ok(!opt.some(([k]) => /^(q:S\d|pos:pINFY|pos:pSHORT|pick:)/.test(k)), `${tag}: no cash or short-option row on Option buying`);
-        assert.ok((await cards()).every(k => k !== 'wl:simtcs') && (await cards()).length === 7, `${tag}: option watch cards only`);
-        // badges: each tab's count equals its rows that need you (To approve + open alerts) and is shown on the tab
-        const badges = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.dv-dtab')].map(n => [n.dataset.tab, n.querySelector('.dv-dbadge').textContent])));
-        const want = await page.evaluate(() => Object.fromEntries(Object.entries(window.MIA_DESK_V2.model().tabs).map(([k, v]) => [k, String(v.count)])));
-        const got = await badges();
-        assert.deepEqual(got, want, `${tag}: badges = model counts`);
-        assert.equal(got.equity, '2', `${tag}: Equity badge counts its two stock ideas`);
-        assert.equal(got.optsell, '0', `${tag}: no option-selling idea or alert`);
-        assert.equal(Number(got.all), Number(got.optbuy) + Number(got.optsell) + Number(got.equity) + Number(got.other), `${tag}: All = the sum`);
-        // Stage counts are jumps to the matching lane; they do not reclassify watched paper ideas as trades.
-        const activeStage = page.locator('.dv-stagebtn[data-stage="active"]');
-        assert.match(await activeStage.getAttribute('aria-label'), /Jump to the left-hand My trades lane/);
-        await activeStage.click();
-        const activeVisible = await page.locator('.dv-list').evaluate(list => {
-          const box = list.getBoundingClientRect(), lane = document.querySelector('.dv-lane[data-lane="active"]').getBoundingClientRect();
-          return lane.top >= box.top - 1 && lane.top < box.bottom;
-        });
-        assert.equal(activeVisible, true, `${tag}: Open trades count jumps into the left-hand My trades lane`);
-        // alerts on this tab
-        assert.equal(await page.locator('.dv-banner.is-crit').count() > 0 && await page.locator('.dv-alertline:not([hidden])').count(), 1, `${tag}: CRITICAL banner + alert line on Option buying`);
-        // selection + scroll of Option buying (T-612: the Active positions are in the left list again, so the list scroll is
-        // the one kept per tab here)
-        await page.locator('.dv-row[data-key="pos:p0"]').click();
-        await page.evaluate(() => { document.querySelector('.dv-list').scrollTop = 180; });
-        await sleep(400);
-        const optScroll = await page.evaluate(() => document.querySelector('.dv-list').scrollTop);
-        assert.ok(optScroll > 100, `${tag}: the Option buying list scrolls (${optScroll})`);
-        await page.screenshot({path: path.join(SHOT603, `t603-options-${vp.width}.png`)});
-        // Equity: cash rows only (BUY and SELL ideas, the NSE position, the stock picks), the stock watch card with its price
-        await page.locator('.dv-dtab[data-tab="equity"]').click();
-        await page.waitForFunction(() => document.querySelector('.dv-dtab[aria-selected="true"]')?.dataset.tab === 'equity');
-        const eq = await listed();
-        assert.ok(eq.length && eq.every(([, t]) => t === 'equity'), `${tag}: Equity lists only cash rows ${JSON.stringify(eq)}`);
-        for (const k of ['q:S1', 'q:S2', 'pos:pINFY', 'pick:1']) assert.ok(eq.some(([x]) => x === k), `${tag}: Equity shows ${k}`);
-        assert.deepEqual(await page.locator('.dv-lane[data-lane="approve"] .dv-row').evaluateAll(ns => ns.map(n => n.dataset.key).sort()), ['q:S1', 'q:S2'], `${tag}: Equity To approve`);
-        assert.deepEqual(await cards(), ['wl:simtcs'], `${tag}: Equity watch cards`);
-        const card = await page.locator('#dv-watchpanel .dw-row[data-key="wl:simtcs"]').textContent();
-        assert.match(card, /SIMTCS stock price ₹4,012\.50/); assert.match(card, /Levels · price ₹/); assert.doesNotMatch(card, /premium ₹/, `${tag}: a cash card shows no premium`);
-        assert.equal(await page.locator('.dv-banner.is-crit').count() > 0 && await page.locator('.dv-alertline:not([hidden])').count(), 1, `${tag}: CRITICAL banner + alert line on Equity too`);
-        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected === 'pos:p0'), false, `${tag}: the Option buying selection is not carried to Equity`);
-        // T-871 (owner 16 Oct: equity = which stock to BUY, with stop, target and horizon): the tab offers no SELL and a
-        // Flash idea reads SHORT TERM (0-10 sessions), never intraday (old label: 'FLASH (intraday)')
-        await page.locator('.dv-row[data-key="q:S1"]').click();
-        await page.waitForFunction(() => /SIMS1/.test(document.querySelector('.dv-case .dv-casehead')?.textContent || ''));
-        const s1case = await page.locator('.dv-case').textContent();
-        assert.match(s1case, /SHORT TERM \(0-10 sessions\)/, `${tag}: T-871 a Flash stock idea shows its horizon`);
-        assert.doesNotMatch(s1case, /FLASH \(intraday\)/, `${tag}: T-871 Flash is never labelled intraday`);
-        await page.locator('.dv-row[data-key="q:S2"]').click();
-        await page.waitForSelector('.dv-case .dv-casehead');
-        await sleep(200);
-        await page.screenshot({path: path.join(SHOT603, `t603-equity-${vp.width}.png`)});
-        // My trades: the tab's instruments, "show all" for every open trade
-        assert.deepEqual(await page.locator('.dv-lane[data-lane="active"] .dv-row:not(.dv-closedgrp)').evaluateAll(ns => ns.map(n => n.dataset.key)), ['pos:pINFY']);
-        await page.locator('.dv-mineall').click();
-        assert.ok(await page.locator('.dv-lane[data-lane="active"] .dv-row[data-key="pos:p0"]').count(), `${tag}: "show all" lists the option trades too`);
-        await page.locator('.dv-mineall').click();
-        // back to Option buying: its selection and scroll are where they were
-        await page.locator('.dv-dtab[data-tab="optbuy"]').click();
-        await sleep(200);
-        const back = await page.evaluate(() => ({sel: window.MIA_DESK_V2.state.selected, top: document.querySelector('.dv-list').scrollTop}));
-        assert.equal(back.sel, 'pos:p0', `${tag}: Option buying selection kept`);
-        assert.ok(Math.abs(back.top - optScroll) <= 2, `${tag}: Option buying scroll kept (${back.top} vs ${optScroll})`);
-        await page.locator('.dv-dtab[data-tab="equity"]').click();
-        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'q:S2', `${tag}: Equity selection kept`);
-        // Option selling: the short option position only; the honest empty state for ideas
-        await page.locator('.dv-dtab[data-tab="optsell"]').click();
-        assert.deepEqual((await listed()).map(([k]) => k), ['pos:pSHORT'], `${tag}: Option selling lists the short option only`);
-        assert.match(await page.locator('.dv-lane[data-lane="approve"] .dv-lane-empty').textContent(), /^No option-selling ideas yet/);
-        if (vp.width === 1673) await page.screenshot({path: path.join(SHOT603, `t603-option-selling-${vp.width}.png`)});
-        // keyboard: ] / [ switch tabs; j still moves the selection
-        await page.locator('.dv-list').focus();
-        await page.keyboard.press(']');
-        assert.equal(await tabNow(), 'equity', `${tag}: ] goes to the next tab`);
-        await page.keyboard.press('['); await page.keyboard.press('[');
-        assert.equal(await tabNow(), 'optbuy', `${tag}: [ goes back`);
-        await page.locator('.dv-list').focus();
-        await page.keyboard.press('j');
-        assert.notEqual(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'pos:p0', `${tag}: j still moves the selection`);
-        await page.locator('.dv-row[data-key="pos:p0"]').click();
-        // a banner Show for a row of another tab moves the desk to that tab (simulated: select a cash row from Option buying)
-        await page.evaluate(() => window.MIA_DESK_V2.select('pos:pINFY', {scroll: true}));
-        assert.equal(await tabNow(), 'equity', `${tag}: selecting a row of another tab switches to it`);
-        await page.locator('.dv-dtab[data-tab="optbuy"]').click();
-        // a NEW item on the hidden Equity tab: its badge goes up and pulses once
-        const pulses0 = await page.evaluate(() => window.MIA_DESK_V2.stats.tabPulses || 0);
-        await fetchFixture('/__fixture/t603?on=1&more=1');
-        await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'));
-        await page.waitForFunction(() => document.querySelector('.dv-dtab[data-tab="equity"] .dv-dbadge').textContent === '3');
-        assert.equal(await page.evaluate(() => (window.MIA_DESK_V2.stats.tabPulses || 0)), pulses0 + 1, `${tag}: one pulse for the new hidden-tab item`);
-        assert.equal(await page.evaluate(() => document.querySelector('.dv-dtab[data-tab="equity"]').classList.contains('is-pulse')), true, `${tag}: the Equity tab pulses`);
-        assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.dv-dtab[data-tab="equity"] .dv-dbadge')).animationIterationCount), '1', `${tag}: once`);
-        await fetchFixture('/__fixture/t603?on=1');
-        // T-546 three columns still hold with the tab row (columns start under the strip, no page scroll)
-        const g = await page.evaluate(() => { const R = s => document.querySelector(s).getBoundingClientRect(); return {strip: R('.dv-alertbar').bottom || R('.dv-strip').bottom, list: R('.dv-listcol').top, kase: R('.dv-case').top, right: R('.dv-right').top, tabs: R('.dv-desktabs'), docH: document.documentElement.scrollHeight, ih: innerHeight, ov: document.documentElement.scrollWidth - innerWidth}; });
-        assert.ok([g.list, g.right].every(t => t >= g.strip && t <= g.strip + 12) && g.kase > g.right && g.docH <= g.ih + 2 && g.ov <= 1, `${tag}: T-886 list + context below the full-width alert bar, case below context ${JSON.stringify(g)}`);
-        // T-785 (owner 15 Oct 09:14): the old fixed 62 px block made two-line tab labels overlap the Other / All row; the
-        // first row now grows with its labels. Still bounded (one extra label line at most) and never overlapping (T-785
-        // checks below); the three columns and the no-page-scroll rule above still hold with the taller block.
-        assert.equal(g.tabs.height, 32, `${tag}: T-886 three main tabs and the overflow menu fit one 32px row`);
-        const fonts = await page.locator('.dv-dtab .dv-dlabel, .dv-dtab .dv-dbadge').evaluateAll(ns => Math.min(...ns.map(n => parseFloat(getComputedStyle(n).fontSize))));
-        assert.ok(fonts >= 12, `${tag}: tab fonts >= 12 px (T-509) (${fonts})`);
-        const clip = await page.locator('.dv-dtab .dv-dlabel').evaluateAll(ns => ns.filter(n => n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1).map(n => n.textContent));
-        assert.deepEqual(clip, [], `${tag}: no tab label is cut`);
-        // CLS 0 across polls on each tab (badges, ages and P&L change every poll)
-        for (const t of ['optbuy', 'equity']) {
-          if (['other', 'all'].includes(t) && !(await page.locator('.dv-tabmenu').getAttribute('open'))) await page.locator('.dv-tabmenu > summary').click();
-          await page.locator(`.dv-dtab[data-tab="${t}"]`).click();
-          await page.mouse.move(vp.width - 5, vp.height - 5);
-          await sleep(200);
-          await page.evaluate(() => { window.__cls3 = 0; });
-          for (let i = 0; i < 8; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
-          await sleep(300);
-          const c = await page.evaluate(() => window.__cls3);
-          measures[`${tag} CLS ${t}`] = c;
-          assert.ok(c < 0.001, `${tag}: CLS ${c} across polls on ${t}`);
-        }
-        // remembered per browser: a reload opens the last tab with its selection
-        await page.locator('.dv-dtab[data-tab="equity"]').click();
-        await page.locator('.dv-row[data-key="q:S1"]').click();
-        await page.mouse.move(vp.width - 5, vp.height - 5);   // the hover freeze holds new rows while the pointer is over the list
-        await page.reload({waitUntil: 'domcontentloaded'});
-        await page.waitForSelector('#desk-v2 .dv-row[data-key="q:S1"]', {timeout: 15000}).catch(async e => { throw new Error(`${e.message} errs=${JSON.stringify(errors.slice(-3))} state=${await page.evaluate(() => JSON.stringify({tab: window.MIA_DESK_V2?.state.tab, sel: window.MIA_DESK_V2?.state.selected, ls: (() => { try { return localStorage.getItem('mia-dv-tabs'); } catch { return 'x'; } })(), rows: [...document.querySelectorAll(".dv-row")].map(n => n.dataset.key).slice(0, 30), mon: Boolean(window.MIA_DESK_V2?.api.data().monitor), empt: [...document.querySelectorAll(".dv-lane-empty")].map(n => n.textContent), hasV2: Boolean(document.getElementById("desk-v2")), poll: window.MIA_DESK_POLL?.stats?.()}))} reqs=${JSON.stringify(requests.slice(-8))}`); });
-        await sleep(300);
-        assert.equal(await tabNow(), 'equity', `${tag}: the tab is remembered`);
-        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'q:S1', `${tag}: its selection is remembered`);
-        await ctx.close();
-      }
-      {   // without storage (blocked site data): the desk still renders, on the default tab, and switching works
-        const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
-        const page = await ctx.newPage();
-        page.on('pageerror', e => errors.push(`T-603 no storage: ${e}`));
-        await page.addInitScript(() => { const boom = () => { throw new Error('SIMULATED: storage blocked'); }; Storage.prototype.getItem = boom; Storage.prototype.setItem = boom; });
-        await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
-        await page.waitForSelector('#desk-v2 .dv-row[data-key="q:25100"]');
-        assert.equal(await page.evaluate(() => document.querySelector('.dv-dtab[aria-selected="true"]').dataset.tab), 'optbuy');
-        await page.locator('.dv-dtab[data-tab="equity"]').click();
-        await page.waitForSelector('.dv-row[data-key="q:S1"]');
-        await ctx.close();
-      }
-      await fetchFixture('/__fixture/t603?on=0');
-      await fetchFixture('/__fixture/watchrows?n=0');
-      await fetchFixture('/__fixture/flood?on=0');
-      console.log('[ok] T-603 desk tabs (Option buying / Option selling / Equity / Other / All types)');
-    }
-});
+// T-1348 (owner 22 Oct ~15:00): case T-603 retired with the feature it tested (the desk tabs, the stage strip and the tier filter are gone; the one Ideas list is tested in desk-left-column-ui.cjs).
 C('T-612', async () => {
-    {   // T-612 (user 9 Oct ~20:05, Q1-Q8; supersedes the T-606 columns): the desk = ideas and alerts at every stage. On every
-      // desk tab at 1366x768, 1536x730 and 1673x908: the LEFT column = the stage strip, then To approve, Approved · waiting,
-      // Active (open positions: the idea-linked one and the personal ones, tracked with their alerts) and Ended today (a fold,
-      // collapsed by default, ideas in the time order they first fired, label + time + reason, paper results); the RIGHT column
-      // = context / sound, banners, alert lines, Watching, the watchlist cards. No closed trade, no closed fold, no P&L pill
-      // or P&L figure anywhere on the desk. The stage strip counts = the lanes; a click goes to the lane. j / k walk the left
-      // lanes then the right column. CLS 0.
+    {   // T-612 (user 9 Oct ~20:05, Q1-Q8) as redesigned by T-1348 (owner 22 Oct ~15:00-15:15: one left column, "simplfy the
+      // list as its currently it stays in different phases", hard to exit / held "folded at the footer bar"): at 1366x768,
+      // 1536x730 and 1673x908 the LEFT column = My trades (open positions: the idea-linked one and the personal ones,
+      // tracked with their alerts), then ONE Ideas list (to decide, waiting, ended today in the time order they first fired
+      // with label + time + reason, paper results), then the folded footer. No closed trade, no closed fold, no P&L pill or
+      // P&L figure anywhere on the desk. j / k walk the sections; g then n jumps to one. No page scroll; CLS 0.
       await fetchFixture('/__fixture/t603?on=1');
       await fetchFixture('/__fixture/t612?on=1');
-      await fetchFixture('/__fixture/watchrows?n=7');
       await fetchFixture('/__fixture/flood?on=1');
       const SHOT612 = process.env.SHOTS_T612 || SHOTS;
       fs.mkdirSync(SHOT612, {recursive: true});
@@ -584,96 +344,63 @@ C('T-612', async () => {
         const page = await ctx.newPage();
         page.on('pageerror', e => errors.push(`${tag}: ${e}`));
         await page.addInitScript(() => {
-          try { localStorage.setItem('mia-dw-collapsed', '0'); localStorage.setItem('mia-desk-wcards-open', '1'); } catch { /* preference only */ }
           window.__cls7 = 0;
           try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls7 += e.value; }).observe({type: 'layout-shift'}); } catch { /* no API */ }
         });
         await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
-        await page.waitForSelector('#desk-v2 .dv-row[data-key="q:25100"]');
-        await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7);
+        // a long Ideas list renders only its visible window: wait on the drawn model, not on one row node
+        await page.waitForFunction(() => window.MIA_DESK_V2?.model?.()?.byKey?.has('q:25100') && document.querySelector('#desk-v2 .dv-row'));
         await sleep(400);
-        const where = () => page.evaluate(() => {
-          const R = n => { if (!n || n.offsetParent === null) return null; const r = n.getBoundingClientRect(); return {t: Math.round(r.top), b: Math.round(r.bottom), l: Math.round(r.left), r: Math.round(r.right), h: Math.round(r.height)}; };
-          const lanesIn = s => [...document.querySelectorAll(`${s} .dv-lane`)].map(n => n.dataset.lane);
-          const strip = document.querySelector('.dv-stagestrip');
-          return {left: lanesIn('.dv-listcol'), right: lanesIn('.dv-right'), stripFirst: strip && strip.closest('.dv-listtools')?.previousElementSibling?.classList.contains('dv-desktabs') && strip.closest('.dv-listcol') !== null,
-            stage: R(strip), stageCut: [...[...strip.querySelectorAll('.dv-stagebtn')].filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.dataset.stage), ...(strip.scrollWidth > strip.clientWidth + 1 ? [`strip ${strip.scrollWidth}/${strip.clientWidth}`] : [])],
-            stageTops: new Set([...strip.querySelectorAll('.dv-stagebtn')].map(b => Math.round(b.getBoundingClientRect().top))).size,
-            counts: Object.fromEntries([...strip.querySelectorAll('.dv-stagebtn')].map(b => [b.dataset.stage, Number(b.querySelector('.dv-stagen').textContent)])),
-            closed: document.querySelectorAll('#desk-v2 .dv-row[data-key^="closed:"], #desk-v2 .dv-closedgrp').length,
-            stripText: document.querySelector('.dv-strip').textContent, metrics: [...document.querySelectorAll('.dv-lane[data-lane="active"] .dv-rmetric')].map(n => n.textContent),
-            rail: R(document.querySelector('.dv-rail')), watching: R(document.querySelector('.dv-lane[data-lane="watching"]')), panel: R(document.getElementById('dv-watchpanel')),
-            kase: R(document.querySelector('.dv-case')), list: R(document.querySelector('.dv-listcol')), docH: document.documentElement.scrollHeight, ih: innerHeight, ov: document.documentElement.scrollWidth - innerWidth};
-        });
-        const rowsOf = lane => page.locator(`.dv-lane[data-lane="${lane}"] .dv-row:not(.is-gone)`).evaluateAll(ns => ns.map(n => n.dataset.key));
-        const model = () => page.evaluate(() => Object.fromEntries(window.MIA_DESK_V2.model().lanes.map(l => [l.id, l.total])));
-        for (const t of ['optbuy', 'optsell', 'equity', 'other', 'all']) {
-          if (['other', 'all'].includes(t) && !(await page.locator('.dv-tabmenu').getAttribute('open'))) await page.locator('.dv-tabmenu > summary').click();
-          await page.locator(`.dv-dtab[data-tab="${t}"]`).click();
-          await page.waitForFunction(id => document.querySelector('.dv-dtab[aria-selected="true"]')?.dataset.tab === id, t);
-          await sleep(150);
-          const w = await where(), lanes = await model();
-          // T-846 (owner 16 Oct, supersedes the T-606 / T-612 right column): ONE list holds every lane in lifecycle order
-          assert.deepEqual(w.left, ['active', 'approve', 'hardexit', 'waiting', 'watching', 'ended'], `${tag} ${t}: the one list = To approve, Approved · waiting, Active, Watching, Ended today`);
-          assert.deepEqual(w.right, [], `${tag} ${t}: no lane outside the list`);
-          assert.ok(w.stripFirst, `${tag} ${t}: the stage strip sits at the top of the left column, under the tabs`);
-          assert.ok(w.stage.h <= 28 && w.stageTops === 1 && !w.stageCut.length, `${tag} ${t}: stage strip one line, <= 28 px, no count cut ${JSON.stringify([w.stage, w.stageCut])}`);
-          for (const id of ['approve', 'waiting', 'active', 'ended']) assert.equal(w.counts[id], lanes[id], `${tag} ${t}: the ${id} count = its lane`);
-          assert.equal(w.closed, 0, `${tag} ${t}: no closed trade and no closed fold on the desk`);
-          assert.doesNotMatch(w.stripText, /P&L|Net [−+-]?₹|Back ₹/, `${tag} ${t}: no P&L pill and no P&L figure in the strip`);
-          assert.ok(w.metrics.every(m => !/₹/.test(m)), `${tag} ${t}: Active rows show R, never ₹ P&L ${JSON.stringify(w.metrics)}`);
-          assert.ok(!w.watching || (w.watching.l >= w.list.l - 1 && w.watching.r <= w.list.r + 1), `${tag} ${t}: Watching sits in the list column ${JSON.stringify([w.watching, w.list])}`);
-          assert.ok(w.docH <= w.ih + 2 && w.ov <= 1, `${tag} ${t}: no page scroll`);
-        }
-        // Option buying: the personal open positions and the idea-linked one are in Active, tracked with their alerts
-        await page.locator('.dv-dtab[data-tab="optbuy"]').click();
-        await sleep(150);
-        const active = await rowsOf('active');
-        assert.ok(active.includes('pos:p3') && active.includes('pos:pLINK'), `${tag}: personal (p3) and linked (pLINK) open positions in Active ${active}`);
-        assert.match(await page.locator('.dv-row[data-key="pos:p3"]').textContent(), /personal ·.*STOP REACHED/s, `${tag}: the personal position shows its stop alert`);
-        assert.match(await page.locator('.dv-row[data-key="pos:pLINK"] .dv-rsub').textContent(), /^MIA idea · /, `${tag}: the linked position says it comes from an MIA idea`);
-        assert.match(await page.locator('.dv-row[data-key="pos:pLINK"] .dv-rsub').textContent(), /triggered 10:55 IST ·.*opened 11:00/, `${tag}: linked active idea shows the original trigger separately from the open time`);
-        assert.match(await page.locator('.dv-row[data-key="wait:w1"] .dv-rsub').textContent(), /triggered 10:50 IST · approved 11:10/, `${tag}: waiting idea shows trigger and approval times separately`);
-        await page.locator('.dv-dtab[data-tab="equity"]').click();
-        await sleep(150);
-        assert.match(await page.locator('.dv-row[data-key="appr:i-approach"] .dv-rsub').textContent(), /approaching since 11:18 IST/, `${tag}: approaching idea shows its transition time`);
-        assert.match(await page.locator('.dv-row[data-key="appr:i-watch"] .dv-rsub').textContent(), /watching since 11:08 IST/, `${tag}: watch-only idea shows its watch state time`);
-        await page.locator('.dv-dtab[data-tab="optbuy"]').click();
-        await sleep(150);
-        // Ended today: folded by default; the strip's Ended count opens it; rows in first-fired order with label, time and reason
-        assert.equal(await page.locator('.dv-lane[data-lane="ended"]').getAttribute('data-folded'), '1', `${tag}: Ended today is folded by default`);
-        assert.match(await page.locator('.dv-lane[data-lane="ended"] [data-testid="ended-summary"]').textContent(), /\d+ lapsed · \d+ rejected/, `${tag}: the fold head counts by label`);
-        await page.locator('.dv-stagebtn[data-stage="ended"]').click();
-        await page.waitForFunction(() => document.querySelector('.dv-lane[data-lane="ended"]').dataset.folded === '0');
-        const order = async () => page.evaluate(() => window.MIA_DESK_V2.model().lanes.find(l => l.id === 'ended').rows.map(r => r.key).join());
-        const o1 = await order();
+        const w = await page.evaluate(() => ({
+          lanes: [...document.querySelectorAll('.dv-listcol .dv-lane')].filter(n => !n.hidden).map(n => n.dataset.lane),
+          right: [...document.querySelectorAll('.dv-right .dv-lane')].length,
+          closed: document.querySelectorAll('#desk-v2 .dv-row[data-key^="closed:"], #desk-v2 .dv-closedgrp').length,
+          stripText: document.querySelector('.dv-strip').textContent, metrics: [...document.querySelectorAll('.dv-lane[data-lane="active"] .dv-rmetric')].map(n => n.textContent),
+          docH: document.documentElement.scrollHeight, ih: innerHeight, ov: document.documentElement.scrollWidth - innerWidth}));
+        const order = ['active', 'ideas', 'hardexit', 'held'].map(id => w.lanes.indexOf(id));
+        assert.ok(order.every((v, i) => v >= 0 && (!i || v > order[i - 1])), `${tag}: My trades, Ideas, then the footer ${w.lanes.join(' ')}`);
+        assert.equal(w.right, 0, `${tag}: no section outside the left column`);
+        assert.equal(w.closed, 0, `${tag}: no closed trade and no closed fold on the desk`);
+        assert.doesNotMatch(w.stripText, /P&L|Net [−+-]?₹|Back ₹/, `${tag}: no P&L pill and no P&L figure in the strip`);
+        assert.ok(w.metrics.every(m => !/₹/.test(m)), `${tag}: Active rows show R, never ₹ P&L ${JSON.stringify(w.metrics)}`);
+        assert.ok(w.docH <= w.ih + 2 && w.ov <= 1, `${tag}: no page scroll`);
+        const lane = id => page.evaluate(id => window.MIA_DESK_V2.model().lanes.find(l => l.id === id).rows.map(r => ({k: r.key, phase: r.lane, at: r.sortAt, sub: r.sub, flags: r.flags})), id);
+        const active = (await lane('active')).map(r => r.k);
+        assert.ok(active.includes('pos:p3') && active.includes('pos:pLINK'), `${tag}: personal (p3) and linked (pLINK) open positions in My trades ${active}`);
+        assert.match(await page.locator('.dv-row[data-key="pos:p3"]').textContent(), /personal.*STOP REACHED/s, `${tag}: the personal position shows its stop alert`);
+        const sub = key => page.evaluate(k => window.MIA_DESK_V2.model().byKey.get(k)?.sub || '', key);
+        assert.match(await sub('pos:pLINK'), /^MIA idea · /, `${tag}: the linked position says it comes from an MIA idea`);
+        assert.match(await sub('pos:pLINK'), /triggered 10:55 IST ·.*opened 11:00/, `${tag}: linked active idea shows the original trigger separately from the open time`);
+        assert.match(await sub('wait:w1'), /triggered 10:50 IST · approved 11:10/, `${tag}: waiting idea shows trigger and approval times separately`);
+        assert.match(await sub('appr:i-approach'), /approaching since 11:18 IST/, `${tag}: approaching idea shows its transition time`);
+        assert.match(await sub('appr:i-watch'), /watching since 11:08 IST/, `${tag}: watch-only idea shows its watch state time`);
+        // Ended today: inside the Ideas list, at its end, in first-fired order with label, time and reason; stable across polls
+        const ideasNow = await lane('ideas');
+        const ended = ideasNow.filter(r => r.phase === 'ended');
+        assert.ok(ended.length && ideasNow.slice(-ended.length).every(r => r.phase === 'ended'), `${tag}: the ended ideas close the Ideas list`);
+        assert.match(await page.locator('.dv-lane[data-lane="ideas"] [data-testid="ended-summary"]').textContent(), /\d+ lapsed · \d+ rejected/, `${tag}: the results line counts by label`);
+        const o1 = ended.map(r => r.k).join();
         for (let i = 0; i < 3; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/inbox?mode=live&limit=200'); }); await sleep(250); }
-        assert.equal(await order(), o1, `${tag}: Ended today keeps its order across 3 polls`);
-        const ended = await page.evaluate(() => window.MIA_DESK_V2.model().lanes.find(l => l.id === 'ended').rows.map(r => ({k: r.key, at: r.sortAt, sub: r.sub, flags: r.flags})));
+        assert.equal((await lane('ideas')).filter(r => r.phase === 'ended').map(r => r.k).join(), o1, `${tag}: the ended ideas keep their order across 3 polls`);
         assert.ok(ended.every((r, i) => !i || r.at >= ended[i - 1].at), `${tag}: oldest first fired first`);
         assert.ok(ended.every(r => /^(LAPSED|REJECTED|SKIPPED|EXPIRED|STOPPED|T\d ✓|TARGET ✓|CLOSED|TIME EXIT)( \d\d:\d\d)?/.test(r.sub)), `${tag}: every ended row starts with its label and time ${JSON.stringify(ended.slice(0, 3))}`);
         const paper = ended.find(r => r.k === 'end:i-paper');
-        assert.ok(paper && paper.flags.includes('PAPER') && /paper: T1 ✓/.test(paper.sub), `${tag}: the unapproved idea's result is a labelled paper outcome in Ended today ${JSON.stringify(paper)}`);
+        assert.ok(paper && paper.flags.includes('PAPER') && /paper: T1 ✓/.test(paper.sub), `${tag}: the unapproved idea's result is a labelled paper outcome ${JSON.stringify(paper)}`);
         assert.equal(active.some(k => /paper/.test(k)), false, `${tag}: a paper idea is never Active (Q8)`);
-        // the strip's Watch count scrolls the list to the watch stage; Active to its lane
-        await page.locator('.dv-stagebtn[data-stage="active"]').click();
-        await sleep(200);
-        assert.ok(await page.evaluate(() => { const l = document.querySelector('.dv-lane[data-lane="active"]').getBoundingClientRect(), c = document.querySelector('.dv-list').getBoundingClientRect(); return l.top >= c.top - 1 && l.top < c.bottom; }), `${tag}: Active scrolled into view`);
-        // j / k: the lanes of the one list in stage order
-        // owner 18 Oct (approve-to-track U-3): My trades first, then To decide, then Tracked · waiting
-        const decideKeys = await rowsOf('approve');
+        // j / k walk the sections in order; g then n jumps to one (1 My trades, 2 Ideas)
         await page.locator(`.dv-row[data-key="${active[active.length - 1]}"]`).click();
         await page.keyboard.press('j');
-        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), decideKeys[0], `${tag}: j steps from My trades into To decide`);
+        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), ideasNow[0].k, `${tag}: j steps from My trades into Ideas`);
         await page.keyboard.press('g'); await page.keyboard.press('1');
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), active[0], `${tag}: g then 1 = My trades`);
-        await page.keyboard.press('g'); await page.keyboard.press('6');
-        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), ended[0].k, `${tag}: g then 6 = Ended today (T-1341: Hard to exit is lane 3, Watching lane 5 of the one list)`);
-        await page.waitForSelector('.dv-case .dv-factcard[data-step="alert"]');   // T-886: a fact card (was the step box)
+        await page.keyboard.press('g'); await page.keyboard.press('2');
+        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), ideasNow[0].k, `${tag}: g then 2 = Ideas`);
+        await page.evaluate(k => window.MIA_DESK_V2.select(k), ended[0].k);
+        await page.waitForSelector('.dv-case .dv-factcard[data-step="alert"]', {state: 'attached'});   // T-886: a fact card (was the step box)
         assert.match(await page.locator('.dv-case .dv-kind').textContent(), /Ended today · read-only/);
         assert.equal(await page.locator('.dv-case .dv-hdec').count(), 0, `${tag}: an ended idea has no decision buttons`);
         // CLS 0 across polls
-        await page.locator('.dv-row[data-key="q:25100"]').click();
+        await page.evaluate(() => window.MIA_DESK_V2.select('q:25100', {scroll: true}));
         await page.mouse.move(vp.width - 5, vp.height - 5);
         await sleep(200);
         await page.evaluate(() => { window.__cls7 = 0; });
@@ -682,8 +409,8 @@ C('T-612', async () => {
         const c7 = await page.evaluate(() => window.__cls7);
         measures[`${tag} CLS`] = c7;
         assert.ok(c7 < 0.001, `${tag}: CLS ${c7} across polls`);
-        if ([1366, 1673].includes(vp.width)) {   // fixture screenshots for docs/designs/screens/2026-10-09-t612 (SIMULATED data, no live P&L)
-          await page.evaluate(() => { document.querySelector('.dv-list').scrollTop = 0; document.querySelector('.dv-right').scrollTop = 0; });
+        if ([1366, 1673].includes(vp.width)) {   // fixture screenshots (SIMULATED data, no live P&L)
+          await page.evaluate(() => { document.querySelector('.dv-list').scrollTop = 0; });
           await sleep(200);
           await page.screenshot({path: path.join(SHOT612, `after-${vp.width}-idea.png`)});
           await page.locator('.dv-row[data-key="pos:p3"]').scrollIntoViewIfNeeded();
@@ -738,17 +465,17 @@ C('T-612', async () => {
         const page = await ctx.newPage();
         page.on('pageerror', e => errors.push(`T-612 1180: ${e}`));
         await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
-        await page.waitForSelector('#desk-v2 .dv-row[data-key="q:25100"]');
-        assert.deepEqual(await page.locator('.dv-list .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), ['active', 'approve', 'hardexit', 'waiting', 'watching', 'ended'], 'T-612 1180: stacked order');
-        // T-1341: only Hard to exit folds in the stacked layout (folded by default on every layout); no other fold button
-        assert.deepEqual(await page.locator('.dv-lanefold:visible').evaluateAll(ns => ns.map(n => n.closest('.dv-lane').dataset.lane)), ['hardexit'], 'T-612 1180: no other fold buttons in the stacked layout');
+        await page.waitForFunction(() => window.MIA_DESK_V2?.model?.()?.byKey?.has('q:25100') && document.querySelector('#desk-v2 .dv-row'));
+        const stacked = await page.locator('.dv-listcol .dv-lane').evaluateAll(ns => ns.filter(n => !n.hidden).map(n => n.dataset.lane));
+        assert.ok(stacked.indexOf('active') < stacked.indexOf('ideas') && stacked.indexOf('ideas') < stacked.indexOf('hardexit'), `T-612 1180: stacked order ${stacked}`);
+        // T-1348: only the footer sections fold (folded by default on every layout)
+        assert.deepEqual(await page.locator('.dv-lanefold:visible').evaluateAll(ns => ns.map(n => n.closest('.dv-lane').dataset.lane)), ['hardexit', 'held'], 'T-612 1180: only the footer folds');
         await ctx.close();
       }
       await fetchFixture('/__fixture/t603?on=0');
       await fetchFixture('/__fixture/t612?on=0');
-      await fetchFixture('/__fixture/watchrows?n=0');
       await fetchFixture('/__fixture/flood?on=0');
-      console.log('[ok] T-612 desk = ideas and alerts at every stage (stage strip, Active, Ended today, no closed trades, no P&L) + the CRITICAL safety test');
+      console.log('[ok] T-612 desk = My trades, one Ideas list (ended today included), the folded footer, no closed trades, no P&L + the CRITICAL safety test');
     }
 });
 C('T-652', async () => {
@@ -762,13 +489,15 @@ C('T-652', async () => {
       await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
       const row = page.locator('.dv-row[data-key="q:PE652"]');
       await row.waitFor();
-      const sub = await row.locator('.dv-rsub').textContent();
-      assert.match(sub, /^BUY PE · bearish · /, `T-652: the lane row names the long put (${sub})`);
+      // T-1348 card: the side is its own word on the card (line 4); the full sentence stays the price line's title
+      const sub = await row.locator('.dv-rsidel').textContent();
+      assert.equal(sub, 'BUY PE · bearish', `T-652: the card names the long put (${sub})`);
+      assert.match(await row.locator('.dv-rsub').getAttribute('title'), /^BUY PE · bearish · /);
       assert.doesNotMatch(await row.textContent(), /SELL/, 'T-652: no SELL on the long-put row');
-      assert.match(await page.locator('.dv-row[data-key="q:25100"] .dv-rsub').textContent(), /^BUY CE · bullish · /, 'T-652: a CE idea reads BUY CE · bullish');
+      assert.equal(await page.locator('.dv-row[data-key="q:25100"] .dv-rsidel').textContent(), 'BUY CE · bullish', 'T-652: a CE idea reads BUY CE · bullish');
       assert.match(await page.locator('.dv-row[data-key="wait:w1"] .dv-rsub').textContent(), /^BUY CE · bullish · triggered .* · approved /, 'T-652: the approved, waiting option idea names its side and retains both trigger and approval time');
       await row.click();
-      await page.waitForSelector('.dv-case .dv-factcard[data-step="idea"]');
+      await page.waitForSelector('.dv-case .dv-factcard[data-step="idea"]', {state: 'attached'});   // T-1348: it may wait behind More (n)
       assert.equal(await page.locator('.dv-casehead .dv-sidetag').textContent(), 'BUY PE · bearish', 'T-652: the case header names the side');
       assert.doesNotMatch(await page.locator('.dv-casehead').textContent(), /SELL/, 'T-652: no SELL in the case header');
       assert.match(await page.locator('.dv-ticket [data-field="direction"]').textContent(), /▼ BUY PE · bearish/, 'T-886: the ticket direction carries the down glyph');
@@ -792,7 +521,12 @@ C('T-527', async () => {
       await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
       await page.waitForSelector('#desk-v2 .dv-row');
       await page.locator('.dv-row[data-key="q:25100"]').click();
-      await page.waitForSelector('.dv-case .dv-factcard');
+      await page.waitForSelector('.dv-case .dv-factcard', {state: 'attached'});
+      // T-1348: the cards past the grid's rows wait behind "More (n)"; opened, every card is in the grid and the body scrolls
+      if (await page.locator('[data-testid="more-cards"]').count()) await page.locator('[data-testid="more-cards"]').click();
+      await page.waitForFunction(() => document.querySelector('.dv-casebody')?.dataset.more !== '0');
+      // and two cards open their detail area (T-1377), so the grid is taller than the pane
+      for (let i = 0; i < 2; i += 1) await page.locator('.dv-casebody [data-testid="card-open"][aria-expanded="false"]').first().click();
       // T-886: the facts grid fills the pane; the side cards (AI, events, context) under it make the case body scroll
       // T-892: cards keep their content height, so the DOM-last card (Decision) need not be the lowest: scroll past the lowest card
       const scroller = await page.evaluate(() => { const b = document.querySelector('.dv-case .dv-casebody'); return b && b.scrollHeight > b.clientHeight + 20 ? '.dv-case .dv-casebody' : '.dv-case'; });
@@ -818,69 +552,30 @@ C('T-531', async () => {
     {   // T-531 (user 9 Oct: "cards should be aligned and must look good with all the required details on one side and targets on
       // the other"; audit docs/reviews/2026-10/t529-live-ui-audit.md D2-D8, D10). 1366x768 and 1920x1080, 7 SIMULATED cards,
       // NO saved panel preference (D4: expanded by default at 1366).
-      await fetchFixture('/__fixture/watchrows?n=7');
-      for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}]) {
+            for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}]) {
         const tag = `T-531 ${vp.width}x${vp.height}`;
         const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
         const page = await ctx.newPage();
         page.on('pageerror', e => errors.push(`${tag}: ${e}`));
         await page.addInitScript(() => {
-          try { localStorage.removeItem('mia-dw-collapsed'); localStorage.setItem('mia-desk-wcards-open', '1'); } catch { /* preference only */ }   // T-846: the cards fold open
           window.__cls3 = 0; window.__cls3e = [];
           const desc = n => n ? `${n.nodeName}${n.id ? '#' + n.id : ''}.${String(n.className || '').split(' ').slice(0, 2).join('.')}` : '?';
           try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) { window.__cls3 += e.value; window.__cls3e.push({v: +e.value.toFixed(4), at: Math.round(e.startTime), src: e.sources.map(s => [desc(s.node), [s.previousRect.x, s.previousRect.y, s.previousRect.width, s.previousRect.height].map(Math.round), [s.currentRect.x, s.currentRect.y, s.currentRect.width, s.currentRect.height].map(Math.round)])}); } }).observe({type: 'layout-shift'}); } catch { /* no API */ }
         });
         await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
         await page.waitForSelector('#desk-v2 .dv-row');
-        await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7, null, {timeout: 20000})
-          .catch(async e => { throw new Error(`${tag}: D4 the watchlist is not expanded by default: ${e.message} · ${await page.evaluate(() => document.querySelector('#dv-watchpanel')?.className)}`); });
         await sleep(800);
         const m = await page.evaluate(() => {
-          const panel = document.querySelector('#dv-watchpanel');
-          const cards = [...panel.querySelectorAll('.dw-row')].map(n => {
-            const r = n.getBoundingClientRect(), left = n.querySelector('.dw-left'), right = n.querySelector('.dw-levels');
-            const lr = left && left.getBoundingClientRect(), rr = right && right.getBoundingClientRect();
-            const cut = [...n.querySelectorAll('.dw-pval, .dw-trigv, .dw-lvv, .dw-lvwhy, .dw-lvhead, .dw-lv i, .dw-trigrow i, .dw-stage, .dw-track, .dw-charts')].filter(x => x.scrollWidth > x.clientWidth + 1 || x.getBoundingClientRect().right > (x.closest('.dw-left') || n).getBoundingClientRect().right + 0.5).map(x => `${x.className}:${x.textContent}`);
-            const chk = n.querySelector('.dw-check'), trig = n.querySelector('.dw-trigrow');
-            return {key: n.dataset.key, top: Math.round(r.top), h: Math.round(r.height), slots: right ? [...right.querySelectorAll('.dw-lv')].map(x => x.dataset.v) : [],
-              rightOfLeft: Boolean(lr && rr && rr.left >= lr.right - 0.5 && Math.abs(rr.top - lr.top) <= 1), cut,
-              checkFits: chk ? chk.scrollHeight <= chk.clientHeight + 1 && chk.scrollWidth <= chk.clientWidth + 1 : false,
-              ellipsis: [chk, trig].map(x => x && getComputedStyle(x).textOverflow).filter(t => t === 'ellipsis').length,
-              rows: right ? [...right.children].map(x => Math.round(x.getBoundingClientRect().top - rr.top)) : [],
-              lrows: left ? [...left.querySelectorAll(':scope > .dw-rtop, .dw-val, .dw-trigrow, .dw-check')].map(x => Math.round(x.getBoundingClientRect().top - lr.top)) : []};
-          });
           const chip = document.querySelector('.dw-chiptext'), ctxt = document.querySelector('.dv-ctxtext');
-          return {collapsed: panel.classList.contains('is-collapsed'), cards, ov: document.documentElement.scrollWidth - innerWidth,
-            docH: document.documentElement.scrollHeight, ih: innerHeight,
-            tall: [...document.querySelectorAll('body *')].filter(n => { const cs = getComputedStyle(n); return cs.position === 'absolute' && n.getBoundingClientRect().bottom > innerHeight + 1; }).slice(0, 8).map(n => `${n.tagName}.${String(n.className).slice(0, 30)}#${n.id}:${Math.round(n.getBoundingClientRect().bottom)}:${n.parentElement.className}`),
-            chipCut: chip.scrollWidth > chip.clientWidth + 1, ctxCut: ctxt.scrollWidth > ctxt.clientWidth + 1, ctx: ctxt.textContent, chip: chip.textContent,
-            caseH: Math.round(document.querySelector('.dv-case').getBoundingClientRect().height), caseBottom: Math.round(document.querySelector('.dv-case').getBoundingClientRect().bottom)};
+          return {ov: document.documentElement.scrollWidth - innerWidth, docH: document.documentElement.scrollHeight, ih: innerHeight,
+            tall: [...document.querySelectorAll('body *')].filter(n => { const cs = getComputedStyle(n); return cs.position === 'absolute' && n.getBoundingClientRect().bottom > innerHeight + 1; }).slice(0, 5).map(n => n.className),
+            chip: chip && chip.textContent, ctx: ctxt && ctxt.textContent, caseBottom: Math.round(document.querySelector('.dv-case').getBoundingClientRect().bottom)};
         });
-        console.log(`[${tag}] ${JSON.stringify({collapsed: m.collapsed, docH: m.docH, caseH: m.caseH, heights: [...new Set(m.cards.map(c => c.h))], rowsR: m.cards[0]?.rows, rowsL: m.cards[0]?.lrows})}`);
-        assert.equal(m.collapsed, false, `${tag}: D4 watchlist expanded by default`);
         assert.ok(m.ov <= 1, `${tag}: no horizontal page scroll (${m.ov}px)`);
-        const byTop = new Map();
-        for (const c of m.cards) byTop.set(c.top, [...(byTop.get(c.top) || []), c.h]);
-        for (const [top, hs] of byTop) assert.ok(new Set(hs).size === 1, `${tag}: every card in the row at y=${top} has the same height ${hs}`);
-        assert.ok(new Set(m.cards.map(c => c.h)).size === 1, `${tag}: one card height ${m.cards.map(c => c.h)}`);
-        for (const c of m.cards) {
-          assert.deepEqual(c.slots, ['Stop', 'Target 1', 'Target 2', 'Target 3', 'Invalidation'], `${tag}: ${c.key} right column has every level slot`);
-          assert.ok(c.rightOfLeft, `${tag}: ${c.key} levels column sits to the right of the details`);
-          assert.deepEqual(c.cut, [], `${tag}: ${c.key} nothing clipped horizontally ${JSON.stringify(c.cut)}`);
-          assert.ok(c.checkFits, `${tag}: ${c.key} the Check line fits its two lines`);
-          assert.equal(c.ellipsis, 0, `${tag}: ${c.key} no ellipsis on the trigger / Check`);
-          assert.deepEqual(c.rows, [0, 18, 36, 54, 72, 90], `${tag}: ${c.key} levels on the 18 px rhythm`);
-          assert.deepEqual(c.lrows, [0, 18, 36, 54, 72], `${tag}: ${c.key} details on the same rhythm (left rows face the levels)`);
-        }
-        const txt = await page.locator('#dv-watchpanel .dw-row[data-key="wl:i-s1"] .dw-levels').textContent();
-        assert.match(txt, /Stop—set at entry.*Void if ▼25,120 pts/, `${tag}: an APPROACHING card says why its premium levels are not set yet ${txt}`);
-        assert.doesNotMatch(txt, /Invalid\./, `${tag}: T-842 the invalidation level never reads as a status ${txt}`);
-        assert.match(await page.locator('#dv-watchpanel .dw-row[data-key="plan:CE"] .dw-levels').textContent(), /T325,400 pts.*Void if—not in plan/);
-        assert.ok(!m.chipCut && !m.ctxCut, `${tag}: D7 the context and bias chips are not cut ${JSON.stringify({ctx: m.ctx, chip: m.chip})}`);
+        assert.ok(m.chip && !/loading/i.test(m.chip) && m.ctx, `${tag}: D7 the context and bias chips are filled ${JSON.stringify({ctx: m.ctx, chip: m.chip})}`);
         assert.ok(m.docH <= m.ih + 1, `${tag}: D10 the page itself never scrolls (document ${m.docH} > ${m.ih}) ${JSON.stringify(m.tall)}`);
         assert.ok(m.caseBottom <= m.ih + 1, `${tag}: D10 the case file ends inside the viewport (${m.caseBottom})`);
         await page.screenshot({path: path.join(SHOTS, `t531-desk-${vp.width}.png`)});
-        await page.locator('#dv-watchpanel .dw-row').first().screenshot({path: path.join(SHOTS, `t531-card-${vp.width}.png`)});
         // CLS 0 across polls (distances, ages and the server order change on every poll)
         await page.mouse.move(vp.width - 5, vp.height - 5);
         await page.evaluate(() => { window.__cls3 = 0; window.__cls3t = Math.round(document.timeline.currentTime); window.__cls3e = []; });
@@ -910,8 +605,7 @@ C('T-531', async () => {
         }
         await ctx.close();
       }
-      await fetchFixture('/__fixture/watchrows?n=0');
-      console.log('[ok] T-531 two-column watch cards, D3-D8, D10');
+            console.log('[ok] T-531 D7, D8, D10 (the watch cards it also checked were retired by T-1348)');
     }
 });
 // T-883 (root cause of the release gate's "T-531 1366x768: CLS 0.18 across polls" and "T-531 1920x1080: CLS 0.027 across
@@ -920,15 +614,13 @@ C('T-531', async () => {
 // moved it. Each sheet is HELD by the test (released by the test, no timer): while it is held the desk stays hidden, and
 // once it is released and applied nothing visible has moved. Fails on the old desk-v2.js (desk visible, CLS > 0).
 C('T-883', async () => {
-  await fetchFixture('/__fixture/watchrows?n=7');
-  await fetchFixture('/__fixture/flood?on=1');
+    await fetchFixture('/__fixture/flood?on=1');
   for (const [sheet, vp] of [['desk-watch.css', {width: 1366, height: 768}], ['alerts-fx.css', {width: 1920, height: 1080}]]) {
     const tag = `T-883 ${sheet} ${vp.width}x${vp.height}`;
     const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
     const page = await ctx.newPage();
     page.on('pageerror', e => errors.push(`${tag}: ${e}`));
     await page.addInitScript(() => {
-      try { localStorage.removeItem('mia-dw-collapsed'); localStorage.setItem('mia-desk-wcards-open', '1'); } catch { /* preference only */ }
       window.__cls883 = 0; window.__cls883e = [];
       try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) { window.__cls883 += e.value; window.__cls883e.push([+e.value.toFixed(4), e.sources.map(s => s.node ? `${s.node.nodeName}.${String(s.node.className || '').split(' ')[0]}` : '?')]); } }).observe({type: 'layout-shift'}); } catch { /* no API */ }
     });
@@ -938,7 +630,7 @@ C('T-883', async () => {
     await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
     await asked;
     await page.waitForSelector('#desk-v2 .dv-row', {state: 'attached'});
-    await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7 && document.querySelector('.dv-alertbar'), null, {timeout: 20000});
+    await page.waitForFunction(() => document.querySelector('.dv-alertbar') && document.querySelector('#dv-watchslot .dw-chip'), null, {timeout: 20000});
     const hidden = await page.evaluate(() => getComputedStyle(document.getElementById('desk-v2')).visibility);
     assert.equal(hidden, 'hidden', `${tag}: the desk stays hidden while ${sheet} is loading`);
     await page.evaluate(() => { window.__cls883 = 0; window.__cls883e = []; });
@@ -952,8 +644,7 @@ C('T-883', async () => {
     await ctx.close();
   }
   await fetchFixture('/__fixture/flood?on=0');
-  await fetchFixture('/__fixture/watchrows?n=0');
-  console.log('[ok] T-883 the desk is shown only when its late stylesheets have applied (CLS 0 when they land)');
+    console.log('[ok] T-883 the desk is shown only when its late stylesheets have applied (CLS 0 when they land)');
 });
 C('T-937', async () => {
   // T-937 (T-452 audit: the framed Desk on a phone shifted 0.109 while it loaded; 0.25 framed / 0.45 stand-alone with these
@@ -976,11 +667,11 @@ C('T-937', async () => {
       fr = await (await page.waitForSelector('#f')).contentFrame();
     } else await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
     // settled: the rows and the watchlist answer are in and the desk is no longer held, then two painted frames
-    await fr.waitForFunction(() => document.getElementById('desk-v2')?.dataset.boot !== 'hold' && document.querySelector('#desk-v2 .dv-row') && window.MIA_DESK_WATCH?.payload?.() && !document.getElementById('dv-watchpanel').hidden, null, {timeout: 20000});
+    await fr.waitForFunction(() => document.getElementById('desk-v2')?.dataset.boot !== 'hold' && document.querySelector('#desk-v2 .dv-row') && !/loading/i.test(document.querySelector('.dw-chiptext')?.textContent || 'loading'), null, {timeout: 20000});
     await fr.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     const v = await fr.evaluate(() => ({cls: window.__cls937, shifts: window.__cls937e, boot: document.getElementById('desk-v2').dataset.boot,
       phone: document.body.classList.contains('desk-v2-phone'), mask: document.querySelectorAll('.dv-bootmask').length,
-      shown: ['.dv-strip', '.dv-hdrrow', '#dv-watchpanel', '.dv-banners', '.dv-list'].map(q => [q, getComputedStyle(document.querySelector(q)).visibility]),
+      shown: ['.dv-strip', '.dv-hdrrow', '.dv-banners', '.dv-list'].map(q => [q, getComputedStyle(document.querySelector(q)).visibility]),
       rows: document.querySelectorAll('#desk-v2 .dv-row').length, sw: document.documentElement.scrollWidth, iw: innerWidth}));
     measures[`${tag} boot CLS`] = v.cls;
     assert.ok(v.cls < 0.001, `${tag}: boot CLS ${v.cls} ${JSON.stringify(v.shifts)}`);
@@ -1033,9 +724,7 @@ C('T-966', async () => {
         const d = document.getElementById('desk-v2'); const m = window.MIA_DESK_V2?.model?.();
         if (!d || !m || !d.querySelector('.dv-skeleton')?.hidden || !d.querySelector('.dv-row')) return false;
         if (/loading/i.test(d.querySelector('.dv-ctxtext')?.textContent || 'loading') || /loading/i.test(document.querySelector('.dw-chiptext')?.textContent || 'loading')) return false;
-        if (!window.MIA_DESK_WATCH?.payload?.()) return false;
-        const keys = new Set(m.rows.map(r => r.key));
-        return ['plan:today', 'pick:1', 'obs:o1'].every(k => keys.has(k));
+        return ['plan:today', 'pick:1', 'obs:o1'].every(k => m.byKey.has(k));   // T-1348: plan / picks / observed are Review › Watching rows
       }, null, {timeout: 15000, polling: 50});
       const filled = Date.now() - t0;
       const at = Object.fromEntries(Object.entries(BOOT).map(([k, u]) => [k, issued[u]]));
@@ -1051,99 +740,7 @@ C('T-966', async () => {
   } finally { await fetchFixture('/__fixture/latency?ms=%7B%7D'); }
   console.log('[ok] T-966 every visible card filled within 3 s with live-like latencies; boot reads start together');
 });
-C('T-525', async () => {
-    {   // T-525 (user 9 Oct 10:30 / 11:00), T-546: a card opens its case file in the centre; its Charts button opens the modal with both charts; stable order; Current / Stop / T1; Track
-      await fetchFixture('/__fixture/watchrows?n=7');
-      const vp = {width: 1673, height: 908};
-      const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
-      const page = await ctx.newPage();
-      page.on('pageerror', e => errors.push(`cards: ${e}`));
-      await page.addInitScript(() => { try { localStorage.setItem('mia-dw-collapsed', '0'); localStorage.setItem('mia-desk-wcards-open', '1'); } catch { /* preference only */ } });
-      await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
-      await page.waitForSelector('#desk-v2 .dv-row');
-      await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7);
-      const order = () => page.evaluate(() => [...document.querySelectorAll('#dv-watchpanel .dw-row')].map(n => n.dataset.key).join(','));
-      const first = await order();
-      for (let i = 0; i < 5; i += 1) {
-        await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'));
-        await sleep(150);
-        assert.equal(await order(), first, `T-525: card order stable across polls (poll ${i + 1})`);
-      }
-      // T-531: Stop / T1 now sit in the card's right column (.dw-levels), its unit in the column head
-      const vals = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#dv-watchpanel .dw-row')].map(n => [n.dataset.key, [...['Underlying', 'Premium'].map(k => n.querySelector(`.dw-val[data-v="${k}"]`)?.textContent ?? null),
-        ...['Stop', 'Target 1'].map(k => n.querySelector(`.dw-levels .dw-lv[data-v="${k}"]`)?.textContent ?? null), n.querySelector('.dw-lvhead')?.textContent ?? null]])));
-      const all = Object.values(vals);
-      assert.ok(all.every(v => /^NIFTY \(index\)/.test(v[0]) && /^Stop/.test(v[2]) && /^T1/.test(v[3]) && /^Levels · (premium ₹|index pts)$/.test(v[4])), `T-525: every card shows the labelled underlying, Stop and T1 with the unit ${JSON.stringify(vals)}`);
-      assert.equal(vals['wl:i-s1'][1], 'SIMULATED NIFTY OCT 25100 CE premium ₹53.10 · 4 s', 'T-525: the contract premium is its own labelled price');
-      assert.match(vals['wl:i-s1'][0], /^NIFTY \(index\) 25,150\.5 pts/, 'T-525: the underlying is labelled (index)');
-      assert.equal(vals['wl:i-s2'][1], 'SIMULATED NIFTY OCT 25200 CE premium: no quote yet', 'T-525: no premium quote: says so, never the underlying (T-619: short on the card, the full reason in its title)');
-      assert.match(vals['wl:i-s2'][0], /no live price/);
-      assert.equal(vals['plan:CE'][1], null, 'T-525: no contract, no premium line');
-      assert.equal(vals['plan:CE'][3], 'T125,270 pts', 'T-525: the index plan target is in points');
-      assert.equal(vals['plan:CE'][4], 'Levels · index pts', 'T-531: the plan card names index points in the column head');
-      assert.ok(all.every(v => !v[1] || !/25,1\d\d\.\d/.test(v[1])), 'T-525: a premium line never carries the index value');
-      await page.screenshot({path: path.join(SHOTS, 'desk-cards-1673.png')});
-      const card = key => page.locator(`#dv-watchpanel .dw-row[data-key="${key}"] .dw-hit`);
-      const modal = page.locator('.dw-modal:not([hidden])');
-      for (const [key, deskKey, title, contract] of [['wl:i-25100', 'q:25100', /25100/, true], ['wl:i-s1', 'dw:wl:i-s1', /^SIMULATED NIFTY OCT 25100 CE$/, true],
-        ['wl:i-s2', 'dw:wl:i-s2', /^SIMULATED NIFTY OCT 25200 CE$/, true], ['plan:CE', 'watch:W1', /levels$/, false], ['wl:i-s4', 'dw:wl:i-s4', /^SIMULATED NIFTY OCT 25400 CE$/, true]]) {
-        await card(key).click();
-        await page.waitForFunction(k => window.MIA_DESK_V2.state.selected === k, deskKey);
-        assert.equal(await page.locator('.dw-modal:not([hidden])').count(), 0, `T-546: card ${key} click opens the case file in the centre, no modal`);
-        await page.locator(`#dv-watchpanel .dw-row[data-key="${key}"] .dw-charts`).click();   // T-546: the modal opens from the card's Charts button
-        await modal.waitFor();
-        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), deskKey, `T-525: card ${key} selects ${deskKey}`);
-        const h2 = await page.locator('.dv-case .dv-casehead h2').textContent();
-        assert.match(h2, title, `T-525: card ${key} opens its case file (${h2})`);
-        assert.match(await page.locator('.dv-case').textContent(), /Why am I seeing this/, `T-525: ${key} case has "Why am I seeing this"`);
-        assert.equal(await modal.locator('.dw-chart').count(), 2, `T-525: ${key} modal has two chart slots`);
-        await page.waitForFunction(() => [...document.querySelectorAll('.dw-modal .dw-chart')].every(n => n.dataset.state !== 'loading'), null, {timeout: 10000});
-        const st = await page.evaluate(() => [...document.querySelectorAll('.dw-modal .dw-chart')].map(n => [n.dataset.state, n.querySelector('.dw-cstatus').textContent, n.querySelector('canvas') ? 1 : 0]));
-        assert.ok(st.every(([state, text, canvas]) => (state === 'ok' && canvas) || (state === 'unavailable' && /UNAVAILABLE|No contract/.test(text))), `T-525: ${key} each chart is drawn or says why not ${JSON.stringify(st)}`);
-        if (!contract) assert.match(st[1][1], /No contract on this card/, 'T-525: plan card says no contract');
-        assert.match(await modal.locator('.dw-mvals').textContent(), /\((index|stock)\).*Stop \((premium|index)\).*Target 1 \((premium|index)\)/, `T-525: ${key} modal header labels each value`);
-        if (deskKey === 'q:25100') {
-          assert.equal(await modal.locator('.dw-mdecbar button', {hasText: /^Track this trade$/}).count(), 1, 'T-525: approvable card: the modal shows the decision bar');
-          await page.screenshot({path: path.join(SHOTS, 'desk-cards-modal-idea.png')});
-        } else assert.equal(await modal.locator('.dw-mdecbar').count(), 0, `T-525: ${key} not approvable: no decision bar`);
-        if (key === 'wl:i-s1') await page.screenshot({path: path.join(SHOTS, 'desk-cards-modal-approaching.png')});
-        if (key === 'plan:CE') await page.screenshot({path: path.join(SHOTS, 'desk-cards-modal-plan.png')});
-        for (let t = 0; t < 6; t += 1) await page.keyboard.press('Tab');
-        assert.ok(await page.evaluate(() => document.querySelector('.dw-modal').contains(document.activeElement)), `T-525: ${key} focus stays inside the modal`);
-        await page.keyboard.press('Escape');
-        await page.waitForSelector('.dw-modal', {state: 'hidden'});
-        assert.equal(await page.evaluate(() => document.activeElement?.closest('.dw-row')?.dataset.key), key, `T-525: focus returns to card ${key}`);
-      }
-      await page.screenshot({path: path.join(SHOTS, 'desk-cards-case.png')});
-      // Enter / Space on a focused card open its case file (T-546: no modal); Charts opens the modal; the backdrop closes it
-      await card('wl:i-s5').focus(); await page.keyboard.press('Enter');
-      await page.waitForFunction(() => window.MIA_DESK_V2.state.selected === 'dw:wl:i-s5');
-      assert.equal(await page.locator('.dw-modal:not([hidden])').count(), 0, 'T-546: Enter on a card opens no modal');
-      await page.locator('#dv-watchpanel .dw-row[data-key="wl:i-s5"] .dw-charts').click(); await modal.waitFor();
-      await page.mouse.click(5, vp.height - 5); await page.waitForSelector('.dw-modal', {state: 'hidden'});
-      await card('wl:i-s6').focus(); await page.keyboard.press(' ');
-      await page.waitForFunction(() => window.MIA_DESK_V2.state.selected === 'dw:wl:i-s6');
-      assert.equal(await page.locator('.dw-modal:not([hidden])').count(), 0, 'T-546: Space on a card opens no modal');
-      await page.locator('#dv-watchpanel .dw-row[data-key="wl:i-s6"] .dw-charts').focus(); await page.keyboard.press('Enter'); await modal.waitFor();
-      await page.keyboard.press('Escape'); await page.waitForSelector('.dw-modal', {state: 'hidden'});
-      // Track pins a card first (this browser only) and survives a reload; nothing is written to the server
-      const posts = []; page.on('request', r => { if (r.method() !== 'GET') posts.push(r.url()); });
-      const lastKey = first.split(',').at(-1);
-      await page.locator(`#dv-watchpanel .dw-row[data-key="${lastKey}"] .dw-track`).click();
-      await page.waitForFunction(k => document.querySelector('#dv-watchpanel .dw-row')?.dataset.key === k, lastKey);
-      assert.equal(await page.locator('#dv-watchpanel .dw-row[data-tracked="1"]').count(), 1);
-      assert.equal(await page.locator('.dw-modal:not([hidden])').count(), 0, 'T-525: Track does not open the card');
-      await page.reload({waitUntil: 'domcontentloaded'});
-      await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7);
-      assert.equal(await page.evaluate(() => document.querySelector('#dv-watchpanel .dw-row').dataset.key), lastKey, 'T-525: tracked card stays first after a reload');
-      await page.screenshot({path: path.join(SHOTS, 'desk-cards-tracked.png')});
-      console.log(`[T-525] non-GET requests during Track: ${JSON.stringify(posts)}`);
-      assert.ok(!posts.some(u => /approve|reject|order|decision/i.test(u)), 'T-525: Track sends no decision or order');
-      await ctx.close();
-      await fetchFixture('/__fixture/watchrows?n=0');
-      console.log('[ok] T-525 watchlist cards');
-    }
-});
+// T-1348 (owner 22 Oct ~15:00): case T-525 retired with the feature it tested (the Watchlist cards and their card modal are gone; their contracts are Ideas cards).
 C('T-602', async () => {
     {   // T-602: the desk polls /monitor?view=desk (each entry card's evidence left out) with ONE url shared by desk-v2,
       // alerts-fx and the live-price strip, and reads an idea's evidence from GET /inbox/{event_id} only when its case
@@ -1239,14 +836,14 @@ C('T-934', async () => {
   await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
   const bearish = page.locator('.dv-row[data-key="q:PE652"]');
   await bearish.waitFor();
-  assert.match(await bearish.locator('.dv-rsub').textContent(), /^BUY PE · bearish · /, 'T-934: bearish side and instrument stay separated');
+  assert.equal(await bearish.locator('.dv-rsidel').textContent(), 'BUY PE · bearish', 'T-934: bearish side and instrument stay separated');
   await bearish.click();
-  await page.waitForSelector('.dv-factcard[data-step="idea"]');
+  await page.waitForSelector('.dv-factcard[data-step="idea"]', {state: 'attached'});
   assert.equal(await page.locator('.dv-casehead .dv-sidetag').textContent(), 'BUY PE · bearish', 'T-934: selected option direction remains readable');
-  await page.locator('.dv-dtab[data-tab="equity"]').click();
-  const watching = page.locator('.dv-lane[data-lane="watching"]');
-  if (await watching.getAttribute('data-folded') === '1') await watching.locator('.dv-lanefold').click();
-  await page.locator('.dv-row[data-key="pick:1"]').click();
+  // T-1348: picks are Review › Watching rows; a name there opens the same case file on the Desk
+  await page.locator('.dv-viewseg button', {hasText: 'Review'}).click();
+  await page.locator('.dv-rnavbtn[data-section="watching"]').click();
+  await page.locator('.dv-rsec[data-section="watching"] button[data-key="pick:1"]').click();
   await page.waitForFunction(() => document.querySelector('.dv-casehead')?.textContent.includes('SIMSTK1'));
   const pickFacts = await page.locator('.dv-factcard[data-step="idea"] .dv-frow').allInnerTexts();
   assert.ok(pickFacts.some(text => /Score\s+not scored yet/.test(text)), `T-934: absent scan score is plain words (${pickFacts})`);
@@ -1296,9 +893,10 @@ C('T-863', async () => {
       page.on('pageerror', e => errors.push(`T-863: ${e}`));
       await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
       await page.waitForSelector('#desk-v2 .dv-row[data-key]');
-      // the page's own desk model (built in the browser from the polled fixture): the Watching rows of idea i-approach
+      // the page's own desk model (built in the browser from the polled fixture): the waiting-for-entry rows of idea
+      // i-approach (T-1348: the Watching lane became the Ideas list's waiting phase)
       const rowsOf = () => page.evaluate(() => window.MIA_DESK_V2.model().rows
-        .filter(r => r.lane === 'watching' && r.ideaId === 'i-approach').map(r => ({key: r.key, text: `${r.lvl || ''} | ${r.metric || ''}`})));
+        .filter(r => r.lane === 'entrywait' && r.ideaId === 'i-approach').map(r => ({key: r.key, text: `${r.lvl || ''} | ${r.metric || ''}`})));
       await page.waitForFunction(() => window.MIA_DESK_V2?.model?.().rows?.some(r => r.ideaId === 'i-approach'));
       let rows = await rowsOf();
       assert.deepEqual(rows.map(r => r.key), ['appr:i-approach'], 'T-863: one row for the idea');
@@ -1312,7 +910,7 @@ C('T-863', async () => {
       await fetchFixture('/__fixture/approachdup?on=0');
       await fetchFixture('/__fixture/t612?on=0');
       await ctx.close();
-      console.log('[ok] T-863 one Watching row per idea');
+      console.log('[ok] T-863 one waiting-for-entry row per idea');
     }
 });
     for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}, {width: 390, height: 844}]) C(`${vp.width}x${vp.height}`, async () => {
@@ -1336,11 +934,10 @@ C('T-863', async () => {
       // T-606: on the wide desk the left list holds To approve + waiting, the right column My trades, Watching, Done today
       // (document order: the right column comes first in the DOM); the phone keeps the five lanes in the list
       // T-612: the wide desk's left list = the idea lifecycle; the right column holds Watching
-      if (phone) assert.deepEqual(lanes, ['active', 'approve', 'hardexit', 'waiting', 'watching', 'ended']);
-      else {
-        assert.deepEqual(await page.locator('.dv-list .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), ['active', 'approve', 'hardexit', 'waiting', 'watching', 'ended'], `${tag}: T-846 one list holds every lane`);
-        assert.deepEqual(await page.locator('.dv-right .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), [], `${tag}: T-846 no lane outside the list`);
-      }
+      // T-1348: My trades, the one Ideas list, then the footer (Hard to exit, Held), all in the left column on every layout
+      const want = ['active', 'ideas', 'hardexit', 'held'];
+      assert.deepEqual(lanes.filter(l => want.includes(l)), want, `${tag}: sections in order ${lanes}`);
+      if (!phone) assert.deepEqual(await page.locator('.dv-right .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), [], `${tag}: T-846 no lane outside the list`);
       const keys = await page.locator('.dv-row').evaluateAll(ns => ns.map(n => n.dataset.key));
       assert.equal(new Set(keys).size, keys.length, 'one row per subject');
       assert.equal(await page.locator('#app').isVisible(), false, 'the old layout is hidden in v2');
@@ -1360,7 +957,8 @@ C('T-863', async () => {
       assert.equal(ctx0.text, vp.width >= 1200 ? 'NIFTY · Trend up · R 25,250.00 · checks PASS' : 'NIFTY context · Trend up, next resistance 25,250.00 · checks PASS · staged NIFTY ideas: 1 agrees', `${tag}: ${JSON.stringify(ctx0)}`);
       // T-546: in the three-column right column the collapsed context is two fixed 18 px lines (42 px box) so it is not cut
       const three0 = await page.evaluate(() => document.getElementById('desk-v2').classList.contains('dv-3col'));
-      assert.ok(ctx0.h <= (three0 ? 42 : 26) && ctx0.below && ctx0.panel, `${tag}: collapsed line(s) under the strip ${JSON.stringify(ctx0)}`);
+      // owner rule 22 Oct ~16:00 (behaviour, not pixels): the collapsed context stays one short line (under two text lines)
+      assert.ok(ctx0.h < (three0 ? 42 : 40) && ctx0.below && ctx0.panel, `${tag}: collapsed line(s) under the strip ${JSON.stringify(ctx0)}`);
       assert.match(ctx0.age, /^18 s old$/);
       await page.locator('.dv-ctxtoggle').click();
       await page.waitForSelector('.dv-ctxpanel:not([hidden]) .dv-ctxsec');
@@ -1387,12 +985,10 @@ C('T-863', async () => {
       // 9 Oct 2026: the stable NIFTY bias chip sits in the same one-line header row; the watchlist panel has a fixed height
       await page.waitForFunction(() => /calls side since 10:05/.test(document.querySelector('.dw-chiptext')?.textContent || ''));
       const dw0 = await page.evaluate(() => ({row: Math.round(document.querySelector('.dv-hdrrow').getBoundingClientRect().height),
-        chip: document.querySelector('.dw-chip').textContent, panel: document.querySelector('#dv-watchpanel').hidden ? null : Math.round(document.querySelector('#dv-watchpanel').getBoundingClientRect().height)}));
-      // T-531 D7: on the desk the header row is two fixed 26 px lines (context; bias chip + sound), one line on the phone
-      // T-546: in the three-column right column the context line is two lines, so the row is a fixed 72 px (42 + 4 + 26)
-      // T-619 / T-622: in the narrower right column (clamp 340-450 px) the row is fixed (136 px): context, bias chip,
-      // sound controls on two lines; no control overlaps another and none is cut or sticks out of the column
-      assert.ok(dw0.row <= (phone ? 26 : vp.width >= 1200 ? 136 : 56), `${tag}: header row height fixed ${JSON.stringify(dw0)}`);
+        chip: document.querySelector('.dw-chip').textContent, panel: document.getElementById('dv-watchpanel')}));
+      // T-1348 (owner 22 Oct 15:16: "redesign the header of the panel too"): header line 2 is one chip row (day line,
+      // context, bias, loss / alerts chips); no control overlaps another and none sticks out of the column (T-622)
+      assert.equal(dw0.panel, null, `${tag}: the watchlist panel is gone`);
       if (!phone) {
         const ov = await page.evaluate(() => {
           const right = (document.querySelector('#desk-v2.dv-3col > .dv-right') || document.getElementById('desk-v2')).getBoundingClientRect();
@@ -1410,16 +1006,11 @@ C('T-863', async () => {
         assert.deepEqual(ov, {hit: [], out: [], sbCut: false}, `${tag}: T-622 header row controls never overlap or overflow ${JSON.stringify(ov)}`);
       }
       assert.match(dw0.chip, /Checks: 2\/2 pass · Market Insight: 1 disagrees/);
-      if (phone || vp.width <= 1180) assert.ok([30, 148, 190].includes(dw0.panel), `${tag}: fixed watchlist height (collapsed on short screens) ${JSON.stringify(dw0)}`);
-      else assert.ok(dw0.panel === 30 || await page.evaluate(() => { const r = document.querySelector('#dv-watchpanel .dw-rows'); return r.scrollHeight <= r.clientHeight + 1; }), `${tag}: T-520 card grid, no inner scroll ${JSON.stringify(dw0)}`);
       await page.locator('.dw-chip').click();
       const pop = await page.locator('.dw-pop').textContent();
       assert.match(pop, /UNPROVEN.*not advice/); assert.match(pop, /0\.35 R/); assert.match(pop, /Kite-derived \(not independent\)/);
       await page.locator('.dw-chip').click();
       assert.equal(await page.locator('.dw-pop').isHidden(), true);
-      if (dw0.panel === 30) await page.locator('.dw-collapse').click();   // open it once (a user action), then check the line
-      assert.match(await page.locator('#dv-watchpanel').textContent(), /Check: 2\.50% \(₹3\.00\) to the trigger/);   // T-531: the card's short Check line
-      if (dw0.panel === 30) await page.locator('.dw-collapse').click();
       // no chart instance and no candle request before the chart is opened (user 7 Oct)
       assert.deepEqual(requests.filter(r => /^\/api\/.*chart/.test(r) && !/catalogue/.test(r)), [], 'no candle request before the chart is opened');
       assert.equal(await page.evaluate(() => window.MIA_DESK_V2.stats.chartInstances), 0);
@@ -1428,11 +1019,12 @@ C('T-863', async () => {
       assert.ok(overflow <= 1, `${tag}: horizontal overflow ${overflow}px`);
       if (!phone) {
         const heights = await page.locator('.dv-lane[data-lane="active"] .dv-row').evaluateAll(ns => ns.map(n => Math.round(n.getBoundingClientRect().height)));
-        assert.ok(heights.every(h => h === 64), `${tag}: fixed 64 px rows (T-531: name, sub, levels) ${heights}`);
+        const pitch = await page.evaluate(() => Math.round(parseFloat(getComputedStyle(document.getElementById('desk-v2')).getPropertyValue('--dv-row'))));
+        assert.ok(heights.every(h => h === pitch), `${tag}: every card one fixed size, desk-v2.css --dv-row (T-1348) ${heights} vs ${pitch}`);
         // T-531 D6: every "My trades" row shows avg / SL / T1 in full (not cut)
         const lv = await page.locator('.dv-lane[data-lane="active"] .dv-row:not(.dv-closedgrp) .dv-rlvl').evaluateAll(ns => ns.map(n => [n.textContent, n.scrollWidth <= n.clientWidth + 1]));
-        assert.ok(lv.length && lv.every(([t, fits]) => /^avg \d+\.\d\d · SL \d+\.\d\d · T1 \d+\.\d\d$/.test(t) && fits), `${tag}: T-531 D6 levels line ${JSON.stringify(lv.slice(0, 3))}`);
-        const idl = await page.locator('.dv-lane[data-lane="approve"] .dv-row .dv-rlvl').evaluateAll(ns => ns.map(n => [n.textContent, n.scrollWidth <= n.clientWidth + 1]));
+        assert.ok(lv.length && lv.every(([t, fits]) => /^avg \d+\.\d\d · SL \d+\.\d\d · T1 \d+\.\d\d/.test(t) && fits), `${tag}: T-531 D6 levels line ${JSON.stringify(lv.slice(0, 3))}`);
+        const idl = await page.locator('.dv-lane[data-lane="ideas"] .dv-row[data-key^="q:"] .dv-rlvl').evaluateAll(ns => ns.map(n => [n.textContent, n.scrollWidth <= n.clientWidth + 1]));
         assert.ok(idl.length && idl.every(([t, fits]) => /^E \d/.test(t) && /SL \d/.test(t) && /T1 \d/.test(t) && fits), `${tag}: T-531 D6 idea levels line ${JSON.stringify(idl.slice(0, 3))}`);
         // critical banner, selected on load; Show needs a click
         assert.match(await page.locator('.dv-banner.is-crit').first().textContent(), /CRITICAL.*stop hit/i);
@@ -1446,7 +1038,7 @@ C('T-863', async () => {
         assert.deepEqual(steps.map(s => s.split(':')[0]).sort(), ['alert', 'decision', 'evidence', 'idea', 'outcome', 'risk', 'trade'], 'all seven steps are in the case file');
         // T-886 (was T-611.2 boxes + chip row): the steps with lines are fact cards in reading order; the ones that do not
         // apply have no card (their full step nodes stay in the case file, hidden)
-        assert.deepEqual(await page.locator('.dv-case .dv-factcard').evaluateAll(ns => ns.map(n => n.dataset.step)), ['alert', 'risk', 'trade'], 'personal trade: cards 1, 4, 6');
+        assert.deepEqual(await page.locator('.dv-case .dv-factcard[data-step]').evaluateAll(ns => ns.map(n => n.dataset.step)), ['alert', 'risk', 'trade'], 'personal trade: cards 1, 4, 6');
         assert.equal(await page.locator('.dv-case .dv-boxchip, .dv-case .dv-box').count(), 0, 'personal trade: no step chips or boxes on the desk');
         assert.ok(steps.includes('idea:na') && steps.includes('evidence:na'), steps.join());
         assert.match(await page.locator('.dv-casehead .dv-sym').textContent(), /^NIFTY26O1325150CE$/, 'Kite symbol printed beside Copy');
@@ -1518,7 +1110,7 @@ C('T-863', async () => {
         const st = await page.evaluate(() => { const s = window.MIA_DESK_V2.stats; const rows = window.MIA_DESK_V2.model().rows.length; const t = []; for (let i = 0; i < 15; i += 1) { const a = performance.now(); window.MIA_DESK_V2.render(false); t.push(performance.now() - a); } t.sort((x, y) => x - y); return {median: t[7], rows, nodes: document.getElementsByTagName('*').length, max: s.maxRenderMs}; });
         measures[`${tag} render median ms (${st.rows} rows)`] = Number(st.median.toFixed(2));
         measures[`${tag} DOM nodes`] = st.nodes;
-        assert.ok(st.rows >= 100, `fixture has ${st.rows} rows`);
+        assert.ok(st.rows >= 95, `fixture has ${st.rows} rows`);   // T-1348: its plan / picks / observed moved to Review › Watching (98 desk rows)
         assert.ok(st.median <= BUDGET.renderMs, `${tag}: render median ${st.median.toFixed(2)} ms > ${BUDGET.renderMs}`);
         assert.ok(st.nodes <= BUDGET.domNodes, `${tag}: ${st.nodes} DOM nodes`);
         // hover freeze: a new row never lands under the pointer; the pill shows it
@@ -1539,19 +1131,20 @@ C('T-863', async () => {
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'pos:p10');
         await page.keyboard.press('k');
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'pos:p11');
+        // T-1348 (owner 22 Oct ~15:00: "remove unwanted filters"): t no longer filters (no tier filter); it never opens the chart
         await page.keyboard.press('t');
-        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.filter), 'critical', 't cycles the tier filter');
-        assert.equal(await page.locator('.dv-overlay').isHidden(), true, 'the filter key never opens the chart');
-        await page.keyboard.press('Escape');
-        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.filter), 'all');
+        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.filter), undefined, 'no tier filter state');
+        assert.equal(await page.locator('.dv-overlay').isHidden(), true, 'the old filter key never opens the chart');
         // ideas: Approve only on a DECIDE row, never on BLOCKED / HELD / watch / pick / observed
         await page.locator('.dv-row[data-key="q:25100"]').click();
         const approveCount = () => page.locator('.dv-step[data-step="decision"] button', {hasText: /^Track this trade/}).count();
         assert.equal(await approveCount(), 1);
         // T-852: a PASS card whose only UNAVAILABLE check is informational (no backtest statistics) reads DECIDE
         assert.match(await page.locator('.dv-row[data-key="q:25100"]').getAttribute('aria-label'), /DECIDE/, 'T-852: an informational UNAVAILABLE check never relabels a PASS card');
-        assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-rsub').textContent(), /now 112\.00 \(\+12\.0%\)/);
-        assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-tags').textContent(), /CHASE/);
+        // T-1348 card: the price line shows the live premium and its age; the full sentence (vs the entry) is its title
+        assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-rsub').getAttribute('title'), /now 112\.00 \(\+12\.0%\)/);
+        assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-rsub').textContent(), /^112\.00 · \d+ s/);
+        assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-tags').textContent(), /CHASE 12\.0% past/);
         // T-882: checked up to the rupees per lot (no 1R; the R wording is a reported code issue)
         assert.match(await page.locator('.dv-step[data-step="idea"]').textContent(), /SL 80\.00 \(−20\.00 = −₹1,300\/lot/);
         // T-602: the case file reads its evidence (sizing) from GET /inbox/{id} after the click; wait for that read to
@@ -1578,20 +1171,20 @@ C('T-863', async () => {
         await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
         assert.equal(darkBg, 'rgb(14, 17, 22)', 'dark bg token');
         for (const key of ['q:25200', 'q:25250', 'watch:W1', 'pick:1', 'obs:o1', 'plan:today']) {
-          // T-603: a stock pick lives on the Equity tab; the option / index rows on Option buying
-          await page.locator(`.dv-dtab[data-tab="${key === 'pick:1' ? 'equity' : 'optbuy'}"]`).click();
-          await page.locator(`.dv-row[data-key="${key}"]`).click();
+          // T-1348: plan / picks / observed open from Review › Watching (same case file); the other rows from the list
+          await page.evaluate(k => window.MIA_DESK_V2.select(k), key);
+          await page.waitForFunction(k => document.querySelector('.dv-case')?.dataset.case === k, key);
           assert.equal(await approveCount(), 0, `${key}: no Approve`);
           assert.equal(await page.locator('.dv-case button', {hasText: /anyway/i}).count(), 0, `${key}: no Approve anyway`);
         }
         // 9 Oct (user, INOXWIND pick): plain sentence + key cards, ONE muted line for the steps that do not apply,
         // the market-context card never an empty header, the AI panel open with the pick's own figures
-        await page.locator('.dv-dtab[data-tab="equity"]').click();
-        await page.locator('.dv-row[data-key="pick:1"]').click();
+        await page.evaluate(() => window.MIA_DESK_V2.select('pick:1'));
+        await page.waitForFunction(() => document.querySelector('.dv-case')?.dataset.case === 'pick:1');
         assert.match(await page.locator('.dv-step[data-step="idea"] .dv-lead').textContent(), /^Watch only: if SIMSTK1 rises above ₹101\.00 \(its 20-day high\), the rule would BUY with a stop at ₹95\.00 \(₹6\.00 below, risk per share\) and a first target at ₹110\.00\. Nothing to approve now\.$/);
         assert.deepEqual(await page.locator('.dv-step[data-step="idea"] .dv-cards dt').allTextContents(), ['Trigger ₹', 'Stop ₹', 'Target ₹', 'Distance now', 'Score']);
         assert.equal(await page.locator('.dv-step[data-state="na"]:visible, .dv-box[data-state="na"], .dv-boxchip[data-state="na"]').count(), 0, 'no N/A cards on a pick (T-611: their step bodies stay closed inside the case file)');
-        // T-886 spec 3: the N/A sentence is the tooltip of one muted "Observe-only" chip in the ticket's basis row
+        // T-886 spec 3: the N/A sentence is the tooltip of one muted "Watch only" chip on the compact case card (T-1348)
         assert.equal(await page.locator('.dv-ticket [data-testid="na-chip"]').textContent(), 'Watch only');
         assert.match(await page.locator('.dv-ticket [data-testid="na-chip"]').getAttribute('title'), /^Steps 3–6 · Evidence, risk, decision and your trade don't apply to a watch-only pick\.$/);
         if (await page.locator('#desk-ai.is-min').count()) await page.locator('#desk-ai .dai-top button', {hasText: 'Show'}).click();   // T-886 step 10: one line until opened
@@ -1604,8 +1197,7 @@ C('T-863', async () => {
           return Boolean(document.querySelector('.dv-side .ctx-block:not([hidden])')) || Boolean(m && !m.hidden && m.textContent === 'Context: UNAVAILABLE' && /^Market context unavailable: .+/.test(m.title));
         }, null, {timeout: 9000});
         // typing in an input never fires a desk key
-        await page.locator('.dv-dtab[data-tab="optbuy"]').click();
-        await page.locator('.dv-row[data-key="q:25100"]').click();
+        await page.evaluate(() => window.MIA_DESK_V2.select('q:25100'));
         await page.evaluate(() => { const i = document.createElement('input'); i.id = 'probe'; document.querySelector('.dv-case').appendChild(i); });
         await page.locator('#probe').focus();
         await page.keyboard.type('jkf');
@@ -1655,21 +1247,26 @@ C('T-863', async () => {
         }
         // R-101 cap line: with a cap of 1, today's later ideas fold into "+N more today (cap reached)"; a click shows them
         await page.evaluate(async () => { await fetch('/__fixture/cap?v=1'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/ui-prefs/alert-cap'); });
-        await page.waitForFunction(() => /more today \(cap reached\)/.test(document.querySelector('.dv-lane[data-lane="approve"] .dv-capline')?.textContent || ''));
-        const capLine = await page.locator('.dv-lane[data-lane="approve"] .dv-capline').textContent();
-        assert.match(capLine, /^\+3 more today \(cap reached\)$/);   // 4 ideas today (2 pending, blocked, held), cap 1
-        await page.locator('.dv-lane[data-lane="approve"] .dv-capline').click();
-        assert.ok(await page.locator('.dv-row.is-capped').count() >= 3, 'capped rows shown on click');
+        await page.waitForFunction(() => /more today \(cap reached\)/.test(document.querySelector('.dv-lane[data-lane="ideas"] .dv-capline')?.textContent || ''));
+        const capLine = await page.locator('.dv-lane[data-lane="ideas"] .dv-capline').textContent();
+        // 3 ideas to decide today (2 pending, blocked), cap 1; T-1357: the held idea has its own footer section, never capped
+        assert.match(capLine, /^\+2 more today \(cap reached\)$/);
+        await page.locator('.dv-lane[data-lane="ideas"] .dv-capline').click();
+        assert.ok(await page.locator('.dv-row.is-capped').count() >= 2, 'capped rows shown on click');
         await page.screenshot({path: path.join(SHOTS, `v2-${tag}-capline.png`)});
-        await page.locator('.dv-lane[data-lane="approve"] .dv-capline').click();
+        await page.locator('.dv-lane[data-lane="ideas"] .dv-capline').click();
         await page.evaluate(async () => { await fetch('/__fixture/cap'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/ui-prefs/alert-cap'); });
         // flood mode: ACTION grouped by type in one line above the lanes; CRITICAL banner unchanged
         await page.evaluate(async () => { await fetch('/__fixture/flood?on=1'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); });
-        await page.waitForSelector('.dv-alertline:not([hidden])');
+        // T-1348: one header chip ("Flood mode · n grouped"); its click opens the grouped line in the header popover
+        await page.waitForSelector('.dv-loosechip:not([hidden])');
+        assert.match(await page.locator('.dv-loosechip').textContent(), /^Flood mode · \d+ grouped$/);
+        await page.locator('.dv-loosechip').click();
+        await page.waitForSelector('.dv-hdrpop .dv-alertline:not([hidden])');
         assert.match(await page.locator('.dv-alertline').textContent(), /Flood mode.*more than 10 alerts in 10 min.*target 1 hit ×1 on 1 row/i);
         await page.screenshot({path: path.join(SHOTS, `v2-${tag}-flood.png`)});
         await page.evaluate(async () => { await fetch('/__fixture/flood?on=0'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); });
-        await page.waitForSelector('.dv-alertline', {state: 'hidden'});
+        await page.waitForSelector('.dv-loosechip', {state: 'hidden'});
         // T-612 (Q4): a closed trade is no longer a desk row; its "what happened, what to learn" review lives in Review ›
         // Your closed trades (checked below) and never on the desk
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.model().rows.some(r => r.kind === 'closed')), false, 'no closed trade on the desk');
@@ -1733,12 +1330,11 @@ C('T-863', async () => {
         assert.ok(ovr <= 1, `${tag}: Review overflow ${ovr}px ${wideEls.join(' ')}`);
         await page.locator('.dv-viewseg button', {hasText: 'Desk'}).click();
         assert.equal(await page.locator('.dv-desk').isVisible(), true);
-        // virtualisation: Ended today (T-612.4, was Done today) with 80 ended ideas renders a window only; the strip opens the fold
-        await page.locator('.dv-stagebtn[data-stage="ended"]').click();
+        // virtualisation: the Ideas list with 80 ended ideas (T-1348: ended today close the one Ideas list) renders a window only
         await sleep(300);
-        const done = await page.evaluate(() => ({rendered: document.querySelectorAll('.dv-lane[data-lane="ended"] .dv-row').length, virtual: document.querySelector('.dv-lane[data-lane="ended"] .dv-lanerows').classList.contains('is-virtual'),
-          total: window.MIA_DESK_V2.model().lanes.find(l => l.id === 'ended').total}));
-        assert.ok(done.total === 80 && done.virtual && done.rendered < 80, `virtualised Ended lane renders ${done.rendered} of ${done.total}`);
+        const done = await page.evaluate(() => ({rendered: document.querySelectorAll('.dv-lane[data-lane="ideas"] .dv-row').length, virtual: document.querySelector('.dv-lane[data-lane="ideas"] .dv-lanerows').classList.contains('is-virtual'),
+          total: window.MIA_DESK_V2.model().lanes.find(l => l.id === 'ideas').rows.filter(r => r.lane === 'ended').length}));
+        assert.ok(done.total === 80 && done.virtual && done.rendered < 80, `virtualised Ideas list renders ${done.rendered} rows; ${done.total} ended ideas`);
         measures[`${tag} Ended rows rendered of 80`] = done.rendered;
         // one /monitor request per poll period with two consumers (alerts-fx + desk v2), none while hidden
         const n0 = requests.filter(r => r.startsWith('/api/orchestrator/monitor')).length;
@@ -2017,12 +1613,11 @@ C('T-976', async () => {
     await hardLane.locator('.dv-lanefold').click();
     await thin.waitFor({timeout: 10000});
     assert.equal(await hardLane.locator('.dv-row[data-key="q:thin976"]').count(), 1, 'T-1341: a thin-only card is in Hard to exit');
-    assert.equal(await page.locator('.dv-lane[data-lane="approve"] .dv-row[data-key="q:thin976"]').count(), 0, 'T-1341: not mixed into To decide');
-    assert.equal(await page.locator('.dv-lane[data-lane="watching"] .dv-row[data-key="q:thin976"]').count(), 0, 'no longer watch-only');
+    assert.equal(await page.locator('.dv-lane[data-lane="ideas"] .dv-row[data-key="q:thin976"]').count(), 0, 'T-1348: a skipped hard-to-exit card is never an Idea');
     assert.doesNotMatch(await thin.textContent(), /WATCH ONLY/);
     assert.doesNotMatch(await thin.textContent(), /GATE BLOCK/, 'T-1334: the chip says HARD TO EXIT, not GATE BLOCK');
     await thin.click();
-    await page.waitForSelector('.dv-factcard[data-step="evidence"]');
+    await page.waitForSelector('.dv-factcard[data-step="evidence"]', {state: 'attached'});
     const ev = (await page.locator('.dv-factcard[data-step="evidence"]').innerText()).replace(/\s+/g, ' ');
     assert.match(ev, /Hard to exit/, `T-976 evidence: ${ev}`);
     for (const re of [/Exit bid 2\.25 · as of \d\d:/, /Exit ask 2\.33 · as of \d\d:/, /Exit spread 3\.5% of premium · as of/, /Exit volume 2 lots · as of/, /Exit OI 48 lots · as of/, /Last trade 11 min ago at \d\d:\d\d · as of \d\d:/]) {
@@ -2168,45 +1763,7 @@ C('T-1026', async () => {
   } finally { await ctx.close(); }
 });
 
-C('T-1054', async () => {
-  // T-1054 (owner 18 Oct: "Desk is not showing any past ideas... are we hiding the results where stop loss was hit?"): the
-  // Ended lane's day picker shows an earlier day's ideas and how each ended; a stop is a row like a win. Fixture ideas.
-  const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
-  const page = await ctx.newPage();
-  page.on('pageerror', e => errors.push(`T-1054: ${e}`));
-  const asked = [];
-  let day = '';   // the previous weekday (the fixture clock is today's date)
-  const ev = (type, hm) => ({type, at: `${day}T${hm}:00+05:30`});
-  await page.route(u => u.pathname.endsWith('/api/orchestrator/ideas') && u.searchParams.has('session'), route => {
-    asked.push(new URL(route.request().url()).searchParams.get('session'));
-    return route.fulfill({json: {items: [
-      {idea_id: 'p-win', symbol: 'JINDALSAW', kind: 'EQUITY', status: 'CLOSED', entry: 210, stop: 204, targets: [222], events: [ev('NEW_IDEA', '09:45'), ev('TARGET_HIT', '11:45')], approval: {inbox_status: 'PENDING_APPROVAL'}},
-      {idea_id: 'p-loss', symbol: 'APOLLO', kind: 'EQUITY', status: 'CLOSED', entry: 433.1, stop: 409.2, targets: [445.05], events: [ev('NEW_IDEA', '09:30'), ev('STOP_HIT', '12:10')], approval: {inbox_status: null}},
-    ]}});
-  });
-  try {
-    await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
-    const pick = page.locator('#desk-v2 .dv-lane[data-lane="ended"] .dv-endday');
-    await pick.waitFor({timeout: 20000});
-    const options = await pick.locator('option').evaluateAll(os => os.map(o => o.value));
-    assert.equal(options[0], '', `T-1054 Today first: ${options}`);
-    day = options[1];
-    assert.match(day, /^\d{4}-\d{2}-\d{2}$/, `T-1054 an earlier weekday is offered: ${options}`);
-    await pick.selectOption(day);
-    const lane = page.locator('#desk-v2 .dv-lane[data-lane="ended"]');
-    await page.waitForFunction(() => /APOLLO/.test(document.querySelector('#desk-v2 .dv-lane[data-lane="ended"]')?.textContent || ''), null, {timeout: 10000})
-      .catch(async e => { throw new Error(`${e.message} | asked ${asked} | lane: ${(await lane.textContent()).slice(0, 300)}`); });
-    const text = await lane.textContent();
-    assert.deepEqual(asked, [day], `T-1054 the picked day is read once: ${asked}`);
-    assert.equal(await lane.locator('[data-testid="ended-summary"]').textContent(), '1 target · 1 stopped', 'T-1054 the results line counts wins and stops, results first');
-    const head = await lane.locator('.dv-lanehead').evaluate(h => ({h: h.getBoundingClientRect().height, t: h.querySelector('.dv-lanetitle').textContent}));
-    assert.ok(head.t === 'Ended' && head.h <= 30, `owner 19 Oct: the head stays one short line, never over the rows: ${JSON.stringify(head)}`);
-    assert.match(text, /STOPPED/, 'T-1054 the stop is a row');
-    assert.match(text, /held out of the alerts/, 'T-1054 an idea held out of the alerts is labelled');
-    assert.equal(await lane.getAttribute('data-folded'), '0', 'T-1054 picking a day unfolds the lane');
-  } finally { await ctx.close(); }
-});
-
+// T-1348 (owner 22 Oct ~15:00): case T-1054 retired with the feature it tested (the Ended date picker is gone; earlier days are in Review > Results by day).
 C('T-1059', async () => {
   // T-1059 / T-1062 (owner 19 Oct, from the friend's audit ledger): Review > Results by day rows show entry -> exit time and
   // how long, the best move, and open the moment (an index option in Price vs OI at the entry minute). SIMULATED rows.
@@ -2289,10 +1846,12 @@ C('T-1061', async () => {
   try {
     await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
     await page.waitForSelector('#desk-v2 .dv-row', {timeout: 60000});
-    const keys = await page.$$eval('#desk-v2 .dv-lane[data-lane="approve"] .dv-row, #desk-v2 .dv-lane[data-lane="waiting"] .dv-row', rs => rs.map(r => r.dataset.key || ''));
+    const keys = await page.$$eval('#desk-v2 .dv-lane[data-lane="ideas"] .dv-row', rs => rs.map(r => r.dataset.key || ''));
     let shown = false;
     for (const key of keys.slice(0, 8)) {
       await page.locator(`#desk-v2 .dv-row[data-key="${key}"]`).first().click();
+      // T-1348: the score card may wait behind "More (n)"; open it like a trader would
+      if (await page.locator('[data-testid="score-card"]').count() && await page.locator('[data-testid="more-cards"][aria-expanded="false"]').count()) await page.locator('[data-testid="more-cards"]').click();
       if (await page.locator('[data-testid="score-card"]').first().isVisible().catch(() => false)) { shown = true; break; }
     }
     assert.ok(shown, `T-1061 an idea's case file shows the score card (rows: ${keys.slice(0, 8)})`);

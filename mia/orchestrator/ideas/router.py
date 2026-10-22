@@ -209,8 +209,15 @@ def desk_trim(item: dict) -> dict:
 
 def desk_row(item: dict) -> dict:
     """T-602: the /monitor?view=desk form of an entry card: DESK_DETAIL_KEYS left out (on the detail read).
-    T-566: and DESK_LIST_TRIM, which no desk reader uses."""
-    return desk_trim({k: v for k, v in item.items() if k not in DESK_DETAIL_KEYS})
+    T-566: and DESK_LIST_TRIM, which no desk reader uses. T-1359: plus the compact plain-language block (`plain`,
+    plain_facts.compact), computed from the full row before the trim, on the gate's own thresholds."""
+    from orchestrator.ideas import monitor as _plain_mon, plain_facts
+    out = desk_trim({k: v for k, v in item.items() if k not in DESK_DETAIL_KEYS})
+    cfg = _ANNOT_CONFIG.get("value")
+    plain = plain_facts.list_form(item, plain_facts.limits(cfg[0][0], cfg[1]) if cfg else None, _plain_mon.clock())
+    if plain is not None:
+        out["plain"] = plain
+    return out
 
 
 def desk_view(result: dict) -> dict:
@@ -218,15 +225,15 @@ def desk_view(result: dict) -> dict:
     (DESK_DETAIL_KEYS); T-566: those and the watch rows also leave out DESK_LIST_TRIM. Positions, waiting links, alerts
     and counts are the default body's, so a field the desk reads elsewhere is kept."""
     queue = dict(result.get("queue") or {})
-    for lane in ("items", "blocked", "held"):
+    for lane in ("items", "blocked", "hard_to_exit", "held"):   # T-1348: hard_to_exit = the thin-only cards (footer)
         queue[lane] = [desk_row(i) for i in queue.get(lane) or []]
     if isinstance(queue.get("watch"), list):
         queue["watch"] = [desk_trim(i) for i in queue["watch"]]
     return {**result, "queue": queue, "view": "desk",
             "detail": {"path": "/api/orchestrator/inbox/{event_id}", "omitted": list(DESK_DETAIL_KEYS),
-                       "lanes": ["queue.items", "queue.blocked", "queue.held"],
+                       "lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held"],
                        "trimmed": [f"{where}.{k}" for where, keys in DESK_LIST_TRIM.items() for k in keys],
-                       "trimmed_lanes": ["queue.items", "queue.blocked", "queue.held", "queue.watch"]}}
+                       "trimmed_lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held", "queue.watch"]}}
 
 
 # T-1269 contract: view=alerts carries, under the FULL body's own key names, only the fields the app shell's global
@@ -286,8 +293,6 @@ def _alerts_queue_row(item: dict) -> dict:
     for block in ("risk_gate", "liquidity"):
         if isinstance(item.get(block), dict):
             out[block] = {"verdict": item[block].get("verdict")}
-    if isinstance(item.get("hard_to_exit"), dict) and item["hard_to_exit"].get("entry_alert") is True:
-        out["hard_to_exit"] = {"entry_alert": True}   # T-1334: alerts-fx newIdeaIds chimes this thin-only BLOCK card
     return out
 
 
@@ -1112,6 +1117,14 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     _lap("annotate.display_quotes", t)
             except Exception:  # noqa: BLE001 - display only; attach_display_quotes never raises
                 logging.getLogger(__name__).warning("idea_display_quotes_failed", exc_info=True)
+        if not use_cache:
+            # T-1359: the detail / approval read's item["plain"] (four fact answers with their basis, next line,
+            # rupees) from the card's own fields, on the gate's own thresholds (the risk.yaml / ideas.yaml copies read
+            # above). Display only. The desk list carries the compact form (desk_row); other lists none (T-566 budget).
+            from orchestrator.ideas import monitor as _plain_mon, plain_facts
+            cfg = _ANNOT_CONFIG.get("value")
+            plain_facts.attach(items, plain_facts.limits(cfg[0][0], cfg[1]) if cfg else None,
+                               _plain_mon.clock() if mode == "live" else None)
 
     def _annot_key(item: dict, full: bool) -> tuple:
         """What one row's annotation depends on besides the shared inputs: the row version and the annotation shape."""

@@ -334,17 +334,16 @@
   }
   // New ideas waiting for approval (monitor.queue.items: PENDING_APPROVAL entries; risk-gate BLOCKED and backtest HELD
   // rows are listed separately and never chime). The first payload only primes `seen` (a reload never chimes). Pure.
-  // T-1334 (owner 22 Oct 13:45: "hard to exit card should now flow into the main alerts"): a gate BLOCK row chimes only
-  // when the server stamped it hard_to_exit.entry_alert (liquidity.thin_only: blocked by spread / volume / OI alone).
+  // Owner 22 Oct ~15:15 (reverses T-1334's chime): "lets skip hard to exit trades as those are risky": a gate BLOCK row
+  // never chimes, a thin-only (hard to exit) card included; the server lists those in queue.hard_to_exit, not in items.
   // A card whose live quote is NO_QUOTE is not chimed yet and not marked seen: it chimes once a quote judges it (fail
   // closed for sound; a new contract's first read is often still being fetched).
   const IDEA_ENTRY = /^(IDEA|NEW_IDEA|ACTIVATED)$/;
-  const hardToExitAlert = i => Boolean(i && i.hard_to_exit && i.hard_to_exit.entry_alert === true);
   function newIdeaIds(items, state) {
     const list = Array.isArray(items) ? items : [];
     const entry = i => i && i.status === 'PENDING_APPROVAL' && i.event_id && !i.test
       && /_IDEA$/.test(String(i.category || '')) && IDEA_ENTRY.test(String((i.payload && i.payload.event_type) || i.event_type || 'IDEA'))
-      && (!(i.risk_gate && i.risk_gate.verdict === 'BLOCK') || hardToExitAlert(i));
+      && !(i.risk_gate && i.risk_gate.verdict === 'BLOCK');
     const ids = list.filter(i => entry(i) && !(i.liquidity && i.liquidity.verdict === 'NO_QUOTE'))
       .map(i => String(i.event_id));
     state.seen = state.seen || new Set();

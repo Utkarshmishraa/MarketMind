@@ -11,32 +11,9 @@ const at = hm => `2026-10-13T${hm}:00+05:30`;
 const idea = (status, over = {}) => ({idea_id: 'i-1', status, events: [{type: 'NEW_IDEA', at: at('11:25')}], approval: {inbox_status: null, approved: false, link_state: null}, ...over});
 const ev = (...list) => list.map(([type, hm]) => ({type, at: at(hm)}));
 
-test('STAGES registry: six desk stages in lifecycle order, each with its column (and lane for the left ones)', () => {
-  assert.deepEqual(M.STAGES.map(s => s.id), ['watch', 'trigger', 'approve', 'waiting', 'active', 'ended']);
-  assert.deepEqual(M.STAGES.map(s => s.order), [1, 2, 3, 4, 5, 6]);
-  // T-846: every stage is on the left (one list); Watch / Trigger jump to the Watching lane / the cards under the list
-  assert.deepEqual(M.STAGES.filter(s => s.column !== 'left').map(s => s.id), []);
-  for (const s of M.STAGES.filter(x => x.lane)) assert.ok(M.LANES.some(l => l.id === s.lane), `${s.id} has a lane`);
-  assert.deepEqual(M.STAGES.filter(s => !s.lane).map(s => s.id), ['watch', 'trigger']);
-});
-
-test('T-736 stage names and totals explain the lane without changing paper/watch semantics', () => {
-  assert.deepEqual(M.STAGES.map(s => s.label), ['Watch', 'Trigger', 'To decide', 'Waiting', 'Open', 'Ended']);
-  assert.deepEqual(M.STAGES.map(s => s.destination), [
-    'Watching lane in the list', 'watchlist cards under the list', 'left-hand To decide lane',
-    'left-hand Tracked · waiting lane', 'left-hand My trades lane', 'left-hand Ended today lane',
-  ]);
-  const desk = {lanes: [
-    {id: 'watching', total: 2, rows: [{ideaId: 'paper-1'}, {ideaId: 'paper-2'}]},
-    {id: 'approve', total: 4, rows: []}, {id: 'waiting', total: 1, rows: []},
-    {id: 'active', total: 3, rows: []}, {id: 'ended', total: 5, rows: []},
-  ]};
-  const counts = Object.fromEntries(M.stageCounts(desk, [
-    {key: 'paper-1', idea_id: 'paper-1', stage: 'WATCHLIST'}, {key: 'trigger-1', idea_id: 'trigger-1', stage: 'PENDING'},
-  ], 'all').map(s => [s.id, s.count]));
-  assert.deepEqual(counts, {watch: 2, trigger: 1, approve: 4, waiting: 1, active: 3, ended: 5});
-  assert.equal(M.tabDef('all').label, 'All types');
-});
+// T-1348 (owner 22 Oct ~15:15: "simplfy the list as its currently it stays in different phases"): the stage strip and its
+// STAGES registry are gone; ideaStage still names the one stage each idea is in (Ended today and the case file read it)
+const STAGE_IDS = ['watch', 'trigger', 'approve', 'waiting', 'active', 'ended'];
 
 const CASES = [
   // [what, idea, overrides, stage, label, extra checks]
@@ -80,7 +57,7 @@ for (const [what, i, o, stage, label, more] of CASES) {
     const s = M.ideaStage(i, o);
     assert.equal(s.stage, stage, `${what}: stage`);
     assert.equal(s.label, label, `${what}: label`);
-    assert.ok(M.STAGES.some(x => x.id === s.stage), 'a registered stage');
+    assert.ok(STAGE_IDS.includes(s.stage), 'a known stage');
     if (more) more(s);
   });
 }

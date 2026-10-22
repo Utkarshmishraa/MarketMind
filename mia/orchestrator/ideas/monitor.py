@@ -1364,15 +1364,18 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     # Owner 22 Oct 2026 (docs/DECISIONS.md, replaces the T-976 watch-only lane): a THIN option entry is an entry card
     # like any other; its spread / volume / OI checks BLOCK in the gate (approvable with a written reason) and it keeps
     # its "hard to exit" line (router: liquidity.hard_to_exit).
-    # T-1334 (owner 22 Oct 13:45: "hard to exit card should now flow into the main alerts"): a card blocked ONLY by thin
-    # liquidity (liquidity.thin_only) is an entry alert in items, stamped hard_to_exit.entry_alert, counted and chimed;
-    # approving it still needs the written reason (approval OVERRIDE, server check). Every other BLOCK stays in blocked.
+    # T-1334 / T-1348: a card blocked ONLY by thin liquidity (liquidity.thin_only) is stamped hard_to_exit.entry_alert and
+    # listed in its own queue.hard_to_exit. Owner 22 Oct ~15:15 (reverses T-1334's "flow into the main alerts"): "lets skip
+    # hard to exit trades as those are risky, keep on left menu but folded at the footer bar": never in items or the
+    # counts, so it never chimes; approving it still needs the written reason (approval OVERRIDE, server check).
     from orchestrator.ideas import liquidity
     for item in pending:
         if (item.get("risk_gate") or {}).get("verdict") == "BLOCK" and liquidity.thin_only(item):
             item["hard_to_exit"] = {**item["hard_to_exit"], "entry_alert": True}
-    in_items = lambda i: (i.get("risk_gate") or {}).get("verdict") != "BLOCK" or (i.get("hard_to_exit") or {}).get("entry_alert") is True  # noqa: E731
-    blocked = sorted((i for i in pending if not in_items(i)), key=newest, reverse=True)
+    thin = lambda i: (i.get("hard_to_exit") or {}).get("entry_alert") is True  # noqa: E731
+    in_items = lambda i: (i.get("risk_gate") or {}).get("verdict") != "BLOCK"  # noqa: E731
+    hard_to_exit = sorted((i for i in pending if thin(i)), key=newest, reverse=True)
+    blocked = sorted((i for i in pending if not in_items(i) and not thin(i)), key=newest, reverse=True)
     items = sorted((i for i in pending if in_items(i)), key=newest, reverse=True)
     stage_timing.lap("build.finish.queue", t)
     t = stage_timing.clock()
@@ -1385,6 +1388,7 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     if segment:
         items = [i for i in items if i.get("segment") == segment]
         blocked = [i for i in blocked if i.get("segment") == segment]
+        hard_to_exit = [i for i in hard_to_exit if i.get("segment") == segment]
         held = [i for i in held if i.get("segment") == segment]
         watch = [i for i in watch if i.get("segment") == segment]
     by_segment = {s: 0 for s in ("FNO", "STOCK")}
@@ -1418,8 +1422,9 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
         "mode": "LIVE", "as_of": _iso(now),
         "active": active, "active_reason": tracker_reason,
         "waiting": waiting,
-        "queue": {"items": items, "blocked": blocked, "held": held, "watch": watch,
-                  "counts": {"pending_by_segment": by_segment, "blocked": len(blocked), "held": len(held)}},
+        "queue": {"items": items, "blocked": blocked, "hard_to_exit": hard_to_exit, "held": held, "watch": watch,
+                  "counts": {"pending_by_segment": by_segment, "blocked": len(blocked), "hard_to_exit": len(hard_to_exit),
+                             "held": len(held)}},
         "alerts": alerts, "alerts_derived": alerts_derived, "alerts_policy": alerts_policy, "alert_stats": alert_stats, "closed_today": closed_today,
         "silenced": stage_timing.timed("build.finish.silenced", _silenced, store, today),
         "catalogue": {"status": "LOADED" if rows else "UNAVAILABLE", "loaded_at": loaded_at},

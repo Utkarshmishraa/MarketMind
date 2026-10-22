@@ -627,6 +627,13 @@ settings:
     - 0.26
     - 0.48
     - 0.9
+    cancel_premium_below_stop: false
+    activation_filters:
+      close_beyond_range_bars: 0
+      compression_atr_ratio: 0.0
+      compression_range_atr: 0.0
+      underlying_confirm: false
+      min_trigger_volume_lots: 0
   label: Staged option alert levels
   meaning: 'How staged option ideas are timed and levelled: watch hold, pullback, ATR targets and stop, minimum risk, expiry window, and which indices the rule scans. Expiry window: stock options stock_min_sessions_to_expiry (5 NSE trading sessions, E-5; no new ideas inside E-4, T-598); index options index_min_sessions_to_expiry in NSE trading sessions (T-597). Stock option idea reasons include a physical-settlement carry notice citing NSE Clearing circular 109/2018. Strikes (T-876): stock options strike_rule (first_otm); index options index_strike_rule (first_itm, the nearest in-the-money 100-point strike; UNCALIBRATED until the moneyness replay). tick is the 0.05 fallback; a contract''s own Kite tick_size is used when known. at_volume_ratio is time-of-day relative volume (relative_volume).'
   unit: block
@@ -637,6 +644,45 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Fitted to 15 external reference events: a hypothesis, not validated. min_days_to_expiry (6) is a house CONVENTION (T-878): no primary source and not calibrated; changed only through a recorded replay study.'
+- id: rules.staged_cancel_premium_below_stop
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: staged.cancel_premium_below_stop
+  default: false
+  label: Cancel a pending idea under its stop (off)
+  meaning: 'T-1350 candidate, OFF. When true, a pending staged idea whose option premium closes at or below the idea''s own stop on a closed 1-minute bar before its entry trades is cancelled (IDEA_CANCELLED reason PREMIUM_BELOW_STOP). Off: the idea stays pending until its entry trades, the underlying breaks the invalidation or the 15:00 expiry; the approval-time quote check still refuses approval while the premium is at or below the stop.'
+  unit: flag
+  range: true | false
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Owner decision after more replay evidence (Test a day / auto-tuning): ask your developer or assistant to make the change.'
+  note: 'Replay 16, 19, 21, 22 Oct 2026 (old vs new engine): 45 ideas cancelled, net +1,565 over the four sessions but -5,937 on 22 Oct; 4 cancelled ideas later reached T1 (ABCAPITAL, AMBER, OFSS 22 Oct; IDEA 21 Oct). Mixed, so default off.'
+- id: rules.staged_activation_filters
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: staged.activation_filters
+  default:
+    close_beyond_range_bars: 0
+    compression_atr_ratio: 0.0
+    compression_range_atr: 0.0
+    underlying_confirm: false
+    min_trigger_volume_lots: 0
+  label: Staged activation candidates (off)
+  meaning: 'T-1342 replay candidates for when a pending staged idea may activate, all OFF (current rule: the first premium bar whose high reaches the entry). (a) close_beyond_range_bars: a completed 5-minute underlying close out of the recent range, not a wick; (b) compression_atr_ratio / compression_range_atr: wait while the 5-minute range is small against the daily ATR; (d) underlying_confirm: a new session low/high or a close through the setup level; (e) min_trigger_volume_lots: the premium trigger bar must trade this many lots. Decided on closed bars; with any filter on, the activating bar must have traded the entry.'
+  unit: block
+  range: 0 / false = off
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Owner decision after the replay study (docs/reviews/2026-10/t1342-staged-activation-results.md): ask your developer or assistant to make the change.'
+  note: 'T-1342 (22 Oct 2026 HDFCBANK, TMPV, OBEROIRLTY). Candidate values are house hypotheses, not market rules; no exchange source applies. PROVISIONAL replay on four sessions only.'
 - id: rules.option_idea_levels
   group: rules
   source:
