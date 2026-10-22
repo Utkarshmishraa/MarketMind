@@ -125,12 +125,15 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @app.get("/api/market/indices")
     async def indices():
+        """Index rows; each row also carries ``last_session`` (T-1086): the latest completed session's move from Kite
+        daily candles {date, close, change, change_pct, previous_date, previous_close, source}, or null with
+        ``last_session_reason``. Before: it was attached only when the payload source was exactly "KITE", but the
+        feed is labelled KITE_LIVE / KITE_CLOSED / KITE_STALE, so pre-open rows never had it (live check 22 Oct)."""
         result = await sources.indices()
-        if result.get("source") == KITE:
-            previous = await asyncio.to_thread(store.previous_indices, datetime.now(IST).date().isoformat())
-            if previous:
-                result["indices"] = [{**row, **({"last_session": previous[row.get("symbol")]} if row.get("symbol") in previous else {})}
-                                     for row in result.get("indices", [])]
+        if result.get("provider") == KITE:   # the move is Kite's; never attach it to another provider's rows
+            moves = await data.last_sessions()
+            none = {"last_session": None, "last_session_reason": "not an index this service tracks"}
+            result["indices"] = [{**row, **moves.get(row.get("symbol"), none)} for row in result.get("indices", [])]
         return result
 
     @app.get("/api/market/instrument-master")

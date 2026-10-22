@@ -162,6 +162,20 @@ def test_market_indices_come_from_the_kite_insight_with_source_time(app_factory)
     assert verdict["label"].startswith("Kite via MIA Insight data")
 
 
+def test_market_indices_relay_last_session_unchanged(app_factory):
+    """T-1086 contract: the relay passes each row's last_session (and its null reason) through unchanged."""
+    move = {"date": "2026-10-21", "close": 22811.35, "change": 148.8, "change_pct": 0.66,
+            "previous_date": "2026-10-20", "previous_close": 22662.55, "source": "KITE_DAILY_CANDLES"}
+    payload = _kite_indices()
+    payload["indices"][0].update(change=0.0, percent_change=0.0, last_session=move, last_session_reason=None)
+    payload["indices"][1].update(last_session=None, last_session_reason="Kite daily candles unavailable: x")
+    app, _ = app_factory(_upstreams(indices=payload))
+    with TestClient(app) as client:
+        rows = client.get("/api/market/indices").json()["indices"]
+    assert rows[0]["last_session"] == move and rows[0]["last_session_reason"] is None
+    assert rows[1]["last_session"] is None and rows[1]["last_session_reason"] == "Kite daily candles unavailable: x"
+
+
 def test_live_label_without_timestamp_is_not_valid(app_factory):
     payload = _kite_indices(source="KITE_LIVE", stamp="")
     app, _ = app_factory(_upstreams(indices=payload))

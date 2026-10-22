@@ -177,10 +177,9 @@ def test_alerts_view_is_compact_with_its_own_etag_and_304(realistic, monkeypatch
     first = c.get(MONITOR, params={"view": "alerts"})
     assert first.status_code == 200, first.text
     body = first.json()
-    assert body["view"] == "alerts" and "active" not in body and set(body["queue"]) == {"items", "watch_only"}
-    assert body["alerts"]["count"] >= 1 and body["alerts"]["unacknowledged"] >= 1
-    newest = body["alerts"]["newest_unacknowledged"]
-    assert newest["event_id"] == "p-stop" or newest.get("alert_key")
+    # T-1269: the rows the shell evaluates, under the full body's key names (contract: test_t1269_alerts_view_contract)
+    assert body["view"] == "alerts" and "closed_today" not in body and set(body["queue"]) == {"items", "watch_only"}
+    assert any(a["event_id"] == "p-stop" for a in body["alerts"])
     assert len(first.content) < 4000, len(first.content)
     etag = first.headers["etag"]
     assert etag.startswith('"alerts-')
@@ -192,4 +191,4 @@ def test_alerts_view_is_compact_with_its_own_etag_and_304(realistic, monkeypatch
                        event_at=at("10:03").isoformat(), status="ALERT_ONLY")
     changed = c.get(MONITOR, params={"view": "alerts"}, headers={"If-None-Match": etag})
     assert changed.status_code == 200 and changed.headers["etag"] != etag
-    assert changed.json()["alerts"]["count"] == body["alerts"]["count"] + 1
+    assert len(changed.json()["alerts"]) == len(body["alerts"]) + 1
