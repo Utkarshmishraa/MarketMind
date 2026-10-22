@@ -11,6 +11,7 @@ import ResearchOperations from '@/components/session/ResearchOperations';
 import BanListPanel from '@/components/BanListPanel';
 import KiteLoginSection from './KiteLoginSection';
 import PlatformOperations from './PlatformOperations';
+import DecisionDiagnostics from './DecisionDiagnostics';
 import {SystemTabs} from './system-tabs';
 import styles from './SystemWorkspace.module.css';
 
@@ -73,6 +74,7 @@ export default function SystemWorkspace({config, kiteConfig = null}) {
         <Section id="health" title="Health and readiness" help="Today's read-only service and readiness checks." freshness={view.stamps.health} open>
           <Session config={config} compact />
         </Section>
+        <DecisionDiagnostics />
       </div>
 
       <Section id="jobs" title="Nightly jobs and research scans" help="Recorded background job results and research scans. No job is started here." freshness={view.stamps.jobs} open>

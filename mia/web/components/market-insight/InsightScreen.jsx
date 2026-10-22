@@ -24,6 +24,7 @@ import { StaleAfterContext } from './ui';
 import { DECISION_SUPPORT, PAIRS, PROVIDER_NOTE, pairOf } from './lib/labels';
 import { useTestMode } from '@/hooks/useTestMode';
 import {createLearnPreference} from '@/components/ui/learn-preference';
+import ScannerHome from './ScannerHome';
 
 // Market insight: context band first, then five questions and a Reference corner, charts on demand, one shared stale
 // limit from config, and the teaching layer. This is the single supported Insight screen; legacy links resolve here.
@@ -177,6 +178,7 @@ export function InsightScreenView({ symbol, symbols, pair, q, strike, drawer, ch
         </ChartDrawer>
       ))}
       </>}
+      <ScannerHome />
       {ui.term ? <GlossaryCard id={ui.term} onClose={actions.closeTerm} /> : null}
     </main>
   );
