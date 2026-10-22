@@ -388,3 +388,12 @@ def test_t791_indicators_show_the_live_tick_price_during_warm_up(tmp_path):
     assert price["ltp_at"] == ts.isoformat()
     assert eng.runtimes["AAA"].today == []                 # the bar path still waits for warm-up
     asyncio.run(eng.shutdown())
+
+
+def test_t1319_the_scanner_price_carries_its_own_tick_time():
+    """T-1319 (live 22 Oct): NIFTY 50 lost its ticks at 11:21 and /indicators kept 22,750.90 with `as_of` = now, so the
+    Tracker fired false STOP_HIT alerts. The scanner price now carries the last tick's time (None when no tick)."""
+    ts = at(11, 21, 4).astimezone(timezone.utc)
+    price = service.Engine._display_price(SimpleNamespace(last_tick=(22750.9, ts)), {"ltp": 22750.9, "pdc": 22888.95})
+    assert price["ltp"] == 22750.9 and price["ltp_at"] == ts.isoformat()
+    assert service.Engine._display_price(SimpleNamespace(last_tick=None), {"ltp": 1.0})["ltp_at"] is None

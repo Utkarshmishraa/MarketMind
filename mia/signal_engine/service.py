@@ -1012,6 +1012,11 @@ class Engine:
         if price.get("ltp") is None and rt.last_tick is not None:
             ltp, at = rt.last_tick
             price.update(ltp=ltp, ltp_source="live tick (indicators warming up)", ltp_at=at.isoformat() if at else None)
+        elif price.get("ltp") is not None:
+            # T-1319 (live 22 Oct 12:19): NIFTY 50 lost its ticks at 11:21 and the scanner kept 22,750.90 while the
+            # response `as_of` said "now", so the Tracker fired false STOP_HIT alerts. The price carries its own tick time.
+            at = rt.last_tick[1] if rt.last_tick is not None else None
+            price["ltp_at"] = at.isoformat() if at else None
         return price
 
     def indicators_view(self, symbol: str) -> dict | None:
