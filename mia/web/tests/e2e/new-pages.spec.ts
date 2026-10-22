@@ -188,6 +188,7 @@ test('news feed is unfiltered and supports pagination', async ({ page }) => {
   await page.goto('/ai/news');
 
   await expect(page.getByRole('heading', { name: 'News', level: 1, exact: true })).toBeVisible();
+  await page.getByLabel('Region').selectOption('All');   // T-1097: the default view is India + NSE-linked; 'All' is the unfiltered feed
   await expect(page.getByRole('heading', { name: 'Markets open higher on broad buying' })).toBeVisible();
   await page.getByRole('button', { name: 'Load more stories' }).click();
   await expect(page.getByRole('heading', { name: 'Banking stocks lead the afternoon session' })).toBeVisible();

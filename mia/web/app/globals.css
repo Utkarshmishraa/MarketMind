@@ -42,16 +42,16 @@
 .viewport-layout .heatmap-cell { min-height:65px; padding:8px; }
 .viewport-layout .heatmap-grid { gap:6px; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); }
 .dashboard-personal-row { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(0,1fr); gap:10px; margin:8px 0; flex-shrink:0; }
-.compact-index-card,.compact-trade-card { border:1px solid #4a5462; border-radius:10px; padding:10px 12px; background:#1b212a; min-width:0; }
+.compact-index-card,.compact-trade-card { border:1px solid var(--border); border-radius:10px; padding:10px 12px; background:var(--surface); min-width:0; }
 .compact-card-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .compact-index-card select { max-width:70%; margin:8px 10px 8px 0; }
-.compact-index-card small,.compact-trade-card small { display:block; color:#a9b2bf; margin-top:4px; font-size:13px; }
+.compact-index-card small,.compact-trade-card small { display:block; color:var(--muted); margin-top:4px; font-size:13px; }
 .compact-view-tabs { display:flex; gap:8px; margin:6px 0; }
 .compact-view-tabs button[aria-pressed=true] { border-color:var(--text); background:var(--surface-soft); }
-.research-segments { display:inline-flex; gap:6px; margin-left:6px; padding-left:12px; border-left:1px solid #6e7887; }
+.research-segments { display:inline-flex; gap:6px; margin-left:6px; padding-left:12px; border-left:1px solid var(--border-strong); }
 .metric-help { display:inline-block; position:relative; }
-.metric-help>button { width:24px; height:24px; border:1px solid #6e7887; border-radius:50%; background:#2b3340; color:#cdd5df; padding:0; font-size:14px; cursor:pointer; }
-.metric-help-popover { position:fixed; z-index:1000; top:12vh; right:24px; width:min(380px,calc(100vw - 32px)); background:#232a35; color:#ffffff; padding:18px; border:1px solid #91bfd7; border-radius:12px; box-shadow:0 15px 50px #0009; display:grid; gap:10px; font-size:14px; line-height:1.5; }
+.metric-help>button { width:24px; height:24px; border:1px solid var(--border-strong); border-radius:50%; background:var(--surface-soft); color:var(--text); padding:0; font-size:14px; cursor:pointer; }
+.metric-help-popover { position:fixed; z-index:1000; top:12vh; right:24px; width:min(380px,calc(100vw - 32px)); background:var(--surface); color:var(--text); padding:18px; border:1px solid var(--border-strong); border-radius:12px; box-shadow:0 15px 50px #0009; display:grid; gap:10px; font-size:14px; line-height:1.5; }
 .metric-help-popover>span { overflow-wrap:anywhere; }
 .card-guide { display:flex; justify-content:flex-end; margin-top:6px; }
 .page-learning-help { position:fixed; right:16px; bottom:16px; z-index:80; }
@@ -67,16 +67,16 @@
 .section-deck-wrapper { display:flex!important; flex-direction:column; }
 .section-deck-panel>[hidden] { display:none!important; }
 .viewport-layout .page-subtitle { display:none; }
-.compact-index-card select,.compact-view-tabs button,.compact-trade-card>button,.workspace-modal button,.workspace-modal input,.workspace-modal select { background:#2b3340; color:#cdd5df; border:1px solid #6e7887; border-radius:7px; padding:7px 10px; font:inherit; font-size:14px; }
+.compact-index-card select,.compact-view-tabs button,.compact-trade-card>button,.workspace-modal button,.workspace-modal input,.workspace-modal select { background:var(--surface-soft); color:var(--text); border:1px solid var(--border-strong); border-radius:7px; padding:7px 10px; font:inherit; font-size:14px; }
 .compact-index-card select { width:70%; }
 .trade-card-summary { display:flex; gap:12px; align-items:center; margin:8px 0; }
 .trade-donut { width:60px; height:60px; border-radius:50%; display:grid; place-items:center; flex-shrink:0; }
-.trade-donut span { border-radius:50%; width:40px; height:40px; background:#1b212a; display:grid; place-items:center; font-weight:700; }
+.trade-donut span { border-radius:50%; width:40px; height:40px; background:var(--surface-soft); display:grid; place-items:center; font-weight:700; }
 .workspace-modal-backdrop { position:fixed; inset:0; background:#000b; z-index:900; display:grid; place-items:center; padding:16px; }
-.workspace-modal { width:min(950px,100%); max-height:90dvh; background:#1b212a; border:1px solid #8f99a8; border-radius:12px; padding:16px; display:flex; flex-direction:column; }
+.workspace-modal { width:min(950px,100%); max-height:90dvh; background:var(--surface); border:1px solid var(--border-strong); border-radius:12px; padding:16px; display:flex; flex-direction:column; color:var(--text); }
 .workspace-modal-body { overflow:auto; min-height:0; }
 .workspace-modal table { width:100%; border-collapse:collapse; font-size:14px; }
-.workspace-modal td,.workspace-modal th { text-align:left; padding:8px; border-bottom:1px solid #2b3340; }
+.workspace-modal td,.workspace-modal th { text-align:left; padding:8px; border-bottom:1px solid var(--border); }
 .workspace-modal form { display:grid; gap:10px; margin-top:16px; }
 .workspace-modal label { display:grid; gap:5px; }
 @media(max-width:700px) { .dashboard-personal-row { grid-template-columns:1fr; } .compact-index-card,.compact-trade-card { padding:8px; } .viewport-layout .sidebar { display:none; } .viewport-layout { grid-template-columns:1fr; } }

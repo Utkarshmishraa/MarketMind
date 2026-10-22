@@ -1,5 +1,6 @@
 import {test, expect} from './support/test';
 import {BASE_URL} from './support/env';
+import {expectScreen} from './support/visual';
 
 // T-1021 (owner 18 Oct): "we are doing so much back testing and yet the back testing page looks dead empty". The page
 // now leads with the nightly run per idea family (fixture figures, replay-labelled; unknown never shown as 0).
@@ -23,10 +24,37 @@ async function mock(page: import('@playwright/test').Page, families: unknown) {
     const url = new URL(route.request().url());
     if (url.origin === appOrigin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
     if (url.pathname.endsWith('/api/orchestrator/backtest/families')) return route.fulfill({json: families});
+    if (url.pathname.endsWith('/api/orchestrator/paper-ledger')) {
+      const kind = url.searchParams.get('kind');
+      const live = kind === 'LIVE';
+      return route.fulfill({json: {status: 'OK', kind: kind || 'LIVE', live_rows: 198, min_n: 30, freshness: {stale: live},
+        runs: [{built_at: live ? '2026-10-18T17:17:00+05:30' : '2026-10-18T17:30:00+05:30'}],
+        cells: [{family: live ? 'STAGED_BREAKOUT' : 'REPLAY_BREAKOUT', rule_version: 'r3', gate_verdict: 'PASS', split: live ? 'HOLDOUT' : 'REPLAY',
+          status: 'OK', n: 40, hits: 25, min_n: 30, hit_rate: 0.625, hit_rate_ci: [0.47, 0.76], ci_level: 0.95,
+          expectancy_r: {n: 35, mean: 0.24}}]}});
+    }
     if (url.pathname.includes('/api/backtest/runs')) return route.fulfill({json: {runs: []}});
     return route.fulfill({status: 503, json: {detail: 'not mocked'}});
   });
 }
+
+test('T-984 Backtest keeps nightly, LIVE paper scores, and REPLAY studies separately', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(FIXED_NOW);
+  await mock(page, FAMILIES);
+  await page.goto('/backtesting');
+  const live = page.getByTestId('backtest-paper-live');
+  const replay = page.getByTestId('backtest-paper-replay');
+  await expect(page.getByRole('heading', {name: 'LIVE paper scores'})).toBeVisible();
+  await expect(page.getByRole('status', {name: 'STALE: PAPER / SIMULATED, last scores retained'})).toBeVisible();
+  await expect(live).toContainText('25 of 40 hits');
+  await expect(page.getByText(/as of 18 Oct 2026, 17:17 IST/)).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'REPLAY studies'})).toBeVisible();
+  await expect(page.getByRole('status', {name: 'REPLAY: REPLAY / SIMULATED'})).toBeVisible();
+  await expect(replay).toContainText('REPLAY_BREAKOUT');
+  await expect(page.getByRole('heading', {name: 'Nightly backtest results'})).toBeVisible();
+  if (process.platform === 'linux') await expectScreen(page, 't984-backtest-paper-evidence-1366x768-linux');
+});
 
 for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
   test(`T-1021 Backtest page leads with the nightly results per family at ${width}px`, async ({page}) => {
@@ -48,6 +76,12 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     const viewport = page.viewportSize()!;
     expect(box!.y + box!.height, 'the results card is visible without scrolling').toBeLessThanOrEqual(viewport.height);
     expect(box!.width / viewport.width, 'the card is not a full-width band (R-108)').toBeLessThanOrEqual(0.67);
+    if (process.platform === 'linux') {
+      await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});
+      await page.mouse.move(0, 0);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await expect(page).toHaveScreenshot(`t1278-backtest-columns-${width}x${height}.png`, {mask: [page.getByTestId('marketmind-version')]});
+    }
   });
 }
 

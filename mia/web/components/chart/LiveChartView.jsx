@@ -346,7 +346,9 @@ export function LiveChartView(p) {
             <div className={`${styles.frame} ${p.comparisonPair || p.tradePair ? styles.pairedFrame : ''}`} data-panes={panes} data-focused-level={p.focusedLevel || undefined} data-live-candle={p.liveCandleTime || undefined} data-trend={p.trendState || undefined}
               data-session-divider={p.sessionDividerDate || undefined} data-ema20-points={p.d.indicators.ema20?.filter(value => value !== null).length || 0} data-testid="live-chart-frame">
               <div className={styles.chartPair} data-testid={p.comparisonPair ? 'live-chart-pair' : p.tradePair ? 'live-chart-trade-pair' : undefined} data-paired={p.comparisonPair || p.tradePair ? 'true' : 'false'}>
-                <section className={styles.chartPane} aria-label={p.comparisonPair ? 'Underlying chart' : p.tradePair ? 'Option premium chart' : 'Price chart'} data-testid={p.comparisonPair ? 'live-chart-underlying-pane' : p.tradePair ? 'live-chart-trade-premium-pane' : undefined}>
+                <section className={styles.chartPane} aria-label={p.comparisonPair ? 'Underlying chart' : p.tradePair ? 'Option premium chart' : 'Price chart'} data-testid={p.comparisonPair ? 'live-chart-underlying-pane' : p.tradePair ? 'live-chart-trade-premium-pane' : undefined}
+                  data-range={p.range} data-timeframe={p.timeframe} data-candle-count={p.d.closed.length}
+                  data-first-candle={p.d.closed[0]?.time ?? undefined} data-last-candle={p.d.closed.at(-1)?.time ?? undefined}>
                   {p.comparisonPair && <h2>{p.comparisonPair.underlying.label} · underlying</h2>}
                   {p.tradePair && <h2>{view?.title || 'Your trade'} · premium (your levels)</h2>}
                   {p.chartSlot}

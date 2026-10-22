@@ -24,8 +24,8 @@ test('T-1115 a STOP_HIT after a trail names the trailing stop and shows its hist
     if (url.origin === appOrigin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
     return route.fulfill(json({detail: 'T-1115 mocked response'}, 503));
   });
-  await page.route('**/api/orchestrator/monitor**', route => route.fulfill(json(MONITOR)));
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/monitor**', route => route.fulfill(json(MONITOR)));
+  await page.route('**/api/orchestrator/monitor**', route => route.fulfill(json((route.request().url().includes('view=alerts') ? {...MONITOR, view: 'alerts'} : MONITOR))));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/monitor**', route => route.fulfill(json((route.request().url().includes('view=alerts') ? {...MONITOR, view: 'alerts'} : MONITOR))));
   await page.route('**/api/orchestrator/alerts/acks**', route => route.fulfill(json({acks: []})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/alerts/acks**', route => route.fulfill(json({acks: []})));
   await page.route('**/api/orchestrator/desk/day-policy**', route => route.fulfill(json({})));

@@ -95,7 +95,7 @@ export default function Session({config, compact = false}) {
 
   // T-1227: every read through hooks/useSystem (React Query, one key per endpoint, shared with the System overview). The
   // compact overview copy polls nothing of its own beyond what it shows: its batch health is the overview's cached read.
-  const {kite, health, banList, banState, facts, plan, indices, chainSnapshots, risk, riskDay, today, notes, settings, testMode,
+  const {kite, health, serviceHealth, banList, banState, facts, plan, indices, chainSnapshots, risk, riskDay, today, notes, settings, testMode,
     engine, cap} = useSessionReads({date: routine.date, kite: config?.machine?.role !== 'dev', full: !compact});
 
   const iso = v => (v ? new Date(v).toISOString() : null);
@@ -109,6 +109,7 @@ export default function Session({config, compact = false}) {
     chainSnapshots: chainSnapshots.data, chainSnapshotsError: chainSnapshots.error,
     risk: risk.data, riskError: risk.error, riskAt: iso(risk.at),
     sessionToday: today.data, sessionTodayError: today.error, sessionTodayAt: iso(today.at),
+    serviceHealth: serviceHealth.data, serviceHealthError: serviceHealth.error,
     readAt: iso(facts.at),
   });
   const ready = readiness(checks, routine);

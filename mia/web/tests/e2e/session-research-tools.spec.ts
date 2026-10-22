@@ -38,8 +38,8 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.setViewportSize({width, height});
     const calls = await mockTools(page);
     await page.goto('/system');
-    await page.locator('[data-system-section="services"] details > summary').filter({hasText: 'Research scans'}).click();   // T-1072: folded (less text)
-    await expect(page.locator('[data-system-section="services"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
+    await page.locator('[data-system-section="jobs"] details > summary').filter({hasText: 'Research scans'}).click();   // T-1072: folded (less text)
+    await expect(page.locator('[data-system-section="jobs"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
     const research = page.getByTestId('session-research');
     const broken = await page.locator('[data-readiness] [class*="checkBody"] > b').evaluateAll(labels => labels.flatMap(label => {
       const text = label.firstChild!;
@@ -54,8 +54,11 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(research.getByTestId('replay-mode')).toContainText('Test mode');
     await expect(research).toContainText('SIMULATED replay');
     const services = page.getByTestId('session-services');
+    // T-1286: System now opens with the platform operations board, so the research card sits lower on a 768 px screen;
+    // it must still be whole (not clipped by its card) once scrolled to.
+    await services.scrollIntoViewIfNeeded();
     await expect(services).toBeInViewport({ratio: 1});
-    await expect(services.getByText('Research API', {exact: true})).toBeVisible();
+    await expect(services.getByText('MarketMind server', {exact: true})).toBeVisible();
     await expect(services.getByText('healthy', {exact: true})).toHaveCount(4);
     await expect(services).not.toContainText(/notifier|telegram/i);   // T-1183: the notifier row is retired
     for (const card of [research, services]) {
@@ -68,6 +71,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await research.getByRole('button', {name: 'Run research scan', exact: true}).click();
     await expect(research.getByRole('progressbar', {name: 'Scan progress'})).toHaveAttribute('aria-valuenow', '50');
     await expect(research.getByRole('button', {name: /Scanning 25\/50/})).toBeDisabled();
+    await services.scrollIntoViewIfNeeded();   // T-1286: the click scrolled to the research card; the services card stays whole
     await expect(services).toBeInViewport({ratio: 1});
     expect(calls.ticker).toBe(1); expect(calls.ideas).toBe(1);
     calls.done = true;
@@ -81,8 +85,8 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
 test('an enabled replay is not labelled active while its active flag is false', async ({page}) => {
   await mockTools(page, false);
   await page.goto('/system');
-  await page.locator('[data-system-section="services"] details > summary').filter({hasText: 'Research scans'}).click();   // T-1072: folded (less text)
-  await expect(page.locator('[data-system-section="services"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
+  await page.locator('[data-system-section="jobs"] details > summary').filter({hasText: 'Research scans'}).click();   // T-1072: folded (less text)
+  await expect(page.locator('[data-system-section="jobs"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
   await expect(page.getByTestId('session-research')).toBeVisible();
   await expect(page.getByTestId('replay-mode')).toHaveCount(0);
 });
@@ -105,8 +109,8 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.setViewportSize({width, height});
     await mockTools(page);
     await page.goto('/system');
-    await page.locator('[data-system-section="services"] details > summary').filter({hasText: 'Research scans'}).click();   // T-1072: folded (less text)
-    await expect(page.locator('[data-system-section="services"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
+    await page.locator('[data-system-section="jobs"] details > summary').filter({hasText: 'Research scans'}).click();   // T-1072: folded (less text)
+    await expect(page.locator('[data-system-section="jobs"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
     const research = page.getByTestId('session-research');
     await expect(research.getByTestId('replay-mode')).toContainText('SIMULATED replay');
     await expect(page.getByTestId('session-services').getByText('healthy', {exact: true})).toHaveCount(4);

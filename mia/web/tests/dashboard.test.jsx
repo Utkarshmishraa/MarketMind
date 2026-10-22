@@ -180,6 +180,17 @@ const page = (now, extra = {}) => {
 };
 
 describe('pre-open honesty (must-fix 1)', () => {
+  it('uses the API last_session close and signed move fields before the first tick', () => {
+    const {view, html} = page(ist(D, '08:00:00'), {insight: insightAt(`${D}T06:00:00+05:30`, {
+      last: 22811.35, change: 0, percent_change: 0,
+      last_session: {date: '2026-10-07', close: 22811.35, previous_close: 22888.95, change: -77.6, change_pct: -0.34},
+    })});
+    expect(view.indexRows[0]).toMatchObject({last: 22811.35, change: -77.6, percent_change: -0.34, move_label: 'last session · 2026-10-07'});
+    expect(html).toContain('last session · 2026-10-07');
+    expect(html).toContain('−77.60');
+    expect(html).toContain('−0.34%');
+  });
+
   it('shows a short start-time label before F&O pre-open prices arrive', () => {
     const row = indexRow('NIFTY', { timestamp: `${D}T09:09:30+05:30` });
     expect(gapFor(row, at('08:55:00')).text).toBe('Pre-open prices from about 09:08');
@@ -325,6 +336,7 @@ describe('UNAVAILABLE paths', () => {
     expect(Object.keys(POLL_PATHS)).not.toContain('sessionToday');
     expect(breadthView({ data: {} }).main).toBe('UNAVAILABLE');
     expect(eventsView(null, 'timed out').text).toBe('Events unavailable');
+    expect(eventsView({ calendar: { events_today: [] } }).text).toBe('No market events listed for today');
     expect(eventsView({ calendar: { events_today: [] } }).detail).toContain('not a safety signal');
   });
   it('the page renders UNAVAILABLE with reasons when the desk and the index feed are down', () => {

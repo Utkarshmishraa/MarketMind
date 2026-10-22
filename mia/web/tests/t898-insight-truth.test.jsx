@@ -28,8 +28,23 @@ const UI = { bandWhy: '', aWhy: false, term: '', tour: 0, learn: false };
 const base = { session: F.OPEN, now: F.NOW };
 const page = (q, over = {}) => renderToStaticMarkup(<InsightScreenView symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY" q={q}
   strike={null} drawer={over.drawer || null} now={F.NOW} actions={actions} renderers={FIXTURE_RENDERERS} staleAfter={F.CONTEXT_CONFIG.stale_after_seconds}
-  ui={UI} data={SCREEN_DATA} />);
+  ui={UI} data={over.data || SCREEN_DATA} />);
 const ADVICE = /\b(BUY|SELL)\b (CE|PE)/;
+
+describe('T-1086 Insight last-session index move', () => {
+  it('uses the API close/change/change_pct fields and labels the prior session before open', () => {
+    const indices = {...F.INDICES, indices: F.INDICES.indices.map(row => ({...row,
+      last: 0, change: 0, percent_change: 0,
+      last_session: {date: '2026-10-06', close: 22811.35, change: -77.6, change_pct: -0.34},
+    }))};
+    const data = {...SCREEN_DATA, session: F.q({...F.CLOSED, current_date_ist: '2026-10-07'}), indices: F.q(indices)};
+    const html = page('q1', {data});
+    expect(html).toContain('22,811.35');
+    expect(html).toContain('last session · 2026-10-06');
+    expect(html).toContain('-77.60');
+    expect(html).toContain('-0.34%');
+  });
+});
 
 describe('T-898 M20: one meaning per build-up colour', () => {
   // The service's reading per leg: insight_data/signals.py READING (1 bullish, -1 bearish, 0 closing / non-directional).

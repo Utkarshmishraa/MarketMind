@@ -3,12 +3,14 @@
 // becomes visible again. A failed refresh keeps the last values with the reason. No chart endpoint is ever polled here:
 // charts open on demand on the Live chart page.
 import {useCallback, useEffect, useRef, useState} from 'react';
+import {useQuery} from '@tanstack/react-query';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {requestMonitor, useMonitorFeed} from '@/components/alerts-global/monitor-feed';
+import {DASHBOARD_MONITOR_PATH} from '@/components/alerts-global/model';
+import {getJson as queryGetJson, POLL_DEFAULTS, pollState} from '@/hooks/query-core';
 
-/** The paths this page polls (tests assert none is a chart request). T-1181: /monitor and /alerts/acks are not here: the
- * shell's global-alerts poll is the one reader of both in a tab and this page reads its answer (useMonitor / useAcks). */
+/** The custom-poll paths this page reads (tests assert none is a chart request). Monitor uses React Query below. */
 export const POLL_PATHS = Object.freeze({
   riskBudget: '/api/orchestrator/risk-budget',
   riskDay: '/api/orchestrator/risk-day',
@@ -73,15 +75,13 @@ export function usePoll(load, ms, enabled = true) {
   return {...state, loading: !state.data && !state.error, reload: run};
 }
 
-/** T-1181: the /monitor payload from the shell's one poll per tab (alerts-global/monitor-feed.js), never a second poll.
- * Opening the page asks the shell for a read only when it has no answer from the last poll interval. */
-export const MONITOR_FRESH_MS = 15_000;
+/** T-1269: the Dashboard keeps the full monitor payload on its own key; the shell reads only view=alerts. */
 export function useMonitor() {
-  const feed = useMonitorFeed();
-  useEffect(() => {
-    if (!feed.at || Date.now() - feed.at > MONITOR_FRESH_MS) requestMonitor();
-  }, []);   // eslint-disable-line react-hooks/exhaustive-deps -- once per page open
-  return {data: feed.data, error: feed.error, at: feed.at, loading: !feed.data && !feed.error, reload: requestMonitor};
+  const query = useQuery({queryKey: ['orchestrator', DASHBOARD_MONITOR_PATH],
+    queryFn: () => queryGetJson(`${orchestratorBaseUrl()}${DASHBOARD_MONITOR_PATH}`),
+    // retry: false like the page's other polls: a failed read says UNAVAILABLE at once, not "loading" through hidden retries
+    refetchInterval: 15_000, staleTime: 10_000, retry: false, ...POLL_DEFAULTS});
+  return pollState(query, 'Monitor unavailable');
 }
 
 /** Acknowledgement state for the CRITICAL alerts (looked up by event id): the shell's poll looks these keys up with its own

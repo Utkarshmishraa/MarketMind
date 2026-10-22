@@ -1,4 +1,4 @@
-// T-1227: the System overview's mapper. It turns the read bodies (GET /system/links, /api/orchestrator/batch-health,
+// T-1227/T-1286: the System overview's mapper. It turns the read bodies (/api/orchestrator/batch-health,
 // /api/orchestrator/settings-overview, /api/orchestrator/risk-budget) into the words, groups and stamps the page shows.
 // Formatting and grouping only: every status, value and time arrives from the server; nothing here decides a state.
 import {istStamp} from '@/lib/ist-format';
@@ -58,17 +58,6 @@ export function settingsGroups(rows, query = '') {
   return [...grouped.entries()].map(([group, list]) => ({group, title: displayWords(group), rows: list.map((row, i) => settingRow(row, i, group))}));
 }
 
-/** One service check: a dot, its name and, only when it is not UP / DEGRADED, its status word. */
-export function serviceRow(item) {
-  const status = String(item?.status || 'UNKNOWN');
-  return {
-    key: item?.name, name: displayWords(item?.name), status: status.toLowerCase(),
-    word: ['UP', 'DEGRADED'].includes(item?.status) ? '' : displayWords(item?.status === 'NOT_DEPLOYED' ? 'Not deployed' : item?.status || 'Unknown'),
-    ms: item?.ms != null ? `${item.ms} ms` : null,
-    title: [item?.status, item?.description ? displayWords(item.description) : ''].filter(Boolean).join(': ') || undefined,
-  };
-}
-
 /** One nightly job: its name, status word and tone, and the last run in IST (the server's own field names). */
 export function jobRow(job) {
   const name = job?.job || job?.name || job?.id;
@@ -80,18 +69,17 @@ export function jobRow(job) {
   };
 }
 
-/** The overview's services, jobs, warnings and per-section read stamps. */
-export function overviewView({links = null, batch = null, settings = null} = {}) {
+/** The overview's jobs, warnings and per-section read stamps. Platform services come from the shared operations board. */
+export function overviewView({batch = null, settings = null} = {}) {
   const stale = (batch?.alerts || []).find(alert => alert.kind === 'BACKTEST_RESULTS_STALE');
   return {
-    services: (Array.isArray(links?.items) ? links.items : []).map(serviceRow),
     jobs: (batch?.jobs || []).map(jobRow),
     settingsRows: Array.isArray(settings?.settings) ? settings.settings : [],
     staleBacktest: stale ? {text: stale.summary || 'Backtest results are stale.', title: stale.message || undefined} : null,
     missingBanList: Boolean(banListHint(batch)),
     stamps: {
       health: batch?.observed_at || batch?.as_of || null,
-      jobs: batch?.observed_at || links?.observed_at || links?.as_of || null,
+      jobs: batch?.observed_at || batch?.as_of || null,
       settings: settings?.generated_at || settings?.observed_at || null,
     },
   };

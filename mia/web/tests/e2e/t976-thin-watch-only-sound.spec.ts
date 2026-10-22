@@ -30,7 +30,7 @@ test('a THIN watch-only card never chimes in the app; an ordinary new idea chime
   await page.addInitScript(AUDIO_STUB);
   let monitor: Record<string, unknown> = { alerts: [], active: [], queue: { items: [], watch_only: [] } };
   let polls = 0;
-  await page.route('**/api/orchestrator/monitor**', (route) => { polls += 1; return route.fulfill(json(monitor)); });
+  await page.route('**/api/orchestrator/monitor**', (route) => { polls += 1; return route.fulfill(json((route.request().url().includes('view=alerts') ? {...monitor, view: 'alerts'} : monitor))); });   // T-1269: view=alerts
   await page.route('**/api/orchestrator/alerts/acks**', (route) => route.fulfill(json({ acks: [] })));
   await page.route('**/api/orchestrator/desk/day-policy', (route) => route.fulfill(json({})));
   await page.route('**/api/shell/context', (route) => route.fulfill(json({ lan: false, readOnly: false })));

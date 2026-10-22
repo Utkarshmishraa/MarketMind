@@ -45,14 +45,15 @@ for (const [width, height] of [[390, 844], [720, 1024], [1366, 768], [1673, 908]
     const system = page.locator('[data-system-page]');
     await expect(system).toBeVisible();
     const health = system.locator('[data-system-section="health"]');
-    const services = system.locator('[data-system-section="services"]');
+    const services = system.locator('[data-system-section="jobs"]');
     const settings = system.locator('[data-system-section="settings"]');
     await expect(health.getByRole('heading', {name: 'Health and readiness'})).toBeVisible();
-    await expect(services.getByRole('heading', {name: 'Services and nightly jobs'})).toBeVisible();
+    await expect(services.getByRole('heading', {name: 'Nightly jobs and research scans'})).toBeVisible();   // T-1286
     await expect(settings.getByRole('heading', {name: 'Settings'})).toBeVisible();
 
     await expect(services, 'T-1022: sections start open').toHaveAttribute('open', '');
-    await expect(services.getByText('MarketMind server API', {exact: true})).toBeVisible();
+    // T-1286: the service probe list became the operations-board cards (Platform operations, GET /api/operations/board)
+    await expect(system.getByRole('heading', {name: 'Platform operations'})).toBeVisible();
     await expect(services.getByText('Backtest results are from 7 Oct 2026')).toBeVisible();
     await expect(settings, 'T-1022: sections start open').toHaveAttribute('open', '');
     await expect(settings.getByRole('searchbox', {name: 'Search settings'})).toBeVisible();

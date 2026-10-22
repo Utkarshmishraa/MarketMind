@@ -7,6 +7,7 @@ import {KnowledgeCard, SystemCard} from '../components/ai/AiBoardParts';
 import {mapFeed, formatPublishedAt} from '../components/ai/news/model';
 import type {OpsBoard, OpsSystemCard} from '../hooks/useOpsBoard';
 import {BOARD_AI_OFF, BOARD_AI_ON, NEWS_BODY} from './e2e/support/ops-board-fixture';
+import {mapPlatformBoard} from '../components/system/operations-model';
 
 // T-1217 / T-1219 / T-1223: the AI board and News mappers. SIMULATED fixtures only (tests/e2e/support/ops-board-fixture.ts).
 const on = BOARD_AI_ON as unknown as OpsBoard;
@@ -83,6 +84,22 @@ describe('AI board mapper (T-1217)', () => {
   });
 });
 
+describe('System platform board mapper (T-1286)', () => {
+  it('keeps the header and seven non-AI services in server order, with the source timestamp', () => {
+    const view = mapPlatformBoard(on);
+    expect(view.cards.map(card => card.id)).toEqual(['decisions', 'live-signals', 'market-data', 'server', 'trades', 'jobs', 'web']);
+    expect(view.header.overall).toEqual({state: 'WARN', label: 'DEGRADED'});
+    expect(view.asOf).toBe('11:00 IST');
+  });
+
+  it('leaves the AI card and AI figures on the AI page', () => {
+    const view = mapPlatformBoard(on);
+    expect(view.cards.some(card => card.id === 'ai')).toBe(false);
+    expect(mapBoard(on).cards.find(card => card.id === 'ai')?.health).toBe('OK');
+    expect(mapBoard(on).ai.on).toBe(true);
+  });
+});
+
 describe('AI off (T-1219)', () => {
   it('the AI section is UNAVAILABLE with the plain message; system cards still map', () => {
     const view = mapBoard(off);
@@ -125,6 +142,13 @@ describe('News under AI mapper (T-1223)', () => {
   it('filters by region and search words', () => {
     expect(mapFeed([NEWS_BODY as never], {region: 'IN'}, NOW).matching).toBe(1);
     expect(mapFeed([NEWS_BODY as never], {search: 'oil'}, NOW).matching).toBe(1);
+  });
+
+  it('supports the News default of India stories matched to an NSE symbol or index', () => {
+    const feed = mapFeed([NEWS_BODY as never], {region: 'IN', linkedOnly: true}, NOW);
+    expect(feed.matching).toBe(1);
+    expect(feed.pinned.map((s) => s.title)).toEqual(['Rates and currency update (fixture)']);
+    expect(feed.stories).toEqual([]);
   });
 
   it('no pages yet means waiting, not an empty success', () => {

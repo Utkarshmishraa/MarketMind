@@ -421,3 +421,60 @@ T-1266 (22 Oct 2026): refresh only captures changed by loading settings-overview
 the shell now labels the mode UNAVAILABLE instead of showing a permanent loading placeholder; no mode is inferred or
 fetched there. This intentional status-text change appears in the shared footer across page screenshots; page geometry
 and fixture market data are unchanged.
+
+T-1086 (22 Oct 2026): refresh Dashboard and Insight pre-open captures to show `last_session.close`, `change` and
+`change_pct` with the source session date until today's first tick. The displayed prior-session close and signed move are
+the intended visual change; validate and update only affected captures in the Linux WSL gate.
+
+T-1097 (22 Oct 2026): refresh the News first-screen capture after defaulting the feed to India and NSE-linked stories,
+adding the NSE-linked filter and placing matched symbols above each headline. These content and filter changes are the
+intended layout difference; the current Linux baseline still needs validation in the WSL release checks.
+
+T-1085 (22 Oct 2026): add the existing /health details below the System services check and use the user-facing service
+names. This can increase the checked card height for a degraded service, so the fixture capture records its explained
+pre-open state; the reason comes from the read response and no readiness state is inferred from the clock.
+
+T-1278 (owner 22 Oct 2026): remove the duplicate News and AI & Data footer entries so the AI tab is the shell's only AI
+entry, with News & knowledge reachable inside the AI tabs; remove the Knowledge card from Systems & AI and Backtest, keeping
+one card on News & knowledge. Backtest changes from three panes to its two working panes. The T-1021 Backtest visual test
+now captures both desktop sizes so the two-column layout has an explicit baseline; T-629's News capture also needs a
+refresh for the changed shell links. These are intended navigation and content removals, not fixture changes.
+
+T-1286 (owner 22 Oct 2026): System now owns the operations-board header and seven non-AI service cards; the AI page keeps
+the AI service card and AI analysis only. The System screenshot changes because the replaced probe list is richer platform
+health data, and the News screenshot's AI tab label changes from "Systems & AI" to "AI". Fixture values are unchanged.
+
+
+
+
+T-984 (22 Oct 2026): add the paper ledger's server-scored LIVE and REPLAY cards to Backtest beside the existing nightly
+and alert-replay results. The Backtest viewport now includes both separately sourced score cards; this is an intentional
+content and layout change, captured with fixed mocked data in `t984-backtest-paper-evidence-1366x768-linux.png`.
+
+T-1100 (22 Oct 2026): add fixed-clock light-theme captures for Dashboard, Insight, Trades and System at 1366x768. The
+existing pages already carry representative layout tests; these captures use a closed, deterministic UNAVAILABLE fixture
+for every backend read so the snapshots isolate the shared light palette without recording market or account data.
+
+T-1085 / T-1286 integration (22 Oct 2026, Claude): `t1085-system-service-names.png` is deleted with the second half of the
+T-1085 spec. It captured the System "Services and nightly jobs" probe list (GET /system/links), which T-1286 replaces
+with the operations-board service cards (covered by `t1286-system-ai-single-home.spec.ts`). The Checks-tab capture
+`t1085-service-labels-and-reasons.png` and its label assertions stay.
+
+T-1291 (22 Oct 2026, regression from T-1266): pages without the settings overview take the footer mode from the
+readiness read every page already polls (GET /session/today, the server's "Trading mode SHADOW" check, "Mode <MODE>").
+Captures whose fixture answers /session/today with that check now show "SHADOW" where they showed "mode UNAVAILABLE";
+captures whose fixture does not answer it keep "mode UNAVAILABLE". Geometry and market data are unchanged.
+
+Integration of Codex's 22 Oct branches (Claude, 22 Oct 2026): specs follow merged behaviour, not weaker checks.
+T-1286 renames System's "Services and nightly jobs" section to "Nightly jobs and research scans" (`data-system-section`
+`jobs`) and opens System with the operations board, so the research card is scrolled to before its whole-card check;
+T-1269's shell poll accepts only a `view: 'alerts'` body, so alert/sound specs answer that contract; T-1097's India +
+NSE-linked default makes unfiltered-feed specs pick Region All, and T-629's fixture uses the server's region code `IN`.
+Baselines refreshed in that integration (Linux WSL, reviewed one by one): every page capture whose footer shows the
+secondary-page links changes from "Portfolio · News · AI & Data" to "Portfolio · Paper ledger" (T-1096 adds Paper
+ledger, T-1278 drops the duplicate AI entries); nothing else moves in t552, t595, t607, t608, t610, t757, t1018, t1019,
+t1057, t1087 and T-629 Development. Content changes: T-629 System (T-1286 operations board), T-629 News (T-1097 India +
+NSE-linked default), Session research tools (T-1286 System layout). New: t1100 light-theme captures, t984 Backtest paper
+evidence and the T-1278 two-column Backtest captures. The Dashboard monitor read (T-1269, own React Query key) has `retry:
+false` like the page's other polls, so a failed read is UNAVAILABLE at once; it now carries the server's reason, so the
+phone Dashboard and the t1100 light Dashboard captures show "Needs you / Your day: UNAVAILABLE · <reason>".

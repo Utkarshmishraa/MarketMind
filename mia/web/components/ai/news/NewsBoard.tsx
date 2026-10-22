@@ -21,13 +21,17 @@ import styles from '../AiBoard.module.css';
 const selectAi = (board: OpsBoard) => board.ai;
 
 function StoryCard({story, pinned = false}: {story: StoryView; pinned?: boolean}) {
-  const title = story.url ? <a className={styles.storyLink} href={story.url} target="_blank" rel="noopener noreferrer">{story.title}</a> : story.title;
+  const headline = story.url ? <a className={styles.storyLink} href={story.url} target="_blank" rel="noopener noreferrer">{story.title}</a> : story.title;
+  const title = <span className={styles.storyHeading}>
+    {story.tickers ? <span className={styles.storyMeta} aria-label="Ticker name matches">{story.tickers}</span> : null}
+    {story.tickers ? <span aria-hidden="true">{' · '}</span> : null}
+    <span>{headline}</span>
+  </span>;
   return (
     <Card title={title} meta={<><strong title={story.attribution}>{story.attribution}</strong> · {story.region}{pinned ? ' · Pinned' : ''}</>}
       footer={<time title={story.publishedTitle} dateTime={story.publishedAt || undefined}>{story.published}</time>}>
       <div className={styles.story} data-testid="news-story">
         <p className={styles.storyMeta}>{story.outlets}</p>
-        {story.tickers ? <p className={styles.storyMeta} aria-label="Ticker name matches">{story.tickers}</p> : null}
         <details>
           <summary>Summary & India context</summary>
           <p>{story.summary}</p>
@@ -43,7 +47,8 @@ export default function NewsBoard() {
   const client = useQueryClient();
   const [windowHours, setWindowHours] = useState<number>(72);
   const [offsets, setOffsets] = useState<number[]>([0]);
-  const [region, setRegion] = useState('All');
+  const [region, setRegion] = useState('IN');
+  const [linkedOnly, setLinkedOnly] = useState(true);
   const [search, setSearch] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState('');
@@ -51,13 +56,13 @@ export default function NewsBoard() {
   const pages = useQueries({queries: offsets.map((offset) => newsQuery({windowHours, offset, limit: NEWS_PAGE_SIZE}))});
   const ai = useOpsBoard(selectAi);
   const bodies = pages.map((p) => p.data as NewsPageBody | undefined);
-  const feed = mapFeed(bodies, {region, search});   // a few hundred stories at most: cheap per render
+  const feed = mapFeed(bodies, {region, linkedOnly, search});   // a few hundred stories at most: cheap per render
   const knowledge = useMemo(() => mapKnowledge(ai.data), [ai.data]);
   const aiOff = ai.data ? ai.data.state !== 'OK' : false;
   const first = pages[0];
   const loadingMore = pages.some((p) => p.isFetching);
 
-  const chooseWindow = (hours: number) => { setWindowHours(hours); setOffsets([0]); setRegion('All'); };
+  const chooseWindow = (hours: number) => { setWindowHours(hours); setOffsets([0]); };
   const refresh = async () => {
     setRefreshing(true); setRefreshError('');
     try {
@@ -87,9 +92,10 @@ export default function NewsBoard() {
           {WINDOWS.map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
         </select></label>
         <label>Search headlines <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Oil, rates, NIFTY…" /></label>
-        <label>Region <select value={region} onChange={(e) => setRegion(e.target.value)}>
-          {feed.regions.map((r) => <option key={r}>{r}</option>)}
+        <label>Region <select value={region} onChange={(e) => { setRegion(e.target.value); if (e.target.value !== 'IN') setLinkedOnly(false); }}>
+          {feed.regions.map((r) => <option key={r} value={r}>{r === 'IN' ? 'India' : r}</option>)}
         </select></label>
+        <label><input type="checkbox" checked={linkedOnly} onChange={(e) => setLinkedOnly(e.target.checked)} /> NSE-linked stories</label>
         <span role="status">{feed.matching} matching stories</span>
       </div>
 

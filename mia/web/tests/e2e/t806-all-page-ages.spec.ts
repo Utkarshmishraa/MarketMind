@@ -61,7 +61,8 @@ for(const route of ['/dashboard','/market-insight','/chart','/personal-trades','
       await expect(dataCheck).toHaveAttribute('title',TITLE);
       await expect(dataCheck).toContainText('Kite quote age 0 s');
     }
-    if(route==='/ai/news') {await expect(page.locator('article time[title]').filter({hasText:/0 s ago/})).toHaveAttribute('title',TITLE);}
+    if(route==='/ai/news') {await page.getByLabel('Region').selectOption('All');   // T-1097: the default is India + NSE-linked
+      await expect(page.locator('article time[title]').filter({hasText:/0 s ago/})).toHaveAttribute('title',TITLE);}
     await expect(page.locator('body')).not.toContainText(/(?:^|[·\s])-[0-9]+(?:\.[0-9]+)? s(?: ago| old)?/);
   });
 }
@@ -79,7 +80,7 @@ for(const shell of ['v1','v2']) {
 
 test('T-806 the shared critical banner explains a future event stamp',async({page})=>{
   await mock(page);
-  await page.route('**/api/orchestrator/monitor**',route=>route.fulfill({json:{
+  await page.route('**/api/orchestrator/monitor**',route=>route.fulfill({json:{view:'alerts',
     alerts:[{event_id:'future-stop-fixture',event_type:'STOP_HIT',category:'PERSONAL_TRADE',position_id:'fixture',tradingsymbol:'NIFTY26O1922900CE',event_at:FUTURE}],
     active:[{position_id:'fixture',tradingsymbol:'NIFTY26O1922900CE',side:'BUY',avg_price:100,current_stop:99,ltp:98}],queue:{items:[]}}}));
   await page.route('**/api/orchestrator/alerts/acks**',route=>route.fulfill({json:{acks:[]}}));

@@ -73,6 +73,6 @@ test('T-1221 AI service off: Unavailable, Start AI disabled, the reason in words
   await expect(card.locator('[data-state="UNAVAILABLE"]')).toContainText('Unavailable');
   await expect(card).toContainText('it may be off');
   await expect(card.getByRole('button', {name: 'Start AI'})).toBeDisabled();
-  await expect(page.getByTestId('system-card-decisions')).toBeVisible();
+  await expect(page.getByTestId('system-card-ai')).toBeVisible();   // T-1286: the platform cards live on System; the AI card stays
   expect(seen.posts).toBe(0);
 });

@@ -59,8 +59,8 @@ test('FT-32 and FT-50 Batches uses IST and a working manual ban-list form', asyn
     return route.fulfill({json: {set: 2, as_of: '2026-10-08'}});
   });
   await page.goto('/system');
-  await expect(page.locator('[data-system-section="services"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
-  await expect(page.locator('[data-system-section="services"] > summary')).toContainText('Read 5 Oct 2026, 17:50 IST');
+  await expect(page.locator('[data-system-section="jobs"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
+  await expect(page.locator('[data-system-section="jobs"] > summary')).toContainText('Read 5 Oct 2026, 17:50 IST');
   const panel = page.locator('details[aria-label="Load F&O ban list"]');
   // T-1141: a missing list is flagged in the panel title; the panel no longer opens itself (that shifted the page)
   await expect(panel).toHaveAttribute('data-missing', 'true');
@@ -93,19 +93,8 @@ test('FT-34 chart displays a rejected parameter response without crashing', asyn
   await expect(page.getByTestId('chart')).toContainText('Unsupported interval (SIMULATED validation fixture)');
 });
 
-test('FT-38 System renders an Insight healthy service result', async ({page}) => {
-  await setup(page);
-  await page.route('**/system/links*', route => route.fulfill({json: {items: [{name: 'Insight', group: 'Market data', status: 'UP',
-    description: 'SIMULATED local runtime probe healthy', url: 'http://127.0.0.1:8004/api/runtime'}]}}));
-  await page.goto('/system');
-  await expect(page.locator('[data-system-section="services"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
-  await expect(page.locator('main')).toContainText('Insight');
-  await expect(page.getByRole('listitem', {name: 'SIMULATED local runtime probe healthy'})).toBeVisible();
-  // T-1022: the sections load independently; end only after every read settled (a late request otherwise ran its mocked
-  // route callback after the test ended: 'Test ended while running route callback')
-  await expect(page.getByText('Checking nightly jobs…')).toHaveCount(0);
-  await expect(page.getByText('Loading settings…')).toHaveCount(0);
-});
+// FT-38 (System renders an Insight healthy probe result from GET /system/links) is retired with the probe list (T-1286):
+// System's service health is the operations-board cards, covered by t1286-system-ai-single-home.spec.ts.
 
 test('FT-40 carried-event label and date observation', async ({page}, info) => {
   await setup(page);

@@ -35,7 +35,7 @@ test('T-1223 old /news links land on /ai/news, under the AI tab', async ({page})
   await expect(tabs.getByRole('link', {name: 'AI', exact: true})).toHaveAttribute('aria-current', 'page');
   await expect(tabs.getByRole('link', {name: 'News', exact: true})).toHaveCount(0);
   await expect(page.getByRole('navigation', {name: 'AI pages'}).getByRole('link', {name: 'News & knowledge'})).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('navigation', {name: 'Other pages'}).getByRole('link', {name: 'News', exact: true})).toHaveAttribute('href', '/ai/news');
+  await expect(page.getByRole('navigation', {name: 'Other pages'}).getByRole('link', {name: 'News', exact: true})).toHaveCount(0);
 });
 
 for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {width: 390, height: 844}]] as const) {
@@ -45,17 +45,22 @@ for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {
     await page.goto('/ai/news');
     const feed = page.getByRole('region', {name: 'News feed'});
     await expect(feed.locator('article:has([data-testid="news-story"]) h3'))
-      .toHaveText(['Rates and currency update (fixture)', 'Oil inventories (fixture)', 'Global markets steady (fixture)']);
+      .toHaveText(['RELIANCE · name match · Rates and currency update (fixture)']);
     await expect(feed.getByText('The Economic Times · via Google News RSS', {exact: true})).toBeVisible();
     await expect(feed.getByText('RELIANCE · name match', {exact: true})).toBeVisible();
     await expect(page.locator('#news-feed')).toContainText('4 of 7 feeds responded');
     await expect(page.getByTestId('news-feed-state')).toHaveAttribute('data-ai', 'on');
     await expect(page.locator('#news-feed [data-state="STALE"]')).toHaveCount(0);
     const knowledge = page.getByTestId('knowledge-card');
+    await expect(knowledge).toHaveCount(1);
     await expect(knowledge).toHaveAttribute('data-state', 'LIVE');
     await expect(page.locator('#knowledge')).toContainText('1,840');
     await expect(page.locator('#knowledge')).toContainText('9,120');
     await expect(page.locator('#knowledge')).toContainText('news · market_event · orchestrator_evidence');
+    await page.getByLabel('Region').selectOption('Global');
+    await expect(page.getByLabel('NSE-linked stories')).not.toBeChecked();
+    await expect(feed.locator('article:has([data-testid="news-story"]) h3'))
+      .toHaveText(['Oil inventories (fixture)', 'Global markets steady (fixture)']);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll').toBe(true);
   });
 }
@@ -65,11 +70,12 @@ test('T-1223 while AI is off the stored headlines show, labelled STALE, and Know
   await mock(page, BOARD_AI_OFF);
   await page.goto('/ai/news');
   const feed = page.getByRole('region', {name: 'News feed'});
-  await expect(feed.locator('article:has([data-testid="news-story"])')).toHaveCount(3);
+  await expect(feed.locator('article:has([data-testid="news-story"])')).toHaveCount(1);
   await expect(page.getByTestId('news-feed-state')).toHaveAttribute('data-ai', 'off');
   const stale = page.locator('#news-feed [data-state="STALE"]');
   await expect(stale).toBeVisible();
   await expect(stale).toContainText('Stored headlines');
   await expect(page.locator('#news-feed')).toContainText('AI is off (on demand; trading never waits on it)');
+  await expect(page.getByTestId('knowledge-card')).toHaveCount(1);
   await expect(page.getByTestId('knowledge-card')).toHaveAttribute('data-state', 'UNAVAILABLE');
 });

@@ -7,7 +7,7 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {
   getBatchHealth, getBatchOverview, getBrokerAccounts, getDailyDecisionReports, getSessionNotes, getSessionToday,
-  getSettingsView, getSystemLinks,
+  getSettingsView,
 } from '@/lib/api-client';
 import {orchestratorBaseUrl, serverBaseUrl} from '@/lib/backend-transport';
 import {fetchDataSources} from '@/lib/data-sources';
@@ -23,7 +23,7 @@ type Json = any;   // the bodies are mapped by components/system/model.js and th
 
 /** One key per endpoint: the key is the endpoint path, so two pages reading it can never hold two copies. */
 export const SYSTEM_KEYS = {
-  links: ['server', '/system/links'],
+  serviceHealth: ['orchestrator', '/health'],
   batchHealth: ['orchestrator', '/api/orchestrator/batch-health'],
   batchOverview: ['ai', '/operations/batches'],
   dailyReports: ['orchestrator', '/api/orchestrator/batch/daily?limit=20'],
@@ -58,8 +58,12 @@ const POLL = (ms: number) => ({retry: false, refetchOnWindowFocus: false, refetc
 type ReadOptions = {enabled?: boolean; pollMs?: number};
 const opts = ({enabled = true, pollMs}: ReadOptions = {}) => ({...(pollMs ? POLL(pollMs) : ONCE), enabled});
 
-/** The MarketMind server's service checks (GET /system/links). */
-export const useSystemLinks = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.links, queryFn: getSystemLinks, ...opts(o)});
+/** Aggregate service states and the existing per-service reasons from GET /health. */
+export function useOrchestratorHealth(o: ReadOptions = {pollMs: 60_000}) {
+  const query = useQuery<Json>({queryKey: SYSTEM_KEYS.serviceHealth, queryFn: () => orch('/health'), ...opts(o)});
+  return {data: query.data ?? null, error: query.error ? (query.error as Error)?.message || 'Health read failed' : '',
+    at: query.dataUpdatedAt || null, reload: query.refetch};
+}
 /** Nightly jobs and their alerts (GET /api/orchestrator/batch-health; 20 s bound for a cold candle-archive scan). */
 export const useBatchHealth = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.batchHealth, queryFn: getBatchHealth, ...opts(o)});
 export const useBatchOverview = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.batchOverview, queryFn: getBatchOverview, ...opts(o)});
@@ -104,6 +108,7 @@ export function useSessionReads({date, kite = true, full = true}: {date: string;
   return {
     kite: useSessionRead(SYSTEM_KEYS.kiteStatus, () => getJson(`${serverBaseUrl()}/broker/kite/status`, 10_000), 60_000, kite),
     health: useSessionRead(SYSTEM_KEYS.batchHealth, getBatchHealth, 60_000, full),
+    serviceHealth: useSessionRead(SYSTEM_KEYS.serviceHealth, () => orch('/health'), 60_000),
     banList: useSessionRead(SYSTEM_KEYS.banList, () => orch('/api/orchestrator/ban-list'), 60_000),
     banState: useSessionRead(SYSTEM_KEYS.banState, () => orch('/api/orchestrator/ban-list/state'), 60_000),
     facts: useSessionRead(SYSTEM_KEYS.contractFacts, () => orch('/api/orchestrator/contract-facts'), 300_000),

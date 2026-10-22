@@ -9,7 +9,7 @@ vi.mock('../components/CardGuide', () => ({ default: () => null }));
 
 import Shell from '../components/shell/Shell.jsx';
 import Strip, { HeaderStatus, istStripClock, stripView } from '../components/shell/Strip.jsx';
-import { allLinks, documentTitleFor, footerItems, HOME, isTypingTarget, namedInNav, NAV, navItems, pageMenuItems, pageNameFor, pageTabItems, SHORTCUTS } from '../components/shell/nav.js';
+import { allLinks, documentTitleFor, footerItems, HOME, isTypingTarget, namedInNav, NAV, navItems, OTHER_PAGES, pageMenuItems, pageNameFor, pageTabItems, SHORTCUTS } from '../components/shell/nav.js';
 import { countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase } from '../components/shell/model.js';
 import { createStatusPoller, kiteBooleans, needsSettingsOverview, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import {QUERY_KEYS} from '../hooks/query-core';
@@ -86,34 +86,38 @@ describe('the one app shell (T-1198: the v1 shell and its ?shell= switch are ret
 
 describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
   // Every route the retired v1 shell linked (its PRIMARY_GROUPS + MORE_ITEMS, removed by T-1198).
-  const todayRoutes = ['/system', '/personal-trades', '/dashboard', '/market-insight', '/orchestrator', '/ai/news', '/portfolio',
+  const todayRoutes = ['/system', '/personal-trades', '/dashboard', '/market-insight', '/orchestrator', '/portfolio',
     '/backtesting', '/chart', '/development'];
 
-  it('links every route the retired v1 shell linked, plus the in-app AI board (T-1217)', () => {
-    expect(todayRoutes.length).toBeGreaterThanOrEqual(10);
+  it('links every shell route, with News reached inside the AI pages (T-1278)', () => {
+    expect(todayRoutes.length).toBeGreaterThanOrEqual(9);
     const hrefs = allLinks(true).map(i => i.href);
     for (const route of todayRoutes) expect(hrefs).toContain(route);
     expect(hrefs).toContain('/ai');
+    expect(hrefs).not.toContain('/ai/news');
     expect(hrefs.some(h => /^https?:/.test(h))).toBe(false);   // no external AIAD page any more
   });
 
-  it('uses the nine approved page tabs and keeps secondary pages in the footer, hiding this-PC-only items off this PC', () => {
+  it('keeps one AI entry in the shell and secondary pages in the footer', () => {
     const html = renderShell({pathname: '/ai/news', local: false}, 'x');
     expect(pageTabItems(true).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Backtest', 'System', 'Development board']);
     expect(pageTabItems(false).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Backtest', 'System']);
-      expect(footerItems(false).map(i => i.label)).toEqual(['Portfolio', 'News', 'AI & Data']);
-      expect(footerItems(false).find(i => i.label === 'AI & Data').href).toBe('/ai');   // T-1217: opens inside the app, on every device
-    for (const label of ['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Backtest', 'System', 'News', 'AI &amp; Data']) {
+    // T-1096 adds Paper ledger to the footer; T-1278 drops the duplicate News and AI & Data footer entries.
+    expect(footerItems(false).map(i => i.label)).toEqual(['Portfolio', 'Paper ledger']);
+    for (const label of ['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Backtest', 'System', 'Paper ledger']) {
       expect(html).toContain(`>${label}</a>`);
     }
-      expect(NAV.map(i => i.label)).toEqual(['Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Portfolio', 'Backtest',
-        'System', 'Development board', 'News', 'AI & Data']);
-      expect(navItems(true).map(i => i.href)).not.toEqual(expect.arrayContaining(['/session', '/settings', '/batches']));
+    expect(html).not.toContain('href="/ai/news"');
+    expect(html).not.toContain('AI &amp; Data');
+    expect(NAV.map(i => i.label)).toEqual(['Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Portfolio', 'Backtest',
+      'Paper ledger', 'System', 'Development board']);
+    expect(navItems(true).map(i => i.href)).not.toEqual(expect.arrayContaining(['/session', '/settings', '/batches']));
     const offPc = navItems(false).map(i => i.label);
     expect(offPc).not.toContain('Development board');
-    expect(offPc).toContain('AI & Data');
     expect(navItems(null).some(i => i.localOnly)).toBe(false);
     expect(NAV.some(i => i.external)).toBe(false);
+    expect(OTHER_PAGES).toHaveProperty('/ai/news', 'News');
+    for (const retired of ['/audit', '/ledger-maintenance', '/chat']) expect(OTHER_PAGES).not.toHaveProperty(retired);
   });
 
   it('T-983: Dashboard is a page tab; version sits in the footer and header links are unique', () => {
@@ -140,9 +144,10 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(pageMenuItems(false).map(i => i.href)).toContain('/portfolio');
       expect(pageMenuItems(true).map(i => i.href)).toContain('/system');
       expect(pageMenuItems(true).map(i => i.href)).not.toEqual(expect.arrayContaining(['/session', '/settings', '/batches']));
-    expect(pageMenuItems(true).map(i => i.href)).toEqual(expect.arrayContaining(['/ai', '/ai/news']));
+    expect(pageMenuItems(true).map(i => i.href)).toContain('/ai');
+    expect(pageMenuItems(true).map(i => i.href)).not.toContain('/ai/news');
     const menu = pageMenuItems(true).map(i => i.href);
-    expect(new Set(menu).size).toBe(menu.length);   // the footer-only "AI & Data" entry is not a second /ai in the menu
+    expect(new Set(menu).size).toBe(menu.length);
   });
 
   it('names pages once, including pages outside the bar; /fno /signals /analysis are gone (redirected)', () => {
@@ -150,6 +155,8 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(pageNameFor('/dashboard')).toBe('Dashboard');
     expect(pageNameFor('/backtesting')).toBe('Backtest');
     expect(pageNameFor('/paper-ledger')).toBe('Paper ledger');
+    const ledger = renderShell({pathname: '/paper-ledger', local: true}, 'x');
+    expect(ledger).toMatch(/aria-current="page"[^>]*href="\/paper-ledger"/);
     for (const gone of ['/fno', '/signals', '/analysis']) expect(pageNameFor(gone)).not.toMatch(/F&O|Signals|Analysis/);
     expect(pageNameFor('/')).toBe('Dashboard');
   });
@@ -362,8 +369,23 @@ describe('owner status strip', () => {
     expect(stripView({ session: null, context: config }, ist('2026-10-08', '11:00')).phase.id).toBe('UNVERIFIED');
   });
 
-  it('T-1266 marks the mode unavailable when settings overview is intentionally not requested', () => {
-    expect(stripView({overviewNotRequested: true}, ist('2026-10-08', '11:00')).mode.text).toBe('mode UNAVAILABLE');
+  it('T-1266 marks the mode unavailable when settings overview is not requested and the readiness read has no mode', () => {
+    const now = ist('2026-10-08', '11:00');
+    expect(stripView({overviewNotRequested: true, today: null}, now).mode.text).toBe('mode UNAVAILABLE');
+    expect(stripView({overviewNotRequested: true, today: {checks: [{name: 'Trading mode SHADOW', status: 'UNKNOWN', detail: 'Mode unknown'}]}}, now).mode.text)
+      .toBe('mode UNAVAILABLE');
+    expect(stripView({overviewNotRequested: true}, now).mode.text).toBe('mode …');   // readiness not read yet
+  });
+
+  it('T-1291 pages without the settings overview show the mode from the readiness read (GET /session/today)', () => {
+    const today = {checks: [{name: 'Services', status: 'PASS', detail: 'platform healthy'},
+      {name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'}]};
+    const mode = stripView({overviewNotRequested: true, today}, ist('2026-10-08', '11:00')).mode;
+    expect(mode).toMatchObject({text: 'SHADOW · no orders', short: 'SHADOW', tone: 'info', mode: 'SHADOW'});
+    // a non-SHADOW mode is shown as reported and flagged, never rewritten
+    const paper = stripView({overviewNotRequested: true, today: {checks: [{name: 'Trading mode SHADOW', status: 'FAIL', detail: 'Mode PAPER'}]}},
+      ist('2026-10-08', '11:00')).mode;
+    expect(paper).toMatchObject({short: 'PAPER', tone: 'action'});
   });
 
   it('T-1141: before anything is read the top bar keeps every slot (session, Kite, WS, clock placeholders), so it never shifts', () => {

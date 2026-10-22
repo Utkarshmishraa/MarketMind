@@ -204,9 +204,33 @@ export function modeView(overview) {
   const rows = buildControls({overview});
   const tm = rows.find((r) => r.id === 'trading-mode');
   const mode = tm && tm.value && tm.value !== 'not reported' ? String(tm.value).toUpperCase() : null;
+  return modePill(mode);
+}
+
+/** One mode pill for a reported trading mode (null = not reported). */
+function modePill(mode) {
   // T-607: the one-row header shows the short form. T-1183: nothing is forwarded, so the pill names no forwarding.
   const modeText = mode || 'Mode not reported';
   return {text: `${modeText} · no orders`, short: modeText, phone: modeText, tone: mode === 'SHADOW' ? 'info' : 'action', mode};
+}
+
+/**
+ * T-1291: the trading mode as the readiness read reports it. GET /session/today is already polled by the shell on every
+ * page (once a minute); the server's "Trading mode SHADOW" check carries the Orchestrator's own mode as "Mode <MODE>"
+ * (mia/server session_controller). Copied, never inferred: null when the check or its mode is missing or unknown.
+ */
+export function readinessMode(today) {
+  const check = (Array.isArray(today?.checks) ? today.checks : []).find((c) => /^trading mode\b/i.test(String(c?.name || '')));
+  const match = /^Mode\s+([A-Z_]+)$/i.exec(String(check?.detail || '').trim());
+  const mode = match ? match[1].toUpperCase() : null;
+  return mode && mode !== 'UNKNOWN' ? mode : null;
+}
+
+/** T-1291: the mode pill on pages without the settings overview (T-1266), from the readiness read. */
+export function readinessModeView(today) {
+  if (today === undefined) return {text: 'mode …', tone: 'info'};
+  const mode = readinessMode(today);
+  return mode ? modePill(mode) : {text: 'mode UNAVAILABLE', tone: 'info'};
 }
 
 /** T-607: the phase pill's short form for the one-row header (the head of the label, e.g. "IN SESSION", "UNVERIFIED"). */
