@@ -8,7 +8,6 @@ import os
 import time
 from datetime import datetime, timedelta
 
-import httpx
 import yaml
 from fastapi import APIRouter
 
@@ -42,9 +41,14 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
         got = await asyncio.gather(*(mctx.get(s) for s in pp.INDICES))
         return dict(zip(pp.INDICES, got))
 
+    from orchestrator.loopback_url import service_client, within
+
+    async def get(url: str):   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+        async with service_client(3.0) as client:
+            return await client.get(url)
+
     async def scanner():
-        async with httpx.AsyncClient(timeout=3.0) as client:
-            reply = await client.get(f"{engine_base()}/scanner")
+        reply = await within(get(f"{engine_base()}/scanner"), 3.0)
         return reply.json() if reply.status_code == 200 else None
 
     async def picks():
@@ -62,8 +66,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     async def kite_state():
         base = require_loopback(str(getattr(config, "insight_data_url", "") or "") or None, "http://127.0.0.1:8004",
                                 "INSIGHT_DATA_BASE_URL")
-        async with httpx.AsyncClient(timeout=3.0) as client:
-            reply = await client.get(f"{base}/health")
+        reply = await within(get(f"{base}/health"), 3.0)
         if reply.status_code >= 400:
             return None
         body = reply.json()   # T-826: the token state and when today's session was saved (morning-flush warning)

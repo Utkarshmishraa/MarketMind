@@ -371,13 +371,17 @@ class ObservedSignals:
 
     async def _engine_ltp(self, symbol: str):
         import httpx
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+        from orchestrator.loopback_url import service_client, within
+
+        async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+            async with service_client(self.timeout) as client:
                 reply = await client.get(f"{self._base()}/indicators/{quote(symbol, safe='')}")
-                if reply.status_code == 404:
-                    return None, "SYMBOL_UNKNOWN"
-                body = reply.json()
-        except (httpx.HTTPError, ValueError):
+                return reply.status_code, (None if reply.status_code == 404 else reply.json())
+        try:
+            status, body = await within(call(), self.timeout)
+            if status == 404:
+                return None, "SYMBOL_UNKNOWN"
+        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
             return None, "ENGINE_UNREACHABLE"
         price = (body.get("price") or {}) if isinstance(body, dict) else {}
         ltp = price.get("ltp")

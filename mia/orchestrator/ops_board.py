@@ -327,8 +327,12 @@ def ai_card(ai: dict[str, Any]) -> dict[str, Any]:
 # ── network reads (short timeout, own cache) ──────────────────────────────────────────────────────────────────
 
 async def _http_get(url: str, headers: dict[str, str], timeout: float) -> tuple[int, Any]:
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await client.get(url, headers=headers, timeout=timeout)
+    from orchestrator.loopback_url import service_client, within
+
+    async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+        async with service_client(timeout) as client:
+            return await client.get(url, headers=headers, timeout=timeout)
+    response = await within(call(), timeout)
     return response.status_code, (response.json() if response.status_code == 200 else None)
 
 

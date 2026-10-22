@@ -821,11 +821,15 @@ class PicksService:
 
     async def _http_fetch(self, path: str):
         import httpx
-        try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+        from orchestrator.loopback_url import service_client, within
+
+        async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+            async with service_client(self._timeout) as client:
                 reply = await client.get(f"{self._base()}{path}")
                 return reply.status_code, reply.json()
-        except (httpx.HTTPError, ValueError):
+        try:
+            return await within(call(), self._timeout)
+        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
             return None
 
     _timeout = 3.0

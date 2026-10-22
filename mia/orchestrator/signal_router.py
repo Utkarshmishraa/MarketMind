@@ -475,12 +475,16 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
     async def signal_engine(session: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
         """The only thing the dashboard calls: engine /health (2 s timeout) plus today's signals."""
         base = (engine_url or os.environ.get(ENGINE_URL_ENV) or "http://127.0.0.1:8005").rstrip("/")
-        try:
-            async with httpx.AsyncClient(timeout=2.0) as client:
+        from orchestrator.loopback_url import service_client, within
+
+        async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+            async with service_client(2.0) as client:
                 reply = await client.get(f"{base}/health")
                 reply.raise_for_status()
-                health = reply.json()
-        except (httpx.HTTPError, ValueError):
+                return reply.json()
+        try:
+            health = await within(call(), 2.0)
+        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
             health = {"status": "DISABLED", "reason": "ENGINE_UNREACHABLE"}
         listing = await get_signals(session)
         return {"health": health, "signals": listing}
@@ -490,11 +494,15 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
 
     async def engine_get(path: str):
         """Loopback GET to the engine (R-088 scanner / indicators). -> (status, json) or None when :8005 is down or unreadable."""
-        try:
-            async with httpx.AsyncClient(timeout=3.0) as client:
+        from orchestrator.loopback_url import service_client, within
+
+        async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+            async with service_client(3.0) as client:
                 reply = await client.get(f"{engine_base()}{path}")
                 return reply.status_code, reply.json()
-        except (httpx.HTTPError, ValueError):
+        try:
+            return await within(call(), 3.0)
+        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
             return None
 
     @router.get("/api/orchestrator/scanner")

@@ -173,19 +173,20 @@ def create_app(
         """Approved equity idea handoffs go to Trade Tracker for position monitoring."""
         import asyncio
         import httpx
-        async with httpx.AsyncClient(timeout=3) as client:
+        from orchestrator.loopback_url import service_client, within
+        async with service_client(3) as client:   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline per post
             while True:
                 supervisor.beat("deliver_equity_handoffs")   # T-261 heartbeat
                 if config.trade_tracker_url:
                     for handoff in await asyncio.to_thread(idea_store.pending_equity_handoffs):
                         try:
-                            response = await client.post(
+                            response = await within(client.post(
                                 f"{config.trade_tracker_url.rstrip('/')}/api/equity-ideas", json=handoff,
-                                headers=service_headers())   # T-1190
+                                headers=service_headers()), 3)   # T-1190
                             response.raise_for_status()
                             if response.json().get("status") == "accepted":
                                 await asyncio.to_thread(idea_store.accept_equity_handoff, handoff["idea_id"])
-                        except (httpx.HTTPError, ValueError):
+                        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
                             break
                 await asyncio.sleep(5)
 
@@ -215,22 +216,23 @@ def create_app(
     async def deliver_handoffs():
         import asyncio
         import httpx
-        async with httpx.AsyncClient(timeout=3) as client:
+        from orchestrator.loopback_url import service_client, within
+        async with service_client(3) as client:   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline per post
             while True:
                 supervisor.beat("deliver_handoffs")   # T-261 heartbeat
                 handoff_ready.clear()
                 if config.trade_tracker_url:
                     for setup in await asyncio.to_thread(repo.pending_tracker_handoffs):
                         try:
-                            response = await client.post(f"{config.trade_tracker_url.rstrip('/')}/api/trades", json=setup,
-                                                         headers=service_headers())   # T-1190
+                            response = await within(client.post(f"{config.trade_tracker_url.rstrip('/')}/api/trades",
+                                                                json=setup, headers=service_headers()), 3)   # T-1190
                             response.raise_for_status()
                             acknowledgement = response.json()
                             if acknowledgement.get('status') != 'accepted' or acknowledgement.get('trade_id') != setup['trade_id']:
                                 break
                             await asyncio.to_thread(repo.accept_tracker_handoff, setup)
                             notification_ready.set()
-                        except (httpx.HTTPError, ValueError):
+                        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
                             break
                 try:
                     await asyncio.wait_for(handoff_ready.wait(), timeout=2)
@@ -1612,16 +1614,19 @@ def create_app(
     ) -> dict[str, Any]:
         tracker_url = config.trade_tracker_url
         if tracker_url:
-            import httpx as _httpx
+            from orchestrator.loopback_url import service_client, within
 
-            try:
-                async with _httpx.AsyncClient(timeout=5.0) as _c:
+            async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+                async with service_client(5.0) as _c:
                     resp = await _c.get(
                         f"{tracker_url}/api/tracker/trades",
                         params={"limit": limit, "offset": offset},
                     )
                     resp.raise_for_status()
                     return resp.json()
+
+            try:
+                return await within(call(), 5.0)
             except Exception as exc:
                 _log.warning("Trade Tracker proxy failed: %s", exc)
         return {"items": [], "limit": limit, "offset": offset, "status": "TRADE_TRACKER_UNAVAILABLE"}

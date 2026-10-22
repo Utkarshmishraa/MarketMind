@@ -387,12 +387,15 @@ class MarketContext:
         return require_loopback(url, default, env)
 
     def _client(self, timeout: float):
-        return self._factory(timeout) if self._factory else httpx.AsyncClient(timeout=timeout)
+        from orchestrator.loopback_url import service_client   # T-1381: shared TLS context (no CA-bundle load on the loop)
+        return self._factory(timeout) if self._factory else service_client(timeout)
 
     @staticmethod
-    async def _get(client, url: str, expired: list | None = None) -> Any:
+    async def _get(client, url: str, expired: list | None = None, timeout: float | None = None) -> Any:
+        from orchestrator.loopback_url import within
         try:
-            response = await client.get(url)
+            # T-1381: a total deadline per read (httpx's timeout is per phase); a timeout is a missing block as before
+            response = await (within(client.get(url), timeout) if timeout is not None else client.get(url))
             if response.status_code == 200:
                 return response.json()
             # T-774: keep WHY an answer is missing; an expired Kite session is not 'Insight not answering'
@@ -409,18 +412,20 @@ class MarketContext:
         tf = self.cfg["walls"]["atr_timeframe"]
         try:
             expired: list = []
-            async with self._client(float(self.cfg["timeout_seconds"])) as client:
+            wait = float(self.cfg["timeout_seconds"])
+            async with self._client(wait) as client:
                 analytics, chain, indices, conf = await asyncio.gather(
-                    self._get(client, f"{base}/api/oi/analytics/{symbol}", expired),
-                    self._get(client, f"{base}/api/market/option-chain/{symbol}", expired),
-                    self._get(client, f"{base}/api/market/indices", expired),
-                    self._get(client, f"{base}/api/confluence/{symbol}?range=2", expired))
+                    self._get(client, f"{base}/api/oi/analytics/{symbol}", expired, wait),
+                    self._get(client, f"{base}/api/market/option-chain/{symbol}", expired, wait),
+                    self._get(client, f"{base}/api/market/indices", expired, wait),
+                    self._get(client, f"{base}/api/confluence/{symbol}?range=2", expired, wait))
             if not isinstance(analytics, dict) or not _real(analytics.get("spot_price")):
                 reason = ("KITE_SESSION_EXPIRED" if expired else
                           "INSIGHT_UNREACHABLE" if analytics is None and chain is None and indices is None else "NO_OPTION_DATA")
                 return {"symbol": symbol, "available": False, "reason": reason}
-            async with self._client(float(self.cfg["engine_timeout_seconds"])) as client:
-                ind = await self._get(client, f"{engine}/indicators/{symbol}")
+            engine_wait = float(self.cfg["engine_timeout_seconds"])
+            async with self._client(engine_wait) as client:
+                ind = await self._get(client, f"{engine}/indicators/{symbol}", None, engine_wait)
             value = (((ind or {}).get("tf") or {}).get(tf) or {}).get("atr14") if isinstance(ind, dict) else None
             row = None
             if isinstance(indices, dict):

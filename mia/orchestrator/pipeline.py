@@ -620,12 +620,16 @@ def _iso_date(value):
 async def _tracker_day_state(base_url: str) -> dict[str, Any] | None:
     """Account-wide daily state from the Trade Tracker for the ADVISORY risk_today meter (T-362 / D-006: not a gate);
     None when it cannot be read (the meter then reads unavailable)."""
-    try:
-        async with httpx.AsyncClient(timeout=3.0) as client:
+    from orchestrator.loopback_url import service_client, within
+
+    async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+        async with service_client(3.0) as client:
             response = await client.get(f"{base_url.rstrip('/')}/api/tracker/risk-day")
             response.raise_for_status()
             return response.json()
-    except (httpx.HTTPError, ValueError):
+    try:
+        return await within(call(), 3.0)
+    except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
         _log.warning("Trade Tracker day state unavailable; the advisory day meter reads unavailable")
         return None
 

@@ -18,7 +18,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Query
 
 from orchestrator import capital_snapshot, daily_budget, risk_budget as rb
-from orchestrator.loopback_url import is_internal_service_url as _loopback
+from orchestrator.loopback_url import is_internal_service_url as _loopback, service_client, within
 
 log = logging.getLogger(__name__)
 _SERVER_REASONS = {"SESSION_INVALID": "Kite session not valid on this machine today",
@@ -36,11 +36,12 @@ async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:
     # Validate the configured value above, then use the server's private service DNS.
     if os.getenv("MARKETMIND_DOCKER_NETWORK") == "1":
         url = "http://server:8000/broker/kite/margins"
+    async def call(timeout: float):   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+        async with service_client(timeout) as client:
+            return await client.get(url)
     try:
-        import httpx
         timeout = rb._num((cfg.get("equity") or {}).get("timeout_seconds")) or 3.0
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.get(url)
+        response = await within(call(timeout), timeout)
         if response.status_code != 200:
             try:
                 code = str(response.json().get("detail") or "")
@@ -120,11 +121,12 @@ async def fetch_positions(tracker_url: str | None) -> tuple[Any, str | None]:
     hit = _positions_memo.get(tracker_url)
     if hit and time.monotonic() - hit[0] < _POSITIONS_TTL_S:
         return hit[1], None
+    async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+        async with service_client(5) as client:
+            return await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/positions",
+                                    params={"status": "all"})
     try:
-        import httpx
-        async with httpx.AsyncClient(timeout=5) as client:
-            response = await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/positions",
-                                        params={"status": "all"})
+        response = await within(call(), 5)
         response.raise_for_status()
         body = response.json()
     except Exception as exc:  # noqa: BLE001 - unknown is shown as unknown
@@ -151,11 +153,12 @@ async def fetch_closed_trade_nets(tracker_url: str | None, day: str) -> tuple[li
         return None, "Trade Tracker not configured"
     if not _loopback(tracker_url):
         return None, "Trade Tracker URL is not a loopback address"
+    async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+        async with service_client(5) as client:
+            return await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/trades",
+                                    params={"from": day, "to": day})
     try:
-        import httpx
-        async with httpx.AsyncClient(timeout=5) as client:
-            response = await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/trades",
-                                        params={"from": day, "to": day})
+        response = await within(call(), 5)
         response.raise_for_status()
         body = response.json()
         if not isinstance(body, dict) or not isinstance(body.get("items"), list):

@@ -331,12 +331,13 @@ class Operations:
 
     async def probe(self):
         async with self.probe_lock:
-            async with httpx.AsyncClient(timeout=3) as client:
+            from orchestrator.loopback_url import service_client, within
+            async with service_client(3) as client:   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline per probe
                 async def one(name, target):
                     url, headers = (target, None) if isinstance(target, str) else target
                     started = time.perf_counter()
                     try:
-                        response = await client.get(url, timeout=3, headers=headers)
+                        response = await within(client.get(url, timeout=3, headers=headers), 3)
                         metrics = {}
                         if response.is_success and url.endswith('/api/runtime'):
                             runtime = response.json()
@@ -349,7 +350,7 @@ class Operations:
                             metrics = {'runtime': runtime, 'cpu_percent_one_core': cpu}
                         return {'service': name, 'status': 'UP' if response.is_success else 'DEGRADED', **metrics,
                             'http_status': response.status_code, 'probe_ms': round((time.perf_counter()-started)*1000, 2)}
-                    except httpx.HTTPError as exc:
+                    except (httpx.HTTPError, asyncio.TimeoutError) as exc:
                         return {'service': name, 'status': 'UNAVAILABLE', 'error_type': type(exc).__name__,
                             'probe_ms': round((time.perf_counter()-started)*1000, 2)}
                 results = await asyncio.gather(*(one(name, url) for name, url in self.urls.items()))

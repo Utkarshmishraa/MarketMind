@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Query
 
 from orchestrator import pnl_contract
-from orchestrator.loopback_url import is_internal_service_url as _loopback
+from orchestrator.loopback_url import is_internal_service_url as _loopback, service_client, within
 
 log = logging.getLogger(__name__)
 IST = ZoneInfo("Asia/Kolkata")
@@ -37,11 +37,12 @@ async def fetch_tracker(tracker_url: str | None) -> tuple[dict | None, str | Non
         return None, "Trade Tracker URL not configured"
     if not _loopback(tracker_url):
         return None, "Trade Tracker URL is not an approved local service address"
+    async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+        async with service_client(5) as client:
+            return await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/positions",
+                                    params={"status": "all"})
     try:
-        import httpx
-        async with httpx.AsyncClient(timeout=5) as client:
-            response = await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/positions",
-                                        params={"status": "all"})
+        response = await within(call(), 5)
         response.raise_for_status()
         return response.json(), None
     except Exception as exc:  # noqa: BLE001 - unknown is shown as unknown

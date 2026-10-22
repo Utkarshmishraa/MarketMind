@@ -9,7 +9,6 @@ import os
 import re
 from datetime import datetime, timezone
 
-import httpx
 from fastapi import APIRouter, HTTPException, Query
 
 from orchestrator import option_guide
@@ -54,11 +53,14 @@ def build_router(insight_base_url: str | None = None, client_factory=None, cfg: 
             raise HTTPException(422, "Invalid symbol")
         url = f"{base()}/api/market/option-chain/{symbol}" + (f"?expiry={expiry}" if expiry else "")
         chain = None
-        try:
-            factory = client_factory or (lambda timeout: httpx.AsyncClient(timeout=timeout))
-            async with factory(5.0) as client:
+        from orchestrator.loopback_url import service_client, within
+
+        async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+            async with (client_factory or service_client)(5.0) as client:
                 response = await client.get(url)
-                chain = response.json() if response.status_code == 200 else None
+                return response.json() if response.status_code == 200 else None
+        try:
+            chain = await within(call(), 5.0)
         except Exception:   # noqa: BLE001 - upstream trouble is an answer, not an error
             chain = None
         if not isinstance(chain, dict) or chain.get("symbol") not in (None, symbol):

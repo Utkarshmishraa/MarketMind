@@ -34,10 +34,13 @@ async def indicators(symbol: str | None, timeout: float = 3.0) -> dict | None:
     from orchestrator.loopback_url import is_internal_service_url
     if not is_internal_service_url(base):      # exact loopback or approved Compose service origin
         return None
+    from orchestrator.loopback_url import service_client, within
+
+    async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+        async with service_client(timeout) as client:
+            return await client.get(f"{base}/indicators/{symbol}")
     try:
-        import httpx
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.get(f"{base}/indicators/{symbol}")
+        response = await within(call(), timeout)
         body = response.json() if response.status_code == 200 else None
     except Exception:  # noqa: BLE001 - unknown is an answer
         return None
