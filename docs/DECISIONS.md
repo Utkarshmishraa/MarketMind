@@ -115,3 +115,13 @@ card grid with at most 10 cards in 2 rows (wide/tall exception for charts, the O
 cards 2 x 2 at 1366, plain-language layer (T-1359). The top bar shows open trades and rupees at the stops, never a P&L
 figure (Q3 / T-612.7 stands). Build tickets T-1363..T-1374 (Desk: Claude; web: Codex). Hard-to-exit ideas are skipped
 (no sound, folded footer; reverses the 13:45 chime part of T-1334).
+
+## 22 Oct 2026: UI tests check what the trader needs, not a frozen layout (owner)
+Owner, ~16:00: "our ui will keep changing as per our need let's not hardcode it's layout too much which makes changing
+impossible". From now on UI tests (Desk ui tests, web Playwright, visual baselines) assert BEHAVIOUR and the trader's
+needs - the right facts and numbers are shown with their age, fresh vs stale is visible, nothing overlaps or is cut off,
+text stays legible (type scale), alerts arrive, actions work - NOT exact pixel heights, row counts, column counts, CSS
+class names or full row-key lists. Layout values (column widths, card heights, grid columns, sizes) live in one place as
+CSS tokens / a layout config the tests read, so a layout change edits that place and the tests follow. Visual baselines
+are kept for a few key screens only and are refreshed with a stated reason when the owner changes a layout. The rules
+that guard against bugs (no layout shift on polls, no lost row, no overlap, legibility minimums) stay.
