@@ -586,9 +586,11 @@ class IdeaStore:
                     self.last_save["past_session_skipped"] += 1   # T-365: a live pass never creates past ideas
                     continue
                 event_ids = [e.event_id for e in idea.events]
+                chained = False
                 if prior is not None and prior["status"] == WITHDRAWN and idea.family in STAGED_IDEA_FAMILIES:
                     idea, prior = self._successor(conn, idea)   # T-361: a withdrawn idea never blocks the real one
                     event_ids = [e.event_id for e in idea.events]
+                    chained = True
                 if prior is not None:
                     outcome = self.history_check(prior, event_ids)
                     if outcome == "TERMINAL":
@@ -599,6 +601,13 @@ class IdeaStore:
                         _log.warning("idea_history_conflict idea_id=%s stored_events=%d pass_events=%d",
                                      idea.idea_id, len(prior["event_ids"]), len(event_ids))
                         if idea.family not in STAGED_IDEA_FAMILIES:
+                            continue
+                        if chained:
+                            # T-1293 (live 22 Oct COFORGE26NOV2000CE: 5 ideas and their IDEA / ACTIVATED alerts in 15 min):
+                            # two derivations of one setup (a live pass and a restart re-scan of closed bars) replaced
+                            # each other on every pass. A setup is replaced once per history conflict; a later
+                            # disagreement keeps the stored (already alerted) idea and is only counted and logged.
+                            self.last_save.setdefault("conflicts_kept", []).append(idea.idea_id)
                             continue
                         # T-361 (H-002): the stored staged history is no longer derived from closed bars (e.g. an entry
                         # taken from a forming bar). Withdraw it with a recorded reason, lapse its pending inbox rows,

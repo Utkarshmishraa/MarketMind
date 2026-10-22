@@ -317,3 +317,23 @@ def test_index_plan_names_contracts_or_says_why():
     assert "trading sessions to expiry" in index_levels("NIFTY", prev, opening, params, near, DAY)["contract_reasons"]["PE"]
 
 
+
+
+def test_t1293_two_derivations_do_not_replace_each_other_on_every_pass(tmp_path):
+    # live 22 Oct COFORGE26NOV2000CE: a live pass (IDEA at 10:02) and a restart re-scan (IDEA + ACTIVATED at 09:45)
+    # withdrew each other's idea 4 times in 15 minutes, each time with new IDEA / ACTIVATED alerts.
+    from orchestrator.ideas.store import successor_id
+    s = store(tmp_path)
+    first = make("F", [WATCH, IDEA], "PENDING")
+    second = make("F", [IDEA, ACTIVATED], "ACTIVE")
+    s.save_ideas([first])
+    s.save_ideas([second])                       # the one allowed replacement (T-361)
+    assert s.idea("F")["status"] == "WITHDRAWN" and stored_types(s, successor_id("F")) == ["IDEA", "ACTIVATED"]
+    for _ in range(3):                           # the derivations keep alternating
+        s.save_ideas([make("F", [WATCH, IDEA], "PENDING")])
+        s.save_ideas([make("F", [IDEA, ACTIVATED], "ACTIVE")])
+    assert s.idea(successor_id("F"))["status"] == "ACTIVE"   # the alerted successor stays
+    assert s.idea(successor_id(successor_id("F"))) is None    # no third idea for the same setup
+    with s.connect() as conn:
+        withdrawals = conn.execute("SELECT COUNT(*) FROM idea_events WHERE type='IDEA_WITHDRAWN'").fetchone()[0]
+    assert withdrawals == 1
