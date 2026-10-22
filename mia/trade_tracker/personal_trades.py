@@ -753,7 +753,11 @@ class PersonalTracker(LivePriceMixin):
             return unavailable("Signal Engine returned invalid JSON")
         if not isinstance(body, dict):
             return unavailable("Signal Engine response is not an object")
-        as_of = _parse(body.get("as_of")) if isinstance(body.get("as_of"), str) else None
+        # T-1319: the price's own tick time when the engine sends it (`as_of` is the response time, so a frozen feed
+        # looked fresh: live 22 Oct, NIFTY 22,750.90 after its ticks stopped at 11:21 -> false STOP_HIT on two PEs)
+        price_block = body.get("price") if isinstance(body.get("price"), dict) else {}
+        stamp = price_block["ltp_at"] if "ltp_at" in price_block else body.get("as_of")
+        as_of = _parse(stamp) if isinstance(stamp, str) else None
         if as_of is None:
             return unavailable("Signal Engine quote timestamp is unavailable")
         age = abs((now - as_of).total_seconds())
