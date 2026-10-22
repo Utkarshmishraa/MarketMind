@@ -484,3 +484,5 @@ T-1324 (22 Oct 2026): new 1366x768 and 1920x1080 Desk-shell baselines reserve a 
 T-1330 (22 Oct 2026): footer System pill now reads server-owned operations-board overall health, matching System. Fixture captures may change from session-check counts/all-pass to DEGRADED, OK or UNAVAILABLE according to their operations-board fixture; this is an intentional correction of the displayed fact, not a layout refresh.
 
 T-1376 (22 Oct 2026, owner request): dark/light scrollable-card fixtures capture thin theme-matched native tracks and thumbs, replacing white browser-default tracks. Overflow and wheel/keyboard/drag scrolling remain enabled. Existing page captures may change only in visible scrollbars and the width reclaimed by thin tracks.
+
+T-1329 (22 Oct 2026): fixed-clock loaded/idle/unavailable AI-page fixtures show one authoritative model-status card and separate unavailable activity figures. The duplicate service verdict and inferred AI-off card are retired; raw timeout detail is folded. These new captures document that intentional hierarchy change.

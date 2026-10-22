@@ -6,7 +6,6 @@ import type {ChipState} from '@/components/ui';
 import type {BoardHealth, OpsBoard, OpsBoardAi, OpsBoardHeader, OpsSystemCard} from '@/hooks/useOpsBoard';
 
 export const AI_OFF_TEXT = 'AI is off (on demand; trading never waits on it)';
-export const AI_ON_COMMAND = 'mm ai on';
 export const DASH = null;   // StatTile shows null as an em dash read as "unavailable"
 
 type Rec = Record<string, unknown>;

@@ -2,7 +2,6 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createElement} from 'react';
 import {AI_OFF_TEXT, healthChip, mapBoard, mapHeader, mapKnowledge, mapSystemCard} from '../components/ai/model';
-import AiOff from '../components/ai/AiOff';
 import {KnowledgeCard, SystemCard} from '../components/ai/AiBoardParts';
 import {mapFeed, formatPublishedAt} from '../components/ai/news/model';
 import type {OpsBoard, OpsSystemCard} from '../hooks/useOpsBoard';
@@ -114,15 +113,6 @@ describe('AI off (T-1219)', () => {
     expect(view.cards.find((c) => c.id === 'ai')).toMatchObject({health: 'UNAVAILABLE', message: AI_OFF_TEXT});
     expect(view.cards.filter((c) => c.id !== 'ai').every((c) => c.stats.length > 0)).toBe(true);
     expect(mapKnowledge(off.ai)).toMatchObject({state: 'UNAVAILABLE', reason: AI_OFF_TEXT});
-  });
-
-  it('renders the message, the UNAVAILABLE chip, the mm ai on command and a copy button, and no Start button', () => {
-    const out = html(createElement(AiOff, {message: AI_OFF_TEXT}));
-    expect(out).toContain('AI is off (on demand; trading never waits on it)');
-    expect(out).toContain('data-state="UNAVAILABLE"');
-    expect(out).toContain('>mm ai on</code>');
-    expect(out).toContain('aria-label="Copy the command mm ai on"');
-    expect(out.match(/<button/g)).toHaveLength(1);   // the copy button only: no Start button (T-1221 pending)
   });
 
   it('the Knowledge (RAG) card says UNAVAILABLE with dashes while AI is off', () => {

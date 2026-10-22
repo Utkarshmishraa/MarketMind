@@ -122,8 +122,8 @@ export function HelpedCard({helped}: {helped: AiSectionView['helped']}) {
 export function AiCards({ai}: {ai: AiSectionView}) {
   return (
     <>
-      <Card id="ai-model" title="Model & GPU" state={<StatusChip state={ai.runtime.state} label={ai.runtime.label} />}
-        meta={`Loaded: ${ai.runtime.models}`} footer={ai.fetchedAt ? `AIAD read at ${ai.fetchedAt}` : undefined}>
+      <Card id="ai-model" title="Model & GPU"
+        meta={`Models in the last activity report: ${ai.runtime.models}`} footer={ai.fetchedAt ? `Activity read at ${ai.fetchedAt}` : undefined}>
         {ai.runtime.gpus.length ? <Stats stats={ai.runtime.gpus} label="GPU figures" /> : <p className={styles.note}>No GPU reported.</p>}
         {ai.runtime.installed ? <p className={styles.note}>Installed: {ai.runtime.installed}</p> : null}
       </Card>
