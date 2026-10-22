@@ -37,6 +37,7 @@ REPLAY_REPORTS = _reports_dir()
 # bursts (several tabs and views polling together). Any write through this router ends the window at once.
 # T-1267 (21 Oct session: 1,207 of 1,526 slow builds were separate full-view rebuilds of the same state): 2 -> 5 s, and
 # the full, desk and alerts views of one (mode, segment) share ONE build; only the rendering differs per view.
+GET_QUOTE_WAIT_S = 0.8   # T-1296: a GET never waits longer than this for option quotes
 MONITOR_REUSE_SECONDS = 5.0
 MONITOR_VIEWS = "^(desk|alerts)$"
 # T-570 (desk polling load): a GET /monitor that names the last body's ETag (If-None-Match) is answered 304 at once,
@@ -1148,7 +1149,18 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                         if isinstance(contract, dict):
                             wanted.append(contract)   # T-808: the contract (token) so the WebSocket answers first
                     t = time.monotonic()
-                    await liquidity.prefetch_contract_quotes(wanted)
+                    # T-1296 (live 22 Oct 10:30: /monitor p50 7.4 s, /inbox p50 10 s with ~50 pending cards): a read
+                    # (use_cache) waits at most GET_QUOTE_WAIT_S for the one shared quote batch, then the cards use the
+                    # cache / the newest live quote within the gate's age limit; the approval path (use_cache=False)
+                    # still waits for a fresh quote, so the gate stays fail-closed.
+                    if use_cache:
+                        try:   # the shared batch keeps running in the background and fills the cache for the next read
+                            await asyncio.wait_for(asyncio.shield(liquidity.prefetch_contract_quotes(wanted)),
+                                                   timeout=GET_QUOTE_WAIT_S)
+                        except asyncio.TimeoutError:
+                            pass
+                    else:
+                        await liquidity.prefetch_contract_quotes(wanted)
                     _lap("annotate.quote_prefetch", t)
                 except Exception:   # noqa: BLE001 - the cards then read no quote: NO_QUOTE, fail closed
                     logging.getLogger(__name__).warning("idea_quote_prefetch_failed")

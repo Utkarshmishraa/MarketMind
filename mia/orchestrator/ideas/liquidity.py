@@ -165,13 +165,57 @@ def _fresh_quote(tradingsymbol: str):
     return hit[1] if hit and time.monotonic() - hit[0] < _ttl() else None
 
 
+def _store(tradingsymbol: str, now: float, answer: tuple[dict | None, str | None]) -> None:
+    """Cache one answer for the TTL and, for a live quote, remember it as the contract's last live quote (T-1293)."""
+    CACHE[_quote_key(tradingsymbol)] = (now, answer)
+    quote = answer[0]
+    at = _stamp(quote.get("timestamp")) if isinstance(quote, dict) and quote.get("source") in _LIVE else None
+    if at is None:
+        return
+    old = CACHE.get(_live_key(tradingsymbol))
+    old_at = _stamp(old[1].get("timestamp")) if old and isinstance(old[1], dict) else None
+    if old_at is None or at >= old_at:   # never replaced by an older copy (Insight's served-stale body)
+        CACHE[_live_key(tradingsymbol)] = (now, quote)
+
+
+def _live_key(tradingsymbol: str) -> str:
+    return f"{_base()}|live|{tradingsymbol}"
+
+
+def _last_live(tradingsymbol: str) -> dict | None:
+    """T-1293: the contract's newest live quote (WebSocket or Insight) while its OWN exchange timestamp is within the
+    gate's IDEAS_QUOTE_MAX_AGE_SECONDS (the limit _judge applies), marked LAST_LIVE with how long ago this process got
+    it; None beyond the limit (fail closed: the card stays NO_QUOTE)."""
+    entry = CACHE.get(_live_key(tradingsymbol))
+    quote = entry[1] if entry and isinstance(entry[1], dict) else None
+    at = _stamp(quote.get("timestamp")) if quote else None
+    if at is None or (datetime.now(timezone.utc) - at).total_seconds() > _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0):
+        return None
+    return _with_read(quote, "LAST_LIVE", time.monotonic() - entry[0])
+
+
+def _older(quote: dict, than: dict) -> bool:
+    mine, other = _stamp(quote.get("timestamp")), _stamp(than.get("timestamp"))
+    return other is not None and (mine is None or mine < other)
+
+
 async def fetch_contract_quote(tradingsymbol: str, client_factory=None) -> tuple[dict | None, str | None]:
     """T-526: the single-contract quote for one card, read ONLY from what prefetch_contract_quotes stored for this read
     cycle. Never a network call (the per-card path of the first deploy queued ~50 requests on Insight). A miss is
-    (None, reason): NO_QUOTE, fail closed. ``client_factory`` is accepted for call compatibility and ignored."""
+    (None, reason): NO_QUOTE, fail closed. ``client_factory`` is accepted for call compatibility and ignored.
+
+    T-1293 (live 22 Oct 10:16-10:21: ~52 pending cards flapped OK <-> LIQUIDITY_NO_QUOTE between /monitor builds while
+    Insight's Kite fetches queued on the shared quote budget): when this read has no answer for the contract (Insight
+    answered it `pending`, or the backoff holds) or only an OLDER copy than one already seen (Insight's served-stale
+    body after the WebSocket book went quiet), the newest live quote is used while its own exchange timestamp is within
+    the gate's limit, labelled LAST_LIVE with its cache age. Beyond the limit nothing changes: NO_QUOTE. A contract
+    Kite has no quote for, or that is not listed, is never covered by an older quote."""
     hit = (_READ.get() or {}).get(tradingsymbol) or _fresh_quote(tradingsymbol)
+    last = _last_live(tradingsymbol)
     if hit is not None:
-        return hit
+        return (last, None) if last is not None and isinstance(hit[0], dict) and _older(hit[0], last) else hit
+    if last is not None:
+        return last, None
     note = (_QSTATE.get("pending") or {}).get(tradingsymbol)
     if note and time.monotonic() - note[0] < _ttl():
         return None, note[1]
@@ -224,7 +268,7 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
         now = time.monotonic()
         for s, quote in streamed.items():
             got[s] = (quote, None)
-            CACHE[_quote_key(s)] = (now, got[s])
+            _store(s, now, got[s])
     rest = [s for s in symbols if s not in got]
     snapshot = {**got, **(await _prefetch(rest, client_factory) if rest else {})}
     if ws_failed:
@@ -273,7 +317,7 @@ async def read_without_waiting(symbols: list[str], contracts: dict[str, dict], c
                                          timeout=WS_NOWAIT_TIMEOUT)
         now = time.monotonic()
         for s, quote in streamed.items():
-            CACHE[_quote_key(s)] = (now, (quote, None))
+            _store(s, now, (quote, None))
             got[s] = (_with_read(quote, "WEBSOCKET", 0.0), None)
     now, misses = time.monotonic(), []
     for s in symbols:
@@ -378,7 +422,7 @@ async def _load_batch(symbols: list[str], client_factory) -> dict:
         else:
             answers[s] = (None, "Kite returned no quote for this contract")
     for s, answer in answers.items():
-        CACHE[_quote_key(s)] = (now, answer)
+        _store(s, now, answer)
         _QSTATE.setdefault("pending", {}).pop(s, None)
     return answers
 
@@ -546,6 +590,10 @@ async def option_quote(symbol: str | None, contract: dict | None, limits: dict, 
                 out["reasons"] = [f"Insight has no quote for {tradingsymbol}: {reason}"]
                 return out
             chain = chain_from_contract_quote(quote, symbol)
+            if isinstance(quote.get("cache_read"), dict):   # T-1293: the card says how old the copy it was judged on is
+                out = build_quote(chain, contract, limits)
+                out["quote_read"] = quote["cache_read"]
+                return out
         return build_quote(chain, contract, limits)
     except Exception as exc:   # noqa: BLE001
         _log.warning("idea_quote_failed error=%s", type(exc).__name__)

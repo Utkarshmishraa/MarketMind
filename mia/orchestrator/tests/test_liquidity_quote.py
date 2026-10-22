@@ -730,3 +730,76 @@ def test_t1290_one_warning_per_websocket_incident_not_per_read(monkeypatch, capl
     infos = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
     assert warnings == ["idea_ws_quote_failed error=ReadTimeout (repeats are counted until it recovers)"] * 2
     assert len(infos) == 1 and infos[0].startswith("idea_ws_quote_failed_recovered failures=3 ")
+
+
+# --- T-1293 (live 22 Oct 10:16-10:21): ~52 pending cards flapped OK <-> LIQUIDITY_NO_QUOTE between /monitor builds ---
+def _ago(seconds):
+    from datetime import timedelta
+    return (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
+
+
+def _expire_ttl():
+    for key, (at, value) in list(liquidity.CACHE.items()):
+        if "|quote|" in key:
+            liquidity.CACHE[key] = (at - 11.0, value)
+
+
+def _pending_read(monkeypatch, contract=STOCK):
+    """SIMULATED Insight answering the contract `pending` (its Kite fetch outlasts OPTION_QUOTE_WAIT) after this
+    process's 10 s TTL entry for it expired."""
+    _expire_ttl()
+    calls = []
+    q = quoted(contract, routed(calls, None, quotes={}, pending={contract["tradingsymbol"]}))
+    assert len(option_quote_calls(calls)) == 1
+    return q
+
+
+def test_t1293_pending_answer_uses_the_last_live_quote_within_the_gate_age_with_its_cache_age(monkeypatch):
+    liquidity.reset_quote_state()
+    first = quoted(STOCK, routed([], stock_quote(_ago(20))))
+    assert first["verdict"] == "OK" and "quote_read" not in first
+    for key, (at, value) in list(liquidity.CACHE.items()):
+        liquidity.CACHE[key] = (at - 12.0, value)                     # got 12 s ago; exchange timestamp ~20 s old
+    q = _pending_read(monkeypatch)
+    assert q["verdict"] == "OK", q["reasons"]                          # old code: NO_QUOTE 'still fetching' (blocked)
+    assert q["source"] == "KITE_LIVE" and q["as_of"] == first["as_of"]
+    assert q["quote_read"]["read"] == "LAST_LIVE" and q["quote_read"]["cache_age_s"] >= 12.0
+
+
+def test_t1293_pending_answer_with_a_last_quote_over_the_gate_age_stays_no_quote(monkeypatch):
+    liquidity.reset_quote_state()
+    liquidity._store(STOCK["tradingsymbol"], liquidity.time.monotonic(), (stock_quote(_ago(75)), None))
+    q = _pending_read(monkeypatch)
+    assert q["verdict"] == "NO_QUOTE" and "still fetching" in q["reasons"][0] and "quote_read" not in q
+
+
+def test_t1293_an_older_insight_copy_does_not_replace_a_newer_websocket_quote(monkeypatch):
+    """Insight serves its last body (T-792) while the refetch queues: a copy older than the WebSocket quote already
+    seen must not turn a quotable card stale; the newer one is used while it is within the gate's age."""
+    liquidity.reset_quote_state()
+    ws = stock_quote(_ago(5), source="KITE_WS_LIVE")
+    liquidity._store(STOCK["tradingsymbol"], liquidity.time.monotonic(), (ws, None))
+    _expire_ttl()
+    q = quoted(STOCK, routed([], stock_quote(_ago(70))))
+    assert q["verdict"] == "OK" and q["source"] == "KITE_WS_LIVE", q["reasons"]   # old code: 'stale (70s old)'
+    assert q["quote_read"]["read"] == "LAST_LIVE"
+
+
+def test_t1293_kite_missing_or_unlisted_is_never_covered_by_an_older_quote(monkeypatch):
+    liquidity.reset_quote_state()
+    liquidity._store(STOCK["tradingsymbol"], liquidity.time.monotonic(), (stock_quote(_ago(5)), None))
+    _expire_ttl()
+    missing = quoted(STOCK, routed([], None, quotes={}, missing={STOCK["tradingsymbol"]}))
+    assert missing["verdict"] == "NO_QUOTE" and "Kite returned no quote" in missing["reasons"][0]
+    _expire_ttl()
+    unlisted = quoted(STOCK, routed([], None, quotes={}))
+    assert unlisted["verdict"] == "NO_QUOTE" and "not an option contract" in unlisted["reasons"][0]
+
+
+def test_t1296_reads_never_wait_but_the_approval_path_does():
+    # live 22 Oct 10:30: /monitor p50 7.4 s and /inbox p50 10 s while every GET waited for ~50 contracts' quotes
+    import inspect
+    from orchestrator.ideas import router
+    source = inspect.getsource(router)
+    assert "timeout=GET_QUOTE_WAIT_S" in source and router.GET_QUOTE_WAIT_S <= 1.0
+    assert "await annotate_gate(store, annotated, mode, full=lambda _item: True, use_cache=False)" in source   # approve: fresh
