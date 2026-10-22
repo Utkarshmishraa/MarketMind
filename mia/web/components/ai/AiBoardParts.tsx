@@ -91,7 +91,7 @@ const JOB_COLUMNS: Column<JobRow>[] = [
   {key: 'every', header: 'Every', align: 'end'},
 ];
 
-/** Knowledge (RAG): what AIAD holds and how fresh it is. Shared by the board and the News page. */
+/** Knowledge (RAG): what AIAD holds and how fresh it is, shown on News & knowledge. */
 export function KnowledgeCard({knowledge}: {knowledge: KnowledgeView}) {
   return (
     <Card id="knowledge" title="Knowledge (RAG)" state={<StatusChip state={knowledge.state} />}
@@ -118,7 +118,7 @@ export function HelpedCard({helped}: {helped: AiSectionView['helped']}) {
   );
 }
 
-/** The AI cards when AI is on: model and GPU, queue, answers, usefulness, where AI helped, jobs, knowledge. */
+/** The AI cards when AI is on: model and GPU, queue, answers, usefulness, where AI helped, and jobs. */
 export function AiCards({ai}: {ai: AiSectionView}) {
   return (
     <>
@@ -147,7 +147,6 @@ export function AiCards({ai}: {ai: AiSectionView}) {
         <DataTable label="AI jobs" columns={JOB_COLUMNS} rows={ai.jobs} rowKey={(r) => r.id}
           empty={<EmptyState title="No AI jobs reported" />} />
       </Card>
-      <KnowledgeCard knowledge={ai.knowledge} />
     </>
   );
 }

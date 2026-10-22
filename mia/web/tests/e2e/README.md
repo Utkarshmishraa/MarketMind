@@ -433,3 +433,9 @@ intended layout difference; the current Linux baseline still needs validation in
 T-1085 (22 Oct 2026): add the existing /health details below the System services check and use the user-facing service
 names. This can increase the checked card height for a degraded service, so the fixture capture records its explained
 pre-open state; the reason comes from the read response and no readiness state is inferred from the clock.
+
+T-1278 (owner 22 Oct 2026): remove the duplicate News and AI & Data footer entries so the AI tab is the shell's only AI
+entry, with News & knowledge reachable inside the AI tabs; remove the Knowledge card from Systems & AI and Backtest, keeping
+one card on News & knowledge. Backtest changes from three panes to its two working panes. The T-1021 Backtest visual test
+now captures both desktop sizes so the two-column layout has an explicit baseline; T-629's News capture also needs a
+refresh for the changed shell links. These are intended navigation and content removals, not fixture changes.

@@ -5,10 +5,9 @@ import {BOARD_AI_OFF, BOARD_AI_ON, BOARD_AT, NEWS_BODY} from './support/ops-boar
 // T-1217 / T-1219 (owner 22 Oct 2026): "make it look like a professional AI Admin board with details in cards where user
 // can track each system performance ... it should open inside the existing app (currently it opens another page)".
 // Every backend body is a SIMULATED fixture (tests/e2e/support/ops-board-fixture.ts); anything unmocked is refused.
-// Clock fixed to Thursday 22 Oct 2026, 11:00 IST. Fails on the old app: there was no /ai page, no AI tab and the footer's
-// "AI & Data (AIAD) ↗" opened the separate AIAD app in a new tab.
+// Clock fixed to Thursday 22 Oct 2026, 11:00 IST. Fails on the old app: there was no /ai page or AI tab.
 // FUNCTIONAL: one card per system with health, figures and the 24 h trend; DEGRADING exactly where the server says so;
-// the AI section with model/VRAM, queue, answers, usefulness, where AI helped, jobs and knowledge.
+// the AI section with model/VRAM, queue, answers, usefulness, where AI helped and jobs.
 // UX: the header strip says overall state, Kite usage, watchdog and incidents first; AI off is said in words with the
 // command to start it, and the system cards keep working.
 const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
@@ -50,18 +49,30 @@ test('T-1217 the AI tab opens the board inside the app', async ({page}) => {
   await expect(page).toHaveTitle('AI · MarketMind');
 });
 
-test('T-1217 the footer "AI & Data" link opens /ai in the same tab (no separate AIAD page)', async ({page, context}) => {
+test('T-1278 AI and News have one shell entry, with News inside the AI tabs', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await mock(page);
-  await page.goto('/dashboard');
-  const link = page.getByRole('navigation', {name: 'Other pages'}).getByRole('link', {name: 'AI & Data', exact: true});
-  await expect(link).toHaveAttribute('href', '/ai');
-  await expect(link).not.toHaveAttribute('target', /.+/);
-  const pagesBefore = context.pages().length;
-  await link.click();
-  await expect(page).toHaveURL(/\/ai$/);
-  expect(context.pages().length).toBe(pagesBefore);
-  await expect(page.getByTestId('system-card-decisions')).toBeVisible();
+  await page.goto('/ai/news');
+  const shell = page.locator('[data-shell="app"]');
+  const header = shell.getByRole('navigation', {name: 'Page tabs'});
+  const footer = shell.getByRole('navigation', {name: 'Other pages'});
+  await expect(header.locator('a[href="/ai"]')).toHaveCount(1);
+  await expect(header.locator('a[href="/ai/news"]')).toHaveCount(0);
+  await expect(footer.locator('a[href="/ai"], a[href="/ai/news"]')).toHaveCount(0);
+  const newsLinks = page.locator('a[href="/ai/news"]');
+  await expect(newsLinks).toHaveCount(1);
+  await expect(page.getByRole('navigation', {name: 'AI pages'}).locator('a[href="/ai/news"]')).toHaveCount(1);
+});
+
+test('T-1278 Backtest links to News & knowledge once and has no Knowledge card', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await mock(page);
+  await page.goto('/backtesting');
+  const main = page.locator('main');
+  await expect(main.getByRole('link', {name: 'News & knowledge'})).toHaveAttribute('href', '/ai/news');
+  await expect(main.locator('a[href="/ai/news"]')).toHaveCount(1);
+  await expect(main.getByRole('heading', {name: 'Knowledge'})).toHaveCount(0);
+  await expect(page.getByTestId('knowledge-card')).toHaveCount(0);
 });
 
 test('T-1217 shortcut g a opens the AI board, g n the News page under AI', async ({page}) => {
@@ -113,8 +124,7 @@ for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {
     await expect(page.locator('#ai-usefulness')).toContainText('88 %');
     await expect(page.getByTestId('ai-helped').getByRole('row', {name: /alert_explain/})).toContainText('41');
     await expect(page.locator('#ai-jobs')).toContainText('Decision evidence intake');
-    await expect(page.getByTestId('knowledge-card')).toHaveAttribute('data-state', 'LIVE');
-    await expect(page.locator('#knowledge')).toContainText('1,840');
+    await expect(page.getByTestId('knowledge-card')).toHaveCount(0);
     await expect(page.getByTestId('ai-off-message')).toHaveCount(0);
 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scroll').toBe(true);
@@ -139,7 +149,7 @@ test('T-1219 AI off: the plain message, UNAVAILABLE, the copy-able mm ai on comm
   await expect(page.locator('#system-ai')).toContainText('AI is off (on demand; trading never waits on it)');
   for (const id of SYSTEMS.filter(s => s !== 'ai')) await expect(page.getByTestId(`system-card-${id}`)).not.toHaveAttribute('data-health', 'UNAVAILABLE');
   await expect(page.locator('#system-market-data [data-state="DEGRADING"]')).toBeVisible();
-  await expect(page.getByTestId('knowledge-card')).toHaveAttribute('data-state', 'UNAVAILABLE');
+  await expect(page.getByTestId('knowledge-card')).toHaveCount(0);
   await expect(page.locator('#ai-model')).toHaveCount(0);
 });
 

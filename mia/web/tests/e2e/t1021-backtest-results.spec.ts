@@ -48,6 +48,12 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     const viewport = page.viewportSize()!;
     expect(box!.y + box!.height, 'the results card is visible without scrolling').toBeLessThanOrEqual(viewport.height);
     expect(box!.width / viewport.width, 'the card is not a full-width band (R-108)').toBeLessThanOrEqual(0.67);
+    if (process.platform === 'linux') {
+      await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});
+      await page.mouse.move(0, 0);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await expect(page).toHaveScreenshot(`t1278-backtest-columns-${width}x${height}.png`, {mask: [page.getByTestId('marketmind-version')]});
+    }
   });
 }
 
