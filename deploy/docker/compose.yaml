@@ -5,12 +5,15 @@ name: marketmind-prod   # owner 20 Oct: stacks are prod and dev
 x-python-defaults: &python-defaults
   build:
     context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
+    # T-1418 (owner 22 Oct: faster builds with cached downloads): the locked requirements are installed BEFORE the source
+    # is copied, so a code-only change reuses the package layer; pip's downloads live in a BuildKit cache mount (never in
+    # the image), so a requirements change or a pruned layer cache downloads only what changed. Same files, same versions.
     dockerfile_inline: |
       FROM python:3.10-slim
-      ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+      ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
       WORKDIR /opt/mia
       COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
-      RUN python -m pip install --no-cache-dir -r /tmp/runtime.lock.txt \
+      RUN --mount=type=cache,target=/root/.cache/pip python -m pip install -r /tmp/runtime.lock.txt \
           && groupadd --gid 10001 mia \
           && useradd --system --uid 10001 --gid 10001 --create-home mia \
           && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
@@ -56,7 +59,8 @@ services:
         FROM node:20-bookworm-slim AS build
         WORKDIR /opt/mia/web
         COPY web/package.json web/package-lock.json ./
-        RUN npm ci
+        # T-1418: npm's download cache in a BuildKit cache mount; npm ci still installs exactly package-lock.json
+        RUN --mount=type=cache,target=/root/.npm npm ci
         COPY web/ ./
         COPY config/ /opt/mia/config/
         COPY docs/ /opt/mia/docs/
@@ -140,6 +144,13 @@ services:
       timeout: 5s
       retries: 5
       start_period: 45s
+    # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
+    # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
+    # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
+    # Peak RSS: no operational_reports sample (CLIENT runtime is not polled); docker stats peak 165 MiB after the close ->
+    # 512m (~3x: the in-session load is not sampled yet; re-size from in-session samples). Peak CPU 21% of one core -> 1.
+    mem_limit: 512m
+    cpus: 1
     logging: *bounded-logging
 
   server:
@@ -242,6 +253,13 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+    # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
+    # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
+    # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
+    # Peak RSS 476 MiB (22 Oct 08:51 UTC, 660 samples since 22 Oct 03:06 UTC; median 375 MiB; docker stats 230 MiB) -> 1g.
+    # Peak CPU 8% of one core -> 1 (one-core floor: start-up imports).
+    mem_limit: 1g
+    cpus: 1
     logging: *bounded-logging
 
   decisions:
@@ -332,11 +350,15 @@ services:
     depends_on:
       server: {condition: service_healthy}
       market-data: {condition: service_healthy}
-    # T-1172 limit, sized ~2x the peak in local-data/docker/orchestrator-state/orchestrator-observability.sqlite3
-    # (operational_reports, 9 218 one-minute /api/runtime samples 14-21 Oct 2026: RSS of the service process, CPU % of one core).
-    # Peak RSS 1 321 MiB (19 Oct 10:04 UTC; median 432 MiB) -> 2 700m. Peak CPU 80% of one core (16 Oct 04:33 UTC) -> 2.
-    mem_limit: 2700m
-    cpus: 2
+    # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
+    # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
+    # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
+    # Peak RSS 2 708 MiB (22 Oct 09:50 UTC, AT the old 2 700m cap: it sat at 2.66-2.69 GB from 15:15 to 16:00 IST; daily
+    # peaks 215 / 556 / 719 / 629 / 603 / 1 321 / 870 / 1 280 / 2 708 MiB, 14-22 Oct; median 439 MiB) -> 4g, NOT 2x (5.4 GB
+    # does not fit the 8 GB WSL VM next to jobs): the week-long growth is a separate investigation. Peak CPU 193% of one core
+    # (22 Oct 04:37 UTC, AT the old cap of 2) -> 4.
+    mem_limit: 4g
+    cpus: 4
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8001/health/live', timeout=3)"]
       interval: 15s
@@ -374,10 +396,11 @@ services:
           nocopy: true
     depends_on:
       decisions: {condition: service_healthy}
-    # T-1172 limit, sized ~2x the peak in local-data/docker/orchestrator-state/orchestrator-observability.sqlite3
-    # (operational_reports, 9 218 one-minute /api/runtime samples 14-21 Oct 2026: RSS of the service process, CPU % of one core).
-    # Peak RSS 88 MiB (21 Oct; median 69 MiB) -> 192m. Peak CPU 26% of one core (19 Oct) -> 1: never below one full core, the
-    # start-up imports run on one core at 100% and fall between the one-minute samples.
+    # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
+    # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
+    # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
+    # Peak RSS 90 MiB (22 Oct 10:02 UTC; median 69 MiB) -> 192m (unchanged). Peak CPU 26% of one core (19 Oct) -> 1: never
+    # below one full core, the start-up imports run on one core at 100% and fall between the one-minute samples.
     mem_limit: 192m
     cpus: 1
     healthcheck:
@@ -431,11 +454,12 @@ services:
         volume:
           nocopy: true
     networks: [backend, kite-egress]
-    # T-1172 limit, sized ~2x the peak in local-data/docker/orchestrator-state/orchestrator-observability.sqlite3
-    # (operational_reports, 9 218 one-minute /api/runtime samples 14-21 Oct 2026: RSS of the service process, CPU % of one core).
-    # Peak RSS 315 MiB (19 Oct 08:53 UTC; median 210 MiB) -> 640m. Peak CPU 21% of one core (20 Oct) -> 1 (one-core floor, as tracker).
+    # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
+    # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
+    # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
+    # Peak RSS 327 MiB (22 Oct 01:40 UTC; median 213 MiB) -> 640m (unchanged). Peak CPU 71% of one core (22 Oct 01:37 UTC) -> 1.5.
     mem_limit: 640m
-    cpus: 1
+    cpus: 1.5
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8004/health', timeout=3)"]
       interval: 15s
@@ -452,12 +476,13 @@ services:
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
       dockerfile_inline: |
         FROM python:3.10-slim
-        ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+        ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
         WORKDIR /opt/mia
         COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
         COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt
-        RUN python -m pip install --no-cache-dir -r /tmp/runtime.lock.txt \
-            && python -m pip install --no-cache-dir -c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt \
+        # T-1418: requirements before the source, pip downloads in a BuildKit cache mount (see x-python-defaults)
+        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install -r /tmp/runtime.lock.txt \
+            && python -m pip install -c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt \
             && python -c "import pyarrow, polars, duckdb, numba" \
             && groupadd --gid 10001 mia \
             && useradd --system --uid 10001 --gid 10001 --create-home mia \
@@ -518,6 +543,14 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+    # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
+    # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
+    # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
+    # Peak RSS: no operational_reports sample (SIGNAL_ENGINE runtime is not polled); docker stats peak 136 MiB after the close,
+    # 272 MiB the highest earlier docker stats reading -> 1g (~3.7x: it captures the live ticks and must never be OOM-killed
+    # in session, and the in-session load is not sampled yet). Peak CPU 17% of one core after the close -> 2 (tick bursts).
+    mem_limit: 1g
+    cpus: 2
     logging: *bounded-logging
 
   # T-762 (C-04): the after-close batches, F&O ban list and live-session recorder (the WSL systemd timers) for
@@ -606,6 +639,8 @@ services:
     # Batch jobs (backtests) are CPU heavy: keep them from starving the live services. 17 Oct: the backtest-result
     # rebuild hit 3 GB and thrashed (equity phase, 50 of 755 symbols in ~45 min); heavy jobs run after the close, when the
     # live services are idle (16 CPUs / 12 GB in WSL), so 6 GB and 4 CPUs; still bounded so a runaway job cannot starve them.
+    # T-1417: unchanged (never below the current value). Peak RSS: no operational_reports sample; docker stats peak 739 MiB
+    # / 108% CPU after the close, 22 Oct (the 17 Oct backtest rebuild reached 3 GB).
     mem_limit: 6g
     cpus: 4
     healthcheck:
@@ -630,10 +665,17 @@ services:
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/aiad
       dockerfile_inline: |
         FROM python:3.11-slim
-        ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+        ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
         WORKDIR /opt/aiad
+        # T-1418: the dependencies listed in pyproject.toml first (a cached layer; pip downloads in a BuildKit cache mount),
+        # then the source and the package itself without re-resolving them: the same packages as the one `pip install`
+        COPY pyproject.toml /tmp/aiad-pyproject.toml
+        RUN --mount=type=cache,target=/root/.cache/pip python -c "import tomllib; print(chr(10).join(tomllib.load(open('/tmp/aiad-pyproject.toml', 'rb'))['project']['dependencies']))" > /tmp/aiad-requirements.txt \
+            && python -m pip install -r /tmp/aiad-requirements.txt
         COPY . /opt/aiad
-        RUN python -m pip install --no-cache-dir /opt/aiad             && groupadd --gid 10001 aiad             && useradd --system --uid 10001 --gid 10001 --create-home aiad             && mkdir -p /var/lib/aiad && chown 10001:10001 /var/lib/aiad
+        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --no-deps /opt/aiad \
+            && groupadd --gid 10001 aiad && useradd --system --uid 10001 --gid 10001 --create-home aiad \
+            && mkdir -p /var/lib/aiad && chown 10001:10001 /var/lib/aiad
         USER 10001:10001
         CMD ["ai-router", "serve", "--port", "8766"]
     user: "10001:10001"
@@ -679,6 +721,13 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+    # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
+    # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
+    # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
+    # Peak RSS: no operational_reports sample; docker stats peak 143 MiB (the model runs in Ollama on Windows, not here) ->
+    # 1g, the value T-1258 set in compose.ai-always.yaml (never below it; now here for both AI modes). Peak CPU 9% -> 1.
+    mem_limit: 1g
+    cpus: 1
     logging: *bounded-logging
 
 networks:

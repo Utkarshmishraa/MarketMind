@@ -10,6 +10,9 @@
     - stopped one-off containers (docker run leftovers such as copy helpers); the stack's own compose containers stay
   NEVER Docker volumes: the live databases, tapes and caches are named volumes (T-946) and look 'unused' whenever the
   stack is stopped (a deploy, the storage move), so no volume prune and no 'system prune --volumes', ever.
+  T-1416: the commit-tagged rollback images (marketmind/<service>:<sha8>) of last-good.txt and the newest
+  -KeepRollbackShas smoke-passed commits (local-data\deploy-smoke\good-history.txt) stay regardless of age; the
+  deployed commit's images are in use and stay anyway.
   Skips while a release gate runs (it builds images and uses the build cache).
     - deploy\docker\.docker-context\<sha> build folders except the newest -KeepContexts (default 3)
     - local-data\gate-logs\<sha> and local-data\deploy-smoke\<sha> older than -KeepDays (default 7), always keeping the newest 5
@@ -23,6 +26,8 @@ param(
     [int]$KeepContexts = 3,
     [int]$KeepDays = 7,
     [int]$KeepImageDays = 1,
+    [int]$KeepRollbackShas = 3,
+    [string]$SmokeDir = '',   # T-1416: where last-good.txt / good-history.txt live (tests point it elsewhere)
     [switch]$DryRun,
     [switch]$Force
 )
@@ -62,10 +67,15 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
 if (Get-Command docker -ErrorAction SilentlyContinue) {
     $inUse = @(& docker ps -a --format '{{.Image}}' 2>$null) + @(& docker ps -a --format '{{.ImageID}}' 2>$null)
     $cut = (Get-Date).AddDays(-$KeepImageDays)
+    # T-1416: the rollback images of the current, last good and previous good commits (DeployImages.ps1)
+    . (Join-Path $PSScriptRoot 'DeployImages.ps1')
+    if (-not $SmokeDir) { $SmokeDir = Join-Path $repo 'local-data\deploy-smoke' }
+    $keepTags = @(Get-MmKeepShas -SmokeDir $SmokeDir -Count $KeepRollbackShas)
     foreach ($line in @(& docker images --format '{{.Repository}}|{{.Tag}}|{{.ID}}|{{.CreatedAt}}' 2>$null)) {
         $imgRepo, $tag, $id, $created = $line -split '\|', 4
         $ref = "${imgRepo}:${tag}"   # never $repo: that is the checkout folder (20 Oct bug)
         if ($inUse -contains $ref -or $inUse -contains $id -or ($inUse | Where-Object { $_ -like "sha256:$id*" })) { continue }
+        if ($imgRepo -like 'marketmind/*' -and $keepTags -contains $tag) { continue }   # T-1416: a rollback target
         $old = $false
         try { $old = [DateTime]::Parse(($created -replace ' [A-Z]{3,4}$', '' -replace ' \+\d{4}', '')) -lt $cut } catch { $old = $false }
         $drop = $imgRepo -like 'marketmind-local/*' -or $tag -like 'gate-*' -or ($imgRepo -like 'marketmind/*' -and $old)

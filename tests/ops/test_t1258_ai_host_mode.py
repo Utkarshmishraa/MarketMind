@@ -71,11 +71,12 @@ def test_always_overlay_gives_ai_internet_egress_and_small_limits():
     ai = overlay["services"]["ai"]
     assert set(ai["networks"]) == {"backend", "ollama-egress", "ai-egress"}
     assert overlay["networks"]["ai-egress"].get("internal") is not True     # outbound internet for the news feeds
-    assert ai["mem_limit"] and float(ai["cpus"]) <= 1.0
+    assert "mem_limit" not in ai and "cpus" not in ai   # T-1417: the one limit is in compose.yaml, for both AI modes
     text = (DOCKER / "compose.ai-always.yaml").read_text(encoding="utf-8")
     assert "cannot filter by domain" in text
     base = yaml.safe_load((DOCKER / "compose.yaml").read_text(encoding="utf-8"))["services"]
     assert base["ai"]["profiles"] == ["ai"] and "ai-egress" not in base["ai"]["networks"]   # on-demand stays as T-1172
+    assert base["ai"]["mem_limit"] and float(base["ai"]["cpus"]) <= 1.0   # small: the model runs in Ollama on Windows
     for svc in ("server", "ai"):   # one writer value for both
         assert base[svc]["environment"]["MARKETMIND_NEWS_WRITER"] == "${MARKETMIND_NEWS_WRITER:-aiad}", svc
 

@@ -38,12 +38,30 @@ param(
     [ValidateSet('', 'always', 'on-demand')]
     [string]$AiMode = '',
     [ValidateSet('', 'aiad', 'server')]
-    [string]$NewsWriter = ''
+    [string]$NewsWriter = '',
+    # T-1416 (owner 22 Oct: instant rollback): when every image of this commit exists as marketmind/<service>:<sha8>,
+    # retag them :prod and start them without a build (scripts/mm.ps1 rollback and the smoke rollback pass it);
+    # any missing tag builds as usual. -DryRun only says whether this up would reuse or build, and changes nothing.
+    [switch]$ReuseImages,
+    [switch]$DryRun
 )
 $DevServices = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals')
 $Project = if ($Stack -eq 'dev') { 'marketmind-dev' } else { 'marketmind-prod' }   # owner 20 Oct: stacks are prod and dev
 
 $ErrorActionPreference = 'Stop'
+# T-1416: commit-tagged images (marketmind/<service>:<sha8>) for a rollback without a build
+. (Join-Path $PSScriptRoot 'DeployImages.ps1')
+$AllServices = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals', 'jobs', 'ai')
+if ($DryRun) {
+    if ($Action -ne 'up' -or $Stack -ne 'prod') { throw 'T-1416: -DryRun is for a production up' }
+    $dryRef = if ($Ref) { "$Ref^{commit}" } else { 'HEAD' }
+    $dryRepo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+    $drySha8 = Get-MmSha8 ((& git -C $dryRepo rev-parse --verify $dryRef) | Out-String)
+    $dryServices = if ($Service.Count -gt 0) { $Service } else { $AllServices }
+    $plan = if ($ReuseImages -and (Test-MmShaImages -Services $dryServices -Sha8 $drySha8)) { 'REUSE (retag :prod, up --no-build, no build)' } else { 'BUILD' }
+    Write-Output "DRY RUN up $drySha8 ($($dryServices -join ', ')): $plan"
+    return
+}
 # ── T-1130: market data capture keeps running through any deploy during the session (one hold rule, MarketHoursHold.ps1) ──
 $CaptureServices = @('live-signals', 'jobs')   # live ticks/bars/gap refill; the scheduled Kite archive jobs
 if ($Action -in @('up', 'build', 'down') -and -not $AllowInSession -and $Stack -eq 'prod') {
@@ -72,6 +90,7 @@ $sha = (& git -C $repoRoot rev-parse --verify $refSpec).Trim()
 if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{40}$') {
     throw 'Could not identify the committed source revision. Commit the Docker setup before building.'
 }
+$sha8 = Get-MmSha8 $sha
 
 $trackedPaths = @(& git -C $repoRoot ls-tree -r --name-only $sha -- mia)
 if ($LASTEXITCODE -ne 0) { throw 'Could not inspect committed source paths' }
@@ -342,15 +361,26 @@ try {
             Set-Content -LiteralPath $maintenance -Value "deploy $sha" -Encoding utf8
             # T-1172: a full deploy (or a named AI service) also builds the AI images, so they always match the gated commit
             $buildProfile = if ($Stack -eq 'prod' -and ($Service.Count -eq 0 -or $aiNamed)) { $aiProfile } else { @() }
-            # T-1201: several role images share one recipe (decisions/server/trades/market-data; live-signals/jobs). Build
-            # one of each recipe first so the full build reuses the layers instead of running the same pip install twice
-            # in parallel (22 Oct 02:40: the duplicate jobs build failed to reach PyPI while live-signals built).
-            if ($Service.Count -eq 0) {
-                & docker @dockerArgs build decisions live-signals
-                if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+            # T-1416: the images this deploy needs, tagged :<sha8> as well as :prod (DeployImages.ps1)
+            $imageServices = if ($Service.Count -gt 0) { $Service } else { $AllServices }
+            $reused = $false
+            if ($Stack -eq 'prod' -and $ReuseImages) {
+                $reused = Restore-MmShaImages -Services $imageServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG
+                if ($reused) { Write-Host "T-1416: rollback to ${sha8} from its commit-tagged images (no build): $($imageServices -join ', ')." -ForegroundColor Cyan }
+                else { Write-Host "T-1416: not every marketmind/<service>:${sha8} image is present; rebuilding $sha8." -ForegroundColor Yellow }
             }
-            & docker @dockerArgs @buildProfile build @Service
-            if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+            if (-not $reused) {
+                # T-1201: several role images share one recipe (decisions/server/trades/market-data; live-signals/jobs). Build
+                # one of each recipe first so the full build reuses the layers instead of running the same pip install twice
+                # in parallel (22 Oct 02:40: the duplicate jobs build failed to reach PyPI while live-signals built).
+                if ($Service.Count -eq 0) {
+                    & docker @dockerArgs build decisions live-signals
+                    if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+                }
+                & docker @dockerArgs @buildProfile build @Service
+                if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+                if ($Stack -eq 'prod') { Save-MmShaTags -Services $imageServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG }
+            }
             # Owner 20 Oct ("we should have prod and dev"): the first production deploy under the new name stops the old
             # 'marketmind-local' project (built first, so the gap is only the restart; data folders are bind mounts and
             # unchanged, nothing is deleted), then starts 'marketmind-prod'. A one-service hotfix waits for that deploy.

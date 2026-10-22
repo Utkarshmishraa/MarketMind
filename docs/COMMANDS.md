@@ -20,7 +20,8 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | `gate` | full release gate on HEAD (refused 08:15-15:45 IST on trading days) |
 | `precheck <client\|python\|ops\|all>` | `scripts/precheck.sh` in WSL |
 | `test-js` | Desk/dashboard node tests (`scripts/test-js.sh`) |
-| `deploy <sha> [service]` | Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA (refused in market hours) |
+| `deploy <sha> [service]` | Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA from its commit-tagged images (T-1416: no rebuild when every `marketmind/<service>:<sha8>` exists) (refused in market hours) |
+| `rollback [sha] [service] [-DryRun]` | T-1416: start the last good SHA (`local-data\deploy-smoke\last-good.txt`, or the SHA given) from its commit-tagged images `marketmind/<service>:<sha8>`: retag `:prod`, `up --no-build`, then the smoke; rebuilds only when a tag is missing. Every production build tags its images `:<sha8>` too; the daily cleanup keeps the images of last-good and the newest 3 smoke-passed commits (`local-data\deploy-smoke\good-history.txt`). `-DryRun` prints REUSE or BUILD and changes nothing (`Run-Docker.ps1 -Action up -Ref <sha> -ReuseImages -DryRun`). A full rollback is refused in market hours; one service any time. Example: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\mm.ps1 rollback -DryRun`. Stubbed test: `deploy/docker/tests/Test-DeployImages.ps1` |
 | `smoke [sha]` | Playwright smoke of the live stack (`scripts/post-deploy-smoke.sh`, T-1133): the pages read-only, plus ONE write that changes nothing (T-1275, `scripts/smoke-write-probe.cjs`: POST `[]` to `/mia-backend/orchestrator/api/orchestrator/alerts/ack` through the web write proxy; only decisions' own 422 passes, the proxy's own 404 "Not found" (T-1273), 401 (no service token) or 502 fail); records the last good SHA |
 | `cleanup [-DryRun]` | daily cleanup (`deploy/docker/Daily-Cleanup.ps1`, T-1135); skips market hours |
 | `dev up\|down [-Mirror]` | the agents' dev stack on http://localhost:3400 (T-1137): own containers, data and images; Kite login refused; replay data, or `-Mirror` = production's live market data read-only. Never touches production. |
@@ -84,7 +85,11 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && /opt/nod
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm bash scripts/precheck.sh all'
 # Full release gate on HEAD (about 5 min; evidence in local-data/gate-logs/<sha>). Speed knobs (T-1253): GATE_JOBS, GATE_ORCH_SHARDS,
 # GATE_TIMING_JOBS (4), GATE_TIMING_LANES (2; 1 = old serial lanes), GATE_DOCKER_REBUILD=1 (build images even when the
-# deploy context is byte-identical to one an earlier gate built; cache in ~/.cache/marketmind-gate/docker-ok)
+# deploy context is byte-identical to one an earlier gate built; cache in ~/.cache/marketmind-gate/docker-ok).
+# T-1406: by default GATE_JOBS = 3/4 of nproc (half in market hours), capped by free memory at GATE_SLOT_MB (450) per slot;
+# shards, Playwright workers (PW_WORKERS) and mutation workers follow GATE_JOBS. Start order = longest chain first from the
+# last gate's job seconds (~/.cache/marketmind-gate/job-secs.txt), free slots are backfilled; the "Sizing:" line and the
+# per-suite table (secs, start, end, cpu, slots) show what a run used.
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
 ```
 - **Screenshots changed on purpose?** Put this in a script file and run it with `wsl.exe -d Ubuntu-22.04 -u root -- bash <script>`:
@@ -130,10 +135,25 @@ docker ps --format "{{.Names}} {{.Status}}"
 .\.venv-win\Scripts\python.exe scripts\go_no_go.py
 # Schedule it Mon-Fri 08:30 IST (once per machine; -Remove unregisters)
 powershell -ExecutionPolicy Bypass -File deploy\docker\Install-MorningCheck.ps1
+# T-1419: Docker Scout CVE scan of the local marketmind/*:prod images (read-only; local:// images, no registry lookup).
+# Report: local-data\image-scan\<date>\ (summary.txt, summary.json, <service>.gitlab.json, <service>.txt) and one line per
+# image (critical/high/medium/low) in local-data\image-scan\scans.jsonl. Skips market hours and a running gate (-Force runs
+# anyway). Needs no Docker Hub login for local images on this PC; if Scout asks for one it prints LOGIN REQUIRED, exit 0.
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Scan-Images.ps1
+# Schedule it weekly, Sunday 10:00 (once per machine; -WhatIf shows it, -Remove unregisters)
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-ImageScan.ps1
 ```
 - App: http://127.0.0.1:3300 (AI screens: its AI tab, `/ai`; the AI backend runs always on this PC, on demand elsewhere: `mm ai status`) · old 3000 / 3100 / 8001 addresses are retired.
 - A full deploy builds the AI image too; it starts it always on an ai-mode always host (T-1258), else only if AI is already running (T-1172, compose profile `ai`).
-- Roll back = deploy the previous gated SHA with `-Ref`; never patch a live container.
+- Roll back = `scripts\mm.ps1 rollback [sha]` (T-1416): the commit-tagged images `marketmind/<service>:<sha8>` every
+  production build also writes are retagged `:prod` and started without a build (a retag is under a second; the stack's
+  start is health checks only); a missing tag rebuilds that SHA (`Run-Docker.ps1 -Action up -Ref <sha> -ReuseImages`).
+  Never patch a live container.
+- Builds (T-1418): every recipe installs its packages before it copies the source, so a code-only change reuses the package
+  layer; pip and npm downloads stay in BuildKit cache mounts (`/root/.cache/pip`, `/root/.npm`; part of the build cache the
+  daily cleanup trims to 4 GB, never in an image). Needs BuildKit (Docker Desktop and the gate's docker have buildx).
+- Limits (T-1417): every container has `mem_limit` and `cpus` in `deploy/docker/compose.yaml`, about 2x its measured peak
+  (source in the comment above each); `docker stats --no-stream` shows usage against them.
 - Service names = container names = image names (T-1201, 21 Oct; not yet run on the live PC): `web`, `server`, `decisions`,
   `trades`, `market-data`, `live-signals`, `jobs`, `ai` (T-1225: `ai-web` retired). The first full deploy after the rename removes the
   containers that still carry the old names (data folders unchanged); hotfixes are refused until it has run, and a

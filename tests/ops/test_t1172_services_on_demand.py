@@ -3,7 +3,8 @@
 * Tier 3 (ai; T-1225 retired its ai-web page) sits behind the compose profile 'ai': a plain `up` no longer starts it;
   `scripts/mm.ps1 ai on|off|status` starts and stops only that service through Run-Docker.ps1, from the images the last full deploy built.
   "AI off" is a normal state for the watchdog and the morning go / no-go; a deploy or rollback redeploys AI if it runs.
-* Tier 1 gets memory / CPU limits only where a measured peak exists (about 2x the peak, source in a comment).
+* Tier 1 gets memory / CPU limits of about 2x the measured peak, source in a comment (T-1417: every container has one;
+  tests/ops/test_t1417_container_limits.py).
 Behaviour of `mm ai` with a stubbed docker is tested on Windows by deploy/docker/tests/Test-MmAi.ps1; this checks the
 compose policy and the wiring on any platform. No Docker is called."""
 import importlib.util
@@ -19,11 +20,10 @@ LINUX_RUNNER = ROOT / "deploy" / "docker" / "run-docker.sh"
 MM = ROOT / "scripts" / "mm.ps1"
 COMMANDS = ROOT / "docs" / "COMMANDS.md"
 AI = {"ai"}
-# Peak RSS (MiB) and CPU (% of one core) of 9 218 one-minute /api/runtime samples, 14-21 Oct 2026, in
-# local-data/docker/orchestrator-state/orchestrator-observability.sqlite3 (operational_reports).
-MEASURED = {"decisions": (1321, 80.35), "trades": (88, 26.3), "market-data": (315, 20.65)}
-# No recorded memory for these (the collector reads them as UNAVAILABLE / they are not polled): no invented limit.
-UNMEASURED = {"web", "server", "live-signals"}
+# Peak RSS (MiB) and CPU (% of one core) of 10 459 one-minute /api/runtime samples, 14-22 Oct 2026, in
+# local-data/docker/orchestrator-state/orchestrator-observability.sqlite3 (operational_reports). T-1417: decisions hit its old
+# cap (2 708 MiB) and is limited by the VM, not 2x: tests/ops/test_t1417_container_limits.py checks it.
+MEASURED = {"trades": (90, 26.3), "market-data": (327, 70.59), "server": (476, 7.84)}
 
 spec = importlib.util.spec_from_file_location("docker_watchdog_t1172", ROOT / "deploy" / "docker" / "watchdog.py")
 wd = importlib.util.module_from_spec(spec)
@@ -156,8 +156,6 @@ def test_tier1_limits_exist_where_a_peak_was_measured_and_are_about_twice_it():
         assert 1.9 * peak_mib <= mib(s["mem_limit"]) <= 2.3 * peak_mib, (name, s["mem_limit"])
         # about 2x the CPU peak, never below one full core (start-up imports use one core at 100%)
         assert float(s["cpus"]) >= max(1.0, 2 * peak_cpu / 100), (name, s["cpus"])
-    for name in UNMEASURED:   # no evidence -> no invented number (listed in the T-1172 report)
-        assert "mem_limit" not in svc[name] and "cpus" not in svc[name], name
 
 
 def test_each_limit_names_its_measurement_source():

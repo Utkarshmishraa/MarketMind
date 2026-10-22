@@ -5,7 +5,8 @@
 #
 #   wsl -d Ubuntu-22.04 -- bash /mnt/c/DONOTDELETE/MarketMind/scripts/release-gate-parallel.sh [commit]   (default HEAD)
 #
-# env: GATE_JOBS (worker capacity, default 6, 4 on a trading weekday 08:15-15:45 IST; a next build, the client e2e and the mutation floor take 2 each),
+# env: GATE_JOBS (worker capacity, default 3/4 of the CPUs, half on a trading weekday 08:15-15:45 IST, capped by free memory
+#      at GATE_SLOT_MB per slot; a next build, the client e2e and the mutation floor take 2-4 each),
 #      GATE_KEEP=1 (keep the temp tree and per-suite logs), plus everything the serial gate reads (MIA_PY, AIAD_PY,
 #      CLIENT_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, MUTATION_FLOOR_SKIP, GATE_ALLOW_NO_BROWSER),
 #      GATE_ALLOW_NO_DOCKER=1 (T-979: an unreachable Docker is a SKIP, not a failure), GATE_DOCKER_PARALLEL (images
@@ -51,10 +52,19 @@ if [ -z "${GATE_JOBS:-}" ]; then
   if [ "$GATE_MARKET_HOURS" = 1 ]; then GATE_JOBS=$(( _cpus / 2 ))
   else GATE_JOBS=$(( _cpus * 3 / 4 )); fi
   [ "$GATE_JOBS" -lt 4 ] && GATE_JOBS=4
+  # T-1406 (owner 22 Oct: WSL capped at 6 CPUs / 6 GB, then 12 / 8 GB, shared with the live Docker stack): the slots
+  # must also fit the VM's free memory, or the gate swaps and gets slower, not faster. One slot is about GATE_SLOT_MB
+  # (default 450 MB: a pytest shard ~350 MB, a desk Chromium ~500 MB; 22 Oct on 12 CPUs / 8 GB, 8 slots swapped ~1.5 GB
+  # out over two gates but stalled on memory for only ~2 s in all (/proc/pressure/memory)); never fewer than 3 slots.
+  _mem_mb="$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)"
+  _mem_jobs=$(( ${_mem_mb:-0} / ${GATE_SLOT_MB:-450} ))
+  if [ "${_mem_mb:-0}" -gt 0 ] && [ "$_mem_jobs" -lt "$GATE_JOBS" ]; then GATE_JOBS=$(( _mem_jobs < 3 ? 3 : _mem_jobs )); fi
 fi
 # T-929: the orchestrator suite (about 3,250 tests, 5.5 min in one process) runs as GATE_ORCH_SHARDS pytest processes,
 # whole files per process (scripts/gate_shards.py; GATE_ORCH_SHARDS=1 runs it as one process as before).
-GATE_ORCH_SHARDS="${GATE_ORCH_SHARDS:-$( [ "$_cpus" -ge 12 ] && echo 6 || echo 4 )}"   # 6 shards from 12 CPUs
+# T-1406: two shards per three slots, 4..8 (4 slots: 4, 9 slots: 6, 12 slots: 8); the scheduler fills the rest.
+_shards=$(( GATE_JOBS * 2 / 3 )); [ "$_shards" -lt 4 ] && _shards=4; [ "$_shards" -gt 8 ] && _shards=8
+GATE_ORCH_SHARDS="${GATE_ORCH_SHARDS:-$_shards}"
 GATE_SHARDS_PY="$REPO/scripts/gate_shards.py"; GATE_SHARD_SEED="$REPO/scripts/gate-shard-weights.json"
 GATE_CACHE="${GATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/marketmind-gate}"
 ROOT="$(mktemp -d /tmp/release-gate.XXXXXX)"
@@ -74,6 +84,7 @@ tar -x -C "$WEB" -f "$ROOT/commit.tar" || { echo "git archive failed"; exit 2; }
 wait "$_x1" || { echo "git archive failed"; exit 2; }
 rm -f "$ROOT/commit.tar"
 echo "Release gate for $sha in $ROOT (parallel, GATE_JOBS=$GATE_JOBS)"
+echo "Sizing: $_cpus CPUs, ${_mem_mb:-$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)} MB free memory, load $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null); orchestrator shards $GATE_ORCH_SHARDS"
 T_START=$(date +%s)
 shopt -s nullglob
 
@@ -297,7 +308,10 @@ WEB_ON=0; [ -x "$CLIENT_NM/.bin/vitest" ] && WEB_ON=1
 pysuite orch "orchestrator+replay" "$WORK/mia" orchestrator/tests 1 "$MIA_PY" -q -p no:cacheprovider
 # T-1132 (owner 20 Oct: faster gate): the client e2e + visual chain (~210 s at 4 workers) is the gate's critical path;
 # outside market hours it runs 6 Playwright workers on 3 slots (every spec is mocked with a fixed clock).
-if [ "$GATE_MARKET_HOURS" = 1 ]; then E2E_W=2; export PW_WORKERS=4; else E2E_W=3; export PW_WORKERS=6; fi
+# T-1406: outside market hours one client-e2e slot per three gate slots (2..4) and two Playwright workers per slot: 6 workers
+# plus the next server on a 4-slot (6-CPU) gate was oversubscribed; 8-9 slots keep the old 3 slots / 6 workers.
+if [ "$GATE_MARKET_HOURS" = 1 ]; then E2E_W=2; export PW_WORKERS=4
+else E2E_W=$(( (GATE_JOBS + 1) / 3 )); [ "$E2E_W" -lt 2 ] && E2E_W=2; [ "$E2E_W" -gt 4 ] && E2E_W=4; export PW_WORKERS=$(( E2E_W * 2 )); fi
 [ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e + visual regression" client_e2e
 pysuite server "server" "$WORK/mia/server" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
 i=0
@@ -311,7 +325,26 @@ done
 pysuite aiad "aiad" "$WORK/aiad" tests 3 env PYTHONPATH="$WORK/aiad/src" "$AIAD_PY" -q -p no:cacheprovider
 pysuite adr8 "import boundaries (ADR-8)" "$WORK/mia" orchestrator/tests/test_t290_t289_hardening.py 1 "$MIA_PY" -q -p no:cacheprovider -k "imports"
 # T-375 (N-009): informational only, never adds to the failed list (MUTATION_FLOOR_SKIP=1 skips it).
-mutation_floor() { echo "[INFO] $(cd "$WORK" && timeout 900 "$MIA_PY" scripts/mutation_floor.py --mia "$WORK/mia" --python "$MIA_PY" --set semantic --floor 0.5 --workers 4 2>&1 | tail -1)"; }
+MUT_WORKERS=$(( GATE_JOBS / 2 )); [ "$MUT_WORKERS" -lt 2 ] && MUT_WORKERS=2; [ "$MUT_WORKERS" -gt 4 ] && MUT_WORKERS=4   # T-1406: its 2 slots
+# T-1406: the floor's result depends only on the commit's mia/ Python side (mia/web/ excluded: the mutants run Python
+# tests only), the mutant catalogue, the script and the interpreter. When those git objects are identical to a run that
+# already produced a score, that score is printed again, marked cached (it was ~220 CPU-s on 2 slots, 81 s, in every
+# gate; a web-only commit changes none of them). GATE_MUTATION_RERUN=1 always runs. No cache dir: always runs.
+mutation_key() {
+  { git -c safe.directory='*' -C "$REPO" ls-tree -r "$COMMIT" -- mia scripts/mutation_floor.py docs/audit/2026-10/tools/N/mutants.py \
+      | awk -F '\t' '$2 !~ /^mia\/web\//'; echo "$MIA_PY semantic 0.5"; } | sha256sum | cut -c1-24
+}
+mutation_floor() {
+  local key="" stamp="" line
+  if [ -n "${GATE_CACHE:-}" ] && [ "${GATE_MUTATION_RERUN:-0}" != 1 ] && key="$(mutation_key)" && [ -n "$key" ]; then
+    stamp="$GATE_CACHE/mutation-ok/$key"
+    if [ -s "$stamp" ]; then echo "[INFO] $(cat "$stamp") (cached: same mia Python tree, catalogue and script, key $key; GATE_MUTATION_RERUN=1 reruns)"; return 0; fi
+  fi
+  line="$(cd "$WORK" && timeout 900 "$MIA_PY" scripts/mutation_floor.py --mia "$WORK/mia" --python "$MIA_PY" --set semantic --floor 0.5 --workers "$MUT_WORKERS" 2>&1 | tail -1)"
+  echo "[INFO] $line"
+  case "$line" in "mutation floor: "*) [ -n "$stamp" ] && mkdir -p "${stamp%/*}" && printf '%s\n' "$line" >"$stamp" ;; esac
+  return 0
+}
 [ "${MUTATION_FLOOR_SKIP:-0}" = 1 ] || [ ! -f "$WORK/scripts/mutation_floor.py" ] || job mutation 2 "" "mutation floor (INFO)" mutation_floor
 
 # --- O-08: desk browser panels (tests/e2e/*-ui.cjs): one job per script (each serves on its own listen(0) port),
@@ -502,6 +535,35 @@ for id in "${FIRST[@]}" "${ORDER[@]}"; do
   [ -n "${JS[$id]:-}" ] && [ -z "${_seen[$id]:-}" ] && { _order+=("$id"); _seen[$id]=1; }
 done
 ORDER=("${_order[@]}")
+# T-1406 (22 Oct, 6-CPU WSL: 10m20s, of which the orchestrator shards waited 155-341 s behind a client e2e that needed 3
+# free slots while slots sat idle): the start order follows each job's longest remaining chain (its own seconds plus
+# its longest chain of dependants), measured in the last gate ($GATE_CACHE/job-secs.txt; a job not measured counts
+# GATE_EST_DEFAULT_S, 30 s, and ties keep the table order above). Only the start order changes: the same jobs run.
+declare -A JE=() _bl=()
+_jobsecs="${GATE_CACHE:+$GATE_CACHE/job-secs.txt}"
+if [ -n "$_jobsecs" ] && [ -s "$_jobsecs" ]; then
+  declare -A _shtot=()
+  while read -r _s _id; do
+    [[ "$_s" =~ ^[0-9]+$ ]] || continue
+    if [[ "$_id" =~ ^(.+)-s[0-9]+$ ]] && [ -n "${SHARDED[${BASH_REMATCH[1]}]:-}" ]; then   # a shard: count its suite's total
+      _shtot[${BASH_REMATCH[1]}]=$(( ${_shtot[${BASH_REMATCH[1]}]:-0} + _s ))
+    elif [ -n "${JS[$_id]:-}" ]; then JE[$_id]="$_s"; fi
+  done <"$_jobsecs"
+  # a sharded suite's last total is shared by this run's shards (the shard count can change with the VM: 22 Oct, 4 -> 6
+  # left shards 5 and 6 unmeasured, last in the order, and they started at 199 and 239 s)
+  for _p in "${!_shtot[@]}"; do for _k in $(seq 1 "${SHARDED[$_p]}"); do JE[$_p-s$_k]=$(( _shtot[$_p] / SHARDED[$_p] )); done; done
+fi
+est_of() { if [ "${JW[$1]}" = 0 ]; then echo 0; else echo "${JE[$1]:-${GATE_EST_DEFAULT_S:-30}}"; fi; }
+chain_of() {   # id -> its own estimate plus the longest chain of the jobs that wait for it (memoised in _bl)
+  local id="$1" c best=0 v
+  [ -n "${_bl[$id]:-}" ] && { echo "${_bl[$id]}"; return; }
+  for c in "${ORDER[@]}"; do
+    case " ${JD[$c]} " in *" $id "*) v="$(chain_of "$c")"; [ "$v" -gt "$best" ] && best="$v";; esac
+  done
+  _bl[$id]=$(( $(est_of "$id") + best )); echo "${_bl[$id]}"
+}
+mapfile -t ORDER < <(_k=0; for id in "${ORDER[@]}"; do _k=$((_k + 1)); printf '%s %s %s\n' "$(chain_of "$id")" "$_k" "$id"; done \
+  | sort -k1,1nr -k2,2n | awk '{print $3}')
 
 # ---------------------------------------------------------------- scheduler
 used=0; running=0
@@ -510,7 +572,8 @@ start_job() {
   mkdir -p "$TMPS/$id"; : >"$RES/$id.failed"
   ( export TMPDIR="$TMPS/$id"; FAILED_FILE="$RES/$id.failed"; trap - EXIT INT TERM
     [ -n "${JNICE[$id]:-}" ] && renice -n "${JNICE[$id]}" -p "$BASHPID" >/dev/null 2>&1
-    eval "${JC[$id]}" ) >"$RES/$id.out" 2>&1 &
+    eval "${JC[$id]}"
+    times >"$RES/$id.times" ) >"$RES/$id.out" 2>&1 &   # T-1406: the job's CPU seconds (its children's user + sys)
   PIDJ[$!]="$id"; JS[$id]=running; JT0[$id]=$(date +%s); used=$((used + ${JW[$id]})); running=$((running + 1))
 }
 deps_done() { local d; for d in ${JD[$1]}; do [ "${JS[$d]:-done}" = done ] || return 1; done; return 0; }
@@ -519,11 +582,58 @@ finish_job() {
   JS[$id]=done; JT1[$id]=$(date +%s); used=$((used - ${JW[$id]})); running=$((running - 1))
   cat "$RES/$id.out"
 }
+cpu_of() {   # id -> CPU seconds of the job's processes (from `times`), or -
+  awk 'NR == 2 { n = 0; for (i = 1; i <= 2; i++) { split($i, a, /[ms]/); n += a[1] * 60 + a[2] } printf "%d", n; f = 1 }
+       END { if (!f) printf "-" }' "$RES/$1.times" 2>/dev/null || printf -- -
+}
+shadow_for() {   # need -> SHADOW (when the running jobs will have freed `need` slots) and EXTRA (slots left over then)
+  local need="$1" free=$((GATE_JOBS - used)) e w pid id now; now=$(date +%s)
+  SHADOW="$now"; EXTRA=0
+  while read -r e w; do
+    free=$((free + w)); SHADOW="$e"
+    [ "$free" -ge "$need" ] && { EXTRA=$((free - need)); return 0; }
+  done < <(for pid in "${!PIDJ[@]}"; do
+             id="${PIDJ[$pid]}"
+             # a job past (or without) its estimate is taken to end now: the reservation then protects the waiting job
+             e=$(( ${JT0[$id]} + ${JE[$id]:-0} )); [ "$e" -le "$now" ] && e=$((now + 1))
+             echo "$e ${JW[$id]}"
+           done | sort -n)
+  EXTRA=0
+}
+# T-1406: backfill. A job that does not fit no longer stops the queue (the old `break`, which left slots idle). Every
+# job that must wait reserves its slots, in start order: one waiting for free slots from the time the running jobs (by
+# their estimates) free enough of them, one waiting only for running dependencies (the orchestrator shards behind their
+# 8 s collection, the client e2e behind the next build) from the time those end. A later job may then start only in
+# slots no reservation needs (SPARE), or if its estimate plus a fifth ends before the first reservation (SHADOW). A job
+# without an estimate only takes spare slots. A job waiting on a job that has not started reserves nothing yet.
+deps_started() { local d s=0; for d in ${JD[$1]}; do [ "${JS[$d]:-done}" = pending ] && return 1; [ "${JS[$d]:-done}" = running ] && s=1; done; [ "$s" = 1 ]; }
+deps_end() {     # id -> the latest expected end of its running dependencies (a job past its estimate: now + 1)
+  local d e best=0 now; now=$(date +%s)
+  for d in ${JD[$1]}; do
+    [ "${JS[$d]:-done}" = running ] || continue
+    e=$(( ${JT0[$d]} + ${JE[$d]:-0} )); [ "$e" -le "$now" ] && e=$((now + 1)); [ "$e" -gt "$best" ] && best="$e"
+  done
+  echo "$best"
+}
 while :; do
+  _rsv=""; _now=$(date +%s)
   for id in "${ORDER[@]}"; do
     [ "${JS[$id]}" = pending ] || continue
-    deps_done "$id" || continue
-    if [ $((used + ${JW[$id]})) -le "$GATE_JOBS" ] || [ "$used" = 0 ]; then start_job "$id"; else break; fi
+    _w="${JW[$id]}"
+    if ! deps_done "$id"; then
+      [ "$_w" != 0 ] && deps_started "$id" || continue   # an aggregate (0 slots) reserves nothing
+      _t="$(deps_end "$id")"
+      if [ -z "$_rsv" ]; then _rsv="$id"; SHADOW="$_t"; SPARE=$((GATE_JOBS - used - _w))
+      else [ "$_t" -lt "$SHADOW" ] && SHADOW="$_t"; SPARE=$((SPARE - _w)); fi
+      continue
+    fi
+    if [ -z "$_rsv" ]; then
+      if [ $((used + _w)) -le "$GATE_JOBS" ] || [ "$used" = 0 ]; then start_job "$id"; continue; fi
+      _rsv="$id"; shadow_for "$_w"; SPARE="$EXTRA"; continue
+    fi
+    if [ $((used + _w)) -gt "$GATE_JOBS" ]; then SPARE=$((SPARE - _w)); continue; fi   # waits for slots: reserves them too
+    if [ "$_w" -le "$SPARE" ]; then SPARE=$((SPARE - _w)); start_job "$id"
+    elif [ -n "${JE[$id]:-}" ] && [ $(( _now + JE[$id] + JE[$id] / 5 )) -le "$SHADOW" ]; then start_job "$id"; fi
   done
   [ "$running" = 0 ] && break
   wait -n 2>/dev/null
@@ -560,17 +670,24 @@ T_END=$(date +%s)
 
 # ---------------------------------------------------------------- wall times, verdict
 # T-929: duration, start and end (seconds from the gate's start) of every job, longest first, then the critical path.
-echo "Wall time per suite (s):   secs  start    end  suite"
+# T-1406: plus each job's CPU seconds (cpu well above secs x slots = the job needs more slots than it is given).
+echo "Wall time per suite (s):   secs  start    end    cpu slots  suite"
 for id in "${ORDER[@]}"; do
   if [ -n "${SHARDED[$id]:-}" ]; then   # a sharded suite: its span from collection to the last shard
-    printf '%6d %6d %6d  %s%s\n' $(( ${JT1[$id]} - ${JT0[$id-plan]} + ${TT[$id]:-0} )) $(( ${JT0[$id-plan]} - T_START )) $(( ${JT1[$id]} - T_START )) \
-      "${JL[$id]} (all ${SHARDED[$id]} shards)" "${TT[$id]:+ (incl. ${TT[$id]} s timing-sensitive phase)}"
+    printf '%6d %6d %6d %6s %5s  %s%s\n' $(( ${JT1[$id]} - ${JT0[$id-plan]} + ${TT[$id]:-0} )) $(( ${JT0[$id-plan]} - T_START )) $(( ${JT1[$id]} - T_START )) \
+      - - "${JL[$id]} (all ${SHARDED[$id]} shards)" "${TT[$id]:+ (incl. ${TT[$id]} s timing-sensitive phase)}"
     continue
   fi
   [ "${JW[$id]}" = 0 ] && continue
-  printf '%6d %6d %6d  %s%s\n' $(( ${JT1[$id]} - ${JT0[$id]} + ${TT[$id]:-0} )) $(( ${JT0[$id]} - T_START )) $(( ${JT1[$id]} - T_START )) \
-    "${JL[$id]}" "${TT[$id]:+ (incl. ${TT[$id]} s timing-sensitive phase)}"
+  printf '%6d %6d %6d %6s %5s  %s%s\n' $(( ${JT1[$id]} - ${JT0[$id]} + ${TT[$id]:-0} )) $(( ${JT0[$id]} - T_START )) $(( ${JT1[$id]} - T_START )) \
+    "$(cpu_of "$id")" "${JW[$id]}" "${JL[$id]}" "${TT[$id]:+ (incl. ${TT[$id]} s timing-sensitive phase)}"
 done | sort -rn
+# T-1406: this run's seconds per job, for the next gate's start order only (never changes which tests run)
+if [ -n "$_jobsecs" ] && mkdir -p "${_jobsecs%/*}" 2>/dev/null; then
+  for id in "${ORDER[@]}"; do
+    [ "${JW[$id]}" != 0 ] && [ -n "${JT0[$id]:-}" ] && [ -n "${JT1[$id]:-}" ] && echo "$(( ${JT1[$id]} - ${JT0[$id]} )) $id"
+  done >"$_jobsecs.tmp" 2>/dev/null; [ -s "$_jobsecs.tmp" ] && mv -f "$_jobsecs.tmp" "$_jobsecs" 2>/dev/null
+fi
 crit=""; last=""; lt=-1
 for id in "${ORDER[@]}"; do [ "${JT1[$id]:-0}" -ge "$lt" ] && { lt="${JT1[$id]:-0}"; last="$id"; }; done
 id="$last"
