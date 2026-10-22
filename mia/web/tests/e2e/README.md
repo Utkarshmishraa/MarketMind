@@ -421,3 +421,7 @@ T-1266 (22 Oct 2026): refresh only captures changed by loading settings-overview
 the shell now labels the mode UNAVAILABLE instead of showing a permanent loading placeholder; no mode is inferred or
 fetched there. This intentional status-text change appears in the shared footer across page screenshots; page geometry
 and fixture market data are unchanged.
+
+T-984 (22 Oct 2026): add the paper ledger's server-scored LIVE and REPLAY cards to Backtest beside the existing nightly
+and alert-replay results. The Backtest viewport now includes both separately sourced score cards; this is an intentional
+content and layout change, captured with fixed mocked data in `t984-backtest-paper-evidence-1366x768-linux.png`.

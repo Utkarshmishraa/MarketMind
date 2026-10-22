@@ -16,6 +16,9 @@
 .verdict[data-verdict='CERTIFIED'] { border-color: var(--success); }
 .verdict[data-verdict='REJECTED'] { border-color: var(--danger); }
 .note { margin: 0; color: var(--muted); font-size: 12px; }
+.paperRows { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.paperRows li { display: grid; gap: 2px; min-width: 0; padding: 8px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.paperRows li span { color: var(--muted); font-size: 12px; }
 .controls { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; font-size: 12px; }
 .controls label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
 .controls select { min-width: 170px; padding: 5px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); }
