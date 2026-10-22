@@ -1,0 +1,39 @@
+{
+  "_about": "T-1394 section 7.2 / T-1396: performance budgets per page; the gate fails above them (owner may approve a thin, reasoned per-page exception in the ticket). Page budget = defaults overridden by pages[name]; null = not budgeted for that page. FROZEN (T-1395): a change needs 'UI-CHANGE approved by owner (T-xxxx)'.",
+  "defaults": {
+    "kpiReadyMs": 800,
+    "kpiReadyMsDevPc": 1500,
+    "lcpMs": 1000,
+    "cls": 0.001,
+    "transferKB": 330,
+    "jsKB": 230,
+    "cssKB": 40,
+    "dataKB": 60,
+    "interactionMs": {"cardMore": 100, "drawerFirstFrame": 100, "drawerSlide": 200, "alertSeen": 300},
+    "maxReadsPerUrl": 1,
+    "domNodes": 1500,
+    "heapGrowthPct": 20
+  },
+  "pages": {
+    "dashboard": {},
+    "desk": {
+      "transferKB": 600,
+      "transferKBAfterT1380": 400,
+      "jsKB": null,
+      "cssKB": null,
+      "dataKB": null,
+      "refreshP95Ms": 1000
+    },
+    "trades": {},
+    "options": {},
+    "charts": {},
+    "news": {},
+    "backtest": {},
+    "system": {}
+  },
+  "app": {
+    "indicesRequestsPerPoll": 1,
+    "firstWindowS": 10
+  },
+  "apiP95Ms": {"decisions": 500, "market-data": 500, "trades": 300, "server": 500}
+}

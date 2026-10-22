@@ -1,0 +1,105 @@
+"""T-1396 (T-1394 section 4, owner 22 Oct 2026: one UI layout, frozen): one token / layout / performance-budget config,
+two generated outputs, one guard.
+
+mia/config/ui/{tokens,layout,perf-budget}.json are the only source; scripts/ui_tokens.py generates the web and the Desk
+token CSS (byte-identical) and mia/web/lib/ui-layout.js. This fails when an output was edited by hand or not regenerated
+after a config change, when the two CSS files drift apart, or when a value the spec and the tests rely on is missing.
+Fix: edit the JSON (owner-approved, T-1395) and run `python scripts/ui_tokens.py`; never edit the generated files."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location("ui_tokens", ROOT / "scripts" / "ui_tokens.py")
+ui_tokens = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ui_tokens)
+CONFIG = ROOT / "mia" / "config" / "ui"
+
+
+def _text(rel: str) -> str:
+    return (ROOT / rel).read_bytes().decode("utf-8").replace("\r\n", "\n")
+
+
+def _vars(css: str, selector: str) -> dict[str, str]:
+    body = css.split(selector + " {", 1)[1].split("}", 1)[0]
+    return dict(re.findall(r"--([\w-]+):\s*([^;]+);", body))
+
+
+def test_generated_files_equal_a_fresh_generation():
+    fresh = ui_tokens.render()
+    assert set(fresh) == {ui_tokens.WEB_CSS, ui_tokens.DESK_CSS, ui_tokens.LAYOUT_JS}
+    for rel, text in fresh.items():
+        assert (ROOT / rel).is_file(), f"{rel} is missing; run python scripts/ui_tokens.py"
+        assert _text(rel) == text, f"{rel} was edited by hand or not regenerated; run python scripts/ui_tokens.py"
+
+
+def test_generation_is_deterministic():
+    assert ui_tokens.render() == ui_tokens.render()
+
+
+def test_every_output_says_it_is_generated():
+    for rel in ui_tokens.render():
+        first = _text(rel).splitlines()[0]
+        assert "generated" in first and "do not edit" in first, rel
+
+
+def test_web_and_desk_token_css_are_identical():
+    web, desk = _text(ui_tokens.WEB_CSS), _text(ui_tokens.DESK_CSS)
+    assert web == desk
+    assert _vars(web, ":root") == _vars(desk, ":root")
+
+
+def test_both_themes_define_the_same_colour_names():
+    tokens = json.loads((CONFIG / "tokens.json").read_text(encoding="utf-8"))
+    dark, light = tokens["color"]["dark"], tokens["color"]["light"]
+    assert set(dark) == set(light)
+    assert all(re.fullmatch(r"#[0-9a-f]{6}", v) for v in [*dark.values(), *light.values()])
+    css = _text(ui_tokens.WEB_CSS)
+    assert set(_vars(css, ':root[data-theme="light"]')) == set(light)
+    # the one colour language of T-1361 section 3.2 (word + colour, never colour alone)
+    assert {"ok", "okBg", "act", "actBg", "actL", "crit", "critBg", "critL", "dec", "decBg", "info", "infoBg", "up",
+            "down"} <= set(dark)
+
+
+def test_layout_values_the_spec_relies_on():
+    layout = json.loads((CONFIG / "layout.json").read_text(encoding="utf-8"))
+    tokens = json.loads((CONFIG / "tokens.json").read_text(encoding="utf-8"))
+    assert sorted(tokens["type"].values()) == [12, 14, 16, 20]   # the one type scale
+    bp = layout["bp"]
+    assert {"1366", "1920", "phone"} <= set(bp)
+    for key in (k for k in bp if k.isdigit()):
+        assert {"box", "list", "picker", "cols", "kpis"} <= set(bp[key]), key
+        assert bp[key]["kpis"] <= layout["kpiMax"], key
+    assert layout["rows"] >= 1 and layout["maxCards"] >= 1
+    css = _vars(_text(ui_tokens.WEB_CSS), ":root")
+    assert css["top-h"] == f"{layout['topH']}px" and css["grid-rows"] == str(layout["rows"])
+    assert css["rail-w"] == f"{bp['1366']['box']}px" and css["kpis"] == str(bp["1366"]["kpis"])
+    assert f"@media (max-width: {bp['phone']['maxWidth']}px)" in _text(ui_tokens.WEB_CSS)
+    # owner 22 Oct 19:05: the IST clock stays in the header (right end with Refresh and the ? menu holding Help, Learn,
+    # Density and version from the old footer); the Market panel has no second clock
+    header = layout["header"]
+    assert header["end"] == ["clock", "refresh", "help"]
+    assert {"help", "learn", "density", "version"} <= set(header["helpMenu"])
+    assert header["clock"]["timeZone"] == "Asia/Kolkata" and css["header-gap"] == f"{header['gap']}px"
+    assert "clock" not in layout["marketPanel"]["slots"]
+
+
+def test_layout_module_carries_the_layout_config():
+    js = _text(ui_tokens.LAYOUT_JS)
+    literal = js.split("export const LAYOUT = deepFreeze(", 1)[1].rsplit(");\nexport default", 1)[0]
+    layout = json.loads((CONFIG / "layout.json").read_text(encoding="utf-8"))
+    assert json.loads(literal) == {k: v for k, v in layout.items() if not k.startswith("_")}
+    assert not re.search(r"^\s*import\b", js, re.M) and "require(" not in js   # a plain ES module the Desk can load as a static file
+
+
+def test_perf_budget_names_every_page_and_the_spec_metrics():
+    budget = json.loads((CONFIG / "perf-budget.json").read_text(encoding="utf-8"))
+    assert set(budget["pages"]) == {"dashboard", "desk", "trades", "options", "charts", "news", "backtest", "system"}
+    assert {"kpiReadyMs", "lcpMs", "cls", "transferKB", "interactionMs", "maxReadsPerUrl", "domNodes"} <= set(
+        budget["defaults"])
+    for name, page in budget["pages"].items():
+        assert set(page) - set(budget["defaults"]) <= {"transferKBAfterT1380", "refreshP95Ms"}, name
+    assert budget["app"]["indicesRequestsPerPoll"] == 1
