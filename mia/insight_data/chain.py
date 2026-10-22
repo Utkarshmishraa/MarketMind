@@ -20,7 +20,9 @@ CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 STRIKES_EACH_SIDE = 20
 VIX = "NSE:INDIA VIX"
 MAX_OPTION_QUOTES = 100   # T-526: contracts per option-quotes call (one Kite /quote call)
-_TRADINGSYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{1,39}$")
+# T-1289 (live 22 Oct: WIPRO26NOV192.5CE, a listed half-rupee strike, was refused as "not an option contract in the
+# Kite NFO instrument list"): a Kite tradingsymbol carries the strike as written, so a fractional strike has a '.'.
+_TRADINGSYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_.-]{1,39}$")
 OPTION_QUOTE_WAIT = 2.0   # T-526: longest a request waits for the Kite fetch (below the orchestrator's 3 s timeout)
 OPTION_QUOTE_TTL = 10.0   # T-526: option quote cache (incl. missing contracts): outlives one orchestrator read cycle
 OPTION_QUOTE_SERVE_STALE = 60.0   # T-792: an expired quote is still served (its own timestamp) while the refetch runs

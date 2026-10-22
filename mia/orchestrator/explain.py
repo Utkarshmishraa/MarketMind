@@ -116,8 +116,20 @@ def realised_legs(idea: dict[str, Any]) -> list[dict[str, Any]]:
             for leg in (idea.get("realised_legs") or [])[:6] if isinstance(leg, dict)]
 
 
+def idea_direction(idea: dict[str, Any]) -> str | None:
+    """T-1292 (live 22 Oct: the AI called a BUY PE 'a long-side idea'): the market view in words. Buying a put is
+    bearish, buying a call bullish; a stock idea's side is its view. The bare side word stays out of AI evidence."""
+    side = str(idea.get("side") or "").upper()
+    contract = idea.get("contract") if isinstance(idea.get("contract"), dict) else {}
+    kind = str(contract.get("option_type") or idea.get("option_type") or "").upper()
+    if kind in ("PE", "CE"):
+        bearish = (kind == "PE") == (side == "BUY")
+        return ("bearish view (" if bearish else "bullish view (") + ("a put option" if kind == "PE" else "a call option") + ")"
+    return {"BUY": "bullish view (stock)", "SELL": "bearish view (stock)"}.get(side)
+
+
 def idea_evidence(idea: dict[str, Any], review: dict[str, Any]) -> dict[str, Any]:
-    slim = {k: idea.get(k) for k in ("idea_id", "symbol", "kind", "segment", "family", "horizon", "side", "status",
+    slim = {k: idea.get(k) for k in ("idea_id", "symbol", "kind", "segment", "family", "horizon", "status",
                                      "opened_session", "entry_at", "entry", "targets", "targets_hit", "score",
                                      "reasons", "contract")}
     slim.update(price_basis=price_basis(idea), initial_stop=initial_stop(idea), current_stop=idea.get("stop"),
@@ -126,6 +138,9 @@ def idea_evidence(idea: dict[str, Any], review: dict[str, Any]) -> dict[str, Any
                 events=[idea_event(e) for e in (idea.get("events") or [])[-10:]])
     test = str(idea.get("mode") or review.get("mode") or "").upper() in ("TEST", "REPLAY")         or idea.get("provenance") == "REPLAYED_INTO_LIVE"
     slim["data_mode"] = "REPLAY (historical test data, not live)" if test else "LIVE (shadow: not traded by MarketMind)"
+    slim["direction"] = idea_direction(idea)
+    slim["data_mode_note"] = ("data_mode says live trading day versus historical replay only; whether the option's price "
+                              "is available now is in quote_now")
     return fit({"note": "One MIA trade idea and its computed review. MarketMind never places orders: its ideas are not "
                         "traded by the system. The user's own trades are in the Trade Tracker, not in this evidence.",
                 "idea": slim, "review": review})

@@ -622,3 +622,111 @@ def test_t826_quote_feed_state_names_the_shared_cause():
 async def _prefetch_then_quote(contract, rest, ws_factory):
     await liquidity.prefetch_contract_quotes([contract], rest, ws_factory=ws_factory)
     return await liquidity.option_quote("RELIANCE", contract, LIMITS, rest)
+
+
+# --- T-1289 (live 22 Oct 09:53): WIPRO26NOV192.5CE is listed by Kite (half-rupee strike) but no read ever quoted it ---
+WIPRO = {"label": "WIPRO NOV 192.5 CE", "tradingsymbol": "WIPRO26NOV192.5CE", "option_type": "CE", "strike": 192.5,
+         "lot_size": 500, "expiry": "2026-11-23", "instrument_token": 9201}
+
+
+def test_t1289_a_listed_fractional_strike_is_quoted_not_dropped():
+    """The old tradingsymbol rule had no '.', so the contract was dropped from the batch (and refused by insight_data):
+    the card was NO_QUOTE for good. SIMULATED quote in Insight's option-quotes shape."""
+    liquidity.reset_quote_state()
+    fresh = datetime.now(timezone.utc).isoformat()
+    body = {**stock_quote(fresh, tradingsymbol=WIPRO["tradingsymbol"]), "strike": 192.5}
+    body["leg"] = {**body["leg"], "strikePrice": 192.5}
+    calls = []
+    q = quoted(WIPRO, routed(calls, body), symbol="WIPRO")
+    assert option_quote_calls(calls) == ["http://127.0.0.1:8004/api/market/option-quotes?ts=WIPRO26NOV192.5CE"]
+    assert q["verdict"] == "OK" and q["source"] == "KITE_LIVE", q["reasons"]
+
+
+def test_t1289_an_unreadable_tradingsymbol_says_so_plainly():
+    q = asyncio.run(liquidity.option_quote("WIPRO", {**WIPRO, "tradingsymbol": "WIPRO 192,5 CE"}, LIMITS))
+    assert q["verdict"] == "NO_QUOTE"
+    assert q["reasons"] == ["WIPRO 192,5 CE is not a Kite option tradingsymbol, so it cannot be quoted"]
+
+
+# --- T-1290 (live 22 Oct 09:58): a WebSocket read timeout flipped option cards to LIQUIDITY_NO_QUOTE ---
+class _ws_timeout:   # noqa: N801 - the engine accepts the request and does not answer in time
+    def __init__(self, timeout):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def get(self, url, params=None):
+        import httpx
+        raise httpx.ReadTimeout("SIMULATED: engine busy")
+
+
+def warming_insight(calls, quote):
+    """SIMULATED Insight: a contract it was never asked for is `pending` on the first request (its Kite fetch outlasts
+    OPTION_QUOTE_WAIT), quoted on the next one (that request waits on the fetch already running)."""
+    asked = []
+
+    def factory(timeout):
+        first = not asked
+        asked.append(1)
+        return RoutedClient(calls, None, quotes={} if first else {quote["tradingsymbol"]: quote},
+                            pending={quote["tradingsymbol"]} if first else ())
+    return factory
+
+
+def test_t1290_a_websocket_timeout_still_yields_the_insight_quote_in_the_same_read(monkeypatch):
+    monkeypatch.setattr(ws_quotes, "fetch", _ws_fetch)
+    liquidity.reset_quote_state()
+    fresh = datetime.now(timezone.utc).isoformat()
+    contract = {**STOCK, "instrument_token": 9101}
+    calls = []
+    q = asyncio.run(_prefetch_then_quote(contract, warming_insight(calls, stock_quote(fresh)), _ws_timeout))
+    assert q["verdict"] == "OK" and q["source"] == "KITE_LIVE", q["reasons"]   # old code: NO_QUOTE 'still fetching'
+    assert len(option_quote_calls(calls)) == 2                                 # the batch, then one ask for the pending
+
+
+def test_t1290_websocket_answering_never_sends_the_second_request(monkeypatch):
+    """The follow-up is only for a read whose WebSocket failed: a normal read keeps T-526's one request per read."""
+    monkeypatch.setattr(ws_quotes, "fetch", _ws_fetch)
+    liquidity.reset_quote_state()
+    fresh = datetime.now(timezone.utc).isoformat()
+    other = {**STOCK, "tradingsymbol": "TCS26OCT3000CE", "strike": 3000.0, "instrument_token": 9103}
+    calls = []
+    factory = warming_insight(calls, stock_quote(fresh, tradingsymbol="TCS26OCT3000CE"))
+
+    async def run():
+        await liquidity.prefetch_contract_quotes([other], factory, ws_factory=engine([], {}))   # engine up, book warming
+        return await liquidity.fetch_contract_quote("TCS26OCT3000CE")
+    quote, reason = asyncio.run(run())
+    assert quote is None and "still fetching" in reason and len(option_quote_calls(calls)) == 1
+
+
+def test_t1290_websocket_and_insight_both_down_is_still_no_quote(monkeypatch):
+    monkeypatch.setattr(ws_quotes, "fetch", _ws_fetch)
+    liquidity.reset_quote_state()
+    contract = {**STOCK, "instrument_token": 9101}
+    calls = []
+    q = asyncio.run(_prefetch_then_quote(contract, routed(calls, None, status=503), _ws_timeout))
+    assert q["verdict"] == "NO_QUOTE" and "paused for 30s" in q["reasons"][0]   # fail closed
+    assert len(option_quote_calls(calls)) == 1                                 # the backoff holds: no second request
+    liquidity.reset_quote_state()
+
+
+def test_t1290_one_warning_per_websocket_incident_not_per_read(monkeypatch, caplog):
+    import logging
+    monkeypatch.setattr(ws_quotes, "fetch", _ws_fetch)
+    monkeypatch.setattr(ws_quotes, "_INCIDENTS", liquidity.IncidentLog(ws_quotes._log, "idea_ws_quote_failed"))
+    contracts = {STOCK["tradingsymbol"]: {**STOCK, "instrument_token": 9101}}
+    fresh = datetime.now(timezone.utc).isoformat()
+    with caplog.at_level(logging.INFO, logger=ws_quotes.__name__):
+        for _ in range(3):
+            assert asyncio.run(ws_quotes.fetch(contracts, _ws_timeout)) == {}
+        asyncio.run(ws_quotes.fetch(contracts, engine([], {"9101": ws_tick(fresh)})))
+        asyncio.run(ws_quotes.fetch(contracts, _ws_timeout))
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    infos = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
+    assert warnings == ["idea_ws_quote_failed error=ReadTimeout (repeats are counted until it recovers)"] * 2
+    assert len(infos) == 1 and infos[0].startswith("idea_ws_quote_failed_recovered failures=3 ")
