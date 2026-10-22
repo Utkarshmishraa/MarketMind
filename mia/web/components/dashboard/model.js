@@ -141,6 +141,7 @@ export function gapFor(row, phase) {
 
 /** Preserve sub-0.01% movements that would otherwise display as 0.00% beside a nonzero point move. */
 export function indexPercentChange(row) {
+  if (row?.move_label?.startsWith('last session') && isNum(row.percent_change)) return n(row.percent_change);
   if (isNum(row?.change) && isNum(row?.previous_close) && n(row.previous_close) > 0) {
     return n(row.change) / n(row.previous_close) * 100;
   }

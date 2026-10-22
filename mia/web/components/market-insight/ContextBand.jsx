@@ -56,11 +56,16 @@ export default function ContextBand({ ctx, open, onWhy, onTerm, tour }) {
   const stOf = q => cardState(q, { session, now, staleAfter });
   const row = (data.indices?.data?.indices || []).find(r => r?.symbol === symbol) || null;
   const oi = data.oi?.data || null;
-  const spot = isNum(oi?.spot_price) ? oi.spot_price : row?.last;
+  const prior = row?.last_session;
+  const validPrior = [prior?.close, prior?.change, prior?.change_pct].every(value => value !== null && value !== undefined && Number.isFinite(Number(value)));
+  const useLastSessionSpot = Boolean(validPrior && !['OPEN', 'POST-CLOSE'].includes(session?.session_state));
+  const spot = useLastSessionSpot ? prior.close : isNum(oi?.spot_price) ? oi.spot_price : row?.last;
+  const spotChange = useLastSessionSpot ? prior.change : row?.change;
+  const spotChangePct = useLastSessionSpot ? prior.change_pct : row?.percent_change;
   const atmStrike = oi?.atm_strike ?? entry?.atm_strike;
   const pcr = pcrWindows(entry, oi);
   const counts = buildupCounts(entry);
-  const up = isNum(row?.change) ? row.change >= 0 : null;
+  const up = isNum(spotChange) ? spotChange >= 0 : null;
   const rangePos = isNum(spot) && isNum(row?.low) && isNum(row?.high) && row.high > row.low
     ? Math.max(0, Math.min(100, (spot - row.low) / (row.high - row.low) * 100)) : null;
   const pts = v => (v === null || v === undefined ? 'n/a' : signed(Math.round(v), 0));
@@ -75,7 +80,7 @@ export default function ContextBand({ ctx, open, onWhy, onTerm, tour }) {
     { id: 'spot', head: 'Spot', term: frozen.frozen ? 'frozen' : 'atm', st: stOf(data.indices), data: data.indices?.data, tickValue: spot,
       value: frozen.frozen ? `FROZEN ${price(spot)}` : price(spot), valueCls: frozen.frozen ? 'act' : up === null ? undefined : up ? 'up' : 'down',
       sub: <>
-        <span className={s.num}>{frozen.frozen ? (frozen.since ? `since ${frozen.since}` : 'start time not in the schedule') : up === null ? DASH : `${up ? '▲' : '▼'} ${signed(row.change)} ${signed(row.percent_change, 2, '%')}`}</span>
+        <span className={s.num}>{frozen.frozen ? (frozen.since ? `since ${frozen.since}` : 'start time not in the schedule') : up === null ? DASH : <>{useLastSessionSpot ? `last session · ${prior.date} · ` : ''}{up ? '▲' : '▼'} {signed(spotChange)} {signed(spotChangePct, 2, '%')}</>}</span>
         {rangePos === null ? null : <span className={s.microTrack} role="img" aria-label={`Spot is ${Math.round(rangePos)} percent through the reported day range`} title={`day range ${price(row.low)} – ${price(row.high)}`}><i className={s.microMarker} style={{ left: `${rangePos}%` }} /></span>}
       </>,
       why: <>{BAND_WHY.spot} ATM {fmtStrike(atmStrike)}.{frozen.frozen ? ` ${symbol} FUT as a live proxy: UNAVAILABLE (not in the Insight feed).` : ''}</> },

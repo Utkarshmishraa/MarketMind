@@ -54,9 +54,11 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
   const indexRows = (insight?.data?.indices || []).map(r => {
     const previous = r.last_session;
     const usePrevious = ['EARLY', 'PREOPEN'].includes(phase.id) && previous
-      && Number.isFinite(Number(previous.change)) && Number.isFinite(Number(previous.percent_change));
-    return {...r, ...(usePrevious ? {last: previous.last ?? r.last, change: previous.change,
-      percent_change: previous.percent_change, move_label: `last session · ${previous.date}`} : {}),
+      && Number.isFinite(Number(previous.close)) && Number.isFinite(Number(previous.change))
+      && Number.isFinite(Number(previous.change_pct)) && Number.isFinite(Number(previous.previous_close));
+    return {...r, ...(usePrevious ? {last: previous.close, change: previous.change,
+      percent_change: previous.change_pct, previous_close: previous.previous_close,
+      move_label: `last session · ${previous.date}`} : {}),
     provider: PROVIDER[r.symbol] || null};
   });
   const indexStamp = newestStamp(indexRows.map(r => r.timestamp)) || insight?.data?.orchestrator?.observed_at || null;
