@@ -1264,7 +1264,8 @@
     if (row.test) tags.appendChild(tag('TEST', 'test'));
     l1.appendChild(tags);
     head.append(l1, l2);
-    if (guards.length && !T) {
+    // T-1322: the loss-warning sentence shows on every card layout (the T-1348 ticket view had dropped it to a hover title)
+    if (guards.length) {
       const note = el('p', 'dv-guardnote'); note.dataset.testid = 'guard-note'; note.setAttribute('role', 'status');
       note.append(el('strong', null, '⚠ '), document.createTextNode(`${guards.map(g => g.text).join(' · ')} · `), el('span', 'dv-advisory', M.ADVISORY_TEXT));
       head.appendChild(note);
@@ -1569,6 +1570,16 @@
     }
     body.style.setProperty('--dv-ccols', String(cols));
     body.style.setProperty('--dv-cardh', `${cardH}px`);
+    // 22 Oct night (owner: "card of enough size to show up details properly"): a card never cuts its own facts at 1366
+    // (the My trade card hid the Broker GTT line under Show details). The equal row height grows to the tallest closed
+    // card's content, never past the pane's share for CARD_ROWS rows; past that the card scrolls inside as before.
+    const fitH = Math.floor((h - FACT_GAP * (CARD_ROWS - 1)) / CARD_ROWS);
+    // measured CLOSED (an opened card is folded for the read), so opening one card never resizes the others
+    const shown = cards.filter(n => !n.classList.contains('is-more')), opened = shown.filter(n => n.dataset.open);
+    opened.forEach(n => { delete n.dataset.open; });
+    const need = Math.max(0, ...shown.map(n => n.scrollHeight + n.offsetHeight - n.clientHeight));
+    opened.forEach(n => { n.dataset.open = '1'; });
+    if (need > cardH) body.style.setProperty('--dv-cardh', `${Math.min(need, Math.max(cardH, fitH))}px`);
     body.dataset.cols = String(cols);
     ctx.width = body.clientWidth; ctx.hostH = body.clientHeight;
     if (typeof ResizeObserver === 'function') {

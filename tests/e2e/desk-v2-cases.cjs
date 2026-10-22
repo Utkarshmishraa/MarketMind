@@ -530,7 +530,9 @@ C('T-527', async () => {
       // T-886: the facts grid fills the pane; the side cards (AI, events, context) under it make the case body scroll
       // T-892: cards keep their content height, so the DOM-last card (Decision) need not be the lowest: scroll past the lowest card
       const scroller = await page.evaluate(() => { const b = document.querySelector('.dv-case .dv-casebody'); return b && b.scrollHeight > b.clientHeight + 20 ? '.dv-case .dv-casebody' : '.dv-case'; });
-      const before = await page.evaluate(s => { const b = document.querySelector(s); const low = Math.max(...[...document.querySelectorAll('.dv-case .dv-facts .dv-factcard')].map(n => n.getBoundingClientRect().bottom)); b.scrollTop += low - b.getBoundingClientRect().bottom + 60; return b.scrollTop; }, scroller);
+      const before = await page.evaluate(s => { const b = document.querySelector(s); const cards = [...document.querySelectorAll('.dv-case .dv-facts .dv-factcard')]; const low = Math.max(...cards.map(n => n.getBoundingClientRect().bottom));
+        cards.forEach(n => delete n.dataset.scrolledTo); cards.find(n => n.getBoundingClientRect().bottom === low).dataset.scrolledTo = '1';
+        b.scrollTop += low - b.getBoundingClientRect().bottom + 60; return b.scrollTop; }, scroller);
       assert.ok(before > 50, `T-527: the case file scrolls (${scroller} scrollTop ${before})`);
       for (let i = 0; i < 3; i += 1) {
         await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); });
@@ -538,10 +540,11 @@ C('T-527', async () => {
         await page.evaluate(() => window.MIA_DESK_V2.render(true));   // a forced rebuild of the case file, as a poll that changed its inputs
         await sleep(100);
       }
-      const after = await page.evaluate(s => { const b = document.querySelector(s); const steps = [...document.querySelectorAll('.dv-case .dv-facts .dv-factcard')]; const last = steps.at(-1).getBoundingClientRect(), box = b.getBoundingClientRect();
+      // the card the trader scrolled to (the lowest one) is still in view; which card that is follows the layout config
+      const after = await page.evaluate(s => { const b = document.querySelector(s); const steps = [...document.querySelectorAll('.dv-case .dv-facts .dv-factcard')]; const low = Math.max(...steps.map(n => n.getBoundingClientRect().bottom)); const last = (steps.find(n => n.dataset.scrolledTo) || steps.find(n => n.getBoundingClientRect().bottom === low)).getBoundingClientRect(), box = b.getBoundingClientRect();
         return {top: b.scrollTop, lastInView: last.bottom > box.top && last.top < Math.min(box.bottom, innerHeight)}; }, scroller);
       assert.ok(Math.abs(after.top - before) <= 2, `T-527: case file scrollTop kept across polls (${before} -> ${after.top})`);
-      assert.ok(after.lastInView, 'T-527: the last step stays in view');
+      assert.ok(after.lastInView, 'T-527: the card scrolled to stays in view');
       await page.locator('.dv-row[data-key="q:25150"]').click();
       assert.ok(await page.evaluate(s => document.querySelector(s).scrollTop, scroller) <= 2, 'T-527: another row opens at the top');
       await ctx.close();

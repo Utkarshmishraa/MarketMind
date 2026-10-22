@@ -2442,7 +2442,7 @@
     if (flip && flip.status === 'WARN' && flip.text) parts.push(String(flip.text));
     if (!parts.length && warnings.length) parts.push(warnings[0]);
     const text = parts.join(' · ');
-    return {state: 'WARN', tone: 'warn', head: '⚠ Losing streak', text, advisory: ADVISORY_TEXT,
+    return {state: 'WARN', tone: 'warn', head: 'Losing streak', text, advisory: ADVISORY_TEXT,
       tip: `${[text, ...warnings.filter(w => !text.includes(w))].join('. ')}. ${tipEnd}`};
   }
   // The weak-entry chip next to a contract: the card's guardrails weak_entry row when the block is there; else the card's

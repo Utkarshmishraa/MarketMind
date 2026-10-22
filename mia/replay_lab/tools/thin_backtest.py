@@ -22,10 +22,11 @@ import json
 import sqlite3
 import sys
 from collections import Counter, defaultdict
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from statistics import mean, median
 
+import market_schedule
 from quote_tape import IST, TAPE_FILES, TapeReplay
 from replay_lab import splits
 from replay_lab.baseline import wilson_interval
@@ -37,7 +38,6 @@ WINDOW_S = 120
 ENTRY_TYPES = ("IDEA", "NEW_IDEA", "ACTIVATED")
 EXIT_TYPES = ("STOP_HIT", "TRAILING_STOP_HIT", "TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT", "TARGET_HIT",
               "TIME_EXIT", "EXPIRY_EXIT", "IDEA_CANCELLED", "IDEA_EXPIRED", "IDEA_WITHDRAWN")
-SESSION_CLOSE = time(15, 30)
 BUCKETS = ("THIN", "OK", "UNLABELLED")
 ALREADY_SEEN = ("2026-10-16",)   # scored by T-496: development, never holdout
 
@@ -110,11 +110,13 @@ def label_card(card: dict, tape, limits: dict) -> dict:
 
 
 def exit_time(session: str, exit_at, exit_detected_at) -> tuple[datetime | None, str]:
-    """X: the exit event's detection when it is on the session at or before 15:30 IST, else the exit bar time."""
+    """X: the exit event's detection when it is on the session at or before the F&O close (config/session_schedule.yaml,
+    resolved for that day's era), else the exit bar time. No schedule era for the day: the bar time (fail closed)."""
     detected = _at(exit_detected_at)
     if detected is not None:
         local = detected.astimezone(IST)
-        if local.date().isoformat() == session and local.time() <= SESSION_CLOSE:
+        close = market_schedule.load().close_time(local.date(), "FO")
+        if local.date().isoformat() == session and close is not None and local.time() <= close:
             return detected, "DETECTED"
     return _at(exit_at), "BAR"
 

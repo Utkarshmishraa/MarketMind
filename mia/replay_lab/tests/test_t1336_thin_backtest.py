@@ -145,6 +145,18 @@ def test_exit_after_the_session_uses_the_bar_time():
     assert basis == "BAR" and at.isoformat() == "2026-10-21T15:10:00+05:30"
 
 
+def test_the_session_close_comes_from_the_schedule_not_a_literal():
+    # T-360 guard: the F&O close of the day's era (config/session_schedule.yaml); detection at the close counts, a
+    # minute later falls back to the bar time
+    import market_schedule
+    from datetime import date
+    close = market_schedule.load().close_time(date(2026, 10, 21), "FO")
+    at_close = datetime.combine(date(2026, 10, 21), close, IST)
+    assert tb.exit_time("2026-10-21", "2026-10-21T15:10:00+05:30", at_close.isoformat())[1] == "DETECTED"
+    late = (at_close + timedelta(minutes=1)).isoformat()
+    assert tb.exit_time("2026-10-21", "2026-10-21T15:10:00+05:30", late)[1] == "BAR"
+
+
 def test_copy_never_writes_the_source(world):
     db, _ = world
     before = db.read_bytes()

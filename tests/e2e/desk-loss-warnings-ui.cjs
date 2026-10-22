@@ -72,13 +72,17 @@ const offScale = (page, sel) => page.evaluate(([s, scale]) => [...document.query
   base = `http://127.0.0.1:${f.server.address().port}/`;
   browser = await chromium.launch({headless: true});
   try {
-    await check('WARN: one amber Desk-wide line with the plain facts and "Advisory — nothing is blocked"', async () => {
+    await check('WARN: one amber Desk-wide chip; a click shows the plain facts and "Advisory — nothing is blocked"', async () => {
       const {ctx, page} = await openDesk('WARN');
       const b = page.locator('[data-testid="loss-warning"]');
       await expect(b).toBeVisible({timeout: 10000});
       assert.equal(await b.getAttribute('data-state'), 'WARN');
       assert.ok(await b.evaluate(n => n.classList.contains('is-warn')), 'amber (is-warn)');
-      const t = await b.textContent();
+      assert.equal((await b.textContent()).match(/⚠/g).length, 1, 'one warning icon');
+      await b.click();
+      const pop = page.locator('[data-testid="header-pop"]');
+      await expect(pop).toBeVisible();
+      const t = await pop.textContent();
       for (const want of ['3 losing trades in a row today', 'net −₹14,200', 'last loss 12 min ago', 'cool-down preference 30 min (18 min left)', 'Advisory — nothing is blocked'])
         assert.ok(t.includes(want), `"${want}" in "${t}"`);
       assert.match(await b.getAttribute('title'), /nothing is blocked, gated or changed/);
@@ -94,7 +98,7 @@ const offScale = (page, sel) => page.evaluate(([s, scale]) => [...document.query
         const {ctx, page} = await openDesk(mode);
         await page.waitForFunction(() => window.MIA_DESK_V2.state && document.querySelector('.dv-strip .dv-budget')?.textContent.trim(), null, {timeout: 10000});
         await page.evaluate(() => window.MIA_DESK_V2.render(true));
-        assert.equal(await page.locator('[data-testid="loss-warning"]').count(), 0, `mode ${mode}`);
+        assert.equal(await page.locator('[data-testid="loss-warning"]:visible').count(), 0, `mode ${mode}`);
         await ctx.close();
       }
     });
@@ -104,8 +108,10 @@ const offScale = (page, sel) => page.evaluate(([s, scale]) => [...document.query
       await expect(b).toBeVisible({timeout: 10000});
       assert.equal(await b.getAttribute('data-state'), 'UNKNOWN');
       assert.ok(await b.evaluate(n => n.classList.contains('is-info') && !n.classList.contains('is-warn')));
-      await expect(b).toContainText('your trades today could not be read (the Trade Tracker did not answer (SIMULATED))');
-      await expect(b).toContainText('Advisory — nothing is blocked');
+      await b.click();
+      const pop = page.locator('[data-testid="header-pop"]');
+      await expect(pop).toContainText('your trades today could not be read (the Trade Tracker did not answer (SIMULATED))');
+      await expect(pop).toContainText('Advisory — nothing is blocked');
       await ctx.close();
     });
     await check('entry card: red weak-entry chip next to the contract, amber flip chip and note; Approve still offered', async () => {
@@ -142,9 +148,9 @@ const offScale = (page, sel) => page.evaluate(([s, scale]) => [...document.query
       await expect(mine).toBeVisible();
       await expect(mine).toHaveText('Weak R:R 0.80');
       assert.equal(await page.locator('.dv-row[data-key="pos:p1"] [data-testid="weak-entry"]:not([hidden])').count(), 0, 'no chip without a FAIL');
-      // the row stays its fixed height and the name keeps its place
-      const r = await page.locator('.dv-row[data-key="pos:p2"]').boundingBox();
-      assert.equal(Math.round(r.height), 64);
+      // the chip never makes its row taller than a row without it (heights come from the layout config, not this test)
+      const rowH = k => page.locator(`.dv-row[data-key="${k}"]`).evaluate(n => Math.round(n.getBoundingClientRect().height));
+      assert.equal(await rowH('pos:p2'), await rowH('pos:p1'));
       // the chip never shortens the contract name: same name width as a row without the chip
       const nameW = k => page.locator(`.dv-row[data-key="${k}"] .dv-rname`).evaluate(n => Math.round(n.getBoundingClientRect().width));
       assert.equal(await nameW('pos:p2'), await nameW('pos:p1'));
