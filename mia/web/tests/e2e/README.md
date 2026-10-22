@@ -500,3 +500,6 @@ waiting for ticks without a live tick, the option pane meta names its source and
 session ends at the candle's end time (T-1310), the follower canvas fills its panel (T-1309). t452 phone chart: the
 ticks word left the last-price pill (T-1331, now data-stream-status), so the pill is one line. t1309 pair: the
 previous session is in both panes again (T-1106 restored; the pair shares that span).
+The operations-board read no longer retries (a failed read is UNAVAILABLE at once), so the Session research tools
+capture shows System's 'Platform operations unavailable' box (its paused clock had kept the retry pending, a loading
+skeleton) and the t757 phone capture shows the settled 'System UNAVAILABLE' pill (it raced 'System ...' before).

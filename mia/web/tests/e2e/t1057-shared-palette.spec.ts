@@ -46,6 +46,8 @@ for (const [width, height] of [[1366, 768], [1673, 908]]) {
     const analyze = page.getByRole('button', {name: 'Analyze RELIANCE', exact: true});
     await expect(analyze).toBeVisible();
     await expect(page.getByText('Kite WebSocket is disconnected — holding prices may be stale until it reconnects.', {exact: true})).toBeVisible();
+    // the first live-price read has finished (its 503 is the fixture), so the capture is not mid-refresh
+    await expect(page.getByRole('button', {name: /Refresh Live Prices/})).toBeVisible();
     await expectScreen(page, `portfolio-${width}x${height}`);
     await analyze.click();
     await expect(page.getByText('UNIFIED DECISION ANALYSIS', {exact: true})).toBeVisible();

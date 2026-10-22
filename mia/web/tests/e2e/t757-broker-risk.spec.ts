@@ -1,4 +1,5 @@
 import {test, expect} from './support/test';
+import {shellSettled} from './support/visual';
 
 const AT = '2026-10-14T04:35:00Z';
 const position = {id:'p1',status:'OPEN',tradingsymbol:'SYNTHETIC_CE',display_name:'SYNTHETIC CE',underlying:'SYNTHETIC',
@@ -45,6 +46,7 @@ for (const [width,height] of [[1920,1080],[1366,768],[390,844]]) {
         (el as HTMLElement).style.setProperty(property, value, 'important');
       }
     });
+    await shellSettled(page);   // the phone summary capture reaches the footer System pill (T-1330)
     await expect(summary).toHaveScreenshot(`broker-risk-${width}-linux.png`, {mask: [version]});
   });
 }
