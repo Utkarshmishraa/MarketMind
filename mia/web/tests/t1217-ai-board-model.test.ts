@@ -29,6 +29,11 @@ describe('AI board mapper (T-1217)', () => {
     expect(view.header.degrading).toEqual(['Market data']);
   });
 
+  it('an over-age figure cannot say LIVE even when the cached over_budget flag is false', () => {
+    const card = {...on.cards[0], freshness: {age_seconds: 57600, budget_seconds: 300, over_budget: false, market_trading: true}};
+    expect(mapSystemCard(card as OpsSystemCard).freshness).toEqual({state: 'STALE', detail: 'data 16 h old (budget 5 min)'});
+  });
+
   it('formats the figures (ms / s, %, MB / GB, restarts) and shows missing ones as unavailable', () => {
     const server = mapBoard(on).cards.find((c) => c.id === 'server')!;
     const byKey = Object.fromEntries(server.stats.map((s) => [s.key, s.value]));

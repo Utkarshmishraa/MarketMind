@@ -157,7 +157,8 @@ export function mapSystemCard(card: OpsSystemCard): SystemCardView {
     sparkline: list(card.sparkline).map((v) => num(v)),
     sparklineLabel: `${card.label || card.id}: ${str(card.sparkline_metric) || 'mean latency per hour, last 24 h'}`,
     freshness: fresh
-      ? {state: fresh.over_budget ? 'STALE' : freshAge === null ? 'UNAVAILABLE' : 'LIVE',
+      ? {state: fresh.over_budget || (num(fresh.age_seconds) !== null && num(fresh.budget_seconds) !== null
+          && fresh.age_seconds! > fresh.budget_seconds!) ? 'STALE' : freshAge === null ? 'UNAVAILABLE' : 'LIVE',
         detail: freshAge === null ? 'no data age' : `data ${freshAge} old${num(fresh.budget_seconds) !== null ? ` (budget ${fmtAge(fresh.budget_seconds)})` : ''}`}
       : null,
     footer: [card.window || 'last hour', card.baseline_comparable === false && !ai ? 'too few requests to compare with the 7-day baseline' : null]
