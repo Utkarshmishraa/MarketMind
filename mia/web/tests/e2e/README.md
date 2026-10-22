@@ -421,3 +421,7 @@ T-1266 (22 Oct 2026): refresh only captures changed by loading settings-overview
 the shell now labels the mode UNAVAILABLE instead of showing a permanent loading placeholder; no mode is inferred or
 fetched there. This intentional status-text change appears in the shared footer across page screenshots; page geometry
 and fixture market data are unchanged.
+
+T-1286 (owner 22 Oct 2026): System now owns the operations-board header and seven non-AI service cards; the AI page keeps
+the AI service card and AI analysis only. The System screenshot changes because the replaced probe list is richer platform
+health data, and the News screenshot's AI tab label changes from "Systems & AI" to "AI". Fixture values are unchanged.

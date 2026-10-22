@@ -19,7 +19,7 @@ export default function AiOff({message = AI_OFF_TEXT, reason}: {message?: string
   };
   return (
     <Card title="AI" id="ai-off" state={<StatusChip state="UNAVAILABLE" label="AI off" />}
-      meta="System cards above keep working; only the AI figures wait for AI to start.">
+      meta="Platform health is on System; AI figures return when AI starts.">
       <p className={styles.note} data-testid="ai-off-message">{message}</p>
       {reason ? <p className={styles.note}>Reason: {reason}</p> : null}
       <div className={styles.command}>
