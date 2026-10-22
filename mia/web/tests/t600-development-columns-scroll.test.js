@@ -6,13 +6,12 @@ import path from 'node:path';
 
 const css = fs.readFileSync(path.join(__dirname, '..', 'components', 'DevelopmentBoard.module.css'), 'utf8');
 
-// T-1102 (22 Oct 2026) replaced the seven scrolling raw-state columns with five stage cards that show the newest 10 items
-// each (count + search for the rest), so no column scrolls on its own any more; the T-600 requirement (nothing cut at the
-// bottom) is kept by the page being the one full-height scroll box.
-describe('Development board is never cut at the bottom (T-600, layout from T-1102)', () => {
-  it('the page fills the height and scrolls; the stage cards hold at most ten items each', () => {
-    expect(css).toMatch(/\.page\s*\{[^}]*height:100%[^}]*overflow:auto/);
-    const jsx = fs.readFileSync(path.join(__dirname, '..', 'components', 'DevelopmentBoard.jsx'), 'utf8');
-    expect(jsx).toContain('Showing newest');
+describe('Development board columns scroll on their own (T-600)', () => {
+  it('wide screens: board fills the height, columns scroll, headings stick', () => {
+    const wide = css.slice(css.indexOf('@media(min-width:1200px)'));
+    expect(wide).toMatch(/\.boardScroll\s*\{[^}]*overflow:hidden/);
+    expect(wide).toMatch(/\.board\s*\{[^}]*height:100%[^}]*align-items:stretch/);
+    expect(wide).toMatch(/\.column\s*\{[^}]*overflow-y:auto/);
+    expect(wide).toMatch(/\.column h2\s*\{[^}]*position:sticky/);
   });
 });

@@ -17,7 +17,6 @@ export const QUERY_KEYS = {
   opsBoard: ['ops-board'] as const,
   // T-1269: the Dashboard's full read is distinct from the shell's ETag-backed view=alerts poll.
   dashboardMonitor: ['orchestrator', '/api/orchestrator/monitor?mode=live'] as const,
-  developmentBoard: ['ai', '/development/board'] as const,
   paperLedger: (kind: 'LIVE' | 'REPLAY') => ['orchestrator', '/api/orchestrator/paper-ledger', kind] as const,
   aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)
   news: (params: Record<string, string | number | boolean>) => ['news', params] as const,

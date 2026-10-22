@@ -12,6 +12,6 @@ describe('T-593 targeted 12 px font floor regressions', () => {
   });
 
   it('keeps Development ticket owner labels at or above 12 px instead of browser small text', () => {
-    expect(development).toMatch(/\.ticket small(?:,[^{]*)?\{[^}]*font-size:\s*12px/);   // T-1102 groups it with the meta lines
+    expect(development).toMatch(/\.ticket small\s*\{[^}]*font-size:\s*12px/);
   });
 });
