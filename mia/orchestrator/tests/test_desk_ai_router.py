@@ -254,8 +254,8 @@ def test_debrief_evidence_lists_the_days_ideas_with_outcomes_and_alert_counts():
     rows = {r["id"]: r for r in block["ideas_list"]}
     assert set(rows) == {"sim-a1", "sim-b2", "sim-c3"}
     assert rows["sim-a1"] == {"id": "sim-a1", "symbol": "SIMHDFC", "setup": "STAGED_BREAKOUT", "kind": "OPTION",
-                              "side": "long-side", "status": "CLOSED", "outcome": "T1 reached, then trailing stop hit"}
-    assert rows["sim-b2"]["side"] == "bearish-side"
+                              "direction": "bullish view (stock)", "status": "CLOSED", "outcome": "T1 reached, then trailing stop hit"}
+    assert rows["sim-b2"]["direction"] == "bearish view (stock)"   # T-1292: the view, not the bare side
     assert rows["sim-b2"]["outcome"] == "stopped out" and rows["sim-c3"]["outcome"] == "not entered"
     assert block["alert_events_by_type"]["ACTIVATED"] == 2 and block["alert_events_by_type"]["TARGET_1_HIT"] == 1
     assert store.last_call["limit"] >= 200 and store.last_call["events"] == "compact"   # not the old 60 cap
