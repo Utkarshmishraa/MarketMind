@@ -55,11 +55,18 @@ class QuoteTape:
         symbol, leg = body.get("tradingsymbol"), body.get("leg") or {}
         identity = (body.get("timestamp"), leg.get("lastPrice"), leg.get("bidprice"), leg.get("askPrice"),
                     leg.get("totalTradedVolume"), leg.get("openInterest"))
-        if not symbol or self._last.get(symbol) == identity:
+        if not symbol:
             return False
         received = (received or datetime.now(IST)).astimezone(IST)
         day = received.date().isoformat()
-        if self._lines.get(day, 0) >= MAX_LINES_PER_DAY:
+        if day not in self._lines:
+            # T-1420: both maps are per session day. The writer lives as long as the decisions process, so without this
+            # reset _last kept every contract ever quoted (thousands a day) and _lines one key per day, run after run.
+            self._last.clear()
+            self._lines = {day: 0}
+        if self._last.get(symbol) == identity:
+            return False
+        if self._lines[day] >= MAX_LINES_PER_DAY:
             self.last_error = f"tape cap of {MAX_LINES_PER_DAY} lines reached for {day}"
             return False
         try:

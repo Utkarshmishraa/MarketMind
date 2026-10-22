@@ -689,6 +689,72 @@ def queue_kind(item: dict, cfg: dict) -> str:
     return "entry"
 
 
+# T-1356 (live 22 Oct 14:55: 11 ideas listed in both watch and blocked; 19 of 24 "To decide" cards were APPROACHING
+# notices): the queue lanes held one card per inbox EVENT, so one idea showed in several lanes at once. The stage each
+# queue event stands for in an idea's own lifecycle (watch -> approaching -> entry -> activated); one card per idea is kept
+# on its latest stage (a tie goes to the newer event) and the other events become that card's history. Ordering only.
+EVENT_STAGE = {"WATCHLIST": 0, "APPROACHING": 1, "IDEA": 2, "NEW_IDEA": 3, "ACTIVATED": 3}
+QUEUE_LANES = ("items", "blocked", "hard_to_exit", "held", "notices", "watch")
+_NOTICES: dict = {"at": 0.0, "events": None}
+NOTICE_DEFAULT = frozenset({"APPROACHING"})   # the risk.yaml value, used only while risk.yaml cannot be read
+
+
+def _event_type(item: dict) -> str:
+    return str((item.get("payload") or {}).get("event_type") or "").upper()
+
+
+def _notice_events() -> frozenset:
+    """risk.yaml idea_gate.not_approvable_events (the approve route's own refusal list), re-read at most every 30 s."""
+    import time as _time
+    if _NOTICES["events"] is not None and _time.monotonic() - _NOTICES["at"] < QUALITY_TTL_SECONDS:
+        return _NOTICES["events"]
+    try:
+        from orchestrator.ideas import risk_gate
+        raw = ((risk_gate.load_config()[0] or {}).get("idea_gate") or {}).get("not_approvable_events")
+        events = frozenset(str(e).upper() for e in raw) if isinstance(raw, list) else NOTICE_DEFAULT
+    except Exception:  # noqa: BLE001 - the approve route refuses these anyway; only the lane they are listed in depends on it
+        _log.warning("notice_events_unreadable", exc_info=True)
+        events = NOTICE_DEFAULT
+    _NOTICES.update(at=_time.monotonic(), events=events)
+    return events
+
+
+def one_card_per_idea(lanes: dict[str, list[dict]]) -> dict[str, list[dict]]:
+    """T-1356: every idea id keeps ONE card across all queue lanes, the event of its latest stage (EVENT_STAGE; a tie
+    goes to the newer event, then the larger event id). The idea's other queue events are listed oldest first on that
+    card as ``earlier_events`` (event id, type, time, status, lane) and leave their lanes. Rows without an idea id (index
+    plans) are kept as they are. Order within each lane is unchanged. Display only: no row's status changes."""
+    def rank(item: dict) -> tuple:
+        at = _event_time(item)
+        return (EVENT_STAGE.get(_event_type(item), 2), at.timestamp() if at else 0.0, str(item.get("event_id")))
+    best: dict[str, tuple[tuple, str, dict]] = {}
+    seen: dict[str, list[tuple[str, dict]]] = {}
+    for lane in QUEUE_LANES:
+        for item in lanes.get(lane) or []:
+            idea_id = (item.get("payload") or {}).get("idea_id")
+            if not idea_id:
+                continue
+            seen.setdefault(idea_id, []).append((lane, item))
+            key = rank(item)
+            if idea_id not in best or key > best[idea_id][0]:
+                best[idea_id] = (key, lane, item)
+    out: dict[str, list[dict]] = {}
+    for lane in QUEUE_LANES:
+        keep = []
+        for item in lanes.get(lane) or []:
+            idea_id = (item.get("payload") or {}).get("idea_id")
+            if idea_id and best[idea_id][2] is not item:
+                continue
+            if idea_id and len(seen[idea_id]) > 1:
+                older = sorted((pair for pair in seen[idea_id] if pair[1] is not item), key=lambda p: rank(p[1])[1:])
+                item["earlier_events"] = [{"event_id": o.get("event_id"), "event_type": _event_type(o) or None,
+                                           "event_at": o.get("event_at") or o.get("received_at"),
+                                           "status": o.get("status"), "lane": where} for where, o in older]
+            keep.append(item)
+        out[lane] = keep
+    return out
+
+
 def _alert(item: dict) -> dict:
     payload = item.get("payload") or {}
     return {"event_id": item["event_id"], "category": item["category"], "status": item["status"],
@@ -735,7 +801,8 @@ def _idea_links(store, idea_ids, reads: "_FeedReads | None" = None) -> list[dict
 # expiry and data age, the rolling alert load, the quiet window) is still computed on every build, so each body is
 # identical to one built from fresh reads. A store without a change bus (tests, replay) reads fresh every build.
 FEED_REUSE_MAX_SECONDS = 30.0
-_FEED_QUIET_HINTS = frozenset({"quote_freshness_changed", "decision_recorded", "alert_acked"})   # never enter these rows
+_FEED_QUIET_HINTS = frozenset({"quote_freshness_changed", "decision_recorded", "alert_acked",
+                               "monitor_changed"})   # never enter these rows (T-1380: monitor_changed is our own push)
 _FEED_STATE: dict[str, Any] = {"version": 0, "memo": None}
 _FEED_LOCK = threading.Lock()
 
@@ -1350,6 +1417,11 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     watch = [i for i in pending if kinds[i["event_id"]] == "watch"]
     lifecycle = [i for i in pending if kinds[i["event_id"]] == "lifecycle"]
     pending = [i for i in pending if kinds[i["event_id"]] == "entry"]
+    # T-1356: a notice before the break (risk.yaml idea_gate.not_approvable_events: APPROACHING) is never approvable, so
+    # it is listed under "Waiting for entry" (queue.notices), never in "To decide" (queue.items) or its counts
+    notice_events = _notice_events()
+    notices = [i for i in pending if _event_type(i) in notice_events]
+    pending = [i for i in pending if _event_type(i) not in notice_events]
     # 9 Oct 2026 (demo review): a staged idea sends IDEA ("buy above X") and later ACTIVATED; both are entry rows. Once
     # the user approved one, the other is the SAME idea: it is marked (display only; its status is unchanged and it
     # lapses by the usual rule) so the desk never offers it as a second trade to approve.
@@ -1385,15 +1457,21 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     stage_timing.lap("build.finish.held", t)
     t = stage_timing.clock()
     watch.sort(key=newest, reverse=True)
+    notices.sort(key=newest, reverse=True)
+    # T-1356: one card per idea id across every lane, on its latest stage; its other events are the card's history
+    lanes = one_card_per_idea({"items": items, "blocked": blocked, "hard_to_exit": hard_to_exit, "held": held,
+                               "notices": notices, "watch": watch})
+    items, blocked, hard_to_exit, held, notices, watch = (lanes[k] for k in QUEUE_LANES)
+    by_segment = {s: 0 for s in ("FNO", "STOCK")}
+    for item in items:   # every segment (the filter below narrows the lists only)
+        by_segment[item.get("segment") or "FNO"] = by_segment.get(item.get("segment") or "FNO", 0) + 1
     if segment:
         items = [i for i in items if i.get("segment") == segment]
         blocked = [i for i in blocked if i.get("segment") == segment]
         hard_to_exit = [i for i in hard_to_exit if i.get("segment") == segment]
         held = [i for i in held if i.get("segment") == segment]
+        notices = [i for i in notices if i.get("segment") == segment]
         watch = [i for i in watch if i.get("segment") == segment]
-    by_segment = {s: 0 for s in ("FNO", "STOCK")}
-    for item in (i for i in pending if in_items(i)):
-        by_segment[item.get("segment") or "FNO"] = by_segment.get(item.get("segment") or "FNO", 0) + 1
 
     stage_timing.lap("build.finish.queue", t)
 
@@ -1422,9 +1500,10 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
         "mode": "LIVE", "as_of": _iso(now),
         "active": active, "active_reason": tracker_reason,
         "waiting": waiting,
-        "queue": {"items": items, "blocked": blocked, "hard_to_exit": hard_to_exit, "held": held, "watch": watch,
+        "queue": {"items": items, "blocked": blocked, "hard_to_exit": hard_to_exit, "held": held, "notices": notices,
+                  "watch": watch,
                   "counts": {"pending_by_segment": by_segment, "blocked": len(blocked), "hard_to_exit": len(hard_to_exit),
-                             "held": len(held)}},
+                             "held": len(held), "notices": len(notices), "watch": len(watch)}},
         "alerts": alerts, "alerts_derived": alerts_derived, "alerts_policy": alerts_policy, "alert_stats": alert_stats, "closed_today": closed_today,
         "silenced": stage_timing.timed("build.finish.silenced", _silenced, store, today),
         "catalogue": {"status": "LOADED" if rows else "UNAVAILABLE", "loaded_at": loaded_at},

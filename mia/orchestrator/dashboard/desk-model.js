@@ -1140,8 +1140,9 @@
     const q = o.test ? src.testQueue : m.queue;
     const tctx = {...ctx, test: Boolean(o.test)};
     const seen = new Set();
-    const newest = newestEntryPerIdea([[q?.items], [q?.blocked], [q?.hard_to_exit], [q?.held]].flatMap(([l]) => l || []));
-    for (const [list, kind] of [[q?.items, 'pending'], [q?.blocked, 'blocked'], [q?.hard_to_exit, 'blocked'], [q?.held, 'held']]) {
+    // T-1356: queue.notices = the server's APPROACHING cards (one card per idea; listed under Waiting for entry by ideaRow)
+    const newest = newestEntryPerIdea([[q?.items], [q?.blocked], [q?.hard_to_exit], [q?.held], [q?.notices]].flatMap(([l]) => l || []));
+    for (const [list, kind] of [[q?.items, 'pending'], [q?.blocked, 'blocked'], [q?.hard_to_exit, 'blocked'], [q?.held, 'held'], [q?.notices, 'pending']]) {
       for (const item of list || []) {
         if (queueKind(item) !== 'entry' || seen.has(item.event_id)) continue;
         const ideaId = item.payload?.idea_id;
@@ -1151,7 +1152,8 @@
         if (ideaId && newest.has(ideaId) && newest.get(ideaId).item.event_id !== item.event_id) continue;
         seen.add(item.event_id);
         const row = ideaRow(item, kind, tctx);
-        const older = ideaId && newest.has(ideaId) ? newest.get(ideaId).older : 0;
+        // T-1356: the server lists an idea's other queue events on its one card (earlier_events)
+        const older = (ideaId && newest.has(ideaId) ? newest.get(ideaId).older : 0) + (Array.isArray(item.earlier_events) ? item.earlier_events.length : 0);
         if (older) { row.olderEvents = older; const more = ` · +${older} earlier event${older === 1 ? '' : 's'}`; row.sub += more; if (row.line2) row.line2 += more; }
         rows.push(row);
       }
@@ -2398,8 +2400,10 @@
   // T-586 (docs/ORCHESTRATOR_EVENTS.md): which desk sources an Orchestrator 'change' event makes stale. The hint only says
   // WHAT changed; the desk re-reads those sources through its polls and never renders from the hint. Unknown types: none.
   // 'acks' is the alert-acks.js source; decision_recorded is trade-alarm.js's own 'decision' frame (nothing on the desk).
-  const CHANGE_SOURCES = Object.freeze({new_idea: ['monitor', 'ideas'], idea_state_changed: ['monitor', 'ideas'], inbox_changed: ['monitor', 'history'],
-    alert_raised: ['monitor', 'alertHistory'], alert_acked: ['acks'], position_changed: ['monitor'], decision_recorded: []});
+  // T-1380: /monitor is re-read on monitor_changed only (the server rebuilt its one snapshot after the raw hint), so every
+  // open screen reads the new build in ms instead of each raw hint making every screen ask for a rebuild
+  const CHANGE_SOURCES = Object.freeze({new_idea: ['ideas'], idea_state_changed: ['ideas'], inbox_changed: ['history'],
+    alert_raised: ['alertHistory'], alert_acked: ['acks'], position_changed: [], decision_recorded: [], monitor_changed: ['monitor']});
   function changeSources(raw) {
     let c = raw;
     if (typeof raw === 'string') { try { c = JSON.parse(raw); } catch { return []; } }

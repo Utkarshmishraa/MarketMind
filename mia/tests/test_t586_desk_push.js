@@ -59,12 +59,14 @@ test('coalescer: a burst of change hints gives ONE re-read per source, 250 ms af
 });
 
 test('changeSources: the documented types map to the desk sources; unknown or broken hints re-read nothing', () => {
-  assert.deepEqual(M.changeSources(JSON.stringify({type: 'new_idea', ids: ['I1'], seq: 4, epoch: 'aa', schema: 1})), ['monitor', 'ideas']);
-  assert.deepEqual(M.changeSources({type: 'idea_state_changed'}), ['monitor', 'ideas']);
-  assert.deepEqual(M.changeSources({type: 'inbox_changed'}), ['monitor', 'history']);
-  assert.deepEqual(M.changeSources({type: 'alert_raised'}), ['monitor', 'alertHistory']);
+  // T-1380: a raw hint never re-reads /monitor (the server rebuilds its snapshot once, then sends monitor_changed)
+  assert.deepEqual(M.changeSources(JSON.stringify({type: 'new_idea', ids: ['I1'], seq: 4, epoch: 'aa', schema: 1})), ['ideas']);
+  assert.deepEqual(M.changeSources({type: 'idea_state_changed'}), ['ideas']);
+  assert.deepEqual(M.changeSources({type: 'inbox_changed'}), ['history']);
+  assert.deepEqual(M.changeSources({type: 'alert_raised'}), ['alertHistory']);
   assert.deepEqual(M.changeSources({type: 'alert_acked'}), ['acks']);
-  assert.deepEqual(M.changeSources({type: 'position_changed'}), ['monitor']);
+  assert.deepEqual(M.changeSources({type: 'position_changed'}), []);
+  assert.deepEqual(M.changeSources({type: 'monitor_changed', ids: ['live:all'], version: 'v2'}), ['monitor']);
   assert.deepEqual(M.changeSources({type: 'decision_recorded'}), []);
   assert.deepEqual(M.changeSources({type: 'quote_freshness_changed'}), []);
   assert.deepEqual(M.changeSources({type: 'toString'}), []);

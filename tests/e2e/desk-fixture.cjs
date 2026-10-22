@@ -23,7 +23,7 @@ let approachDup = false;   // T-863: /__fixture/approachdup?on=1 adds the pendin
 let dupIdea = false;   // T-856: /__fixture/dupidea?on=1 adds a newer ACTIVATED event for the idea of q:25100 (i-25100)
 // T-586: /api/orchestrator/events (SIMULATED SSE). /__fixture/sse?mode=on serves the stream (mode=down: 503 and every open
 // stream ends; default off: 404 as before, so the other cases see no events). /__fixture/newidea?on=1 adds the pending
-// idea q:25350 to /monitor; &push=1 also sends a 'change' new_idea frame to every open stream. The reply counts connects.
+// idea q:25350 to /monitor; &push=1 also sends a 'change' new_idea frame, then monitor_changed (T-1380), to every open stream. The reply counts connects.
 let sseMode = 'off', sseSeq = 0, sseConnects = 0, newIdea = false;
 const sseClients = new Set();
 let backtestState = 'CURRENT';   // T-978: /__fixture/backtest?state=STALE|UNAVAILABLE|CURRENT sets day-policy backtest_results
@@ -199,7 +199,12 @@ function handle(req, res) {
       sseSeq += 1;
       const frame = [`id: f586-${sseSeq}`, 'event: change',
         `data: ${JSON.stringify({type: 'new_idea', ids: ['i-25350'], seq: sseSeq, epoch: 'f586', at: iso(0), schema: 1, status: 'ACTIVE'})}`, '', ''].join('\n');
-      for (const c of sseClients) { c.write(frame); sent += 1; }
+      // T-1380: as the server does, the raw hint is followed by monitor_changed once the /monitor snapshot was rebuilt
+      // (the desk re-reads /monitor on that event only)
+      sseSeq += 1;
+      const rebuilt = [`id: f586-${sseSeq}`, 'event: change',
+        `data: ${JSON.stringify({type: 'monitor_changed', ids: ['live:all'], seq: sseSeq, epoch: 'f586', at: iso(0), schema: 1, version: `f1380-${sseSeq}`, segment: 'all'})}`, '', ''].join('\n');
+      for (const c of sseClients) { c.write(frame + rebuilt); sent += 1; }
     }
     return json(res, {newIdea, sent});
   }

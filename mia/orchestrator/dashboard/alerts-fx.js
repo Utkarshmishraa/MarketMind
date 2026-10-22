@@ -775,7 +775,8 @@
   function approachFx() {
     // every queue list: an APPROACHING notice is never approvable, so the risk gate may list it under blocked / watch
     const q = (monitor && monitor.queue) || {};
-    const items = ['items', 'blocked', 'watch', 'held'].flatMap(k => (Array.isArray(q[k]) ? q[k] : []));
+    // T-1356: the server lists APPROACHING cards in queue.notices (Waiting for entry), one card per idea
+    const items = ['items', 'blocked', 'watch', 'held', 'notices'].flatMap(k => (Array.isArray(q[k]) ? q[k] : []));
     const fresh = approachingIds(items, approachState);
     if (!fresh.length) return false;
     const byId = new Map(items.map(i => [String(i && i.event_id), i])), now = Date.now(), timing = flashTiming(CONFIG, flooding());

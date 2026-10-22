@@ -47,6 +47,10 @@ MONITOR_VIEWS = "^(desk|alerts)$"
 # without a hint (a new Tracker position, a clock-driven gate check, a fresher option quote) shows at most this late;
 # every committed idea / inbox / link / alert write is announced on the bus and ends the window at once.
 MONITOR_IDLE_REVALIDATE_SECONDS = 30.0
+# T-1380: the one-writer snapshot (orchestrator/ideas/desk_snapshot.py) serves every GET from the current build; these
+# windows are its bounds. With an open position a snapshot is current for the price window (None: monitoring.poll_seconds,
+# the screens' own poll cadence) and rebuilt just before it ends while a screen is open; quote ages are served as of now.
+MONITOR_PRICE_REFRESH_SECONDS: float | None = None
 # T-602: GET /monitor?view=desk leaves each entry card's evidence out of the queue rows (0.63 -> ~0.23 MB on the
 # 9 Oct-sized fixture); GET /api/orchestrator/inbox/{event_id} returns it when the case file opens. Row-level fields
 # (status, payload, risk_gate verdict / checks / reasons, approval, liquidity, blocked_by, reward:risk, contract state,
@@ -225,15 +229,17 @@ def desk_view(result: dict) -> dict:
     (DESK_DETAIL_KEYS); T-566: those and the watch rows also leave out DESK_LIST_TRIM. Positions, waiting links, alerts
     and counts are the default body's, so a field the desk reads elsewhere is kept."""
     queue = dict(result.get("queue") or {})
-    for lane in ("items", "blocked", "hard_to_exit", "held"):   # T-1348: hard_to_exit = the thin-only cards (footer)
+    # T-1348: hard_to_exit = the thin-only cards (footer); T-1356: notices = the APPROACHING cards (Waiting for entry)
+    for lane in ("items", "blocked", "hard_to_exit", "held", "notices"):
         queue[lane] = [desk_row(i) for i in queue.get(lane) or []]
     if isinstance(queue.get("watch"), list):
         queue["watch"] = [desk_trim(i) for i in queue["watch"]]
     return {**result, "queue": queue, "view": "desk",
             "detail": {"path": "/api/orchestrator/inbox/{event_id}", "omitted": list(DESK_DETAIL_KEYS),
-                       "lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held"],
+                       "lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held", "queue.notices"],
                        "trimmed": [f"{where}.{k}" for where, keys in DESK_LIST_TRIM.items() for k in keys],
-                       "trimmed_lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held", "queue.watch"]}}
+                       "trimmed_lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held",
+                                         "queue.notices", "queue.watch"]}}
 
 
 # T-1269 contract: view=alerts carries, under the FULL body's own key names, only the fields the app shell's global
@@ -324,15 +330,26 @@ def alerts_view(result: dict) -> dict:
             "alert_stats": {"flood": bool(stats.get("flood")) if isinstance(stats, dict) else False}}
 
 
-def render_monitor(result: dict, view: str | None) -> tuple[bytes, str, bool]:
-    """One view of a /monitor build rendered exactly as FastAPI renders a returned dict (jsonable_encoder, then
-    JSONResponse), its ETag (hash of the body without the top-level `as_of`, the read instant) and whether the build is
-    idle. Runs in a worker thread."""
+def shape_monitor(result: dict, view: str | None) -> dict:
+    """T-1380: one view of a /monitor build as the JSON-able dict FastAPI would encode (jsonable_encoder)."""
     shaped = desk_view(result) if view == "desk" else alerts_view(result) if view == "alerts" else result
-    body = JSONResponse(jsonable_encoder(shaped)).body
-    stamp = json.dumps({"as_of": shaped.get("as_of")}, separators=(",", ":"))[1:-1].encode()
+    return jsonable_encoder(shaped)
+
+
+def encode_monitor(encoded: dict, view: str | None) -> tuple[bytes, str]:
+    """A shaped view rendered exactly as JSONResponse renders it, and its ETag (hash of the body without the top-level
+    `as_of`, the read instant)."""
+    body = JSONResponse(encoded).body
+    stamp = json.dumps({"as_of": encoded.get("as_of")}, separators=(",", ":"))[1:-1].encode()
     digest = hashlib.blake2b(body.replace(stamp, b"", 1), digest_size=12).hexdigest()
-    return body, f'"{view or "full"}-{digest}"', _monitor_idle(result)
+    return body, f'"{view or "full"}-{digest}"'
+
+
+def render_monitor(result: dict, view: str | None) -> tuple[bytes, str, bool]:
+    """One view of a /monitor build rendered as FastAPI renders a returned dict, its ETag and whether the build is
+    idle. Runs in a worker thread."""
+    body, etag = encode_monitor(shape_monitor(result, view), view)
+    return body, etag, _monitor_idle(result)
 
 
 def _monitor_idle(result: dict) -> bool:
@@ -501,11 +518,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     # T-262: /monitor single-flight state. A write request through this router (approve, reject, link enter / skip /
     # unlink, events, levels, scans) starts a new generation before and after it runs, so a /monitor read that follows
     # a write never joins or reuses a body computed before that write finished.
-    monitor_flights: dict[tuple, dict[str, Any]] = {}
+    # T-1380: the snapshot compares this generation; a build that overlapped a write is never kept.
     monitor_writes = {"generation": 0, "active": 0}
-    # T-570: the last /monitor body per (mode, segment, view): its ETag, the bus seq and write generation it was built
-    # at, whether it was idle (no position) and when it finished. Only metadata; the body itself is never re-served.
-    monitor_last: dict[tuple, dict[str, Any]] = {}
     # T-602: the case-file detail read (GET /inbox/{event_id}) per live row, for DETAIL_CACHE_SECONDS, dropped early by
     # a change hint that names the row or its idea (or any position / unnamed change) and by any write here.
     detail_cache: dict[str, tuple[float, Any, bytes]] = {}
@@ -535,8 +549,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     def on_change(body: dict) -> None:
         """T-586 change hint (writer thread): drop the detail reads it may have changed."""
         kind, ids = body.get("type"), set(body.get("ids") or ())
-        if kind in ("alert_acked", "decision_recorded"):
-            return                                  # neither enters an inbox row's annotation
+        if kind in ("alert_acked", "decision_recorded", "monitor_changed"):
+            return                                  # none enters an inbox row's annotation (T-1380: our own push)
         if body.get("truncated") or not ids or kind in ("position_changed", "quote_freshness_changed"):
             drop_details()                          # sizing, risk day and exposure read your positions
         elif kind in ("inbox_changed", "alert_raised"):
@@ -560,8 +574,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             return
         from orchestrator.ideas import monitor as _mon
         monitor_writes["active"] += 1
-        monitor_writes["generation"] += 1
-        monitor_flights.clear()
+        monitor_writes["generation"] += 1   # T-1380: every monitor snapshot is old from here on
         drop_details()
         _mon.drop_feed_reads()   # T-1316: the alerts feed / statistics rows are read fresh after a write
         try:
@@ -569,7 +582,6 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         finally:
             monitor_writes["active"] -= 1
             monitor_writes["generation"] += 1
-            monitor_flights.clear()
             drop_details()
             _mon.drop_feed_reads()
 
@@ -1854,63 +1866,29 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         changed (see MONITOR_IDLE_REVALIDATE_SECONDS), else after the usual build when the new body is the same. A
         request without If-None-Match always gets the body.
         T-1267: `view=alerts` is the compact body for the global alerts poll (alerts_view), with its own ETag / 304.
-        The views of one (mode, segment) share one build within MONITOR_REUSE_SECONDS; each view is rendered once
-        per build."""
+        T-1380: every view is served from the one-writer snapshot (desk_snapshot.MonitorSnapshot: one build per change
+        per (mode, segment), rendered once per view, quote ages as of the serve instant, `snapshot` block + headers);
+        a new build is announced as `monitor_changed` on GET /api/orchestrator/events."""
         if mode != "live":
             raise HTTPException(422, "The monitor covers live positions only")
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
-
-        seg = segment.upper() if segment else None
-        key = (mode, seg, view)
-        inm = request.headers.get("if-none-match")
-        last = monitor_last.get(key)
-        seq = bus_seq()
-        if (inm and last is not None and seq is not None and etag_matches(inm, last["etag"])
-                and last["seq"] == seq and last["generation"] == monitor_writes["generation"]
-                and monitor_writes["active"] == 0 and last["idle"]
-                and time.monotonic() - last["done_at"] < MONITOR_IDLE_REVALIDATE_SECONDS):
-            return Response(status_code=304, headers={"ETag": last["etag"], "Cache-Control": "no-cache",
-                                                      "X-Monitor-Revalidated": "unchanged"})
-
-        # T-262: one computation per (mode, segment) at a time (T-1267: shared by every view). Callers that arrive while
-        # it runs, or within MONITOR_REUSE_SECONDS after it finished (and with no write through this router since), get
-        # the same build, and the same bytes for the same view.
-        build_key = (mode, seg)
-        flight = monitor_flights.get(build_key)
-        task = None
-        if flight is not None and flight["generation"] == monitor_writes["generation"]:
-            if not flight["task"].done():
-                task = flight["task"]
-            elif flight["done_at"] is not None and time.monotonic() - flight["done_at"] < MONITOR_REUSE_SECONDS:
-                task = flight["task"]
-        if task is None:
-            flight = {"generation": monitor_writes["generation"], "done_at": None, "task": None, "seq": seq,
-                      "renders": {}}
-            flight["task"] = asyncio.ensure_future(monitor_body(seg, view, flight))
-            flight["task"].add_done_callback(lambda t: t.cancelled() or t.exception())   # never "exception not retrieved"
-            if monitor_writes["active"] == 0:   # a read that overlaps a write is never shared
-                monitor_flights[build_key] = flight
-            task = flight["task"]
-        await asyncio.shield(task)
-        render = flight["renders"].get(view)
-        if render is None:   # another view's build: render this view from the same result (once per build)
-            render = flight["renders"][view] = asyncio.ensure_future(
-                asyncio.to_thread(render_monitor, flight["result"], view))
-            render.add_done_callback(lambda t: t.cancelled() or t.exception())
-        body, etag, idle = await asyncio.shield(render)
-        if flight["generation"] == monitor_writes["generation"] and monitor_writes["active"] == 0:
-            monitor_last[key] = {"etag": etag, "seq": flight["seq"], "generation": flight["generation"],
-                                 "idle": idle, "done_at": flight["done_at"] or time.monotonic()}
-        headers = {"ETag": etag, "Cache-Control": "no-cache"}
-        if etag_matches(inm, etag):
-            return Response(status_code=304, headers={**headers, "X-Monitor-Revalidated": "rebuilt"})
+        body, etag, how, meta = await monitor_snapshot.serve((mode, segment.upper() if segment else None), view)
+        headers = {"ETag": etag, "Cache-Control": "no-cache", "X-Monitor-Built-At": meta["built_at"],
+                   "X-Monitor-Snapshot-Age": str(meta["age_seconds"])}
+        if etag_matches(request.headers.get("if-none-match"), etag):
+            return Response(status_code=304, headers={**headers, "X-Monitor-Revalidated": how})
         return Response(content=body, media_type="application/json", headers=headers)
 
-    async def monitor_body(seg: str | None, view: str | None, flight: dict) -> tuple[bytes, str, bool]:
-        """One /monitor build (kept on the flight for the other views, T-1267) and the requesting view rendered
-        (render_monitor, in a worker thread: a 250 KB body is no longer encoded on the event loop)."""
+    async def monitor_build(key: tuple) -> dict:
+        """T-1380: one /monitor build for the snapshot (every view renders from it, T-1267). Runs in the snapshot's own
+        build task, so its stage timings are never shared with another build."""
         from orchestrator.ideas import monitor
+        from orchestrator import contract_validity
+        _mode, seg = key
+        # a push / price build has no request around it: it reads exactly like a GET (api.ReadOnlyRequests), so a build
+        # never writes and never announces a change that would start another build
+        contract_validity.read_only_requests().set(True)   # this build task's own context only
         stages = stage_timing.start()   # this task's own context (ensure_future copied it): never shared with another build
         started = time.monotonic()
 
@@ -1944,20 +1922,20 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         t = time.monotonic()
         result = {**result, "quote_feed": await liquidity.quote_feed_state()}   # a copy: the computed body is shared
         _lap("quote_feed", t)
-        flight["result"] = result   # T-1267: the other views of this build render from it
-        t = time.monotonic()
-        out = await asyncio.to_thread(render_monitor, result, view)
-        _lap("render", t)
-        done = asyncio.get_running_loop().create_future()
-        done.set_result(out)
-        flight["renders"][view] = done
-        flight["done_at"] = time.monotonic()
-        total = flight["done_at"] - started
+        total = time.monotonic() - started
         if total > MONITOR_SLOW_SECONDS:
             import logging
-            logging.getLogger(__name__).warning("monitor_build_slow total_s=%.3f view=%s segment=%s %s", total, view or "full",
-                                                seg or "all", " ".join(f"{k}={v:.3f}" for k, v in sorted(stages.items())))
-        return out
+            logging.getLogger(__name__).warning("monitor_build_slow total_s=%.3f segment=%s %s", total, seg or "all",
+                                                " ".join(f"{k}={v:.3f}" for k, v in sorted(stages.items())))
+        return result
+
+    # T-1380: the one writer of the /monitor view (see desk_snapshot.py for what triggers a build and the bounds)
+    from orchestrator.ideas.desk_snapshot import MonitorSnapshot
+    monitor_snapshot = MonitorSnapshot(
+        monitor_build, shape_monitor, encode_monitor, monitor_writes,
+        lambda: (MONITOR_REUSE_SECONDS, MONITOR_IDLE_REVALIDATE_SECONDS, MONITOR_PRICE_REFRESH_SECONDS),
+        getattr(live, "change_bus", None))
+
 
     def link_or_404(link_id: str) -> dict:
         link = live.link(link_id)

@@ -203,7 +203,8 @@ def test_open_option_position_exit_is_valued_at_the_best_bid_with_its_basis(real
         return {}
     monkeypatch.setattr(liquidity, "prefetch_contract_quotes", nothing)
     from orchestrator.ideas import router as ideas_router   # T-1267: full and desk share a build inside the window
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)
+    from orchestrator.tests.test_t1380_monitor_snapshot import every_read_rebuilds
+    every_read_rebuilds(monkeypatch)   # the quote stub changed without a hint
     row = c.get(MONITOR).json()["active"][0]
     assert row["exit_value"]["basis"] == "LTP" and row["exit_value"]["price"] == 2.05
     assert "no live quote came back" in row["exit_value"]["reason"]

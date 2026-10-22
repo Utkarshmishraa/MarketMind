@@ -38,7 +38,8 @@ _RESYNC = object()
 
 SCHEMA = 1
 CHANGE_TYPES = frozenset({"new_idea", "idea_state_changed", "inbox_changed", "alert_raised", "alert_acked",
-                          "position_changed", "decision_recorded", "quote_freshness_changed"})
+                          "position_changed", "decision_recorded", "quote_freshness_changed",
+                          "monitor_changed"})   # T-1380: the /monitor snapshot was rebuilt (re-read it)
 MAX_IDS = 50              # more ids in one change -> ids [] + truncated true (re-read the whole list)
 RING_SIZE = 256           # Last-Event-ID replay window (events, not seconds)
 QUEUE_SIZE = 256          # per-subscriber backlog before it is replaced by one resync

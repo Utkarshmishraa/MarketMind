@@ -47,7 +47,8 @@ def _reads_per_build(c, monkeypatch) -> tuple[dict[str, int], dict]:
     counts from zero; the fixture's own patches stay)."""
     import yaml
     from orchestrator.ideas import event_check
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)   # a real rebuild every call
+    from orchestrator.tests.test_t1380_monitor_snapshot import every_read_rebuilds
+    every_read_rebuilds(monkeypatch)   # a real rebuild every call
     targets = {"schedule": (market_schedule, "load"), "costs": (risk_budget, "load_costs"),
                "yaml": (yaml, "safe_load"), "event_files": (event_check, "_read_json")}
     counts = dict.fromkeys(targets, 0)
@@ -95,7 +96,8 @@ def test_the_once_per_build_reads_give_the_same_rows_as_per_row_reads(realistic,
     monkeypatch.setattr(ideas_router, "per_call_inputs",
                         lambda: {"schedule": None, "backtest": None, "costs": None, "events": None})
     costs = Counter(monkeypatch, risk_budget, "load_costs")
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)   # a real rebuild, not the reused first body
+    from orchestrator.tests.test_t1380_monitor_snapshot import every_read_rebuilds
+    every_read_rebuilds(monkeypatch)   # a real rebuild, not the reused first body
     old = _rows(c.get(MONITOR).json())
     assert costs.n == 12, costs.n                                          # one parse per entry card, as before T-927
     assert sorted(new) == sorted(old)
