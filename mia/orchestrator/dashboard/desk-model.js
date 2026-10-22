@@ -245,8 +245,12 @@
   }
   // Live premium vs entry with its age, and CHASE when the ask is beyond the risk gate's own premium_chase limit
   // (config/risk.yaml entry.max_premium_chase_percent, carried in the check's `limit`; never a number of our own).
+  // T-1288: a row the gate never judges (APPROACHING notice, WATCHLIST) carries the server's display-only quote
+  // (item.quote_display: state LIVE | STALE | UNAVAILABLE, its age and reason) instead; the gate's item.liquidity wins.
   function premiumFacts(item, now) {
-    const q = item && item.liquidity && typeof item.liquidity === 'object' ? item.liquidity : null;
+    const gateQ = item && item.liquidity && typeof item.liquidity === 'object' ? item.liquidity : null;
+    const disp = !gateQ && item && item.quote_display && typeof item.quote_display === 'object' ? item.quote_display : null;
+    const q = gateQ || disp;
     const lv = levelsOfItem(item);
     const live = q ? (num(q.ask) ? q.ask : num(q.ltp) ? q.ltp : num(q.bid) ? q.bid : null) : null;
     const ageS = q && q.as_of && !Number.isNaN(Date.parse(q.as_of)) ? Math.max(0, Math.round((now - Date.parse(q.as_of)) / 1000)) : null;
@@ -254,8 +258,13 @@
     const limit = chk && num(Number(chk.limit)) ? Number(chk.limit) : null;
     const vsEntry = num(live) && num(lv.entry) && lv.entry > 0 ? (live - lv.entry) / lv.entry * 100 : null;
     const chase = (num(vsEntry) && num(limit) && vsEntry > limit) || (chk ? chk.status === 'FAIL' : false);
-    return {live, ageS, vsEntry, limit, chase, basis: q ? (num(q.ask) ? 'ask' : num(q.ltp) ? 'LTP' : 'bid') : null,
-      text: num(live) ? `now ${price(live)}${num(vsEntry) ? ` (${vsEntry > 0 ? '+' : vsEntry < 0 ? '−' : ''}${Math.abs(vsEntry).toFixed(1)}%)` : ''}${num(ageS) ? ` · ${ageS} s` : ''}` : 'no live quote'};
+    const stale = Boolean(disp && disp.state === 'STALE');
+    const reason = disp && disp.state !== 'LIVE' ? String(disp.reason || '') : '';
+    const ageText = num(ageS) ? (ageS < 90 ? `${ageS} s` : `${Math.round(ageS / 60)} min`) : 'age UNKNOWN';
+    const text = num(live)
+      ? `now ${price(live)}${num(vsEntry) ? ` (${vsEntry > 0 ? '+' : vsEntry < 0 ? '−' : ''}${Math.abs(vsEntry).toFixed(1)}%)` : ''}${disp ? ` · ${stale ? `STALE ${ageText}${reason ? ` (${reason})` : ''}` : ageText}` : num(ageS) ? ` · ${ageS} s` : ''}`
+      : `no live quote${reason ? ` (${reason})` : ''}`;
+    return {live, ageS, vsEntry, limit, chase, stale, display: Boolean(disp), reason, basis: q ? (num(q.ask) ? 'ask' : num(q.ltp) ? 'LTP' : 'bid') : null, text};
   }
   // Liquidity as numbers: bid/ask, spread in ₹ and ₹ per lot (and as % of the one-lot risk), volume and OI in lots.
   function liquidityFacts(item) {
@@ -310,6 +319,21 @@
   function approachText(trigger, spot, atr) {
     return [num(trigger) && `trigger ${price(trigger)}`, num(spot) && `spot ${price(spot)}`, num(atr) && `${atr.toFixed(2)} ATR away`,
       'entry not set yet'].filter(Boolean).join(' · ');
+  }
+  // T-1288: what an APPROACHING option row's entry and stop are, in words from the payload only (staged.py: the premium
+  // entry and stop are set when the underlying breaks its previous-day level; a CE breaks above, a PE below). Null when
+  // the row is not APPROACHING.
+  function approachPlan(item, idea) {
+    const lv = levelsOfItem(item, idea);
+    if (!lv.approaching) return null;
+    const und = lv.c?.underlying || lv.pay.symbol || idea?.symbol || 'the underlying';
+    const type = String(lv.c?.option_type || '').toUpperCase();
+    const dir = type === 'PE' ? 'below' : type === 'CE' ? 'above' : 'past';
+    const lvl = num(lv.trigger) ? `${dir} ${price(lv.trigger)}` : `${dir} its level (level not in this payload)`;
+    return {trigger: lv.trigger, underlying: und, dir,
+      entryText: `not set yet: the engine posts the premium entry only if ${und} breaks ${lvl} (previous-day ${type === 'PE' ? 'low' : type === 'CE' ? 'high' : 'level'}, underlying points)`,
+      stopText: 'not set yet: set with the entry',
+      riskText: `not measured yet: an APPROACHING notice has no premium entry or stop; the 1-lot risk is shown once ${und} breaks ${lvl} and the engine posts the entry`};
   }
   function lastApproach(idea) {
     const ev = [...(idea?.events || [])].reverse().find(e => /^APPROACHING$/i.test(String(e.type || '')));
@@ -1533,9 +1557,11 @@
       const facts = levelFacts({entry, stop, targets, lotSize: lot, side});
       const reasons = (it?.d?.reasons || idea?.reasons || []).slice(0, 5);
       const knownSide = sd.option || (it?.pay?.side ?? idea?.side) != null;
+      const appr = kind === 'idea' ? approachPlan(row.src, row.idea) : null;   // T-1288
       steps.push({n: 2, id: 'idea', title: 'Idea', state: 'done', chip: {text: kind === 'position' ? 'AS APPROVED' : knownSide ? sd.label : 'IDEA', tone: 'info'},
         lines: [kv('Side', sd.label),
-          kv('Entry condition', num(entry) ? `only if the ${c ? 'premium' : 'price'} trades ${below ? 'below' : 'above'} ${price(entry)} (stop-limit: trigger ${price(entry)}, limit a little ${below ? 'below' : 'above'})` : '—'),
+          kv('Entry condition', num(entry) ? `only if the ${c ? 'premium' : 'price'} trades ${below ? 'below' : 'above'} ${price(entry)} (stop-limit: trigger ${price(entry)}, limit a little ${below ? 'below' : 'above'})` : appr ? appr.entryText : '—'),
+          ...(appr ? [kv('Stop', appr.stopText)] : []),
           ...facts.map(f => kv(f.label, levelText(f), f.label === 'SL' ? 'crit' : 'up')),
           ...(num(idea?.underlying_invalidation) ? [kv('Invalid if', `${idea.symbol || c?.underlying || 'underlying'} crosses ${price(idea.underlying_invalidation)} (points)${row.flags.includes('INDEX FROZEN') ? ' · UNAVAILABLE while the index is frozen' : ''}`)] : []),
           kv('Horizon', horizonOf(row.src, idea, c))],
@@ -1643,6 +1669,12 @@
       steps.push({n: 4, id: 'risk', title: 'Risk and size', state: 'done', chip: {text: 'LOADING', tone: 'info'},
         lines: [kv('Status', "Loading this card's sizing facts, open risk and card facts…")], notes: [], actions: [],
         headline: [kv('Risk', 'loading…')]});
+    } else if (kind === 'idea' && approachPlan(row.src, row.idea)) {
+      // T-1288: an APPROACHING notice has no entry or stop yet, so there is no risk to measure (not "UNAVAILABLE")
+      const ap = approachPlan(row.src, row.idea);
+      steps.push({n: 4, id: 'risk', title: 'Risk and size', state: 'done', chip: {text: 'NOT SET YET', tone: 'info'},
+        lines: [kv('1 lot', ap.riskText)], notes: ['Facts only: nothing is sized, enforced or ordered.'], actions: [],
+        headline: [kv('Risk', 'not set yet: entry and stop come at the trigger')]});
     } else if (kind === 'idea' || kind === 'waiting') {
       const it = kind === 'idea' ? levelsOfItem(row.src, row.idea) : {entry: row.src.idea?.entry, stop: row.src.idea?.stop, c: row.src.idea?.contract};
       const lot = lotOf(it.c?.lot_size, row.src.liquidity?.lot_size, row.src.idea?.lot_size);
@@ -2306,7 +2338,7 @@
     return Object.prototype.hasOwnProperty.call(CHANGE_SOURCES, type) ? [...CHANGE_SOURCES[type]] : [];
   }
 
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, pastDayRows, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts, watchOnlyLine, exitFactLines, exitValueText,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, pastDayRows, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, watchOnlyLine, exitFactLines, exitValueText,
     DESK_TABS, OTHER_TAB, ALL_TAB, TAB_IDS, DEFAULT_TAB, tabDef, tabOf, tabOfCard, unitOf, instrumentOf, cardInstrument, tabBadges, parseTabPrefs,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,

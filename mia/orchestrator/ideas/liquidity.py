@@ -620,3 +620,79 @@ def exit_value(position: dict, answer, now: datetime, max_age_s: float | None = 
     if out["price"] is None and out["reason"] is None:
         out["reason"] = "no price for this position"
     return out
+
+
+# T-1288 (owner live 22 Oct 09:33, JUBLFOOD26NOV400PE APPROACHING: the card said NOW UNKNOWN while Insight answered LTP
+# 16 / bid 15.5 KITE_LIVE). Rows the desk shows but the gate never judges (an APPROACHING notice: risk.yaml
+# not_approvable_events; a WATCHLIST row: a watch on /monitor) get the premium for DISPLAY only.
+DISPLAY_QUOTE_EVENTS = frozenset({"APPROACHING", "WATCHLIST"})
+
+
+def display_quote(answer, now: datetime, max_age_s: float | None = None) -> dict:
+    """T-1288 (pure): the display-only premium block of a watch / notice option row from one (quote, reason) pair of the
+    no-wait read. state LIVE (a live feed, its exchange timestamp at most IDEAS_QUOTE_MAX_AGE_SECONDS old, not a stale
+    cache copy) | STALE (shown with its age and why) | UNAVAILABLE (no quote, with the reason). Never a verdict: no
+    gate, approval, alert or journal reads it (they read item["liquidity"])."""
+    quote, why = answer if isinstance(answer, tuple) and len(answer) == 2 else (None, "no live quote was read for it")
+    leg = quote.get("leg") if isinstance(quote, dict) and isinstance(quote.get("leg"), dict) else None
+    out = {"display_only": True, "state": "UNAVAILABLE", "bid": None, "ask": None, "ltp": None, "as_of": None,
+           "age_s": None, "source": None, "read": None, "cache_age_s": None, "reason": None}
+    if leg is None:
+        out["reason"] = why or "no live quote"
+        return out
+    limit = _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0) if max_age_s is None else max_age_s
+    read = quote.get("cache_read") if isinstance(quote.get("cache_read"), dict) else {}
+    bid, ask, ltp = (_num(leg.get(k)) for k in ("bidprice", "askPrice", "lastPrice"))
+    out.update(bid=bid if bid and bid > 0 else None, ask=ask if ask and ask > 0 else None,
+               ltp=ltp if ltp and ltp > 0 else None, source=quote.get("source"), read=read.get("read"),
+               cache_age_s=read.get("cache_age_s"))
+    stamp = _stamp(quote.get("timestamp"))
+    if stamp is not None:
+        out.update(as_of=stamp.isoformat(), age_s=round(max(0.0, (now - stamp).total_seconds()), 1))
+    if out["bid"] is None and out["ask"] is None and out["ltp"] is None:
+        out["reason"] = "the quote has no bid, ask or last price"
+    elif quote.get("source") not in _LIVE:
+        out.update(state="STALE", reason=f"not a live feed (source {quote.get('source')})")
+    elif stamp is None:
+        out.update(state="STALE", reason="the quote has no valid timestamp")
+    elif out["age_s"] > limit:
+        out.update(state="STALE", reason=f"the quote is {out['age_s']:.0f}s old (limit {limit:.0f}s)")
+    elif out["read"] == "STALE_CACHE":
+        out.update(state="STALE", reason=f"cached copy {out['cache_age_s']}s old (a fresh read is being fetched)")
+    else:
+        out["state"] = "LIVE"
+    return out
+
+
+def _display_contract(item: dict) -> dict | None:
+    pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+    option = item.get("category") == "OPTION_IDEA" or pay.get("kind") == "OPTION"
+    contract = pay.get("contract")
+    if (not option or pay.get("event_type") not in DISPLAY_QUOTE_EVENTS or isinstance(item.get("liquidity"), dict)
+            or not isinstance(contract, dict) or not isinstance(contract.get("tradingsymbol"), str)):
+        return None
+    return contract
+
+
+async def attach_display_quotes(items: list[dict], statuses, now: datetime | None = None) -> int:
+    """T-1288: item["quote_display"] (display_quote) on every APPROACHING / WATCHLIST option row in ``statuses`` that has
+    no gate quote, from ONE no-wait read for all of them (prefetch_contract_quotes wait=False: WebSocket, the TTL cache,
+    a labelled stale cache copy; misses start the one shared background batch). Never waits for Kite and never touches
+    item["liquidity"], blocked_by, watch_only or any field a gate, approval, alert or journal reads. Returns the number
+    of rows annotated. Never raises."""
+    wanted = [(item, c) for item in items or [] if item.get("status") in statuses
+              for c in [_display_contract(item)] if c is not None]
+    if not wanted:
+        return 0
+    try:
+        answers = await prefetch_contract_quotes([c for _, c in wanted], wait=False)
+    except Exception:   # noqa: BLE001 - display only: the card then says no quote, with this reason
+        _log.warning("idea_display_quote_read_failed", exc_info=True)
+        answers = None
+    answers = answers if isinstance(answers, dict) else {}
+    at = now or datetime.now(timezone.utc)
+    for item, contract in wanted:
+        answer = answers.get(contract["tradingsymbol"].upper())
+        item["quote_display"] = display_quote(answer if answer is not None else
+                                              (None, "no quote was read for this contract in this build"), at)
+    return len(wanted)

@@ -1306,6 +1306,16 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 if (item.get("payload") or {}).get("idea_id"):
                     item["approval"] = {"state": "REFUSED", "never": ["the risk gate could not run"], "override": [],
                                         "min_override_chars": 10, "why": ["the risk gate could not run"]}
+        if mode == "live":
+            # T-1288: APPROACHING / WATCHLIST option rows get their premium for DISPLAY (item["quote_display"]), after
+            # and apart from the gate: one no-wait read per build, never item["liquidity"] or any gate field.
+            from orchestrator.ideas import liquidity as _liq, monitor as _mon
+            t = time.monotonic()
+            try:
+                if await _liq.attach_display_quotes(items, FULL_STATUSES, _mon.clock()):
+                    _lap("annotate.display_quotes", t)
+            except Exception:  # noqa: BLE001 - display only; attach_display_quotes never raises
+                logging.getLogger(__name__).warning("idea_display_quotes_failed", exc_info=True)
 
     og_cache: dict[str, Any] = {"cfg": None}
 

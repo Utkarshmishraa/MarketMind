@@ -120,11 +120,12 @@
     const phase=M.phaseOf(src?.session,src?.dayPolicy,now);
     const closed=phase.id==='closed';
     let entry=null,stop=null,targets=[],unit='price',lot=null,side='UNKNOWN',sideLabel='UNKNOWN',premium=null;
-    let plain=null,contract=null;
+    let plain=null,contract=null,appr=null;
     if(isIdea){
       const lv=kind==='waiting'?{entry:idea?.entry,stop:idea?.stop,targets:idea?.targets||[],c:idea?.contract}:M.levelsOfItem(s,idea);
       ({entry,stop,targets, c:contract}=lv);unit=contract?'premium':'price';lot=F.lotOf(contract?.lot_size,s.liquidity?.lot_size,s.lot_size);
       const sd=M.ideaSideOf(s,{...(idea||{}),contract});side=sd.side;sideLabel=sd.label;premium=M.premiumFacts(s,now);
+      /* T-1288: an APPROACHING row has no premium entry or stop yet; the ticket shows the underlying trigger instead */appr=kind!=='waiting'&&M.approachPlan?M.approachPlan(s,idea):null;
     }else if(isPosition){
       entry=s.avg_price;stop=s.current_stop??s.stop;targets=(M.positionTargets?M.positionTargets(s):s.targets)||[];/* T-902: the same targets as the card (broker GTT target first) */unit=s.kind==='OPTION'?'premium':'price';side=s.side||'UNKNOWN';lot=s.lot_size;
       const lots=numeric(s.quantity)&&numeric(lot)&&lot>0&&s.quantity%lot===0?` (${s.quantity/lot} lot${s.quantity/lot===1?'':'s'})`:'';
@@ -140,25 +141,25 @@
     const facts=M.levelFacts({entry,stop,targets,lotSize:lot,side});
     const perLot=label=>{const value=facts.find(f=>f.label===label)?.perLot;return numeric(value)?fmtRupees(value,true)+'/lot':''};
     const seconds=isPosition?s.quote_age_seconds:isIdea?premium?.ageS:s.price?.age_seconds??s.quote_age_seconds??s.age_seconds;
-    const stale=!closed&&(Boolean(s.quote_stale)||numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds);
+    const stale=!closed&&(Boolean(s.quote_stale)||Boolean(isIdea&&premium?.stale)||numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds);
     // Half the server stale limit is an ageing presentation cue, never a gate or trading rule.
     const ageing=numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds*.5;
     const ageState=closed?'closed':stale?'stale':!numeric(seconds)?'unknown':ageing?'ageing':'fresh';
     const detected=isIdea&&s.event_at?` · detected ${F.stamp(s.event_at).replace(/ IST$/,'')}`:'';
     const age=closed?`CLOSED · last ${src?.monitor?.as_of?F.stamp(src.monitor.as_of).replace(/ IST$/,''):'UNKNOWN'}`:
-      stale?`⏸ STALE ${fmtAge(seconds)} · alerts paused`:numeric(seconds)?`● ${fmtAge(seconds)}${detected}`:'UNKNOWN · quote time missing';
+      stale?`⏸ STALE ${fmtAge(seconds)} · alerts paused`:numeric(seconds)?`● ${fmtAge(seconds)}${detected}`:isIdea&&premium?.display&&premium.reason?`no quote · ${premium.reason}`:'UNKNOWN · quote time missing';
     const why=M.whyLine(r);
     const reason=(s.payload?.detail?.reasons||idea?.reasons||[])[0]||why.text||'Information only';
     const basis=isPosition?(s.link?'From MIA idea':'Your trade'):isIdea?reason:'Information only · UNPROVEN';
     const rawHorizon=isIdea?M.horizonOf(s,idea,contract):'';
     const horizon=isPosition?r.product||s.product||'PRODUCT UNKNOWN':isIdea?(/^OPTION/.test(rawHorizon)?'OPTION · may carry':/^see the notification/.test(rawHorizon)?'HORIZON UNKNOWN':short(rawHorizon,4)):'';
     const current=isPosition?s.ltp:isIdea?premium?.live:s.ltp??s.price?.value;
-    const nowSub=isIdea&&numeric(premium?.vsEntry)?fmtPct(premium.vsEntry,true):isPosition?'Kite quote':plain?.cards?.find(c=>/Distance/.test(c.label))?.value||'';
+    const nowSub=isIdea&&numeric(premium?.vsEntry)?fmtPct(premium.vsEntry,true):isIdea&&premium?.display?(numeric(premium.live)?`${premium.basis} · ${premium.stale?'STALE':'live'}`:premium.reason||'no quote'):isPosition?'Kite quote':plain?.cards?.find(c=>/Distance/.test(c.label))?.value||'';
     const noSide=!isIdea&&!isPosition&&side==='UNKNOWN';
     return {instrument:r.name||UNKNOWN,direction:noSide?'— no side':`${/bearish|SELL|PE/.test(sideLabel)?'▼':'▲'} ${sideLabel}`,glyph:noSide?'':/bearish|SELL|PE/.test(sideLabel)?'▼':'▲',sideLabel,horizonTip:rawHorizon,status:isIdea||isPosition?r.chip?.text||UNKNOWN:'INFORMATION ONLY',
       horizon,age:short(age),ageState,test:Boolean(r.test),gone:Boolean(r.gone),kind,
-      entry:{label:isPosition?'AVG':isIdea?`ENTRY ${side==='SELL'?'≤':'≥'}`:'TRIGGER',value:price(entry),sub:unit},
-      stop:{label:isPosition?'CURRENT STOP':'STOP',value:numeric(stop)?price(stop):'none set',sub:isPosition?(s.stop_trailed&&numeric(s.initial_stop)?`initial ${price(s.initial_stop)}`:'current stop'):perLot('SL')},
+      entry:appr?{label:'TRIGGER',value:numeric(appr.trigger)?price(appr.trigger):UNKNOWN,sub:`${appr.underlying} ${appr.dir} · entry not set yet`}:{label:isPosition?'AVG':isIdea?`ENTRY ${side==='SELL'?'≤':'≥'}`:'TRIGGER',value:price(entry),sub:unit},
+      stop:{label:isPosition?'CURRENT STOP':'STOP',value:numeric(stop)?price(stop):appr?'not set yet':'none set',sub:isPosition?(s.stop_trailed&&numeric(s.initial_stop)?`initial ${price(s.initial_stop)}`:'current stop'):appr&&!numeric(stop)?'set with the entry':perLot('SL')},
       targets:(targets||[]).filter(numeric).slice(0,3).map((v,i)=>({label:`T${i+1}`,value:price(v),sub:perLot(`T${i+1}`)})),
       now:{label:'NOW',value:price(current),sub:short(compact(nowSub))},basis:{text:short(safeTip(basis)||'Information only',8),tip:safeTip(reason)},
       ladder:{entry,stop,targets:(targets||[]).filter(numeric).slice(0,3),unit,ltp:current,ltpLabel:'now'}};

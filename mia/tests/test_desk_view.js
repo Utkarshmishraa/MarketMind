@@ -92,3 +92,18 @@ test('browser dual export uses the existing MIA_FMT global',()=>{
  vm.runInNewContext(fs.readFileSync(require.resolve('../orchestrator/dashboard/desk-view.js'),'utf8'),{window});
  assert.equal(window.MIA_DESK_VIEW.ticketOf(row,[],src,NOW).entry.value,'100.00');
 });
+// T-1288: an APPROACHING option ticket shows the display quote as NOW with its age, the underlying trigger instead of
+// "ENTRY ≥ UNKNOWN" and "not set yet" instead of "none set". Old code: NOW UNKNOWN, "UNKNOWN · quote time missing".
+test('T-1288: APPROACHING option ticket reads the display quote and names the trigger',()=>{
+ const appr={event_id:'P',event_at:new Date(NOW-180000).toISOString(),payload:{symbol:'SIMJUB',event_type:'APPROACHING',price:1012.4,contract:{tradingsymbol:'SIMJUB26NOV400PE',underlying:'SIMJUB',option_type:'PE',lot_size:1250,expiry:'2026-11-24'},detail:{level:1010,spot:1012.4,distance_atr:0.12}},
+  quote_display:{display_only:true,state:'LIVE',bid:15.5,ltp:16,as_of:new Date(NOW-12000).toISOString(),age_s:12,reason:null}};
+ const r={key:'q:P',kind:'idea',name:'SIMULATED SIMJUB PE',src:appr,idea:null,chip:{text:'APPROACHING'},flags:[],test:true};
+ const t=V.ticketOf(r,[],src,NOW);
+ assert.equal(t.now.value,'16.00');assert.match(t.age,/● 12 s/);assert.equal(t.ageState,'fresh');assert.match(t.now.sub,/LTP · live/);
+ assert.equal(t.entry.label,'TRIGGER');assert.match(t.entry.value,/1,?010\.00/);assert.match(t.entry.sub,/SIMJUB below · entry not set yet/);
+ assert.equal(t.stop.value,'not set yet');assert.equal(t.stop.sub,'set with the entry');assert.equal(t.ladder.entry,null);
+ const old=V.ticketOf({...r,src:{...appr,quote_display:{...appr.quote_display,state:'STALE',as_of:new Date(NOW-300000).toISOString(),reason:'the quote is 300s old (limit 60s)'}}},[],src,NOW);
+ assert.equal(old.ageState,'stale');assert.match(old.age,/STALE/);
+ const none=V.ticketOf({...r,src:{...appr,quote_display:{display_only:true,state:'UNAVAILABLE',reason:'the live quote is being fetched in the background'}}},[],src,NOW);
+ assert.equal(none.now.value,'UNKNOWN');assert.match(none.age,/no quote · the live quote is being fetched/);
+});

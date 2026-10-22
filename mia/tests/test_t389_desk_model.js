@@ -595,3 +595,38 @@ test('broker exit plan is visible in the personal Desk case while entry R stays 
   assert.ok(gtt.v.split(/\s+/).length <= 12, gtt.v);
   assert.match(JSON.stringify(trade),/12/);
 });
+
+// T-1288 (owner live 22 Oct 09:33): an APPROACHING option notice read NOW UNKNOWN / "no live quote" although the server
+// had the premium; the server now sends a display-only item.quote_display (never item.liquidity) and the card reads it
+// with its age, STALE when old; the entry and stop say they are set at the trigger. Old code: premiumFacts read only
+// item.liquidity, so live was null and the risk step said UNAVAILABLE. SIMULATED fixtures only.
+test('T-1288: an APPROACHING option row reads the display quote with its age and says entry/stop are set at the trigger', () => {
+  const appr = qItem('P', 3, {payload: {symbol: 'SIMJUB', event_type: 'APPROACHING', price: 1012.4, idea_id: 'i-P', kind: 'OPTION',
+    contract: contract('SIMJUB26NOV400PE', 'PE', {underlying: 'SIMJUB', lot_size: 1250, display_name: 'SIMJUB NOV 400 PE', expiry: '2026-11-24'}),
+    detail: {level: 1010, spot: 1012.4, distance_atr: 0.12}}, risk_gate: {verdict: 'N/A', checks: []},
+    quote_display: {display_only: true, state: 'LIVE', bid: 15.5, ask: null, ltp: 16, as_of: new Date(NOW - 12000).toISOString(), age_s: 12, reason: null}});
+  const p = M.premiumFacts(appr, NOW);
+  assert.equal(p.live, 16); assert.equal(p.basis, 'LTP'); assert.equal(p.ageS, 12); assert.equal(p.stale, false); assert.equal(p.display, true);
+  assert.match(p.text, /^now 16\.00 · 12 s$/);
+  const stale = M.premiumFacts({...appr, quote_display: {...appr.quote_display, state: 'STALE', as_of: new Date(NOW - 300000).toISOString(), reason: 'the quote is 300s old (limit 60s)'}}, NOW);
+  assert.equal(stale.stale, true); assert.match(stale.text, /now 16\.00 · STALE 5 min \(the quote is 300s old/);
+  const none = M.premiumFacts({...appr, quote_display: {display_only: true, state: 'UNAVAILABLE', reason: 'the live quote is being fetched in the background (shown on the next refresh)'}}, NOW);
+  assert.equal(none.live, null); assert.match(none.text, /^no live quote \(the live quote is being fetched in the background/);
+  // the gate's quote still wins on an entry card (the pending path is unchanged)
+  const gated = M.premiumFacts({...qItem('G', 1), liquidity: {verdict: 'OK', ask: 105, as_of: new Date(NOW - 2000).toISOString()}, quote_display: {state: 'LIVE', ltp: 1}}, NOW);
+  assert.equal(gated.live, 105); assert.equal(gated.display, false);
+  const plan = M.approachPlan(appr, null);
+  assert.match(plan.entryText, /not set yet: the engine posts the premium entry only if SIMJUB breaks below 1,?010\.00 \(previous-day low/);
+  assert.equal(plan.stopText, 'not set yet: set with the entry');
+  assert.equal(M.approachPlan(qItem('E', 1), null), null);
+  const m = monitor(); m.queue.items = [appr];
+  const s = src({monitor: m});
+  const row = M.buildDesk(s, {now: NOW}).byKey.get('q:P');
+  const steps = M.caseSteps(row, s, {now: NOW});
+  const risk = steps.find(x => x.id === 'risk');
+  assert.equal(risk.chip.text, 'NOT SET YET'); assert.ok(!/UNAVAILABLE/.test(JSON.stringify(risk)), JSON.stringify(risk));
+  const idea = steps.find(x => x.id === 'idea');
+  assert.match(idea.lines.find(l => l.k === 'Entry condition').v, /not set yet/);
+  const ev = steps.find(x => x.id === 'evidence');
+  assert.match(ev.lines.find(l => l.k === 'Premium now').v, /now 16\.00 · 12 s \(LTP\)/);
+});
