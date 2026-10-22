@@ -164,5 +164,6 @@ export function useShellStatus(fetchers = null, path = '') {
   const indices = indicesQuery.data;
   const stamps = indices && indices.status !== 'UNAVAILABLE' && Array.isArray(indices.indices)
     ? indices.indices.map((row) => row?.timestamp).filter(Boolean) : null;
-  return {...state, stamps, context: contextQuery.data, overview: overviewQuery.data, busy, reload: () => load('refresh')};
+  return {...state, stamps, context: contextQuery.data, overview: overviewQuery.data,
+    overviewNotRequested: !includeOverview, busy, reload: () => load('refresh')};
 }

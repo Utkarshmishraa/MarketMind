@@ -362,6 +362,10 @@ describe('owner status strip', () => {
     expect(stripView({ session: null, context: config }, ist('2026-10-08', '11:00')).phase.id).toBe('UNVERIFIED');
   });
 
+  it('T-1266 marks the mode unavailable when settings overview is intentionally not requested', () => {
+    expect(stripView({overviewNotRequested: true}, ist('2026-10-08', '11:00')).mode.text).toBe('mode UNAVAILABLE');
+  });
+
   it('T-1141: before anything is read the top bar keeps every slot (session, Kite, WS, clock placeholders), so it never shifts', () => {
     const loading = renderToStaticMarkup(<HeaderStatus status={{}} now={null} />);
     for (const chip of ['phase', 'kite', 'ws', 'alerts', 'clock']) expect(loading).toContain(`data-chip="${chip}"`);
