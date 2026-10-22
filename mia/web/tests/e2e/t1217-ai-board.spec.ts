@@ -5,11 +5,10 @@ import {BOARD_AI_OFF, BOARD_AI_ON, BOARD_AT, NEWS_BODY} from './support/ops-boar
 // T-1217 / T-1219 (owner 22 Oct 2026): "make it look like a professional AI Admin board with details in cards where user
 // can track each system performance ... it should open inside the existing app (currently it opens another page)".
 // Every backend body is a SIMULATED fixture (tests/e2e/support/ops-board-fixture.ts); anything unmocked is refused.
-// Clock fixed to Thursday 22 Oct 2026, 11:00 IST. Fails on the old app: there was no /ai page or AI tab.
-// FUNCTIONAL: one card per system with health, figures and the 24 h trend; DEGRADING exactly where the server says so;
-// the AI section with model/VRAM, queue, answers, usefulness, where AI helped and jobs.
-// UX: the header strip says overall state, Kite usage, watchdog and incidents first; AI off is said in words with the
-// command to start it, and the system cards keep working.
+// Clock fixed to Thursday 22 Oct 2026, 11:00 IST. Fails on the old app: there was no /ai page, no AI tab and the footer's
+// "AI & Data (AIAD) ↗" opened the separate AIAD app in a new tab.
+// FUNCTIONAL: only the AI service card and AI-specific figures live here; the platform cards live on System.
+// AI off is said in words with the command to start it, and News & knowledge stays one tab away.
 const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
 
 async function mock(page: Page, board: unknown = BOARD_AI_ON) {
@@ -34,7 +33,7 @@ async function mock(page: Page, board: unknown = BOARD_AI_ON) {
   return () => boardReads;
 }
 
-const SYSTEMS = ['decisions', 'live-signals', 'market-data', 'server', 'trades', 'jobs', 'ai', 'web'];
+const PLATFORM_SYSTEMS = ['decisions', 'live-signals', 'market-data', 'server', 'trades', 'jobs', 'web'];
 
 test('T-1217 the AI tab opens the board inside the app', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
@@ -89,32 +88,17 @@ test('T-1217 shortcut g a opens the AI board, g n the News page under AI', async
 });
 
 for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {width: 390, height: 844}]] as const) {
-  test(`T-1217 one card per system, DEGRADING only where the server says, and the AI section (${name})`, async ({page}) => {
+  test(`T-1286 AI shows its own service and figures only (${name})`, async ({page}) => {
     await page.setViewportSize(size);
     const reads = await mock(page);
     await page.goto('/ai');
-    for (const id of SYSTEMS) await expect(page.getByTestId(`system-card-${id}`)).toBeVisible();
-    await expect(page.locator('[data-testid^="system-card-"]')).toHaveCount(SYSTEMS.length);
-
-    // header strip: overall, Kite usage, watchdog, incidents
-    await expect(page.getByTestId('board-overall')).toContainText('DEGRADED');
-    await expect(page.getByTestId('board-overall')).toContainText('Degrading: Market data');
-    await expect(page.getByTestId('board-kite')).toContainText('NEAR LIMIT');
-    await expect(page.getByTestId('board-kite')).toContainText('quote 2,400/h');
-    await expect(page.getByTestId('board-watchdog')).toContainText('checked 40 s ago');
-    await expect(page.getByTestId('board-incidents')).toContainText('2 today');
-
-    // DEGRADING: the server flagged market data only (with its reason); the slow server card is not flagged
-    const market = page.locator('#system-market-data');
-    await expect(page.getByTestId('system-card-market-data')).toHaveAttribute('data-degrading', 'true');
-    await expect(market.locator('[data-state="DEGRADING"]')).toBeVisible();
-    await expect(market).toContainText('over 1.5x the 7-day same-hour baseline');
-    await expect(market.locator('[data-state="STALE"]')).toContainText('data 95 s old');
-    await expect(page.locator('[data-state="DEGRADING"]')).toHaveCount(1);
-    await expect(page.locator('#system-server')).toContainText('1.5 s');
-    await expect(page.locator('#system-web [data-state="FAULT"]')).toBeVisible();
-    await expect(page.locator('#system-web svg[aria-label$="no trend data"]')).toBeVisible();
-    await expect(page.locator('#system-decisions svg[role="img"]:not([data-empty])')).toBeVisible();
+    await expect(page.getByTestId('system-card-ai')).toBeVisible();
+    await expect(page.locator('[data-testid^="system-card-"]')).toHaveCount(1);
+    for (const id of PLATFORM_SYSTEMS) await expect(page.getByTestId(`system-card-${id}`)).toHaveCount(0);
+    await expect(page.getByTestId('board-overall')).toHaveCount(0);
+    await expect(page.getByTestId('board-kite')).toHaveCount(0);
+    await expect(page.getByTestId('board-watchdog')).toHaveCount(0);
+    await expect(page.getByTestId('board-incidents')).toHaveCount(0);
 
     // AI section
     await expect(page.locator('#ai-model')).toContainText('READY');
@@ -144,11 +128,10 @@ test('T-1219 AI off: the plain message, UNAVAILABLE, the copy-able mm ai on comm
   expect(await page.evaluate(() => (window as unknown as {__copied: string[]}).__copied)).toEqual(['mm ai on']);
   // T-1221 (owner approved 22 Oct): Start AI exists but is disabled while the AI service does not answer (/ai/model unmocked)
   await expect(page.locator('#ai-start').getByRole('button', {name: 'Start AI'})).toBeDisabled();
-  // the AI card says UNAVAILABLE; every other system card keeps its health and figures
+  // the AI card says UNAVAILABLE; platform cards live on System
   await expect(page.getByTestId('system-card-ai')).toHaveAttribute('data-health', 'UNAVAILABLE');
   await expect(page.locator('#system-ai')).toContainText('AI is off (on demand; trading never waits on it)');
-  for (const id of SYSTEMS.filter(s => s !== 'ai')) await expect(page.getByTestId(`system-card-${id}`)).not.toHaveAttribute('data-health', 'UNAVAILABLE');
-  await expect(page.locator('#system-market-data [data-state="DEGRADING"]')).toBeVisible();
+  for (const id of PLATFORM_SYSTEMS) await expect(page.getByTestId(`system-card-${id}`)).toHaveCount(0);
   await expect(page.getByTestId('knowledge-card')).toHaveCount(0);
   await expect(page.locator('#ai-model')).toHaveCount(0);
 });

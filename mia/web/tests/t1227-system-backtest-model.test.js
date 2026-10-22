@@ -1,7 +1,7 @@
 // T-1227: the System and Backtest pages are containers (hook -> mapper -> components/ui). These are the mappers: words,
 // groups and formatted numbers only, every state and figure from the server. Fixture bodies only (SIMULATED).
 import {describe, expect, it} from 'vitest';
-import {accountsView, cashLine, freshness, jobRow, overviewView, readStamp, serviceRow, settingsGroups} from '../components/system/model.js';
+import {accountsView, cashLine, freshness, jobRow, overviewView, readStamp, settingsGroups} from '../components/system/model.js';
 import {
   activeLimitReached, chartLink, exampleRows, familiesView, publishLine, replayView, resultView, runList, runMetrics, runRequest,
   savedRun, strategyRuns,
@@ -28,28 +28,20 @@ describe('System overview mapper', () => {
     expect(settingsGroups(SETTINGS, 'nothing like this')).toEqual([]);
   });
 
-  it('a service shows its status word only when it is not UP or DEGRADED; a job shows its IST run time', () => {
-    expect(serviceRow({name: 'orchestrator', status: 'UP', ms: 12})).toMatchObject({name: 'Decisions', word: '', ms: '12 ms', status: 'up'});
-    expect(serviceRow({name: 'AI app', status: 'NOT_DEPLOYED'})).toMatchObject({word: 'Not deployed', ms: null});
-    expect(serviceRow({name: 'X'})).toMatchObject({status: 'unknown', word: 'Unknown'});
-    expect(['server', 'insight', 'decisions', 'trades', 'ai'].map(name => serviceRow({name, status: 'UP'}).name))
-      .toEqual(['MarketMind server', 'Insight data', 'Decisions', 'Trades', 'AI']);
+  it('a job shows its IST run time and a clear state word', () => {
     expect(jobRow({job: 'backtest_run', status: 'SUCCESS', finished_at: '2026-10-19T01:40:00Z'})).toMatchObject({name: 'backtest run', tone: 'ok', ran: expect.stringMatching(/^Last run /)});
     expect(jobRow({job: 'certify', status: 'FAILED'})).toMatchObject({tone: 'critical', ran: 'Last run not recorded'});
   });
 
   it('carries the stale-backtest warning, the missing ban list and each section stamp from the server', () => {
     const view = overviewView({
-      links: {items: [{name: 'Watchdog', status: 'UP'}], observed_at: 'L'},
       batch: {observed_at: 'B', jobs: [{job: 'a', status: 'OK'}], alerts: [{kind: 'BACKTEST_RESULTS_STALE', summary: 'Backtest 2 days old', message: 'why'}]},
       settings: {settings: SETTINGS, generated_at: 'S'},
     });
-    expect(view.services).toHaveLength(1);
     expect(view.jobs).toHaveLength(1);
     expect(view.staleBacktest).toEqual({text: 'Backtest 2 days old', title: 'why'});
     expect(view.stamps).toEqual({health: 'B', jobs: 'B', settings: 'S'});
     expect(overviewView({}).stamps).toEqual({health: null, jobs: null, settings: null});
-    expect(overviewView({}).services).toEqual([]);
     expect(freshness(null)).toEqual({text: 'Freshness unavailable', title: 'Read time not available'});
   });
 

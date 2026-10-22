@@ -3,7 +3,7 @@ import styles from './AiBoard.module.css';
 
 // T-1217 / T-1223: the two AI pages (board and News & knowledge) inside the app, under the one "AI" top tab.
 const TABS = [
-  {href: '/ai', label: 'Systems & AI'},
+  {href: '/ai', label: 'AI'},
   {href: '/ai/news', label: 'News & knowledge'},
 ] as const;
 

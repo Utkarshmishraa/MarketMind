@@ -7,6 +7,7 @@ import {KnowledgeCard, SystemCard} from '../components/ai/AiBoardParts';
 import {mapFeed, formatPublishedAt} from '../components/ai/news/model';
 import type {OpsBoard, OpsSystemCard} from '../hooks/useOpsBoard';
 import {BOARD_AI_OFF, BOARD_AI_ON, NEWS_BODY} from './e2e/support/ops-board-fixture';
+import {mapPlatformBoard} from '../components/system/operations-model';
 
 // T-1217 / T-1219 / T-1223: the AI board and News mappers. SIMULATED fixtures only (tests/e2e/support/ops-board-fixture.ts).
 const on = BOARD_AI_ON as unknown as OpsBoard;
@@ -80,6 +81,22 @@ describe('AI board mapper (T-1217)', () => {
     expect(ai.jobs[0]).toMatchObject({name: 'Decision evidence intake', status: 'OK', every: '2 min'});
     expect(Object.fromEntries(ai.knowledge.stats.map((s) => [s.key, s.value]))).toEqual({documents: '1,840', chunks: '9,120', today: '64', last: '2 min'});
     expect(ai.knowledge.state).toBe('LIVE');
+  });
+});
+
+describe('System platform board mapper (T-1286)', () => {
+  it('keeps the header and seven non-AI services in server order, with the source timestamp', () => {
+    const view = mapPlatformBoard(on);
+    expect(view.cards.map(card => card.id)).toEqual(['decisions', 'live-signals', 'market-data', 'server', 'trades', 'jobs', 'web']);
+    expect(view.header.overall).toEqual({state: 'WARN', label: 'DEGRADED'});
+    expect(view.asOf).toBe('11:00 IST');
+  });
+
+  it('leaves the AI card and AI figures on the AI page', () => {
+    const view = mapPlatformBoard(on);
+    expect(view.cards.some(card => card.id === 'ai')).toBe(false);
+    expect(mapBoard(on).cards.find(card => card.id === 'ai')?.health).toBe('OK');
+    expect(mapBoard(on).ai.on).toBe(true);
   });
 });
 

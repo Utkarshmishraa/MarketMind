@@ -439,3 +439,7 @@ entry, with News & knowledge reachable inside the AI tabs; remove the Knowledge 
 one card on News & knowledge. Backtest changes from three panes to its two working panes. The T-1021 Backtest visual test
 now captures both desktop sizes so the two-column layout has an explicit baseline; T-629's News capture also needs a
 refresh for the changed shell links. These are intended navigation and content removals, not fixture changes.
+
+T-1286 (owner 22 Oct 2026): System now owns the operations-board header and seven non-AI service cards; the AI page keeps
+the AI service card and AI analysis only. The System screenshot changes because the replaced probe list is richer platform
+health data, and the News screenshot's AI tab label changes from "Systems & AI" to "AI". Fixture values are unchanged.

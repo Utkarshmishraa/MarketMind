@@ -24,10 +24,6 @@ test('T-1085 System names each service and explains pre-open degraded states fro
       {name: 'Session recorder', status: 'PASS', detail: 'Last write 1 s ago'},
       {name: 'AI analysis (AIAD)', status: 'PASS', detail: 'Available'},
     ]}});
-    if (url.pathname.endsWith('/system/links')) return route.fulfill({json: {items: [
-      {name: 'server', status: 'UP'}, {name: 'insight', status: 'DEGRADED'}, {name: 'decisions', status: 'UP'},
-      {name: 'trades', status: 'UP'}, {name: 'ai', status: 'UP'},
-    ], observed_at: '2026-10-22T02:59:00Z'}});
     return route.fulfill({json: {status: 'UNKNOWN', items: [], jobs: [], settings: [], entries: [], loads: [], symbols: {}, state: 'UNKNOWN'}});
   });
   await page.goto('/system?view=checks');
@@ -41,10 +37,6 @@ test('T-1085 System names each service and explains pre-open degraded states fro
   await expect(check).toContainText('Insight data: SIMULATED: Kite token state EXPIRED');
   await expect(check).not.toContainText(/(?:^|[· ])(?:orchestrator|tracker)\s+(?:healthy|degraded)\b/);
   await expect(check).toHaveScreenshot('t1085-service-labels-and-reasons.png');
-  await page.goto('/system');
-  const services = page.locator('[data-system-section="services"]');
-  const serviceList = services.locator('[class*="serviceList"]');
-  for (const name of ['MarketMind server', 'Insight data', 'Decisions', 'Trades', 'AI']) await expect(serviceList.getByText(name, {exact: true})).toBeVisible();
-  await expect(serviceList).not.toContainText(/\b(server|insight|decisions|trades|ai)\b/);
-  await expect(services).toHaveScreenshot('t1085-system-service-names.png');
+  // The /system probe list (GET /system/links) this test also covered was retired by T-1286: System's service cards now
+  // come from GET /api/operations/board with their server-given names (tests/e2e/t1286-system-ai-single-home.spec.ts).
 });
