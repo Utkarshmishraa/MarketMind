@@ -51,7 +51,7 @@ def test_migration_ledger_covers_the_current_application_surface():
     assert not (ROOT / "aiad" / "apps").exists()
     assert next_methods + sum(expected[key] for key in (
         "Server FastAPI", "Orchestrator FastAPI", "Trade Tracker FastAPI", "Insight Data FastAPI"
-    )) == 351   # T-1221: + 2 server /ai/model relay routes. T-1190: + 4 service-write proxy handlers. 22 Oct: + 8 decisions routes (strategy register, ops board, user strategies); T-1225: - 2 AIAD web handlers
+    )) == 352   # 22 Oct: + GET /api/orchestrator/personal/day-review (T-1323). T-1221: + 2 server /ai/model relay routes. T-1190: + 4 service-write proxy handlers. 22 Oct: + 8 decisions routes (strategy register, ops board, user strategies); T-1225: - 2 AIAD web handlers
     assert "| Web Next.js pages | 15 |" in ledger
     assert "| Web Next.js API | 0 pages | 13 across 9 route modules |" in ledger
     assert "AIAD Next.js" not in ledger
@@ -64,4 +64,4 @@ def test_migration_ledger_covers_the_current_application_surface():
     assert "Complete as part of the broker feature extraction" in ledger
     assert "All 10 route modules delegate to a shared controller and server service" in ledger
     assert "The migration remains incomplete: waves 3–6 are still open" in ledger
-    assert "The migration is complete only when all 15 pages and all 351 declared HTTP handlers" in ledger
+    assert "The migration is complete only when all 15 pages and all 352 declared HTTP handlers" in ledger
