@@ -1,5 +1,8 @@
 import {test, expect} from './support/test';
 
+// Chromium's default headless flag hides native scrollbars; render them to exercise the draggable thumb.
+test.use({launchOptions: {ignoreDefaultArgs: ['--hide-scrollbars']}});
+
 for (const theme of ['dark', 'light']) {
   test(`scrollbars follow the ${theme} theme and overflowing content still scrolls`, async ({page}) => {
     await page.clock.setFixedTime(new Date('2026-10-22T06:00:00Z'));
