@@ -85,8 +85,8 @@ body.desk-v2-on #app, body.desk-v2-on .lm-tour, body.desk-v2-on .coach-toggle.is
 .dv-chip[aria-pressed="true"] { background: var(--dv-s3); color: var(--dv-tx); border-color: var(--dv-line2); font-weight: 600; }
 .dv-newpill { margin: 4px 8px 0; background: var(--dv-pri); border: 1px solid var(--dv-pri-l); color: var(--dv-on-pri); border-radius: 999px; font-size: 14px; padding: 2px 10px; cursor: pointer; align-self: flex-start; }
 .dv-list { overflow: auto; flex: 1 1 auto; min-height: 0; padding: 2px 0 6px; overscroll-behavior: contain; }
-.dv-lanehead { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 10px 3px; font-size: 13px; letter-spacing: .07em;
-  color: var(--dv-tx); font-weight: 600;   /* owner 22 Oct: the dim 12 px lane titles were hard to read (6.6:1 -> 10.9:1) */ text-transform: uppercase; position: sticky; top: 0; background: var(--dv-s1); z-index: 1; }
+.dv-lanehead { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 10px 3px; font-size: 14px; letter-spacing: .07em;
+  color: var(--dv-tx); font-weight: 600;   /* owner 22 Oct: the dim 12 px lane titles were hard to read (6.6:1 -> 10.9:1), 14 px on the type scale */ text-transform: uppercase; position: sticky; top: 0; background: var(--dv-s1); z-index: 1; }
 .dv-lane-empty { padding: 2px 10px 6px; color: var(--dv-dim); font-size: 14px; }
 .dv-lane-empty[data-tone="bad"] { color: var(--dv-act); }
 .dv-lanerows { position: relative; }
