@@ -102,6 +102,9 @@ export function opsBoardQuery<T = OpsBoard>(select?: (board: OpsBoard) => T) {
     refetchInterval: OPS_BOARD_POLL_MS,
     staleTime: 10_000,
     ...POLL_DEFAULTS,
+    // Like the page's other polls (T-1269): a failed read is UNAVAILABLE at once and the next poll is the retry, so the
+    // footer System pill (T-1330) and System's board never sit on "loading" through a retry delay.
+    retry: false,
     select,
   };
 }

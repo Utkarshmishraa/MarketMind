@@ -34,7 +34,7 @@ test('Desk opens the wrapped inbox evidence and shows family backtest numbers wi
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/monitor')) return route.fulfill({json: {
       version: '1', as_of: AT, view: 'desk', active: [], waiting: [], alerts: [],
-      queue: {items: [card], blocked: [], held: [], watch_only: []},
+      queue: {items: [card], blocked: [], held: []},
       config: {quote_stale_seconds: 120}, closed_today: {count: 0, items: []},
     }});
     if (url.pathname.endsWith('/inbox/event-1119')) return route.fulfill({json: {

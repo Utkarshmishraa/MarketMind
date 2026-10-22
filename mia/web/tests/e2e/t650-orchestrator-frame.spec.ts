@@ -28,7 +28,12 @@ test('T-650 frame fills the shell and Orchestrator help moves into the ? menu', 
     const frameBox = await page.locator('iframe[title="Market Orchestrator dashboard"]').boundingBox();
     expect(shell && laneBox && frameBox).toBeTruthy();
     expect(laneBox!.y - (shell!.y + shell!.height)).toBeLessThanOrEqual(60);
-    expect(frameBox!.height).toBeGreaterThan(height - shell!.height - 80);
+    // T-1324: the standalone link has its own row above the frame (it used to cover the Desk's buttons); the frame
+    // fills everything below that row.
+    const linkBox = await page.getByTestId('orchestrator-frame-page').getByRole('link', {name: 'Open Orchestrator standalone'}).boundingBox();
+    const linkRow = frameBox!.y - linkBox!.y;
+    expect(linkRow).toBeLessThanOrEqual(40);
+    expect(frameBox!.height).toBeGreaterThan(height - shell!.height - linkRow - 80);
 
     await page.getByRole('button', {name: 'Explain this information'}).click();
     await expect(page.getByText(/Where trade ideas are checked by the rules and you decide\./)).toBeVisible();

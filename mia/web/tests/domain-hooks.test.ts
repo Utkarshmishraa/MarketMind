@@ -87,6 +87,9 @@ describe('domain hooks (React Query)', () => {
     const board = watch(opsBoardQuery());
     await vi.advanceTimersByTimeAsync(10);
     expect(board.observer.getCurrentResult().error?.message).toBe('board not ready');
+    // one failed read is an error at once (no retry delay): the footer pill and System never wait on "loading"
+    // (the app's QueryClient retries once by default; this test client never does, so check the option itself)
+    expect(opsBoardQuery().retry).toBe(false);
   });
 
   it('ops board: one key, typed AI section slice, Orchestrator URL', async () => {
