@@ -60,8 +60,11 @@ function Deploy([string]$sha, [string]$service) {
     if ($service) { $a += @('-Service', $service) }
     $env:MM_SMOKE_BY_CALLER = '1'   # Run-Docker skips its own smoke; ours below adds the rollback
     Say "deploy $sha $service"
-    & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL' } | ForEach-Object { Write-Host "  $_" }
-    $bad = @(& docker ps --format '{{.Names}} {{.Status}}' | Where-Object { $_ -notmatch '\(healthy\)' -and $_ -notmatch 'health: starting' })
+    & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception' } | ForEach-Object { Write-Host "  $_" }
+    # T-1272 (22 Oct): Run-Docker stopped on a bad folder name before building anything, and this said nothing; the
+    # smoke then failed on the old build and the "rollback" stopped the same way. Say it plainly.
+    if ($LASTEXITCODE -ne 0) { Say "Run-Docker FAILED (exit $LASTEXITCODE) for $sha before or during start: the running containers may be unchanged" }
+    $bad =@(& docker ps --format '{{.Names}} {{.Status}}' | Where-Object { $_ -notmatch '\(healthy\)' -and $_ -notmatch 'health: starting' })
     if ($bad) { Say "unhealthy after deploy: $($bad -join '; ')" }
 }
 function AiHostMode {

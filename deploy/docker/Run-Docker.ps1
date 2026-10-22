@@ -180,7 +180,7 @@ if ($Stack -eq 'dev') {
     $env:MARKETMIND_IMAGE_TAG = 'prod'; $env:MARKETMIND_WEB_PORT = '3300'; $env:MARKETMIND_MARKET_SOURCE = 'kite'
 }
 $requiredDataDirs = @(
-    'client-cache', 'server-state', 'server-candles\zerodha', 'server-candles\config', 'server-candles	ickers', 'insight-session',
+    'client-cache', 'server-state', 'server-candles\zerodha', 'server-candles\config', 'server-candles\tickers', 'insight-session',
     'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data', 'kite-limiter', 'aiad-state', 'aiad-client', 'archive-outbox', 'secrets'
 )
 # T-1200 one-time host folder rename, removed by T-1202: the server's data folders had the old product name. A full 'up'
@@ -194,7 +194,7 @@ $pendingDataDirRenames = @(foreach ($pair in @(@('athena-state', 'server-state')
 })
 foreach ($name in $requiredDataDirs) {
     $dir = Join-Path $dataRoot $name
-    if (@($pendingDataDirRenames | Where-Object { $dir -eq $_[1] -or $dir.StartsWith($_[1] + '') })) { continue }   # created by the rename below
+    if (@($pendingDataDirRenames | Where-Object { $dir -eq $_[1] -or $dir.StartsWith($_[1] + '\') })) { continue }   # created by the rename below
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
 }
 # T-1190: the machine's service token (every write route of decisions, trades and server needs it; compose mounts the
