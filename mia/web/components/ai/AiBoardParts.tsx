@@ -91,7 +91,7 @@ const JOB_COLUMNS: Column<JobRow>[] = [
   {key: 'every', header: 'Every', align: 'end'},
 ];
 
-/** Knowledge (RAG): what AIAD holds and how fresh it is. Shared by the board and the News page. */
+/** Knowledge (RAG): what AIAD holds and how fresh it is, shown on News & knowledge. */
 export function KnowledgeCard({knowledge}: {knowledge: KnowledgeView}) {
   return (
     <Card id="knowledge" title="Knowledge (RAG)" state={<StatusChip state={knowledge.state} />}
@@ -112,18 +112,21 @@ export function HelpedCard({helped}: {helped: AiSectionView['helped']}) {
       meta="AI calls by task in the trading app" footer={helped.window || undefined}>
       <div data-testid="ai-helped">
         <DataTable label="AI calls by task" columns={HELPED_COLUMNS} rows={helped.rows} rowKey={(r) => r.task}
-          empty={<EmptyState title="No AI calls recorded">{helped.reason || 'The server has not used AI since it started.'}</EmptyState>} />
+          empty={<EmptyState title={helped.reason ? 'Activity report not available' : 'No AI calls recorded'}>
+            {helped.reason ? 'Recent AI activity could not be read.' : 'No AI calls have been recorded since the app started.'}
+          </EmptyState>} />
+        {helped.reason ? <details><summary>Show details</summary><p>{helped.reason}</p></details> : null}
       </div>
     </Card>
   );
 }
 
-/** The AI cards when AI is on: model and GPU, queue, answers, usefulness, where AI helped, jobs, knowledge. */
+/** The AI cards when AI is on: model and GPU, queue, answers, usefulness, where AI helped, and jobs. */
 export function AiCards({ai}: {ai: AiSectionView}) {
   return (
     <>
-      <Card id="ai-model" title="Model & GPU" state={<StatusChip state={ai.runtime.state} label={ai.runtime.label} />}
-        meta={`Loaded: ${ai.runtime.models}`} footer={ai.fetchedAt ? `AIAD read at ${ai.fetchedAt}` : undefined}>
+      <Card id="ai-model" title="Model & GPU"
+        meta={`Models in the last activity report: ${ai.runtime.models}`} footer={ai.fetchedAt ? `Activity read at ${ai.fetchedAt}` : undefined}>
         {ai.runtime.gpus.length ? <Stats stats={ai.runtime.gpus} label="GPU figures" /> : <p className={styles.note}>No GPU reported.</p>}
         {ai.runtime.installed ? <p className={styles.note}>Installed: {ai.runtime.installed}</p> : null}
       </Card>
@@ -147,7 +150,6 @@ export function AiCards({ai}: {ai: AiSectionView}) {
         <DataTable label="AI jobs" columns={JOB_COLUMNS} rows={ai.jobs} rowKey={(r) => r.id}
           empty={<EmptyState title="No AI jobs reported" />} />
       </Card>
-      <KnowledgeCard knowledge={ai.knowledge} />
     </>
   );
 }

@@ -88,6 +88,18 @@ entries:
     evidence: commit 154943a6 (T-876), ideas.yaml equity.setup_score comment
   - {<<: *score, family: PULLBACK, from_version: equity-pullback-v1@9eb4301ab34e, to_version: equity-pullback-v1@69245e2d9d92}
 
+  # ---- 22 Oct 2026: staged candidates added OFF (T-1350, T-1342); behaviour unchanged
+  - &stagedcand
+    family: STAGED_BREAKOUT
+    from_version: staged-v1@a9883f6b3fc0
+    to_version: staged-v1@e9f6b4170535
+    date: "2026-10-22"
+    what: New config keys staged.cancel_premium_below_stop (false) and staged.activation_filters (all 0 / false), all OFF; no idea, level or lifecycle changes (parity tests test_t1350_premium_below_stop / test_t1342_activation_filters).
+    why: Replay candidates for the 22 Oct live cases (pending ideas under their stop; activations on a one-bar wick, premium-only or a 1-lot print). Off until the owner decides on the replay evidence.
+    evidence: docs/reviews/2026-10/t1342-staged-activation-prereg.md, t1342-staged-activation-results.md, T-1350 replay
+    approval_ref: not required (no behaviour change; candidates off)
+  - {<<: *stagedcand, family: STAGED_BREAKDOWN}
+
   # ---- 22 Oct 2026: risk-free rate refreshed from RBI (T-1255, owner approved 22 Oct)
   - &rfrate
     family: INTRADAY_BREAKOUT

@@ -115,7 +115,7 @@ test('T-400 strip and open trade: realised net · open risk · daily budget used
 
 test('cap line: today\'s new ideas past the daily cap fold at the bottom of To approve; no cap, TEST or own trades never fold', () => {
   const s = src();
-  const lane = d => d.lanes.find(l => l.id === 'approve');
+  const lane = d => { const l = d.lanes.find(x => x.id === 'ideas'); return {...l, rows: l.rows.filter(r => r.lane === 'approve')}; };   // T-1348: one Ideas list
   const none = M.buildDesk(s, {now: NOW});
   assert.equal(lane(none).capped, 0); assert.deepEqual(lane(none).rows.map(r => r.key), ['q:A', 'q:B', 'q:C']);
   const capped = M.buildDesk(s, {now: NOW, alertCap: 2});
@@ -124,8 +124,8 @@ test('cap line: today\'s new ideas past the daily cap fold at the bottom of To a
   assert.deepEqual(lane(capped).cappedEvents, ['A']);
   const open = M.buildDesk(s, {now: NOW, alertCap: 2, capOpen: true});
   assert.deepEqual(lane(open).rows.map(r => [r.key, Boolean(r.capped)]), [['q:B', false], ['q:C', false], ['q:A', true]]);
-  assert.equal(M.buildDesk(s, {now: NOW, alertCap: null}).lanes.find(l => l.id === 'approve').capped, 0);
-  assert.equal(M.buildDesk({...s, testQueue: s.monitor.queue}, {now: NOW, test: true, alertCap: 1}).lanes.find(l => l.id === 'approve').capped, 0);
+  assert.equal(lane(M.buildDesk(s, {now: NOW, alertCap: null})).capped, 0);
+  assert.equal(lane(M.buildDesk({...s, testQueue: s.monitor.queue}, {now: NOW, test: true, alertCap: 1})).capped, 0);
   assert.equal(M.buildDesk(s, {now: NOW, alertCap: 1}).lanes.find(l => l.id === 'active').rows.length, 1);   // own trades untouched
 });
 

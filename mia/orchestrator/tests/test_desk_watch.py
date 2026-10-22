@@ -1,5 +1,5 @@
 """Desk watch (user 9 Oct 2026): stable NIFTY bias with hysteresis, the staged rule's contract with hysteresis, the
-Market Insight cross-check, fail-closed truth checks, the morning watchlist instructions and the config. SIMULATED inputs
+Market Insight cross-check, fail-closed truth checks and the config. SIMULATED inputs
 only (no Kite, no orders); expected values are worked out by hand in the comments."""
 from __future__ import annotations
 
@@ -210,120 +210,6 @@ def test_insight_unavailable_or_stale_is_never_used(ins):
     assert out["items"] == [] and out["summary"] == dw.UNAVAILABLE and out["reason"]
 
 
-# ── morning watchlist instructions ───────────────────────────────────────────────────────────────────────────────────
-
-STAGED_W = {"earliest": "09:45", "latest_watch": "14:30", "idea_expiry": "15:00", "watch_hold_minutes": 15}
-
-
-def idea(status, **over):
-    base = {"idea_id": f"i-{status}", "family": "STAGED_BREAKOUT", "symbol": "NIFTY", "status": status, "entry": 120.0,
-            "contract": {"tradingsymbol": "NIFTY26OCT25100CE", "label": "NIFTY 13 OCT 25100 CE", "option_type": "CE"},
-            "events": [{"type": "APPROACHING", "at": "x", "detail": {"level": 25200.0}}]}
-    base.update(over)
-    return base
-
-
-def test_watchlist_instruction_before_the_window_opens():
-    now = datetime(2026, 10, 9, 9, 20, tzinfo=IST)
-    rows = dw.watch_rows([idea("APPROACHING")], {"und:NIFTY": {"value": 25049.0, "age_seconds": 3}}, now, STAGED_W, 12, 120)
-    r = rows[0]
-    # 25,200 - 25,049 = 151 = 0.60 % of 25,200
-    assert r["distance"] == {"rupees": 151.0, "pct": 0.6, "reached": False}
-    assert r["instruction"] == "Check: price is 0.60% (₹151.00) from the level and the entry window opens at 09:45."
-
-
-def test_pending_idea_buy_above_open_window_reached_and_stale_and_unavailable():
-    now = datetime(2026, 10, 9, 10, 30, tzinfo=IST)
-    r = dw.watch_rows([idea("PENDING")], {"opt:NIFTY26OCT25100CE": {"value": 117.0, "age_seconds": 2}}, now, STAGED_W, 12, 120)[0]
-    assert r["trigger_text"] == "BUY NIFTY 13 OCT 25100 CE above ₹120.00"
-    assert r["instruction"] == ("Check: price is 2.50% (₹3.00) from the trigger and the entry window is open until 15:00 "
-                                "(the idea expires 15:00).")
-    hit = dw.watch_rows([idea("PENDING")], {"opt:NIFTY26OCT25100CE": {"value": 123.0, "age_seconds": 200}}, now, STAGED_W, 12, 120)[0]
-    assert hit["instruction"].startswith("Check now: price is 2.50% (₹3.00) beyond the trigger")
-    assert "do not chase" in hit["instruction"] and "stale, check it in Kite" in hit["instruction"]
-    none = dw.watch_rows([idea("PENDING")], {}, now, STAGED_W, 12, 120)[0]
-    assert none["instruction"].startswith("Check the price yourself in Kite: live price UNAVAILABLE")
-
-
-def test_closed_window_and_plan_rows_and_order():
-    now = datetime(2026, 10, 9, 14, 40, tzinfo=IST)
-    plan = {"bullish_above": 25230.5, "bearish_below": 25010.25, "contracts": {"CE": {"label": "NIFTY 13 OCT 25200 CE"}}}
-    rows = dw.watch_rows([idea("WATCH", events=[{"type": "WATCHLIST", "detail": {"level": 25200.0}}])],
-                         {"und:NIFTY": {"value": 25210.0, "age_seconds": 1}}, now, STAGED_W, 12, 120, plan=plan,
-                         nifty_spot={"value": 25210.0, "age_seconds": 1})
-    assert all(r["window"]["state"] == "CLOSED" for r in rows)            # 14:40 is after latest_watch 14:30
-    watch = next(r for r in rows if r["key"] == "wl:i-WATCH")
-    assert watch["instruction"].endswith("the entry window closed at 14:30: no new entry from this row.")
-    open_rows = dw.watch_rows([idea("PENDING")], {}, now, STAGED_W, 12, 120, plan=plan, nifty_spot={"value": 25210.0})
-    assert open_rows[0]["key"] == "wl:i-PENDING"                          # still open (to 15:00): sorts before closed rows
-    assert any(r["key"] == "plan:CE" and "09:30 index plan" in r["trigger_text"] for r in rows)
-    assert all(r["stage"] != "ACTIVE" for r in rows)
-
-
-def test_rows_carry_stop_and_target1_or_none_with_reason():
-    # T-525 (user 9 Oct): cards show Current / Stop / Target 1; a watch-stage idea has no premium levels yet (stop 0, [])
-    now = datetime(2026, 10, 9, 10, 30, tzinfo=IST)
-    pend = dw.watch_rows([idea("PENDING", stop=96.5, targets=[150.0, 171.0])], {}, now, STAGED_W, 12, 120)[0]
-    assert {k: pend["levels"][k] for k in ("stop", "target1", "unit", "reason")} == {"stop": 96.5, "target1": 150.0, "unit": "premium", "reason": None}
-    watch = dw.watch_rows([idea("APPROACHING", stop=0.0, targets=[])], {}, now, STAGED_W, 12, 120)[0]
-    assert watch["levels"]["stop"] is None and watch["levels"]["target1"] is None and watch["levels"]["reason"]
-    plan = {"bullish_above": 25230.5, "bearish_below": 25010.25, "upside": [25270, 25310], "downside": [24970, 24930]}
-    rows = {r["key"]: r for r in dw.watch_rows([], {}, now, STAGED_W, 12, 120, plan=plan, nifty_spot={"value": 25100.0})}
-    assert rows["plan:CE"]["levels"]["target1"] == 25270 and rows["plan:PE"]["levels"]["target1"] == 24970
-    assert rows["plan:CE"]["levels"]["unit"] == "points" and rows["plan:CE"]["levels"]["stop"] is None
-
-
-def test_rows_carry_t2_t3_and_invalidation_or_none_with_reason():
-    # T-531 (user 9 Oct: "targets on the other side"): Stop, T1, T2, T3 and the underlying invalidation on every card
-    now = datetime(2026, 10, 9, 10, 30, tzinfo=IST)
-    pend = dw.watch_rows([idea("PENDING", stop=96.5, targets=[150.0, 171.0], underlying_invalidation=25080.0)], {}, now, STAGED_W, 12, 120)[0]
-    lv = pend["levels"]
-    assert (lv["target1"], lv["target2"], lv["target3"]) == (150.0, 171.0, None)
-    assert lv["reasons"]["target3"] == "the rule sets 2 targets"
-    assert lv["invalidation"] == 25080.0 and lv["invalidation_unit"] == "index"
-    assert "invalidation" not in lv["reasons"] and "stop" not in lv["reasons"]
-    three = dw.watch_rows([idea("PENDING", stop=96.5, targets=[150.0, 171.0, 199.5])], {}, now, STAGED_W, 12, 120)[0]["levels"]
-    assert three["target3"] == 199.5 and three["invalidation"] is None
-    assert three["reasons"]["invalidation"] == "no underlying invalidation on this idea yet"
-    stock = dw.watch_rows([idea("APPROACHING", symbol="MAZDOCK", stop=0.0, targets=[], underlying_invalidation=2010.0)], {}, now, STAGED_W, 12, 120)[0]["levels"]
-    assert stock["invalidation"] == 2010.0 and stock["invalidation_unit"] == "stock"
-    assert stock["target2"] is None and stock["reasons"]["target2"] == "set when the engine posts the entry"
-    assert stock["reasons"]["stop"] == "set when the engine posts the entry"
-    plan = {"bullish_above": 25230.5, "bearish_below": 25010.25, "upside": [25270, 25310, 25400], "downside": [24970, 24930, 24840]}
-    rows = {r["key"]: r for r in dw.watch_rows([], {}, now, STAGED_W, 12, 120, plan=plan, nifty_spot={"value": 25100.0})}
-    ce, pe = rows["plan:CE"]["levels"], rows["plan:PE"]["levels"]
-    assert (ce["target1"], ce["target2"], ce["target3"]) == (25270, 25310, 25400)
-    assert (pe["target1"], pe["target2"], pe["target3"]) == (24970, 24930, 24840)
-    assert ce["invalidation"] is None and ce["reasons"]["invalidation"] == "the index plan sets no invalidation level"
-    assert ce["reasons"]["stop"] == "the index plan sets no stop"
-
-
-def test_card_carries_underlying_and_premium_separately():
-    # T-525 (user 9 Oct 11:20, MAZDOCK 1980 PE at ~Rs 53 shown with the stock's Rs 1,995.60): two labelled prices
-    now = datetime(2026, 10, 9, 11, 20, tzinfo=IST)
-    mz = idea("APPROACHING", symbol="MAZDOCK", family="STAGED_BREAKDOWN",
-              contract={"tradingsymbol": "MAZDOCK25OCT1980PE", "label": "MAZDOCK OCT 1980 PE", "option_type": "PE"},
-              events=[{"type": "APPROACHING", "detail": {"level": 1990.0}}])
-    if "STAGED_BREAKDOWN" not in dw.STAGED_FAMILIES:
-        mz["family"] = "STAGED_BREAKOUT"
-    r = dw.watch_rows([mz], {"und:MAZDOCK": {"value": 1995.6, "age_seconds": 0}, "opt:MAZDOCK25OCT1980PE": {"value": 53.1, "age_seconds": 4}},
-                      now, STAGED_W, 12, 120)[0]
-    assert r["price"]["value"] == 1995.6 and r["price"]["basis"] == "underlying (live)"
-    assert r["underlying"] == {"symbol": "MAZDOCK", "kind": "stock", "value": 1995.6, "age_seconds": 0, "reason": None}
-    assert r["premium"]["value"] == 53.1 and r["premium"]["label"] == "MAZDOCK OCT 1980 PE"
-    none = dw.watch_rows([mz], {"und:MAZDOCK": {"value": 1995.6, "age_seconds": 0}}, now, STAGED_W, 12, 120)[0]
-    assert none["premium"]["value"] is None and none["premium"]["reason"]          # never the underlying's number
-    assert dw.watch_rows([idea("PENDING")], {}, now, STAGED_W, 12, 120)[0]["underlying"]["kind"] == "index"
-
-
-def test_rows_ignore_non_staged_and_closed_ideas():
-    now = datetime(2026, 10, 9, 10, 0, tzinfo=IST)
-    rows = dw.watch_rows([idea("ACTIVE"), idea("PENDING", family="BREAKOUT_15M"), idea("EXPIRED")], {}, now, STAGED_W, 12, 120)
-    assert rows == []
-
-
-# ── config ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-
 def test_repo_config_is_valid_and_uncalibrated():
     cfg = dw.load_config()
     assert cfg["valid"], cfg["reason"]
@@ -372,7 +258,9 @@ def test_route_answers_unavailable_without_data_and_names_no_contract():
     assert body["information_only"] is True and body["entry_alerts"] is False
     assert body["bias"]["state"] == dw.UNAVAILABLE
     assert body["rule_contract"]["available"] is False
-    assert "watchlist" in body
+    # T-1348 (owner 22 Oct ~15:00): the morning watchlist and "Options to watch" blocks are retired (no reader left)
+    assert "watchlist" not in body and "tracking" not in body
+    assert "index_why_none" in body
 
 
 # ── T-540: why there is no index idea today (the staged rule's own previous-day levels) ──────────────────────────────

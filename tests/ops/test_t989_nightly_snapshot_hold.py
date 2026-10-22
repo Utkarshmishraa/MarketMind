@@ -30,7 +30,10 @@ def test_the_market_hours_hold_runs_before_any_snapshot_work():
     assert "if ($hold.Held)" in block
     assert "event = 'skipped'" in block and "Add-Content -LiteralPath $log" in block and "exit 0" in block
     rule = _hold_rule()
-    assert "-ge [TimeSpan]'08:45'" in rule and "-lt [TimeSpan]'15:45'" in rule   # [08:45, 15:45)
+    # [08:45, 15:45) by default; T-946 lets a caller pass another window (-Start/-End), the snapshot passes none
+    assert "[string]$Start = '08:45', [string]$End = '15:45'" in rule
+    assert "-ge [TimeSpan]$Start" in rule and "-lt [TimeSpan]$End" in rule
+    assert "-Start" not in block and "-End" not in block
     assert "AddMinutes(330)" in rule                                           # IST = UTC+05:30, no DST
 
 

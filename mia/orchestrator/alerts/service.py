@@ -11,7 +11,6 @@ orchestrator/tests/test_t911_alert_service.py fails when any other module writes
 * cooldown per kind: after an alert ended, the same alert is SUPPRESSED (recorded, never shown) until the cooldown
   passed; a rise in severity (ESCALATED) and any CRITICAL fact fire regardless.
 * acks per alert id (append-only ``alert_acks`` rows keyed by the alert id; an old event-id key is mapped to its alert).
-* T-976: a THIN watch-only entry card never produces an entry alert.
 
 Presentation and bookkeeping only: nothing here approves, sizes, sends or places an order. Every SQLite connection is
 the caller's (``Repository.connect()`` / ``Inbox.connect()`` / the migration pool: WAL + busy_timeout).
@@ -26,8 +25,8 @@ from typing import Iterable
 
 from orchestrator.alerts import config as service_config
 from orchestrator.alerts.model import (DUPLICATE, ESCALATE, FIRE, NOOP, NOT_ALERT, NOTIFYING, OPEN_STATES, REFIRE,
-                                       REFRESH, RESOLVE, SUPPRESS, WATCH_ONLY, Fact, alert_key, data_age, decide,
-                                       effective_state, expires_at, parse_time, split_key)
+                                       REFRESH, RESOLVE, SUPPRESS, Fact, alert_key, data_age, decide,
+                                       effective_state, expires_at, parse_time, split_key, IST)
 
 _log = logging.getLogger(__name__)
 COLUMNS = ("alert_id", "kind", "subject", "session", "severity", "state", "fire_no", "first_fired_at", "fired_at",
@@ -174,17 +173,43 @@ def report_in(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None,
             _event(conn, aid, now, REFRESH, fact, reason, fact.severity)
     elif decision == RESOLVE:
         _resolve(conn, aid, now, reason, fact.producer)
-    elif decision in (SUPPRESS, WATCH_ONLY):
+    elif decision == SUPPRESS:
         if existing is not None:
             _event(conn, aid, now, decision, fact, reason, fact.severity, data_age(now, fact.data_as_of))
-        thin = fact.detail.get("watch_only")
-        why = thin.get("line") if isinstance(thin, dict) else None
-        _log.info("alert_not_raised decision=%s reason=%s kind=%s subject=%s alert_id=%s ref=%s%s", decision, reason,
-                  fact.kind, fact.subject, aid, fact.producer_ref or "-", f" why={why!r}" if why else "")
+        _log.info("alert_not_raised decision=%s reason=%s kind=%s subject=%s alert_id=%s ref=%s", decision, reason,
+                  fact.kind, fact.subject, aid, fact.producer_ref or "-")
+    _resolve_idea_entries(conn, fact, now, cfg)
     _ref(conn, fact, decision, now)
     row = get(conn, aid)
     return {"alert_id": aid, "alert_key": alert_key(aid, row["fire_no"]) if row else aid, "decision": decision,
             "reason": reason, "state": effective_state(row, now) if row else None}
+
+
+# T-1315 (live 22 Oct: 31 entry alerts of withdrawn / cancelled / stopped ideas still FIRING, 17 of them COFORGE, until
+# their 15:40 TTL): the events after which an idea's entry alert is history. The rule is config/alerts.yaml
+# service.supersedes (a row naming IDEA / NEW_IDEA / ACTIVATED); these defaults apply while the file names no entry kind.
+ENTRY_KINDS = ("IDEA", "NEW_IDEA", "ACTIVATED")
+ENTRY_CLOSED_BY = ("IDEA_WITHDRAWN", "IDEA_CANCELLED", "SIGNAL_INVALIDATED", "IDEA_EXPIRED", "STOP_HIT", "TRAILING_STOP_HIT",
+                   "TARGET_HIT", "TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT", "TIME_EXIT", "EXPIRY_EXIT")
+
+
+def entry_closers(cfg: dict) -> dict[str, tuple[str, ...]]:
+    """kind -> the entry kinds it resolves: the alerts.yaml supersedes rows that name an entry kind, else the defaults."""
+    named = {k: tuple(x for x in v if x in ENTRY_KINDS) for k, v in (cfg.get("supersedes") or {}).items()}
+    return {k: v for k, v in named.items() if v} or {k: ENTRY_KINDS for k in ENTRY_CLOSED_BY}
+
+
+def _resolve_idea_entries(conn: sqlite3.Connection, fact: Fact, now: datetime, cfg: dict) -> None:
+    """A withdrawal, cancellation, stop, target or exit of an idea resolves that idea's open entry alerts (SUPERSEDED),
+    whatever the closing fact's own decision (fired, refreshed, in cooldown) and subject (a linked trade's ``pos:``)."""
+    kinds = entry_closers(cfg).get(fact.kind)
+    if not kinds or not fact.idea_id or fact.entry:
+        return
+    rows = _dicts(conn.execute(f"SELECT alert_id, state, expires_at FROM alerts WHERE idea_id=? AND kind IN"
+                               f" ({','.join('?' * len(kinds))}) AND state IN ('FIRING','ACKED')", (fact.idea_id, *kinds)))
+    for row in rows:
+        if effective_state(row, now) in OPEN_STATES:
+            _resolve(conn, row["alert_id"], now, "SUPERSEDED", f"by {fact.kind}")
 
 
 def not_alert_in(conn: sqlite3.Connection, producer_ref: str, now: datetime | None = None) -> None:
@@ -316,30 +341,6 @@ def linked_trade(conn: sqlite3.Connection, fact: Fact) -> Fact:
         return fact
     from dataclasses import replace
     return replace(fact, subject=f"pos:{row[0]}", position_id=fact.position_id or str(row[0]))
-
-
-def withdraw_watch_only(store, item: dict, now: datetime | None = None) -> bool:
-    """T-976: an entry card whose live quote is THIN is a watch-only card, never an entry alert. T-1247: the quote is
-    judged when the entry is saved (facts.from_inbox reads that verdict), so a THIN entry is born watch-only and never
-    fires; this read-time path only covers an entry that had no usable quote at save time (NO_QUOTE: deferred) and is
-    THIN at a later read, and resolves that open entry alert (WATCH_ONLY_THIN). Reads first and writes only when such
-    an alert is still open."""
-    from dataclasses import replace
-
-    from orchestrator.alerts import facts
-    now = now or _now()
-    ref = str(item.get("event_id") or "")
-    with store.connect() as conn:
-        if not ref or not has_tables(conn):
-            return False
-        seen = by_refs(conn, [ref], now).get(ref)
-        if not seen or not seen["alert"] or not seen["alert"]["open"]:
-            return False
-        fact = facts.from_inbox(item, inbox_tiers(), now)
-        if fact is None or fact.alert_id != seen["alert"]["alert_id"]:
-            return False
-        report_in(conn, replace(fact, watch_only=True, producer_ref=""), now, getattr(store, "change_bus", None))
-    return True
 
 
 # ── keys and acknowledgements ───────────────────────────────────────────────────────────────────────────────────────
@@ -588,6 +589,54 @@ def report_derived_in(conn: sqlite3.Connection, active: list[dict] | None, now: 
     return counts
 
 
+def _thin_ideas(conn: sqlite3.Connection, idea_ids: set[str]) -> frozenset[str]:
+    """T-1335: the ideas whose first shown quote was THIN (idea_alert_snapshots.quote_verdict, ideas/journal.py)."""
+    if not idea_ids or not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='idea_alert_snapshots'").fetchone():
+        return frozenset()
+    marks = ",".join("?" * len(idea_ids))
+    rows = conn.execute(f"SELECT DISTINCT idea_id FROM idea_alert_snapshots WHERE quote_verdict='THIN' AND idea_id IN ({marks})",
+                        tuple(idea_ids)).fetchall()
+    return frozenset(str(r[0]) for r in rows)
+
+
+def report_liquidity_in(conn: sqlite3.Connection, subjects: list[dict] | None, now: datetime | None = None,
+                        bus=None) -> dict:
+    """T-1335 worker pass: the liquidity watch (alerts.facts.liquidity_watch) of the Desk checks. Unlike the price
+    checks of report_derived_in, an open LIQUIDITY_WORSENED is NOT resolved because this pass did not report it: it
+    clears only on a fresh read past the hysteresis margin (or when its position is no longer watched), and a read that
+    is not fresh holds it with the reason and age. LIQUIDITY_IMPROVED is never resolved by a pass: it ends at its TTL.
+    Returns decision counts."""
+    from orchestrator.alerts.facts import LIQUIDITY_KINDS, LIQUIDITY_WATCH, LIQUIDITY_WORSENED, liquidity_watch
+    now = now or _now()
+    cfg = load_config()
+    session = now.astimezone(IST).date().isoformat()
+    rows = _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts WHERE producer=? AND session=?",
+                               (LIQUIDITY_WATCH, session)))
+    open_ids = frozenset(r["alert_id"] for r in rows if effective_state(r, now) in OPEN_STATES)
+    ideas = {str(s.get("idea_id")) for s in subjects or [] if s.get("idea_id")}
+    facts_now, clears = liquidity_watch(subjects, now, cfg, open_ids, frozenset(r["alert_id"] for r in rows),
+                                        _thin_ideas(conn, ideas))
+    counts: dict[str, int] = {}
+    bucket = int(now.timestamp() // 60)   # one evidence ref per minute per alert (bounded audit rows)
+    for aid in clears:
+        _resolve(conn, aid, now, "CONDITION_CLEARED", LIQUIDITY_WATCH)
+        counts[RESOLVE] = counts.get(RESOLVE, 0) + 1
+    for fact in facts_now:
+        fact = Fact(**{**fact.__dict__, "producer_ref": f"liq:{fact.alert_id}:{bucket}"})
+        out = report_in(conn, fact, now, bus, cfg)
+        if out["decision"] in (REFRESH, DUPLICATE):   # an open alert shows what the latest read said (or why none)
+            conn.execute("UPDATE alerts SET detail_json=? WHERE alert_id=?", (_json(fact.detail), fact.alert_id))
+        counts[out["decision"]] = counts.get(out["decision"], 0) + 1
+    watched = {s.get("subject") for s in subjects or []}
+    for row in rows:   # a position that is no longer open is not watched: its open WORSENED is history
+        if (row["kind"] == LIQUIDITY_WORSENED and row["alert_id"] in open_ids and row["subject"] not in watched
+                and row["alert_id"] not in clears):
+            _resolve(conn, row["alert_id"], now, "SUBJECT_GONE", LIQUIDITY_WATCH)
+            counts[RESOLVE] = counts.get(RESOLVE, 0) + 1
+    assert all(f.kind in LIQUIDITY_KINDS for f in facts_now)
+    return counts
+
+
 MONITOR, MONITOR_SUBJECT, MONITORING_FAILED = "MONITOR", "monitor:desk", "MONITORING_FAILED"
 
 
@@ -628,4 +677,4 @@ def derived_view(conn: sqlite3.Connection, active: list[dict] | None, now: datet
 
 __all__ = ["report_in", "not_alert_in", "expire_due", "record_ack", "ack_state", "ack_rows_for", "read", "by_refs",
            "preview", "report_derived_in", "report_monitoring_in", "derived_view", "resolve_keys", "is_critical_alert", "view", "get",
-           "DUPLICATE", "FIRE", "REFIRE", "ESCALATE", "REFRESH", "SUPPRESS", "RESOLVE", "WATCH_ONLY", "NOOP"]
+           "DUPLICATE", "FIRE", "REFIRE", "ESCALATE", "REFRESH", "SUPPRESS", "RESOLVE", "NOOP"]

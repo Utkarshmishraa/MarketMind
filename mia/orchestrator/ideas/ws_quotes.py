@@ -11,14 +11,19 @@ as before: this module never decides a verdict, never invents a field and never 
 """
 from __future__ import annotations
 
+import contextvars
 import logging
 import os
 
-import httpx
+from orchestrator.ideas.liquidity import IncidentLog
 
 _log = logging.getLogger(__name__)
 MAX_TOKENS = 200          # the engine's /ticks/latest limit per request
 SOURCE = "KITE_WS_LIVE"
+_INCIDENTS = IncidentLog(_log, "idea_ws_quote_failed")   # T-1290: one WARN per outage, not one per read
+# T-1290: why THIS task's last fetch got no answer from the engine (None = it answered, or nothing was asked), so the
+# caller can tell an engine read failure (timeout, refused) from "no fresh complete book yet" without a new return shape.
+LAST_FAILURE: contextvars.ContextVar[str | None] = contextvars.ContextVar("idea_ws_quote_failure", default=None)
 
 
 def _max_age() -> float:
@@ -72,17 +77,24 @@ async def fetch(contracts: dict[str, dict], client_factory=None, timeout: float 
     for symbol, contract in contracts.items():
         if isinstance(contract, dict) and (tok := _token(contract)) is not None and len(by_token) < MAX_TOKENS:
             by_token.setdefault(tok, symbol)
+    LAST_FAILURE.set(None)
     if not by_token:
         return {}
-    try:
-        factory = client_factory or (lambda t: httpx.AsyncClient(timeout=t))
-        async with factory(timeout) as client:
+    from orchestrator.loopback_url import service_client, within
+
+    async def call():
+        # T-1349: the shared TLS context (no CA-bundle load on the loop) and a total deadline for the whole read
+        async with (client_factory or service_client)(timeout) as client:
             response = await client.get(f"{_base()}/ticks/latest",
                                         params={"tokens": ",".join(str(t) for t in sorted(by_token)), "tier": "C"})
-            body = response.json() if response.status_code == 200 else None
+            return response.json() if response.status_code == 200 else None
+    try:
+        body = await within(call(), timeout)
     except Exception as exc:   # noqa: BLE001 - the REST batch answers instead
-        _log.warning("idea_ws_quote_failed error=%s", type(exc).__name__)
+        LAST_FAILURE.set(type(exc).__name__)
+        _INCIDENTS.failed("", type(exc).__name__)
         return {}
+    _INCIDENTS.recovered("")
     ticks = body.get("ticks") if isinstance(body, dict) and isinstance(body.get("ticks"), dict) else {}
     out, max_age = {}, _max_age()
     for tok, symbol in by_token.items():

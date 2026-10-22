@@ -20,6 +20,8 @@ orders, suppresses or changes a trading value, and no alert is dropped: a silent
 * ``session``: today's trading-day status and session from the session schedule helper (orchestrator/session.py).
 * ``backtest_results`` (T-978): whether the night backtest results are current (orchestrator/backtest_freshness.py);
   the desk's status strip warns when they are older than the last session's night run.
+* ``glossary`` (T-1359): the one plain-words glossary behind the Desk's '?' marks and the four card questions whose
+  answers each card carries in ``plain`` (orchestrator/ideas/plain_glossary.py, static text).
 """
 from __future__ import annotations
 
@@ -218,8 +220,15 @@ def build_policy(store, now: datetime | None = None, *, alerts_path: Path | None
             "new_idea_sound": sound_policy(alerts_path), "ranking": ranking, "calendar": cal,
             "session": session_facts(now, engine_factory),
             "backtest_results": backtest_results(now if now_given else None),
-            "note": "Read-only facts for the desk. A silent new idea is still listed; exit and stop sounds always play. "
+            "glossary": _glossary(),   # T-1359: the Desk's one '?' glossary + the four card questions, served once
+            "note":"Read-only facts for the desk. A silent new idea is still listed; exit and stop sounds always play. "
                     "Nothing is sent outside the app."}
+
+
+def _glossary() -> dict:
+    """T-1359: orchestrator/ideas/plain_glossary.py (static text, no read)."""
+    from orchestrator.ideas.plain_glossary import glossary
+    return glossary()
 
 
 def build_router(store) -> APIRouter:

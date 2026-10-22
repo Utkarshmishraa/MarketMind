@@ -75,6 +75,8 @@ idea_gate:
   #   (UNAVAILABLE: Tracker/ban list/quote/schedule missing, malformed card, gate error). A BLOCK or UNAVAILABLE can
   #   be approved only with a written reason of min_override_chars, EXCEPT a FAIL of a non_overridable_checks entry,
   #   an INVALID_LEVELS card or an option with no usable live quote: those are never approvable.
+  #   Owner 22 Oct 2026 (docs/DECISIONS.md): a THIN option (bid_ask_spread / option_volume / option_oi FAIL) is such an
+  #   overridable BLOCK: approvable with a written reason, an entry alert again, the card keeps its 'hard to exit' line.
   # annotate: show the verdict only (approval not gated). Any other or missing value is treated as enforce.
   mode: enforce
   min_override_chars: 10
@@ -129,14 +131,27 @@ backtest_gate:
   #          "Held by backtest gate"), later events of a held idea are held too, and pipeline ALERT decisions need
   #          the BACKTEST_GATE release gate. When switching, also drop historical_expectancy from
   #          idea_gate.non_blocking_checks (superseded, design 3.5).
+  # enforce_negative: T-1357: the enforce holding path for ONE case only: an entry event whose verdict carries a
+  #          backtest expectancy after costs below zero (the deciding cell: the symbol's own, else the shrunk peer
+  #          cell the verdict used) is HELD_BACKTEST, with its figures in payload.backtest_hold, and later events of
+  #          that idea are held too. Unknown expectancy (UNPROVEN or REGIME_INELIGIBLE without a figure, no cell, a
+  #          stale cache), zero and positive cells keep the shadow routing (pending, sound); the index plan and the
+  #          release gates are as in shadow and historical_expectancy stays a non-blocking check.
   # mode, allow_override and index_plan are routing policy: they are not part of the gate config_version, so
-  # changing them does not invalidate the cache.
+  # changing them does not invalidate the cache (gate_store._verdict_inputs hashes enforce / enforce_negative as
+  # shadow and allow_override as false).
   # T-775 (owner, 15 Oct 2026): shadow, as before 13 Oct (fb9f4599 switched to enforce without a recorded owner
   # approval). Verdicts stay visible on every card; enforcing again needs the owner's approval.
-  mode: shadow
+  # T-1357 (owner, 22 Oct 2026 ~15:00, docs/DECISIONS.md): "Yes: families whose backtest expectancy after costs is
+  # negative are held from sound and To decide, shown in a visible 'Held by backtest' section with the numbers;
+  # everything else unchanged. Keep improving those families with replay-tested fixes." Replaces T-775's shadow for
+  # the negative families only.
+  mode: enforce_negative
   applies_to: [OPTION, EQUITY, INDEX_PLAN]   # INDEX_PLAN (NIFTY 09:30 levels): see index_plan
-  allow_override: false                      # D3: enforce only; true = a HELD_BACKTEST idea may be approved with a
-  #                                            written reason (idea_gate.min_override_chars), else 409
+  allow_override: true                       # D3: holding modes only; true = a HELD_BACKTEST idea may be approved
+  #                                            with a written reason (idea_gate.min_override_chars), else 409.
+  #                                            T-1357 (owner, 22 Oct): true for the enforce_negative holds, as for
+  #                                            thin contracts; switching to mode enforce needs a fresh owner decision
   index_plan: info_only                      # D4, enforce only: the 09:30 plan stays category INDEX_PLAN but is
   #                                            INFO_ONLY (never pending, not approvable) until INDEX_LEVELS is backtested
   min_trades: 200                            # per cell; D-16 certification standard

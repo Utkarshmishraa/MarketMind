@@ -109,6 +109,8 @@ service:
     QUOTE_STALE: 600
     STOP_APPROACHING: 1800
     TARGET_APPROACHING: 1800
+    LIQUIDITY_WORSENED: 1800        # T-1335: refreshed on every worker pass while it holds; history 30 min after the last
+    LIQUIDITY_IMPROVED: 1800        # T-1335: never cleared by a pass (a one-off note), history after 30 min
   cooldown_seconds:                 # after an alert ended (expired / condition cleared), the same kind on the same subject
     default: 300                    # is suppressed this long (recorded, never shown); CRITICAL and escalation ignore it
     by_kind:
@@ -118,13 +120,25 @@ service:
       STOP_APPROACHING: 900
       TARGET_APPROACHING: 900
       EARLY_EXIT_WARNING: 3600
+      LIQUIDITY_WORSENED: 900
+      LIQUIDITY_IMPROVED: 900
   supersedes:                       # a higher alert on the same subject resolves these open lower ones (SUPERSEDED)
-    STOP_HIT: [STOP_NEAR, STOP_APPROACHING]
-    TRAILING_STOP_HIT: [STOP_NEAR, STOP_APPROACHING]
+    # T-1315 (live 22 Oct: 31 entry alerts of withdrawn / cancelled / stopped ideas FIRING until 15:40, 17 COFORGE): an
+    # entry kind (IDEA / NEW_IDEA / ACTIVATED) in a row means that event of an idea resolves the idea's open entry alerts
+    # whatever its own decision or subject (orchestrator/alerts/service._resolve_idea_entries). Bookkeeping only.
+    STOP_HIT: [STOP_NEAR, STOP_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
+    TRAILING_STOP_HIT: [STOP_NEAR, STOP_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
     PLAN_EXIT_REACHED: [PLAN_EXIT_NEAR]
-    TARGET_1_HIT: [TARGET_APPROACHING]
-    TARGET_2_HIT: [TARGET_APPROACHING]
-    TARGET_3_HIT: [TARGET_APPROACHING]
+    TARGET_HIT: [IDEA, NEW_IDEA, ACTIVATED]
+    TARGET_1_HIT: [TARGET_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
+    TARGET_2_HIT: [TARGET_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
+    TARGET_3_HIT: [TARGET_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
+    TIME_EXIT: [IDEA, NEW_IDEA, ACTIVATED]
+    EXPIRY_EXIT: [IDEA, NEW_IDEA, ACTIVATED]
+    IDEA_WITHDRAWN: [IDEA, NEW_IDEA, ACTIVATED]
+    IDEA_CANCELLED: [IDEA, NEW_IDEA, ACTIVATED]
+    SIGNAL_INVALIDATED: [IDEA, NEW_IDEA, ACTIVATED]
+    IDEA_EXPIRED: [IDEA, NEW_IDEA, ACTIVATED]
   derived:                          # the Desk's own checks, evaluated server-side on the monitor worker pass
     # The share of the entry-to-level distance still left (the same values as alerts-fx.js DEFAULT_CONFIG.approach,
     # checked by orchestrator/tests/test_t911_alert_service.py so the two never differ).
@@ -137,6 +151,16 @@ service:
 # blocked by it). An invalid value uses 0 (the old single line: clears sooner, never hides an alert).
 approach_hysteresis:
   clear_margin: 0.05
+
+# T-1335 (owner 22 Oct 13:45: "it should be kept under check and watch for liquidity"): hysteresis of the liquidity
+# watch (orchestrator/alerts/facts.liquidity_watch). An open LIQUIDITY_WORSENED alert (an open option leg whose fresh
+# quote is past a risk.yaml option_quality limit, or has no bid) clears, and LIQUIDITY_IMPROVED fires, only when a FRESH
+# read beats every limit by this share of it (spread <= max x (1 - m), volume and OI >= min x (1 + m)); a thin idea
+# card's IMPROVED needs the same. A spread sitting on the limit therefore raises one alert, not one per poll.
+# Presentation bookkeeping, no market rule: UNCALIBRATED first guess, ADVISORY (nothing is blocked or approved by it).
+# An invalid value uses 0 (clears at the limit itself, never keeps an alert open).
+liquidity_hysteresis:
+  clear_margin: 0.1
 
 # User decisions 8 Oct 2026 (market expert panel docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q4; DECISION-LEDGER
 # NOTE 8 Oct): F&O count limits stay off; the safeguards the owner chose from the panel's recommendations are a sound

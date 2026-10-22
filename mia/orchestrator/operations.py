@@ -188,6 +188,28 @@ class TelemetryWriter:
         self.flush()
 
 
+def probe_targets(insight_data_url: str, port: int, tracker_url: str | None, env=None, in_docker: bool | None = None):
+    """T-1285 (live 22 Oct): the 60 s probe's targets. SERVER and CLIENT were fixed WSL loopback ports, which inside
+    the decisions container reach nothing, so Server and Web always read UNAVAILABLE (FAULT on the ops board). In
+    Docker they use the compose service addresses; the web host guard accepts only its own loopback Host, so the CLIENT
+    probe names it. SIGNAL_ENGINE has a /health route (no /api/runtime) and is probed for liveness only."""
+    env = os.environ if env is None else env
+    docker = os.path.exists('/.dockerenv') if in_docker is None else in_docker
+    server = (env.get('SERVER_INTERNAL_URL') or ('http://server:8000' if docker else 'http://127.0.0.1:8000')).rstrip('/')
+    web = (env.get('WEB_INTERNAL_URL') or ('http://web:3000' if docker else 'http://127.0.0.1:3000')).rstrip('/')
+    targets = {
+        'SERVER': f'{server}/api/runtime',
+        'CLIENT': (f'{web}/dashboard', {'Host': '127.0.0.1:3000'}),
+        'INSIGHT': f'{insight_data_url}/api/runtime',   # MIA's Kite-built Insight data service (:8004)
+        'ORCHESTRATOR': f'http://127.0.0.1:{port}/api/runtime',
+        'TRACKER': f"{tracker_url or 'http://127.0.0.1:8002'}/api/runtime",
+    }
+    signal_engine = (env.get('SIGNAL_ENGINE_URL') or ('http://live-signals:8005' if docker else '')).rstrip('/')
+    if signal_engine:
+        targets['SIGNAL_ENGINE'] = f'{signal_engine}/health'
+    return targets
+
+
 class Operations:
     def __init__(self, repository, urls, store=None, writer=None):
         self.repo, self.urls = repository, urls
@@ -309,11 +331,13 @@ class Operations:
 
     async def probe(self):
         async with self.probe_lock:
-            async with httpx.AsyncClient(timeout=3) as client:
-                async def one(name, url):
+            from orchestrator.loopback_url import service_client, within
+            async with service_client(3) as client:   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline per probe
+                async def one(name, target):
+                    url, headers = (target, None) if isinstance(target, str) else target
                     started = time.perf_counter()
                     try:
-                        response = await client.get(url, timeout=3)
+                        response = await within(client.get(url, timeout=3, headers=headers), 3)
                         metrics = {}
                         if response.is_success and url.endswith('/api/runtime'):
                             runtime = response.json()
@@ -326,7 +350,7 @@ class Operations:
                             metrics = {'runtime': runtime, 'cpu_percent_one_core': cpu}
                         return {'service': name, 'status': 'UP' if response.is_success else 'DEGRADED', **metrics,
                             'http_status': response.status_code, 'probe_ms': round((time.perf_counter()-started)*1000, 2)}
-                    except httpx.HTTPError as exc:
+                    except (httpx.HTTPError, asyncio.TimeoutError) as exc:
                         return {'service': name, 'status': 'UNAVAILABLE', 'error_type': type(exc).__name__,
                             'probe_ms': round((time.perf_counter()-started)*1000, 2)}
                 results = await asyncio.gather(*(one(name, url) for name, url in self.urls.items()))

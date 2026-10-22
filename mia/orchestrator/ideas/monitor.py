@@ -689,6 +689,72 @@ def queue_kind(item: dict, cfg: dict) -> str:
     return "entry"
 
 
+# T-1356 (live 22 Oct 14:55: 11 ideas listed in both watch and blocked; 19 of 24 "To decide" cards were APPROACHING
+# notices): the queue lanes held one card per inbox EVENT, so one idea showed in several lanes at once. The stage each
+# queue event stands for in an idea's own lifecycle (watch -> approaching -> entry -> activated); one card per idea is kept
+# on its latest stage (a tie goes to the newer event) and the other events become that card's history. Ordering only.
+EVENT_STAGE = {"WATCHLIST": 0, "APPROACHING": 1, "IDEA": 2, "NEW_IDEA": 3, "ACTIVATED": 3}
+QUEUE_LANES = ("items", "blocked", "hard_to_exit", "held", "notices", "watch")
+_NOTICES: dict = {"at": 0.0, "events": None}
+NOTICE_DEFAULT = frozenset({"APPROACHING"})   # the risk.yaml value, used only while risk.yaml cannot be read
+
+
+def _event_type(item: dict) -> str:
+    return str((item.get("payload") or {}).get("event_type") or "").upper()
+
+
+def _notice_events() -> frozenset:
+    """risk.yaml idea_gate.not_approvable_events (the approve route's own refusal list), re-read at most every 30 s."""
+    import time as _time
+    if _NOTICES["events"] is not None and _time.monotonic() - _NOTICES["at"] < QUALITY_TTL_SECONDS:
+        return _NOTICES["events"]
+    try:
+        from orchestrator.ideas import risk_gate
+        raw = ((risk_gate.load_config()[0] or {}).get("idea_gate") or {}).get("not_approvable_events")
+        events = frozenset(str(e).upper() for e in raw) if isinstance(raw, list) else NOTICE_DEFAULT
+    except Exception:  # noqa: BLE001 - the approve route refuses these anyway; only the lane they are listed in depends on it
+        _log.warning("notice_events_unreadable", exc_info=True)
+        events = NOTICE_DEFAULT
+    _NOTICES.update(at=_time.monotonic(), events=events)
+    return events
+
+
+def one_card_per_idea(lanes: dict[str, list[dict]]) -> dict[str, list[dict]]:
+    """T-1356: every idea id keeps ONE card across all queue lanes, the event of its latest stage (EVENT_STAGE; a tie
+    goes to the newer event, then the larger event id). The idea's other queue events are listed oldest first on that
+    card as ``earlier_events`` (event id, type, time, status, lane) and leave their lanes. Rows without an idea id (index
+    plans) are kept as they are. Order within each lane is unchanged. Display only: no row's status changes."""
+    def rank(item: dict) -> tuple:
+        at = _event_time(item)
+        return (EVENT_STAGE.get(_event_type(item), 2), at.timestamp() if at else 0.0, str(item.get("event_id")))
+    best: dict[str, tuple[tuple, str, dict]] = {}
+    seen: dict[str, list[tuple[str, dict]]] = {}
+    for lane in QUEUE_LANES:
+        for item in lanes.get(lane) or []:
+            idea_id = (item.get("payload") or {}).get("idea_id")
+            if not idea_id:
+                continue
+            seen.setdefault(idea_id, []).append((lane, item))
+            key = rank(item)
+            if idea_id not in best or key > best[idea_id][0]:
+                best[idea_id] = (key, lane, item)
+    out: dict[str, list[dict]] = {}
+    for lane in QUEUE_LANES:
+        keep = []
+        for item in lanes.get(lane) or []:
+            idea_id = (item.get("payload") or {}).get("idea_id")
+            if idea_id and best[idea_id][2] is not item:
+                continue
+            if idea_id and len(seen[idea_id]) > 1:
+                older = sorted((pair for pair in seen[idea_id] if pair[1] is not item), key=lambda p: rank(p[1])[1:])
+                item["earlier_events"] = [{"event_id": o.get("event_id"), "event_type": _event_type(o) or None,
+                                           "event_at": o.get("event_at") or o.get("received_at"),
+                                           "status": o.get("status"), "lane": where} for where, o in older]
+            keep.append(item)
+        out[lane] = keep
+    return out
+
+
 def _alert(item: dict) -> dict:
     payload = item.get("payload") or {}
     return {"event_id": item["event_id"], "category": item["category"], "status": item["status"],
@@ -719,14 +785,87 @@ def version_of(body: dict) -> str:
 HELD_FEED_CATEGORIES = ("PERSONAL_TRADE", "TRADE")
 
 
-def _idea_links(store, idea_ids) -> list[dict]:
+def _idea_links(store, idea_ids, reads: "_FeedReads | None" = None) -> list[dict]:
     """T-502: the idea <-> position links of these ideas (any state); alert_budget.mark_held_ideas picks the ones the
     user had entered at each alert's event time."""
     ids = sorted({str(i) for i in idea_ids if i})
-    return store.links(idea_ids=ids) if ids else []
+    if not ids:
+        return []
+    return reads.links(ids) if reads is not None else store.links(idea_ids=ids)
 
 
-def _feed_rows(store, cfg: dict, rows: list[dict], today: date) -> list[dict]:
+# T-1316 (live 22 Oct: build.finish 1.03 s p50 under load; it re-ran ~9 inbox selects per GET): the alerts feed and the
+# alert statistics read the same inbox rows and idea links on every /monitor build. Those reads are kept until a change
+# hint says the inbox, an alert or a link changed (the one change bus, T-586), and for at most FEED_REUSE_MAX_SECONDS (a
+# write that announces nothing). Only the stored rows are reused: everything that depends on the clock (alert service
+# expiry and data age, the rolling alert load, the quiet window) is still computed on every build, so each body is
+# identical to one built from fresh reads. A store without a change bus (tests, replay) reads fresh every build.
+FEED_REUSE_MAX_SECONDS = 30.0
+_FEED_QUIET_HINTS = frozenset({"quote_freshness_changed", "decision_recorded", "alert_acked",
+                               "monitor_changed"})   # never enter these rows (T-1380: monitor_changed is our own push)
+_FEED_STATE: dict[str, Any] = {"version": 0, "memo": None}
+_FEED_LOCK = threading.Lock()
+
+
+class _FeedReads:
+    """The inbox selects and idea-link reads of the alerts feed and the alert statistics, memoised by their arguments.
+    The rows are shared by the builds that reuse them and are never mutated (each build makes its own alert dicts)."""
+
+    def __init__(self, store, version: int | None) -> None:
+        self.store, self.version, self.at = store, version, stage_timing.clock()
+        self.data: dict = {}
+        self.reads = 0   # store reads actually made (tests and the timing line)
+
+    def select(self, **kwargs) -> list[dict]:
+        key = ("select",) + tuple(sorted((k, tuple(v) if isinstance(v, (list, tuple)) else v)
+                                         for k, v in kwargs.items()))
+        hit = self.data.get(key)
+        if hit is None:
+            self.reads += 1
+            hit = self.data[key] = self.store.inbox.select(**kwargs)
+        return hit
+
+    def links(self, ids: list[str]) -> list[dict]:
+        key = ("links", tuple(ids))
+        hit = self.data.get(key)
+        if hit is None:
+            self.reads += 1
+            hit = self.data[key] = self.store.links(idea_ids=ids)
+        return hit
+
+
+def _feed_hint(body: dict) -> None:
+    """Change-bus listener (writer thread): a hint that can name an inbox row, an alert or a link drops the reads."""
+    if body.get("type") not in _FEED_QUIET_HINTS:
+        drop_feed_reads()
+
+
+def drop_feed_reads() -> None:
+    """The next /monitor build reads the alerts feed and statistics rows fresh (a change hint, or a write through the
+    ideas router, T-262)."""
+    with _FEED_LOCK:
+        _FEED_STATE["version"] += 1
+        _FEED_STATE["memo"] = None
+
+
+def _feed_reads(store) -> _FeedReads:
+    """This build's feed / statistics reads: the shared memo while no change was announced, else fresh ones."""
+    bus = getattr(store, "change_bus", None)
+    if bus is None or not hasattr(bus, "add_listener"):
+        return _FeedReads(store, None)
+    with _FEED_LOCK:
+        if not getattr(bus, "_feed_reads_listener", False):   # once per bus (an attribute: ids are reused)
+            bus.add_listener(_feed_hint)
+            bus._feed_reads_listener = True
+        memo, version = _FEED_STATE["memo"], _FEED_STATE["version"]
+        if (memo is not None and memo.store is store and memo.version == version
+                and stage_timing.clock() - memo.at < FEED_REUSE_MAX_SECONDS):
+            return memo
+        memo = _FEED_STATE["memo"] = _FeedReads(store, version)
+        return memo
+
+
+def _feed_rows(store, cfg: dict, rows: list[dict], today: date, reads: _FeedReads | None = None) -> list[dict]:
     """The alerts feed rows, newest first. Alert-flow audit 9 Oct 2026: the feed used to be the newest
     ``alerts_feed_size`` rows of everything, so with no F&O count limit the lifecycle notices of ideas nobody holds
     (targets, trails, stops: hundreds a day) pushed a STOP_HIT on the user's own position off the desk within minutes.
@@ -736,8 +875,9 @@ def _feed_rows(store, cfg: dict, rows: list[dict], today: date) -> list[dict]:
     size = cfg["alerts_feed_size"]
     key = lambda i: (i.get("event_at") or i.get("received_at") or "", i["event_id"])  # noqa: E731
     # T-502: an idea the user entered (linked fill) is a held position too, so its exits are not pushed off the feed
-    entered = {link["idea_id"] for link in _idea_links(store, ((i.get("payload") or {}).get("idea_id") for i in rows))
-               if link.get("entered_at")}
+    entered = {link["idea_id"] for link in _idea_links(store, ((i.get("payload") or {}).get("idea_id") for i in rows),
+                                                        reads) if link.get("entered_at")}
+    select = reads.select if reads is not None else store.inbox.select
     held = lambda i: (i.get("category") in HELD_FEED_CATEGORIES or bool((i.get("payload") or {}).get("position_id"))  # noqa: E731
                       or (i.get("payload") or {}).get("idea_id") in entered)
     unique = {i["event_id"]: i for i in rows}
@@ -749,8 +889,8 @@ def _feed_rows(store, cfg: dict, rows: list[dict], today: date) -> list[dict]:
         critical = set()
     if critical:
         kept = {i["event_id"] for i in keep}
-        extra = store.inbox.select(statuses=[ALERT_ONLY, PENDING, "APPROVED", "REJECTED", LAPSED],
-                                   categories=list(HELD_FEED_CATEGORIES), oldest_first=False, limit=500)
+        extra = select(statuses=[ALERT_ONLY, PENDING, "APPROVED", "REJECTED", LAPSED],
+                       categories=list(HELD_FEED_CATEGORIES), oldest_first=False, limit=500)
         for item in extra:
             event = str((item.get("payload") or {}).get("event_type") or (item.get("payload") or {}).get("decision")
                         or "").upper()
@@ -775,7 +915,8 @@ def _service_feed(store, alerts: list[dict], active: list[dict] | None, now: dat
         return alerts, None
 
 
-def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now: datetime) -> tuple[dict, dict | None]:
+def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now: datetime,
+                reads: _FeedReads | None = None) -> tuple[dict, dict | None]:
     """R-090: stamp each feed alert with its tier and return the active load-control policy and today's statistics.
     Presentation only. An invalid config/alerts.yaml turns the control off (alerts stay untiered by the server so the
     dashboard falls back to its own tiering and shows everything) and says why; it never raises into the monitor read."""
@@ -784,19 +925,20 @@ def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now
     except alert_budget.AlertConfigError as exc:
         _log.warning("alert load control disabled: %s", exc)
         return {"enabled": False, "error": str(exc)}, None
-    alert_budget.mark_held_ideas(alerts, _idea_links(store, (a.get("idea_id") for a in alerts)))   # T-502
+    alert_budget.mark_held_ideas(alerts, _idea_links(store, (a.get("idea_id") for a in alerts), reads))   # T-502
     for alert in alerts:
         alert["tier"] = alert_budget.tier_of(alert, acfg)
+    select = reads.select if reads is not None else store.inbox.select
     scan, statuses = acfg["stats_scan_limit"], [PENDING, "APPROVED", "REJECTED", LAPSED]
-    rows = store.inbox.select(statuses=[ALERT_ONLY], oldest_first=False, limit=scan)
-    rows += store.inbox.select(statuses=statuses, categories=["TRADE"], oldest_first=False, limit=scan)
-    rows += [i for i in store.inbox.select(statuses=statuses, categories=cfg["queue_categories"],
-                                           oldest_first=False, limit=scan) if queue_kind(i, cfg) == "lifecycle"]
+    rows = select(statuses=[ALERT_ONLY], oldest_first=False, limit=scan)
+    rows = rows + select(statuses=statuses, categories=["TRADE"], oldest_first=False, limit=scan)
+    rows += [i for i in select(statuses=statuses, categories=cfg["queue_categories"],
+                               oldest_first=False, limit=scan) if queue_kind(i, cfg) == "lifecycle"]
     seen: dict[str, dict] = {}
     for row in rows + lifecycle:
         if row.get("event_at") or row.get("received_at"):
             seen.setdefault(row["event_id"], _alert(row))
-    alert_budget.mark_held_ideas(seen.values(), _idea_links(store, (a.get("idea_id") for a in seen.values())))
+    alert_budget.mark_held_ideas(seen.values(), _idea_links(store, (a.get("idea_id") for a in seen.values()), reads))
     return ({"enabled": True, **alert_budget.public_policy(acfg, now)},
             alert_budget.compute_stats(seen.values(), now, acfg))
 
@@ -850,7 +992,35 @@ def _option_leg(row: dict) -> bool:
     return not row.get("closing") and (symbol.endswith("CE") or symbol.endswith("PE"))
 
 
-async def _exit_values(state: dict, quotes, now: datetime) -> None:
+_QUALITY: dict = {"at": 0.0, "limits": None}
+QUALITY_TTL_SECONDS = 30.0
+
+
+def _option_quality() -> dict:
+    """T-1335: risk.yaml option_quality (the gate's own spread / volume / OI limits), re-read at most every 30 s. The
+    open legs' exit facts were judged with no limits ({}), so every leg read NO_QUOTE ("limit missing"); cards and
+    positions now follow ONE rule. Unreadable: {} (the quote then says the limit is missing: fail closed, never OK)."""
+    import time as _time
+    if _QUALITY["limits"] is not None and _time.monotonic() - _QUALITY["at"] < QUALITY_TTL_SECONDS:
+        return _QUALITY["limits"]
+    try:
+        from orchestrator.ideas import risk_gate
+        limits = (risk_gate.load_config()[0] or {}).get("option_quality") or {}
+    except Exception:  # noqa: BLE001 - judged as "limit missing" (NO_QUOTE), never as OK
+        _log.warning("option_quality_unreadable", exc_info=True)
+        limits = {}
+    _QUALITY.update(at=_time.monotonic(), limits=limits if isinstance(limits, dict) else {})
+    return _QUALITY["limits"]
+
+
+def _watch_subject(subject: str, answer, built: dict, now: datetime, **meta) -> dict:
+    """T-1335: one liquidity-watch input (alerts.facts.liquidity_watch): the judged quote and whether its read is fresh."""
+    from orchestrator.ideas import liquidity
+    fresh, why, age = liquidity.read_state(answer, now)
+    return {"subject": subject, "quote": built, "fresh": fresh, "why": why, "age_s": age, **meta}
+
+
+async def _exit_values(state: dict, quotes, now: datetime, watch: bool = False) -> None:
     """T-976: ``exit_value`` (liquidity.exit_value) on every open option row, plus that quote's exit facts. ONE batched
     read (the option gate's own path: engine WebSocket first, then one Insight request, shared TTL cache) for the open
     legs AND the pending cards' contracts, so the annotation that follows finds the cards in the cache and this read
@@ -858,27 +1028,35 @@ async def _exit_values(state: dict, quotes, now: datetime) -> None:
 
     T-1267: the GET passes the no-wait read (liquidity.read_without_waiting): a quote served from the cache says so in
     ``exit_value.quote_read`` (WEBSOCKET | CACHE | STALE_CACHE, cache age) and an expired one is ``stale``; its age
-    from the exchange timestamp (``age_s``) and the LTP fallback past the limit are unchanged (never shown as live)."""
+    from the exchange timestamp (``age_s``) and the LTP fallback past the limit are unchanged (never shown as live).
+
+    T-1335 (owner 22 Oct 13:45: "kept under check and watch for liquidity"): the legs are judged with risk.yaml
+    option_quality (was {}), and ``state["liquidity_watch"]`` lists every open option leg and pending option card judged
+    from the SAME answers (no other quote request), for the worker pass's liquidity alerts. ``watch`` (the worker pass)
+    also reads the cards when no leg is open: the annotation that follows then finds them in the cache."""
     from orchestrator.ideas import liquidity
     rows = [r for r in state.get("active") or [] if _option_leg(r)]
-    if not rows:
+    cards = [(item, (item.get("payload") or {}).get("contract")) for item in state.get("pending") or []]
+    cards = [(item, c) for item, c in cards if isinstance(c, dict) and c.get("tradingsymbol")
+             and (item.get("payload") or {}).get("idea_id")]
+    state["liquidity_watch"] = []
+    if not rows and not (watch and cards):
         return
     contracts = [{"tradingsymbol": str(r["tradingsymbol"]).upper(), "instrument_token": r.get("instrument_token"),
                   "lot_size": r.get("lot_size"), "strike": r.get("strike"),
                   "option_type": r.get("option_type")} for r in rows]
-    for item in state.get("pending") or []:
-        contract = (item.get("payload") or {}).get("contract")
-        if isinstance(contract, dict) and contract.get("tradingsymbol"):
-            contracts.append(contract)
+    contracts += [c for _, c in cards]
     try:
         answers = await quotes(contracts)
         failed = None
     except Exception as exc:  # noqa: BLE001 - every row then says why (labelled LTP fallback)
         answers, failed = {}, f"option quote read failed ({type(exc).__name__})"
+    limits = _option_quality()
+    missing = failed or "no live quote came back for this contract in this read"
     for row in rows:
         answer = (answers or {}).get(str(row["tradingsymbol"]).upper())
         if answer is None:
-            answer = (None, failed or "no live quote came back for this contract in this read")
+            answer = (None, missing)
         row["exit_value"] = liquidity.exit_value(row, answer, now)
         quote = answer[0] if isinstance(answer, tuple) and isinstance(answer[0], dict) else None
         read = quote.get("cache_read") if quote else None
@@ -888,11 +1066,37 @@ async def _exit_values(state: dict, quotes, now: datetime) -> None:
         built = liquidity.build_quote(liquidity.chain_from_contract_quote(quote, row.get("underlying") or "")
                                       if quote else None,
                                       {"tradingsymbol": row["tradingsymbol"], "lot_size": row.get("lot_size")},
-                                      {}, now)
+                                      limits, now)
         if quote is None:
             built["reasons"] = [answer[1] if isinstance(answer, tuple) and answer[1] else "no live quote"]
             built["facts"] = liquidity.quote_facts(built)
-        row["exit_liquidity"] = {"facts": built["facts"], "as_of": built.get("as_of"), "source": built.get("source")}
+        row["exit_liquidity"] = {"facts": built["facts"], "as_of": built.get("as_of"), "source": built.get("source"),
+                                 "verdict": built.get("verdict")}
+        key = str(row.get("position_id") or row.get("key") or "")
+        if key:
+            state["liquidity_watch"].append(_watch_subject(
+                f"pos:{key}", answer, built, now, position_id=key, tradingsymbol=row.get("tradingsymbol"),
+                symbol=row.get("underlying"), title=row.get("name"), category="PERSONAL_TRADE"))
+    for item, contract in cards:
+        answer = (answers or {}).get(str(contract["tradingsymbol"]).upper()) or (None, missing)
+        quote = answer[0] if isinstance(answer, tuple) and isinstance(answer[0], dict) else None
+        pay = item.get("payload") or {}
+        built = liquidity.build_quote(liquidity.chain_from_contract_quote(quote, pay.get("symbol") or "")
+                                      if quote else None, contract, limits, now)
+        state["liquidity_watch"].append(_watch_subject(
+            f"idea:{pay['idea_id']}", answer, built, now, idea_id=pay["idea_id"],
+            tradingsymbol=contract.get("tradingsymbol"), symbol=pay.get("symbol") or item.get("symbol"),
+            title=item.get("title"), category=item.get("category")))
+
+
+def _report_liquidity(store, subjects: list[dict] | None, now: datetime) -> None:
+    """T-1335: the liquidity watch reported to the one alert service (worker pass only, never a GET)."""
+    from orchestrator.alerts import service as alert_service
+    try:
+        with store.connect() as conn:
+            alert_service.report_liquidity_in(conn, subjects or [], now, getattr(store, "change_bus", None))
+    except Exception:  # noqa: BLE001 - retried on the next pass
+        _log.warning("liquidity_watch_report_failed", exc_info=True)
 
 
 async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotate: Callable[[list], Awaitable[None]],
@@ -937,9 +1141,12 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
     if quotes is not None:
         t = stage_timing.clock()
         try:
-            await _exit_values(state, quotes, now)
+            await _exit_values(state, quotes, now, watch=writes)
         finally:
             stage_timing.lap("build.exit_values", t)   # T-1267: the stage the 21 Oct log could not name
+        if writes and getattr(store, "mode", "LIVE") == "LIVE":   # T-1335: the worker pass only, never a GET
+            await asyncio.to_thread(stage_timing.timed, "build.liquidity_watch", _report_liquidity, store,
+                                    state.get("liquidity_watch"), now)
     await annotate(state["pending"])
     return await asyncio.to_thread(stage_timing.timed, "build.finish", _monitor_finish, store, cfg, now, rows, loaded_at,
                                    segment, tracker_reason, state)
@@ -1018,8 +1225,11 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
         ambiguous = auto_link(store, positions, now, cfg)
         close_links(store, by_id, now)
 
+    t = stage_timing.clock()   # T-1316: sub-stage timers (build.read.*) name where the read time goes
     links = store.links()
     lapsed_links = set() if writes else project_link_lapses(store, links, now, cfg, rows)
+    stage_timing.lap("build.read.links", t)
+    t = stage_timing.clock()
     entered = {link["position_id"]: link for link in links if link["state"] == "ENTERED" and link.get("position_id")}
     waiting_links = [link for link in links if link["state"] == "WAITING_ENTRY"]
     # T-262: compact events (every event and its type kept; only message texts and heavy detail keys left out). This
@@ -1028,6 +1238,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
     ideas = {i["idea_id"]: i for i in today_ideas}
     ideas.update(store.ideas_by_id({link["idea_id"] for link in links if link["idea_id"] not in ideas}))
     approved_ideas = {link["idea_id"] for link in links if link["state"] in ("WAITING_ENTRY", "ENTERED")}
+    stage_timing.lap("build.read.ideas", t)
+    t = stage_timing.clock()
 
     active = None
     closed_today = None
@@ -1122,10 +1334,13 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "hint": hint, "link_candidates": ambiguous.get(position["id"], []),
                 "idea_stop": inherited_idea_stop(position, link, links, ideas)})
         # T-331 (R-096): additive `early_exit: {active, history}` per row; LIVE only, never raises into this read.
+        stage_timing.lap("build.read.active", t)
         if getattr(store, "mode", "LIVE") == "LIVE":
-            early_exit.annotate_positions(store, active, by_id, now, persist=persist_early_exit)
+            stage_timing.timed("build.read.early_exit", early_exit.annotate_positions, store, active, by_id, now,
+                               persist=persist_early_exit)
             if writes:
                 _report_desk_checks(store, active, now)
+        t = stage_timing.clock()
         # T-253 (FT-02): the Tracker's single day summary (fills basis); nothing is recomputed from averages here.
         day = body.get("day") or {}
         # an older Tracker without `day`: the count of closed rows, P&L unknown (never recomputed from averages)
@@ -1148,6 +1363,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
               "pnl": pnl_contract.contract_of(p)["gross_since_entry"] if p.get("pnl_contract") else p.get("realised")}
              for p in positions if p.get("status") == "CLOSED"),
             key=lambda c: (c["closed_at"] or "", c["key"]), reverse=True)
+        stage_timing.lap("build.read.active", t)
+        t = stage_timing.clock()
 
     open_positions = [p for p in positions if p.get("status") == "OPEN"]
     waiting = []
@@ -1168,10 +1385,13 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                         "contract_reason": contract["reason"] if contract else None,
                         "candidates": {"same_contract": same, "same_underlying": related},
                         "ambiguous": len(same) > 1})
+    stage_timing.lap("build.read.waiting", t)
 
-    pending = store.inbox.select(statuses=[PENDING], categories=cfg["queue_categories"], limit=100000)
+    pending = stage_timing.timed("build.read.pending", store.inbox.select, statuses=[PENDING],
+                                 categories=cfg["queue_categories"], limit=100000)
     if not writes:   # T-442: a due lapse leaves the queue at once, as after the sweep; nothing is written
-        due = {event_id for event_id, _ in project_lapses(store, pending, now, rows, cfg)}
+        due = {event_id for event_id, _ in stage_timing.timed("build.read.lapses", project_lapses, store, pending,
+                                                               now, rows, cfg)}
         pending = [i for i in pending if i["event_id"] not in due]
     return {"active": active, "closed_today": closed_today, "waiting": waiting, "pending": pending,
             "lapsed_links": lapsed_links}
@@ -1182,18 +1402,26 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     """Queue split, alerts feed, alert load control and the version hash, after the queue rows were annotated."""
     today = now.astimezone(IST).date()
     active, closed_today, waiting, pending = state["active"], state["closed_today"], state["waiting"], state["pending"]
+    t = stage_timing.clock()   # T-1316: sub-stage timers (build.finish.*) name where the finish time goes
     for item in pending:   # display: UNVERIFIED is shown as such, never as a valid contract
         contract = (item.get("payload") or {}).get("contract")
         at = _event_time(item)
         check = contract_check(contract if isinstance(contract, dict) and contract.get("tradingsymbol") else None,
                                rows if at and at.astimezone(IST).date() == today else None, today)
         item["contract_state"] = check["state"] if check else None
+    stage_timing.lap("build.finish.contracts", t)
+    t = stage_timing.clock()
     # T-254: the approval queue holds ENTRY ideas only, newest first (an immutable event time, never P&L or status).
     # Index plans / watchlist rows go to `watch` (information, no approve); lifecycle notices of an idea go to the alerts feed.
     kinds = {i["event_id"]: queue_kind(i, cfg) for i in pending}
     watch = [i for i in pending if kinds[i["event_id"]] == "watch"]
     lifecycle = [i for i in pending if kinds[i["event_id"]] == "lifecycle"]
     pending = [i for i in pending if kinds[i["event_id"]] == "entry"]
+    # T-1356: a notice before the break (risk.yaml idea_gate.not_approvable_events: APPROACHING) is never approvable, so
+    # it is listed under "Waiting for entry" (queue.notices), never in "To decide" (queue.items) or its counts
+    notice_events = _notice_events()
+    notices = [i for i in pending if _event_type(i) in notice_events]
+    pending = [i for i in pending if _event_type(i) not in notice_events]
     # 9 Oct 2026 (demo review): a staged idea sends IDEA ("buy above X") and later ACTIVATED; both are entry rows. Once
     # the user approved one, the other is the SAME idea: it is marked (display only; its status is unchanged and it
     # lapses by the usual rule) so the desk never offers it as a second trade to approve.
@@ -1205,47 +1433,79 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
             item["already_approved"] = {"link_id": link["link_id"], "state": link["state"],
                                         "approved_at": link["approved_at"], "inbox_event_id": link["inbox_event_id"]}
     newest = lambda i: (_event_time(i).timestamp() if _event_time(i) else 0.0, i["event_id"])  # noqa: E731
-    # T-976 (lead decision 17 Oct, from T-973): an option entry whose live quote is THIN (router: liquidity.watch_only)
-    # is a watch-only card, not an entry alert: it leaves To approve (and so never chimes on the desk or in the app)
-    # and is listed in queue.watch_only with its "hard to exit" line. Never hidden; its status is unchanged.
-    watch_only = sorted((i for i in pending if i.get("watch_only")), key=newest, reverse=True)
-    pending = [i for i in pending if not i.get("watch_only")]
-    blocked = sorted((i for i in pending if (i.get("risk_gate") or {}).get("verdict") == "BLOCK"), key=newest, reverse=True)
-    items = sorted((i for i in pending if (i.get("risk_gate") or {}).get("verdict") != "BLOCK"), key=newest, reverse=True)
+    # Owner 22 Oct 2026 (docs/DECISIONS.md, replaces the T-976 watch-only lane): a THIN option entry is an entry card
+    # like any other; its spread / volume / OI checks BLOCK in the gate (approvable with a written reason) and it keeps
+    # its "hard to exit" line (router: liquidity.hard_to_exit).
+    # T-1334 / T-1348: a card blocked ONLY by thin liquidity (liquidity.thin_only) is stamped hard_to_exit.entry_alert and
+    # listed in its own queue.hard_to_exit. Owner 22 Oct ~15:15 (reverses T-1334's "flow into the main alerts"): "lets skip
+    # hard to exit trades as those are risky, keep on left menu but folded at the footer bar": never in items or the
+    # counts, so it never chimes; approving it still needs the written reason (approval OVERRIDE, server check).
+    from orchestrator.ideas import liquidity
+    for item in pending:
+        if (item.get("risk_gate") or {}).get("verdict") == "BLOCK" and liquidity.thin_only(item):
+            item["hard_to_exit"] = {**item["hard_to_exit"], "entry_alert": True}
+    thin = lambda i: (i.get("hard_to_exit") or {}).get("entry_alert") is True  # noqa: E731
+    in_items = lambda i: (i.get("risk_gate") or {}).get("verdict") != "BLOCK"  # noqa: E731
+    hard_to_exit = sorted((i for i in pending if thin(i)), key=newest, reverse=True)
+    blocked = sorted((i for i in pending if not in_items(i) and not thin(i)), key=newest, reverse=True)
+    items = sorted((i for i in pending if in_items(i)), key=newest, reverse=True)
+    stage_timing.lap("build.finish.queue", t)
+    t = stage_timing.clock()
     held = sorted((i for i in store.inbox.select(statuses=[HELD_BACKTEST], categories=cfg["queue_categories"], limit=100000)
                    if (_event_time(i) or now).astimezone(IST).date() == today and queue_kind(i, cfg) == "entry"),
                   key=newest, reverse=True)
+    stage_timing.lap("build.finish.held", t)
+    t = stage_timing.clock()
     watch.sort(key=newest, reverse=True)
+    notices.sort(key=newest, reverse=True)
+    # T-1356: one card per idea id across every lane, on its latest stage; its other events are the card's history
+    lanes = one_card_per_idea({"items": items, "blocked": blocked, "hard_to_exit": hard_to_exit, "held": held,
+                               "notices": notices, "watch": watch})
+    items, blocked, hard_to_exit, held, notices, watch = (lanes[k] for k in QUEUE_LANES)
+    by_segment = {s: 0 for s in ("FNO", "STOCK")}
+    for item in items:   # every segment (the filter below narrows the lists only)
+        by_segment[item.get("segment") or "FNO"] = by_segment.get(item.get("segment") or "FNO", 0) + 1
     if segment:
         items = [i for i in items if i.get("segment") == segment]
         blocked = [i for i in blocked if i.get("segment") == segment]
+        hard_to_exit = [i for i in hard_to_exit if i.get("segment") == segment]
         held = [i for i in held if i.get("segment") == segment]
+        notices = [i for i in notices if i.get("segment") == segment]
         watch = [i for i in watch if i.get("segment") == segment]
-        watch_only = [i for i in watch_only if i.get("segment") == segment]
-    by_segment = {s: 0 for s in ("FNO", "STOCK")}
-    for item in (i for i in pending if (i.get("risk_gate") or {}).get("verdict") != "BLOCK"):
-        by_segment[item.get("segment") or "FNO"] = by_segment.get(item.get("segment") or "FNO", 0) + 1
 
-    alert_rows = store.inbox.select(statuses=[ALERT_ONLY], oldest_first=False, limit=cfg["alerts_feed_size"]) +         store.inbox.select(statuses=[ALERT_ONLY], categories=list(HELD_FEED_CATEGORIES), oldest_first=False,
-                           limit=cfg["alerts_feed_size"]) + \
-        store.inbox.select(statuses=["PENDING_APPROVAL", "APPROVED", "REJECTED", LAPSED], categories=["TRADE"],
-                           oldest_first=False, limit=cfg["alerts_feed_size"])
+    stage_timing.lap("build.finish.queue", t)
+
+    t = stage_timing.clock()
+    reads = _feed_reads(store)   # T-1316: the feed / statistics rows, reused until a change hint
+    before = reads.reads
+    alert_rows = reads.select(statuses=[ALERT_ONLY], oldest_first=False, limit=cfg["alerts_feed_size"]) + \
+        reads.select(statuses=[ALERT_ONLY], categories=list(HELD_FEED_CATEGORIES), oldest_first=False,
+                     limit=cfg["alerts_feed_size"]) + \
+        reads.select(statuses=["PENDING_APPROVAL", "APPROVED", "REJECTED", LAPSED], categories=["TRADE"],
+                     oldest_first=False, limit=cfg["alerts_feed_size"])
     alert_rows += [i for i in lifecycle if i.get("event_at") or i.get("received_at")]
-    alerts = [_alert(i) for i in _feed_rows(store, cfg, alert_rows, today)]
+    alerts = [_alert(i) for i in _feed_rows(store, cfg, alert_rows, today, reads)]
+    stage_timing.lap("build.finish.feed_rows", t)
     # T-911: one row per alert of the one alert service (alert_id / alert_key, data age at fire time, expiry); an
     # expired, resolved or suppressed alert is history. The Desk checks (stale price, approaching) come from it too.
-    alerts, alerts_derived = _service_feed(store, alerts, active, now)
-    alerts_policy, alert_stats = _alert_load(store, cfg, alerts, lifecycle, now)
+    alerts, alerts_derived = stage_timing.timed("build.finish.service_feed", _service_feed, store, alerts, active, now)
+    alerts_policy, alert_stats = stage_timing.timed("build.finish.alert_stats", _alert_load, store, cfg, alerts,
+                                                    lifecycle, now, reads)
+    stages = stage_timing.current()
+    if stages is not None:   # how many feed / statistics store reads this build made (0: every row was reused)
+        stages["build.finish.feed_reads"] = float(reads.reads - before)
+    t = stage_timing.clock()
 
     result = {
         "mode": "LIVE", "as_of": _iso(now),
         "active": active, "active_reason": tracker_reason,
         "waiting": waiting,
-        "queue": {"items": items, "blocked": blocked, "held": held, "watch": watch, "watch_only": watch_only,
-                  "counts": {"pending_by_segment": by_segment, "blocked": len(blocked), "held": len(held),
-                             "watch_only": len(watch_only)}},
+        "queue": {"items": items, "blocked": blocked, "hard_to_exit": hard_to_exit, "held": held, "notices": notices,
+                  "watch": watch,
+                  "counts": {"pending_by_segment": by_segment, "blocked": len(blocked), "hard_to_exit": len(hard_to_exit),
+                             "held": len(held), "notices": len(notices), "watch": len(watch)}},
         "alerts": alerts, "alerts_derived": alerts_derived, "alerts_policy": alerts_policy, "alert_stats": alert_stats, "closed_today": closed_today,
-        "silenced": _silenced(store, today),
+        "silenced": stage_timing.timed("build.finish.silenced", _silenced, store, today),
         "catalogue": {"status": "LOADED" if rows else "UNAVAILABLE", "loaded_at": loaded_at},
         "counts": {"active": None if active is None else sum(1 for a in active if not a["closing"]),
                    "waiting": len(waiting), "queue": sum(by_segment.values()), "blocked": len(blocked),
@@ -1254,5 +1514,6 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
         "disclaimer": "Decision support only. Your positions are read from the Trade Tracker; nothing here places, "
                       "modifies or cancels an order.",
     }
-    result["version"] = version_of(result)
+    stage_timing.lap("build.finish.result", t)
+    result["version"] = stage_timing.timed("build.finish.version", version_of, result)
     return result

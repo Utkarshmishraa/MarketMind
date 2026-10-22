@@ -193,7 +193,8 @@ def test_indicators_contract_values_and_no_state_mutation(tmp_path):
     assert d["symbol"] == "AAA" and d["instrument_token"] == 11 and d["as_of"].endswith("+05:30")
     assert set(d["warm"]) == {"5m", "15m", "60m"} and all(isinstance(v, bool) for v in d["warm"].values())
     assert d["warm"]["5m"] is False                                                           # 300 stored 5m bars < 3 x EMA200
-    assert list(d["price"]) == ["ltp", "pdc", "pdh", "pdl", "change_pct", "gap_pct", "tag", "tags"]
+    # T-1319: the scanner price carries its own last tick time (None when no tick yet)
+    assert list(d["price"]) == ["ltp", "pdc", "pdh", "pdl", "change_pct", "gap_pct", "tag", "tags", "ltp_at"]
     assert d["price"]["pdc"] == 99.5 and d["price"]["tag"] == "BREAKOUT_PDH"
     assert list(d["tf"]["5m"]) == ["close", "ema9", "ema21", "ema44", "ema200", "rsi14", "atr14", "vol_ma20", "vwap"]
     assert list(d["tf"]["15m"]) == ["close", "ema200", "rsi14", "atr14"] and list(d["tf"]["60m"]) == ["close", "rsi14"]

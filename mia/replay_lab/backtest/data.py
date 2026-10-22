@@ -356,7 +356,8 @@ async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int
             await pacer.wait()
             response = await client.get(f"{base_url()}/api/market/historical/{token}/{interval}",
                                         params={"from": cursor.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
-                                                "to": chunk_end.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S")})
+                                                "to": chunk_end.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S")},
+                                        headers={"X-MarketMind-Caller": "backtest"})   # T-1313 caller tag
             if response.status_code not in (429, 500, 502, 503, 504):
                 break
             await asyncio.sleep(float(fetch.get("retry_backoff_seconds", 2.0)) * (attempt + 1))

@@ -73,6 +73,6 @@ test('T-1221 AI service off: Unavailable, Start AI disabled, the reason in words
   await expect(card.locator('[data-state="UNAVAILABLE"]')).toContainText('Unavailable');
   await expect(card).toContainText('it may be off');
   await expect(card.getByRole('button', {name: 'Start AI'})).toBeDisabled();
-  await expect(page.getByTestId('system-card-decisions')).toBeVisible();
+  await expect(page.getByTestId('system-card-ai')).toHaveCount(0);   // T-1329: one model status, no second service verdict
   expect(seen.posts).toBe(0);
 });

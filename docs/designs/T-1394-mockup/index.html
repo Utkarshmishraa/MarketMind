@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MarketMind one layout</title>
+<!-- T-1394 mockup: ONE layout for every page (shell + page bar + KPI strip + equal-height half-height card grid + drawer + one Alert box).
+     FIXTURE DATA ONLY (values shaped like the real payloads read on 22 Oct); no live data, no network, no external scripts. -->
+<style>
+/* ===== tokens: the same names and values as docs/designs/T-1394-layout-system.md section 4 (mia/config/ui/tokens.json) ===== */
+:root{
+  --bg:#0d1117;--panel:#151b23;--panel2:#1b222c;--line:#2a3340;--text:#e6edf3;--muted:#9aa9bd;--faint:#6b7889;
+  --up:#79b8ff;--down:#f0883e;--crit:#ff8a80;--critBg:#3b1c1e;--critL:#7a3236;
+  --act:#f2b544;--actBg:#33290f;--actL:#5f4a1e;--dec:#c9b3ff;--decBg:#241a3a;--decL:#8a74c9;
+  --info:#9aa9bd;--infoBg:#1e2530;--ok:#7fd8b4;--okBg:#13302a;--okL:#2b6b55;
+  --f12:12px;--f14:14px;--f16:16px;--f20:20px;--mono:ui-monospace,"SFMono-Regular",Consolas,monospace;
+  --top-h:36px;--bar-h:32px;--kpi-h:60px;--gap:8px;--pad:8px;--radius:8px;--row-card:86px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#06080b;color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;color:inherit}
+.page-head{padding:10px 16px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--line);position:sticky;top:0;background:#06080b;z-index:20}
+.page-head h1{font-size:16px;margin:0 10px 0 0}
+.page-head button{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 9px;cursor:pointer;font-size:12px}
+.page-head button[aria-pressed=true]{background:#2b3442;border-color:#5a6b80}
+.page-head .sep{width:1px;height:22px;background:var(--line);margin:0 4px}
+.page-head .note{color:var(--muted);font-size:12px;margin-left:auto}
+.stage{padding:16px}
+.caption{color:var(--muted);font-size:12px;margin:0 0 8px;max-width:1400px}
+.scaler{transform-origin:top left}
+
+/* ===== shell ===== */
+.frame{background:var(--bg);border:1px solid #333;position:relative;overflow:hidden;display:grid;grid-template-rows:var(--top-h) minmax(0,1fr);grid-template-columns:minmax(0,1fr)}
+.top{display:flex;align-items:center;gap:10px;padding:0 12px;border-bottom:1px solid var(--line);background:#0b0f14;white-space:nowrap;min-width:0;overflow:hidden}
+.brand{font-weight:700;font-size:16px}
+.nav{display:flex;gap:2px}
+.nav a{color:var(--muted);text-decoration:none;padding:4px 6px;border-radius:6px;font-size:14px}
+.nav a.on{background:#232c38;color:var(--text)}
+.spacer{flex:1}
+.pill{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--muted);background:var(--panel)}
+.pill b{color:var(--text);font-weight:600}
+.pill.money{border-color:var(--critL)} .pill.state{border-color:var(--okL)}
+.clock{font-family:var(--mono);font-size:14px}
+.hend{margin-left:auto;display:flex;gap:4px;align-items:center;white-space:nowrap}
+.pos{color:var(--ok)} .neg{color:var(--crit)} .up{color:var(--up)} .down{color:var(--down)}
+.body{display:grid;min-height:0;min-width:0}
+.main{position:relative;display:grid;grid-template-rows:var(--bar-h) var(--kpi-h) minmax(0,1fr);row-gap:var(--gap);padding:0 var(--pad) var(--pad);min-height:0;min-width:0;overflow:hidden}
+/* page bar: tabs left, page controls right (always present: same place on every page) */
+.pbar{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line);margin:0 calc(-1 * var(--pad));padding:0 var(--pad);white-space:nowrap;overflow:hidden;min-width:0}
+.pbar .ttl{font-weight:700;font-size:16px;margin-right:8px}
+.tab{border:0;background:none;color:var(--muted);padding:4px 8px;border-radius:6px;font-size:14px;cursor:pointer}
+.tab.on{background:#232c38;color:var(--text)}
+.pbar .ctl{margin-left:auto;display:flex;gap:6px;align-items:center}
+.lab{font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 6px;color:var(--muted)}
+/* KPI strip */
+.kstrip{display:grid;gap:var(--gap);min-width:0}
+.kpi{height:var(--kpi-h);border:1px solid var(--line);border-left:3px solid var(--info);border-radius:var(--radius);background:var(--panel);padding:6px 10px;display:grid;grid-template-rows:16px 26px;row-gap:4px;min-width:0;cursor:pointer}
+.kpi .l1,.kpi .l2{display:flex;justify-content:space-between;align-items:baseline;gap:6px;white-space:nowrap;min-width:0}
+.kpi .kl{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;min-width:0}
+.kpi .ka{font-size:12px;color:var(--faint);flex:none}
+.kpi .kv{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.kpi .ku{font-size:12px;font-weight:400;color:var(--muted);margin-left:3px}
+.kpi .kc{font-size:12px;flex:none}
+.kpi.ok{border-left-color:var(--ok)} .kpi.act{border-left-color:var(--act)} .kpi.crit{border-left-color:var(--crit)} .kpi.dec{border-left-color:var(--dec)}
+.kpi.stale .kv{color:var(--faint)} .kpi.stale .ka{color:var(--act)}
+.kpi.na .kv{font-size:14px;font-weight:600;color:var(--muted)}
+.q{display:inline-grid;place-items:center;width:14px;height:14px;border-radius:50%;border:1px solid var(--line);font-size:12px;color:var(--muted);margin-left:3px;line-height:1}
+/* content: grid only, or list + grid */
+.content{display:grid;gap:var(--gap);min-height:0;min-width:0}
+.right{display:flex;flex-direction:column;gap:var(--gap);min-height:0;min-width:0}
+.grid{flex:1;display:grid;gap:var(--gap);min-height:0;grid-auto-flow:row dense;overflow:auto}
+.hc{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);display:flex;flex-direction:column;overflow:hidden;min-height:0;min-width:0}
+.hc h3{margin:0;padding:6px 10px 2px;font-size:14px;display:flex;gap:6px;align-items:center;white-space:nowrap;min-width:0}
+.hc h3 .tt{overflow:hidden;text-overflow:ellipsis;min-width:0;cursor:pointer}
+.hc h3 .tt:hover{text-decoration:underline}
+.hc svg{display:block}
+.hc h3 .r{margin-left:auto;display:flex;gap:4px;align-items:center;flex:none}
+.hb{border:1px solid var(--line);background:none;color:var(--muted);border-radius:6px;font-size:12px;padding:0 6px;cursor:pointer}
+.hc .bd{padding:2px 10px 6px;font-size:14px;overflow:auto;flex:1;min-height:0}
+.hc .ft{padding:0 10px 6px;font-size:12px;color:var(--faint);display:flex;justify-content:space-between;gap:8px;white-space:nowrap}
+.hc .full{display:none;margin-top:4px} .hc.tall .full,.hc.x .full{display:block}
+.hc.more{align-items:center;justify-content:center;border-style:dashed;color:var(--muted);cursor:pointer}
+.hc.na .bd{color:var(--muted);font-size:12px}
+.hc.stale{opacity:.85} .hc.stale h3 .tt{color:var(--muted)}
+.chip{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px;font-weight:600;white-space:nowrap}
+.chip.ok{color:var(--ok);background:var(--okBg);border-color:var(--okL)} .chip.act{color:var(--act);background:var(--actBg);border-color:var(--actL)}
+.chip.crit{color:var(--crit);background:var(--critBg);border-color:var(--critL)} .chip.dec{color:var(--dec);background:var(--decBg);border-color:var(--decL)}
+.chip.info{color:var(--info);background:var(--infoBg)}
+.age{font-size:12px;color:var(--faint)}
+.big{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.small{font-size:12px;color:var(--muted)}
+.trow{display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:2px 0;border-bottom:1px solid #212934;white-space:nowrap}
+.trow:last-child{border-bottom:0} .trow span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.bar{height:6px;border-radius:3px;background:var(--panel2);overflow:hidden;display:flex;margin:6px 0} .bar i{display:block;height:100%}
+.spark{width:100%;height:36px;display:block}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
+.dot.g{background:var(--ok)} .dot.a{background:var(--act)} .dot.r{background:var(--crit)} .dot.n{background:#566273}
+.lights{display:inline-flex;gap:3px;flex:none}
+.fq{display:grid;grid-template-columns:12px 1fr;gap:2px 6px;align-items:center;line-height:18px}
+.fq span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* list column (Desk, Trades, Charts) */
+.list{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);padding-right:var(--gap);gap:4px;overflow:hidden}
+.sh{flex:none;height:20px;display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;letter-spacing:.05em;color:var(--muted);white-space:nowrap}
+.sh .mb{font-weight:600;letter-spacing:0;color:var(--up)}
+.c4{display:grid;grid-template-rows:18px 16px 16px 18px;row-gap:2px;height:var(--row-card);flex:0 0 var(--row-card);width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);text-align:left;cursor:pointer;overflow:hidden}
+.c4.sel{border-color:#7d93ad;box-shadow:0 0 0 1px #7d93ad} .c4.crit{border-left:3px solid var(--crit)} .c4.act{border-left:3px solid var(--act)}
+.c4 .l{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0;white-space:nowrap}
+.c4 .l>span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.c4 .k{font-weight:700;font-size:14px} .c4 .s{font-size:12px;color:var(--muted)} .c4 .lv{font-size:12px;font-variant-numeric:tabular-nums}
+.c4 .rr{font-size:12px;font-weight:700;flex:none} .c4 .l4{justify-content:flex-start;gap:5px} .c4 .near{color:var(--act);font-weight:600}
+.lfold{flex:none;height:24px;display:flex;gap:14px;align-items:center;border-top:1px solid var(--line);font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;margin-top:auto}
+.lfold b{color:var(--text)}
+.lrow{flex:0 0 46px;height:46px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);padding:5px 9px;display:grid;grid-template-rows:18px 16px;row-gap:2px;cursor:pointer;overflow:hidden}
+.lrow .l{display:flex;justify-content:space-between;gap:8px;white-space:nowrap} .lrow .l>span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.lrow.sel{border-color:#7d93ad}
+.cc{flex:none;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);padding:6px 10px;display:grid;grid-template-rows:22px 18px 22px;row-gap:3px}
+.cc .l{display:flex;gap:8px;align-items:center;white-space:nowrap;min-width:0;overflow:hidden}
+.cc .k{font-size:16px;font-weight:700} .cc .lv{font-size:12px;font-family:var(--mono)} .cc .lv small{font-family:system-ui;color:var(--muted);margin-right:3px}
+.btn{border:1px solid var(--line);background:#222b36;border-radius:6px;padding:0 8px;font-size:12px;white-space:nowrap}
+.btn.pri{border-color:#5a6b80}
+/* drawer: over the content, left of the Alert box */
+.drawer{position:absolute;top:0;right:0;bottom:0;width:45%;z-index:5;background:var(--bg);border-left:1px solid #5a6b80;box-shadow:-14px 0 28px rgba(0,0,0,.5);transform:translateX(103%);visibility:hidden;transition:transform .2s ease-out;display:flex;flex-direction:column;gap:var(--gap);padding:var(--pad)}
+.drawer.open{transform:none;visibility:visible}
+.drawer .dh{display:flex;gap:8px;align-items:center;font-size:16px;font-weight:700;white-space:nowrap}
+.drawer .dh .x{margin-left:auto}
+.drawer .db{flex:1;overflow:auto;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);padding:10px;font-size:14px}
+.drawer .db .full{display:block}
+/* alert box */
+.abox{border-left:1px solid var(--line);background:#0f141b;display:flex;flex-direction:column;min-height:0;min-width:0}
+.ahead{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ahead strong{font-size:14px;letter-spacing:.04em}
+.cnt{background:var(--critBg);color:var(--crit);border:1px solid var(--critL);border-radius:999px;padding:0 8px;font-size:12px;font-weight:700}
+.alist{flex:1;overflow:auto;padding:6px;display:flex;flex-direction:column;gap:6px}
+.al{border:1px solid var(--line);border-left:4px solid var(--info);border-radius:6px;padding:6px 8px;background:var(--panel)}
+.al.crit{border-left-color:var(--crit);background:var(--critBg);border-color:var(--critL)} .al.act{border-left-color:var(--act)} .al.good{border-left-color:var(--ok)} .al.dec{border-left-color:var(--dec)}
+.al .t{display:flex;gap:6px;font-size:12px;color:var(--muted)} .al .t b{font-weight:700}
+.al.crit .t b{color:var(--crit)} .al.act .t b{color:var(--act)} .al.good .t b{color:var(--ok)} .al.dec .t b{color:var(--dec)}
+.al .c{font-weight:600;font-size:14px} .al .m{font-size:14px}
+.afold{padding:6px 10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+/* ===== recommended shell (owner 22 Oct ~20:20): one 36 px header (brand, pages, page tabs), no page bar, no footer;
+   a full-height right rail: Market & status panel on top (always visible), the one Alert box under it ===== */
+.lcol{position:relative;display:grid;grid-template-rows:var(--top-h) var(--kpi-h) minmax(0,1fr);row-gap:var(--gap);min-height:0;min-width:0;overflow:hidden}
+.lcol .kstrip,.lcol .content{margin:0 var(--pad)} .lcol .content{margin-bottom:var(--pad)}
+.hdr{display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line);background:#0b0f14;white-space:nowrap;min-width:0;overflow:hidden}
+.hdr .tabs{margin-left:auto;display:flex;gap:2px;align-items:center;padding-left:10px;border-left:1px solid var(--line)}
+.hdr .tabs .ctl{margin-left:6px;display:flex;gap:6px}
+.lcol .drawer{top:calc(var(--top-h) + 1px)}
+.rail{border-left:1px solid var(--line);background:#0f141b;display:flex;flex-direction:column;min-height:0;min-width:0}
+.rail .abox{border-left:0;flex:1}
+.mkt{flex:none;border-bottom:1px solid var(--line);padding:6px 10px;background:#0b0f14}
+.mkt .mh{display:flex;justify-content:space-between;align-items:center;height:24px;white-space:nowrap;gap:6px}
+.mkt .ms{display:flex;gap:6px;align-items:center;height:20px;font-size:12px;color:var(--muted);white-space:nowrap}
+.mkt .mr{display:flex;align-items:center;gap:4px;height:24px;margin:4px 0 2px;padding:0 8px;border:1px solid var(--critL);border-radius:6px;font-size:12px;color:var(--muted);white-space:nowrap}
+.mkt .mr b{color:var(--text)}
+.mkt table{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}
+.mkt td{height:20px;padding:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mkt td.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.mkt td.a{text-align:right;color:var(--faint);width:34px;font-size:12px}
+.mkt.stale td.n{color:var(--faint)} .mkt.stale td.a{color:var(--act)}
+.mkt .warn{font-size:12px;color:var(--act);background:var(--actBg);border:1px solid var(--actL);border-radius:6px;padding:2px 6px;margin-top:4px}
+.ticker{display:flex;gap:14px;align-items:center;overflow-x:auto;padding:0 10px;font-size:12px;white-space:nowrap;border-bottom:1px solid var(--line);background:#0b0f14}
+.why{max-width:1360px;font-size:14px;color:var(--text);margin:0 0 12px}
+.why li{margin:3px 0}
+/* zones overlay (consistency view) */
+.zones .hdr{outline:2px solid #4c8dff;outline-offset:-2px} .zones .mkt{outline:2px solid #b07cff;outline-offset:-2px}
+.zones .kstrip{outline:2px solid #f2b544;outline-offset:2px} .zones .grid{outline:2px solid #7fd8b4;outline-offset:2px}
+.zones .list{outline:2px solid #ff8a80;outline-offset:-2px} .zones .abox{outline:2px solid #79b8ff;outline-offset:-2px}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin:0 0 10px}
+.legend i{display:inline-block;width:12px;height:12px;border:2px solid;margin-right:4px;vertical-align:-2px}
+.cons{display:grid;grid-template-columns:repeat(4,max-content);gap:14px}
+.cons figure{margin:0} .cons figcaption{font-size:12px;color:var(--muted);margin-top:4px}
+/* phone */
+.phone{width:390px;height:800px;border:1px solid #333;border-radius:22px;overflow:hidden;background:var(--bg);display:grid;grid-template-rows:44px 28px 64px minmax(0,1fr) 48px}
+.phone .top{padding:0 10px}
+.phone .kstrip{display:flex;overflow-x:auto;padding:2px 8px;gap:8px}
+.phone .kpi{flex:0 0 150px}
+.phone .grid{display:flex;flex-direction:column;padding:8px;overflow:auto}
+.phone .hc{flex:none;min-height:120px}
+.phone .abar{display:flex;align-items:center;justify-content:center;gap:8px;background:var(--critBg);color:var(--crit);font-weight:700;border-top:1px solid var(--critL)}
+.anat{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.anat .kpi{width:230px}
+.tbl{border-collapse:collapse;font-size:14px;margin:8px 0 16px}
+.tbl td,.tbl th{border:1px solid var(--line);padding:4px 10px;text-align:left}
+.tbl th{background:var(--panel);font-size:12px;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){.drawer{transition:none}}
+</style>
+</head>
+<body>
+<div class="page-head">
+  <h1>MarketMind · one layout</h1>
+  <span id="pages"></span><span class="sep"></span>
+  <button data-w="1366" aria-pressed="true">1366x768</button><button data-w="1920">1920x1080</button><span class="sep"></span>
+  <button data-x="rec">Recommended (why)</button><button data-x="cons">Consistency (all pages)</button><button data-x="tpl">Template + tokens</button><button data-x="kpi">KPI card anatomy</button><button data-x="phone">Phone</button>
+  <span class="note">FIXTURE DATA · not live · decision support only, MarketMind never places an order</span>
+</div>
+<div class="stage" id="stage"></div>
+<script>
+// ===== layout config: the ONE source of layout values (spec section 4: mia/config/ui/layout.json). Tests read these, not pixels. =====
+const LAYOUT={
+  topH:36, barH:0, mktH:186, kpiH:60, gap:8, pad:8, rows:4, maxCards:10, rowCard:86, drawerPct:45,
+  bp:{1366:{h:768,box:280,list:400,cols:{full:3,list:2},kpis:5}, 1920:{h:1080,box:320,list:480,cols:{full:4,list:3},kpis:6}},
+};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const NAV=['Dashboard','Desk','Trades','Options','Charts','News','Backtest','System'];
+const spark=(c,p)=>`<svg class="spark" viewBox="0 0 100 36" preserveAspectRatio="none"><polyline fill="none" stroke="${c}" stroke-width="1.5" points="${p}"/></svg>`;
+const P1='0,10 10,12 20,11 30,16 40,15 50,20 60,19 70,24 80,23 90,27 100,26', P2='0,26 10,24 20,25 30,20 40,21 50,16 60,17 70,12 80,13 90,9 100,10';
+const rows=a=>a.map(([l,r,c])=>`<div class="trow"><span>${l}</span><span class="${c||''}">${r}</span></div>`).join('');
+const lights=l=>`<span class="lights" title="Made money before? · Gain bigger than loss? · Easy to get out? · Still on time?">${l.map(x=>`<i class="dot ${x}"></i>`).join('')}</span>`;
+// KPI: [label, value, unit, change, changeTone, age, state, help]
+const K=(l,v,u,c,ct,a,st,h)=>({l,v,u,c,ct,a,st,h});
+// card: {id,t,chip,b,full,ft,w(cols),min(rows),st}
+const C=(id,t,b,o={})=>({id,t,b,...o});
+
+// ===== pages: purpose, KPIs (from real fields, spec section 6), cards =====
+const DESK_T=[
+  {k:'AXISBANK NOV 1200 PE',l2:'23.10 · 13 s · 1 lot',pl:'-Rs 625 now',e:'24.35',sl:'23.20',t1:'27.00',rr:'2.30',side:'BUY PE',chip:['crit','STOP REACHED'],tone:'crit'},
+  {k:'RELIANCE NOV 1190 PE',l2:'34.95 · 5 s · 1 lot',pl:'+Rs 750 now',e:'34.20',sl:'32.85',t1:'38.30',rr:'3.04',side:'BUY PE',chip:['act','NEAR STOP'],tone:'act'},
+  {k:'KALYANKJIL OCT 530 PE',l2:'6.70 · 17 s · 3 lots',pl:'+Rs 405 now',e:'6.60',sl:'4.05',t1:'8.70',rr:'0.82',side:'BUY PE',chip:['ok','TARGET 1 SOON']},
+];
+const DESK_D=[
+  {k:'BHARTIARTL NOV 1880 CE',l2:'62.10 · 4 s · LIVE',dist:'0.6% above entry',e:'61.75',sl:'57.20',t1:'71.90',rr:'2.23',side:'BUY CE',dots:['g','g','g','g'],sel:true},
+  {k:'PRESTIGE NOV 1400 PE',l2:'44.90 · 6 s · LIVE',dist:'9.0% above entry',e:'41.20',sl:'38.10',t1:'47.40',rr:'2.00',side:'BUY PE',dots:['g','a','g','a'],chip:['act','CHASE 9.0% past'],tone:'act'},
+  {k:'MARICO NOV 700 CE',l2:'18.40 · 9 s · LIVE',dist:'at entry',e:'18.40',sl:'16.90',t1:'20.50',rr:'1.40',side:'BUY CE',dots:['g','r','g','g'],chip:['crit','Weak R:R 1.40']},
+];
+const DESK_W=[['JUBLFOOD NOV 400 PE','0.09% to trigger'],['TATAELXSI NOV 3900 CE','0.13% to trigger'],['INFY NOV 1140 PE','0.39% to entry'],['HDFCBANK NOV 1700 PE','2.8% to entry'],['SBIN NOV 820 CE','3.0% to entry'],['LT NOV 3600 PE','3.6% to entry']];
+const c4=(c)=>`<button type="button" class="c4${c.tone?' '+c.tone:''}${c.sel?' sel':''}"><span class="l"><span class="k">${c.k}</span></span>`+
+  `<span class="l"><span class="s">${c.l2}</span>${c.pl?`<b class="${c.pl.startsWith('-')?'neg':'pos'}">${c.pl}</b>`:`<span class="s">${c.dist}</span>`}</span>`+
+  `<span class="l"><span class="lv">E ${c.e} · SL ${c.sl} · T1 ${c.t1}</span><span class="rr">R:R ${c.rr}</span></span>`+
+  `<span class="l l4">${c.dots?lights(c.dots):''}<span class="s">${c.side}</span>${c.chip?`<span class="chip ${c.chip[0]}">${c.chip[1]}</span>`:''}</span></button>`;
+const lrow=(a,b,c,d,sel)=>`<button type="button" class="lrow${sel?' sel':''}"><span class="l"><span style="font-weight:700">${a}</span><b class="${d||''}">${b}</b></span><span class="l"><span class="small">${c}</span></span></button>`;
+
+const PAGES={
+ dashboard:{nav:'Dashboard',purpose:'How is the market moving today, in one look.',tabs:['Today'],
+  kpis:[K('Stocks up / down','14 / 36','','of 50','down','13 s','act','market/indices breadth.advances / declines'),K('Sectors up','2','of 11','Building leads','','13 s','act','dashboard members, sector averages'),
+    K('NIFTY range today','230','pts','low 22,555','','7 s','info','market/indices indices[NIFTY].high - low'),K('My day, net','-₹42,264','','3 of 20 won','','11 s','crit','tracker personal/day closed_net (after charges)'),
+    K('News on your stocks','3','stories','SBIN, INFY','','4 min','dec','news detail.ticker in my symbols'),K('Gap at the open','-0.54','%','gap down','down','7 s','info','indices[NIFTY].open vs previous_close')],
+  cards:[C('n50','NIFTY 50 today',`${spark('var(--down)',P1)}<div class="small">Low 22,554.85 · High 22,785.00 · previous close 22,811.35</div>`,{chip:'<span class="age">7 s</span>',full:'<div class="small">The price itself is in the Market panel on the right.</div>'}),
+   C('bank','NIFTY BANK today',`${spark('var(--down)',P1)}<div class="small">Low 54,459.30 · High 55,134.45</div>`,{chip:'<span class="age">7 s</span>'}),
+   C('breadth','Breadth through the day',`${spark('var(--down)',P1)}<div class="small">Stocks up minus down since 09:15: falling since 10:30</div>`,{chip:'<span class="age">13 s</span>'}),
+   C('plan','Levels to watch',rows([['NIFTY previous high','22,880'],['NIFTY previous low','22,710'],['BANKNIFTY previous low','54,600']]),{chip:'<span class="age">08:55</span>'}),
+   C('sectors','Sectors',rows([['Building','+0.75 %','up'],['Telecom','+0.24 %','up'],['Technology','-1.95 %','down'],['FMCG','-1.99 %','down']]),{chip:'<span class="age">13 s</span>',full:rows([['Financials','-0.49 %','down'],['Metals','-1.29 %','down']])}),
+   C('moves','Biggest moves',rows([['BAJFINANCE','+1.07 %','up'],['NESTLEIND','-2.96 %','down'],['TMPV','-2.54 %','down'],['TECHM','-2.53 %','down']]),{chip:'<span class="age">13 s</span>',full:rows([['LT','+0.75 %','up']])}),
+   C('news','Market news',rows([['SBI probes a customer data leak','16 outlets'],['RBI keeps the repo rate','9 outlets'],['IT stocks fall on US guidance','6 outlets']]),{chip:'<span class="age">4 min</span>'}),
+   C('heat','NIFTY 50 heatmap',`<div style="display:grid;grid-template-columns:repeat(10,1fr);gap:2px;height:100%">${Array.from({length:50},(_,i)=>`<i style="background:${i%7<2?'#1d3b5c':'#4a2a17'};min-height:12px;border-radius:2px"></i>`).join('')}</div>`,{w:2,chip:'<span class="age">13 s</span>'})]},
+ desk:{nav:'Desk',purpose:'My open trades and the few ideas worth deciding on, in plain words.',tabs:['List','Board','Review'],
+  kpis:[K('Open trades','3','','1 at its stop','neg','13 s','crit','tracker positions items · state'),K('Decide now','3','ideas','newest 12:02','','4 s','dec','monitor lanes: entry reached'),
+    K('Waiting for entry','12','','nearest 0.09%','','7 s','info','monitor lanes: waiting · distance'),K('Losses in a row','2','','warns at 3','','11 s','act','risk-day pattern.facts.losses_in_a_row'),
+    K('NIFTY side','None','','since 10:35','','46 s','info','Desk NIFTY bias (context, not a price)'),K('Done today','14','','9 exits · 5 ended','','1 min','info','tracker trades + ended ideas')],
+  list:'desk',caseCard:true,
+  cards:[C('fq','Four questions',`<div class="fq"><i class="dot g"></i><span>Yes: +Rs 140 per trade after costs</span><i class="dot g"></i><span>Yes: Rs 2.23 for every Rs 1 risked</span><i class="dot g"></i><span>Yes: 2,140 lots traded today</span><i class="dot g"></i><span>Yes: entry reached just now</span></div>`,{chip:'<span class="age">not advice · 4 s</span>',full:'<div class="small">Made money before? 612 past trades · after costs. Gain bigger than loss? to Target 1 vs the stop, minimum 1.5. Easy to get out? spread 0.6 %, limit 2 %. Still on time? premium vs entry.</div>'}),
+   C('money','Money · 1 lot (475)',rows([['Stop 57.20','-Rs 2,161','neg'],['Target 1 71.90','+Rs 4,821','pos']])+'<div class="small">your cash allows 3 lots</div>',{chip:'<span class="age">4 s</span>',full:rows([['Target 2 82.05','+Rs 9,643','pos'],['Points: stop 4.55 · T1 10.15','']])}),
+   C('past','Past results','+Rs 140 per trade after costs; Target 1 hit 64 % (needs 58 %).',{chip:'<span class="chip ok">MADE MONEY</span>',full:'<div class="small">11 of 11 checks · REPLAY 2016-2026 · as of 21 Oct</div>'}),
+   C('ai','AI note','BHARTIARTL broke yesterday\'s high on rising volume. Fails if it closes back below 1,872.',{chip:'<span class="chip info">AI · qwen3:8b</span>',ft:'<span>not advice</span><span>12:02</span>'}),
+   C('idea','Idea',rows([['Side','BUY CE · bullish'],['Entry','above 61.75'],['Expiry','25 Nov']]),{}),
+   C('mkt','Market','NIFTY falling, next support 22,558. No clear side since 10:35.',{chip:'<span class="age">46 s</span>'}),
+   C('ev','Events',rows([['11:58','idea found'],['12:02','entry reached']]),{}),
+   C('chart','Premium today',spark('var(--up)',P2)+'<div class="small">entry · stop · Target 1 drawn</div>',{chip:'<span class="age">4 s</span>'})]},
+ trades:{nav:'Trades',purpose:'What my money is doing now, and how today went.',tabs:['Today','History','Holdings'],
+  kpis:[K('Net today','-₹42,264','','20 trades','','11 s','crit','personal/day closed_net (after charges) · trades'),K('Won / lost','3 / 17','trades','15 % won','','11 s','act','day.wins / day.losses'),
+    K('Open now','3','trades','+₹530','pos','5 s','info','positions items · unrealised'),K('Rule broken','4','trades','no stop: 1','','3 s','crit','journal rule checks · no-stop count'),
+    K('Given back','₹42,264','','best was ₹0','','11 s','act','day.given_back_from_peak'),K('Losses in a row','2','','warns at 3','','11 s','act','risk-day pattern.facts')],
+  list:'trades',caseCard:false,
+  cards:[C('now','Now','<div class="big pos">+Rs 405</div><div class="small">premium 6.70 vs your average 6.60 · 3 lots</div>',{chip:'<span class="age">17 s</span>'}),
+   C('stop','At the stop','<div class="big neg">-Rs 10,621</div><div class="small">if the premium falls to Rs 4.05, charges included</div>',{full:'<div class="small">Your broker GTT 5.00 vs MIA stop 4.05</div>'}),
+   C('tg','Targets',rows([['Target 1 · 8.70','+Rs 8,505','pos'],['Target 2 · 10.85','+Rs 17,213','pos'],['Target 3 · 13.30','+Rs 27,135','pos']]),{}),
+   C('plan','Your plan and GTT','Stop at 4.05 (MIA). Your Kite GTT sells at 5.00.',{chip:'<span class="chip ok">GTT ON</span>'}),
+   C('chart','Premium today',spark('var(--up)',P2),{chip:'<span class="age">17 s</span>'}),
+   C('journal','Journal','Entered on the 11:20 breakdown; plan: book half at Target 1.',{}),
+   C('ev','Events',rows([['11:20','bought 3 lots at 6.60'],['11:58','Target 1 near']]),{}),
+   C('basis','How the money is counted','Fills from Kite, first in first out; charges from the contract note rates.',{chip:'<span class="q">?</span>'})]},
+ holdings:{nav:'Trades',tab:'Holdings',purpose:'Long-term holdings from Kite.',tabs:['Today','History','Holdings'],
+  kpis:[K('Holdings value','₹62,000','','last price','','2 min','info','zerodha/holdings sum(quantity x ltp)'),K('Total P&amp;L','-₹1,78,000','','-74 %','neg','2 min','crit','sum(pnl)'),
+    K('Today','₹0','','0.00 %','','2 min','info','dayChangePct'),K('Holdings','1','stock','BSE','','2 min','info','items'),K('Cash','₹87,119','','Kite','','6 min','info','risk-day account.live_cash (Kite margins)'),K('Imported list','0','','none','','—','info','manual holdings')],
+  cards:[C('h1','SHIPWAVES',`<div class="big neg">-Rs 1,78,000</div><div class="small">20,000 at 12.00 · now 3.10</div>`,{chip:'<span class="age">2 min</span>'}),
+   C('cash','Cash and margin',rows([['Cash in Kite','₹87,119'],['Opening balance','₹65,454']]),{chip:'<span class="age">6 min</span>'}),
+   C('day','Today',rows([['Day change','0.00 %'],['Last price read','12:05']]),{chip:'<span class="age">2 min</span>'}),
+   C('imp','Imported list','None imported. Import a CSV or add a holding by hand.',{st:'na'}),
+   C('add','Upload or add a stock','CSV with symbol, quantity and average price.',{chip:'<span class="q">?</span>',full:'<div class="small">Example: SHIPWAVES, 20000, 12.00. The list is kept on this machine only.</div>'})]},
+ options:{nav:'Options',purpose:'Where option sellers and buyers are crowding, for NIFTY and BANKNIFTY.',tabs:['NIFTY','BANKNIFTY'],
+  kpis:[K('At the money','22,700','strike','exp 27 Oct','','closed','info','oi/analytics atm_strike · expiry (spot is in the Market panel)'),K('Most puts at','22,000','','clear','pos','closed','ok','walls.support_strike · support_strength (crowding, not a floor)'),
+    K('Most calls at','23,000','','weak','','closed','act','walls.resistance_strike · resistance_strength (crowding, not a cap)'),K('Puts vs calls','0.88','PCR','more calls','','closed','info','pcr'),
+    K('ATM straddle','306.2','pts','-5.1 % today','down','closed','info','straddle.combined_premium · decay_pct'),K('Writers','53 / 47','% call / put','balanced','','closed','info','pressure.*')],
+  cards:[C('ladder','Open interest by strike',rows([['23,500','calls 15.6 M · puts 2.1 M'],['23,000','calls 16.0 M · puts 4.4 M'],['22,700 ATM','calls 6.1 M · puts 5.9 M'],['22,500','calls 2.0 M · puts 9.3 M'],['22,000','calls 0.4 M · puts 12.3 M']]),{min:2,chip:'<span class="age">closed</span>'}),
+   C('chg','Change in open interest today',spark('var(--up)',P2)+spark('var(--down)',P1)+'<div class="small">calls (blue) vs puts (orange), 09:15-15:30</div>',{w:2,min:2,chip:'<span class="age">closed</span>'}),
+   C('read','What this means','More calls than puts near the price: writers expect a cap near 23,000.',{chip:'<span class="q">?</span>',full:'<div class="small">There is no proof that the largest open interest acts as support or resistance; read it as crowding only.</div>'}),
+   C('pain','Max pain','22,800',{chip:'<span class="q">?</span>',full:'<div class="small">Descriptive only; not a forecast.</div>'}),
+   C('atm','Near-the-money signals','2 of 5 strikes show put writing.',{chip:'<span class="age">closed</span>'})]},
+ charts:{nav:'Charts',purpose:'A trade\'s or idea\'s premium with my levels.',tabs:['Premium','Underlying'],ctl:'<span class="lab">5 min · Today</span>',
+  kpis:[K('Premium now','6.70','Rs','+1.5 %','up','17 s','info','candles last · age'),K('To your stop','₹2.65','below','-₹10,733','neg','17 s','crit','levels stop · rupees for 3 lots'),
+    K('To Target 1','₹2.00','above','+₹8,505','pos','17 s','ok','levels t1 · rupees for 3 lots'),K('Day range','5.10 - 7.40','','','','17 s','info','candles high/low'),
+    K('KALYANKJIL','534.60','','-0.4 %','down','3 s','info','underlying ltp'),K('Lots traded','2,140','today','','','1 min','info','volume')],
+  list:'charts',cards:[C('ch','KALYANKJIL OCT 530 PE · premium',`<svg viewBox="0 0 100 60" preserveAspectRatio="none" style="width:100%;height:100%"><line x1="0" x2="100" y1="44" y2="44" stroke="var(--crit)"/><line x1="0" x2="100" y1="14" y2="14" stroke="var(--ok)"/><line x1="0" x2="100" y1="30" y2="30" stroke="var(--muted)" stroke-dasharray="2 2"/><polyline fill="none" stroke="var(--up)" stroke-width="1" points="0,40 10,38 20,35 30,36 40,31 50,30 60,28 70,29 80,27 90,26 100,28"/></svg>`,{w:2,min:3,chip:'<span class="age">17 s</span>'}),
+   C('lv','Levels',rows([['Target 1 · 8.70','+Rs 8,505','pos'],['Entry · 6.60',''],['Stop · 4.05','-Rs 10,733','neg']]),{}),
+   C('facts','Session facts',rows([['Open','5.40'],['High','7.40'],['Low','5.10']]),{})]},
+ news:{nav:'News',purpose:'What news could move the market today.',tabs:['India','World','Knowledge'],ctl:'<span class="lab">Last 72 h · Search</span>',
+  kpis:[K('Stories today','38','','+6 in 1 h','','4 min','info','news items · timestamp'),K('About your stocks','3','','SBIN, INFY','','4 min','dec','detail.ticker in my symbols'),
+    K('Newest','4','min ago','','','4 min','info','max timestamp'),K('Negative tone','9','stories','24 %','','4 min','act','detail.sentiment'),
+    K('Outlets','42','','16 on the top story','','4 min','info','sourceCount'),K('Feed','OK','','2 sources slow','','4 min','ok','news feed state')],
+  cards:['SBI probes a customer data leak|SBIN · 16 outlets|neutral','RBI keeps the repo rate unchanged|Market · 9 outlets|neutral','IT stocks fall on US guidance|INFY, TCS · 6 outlets|negative','Crude rises 2 % on supply worries|ONGC · 5 outlets|neutral','Auto sales up 8 % in October|MARUTI · 7 outlets|positive','FII selling continues for a 5th day|Market · 11 outlets|negative','Bharti Airtel raises tariffs|BHARTIARTL · 8 outlets|positive','Pharma exports slow|SUNPHARMA · 4 outlets|negative','Metals slide on China data|Metals · 6 outlets|negative','Prestige sells a Bengaluru land parcel|PRESTIGE · 3 outlets|neutral','Coal India output rises|COALINDIA · 3 outlets|neutral']
+   .map((s,i)=>{const [t,m,tone]=s.split('|');return C('n'+i,m,`<div style="font-weight:600">${t}</div>`,{chip:`<span class="chip ${tone==='negative'?'act':tone==='positive'?'ok':'info'}">${tone}</span>`,full:'<div class="small">Summary in two sentences from the outlets; open for all sources.</div>'})})},
+ backtest:{nav:'Backtest',purpose:'Has each kind of idea made money before, after costs.',tabs:['Idea families','Paper','Test a day','Run a test'],
+  kpis:[K('Idea families','4','','tested','','current','info','families.length'),K('Made money','1','family','after costs','pos','current','ok','expectancy_rs > 0'),
+    K('Lost money','3','families','held from alerts','neg','current','crit','expectancy_rs < 0'),K('Trades tested','55,320','','2016-2026','','current','info','sum(trades)'),
+    K('Results through','21 Oct','','older rules','','current','act','freshness.covered_through · state OLDER_VERSION'),K('Paper results','3 of 30','trades','too few to judge','','today','act','paper-ledger cells n / min_n')],
+  cards:[C('f1','Intraday breakdown','<div class="big neg">-Rs 390</div><div class="small">puts · per trade after costs · 46,635 trades · Target 1 hit 45 %</div>',{chip:'<span class="chip crit">LOST MONEY</span>',full:'<div class="small">2016-10-21 to 2026-10-01 · not certified</div>'}),
+   C('f2','Staged breakdown','<div class="big neg">-Rs 360</div><div class="small">per trade · 5,320 trades · T1 57 % (needs 71 %)</div>',{chip:'<span class="chip crit">LOST MONEY</span>'}),
+   C('f3','Breakout','<div class="big neg">-Rs 85</div><div class="small">per trade · 2,410 trades</div>',{chip:'<span class="chip crit">LOST MONEY</span>'}),
+   C('f4','Staged breakout','<div class="big pos">+Rs 140</div><div class="small">per trade · 955 trades · T1 64 % (needs 58 %)</div>',{chip:'<span class="chip ok">MADE MONEY</span>'}),
+   C('held','Held from alerts today','<div class="big">39</div><div class="small">ideas from families that lost money before</div>',{}),
+   C('how','How to read this','Per trade after costs, on past sessions. Not a forecast.',{chip:'<span class="q">?</span>'}),
+   C('ver','Rules version','These results were built for an older version of the rules; tonight\'s run rebuilds them.',{st:'stale',chip:'<span class="chip act">OLDER VERSION</span>'})]},
+ system:{nav:'System',purpose:'Is everything running, and the Kite login.',tabs:['Health','Kite','Settings','AI','Jobs','Dev board'],
+  kpis:[K('Overall','Slow','','1 part degraded','','2 s','act','operations/board header.overall'),K('Kite login good until','06:00','','tomorrow','','2 s','ok','broker/kite/status connectedSince; Kite ends every login daily'),
+    K('Nightly jobs','17 / 17','done','','','2 s','ok','batch-health jobs SUCCESS'),K('Incidents today','5','','none need you','','2 s','act','header.incidents_today'),
+    K('Kite API use','Near limit','','0.8 / s','','2 s','act','header.kite_usage.status · quote rate'),K('Data','Synced','','235 of 235 files','','2 s','ok','minute_history_data')],
+  cards:[['decisions','Decisions','OK','p95 1.73 s','act'],['market','Market data','OK','p95 0.42 s','ok'],['trades','Trades','OK','p95 0.27 s','ok'],['server','Server','OK','p95 1.31 s','act'],['signals','Live signals','OK','no traffic','ok'],['jobs','Jobs','WARN','1 job retried','act'],['ai','AI','OK','answers in 4.5 s','ok'],['web','Web','OK','','ok']]
+   .map(([id,t,h,s,tone])=>C(id,t,`<div class="big ${tone==='act'?'':'pos'}">${h==='OK'?'Running':'Check'}</div><div class="small">${s}</div>`,{chip:`<span class="chip ${tone}">${h}</span>`,full:'<div class="small">CPU 3 % · memory 414 MB · restarts 0 in 24 h</div>'}))},
+ knowledge:{nav:'News',tab:'Knowledge',purpose:'What the local AI knows, when it last learned, and how often its answers pass the checks.',tabs:['India','World','Knowledge'],
+  kpis:[K('Documents','17,495','','in the library','','9 min','info','operations/board ai.knowledge.documents'),K('Added today','3,776','','news and notes','','9 min','info','ai.knowledge.indexed_today'),
+    K('Last update','9','min ago','','','9 min','ok','ai.knowledge.last_ingest_age_seconds'),K('Answers that pass','62','%','7 days','','40 min','act','ai.usefulness.validation.pass_rate'),
+    K('Explaining ideas','29','% pass','227 answers','','40 min','crit','validation.by_task market-explain-decision'),K('Your ratings','None','','not collected','','—','info','ai.usefulness.ratings.state')],
+  cards:[C('ask','Ask the knowledge base','<div class="small">Type a question about a stock or the news. The answer comes from the local AI, quotes its sources and is labelled with its provider.</div><div style="margin-top:6px;border:1px solid var(--line);border-radius:6px;padding:4px 8px;color:var(--faint)">Why did SBIN fall today?</div>',{w:2,chip:'<span class="chip info">AI · qwen3:8b · local</span>',full:'<div class="small">Answers are context, not advice. AI never approves, sizes or places a trade.</div>'}),
+   C('src','What it has read',rows([['Market news','14,343'],['Other news','3,152']]),{chip:'<span class="age">9 min</span>'}),
+   C('pass','Checked answers by task',rows([['Explaining an idea','29 %','neg'],['Writing text','68 %'],['Publishing notes','100 %','pos']]),{chip:'<span class="age">7 days</span>',full:'<div class="small">An answer passes when every number in it matches the evidence it was given.</div>'}),
+   C('recent','Added in the last hour',rows([['SBI data leak (16 outlets)','12:36'],['RBI policy note','12:20'],['IT guidance cut','12:05']]),{}),
+   C('how','Where its answers appear',rows([['Desk: AI note on a card','labelled'],['News: story summaries','labelled'],['Dashboard: Ask about a stock','labelled']]),{chip:'<span class="q">?</span>'}),
+   C('off','When the AI is off','The pages work without it: cards show the facts and say "AI is off". Start it with mm ai on.',{chip:'<span class="chip info">on demand</span>'})]},
+ ai:{nav:'System',tab:'AI',purpose:'Is the local AI ready and how fast it answers.',tabs:['Health','Kite','Settings','AI','Jobs','Dev board'],
+  kpis:[K('AI','Ready','','qwen3:8b','','40 min','ok','ai.runtime.state'),K('Answer time','4.5','s','typical','','40 min','info','latency.p50_seconds'),
+    K('Slowest answers','29.9','s','1 in 20','','40 min','act','latency.p95_seconds'),K('Errors, 24 h','8.4','%','25 of 299','','40 min','act','errors.error_rate'),
+    K('Answers that pass','62','%','7 days','','40 min','act','usefulness.validation.pass_rate'),K('GPU memory free','10.5','of 12.8 GB','','','40 min','ok','gpus[0].vram_free')],
+  cards:[C('lat','Answer time by hour',spark('var(--up)',P2),{w:2}),
+   C('q','Queue','0 waiting · 0 running',{chip:'<span class="age">40 min</span>'}),
+   C('req','Requests per day',spark('var(--up)',P1),{w:2}),
+   C('model','Model and GPU','qwen3:8b on RTX 5070 Ti · 10 % busy',{}),
+   C('use','Requests, 7 days',rows([['Total','1,202'],['Busiest day','16 Oct · 248']]),{}),
+   C('tasks','What it does',rows([['Publishing knowledge','695'],['Explaining decisions','310'],['Text','197']]),{}),
+   C('err','Errors, 24 h',rows([['ok','274'],['failed','17'],['timed out','8']]),{}),
+   C('adm','Where each task runs',rows([['Explain a decision','local qwen3:8b'],['Write text','local qwen3:8b']]),{})]},
+};
+
+// ===== shell parts =====
+const IDX=[['NIFTY 50','22,687.65',-0.54],['BANK NIFTY','54,925.70',-0.09],['FIN NIFTY','24,657.70',-0.14],['MIDCAP','13,315.20',-0.39],['India VIX','15.76',0.51]];
+// the ONE always-visible Market & status panel (top of the right rail): session + time left (clock is in the header), mode, Kite, data age, open risk
+// (never P&L), and the index prices from the one shell poll of /api/market/indices
+function marketPanel(state='live'){
+  const sess=state==='closed'?'<span class="chip info">CLOSED · opens Fri 09:15</span>':'<span class="chip ok">IN SESSION · 3 h 19 m left</span>';
+  const age=state==='closed'?'close':state==='stale'?'2 min':'7 s';
+  const kite=state==='down'?'<span class="neg">Kite logged out</span>':'<span class="pos">Kite OK</span>';
+  return `<section class="mkt${state==='stale'?' stale':''}" aria-label="Market and status"><div class="mh">${sess}</div>
+  <div class="ms"><span>SHADOW</span>·${kite}·<span>Data ${state==='stale'?'<b style="color:var(--act)">2 min old</b>':state==='closed'?'close':'2 s'}</span></div>
+  <div class="mr" title="Open risk only, never P&amp;L (owner 22 Oct). Click: Trades">Open <b>3</b> · risk <b>₹16,394</b> at stops</div>
+  <table>${IDX.map(([n,v,c])=>`<tr><td style="width:92px">${n}</td><td class="n">${v}</td><td class="n ${c<0?'down':'up'}" style="width:64px">${c<0?'▼':'▲'} ${c>0?'+':''}${c.toFixed(2)}%</td><td class="a">${age}</td></tr>`).join('')}</table>
+  ${state==='stale'?'<div class="warn">Index prices 2 min old: stops are still checked from the trade feed.</div>':''}${state==='down'?'<div class="warn">Kite logged out: prices stop updating. Log in on System › Kite login.</div>':''}</section>`;
+}
+function header(P,tab){
+  return `<div class="hdr"><span class="brand">MarketMind</span><nav class="nav">${NAV.map(p=>`<a class="${p===P.nav?'on':''}">${p}</a>`).join('')}</nav>
+  <span class="tabs">${P.tabs.length>1?P.tabs.map(t=>`<button type="button" class="tab${t===tab?' on':''}" data-tab="${t}">${t}</button>`).join(''):''}${P.ctl?`<span class="ctl">${P.ctl}</span>`:''}</span><span class="hend"><span class="clock" title="IST · refreshed 12 s ago">12:03</span><button type="button" class="tab" title="Refresh · refreshed 12 s ago" aria-label="Refresh">↻</button><button type="button" class="tab" title="Help · Learn mode · Density · version">?</button></span></div>`;
+}
+const ALERTS=[['crit','YOUR STOP','12:02 · 40 s','AXISBANK NOV 1200 PE','Stop reached. About -Rs 1,250 on your 1 lot if you exit now.'],['good','TARGET 1','11:58 · 4 min','KALYANKJIL OCT 530 PE','Target 1 reached: +Rs 8,505. Your plan: book part or trail.'],
+  ['dec','NEW IDEA','11:51 · 11 min','BHARTIARTL NOV 1880 CE','Entry reached at Rs 61.75: decide on the Desk.'],['act','NEAR STOP','11:44 · 19 min','RELIANCE NOV 1190 PE','Rs 2.10 above your stop. At the stop you lose about Rs 2,479.']];
+function rail(){return `<div class="rail">${marketPanel()}${alertBox()}</div>`}
+function alertBox(){
+  return `<aside class="abox" aria-label="Alerts"><div class="ahead"><strong>ALERTS</strong><span class="cnt">2</span><span class="age">need you</span></div>
+  <div class="alist">${ALERTS.map(a=>`<div class="al ${a[0]}"><div class="t"><b>${a[1]}</b><span>${a[2]}</span></div><div class="c">${a[3]}</div><div class="m">${a[4]}</div></div>`).join('')}</div>
+  <div class="afold">&#9656; Seen today (14) · Information (13)</div></aside>`;
+}
+function kpiHtml(k){
+  return `<div class="kpi ${k.st||''}" title="${esc(k.h||'')}"><div class="l1"><span class="kl">${k.l}${k.h?'<span class="q">?</span>':''}</span><span class="ka">${k.a||''}</span></div>`+
+    `<div class="l2"><span class="kv ${k.ct==='neg'||(/^-Rs/.test(k.v))?'neg':''}">${k.v}${k.u?`<span class="ku">${k.u}</span>`:''}</span><span class="kc ${k.ct||''}">${k.c||''}</span></div></div>`;
+}
+// pack the grid: cols x 4 half-height rows, first fit in reading order, at most 10 cards (the rest behind More (n)),
+// then every card grows down into free cells below it, so no slot is left blank and nothing overflows
+function layoutCards(cards,cols){
+  const R=LAYOUT.rows, placed=[], more=[];
+  const occ=()=>{const o=Array.from({length:R},()=>Array(cols).fill(false));placed.forEach(p=>{for(let r=p.r0;r<p.r0+p.h;r++)for(let c=p.c0;c<p.c0+p.w;c++)o[r][c]=true});return o;};
+  const find=(w,h)=>{const o=occ();for(let r=0;r+h<=R;r++)for(let c=0;c+w<=cols;c++){let ok=true;for(let i=r;i<r+h&&ok;i++)for(let j=c;j<c+w;j++)if(o[i][j]){ok=false;break;}if(ok)return {r0:r,c0:c,w,h};}return null;};
+  for(const card of cards){
+    if(placed.length>=LAYOUT.maxCards){more.push(card);continue;}
+    const w=Math.min(card.w||1,cols), p=find(w,card.min||1)||((card.min||1)>1?find(w,1):null);
+    if(p){p.card=card;placed.push(p);} else more.push(card);
+  }
+  if(more.length){
+    while(placed.length>=LAYOUT.maxCards) more.unshift(placed.pop().card);
+    let f=find(1,1); while(!f&&placed.length){more.unshift(placed.pop().card);f=find(1,1);}
+    f.card={id:'more',more:true,t:`More (${more.length})`,b:more.map(m=>m.t).join(' · ')}; placed.push(f);
+  }
+  let grew=true;
+  while(grew){grew=false;const o=occ();for(const p of placed){if(p.card.more||p.card.nogrow)continue;const r=p.r0+p.h;if(r>=R)continue;let free=true;for(let c=p.c0;c<p.c0+p.w;c++)if(o[r][c])free=false;if(free){p.h++;grew=true;break;}}}
+  return placed;
+}
+function cardHtml(p){
+  const c=p.card, pos=`grid-column:${p.c0+1} / span ${p.w};grid-row:${p.r0+1} / span ${p.h}`;
+  if(c.more) return `<div class="hc more" data-id="more" style="${pos}"><div style="font-size:16px">${c.t}</div><div class="small" style="padding:0 10px;text-align:center">${c.b}</div></div>`;
+  const tall=p.h>=2;
+  return `<div class="hc${tall?' tall':''}${c.st?' '+c.st:''}" data-id="${c.id}" data-h="${p.h}" style="${pos}"><h3><span class="tt" data-open title="Open details in the drawer">${c.t}</span><span class="r">${c.chip||''}${c.full&&!tall?'<button type="button" class="hb" data-more>more</button>':''}</span></h3><div class="bd">${c.b}${c.full?`<div class="full">${c.full}</div>`:''}</div>${c.ft?`<div class="ft">${c.ft}</div>`:''}</div>`;
+}
+function listHtml(kind,w){
+  if(kind==='desk') return `<div class="sh"><span>MY TRADES · money at risk first</span><span>3</span></div>${DESK_T.map(c4).join('')}
+    <div class="sh"><span>DECIDE NOW · entry reached</span><span>3</span></div>${DESK_D.map(c4).join('')}
+    ${w<1900?`<div class="sh"><span>WAITING FOR ENTRY 12</span><span class="mb">nearest JUBLFOOD 0.09% · all ▸</span></div>`:''}${w>=1900?`<div class="sh"><span>WAITING FOR ENTRY · nearest first</span><span class="mb">more (9) ▸</span></div>${DESK_W.slice(0,3).map(([k,d],i)=>c4({k,l2:['spot 400.45 · 7 s','spot 3,868 · 6 s','38.05 · 3 s · LIVE'][i],dist:d,e:['12.60','96.00','38.20'][i],sl:['11.20','88.40','34.10'][i],t1:['15.40','111.20','46.40'][i],rr:'2.00',side:/PE$/.test(k)?'BUY PE':'BUY CE',dots:[['r','g','g','g'],['a','g','g','g'],['g','g','g','g']][i]})).join('')}`:''}
+    <div class="lfold"><span>&#9656; Done today <b>14</b></span><span>&#9656; Hard to exit <b>4</b></span><span>&#9656; Held by backtest <b>39</b></span></div>`;
+  if(kind==='trades') return `<div class="sh"><span>OPEN NOW · money at risk first</span><span>3</span></div>${lrow('AXISBANK NOV 1200 PE','-Rs 625','23.10 · 13 s · at stop','neg')}${lrow('RELIANCE NOV 1190 PE','+Rs 750','34.95 · 5 s · near stop','pos')}${lrow('KALYANKJIL OCT 530 PE','+Rs 405','6.70 · 17 s · 3 lots','pos',true)}
+    <div class="sh"><span>CLOSED TODAY · newest first</span><span>17</span></div>${lrow('SUNPHARMA NOV 1700 CE','-Rs 2,310','11:35 · time exit','neg')}${lrow('BANKNIFTY NOV 54800 PE','-Rs 9,870','11:12 · stop','neg')}${lrow('KALYANKJIL OCT 520 PE','+Rs 3,240','10:41 · Target 1','pos')}${lrow('VEDL NOV 470 CE','+Rs 1,860','10:05 · Target 1','pos')}${lrow('NESTLEIND NOV 2400 PE','-Rs 4,120','09:58 · stop','neg')}
+    <div class="lfold"><span>&#9656; 12 more closed</span><span>&#9656; Rule broken <b>4</b></span></div>`;
+  return `<div class="sh"><span>MY TRADES</span><span>3</span></div>${lrow('KALYANKJIL OCT 530 PE','6.70','17 s · open','',true)}${lrow('RELIANCE NOV 1190 PE','34.95','5 s · open')}${lrow('AXISBANK NOV 1200 PE','23.10','13 s · open')}
+    <div class="sh"><span>IDEAS</span><span>6</span></div>${lrow('BHARTIARTL NOV 1880 CE','62.10','4 s · decide')}${lrow('PRESTIGE NOV 1400 PE','44.90','6 s · decide')}${lrow('HDFCBANK NOV 1700 PE','51.90','8 s · waiting')}
+    <div class="sh"><span>INDEX</span><span>2</span></div>${lrow('NIFTY 50','','price in the Market panel')}${lrow('NIFTY BANK','','price in the Market panel')}`;
+}
+function caseCard(){
+  return `<div class="cc"><div class="l"><span class="k">BHARTIARTL NOV 1880 CE</span><span class="chip dec">DECIDE NOW</span><span class="age">BUY CE · exp 25 Nov · lot 475</span></div>
+  <div class="l lv"><span><small>E</small>61.75</span><span class="neg"><small>SL</small>57.20 -Rs 2,161</span><span class="pos"><small>T1</small>71.90 +Rs 4,821</span><span><small>NOW</small>62.10 · 4 s</span></div>
+  <div class="l"><span class="btn pri">Track this idea</span><span class="btn">Not for me</span><span class="btn">Copy</span><span class="btn">Kite</span><span class="btn">Chart</span><span class="age">you buy in Kite if you choose</span></div></div>`;
+}
+function page(key,w){
+  const P=PAGES[key], B=LAYOUT.bp[w], h=B.h, hasList=Boolean(P.list), cols=hasList?B.cols.list:B.cols.full;
+  const listW=P.list==='charts'?(w>=1900?300:260):B.list;
+  const cards=layoutCards(P.cards,cols), tab=P.tab||P.tabs[0];
+  const grid=`<div class="grid" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${cards.map(cardHtml).join('')}</div>`;
+  return `<div class="frame" data-page="${key}" style="width:${w}px;height:${h}px;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr) ${B.box}px">
+  <div class="lcol">${header(P,tab)}
+   <div class="kstrip" style="grid-template-columns:repeat(${B.kpis},minmax(0,1fr))">${P.kpis.slice(0,B.kpis).map(kpiHtml).join('')}</div>
+   <div class="content" style="grid-template-columns:${hasList?listW+'px ':''}minmax(0,1fr)">${hasList?`<div class="list">${listHtml(P.list,w)}</div>`:''}<div class="right">${P.caseCard?caseCard():''}${grid}</div></div>
+   <aside class="drawer" aria-label="Details"></aside>
+  </div>${rail()}</div>`;
+}
+function sizeGrids(root){root.querySelectorAll('.grid').forEach(g=>{const r=Math.floor((g.clientHeight-(LAYOUT.rows-1)*LAYOUT.gap)/LAYOUT.rows);g.style.gridAutoRows=r+'px';})}
+
+// ===== views =====
+const stage=document.getElementById('stage');
+let W=1366, view='rec';
+const ORDER=['dashboard','desk','trades','options','charts','news','backtest','system'];
+document.getElementById('pages').innerHTML=[...ORDER,'holdings','knowledge','ai'].map(k=>`<button data-p="${k}">${k==='holdings'?'Trades · Holdings':k==='ai'?'System · AI':k==='knowledge'?'News · Knowledge':PAGES[k].nav}</button>`).join(' ');
+function fit(){
+  const sc=[...stage.querySelectorAll('.scaler')]; if(!sc.length) return;
+  const per=stage.dataset.per?+stage.dataset.per:1, avail=(stage.clientWidth-32-14*(per-1))/per;
+  sc.forEach(s=>{const w=+s.dataset.w,h=+s.dataset.h,k=Math.min(1,avail/w);s.style.transform=`scale(${k})`;s.parentElement.style.height=(h*k)+'px';s.parentElement.style.width=(w*k)+'px';});
+}
+const wrap=(html,w,h)=>`<div><div class="scaler" data-w="${w}" data-h="${h}">${html}</div></div>`;
+function show(v){
+  view=v; stage.dataset.per='';
+  document.querySelectorAll('[data-p]').forEach(b=>b.setAttribute('aria-pressed',String('page:'+b.dataset.p===v)));
+  document.querySelectorAll('[data-x]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.x===v)));
+  if(v==='rec') stage.dataset.rec='1'; else delete stage.dataset.rec;
+  document.querySelectorAll('[data-w]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.w===W)));
+  const h=LAYOUT.bp[W].h;
+  if(v.startsWith('page:')){
+    const k=v.slice(5), P=PAGES[k];
+    stage.innerHTML=`<p class="caption"><b>${P.nav}${P.tab?' · '+P.tab:''}</b> — ${P.purpose} Same zones on every page: header (pages + this page's tabs) · KPI strip (this page only) · card grid (${LAYOUT.rows} half-height rows, at most ${LAYOUT.maxCards} cards) · right rail: Market &amp; status panel (indices, session, Kite, data age, open risk) over the Alert box. "more" opens a card in place; a card title or a KPI opens the drawer; Esc closes it.</p>${wrap(page(k,W),W,h)}`;
+  } else if(v==='rec'){
+    stage.innerHTML=`<p class="caption"><b>Recommended</b> (Desk at ${W}x${h}, the page the trader lives on). Every page uses this shell.</p>
+    <ul class="why"><li><b>Index prices always visible, at no cost to the page:</b> NIFTY 50, BANK NIFTY, FIN NIFTY, MIDCAP SELECT and India VIX sit in a Market &amp; status panel at the top of the right rail, the column the Alert box already owns on every page. The page keeps its full height; the Alert box gives up ${LAYOUT.mktH} px and still shows 4 alerts (a stop alert is always pinned on top).</li>
+    <li><b>All common details in one place:</b> session and time left, SHADOW, Kite, data age and open risk (never P&amp;L) moved from the top bar, the Desk header, the System page and the footer into that panel. Pages show only their own KPIs.</li>
+    <li><b>Header and page bar merged, footer deleted:</b> one 36 px line holds the name, the 8 pages and the current page's tabs. The page gets 32 px more height than the first draft, so on the Desk at 1366 the open trades, the decisions and the Waiting head all fit with no scroll.</li>
+    <li><b>AI screens are pages of the same app</b> (AIAD is backend only): News › Knowledge and System › AI use the same header, KPI strip, cards and drawer; every AI answer carries its provider label (AI · qwen3:8b · local) and never approves, sizes or places a trade.</li>
+    <li><b>Not chosen:</b> a ticker strip under the header (costs 28 px on every page and needs about 1,250 px of width for the indices plus status, so it would not fit at 1366); folding the indices into the top bar (no room next to 8 page links).</li></ul>
+    <table class="tbl"><tr><th>1366x768</th><th>App today (measured, Desk)</th><th>T-1394 first draft</th><th>Recommended</th></tr>
+    <tr><td>Shell above the page content</td><td>top strip 40 + NOTE/CRITICAL banners 64 + chip row 34 = 138 px</td><td>top bar 36 + page bar 32 = 68 px</td><td><b>header 36 px</b></td></tr>
+    <tr><td>Footer</td><td>status bar + links</td><td>none</td><td><b>none</b></td></tr>
+    <tr><td>Index prices on screen</td><td>Dashboard cards, Desk header (2 indices), Options spot</td><td>Dashboard KPIs only</td><td><b>every page, 4 indices + VIX, one place</b></td></tr>
+    <tr><td>Session / Kite / mode / risk shown</td><td>top strip, Desk header, System, footer</td><td>top bar</td><td><b>Market panel only</b></td></tr>
+    <tr><td>Card grid height (Dashboard)</td><td>-</td><td id="b-draft">-</td><td id="b-rec">-</td></tr>
+    <tr><td>Desk at 1366: trades / decisions visible</td><td>1 of 12 / 2</td><td>3 / 3</td><td><b>3 / 3 + Waiting head</b></td></tr>
+    <tr><td>Alert list height</td><td>banners</td><td>about 670 px</td><td>about 480 px (4 alerts)</td></tr></table>
+    ${wrap(page('desk',W),W,h)}`;
+  } else if(v==='cons'){
+    stage.dataset.per='4';
+    stage.innerHTML=`<p class="caption">Every page at ${W}x${h} with its zones outlined: the same header, KPI strip, card grid (or list + grid), Market &amp; status panel and Alert box in the same place on every page. Index prices, session, Kite, data age and open risk appear only in the panel.</p>
+    <div class="legend"><span><i style="border-color:#4c8dff"></i>header ${LAYOUT.topH}px (pages + page tabs)</span><span><i style="border-color:#b07cff"></i>Market &amp; status panel (indices, session, Kite, data, open risk) ${LAYOUT.mktH}px</span><span><i style="border-color:#f2b544"></i>KPI strip ${LAYOUT.kpiH}px · ${LAYOUT.bp[W].kpis} KPIs</span><span><i style="border-color:#ff8a80"></i>list column ${LAYOUT.bp[W].list}px (Desk, Trades; Charts picker)</span><span><i style="border-color:#7fd8b4"></i>card grid ${LAYOUT.rows} rows</span><span><i style="border-color:#79b8ff"></i>Alert box ${LAYOUT.bp[W].box}px</span></div>
+    <div class="cons zones">${[...ORDER,'holdings','knowledge','ai'].map(k=>`<figure>${wrap(page(k,W),W,h)}<figcaption>${PAGES[k].nav}${PAGES[k].tab?' · '+PAGES[k].tab:''}: ${PAGES[k].purpose}</figcaption></figure>`).join('')}</div>`;
+  } else if(v==='tpl'){
+    stage.innerHTML=`<p class="caption">The one page template, annotated (Dashboard at ${W}). The layout values live in one config (spec section 4); the table is generated from the same object this mockup uses.</p>
+    <table class="tbl"><tr><th>token</th><th>value</th><th>meaning</th></tr>${[['top-h',LAYOUT.topH+' px','header: name, 8 pages, the page tabs'],['mkt-h',LAYOUT.mktH+' px','Market &amp; status panel at the top of the rail'],['kpi-h',LAYOUT.kpiH+' px','KPI card height'],['kpis',`${LAYOUT.bp[1366].kpis} at 1366 · ${LAYOUT.bp[1920].kpis} at 1920 · scroll row on phone`,'KPIs per strip'],['rows',LAYOUT.rows,'equal half-height card rows filling the grid'],['cols',`full ${LAYOUT.bp[1366].cols.full} / list ${LAYOUT.bp[1366].cols.list} at 1366 · full ${LAYOUT.bp[1920].cols.full} / list ${LAYOUT.bp[1920].cols.list} at 1920`,'grid columns'],['max-cards',LAYOUT.maxCards,'cards visible; the rest behind More (n)'],['box',`${LAYOUT.bp[1366].box} / ${LAYOUT.bp[1920].box} px`,'Alert box width'],['list',`${LAYOUT.bp[1366].list} / ${LAYOUT.bp[1920].list} px`,'list column width'],['drawer',LAYOUT.drawerPct+' %','drawer width (of the content area)'],['row-card',LAYOUT.rowCard+' px','list card height (4 lines)'],['gap / pad',LAYOUT.gap+' / '+LAYOUT.pad+' px','one spacing step']].map(r=>`<tr>${r.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</table>
+    <div class="zones">${wrap(page('dashboard',W),W,h)}</div>`;
+  } else if(v==='kpi'){
+    const ex=[K('Net today after charges','-Rs 42,264','','20 trades','neg','11 s','crit','tracker personal/day closed_net'),K('Support (most puts)','22,000','','clear','pos','closed','ok','walls.support_strike'),K('Decide now','3','ideas','newest 12:02','','4 s','dec','monitor lanes'),
+      K('Losses in a row','2','','warns at 3','','11 s','act','risk-day pattern'),K('NIFTY 50','22,687.65','','-0.54 %','down','7 s','info','indices'),{...K('NIFTY 50','22,687.65','','-0.54 %','down','STALE 3 min','info','indices'),st:'stale'},{...K('Charges today','Not available','','tracker not read since 12:01','','12:01','info','day.costs'),st:'na'}];
+    stage.innerHTML=`<p class="caption">KPI card anatomy (${LAYOUT.kpiH} px): line 1 = label in plain words + "?" (what it is and where it comes from) + age right; line 2 = the value (20 px, tabular) + unit + change with a sign and colour. The left stripe is the state in the one colour language: green fine, amber careful, red money at risk, purple to decide, grey information. Stale: value greyed, age amber "STALE 3 min". Unavailable: the reason in words, last good time; never a blank or a spinner. A click opens the drawer with the KPI's basis and history.</p>
+    <div class="anat">${ex.map(kpiHtml).join('')}</div>
+    <p class="caption" style="margin-top:16px">Market &amp; status panel states (top of the right rail, every page): live · market closed · prices stale · Kite logged out.</p>
+    <div class="anat">${['live','closed','stale','down'].map(st=>`<div style="width:280px;border:1px solid var(--line)">${marketPanel(st)}</div>`).join('')}</div>
+    <p class="caption" style="margin-top:16px">A good KPI here answers one of the trader's questions in one number he can act on (money now, what to decide, is the data fresh), has a primary field in a real payload, an age, and a state rule. Not a KPI: counts of internal events, config values, anything without an age.</p>`;
+  } else if(v==='phone'){
+    const ph=k=>{const P=PAGES[k];return `<div class="phone"><div class="top"><span class="brand">MM</span><b>${P.nav}</b><span class="spacer"></span><span class="chip ok">IN SESSION</span><span class="clock">12:03</span></div>
+      <div class="ticker">${IDX.map(([n,v,c])=>`<span>${n} <b class="mono">${v}</b> <span class="${c<0?'down':'up'}">${c>0?'+':''}${c.toFixed(2)}%</span></span>`).join('')}<span class="age">7 s</span></div>
+      <div class="kstrip">${P.kpis.map(kpiHtml).join('')}</div>
+      <div class="grid">${(k==='desk'?[]:P.cards.slice(0,5)).map(c=>cardHtml({card:c,c0:0,r0:0,w:1,h:1})).join('')}${k==='desk'?DESK_T.concat(DESK_D).map(c4).join(''):''}</div>
+      <div class="abar">ALERTS 2 · Open 3 · risk ₹16,394 &#9652;</div></div>`;};
+    stage.innerHTML=`<p class="caption">Phone (&lt; 780 px, read-only): header with the page name and session, the index prices as a sideways-scrolling ticker (the Market panel), the KPI strip as a sideways row, cards in one column at their natural height, the Alert box and open risk as one bottom bar.</p><div style="display:flex;gap:20px;flex-wrap:wrap">${['dashboard','desk','trades'].map(ph).join('')}</div>`;
+  }
+  sizeGrids(stage); fit();
+  if(v==='rec'){const g=document.createElement('div');g.style.cssText='position:absolute;left:-40000px;top:0';g.innerHTML=page('dashboard',W);document.body.appendChild(g);const gr=g.querySelector('.grid');const H=Math.round(gr.getBoundingClientRect().height);g.remove();const r=document.getElementById('b-rec'),d=document.getElementById('b-draft');if(r)r.textContent=H+' px';if(d)d.textContent=(H-32)+' px';}
+  try{localStorage.setItem('mm-1394',JSON.stringify({v,W}))}catch(e){}
+}
+document.querySelectorAll('[data-p]').forEach(b=>b.addEventListener('click',()=>show('page:'+b.dataset.p)));
+document.querySelectorAll('[data-x]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.x)));
+document.querySelectorAll('[data-w]').forEach(b=>b.addEventListener('click',()=>{W=+b.dataset.w;show(view);}));
+stage.addEventListener('click',ev=>{
+  const t=ev.target, fr=t.closest('.frame');
+  const mb=t.closest('[data-more]'); if(mb){const hc=mb.closest('.hc'),on=!hc.classList.contains('x');hc.classList.toggle('x',on);const m=/(\d+) \/ span (\d+)/.exec(hc.style.gridRow);if(m)hc.style.gridRow=`${m[1]} / span ${+m[2]+(on?1:-1)}`;mb.textContent=on?'less':'more';return;}
+  const tb=t.closest('[data-tab]'); if(tb&&fr){const k=fr.dataset.page,tab=tb.dataset.tab; if(k==='trades'&&tab==='Holdings') show('page:holdings'); else if(k==='holdings'&&tab!=='Holdings') show('page:trades'); else if(k==='system'&&tab==='AI') show('page:ai'); else if(k==='ai'&&tab!=='AI') show('page:system'); else if(k==='news'&&tab==='Knowledge') show('page:knowledge'); else if(k==='knowledge'&&tab!=='Knowledge') show('page:news'); return;}
+  if(t.closest('[data-close]')){fr.querySelector('.drawer').classList.remove('open');return;}
+  const op=t.closest('[data-open]'), kp=t.closest('.kpi');
+  if((op||kp)&&fr){
+    const d=fr.querySelector('.drawer'); let title, body;
+    if(op){const hc=op.closest('.hc');title=hc.querySelector('.tt').textContent;body=hc.querySelector('.bd').innerHTML+'<div class="small" style="margin-top:10px">Full history, the basis and every source sit here, never in the card.</div>';}
+    else{title=kp.querySelector('.kl').firstChild.textContent;body=`<div class="big">${kp.querySelector('.kv').textContent}</div><div class="small" style="margin:6px 0">Source: ${esc(kp.title)}</div>${spark('var(--up)',P2)}<div class="small">Today, every poll · age ${kp.querySelector('.ka').textContent}</div>`;}
+    d.innerHTML=`<div class="dh">${title}<button type="button" class="btn x" data-close title="Close (Esc)">Close · Esc</button></div><div class="db">${body}</div>`;
+    requestAnimationFrame(()=>d.classList.add('open'));
+  }
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')stage.querySelectorAll('.drawer.open').forEach(d=>d.classList.remove('open'))});
+window.addEventListener('resize',fit);
+try{const s=JSON.parse(localStorage.getItem('mm-1394')||'null'); if(s){W=s.W||1366; view=s.v||view;}}catch(e){}
+show(view);
+</script>
+</body>
+</html>

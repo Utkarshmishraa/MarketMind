@@ -163,9 +163,11 @@ class ProviderManager:
     ) -> None:
         self.settings = settings
         self.repository = repository
-        self.client = client or httpx.AsyncClient(
-            timeout=settings.request_timeout_seconds,
+        from orchestrator.loopback_url import service_client   # T-1381: shared TLS context, built once per process
+        self.client = client or service_client(
+            settings.request_timeout_seconds,
             follow_redirects=False,
+            headers={"X-MarketMind-Caller": "orchestrator"},   # T-1313: market-data records who used the Kite budget
         )
         self._owns_client = client is None
         self.adapters = {
@@ -208,9 +210,11 @@ class ProviderManager:
         params: list[tuple[str, str]] | dict[str, str] | None = None,
         headers: dict[str, str] | None = None,
     ) -> Mapping[str, Any]:
-        try:
-            response = await self.client.get(url, params=params, headers=headers)
-        except httpx.TimeoutException as exc:
+        from orchestrator.loopback_url import within
+        try:   # T-1381: a total deadline (httpx's timeout is per phase); hitting it is the same 'timed out' answer
+            response = await within(self.client.get(url, params=params, headers=headers),
+                                    self.settings.request_timeout_seconds)
+        except (httpx.TimeoutException, asyncio.TimeoutError) as exc:
             raise ProviderError(
                 "Provider request timed out", DataStatus.DISCONNECTED
             ) from exc
@@ -309,9 +313,10 @@ class ProviderManager:
         path = self.settings.insight_market_path
         if not path.startswith("/") or path.startswith("//"):
             raise ValueError("Insight API paths must be local absolute paths")
-        try:
-            response = await self.client.get(f"{base}{path}")
-        except httpx.HTTPError as exc:
+        from orchestrator.loopback_url import within
+        try:   # T-1381: a total deadline (httpx's timeout is per phase)
+            response = await within(self.client.get(f"{base}{path}"), self.settings.request_timeout_seconds)
+        except (httpx.HTTPError, asyncio.TimeoutError) as exc:
             raise ProviderError(
                 "Insight data service (Kite) is unreachable", DataStatus.DISCONNECTED
             ) from exc

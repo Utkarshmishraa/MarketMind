@@ -7,10 +7,11 @@ small; nothing is computed or written here, and no account body or credential is
 """
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from orchestrator.loopback_url import is_internal_service_url as _loopback
+from orchestrator.loopback_url import is_internal_service_url as _loopback, service_client, within
 
 KEEP = ("id", "instrument_token", "tradingsymbol", "exchange", "ltp", "price_at", "source", "age_seconds", "delayed",
         "unrealised", "pnl", "leg_pnl")
@@ -24,12 +25,15 @@ def build_router(tracker_url: str | None, transport=None) -> APIRouter:
         if not tracker_url or not _loopback(tracker_url):
             raise HTTPException(503, "Trade Tracker URL not configured as an approved local service address")
         import httpx
+
+        async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+            async with service_client(3, transport=transport) as client:
+                return await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/prices")
         try:
-            async with httpx.AsyncClient(timeout=3, transport=transport) as client:
-                response = await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/prices")
+            response = await within(call(), 3)
             response.raise_for_status()
             body = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
+        except (httpx.HTTPError, ValueError, asyncio.TimeoutError) as exc:
             raise HTTPException(503, f"Trade Tracker unreachable: {type(exc).__name__}") from exc
         quote = body.get("quote") or {}
         return {"as_of": body.get("as_of"), "alert_seq": body.get("alert_seq"),

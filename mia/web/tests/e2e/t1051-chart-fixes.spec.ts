@@ -70,7 +70,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(last).toContainText('23,146.15');
     await expect(last).not.toContainText('LIVE');
     await expect(last).toHaveAttribute('data-age', 'CLOSED');
-    await expect(page.getByTestId('live-chart-stream-status')).toContainText('MARKET CLOSED');
+    await expect(page.getByTestId('live-chart-last-price')).toHaveAttribute('data-age', 'CLOSED');
     // a range (falling lows, rising highs) now draws both lines, so no "No trend line" reason
     await expect(page.getByTestId('live-chart-level').first()).toBeVisible();
     await expect(page.getByTestId('live-chart-trend-reason')).toHaveCount(0);

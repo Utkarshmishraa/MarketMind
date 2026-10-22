@@ -227,6 +227,23 @@ jobs:
     require_output: true                      # expected = entered ideas; a session with none is not a failure
 
 
+  - name: alert_review
+    # T-1343: flaw tags per LIVE entered idea of the session (orchestrator/alert_review.py; review labels, never a rule
+    # change or an order) from the paper ledger above, the idea events and the archived 1-minute bars (minute_history),
+    # into the paper-ledger file. DEFERRED while the session's ledger run or bars are missing. Local data only, no Kite
+    # call. Read by GET /api/orchestrator/alert-review/board (Desk Review "Alert flaws & tuning").
+    module: orchestrator.alert_review
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 75}      # 16:45 IST, listed after paper_ledger (runs after it in the same pass)
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300                      # local reads, seconds in practice
+    max_retries: 0                            # a transient failure is retried by later passes (T-930 back-off)
+    kite_heavy: false
+    config_error_exit_codes: [2]              # idea database not found / config/alert_review.yaml unreadable
+    require_output: true
+
+
   - name: kite_archive
     # T-1066 (owner 19 Oct): the session's Kite market data and account data as one Parquet file per dataset with a
     # manifest of row counts and SHA-256 checksums, in the archive outbox; deploy/docker/Mirror-Archive.ps1 copies it to

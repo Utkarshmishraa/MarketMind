@@ -65,9 +65,9 @@
 .compactTable th, .compactTable td { white-space: normal; overflow-wrap: anywhere; padding: 4px 5px; text-align: left; min-width: 0; }
 .compactTable th:first-child, .compactTable td:first-child { width: 104px; }
 .compactConfluence { min-width: 0; }
-.atmRow td { background: rgba(198, 242, 119, 0.06); }
-.itmCall { background: rgba(240, 189, 103, 0.05); }
-.itmPut { background: rgba(135, 184, 232, 0.05); }
+.atmRow td { background: var(--watch-bg); }
+.itmCall { background: var(--buy-bg); }
+.itmPut { background: var(--sell-bg); }
 .sticky { position: sticky; left: 0; background: var(--surface); z-index: 2; text-align: left !important; }
 .oiCell { position: relative; }
 .oiBar { position: absolute; top: 2px; bottom: 2px; right: 0; opacity: 0.18; border-radius: 3px; }

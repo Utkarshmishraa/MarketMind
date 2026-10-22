@@ -41,8 +41,11 @@ ASK_LOCK_WAIT_S = 25.0
 EXPLAIN_IDEA_Q = (
     "In three short parts with these exact headings - 'Why it fired:', 'What to check:', 'Data quality:' - describe "
     "this idea from the evidence only: the rule reasons and events that opened it; the facts in the evidence worth "
-    "verifying (entry, initial and current stop, targets, contract and expiry, time since entry); and whether the "
-    "data is live or replay and what is missing. Describe; no instructions. Under 120 words.")
+    "verifying (entry, initial and current stop, targets, contract and expiry; time since entry only when "
+    "'entered' is true, otherwise say it has not entered); and whether the "
+    "data is live or replay and what is missing. State the market view exactly as the evidence's 'direction' says. "
+    "For data quality use 'quote_now' and every field marked UNAVAILABLE; never say nothing is missing unless "
+    "quote_now is LIVE. Describe; no instructions. Under 120 words.")
 DEBRIEF_Q = (
     "Debrief today's session from the evidence only, in four short parts with these headings - 'Session:', "
     "'Ideas:', 'Your trades:', 'Rule notes:'. Give counts and named examples (idea ids, times), the user's own "
@@ -140,15 +143,17 @@ def idea_outcome(i: dict[str, Any]) -> str:
 
 
 def _row(i: dict[str, Any]) -> dict[str, Any]:
+    from orchestrator.explain import idea_direction
     return {"id": i.get("idea_id"), "symbol": i.get("symbol"), "setup": i.get("family") or i.get("setup"),
             "kind": i.get("kind"),
             # words the AIAD answer guard accepts when echoed (it rejects bare buy / sell / short, even as labels)
-            "side": {"BUY": "long-side", "SELL": "bearish-side"}.get(str(i.get("side") or "").upper()),
+            "direction": idea_direction(i),   # T-1292: BUY PE is bearish; never the bare side
             "status": i.get("status"), "outcome": idea_outcome(i)}
 
 
 def _entered(i: dict[str, Any]) -> bool:
-    return any(isinstance(e, dict) and e.get("type") == "ACTIVATED" for e in i.get("events") or [])
+    from orchestrator.explain import idea_entered
+    return idea_entered(i)
 
 
 def day_ideas(ideas: list[dict[str, Any]]) -> dict[str, Any]:
@@ -195,6 +200,18 @@ def with_day_ideas(evidence: dict[str, Any], ideas: list[dict[str, Any]]) -> dic
     out = fit(evidence)
     out["day_ideas"] = day_ideas(ideas)
     return fit_ideas(out)
+
+
+_BULL = re.compile(r"\b(bullish|long[- ]side|upside (view|idea))\b", re.IGNORECASE)
+_BEAR = re.compile(r"\b(bearish|short[- ]side|downside (view|idea))\b", re.IGNORECASE)
+
+
+def contradicts_direction(text: str, direction: str | None) -> bool:
+    """T-1292: an answer that names the opposite market view of the card is not shown."""
+    if not direction or not text:
+        return False
+    wrong = _BULL if direction.startswith("bearish") else _BEAR if direction.startswith("bullish") else None
+    return bool(wrong and wrong.search(text))
 
 
 def drop_test_wording(text: str) -> tuple[str, bool]:
@@ -324,8 +341,12 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
                     ev = idea_evidence(idea, {"mode": mode.upper(),
                                               "note": "no computed review requested for this short explanation"})
                     ev["personal_trades"] = await personal_safe()   # rehearsal 9 Oct: the user's own trades too
+                    ev["quote_now"] = await quote_now(idea)          # T-1292: the option's price state right now
                     out = await _answer(EXPLAIN_IDEA_Q, ev, "desk_explain")
-                    body = finish(out.get("answer", ""), out, {"subject": {"idea_id": idea_id}})
+                    if contradicts_direction(out.get("answer", ""), ev["idea"].get("direction")):
+                        body = unavailable("the AI answer named the opposite market view of this card, so it is not shown")
+                    else:
+                        body = finish(out.get("answer", ""), out, {"subject": {"idea_id": idea_id}})
                 else:
                     out = await _explain(decision)
                     text, extra = decision_text(out)
@@ -397,6 +418,21 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             return {"available": False, "reason": reason}
         block, risk_reason = (None, None) if tracker_has_budget(raw) else await _risk_block(raw)
         return summarise(raw, block, risk_reason)
+
+    async def quote_now(idea: dict) -> dict:
+        """T-1292: the option's price state now, for the AI's data-quality part (no-wait read, never waits for Kite)."""
+        contract = idea.get("contract") if isinstance(idea.get("contract"), dict) else None
+        ts = str((contract or {}).get("tradingsymbol") or "").upper()
+        if not ts:
+            return {"state": "NOT_AN_OPTION", "note": "stock idea: no option quote applies"}
+        try:
+            from datetime import datetime as _dt, timezone as _tz
+            from orchestrator.ideas import liquidity
+            answers = await liquidity.prefetch_contract_quotes([contract], wait=False)
+            block = liquidity.display_quote((answers or {}).get(ts) or (None, "no quote read"), _dt.now(_tz.utc))
+            return {k: block.get(k) for k in ("state", "bid", "ask", "ltp", "age_s", "reason")}
+        except Exception as exc:   # noqa: BLE001 - the gap is stated, never hidden
+            return {"state": "UNAVAILABLE", "reason": f"quote read failed ({type(exc).__name__})"}
 
     async def personal_safe(day: str | None = None) -> dict:
         try:

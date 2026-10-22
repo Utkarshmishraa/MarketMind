@@ -14,18 +14,14 @@ export const NAV = [
   {href: '/ai', label: PAGE_NAMES['/ai'], key: 'a'},   // T-1217: the AI board, where the News tab was
   {href: '/portfolio', label: 'Portfolio'},
   {href: '/backtesting', label: PAGE_NAMES['/backtesting']},
+  {href: '/paper-ledger', label: 'Paper ledger'},
   {href: '/system', label: PAGE_NAMES['/system']},
   {href: '/development', label: PAGE_NAMES['/development'], short: 'Dev board', localOnly: true},   // T-1141: room for the top-bar status
-  // T-1217 / T-1223 (owner 22 Oct): the AI admin board opens inside the app (no separate AIAD page); News moved out of
-  // the trading tabs to sit with AI (it reaches the footer and g n). The footer's "AI & Data" link opens the board too.
-  {href: '/ai/news', label: PAGE_NAMES['/ai/news'], key: 'n'},
-  {href: '/ai', label: 'AI & Data', footerOnly: true},
 ];
 
 // Pages reached outside the bar (links, redirects). Names only, so the strip can name them; routes are untouched.
 export const OTHER_PAGES = {
-  '/': 'Dashboard', '/audit': 'Audit', '/ledger-maintenance': 'Ledger maintenance',
-  '/chat': 'Chat', '/kite-callback': 'Kite login', '/paper-ledger': 'Paper ledger',
+  '/': 'Dashboard', '/ai/news': PAGE_NAMES['/ai/news'], '/kite-callback': 'Kite login', '/paper-ledger': 'Paper ledger',
 };
 
 // T-983: only these nine high-use pages appear in the top bar; remaining pages stay reachable as footer links.
@@ -39,15 +35,13 @@ export const visibleItems = (items, local) => items.filter((item) => !item.local
 /** The bar's items for this viewer (this-PC-only items hidden off this PC). */
 export const navItems = (local) => visibleItems(NAV, local);
 
-// A `footerOnly` item is a second footer entry for a page that also has a tab (e.g. "AI & Data" -> /ai).
-const listed = (local) => navItems(local).filter((item) => !item.footerOnly);
-export const pageTabItems = (local = true) => [HOME, ...listed(local).filter((item) => TAB_HREFS.has(item.href))];
-export const footerItems = (local = true) => navItems(local).filter((item) => item.footerOnly || !TAB_HREFS.has(item.href));
-export const pageMenuItems = (local = true) => [HOME, ...listed(local)];
+export const pageTabItems = (local = true) => [HOME, ...navItems(local).filter((item) => TAB_HREFS.has(item.href))];
+export const footerItems = (local = true) => navItems(local).filter((item) => !TAB_HREFS.has(item.href));
+export const pageMenuItems = (local = true) => [HOME, ...navItems(local)];
 
 /** Every link the shell offers (the logo's Dashboard + the bar), for this PC when `local` is true. */
 export function allLinks(local = true) {
-  return [HOME, ...listed(local)];
+  return [HOME, ...navItems(local)];
 }
 
 /** The one page name shown in the strip. */
@@ -72,7 +66,10 @@ export const namedInNav = (pathname, local = true) => pageTabItems(local).some((
 export const isActive = (pathname, href) => pathname === href || Boolean(pathname && pathname.startsWith(`${href}/`));
 
 /** `g` + key shortcuts: g d desk, g t trades, g i insight, g h dashboard, g c chart, g a AI, g n news. */
-export const SHORTCUTS = Object.fromEntries([HOME, ...NAV].filter((i) => i.key).map((i) => [i.key, i.href]));
+export const SHORTCUTS = Object.fromEntries([
+  ...[HOME, ...NAV].filter((i) => i.key).map((i) => [i.key, i.href]),
+  ['n', '/ai/news'],
+]);
 
 /** True when a key event comes from a place where the user types (shortcuts are ignored there). */
 export function isTypingTarget(target) {

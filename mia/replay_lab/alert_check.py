@@ -14,9 +14,7 @@ What it does, in order:
    production path ``orchestrator.alerts.service.report_inbox_row`` with ``now`` = the row's own replayed event time,
    calling ``expire_due`` at each step, so cooldown, expiry and supersede act on replayed time. (``Inbox.accept_in``
    reports with the wall clock, so step 1's own alert rows are ignored; the service functions already take ``now``,
-   so no service change was needed.) A THIN option entry card is read through ``service.withdraw_watch_only`` at the
-   same instant, as the live card read does; a historical day has no recorded live verdict, so only callers that
-   supply one (the tests) exercise it.
+   so no service change was needed.)
 3. Independently of the service code, ``expected_alerts`` derives what SHOULD happen from the written rules
    (config/alerts.yaml tiers / retired / service block, config/risk.yaml idea_gate.entry_events, the session close of
    config/ideas.yaml monitoring.approval_lapse.session_close).
@@ -114,7 +112,7 @@ def _row_time(row: dict) -> datetime:
     return _parse(row.get("event_at")) or _parse(row.get("received_at"))
 
 
-def expected_alerts(rows: list[dict], rules: dict, thin_ideas: frozenset = frozenset()) -> dict:
+def expected_alerts(rows: list[dict], rules: dict) -> dict:
     """What SHOULD happen for each inbox row, from the written rules only. Returns ``{"rows": {event_id: expectation},
     "alerts": {key: final record}, "timeline": [...]}``. Each expectation names the rule it applied:
 
@@ -135,8 +133,6 @@ def expected_alerts(rows: list[dict], rules: dict, thin_ideas: frozenset = froze
         least 30 minutes after the fire time.
     R10 when a type fires, open alerts of the types it supersedes (service.supersedes) on the same subject and session
         are resolved (SUPERSEDED).
-    R11 an entry card whose live quote is THIN is watch-only, never an entry alert (T-976): the entry alert raised
-        for it is withdrawn when the card is read (resolved WATCH_ONLY_THIN), so it is never left open.
     """
     alerts: dict[tuple, dict] = {}
     out: dict[str, dict] = {}
@@ -229,10 +225,6 @@ def expected_alerts(rows: list[dict], rules: dict, thin_ideas: frozenset = froze
                     other.update(state="RESOLVED", ended_at=t, end_reason="SUPERSEDED")
                     timeline.append({"at": _iso(t), "key": other["key"], "change": f"RESOLVED SUPERSEDED by {kind}",
                                      "rule": "R10"})
-            if entry and payload.get("idea_id") in thin_ideas:   # R11
-                rec.update(state="RESOLVED", ended_at=t, end_reason="WATCH_ONLY_THIN")
-                exp.update(decision="WITHDRAWN_THIN", rule=f"{exp['rule']}; R11 THIN card is watch-only")
-                timeline.append({"at": _iso(t), "key": rec["key"], "change": "RESOLVED WATCH_ONLY_THIN", "rule": "R11"})
         elif decision == "REFRESHED":
             rec["expires_at"] = max(rec["expires_at"], ttl_until(kind, rec["tier"], t))
             exp["expires_at"] = _iso(rec["expires_at"])
@@ -346,8 +338,7 @@ def idea_summaries(database: Path, sessions: list[date]) -> list[dict]:
     return out
 
 
-def through_service(rows: list[dict], alert_db: Path, thin_ideas: frozenset = frozenset(),
-                    closes: list[datetime] = ()) -> dict:
+def through_service(rows: list[dict], alert_db: Path, closes: list[datetime] = ()) -> dict:
     """Feed the rows through the production alert service in a fresh database, each at its own replayed time."""
     from orchestrator.alerts import service
     from orchestrator.ideas.store import IdeaStore
@@ -376,12 +367,6 @@ def through_service(rows: list[dict], alert_db: Path, thin_ideas: frozenset = fr
         if alert:
             rec.update(tier=alert["severity"], fired_at=alert["fired_at"], expires_at=alert["expires_at"],
                        data_age_s=alert["data_age_s"], data_as_of=alert["data_as_of"], data_source=alert["data_source"])
-        if result and result["decision"] in RAISE and (row.get("payload") or {}).get("idea_id") in thin_ideas:
-            withdrawn = service.withdraw_watch_only(store, row, t)   # the live card read, at the same instant
-            with store.connect() as conn:
-                after = service.get(conn, result["alert_id"])
-            rec.update(thin_withdrawn=withdrawn, state_after_read=after["state"] if after else None,
-                       resolve_reason_after_read=after["resolve_reason"] if after else None)
         actual[row["event_id"]] = rec
     for at in pending:
         checkpoint(at)
@@ -398,13 +383,6 @@ def _same_time(a, b, slack: float = 1.0) -> bool:
 def classify(expected: dict, actual: dict) -> tuple[str, list[str]]:
     """One row's verdict and the differences behind it."""
     exp, act = expected["decision"], actual["decision"]
-    if exp == "WITHDRAWN_THIN":
-        if act in RAISE and actual.get("state_after_read") == "RESOLVED" \
-                and actual.get("resolve_reason_after_read") == "WATCH_ONLY_THIN":
-            return "MATCH", []
-        if act in RAISE:
-            return "UNEXPECTED", ["THIN watch-only card left an open entry alert"]
-        return "MISSING", [f"entry not reported as expected (service said {act})"]
     if exp in RAISE:
         if act not in RAISE:
             return "MISSING", [f"service said {act} ({actual.get('reason')})"]
@@ -425,16 +403,15 @@ def classify(expected: dict, actual: dict) -> tuple[str, list[str]]:
     return "MISMATCH", [f"expected {exp} ({expected.get('rule')}); service said {act} ({actual.get('reason')})"]
 
 
-def check_rows(rows: list[dict], work_dir: Path, thin_ideas=frozenset(), rules: dict | None = None,
+def check_rows(rows: list[dict], work_dir: Path, rules: dict | None = None,
                sessions: list[date] | None = None) -> dict:
     """Expected vs the production service for these inbox rows (the core of the check; the tests call it directly)."""
     from orchestrator.alerts.model import alert_id
     rules = rules or load_rules()
-    thin_ideas = frozenset(thin_ideas)
     days = sorted(set(sessions or []) | {_row_time(r).astimezone(IST).date() for r in rows})
     closes = [c for c in (session_close(d, rules) for d in days) if c is not None]
-    model = expected_alerts(rows, rules, thin_ideas)
-    actual = through_service(rows, Path(work_dir) / "alerts_replay.sqlite3", thin_ideas, closes)
+    model = expected_alerts(rows, rules)
+    actual = through_service(rows, Path(work_dir) / "alerts_replay.sqlite3", closes)
     verdicts, per_row = Counter(), []
     for row in rows:
         exp, act = model["rows"][row["event_id"]], actual["rows"][row["event_id"]]
@@ -555,7 +532,6 @@ def run_check(sessions: list[date], *, data_root: Path | None = None, warmup: in
                                                            "warmup_sessions", "config_version", "algorithm_version")},
               "produced": replay_events(ideas_db), "inbox_rows": len(rows), "ideas": idea_summaries(ideas_db, sessions),
               "warmup_day_rows_not_checked": len(every) - len(rows),
-              "thin_check": "not judged: a historical replay has no recorded live quote verdict per entry card",
               "work_dir": str(work), "result": result, "failing": failing}
     target = Path(out_dir) if out_dir else reports_dir()
     target.mkdir(parents=True, exist_ok=True)
@@ -574,7 +550,7 @@ def _examples(rows: list[dict], verdict: str, n: int = 5) -> list[str]:
 def markdown(report: dict) -> str:
     res, v = report["result"], report["result"]["verdicts"]
     raised = sum(1 for r in res["rows"] if r["actual"]["decision"] in RAISE)
-    expected = sum(1 for r in res["rows"] if r["expected"]["decision"] in RAISE + ("WITHDRAWN_THIN",))
+    expected = sum(1 for r in res["rows"] if r["expected"]["decision"] in RAISE)
     lines = [f"# Alert check: {', '.join(report['sessions'])} ({LABEL})", "",
              "## In plain words", "",
              f"We replayed {', '.join(report['sessions'])} through the idea engine and the alert service, using the "
@@ -584,7 +560,7 @@ def markdown(report: dict) -> str:
              ("Every alert matched the rules." if not report["failing"] else
               f"{report['failing']} problems need a look: {v.get('MISSING', 0)} missing, {v.get('UNEXPECTED', 0)} "
               f"unexpected, {v.get('MISMATCH', 0)} different (tier, expiry or state)."),
-             f"Thin-liquidity cards: {report['thin_check']}.", "",
+             "",
              "## Counts", "", "| Verdict | Rows |", "|---|---|"]
     lines += [f"| {k} | {n} |" for k, n in sorted(v.items())]
     for verdict in ("MISSING", "UNEXPECTED", "MISMATCH"):
@@ -610,7 +586,7 @@ def markdown(report: dict) -> str:
 def summary(report: dict) -> str:
     res, v = report["result"], report["result"]["verdicts"]
     raised = sum(1 for r in res["rows"] if r["actual"]["decision"] in RAISE)
-    expected = sum(1 for r in res["rows"] if r["expected"]["decision"] in RAISE + ("WITHDRAWN_THIN",))
+    expected = sum(1 for r in res["rows"] if r["expected"]["decision"] in RAISE)
     out = [f"ALERT CHECK {', '.join(report['sessions'])} [{LABEL}]",
            f"ideas {report['produced']['ideas']} | queue rows {report['inbox_rows']} | raised {raised} | expected {expected}",
            "verdicts: " + ", ".join(f"{k} {n}" for k, n in sorted(v.items())),

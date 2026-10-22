@@ -20,7 +20,8 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | `gate` | full release gate on HEAD (refused 08:15-15:45 IST on trading days) |
 | `precheck <client\|python\|ops\|all>` | `scripts/precheck.sh` in WSL |
 | `test-js` | Desk/dashboard node tests (`scripts/test-js.sh`) |
-| `deploy <sha> [service]` | Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA (refused in market hours) |
+| `deploy <sha> [service]` | Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA from its commit-tagged images (T-1416: no rebuild when every `marketmind/<service>:<sha8>` exists) (refused in market hours) |
+| `rollback [sha] [service] [-DryRun]` | T-1416: start the last good SHA (`local-data\deploy-smoke\last-good.txt`, or the SHA given) from its commit-tagged images `marketmind/<service>:<sha8>`: retag `:prod`, `up --no-build`, then the smoke; rebuilds only when a tag is missing. Every production build tags its images `:<sha8>` too; the daily cleanup keeps the images of last-good and the newest 3 smoke-passed commits (`local-data\deploy-smoke\good-history.txt`). `-DryRun` prints REUSE or BUILD and changes nothing (`Run-Docker.ps1 -Action up -Ref <sha> -ReuseImages -DryRun`). A full rollback is refused in market hours; one service any time. Example: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\mm.ps1 rollback -DryRun`. Stubbed test: `deploy/docker/tests/Test-DeployImages.ps1` |
 | `smoke [sha]` | Playwright smoke of the live stack (`scripts/post-deploy-smoke.sh`, T-1133): the pages read-only, plus ONE write that changes nothing (T-1275, `scripts/smoke-write-probe.cjs`: POST `[]` to `/mia-backend/orchestrator/api/orchestrator/alerts/ack` through the web write proxy; only decisions' own 422 passes, the proxy's own 404 "Not found" (T-1273), 401 (no service token) or 502 fail); records the last good SHA |
 | `cleanup [-DryRun]` | daily cleanup (`deploy/docker/Daily-Cleanup.ps1`, T-1135); skips market hours |
 | `dev up\|down [-Mirror]` | the agents' dev stack on http://localhost:3400 (T-1137): own containers, data and images; Kite login refused; replay data, or `-Mirror` = production's live market data read-only. Never touches production. |
@@ -74,13 +75,21 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/architecture'
 # Regenerate docs/ARCHITECTURE.md section 2 after editing docs/architecture/owners.yaml (Git Bash; --check to compare)
 python scripts/owners_table.py --write
+# UI tokens / layout / perf budgets (T-1394, FROZEN): regenerate both ui-tokens.css + mia/web/lib/ui-layout.js after an
+# owner-approved edit of mia/config/ui/*.json (--check to compare; --freeze rewrites FROZEN.sha256, commit message needs
+# "UI-CHANGE approved by owner (T-xxxx)"); guards: tests/ops/test_ui_tokens.py, tests/ops/test_ui_freeze.py
+python scripts/ui_tokens.py --check
 # Desk / dashboard JS unit tests
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && /opt/node/bin/node tests/test_t911_alert_ids.js'
 # Precheck before any push (client | python | ops | all); push only on PRECHECK PASSED
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm bash scripts/precheck.sh all'
 # Full release gate on HEAD (about 5 min; evidence in local-data/gate-logs/<sha>). Speed knobs (T-1253): GATE_JOBS, GATE_ORCH_SHARDS,
 # GATE_TIMING_JOBS (4), GATE_TIMING_LANES (2; 1 = old serial lanes), GATE_DOCKER_REBUILD=1 (build images even when the
-# deploy context is byte-identical to one an earlier gate built; cache in ~/.cache/marketmind-gate/docker-ok)
+# deploy context is byte-identical to one an earlier gate built; cache in ~/.cache/marketmind-gate/docker-ok).
+# T-1406: by default GATE_JOBS = 3/4 of nproc (half in market hours), capped by free memory at GATE_SLOT_MB (450) per slot;
+# shards, Playwright workers (PW_WORKERS) and mutation workers follow GATE_JOBS. Start order = longest chain first from the
+# last gate's job seconds (~/.cache/marketmind-gate/job-secs.txt), free slots are backfilled; the "Sizing:" line and the
+# per-suite table (secs, start, end, cpu, slots) show what a run used.
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
 ```
 - **Screenshots changed on purpose?** Put this in a script file and run it with `wsl.exe -d Ubuntu-22.04 -u root -- bash <script>`:
@@ -126,14 +135,76 @@ docker ps --format "{{.Names}} {{.Status}}"
 .\.venv-win\Scripts\python.exe scripts\go_no_go.py
 # Schedule it Mon-Fri 08:30 IST (once per machine; -Remove unregisters)
 powershell -ExecutionPolicy Bypass -File deploy\docker\Install-MorningCheck.ps1
+# T-1419: Docker Scout CVE scan of the local marketmind/*:prod images (read-only; local:// images, no registry lookup).
+# Report: local-data\image-scan\<date>\ (summary.txt, summary.json, <service>.gitlab.json, <service>.txt) and one line per
+# image (critical/high/medium/low) in local-data\image-scan\scans.jsonl. Skips market hours and a running gate (-Force runs
+# anyway). Needs no Docker Hub login for local images on this PC; if Scout asks for one it prints LOGIN REQUIRED, exit 0.
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Scan-Images.ps1
+# Schedule it weekly, Sunday 10:00 (once per machine; -WhatIf shows it, -Remove unregisters)
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-ImageScan.ps1
 ```
 - App: http://127.0.0.1:3300 (AI screens: its AI tab, `/ai`; the AI backend runs always on this PC, on demand elsewhere: `mm ai status`) · old 3000 / 3100 / 8001 addresses are retired.
 - A full deploy builds the AI image too; it starts it always on an ai-mode always host (T-1258), else only if AI is already running (T-1172, compose profile `ai`).
-- Roll back = deploy the previous gated SHA with `-Ref`; never patch a live container.
+- Roll back = `scripts\mm.ps1 rollback [sha]` (T-1416): the commit-tagged images `marketmind/<service>:<sha8>` every
+  production build also writes are retagged `:prod` and started without a build (a retag is under a second; the stack's
+  start is health checks only); a missing tag rebuilds that SHA (`Run-Docker.ps1 -Action up -Ref <sha> -ReuseImages`).
+  Never patch a live container.
+- Builds (T-1418): every recipe installs its packages before it copies the source, so a code-only change reuses the package
+  layer; pip and npm downloads stay in BuildKit cache mounts (`/root/.cache/pip`, `/root/.npm`; part of the build cache the
+  daily cleanup trims to 4 GB, never in an image). Needs BuildKit (Docker Desktop and the gate's docker have buildx).
+- Limits (T-1417): every container has `mem_limit` and `cpus` in `deploy/docker/compose.yaml`, about 2x its measured peak
+  (source in the comment above each); `docker stats --no-stream` shows usage against them.
 - Service names = container names = image names (T-1201, 21 Oct; not yet run on the live PC): `web`, `server`, `decisions`,
   `trades`, `market-data`, `live-signals`, `jobs`, `ai` (T-1225: `ai-web` retired). The first full deploy after the rename removes the
   containers that still carry the old names (data folders unchanged); hotfixes are refused until it has run, and a
   rollback must target a commit from after the rename.
+
+## Data volumes (T-946, owner 22 Oct 2026; PowerShell, repository root)
+
+The live databases, quote tapes and caches are Docker named volumes `marketmind-prod-<key>` (the list:
+`deploy/docker/data-volumes.json`); secrets and host-written files stay bind folders under `local-data\docker`.
+
+```powershell
+# 1. What the move would do (any time; stops nothing, copies nothing; report in local-data\volume-migration\<stamp>-dry-run).
+#    Before the volume commit exists add -UseWorkingTreeTool (dry run only)
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Migrate-ToVolumes.ps1 -DryRun
+# 2. The move (refused 08:15-15:45 IST on trading days; refused when a volume already holds data). Stops the stack
+#    (docker stop), copies each folder with the committed volume_copy.py of -Ref, verifies integrity + row counts,
+#    writes local-data\volume-migration\<stamp>\report.txt. Starts nothing. Exit 0 = all VERIFIED.
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Migrate-ToVolumes.ps1 -Ref <volume sha>
+# 3. Start on the volumes: deploy the gated volume commit (Run-Docker refuses while a volume is empty and its D: folder has data)
+powershell -ExecutionPolicy Bypass -File scripts\mm.ps1 deploy <volume sha>
+# Re-copy one volume from D: (replaces that volume's content; stack stopped by the script)
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Migrate-ToVolumes.ps1 -Ref <volume sha> -Only tracker-state -ForceRecopy
+# The two scheduled copies (once per machine; -Remove unregisters): hourly in-session safety copy, after-close copy to D:
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-VolumeCopies.ps1
+# Run one by hand (-Force: outside its window). Results: local-data\volume-backup\copies.jsonl (+ watchdog incidents on failure)
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps1 -Mode safety -Force
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps1 -Mode after-close
+# What is in the volumes / the safety copies
+docker volume ls --filter name=marketmind-prod-
+docker run --rm -v marketmind-prod-safety:/s:ro marketmind/decisions:prod ls -la /s
+# Window tests (fixed clock, no Docker)
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-VolumeMigrationHold.ps1
+```
+- **Rollback to the D: folders** (after the migration, before or after the deploy). `Run-Docker.ps1` always uses the
+  WORKING TREE's `deploy/docker/compose.yaml` (only the images come from `-Ref`), so deploying an older SHA alone keeps
+  the volumes. Put the pre-volume deploy files back, then deploy the last good SHA:
+  `git checkout <pre-volume sha> -- deploy/docker/compose.yaml deploy/docker/Run-Docker.ps1 deploy/docker/run-docker.sh`
+  and `scripts\mm.ps1 deploy <pre-volume sha>` (outside 08:15-15:45 IST); afterwards commit the revert
+  (`git revert <volume commit>`) so the working tree and develop agree. The stack is then on the D: folders exactly as
+  the migration found them (it never writes them); anything written to the volumes since is NOT in them (the volumes are
+  kept, never deleted: copy back with the restore line below if needed). If the migration itself failed (exit 1),
+  nothing was deployed: `docker start` the stopped containers (or deploy the current SHA) with the old compose file.
+- A failed post-deploy smoke after the volume deploy makes `mm.ps1` redeploy the last good SHA with the CURRENT
+  (volume) compose file: the data stays on the volumes, nothing is lost.
+- **Restore one volume from a copy** (stack stopped: `Run-Docker.ps1 -Action down`, outside 08:15-15:45 IST), from the
+  safety volume (`<stamp>` = `YYYYMMDD-HHMM`, newest 3 kept) or from the after-close copy on D: (`local-data\volume-backup\<date>\<key>\data`):
+  `docker run --rm --network none --user 0 -v marketmind-prod-safety:/s:ro -v marketmind-prod-<key>:/v marketmind/decisions:prod sh -c "cp -a /s/<stamp>/<key>/. /v/ && chown -R 10001:10001 /v"`
+  or `docker run --rm --network none --user 0 -v "D:/MarketMind/local-data/volume-backup/<date>/<key>/data:/b:ro" -v marketmind-prod-<key>:/v marketmind/decisions:prod sh -c "cp -a /b/. /v/ && chown -R 10001:10001 /v"`,
+  then `python -m data_backup.snapshot verify --backup <the copy>` for the D: copy, then deploy. A safety copy holds the
+  databases and today's tapes only (not the backtest cache or older bars); copy it over the volume, never into an empty
+  one. Restoring the whole data root from the nightly snapshot works the same way per folder (`local-data\snapshots\<stamp>\data\<host folder>`).
 
 ## Release (owner merges)
 
@@ -149,6 +220,21 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler
 ```
 - About 20 minutes with 3 workers. Editing the ideas / strategies / costs / validation / risk / backtest config or
   `mia/replay_lab/backtest/gate_store.py` makes the results stale until this rebuild.
+
+## Alert review (T-1343: nightly flaw tags, read-only inputs, no Kite call)
+
+```powershell
+# The nightly job (batches.yaml alert_review, 16:45 after paper_ledger); re-run one session
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.cli run --job alert_review --force-session <YYYY-MM-DD>"
+# Tests (WSL)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests -k alert_review'
+```
+- CLI: `python -m orchestrator.alert_review --session YYYY-MM-DD [--db D] [--ledger L] [--minute-dir M] [--tapes ROOT ...]
+  [--tracker-url U | --no-tracker | --trades-file F] [--from-outcomes] [--allow-missing-bars] [--json OUT]`. DEFERRED
+  (not a failure) while the session's paper-ledger run or archived 1-minute bars are missing. A live check runs it on
+  read-only copies (sqlite3 backup API) in `/dev/shm`, never on the live files.
+- Read: `GET /api/orchestrator/alert-review/board?weeks=1` (Desk Review > "Alert flaws & tuning"). Desk test:
+  `node tests/e2e/desk-alert-review-ui.cjs` (WSL).
 
 ## Cleanup
 

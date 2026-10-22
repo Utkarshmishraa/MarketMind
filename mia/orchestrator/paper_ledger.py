@@ -320,10 +320,17 @@ def main(argv=None) -> int:
     mine = written[-1]
     detail = (f"paper ledger {mine['session']}: {mine['rows']} entered ideas ({mine['live_rows']} LIVE, "
               f"{mine['open_rows']} open)" + (f"; re-settled {len(written) - 1} earlier session(s)" if len(written) > 1 else ""))
-    from batch_scheduler.result import report as job_report
-    job_report(mine["rows"], mine["rows"], mine["rows"], detail=detail)
+    report_job(mine["rows"], mine["rows"], mine["rows"], detail=detail)
     print(detail)
     return 0
+
+
+def report_job(produced: int, present: int | None = None, expected: int | None = None, detail: str = "",
+               deferred: bool = False) -> None:
+    """The batch runner's result file (batch_scheduler.result) for the jobs that write this ledger file: paper_ledger
+    and T-1343 alert_review (one in-process use of the jobs contract, owners.yaml import exception T-1250)."""
+    from batch_scheduler.result import report
+    report(produced, present, expected, detail=detail, deferred=deferred)
 
 
 if __name__ == "__main__":

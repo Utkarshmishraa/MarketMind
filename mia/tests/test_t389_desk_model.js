@@ -39,15 +39,17 @@ const src = (over = {}) => ({monitor: monitor(), budget, session: session(), lim
   plan: {session: '2026-10-13', as_of: iso(180), backdrop: {indices: {NIFTY: {spot: 25184}}, regime: {canonical: 'TREND_UP'}}, checklist: []}, ...over});
 const laneKeys = desk => Object.fromEntries(desk.lanes.map(l => [l.id, l.rows.map(r => r.key)]));
 
-test('lane membership: one row per subject in five fixed lanes', () => {
+test('sections: My trades, ONE Ideas list, then the Hard to exit and Held footer (T-1348 / T-1357)', () => {
   const desk = M.buildDesk(src(), {now: NOW});
-  assert.deepEqual(desk.lanes.map(l => l.id), ['active', 'approve', 'waiting', 'watching', 'ended']);   // T-612; owner 18 Oct: decide before waiting
+  assert.deepEqual(desk.lanes.map(l => l.id), ['active', 'ideas', 'hardexit', 'held']);   // owner 22 Oct ~15:15: one list, footer folded
   const k = laneKeys(desk);
   assert.deepEqual(k.active, ['pos:25200', 'pos:25100']);   // newest entry first; T-612 (Q4): no closed fold, no closed row on the desk
-  assert.deepEqual(k.waiting, ['wait:w1']);
-  assert.deepEqual(k.approve, ['q:A', 'q:C', 'q:H', 'q:B']);          // by idea time, newest first; BLOCKED / HELD are rows too
-  assert.deepEqual(k.watching, ['plan:today', 'watch:W1', 'pick:1', 'pick:2', 'obs:o1']);   // fixed sub-group order, picks by slot
-  assert.deepEqual(k.ended, []);                                      // nothing decided in this fixture
+  // tracked-waiting first, then the cards to decide (nearest to entry, then newest; BLOCKED is a card too), then the
+  // contracts waiting for their trigger; HELD has its own footer section
+  assert.deepEqual(k.ideas, ['wait:w1', 'q:A', 'q:C', 'q:B', 'watch:W1']);
+  assert.deepEqual(k.held, ['q:H']);
+  assert.deepEqual(k.hardexit, []);
+  assert.deepEqual(desk.reviewRows.map(r => r.key), ['plan:today', 'pick:1', 'pick:2', 'obs:o1'], 'plan, picks, observed: Review › Watching');
   assert.deepEqual(desk.closedRows.map(r => r.key), ['closed:x1|' + iso(7)], 'the closed leg is kept for Review only');
   assert.equal(new Set(desk.rows.map(r => r.key)).size, desk.rows.length, 'one row per subject');
   // alerts are on their rows, not a separate list
@@ -85,7 +87,7 @@ test('no Approve on watch, pick, observed, plan, TEST, BLOCKED or HELD rows', ()
   assert.deepEqual(approveActs(desk.byKey.get('q:A')).map(a => a.id), ['approve', 'reject']);
   // TEST data: the same queue is never approvable
   const t = M.buildDesk({...s, testQueue: s.monitor.queue}, {now: NOW, test: true});
-  for (const r of t.lanes.find(l => l.id === 'approve').rows) { assert.equal(r.approvable, false); assert.equal(r.chip.text, 'TEST'); assert.equal(r.test, true); }
+  for (const r of t.lanes.find(l => l.id === 'ideas').rows.filter(x => x.lane === 'approve')) { assert.equal(r.approvable, false); assert.equal(r.chip.text, 'TEST'); assert.equal(r.test, true); }
   // read-only (phone / LAN): no write action at all
   const ro = M.caseSteps(desk.byKey.get('q:A'), s, {now: NOW, readOnly: true}).flatMap(st => st.actions);
   assert.deepEqual(ro, []);
@@ -177,9 +179,9 @@ test('review 4: idea rows show live premium vs entry with its age, CHASE beyond 
   m.queue.items[1].liquidity = {verdict: 'OK', bid: 104, ask: 105, as_of: new Date(NOW - 2000).toISOString()};
   const desk = M.buildDesk(src({monitor: m}), {now: NOW});
   const a = desk.byKey.get('q:A'), b = desk.byKey.get('q:B');
-  assert.equal(a.premium.chase, true); assert.ok(a.flags.includes('CHASE'));     // 112 is 12% above 100 > limit 10
+  assert.equal(a.premium.chase, true); assert.ok(a.flags.includes('CHASE 12.0% past'));     // 112 is 12% above 100 > limit 10 (T-1348: how far)
   assert.match(a.sub, /now 112\.00 \(\+12\.0%\) · 4 s/);
-  assert.equal(b.premium.chase, false); assert.ok(!b.flags.includes('CHASE'));
+  assert.equal(b.premium.chase, false); assert.ok(!b.flags.some(f => /^CHASE/.test(f)));
   const none = M.premiumFacts({...m.queue.items[0], risk_gate: {verdict: 'PASS', checks: []}}, NOW);
   assert.equal(none.chase, false); assert.equal(none.limit, null);              // no limit in the payload: no invented number
   const liq = M.liquidityFacts(m.queue.items[0]);
@@ -296,14 +298,15 @@ test('8 Oct: desk v2 shows the sound button and the URGENT / entry-alarm banners
   // T-409 / U1: the sound row now shares the header row with the NIFTY context line (sound controls still right under the strip)
   // T-854 (owner 16 Oct): the sound controls moved up into the top strip, before Desk / Review; the header row keeps the
   // context line and the desk-watch mount only
-  assert.match(v2, /hdrRow\.append\(ctxLine, watchSlot\);/);
+  // T-1348: header line 2 is one chip row (day line, context, bias, loss chip, alerts on no row, one popover)
+  assert.match(v2, /hdrRow\.append\(ctxLine, watchSlot, lossChip, looseChip, hdrPop\);/);
   assert.match(v2, /strip\.insertBefore\(soundBar, viewSeg\)/);
   assert.doesNotMatch(v2, /hdrRow\.append\([^;]*soundBar/);
   assert.match(v2, /topBox\.append\(hdrRow, ctxWhy, ctxPanel, fxBanners, banners\)/);   // T-520: same order inside the top box
-  // T-546: header row, banners, watchlist and alert rail sit in one right column (display:contents below 1200 px, same order)
-  // T-606: top to bottom: context + banners, alert rail, My trades / Today's plan, watchlist, Done today (the rail and both
-  // lane boxes are empty below 1200 px, so the stacked order is still context + banners, then the watchlist)
-  assert.match(v2, /rightCol\.append\(topBox, rail, rightLanes, watchPanel, rightEnd\)/);
+  // T-546 / T-1348: the header rows and banners sit in one top box over the case file (display:contents below 1200 px);
+  // the alert rail, the right lanes and the watchlist panel are gone
+  assert.match(v2, /rightCol\.append\(topBox\);/);
+  assert.doesNotMatch(v2, /watchPanel|rightLanes|rightEnd|dv-rail/);
   // T-937 (17 Oct): the phone boot mask is the last child (hidden once the first data is in; 'off' on wider screens)
   assert.match(v2, /root\.append\(strip, rightCol, desk, reviewHost, bootMask\)/);
   assert.doesNotMatch(v2, /if \(fx\) settings\.appendChild\(fx\)/);   // the ? menu no longer swallows the sound controls
@@ -569,14 +572,56 @@ test('T-652 a paper option idea (approaching) with side SELL reads as a long opt
 
 test('today watch excludes historical and undated unentered ideas without changing stored inputs', () => {
   const ideas = [
-    {idea_id:'old-watch', symbol:'SYNTHETIC', status:'APPROACHING', opened_session:'2026-10-09', events:[{at:'2026-10-09T04:00:00Z'}]},
+    {idea_id:'old-watch', symbol:'SYNTHETIC', status:'WATCH', opened_session:'2026-10-09', events:[{at:'2026-10-09T04:00:00Z'}]},
     {idea_id:'today-watch', symbol:'SYNTHETIC', status:'APPROACHING', opened_session:'2026-10-13', events:[{at:iso(5)}]},
-    {idea_id:'unknown-watch', symbol:'SYNTHETIC', status:'WATCHLIST', events:[]},
+    {idea_id:'unknown-watch', symbol:'SYNTHETIC', status:'PENDING', events:[]},
   ];
   const original = JSON.stringify(ideas);
   const desk = M.buildDesk(src({ideas}), {now:NOW});
   assert.deepEqual(desk.rows.filter(r=>r.kind==='approaching').map(r=>r.ideaId), ['today-watch']);
   assert.equal(JSON.stringify(ideas), original);
+});
+
+test('T-1348 audit: a WATCH / WATCH_ONLY / PENDING paper idea with no inbox row lists as WAITING; one with an inbox row is not repeated', () => {
+  const ideas = [
+    {idea_id: 'w-watch', symbol: 'SYNTHETIC', status: 'WATCH', opened_session: '2026-10-13', entry: 50, events: [{at: iso(30)}]},
+    {idea_id: 'w-only', symbol: 'SYNTHETIC2', status: 'WATCH_ONLY', opened_session: '2026-10-13', events: [{at: iso(20)}]},
+    {idea_id: 'w-pend', symbol: 'SYNTHETIC3', status: 'PENDING', opened_session: '2026-10-13', entry: 70, events: [{at: iso(10)}]},
+    {idea_id: 'i-A', symbol: 'NIFTY', status: 'WATCH', opened_session: '2026-10-13', events: [{at: iso(5)}]},   // queue item A owns it
+    {idea_id: 'w-active', symbol: 'SYNTHETIC4', status: 'ACTIVE', opened_session: '2026-10-13', events: [{at: iso(5)}]},
+  ];
+  const desk = M.buildDesk(src({ideas}), {now: NOW});
+  const wait = desk.rows.filter(r => r.kind === 'approaching');
+  assert.deepEqual(wait.map(r => r.ideaId).sort(), ['w-only', 'w-pend', 'w-watch']);
+  assert.ok(wait.every(r => r.lane === 'entrywait' && !r.approvable && /^WAITING/.test(r.chip.text)), JSON.stringify(wait.map(r => [r.lane, r.chip])));
+  assert.equal(desk.rows.filter(r => r.ideaId === 'i-A').length, 1);
+});
+
+test('T-1348 audit: a contract watch row shows the live premium with its age and labels the event spot with its time and age', () => {
+  const w = {event_id: 'WC', category: 'OPTION_IDEA', status: 'PENDING_APPROVAL', event_at: iso(130), payload: {symbol: 'DRREDDY', event_type: 'WATCHLIST', idea_id: 'i-wc',
+    contract: contract('DRREDDY26OCT1300CE', 'CE', {underlying: 'DRREDDY', display_name: 'DRREDDY OCT 1300 CE'}), detail: {level: 1290, spot: 1270}},
+    quote_display: {display_only: true, state: 'LIVE', ltp: 31.5, ask: 31.8, bid: 31.2, as_of: iso(0.5), source: 'ws'}};
+  const ideas = [{idea_id: 'i-wc', symbol: 'DRREDDY', status: 'WATCH', opened_session: '2026-10-13', targets: [40, 46, 52], stop: 24, underlying_invalidation: 1255, events: [{at: iso(130)}]}];
+  const base = src({ideas, limits: {...src().limits, staged: {earliest: '09:45', latest_watch: '14:30', idea_expiry: '15:00'}}});
+  base.monitor.queue.watch = [w];
+  const desk = M.buildDesk(base, {now: NOW});
+  const row = desk.byKey.get('watch:WC');
+  assert.equal(row.lane, 'entrywait');
+  assert.match(row.line2, /^premium 31\.80 · 30 s · ask/);   // live premium, its age and basis
+  assert.match(row.line2, /DRREDDY 1,270\.00 at 09:20 \(event spot, 2 h 10 min old\)/);   // never shown as a live spot
+  assert.match(row.dist, /to trigger \(from the 09:20 spot\)$/);
+  const lines = M.caseSteps(row, base, {now: NOW}).find(s => s.id === 'idea').lines;
+  const v = k => (lines.find(l => l.k === k) || {}).v;
+  assert.match(v('Premium now'), /^31\.80/);
+  assert.equal(v('Entry window'), '09:45–15:00 IST (no new watch after 14:30)');
+  assert.equal(v('Targets'), 'T1 40.00 · T2 46.00 · T3 52.00');
+  assert.equal(v('Stop'), '24.00');
+  assert.match(v('Void if'), /^DRREDDY crosses 1,255\.00/);
+  // a stale premium says so with its age; no staged config says the window is not in this answer
+  w.quote_display = {...w.quote_display, state: 'STALE', as_of: iso(6), reason: 'the quote is 360s old (limit 60s)'};
+  const stale = M.buildDesk(src({ideas, monitor: {...base.monitor}}), {now: NOW}).byKey.get('watch:WC');
+  assert.match(stale.line2, /^premium 31\.80 · STALE 6 min · ask/);
+  assert.equal(M.caseSteps(stale, src({ideas}), {now: NOW}).find(s => s.id === 'idea').lines.find(l => l.k === 'Entry window').v, 'not in this answer');
 });
 
 test('broker exit plan is visible in the personal Desk case while entry R stays unknown', () => {
@@ -586,7 +631,8 @@ test('broker exit plan is visible in the personal Desk case while entry R stays 
   const desk=M.buildDesk(source,{now:NOW});
   const held=desk.byKey.get('pos:gtt');
   assert.equal(held.noStop,false);
-  assert.match(held.lvl,/T1 12/);
+  // T-1311 rule (T-1348 row): SL / T1 are MIA's levels; the GTT stop and target ride along as "your GTT"
+  assert.match(held.lvl,/SL — · T1 — · your GTT SL 8\.00 \/ T 12\.00$/);
   const trade=M.caseSteps(held,source,{now:NOW}).find(step=>step.id==='trade');
   assert.match(JSON.stringify(trade),/Broker GTT/);
   // T-758: the broker plan is a visible fact line next to MIA's stop, not only a note (notes live in the info tooltip)
@@ -594,4 +640,39 @@ test('broker exit plan is visible in the personal Desk case while entry R stays 
   assert.ok(gtt && /8\.00/.test(gtt.v) && /12\.00/.test(gtt.v), JSON.stringify(trade.lines));
   assert.ok(gtt.v.split(/\s+/).length <= 12, gtt.v);
   assert.match(JSON.stringify(trade),/12/);
+});
+
+// T-1288 (owner live 22 Oct 09:33): an APPROACHING option notice read NOW UNKNOWN / "no live quote" although the server
+// had the premium; the server now sends a display-only item.quote_display (never item.liquidity) and the card reads it
+// with its age, STALE when old; the entry and stop say they are set at the trigger. Old code: premiumFacts read only
+// item.liquidity, so live was null and the risk step said UNAVAILABLE. SIMULATED fixtures only.
+test('T-1288: an APPROACHING option row reads the display quote with its age and says entry/stop are set at the trigger', () => {
+  const appr = qItem('P', 3, {payload: {symbol: 'SIMJUB', event_type: 'APPROACHING', price: 1012.4, idea_id: 'i-P', kind: 'OPTION',
+    contract: contract('SIMJUB26NOV400PE', 'PE', {underlying: 'SIMJUB', lot_size: 1250, display_name: 'SIMJUB NOV 400 PE', expiry: '2026-11-24'}),
+    detail: {level: 1010, spot: 1012.4, distance_atr: 0.12}}, risk_gate: {verdict: 'N/A', checks: []},
+    quote_display: {display_only: true, state: 'LIVE', bid: 15.5, ask: null, ltp: 16, as_of: new Date(NOW - 12000).toISOString(), age_s: 12, reason: null}});
+  const p = M.premiumFacts(appr, NOW);
+  assert.equal(p.live, 16); assert.equal(p.basis, 'LTP'); assert.equal(p.ageS, 12); assert.equal(p.stale, false); assert.equal(p.display, true);
+  assert.match(p.text, /^now 16\.00 · 12 s$/);
+  const stale = M.premiumFacts({...appr, quote_display: {...appr.quote_display, state: 'STALE', as_of: new Date(NOW - 300000).toISOString(), reason: 'the quote is 300s old (limit 60s)'}}, NOW);
+  assert.equal(stale.stale, true); assert.match(stale.text, /now 16\.00 · STALE 5 min \(the quote is 300s old/);
+  const none = M.premiumFacts({...appr, quote_display: {display_only: true, state: 'UNAVAILABLE', reason: 'the live quote is being fetched in the background (shown on the next refresh)'}}, NOW);
+  assert.equal(none.live, null); assert.match(none.text, /^no live quote \(the live quote is being fetched in the background/);
+  // the gate's quote still wins on an entry card (the pending path is unchanged)
+  const gated = M.premiumFacts({...qItem('G', 1), liquidity: {verdict: 'OK', ask: 105, as_of: new Date(NOW - 2000).toISOString()}, quote_display: {state: 'LIVE', ltp: 1}}, NOW);
+  assert.equal(gated.live, 105); assert.equal(gated.display, false);
+  const plan = M.approachPlan(appr, null);
+  assert.match(plan.entryText, /not set yet: the engine posts the premium entry only if SIMJUB breaks below 1,?010\.00 \(previous-day low/);
+  assert.equal(plan.stopText, 'not set yet: set with the entry');
+  assert.equal(M.approachPlan(qItem('E', 1), null), null);
+  const m = monitor(); m.queue.items = [appr];
+  const s = src({monitor: m});
+  const row = M.buildDesk(s, {now: NOW}).byKey.get('q:P');
+  const steps = M.caseSteps(row, s, {now: NOW});
+  const risk = steps.find(x => x.id === 'risk');
+  assert.equal(risk.chip.text, 'NOT SET YET'); assert.ok(!/UNAVAILABLE/.test(JSON.stringify(risk)), JSON.stringify(risk));
+  const idea = steps.find(x => x.id === 'idea');
+  assert.match(idea.lines.find(l => l.k === 'Entry condition').v, /not set yet/);
+  const ev = steps.find(x => x.id === 'evidence');
+  assert.match(ev.lines.find(l => l.k === 'Premium now').v, /now 16\.00 · 12 s \(LTP\)/);
 });

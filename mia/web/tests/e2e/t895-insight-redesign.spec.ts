@@ -13,7 +13,7 @@ import * as F from '../market-insight-fixtures.js';
 //   T895_SHOTS=<dir> (T895_TAG=before|after) also writes the screenshots for the lead.
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
-type Over = {oi?: {status: number; body: unknown}; session?: unknown};
+type Over = {oi?: {status: number; body: unknown}; session?: unknown; indices?: unknown};
 async function mockInsight(page: Page, over: Over = {}) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/*', async route => {
@@ -25,7 +25,7 @@ async function mockInsight(page: Page, over: Over = {}) {
   });
   await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
   await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(over.session ?? F.OPEN)));
-  await page.route('**/api/market-insight/market/indices*', route => route.fulfill(json(F.INDICES)));
+  await page.route('**/api/market-insight/market/indices*', route => route.fulfill(json(over.indices ?? F.INDICES)));
   await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
   await page.route('**/api/market-insight/oi/analytics/NIFTY*', route => route.fulfill(over.oi ? json(over.oi.body, over.oi.status) : json(F.OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', route => route.fulfill(json(F.ATM)));
@@ -43,6 +43,23 @@ async function open(page: Page, width: number, height: number, over: Over = {}) 
   await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
   await expect(page.locator('[data-card="spot"]')).toContainText('25,010.5', {timeout: 30_000});
 }
+
+test('T-1086 Insight Spot uses the last-session close and move until the open', async ({page}) => {
+  const indices = {...F.INDICES, indices: F.INDICES.indices.map(row => ({...row,
+    last: 0, change: 0, percent_change: 0,
+    last_session: {date: '2026-10-21', close: 22811.35, change: -77.6, change_pct: -0.34,
+      previous_date: '2026-10-20', previous_close: 22888.95, source: 'KITE_DAILY_CANDLES'},
+  }))};
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date('2026-10-22T06:30:00+05:30'));
+  await mockInsight(page, {session: {session_state: 'CLOSED', is_market_open: false, current_time_ist: '06:30:00', current_date_ist: '2026-10-22'}, indices});
+  await page.goto('/market-insight');
+  const spot = page.locator('[data-card="spot"]');
+  await expect(spot).toContainText('22,811.35');
+  await expect(spot).toContainText('last session · 2026-10-21');
+  await expect(spot).toContainText('-77.60');
+  await expect(spot).toContainText('-0.34%');
+});
 
 test('T-1086 Insight uses the saved last-session ΔOI before the first tick', async ({page}) => {
   const zeroToday = {...F.OI, strike_comparison: F.OI.strike_comparison.map(row => ({...row, ce_oi_chg: 0, pe_oi_chg: 0}))};

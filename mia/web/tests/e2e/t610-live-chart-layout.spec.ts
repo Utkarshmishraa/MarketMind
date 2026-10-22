@@ -175,7 +175,7 @@ test('chart subscribes to Kite WebSocket ticks and paints the live forming bar',
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   await expect(page.getByTestId('live-chart-last-price')).toContainText('Kite WebSocket');
   await expect(page.getByTestId('live-chart-last-price')).toContainText('123.45');
-  await expect(page.getByTestId('live-chart-stream-status')).toHaveText(' · ticks LIVE');   // T-1142: inside the last-price pill
+  await expect(page.getByTestId('live-chart-last-price')).toHaveAttribute('data-age', 'LIVE');
   await expect(page.getByTestId('live-chart-frame')).toHaveAttribute('data-live-candle', String(sec('11:40:00')));
   // T-1107: the underlying pane opens its own stream (NSE:NIFTY) too; the main chart's stream is the option's
   const streams = await page.evaluate(() => (window as any).__miaSseUrls.filter((url: string) => url.includes('/api/zerodha/prices/stream')));
@@ -279,6 +279,24 @@ test('T-1146 switching symbol drops a focused level and gives the price scale ba
   await expect(frame).toHaveAttribute('data-focused-level', /PDH/);
   await indices.getByRole('button', {name: 'Bank NIFTY', exact: true}).click();
   await expect(frame).not.toHaveAttribute('data-focused-level', /.+/);
+});
+
+// 22 Oct night (release gate flake, root cause): the price pill and the Indicators menu appeared only when data arrived and
+// pushed Show from x 764 to 1051 px, so a click during loading landed on another control. The toolbar holds still now.
+test('the chart toolbar does not move when the data arrives', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.goto('/chart', {waitUntil: 'commit'});
+  const summary = page.getByTestId('live-chart-overlay-menu').locator('summary');
+  await summary.waitFor();
+  const first = await summary.boundingBox();
+  await expect(page.getByTestId('live-chart-last-price')).not.toHaveAttribute('data-age', 'loading');
+  await expect(page.getByTestId('live-chart-indicators-menu')).toBeVisible();
+  const loaded = await summary.boundingBox();
+  // a 1 px row-height settle is allowed (cannot move a click off the control); the 287 px jump is not
+  expect(Math.abs(loaded.x - first.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(loaded.y - first.y)).toBeLessThanOrEqual(2);
 });
 
 // T-1147 (owner 20 Oct: scrolling back "fills up with session ... button to turn it off"): a Sessions switch in Show.

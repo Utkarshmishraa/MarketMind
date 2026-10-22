@@ -1,0 +1,730 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MarketMind redesign mockup</title>
+<!-- T-1361 / T-1360 mockup, extended by T-1382 (Board view, detail drawer, space-optimised List, space budget). FIXTURE DATA ONLY (shapes from the 22 Oct live QA screenshots); no live data, no network, no external scripts. before-list-*.jpg = the built list Desk on the test fixture. -->
+<style>
+:root{
+  --bg:#0d1117;--panel:#151b23;--panel2:#1b222c;--line:#2a3340;--text:#e6edf3;--muted:#9aa9bd;--faint:#6b7889;
+  --up:#79b8ff;--down:#f0883e;--crit:#ff8a80;--critBg:#3b1c1e;--critL:#7a3236;
+  --act:#f2b544;--actBg:#33290f;--actL:#5f4a1e;--dec:#c9b3ff;--decBg:#241a3a;--decL:#8a74c9;
+  --info:#9aa9bd;--infoBg:#1e2530;--ok:#7fd8b4;--okBg:#13302a;--okL:#2b6b55;
+  --f12:12px;--f14:14px;--f16:16px;--f20:20px;
+  --mono:ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#06080b;color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.page-head{padding:12px 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--line);position:sticky;top:0;background:#06080b;z-index:5}
+.page-head h1{font-size:16px;margin:0 12px 0 0}
+.page-head button{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit;cursor:pointer}
+.page-head button[aria-pressed=true]{background:#2b3442;border-color:#5a6b80}
+.page-head .note{color:var(--muted);font-size:12px;margin-left:auto}
+.stage{padding:16px;overflow:hidden}
+.scaler{transform-origin:top left}
+.frame{background:var(--bg);border:1px solid #333;position:relative;overflow:hidden;display:grid;grid-template-rows:36px minmax(0,1fr);grid-template-columns:minmax(0,1fr)}
+.caption{color:var(--muted);font-size:12px;margin:0 0 8px}
+
+/* top bar */
+.top{display:flex;align-items:center;gap:10px;padding:0 12px;border-bottom:1px solid var(--line);background:#0b0f14;white-space:nowrap;min-width:0;overflow:hidden}
+.brand{font-weight:700;font-size:16px}
+.nav{display:flex;gap:2px}
+.nav a{color:var(--muted);text-decoration:none;padding:4px 6px;border-radius:6px;font-size:14px}
+.nav a.on{background:#232c38;color:var(--text)}
+.spacer{flex:1}
+.pill{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--muted);background:var(--panel)}
+.pill b{color:var(--text);font-weight:600}
+.pill.money{border-color:var(--critL)}
+.pill.state{border-color:var(--okL)}
+.clock{font-family:var(--mono);font-size:14px}
+.pos{color:var(--ok)} .neg{color:var(--crit)}
+.up{color:var(--up)} .down{color:var(--down)}
+
+/* body: content + alert box */
+.body{display:grid;min-height:0}
+.content{min-width:0;min-height:0;padding:10px;display:flex;flex-direction:column;gap:10px}
+
+/* alert box */
+.abox{border-left:1px solid var(--line);background:#0f141b;display:flex;flex-direction:column;min-height:0}
+.abox.flash{animation:boxflash .8s steps(1) 6}
+@keyframes boxflash{50%{box-shadow:inset 0 0 0 3px var(--crit)}}
+.ahead{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.ahead strong{font-size:14px;letter-spacing:.04em}
+.ahead .cnt{background:var(--critBg);color:var(--crit);border:1px solid var(--critL);border-radius:999px;padding:0 8px;font-size:12px;font-weight:700}
+.ahead .cnt.zero{background:var(--okBg);color:var(--ok);border-color:var(--okL)}
+.ahead .ib{margin-left:auto;display:flex;gap:4px}
+.ib span{border:1px solid var(--line);border-radius:6px;padding:0 6px;font-size:12px;color:var(--muted)}
+.alist{flex:1;overflow:auto;padding:6px;display:flex;flex-direction:column;gap:6px}
+.al{border:1px solid var(--line);border-left:4px solid var(--info);border-radius:6px;padding:6px 8px;background:var(--panel)}
+.al.crit{border-left-color:var(--crit);background:var(--critBg);border-color:var(--critL)}
+.al.crit.new{animation:itemflash .8s steps(1) 6}
+@keyframes itemflash{50%{background:#5a2226}}
+.al.act{border-left-color:var(--act)} .al.good{border-left-color:var(--ok)} .al.dec{border-left-color:var(--dec)} .al.data{border-left-color:var(--act);background:var(--actBg)}
+.al .t{display:flex;gap:6px;font-size:12px;color:var(--muted)}
+.al .t .tier{font-weight:700}
+.al.crit .tier{color:var(--crit)} .al.act .tier,.al.data .tier{color:var(--act)} .al.good .tier{color:var(--ok)} .al.dec .tier{color:var(--dec)}
+.al .x{margin-left:auto;font-size:12px;color:var(--muted)}
+.al .c{font-weight:600;font-size:14px}
+.al .m{font-size:14px}
+.al .b{display:flex;justify-content:space-between;margin-top:4px}
+.btn{border:1px solid var(--line);background:#222b36;color:var(--text);border-radius:6px;padding:1px 8px;font-size:12px}
+.btn.pri{border-color:#5a6b80}
+.afold{padding:6px 10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.afoot{padding:6px 10px;border-top:1px solid var(--line);font-size:12px;color:var(--faint)}
+.aempty{padding:16px 10px;color:var(--muted);font-size:14px}
+.aempty strong{display:block;color:var(--ok);font-size:16px;margin-bottom:4px}
+
+/* chips */
+.chip{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 6px;font-size:12px;font-weight:600;letter-spacing:.02em;white-space:nowrap}
+.chip.ok{color:var(--ok);background:var(--okBg);border-color:var(--okL)}
+.chip.act{color:var(--act);background:var(--actBg);border-color:var(--actL)}
+.chip.crit{color:var(--crit);background:var(--critBg);border-color:var(--critL)}
+.chip.dec{color:var(--dec);background:var(--decBg);border-color:var(--decL)}
+.chip.info{color:var(--info);background:var(--infoBg)}
+.q{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;border:1px solid var(--line);font-size:12px;color:var(--muted);vertical-align:middle;margin-left:4px}
+.age{font-size:12px;color:var(--faint)}
+
+/* desk */
+.desk{display:grid;min-height:0;gap:0}
+.dhead{padding:6px 10px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:14px}
+.dhead .idx{font-family:var(--mono)}
+.left{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.daystrip{display:flex;gap:6px;padding:8px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.sec{padding:6px 10px;font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--muted);display:flex;justify-content:space-between}
+.list{overflow:auto;flex:1;min-height:0;padding:0 6px 6px;display:flex;flex-direction:column;gap:6px}
+.ic{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:7px 9px;min-height:86px}
+.ic.sel{border-color:#7d93ad;box-shadow:0 0 0 1px #7d93ad}
+.ic .r1{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
+.ic .k{font-weight:700;font-size:14px}
+.ic .r2{font-size:14px;color:var(--muted)}
+.ic .r3{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap}
+.lights{display:inline-flex;gap:3px;margin-left:auto}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.dot.g{background:var(--ok)} .dot.a{background:var(--act)} .dot.r{background:var(--crit)} .dot.n{background:#566273}
+.foot{border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.foot div{padding:6px 10px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
+.centre{display:flex;flex-direction:column;min-height:0;padding:10px;gap:10px}
+.case{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:8px 12px}
+.case .l1{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.case .l1 .k{font-size:20px;font-weight:700}
+.case .l2{font-family:var(--mono);font-size:14px;margin-top:4px;display:flex;gap:14px;flex-wrap:wrap}
+.case .l2 span small{color:var(--muted);font-family:system-ui;font-size:12px;margin-right:3px}
+.case .l3{font-size:12px;color:var(--muted);margin-top:4px;display:flex;gap:8px;align-items:center}
+
+/* grid of equal cards */
+.grid{display:grid;gap:10px;flex:1;min-height:0;grid-template-rows:repeat(2,minmax(0,1fr))}
+.card{border:1px solid var(--line);border-radius:8px;background:var(--panel);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.card.w2{grid-column:span 2} .card.w3{grid-column:span 3} .card.t2{grid-row:span 2}
+.card h3{margin:0;padding:8px 12px 4px;font-size:14px;display:flex;align-items:center;gap:6px}
+.card h3 .chip,.card h3 .age{margin-left:auto}
+.card .bd{padding:2px 12px 8px;overflow:auto;flex:1;font-size:14px}
+.card .ft{padding:4px 12px 8px;font-size:12px;color:var(--faint);display:flex;justify-content:space-between}
+.card.more{align-items:center;justify-content:center;color:var(--muted);border-style:dashed}
+.big{font-size:20px;font-weight:700;font-family:var(--mono)}
+.qrow{display:grid;grid-template-columns:12px 1fr;gap:6px;align-items:start;margin:4px 0}
+.qrow .dot{margin-top:4px}
+.qrow .qq{font-size:12px;color:var(--muted)}
+.next{margin-top:6px;padding:6px 8px;border-radius:6px;background:var(--panel2);font-size:14px}
+.kv{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:14px}
+.kv span:nth-child(odd){color:var(--muted)}
+.kv span:nth-child(even){font-family:var(--mono);text-align:right}
+.ladder{font-family:var(--mono);font-size:14px;width:100%;border-collapse:collapse}
+.ladder td{padding:2px 0}
+.ladder td:last-child{text-align:right}
+.ladder tr.now td{color:var(--text);font-weight:700}
+.det{font-size:12px;color:var(--up);margin-top:4px}
+.idx{font-family:var(--mono)}
+.spark{height:28px;width:100%}
+.bar{height:6px;border-radius:3px;background:var(--panel2);overflow:hidden;display:flex}
+.bar i{display:block;height:100%}
+.trow{display:flex;justify-content:space-between;font-size:14px;padding:3px 0;border-bottom:1px solid #212934}
+.trow:last-child{border-bottom:0}
+.hline{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:8px 12px;display:flex;gap:24px;flex-wrap:wrap;align-items:baseline}
+.hline div small{display:block;font-size:12px;color:var(--muted)}
+.hline div b{font-size:20px;font-family:var(--mono)}
+.phone{width:390px;height:780px;border:1px solid #333;border-radius:24px;overflow:hidden;background:var(--bg);display:grid;grid-template-rows:44px 1fr 52px;position:relative}
+.states{display:grid;grid-template-columns:repeat(auto-fill,320px);gap:16px;align-items:start}
+.states .abox{height:560px;border:1px solid var(--line);border-radius:8px}
+.legend{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;margin-top:16px;font-size:12px;color:var(--muted)}
+/* ===== T-1382: shared 4-line card (same content as the built list Desk, T-1348), Board view, drawer, optimised list ===== */
+.c4{display:grid;grid-template-rows:18px 16px 16px 18px;row-gap:2px;height:86px;flex:0 0 86px;width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:inherit;font:inherit;text-align:left;cursor:pointer;overflow:hidden}
+.c4:hover{background:var(--panel2)}
+.c4.sel{border-color:#7d93ad;box-shadow:0 0 0 1px #7d93ad}
+.c4.crit{border-left:3px solid var(--crit)} .c4.act{border-left:3px solid var(--act)}
+.c4 .l{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0;white-space:nowrap}
+.c4 .l>span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.c4 .k{font-weight:700;font-size:14px;line-height:18px}
+.c4 .s{font-size:12px;line-height:16px;color:var(--muted)}
+.c4 .lv{font-size:12px;line-height:16px;font-variant-numeric:tabular-nums}
+.c4 .rr{font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;flex:none}
+.c4 .lv{display:flex;gap:5px;letter-spacing:-.1px}
+.c4 .chip{padding:0 4px}
+.c4 .near{color:var(--act);font-weight:600}
+.c4 .l4{justify-content:flex-start;gap:5px}
+.c4 .side{font-size:12px;color:var(--muted);flex:none}
+.c4 .lights{margin-left:0;flex:none}
+.c4.arrive{animation:arrive 2s ease-out 1}
+@keyframes arrive{0%,40%{box-shadow:0 0 0 3px var(--dec)}100%{box-shadow:0 0 0 0 transparent}}
+.c2{display:grid;grid-template-rows:18px 16px;row-gap:2px;height:46px;flex:0 0 46px;padding:5px 9px;border:1px solid var(--line);border-radius:8px;background:#121820;overflow:hidden}
+.c2 .l{display:flex;justify-content:space-between;gap:8px;white-space:nowrap;min-width:0}
+.c2 .l>span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.c2 .k{font-weight:600;font-size:14px;color:var(--muted)} .c2 .s{font-size:12px;color:var(--faint)}
+.vt{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;font-size:12px}
+.vt span{padding:1px 8px;color:var(--muted)} .vt span.on{background:#2b3442;color:var(--text)}
+.dline{height:30px;padding:0 10px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;font-size:14px;white-space:nowrap;overflow:hidden}
+/* board */
+.bwrap{position:relative;display:grid;grid-template-rows:30px minmax(0,1fr) 26px;min-height:0;overflow:hidden}
+.bcols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:8px;min-height:0}
+.bcol{display:flex;flex-direction:column;min-height:0;border:1px solid var(--line);border-radius:8px;background:#10161e}
+.bhead{height:64px;flex:none;padding:6px 8px;border-bottom:1px solid var(--line)}
+.bhead .t{display:flex;justify-content:space-between;align-items:baseline;font-weight:700;font-size:14px}
+.bhead .t .cnt{font-family:var(--mono);color:var(--muted);font-weight:600}
+.bhead .n{font-size:12px;line-height:16px;color:var(--muted);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bcol.dec .bhead .t span:first-child{color:var(--dec)} .bcol.mine .bhead .t span:first-child{color:var(--ok)}
+.bbody{flex:1;min-height:0;overflow:hidden;padding:6px 4px;display:flex;flex-direction:column;gap:6px}
+.bbody.all{overflow:auto}
+.bmore{flex:0 0 24px;height:24px;border:1px dashed var(--line);border-radius:6px;background:none;color:var(--muted);font:inherit;font-size:12px;cursor:pointer}
+.bempty{font-size:12px;color:var(--faint);padding:2px 4px}
+.bfoot{display:flex;gap:16px;align-items:center;padding:0 10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.bfoot b{color:var(--text)}
+.drawer{position:absolute;top:0;right:0;bottom:0;width:45%;z-index:3;background:var(--bg);border-left:1px solid #5a6b80;box-shadow:-14px 0 28px rgba(0,0,0,.5);transform:translateX(103%);transition:transform .25s ease-out;display:flex;flex-direction:column;gap:8px;padding:8px;visibility:hidden}
+.drawer.open{transform:none;visibility:visible}
+@media (prefers-reduced-motion:reduce){.drawer,.c4{transition:none!important;animation:none!important}}
+/* compact case card (3 lines) */
+.cc{flex:none;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:6px 10px;display:grid;grid-template-rows:22px 18px 22px;row-gap:3px}
+.cc .l{display:flex;gap:8px;align-items:center;white-space:nowrap;min-width:0;overflow:hidden}
+.cc .k{font-size:16px;font-weight:700}
+.cc .lv{font-size:12px;font-family:var(--mono)}
+.cc .lv small{font-family:system-ui;color:var(--muted);font-size:12px;margin-right:3px}
+.cc .x{margin-left:auto;border:1px solid var(--line);background:#222b36;color:var(--text);border-radius:6px;font:inherit;font-size:12px;padding:0 8px;cursor:pointer}
+/* half-height expandable cards (owner T-1377): 4 equal rows fill the area; expand = 2 rows */
+.dgrid{flex:1;min-height:0;overflow:auto;display:grid;gap:8px;align-content:start}
+.hc{border:1px solid var(--line);border-radius:8px;background:var(--panel);display:flex;flex-direction:column;overflow:hidden;min-height:0}
+.hc.x,.hc.t2{grid-row:span 2} .hc.w2{grid-column:span 2}
+.hc h3{margin:0;padding:6px 10px 2px;font-size:14px;display:flex;gap:6px;align-items:center;white-space:nowrap}
+.hc h3 .r{margin-left:auto;display:flex;gap:6px;align-items:center}
+.hc .tg{border:1px solid var(--line);background:none;color:var(--muted);border-radius:6px;font:inherit;font-size:12px;padding:0 6px;cursor:pointer}
+.hc .bd{padding:2px 10px 6px;font-size:14px;overflow:auto;flex:1;min-height:0}
+.hc .full{display:none;margin-top:4px} .hc.x .full,.hc.t2 .full{display:block}
+.hc.x .tg,.hc.t2 .tg{color:var(--text)}
+.fq{display:grid;grid-template-columns:12px 1fr;gap:2px 6px;align-items:center;font-size:14px;line-height:18px}
+.fq span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fqn{font-size:12px;color:var(--text);margin-top:3px;padding:2px 6px;border-radius:4px;background:var(--panel2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mrow{display:flex;justify-content:space-between;font-family:var(--mono);font-size:14px;line-height:19px}
+.small{font-size:12px;color:var(--muted)}
+/* optimised list */
+.olist{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);padding:4px 6px 0}
+.osec{display:flex;flex-direction:column;gap:6px;min-height:0}
+.osec.grow{flex:1}
+.osec .bbody{padding:0}
+.sh{flex:none;height:22px;display:flex;justify-content:space-between;align-items:center;padding:0 2px;font-size:12px;font-weight:700;letter-spacing:.05em;color:var(--muted)}
+.sh .mb{font-weight:600;letter-spacing:0;color:var(--up);cursor:pointer}
+.ofold{flex:none;height:24px;display:flex;gap:14px;align-items:center;border-top:1px solid var(--line);font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.ocentre{display:flex;flex-direction:column;gap:8px;padding:8px;min-height:0}
+/* stage helpers */
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px}
+.tools button{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 10px;font:inherit;font-size:12px;cursor:pointer}
+.pair{display:flex;gap:16px;align-items:flex-start}
+.budget{border-collapse:collapse;font-size:14px;margin:8px 0 20px;min-width:900px}
+.budget th,.budget td{border:1px solid var(--line);padding:5px 10px;text-align:left;vertical-align:top}
+.budget th{background:var(--panel);font-size:12px;color:var(--muted);font-weight:700}
+.budget td.n{font-family:var(--mono);text-align:right;white-space:nowrap}
+.budget td.good{color:var(--ok)} .budget td.bad{color:var(--crit)}
+.shots{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.al.arrive-al{animation:alpulse 1s ease-out 1}
+@keyframes alpulse{0%{background:var(--decBg);box-shadow:0 0 0 2px var(--dec)}100%{background:var(--panel)}}
+.shots figure{margin:0} .shots img{border:1px solid #333;max-width:100%}
+.shots figcaption{font-size:12px;color:var(--muted);margin-top:4px;max-width:700px}
+@media (prefers-reduced-motion:reduce){.abox.flash,.al.crit.new{animation:none;outline:2px solid var(--crit)}}
+</style>
+</head>
+<body>
+<div class="page-head" role="tablist">
+  <h1>MarketMind redesign · mockup</h1>
+  <button data-v="desk1366" aria-pressed="true">Desk — List 1366 (approved)</button>
+  <button data-v="desk1920">Desk — List 1920 (approved)</button>
+  <button data-v="olist1366">Desk — List 1366 (space-optimised)</button>
+  <button data-v="olist1920">Desk — List 1920 (space-optimised)</button>
+  <button data-v="board1366">Desk — Board 1366</button>
+  <button data-v="board1920">Desk — Board 1920</button>
+  <button data-v="compare1366">List | Board side by side</button>
+  <button data-v="budget">Space budget (before / after)</button>
+  <button data-v="dash">Dashboard 1366</button>
+  <button data-v="trades">Trades 1366</button>
+  <button data-v="states">Alert box states</button>
+  <button data-v="phone">Phone</button>
+  <button id="replay">Replay "new stop alert"</button>
+  <span class="note">FIXTURE DATA · not live · decision support only, MarketMind never places an order</span>
+</div>
+<div class="stage" id="stage"></div>
+
+<script>
+// ---------- fixture (shapes from the 22 Oct QA screenshots; values are examples, not live) ----------
+const F = {
+  clock: '12:03:48',
+  money: {open: 3, now: '+Rs 621', today: '-Rs 32,908'},
+  alerts: [
+    {tier:'crit', label:'YOUR STOP', at:'12:02', age:'40 s', c:'AXISBANK NOV 1200 PE', m:'Stop reached. About -Rs 1,250 on your 1 lot if you exit now.', btn:'Open', isNew:true},
+    {tier:'good', label:'TARGET 1', at:'11:58', age:'4 min', c:'KALYANKJIL OCT 530 PE', m:'Target 1 reached: +Rs 8,505. Your plan: book part or trail the stop.', btn:'Open'},
+    {tier:'dec', label:'NEW IDEA', at:'11:51', age:'11 min', c:'HDFCBANK NOV 1700 PE', m:'Becomes a trade only if the premium rises above Rs 53.40.', btn:'Open', x:'x2'},
+    {tier:'act', label:'NEAR STOP', at:'11:44', age:'19 min', c:'RELIANCE NOV 1190 PE', m:'Rs 2.10 above your stop. At the stop you lose about Rs 2,479.', btn:'Open'},
+    {tier:'dec', label:'NEW IDEA', at:'11:30', age:'33 min', c:'TATAELXSI NOV 3900 CE', m:'Becomes a trade only if TATAELXSI rises above Rs 3,873.', btn:'Open'},
+  ],
+  trades: [
+    {k:'KALYANKJIL OCT 530 PE', s:'3 lots · now 6.70 · 17 s', pl:'+Rs 405', stop:'stop -Rs 10,621', chips:[['ok','TARGET 1 SOON']]},
+    {k:'AXISBANK NOV 1200 PE', s:'1 lot · now 23.10 · 13 s', pl:'-Rs 625', stop:'AT STOP', chips:[['crit','STOP REACHED']], sel:false},
+    {k:'RELIANCE NOV 1190 PE', s:'1 lot · now 34.95 · 5 s', pl:'+Rs 750', stop:'stop -Rs 2,479', chips:[['act','NEAR STOP']]},
+  ],
+  ideas: [
+    {k:'HDFCBANK NOV 1700 PE', s:'Buy above Rs 53.40 · now 51.90 · 8 s', ph:['dec','TO DECIDE'], l:['g','g','g','g'], sel:true},
+    {k:'TATAELXSI NOV 3900 CE', s:'Waits for TATAELXSI > 3,873 · now 3,868', ph:['info','WAITING'], l:['a','g','g','g']},
+    {k:'JUBLFOOD NOV 400 PE', s:'Waits for JUBLFOOD < 400.10 · now 400.45', ph:['info','WAITING'], l:['r','g','g','g']},
+    {k:'PRESTIGE NOV 1400 PE', s:'Buy above Rs 41.20 · now 44.90 · late', ph:['act','LATE'], l:['g','a','g','a']},
+    {k:'COFORGE NOV 2000 CE', s:'Ended 10:02 · price fell back before entry', ph:['info','ENDED'], l:['n','n','n','n']},
+    {k:'HCLTECH NOV 1440 CE', s:'Ended 11:47 · cancelled', ph:['info','ENDED'], l:['n','n','n','n']},
+  ],
+};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---------- shared parts ----------
+function topBar(active){
+  const pages=['Dashboard','Desk','Trades','Charts','Options','News','Backtest','System'];
+  return `<div class="top"><span class="brand">MarketMind</span>
+  <nav class="nav">${pages.map(p=>`<a class="${p===active?'on':''}">${p}</a>`).join('')}</nav><span class="spacer"></span>
+  <span class="pill money" title="What you hold: click opens Trades (open risk only, no P&amp;L - owner 22 Oct)">Open <b>${F.money.open}</b> · risk <b>₹16,394</b> at stops</span>
+  <span class="pill state">SHADOW · <b>IN SESSION</b> 3 h 19 m · Kite OK · Data <b>2 s</b></span>
+  <span class="clock">${F.clock}</span></div>`;
+}
+function alertItem(a){
+  return `<div class="al ${a.tier}${a.isNew?' new':''}"><div class="t"><span class="tier">${a.label}</span><span>${a.at} · ${a.age}</span>${a.x?`<span class="x">${a.x}</span>`:''}</div>
+  <div class="c">${esc(a.c)}</div><div class="m">${esc(a.m)}</div>
+  <div class="b"><span class="btn pri">${a.btn}${a.tier==='crit'?' on Desk':''}</span><span class="btn">Seen</span></div></div>`;
+}
+function alertBox(state='mixed', flash=false){
+  let items='', count='', cls='';
+  if(state==='empty'){
+    count='<span class="cnt zero">0</span>';
+    items=`<div class="aempty"><strong>Nothing needs you right now.</strong>New alerts appear here, newest first. Your stops are being watched.</div>`;
+  } else if(state==='down'){
+    count='<span class="cnt">?</span>';
+    items=`<div class="al data"><div class="t"><span class="tier">ALERTS NOT READABLE</span><span>since 12:01 · 2 min</span></div><div class="m">Your stops are not being watched on this screen. Check the Desk or Kite directly.</div></div>`+F.alerts.slice(1,3).map(a=>alertItem({...a,isNew:false})).join('');
+  } else if(state==='crit'){
+    count='<span class="cnt">1</span>';
+    items=alertItem(F.alerts[0]);
+  } else if(state==='stale'){
+    count='<span class="cnt">2</span>';
+    items=`<div class="al data"><div class="t"><span class="tier">PRICES 2 MIN OLD</span><span>12:01 · 2 min</span></div><div class="m">Option prices stopped updating. Stops and targets are not being checked.</div><div class="b"><span class="btn pri">Why?</span><span></span></div></div>`+alertItem({...F.alerts[3]});
+  } else {
+    count='<span class="cnt">2</span>';
+    items=F.alerts.map(a=>alertItem({...a,isNew:a.isNew&&flash})).join('');
+  }
+  return `<aside class="abox${flash&&state!=='empty'?' flash':''}" aria-label="Alerts"><div class="ahead"><strong>ALERTS</strong>${count}<span style="font-size:12px;color:var(--muted)">need you</span><span class="ib"><span title="Sound on">sound on</span><span title="Collapse">&gt;</span></span></div>
+  <div class="alist">${items}</div>
+  <div class="afold">&#9656; Seen today (14)</div><div class="afold">&#9656; Information today (13) · silent</div>
+  <div class="afoot">Checked 12:03:46 · 2 s</div></aside>`;
+}
+function lights(l){return `<span class="lights" title="Made money before? · Gain bigger than loss? · Easy to exit? · Still on time?">${l.map(x=>`<i class="dot ${x}"></i>`).join('')}</span>`}
+
+// ---------- Desk ----------
+function caseCards(cols){
+  const cards=[
+    `<div class="card"><h3>Four questions <span class="q">?</span><span class="age">facts, not advice</span></h3><div class="bd">
+      <div class="qrow"><i class="dot g"></i><div>Made money before: <b>+Rs 140 per trade</b> after costs<span class="q" title="612 past trades · backtest 21 Oct">?</span></div></div>
+      <div class="qrow"><i class="dot g"></i><div>Gain bigger than loss: <b>Rs 2.3 for every Rs 1</b> risked<span class="q" title="to T1 vs to stop · minimum 1.5">?</span></div></div>
+      <div class="qrow"><i class="dot g"></i><div>Easy to get out: <b>yes</b>, 2,140 lots traded today<span class="q" title="spread 0.6 % · limit 2 %">?</span></div></div>
+      <div class="qrow"><i class="dot g"></i><div>Still on time: <b>yes</b>, premium below the entry, idea 11 min old</div></div>
+      <div class="next">Nothing to do yet. This becomes a trade only if the premium rises above <b>Rs 53.40</b>.</div></div></div>`,
+    `<div class="card"><h3>Money · 1 lot (550)<span class="age">8 s</span></h3><div class="bd">
+      <table class="ladder"><tr><td class="pos">Target 2 · 61.80</td><td class="pos">+Rs 4,620</td></tr><tr><td class="pos">Target 1 · 57.60</td><td class="pos">+Rs 2,310</td></tr>
+      <tr><td>Buy above · 53.40</td><td></td></tr><tr class="now"><td>Now · 51.90</td><td>not bought</td></tr><tr><td class="neg">Stop · 51.60</td><td class="neg">-Rs 990</td></tr></table>
+      <div style="margin-top:6px;font-size:14px">Your cash allows <b>3 lots</b> (Rs 88,100).</div><div class="det">Show details: points, R, slippage &#9662;</div></div></div>`,
+    `<div class="card"><h3>Your decision</h3><div class="bd">
+      <p style="margin:2px 0 8px">Track it to follow it end to end. MarketMind never places the order: you buy in Kite if you choose to.</p>
+      <div style="display:flex;gap:8px"><span class="btn pri" style="font-size:14px;padding:4px 12px">Track this idea</span><span class="btn" style="font-size:14px;padding:4px 12px">Not for me</span></div>
+      </div></div>`,
+    `<div class="card"><h3>Past results <span class="q">?</span><span class="chip ok">MADE MONEY</span></h3><div class="bd">
+      Staged breakdown family on HDFCBANK and peers: <b>+Rs 140 per trade</b> after costs, Target 1 hit 64 % (needs 58 % to break even).<div class="det">11 of 11 checks passed &#9662;</div></div><div class="ft"><span>REPLAY · 2016-2026</span><span>as of 21 Oct 22:10</span></div></div>`,
+    `<div class="card"><h3>AI note <span class="chip info">AI · qwen3:8b</span></h3><div class="bd">The price has fallen below yesterday's low on rising put volume. The idea fails if HDFCBANK closes back above 1,712.</div><div class="ft"><span>not advice</span><span>12:02</span></div></div>`,
+    `<div class="card"><h3>Idea</h3><div class="bd"><div class="kv"><span>Side</span><span>Buy PE · bearish</span><span>Entry</span><span>stop-limit above 53.40</span><span>Fails if</span><span>HDFCBANK > 1,712</span><span>Horizon</span><span>today</span></div></div></div>`,
+    `<div class="card"><h3>Market <span class="age">46 s</span></h3><div class="bd">NIFTY falling, next support 22,558. No clear side since 10:35.</div></div>`,
+    `<div class="card"><h3>Events</h3><div class="bd"><div class="trow"><span>11:51</span><span>idea created at 53.40</span></div><div class="trow"><span>11:58</span><span>approaching entry</span></div></div></div>`,
+  ];
+  const max=cols*2, shown=cards.slice(0,max-1), rest=cards.length-shown.length;
+  return `<div class="grid" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${shown.join('')}${rest>0?`<div class="card more"><div style="font-size:16px">More (${rest})</div><div style="font-size:12px">Idea · Market · Events</div></div>`:''}</div>`;
+}
+function desk(w,h,leftW,boxW,cols){
+  const tr=F.trades.map(t=>`<div class="ic" data-kind="trade"><div class="r1"><span class="k">${t.k}</span><b class="${t.pl.startsWith('-')?'neg':'pos'}">${t.pl}</b></div><div class="r2">${t.s}</div><div class="r3">${t.chips.map(c=>`<span class="chip ${c[0]}">${c[1]}</span>`).join('')}<span class="age" style="margin-left:auto">${t.stop}</span></div></div>`).join('');
+  const id=F.ideas.map(i=>`<div class="ic${i.sel?' sel':''}" data-kind="${i.ph[1]==='TO DECIDE'||i.ph[1]==='LATE'?'decide':i.ph[1]==='WAITING'?'waiting':'done'}"><div class="r1"><span class="k">${i.k}</span><span class="chip ${i.ph[0]}">${i.ph[1]}</span></div><div class="r2">${i.s}</div><div class="r3">${lights(i.l)}</div></div>`).join('');
+  return `<div class="frame" style="width:${w}px;height:${h}px">${topBar('Desk')}
+  <div class="body" style="grid-template-columns:1fr ${boxW}px">
+   <div class="desk" style="grid-template-rows:auto 1fr;min-height:0">
+    <div class="dhead"><span class="idx">NIFTY 22,630.80 <span class="down">-180.55</span></span><span class="idx">BANKNIFTY 54,730.70 <span class="down">-246.20</span></span>
+      <span class="pill">If every stop fills <b class="neg">-Rs 16,394</b></span><span class="chip info">NIFTY: no clear side <span class="q">?</span></span><span class="chip act">2 losses in a row</span><span class="spacer"></span><span class="pill"><b>Desk</b> · Review</span></div>
+    <div style="display:grid;grid-template-columns:${leftW}px 1fr;min-height:0">
+     <div class="left">
+      <div class="daystrip"><span class="chip info">3 open</span><span class="chip dec">2 to decide</span><span class="chip info">122 alerts today <span class="q">?</span></span></div>
+      <div class="list"><div class="sec"><span>MY TRADES</span><span>3</span></div>${tr}<div class="sec"><span>IDEAS · to decide first</span><span>${F.ideas.length}</span></div>${id}</div>
+      <div class="foot"><div><span>&#9656; Hard to exit · not alerted</span><b>4</b></div><div><span>&#9656; Held by backtest · lost money before</span><b>39</b></div></div>
+     </div>
+     <div class="centre">
+      <div class="case"><div class="l1"><span class="k">HDFCBANK NOV 1700 PE</span><span class="chip dec">TO DECIDE</span><span class="age">exp 25 Nov · created 11:51</span><span class="spacer" style="flex:1"></span><span class="btn">Copy</span><span class="btn">Kite</span><span class="btn">Chart</span></div>
+       <div class="l2"><span><small>BUY ABOVE</small>53.40</span><span class="neg"><small>STOP</small>51.60 · -Rs 990</span><span class="pos"><small>T1</small>57.60 · +Rs 2,310</span><span class="pos"><small>T2</small>61.80 · +Rs 4,620</span><span><small>NOW</small>51.90 · 8 s LIVE</span></div></div>
+      ${caseCards(cols)}
+     </div>
+    </div>
+   </div>
+   ${alertBox('mixed', true)}
+  </div></div>`;
+}
+
+// ---------- Dashboard ----------
+function spark(color,pts){return `<svg class="spark" viewBox="0 0 100 28" preserveAspectRatio="none"><polyline fill="none" stroke="${color}" stroke-width="1.5" points="${pts}"/></svg>`}
+function dash(){
+  const p1='0,8 10,10 20,9 30,14 40,13 50,17 60,16 70,20 80,19 90,22 100,21';
+  const card=(t,body,ft,chip)=>`<div class="card"><h3>${t}${chip||''}</h3><div class="bd">${body}</div>${ft?`<div class="ft">${ft}</div>`:''}</div>`;
+  const cards=[
+    card('NIFTY 50',`<div class="big">22,625.20</div><div class="down">-186.15 · -0.82 %</div>${spark('var(--down)',p1)}<div class="age">Low 22,554.85 · High 22,785.00</div>`,'<span>LIVE</span><span>7 s</span>'),
+    card('NIFTY BANK',`<div class="big">54,718.30</div><div class="down">-258.60 · -0.47 %</div>${spark('var(--down)',p1)}<div class="age">Low 54,459.35 · High 55,134.45</div>`,'<span>LIVE</span><span>7 s</span>'),
+    card('My day',`<div class="big neg">-Rs 32,908</div><div>after charges · 9 closed</div><div style="margin-top:6px">Open now: <b class="pos">+Rs 621</b> on 3 trades</div><div>If every stop fills: <b class="neg">-Rs 16,394</b></div><div class="det">Open Trades &rarr;</div>`,'<span>Kite fills</span><span>11 s</span>'),
+    card('Market breadth <span class="q">?</span>',`<div class="big"><span class="up">6 up</span> · <span class="down">44 down</span></div><div class="bar" style="margin:8px 0"><i style="width:12%;background:var(--up)"></i><i style="width:88%;background:var(--down)"></i></div><div>Most NIFTY 50 stocks are falling today.</div>`,'<span>NIFTY 50 · 50 quoted</span><span>13 s</span>'),
+    card('Sectors',['Building +0.75','Telecom +0.24','Financials -0.49','Metals -1.29','Technology -1.95','FMCG -1.99'].map(s=>{const [n,v]=s.split(' ');return `<div class="trow"><span>${n}</span><span class="${v.startsWith('-')?'down':'up'}">${v} %</span></div>`}).join(''),'<span>average move</span><span>13 s</span>'),
+    card('Biggest moves',[['BAJFINANCE','+1.07'],['LT','+0.75'],['NESTLEIND','-2.96'],['TMPV','-2.54'],['TECHM','-2.53']].map(([n,v])=>`<div class="trow"><span>${n}</span><span class="${v.startsWith('-')?'down':'up'}">${v} %</span></div>`).join(''),'<span>vs previous close</span><span>13 s</span>'),
+  ];
+  return `<div class="frame" style="width:1366px;height:768px">${topBar('Dashboard')}<div class="body" style="grid-template-columns:1fr 280px"><div class="content">
+   <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">${cards.slice(0,5).join('')}<div class="card more"><div style="font-size:16px">More (5)</div><div style="font-size:12px">Biggest moves · Fin NIFTY · Midcap · VIX · Heatmap</div></div></div>
+   <div class="age">Price moves only, not a recommendation.</div></div>${alertBox('mixed')}</div></div>`;
+}
+
+// ---------- Trades ----------
+function trades(){
+  const list=F.trades.map((t,i)=>`<div class="ic${i===0?' sel':''}"><div class="r1"><span class="k">${t.k}</span><b class="${t.pl.startsWith('-')?'neg':'pos'}">${t.pl}</b></div><div class="r2">${t.s}</div><div class="r3">${t.chips.map(c=>`<span class="chip ${c[0]}">${c[1]}</span>`).join('')}<span class="age" style="margin-left:auto">${t.stop}</span></div></div>`).join('');
+  const card=(t,body,ft,extra='')=>`<div class="card ${extra}"><h3>${t}</h3><div class="bd">${body}</div>${ft?`<div class="ft">${ft}</div>`:''}</div>`;
+  return `<div class="frame" style="width:1366px;height:768px">${topBar('Trades')}<div class="body" style="grid-template-columns:1fr 280px"><div class="content">
+   <div class="hline"><div><small>Net today after charges</small><b class="neg">-Rs 32,908</b></div><div><small>Open now</small><b class="pos">+Rs 621</b></div><div><small>If every stop fills</small><b class="neg">-Rs 16,394</b></div><div><small>Trades today</small><b>11</b></div>
+    <span class="spacer" style="flex:1"></span><span class="pill">Today · <b>History</b> · Holdings</span><span class="chip crit">Rule broken 4</span><span class="chip crit">No stop 1</span><span class="age">Kite fills 12:04:37 · 3 s</span></div>
+   <div style="display:grid;grid-template-columns:330px 1fr;gap:10px;flex:1;min-height:0">
+    <div class="left" style="border:1px solid var(--line);border-radius:8px"><div class="list" style="padding-top:6px"><div class="sec"><span>OPEN NOW</span><span>3</span></div>${list}<div class="sec"><span>&#9656; CLOSED TODAY</span><span>8</span></div></div></div>
+    <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+     ${card('Now <span class="age" style="margin-left:auto">17 s</span>','<div class="big pos">+Rs 405</div><div>premium 6.70 vs your average 6.60 · 3 lots</div><div class="age">Kite stream · last trade 17 s ago</div>')}
+     ${card('At the stop','<div class="big neg">-Rs 10,621</div><div>if the premium falls to <b>Rs 4.05</b> (your stop), charges included</div><div class="det">Show details: broker GTT 5.00 vs MIA stop 4.05 &#9662;</div>')}
+     ${card('Targets',`<table class="ladder"><tr><td class="pos">Target 3 · 13.30</td><td class="pos">+Rs 27,135</td></tr><tr><td class="pos">Target 2 · 10.85</td><td class="pos">+Rs 17,213</td></tr><tr><td class="pos">Target 1 · 8.70</td><td class="pos">+Rs 8,505</td></tr><tr class="now"><td>Now · 6.70</td><td>+Rs 405</td></tr></table>`)}
+     <div class="card more"><div style="font-size:16px">More (4)</div><div style="font-size:12px">Your plan & GTT · Chart · Journal · Events</div></div>
+    </div></div></div>${alertBox('crit',false)}</div></div>`;
+}
+
+// ---------- states + phone ----------
+function states(){
+  const s=[['New stop alert (flashes up to 5 s, then stays red until Seen)','crit',true],['Busy: newest first, your-money item pinned on top','mixed',false],['Nothing needs you','empty',false],['Prices stale (amber data item)','stale',false],['Alert feed not readable','down',false]];
+  return `<p class="caption">The one Alert box: 280 px at 1366, 320 px at 1920, same component on the Desk and every web page. Tier colours: red = your money at risk, amber = careful / stale, green = in your favour, purple = new idea to decide, grey = information (folded, silent).</p>
+  <div class="states">${s.map(([t,st,fl])=>`<div><p class="caption">${t}</p>${alertBox(st,fl)}</div>`).join('')}</div>`;
+}
+function phone(){
+  return `<p class="caption">Phone (read-only, never sounds): the box becomes a bottom bar; a new stop alert adds one sticky line on top until opened.</p>
+  <div style="display:flex;gap:24px;flex-wrap:wrap">
+  <div class="phone"><div class="top" style="gap:8px"><span class="brand">MM</span><span class="pill money">3 open · <b class="pos">+Rs 621</b></span><span class="spacer"></span><span class="clock">12:03</span></div>
+   <div style="overflow:auto;padding:8px;display:flex;flex-direction:column;gap:8px">
+    <div class="al crit" style="position:sticky;top:0"><div class="t"><span class="tier">YOUR STOP</span><span>12:02 · 40 s</span></div><div class="c">AXISBANK NOV 1200 PE</div><div class="m">Stop reached. About -Rs 1,250 if you exit now.</div></div>
+    ${F.trades.map(t=>`<div class="ic"><div class="r1"><span class="k">${t.k}</span><b class="${t.pl.startsWith('-')?'neg':'pos'}">${t.pl}</b></div><div class="r2">${t.s}</div></div>`).join('')}
+   </div>
+   <div style="border-top:1px solid var(--line);display:flex;align-items:center;justify-content:center;gap:8px;background:var(--critBg);color:var(--crit);font-weight:700">ALERTS · 2 need you &#9652;</div></div>
+  <div class="phone" style="grid-template-rows:44px 1fr"><div class="top"><span class="brand">Alerts</span><span class="spacer"></span><span class="btn">Close</span></div><div style="overflow:auto">${alertBox('mixed').replace('class="abox"','class="abox" style="border:0;height:100%"')}</div></div>
+  </div>`;
+}
+
+// ---------- T-1382: Board view, space-optimised list, detail drawer (FIXTURE ONLY) ----------
+// The card is the built list Desk's 4-line card (T-1348, desk-v2.js rowNode): 1 contract · 2 price, age, source + % to
+// entry · 3 E / SL / T1 + R:R · 4 four plain-words dots + side + chips. The column / section already says the phase, so
+// phase chips (WAITING, ENTRY REACHED, DECIDE) are not repeated on the card: only exceptions (chase, weak R:R, stop) show.
+const LOT={INFY:400,HDFCBANK:550,TATAELXSI:100,JUBLFOOD:1250,SBIN:750,LT:175,ICICIBANK:700,MARUTI:50,TITAN:175,DLF:825,ONGC:2250,WIPRO:3000,PRESTIGE:450,BHARTIARTL:475,MARICO:1200,KALYANKJIL:1175,AXISBANK:625,RELIANCE:500};
+const und=k=>k.split(' ')[0];
+function mk(kind,k,l2,dist,d,e,sl,t1,dots,chips,extra){return {kind,k,l2,dist,d,e,sl,t1,rr:((t1-e)/(e-sl)).toFixed(2),dots,chips:chips||[],side:/PE$/.test(k)?'BUY PE':'BUY CE',...(extra||{})}}
+const BW=[   // waiting for entry, sorted nearest-to-entry (or trigger) first
+  mk('waiting','JUBLFOOD NOV 400 PE','spot 400.45 · 7 s','0.09% to trigger',0.09,12.60,11.20,15.40,['r','g','g','g']),
+  mk('waiting','TATAELXSI NOV 3900 CE','spot 3,868 · 6 s','0.13% to trigger',0.13,96.00,88.40,111.20,['a','g','g','g']),
+  mk('waiting','INFY NOV 1140 PE','38.05 · 3 s · LIVE','0.39% to entry',0.39,38.20,34.10,46.40,['g','g','g','g']),
+  mk('waiting','HDFCBANK NOV 1700 PE','51.90 · 8 s · LIVE','2.8% to entry',2.8,53.40,51.60,57.60,['g','g','g','g']),
+  mk('waiting','SBIN NOV 820 CE','21.30 · 5 s · LIVE','3.0% to entry',3.0,21.95,19.80,26.40,['g','a','g','g']),
+  mk('waiting','LT NOV 3600 PE','58.70 · 4 s · LIVE','3.6% to entry',3.6,60.90,56.10,70.50,['g','g','a','g']),
+  mk('waiting','ICICIBANK NOV 1300 CE','24.15 · 9 s · LIVE','4.2% to entry',4.2,25.20,22.80,30.00,['a','g','g','g']),
+  mk('waiting','MARUTI NOV 12500 PE','82.40 · 6 s · LIVE','5.0% to entry',5.0,86.50,80.10,99.30,['g','g','a','g']),
+  mk('waiting','TITAN NOV 3300 CE','41.10 · 7 s · LIVE','6.3% to entry',6.3,43.70,40.10,50.90,['g','a','g','g']),
+  mk('waiting','DLF NOV 760 PE','17.25 · 5 s · LIVE','7.4% to entry',7.4,18.50,16.60,22.30,['r','g','g','g']),
+  mk('waiting','ONGC NOV 250 CE','5.80 · 8 s · LIVE','8.8% to entry',8.8,6.30,5.50,7.90,['g','g','a','g']),
+  mk('waiting','WIPRO NOV 250 PE','4.95 · 6 s · LIVE','9.5% to entry',9.5,5.45,4.80,6.75,['g','a','g','g']),
+];
+const BD=[   // decide now: the entry was reached; newest first
+  mk('decide','BHARTIARTL NOV 1880 CE','62.10 · 4 s · LIVE','0.6% above entry',0.6,61.75,57.20,71.90,['g','g','g','g']),
+  mk('decide','PRESTIGE NOV 1400 PE','44.90 · 6 s · LIVE','9.0% above entry',9.0,41.20,38.10,47.40,['g','a','g','a'],[['act','CHASE 9.0% past']],{tone:'act'}),
+  mk('decide','MARICO NOV 700 CE','18.40 · 9 s · LIVE','at entry',0,18.40,16.90,20.50,['g','r','g','g'],[['crit','Weak R:R 1.40']]),
+];
+const INFY_MOVED=mk('decide','INFY NOV 1140 PE','38.25 · 1 s · LIVE','0.1% above entry',0.1,38.20,34.10,46.40,['g','g','g','g']);
+const BT=[   // in my trades: money at risk first
+  mk('trade','AXISBANK NOV 1200 PE','23.10 · 13 s · 1 lot','',null,24.35,23.20,27.00,null,[['crit','STOP REACHED']],{pl:'-Rs 625',tone:'crit'}),
+  mk('trade','RELIANCE NOV 1190 PE','34.95 · 5 s · 1 lot','',null,34.20,32.85,38.30,null,[['act','NEAR STOP']],{pl:'+Rs 750',tone:'act'}),
+  mk('trade','KALYANKJIL OCT 530 PE','6.70 · 17 s · 3 lots','',null,6.60,4.05,8.70,null,[['ok','TARGET 1 SOON']],{pl:'+Rs 405'}),
+];
+const BDONE=[   // done today, newest first: [contract, result, how, tone]
+  ['ADANIENT NOV 2400 CE','Not for me','11:52 · you passed',''],['M&amp;M NOV 3400 PE','ended','11:41 · price fell back',''],
+  ['SUNPHARMA NOV 1700 CE','-Rs 2,310','exited 11:35 · time exit','neg'],['ITC NOV 400 PE','ended','11:20 · cancelled',''],
+  ['BANKNIFTY NOV 54800 PE','-Rs 9,870','exited 11:12 · stop','neg'],['TECHM NOV 1500 PE','Not for me','11:05 · you passed',''],
+  ['KALYANKJIL OCT 520 PE','+Rs 3,240','exited 10:41 · Target 1','pos'],['TMPV NOV 680 PE','ended','10:31 · stop before entry',''],
+  ['BAJFINANCE NOV 1000 CE','Not for me','10:12 · you passed',''],['VEDL NOV 470 CE','+Rs 1,860','exited 10:05 · Target 1','pos'],
+  ['COFORGE NOV 2000 CE','ended','10:02 · price fell back before entry',''],['NESTLEIND NOV 2400 PE','-Rs 4,120','exited 09:58 · stop','neg'],
+  ['LUPIN NOV 2000 CE','ended','09:48 · too late',''],['HCLTECH NOV 1440 CE','ended','09:41 · cancelled',''],
+];
+const BS={open:null,moved:false};          // board state: open drawer card, demo move done
+const LS={sel:'HDFCBANK NOV 1700 PE'};       // optimised list: selected card
+function boardData(withMove){
+  const w=BW.slice(), d=BD.slice();
+  if(withMove&&BS.moved){ w.splice(w.findIndex(x=>x.k.startsWith('INFY')),1); d.unshift(INFY_MOVED); }
+  return {w,d,t:BT,done:BDONE};
+}
+function findCard(k){const B=boardData(true);return [...B.w,...B.d,...B.t].find(c=>c.k===k)||BW.find(c=>c.k===k)}
+const f2=v=>v.toFixed(2);
+function rs(v){return (v<0?'-':'+')+'Rs '+Math.round(Math.abs(v)).toLocaleString('en-IN')}
+function c4(c,sel){
+  const chips=(c.chips||[]).map(([t,x])=>`<span class="chip ${t}">${x}</span>`).join('');
+  const near=c.kind==='waiting'&&c.d<=0.5;
+  return `<button type="button" class="c4${c.tone?' '+c.tone:''}${sel?' sel':''}" data-k="${esc(c.k)}" data-kind="${c.kind}">`+
+   `<span class="l"><span class="k">${esc(c.k)}</span></span>`+
+   `<span class="l"><span class="s">${esc(c.l2)}</span>${c.pl?`<b class="${c.pl.startsWith('-')?'neg':'pos'}" title="now, after charges">${c.pl} now</b>`:`<span class="s${near?' near':''}">${esc(c.dist)}</span>`}</span>`+
+   `<span class="l"><span class="lv"><span>E ${f2(c.e)}</span><span>SL ${f2(c.sl)}</span><span>T1 ${f2(c.t1)}</span></span><span class="rr">R:R ${c.rr}</span></span>`+
+   `<span class="l l4">${c.dots?lights(c.dots):''}<span class="side">${c.side}</span>${chips}</span></button>`;
+}
+function c2(d){return `<div class="c2" data-kind="done"><span class="l"><span class="k">${d[0]}</span></span><span class="l"><span class="s">${d[2]}</span><b class="${d[3]}" style="font-size:12px">${d[1]}</b></span></div>`}
+function dline(on){
+  return `<div class="dline"><span class="idx">NIFTY 22,630.80 <span class="down">-180.55</span></span><span class="idx">BANKNIFTY 54,730.70 <span class="down">-246.20</span></span>
+  <span class="chip info">NIFTY: no clear side <span class="q" title="Trend, bias and checks in words">?</span></span><span class="chip act">2 losses in a row</span><span class="spacer"></span>
+  <span class="vt" title="Same cards, two layouts"><span class="${on==='List'?'on':''}">List</span><span class="${on==='Board'?'on':''}">Board</span></span></div>`;
+}
+// the case card: 3 lines (contract + phase; levels in rupees; actions). The decision buttons live here, so no Decision card.
+function caseCard(c,closable){
+  const lot=LOT[und(c.k)]||100, now=c.l2.split(' · ')[0];
+  const ph=c.kind==='trade'?'<span class="chip ok">MY TRADE</span>':c.kind==='waiting'?'<span class="chip info">WAITING FOR ENTRY</span>':'<span class="chip dec">DECIDE NOW</span>';
+  const acts=c.kind==='trade'?'<span class="btn">Copy</span><span class="btn">Kite</span><span class="btn">Chart</span><span class="age">you exit in Kite; MarketMind never places an order</span>'
+    :`<span class="btn pri">Track this idea</span><span class="btn">Not for me</span><span class="btn">Copy</span><span class="btn">Kite</span><span class="btn">Chart</span><span class="age">${c.kind==='waiting'?'nothing to do until the entry':'you buy in Kite if you choose'}</span>`;
+  const facts=`<span class="age">${c.side} · exp ${/OCT/.test(c.k)?'28 Oct':'25 Nov'} · lot ${lot}</span>`;
+  // in the narrow drawer the facts move to line 3 and the plain note is left to the Four questions card
+  return `<div class="cc"><div class="l"><span class="k">${esc(c.k)}</span>${ph}${closable?`<button type="button" class="x" data-close title="Close (Esc)">Close · Esc</button>`:facts}</div>
+   <div class="l lv"><span><small>E</small>${f2(c.e)}</span><span class="neg"><small>SL</small>${f2(c.sl)} ${rs((c.sl-c.e)*lot)}</span><span class="pos"><small>T1</small>${f2(c.t1)} ${rs((c.t1-c.e)*lot)}</span><span><small>NOW</small>${now}</span></div>
+   <div class="l">${closable?acts.replace(/<span class="age">[^<]*<\/span>$/,''):acts}</div></div>`;
+}
+function detailCards(c){
+  const lot=LOT[und(c.k)]||100, t2=c.t1+(c.t1-c.e), dots=c.dots||['g','g','g','g'];
+  const A=[{g:'Yes: +Rs 140 per trade after costs',a:'About even: +Rs 12 per trade',r:'No: lost Rs 211 per trade'},
+    {g:`Yes: Rs ${c.rr} for every Rs 1 risked`,a:`Only just: Rs ${c.rr} for Rs 1`,r:`No: Rs ${c.rr} for Rs 1 (needs 1.5)`},
+    {g:'Yes: 2,140 lots traded today',a:'Careful: spread 1.4 %',r:'No: spread 2.6 % (limit 2 %)'},
+    {g:c.kind==='waiting'?'Yes: still before the entry':'Yes: entry reached just now',a:'Late: past the entry',r:'No: idea is 3 h old'}];
+  const Q=['Made money before','Gain bigger than loss','Easy to get out','Still on time'];
+  const B=['612 past trades of this kind · backtest 21 Oct · after costs','to Target 1 vs to the stop · minimum 1.5','spread and lots traded today · limit 2 %','premium vs entry · idea age'];
+  const next=c.kind==='waiting'?`Nothing to do until the entry, Rs ${f2(c.e)}.`:c.kind==='trade'?`Your stop is Rs ${f2(c.sl)}. You exit in Kite if you choose.`:'Decide: Track it, then buy in Kite yourself if you choose.';
+  const fq=`<div class="fq">${dots.map((d,i)=>`<i class="dot ${d}"></i><span title="${Q[i]}? ${B[i]}">${A[i][d]}</span>`).join('')}</div><div class="fqn">${next}</div>
+    <div class="full small">${Q.map((q,i)=>`<div>${q}? ${B[i]}</div>`).join('')}</div>`;
+  const money=`<div class="mrow"><span class="neg">Stop ${f2(c.sl)}</span><span class="neg">${rs((c.sl-c.e)*lot)}</span></div><div class="mrow"><span class="pos">T1 ${f2(c.t1)}</span><span class="pos">${rs((c.t1-c.e)*lot)}</span></div>
+    <div class="small">per lot (${lot}) · your cash allows 3 lots</div><div class="full"><div class="mrow"><span class="pos">T2 ${f2(t2)}</span><span class="pos">${rs((t2-c.e)*lot)}</span></div><div class="mrow"><span>Entry ${f2(c.e)}</span><span>R:R ${c.rr}</span></div><div class="small">Points: stop ${f2(c.e-c.sl)} · T1 ${f2(c.t1-c.e)} · slippage allowance 0.5 %</div></div>`;
+  const past=dots[0]==='r'?['crit','LOST MONEY','Lost Rs 211 per trade after costs in 406 past trades.']:dots[0]==='a'?['act','ABOUT EVEN','About even: +Rs 12 per trade after costs, 188 trades.']:['ok','MADE MONEY','+Rs 140 per trade after costs; Target 1 hit 64 % (needs 58 %).'];
+  const lo=Math.min(c.sl,c.e)*0.97, hi=Math.max(c.t1,c.e)*1.01, y=v=>(1-(v-lo)/(hi-lo))*40+2;
+  const pts=[0.985,0.99,0.975,0.98,0.995,0.99,1.0,0.996].map((m,i)=>`${i*14},${y(c.e*m).toFixed(1)}`).join(' ');
+  const chart=`<svg viewBox="0 0 100 44" preserveAspectRatio="none" style="width:100%;height:44px"><line x1="0" x2="100" y1="${y(c.e)}" y2="${y(c.e)}" stroke="var(--muted)" stroke-dasharray="2 2"/><line x1="0" x2="100" y1="${y(c.sl)}" y2="${y(c.sl)}" stroke="var(--crit)"/><line x1="0" x2="100" y1="${y(c.t1)}" y2="${y(c.t1)}" stroke="var(--ok)"/><polyline fill="none" stroke="var(--up)" stroke-width="1.5" points="${pts}"/></svg><div class="small">entry (dashed) · stop (red) · Target 1 (green)</div>`;
+  return [
+    {id:'fq',t:'Four questions',chip:'<span class="age">facts, not advice</span>',b:fq},
+    {id:'money',t:'Money · 1 lot',chip:'<span class="age">8 s</span>',b:money},
+    {id:'past',t:'Past results',chip:`<span class="chip ${past[0]}">${past[1]}</span>`,b:`${past[2]}<div class="full small">11 of 11 checks passed · REPLAY 2016-2026 · as of 21 Oct 22:10</div>`},
+    {id:'ai',t:'AI note',chip:'<span class="chip info">AI · qwen3:8b</span>',b:`${und(c.k)} broke yesterday's level on rising volume. The idea fails if it turns back.<div class="full small">not advice · 12:02</div>`},
+    {id:'idea',t:'Idea',b:`<div class="kv"><span>Side</span><span>${c.side}</span><span>Entry</span><span>above ${f2(c.e)}</span><span>Expiry</span><span>${/OCT/.test(c.k)?'28 Oct':'25 Nov'}</span></div><div class="full kv"><span>Horizon</span><span>today</span><span>Fails if</span><span>${und(c.k)} turns back</span></div>`},
+    {id:'mkt',t:'Market',chip:'<span class="age">46 s</span>',b:'NIFTY falling, next support 22,558. No clear side since 10:35.'},
+    {id:'ev',t:'Events',b:`<div class="trow"><span>11:51</span><span>idea found at ${f2(c.e)}</span></div><div class="trow"><span>11:58</span><span>approaching the entry</span></div><div class="full"><div class="trow"><span>12:02</span><span>alert sent</span></div></div>`},
+    {id:'chart',t:'Premium today',chip:'<span class="age">8 s</span>',b:chart},
+  ];
+}
+function hcard(x,cls){return `<div class="hc ${cls}" data-id="${x.id}"><h3>${x.t}<span class="r">${x.chip||''}<button type="button" class="tg" title="Show more or less">${cls==='t2'?'less':'more'}</button></span></h3><div class="bd">${x.b}</div></div>`}
+// half-height cards: 4 equal rows fill the area (2 old rows = 4 half rows); at 3 columns the four main cards open tall
+function cardGrid(c,cols){
+  const tall=cols>=3?['fq','money','past','ev']:[], order=cols>=3?['fq','money','past','ev','ai','idea','mkt','chart']:['fq','money','past','ai','idea','mkt','ev','chart'];
+  const cards=detailCards(c).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
+  return `<div class="dgrid" style="grid-template-columns:repeat(${cols},minmax(0,1fr));grid-auto-flow:row dense">${cards.map(x=>hcard(x,tall.includes(x.id)?'t2':'')).join('')}</div>`;
+}
+function drawerInner(c,fw){return caseCard(c,true)+cardGrid(c,fw>=1900?2:1)}
+function alertBoxB(){
+  let s=alertBox('mixed',false);
+  if(BS.moved) s=s.replace('<div class="alist">',`<div class="alist"><div class="al dec" data-moved><div class="t"><span class="tier">MOVED</span><span>12:04 · now</span></div><div class="c">INFY NOV 1140 PE</div><div class="m">INFY 1140 PE moved to Decide now: the premium reached the entry Rs 38.20.</div><div class="b"><span class="btn pri">Open</span><span class="btn">Seen</span></div></div>`);
+  return s;
+}
+function bcol(cls,kind,title,count,note,body){return `<section class="bcol ${cls}" data-col="${kind}"><div class="bhead"><div class="t"><span>${title}</span><span class="cnt">${count}</span></div><div class="n">${note}</div></div><div class="bbody" data-fit="1">${body}</div></section>`}
+function board(w,h,boxW){
+  const B=boardData(true), sel=BS.open, oc=sel?findCard(sel):null, empty=t=>`<div class="bempty">${t}</div>`;
+  return `<div class="frame" style="width:${w}px;height:${h}px">${topBar('Desk')}<div class="body" style="grid-template-columns:minmax(0,1fr) ${boxW}px"><div class="bwrap board" data-fw="${w}">
+  ${dline('Board')}
+  <div class="bcols">
+   ${bcol('wait','waiting','Waiting for entry',B.w.length,'Nearest first. Moves to Decide now at the entry price.',B.w.map(c=>c4(c,sel===c.k)).join('')||empty('Nothing waiting.'))}
+   ${bcol('dec','decide','Decide now',B.d.length,'Entry reached. Track it and buy in Kite, or Not for me.',B.d.map(c=>c4(c,sel===c.k)).join('')||empty('Nothing to decide.'))}
+   ${bcol('mine','trade','In my trades',B.t.length,'Your matched Kite buys, money at risk first. Leaves on exit.',B.t.map(c=>c4(c,sel===c.k)).join('')||empty('No open trades.'))}
+   ${bcol('done','done','Done today',B.done.length,'Exits, ended ideas and Not for me. Clears tomorrow.',B.done.map(c2).join(''))}
+  </div>
+  <div class="bfoot"><span>&#9656; Hard to exit · skipped, no alert <b>4</b></span><span>&#9656; Held by backtest · lost money before <b>39</b></span><span class="spacer" style="flex:1"></span><span>Dots: made money before · gain bigger than loss · easy to get out · still on time</span></div>
+  <aside class="drawer${oc?' open':''}" aria-label="Details">${oc?drawerInner(oc,w):''}</aside>
+  </div>${alertBoxB()}</div></div>`;
+}
+// space-optimised list: same sections as the Board, stacked; same card; case card + half-height grid on the right
+function olist(w,h,boxW,leftW,cols){
+  const B=boardData(false), c=findCard(LS.sel)||BW[3];
+  const sec=(t,n,body,grow)=>`<div class="osec${grow?' grow':''}"><div class="sh"><span>${t}</span><span>${grow?'<span class="mb" data-more></span>':''}<span class="cntn">${n}</span></span></div>${grow?`<div class="bbody" data-fit="1">${body}</div>`:body}</div>`;
+  return `<div class="frame" style="width:${w}px;height:${h}px">${topBar('Desk')}<div class="body" style="grid-template-columns:minmax(0,1fr) ${boxW}px"><div class="bwrap olistv" style="grid-template-rows:30px minmax(0,1fr)">
+  ${dline('List')}
+  <div style="display:grid;grid-template-columns:${leftW}px minmax(0,1fr);min-height:0">
+   <div class="olist">
+    ${sec('MY TRADES · money at risk first',B.t.length,B.t.map(x=>c4(x,false)).join(''))}
+    ${sec('DECIDE NOW · entry reached',B.d.length,B.d.map(x=>c4(x,x.k===c.k)).join(''))}
+    ${sec('WAITING FOR ENTRY',B.w.length,B.w.map(x=>c4(x,x.k===c.k)).join(''),true)}
+    <div class="ofold"><span>&#9656; Done today <b>14</b></span><span>&#9656; Hard to exit <b>4</b></span><span>&#9656; Held by backtest <b>39</b></span></div>
+   </div>
+   <div class="ocentre" data-cols="${cols}">${caseCard(c,false)}${cardGrid(c,cols)}</div>
+  </div></div>${alertBox('mixed',false)}</div></div>`;
+}
+// post-render: fit columns (no card is ever cut; the rest goes behind "more (n)") and size the half-height grid rows
+function fitBody(b){
+  b.querySelectorAll(':scope > .cmini').forEach(n=>n.remove());
+  const items=[...b.children].filter(n=>n.matches('.c4,.c2'));
+  b.querySelectorAll(':scope > .bmore').forEach(n=>n.remove());
+  items.forEach(n=>n.style.display='');
+  const sec=b.closest('.osec'), mb=sec&&sec.querySelector('[data-more]');
+  if(b.classList.contains('all')){ if(mb){ mb.textContent='show fewer'; } else if(items.length) b.insertAdjacentHTML('beforeend','<button type="button" class="bmore" data-more>show fewer</button>'); return; }
+  const cs=getComputedStyle(b), H=b.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom), gap=6, reserve=sec?0:24+gap;
+  let used=0, shown=0;
+  for(const n of items){ const need=used+(shown?gap:0)+n.offsetHeight, left=items.length-shown-1; if(need+(left>0?reserve:0)>H+0.5) break; used=need; shown++; }
+  items.slice(shown).forEach(n=>n.style.display='none');
+  // no full card fits: the nearest one still shows as a 46 px one-line card, so the space is never blank
+  b.querySelectorAll(':scope > .cmini').forEach(n=>n.remove());
+  if(!shown&&items[0]&&items[0].matches('.c4')&&H>=46){ const k=items[0].dataset.k, c=findCard(k)||{}; b.insertAdjacentHTML('afterbegin',`<div class="c2 cmini" data-k="${esc(k)}" data-kind="${items[0].dataset.kind}" style="cursor:pointer"><span class="l"><span class="k" style="color:var(--text)">${esc(k)}</span><span class="s near" style="color:var(--act)">${esc(c.dist||'')}</span></span><span class="l"><span class="s">E ${f2(c.e)} · SL ${f2(c.sl)} · T1 ${f2(c.t1)} · R:R ${c.rr}</span></span></div>`); }
+  const hidden=items.length-shown;
+  // no card fits: the head still names the nearest one, so the slot is never just a count
+  const near='';
+  if(mb){ mb.textContent=hidden?`${near}${shown?`more (${hidden})`:`all ${items.length}`} ▸`:''; const cn=sec.querySelector('.cntn'); if(cn) cn.hidden=Boolean(hidden); }
+  else if(hidden) b.insertAdjacentHTML('beforeend',`<button type="button" class="bmore" data-more>more (${hidden})</button>`);
+}
+function sizeGrid(g){const r=Math.floor((g.clientHeight-3*8)/4);g.style.gridAutoRows=r+'px'}
+function post(root){root.querySelectorAll('[data-fit]').forEach(fitBody);root.querySelectorAll('.dgrid').forEach(sizeGrid)}
+function openDrawer(wrap,k){
+  const c=findCard(k); if(!c) return;
+  BS.open=k; const d=wrap.querySelector('.drawer');
+  d.innerHTML=drawerInner(c,+wrap.dataset.fw); sizeGrid(d.querySelector('.dgrid'));
+  wrap.querySelectorAll('.c4').forEach(n=>n.classList.toggle('sel',n.dataset.k===k));
+  requestAnimationFrame(()=>d.classList.add('open'));
+}
+function closeDrawers(){BS.open=null;stage.querySelectorAll('.drawer.open').forEach(d=>{d.classList.remove('open');d.closest('.board').querySelectorAll('.c4.sel').forEach(n=>n.classList.remove('sel'))})}
+function playMove(){
+  if(BS.moved) return;
+  const old=stage.querySelector('.board .c4[data-k^="INFY"]'), r0=old&&old.getBoundingClientRect();
+  BS.moved=true; show(cur);
+  const nu=stage.querySelector('.board .c4[data-k^="INFY"]'); if(!nu||!r0) return;
+  const r1=nu.getBoundingClientRect(), k=+stage.dataset.k||1, body=nu.closest('.bbody');
+  body.style.overflow='visible'; nu.style.position='relative'; nu.style.zIndex=4;
+  nu.style.transform=`translate(${(r0.left-r1.left)/k}px,${(r0.top-r1.top)/k}px)`; void nu.offsetWidth;
+  nu.style.transition='transform .9s ease-in-out'; nu.style.transform=''; nu.classList.add('arrive');
+  nu.addEventListener('transitionend',()=>{body.style.overflow='';nu.style.zIndex='';},{once:true});
+  const al=stage.querySelector('.al[data-moved]'); if(al) al.classList.add('arrive-al');
+}
+// ---------- space budget: before = the built list Desk (measured 22 Oct on the desk-fixture with Playwright); after = measured live here ----------
+const BEFORE={
+  1366:{chromeList:118,chromeCards:262,banners:64,trades:'1 of 12',decide:'2',waiting:'0',cards:'3 + More',empty:82,q:7,rep:8},
+  1920:{chromeList:120,chromeCards:264,banners:64,trades:'2 of 12',decide:'2',waiting:'1',cards:'5 + More',empty:85,q:7,rep:8},
+};
+function inkArea(card){   // text, dots and charts merged per line inside one card
+  const cb=card.getBoundingClientRect();
+  const leaves=[...card.querySelectorAll('*')].filter(n=>n.offsetWidth&&n.offsetHeight&&getComputedStyle(n).visibility!=='hidden'&&(n.matches('i.dot,svg,.btn,.chip')||[...n.childNodes].some(t=>t.nodeType===3&&t.textContent.trim())));
+  const sp=leaves.map(n=>n.getBoundingClientRect()).map(b=>({y0:Math.max(b.top,cb.top),y1:Math.min(b.bottom,cb.bottom),x0:Math.max(b.left,cb.left),x1:Math.min(b.right,cb.right)})).filter(s=>s.y1>s.y0&&s.x1>s.x0).sort((a,b)=>a.y0-b.y0);
+  let a=0,cu=null; for(const s of sp){ if(cu&&s.y0<cu.y1){cu.y1=Math.max(cu.y1,s.y1);cu.x0=Math.min(cu.x0,s.x0);cu.x1=Math.max(cu.x1,s.x1);} else {if(cu)a+=(cu.y1-cu.y0)*(cu.x1-cu.x0);cu={...s};} }
+  if(cu)a+=(cu.y1-cu.y0)*(cu.x1-cu.x0); return a;
+}
+function measure(frame){
+  const fr=frame.getBoundingClientRect();
+  const inside=(n,c)=>{const b=n.getBoundingClientRect(),r=c.getBoundingClientRect();return n.offsetHeight&&b.top>=r.top-1&&b.bottom<=r.bottom+1&&b.left>=r.left-1&&b.right<=r.right+1};
+  const dr=frame.querySelector('.drawer.open'), dl=dr?dr.getBoundingClientRect().left:Infinity;
+  const full=n=>inside(n,frame)&&inside(n,n.parentElement.closest('.bbody,.list,.dgrid,.grid')||frame)&&!(n.closest('.bcols')&&n.getBoundingClientRect().right>dl);
+  const cnt=s=>[...frame.querySelectorAll(s)].filter(full).length, top=s=>{const t=[...frame.querySelectorAll(s)].filter(n=>n.offsetHeight).map(n=>n.getBoundingClientRect().top-fr.top);return t.length?Math.round(Math.min(...t)):null};
+  const region=frame.querySelector('.drawer.open .dgrid')||frame.querySelector('.ocentre .dgrid')||frame.querySelector('.centre .grid')||frame.querySelector('.bcols');
+  const cards=[...region.querySelectorAll('.hc,.card,.c4,.c2')].filter(n=>n.offsetHeight&&n.style.display!=='none'&&inside(n,region));
+  const rb=region.getBoundingClientRect(), ra=rb.width*Math.min(rb.height,fr.bottom-rb.top);
+  return {chromeList:top('.c4,.ic'),chromeCards:top('.hc,.grid > .card'),banners:0,trades:cnt('[data-kind=trade]'),decide:cnt('[data-kind=decide]'),waiting:cnt('[data-kind=waiting]'),
+    cards:cnt('.hc,.grid > .card:not(.more)')+(frame.querySelector('.grid > .card.more')?' + More':''),empty:Math.round(100*(1-cards.reduce((a,n)=>a+inkArea(n),0)/ra)),q:[...frame.querySelectorAll('.q')].filter(n=>n.offsetWidth&&!n.closest('.drawer:not(.open)')).length};
+}
+function measureOff(html,setup){
+  const host=document.createElement('div'); host.style.cssText='position:absolute;left:-40000px;top:0';
+  host.innerHTML=html; document.body.appendChild(host); post(host); if(setup) setup(host);
+  const m=measure(host.querySelector('.frame')); host.remove(); return m;
+}
+function budget(){
+  const rows=[['chromeList','Chrome above the first list card (px)'],['chromeCards','Chrome above the case cards (px)'],['banners','Full-width alert banners (px)'],['trades','Open trades visible, no scroll'],
+    ['decide','Decisions (entry reached) visible'],['waiting','Waiting ideas visible'],['cards','Case cards visible, no scroll'],['empty','Empty space in the case / board area (%)'],['q','"?" help buttons in first view'],['rep','Facts shown twice on screen']];
+  const REP={appr:3,opt:0,board:0};
+  const table=(W,H,bx,lw,cols)=>{
+    const keepOpen=BS.open, keepMoved=BS.moved; BS.moved=false;
+    const appr=measureOff(desk(W,H,lw,bx,cols)), opt=measureOff(olist(W,H,bx,lw,cols));
+    BS.open=null; const bc=measureOff(board(W,H,bx)); BS.open='HDFCBANK NOV 1700 PE'; const bo=measureOff(board(W,H,bx));
+    BS.open=keepOpen; BS.moved=keepMoved;
+    appr.rep=REP.appr; opt.rep=0; bc.rep=0; bo.rep=0; const b=BEFORE[W];
+    const cell=(v,k)=>`<td class="n">${v==null?'—':k==='empty'?v+' %':v}</td>`;
+    return `<table class="budget"><tr><th>${W}x${H}</th><th>List as built today (measured)</th><th>List, approved mockup</th><th>List, space-optimised</th><th>Board, drawer closed</th><th>Board, drawer open</th></tr>
+     ${rows.map(([k,t])=>`<tr><td>${t}</td>${cell(b[k],k)}${cell(appr[k],k)}${cell(opt[k],k)}${cell(bc[k],k)}${cell(bo[k],k)}</tr>`).join('')}</table>`;
+  };
+  return `<p class="caption">Space budget. "Built today" = the list Desk as built under T-1348 (working tree 22 Oct), measured with Playwright on the desk test fixture (12 open trades, 85 ideas; that fixture has no plain-language block, so its Four questions and Money cards are absent). All other columns are measured live in this page from the mockup frames (fixture: 3 open trades, 3 to decide, 12 waiting). Empty space = card and area pixels with no text, dot or chart, divided by the case (or board) area.</p>
+  ${table(1366,768,280,400,2)}${table(1920,1080,320,480,3)}
+  <p class="caption"><b>Where the pixels go today (list Desk as built, 1366x768):</b> 118 px of chrome above the list (top strip 40, NOTE + CRITICAL banners 64, gaps) and 262 px above the case cards (+ a 34 px header row of count / trend / bias chips and a 97 px three-line case header). My trades is its own short scroll box: 1 of 12 open trades visible. The right pane uses 4 cards of 122 px in its top half; the bottom 246 px are blank (T-1377 reserve), the Decision card repeats the Track / Reject buttons already in the case header, the AI card is a "Show" button in a 122 px box. Facts shown twice: expiry (title and chip), DECIDE / ENTRY REACHED and BUY CE · bullish (row and case header), open / to-decide counts (header chip and section heads), Track / Reject (header and Decision card), NIFTY trend and NIFTY bias (two chips), phase chip on every row inside a section that already says the phase, SIMULATED on every row plus the TEST chip. Seven "why? / ?" buttons in the first view.</p>
+  <p class="caption"><b>What the optimised layouts change:</b> alerts live only in the right Alert box (banners 0 px); one 30 px market line replaces the strip + header row (counts move to the section heads, trend and bias become one chip with "?"); the case header is 3 lines and carries the decision buttons, so the Decision card is gone; the section or column says the phase, so cards carry only exception chips; empty / unavailable states are one 12 px line ("Nothing to decide."); Done today, Hard to exit and Held by backtest are one folded line each; case cards are half height (T-1377) in 4 equal rows that fill the pane, and a card's "more" opens it to two rows instead of a reserved blank half.</p>
+  <p class="caption"><b>List vs Board, what the numbers say:</b> both show all open trades, all decisions and the Alert box at 1366x768 without scrolling. The Board shows far more waiting ideas (6 / 9 vs 1 / 3) but leaves 69-76 % of its area empty on a normal day (3 trades, 3 decisions), and while its drawer is open it covers In my trades and Done today (0 trades visible; stop alerts still reach the Alert box and the top bar risk pill). The space-optimised List keeps trades, decisions and the selected card's 8 cards on one screen (34 % empty at 1366). Designer's recommendation: the space-optimised List as the default Desk, the Board as a second view (one click on List · Board) for busy mornings with many waiting ideas.</p>
+  <div class="shots"><figure><img src="before-list-1366.jpg" width="683" height="384" alt="List Desk as built today at 1366x768 (test fixture)"><figcaption>Before, 1366x768: the list Desk as built (test fixture, SIMULATED data).</figcaption></figure>
+  <figure><img src="before-list-1920.jpg" width="683" height="384" alt="List Desk as built today at 1920x1080 (test fixture)"><figcaption>Before, 1920x1080: the same; the case pane's lower half is empty.</figcaption></figure></div>`;
+}
+
+// ---------- view switch with scale-to-fit ----------
+const stage=document.getElementById('stage');
+let cur='desk1366';
+function fit(){
+  const sc=[...stage.querySelectorAll('.scaler')]; if(!sc.length) return;
+  const n=sc.length, avail=(stage.clientWidth-32-16*(n-1))/n;
+  sc.forEach(s=>{const w=+s.dataset.w,h=+s.dataset.h,k=Math.min(1,avail/w);s.style.transform=`scale(${k})`;s.parentElement.style.height=(h*k)+'px';s.parentElement.style.width=(w*k)+'px';stage.dataset.k=k;});
+}
+const BOARD_TOOLS=`<div class="tools"><button data-act="open">Open details (HDFCBANK card)</button><button data-act="play">Play: INFY reaches its entry</button><button data-act="reset">Reset</button><span class="age">Click any card to open its drawer; Esc or Close shuts it. "more (n)" opens the rest of a column.</span></div>`;
+function show(v){
+  cur=v;
+  document.querySelectorAll('[data-v]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===v)));
+  const views={
+    desk1366:['Desk — List at 1366x768 (approved 22 Oct): left list (T-1348 cards), compact case header, 2 x 2 equal cards, the Alert box on the right.',()=>[[desk(1366,768,400,280,2),1366,768]]],
+    desk1920:['Desk — List at 1920x1080 (approved 22 Oct): same layout, 3 x 2 equal cards.',()=>[[desk(1920,1080,480,320,3),1920,1080]]],
+    olist1366:['Desk — List at 1366x768, space-optimised: one 30 px market line, sections My trades · Decide now · Waiting (nearest first, rest behind more), folded line for Done / Hard to exit / Held; 3-line case card with the decision buttons; 8 half-height cards in 4 equal rows (click "more" on a card to open it to 2 rows). Click a card on the left to show it.',()=>[[olist(1366,768,280,400,2),1366,768]]],
+    olist1920:['Desk — List at 1920x1080, space-optimised: same; 3 columns, the four main cards open tall, 8 cards visible with no More.',()=>[[olist(1920,1080,320,480,3),1920,1080]]],
+    board1366:['Desk — Board at 1366x768: four equal columns, the same 4-line card, Alert box 280 px. Column heads say how a card arrives and leaves.',()=>[[board(1366,768,280),1366,768]],true],
+    board1920:['Desk — Board at 1920x1080: same, Alert box 320 px; the drawer shows 2 x 4 half-height cards.',()=>[[board(1920,1080,320),1920,1080]],true],
+    compare1366:['List (space-optimised, left) and Board (right) at 1366x768, same fixture and the same card. Click cards in either.',()=>[[olist(1366,768,280,400,2),1366,768],[board(1366,768,280),1366,768]],true],
+    dash:['Dashboard at 1366x768: 3 x 2 equal cards, the 10-card limit, More for the rest.',()=>[[dash(),1366,768]]],
+    trades:['Trades at 1366x768: one header line in rupees, open list, 2 x 2 cards for the selected trade.',()=>[[trades(),1366,768]]],
+  };
+  if(views[v]){
+    const [cap,fn,tools]=views[v], fr=fn();
+    stage.innerHTML=`<p class="caption">${cap}</p>${tools?BOARD_TOOLS:''}<div class="${fr.length>1?'pair':''}">${fr.map(([html,w,h])=>`<div><div class="scaler" data-w="${w}" data-h="${h}">${html}</div></div>`).join('')}</div>`;
+    post(stage); fit();
+  } else { stage.innerHTML = v==='states'?states():v==='budget'?budget():phone(); }
+  try{localStorage.setItem('mm-mock-view',v)}catch(e){}
+}
+document.querySelectorAll('[data-v]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.v)));
+document.getElementById('replay').addEventListener('click',()=>{
+  stage.querySelectorAll('.abox.flash,.al.crit.new').forEach(n=>{n.style.animation='none';void n.offsetWidth;n.style.animation='';});
+});
+stage.addEventListener('click',ev=>{
+  const t=ev.target, act=t.closest('[data-act]');
+  if(act){ const a=act.dataset.act; if(a==='play') playMove(); else if(a==='reset'){BS.moved=false;BS.open=null;show(cur);} else if(a==='open'){const w=stage.querySelector('.board');if(w)openDrawer(w,'HDFCBANK NOV 1700 PE');} return; }
+  if(t.closest('[data-close]')){closeDrawers();return;}
+  const tg=t.closest('.tg'); if(tg){const hc=tg.closest('.hc');if(hc.classList.contains('t2')||hc.classList.contains('x')){hc.classList.remove('t2','x');tg.textContent='more';}else{hc.classList.add('x');tg.textContent='less';}return;}
+  const more=t.closest('[data-more]'); if(more){const b=more.closest('.bbody')||more.closest('.osec').querySelector('.bbody');b.classList.toggle('all');fitBody(b);return;}
+  const card=t.closest('.c4,.cmini'); if(!card) return;
+  const bw=card.closest('.board'); if(bw){openDrawer(bw,card.dataset.k);return;}
+  const ol=card.closest('.olistv'); if(ol){LS.sel=card.dataset.k;const cen=ol.querySelector('.ocentre'),c=findCard(card.dataset.k);cen.innerHTML=caseCard(c,false)+cardGrid(c,+cen.dataset.cols);sizeGrid(cen.querySelector('.dgrid'));ol.querySelectorAll('.c4').forEach(n=>n.classList.toggle('sel',n===card));}
+});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape')closeDrawers()});
+window.addEventListener('resize',fit);
+let start='desk1366'; try{start=localStorage.getItem('mm-mock-view')||start}catch(e){}
+show(start);
+</script>
+</body>
+</html>

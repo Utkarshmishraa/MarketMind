@@ -228,25 +228,26 @@ def test_data_source_counts_stale_quotes_only_while_the_market_trades():
     assert ss.data_source(lambda: never, lambda: None, 60, lambda _: False, clock.now)()["status"] == "UNAVAILABLE"
 
 
-def _incident(folder: Path, name: str, at: datetime, title: str) -> None:
-    path = folder / name
-    path.write_text(f"# Incident: {title}\n\n- Summary: x\n", encoding="utf-8")
-    os.utime(path, (at.timestamp(), at.timestamp()))
+def _incident(log: Path, at: datetime, **report) -> None:
+    with log.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"at": at.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), "actions": [],
+                             "disk": {"level": "ok"}, "storage": {"state": "ok"}, "kernel": {"level": "ok"}, **report}) + "\n")
 
 
-def test_incidents_source_counts_today_ist_and_alarms_on_needs_human(tmp_path):
-    clock = Clock()
-    _incident(tmp_path, "20261011-150000-mia-tracker.service-needs-human.md", NOW - timedelta(days=1), "old")
-    _incident(tmp_path, "20261012-093000-server.service-auto-restart.md", NOW - timedelta(minutes=90),
-              "server.service — auto-restart")
-    read = ss.incidents_source(tmp_path, clock.now)
+def test_incidents_source_reads_the_docker_watchdog_log_today_ist_and_alarms_on_handover(tmp_path):
+    # T-1282: the Docker watchdog writes incidents.jsonl; the WSL .md folder it used to read never exists in Docker
+    clock, log = Clock(), tmp_path / "incidents.jsonl"
+    _incident(log, NOW - timedelta(days=1), actions=[{"service": "trades", "action": "handover", "reason": "old"}])
+    _incident(log, NOW - timedelta(minutes=90), actions=[{"service": "server", "action": "report", "reason": "unhealthy"}])
+    _incident(log, NOW - timedelta(minutes=80), actions=[{"service": "server", "action": "report", "reason": "unhealthy"}])
+    read = ss.incidents_source(log, clock.now)
     out = read()
     assert out["status"] == "WARN" and out["count_today"] == 1 and out["needs_human_today"] == 0
-    assert out["latest"][0]["title"] == "server.service — auto-restart"
-    _incident(tmp_path, "20261012-103000-mia-orchestrator.service-needs-human.md", NOW - timedelta(minutes=30), "n")
+    assert out["latest"][0]["title"] == "server: report (unhealthy)" and out["latest"][0]["count"] == 2
+    _incident(log, NOW - timedelta(minutes=30), actions=[{"service": "decisions", "action": "handover", "reason": "budget"}])
     out = read()
     assert out["status"] == "FAULT" and out["needs_human_today"] == 1 and out["alarms"][0]["code"] == "INCIDENT_NEEDS_HUMAN"
-    assert ss.incidents_source(tmp_path / "missing", clock.now)()["status"] == "UNAVAILABLE"
+    assert ss.incidents_source(tmp_path / "missing.jsonl", clock.now)()["status"] == "UNAVAILABLE"
 
 
 def test_watchdog_source_faults_when_the_last_check_is_older_than_three_runs(tmp_path):

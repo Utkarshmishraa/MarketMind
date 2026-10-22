@@ -326,7 +326,8 @@ async def fetch_kite_pages(client: Any, token: int, interval: str, from_dt: date
     rows: dict[int, dict] = {}
     for start, end in page_windows(interval, from_dt, to_dt):
         params = {"from": _ist(start).strftime("%Y-%m-%d %H:%M:%S"), "to": _ist(end).strftime("%Y-%m-%d %H:%M:%S")}
-        response = await client.get(f"{INSIGHT_DATA_BASE}/api/market/historical/{token}/{interval}", params=params)
+        response = await client.get(f"{INSIGHT_DATA_BASE}/api/market/historical/{token}/{interval}", params=params,
+                                    headers={"X-MarketMind-Caller": "server-chart"})   # T-1313 caller tag
         status = int(getattr(response, "status_code", 0))
         if response_session_expired(response):          # Kite 401/403 or the gateway's TOKEN_EXPIRED (T-763)
             raise KiteHistoryError("Zerodha session expired. Reconnect Kite in Settings.", 503)

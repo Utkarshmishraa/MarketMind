@@ -15,6 +15,7 @@ export const QUERY_KEYS = {
   dashboardMarket: (resource: string, params = '') => ['server', `/broker/kite/dashboard/${resource}`, params] as const,
   systemStatus: ['system-status'] as const,
   opsBoard: ['ops-board'] as const,
+  paperLedger: (kind: 'LIVE' | 'REPLAY') => ['orchestrator', '/api/orchestrator/paper-ledger', kind] as const,
   aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)
   news: (params: Record<string, string | number | boolean>) => ['news', params] as const,
   // T-1227: Personal trades (hooks/usePersonalTrades.ts) and Market insight (hooks/useMarketInsight.ts)

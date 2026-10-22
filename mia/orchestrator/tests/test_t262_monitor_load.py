@@ -85,7 +85,10 @@ def test_finished_body_is_reused_briefly_then_recomputed(client, monkeypatch):
     second = c.get(MONITOR)
     assert first.status_code == second.status_code == 200 and first.content == second.content
     assert len(calls) == 1
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)   # window over: the next read computes again
+    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)
+    assert c.get(MONITOR).status_code == 200 and len(calls) == 1   # T-1380: unchanged and idle: still the snapshot
+    from orchestrator.tests.test_t1380_monitor_snapshot import every_read_rebuilds
+    every_read_rebuilds(monkeypatch)                                 # every window over: the next read computes again
     assert c.get(MONITOR).status_code == 200 and len(calls) == 2
 
 
@@ -203,10 +206,12 @@ def test_body_is_unchanged_for_the_same_state(client):
                                                quotes=liquidity.prefetch_contract_quotes))
     assert direct["queue"]["items"] == [] and direct["queue"]["blocked"] == []   # nothing for the gate to annotate
     direct = {**direct, "quote_feed": QUOTE_FEED}
-    assert first.json() == jsonable_encoder(direct)
-    assert first.content == json.dumps(jsonable_encoder(direct), ensure_ascii=False, allow_nan=False,
-                                       separators=(",", ":")).encode("utf-8")
     body = first.json()
+    snapshot = body.pop("snapshot")   # T-1380: when this snapshot was built, its age and version (appended last)
+    assert snapshot["version"] == direct["version"] and snapshot["built_at"]
+    assert body == jsonable_encoder(direct)
+    assert first.content == json.dumps(jsonable_encoder(direct), ensure_ascii=False, allow_nan=False,
+                                       separators=(",", ":")).encode("utf-8")[:-1] +         b',"snapshot":' + json.dumps(snapshot, separators=(",", ":")).encode() + b"}"
     assert body["counts"]["active"] == 3 and body["waiting"][0]["idea_id"] == "a"
     assert body["active"][0]["link"]["idea_id"] == "b"         # auto-linked by the worker pass (T-442: not the read)
     again = c.get(MONITOR)

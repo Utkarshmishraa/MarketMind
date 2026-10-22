@@ -31,8 +31,11 @@ UTC = timezone.utc
 FUT_SUFFIX = "::FUT"                      # symbol of an index's volume-carrying future: "NIFTY 50::FUT"
 SESSION_INVALID = "KITE_SESSION_INVALID"
 
-KITE_INSTRUMENTS_PER_CONNECTION = 3000    # https://kite.trade/docs/connect/v3/websocket/ (read 8 Oct 2026)
-WATCH_MAX_ENV, WATCH_MAX_DEFAULT = "SIGNAL_ENGINE_WATCH_MAX", 50   # a load control: open positions are a handful
+# "You can subscribe for up to 3000 instruments on a single WebSocket connection" (Kite Connect v3 WebSocket,
+# https://kite.trade/docs/connect/v3/websocket/, retrieved 22 Oct 2026; also read 8 Oct 2026).
+KITE_INSTRUMENTS_PER_CONNECTION = 3000
+# T-1314: the watch cap (leased contracts on top of the pinned universe) is config ws.watch_max, clamped in the
+# collector to 3000 - |universe| so the connection is never asked for more than Kite documents.
 WATCH_LEASE_S = 30.0                      # a watched token is dropped this long after its last reader renewed it
 _SECRET = re.compile(r"(?i)((?:access_token|api_key|enctoken|token)=)[^&\s'\"]+")
 
@@ -203,6 +206,7 @@ class KiteTickerAdapter:
         self._on_state: Callable[[str, str], None] = lambda *_: None
         # Price watch (live position prices): extra tokens on the SAME connection, re-subscribed on every connect.
         self._extra: Set[int] = set()
+        self._core: Set[int] = set()     # T-1314: the universe passed to start(); the watch never unsubscribes it
         self._connected = False
 
     def start(self, tokens, on_tick, on_state) -> None:
@@ -218,6 +222,7 @@ class KiteTickerAdapter:
         kt = factory(api_key, token, reconnect=True, reconnect_max_tries=self._tries, reconnect_max_delay=self._delay)
         del api_key, token
         tokens = [int(t) for t in tokens]
+        self._core = set(tokens)
 
         def on_ticks(_ws, ticks):
             on_tick(list(ticks))
@@ -275,8 +280,12 @@ class KiteTickerAdapter:
         else:
             fn(*args)
 
+    def subscribed(self) -> Set[int]:
+        """What this port has asked Kite for on the open socket (empty while not connected)."""
+        return (self._core | self._extra) if self._connected else set()
+
     def subscribe(self, tokens) -> None:
-        new = [int(t) for t in tokens if int(t) not in self._extra]
+        new = [int(t) for t in tokens if int(t) not in self._extra and int(t) not in self._core]
         self._extra.update(new)
         kt = self._kt
         if new and kt is not None and self._connected:
@@ -284,7 +293,7 @@ class KiteTickerAdapter:
             self._call(kt.set_mode, getattr(kt, "MODE_" + self._mode.upper(), self._mode), new)
 
     def unsubscribe(self, tokens) -> None:
-        gone = [int(t) for t in tokens if int(t) in self._extra]
+        gone = [int(t) for t in tokens if int(t) in self._extra and int(t) not in self._core]   # T-1314
         self._extra.difference_update(gone)
         kt = self._kt
         if gone and kt is not None and self._connected and hasattr(kt, "unsubscribe"):
@@ -325,6 +334,9 @@ def _book(d: dict) -> dict:
         v = d.get(src)
         if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and 0 <= v < float("inf"):
             out[key] = v
+    # T-1314: the previous close (Kite tick ohlc.close), so market-data's option quote from a tick has change / pChange
+    if (close := pos((d.get("ohlc") if isinstance(d.get("ohlc"), dict) else {}).get("close"))) is not None:
+        out["prev_close"] = close
     return out
 
 
@@ -462,8 +474,13 @@ class Collector:
         self.tier_refused: Dict[str, int] = {}
         self.tier_evicted: Dict[str, int] = {}
         self._watch_on: Set[int] = set()
-        self.watch_max = max(0, min(int(os.environ.get(WATCH_MAX_ENV) or WATCH_MAX_DEFAULT),
-                                    KITE_INSTRUMENTS_PER_CONNECTION - len(universe.subscribe_tokens())))
+        # T-1314 (T-1303 / T-1308, live 22 Oct: NIFTY 50 went STALE at 11:21 one tick before "watch changed: 1
+        # dropped"): the universe tokens (indices, their FUTs, the stocks) are PINNED. A read of a pinned token is
+        # answered from its ticks but is never leased, never counts against the watch cap and never subscribes or
+        # unsubscribes anything, so a lease expiring can no longer remove a universe instrument from the socket.
+        self._pinned: Set[int] = set(universe.subscribe_tokens())
+        self._pinned_read: Dict[int, float] = {}            # pinned token -> read-lease end (latest kept while read)
+        self.watch_max = max(0, min(int(cfg.ws.watch_max), KITE_INSTRUMENTS_PER_CONNECTION - len(self._pinned)))
         self.watch_refused = 0
         self.latest: Dict[int, dict] = {}
         self.watch_seq = 0
@@ -644,12 +661,16 @@ class Collector:
     # -- price watch -------------------------------------------------------------------------------
     def want(self, tokens, lease_s: float = WATCH_LEASE_S, tier: str = "D") -> List[int]:
         """Lease `tokens` for `lease_s` seconds (renewed by every read). Returns the tokens refused by the cap.
-        DF-4 / T-808: ``tier`` D (open positions, the default and today's only caller) or C (contracts). When the cap is
-        full a request evicts a strictly lower-tier lease (lowest tier, oldest first); otherwise it is refused."""
+        DF-4 / T-808: ``tier`` D (open positions, the Tracker), C (Desk contracts) or V (chart / page prices). When the
+        cap is full a request evicts a strictly lower-tier lease (lowest tier, least recently read first); otherwise it
+        is refused. T-1314: a pinned (universe) token is never leased: it is always subscribed."""
         tier = normalise(tier)
         now, refused = self._clock(), []
         for t in tokens:
             t = int(t)
+            if t in self._pinned:
+                self._pinned_read[t] = now + lease_s
+                continue
             if t not in self._watch_lease and len(self._watch_lease) >= self.watch_max:
                 victim = eviction_victim(self._watch_tier, tier)
                 if victim is None:
@@ -660,8 +681,9 @@ class Collector:
                 self._watch_lease.pop(victim, None)
                 self.tier_evicted[gone] = self.tier_evicted.get(gone, 0) + 1
             held = self._watch_tier.get(t)
-            if held is None or RANK_OF.get(tier, 9) < RANK_OF.get(held[0], 9):   # a higher tier upgrades the lease
-                self._watch_tier[t] = (tier, now if held is None else held[1])
+            # a higher tier upgrades the lease; every read renews its last-use time (T-1314: eviction is LRU)
+            best = tier if held is None or RANK_OF.get(tier, 9) < RANK_OF.get(held[0], 9) else held[0]
+            self._watch_tier[t] = (best, now)
             self._watch_lease[t] = now + lease_s
         if refused:
             self.watch_refused += len(refused)
@@ -673,8 +695,11 @@ class Collector:
         for t in [t for t, end in self._watch_lease.items() if end < now]:
             del self._watch_lease[t]
             self._watch_tier.pop(t, None)
-        want = set(self._watch_lease)
-        add, drop = sorted(want - self._watch_on), sorted(self._watch_on - want)
+        for t in [t for t, end in self._pinned_read.items() if end < now]:
+            del self._pinned_read[t]
+            self.latest.pop(t, None)
+        want = set(self._watch_lease) - self._pinned
+        add, drop = sorted(want - self._watch_on), sorted(self._watch_on - want - self._pinned)
         if add and hasattr(self.port, "subscribe"):
             self.port.subscribe(add)
         if drop and hasattr(self.port, "unsubscribe"):
@@ -685,6 +710,21 @@ class Collector:
         if add or drop:   # spec 16: a subscription change is one line (a lease renewal changes nothing)
             _emit("watch_subscription_changed", added=len(add), dropped=len(drop), watching=len(want),
                   cap=self.watch_max)
+        self._check_pinned()
+
+    def _check_pinned(self) -> None:
+        """T-1314: one WARN a minute while the connected port does not hold every pinned (universe) token."""
+        held = getattr(self.port, "subscribed", None)
+        if self._state != "connected" or not callable(held):
+            return
+        missing = self._pinned - set(held())
+        if missing:
+            now = self._clock()
+            if now - self._last_emit.get("pinned_subscription_missing", -1e18) >= 60:
+                self._last_emit["pinned_subscription_missing"] = now
+                log.warning("pinned_subscription_missing", extra={
+                    "log_event": "pinned_subscription_missing",
+                    "log_fields": {"missing": len(missing), "tokens": sorted(missing)[:10]}})
 
     def watch_state(self) -> dict:
         connected = self._state == "connected"
@@ -716,7 +756,7 @@ class Collector:
 
     def _note_watch(self, d: dict, epoch: float) -> bool:
         tok = d.get("instrument_token")
-        if tok not in self._watch_on:
+        if tok not in self._watch_on and tok not in self._pinned_read:
             return False
         ltp = d.get("last_price")
         if not isinstance(ltp, (int, float)) or isinstance(ltp, bool) or ltp <= 0 or ltp != ltp:

@@ -1,0 +1,38 @@
+{
+  "_about": "T-1394 section 4 / T-1396: the ONE source of layout values (the mockup's LAYOUT object). Code and tests read these numbers, never literal pixels (owner 22 Oct). FROZEN (T-1395): a change needs 'UI-CHANGE approved by owner (T-xxxx)'. Generated into the two ui-tokens.css files and mia/web/lib/ui-layout.js by scripts/ui_tokens.py.",
+  "topH": 36,
+  "mktH": 186,
+  "kpiH": 60,
+  "gap": 8,
+  "pad": 8,
+  "radius": 8,
+  "rows": 4,
+  "maxCards": 10,
+  "rowCard": 86,
+  "rowLine": 46,
+  "drawerPct": 45,
+  "kpiMax": 6,
+  "header": {
+    "_about": "owner 22 Oct 19:05: the IST clock stays in the header and nothing from the footer is lost",
+    "gap": 8,
+    "end": ["clock", "refresh", "help"],
+    "clock": {"format": "HH:MM", "timeZone": "Asia/Kolkata", "hover": "refresh age"},
+    "helpMenu": ["help", "learn", "density", "version"]
+  },
+  "marketPanel": {
+    "_about": "session + time left, mode, Kite, data age, open risk, indices; no second clock (it is in the header)",
+    "slots": ["session", "status", "openRisk", "indices"]
+  },
+  "bp": {
+    "1366": {"box": 280, "list": 400, "picker": 260, "cols": {"full": 3, "list": 2}, "kpis": 5},
+    "1600": {"box": 320, "list": 440, "picker": 280, "cols": {"full": 4, "list": 3}, "kpis": 6},
+    "1920": {"box": 320, "list": 480, "picker": 300, "cols": {"full": 4, "list": 3}, "kpis": 6},
+    "phone": {"maxWidth": 779, "kpiWidth": 150, "cols": 1}
+  },
+  "viewports": {
+    "laptop": {"w": 1366, "h": 768},
+    "desktop": {"w": 1920, "h": 1080},
+    "phone": {"w": 390, "h": 844}
+  },
+  "text": {"kpiValueMax": 10, "kpiChangeMax": 12}
+}

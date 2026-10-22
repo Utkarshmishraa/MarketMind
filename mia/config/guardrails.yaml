@@ -10,9 +10,16 @@
 # per-trade figure is now the computed 1R and the daily figure the computed daily budget (config/risk_budget.yaml,
 # orchestrator/risk_budget.py, orchestrator/daily_budget.py). Only the trades-per-day and cooldown warnings stay here
 # (open question 4 of docs/designs/T-400-risk-and-sizing.md).
-enabled: false                     # T-882 (owner 16 Oct 2026: no personal rules): OFF and the personal values removed;
-                                   # no exchange / SEBI / broker rule limits trades per day or sets a cooldown
-trades_per_day: null               # T-882: removed (was 10: recommended by the risk second opinion D3a,
-                                   # docs/reviews/2026-10/risk-second-opinion-2026-10-08.md; accepted by the owner
-                                   # 8 Oct 2026 ~23:15, DECISION-LEDGER; T-879)
-cooldown_after_loss_minutes: null  # T-882: removed (was the owner's 30)
+# T-1320 / T-1321 (owner 22 Oct 2026 ~13:20, docs/DECISIONS.md): "Yes, build the four advisory loss warnings:
+# cool-down, flip, weak-entry and evening review." Switched back on for WARNINGS ONLY. D-006 stands: nothing here
+# blocks, gates, sizes or approves; every value below is the OWNER'S PREFERENCE (22 Oct 2026), not a market rule (no
+# exchange / SEBI / broker rule sets a cool-down, a losing streak or a flip window).
+enabled: true                      # owner 22 Oct 2026: advisory loss warnings on (T-882 had switched them off 16 Oct)
+trades_per_day: null               # T-882: removed and stays removed (was 10: risk second opinion D3a, owner 8 Oct;
+                                   # the owner did not ask for it back on 22 Oct)
+cooldown_after_loss_minutes: 30    # owner preference (22 Oct 2026; the owner's earlier value of 5 Oct): warn while a
+                                   # new entry comes within 30 min of a losing close today
+losses_in_a_row: 3                 # owner preference (22 Oct 2026): warn at 3 consecutive losing closes today
+flip_window_minutes: 30            # owner preference (22 Oct 2026): warn on the opposite side (CE<->PE, long<->short) of
+                                   # the same underlying within 30 min of a losing close
+day_loss_rupees: null              # not set by the owner; the realised net today is always shown as a fact

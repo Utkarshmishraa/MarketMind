@@ -25,6 +25,7 @@
 .field { display: inline-grid; grid-auto-flow: column; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
 .field input { height: 26px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-soft); color: var(--text);
   font: inherit; font-size: 13px; color-scheme: dark; }
+:global([data-theme='light']) .field input { color-scheme: light; }
 .field input[type='file'] { padding: 2px 6px; max-width: 260px; }
 
 .table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }

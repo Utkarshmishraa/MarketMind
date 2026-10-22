@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -105,6 +106,78 @@ async def refresh_closed(candle_manager: CandleManager, interval: str, history_m
     return len(candles)
 
 
+# T-1130 (22 Oct live): the incremental read above asks only for bars after the last closed one, so a bucket the read
+# did not return (the signal engine's 1m series had minutes missing that its covers_from did not report) became a
+# permanent hole and CANDLE_CONTINUITY failed every NIFTY decision for the rest of the day. A missing closed bucket of
+# today's session is refilled from the closed 5-minute history (insight_data, the one Kite history gateway with the
+# shared limiter; never the engine), once per gap, with a back-off after a failed refill.
+REFILL_SOURCE = "KITE_HISTORY_REFILL"
+REFILL_BACKOFF_S = (30.0, 60.0, 120.0, 300.0)   # UNCALIBRATED: retry spacing after failed refills of one gap
+_REFILL_STATE: dict[datetime, tuple[int, float]] = {}   # first missing bucket open -> (failures, next try monotonic)
+
+
+def missing_session_buckets(closed: list, session_open: datetime, session_close: datetime | None, now: datetime,
+                            step: timedelta = timedelta(minutes=5)) -> list[datetime]:
+    """Opens of today's 5-minute buckets that have closed by ``now`` (and before the session close) but are not in
+    ``closed``: the gaps CANDLE_CONTINUITY would fail on."""
+    end = min(now, session_close) if session_close else now
+    have = {c.open_time for c in closed if c.open_time >= session_open}
+    out, bucket = [], session_open
+    while bucket + step <= end:
+        if bucket not in have:
+            out.append(bucket)
+        bucket += step
+    return out
+
+
+async def refill_session_gaps(candle_manager: CandleManager, session_open: datetime, session_close: datetime | None,
+                              now: datetime, *, http_client: httpx.AsyncClient | None,
+                              clock=time.monotonic) -> dict[str, Any]:
+    """Refill missing closed 5m buckets of today's session from Kite history; returns
+    ``{"missing": [...], "refilled": [...], "failed": reason | None, "retry_in_s": float | None}``."""
+    step = _STEP["5m"]
+    missing = missing_session_buckets(candle_manager.closed_history("5m"), session_open, session_close, now, step)
+    result: dict[str, Any] = {"missing": missing, "refilled": [], "failed": None, "retry_in_s": None}
+    for key in [k for k in _REFILL_STATE if k < session_open]:
+        _REFILL_STATE.pop(key, None)                     # yesterday's gaps
+    if not missing:
+        return result
+    key = missing[0]
+    failures, next_try = _REFILL_STATE.get(key, (0, 0.0))
+    if clock() < next_try:
+        result["failed"] = f"refill of {key.isoformat()} failed {failures} time(s), back-off"
+        result["retry_in_s"] = round(next_try - clock(), 1)
+        return result
+    async def history(token: int, interval_: str, start_: datetime, end_: datetime):
+        return await fetch_zerodha_candles(client=http_client, instrument_token=token, interval=interval_,
+                                           from_dt=start_, to_dt=end_, strict=True)
+
+    try:   # the one bar path with the engine left out: the engine's answer is what left the gap
+        # 22 Oct live: a single missing bucket asked Kite for from == to and got nothing (0 of 1); the window must cover
+        # the whole last bucket, so it ends where that 5-minute bar ends (the forming bar is filtered out below)
+        fetched = await bar_source.read_candles(_nifty_token(), "5m", missing[0], missing[-1] + timedelta(minutes=5), history=history,
+                                                engine=None, client=http_client)
+        wanted = set(missing)
+        bars = [dataclasses.replace(c, source=REFILL_SOURCE) for c in fetched
+                if c.is_closed and c.open_time in wanted]
+        reason = None if len(bars) == len(missing) else (
+            f"Kite history returned {len(bars)} of {len(missing)} missing bucket(s)")
+    except Exception as exc:   # noqa: BLE001 - any failure leaves the gap and the check fails closed with this reason
+        bars, reason = [], f"Kite history refill failed ({type(exc).__name__}: {exc})"
+    candle_manager.update(bars, "5m")
+    result["refilled"] = [c.open_time for c in bars]
+    if reason is None:
+        _REFILL_STATE.pop(key, None)
+        _log.info("candle_gap_refilled buckets=%d first=%s", len(bars), key.isoformat())
+        return result
+    failures += 1
+    wait = REFILL_BACKOFF_S[min(failures, len(REFILL_BACKOFF_S)) - 1]
+    _REFILL_STATE[key] = (failures, clock() + wait)
+    result["failed"], result["retry_in_s"] = reason, wait
+    _log.warning("candle_gap_refill_failed first=%s reason=%s retry_s=%.0f", key.isoformat(), reason, wait)
+    return result
+
+
 async def run_analysis(
     *,
     http_client: httpx.AsyncClient,
@@ -148,14 +221,24 @@ async def run_analysis(
     if not candle_manager.buffer("5m").count():
         return _unavailable("No 5m candles returned from Zerodha")
 
+    # VWAP uses today's session candles only (09:15 IST onward)
+    sess = MarketSessionEngine()
+    session_open_utc = sess.session_open_time()
+    # T-1130: a missing closed bucket of today's session is refilled from Kite history before anything reads the bars
+    refill: dict[str, Any] | None = None
+    if sess.is_market_open_today() and now >= session_open_utc:
+        try:
+            session_close_utc = sess.session_close_time()
+        except ValueError:
+            session_close_utc = None
+        refill = await refill_session_gaps(candle_manager, session_open_utc, session_close_utc, now,
+                                           http_client=http_client)
+
     # Indicators use only confirmed closed candles (no live partial candle)
     closed = candle_manager.closed_history("5m")   # T-369 (C-001): whole retained history, continuous EMA, no re-seed
     if len(closed) < 5:
         return _unavailable("Insufficient closed candles for analysis")
 
-    # VWAP uses today's session candles only (09:15 IST onward)
-    sess = MarketSessionEngine()
-    session_open_utc = sess.session_open_time()
     session_candles = [c for c in closed if c.open_time >= session_open_utc]
 
     tech = compute_snapshot(closed, "NIFTY", session_candles=session_candles)
@@ -435,6 +518,7 @@ async def run_analysis(
         chain=oi_payload, atm_strike=(oi_payload or {}).get("atm_strike") if isinstance(oi_payload, dict) else None,
         session_candles=session_candles, session_open=session_open_utc,
         freshness_seconds=settings.freshness_seconds, rate=market_rates.risk_free_rate())
+    _annotate_refill(integrity, refill)
     context_blocks += [f"DATA_INTEGRITY_{name}" for name in integrity["failed"]]
 
     # U1: the plan codes are structural (no plan by design), not a failing trade engine.
@@ -536,14 +620,34 @@ def _iso_date(value):
 async def _tracker_day_state(base_url: str) -> dict[str, Any] | None:
     """Account-wide daily state from the Trade Tracker for the ADVISORY risk_today meter (T-362 / D-006: not a gate);
     None when it cannot be read (the meter then reads unavailable)."""
-    try:
-        async with httpx.AsyncClient(timeout=3.0) as client:
+    from orchestrator.loopback_url import service_client, within
+
+    async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+        async with service_client(3.0) as client:
             response = await client.get(f"{base_url.rstrip('/')}/api/tracker/risk-day")
             response.raise_for_status()
             return response.json()
-    except (httpx.HTTPError, ValueError):
+    try:
+        return await within(call(), 3.0)
+    except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
         _log.warning("Trade Tracker day state unavailable; the advisory day meter reads unavailable")
         return None
+
+
+def _annotate_refill(integrity: dict[str, Any], refill: dict[str, Any] | None) -> None:
+    """T-1130: the CANDLE_CONTINUITY check names refilled bars (with their source) and, when the refill failed, why."""
+    if not refill or not (refill.get("refilled") or refill.get("failed")):
+        return
+    for check in integrity.get("checks", []):
+        if check.get("name") != "CANDLE_CONTINUITY":
+            continue
+        if refill.get("refilled"):
+            check["refilled"] = {"source": REFILL_SOURCE, "buckets": [t.isoformat() for t in refill["refilled"]]}
+            check["detail"] += f"; {len(refill['refilled'])} bar(s) refilled from Kite history"
+        if refill.get("failed") and check.get("status") == data_integrity.FAIL:
+            check["refill_failed"] = refill["failed"]
+            retry = refill.get("retry_in_s")
+            check["detail"] += f"; refill: {refill['failed']}" + (f", next try in {retry:g} s" if retry else "")
 
 
 def _unavailable(reason: str) -> dict[str, Any]:

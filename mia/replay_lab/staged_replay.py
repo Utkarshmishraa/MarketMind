@@ -70,7 +70,8 @@ class OptionMinutes:
         base = os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").rstrip("/")
         response = httpx.get(f"{base}/api/market/historical/{contract.instrument_token}/minute", timeout=60,
                              params={"from": market_schedule.fetch_start(self.start).strftime("%Y-%m-%d %H:%M:%S"),
-                                     "to": market_schedule.fetch_end(self.end).strftime("%Y-%m-%d %H:%M:%S")})
+                                     "to": market_schedule.fetch_end(self.end).strftime("%Y-%m-%d %H:%M:%S")},
+                             headers={"X-MarketMind-Caller": "replay-lab"})   # T-1313 caller tag
         clock.sleep(0.4)
         if response.status_code != 200:
             return []

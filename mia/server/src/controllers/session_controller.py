@@ -74,9 +74,24 @@ def _check(name: str, ok: bool | None, detail: str) -> dict:
     return {"name": name, "status": "PASS" if ok else ("UNKNOWN" if ok is None else "FAIL"), "detail": detail}
 
 
-def _recorder_check(now_ist: datetime, recorder_age: float | None) -> dict:
+def _last_record_type(path: Path) -> str | None:
+    """The ``type`` of the recorder log's last line (reads only the file's tail)."""
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, 2)
+            handle.seek(max(0, handle.tell() - 4096))
+            tail = handle.read().decode("utf-8", "replace").strip().splitlines()
+        return json.loads(tail[-1]).get("type") if tail else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def _recorder_check(now_ist: datetime, recorder_age: float | None, last_type: str | None = None) -> dict:
     """FT-24: the recorder stops by itself at its scheduled time (default 15:35 IST, replay_lab live_session_recorder
-    --stop). After that a stale log is expected and is not a failure; it only fails while it should be writing."""
+    --stop). After that a stale log is expected and is not a failure; it only fails while it should be writing.
+    T-1103 (live 22 Oct: 'last write 08:50:29' read as FAIL on a quiet morning): the recorder appends a HEARTBEAT every
+    60 s poll, so a heartbeat older than three polls is a FAIL. A log whose last line is not a heartbeat comes from a
+    recorder that writes only on new events: a quiet log then proves nothing either way and reads UNKNOWN, never FAIL."""
     stop_text = os.getenv("SESSION_RECORDER_STOP_IST", "15:35")
     try:
         hour, minute = (int(part) for part in stop_text.split(":"))
@@ -87,7 +102,12 @@ def _recorder_check(now_ist: datetime, recorder_age: float | None) -> dict:
         return _check("Session recorder", None, "No recording for today yet (starts 08:50 IST on market days)")
     if after_stop:
         return _check("Session recorder", True, f"Stopped as scheduled at {hour:02d}:{minute:02d} IST (last write {int(recorder_age)} s ago)")
-    return _check("Session recorder", recorder_age < 600, f"Last write {int(recorder_age)} s ago")
+    if last_type == "HEARTBEAT":
+        return _check("Session recorder", recorder_age < 180, f"Last poll {int(recorder_age)} s ago (one poll a minute)")
+    if recorder_age < 600:
+        return _check("Session recorder", True, f"Last write {int(recorder_age)} s ago")
+    return _check("Session recorder", None, f"No new event for {int(recorder_age // 60)} min: this recorder writes only on "
+                                            "new events, so a quiet log does not show whether it is running")
 
 
 CACHE_SECONDS = 15.0
@@ -128,6 +148,7 @@ def session_today() -> dict:
     kite, status, health, aiad = (inputs[k] for k in ("kite", "status", "health", "aiad"))
     recorder = MIA_ROOT / "replay_lab" / "data" / "live_sessions" / day / "session_log.jsonl"
     recorder_age = (datetime.now(timezone.utc).timestamp() - recorder.stat().st_mtime) if recorder.exists() else None
+    recorder_last = _last_record_type(recorder) if recorder_age is not None else None
     mode = str(status.get("mode") or status.get("trading_mode") or "").upper() or None
     services = {k: v for k, v in health.items() if k in {"platform", "orchestrator", "server", "insight", "tracker"}}
     checks = [
@@ -137,7 +158,7 @@ def session_today() -> dict:
                ", ".join(f"{k} {v}" for k, v in services.items()) or "Orchestrator health unavailable"),
         _check("Trading mode SHADOW", mode == "SHADOW" if mode else None, f"Mode {mode or 'unknown'}"),
         _check("AI analysis (AIAD)", bool(aiad.get("available")), "Available" if aiad.get("available") else aiad.get("error") or "Unavailable (market features unaffected)"),
-        _recorder_check(datetime.now(IST), recorder_age),
+        _recorder_check(datetime.now(IST), recorder_age, recorder_last),
     ]
     confirmations = {row["step"]: row for row in _read_jsonl(folder / "confirmations.jsonl")}
     return {"date": day, "checked_at": datetime.now(IST).isoformat(), "checks": checks,

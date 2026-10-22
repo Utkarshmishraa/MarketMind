@@ -19,7 +19,7 @@ const src = (items, observed = []) => ({session: {mode: 'LIVE', calendar_verifie
 
 test('a CE idea and a PE observed signal on NIFTY are both flagged CONFLICT, with both sides named', () => {
   const d = M.buildDesk(src([idea('25100', 'CE')], [{signal_id: 'o1', symbol: 'NIFTY 50', side: 'PE', state: 'RUNNING', triggered_at: iso(3)}]), {now: NOW});
-  const q = d.byKey.get('q:25100'), o = d.rows.find(r => r.kind === 'observed');
+  const q = d.byKey.get('q:25100'), o = d.reviewRows.find(r => r.kind === 'observed');   // T-1348: observed signals are Review › Watching rows
   assert.ok(q.flags.includes('CONFLICT') && o.flags.includes('CONFLICT'));
   assert.equal(q.conflict.underlying, 'NIFTY');
   assert.equal(q.conflict.bullish.length, 1);

@@ -106,11 +106,9 @@ def test_desk_view_is_under_the_target_and_the_detail_read_has_the_evidence(real
     assert detail.status_code == 200, detail.text
     item = detail.json()["item"]
     for k in ideas_router.DESK_DETAIL_KEYS:
-        if k == "guardrails":
-            # T-882: the personal guardrails are off (no personal rules), so no card carries a guardrails block
-            assert k not in item, k
-            continue
         assert k in item, k
+    # T-1320 (owner 22 Oct 2026): the advisory loss warnings are on; the block never blocks (D-006)
+    assert item["guardrails"]["enabled"] is True and item["guardrails"]["blocking"] is False
     assert item["sizing"]["information_only"] is True and item["time_facts"]["dte_trading"] is not None
     assert item["message"] == by_id[one]["message"] and len(item["backtest"]["layers"]) == 3
     assert item["risk_gate"]["verdict"] == by_id[one]["risk_gate"]["verdict"]
@@ -137,9 +135,9 @@ def test_monitor_sends_an_etag_and_answers_304_with_no_work_when_nothing_changed
     assert again.status_code == 304 and again.content == b"" and again.headers["etag"] == etag
     assert again.headers.get("x-monitor-revalidated") == "unchanged"
     assert len(builds) == 1                                           # no SQLite / Tracker / annotation work
-    # without If-None-Match the body always comes (the current desk keeps working)
+    # without If-None-Match the body always comes (the current desk keeps working); T-1380: from the same snapshot
     plain = c.get(MONITOR, params={"view": "desk"})
-    assert plain.status_code == 200 and plain.json()["queue"]["items"] is not None and len(builds) == 2
+    assert plain.status_code == 200 and plain.json()["queue"]["items"] is not None and len(builds) == 1
 
 
 def test_a_change_hint_ends_the_304_window_and_an_equal_rebuild_is_still_304(realistic, monkeypatch):
@@ -160,12 +158,14 @@ def test_a_change_hint_ends_the_304_window_and_an_equal_rebuild_is_still_304(rea
 
 
 def test_an_open_position_is_never_served_from_the_idle_window(realistic, monkeypatch):
-    """Prices move without a change hint: with a position open every poll is rebuilt (a 304 only if the body is equal)."""
+    """Prices move without a change hint: with a position open a poll past the price window is rebuilt (T-1380: the
+    window is monitoring.poll_seconds; here it is over at once), a 304 only if the body is equal."""
     c, store = realistic
     tracker = Tracker()
     tracker.items = [position("p1", "X26OCT100CE", "09:20", ltp=11.0)]
     monkeypatch.setattr(monitor, "tracker_positions", tracker)
     monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)
+    monkeypatch.setattr(ideas_router, "MONITOR_PRICE_REFRESH_SECONDS", 0.0)
     first = c.get(MONITOR, params={"view": "desk"})
     assert first.status_code == 200 and first.json()["active"][0]["ltp"] == 11.0
     tracker.items = [position("p1", "X26OCT100CE", "09:20", ltp=12.5)]

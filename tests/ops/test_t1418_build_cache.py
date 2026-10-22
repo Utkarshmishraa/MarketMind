@@ -1,0 +1,67 @@
+"""T-1418 (owner 22 Oct 2026: "faster builds with cached downloads"): every image recipe in deploy/docker/compose.yaml
+installs its packages BEFORE it copies the source (a code-only change reuses the package layer) and keeps pip's / npm's
+downloads in a BuildKit cache mount (never in the image), with the same requirement files and pins as before.
+No Docker is called."""
+import re
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+COMPOSE = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))
+
+
+def recipes() -> dict[str, str]:
+    out = {"python (server, decisions, trades, market-data)": COMPOSE["x-python-defaults"]["build"]["dockerfile_inline"]}
+    for name, svc in COMPOSE["services"].items():
+        build = svc.get("build") or {}
+        if build.get("dockerfile_inline"):
+            out[name] = build["dockerfile_inline"]
+    return out
+
+
+def lines(dockerfile: str) -> list[str]:
+    """Logical Dockerfile instructions: comments dropped, backslash continuations joined."""
+    out, cur = [], ""
+    for raw in dockerfile.splitlines():
+        l = raw.strip()
+        if not l or l.startswith("#"):
+            continue
+        cur = f"{cur} {l}" if cur else l
+        if cur.endswith("\\"):
+            cur = cur[:-1].rstrip()
+        else:
+            out.append(cur)
+            cur = ""
+    return out
+
+
+def test_every_service_build_is_one_of_the_four_recipes():
+    built = {name for name, s in COMPOSE["services"].items() if s.get("build")}
+    assert built == set(COMPOSE["services"])                      # every service is built from the commit
+    assert len(set(recipes().values())) == 4                      # python, live-signals/jobs, web, ai
+
+
+def test_packages_are_installed_before_the_source_is_copied_and_use_a_cache_mount():
+    for name, df in recipes().items():
+        ls = lines(df)
+        install = next(i for i, l in enumerate(ls) if re.search(r"pip install|npm ci", l))
+        source = next(i for i, l in enumerate(ls) if re.match(r"COPY (\.|web/) ", l))
+        assert install < source, name
+        assert ls[install].startswith("RUN --mount=type=cache,target=/root/.cache/pip ") or \
+            ls[install].startswith("RUN --mount=type=cache,target=/root/.npm "), (name, ls[install])
+        # a disabled pip cache would make the mount useless
+        assert "PIP_NO_CACHE_DIR" not in df and "--no-cache-dir" not in df, name
+
+
+def test_same_requirement_files_and_pins():
+    py = recipes()["python (server, decisions, trades, market-data)"]
+    assert "COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt" in py and "pip install -r /tmp/runtime.lock.txt" in py
+    ls = recipes()["live-signals"]
+    assert "pip install -r /tmp/runtime.lock.txt" in ls and "-c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt" in ls
+    web = recipes()["web"]
+    assert "COPY web/package.json web/package-lock.json ./" in web and "npm ci" in web and "npm install" not in web
+    ai = recipes()["ai"]   # the pyproject dependencies first, then the package itself without re-resolving them
+    assert "COPY pyproject.toml /tmp/aiad-pyproject.toml" in ai and "['project']['dependencies']" in ai
+    assert "pip install --no-deps /opt/aiad" in ai
+    assert COMPOSE["services"]["jobs"]["build"] == COMPOSE["services"]["live-signals"]["build"]   # one recipe

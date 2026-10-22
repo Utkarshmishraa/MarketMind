@@ -96,3 +96,65 @@ Backups to the external disk copy `D:\MarketMind\local-data` and never move or d
 - **Alerts (T-775):** the owner asked that ideas and alerts reach the Desk for testing. `backtest_gate.mode` is back to `shadow` (verdict shown on every card, routing unchanged) and the signal engine's EMA44 strategy is evaluated again (`rules.enabled: true`, still `gateway.mode: observe`, never an inbox item). Both had been switched on 13 Oct (fb9f4599) without a recorded owner approval. Trading mode stays SHADOW, Telegram forwarding OFF, no order is ever placed. The families remain UNPROVEN (audit verdict PREVIEW ONLY; T-634 found no edge for the user's C1/C2 rules, which stay locked off in code). Enforcing the gate again needs the owner's approval.
 - **Change freeze:** while MarketMind is in development, a defect seen in the live market is fixed and deployed during market hours instead of waiting for 15:45 (owner, 15 Oct). Every fix still needs its tests and precheck; this replaces the 08:15-15:45 freeze for development builds until the owner restores it.
 
+
+## 22 Oct 2026: thin option contracts are approvable with a written reason (owner)
+Owner, 22 Oct ~11:30 IST (chat answer "Approvable with a reason"): an option contract whose live quote fails the `option_quality` limits (spread, day volume or open interest: verdict THIN) is no longer REFUSED or watch-only. It is an entry card and an entry alert again, approvable only with a written override reason (`idea_gate.min_override_chars`) like any other overridable gate BLOCK, and the card keeps its "hard to exit: spread X%, OI Y lots" warning. Nothing else in the gate changes: no usable live quote (NO_QUOTE), an INVALID_LEVELS card, a live price past the card's levels (`quote_vs_levels`), notices, the F&O ban list and every other never-approvable reason stay REFUSED; personal limits stay advisory (D-006). The thresholds are unchanged (still UNVALIDATED, T-496). Replaces the T-976 lead decision of 17 Oct (THIN = watch-only) and the T-1247 save-time judgement.
+
+## 22 Oct 2026: four advisory loss warnings (owner)
+Owner, 22 Oct ~13:20 IST, after a day of 15 trades with 14 losses: "Yes, build the four advisory loss warnings: cool-down, flip, weak-entry and evening review." The personal guardrails (`mia/config/guardrails.yaml`, `orchestrator/guardrails.py`, the one component) are switched back on for WARNINGS ONLY: a cool-down after a losing close (30 min, the owner's earlier value of 5 Oct), a losing streak (3 losing closes in a row today), a flip to the opposite side of the same underlying soon after a loss (30 min), a weak entry (the card's own reward:risk check FAILed), and an evening review. D-006 stands: nothing blocks, gates, sizes or approves; `blocking` is always False and the texts state facts, never advice. The values are the owner's preferences, not market rules (no exchange, SEBI or broker rule sets them; status UNVALIDATED, enforcement ADVISORY in the settings registry). Trades-per-day stays removed and no day-loss figure is set (the realised net is always shown as a fact). Partly reverses T-882 (owner 16 Oct: "there should be no such personal rules") for warnings only. Tickets T-1320 (cool-down / streak), T-1321 (flip), with the weak-entry and evening-review tickets.
+
+## 22 Oct 2026: negative-expectancy families are held by the backtest gate (owner)
+Owner, 22 Oct ~15:00 IST, after the live engine review (STAGED_BREAKDOWN: 39 closed today, -13.8 R paper; its backtest cell n 406, T1 59% vs break-even 71%, expectancy -211 and stressed -391 rupees per lot after costs): "Yes: families whose backtest expectancy after costs is negative are held from sound and To decide, shown in a visible 'Held by backtest' section with the numbers; everything else unchanged. Keep improving those families with replay-tested fixes." Built as `backtest_gate.mode: enforce_negative` (T-1357, `mia/orchestrator/ideas/backtest_gate.py`, the one gate component): an entry whose verdict carries an expectancy after costs below zero (the deciding cell: the symbol's own, else the shrunk peer cell the verdict used) is stored HELD_BACKTEST, never pending and never an alert, with its figures (n, sessions, T1 rate vs break-even, expectancy, stressed expectancy, as-of) in `payload.backtest_hold`; later events of a held idea are held too; a held card is approvable with a written reason (`allow_override: true`, `idea_gate.min_override_chars`), consistent with the thin-contract decision above. This replaces the T-775 shadow (owner, 15 Oct) for the negative families only: unproven families without a figure, unknown expectancy (no cell, stale or rebuilt cache), zero and positive cells, the NIFTY index plan and the release gates stay exactly as in shadow. The held families keep being improved with replay-tested fixes (T-1342, T-1350..T-1356), not switched off.
+
+## 22 Oct 2026: UX redesign approved; open risk only in the top bar (owner)
+Owner, ~15:50: "Approve the redesign as in the mockup and spec, but keep the earlier rule: open risk only in the top bar,
+no P&L figure. Go with the designer's choices on the 4 open points." Spec docs/designs/T-1361-ux-redesign.md and mockup
+docs/designs/T-1361-mockup/index.html (T-1361): one right-side Alert box on every page (T-1360, CRITICAL pinned on top),
+8-page navigation (Insight renamed Options, News its own item, AI health and the Dev board inside System), equal-height
+card grid with at most 10 cards in 2 rows (wide/tall exception for charts, the OI ladder, tables, the Dev board), Desk case
+cards 2 x 2 at 1366, plain-language layer (T-1359). The top bar shows open trades and rupees at the stops, never a P&L
+figure (Q3 / T-612.7 stands). Build tickets T-1363..T-1374 (Desk: Claude; web: Codex). Hard-to-exit ideas are skipped
+(no sound, folded footer; reverses the 13:45 chime part of T-1334).
+
+## 22 Oct 2026: UI tests check what the trader needs, not a frozen layout (owner)
+Owner, ~16:00: "our ui will keep changing as per our need let's not hardcode it's layout too much which makes changing
+impossible". From now on UI tests (Desk ui tests, web Playwright, visual baselines) assert BEHAVIOUR and the trader's
+needs - the right facts and numbers are shown with their age, fresh vs stale is visible, nothing overlaps or is cut off,
+text stays legible (type scale), alerts arrive, actions work - NOT exact pixel heights, row counts, column counts, CSS
+class names or full row-key lists. Layout values (column widths, card heights, grid columns, sizes) live in one place as
+CSS tokens / a layout config the tests read, so a layout change edits that place and the tests follow. Visual baselines
+are kept for a few key screens only and are refreshed with a stated reason when the owner changes a layout. The rules
+that guard against bugs (no layout shift on polls, no lost row, no overlap, legibility minimums) stay.
+
+## 22 Oct 2026: automatic rule tuning with one-click owner approval (owner)
+Owner, ~18:55, after asking that "our system should auto tune it's rules to produce best result based on past tests"
+and weighing the overfitting risk (about 6 recorded sessions): "Yes: automatic nightly search, holdout scoring and
+forward shadow runs; proven winners come to me for one-click approval." The search, holdout scoring (once per
+candidate, Holm across candidates, costs included) and a forward paper track on live sessions (labelled, no alerts)
+run automatically; only a candidate that beats the current rules on forward data reaches the owner, and the owner's
+click is the only switch (then the normal ticket, gate and deploy). Builds on T-1343/T-1346 and Test a day (T-1383).
+
+## 22 Oct 2026: on a backtest version mismatch, keep holding families whose last complete backtest was negative (owner)
+Owner, ~17:45: "Yes: on a version mismatch, keep holding families whose last complete backtest was negative, labelled
+with the old version; never release on an old figure; approvable with a reason." In `mode: enforce_negative`, while the
+gate cache's newest complete run is built for another config version (a deploy changed the code before the rebuild),
+an entry whose cell had an expectancy after costs below zero in that run is HELD_BACKTEST with that run's figures and
+'built for older version <v> (as of <date>)'; the verdict itself stays HOLD CONFIG_VERSION_MISMATCH without a figure, so
+an old figure never releases an entry or makes anything ELIGIBLE (an older positive or unknown figure keeps the shadow
+routing; in `enforce` a mismatch still holds). Approvable with a written reason as in T-1357. Lead decision with it
+(T-1358, correctness): the config version fingerprints exactly the code the backtest build and the certification load
+(their import closure, guarded by replay_lab/tests/test_t1358_fingerprint.py) plus the config files that code reads
+(selection.yaml, market_rates.yaml and broker_rules.yaml added); live routing and plumbing (idea service, policy, bar
+cache, candles, signal engine, the gate's routing) no longer reset it; the threshold rules moved to
+replay_lab/backtest/gate_rules.py. Operations shows the share of the day's checks that were built for another version.
+
+## 22 Oct 2026: one UI layout for the whole app, approved and frozen (owner)
+Owner, ~20:50: "Approve the Recommended layout as in the mockup; freeze it and start building, preview on
+localhost:3000 first. Keep the designer's KPI picks; no SENSEX for now." Spec docs/designs/T-1394-layout-system.md and
+mockup docs/designs/T-1394-mockup/index.html: one-line header (pages + tabs), no footer, a right rail on every page with
+the always-visible Market & status panel (indices + VIX with ages, session, Kite, data age, SHADOW, open risk only -
+never P&L) above the one Alert box; every page = KPI strip of page-specific facts + equal-height card grid + drawer;
+repeated displays removed; AI screens (System > AI, News + Knowledge) inside the same layout. The token / layout /
+performance-budget config is FROZEN: changing it needs "UI-CHANGE approved by owner (T-xxxx)" (guard T-1395). Every page
+is previewed on localhost:3000 with real data before :3300. Supersedes the earlier Desk list-vs-board and alert-box
+layout details where they differ. Builds: T-1395..T-1404.

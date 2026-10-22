@@ -49,11 +49,25 @@ def _derived_kinds() -> set[str]:
     return {f.kind for f in facts.derived(rows, T0, CFG)}
 
 
+def _liquidity_kinds() -> set[str]:
+    """T-1335: the liquidity watch (a thin open leg worsens; it clears and improves; a thin idea improves)."""
+    limits = {"max_spread_pct": 2.0, "min_volume_lots": 100, "min_oi_lots": 500}
+    thin = {"verdict": "THIN", "bid": 9.0, "spread_pct": 5.0, "volume_lots": 500, "oi_lots": 900, "limits": limits}
+    ok = {"verdict": "OK", "bid": 9.9, "spread_pct": 1.0, "volume_lots": 500, "oi_lots": 900, "limits": limits}
+    cfg = {"liquidity": {"clear_margin": 0.1}}
+    worse, _ = facts.liquidity_watch([{"subject": "pos:A", "position_id": "A", "quote": thin, "fresh": True}], T0, cfg)
+    opened = frozenset(f.alert_id for f in worse)
+    better, _ = facts.liquidity_watch([{"subject": "pos:A", "position_id": "A", "quote": ok, "fresh": True},
+                                       {"subject": "idea:I", "idea_id": "I", "quote": ok, "fresh": True}], T0, cfg,
+                                      opened, thin_ideas=frozenset({"I"}))
+    return {f.kind for f in worse + better}
+
+
 def test_every_spec_kind_has_a_producer_and_every_produced_kind_is_mapped(store):
     with store.connect() as conn:
         out = service.report_monitoring_in(conn, ["PASS_FAILED"], T0)
         monitored = service.get(conn, out["alert_id"])["kind"]
-    produced = _inbox_kinds() | _derived_kinds() | {monitored}
+    produced = _inbox_kinds() | _derived_kinds() | {monitored} | _liquidity_kinds()
     covered = {spec_kind_of(k) for k in produced}
     missing = sorted(set(SPEC_7_6) - covered)
     assert not missing, f"spec 7.6 kinds without a producer: {missing}"

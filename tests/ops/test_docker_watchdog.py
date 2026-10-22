@@ -185,3 +185,16 @@ def test_a_healthy_container_whose_published_port_refuses_is_restarted_others_ar
     assert wd.port_actions(rows, probe=lambda port: True) == []
     starting = [{**rows[0], "health": "starting"}]
     assert wd.port_actions(starting, probe=lambda port: False) == []   # not yet healthy: health checks handle it
+
+
+def test_t1117_a_one_day_spike_is_not_growth():
+    # live 19 Oct: 81 GB for one day between 4.4 GB days made the forecast warn every minute for days
+    samples = [{"day": "2026-10-18", "total": 4_200_000_000}, {"day": "2026-10-19", "total": 81_258_968_986},
+               {"day": "2026-10-20", "total": 4_433_414_686}, {"day": "2026-10-21", "total": 4_608_109_335},
+               {"day": "2026-10-22", "total": 4_975_354_099}]
+    out = wd.storage_budget(samples, 147 * wd.GIB)
+    assert out["state"] == "ok" and out["dropped_spikes"] == ["2026-10-19"]
+    assert out["peak_growth_mb_per_day"] < 400
+    grown = samples[:-1] + [{"day": "2026-10-22", "total": 60_000_000_000}]   # the newest jump is real growth: kept
+    real = wd.storage_budget(grown, 147 * wd.GIB)
+    assert "2026-10-22" not in real["dropped_spikes"] and real["state"] == "warn"

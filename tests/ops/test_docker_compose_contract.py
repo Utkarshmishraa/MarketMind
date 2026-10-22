@@ -104,6 +104,11 @@ def test_services_use_private_network_health_checks_and_bounded_logs():
         assert int(service["logging"]["options"]["max-size"].removesuffix("m")) <= 20
         assert "env_file" not in service
         for mount in service.get("volumes", []):
+            # T-946 (owner 22 Oct: live data moved to Docker named volumes): a mount is a bind below the data root or one
+            # of the named volumes declared in this file (tests/ops/test_t946_volumes.py checks which paths are which)
+            if mount["type"] == "volume":
+                assert mount["source"] in config["volumes"] and mount["volume"] == {"nocopy": True}
+                continue
             assert mount["type"] == "bind"
             assert mount["source"].startswith("${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/")
             assert not mount["source"].startswith(("/etc/mia", ".env", "../"))
@@ -119,22 +124,26 @@ def test_services_use_private_network_health_checks_and_bounded_logs():
 def test_state_uses_project_local_windows_bind_mounts_and_api_urls_use_service_dns():
     config = load_compose()
     services = config["services"]
-    assert "volumes" not in config
+    # T-946 (owner 22 Oct 2026): the live data is in named volumes (one per former D: folder); the bind mounts left are
+    # secrets, host-written and hand-edited files. Same container paths as before, so no code changed.
+    assert set(config["volumes"]) == {"orchestrator-state", "tracker-state", "insight-data-state", "replay-data",
+                                      "server-state", "server-candles", "kite-limiter", "aiad-state", "client-cache"}
     mount_targets = {
         name: {mount["target"]: mount for mount in service.get("volumes", [])}
         for name, service in services.items()
     }
-    assert mount_targets["web"]["/opt/mia/web/.next/cache"]["source"].endswith("/client-cache")
-    assert mount_targets["server"]["/opt/mia/server/data"]["source"].endswith("/server-state")
-    for sub in ("zerodha", "config", "tickers"):   # T-1200: the candle folder inside the one data root
+    assert mount_targets["web"]["/opt/mia/web/.next/cache"]["source"] == "client-cache"
+    assert mount_targets["server"]["/opt/mia/server/data"]["source"] == "server-state"
+    assert mount_targets["server"]["/opt/mia/server/data/zerodha"]["source"] == "server-candles"
+    for sub in ("config", "tickers"):   # T-1200: the candle folder inside the one data root
         assert mount_targets["server"][f"/opt/mia/server/data/{sub}"]["source"].endswith(f"/server-candles/{sub}")
     assert mount_targets["server"]["/var/lib/mia/insight-session"]["source"].endswith("/insight-session")
-    assert mount_targets["decisions"]["/var/lib/mia/orchestrator"]["source"].endswith("/orchestrator-state")
-    assert mount_targets["trades"]["/var/lib/mia/tracker"]["source"].endswith("/tracker-state")
-    assert mount_targets["market-data"]["/var/lib/mia/insight-data"]["source"].endswith("/insight-data-state")
-    assert mount_targets["server"]["/opt/mia/replay_lab/data"]["source"].endswith("/replay-data")
-    assert mount_targets["decisions"]["/opt/mia/replay_lab/data"]["source"].endswith("/replay-data")
-    assert mount_targets["market-data"]["/opt/mia/replay_lab/data"]["source"].endswith("/replay-data")
+    assert mount_targets["decisions"]["/var/lib/mia/orchestrator"]["source"] == "orchestrator-state"
+    assert mount_targets["trades"]["/var/lib/mia/tracker"]["source"] == "tracker-state"
+    assert mount_targets["market-data"]["/var/lib/mia/insight-data"]["source"] == "insight-data-state"
+    assert mount_targets["server"]["/opt/mia/replay_lab/data"]["source"] == "replay-data"
+    assert mount_targets["decisions"]["/opt/mia/replay_lab/data"]["source"] == "replay-data"
+    assert mount_targets["market-data"]["/opt/mia/replay_lab/data"]["source"] == "replay-data"  # T-946: one replay volume
     assert "$env:MARKETMIND_DATA_ROOT = $dataRoot.Replace('\\', '/')" in DOCKER_RUNNER.read_text(encoding="utf-8")
     assert "Join-Path $repoRoot 'local-data\\docker'" in DOCKER_RUNNER.read_text(encoding="utf-8")
     assert services["web"]["environment"]["ORCHESTRATOR_INTERNAL_URL"] == "http://decisions:8001"
@@ -218,8 +227,12 @@ def test_kite_credentials_use_writable_persistent_server_state():
     server = config["services"]["server"]
 
     assert server["read_only"] is True
+    # T-946: the Kite env file stays on the D: bind (server-state), mounted outside the data volume: the server writes it
+    # with an atomic rename, which a single-file bind mount cannot take
     assert server["environment"]["SERVER_KITE_ENV_FILE"] == \
-        "/opt/mia/server/data/.env.local"
+        "/var/lib/mia/server-kite/.env.local"
+    kite = next(mount for mount in server["volumes"] if mount["target"] == "/var/lib/mia/server-kite")
+    assert kite["type"] == "bind" and kite["source"].endswith("/server-state") and not kite.get("read_only")
     assert any(mount["target"] == "/opt/mia/server/data" for mount in server["volumes"])
 
 
@@ -229,8 +242,8 @@ def test_candle_cache_uses_writable_persistent_volume_in_read_only_server():
     dockerfile = config["x-python-defaults"]["build"]["dockerfile_inline"]
 
     assert server["read_only"] is True
-    assert any(mount["target"] == "/opt/mia/server/data/zerodha" and
-               mount["source"].endswith("/server-candles/zerodha") for mount in server["volumes"])
+    assert any(mount["target"] == "/opt/mia/server/data/zerodha" and   # T-946: the candle cache volume
+               mount["source"] == "server-candles" and not mount.get("read_only") for mount in server["volumes"])
     assert "/opt/mia/server/data/zerodha" in dockerfile
     assert "chown -R 10001:10001 /var/lib/mia /opt/mia/server/data" in dockerfile
 
@@ -294,7 +307,7 @@ def test_signal_engine_is_private_and_persists_its_spool_on_the_windows_host():
 
     assert service["command"] == ["python", "-m", "signal_engine"]
     assert "ports" not in service
-    assert mounts["/opt/mia/replay_lab/data"]["source"].endswith("/replay-data")
+    assert mounts["/opt/mia/replay_lab/data"]["source"] == "replay-data"   # T-946: the replay volume
     assert mounts["/var/lib/mia/insight-data"]["read_only"] is True
     assert mounts["/var/lib/mia/insight-session"]["read_only"] is True
     assert service["environment"]["MIA_SIGNAL_DATA_DIR"] == "/opt/mia/replay_lab/data/market_minds"
@@ -410,7 +423,7 @@ def test_orchestrator_default_data_path_is_its_persistent_state():
     services = load_compose()["services"]
     for name in ("decisions", "jobs"):
         mounts = {mount["target"]: mount for mount in services[name]["volumes"]}
-        assert mounts["/opt/mia/orchestrator/data"]["source"].endswith("/orchestrator-state")
+        assert mounts["/opt/mia/orchestrator/data"]["source"] == "orchestrator-state"   # T-946: the same volume
         assert not mounts["/opt/mia/orchestrator/data"].get("read_only")
 
 
@@ -443,7 +456,7 @@ def test_t795_aiad_is_private_reaches_only_host_ollama_and_its_token_is_a_read_o
     assert env["AIAD_OLLAMA_URL"] == "http://host.docker.internal:11434" and env["AIAD_OLLAMA_DOCKER_HOST"] == "1"
     assert env["AIAD_ANALYSIS_PROVIDERS"] == "local"                       # no cloud CLI provider in the container
     assert aiad["read_only"] is True and aiad["cap_drop"] == ["ALL"] and aiad["user"] == "10001:10001"
-    assert {m["target"]: m["source"] for m in aiad["volumes"]}["/var/lib/aiad"].endswith("/aiad-state")
+    assert {m["target"]: m["source"] for m in aiad["volumes"]}["/var/lib/aiad"] == "aiad-state"   # T-946: a volume
     gpu = aiad["deploy"]["resources"]["reservations"]["devices"]
     assert gpu == [{"driver": "nvidia", "count": "all", "capabilities": ["gpu"]}]   # VRAM read for GPU-only admission
     for name in ("decisions", "server"):

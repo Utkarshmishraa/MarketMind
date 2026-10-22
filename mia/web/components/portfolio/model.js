@@ -53,7 +53,7 @@ export function applyLivePrices(rows = [], prices = []) {
     const pnl = curVal - invested;
     const netChg = invested > 0 ? (pnl / invested) * 100 : 0;
     const dayChg = Number.isFinite(Number(price.changePercent)) ? Number(price.changePercent) : numberOrZero(row.dayChg);
-    return {...row, ltp, curVal, pnl, netChg, dayChg};
+    return {...row, ltp, curVal, pnl, netChg, dayChg, priceAt: price.priceAt || null, priceCheckedAt: price.receivedAt || null};
   });
 }
 

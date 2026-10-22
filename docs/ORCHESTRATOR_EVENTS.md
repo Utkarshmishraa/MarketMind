@@ -65,6 +65,7 @@ Every `decision`, `change` and `resync` frame has an SSE `id: <epoch>-<seq>`:
 | `position_changed` | Tracker `position_id` (or `trade_id`, or the `event_id`) | `category` | A Trade Tracker event was accepted (`POST /inbox/events`, `/inbox/personal-events`) | `/monitor`, personal positions |
 | `decision_recorded` | `decision_id` | `decision`, `mode` | A decision cycle persisted a decision (the full payload follows as `event: decision`, just before) | `/history/latest` |
 | `quote_freshness_changed` | | | Reserved, not emitted yet. Quote age keeps coming from the 1 s price poll; T-551 E2 is the price-streaming follow-up. | |
+| `monitor_changed` | `<mode>:<segment or all>` | `version`, `built_at`, `segment` | T-1380: the one-writer `/monitor` snapshot was rebuilt (after a change hint while a screen is open, or a price refresh with an open position) and its version changed. The raw hints above no longer make screens re-read `/monitor`; this one does, and the read is served from the new snapshot. | `/monitor` |
 
 ## Alert ids (T-911)
 

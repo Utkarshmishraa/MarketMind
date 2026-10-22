@@ -427,8 +427,12 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
     @router.post("/api/orchestrator/signals")
     @router.post("/api/orchestrator/signals/intraday")
     async def post_signal(request: Request, body: dict = Body(...)):
-        if loopback_only and not is_loopback(request):
-            return error(403, "signals are accepted from the loopback interface only")
+        # T-1110 (owner approved 22 Oct 12:30; live: engine_signals 0 rows, every delivery REFUSED): under Docker the
+        # signal engine posts from the live-signals container, never loopback. A caller holding the machine's service
+        # token (T-1190) is the engine on the backend network; anything else still needs loopback.
+        from market_observability.service_token import token_ok
+        if loopback_only and not is_loopback(request) and not token_ok("POST", request.headers):
+            return error(403, "signals are accepted from the loopback interface or with the service token only")
         if is_browser(request):
             return error(403, "browser requests are not accepted on the signal gateway")
         if not limiter.allow():
@@ -471,12 +475,16 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
     async def signal_engine(session: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
         """The only thing the dashboard calls: engine /health (2 s timeout) plus today's signals."""
         base = (engine_url or os.environ.get(ENGINE_URL_ENV) or "http://127.0.0.1:8005").rstrip("/")
-        try:
-            async with httpx.AsyncClient(timeout=2.0) as client:
+        from orchestrator.loopback_url import service_client, within
+
+        async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+            async with service_client(2.0) as client:
                 reply = await client.get(f"{base}/health")
                 reply.raise_for_status()
-                health = reply.json()
-        except (httpx.HTTPError, ValueError):
+                return reply.json()
+        try:
+            health = await within(call(), 2.0)
+        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
             health = {"status": "DISABLED", "reason": "ENGINE_UNREACHABLE"}
         listing = await get_signals(session)
         return {"health": health, "signals": listing}
@@ -486,11 +494,15 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
 
     async def engine_get(path: str):
         """Loopback GET to the engine (R-088 scanner / indicators). -> (status, json) or None when :8005 is down or unreadable."""
-        try:
-            async with httpx.AsyncClient(timeout=3.0) as client:
+        from orchestrator.loopback_url import service_client, within
+
+        async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+            async with service_client(3.0) as client:
                 reply = await client.get(f"{engine_base()}{path}")
                 return reply.status_code, reply.json()
-        except (httpx.HTTPError, ValueError):
+        try:
+            return await within(call(), 3.0)
+        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
             return None
 
     @router.get("/api/orchestrator/scanner")

@@ -88,9 +88,9 @@ const monitor = (version, reverse = false) => ({
   const kept = await page.$$eval(ROWS, els => els.length > 0 && els.every(e => e.dataset.smokeId !== undefined));
   check(kept, 'rows patched in place (same DOM nodes survive a poll)');
 
-  // Approve lives in the case header of an entry idea only: the To decide lane never lists a lifecycle notice or the index
-  // plan (watch), and no list row carries an Approve button of its own.
-  const approveKeys = await page.$$eval('#desk-v2 .dv-lane[data-lane="approve"] .dv-row', els => els.map(e => e.dataset.key));
+  // Approve lives in the case header of an entry idea only: no card to decide is a lifecycle notice or the index plan
+  // (watch), and no list row carries an Approve button of its own. T-1348: one Ideas list; a row's phase is in the model.
+  const approveKeys = await page.evaluate(() => (window.MIA_DESK_V2?.model()?.rows || []).filter(r => r.lane === 'approve').map(r => r.key));
   const bad = approveKeys.filter(k => /q-stop|q-watch/.test(k));
   check(bad.length === 0, `no lifecycle notice or watch row to approve (${approveKeys.join(', ') || 'none'})`);
   const rowApproves = await page.$$eval('#desk-v2 .dv-row button', els => els.filter(b => /^Approve/.test(b.textContent.trim())).length);

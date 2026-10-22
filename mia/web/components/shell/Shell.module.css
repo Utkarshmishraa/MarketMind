@@ -114,6 +114,10 @@
 .soundText { display: inline-grid; }
 .soundText > span { grid-area: 1 / 1; white-space: nowrap; }
 .soundText > span:not([data-now]) { visibility: hidden; }
+/* T-1330: the footer System pill stacks its possible short words the same way, so it keeps one width while the board loads. */
+.stack { display: inline-grid; }
+.stack > span { grid-area: 1 / 1; white-space: nowrap; }
+.stack > span:not([data-now]) { visibility: hidden; }
 .soundIcon { flex: none; }
 .soundText.soundShort { display: none; }
 .btn.sound[data-sound='on'] { color: var(--sh-ok); background: var(--sh-okBg); border-color: var(--sh-line2); }

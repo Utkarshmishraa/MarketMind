@@ -6,6 +6,7 @@ short reason; deterministic Orchestrator output never depends on it.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 from typing import Any
 from uuid import uuid4
@@ -39,11 +40,15 @@ async def _analyze(body: dict[str, Any], wait: int = 90) -> dict[str, Any]:
     base, token = _cfg()
     if not token:
         raise AiadUnavailable("AIAD not configured (AIAD_CLIENT_TOKEN)")
+    from orchestrator.loopback_url import service_client, within
+
+    async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+        async with service_client(wait + 15) as client:
+            return await client.post(f"{base}/v1/intelligence/analyze", params={"wait": wait}, json=body,
+                                     headers={"Authorization": f"Bearer {token}"})
     try:
-        async with httpx.AsyncClient(timeout=wait + 15) as client:
-            r = await client.post(f"{base}/v1/intelligence/analyze", params={"wait": wait}, json=body,
-                                  headers={"Authorization": f"Bearer {token}"})
-    except httpx.HTTPError as exc:
+        r = await within(call(), wait + 15)
+    except (httpx.HTTPError, asyncio.TimeoutError) as exc:
         raise AiadUnavailable(f"AIAD unreachable: {type(exc).__name__}") from exc
     if r.status_code == 202:
         raise AiadUnavailable("AIAD still working (timeout); try again shortly")

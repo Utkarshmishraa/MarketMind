@@ -125,6 +125,13 @@ def current(now: datetime | None = None, *, settings=None, state: dict | None = 
                   latest_any=latest_any, state=state, cache_error=cache_error)
 
 
+def version_status() -> dict:
+    """T-1358: CURRENT / STALE: is the newest complete gate run built for the config version this code computes
+    (replay_lab.backtest.stale_check.status, read-only)."""
+    from replay_lab.backtest import stale_check
+    return stale_check.status()
+
+
 def current_cached(now: datetime | None = None) -> dict:
     """``current()`` at most once a minute (the Desk polls the day policy every 5 min, every open tab)."""
     with _lock:

@@ -18,13 +18,32 @@ from fastapi import Body, FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from insight_data.chain import VIX, InsightData, market_session
-from insight_data.kite import KiteClient, KiteError, credentials
+from insight_data.kite import CALLER, CALLER_HEADER, KiteClient, KiteError, caller_tag, credentials
 from insight_data.options import IST
 from insight_data.providers import KITE, DATA_TYPES, KiteProvider, ProviderError, SelectionStore, SourceRouter
 from insight_data.snapshots import Recorder, SnapshotStore
 
 _STATUS_HTTP = {"UNCONFIGURED": 503, "TOKEN_EXPIRED": 503, "DISCONNECTED": 503, "MISSING": 404, "INVALID": 400,
                 "UNSUPPORTED": 409, "PENDING": 503}
+_CALLER_HEADER_BYTES = CALLER_HEADER.lower().encode()
+
+
+class _CallerTag:
+    """T-1313: sets kite.CALLER from the request's X-MarketMind-Caller header for the whole request (pure ASGI, so the
+    context reaches the endpoint and any Kite call it starts). No header: "unknown"."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            return await self.app(scope, receive, send)
+        raw = next((v for k, v in scope.get("headers") or [] if k == _CALLER_HEADER_BYTES), b"")
+        token = CALLER.set(caller_tag(raw.decode("latin-1")))
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            CALLER.reset(token)
 
 
 def create_app(data: InsightData | None = None, store: SnapshotStore | None = None, record: bool | None = None,
@@ -44,7 +63,10 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @asynccontextmanager
     async def lifespan(_app):
-        task = asyncio.create_task(recorder.run()) if record else None   # T-164: minute snapshots in session
+        async def recorded():
+            CALLER.set("insight-recorder")          # T-1313: its Kite reads are tagged (this task's own context)
+            await recorder.run()
+        task = asyncio.create_task(recorded()) if record else None   # T-164: minute snapshots in session
         try:
             yield
         finally:
@@ -61,8 +83,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     telemetry = configure("INSIGHT_DATA")
     data.kite.request_observer = lambda **fields: telemetry.emit(
         "kite_market_request", endpoint_family=fields["family"], status=fields["status"],
-        duration_ms=fields["duration_ms"])
+        duration_ms=fields["duration_ms"], caller=fields.get("caller", "unknown"))   # T-1313: who used the budget
     app.add_middleware(RequestTelemetry, client=telemetry)
+    app.add_middleware(_CallerTag)
     # T-446: a session minute without a snapshot is recorded as snapshot_minute_missed {minute}
     recorder.on_event = lambda event, **fields: telemetry.emit(event, level="WARNING", **fields)
     from market_observability.web_guard import install_cross_site_guard
@@ -125,12 +148,15 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @app.get("/api/market/indices")
     async def indices():
+        """Index rows; each row also carries ``last_session`` (T-1086): the latest completed session's move from Kite
+        daily candles {date, close, change, change_pct, previous_date, previous_close, source}, or null with
+        ``last_session_reason``. Before: it was attached only when the payload source was exactly "KITE", but the
+        feed is labelled KITE_LIVE / KITE_CLOSED / KITE_STALE, so pre-open rows never had it (live check 22 Oct)."""
         result = await sources.indices()
-        if result.get("source") == KITE:
-            previous = await asyncio.to_thread(store.previous_indices, datetime.now(IST).date().isoformat())
-            if previous:
-                result["indices"] = [{**row, **({"last_session": previous[row.get("symbol")]} if row.get("symbol") in previous else {})}
-                                     for row in result.get("indices", [])]
+        if result.get("provider") == KITE:   # the move is Kite's; never attach it to another provider's rows
+            moves = await data.last_sessions()
+            none = {"last_session": None, "last_session_reason": "not an index this service tracks"}
+            result["indices"] = [{**row, **moves.get(row.get("symbol"), none)} for row in result.get("indices", [])]
         return result
 
     @app.get("/api/market/instrument-master")

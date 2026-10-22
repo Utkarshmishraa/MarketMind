@@ -11,13 +11,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Body, Query
 
 from orchestrator import capital_snapshot, daily_budget, risk_budget as rb
-from orchestrator.loopback_url import is_internal_service_url as _loopback
+from orchestrator.loopback_url import is_internal_service_url as _loopback, service_client, within
 
 log = logging.getLogger(__name__)
 _SERVER_REASONS = {"SESSION_INVALID": "Kite session not valid on this machine today",
@@ -35,11 +36,12 @@ async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:
     # Validate the configured value above, then use the server's private service DNS.
     if os.getenv("MARKETMIND_DOCKER_NETWORK") == "1":
         url = "http://server:8000/broker/kite/margins"
+    async def call(timeout: float):   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+        async with service_client(timeout) as client:
+            return await client.get(url)
     try:
-        import httpx
         timeout = rb._num((cfg.get("equity") or {}).get("timeout_seconds")) or 3.0
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.get(url)
+        response = await within(call(timeout), timeout)
         if response.status_code != 200:
             try:
                 code = str(response.json().get("detail") or "")
@@ -107,18 +109,42 @@ def legs_from_tracker(body: Any) -> tuple[list[dict] | None, str | None]:
     return legs, None
 
 
-async def fetch_legs(tracker_url: str | None) -> tuple[list[dict] | None, str | None]:
+_POSITIONS_TTL_S = 2.0
+_positions_memo: dict[str, Any] = {}
+
+
+async def fetch_positions(tracker_url: str | None) -> tuple[Any, str | None]:
+    """The Tracker personal positions body (status=all), or (None, reason). Kept 2 s so one risk-day read (legs and
+    the T-1320 loss pattern) is one Tracker read of the same body."""
     if not tracker_url:
         return None, "Trade Tracker not configured"
+    hit = _positions_memo.get(tracker_url)
+    if hit and time.monotonic() - hit[0] < _POSITIONS_TTL_S:
+        return hit[1], None
+    async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+        async with service_client(5) as client:
+            return await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/positions",
+                                    params={"status": "all"})
     try:
-        import httpx
-        async with httpx.AsyncClient(timeout=5) as client:
-            response = await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/positions",
-                                        params={"status": "all"})
+        response = await within(call(), 5)
         response.raise_for_status()
-        return legs_from_tracker(response.json())
+        body = response.json()
     except Exception as exc:  # noqa: BLE001 - unknown is shown as unknown
         return None, f"Trade Tracker unreachable ({type(exc).__name__})"
+    _positions_memo[tracker_url] = (time.monotonic(), body)
+    return body, None
+
+
+async def fetch_legs(tracker_url: str | None) -> tuple[list[dict] | None, str | None]:
+    body, reason = await fetch_positions(tracker_url)
+    return (None, reason) if reason else legs_from_tracker(body)
+
+
+async def loss_pattern(tracker_url: str | None, now: datetime | None = None) -> dict:
+    """T-1320 / T-1321: today's ADVISORY loss pattern from the user's own trades (never blocks, D-006)."""
+    from orchestrator import guardrails
+    body, reason = await fetch_positions(tracker_url)
+    return guardrails.day_pattern(guardrails.load(), body, now or datetime.now(timezone.utc), reason)
 
 
 async def fetch_closed_trade_nets(tracker_url: str | None, day: str) -> tuple[list[dict] | None, str | None]:
@@ -127,11 +153,12 @@ async def fetch_closed_trade_nets(tracker_url: str | None, day: str) -> tuple[li
         return None, "Trade Tracker not configured"
     if not _loopback(tracker_url):
         return None, "Trade Tracker URL is not a loopback address"
+    async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+        async with service_client(5) as client:
+            return await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/trades",
+                                    params={"from": day, "to": day})
     try:
-        import httpx
-        async with httpx.AsyncClient(timeout=5) as client:
-            response = await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/trades",
-                                        params={"from": day, "to": day})
+        response = await within(call(), 5)
         response.raise_for_status()
         body = response.json()
         if not isinstance(body, dict) or not isinstance(body.get("items"), list):
@@ -191,7 +218,8 @@ def build_router(repository=None, tracker_url: str | None = None) -> APIRouter:
     async def risk_day():
         _, budget = await current_budget()
         legs, reason = await fetch_legs(_state["tracker_url"])
-        return {**day_block(budget, legs, reason), "account": account_view(budget)}
+        return {**day_block(budget, legs, reason), "account": account_view(budget),
+                "pattern": await loss_pattern(_state["tracker_url"])}
 
     @router.get("/api/orchestrator/personal/closed-trades")
     async def closed_trade_nets(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):

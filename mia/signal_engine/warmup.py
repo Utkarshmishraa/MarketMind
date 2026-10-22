@@ -181,7 +181,8 @@ async def fetch_today_minutes(client, base: str, auth: str, token: int, symbol: 
     fmt = "%Y-%m-%d %H:%M:%S"
     try:
         resp = await client.get(f"{base.rstrip('/')}/api/market/historical/{int(token)}/minute",
-                                params={"from": to_ist(start).strftime(fmt), "to": to_ist(end).strftime(fmt)})
+                                params={"from": to_ist(start).strftime(fmt), "to": to_ist(end).strftime(fmt)},
+                                headers={"X-MarketMind-Caller": "signal-engine"})   # T-1313 caller tag
     except Exception as exc:                          # httpx.HTTPError and transport problems
         raise HistoricalFetchError(f"{symbol}: {type(exc).__name__}") from None
     if resp.status_code != 200:

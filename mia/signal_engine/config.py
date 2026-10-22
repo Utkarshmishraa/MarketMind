@@ -62,6 +62,7 @@ SCHEMA: dict[str, Any] = {
         "reconnect_interval_s": _leaf("float", _pos),
         "reconnect_tries": _leaf("int", _pos),
         "stale_after_s": _leaf("float", _pos),
+        "watch_max": _leaf("int", lambda x: 0 <= x <= 3000),   # T-1314: Kite 3000 instruments / connection
     },
     "service": {
         "host": _leaf("str", choices=("127.0.0.1", "localhost", "::1")),

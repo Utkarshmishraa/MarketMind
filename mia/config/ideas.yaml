@@ -149,6 +149,23 @@ staged:
                                 # immediate entry. UNCALIBRATED under the new definition
   max_ideas_per_side: 2         # re-entry after a stop needs a fresh session extreme
   index_target_atr: [0.26, 0.48, 0.9]   # 09:30 index plan: previous-day high + these ATR steps
+  # T-1342 (22 Oct HDFCBANK / TMPV / OBEROIRLTY: activation on a one-bar wick out of a tight afternoon range, premium
+  # only, a 1-lot print): activation candidates, ALL OFF = the current rule (first premium bar whose high reaches the
+  # entry). UNCALIBRATED replay candidates; the owner decides any change (docs/reviews/2026-10/
+  # t1342-staged-activation-results.md). Decided on closed bars (staged.activation_allowed); with any filter on, the
+  # activating bar must also have traded the entry (low <= entry).
+  # T-1350 candidate, OFF (owner decides): true = a pending idea whose premium CLOSES at or below its own stop on a
+  # closed 1-minute bar before activation is cancelled (IDEA_CANCELLED reason PREMIUM_BELOW_STOP). Replay 16-22 Oct
+  # mixed: +1,565 over four sessions, -5,937 on 22 Oct; 4 of 45 cancelled ideas later reached T1. UNCALIBRATED.
+  cancel_premium_below_stop: false
+  activation_filters:
+    close_beyond_range_bars: 0  # (a) N > 0: last completed 5m underlying close beyond the low (PE) / high (CE) of
+                                # the N completed 5m bars before it
+    compression_atr_ratio: 0.0  # (b) r > 0: wait while mean 5m true range (14 bars) / daily ATR < r
+    compression_range_atr: 0.0  # (b) w > 0: wait while the last six 5m bars' high-low width / daily ATR < w
+    underlying_confirm: false   # (d) last completed 5m bar made a new session low (PE) / high (CE) or closed
+                                # through the setup level from the other side
+    min_trigger_volume_lots: 0  # (e) k > 0: the premium trigger bar traded at least k lots
 
 # T-876: time-of-day relative volume for the option engines (options.min_bar_volume_ratio, staged.at_volume_ratio):
 # a 5-minute bar's volume / the average volume of the same 5-minute slot over the last `sessions` sessions, the
@@ -238,6 +255,10 @@ monitoring:
   poll_seconds: 15                    # /monitor polling from both UIs
   sweep_seconds: 60                   # background lapse sweep (it also runs on every /monitor and /inbox read)
   tracker_timeout_seconds: 5
+  # T-1339 alert-quality gate (fails closed): an entry (IDEA / NEW_IDEA / ACTIVATED) detected more than this long after
+  # its bar CLOSED is stored as evidence and shown once as a "missed" information row, never as an approvable entry;
+  # an unreadable bar or detection time counts as too old. UNCALIBRATED lead decision: 3 x 5-minute bar, no source.
+  max_entry_age_minutes: 15
 
 # T-362 (audit Q-002 / B-004 / I-008, 6 Oct 2026): the live option quote fetched when the user presses Approve is
 # COMPARED with the card (orchestrator/ideas/risk_gate.py quote_vs_levels; premium chase uses risk.yaml

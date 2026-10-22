@@ -26,7 +26,7 @@ describe('charges today (rupees only, T-885)', () => {
   });
   it('the page labels it "Charges today" in rupees only', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'personal', 'PersonalTrades.jsx'), 'utf8');
-    expect(src).toMatch(/k\('Charges today', fmtRupees\(strip\.charges\.value, \{signed: false\}\), strip\.charges\.sub\)/);
+    expect(src).toMatch(/k\('Charges today', fmtRupees\(strip\.charges\.value, \{signed: false\}\), strip\.charges\.sub[,)]/);   // T-1012 adds a test id
     expect(src).not.toContain('charges.rText');
   });
 });

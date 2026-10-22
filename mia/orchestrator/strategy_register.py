@@ -105,7 +105,8 @@ def stage_of_idea_family(family: str, cfg: dict, certified: bool, approved: bool
         return UNCALIBRATED, (f"{inbox}; CERTIFIED_NOT_APPROVED: certified backtest verdict without an owner approval "
                               f"reference, and risk.yaml backtest_gate.mode is {bt_mode}")
     return UNCALIBRATED, (f"{inbox}; no CERTIFIED backtest verdict, and risk.yaml backtest_gate.mode is {bt_mode}"
-                          + (" so it is not held" if bt_mode != "enforce" else ""))
+                          + (" so it is held only while its backtest expectancy after costs is negative (T-1357)"
+                             if bt_mode == "enforce_negative" else " so it is not held" if bt_mode != "enforce" else ""))
 
 
 def stage_of_research(spec: dict) -> tuple[str, str]:

@@ -47,7 +47,7 @@ const steps = key => {
 };
 const by = (st, id) => st.find(s => s.id === id);
 const fact = (s, k) => (s.headline.find(h => h.k === k) || {}).v;
-const ALL_KEYS = () => desk.rows.map(r => r.key);
+const ALL_KEYS = () => [...desk.rows, ...desk.reviewRows].map(r => r.key);   // T-1348: plan / picks / observed open from Review › Watching
 
 test('every step of every row kind: at most 4 headline facts, each a {k, v} pair; never a 0 for a missing value', () => {
   const kinds = new Set();

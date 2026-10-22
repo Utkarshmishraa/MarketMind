@@ -88,7 +88,13 @@ export async function mockBackends(page: Page, monitor = MONITOR, plan?: typeof 
     return route.fulfill(json({candles: Array.from({length: 30}, (_, i) => ({time: 1759896000 + i * 300,
       close: Number((base + (end - base) * (i / 29) + Math.sin(i / 3) * (Math.abs(end - base) * 0.2)).toFixed(2))}))}));
   });
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/monitor*', route => route.fulfill(json(monitor)));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/monitor*', route => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('view') === 'alerts') return route.fulfill({
+      ...json({...monitor, view: 'alerts'}), headers: {'ETag': '"alerts-fixture-v1"'},
+    });
+    return route.fulfill(json(monitor));
+  });
   if (plan) await page.route('**/mia-backend/orchestrator/api/orchestrator/premarket-plan*', route => route.fulfill(json(plan)));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/alerts/acks*', route => route.fulfill(json({acks: []})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-budget*', route => route.fulfill(json({daily_budget_rupees: null, one_r: null, confirmed: false, equity: 300000, live_cash: 152340.5})));   // T-882 facts-only shape

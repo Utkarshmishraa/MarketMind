@@ -1,4 +1,5 @@
 import {test, expect} from './support/test';
+import {BRIEF_AT, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
 
 const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
 const indices = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'].map(symbol => ({symbol, name: symbol,
@@ -30,7 +31,7 @@ test('T-1077 pre-open band uses short copy with details in info popups', async (
   const preopen = page.getByRole('region', {name: 'Before you trade'});
   await expect(preopen).toBeVisible({timeout: 30_000});
   await expect(preopen).toContainText('Pre-open prices from about 09:08');
-  await expect(preopen).toContainText('No events today');
+  await expect(preopen).toContainText('No market events listed for today');
   await expect(preopen).not.toContainText('config/event_calendar.yaml');
   await expect(preopen).not.toContainText('UNAVAILABLE · pre-open prices from about 09:08');
 
@@ -38,4 +39,21 @@ test('T-1077 pre-open band uses short copy with details in info popups', async (
   await expect(preopen.getByRole('note')).toContainText('Calendar has no events configured');
   await preopen.getByRole('button', {name: 'NIFTY 50 pre-open details'}).click();
   await expect(preopen.locator('#pre-info-gap-NIFTY')).toContainText('gap is shown after a current-day price arrives');
+});
+
+test('T-1077 Morning Brief uses trader copy for an empty calendar and keeps source details in the info popup', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(BRIEF_AT));
+  const plan = {...PREMARKET_PLAN, morning_brief: {...PREMARKET_PLAN.morning_brief, events: {
+    ...PREMARKET_PLAN.morning_brief.events, items: [], reason: 'no entries for today in config/event_calendar.yaml',
+  }}};
+  await mockBackends(page, undefined, plan, BRIEF_AT);
+  await page.goto('/dashboard');
+  const brief = page.getByTestId('morning-brief');
+  const calendar = brief.getByRole('heading', {name: 'Today’s calendar'}).locator('xpath=..');
+  await expect(calendar).toContainText('No market events listed for today');
+  await expect(calendar).not.toContainText('config/event_calendar.yaml');
+  await calendar.getByRole('button', {name: 'Calendar details'}).click();
+  await expect(calendar.getByRole('note')).toContainText('config/event_calendar.yaml');
+  await expect(calendar.getByRole('note')).toContainText('no entries for today');
 });

@@ -4,7 +4,7 @@ Pure functions, no I/O, nothing wired into routing yet:
 
 * :func:`decay_status` - the decay monitor. A certified cell is SUSPENDED when the expectancy of its trailing window
   of REAL trades falls below the backtest confidence-interval low of that cell. MODELLED rows never count: modelled
-  evidence may only hold (``orchestrator.ideas.backtest_gate.screen_only``), so it can neither keep a cell alive nor
+  evidence may only hold (``replay_lab.backtest.gate_rules.screen_only``), so it can neither keep a cell alive nor
   suspend it. Too few real trades is INSUFFICIENT_SAMPLE, never ACTIVE by default.
 * :func:`model_error` - MODELLED versus REAL_OPTION net P&L on the same entries (same underlying, family, side,
   session, entry time and interval): the Black-Scholes model error the 05 review asks to report every day.
@@ -18,7 +18,7 @@ from __future__ import annotations
 from statistics import fmean
 from typing import Any, Iterable
 
-from orchestrator.ideas.backtest_gate import screen_only
+from replay_lab.backtest.gate_rules import screen_only
 
 ACTIVE, SUSPENDED, INSUFFICIENT, UNAVAILABLE = "ACTIVE", "SUSPENDED", "INSUFFICIENT_SAMPLE", "UNAVAILABLE"
 REVIEW_05_TRAILING_TRADES = 50      # UNCALIBRATED starting value (docs/reviews/2026-10/05-trading-domain.md section 10)

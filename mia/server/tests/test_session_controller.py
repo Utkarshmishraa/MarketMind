@@ -73,7 +73,7 @@ def test_recorder_check_is_not_a_failure_after_its_scheduled_stop():
     from src.controllers.session_controller import IST, _recorder_check
     after = _recorder_check(datetime(2026, 10, 5, 17, 0, tzinfo=IST), 8013)
     assert after["status"] == "PASS" and "Stopped as scheduled" in after["detail"]
-    assert _recorder_check(datetime(2026, 10, 5, 11, 0, tzinfo=IST), 8013)["status"] == "FAIL"
+    assert _recorder_check(datetime(2026, 10, 5, 11, 0, tzinfo=IST), 8013, "HEARTBEAT")["status"] == "FAIL"   # T-1103
     assert _recorder_check(datetime(2026, 10, 5, 11, 0, tzinfo=IST), 30)["status"] == "PASS"
     assert _recorder_check(datetime(2026, 10, 5, 7, 0, tzinfo=IST), None)["status"] == "UNKNOWN"
 
@@ -83,3 +83,22 @@ def test_settings_database_size_is_human_readable():
     from src.services.domain_views import _human_bytes
     assert _human_bytes(236318720) == "225.4 MB"
     assert _human_bytes(0) == "0 B" and _human_bytes(None) == "0 B" and _human_bytes(2048) == "2.0 KB"
+
+
+def test_t1103_a_quiet_log_is_unknown_and_a_heartbeat_decides():
+    # live 22 Oct 09:15: the recorder ran (pid 484) but had no new inbox event since 08:50, and the check said FAIL
+    from datetime import datetime
+    from src.controllers.session_controller import IST, _recorder_check
+    morning = datetime(2026, 10, 22, 9, 15, tzinfo=IST)
+    assert _recorder_check(morning, 1500, "EVENT")["status"] == "UNKNOWN"      # old recorder, quiet: never a false FAIL
+    assert _recorder_check(morning, 70, "HEARTBEAT")["status"] == "PASS"
+    assert _recorder_check(morning, 200, "HEARTBEAT")["status"] == "FAIL"      # three missed polls: really stopped
+
+
+def test_t1103_last_record_type_reads_the_tail(tmp_path):
+    import json
+    from src.controllers.session_controller import _last_record_type
+    log = tmp_path / "session_log.jsonl"
+    log.write_text(json.dumps({"type": "EVENT"}) + "\n" + json.dumps({"type": "HEARTBEAT"}) + "\n", encoding="utf-8")
+    assert _last_record_type(log) == "HEARTBEAT"
+    assert _last_record_type(tmp_path / "missing.jsonl") is None

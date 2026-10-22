@@ -51,6 +51,17 @@ def clear_margin(raw: dict) -> float:
     return float(value)
 
 
+def liquidity_margin(raw: dict) -> float:
+    """T-1335: alerts.yaml ``liquidity_hysteresis.clear_margin`` (UNCALIBRATED, ADVISORY): the share of each
+    option_quality limit an open LIQUIDITY_WORSENED alert's contract must beat on a fresh read before it clears
+    (spread <= max * (1 - m), volume and OI >= min * (1 + m)). Missing or invalid = 0 (clears at the limit itself)."""
+    block = raw.get("liquidity_hysteresis") if isinstance(raw, dict) else None
+    value = block.get("clear_margin") if isinstance(block, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value < 1:
+        return 0.0
+    return float(value)
+
+
 def parse(raw: dict) -> dict:
     """Validate the ``service`` block. Raises AlertServiceConfigError."""
     block = raw.get("service") if isinstance(raw, dict) else None
@@ -76,14 +87,14 @@ def parse(raw: dict) -> dict:
         if kind in lower:
             raise AlertServiceConfigError(f"service.supersedes.{kind} lists itself")
     return {"ttl": ttl, "ttl_by_kind": by_kind, "cooldown": cooldown, "supersedes": supersedes,
-            "approach": approach, "error": None}
+            "approach": approach, "liquidity": {"clear_margin": liquidity_margin(raw)}, "error": None}
 
 
 def safe(error: str) -> dict:
     """The values used when the block is invalid: nothing is suppressed, nothing expires before the critical TTL."""
     return {"ttl": {t: SAFE_TTL_SECONDS for t in TIERS}, "ttl_by_kind": {},
             "cooldown": {"default": 0.0, "by_kind": {}}, "supersedes": {}, "approach": {**SAFE_APPROACH, "clear_margin": 0.0},
-            "error": error}
+            "liquidity": {"clear_margin": 0.0}, "error": error}
 
 
 def load(path: Path | None = None) -> dict:

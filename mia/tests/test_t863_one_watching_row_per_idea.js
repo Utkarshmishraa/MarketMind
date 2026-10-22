@@ -18,7 +18,7 @@ const src = items => ({ideas: [idea], monitor: {version: 'v1', config: {poll_sec
   alerts_policy: {enabled: true, queue_visible_max: 7}, closed_today: {count: 0, items: []}},
   session: {mode: 'LIVE', label: 'In session', calendar_verified: true, closes_in_seconds: 5 * 3600, schedule},
   limits: {idea_gate: {mode: 'enforce', min_override_chars: 10, non_overridable_checks: ['fo_ban'], not_approvable_events: ['APPROACHING']}}});
-const watching = desk => desk.rows.filter(r => r.lane === 'watching' && r.ideaId === 'i1');
+const watching = desk => desk.rows.filter(r => r.lane === 'entrywait' && r.ideaId === 'i1');   // T-1348: Waiting for entry, in the Ideas list
 
 test('an APPROACHING notice and its idea give ONE Watching row, with the trigger level and no 0.00', () => {
   const rows = watching(M.buildDesk(src([notice]), {now: NOW}));

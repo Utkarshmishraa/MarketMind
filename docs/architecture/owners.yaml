@@ -501,7 +501,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/backtest/engine.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/backtest/gate_store.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/backtest/incremental.py, imports: orchestrator, reason: *JO, ticket: T-1250}
-    - {path: mia/replay_lab/backtest/model_health.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/backtest/stale_check.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/replay_ideas.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/replay_ideas.py, imports: orchestrator, reason: *JO, ticket: T-1250}

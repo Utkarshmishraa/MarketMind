@@ -51,7 +51,8 @@ def demo(tmp_path, monkeypatch):
     tracker = Tracker()
     monkeypatch.setattr(monitor, "tracker_positions", tracker)
     from orchestrator.ideas import router as ideas_router
-    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)   # each simulated poll is seconds apart in reality
+    from orchestrator.tests.test_t1380_monitor_snapshot import every_read_rebuilds
+    every_read_rebuilds(monkeypatch)   # each simulated poll is seconds apart in reality (the Tracker stub sends no hint)
     sent: list[str] = []   # every outbound HTTP request the app makes during the flow
 
     real_async_send, real_send = httpx.AsyncClient.send, httpx.Client.send
@@ -361,7 +362,7 @@ const M = require(path.join(process.argv[1], 'desk-model.js'));
 let raw = ''; process.stdin.on('data', d => raw += d); process.stdin.on('end', () => {
   const {monitor, now} = JSON.parse(raw);
   const desk = M.buildDesk({monitor, ideas: [], history: []}, {now});
-  const queue = desk.lanes.find(l => l.id === 'approve').rows.map(r => ({key: r.key, approvable: r.approvable, chip: r.chip,
+  const queue = desk.lanes.find(l => l.id === 'ideas').rows.filter(r => r.lane === 'approve').map(r => ({key: r.key, approvable: r.approvable, chip: r.chip,
     reason: r.approval.reason}));
   process.stdout.write(JSON.stringify({queue}));
 });"""
@@ -393,8 +394,9 @@ let raw = ''; process.stdin.on('data', d => raw += d); process.stdin.on('end', (
   const mine = desk.lanes.find(l => l.id === 'active').rows;   // T-612: the 'mine' lane is now 'active' (open positions)
   const out = mine.map(r => ({key: r.key, ideaId: r.ideaId, kind: r.kind, sub: r.sub, chip: r.chip,
     alerts: r.alerts.map(g => ({type: g.latest.event_type, at: g.latest.event_at, tier: g.tier}))}));
-  const approve = desk.lanes.find(l => l.id === 'approve').rows.filter(r => r.approvable).map(r => r.key);
-  process.stdout.write(JSON.stringify({mine: out, approve, waiting: desk.lanes.find(l => l.id === 'waiting').rows.length}));
+  const ideas = desk.lanes.find(l => l.id === 'ideas').rows;   // T-1348: one Ideas list; a row's phase is its own lane
+  const approve = ideas.filter(r => r.lane === 'approve' && r.approvable).map(r => r.key);
+  process.stdout.write(JSON.stringify({mine: out, approve, waiting: ideas.filter(r => r.lane === 'waiting').length}));
 });"""
     done = subprocess.run([node, "-e", script, str(DASH)], input=json.dumps({"monitor": body, "now": now.timestamp() * 1000}),
                           capture_output=True, text=True, timeout=60)

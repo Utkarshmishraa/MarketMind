@@ -55,6 +55,7 @@ class Candle:
     volume: int
     is_closed: bool       # False for the current (incomplete) candle
     interval: str         # "1m" | "5m" | "15m" | "day"
+    source: str = ""      # T-1130: "KITE_HISTORY_REFILL" for a bar refilled into a gap; "" = the normal bar path
 
 
 class CandleBuffer:

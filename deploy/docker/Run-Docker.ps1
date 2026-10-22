@@ -38,12 +38,30 @@ param(
     [ValidateSet('', 'always', 'on-demand')]
     [string]$AiMode = '',
     [ValidateSet('', 'aiad', 'server')]
-    [string]$NewsWriter = ''
+    [string]$NewsWriter = '',
+    # T-1416 (owner 22 Oct: instant rollback): when every image of this commit exists as marketmind/<service>:<sha8>,
+    # retag them :prod and start them without a build (scripts/mm.ps1 rollback and the smoke rollback pass it);
+    # any missing tag builds as usual. -DryRun only says whether this up would reuse or build, and changes nothing.
+    [switch]$ReuseImages,
+    [switch]$DryRun
 )
 $DevServices = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals')
 $Project = if ($Stack -eq 'dev') { 'marketmind-dev' } else { 'marketmind-prod' }   # owner 20 Oct: stacks are prod and dev
 
 $ErrorActionPreference = 'Stop'
+# T-1416: commit-tagged images (marketmind/<service>:<sha8>) for a rollback without a build
+. (Join-Path $PSScriptRoot 'DeployImages.ps1')
+$AllServices = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals', 'jobs', 'ai')
+if ($DryRun) {
+    if ($Action -ne 'up' -or $Stack -ne 'prod') { throw 'T-1416: -DryRun is for a production up' }
+    $dryRef = if ($Ref) { "$Ref^{commit}" } else { 'HEAD' }
+    $dryRepo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+    $drySha8 = Get-MmSha8 ((& git -C $dryRepo rev-parse --verify $dryRef) | Out-String)
+    $dryServices = if ($Service.Count -gt 0) { $Service } else { $AllServices }
+    $plan = if ($ReuseImages -and (Test-MmShaImages -Services $dryServices -Sha8 $drySha8)) { 'REUSE (retag :prod, up --no-build, no build)' } else { 'BUILD' }
+    Write-Output "DRY RUN up $drySha8 ($($dryServices -join ', ')): $plan"
+    return
+}
 # ── T-1130: market data capture keeps running through any deploy during the session (one hold rule, MarketHoursHold.ps1) ──
 $CaptureServices = @('live-signals', 'jobs')   # live ticks/bars/gap refill; the scheduled Kite archive jobs
 if ($Action -in @('up', 'build', 'down') -and -not $AllowInSession -and $Stack -eq 'prod') {
@@ -72,6 +90,7 @@ $sha = (& git -C $repoRoot rev-parse --verify $refSpec).Trim()
 if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{40}$') {
     throw 'Could not identify the committed source revision. Commit the Docker setup before building.'
 }
+$sha8 = Get-MmSha8 $sha
 
 $trackedPaths = @(& git -C $repoRoot ls-tree -r --name-only $sha -- mia)
 if ($LASTEXITCODE -ne 0) { throw 'Could not inspect committed source paths' }
@@ -179,10 +198,13 @@ if ($Stack -eq 'dev') {
     $env:MARKETMIND_NAME_PREFIX = 'marketmind-prod'  # T-972: containers marketmind-prod-web, -server, -decisions, -trades, ...
     $env:MARKETMIND_IMAGE_TAG = 'prod'; $env:MARKETMIND_WEB_PORT = '3300'; $env:MARKETMIND_MARKET_SOURCE = 'kite'
 }
+# T-946: only the folders compose still bind-mounts (secrets, host-written and hand-edited files); the live data is in
+# the named volumes of deploy/docker/data-volumes.json, prepared by Initialize-MmDataVolumes before 'up'.
 $requiredDataDirs = @(
-    'client-cache', 'server-state', 'server-candles\zerodha', 'server-candles\config', 'server-candles\tickers', 'insight-session',
-    'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data', 'kite-limiter', 'aiad-state', 'aiad-client', 'archive-outbox', 'secrets', 'watchdog'
+    'server-state', 'server-candles\config', 'server-candles\tickers', 'insight-session', 'orchestrator-state\morning-check',
+    'aiad-client', 'archive-outbox', 'secrets', 'watchdog'
 )
+. (Join-Path $PSScriptRoot 'DataVolumes.ps1')
 # T-1200 one-time host folder rename, removed by T-1202: the server's data folders had the old product name. A full 'up'
 # renames them while the containers are stopped (never merged, copied or deleted); both present = stop for the owner.
 $pendingDataDirRenames = @(foreach ($pair in @(@('athena-state', 'server-state'), @('athena-candles', 'server-candles'))) {  # T-1202
@@ -210,22 +232,8 @@ if (-not (Test-Path -LiteralPath $serviceTokenFile) -or (Get-Item -LiteralPath $
     $tokenText = $null; $tokenBytes = $null
     Write-Host "T-1190: service token created at $serviceTokenFile (not shown)." -ForegroundColor Cyan
 }
-# T-1137 (owner decision 20 Oct: replay by default): the dev stack gets a COPY of production's recorded sessions on its
-# first start (or with -ReseedReplay): ~290 MB of recordings, catalogue, universe, minute history and VIX. Production is
-# only read; the 1.8 GB backtest cache and the AI notes are left out (rebuildable / not market data).
-if ($Stack -eq 'dev' -and $Action -eq 'up') {
-    $prodReplay = Join-Path $repoRoot 'local-data\docker\replay-data'
-    $devReplay = Join-Path $dataRoot 'replay-data'
-    if ((Test-Path -LiteralPath $prodReplay) -and ($ReseedReplay -or -not (Test-Path -LiteralPath (Join-Path $devReplay 'live_sessions')))) {
-        foreach ($sub in 'live_sessions', 'catalogue', 'universe', 'minute_history', 'vix', 'reconcile') {
-            $src = Join-Path $prodReplay $sub
-            if (Test-Path -LiteralPath $src) { & robocopy.exe $src (Join-Path $devReplay $sub) /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null }
-        }
-        Write-Host "Dev stack: recorded sessions copied from production into $devReplay (replay data, production untouched)." -ForegroundColor Cyan
-    }
-}
-# Compose bind-mounts these folders directly from the Windows checkout. Runtime data,
-# historical Kite candles and the server-side Kite session never live in container layers.
+# Compose bind-mounts these folders directly from the Windows checkout (T-946: secrets, host-written and hand-edited
+# files only; the live data is in named volumes). Runtime data, candles and the Kite session never live in image layers.
 $env:MARKETMIND_DATA_ROOT = $dataRoot.Replace('\', '/')
 $redirectFile = Join-Path $dataRoot 'kite-redirect-url'
 if ($KiteRedirectUrl) {
@@ -306,7 +314,14 @@ try {
             & docker @dockerArgs build decisions
             if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
         }
-        $run = @('run', '--rm', '--no-deps', '-v', "${env:MARKETMIND_DATA_ROOT}:/data", '-v', "${snapMount}:/snapshots", 'decisions',
+        # T-946: the live data is in the named volumes: each is laid over its old folder name under /data (the D: copy
+        # below it is the pre-migration rollback copy and is hidden), and the host-written morning check over that
+        $volumeMounts = @()
+        foreach ($v in @(Get-MmDataVolumes -Prefix $env:MARKETMIND_NAME_PREFIX | Where-Object { $_.Copy })) {
+            $volumeMounts += @('-v', "$($v.Name):/data/$($v.HostDir)")
+        }
+        $volumeMounts += @('-v', "${env:MARKETMIND_DATA_ROOT}/orchestrator-state/morning-check:/data/orchestrator-state/morning-check:ro")
+        $run = @('run', '--rm', '--no-deps', '-v', "${env:MARKETMIND_DATA_ROOT}:/data") + $volumeMounts + @('-v', "${snapMount}:/snapshots", 'decisions',
                  'python', '-m', 'data_backup.snapshot')
         & docker @dockerArgs @run snapshot --source /data --dest "/snapshots/$stamp"
         if ($LASTEXITCODE -ne 0) { throw "snapshot failed; the folder $snapRoot\$stamp is kept for inspection" }
@@ -346,15 +361,26 @@ try {
             Set-Content -LiteralPath $maintenance -Value "deploy $sha" -Encoding utf8
             # T-1172: a full deploy (or a named AI service) also builds the AI images, so they always match the gated commit
             $buildProfile = if ($Stack -eq 'prod' -and ($Service.Count -eq 0 -or $aiNamed)) { $aiProfile } else { @() }
-            # T-1201: several role images share one recipe (decisions/server/trades/market-data; live-signals/jobs). Build
-            # one of each recipe first so the full build reuses the layers instead of running the same pip install twice
-            # in parallel (22 Oct 02:40: the duplicate jobs build failed to reach PyPI while live-signals built).
-            if ($Service.Count -eq 0) {
-                & docker @dockerArgs build decisions live-signals
-                if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+            # T-1416: the images this deploy needs, tagged :<sha8> as well as :prod (DeployImages.ps1)
+            $imageServices = if ($Service.Count -gt 0) { $Service } else { $AllServices }
+            $reused = $false
+            if ($Stack -eq 'prod' -and $ReuseImages) {
+                $reused = Restore-MmShaImages -Services $imageServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG
+                if ($reused) { Write-Host "T-1416: rollback to ${sha8} from its commit-tagged images (no build): $($imageServices -join ', ')." -ForegroundColor Cyan }
+                else { Write-Host "T-1416: not every marketmind/<service>:${sha8} image is present; rebuilding $sha8." -ForegroundColor Yellow }
             }
-            & docker @dockerArgs @buildProfile build @Service
-            if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+            if (-not $reused) {
+                # T-1201: several role images share one recipe (decisions/server/trades/market-data; live-signals/jobs). Build
+                # one of each recipe first so the full build reuses the layers instead of running the same pip install twice
+                # in parallel (22 Oct 02:40: the duplicate jobs build failed to reach PyPI while live-signals built).
+                if ($Service.Count -eq 0) {
+                    & docker @dockerArgs build decisions live-signals
+                    if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+                }
+                & docker @dockerArgs @buildProfile build @Service
+                if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+                if ($Stack -eq 'prod') { Save-MmShaTags -Services $imageServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG }
+            }
             # Owner 20 Oct ("we should have prod and dev"): the first production deploy under the new name stops the old
             # 'marketmind-local' project (built first, so the gap is only the restart; data folders are bind mounts and
             # unchanged, nothing is deleted), then starts 'marketmind-prod'. A one-service hotfix waits for that deploy.
@@ -386,6 +412,25 @@ try {
                 foreach ($pair in $pendingDataDirRenames) {
                     Move-Item -LiteralPath $pair[0] -Destination $pair[1] -ErrorAction Stop
                     Write-Host "T-1200: renamed $($pair[0]) to $($pair[1])." -ForegroundColor Yellow
+                }
+            }
+            # T-946: every data volume exists with its service owner; refused when a volume is still empty while its D:
+            # folder holds data (Migrate-ToVolumes.ps1 has not run). The dev stack starts empty volumes (replay seeded below).
+            Initialize-MmDataVolumes -Prefix $env:MARKETMIND_NAME_PREFIX -Project $Project -Image "marketmind/decisions:$($env:MARKETMIND_IMAGE_TAG)" -DataRoot $dataRoot -AllowEmpty:($Stack -eq 'dev')
+            # T-1137 (owner decision 20 Oct: replay by default): the dev stack gets a COPY of production's recorded sessions on
+            # its first start (or with -ReseedReplay): recordings, catalogue, universe, minute history and VIX. Production is
+            # only read (mounted read-only); the backtest cache and the AI notes are left out (rebuildable / not market data).
+            # T-946: from production's replay volume into the dev stack's own (from the D: folder before the migration).
+            if ($Stack -eq 'dev') {
+                $devReplay = "$($env:MARKETMIND_NAME_PREFIX)-replay-data"
+                $prodVolume = 'marketmind-prod-replay-data'
+                $prodSource = if (@(& docker volume ls -q) -contains $prodVolume) { $prodVolume } else { (Join-Path $repoRoot 'local-data\docker\replay-data').Replace('\', '/') }
+                $seeded = (& docker run --rm --network none -v "${devReplay}:/dev-replay:ro" "marketmind/decisions:$($env:MARKETMIND_IMAGE_TAG)" sh -c 'test -d /dev-replay/live_sessions && echo yes') -eq 'yes'
+                if ($ReseedReplay -or -not $seeded) {
+                    $subs = 'live_sessions catalogue universe minute_history vix reconcile'
+                    & docker run --rm --network none --user 0 -v "${prodSource}:/prod:ro" -v "${devReplay}:/dev-replay" "marketmind/decisions:$($env:MARKETMIND_IMAGE_TAG)" sh -c "for s in $subs; do if [ -d /prod/`$s ]; then cp -a /prod/`$s /dev-replay/; fi; done; chown -R 10001:10001 /dev-replay"
+                    if ($LASTEXITCODE -ne 0) { throw 'T-1137: copying the recorded sessions into the dev replay volume failed' }
+                    Write-Host "Dev stack: recorded sessions copied from production into the volume $devReplay (replay data, production untouched)." -ForegroundColor Cyan
                 }
             }
             # T-1172: AI running now (or named) -> it is redeployed with the rest; AI off stays off (a normal state)

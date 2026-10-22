@@ -318,6 +318,11 @@ def _ensure_db(timeout: float | None = None) -> bool:
             except sqlite3.OperationalError:
                 pass  # column already exists
             conn.execute("CREATE INDEX IF NOT EXISTS idx_rag_documents_last_seen_at ON rag_documents(last_seen_at DESC)")
+            # T-1415: get_metrics' newest-activity MAX and the operations summary's "indexed since" count scanned every
+            # document (4-7 ms each on the 22 Oct copy, 17.6 k documents); these make both an index seek.
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_rag_documents_indexed_at ON rag_documents(indexed_at)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_rag_documents_seen ON rag_documents("
+                         "COALESCE(NULLIF(last_seen_at,''), updated_at))")
             conn.commit()
         return True
     except sqlite3.OperationalError as exc:
@@ -898,9 +903,15 @@ def list_documents(limit: int = 20, symbol: str | None = None, source_type: str 
     }
 
 
+# T-1415: both are index seeks (idx_rag_documents_seen / idx_rag_documents_indexed_at); keep the expressions as the
+# indexes spell them.
+LATEST_ACTIVITY_SQL = "SELECT MAX(COALESCE(NULLIF(last_seen_at,''), updated_at)) FROM rag_documents"
+INDEXED_SINCE_SQL = "SELECT COUNT(1) FROM rag_documents WHERE indexed_at >= ?"
+
+
 def get_metrics() -> dict:
     _ensure_db(timeout=_DB_READ_TIMEOUT_SECONDS)
-    _LATEST_SQL = "SELECT MAX(COALESCE(NULLIF(last_seen_at,''), updated_at)) FROM rag_documents"
+    _LATEST_SQL = LATEST_ACTIVITY_SQL
     _SOURCE_SQL = """
         SELECT source_type, COUNT(1)
         FROM rag_documents

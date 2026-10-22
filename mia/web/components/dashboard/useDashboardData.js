@@ -60,16 +60,6 @@ export function useInsightIndices(ms = 60_000) {
   return {data: query.data ?? null, error: query.error?.message || ''};
 }
 
-export function useServiceHealth() {
-  const [state, setState] = useState({data: null, error: false, at: null});
-  const load = useCallback(async () => {
-    try { setState({data: await getJson(`${ORCHESTRATOR_URL}/health`, 5000), error: false, at: Date.now()}); }
-    catch { setState(previous => ({...previous, error: true})); }
-  }, []);
-  usePolling(load, 60_000);
-  return state;
-}
-
 // The banner names the reason (status code / gate detail, timeout, network) instead of a bare "unavailable", so a
 // failure causes stay distinct: upstream unavailable, timeout, or offline.
 export function scanStatusError(error) {

@@ -2,6 +2,7 @@
 // The server page); a missing input is UNKNOWN or UNAVAILABLE with its reason, never a guess and never 0. Nothing here
 // approves, sizes, sends or orders anything, and no check changes the system ("I read the checks" only records a time).
 import {istClock, timestampAge} from '@/lib/ist-format';
+import {SERVICE_LABELS, serviceLabel} from '@/lib/service-labels';
 import {buildBanPayload, parseBanListText} from '@/lib/ban-list';
 import {buildControls} from '@/lib/session-controls';
 import {ageSeconds, ageText, eventsView, newestStamp, rupees, UNAVAILABLE} from '../dashboard/model';
@@ -388,8 +389,44 @@ export function cashCheck({risk, riskError = '', routine, readAt = null}) {
 const fromSessionCheck = (today, name) => (today?.checks || []).find(c => c.name === name) || null;
 const asState = s => (s === 'PASS' || s === 'FAIL' ? s : 'UNKNOWN');
 
+export {SERVICE_LABELS};
+
+export function serviceSummary(detail) {
+  return String(detail || '').split(/,\s*/).map(part => {
+    const match = /^([a-z][a-z0-9_-]*)\s+(healthy|degraded|unreachable|unconfigured|unknown)$/i.exec(part.trim());
+    return match ? `${serviceLabel(match[1])} ${match[2]}` : part.trim();
+  }).filter(Boolean).join(' · ');
+}
+
+function platformReason(health) {
+  const reasons = [];
+  for (const key of health?.required || []) {
+    const state = health?.[key];
+    if (state && state !== 'healthy') reasons.push(`${serviceLabel(key)} reports ${state}`);
+  }
+  if (health?.zerodha === 'expired') reasons.push(`Kite session: ${health.zerodha_detail || 'the health read reports an expired session'}`);
+  return reasons.length ? reasons.join('; ') : 'the health response marks the platform degraded but supplies no cause';
+}
+
+export function serviceHealthLines(health, error = '') {
+  if (!health) return error ? [`Detailed service reasons unavailable (${error})`] : [];
+  const lines = [];
+  if (health.platform && health.platform !== 'healthy') lines.push(`MarketMind platform: ${platformReason(health)}`);
+  if (health.insight && health.insight !== 'healthy') lines.push(`Insight data: ${health.insight_detail || `the health response reports ${health.insight}`}`);
+  if (health.orchestrator && health.orchestrator !== 'healthy') {
+    const ready = health.ready_detail || {};
+    const reasons = [
+      Array.isArray(ready.failed_workers) && ready.failed_workers.length ? `failed workers: ${ready.failed_workers.join(', ')}` : '',
+      ready.database_writable === false ? `database not writable${ready.database_error ? `: ${ready.database_error}` : ''}` : '',
+      health.scheduler_gap_faults ? `scheduler gap faults: ${health.scheduler_gap_faults}` : '',
+    ].filter(Boolean);
+    lines.push(`Decisions: ${reasons.join('; ') || 'health reports degraded without a cause'}`);
+  }
+  return lines;
+}
+
 /** 6-8. Services, SHADOW mode and the recorder: GET /session/today. */
-export function sessionChecks({today, error = '', readAt = null}) {
+export function sessionChecks({today, error = '', readAt = null, serviceHealth = null, serviceHealthError = ''}) {
   const at = today?.checked_at || readAt;
   const svc = fromSessionCheck(today, 'Services');
   const mode = fromSessionCheck(today, 'Trading mode SHADOW');
@@ -397,7 +434,8 @@ export function sessionChecks({today, error = '', readAt = null}) {
   const unread = !today;
   const services = check('services', 'Services healthy', {readAt: at,
     state: unread ? 'UNAVAILABLE' : svc ? asState(svc.status) : 'UNKNOWN',
-    detail: unread ? `session checks unreadable (${error || 'the MarketMind server did not answer'})` : svc?.detail || 'not reported',
+    detail: unread ? `session checks unreadable (${error || 'the MarketMind server did not answer'})` : serviceSummary(svc?.detail) || 'not reported',
+    lines: serviceHealthLines(serviceHealth, serviceHealthError),
     why: 'Read from each service\'s health. A FAIL names the service. Services up does not mean the data is fresh: see Data health.',
     consequence: svc?.status === 'FAIL' ? 'data from a down service is never shown as live' : '', fix: svc?.status === 'FAIL' ? 'docs/OPERATIONS.md: marketmind status, then marketmind restart outside market hours' : '',
     action: {kind: 'retry', label: 'Re-check'}});
@@ -439,7 +477,8 @@ export function buildChecks(input) {
     cal,
     dataCheck({...input, facts: input.contractFacts, factsError: input.contractFactsError, today: input.sessionToday}),
     cashCheck({risk: input.risk, riskError: input.riskError, routine, readAt: input.riskAt}),
-    ...sessionChecks({today: input.sessionToday, error: input.sessionTodayError, readAt: input.sessionTodayAt}),
+    ...sessionChecks({today: input.sessionToday, error: input.sessionTodayError, readAt: input.sessionTodayAt,
+      serviceHealth: input.serviceHealth, serviceHealthError: input.serviceHealthError}),
   ];
 }
 

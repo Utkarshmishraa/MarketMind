@@ -32,8 +32,15 @@ async function page(width = 1366, height = 768) {
     await r.fulfill({response: resp, json: j});
   });
   await p.goto(`${base}?desk=v2`);
+  await openLoose(p);
   await p.waitForSelector('.dv-alertline:not([hidden]) [data-kind]', {timeout: 15000});
   return {ctx, p};
+}
+// T-1348 (owner 22 Oct 15:16: "redesign the header of the panel too"): the alerts on no row are one header chip; its click
+// opens their line in the header popover
+async function openLoose(p) {
+  await p.waitForSelector('.dv-loosechip:not([hidden])', {timeout: 15000});
+  if (await p.locator('.dv-loosechip').getAttribute('aria-expanded') !== 'true') await p.locator('.dv-loosechip').click();
 }
 async function check(label, fn) {
   try { await fn(); console.log(`[PASS] ${label}`); } catch (e) { console.log(`[FAIL] ${label}: ${e.message}`); failures.push(label); }
@@ -94,8 +101,50 @@ async function check(label, fn) {
         await r.fulfill({response: resp, json: j});
       });
       await p.goto(`${base}?desk=v2`);
+      await openLoose(p);
       await p.waitForSelector('.dv-alertline [data-kind="SIGNAL_INVALIDATED"]', {timeout: 15000});
       assert.equal(await p.locator('[data-kind="MONITORING_FAILED"]').count(), 0);
+      await ctx.close();
+    });
+    await check('T-1335 FUNCTIONAL + UX: "harder to exit" sits on its open position with the read facts, no banner', async () => {
+      const ctx = await browser.newContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+      await ctx.clock.setFixedTime(new Date(T0));
+      const p = await ctx.newPage();
+      const WORSE = {event_id: 'SIM-liq', category: 'PERSONAL_TRADE', status: 'ALERT_ONLY', event_at: iso(2), title: 'SIMULATED leg',
+        symbol: 'NIFTY', event_type: 'LIQUIDITY_WORSENED', position_id: 'p3', tradingsymbol: 'NIFTY26O1325150CE', idea_id: null,
+        alert_id: 'SIM-a-liq', alert_key: 'SIM-a-liq', alert_state: 'FIRING', fire_no: 1, reports: 3, acked: false,
+        kind: 'LIQUIDITY_WORSENED', severity: 'action', tier: 'info',
+        alert_detail: {read: 'FRESH', age_s: 4, verdict: 'THIN', bid: 9.0, spread_pct: 5.26, volume_lots: 240, oi_lots: 900,
+          limits: {max_spread_pct: 2, min_volume_lots: 100, min_oi_lots: 500}}};
+      await p.route('**/api/orchestrator/monitor?**', async r => {
+        const resp = await r.fetch(); const j = await resp.json();
+        j.alerts = [...(j.alerts || []), WORSE];
+        await r.fulfill({response: resp, json: j});
+      });
+      await p.goto(`${base}?desk=v2`);
+      await p.waitForSelector('.dv-row[data-key="pos:p3"]', {timeout: 15000});
+      await p.locator('.dv-row[data-key="pos:p3"]').click();
+      await p.waitForFunction(() => document.querySelector('.dv-case')?.dataset.case === 'pos:p3');
+      // the fact may sit in a card waiting behind "More (n)" (T-1348): read the case's text, shown or not
+      await p.waitForFunction(() => /harder to exit: bid 9\.00 · spread 5\.3% \(max 2%\)/.test(document.querySelector('.dv-case').textContent));
+      const banners = await p.locator('.fx-banner-item').allTextContents();
+      assert.ok(!banners.some(t => /exit:/i.test(t) && /harder/i.test(t)), `no banner for the liquidity watch: ${JSON.stringify(banners)}`);
+      await ctx.close();
+    });
+    // last: its acknowledgement is stored by the fixture server for every later page
+    await check('T-1348 audit UX: the loose-alerts chip is amber and pulsing while it holds an unacknowledged ACTION alert; acknowledged, it stops', async () => {
+      const {ctx, p} = await page();
+      const chip = p.locator('.dv-loosechip');
+      const look = () => chip.evaluate(n => ({tone: n.dataset.tone || '', anim: getComputedStyle(n).animationName, color: getComputedStyle(n).color,
+        act: getComputedStyle(document.body).getPropertyValue('--dv-act').trim()}));
+      const on = await look();
+      assert.equal(on.tone, 'action', JSON.stringify(on));
+      assert.equal(on.anim, 'dv-pulse', JSON.stringify(on));
+      // its Acknowledge button (also Shift+A) acknowledges the ACTION alerts (CRITICAL one by one): the chip stops pulsing
+      // (or leaves with its alerts)
+      await p.locator('.dv-hdrpop .dv-looseack').click();
+      await p.waitForFunction(() => { const n = document.querySelector('.dv-loosechip'); return n.hidden || n.dataset.tone !== 'action'; }, null, {timeout: 10000});
+      if (!(await chip.evaluate(n => n.hidden))) assert.equal((await look()).anim, 'none');
       await ctx.close();
     });
   } finally { await browser.close(); f.server.close(); }

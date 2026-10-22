@@ -14,8 +14,24 @@ body.desk-v2-on {
   --dv-learn: #bfe9d8; --dv-learn-bg: #132620; --dv-learn-l: #23463b; --dv-demo: #f2d16b; --dv-test-bg: #2d2611; --dv-test-bg2: #241f0e;
   --dv-font: 'IBM Plex Sans', system-ui, "Segoe UI", Roboto, sans-serif; --dv-mono: 'IBM Plex Mono', Consolas, "Cascadia Mono", ui-monospace, monospace;
   --dv-line-strong: #4a5462;   /* T-886: card edges, 3.0:1 on --dv-s1 */
-  --dv-row: 64px;   /* T-531 D6: three lines (name, sub, levels); desk-model ROW_HEIGHT_PX matches */
   background: var(--dv-bg); color: var(--dv-tx); margin: 0; overflow-x: hidden;
+}
+/* T-1348 (owner rule 22 Oct ~16:00, docs/DECISIONS.md: "our ui will keep changing as per our need let's not hardcode it's
+   layout too much"): EVERY Desk layout size lives in this one block. desk-v2.js and the desk ui tests read these values
+   (getComputedStyle) instead of repeating numbers; change a size here and nothing else. */
+body.desk-v2-on {
+  --dv-row: 92px;                          /* one list card with its gap (the virtualised list steps by it) */
+  --dv-row-gap: 6px;                       /* the gap under each list card */
+  --dv-listw: clamp(380px, 30vw, 520px);   /* the left column on the wide desk; the drag handle overrides it per viewer */
+  --dv-listw-min: 340px;                   /* the narrowest the drag handle makes it */
+  --dv-case-min-w: 640px;                  /* the case pane the drag handle always leaves */
+  --dv-card-min-w: 300px;                  /* a case-file card is never narrower */
+  --dv-card-max-cols: 3;                   /* case-file cards side by side, at most */
+  --dv-card-rows: 2;                       /* case-file card rows shown; the others wait behind "More (n)" */
+  --dv-card-h-share: 0.25;                 /* a case-file card's height as a share of the pane (T-1377, owner: "half the
+                                              previous card height and leave bottom space for fields that need to expand") */
+  --dv-card-open-span: 2;                  /* an opened card grows by this many rows in place; the others keep their size */
+  --dv-card-gap: 8px;                      /* between case-file cards */
 }
 html[data-theme="light"] body.desk-v2-on {
   --dv-bg: #f6f7f9; --dv-s1: #ffffff; --dv-s2: #f0f2f5; --dv-s3: #e6e9ee; --dv-plot: #ffffff; --dv-line: #d5dae1; --dv-line2: #7d8795;
@@ -79,42 +95,54 @@ body.desk-v2-on #app, body.desk-v2-on .lm-tour, body.desk-v2-on .coach-toggle.is
 /* C list + D case file */
 .dv-desk { display: grid; grid-template-columns: minmax(300px, 340px) minmax(0, 1fr); gap: 10px; flex: 1 1 auto; min-height: 0; }
 .dv-listcol, .dv-case { background: var(--dv-s1); border: 1px solid var(--dv-line); border-radius: 8px; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
-.dv-listhead { padding: 6px 8px; border-bottom: 1px solid var(--dv-line); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex: none; }
 .dv-chip { border: 1px solid var(--dv-line); background: var(--dv-s2); color: var(--dv-mu); border-radius: 999px; padding: 1px 8px; font-size: 14px;
   cursor: pointer; display: inline-flex; gap: 5px; align-items: center; min-height: 24px; }
 .dv-chip[aria-pressed="true"] { background: var(--dv-s3); color: var(--dv-tx); border-color: var(--dv-line2); font-weight: 600; }
 .dv-newpill { margin: 4px 8px 0; background: var(--dv-pri); border: 1px solid var(--dv-pri-l); color: var(--dv-on-pri); border-radius: 999px; font-size: 14px; padding: 2px 10px; cursor: pointer; align-self: flex-start; }
 .dv-list { overflow: auto; flex: 1 1 auto; min-height: 0; padding: 2px 0 6px; overscroll-behavior: contain; }
-.dv-lanehead { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 10px 3px; font-size: 12px; letter-spacing: .07em;
-  color: var(--dv-dim); font-weight: 600; text-transform: uppercase; position: sticky; top: 0; background: var(--dv-s1); z-index: 1; }
+.dv-lanehead { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 10px 3px; font-size: 14px; letter-spacing: .07em;
+  color: var(--dv-tx); font-weight: 600;   /* owner 22 Oct: the dim 12 px lane titles were hard to read (6.6:1 -> 10.9:1), 14 px on the type scale */ text-transform: uppercase; position: sticky; top: 0; background: var(--dv-s1); z-index: 1; }
 .dv-lane-empty { padding: 2px 10px 6px; color: var(--dv-dim); font-size: 14px; }
 .dv-lane-empty[data-tone="bad"] { color: var(--dv-act); }
 .dv-lanerows { position: relative; }
-.dv-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%; text-align: left; background: transparent;
-  border: 0; border-top: 1px solid var(--dv-line); color: var(--dv-tx); padding: 0 10px; cursor: pointer; height: var(--dv-row); overflow: hidden; contain: layout paint; }
+/* T-1348 (owner 22 Oct 15:13: "we should have card of enough size to show up details properly"): every desk row is a
+   card of a fixed 86 px (a 6 px gap under it, so the row pitch stays --dv-row and polls never move it). Line 1 the contract
+   (14 px, the full width); line 2 the live price, its age and source, and the distance to the entry
+   (12 px); line 3 E / SL / T1 (12 px) and R:R; line 4 the side and the chips. */
+.dv-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; grid-template-rows: 18px 16px 16px 20px; column-gap: 8px; row-gap: 2px;
+  align-content: center; width: 100%; text-align: left; color: var(--dv-tx); cursor: pointer; height: var(--dv-row); overflow: hidden; contain: layout paint;
+  padding: 6px 10px; background: var(--dv-s2); background-clip: padding-box; border: 1px solid var(--dv-line); border-bottom: var(--dv-row-gap) solid transparent;
+  border-radius: 8px; box-sizing: border-box; margin: 0; }
+.dv-lanerows { padding: 0 6px; }
+.dv-row > .dv-g { grid-column: 1; grid-row: 1; align-self: center; }
+.dv-rmain { grid-column: 2 / -1; grid-row: 1 / 3; min-width: 0; display: grid; grid-template-rows: 18px 16px; row-gap: 2px; }
+.dv-rname { font-weight: 600; font-size: 14px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dv-rsubline { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.dv-rsub { flex: 0 1 auto; min-width: 0; font-size: 12px; line-height: 16px; color: var(--dv-mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dv-rdist { flex: none; margin-left: auto; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--dv-tx); white-space: nowrap; }
+.dv-rdist[data-tone="near"] { color: var(--dv-dec); } .dv-rdist[data-tone="crit"] { color: var(--dv-crit); }
+.dv-rdist[hidden] { display: none; }
+.dv-rmetric { grid-column: 3; grid-row: 3; justify-self: end; align-self: center; font-family: var(--dv-mono); font-variant-numeric: tabular-nums; font-size: 14px; line-height: 18px; font-weight: 600; white-space: nowrap; }
+.dv-rlvl { grid-column: 2; grid-row: 3; font-variant-numeric: tabular-nums; font-size: 12px; line-height: 16px; color: var(--dv-tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dv-rchips { grid-column: 2 / -1; grid-row: 4; display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+.dv-rsidel { flex: none; font-size: 12px; line-height: 18px; color: var(--dv-mu); white-space: nowrap; }
+.dv-rsidel[hidden] { display: none; }
+.dv-rchips > .dv-tags { flex-wrap: nowrap; min-width: 0; overflow: hidden; }
+.dv-rchips > .dv-weakchip { flex: none; }
+.dv-row.is-pastsl { border-left: 3px solid var(--dv-crit); }
 .dv-lanerows.is-virtual .dv-row { position: absolute; left: 0; right: 0; }
 .dv-row:hover { background: var(--dv-s2); }
 .dv-row[aria-selected="true"] { background: var(--dv-s2); box-shadow: inset 0 0 0 2px var(--dv-sel); }
 .dv-row.is-dim, .dv-row.is-gone { opacity: .6; }
 .dv-row.is-test { background: repeating-linear-gradient(135deg, rgba(109,90,29,.18) 0 8px, transparent 8px 16px); }
 .dv-row.is-new { box-shadow: inset 3px 0 0 var(--dv-dec); }
-.dv-rmain { min-width: 0; display: flex; flex-direction: column; }
-.dv-rname { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dv-rsub { font-size: 14px; color: var(--dv-mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* T-531 D6: the levels line runs under the name AND the side column (full row width), so it is never cut */
-.dv-row { row-gap: 0; align-content: center; }
-.dv-row > .dv-g, .dv-row > .dv-rmain, .dv-row > .dv-rside { grid-row: 1; }
-.dv-rlvl { grid-column: 2 / -1; grid-row: 2; font-variant-numeric: tabular-nums; font-size: 14px; line-height: 18px; color: var(--dv-tx); white-space: nowrap; overflow: hidden; }
-.dv-rlvl:empty { display: none; }
-.dv-rside { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 64px; }
-.dv-rmetric { font-family: var(--dv-mono); font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .dv-rmetric[data-tone="up"] { color: var(--dv-up); } .dv-rmetric[data-tone="down"] { color: var(--dv-down); } .dv-rmetric[data-tone="stale"] { color: var(--dv-dim); text-decoration: line-through dotted; }
 .dv-tag { font-size: 12px; letter-spacing: .04em; font-weight: 700; border-radius: 4px; padding: 0 6px; white-space: nowrap; line-height: 17px; }
 .t-crit { color: var(--dv-crit); background: var(--dv-crit-bg); } .t-act { color: var(--dv-act); background: var(--dv-act-bg); }
 .t-dec { color: var(--dv-dec); background: var(--dv-dec-bg); } .t-info { color: var(--dv-info); background: var(--dv-info-bg); }
 /* T-1270: the alert service's own kinds. Colour = the severity tone above (t-crit / t-act / t-info); the kind adds its label and,
    for a monitoring failure (nothing is being watched), a dashed edge so it never reads as an ordinary alert. */
-.dv-tag.k-signal-invalidated, .dv-tag.k-monitoring-failed { letter-spacing: 0; white-space: normal; }
+.dv-tag.k-signal-invalidated, .dv-tag.k-monitoring-failed, .dv-tag.k-liquidity-worsened, .dv-tag.k-liquidity-improved { letter-spacing: 0; white-space: normal; }
 .dv-tag.k-monitoring-failed { border: 1px dashed currentColor; }
 .dv-tag .dv-kindlabel { font-weight: 800; margin-right: 4px; text-transform: uppercase; letter-spacing: .04em; }
 .t-mute { color: var(--dv-dim); background: var(--dv-s2); } .t-test { color: var(--dv-act); background: var(--dv-test-bg); }
@@ -209,14 +237,15 @@ body.desk-v2-phone #desk-v2 { height: auto; min-height: 100vh; padding: 6px 8px;
 body.desk-v2-phone .dv-strip { position: sticky; top: 0; z-index: 5; }
 body.desk-v2-phone .dv-desk { display: block; }
 body.desk-v2-phone .dv-listcol { border: 0; background: transparent; }
-body.desk-v2-phone .dv-listhead { display: none; }
 body.desk-v2-phone .dv-tabs { display: flex; gap: 6px; padding: 4px 0 8px; }
 body.desk-v2-phone .dv-tabs button { flex: 1 1 0; min-height: 44px; background: var(--dv-s2); border: 1px solid var(--dv-line); border-radius: 8px; color: var(--dv-mu); font-weight: 600; }
 body.desk-v2-phone .dv-tabs button[aria-pressed="true"] { background: var(--dv-s3); color: var(--dv-tx); }
 body.desk-v2-phone .dv-list { overflow: visible; }
 body.desk-v2-phone .dv-lane[data-phone-hidden="1"] { display: none; }
-body.desk-v2-phone .dv-row { height: auto; min-height: 64px; padding: 8px 10px; border: 1px solid var(--dv-line); border-radius: 8px; margin: 0 0 6px; background: var(--dv-s1); }
-body.desk-v2-phone .dv-rname, body.desk-v2-phone .dv-rsub { white-space: normal; }
+body.desk-v2-phone .dv-row { height: auto; min-height: var(--dv-row); grid-template-rows: auto auto auto auto; padding: 8px 10px; border-bottom-width: 1px; margin: 0 0 6px; }
+body.desk-v2-phone .dv-rmain { grid-template-rows: auto auto; }
+body.desk-v2-phone .dv-rname, body.desk-v2-phone .dv-rsub, body.desk-v2-phone .dv-rlvl { white-space: normal; }
+body.desk-v2-phone .dv-rchips, body.desk-v2-phone .dv-rchips > .dv-tags { flex-wrap: wrap; }
 body.desk-v2-phone .dv-rmetric { font-size: 16px; }
 body.desk-v2-phone .dv-listfoot { display: none; }
 body.desk-v2-phone .dv-case { display: none; }
@@ -308,8 +337,6 @@ body.desk-v2-phone .dv-strip .dv-refreshed { display: none; }
 .dv-fxbanners.is-ro .fx-ack, .dv-fxbanners.is-ro .fx-ack-all, .dv-fxbanners.is-ro .trade-alarm button { display: none; }
 .dv-soundbar[hidden] { display: none; }
 .dv-fxbanners { margin: 4px 8px 0; display: flex; flex-direction: column; gap: 4px; }
-.dv-noticeline { margin: 4px 8px 0; padding: 4px 8px; border: 1px solid var(--dv-line2); border-radius: 6px; font-size: 14px; color: var(--dv-tx); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
-.dv-noticeline[hidden] { display: none; }
 .dv-notice-why { flex-basis: 100%; margin: 2px 0; color: var(--dv-mu); }
 pre.dv-note { white-space: pre-wrap; overflow-wrap: anywhere; }   /* 8 Oct: the notification text wraps, never clipped off-screen */
 
@@ -319,8 +346,6 @@ pre.dv-note { white-space: pre-wrap; overflow-wrap: anywhere; }   /* 8 Oct: the 
 
 /* T-409 / U1 (user 8 Oct 2026): NIFTY market-context card, read-only. One fixed-height line at the left of the header row
    (the Alert sound controls stay at the right); the details open under it on a click. Context, not a signal. */
-.dv-hdrrow { display: flex; align-items: center; gap: 10px; margin: 2px 8px 0; min-height: 26px; height: 26px; flex: none; min-width: 0; }
-.dv-hdrrow .dv-soundbar { margin: 0; flex: none; }
 .dv-ctxline { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; height: 26px; font-size: 14px; color: var(--dv-mu); }
 .dv-ctxtoggle { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; max-width: 100%; height: 24px; padding: 0 8px;
   background: var(--dv-s1); border: 1px solid var(--dv-line); border-radius: 6px; color: var(--dv-tx); cursor: pointer; font-size: 14px; text-align: left; }
@@ -420,11 +445,11 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
      RIGHT  .dv-right: header row (NIFTY context, bias chip, sound), URGENT / critical banners, the alert lines, then the
             watchlist cards in one column; one scroll for the whole column, so a banner never moves the centre (CLS 0).
    Below 1200 px .dv-right / .dv-top / .dv-rail are display:contents and the stacked single-column order is unchanged. */
-.dv-right, .dv-top, .dv-rail { display: contents; }
+.dv-right, .dv-top{ display: contents; }
 /* T-846 (owner 16 Oct: one list, details on one side): TWO columns. LEFT = the one list (every lane, then the watchlist
    cards folded under it), own scroll; CENTRE = a slim strip (NIFTY context, sound, URGENT banners, alert lines, capped at
    a FIXED ~16 % of the height with its own scroll, so a banner never moves the case file: CLS 0) above the case file, which takes the width the right column had. */
-#desk-v2.dv-3col { display: grid; --dv-listw: clamp(320px, 28vw, 440px); grid-template-columns: var(--dv-listw) minmax(0, 1fr);
+#desk-v2.dv-3col { display: grid; grid-template-columns: var(--dv-listw) minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr); column-gap: 10px; row-gap: 8px; }
 #desk-v2.dv-3col > .dv-strip { grid-column: 1 / -1; grid-row: 1; }
 #desk-v2.dv-3col > .dv-desk { display: contents; }
@@ -432,22 +457,11 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
 #desk-v2.dv-3col .dv-case { grid-column: 2; grid-row: 3; contain: size; }
 #desk-v2.dv-3col > .dv-right { display: flex; flex-direction: column; gap: 6px; grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; height: auto;
   overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; }
-#desk-v2.dv-3col .dv-listcol > .dv-wcards-toggle { flex: none; margin: 6px 8px 0; padding: 6px 10px; text-align: left; font: inherit; font-size: 14px;
-  color: var(--dv-tx); background: transparent; border: 1px solid var(--dv-line); border-radius: 6px; cursor: pointer; }
-#desk-v2.dv-3col .dv-listcol > .dw-panel { flex: 0 1 auto; max-height: 40%; overflow-y: auto; overflow-x: hidden; margin: 6px 0 4px; }
 /* T-846: in the wide strip the sound controls keep their full width on the chip's row; the bias chip truncates instead */
-#desk-v2.dv-3col > .dv-right .dv-hdrrow { grid-template-columns: minmax(0, 1fr) max-content; grid-template-rows: 26px 30px; height: 60px; min-height: 60px; }
-#desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-soundbar { height: 30px; min-height: 30px; }
-#desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-soundbar { overflow: visible; }
-#desk-v2.dv-3col .dv-listcol[data-wcards="folded"] > .dw-panel { display: none; }
 #desk-v2.dv-3col > .dv-right > * { flex: none; min-width: 0; }
 #desk-v2.dv-3col > .dv-right > .dv-top { display: flex; flex-direction: column; gap: 6px; order: 0; }
-#desk-v2.dv-3col > .dv-right > .dv-top > .dv-hdrrow, #desk-v2.dv-3col > .dv-right > .dv-top > .dv-ctxpanel, #desk-v2.dv-3col > .dv-right > .dv-top > .dv-fxbanners,
+ #desk-v2.dv-3col > .dv-right > .dv-top > .dv-ctxpanel, #desk-v2.dv-3col > .dv-right > .dv-top > .dv-fxbanners,
 #desk-v2.dv-3col > .dv-right > .dv-top > .dv-ctxwhytext { margin-left: 0; margin-right: 0; }
-#desk-v2.dv-3col > .dv-right > .dv-rail { display: flex; flex-direction: column; gap: 6px; order: 1; }
-#desk-v2.dv-3col > .dv-right > .dv-rail > .dv-alertline, #desk-v2.dv-3col > .dv-right > .dv-rail > .dv-noticeline { margin: 0; flex: none; }
-#desk-v2.dv-3col > .dv-right > .dv-rail:not(:has(> :not([hidden]))) { display: none; }
-#desk-v2.dv-3col > .dv-right > .dw-panel { order: 3; margin: 0; }   /* T-612.5: the watchlist cards last (their list grows and shrinks) */
 /* the header row in the narrower right column: the NIFTY context gets two fixed lines (never cut to a few letters), the bias
    chip + sound controls one; heights fixed from the first paint (CLS 0) */
 #desk-v2.dv-3col > .dv-right .dv-ctxage { min-width: 0; }
@@ -468,12 +482,7 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
 /* T-531 D7: on the desk (701 px and wider) the header row is two fixed 26 px lines (heights fixed from the first paint:
    CLS 0): line 1 the NIFTY context, line 2 the bias chip + the sound controls, so neither chip is cut (1366 cut both to a
    few letters; even 1920 cut the bias chip once its checks summary was shown). */
-@media (min-width: 701px) {
-  .dv-hdrrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 26px 26px; row-gap: 4px; height: 56px; min-height: 56px; align-items: center; }
-  .dv-hdrrow .dv-ctxline { grid-column: 1 / -1; grid-row: 1; }
-  .dv-hdrrow .dw-slot { grid-column: 1; grid-row: 2; max-width: 100%; justify-self: start; }
-  .dv-hdrrow .dv-soundbar { grid-column: 2; grid-row: 2; }
-}
+
 /* T-531 D5: inside a frame (the web page) the shell header already shows the phase + clock, Kite, SHADOW and the
    refresh time; the desk hides its own copies, so its strip is shorter and the desk keeps the height */
 body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-refreshed, .dv-tourslot, .dv-readonly, .dv-insight) { display: none; }
@@ -496,28 +505,8 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
 /* T-603 (user 9 Oct ~18:40 / ~18:50): desk tabs at the top of the list column. Fixed height from the first paint (CLS 0):
    the three main tabs in equal columns (label up to two lines, badge pinned top-right) and a small second line with
    "Other" and "All". Fonts: labels 13 px, badges and the small tabs 12 px (T-509 floor). */
-.dv-desktabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(38px, auto) 22px; gap: 4px; padding: 6px 8px 4px;
-  /* 15 Oct: a fixed 62px height let two-line tab labels overlap the "Other / All types" row */
-  box-sizing: content-box; border-bottom: 1px solid var(--dv-line); flex: none; }
-.dv-dtab { position: relative; display: flex; align-items: center; justify-content: flex-start; text-align: left; min-width: 0;
-  border: 1px solid var(--dv-line); background: var(--dv-s2); color: var(--dv-mu); border-radius: 6px; padding: 1px 24px 1px 7px; cursor: pointer;
-  font: 600 12px/16px var(--dv-font); overflow: hidden; }
-.dv-dtab .dv-dlabel { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.dv-dtab[aria-selected="true"] { background: var(--dv-s3); color: var(--dv-tx); border-color: var(--dv-line2); box-shadow: inset 0 -3px 0 var(--dv-pri-l); }
-.dv-dtab:hover { color: var(--dv-tx); }
-.dv-dtab .dv-dbadge { position: absolute; top: 3px; right: 3px; min-width: 18px; height: 18px; line-height: 16px; border-radius: 9px; padding: 0 4px; box-sizing: border-box;
-  text-align: center; font-size: 12px; font-weight: 700; background: var(--dv-dec-bg); color: var(--dv-dec); border: 1px solid var(--dv-dec-l); }
-.dv-dtab .dv-dbadge[data-zero="1"] { background: transparent; color: var(--dv-dim); border-color: var(--dv-line); font-weight: 500; }
-.dv-dtabs-small { grid-column: 1 / -1; grid-row: 2; display: flex; justify-content: flex-end; gap: 4px; min-width: 0; }
-.dv-dtab.is-small { font-size: 12px; line-height: 16px; padding: 0 24px 0 7px; font-weight: 500; border-radius: 999px; }
-.dv-dtab.is-small .dv-dbadge { top: 0; right: 1px; height: 18px; }
-.dv-dtab.is-pulse .dv-dbadge { animation: dv-tabpulse 1.2s ease-out 0s 1; }
-@keyframes dv-tabpulse { 0% { box-shadow: 0 0 0 0 var(--dv-dec); } 60% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
-@media (prefers-reduced-motion: reduce) { .dv-dtab.is-pulse .dv-dbadge { animation: none; } }
+
 /* My trades: "this tab · show all" toggle in the lane head (text-sized: the sticky head keeps its height) */
-.dv-mineall { margin-left: auto; margin-right: 8px; white-space: nowrap; background: none; border: 0; padding: 0; color: var(--dv-dec); font: inherit; font-size: 12px; letter-spacing: 0;
-  text-transform: none; cursor: pointer; line-height: inherit; }
-.dv-mineall:hover { text-decoration: underline; }
 .dv-lanehead > .num { white-space: nowrap; flex: none; margin-left: 6px; }   /* T-603: "2 +4" stays on one line */
 /* T-606 (user 9 Oct ~18:35: "closed trades and today's plan should also move to right, and the list place remains dedicated
    to Approval and Pending ideas"). Three-column desk only (below 1200 px .dv-rlanes is display:contents and empty, the
@@ -529,23 +518,15 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
    So that alerts never push My trades out of reach at 1366 x 768 and 1673 x 908, the banner stacks and the alert lines
    are capped and scroll inside themselves (every banner stays reachable, nothing is dropped), and My trades / Today's
    plan / Done today fold (.dv-lanefold, remembered on this browser). */
-.dv-rlanes { display: contents; }
-#desk-v2.dv-3col > .dv-right > .dv-rend { order: 4; }
-#desk-v2.dv-3col > .dv-right > .dv-rlanes:not(.dv-rend) { order: 2; }
-#desk-v2.dv-3col > .dv-right > .dv-rlanes { display: block; background: var(--dv-s1); border: 1px solid var(--dv-line); border-radius: 8px; padding: 0 0 4px; }
-#desk-v2.dv-3col > .dv-right > .dv-rlanes:empty { display: none; }
 #desk-v2.dv-3col > .dv-right > .dv-top > .dv-fxbanners { max-height: 26vh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 #desk-v2.dv-3col > .dv-right > .dv-top > .dv-banners { max-height: 20vh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-#desk-v2.dv-3col > .dv-right > .dv-rail { max-height: 15vh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .dv-lanetitle { min-width: 0; }
 .dv-lanefold { flex: none; width: 20px; height: 18px; margin: 0 4px 0 -4px; padding: 0; border: 0; background: none; color: var(--dv-mu); font: inherit; font-size: 12px;
   line-height: 18px; cursor: pointer; align-self: center; border-radius: 4px; }
 .dv-lanefold[hidden] { display: none; }
 .dv-lanefold:hover, .dv-lanefold:focus-visible { color: var(--dv-tx); background: var(--dv-s2); }
-#desk-v2.dv-3col .dv-rlanes .dv-lanehead { justify-content: flex-start; }
-#desk-v2.dv-3col .dv-rlanes .dv-lanehead > .num { margin-left: auto; }
-#desk-v2.dv-3col .dv-rlanes .dv-lanehead > .dv-mineall:not([hidden]) + .num { margin-left: 6px; }
-#desk-v2.dv-3col .dv-lane[data-folded="1"] > :not(.dv-lanehead):not(.dv-lanesum) { display: none; }   /* owner 19 Oct: a folded Ended still shows its results line */
+/* T-1341 / T-1348: the folds work on every layout; a folded section keeps its head (count, newest / nearest) and Ended its results line */
+#desk-v2 .dv-lane[data-folded="1"] > :not(.dv-lanehead):not(.dv-lanesum) { display: none; }
 /* T-619 / T-611.3 / T-622: the narrower right column is a size container; up to 460 px its header row is fixed (CLS 0):
    NIFTY context (2 lines), bias chip, sound controls (2 lines) (the "Alert sound" label is the row's aria-label), so nothing overlaps */
 #desk-v2.dv-3col > .dv-right { container-type: inline-size; container-name: dvright; }
@@ -553,12 +534,12 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
    its compact card layout (trigger, Charts and Track never clipped) */
 #desk-v2.dv-3col .dv-listcol { container-type: inline-size; container-name: dvright; }
 @container dvright (max-width: 460px) {
-  #desk-v2.dv-3col > .dv-right .dv-hdrrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: 42px 26px 60px; height: 136px; min-height: 136px; }
-  #desk-v2.dv-3col > .dv-right .dv-hdrrow .dw-slot { grid-column: 1; grid-row: 2; max-width: 100%; }
+  
+  
   /* the sound group gets fixed lines: every label readable, none cut */
-  #desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-soundbar { grid-column: 1; grid-row: 3; justify-content: flex-start; justify-self: stretch; max-width: 100%; height: 60px; min-height: 60px; align-items: flex-start; }
-  #desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-soundbar { flex-wrap: wrap; row-gap: 4px; column-gap: 6px; align-content: flex-start; overflow: hidden; }
-  #desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-fxslot, #desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-fxslot .fx-ctl { display: contents; }
+  
+  
+  
   #desk-v2.dv-3col > .dv-right .dv-soundlabel { display: none; }
   /* the taller header row is paid back by the URGENT banner stack (it scrolls inside itself; nothing is dropped) */
   #desk-v2.dv-3col > .dv-right > .dv-top > .dv-fxbanners { max-height: 21vh; }
@@ -639,42 +620,17 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
 #desk-v2 .dv-case { container-type: inline-size; container-name: dvcase; }
 @container dvcase (max-width: 699px) { .dv-hdec-label { display: none; } }
 /* T-736: every stage count stays reachable when its clearer lane name needs more width. */
-.dv-stagestrip { container-type: inline-size; container-name: dvstages; display: flex; align-items: stretch; height: 28px; margin: 0 0 4px; border-top: 1px solid var(--dv-line); border-bottom: 1px solid var(--dv-line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; flex: none; background: var(--dv-s2); }
-.dv-stagestrip::-webkit-scrollbar { display: none; }
-.dv-stagebtn { flex: 1 0 auto; min-width: max-content; display: inline-flex; align-items: center; justify-content: center; gap: 1px; border: 0; background: transparent; color: var(--dv-mu); letter-spacing: -0.01em;
-  /* 15 Oct (T-785): the buttons were bunched at the left with 1px padding ("Watch0Trigger0To approve0"). They now share
-     the strip's width (flex-grow) and get 3 px / 2 px (strip >= 420 px) and 6 px / 4 px (>= 480 px) padding / label gap (container
-     queries below); at 1366 px the six labels and counts need ~374 of the column's 380 px, so spacing stays 1 px there. */
-  font: inherit; font-size: 12px; padding: 0 1px; cursor: pointer; position: relative; white-space: nowrap; }
-.dv-stagebtn + .dv-stagebtn { box-shadow: inset 1px 0 0 var(--dv-line); }
 /* T-785: where the strip has room (owner's wide screen) labels and counts get real spacing; a 380 px strip keeps 1 px */
-@container dvstages (min-width: 420px) { .dv-stagebtn { gap: 2px; padding: 0 3px; } }
-@container dvstages (min-width: 480px) { .dv-stagebtn { gap: 4px; padding: 0 6px; } }
-.dv-stagebtn:hover { background: var(--dv-s3); color: var(--dv-tx); }
-.dv-stagebtn .dv-stagen { font-family: var(--dv-font); font-variant-numeric: tabular-nums; font-weight: 700; color: var(--dv-tx); font-size: 12px; }
-.dv-stagebtn[data-zero="1"] .dv-stagen { color: var(--dv-dim); font-weight: 500; }
-.dv-stagebtn[data-stage="approve"]:not([data-zero="1"]) .dv-stagen { color: var(--dv-dec); }
-.dv-stagebtn[data-stage="active"]:not([data-zero="1"]) .dv-stagen { color: var(--dv-up); }
-.dv-stagebtn.is-pulse { animation: dv-stagepulse .8s ease-in-out 1; }
-@keyframes dv-stagepulse { 50% { background: var(--dv-dec-bg); } }
+
 .is-flash { animation: dv-flash 1.2s ease-out 1; }
 @keyframes dv-flash { 0%, 40% { box-shadow: inset 0 0 0 2px var(--dv-dec); } 100% { box-shadow: none; } }
-@media (prefers-reduced-motion: reduce) { .dv-stagebtn.is-pulse, .is-flash { animation: none; } .is-flash { box-shadow: inset 0 0 0 2px var(--dv-dec); } }
-body.desk-v2-phone .dv-stagestrip { margin: 0 0 6px; }
-#desk-v2.dv-3col > .dv-right > .dv-rlanes:empty { display: none; }   /* T-846: no lanes live in the strip */
+@media (prefers-reduced-motion: reduce) {  .is-flash { animation: none; } .is-flash { box-shadow: inset 0 0 0 2px var(--dv-dec); } }
 
 /* T-854 (owner 16 Oct: "this panel is unnecessary utilizing the space... move the sound to top bar"): the context strip
    above the case file is TWO compact rows: (1) NIFTY context + bias chip side by side, (2) the alert line + the F&O notice
    side by side; each item is one line (full text in its title / why). The sound controls live in the top strip. The
    strip keeps a fixed height (CLS 0); URGENT banners scroll inside it. */
 #desk-v2.dv-3col > .dv-right { height: auto; gap: 4px; }
-#desk-v2.dv-3col > .dv-right .dv-hdrrow { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 30px; height: 30px; min-height: 30px; row-gap: 0; }
-#desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-ctxline { grid-column: 1; grid-row: 1; min-width: 0; }
-#desk-v2.dv-3col > .dv-right .dv-hdrrow .dw-slot { grid-column: 2; grid-row: 1; max-width: 520px; justify-self: end; }
-#desk-v2.dv-3col > .dv-right > .dv-rail { flex-direction: row; gap: 6px; align-items: stretch; }
-#desk-v2.dv-3col > .dv-right > .dv-rail > .dv-alertline, #desk-v2.dv-3col > .dv-right > .dv-rail > .dv-noticeline {
-  flex: 1 1 0; min-width: 0; height: 34px; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; align-items: center; }
-#desk-v2.dv-3col > .dv-right > .dv-rail > .dv-noticeline > * { flex: none; }
 /* the sound button in the top strip (stand-alone desk only, T-909; the "Alert sound" label is its group's aria-label) */
 .dv-strip > .dv-soundbar { margin: 0; height: 28px; min-height: 28px; flex: none; overflow: visible; }
 .dv-strip > .dv-soundbar .dv-soundlabel { display: none; }
@@ -686,8 +642,8 @@ body.desk-v2-phone .dv-stagestrip { margin: 0 0 6px; }
    narrow for both on one line (~1,010 px needed at 1366), so they take two short rows; wider screens keep one row */
 @media (max-width: 1559px) {
   #desk-v2.dv-3col > .dv-right { height: auto; }
-  #desk-v2.dv-3col > .dv-right .dv-hdrrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: 26px 26px; height: 56px; min-height: 56px; row-gap: 4px; }
-  #desk-v2.dv-3col > .dv-right .dv-hdrrow .dw-slot { grid-column: 1; grid-row: 2; justify-self: start; max-width: 100%; }
+  
+  
 }
 /* T-854: the sound group now shares the strip; the budget pill (already ellipsised, full text in its title) gives way */
 @media (min-width: 1600px) {
@@ -732,7 +688,7 @@ body.desk-v2-phone .dv-stagestrip { margin: 0 0 6px; }
 
 @media (min-width: 1200px) {
   #desk-v2.dv-3col .dv-listcol { overflow: hidden; }
-  #desk-v2.dv-3col .dv-listcol > .dw-panel { min-height: 0; }
+  
 }
 
 /* Reserve a two-line alert row while the sound-blocked note clears on a user gesture.
@@ -741,10 +697,10 @@ body.desk-v2-phone .dv-stagestrip { margin: 0 0 6px; }
 
 /* T-886 step 5: context and bias share one line; expanded context is a popover. */
 @media (min-width: 1200px) {
-  #desk-v2.dv-3col > .dv-right .dv-marketline { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 28px; height: 28px; min-height: 28px; gap: 8px; }
-  #desk-v2.dv-3col > .dv-right .dv-marketline .dv-ctxline { grid-column: 1; grid-row: 1; height: 28px; }
-  #desk-v2.dv-3col > .dv-right .dv-marketline .dw-slot { grid-column: 2; grid-row: 1; justify-self: end; max-width: min(350px, 40vw); }
-  #desk-v2.dv-3col .dv-marketline .dw-chipchecks { display: none; }
+  
+  
+  
+  
   #desk-v2.dv-3col .dv-ctxpanel, #desk-v2.dv-3col .dv-ctxwhytext { position: fixed; z-index: 60; margin: 0; overflow: auto; box-shadow: 0 8px 24px #0008; }
 }
 
@@ -787,26 +743,24 @@ body.desk-v2-phone .dv-stagestrip { margin: 0 0 6px; }
 body.embedded-workspace #desk-v2 .dv-strip > .dv-modepill { display: none; }
 
 /* T-886 step 7: list controls use two compact rows; menus retain every tab and tier. */
-.dv-listtools { display: contents; }
-@media (max-width: 1199px) { .dv-tabmenu, .dv-filtermenu { display: contents; } .dv-tabmenu > summary, .dv-filtermenu > summary { display: none; } }
+
 @media (min-width: 1200px) {
-  #desk-v2.dv-3col { --dv-listw: clamp(380px, 24vw, 420px); }   /* lead review: 340 px clipped the watch cards' trigger value (T-531); 380 keeps them whole */
-  #desk-v2 .dv-desktabs { height: 32px; min-height: 32px; grid-template-columns: repeat(3, minmax(0, 1fr)) 28px; grid-template-rows: 32px; gap: 4px; padding: 0 4px; overflow: visible; }
-  #desk-v2 .dv-dtab { height: 28px; min-height: 28px; align-self: center; padding: 0 4px; display: flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }
-  #desk-v2 .dv-dtab .dv-dlabel, #desk-v2 .dv-dtab .dv-dbadge { font-size: 12px; line-height: 16px; }
-  #desk-v2 .dv-listtools { display: flex; align-items: center; height: 28px; min-height: 28px; padding: 0 4px; gap: 4px; }
-  #desk-v2 .dv-stagestrip { flex: 1; min-width: 0; height: 28px; min-height: 28px; padding: 0; margin: 0; border: 0; display: flex; justify-content: space-between; gap: 0; overflow: visible; }
-  #desk-v2 .dv-stagebtn { font-size: 12px; padding: 0; height: 28px; min-width: 0; gap: 2px; }
-  #desk-v2 .dv-tabmenu, #desk-v2 .dv-filtermenu { position: relative; flex: none; }
-  #desk-v2 .dv-tabmenu > summary, #desk-v2 .dv-filtermenu > summary { cursor: pointer; list-style: none; width: 24px; height: 28px; display: grid; place-items: center; border: 1px solid var(--dv-line); border-radius: 4px; }
-  #desk-v2 .dv-tabmenu .dv-dtabs-small, #desk-v2 .dv-filtermenu .dv-listhead { position: absolute; right: 0; top: 28px; z-index: 70; width: 240px; padding: 8px; display: flex; flex-direction: column; gap: 4px; background: var(--dv-s1); border: 1px solid var(--dv-line2); border-radius: 4px; box-shadow: 0 8px 24px #0008; }
-  #desk-v2 .dv-tabmenu:not([open]) .dv-dtabs-small, #desk-v2 .dv-filtermenu:not([open]) .dv-listhead { display: none; }
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
   #desk-v2 .dv-listfoot[hidden] { display: none; }
 }
 
 @media (min-width: 1200px) {
   #desk-v2.dv-3col { row-gap: 4px; padding-top: 8px; padding-bottom: 8px; }
-  #desk-v2.dv-3col .dv-listcol > .dv-wcards-toggle { height: 28px; min-height: 28px; margin: 4px 4px 0; padding: 0 8px; white-space: nowrap; }
+  
   #desk-v2 .dv-alertbar .fx-banner { padding: 0 8px; }
   #desk-v2 .dv-alertbar .fx-banner-item { min-height: 28px; }
   #desk-v2 .dv-alertbar .fx-banner-text, #desk-v2 .dv-alertbar .fx-banner-note { font-size: 12px; line-height: 16px; }
@@ -826,10 +780,8 @@ body.embedded-workspace #desk-v2 .dv-strip > .dv-modepill { display: none; }
 
 @media (min-width: 1200px) {
   #desk-v2 .dv-lanehead { height: 20px; min-height: 20px; }
-  #desk-v2.dv-3col .dv-listcol > .dv-wcards-toggle { height: 24px; min-height: 24px; }
+  
 }
-
-@media (min-width: 1200px) { #desk-v2 .dv-stagebtn { flex: 1 1 auto; justify-content: center; } }
 
 /* T-886 step 8 (spec 2.1-2.5): the ticket, fixed at the top of the case pane (it never scrolls; nothing opens above it).
    Header (instrument, direction, status, horizon, age, symbol, Approve / Reject), the levels row (fixed 64 px: CLS 0),
@@ -855,23 +807,11 @@ body.embedded-workspace #desk-v2 .dv-strip > .dv-modepill { display: none; }
 .dv-lvls { font-size: 12px; line-height: 16px; color: var(--dv-mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dv-lvl[data-kind="now"][data-state="stale"] .dv-lvlv { color: var(--dv-dim); text-decoration: underline dotted; }
 .dv-lvl[data-kind="now"][data-state="closed"] .dv-lvlv { color: var(--dv-dim); }
-.dv-tbasis { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 0 12px; min-height: 24px; }
-.dv-tbasis > .dv-mladder { flex: 1 1 220px; max-width: 420px; margin: 0; }
 .dv-basis { font-size: 14px; line-height: 20px; color: var(--dv-tx); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .dv-basisk { font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--dv-dim); }
 /* T-870 / T-872: the family's measured edge chip (study result, never a gate); its tooltip holds the basis and the detail */
-.dv-tbasis .dv-tag[data-field="measured"] { letter-spacing: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; cursor: help; }
 
-/* T-886 step 9 (spec 2.1 principles 2-3): the facts grid under the ticket. Every step line inline as label | value; the
-   grid scrolls inside the case body only when it needs to; the ticket above never moves. T-891 (a): cards size to their
-   content. desk-v2.js (layoutFacts) places each card, in step order, under the shortest column so far on a grid of 1 px
-   rows, so a short card never stretches to a taller neighbour's height; T-892: no card is extended at all (content height
-   only, columns top-aligned under the ticket; a sparse row ends where its facts end). --dv-fcols is the most columns the pane allows (2, or 3 from 900 px of case width); the packer keeps
-   fewer when they leave less empty space. Under 1440 px of case width the aside follows the facts directly. */
-.dv-ticket ~ .dv-casebody { grid-template-rows: auto 1fr; }
-.dv-flow.dv-facts { --dv-fcols: 2; display: flex; flex-direction: column; container-type: normal; gap: 8px; min-width: 0; }
-@container dvcase (min-width: 900px) { .dv-flow.dv-facts { --dv-fcols: 3; } }
-.dv-fcols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1px; column-gap: 8px; row-gap: 0; align-items: start; flex: 1 1 auto; min-width: 0; }
+/* T-886 step 9: every step line inline as label | value. T-1348: the cards sit in the equal-height grid at the end of this file. */
 .dv-frow dd[data-more="1"], .dv-frow dd[title] { cursor: help; }   /* T-891 (c): the full model wording is the tooltip */
 .dv-factcard { display: flex; flex-direction: column; gap: 4px; min-width: 0; background: var(--dv-s2); border: 1px solid var(--dv-line2); border-radius: 8px; padding: 8px 12px; }
 .dv-factcard[data-state="now"] { border-color: var(--dv-crit); background: var(--dv-crit-bg); }
@@ -896,16 +836,6 @@ body.embedded-workspace #desk-v2 .dv-strip > .dv-modepill { display: none; }
 .dv-factcard > .dv-boxstore:not([hidden]) { border-top: 1px dashed var(--dv-line); padding-top: 4px; }
 .dv-factcard > .dv-boxstore > .dv-step { border: 0; background: transparent; padding: 0; }
 
-/* T-886 step 10: the aside (AI line, events, context). Under the facts grid; beside it, 300 px wide, from the ticket's
-   bottom to the pane's bottom when the case pane is 1440 px or wider (a container query: the pane, not the window).
-   T-891 (d): 1440, not 1500, so 1920 with the 420 px list (case pane 1466 px) gets it; the container rule repeats the
-   .dv-3col selector so it outranks the 1800 px media reset above it (equal specificity, later in the file). Beside the
-   aside the facts keep their content height (T-892: no card stretched to the pane's bottom). */
-@media (min-width: 1800px) { #desk-v2.dv-3col .dv-case .dv-ticket ~ .dv-casebody { grid-template-columns: minmax(0, 1fr); } }
-@container dvcase (min-width: 1440px) {
-  #desk-v2.dv-3col .dv-case .dv-ticket ~ .dv-casebody, #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: minmax(100%, auto); }
-  #desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-aside { grid-column: 2; grid-row: 1; }
-}
 .dv-aside { gap: 8px; }
 .dv-aside > .dv-card { padding: 8px 12px; }
 .dv-aside .dv-events { font-size: 14px; gap: 2px; }
@@ -915,13 +845,9 @@ body.embedded-workspace #desk-v2 .dv-strip > .dv-modepill { display: none; }
 
 /* T-886 step 11 (spec 4): one type scale, 12 meta / 14 body / 16 title / 20 levels. The sweep above mapped the old 12.5-18 px
    sizes to it; these set the scale on the parts other files style (alerts-fx sound group, the AI panel) and the list row. */
-#desk-v2 .dv-rname { font-size: 16px; line-height: 20px; }
-#desk-v2 .dv-rsub { line-height: 18px; }
-#desk-v2 .dv-rlvl { font-size: 12px; line-height: 18px; }
 #desk-v2 .dv-chl1 h2, #desk-v2 .dv-casehead h2 { font-size: 16px; line-height: 22px; }
 #desk-v2 .dv-soundbar, #desk-v2 .dv-soundbar *, #desk-v2 .dv-soundbar input { font-size: 12px; }
 #desk-v2 .dv-ctxwhy, #desk-v2 .dv-whybtn, #desk-v2 .dv-why { font-size: 12px; }
-#desk-v2 .dv-wcards-toggle { font-size: 12px; }
 #desk-v2 .dai { font-size: 14px; }
 #desk-v2 .dai button, #desk-v2 .dai-note { font-size: 12px; }
 #desk-v2 .dai-out { font-size: 14px; }
@@ -949,12 +875,7 @@ body.desk-v2-phone .dv-strip > .dv-tourslot { display: none; }
 .dv-fstate { grid-column: 1 / -1; margin: 0; padding: 4px 12px; border: 1px solid var(--dv-act-l); background: var(--dv-act-bg); color: var(--dv-act); border-radius: 6px; font-size: 14px; line-height: 20px; }
 .dv-case-empty kbd { font-family: var(--dv-mono); font-size: 12px; border: 1px solid var(--dv-line2); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--dv-mu); }
 
-@media (min-width: 1200px) {
-  #desk-v2 .dv-tabmenu .dv-dtabs-small { top: 32px; }
-  #desk-v2 .dv-tabmenu:has(.dv-dtab[aria-selected="true"]) > summary { border-color: var(--dv-dec); color: var(--dv-dec); }
-}
 /* T-1054: Ended lane day picker (an earlier day's ideas and how each ended) */
-body.desk-v2-on .dv-endday { flex: none; margin: 0 6px; padding: 0 4px; min-height: 20px; font: inherit; font-size: 12px; color: var(--dv-tx); background: var(--dv-s2); border: 1px solid var(--dv-line); border-radius: 4px; }
 /* T-1061: how an idea's score is made (one bar per part) */
 body.desk-v2-on .dv-scorerow { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(60px, 1fr) auto; align-items: center; gap: 8px; font-size: 13px; margin: 3px 0; }
 body.desk-v2-on .dv-scorebar { display: block; height: 6px; border-radius: 3px; background: var(--dv-s3); overflow: hidden; }
@@ -964,3 +885,137 @@ body.desk-v2-on .dv-lane[data-lane="ended"] .dv-lanehead { white-space: nowrap; 
 body.desk-v2-on .dv-lane[data-lane="ended"] .dv-lanetitle { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 body.desk-v2-on .dv-lanesum { margin: 2px 8px 6px; font-size: 12px; line-height: 1.4; color: var(--dv-mu); text-transform: none; letter-spacing: 0; }
 body.desk-v2-on .dv-rnever > summary { cursor: pointer; color: var(--dv-mu); font-size: 13px; padding: 6px 4px; }   /* never-entered ideas, folded */
+/* T-1320..T-1323 (owner 22 Oct 2026): advisory loss warnings (display only, never a gate, D-006). Type scale 12/14/16 px. */
+.dv-banner.dv-lossban strong { flex: none; }
+.dv-banner .dv-advisory, .dv-guardnote .dv-advisory { flex: none; font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: .02em; color: var(--dv-mu); border: 1px solid var(--dv-line2); border-radius: 4px; padding: 0 6px; }
+.dv-weakchip[hidden] { display: none; }
+.dv-chl1 .dv-weakchip, .dv-chl1 .dv-guardchip { flex: none; }
+.dv-guardnote { margin: 4px 0 0; padding: 3px 10px; border: 1px solid var(--dv-act-l); background: var(--dv-act-bg); color: var(--dv-act); border-radius: 6px; font-size: 14px; line-height: 20px; }
+.dv-drhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0 0; }
+#desk-v2 .dv-drhead input { font: inherit; font-size: 14px; color: var(--dv-tx); background: var(--dv-s2); border: 1px solid var(--dv-line); border-radius: 4px; padding: 0 4px; }
+.dv-drcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; margin: 10px 0 0; align-items: start; }
+.dv-drcard { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--dv-line); border-radius: 8px; padding: 8px 12px; background: var(--dv-s2); min-width: 0; }
+.dv-drcard[data-part="mia"] { background: repeating-linear-gradient(135deg, var(--dv-s2) 0 10px, var(--dv-s1) 10px 20px); }
+.dv-drcard h3 { margin: 0; font-size: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dv-drcard .dv-kv { grid-template-columns: minmax(0, 1fr); }
+.dv-drlist { margin: 6px 0 0; padding-left: 18px; font-size: 14px; line-height: 20px; }
+.dv-drlist[data-kind="unavailable"] li { color: var(--dv-act); }
+
+/* T-1348: the one day line over the sections (open trades · to decide · alerts today, why? for the details) */
+.dv-dayline { flex: none; margin: 6px 8px 2px; padding: 6px 10px; border: 1px solid var(--dv-line2); border-radius: 8px; background: var(--dv-s2); font-size: 14px; color: var(--dv-tx); }
+.dv-daytext { flex: 1 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dv-daywhy { flex: none; }
+.dv-daydetail { margin-top: 6px; display: grid; gap: 4px; font-size: 12px; max-height: 40vh; overflow: auto; }
+.dv-daydetail .dv-notice, .dv-daydetail .dv-notice-why { margin: 0; }
+/* T-1348: the drag handle on the left column's right edge (resize; double-click resets) */
+.dv-listgrip { display: none; }
+#desk-v2.dv-3col .dv-listcol { position: relative; }
+#desk-v2.dv-3col .dv-listgrip { display: block; position: absolute; top: 0; right: 0; width: 8px; height: 100%; cursor: col-resize; z-index: 5; background: transparent; border: 0; padding: 0; }
+#desk-v2.dv-3col .dv-listgrip:hover, #desk-v2.dv-3col .dv-listgrip:focus-visible { background: var(--dv-line2); }
+
+/* T-1348 (owner 22 Oct ~15:2x: "we can have these details in one card"): the case header is ONE compact card of three
+   fixed lines at 1366 (line 1 contract · side · expiry · status · two warnings; line 2 the levels inline; line 3 age ·
+   symbol · Kite · Chart · why? · measured · decision). 16 px name, 14 px values, 12 px labels. */
+#desk-v2 .dv-ticket { gap: 0; padding: 0 0 6px; }
+#desk-v2 .dv-ticket > .dv-casehead { gap: 4px; padding: 6px 12px 0; }
+#desk-v2 .dv-ticket .dv-chl1, #desk-v2 .dv-ticket .dv-chl2 { flex-wrap: nowrap; overflow: hidden; min-height: 26px; }
+#desk-v2 .dv-ticket .dv-chl1 h2 { flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#desk-v2 .dv-ticket .dv-chl1 > * { flex: none; }
+#desk-v2 .dv-ticket .dv-chl1 > h2 { flex: 0 1 auto; min-width: 120px; }
+#desk-v2 .dv-chwarn { flex-wrap: nowrap; }
+#desk-v2 .dv-chextra { flex-wrap: wrap; }
+#desk-v2 .dv-chextra[hidden] { display: none; }
+#desk-v2 .dv-morechip { border: 1px solid var(--dv-line2); cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; }
+#desk-v2 .dv-ticket .dv-levels { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; height: auto; min-height: 22px; padding: 0; }   /* a narrow pane wraps rather than hides NOW */
+#desk-v2 .dv-ticket .dv-lvl { display: inline-flex; align-items: baseline; gap: 4px; background: none; border: 0; padding: 0; grid-template-rows: none; min-width: 0; flex: none; }
+#desk-v2 .dv-ticket .dv-lvlk { font-size: 12px; line-height: 18px; letter-spacing: .03em; }
+#desk-v2 .dv-ticket .dv-lvlv { font-size: 14px; line-height: 18px; }
+#desk-v2 .dv-ticket .dv-lvls { font-size: 12px; line-height: 18px; }
+#desk-v2 .dv-ticket .dv-lvls:empty { display: none; }
+#desk-v2 .dv-ticket .dv-chl2 .dv-tag[data-field="measured"] { flex: 0 1 auto; min-width: 0; max-width: 240px; overflow: hidden; text-overflow: ellipsis; cursor: help; }
+#desk-v2 .dv-ticket .dv-chl2 .dv-hdec-label { display: none; }   /* the buttons' own titles say "recorded only" */
+#desk-v2 .dv-ticket .dv-chl2 .dv-hdec { margin-left: auto; flex: none; }
+#desk-v2 .dv-ticket .dv-chl2 .dv-acts { flex-wrap: nowrap; flex: none; }
+#desk-v2 .dv-ticket .dv-chl2 .dv-why { flex: none; }
+
+/* T-1348 (owner 22 Oct 15:16: "redesign the header of the panel too"): header line 2 is one fixed-height chip row (day
+   line, NIFTY context + bias, loss warning, alerts on no row); details open in one popover under it */
+#desk-v2 .dv-hdrrow { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; height: 32px; min-height: 32px; margin: 2px 8px 0; position: relative; overflow: visible; grid-template-columns: none; grid-template-rows: none; }
+#desk-v2 .dv-hdrrow > .dv-dayline { flex: 0 1 auto; min-width: 0; max-width: 42%; margin: 0; padding: 0 4px 0 10px; height: 28px; display: flex; align-items: center; gap: 6px; border-radius: 999px; font-size: 14px; }
+#desk-v2 .dv-hdrrow > .dv-dayline .dv-daytext { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#desk-v2 .dv-hdrrow > .dv-ctxline { flex: 1 1 0; min-width: 80px; height: 28px; overflow: hidden; }
+#desk-v2 .dv-hdrrow .dv-ctxtoggle { flex: 1 1 auto; }
+#desk-v2 .dv-hdrrow .dv-ctxage { min-width: 0; }
+#desk-v2 .dv-hdrrow > .dw-slot { flex: 0 1 auto; min-width: 0; max-width: 28%; height: 28px; overflow: hidden; }
+.dv-hchip { flex: none; height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--dv-line2); background: var(--dv-s2); color: var(--dv-tx); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.dv-hchip[hidden] { display: none; }
+/* T-1348 audit: the loose-alerts chip while it holds an unacknowledged ACTION alert */
+.dv-loosechip[data-tone="action"] { color: var(--dv-act); border-color: var(--dv-act); background: var(--dv-act-bg); animation: dv-pulse 1s ease-in-out 0s infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .dv-loosechip[data-tone="action"] { animation: none; outline: 2px solid var(--dv-act); } }
+.dv-losschip.is-warn { border-color: var(--dv-act-l); color: var(--dv-act); background: var(--dv-act-bg); }
+.dv-hdrpop { position: absolute; left: 0; right: 0; top: 34px; z-index: 60; max-height: 50vh; overflow: auto; padding: 8px 12px; border: 1px solid var(--dv-line2); border-radius: 8px; background: var(--dv-s1); box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: 12px; }
+.dv-hdrpop[hidden] { display: none; }
+.dv-hdrpop .dv-alertline { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; border: 0; padding: 0; }
+.dv-hdrpop .dv-notice, .dv-hdrpop .dv-advisory { margin: 0 0 4px; }
+body.desk-v2-phone #desk-v2 .dv-hdrrow, #desk-v2:not(.dv-3col) .dv-hdrrow { flex-wrap: wrap; height: auto; min-height: 32px; }
+/* T-1348: the footer under the list (Hard to exit, Held by backtest), folded by default; an open section scrolls inside */
+.dv-listfooter { flex: none; max-height: 45%; overflow: auto; border-top: 1px solid var(--dv-line2); background: var(--dv-s1); overscroll-behavior: contain; }
+.dv-listfooter:empty { display: none; }
+.dv-listfooter .dv-lanehead { position: static; }
+.dv-lanesum { margin: 0 10px 4px; font-size: 12px; color: var(--dv-mu); }
+
+/* T-1348 (owner 22 Oct 15:40: "reduce the size of cards, keep them of same height, 10 cards at max in 2 rows"): under the
+   compact case header ONE grid of equal-height cards (steps, AI, events, context, score), at most two rows that fill the
+   pane; desk-v2.js layoutFacts sets --dv-ccols and --dv-cardh. A card's content scrolls inside it. */
+#desk-v2.dv-3col .dv-case .dv-ticket ~ .dv-casebody, #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { display: grid; grid-template-columns: repeat(var(--dv-ccols, 4), minmax(0, 1fr)); grid-template-rows: none;
+  grid-auto-rows: var(--dv-cardh, 220px); gap: var(--dv-card-gap); align-content: start; overflow: auto; padding: var(--dv-card-gap); }
+#desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-flow, #desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-flow > .dv-fcols,
+#desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-side { display: contents; }
+#desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-side > *, #desk-v2 .dv-case .dv-ticket ~ .dv-casebody .dv-factcard {
+  height: auto; min-height: 0; margin: 0; overflow: auto; overscroll-behavior: contain; }
+#desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-flow > .dv-fstate { grid-column: 1 / -1; }
+#desk-v2 .dv-case .dv-ticket ~ .dv-casebody .dv-boxstore { display: none; }
+body.desk-v2-phone #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; }
+
+/* T-1359 (owner 22 Oct 2026): ONE colour language: green fine, amber careful, red against you, grey unknown */
+#desk-v2 { --dv-good: #3fb950; --dv-care: #f2b544; --dv-bad: #f85149; --dv-unk: #8b949e; }
+.dv-pdots { flex: none; display: inline-flex; gap: 3px; align-items: center; }
+.dv-pdots[hidden] { display: none; }
+.dv-pdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--dv-unk); flex: none; }
+.dv-pdot[data-tone="good"] { background: var(--dv-good); } .dv-pdot[data-tone="care"] { background: var(--dv-care); }
+.dv-pdot[data-tone="bad"] { background: var(--dv-bad); } .dv-pdot[data-tone="unk"] { background: var(--dv-unk); }
+.dv-plaincard { padding: 8px 10px; }
+.dv-plaincard .dv-fchead { display: flex; align-items: center; gap: 8px; }
+.dv-plaincard .dv-detailsbtn { margin-left: auto; }
+.dv-plainlist { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.dv-plainq { display: grid; grid-template-columns: 10px minmax(0, 1fr); column-gap: 6px; align-items: baseline; font-size: 12px; line-height: 16px; }
+.dv-plainq .dv-pdot { grid-row: 1 / 3; align-self: start; margin-top: 3px; }
+.dv-plainqq { color: var(--dv-mu); }
+.dv-plaina { font-size: 14px; line-height: 18px; color: var(--dv-tx); }
+.dv-plainq[data-tone="bad"] .dv-plaina { color: var(--dv-bad); } .dv-plainq[data-tone="care"] .dv-plaina { color: var(--dv-care); }
+.dv-plainnext { margin: 6px 0 0; font-size: 14px; line-height: 18px; font-weight: 600; }
+.dv-plainrs { margin: 4px 0 0; font-size: 12px; line-height: 16px; }
+.dv-plainlabel { margin: 4px 0 0; font-size: 12px; color: var(--dv-dim); }
+/* T-1361 spec 2.1: the cards past the two rows wait behind "More (n)" */
+#desk-v2 .dv-casebody .is-more { display: none !important; }
+.dv-morecard { text-align: left; cursor: pointer; font: inherit; color: var(--dv-tx); background: var(--dv-s2); border: 1px dashed var(--dv-line2); border-radius: 8px; padding: 10px 12px; }
+.dv-morecard h3 { margin: 0 0 4px; font-size: 14px; }
+.dv-moneylist { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.dv-money { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; line-height: 18px; }
+.dv-moneyk { color: var(--dv-mu); font-size: 12px; }
+.dv-money[data-tone="bad"] .dv-moneyv { color: var(--dv-bad); } .dv-money[data-tone="good"] .dv-moneyv { color: var(--dv-good); }
+.dv-qmark { flex: none; border: 1px solid var(--dv-line2); background: transparent; color: var(--dv-mu); border-radius: 999px; font: inherit; font-size: 12px; line-height: 14px; padding: 0 5px; cursor: help; margin-left: 2px; }
+.dv-qmark[data-open="1"] { white-space: normal; text-align: left; max-width: 320px; color: var(--dv-tx); }
+
+/* T-1377 (owner 22 Oct): a case card opens its lower detail area in place (its own toggle); the others keep their size */
+.dv-cardopen { position: absolute; bottom: 6px; right: 6px; z-index: 2; border: 1px solid var(--dv-line2); background: var(--dv-s2); color: var(--dv-mu);
+  border-radius: 999px; font: inherit; font-size: 12px; line-height: 16px; padding: 0 8px; cursor: pointer; }
+.dv-cardopen:hover, .dv-cardopen:focus-visible { color: var(--dv-tx); }
+#desk-v2 .dv-case .dv-ticket ~ .dv-casebody .dv-factcard, #desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-side > * { position: relative; padding-bottom: 30px; }   /* the toggle's own strip at the foot: it never covers a card's controls */
+#desk-v2 .dv-case .dv-ticket ~ .dv-casebody [data-open="1"] { grid-row: span var(--dv-card-open-span); }
+/* T-1376 mirror (Codex, globals.css): theme-matched thin scrollbars, never white; scrolling by wheel, keys and drag stays */
+#desk-v2, #desk-v2 * { scrollbar-width: thin; scrollbar-color: var(--dv-line-strong) var(--dv-s1); }
+#desk-v2 ::-webkit-scrollbar { width: 8px; height: 8px; }
+#desk-v2 ::-webkit-scrollbar-track, #desk-v2 ::-webkit-scrollbar-corner { background: var(--dv-s1); }
+#desk-v2 ::-webkit-scrollbar-thumb { background: var(--dv-line-strong); border: 2px solid var(--dv-s1); border-radius: 8px; }
+#desk-v2 ::-webkit-scrollbar-thumb:hover { background: var(--dv-mu); }

@@ -8,7 +8,7 @@ import { CHART_INDICATORS as INDICATORS } from './catalogue';
 import { hmText } from '@/components/dashboard/schedule';
 import IdeaComparisonPanel from './IdeaComparisonPanel';
 import {
-  contractLabel, fmtPrice, fmtQty, istHM, istHMS, lastCandlesRows, readoutText, timeframeButtons, timeframeLabel, TIMEFRAME_FOOTNOTE, MINE_STYLES,
+  contractLabel, fmtPrice, fmtQty, istHM, istHMS, lastCandlesRows, readoutText, timeframeButtons, timeframeLabel, TIMEFRAME_FOOTNOTE, MINE_STYLES, INTERVAL_SECONDS,
 } from './model';
 import { whyTexts } from './teaching';
 import { SHOW_DEFAULT, SHOW_GROUPS } from './display';
@@ -18,7 +18,7 @@ const KEYS_HINT = "Wheel scrolls the page · Ctrl + wheel zooms · click to focu
 
 const LINE_STYLE_CSS = ['solid', 'dotted', 'dashed', 'dashed', 'dotted'];
 const PANE_IDS = ['rsi14', 'atr14', 'adx14'];
-const AGE_TONE = { LIVE: 'ok', STALE: 'action', FROZEN: 'action', CLOSED: 'info', UNAVAILABLE: 'critical' };
+const AGE_TONE = { LIVE: 'ok', DELAYED: 'action', STALE: 'action', FROZEN: 'action', CLOSED: 'info', UNAVAILABLE: 'critical' };
 
 export function Why({ text, label }) {
   const [open, setOpen] = useState(false);
@@ -31,6 +31,8 @@ export function Why({ text, label }) {
 }
 
 function Rail({ sections, ideasError, selectedKey, onSelect, stockValue, onStockChange, onStockSubmit, stockRef }) {
+  const [heldSections, setHeldSections] = useState(null);
+  const release = event => { if (!event.currentTarget.contains(document.activeElement)) setHeldSections(null); };
   const items = rows => <ul className={styles.railList}>
     {rows.map(it => (
       <li key={it.key}>
@@ -44,8 +46,11 @@ function Rail({ sections, ideasError, selectedKey, onSelect, stockValue, onStock
     ))}
   </ul>;
   return (
-    <nav className={`${styles.rail} ${styles.side}`} aria-label="Symbols" data-side="rail">
-      {sections.map(sec => (
+    <nav className={`${styles.rail} ${styles.side}`} aria-label="Symbols" data-side="rail"
+      onPointerEnter={() => setHeldSections(current => current || sections)} onPointerLeave={release}
+      onFocusCapture={() => setHeldSections(current => current || sections)}
+      onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setHeldSections(null); }}>
+      {(heldSections || sections).map(sec => (
         <details key={sec.id} className={styles.railSection} data-rail={sec.id} open={sec.id === 'indices'}>
           <summary className={styles.railHead}>{sec.title}<span className={styles.railCount}>{sec.items.length}</span></summary>
           {sec.items.length === 0 && <p className={styles.dim}>{sec.empty}</p>}
@@ -93,15 +98,6 @@ function Toolbar({ view, d, liveStatus, basis, onBasis, range, onRange, timefram
   return (
     <div className={styles.toolbar} data-testid="live-chart-toolbar">
       <h2 className={styles.symbol}>{view.title}</h2>
-      {d && <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-testid="live-chart-last-price" title={d.age.title}>
-        Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}
-        <span className={styles.dim} data-testid="live-chart-stream-status" title="Ticks for the forming candle"> · ticks {liveStatus || 'CONNECTING'}</span></span>}
-      {view.option && (
-        <Seg label="Price">
-          <button type="button" aria-pressed={basis === 'premium'} onClick={() => onBasis('premium')}>Premium</button>
-          <button type="button" aria-pressed={basis === 'underlying'} onClick={() => onBasis('underlying')}>Underlying</button>
-        </Seg>
-      )}
       <label className={styles.segWrap}><span className={styles.segLabel}>Range</span>
         <select className={styles.select} aria-label="Range" value={range} onChange={e => onRange(e.target.value)} data-testid="live-chart-range">
           {RANGES.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
@@ -110,9 +106,10 @@ function Toolbar({ view, d, liveStatus, basis, onBasis, range, onRange, timefram
         <select className={styles.select} aria-label="Timeframe" value={timeframe} onChange={e => onTimeframe(e.target.value)} data-testid="live-chart-timeframe">
           {tfs.map(t => <option key={t.id} value={t.id} disabled={!t.ok} title={t.ok ? t.label : t.reason}>{t.label.split(' (')[0]}{t.ok ? '' : ' ✕'}</option>)}
         </select></label>
-      {onToggleInd && d && (
+      {onToggleInd && (
         <ToolMenu label="Indicators" testId="live-chart-indicators-menu" count={indCount}>
-          <IndicatorsCard indOn={indOn} onToggle={onToggleInd} onAllOff={onAllOff} rules={d.rules} why={why} indexSeries={d.indexSeries} />
+          {d ? <IndicatorsCard indOn={indOn} onToggle={onToggleInd} onAllOff={onAllOff} rules={d.rules} why={why} indexSeries={d.indexSeries} />
+            : <p className={styles.menuNote}>Indicators appear when the chart data has loaded.</p>}
         </ToolMenu>
       )}
       {onToggleGroup && (
@@ -132,8 +129,20 @@ function Toolbar({ view, d, liveStatus, basis, onBasis, range, onRange, timefram
           </div>
         </details>
       )}
+      {/* 22 Oct night: the late-arriving status (price pill, option Price switch) sits AFTER the fixed controls, so Range,
+          Timeframe, Indicators, Levels and Show never move under the pointer while data loads (Show jumped 764 -> 1051 px
+          and an early click hit another control: root cause of the T-1147 gate flake) */}
+      {d ? <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-stream-status={liveStatus || 'CONNECTING'} data-testid="live-chart-last-price" title={d.age.title}>
+        Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
+        : <span className={styles.pill} data-age="loading" data-testid="live-chart-last-price" title="Loading the chart data">Last — · loading</span>}
+      {view.option && (
+        <Seg label="Price">
+          <button type="button" aria-pressed={basis === 'premium'} onClick={() => onBasis('premium')}>Premium</button>
+          <button type="button" aria-pressed={basis === 'underlying'} onClick={() => onBasis('underlying')}>Underlying</button>
+        </Seg>
+      )}
       <span className={styles.grow} />
-      <button type="button" className={styles.btn} onClick={onRefresh} aria-busy={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
+      <button type="button" className={`${styles.btn} ${styles.refreshBtn}`} onClick={onRefresh} aria-busy={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
     </div>
   );
 }
@@ -219,7 +228,7 @@ function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, 
 const styleWord = s => (s.lineStyle === 0 ? 'solid' : 'dashed');
 
 // T-1142: the space the toggles used now shows the shown session in numbers, from closed candles (never a signal).
-export function sessionFacts(closed, indexSeries = false) {
+export function sessionFacts(closed, indexSeries = false, timeframe = '5minute') {
   const bars = (closed || []).filter(c => c && Number.isFinite(c.time));
   if (!bars.length) return null;
   const dayOf = c => Math.floor((c.time + 19800) / 86400);   // IST calendar day
@@ -229,7 +238,7 @@ export function sessionFacts(closed, indexSeries = false) {
   const high = Math.max(...today.map(c => Number(c.high))), low = Math.min(...today.map(c => Number(c.low)));
   const volume = indexSeries ? null : today.reduce((sum, c) => sum + (Number(c.volume) || 0), 0);
   return { open, high, low, close, change: close - open, pct: open ? ((close - open) / open) * 100 : null, range: high - low,
-    candles: today.length, from: istHM(today[0].time), to: istHM(today.at(-1).time), volume };
+    candles: today.length, from: istHM(today[0].time), to: istHM(today.at(-1).time + (INTERVAL_SECONDS[timeframe] || 0)), volume };
 }
 
 function SessionCard({ facts, indexSeries }) {
@@ -346,13 +355,15 @@ export function LiveChartView(p) {
             <div className={`${styles.frame} ${p.comparisonPair || p.tradePair ? styles.pairedFrame : ''}`} data-panes={panes} data-focused-level={p.focusedLevel || undefined} data-live-candle={p.liveCandleTime || undefined} data-trend={p.trendState || undefined}
               data-session-divider={p.sessionDividerDate || undefined} data-ema20-points={p.d.indicators.ema20?.filter(value => value !== null).length || 0} data-testid="live-chart-frame">
               <div className={styles.chartPair} data-testid={p.comparisonPair ? 'live-chart-pair' : p.tradePair ? 'live-chart-trade-pair' : undefined} data-paired={p.comparisonPair || p.tradePair ? 'true' : 'false'}>
-                <section className={styles.chartPane} aria-label={p.comparisonPair ? 'Underlying chart' : p.tradePair ? 'Option premium chart' : 'Price chart'} data-testid={p.comparisonPair ? 'live-chart-underlying-pane' : p.tradePair ? 'live-chart-trade-premium-pane' : undefined}>
+                <section className={styles.chartPane} aria-label={p.comparisonPair ? 'Underlying chart' : p.tradePair ? 'Option premium chart' : 'Price chart'} data-testid={p.comparisonPair ? 'live-chart-underlying-pane' : p.tradePair ? 'live-chart-trade-premium-pane' : undefined}
+                  data-range={p.range} data-timeframe={p.timeframe} data-candle-count={p.d.closed.length}
+                  data-first-candle={p.d.closed[0]?.time ?? undefined} data-last-candle={p.d.closed.at(-1)?.time ?? undefined}>
                   {p.comparisonPair && <h2>{p.comparisonPair.underlying.label} · underlying</h2>}
                   {p.tradePair && <h2>{view?.title || 'Your trade'} · premium (your levels)</h2>}
                   {p.chartSlot}
                 </section>
-                {p.comparisonPair && <IdeaComparisonPanel idea={p.comparisonIdea} identity={p.comparisonPair.option} indOn={p.indOn} groupsOn={p.groupsOn} show={show} range={p.range} timeframe={p.timeframe} timeSync={p.timeSync} />}
-                {p.tradePair && <IdeaComparisonPanel idea={null} identity={p.tradePair.underlying} role="underlying" indOn={p.indOn} groupsOn={p.groupsOn} show={show} range={p.range} timeframe={p.timeframe} timeSync={p.timeSync} />}
+                {p.comparisonPair && <IdeaComparisonPanel idea={p.comparisonIdea} identity={p.comparisonPair.option} indOn={p.indOn} groupsOn={p.groupsOn} show={show} range={p.range} timeframe={p.timeframe} timeSync={p.timeSync} historyStart={p.historyStart} staleSeconds={p.staleSeconds} />}
+                {p.tradePair && <IdeaComparisonPanel idea={null} identity={p.tradePair.underlying} role="underlying" indOn={p.indOn} groupsOn={p.groupsOn} show={show} range={p.range} timeframe={p.timeframe} timeSync={p.timeSync} historyStart={p.historyStart} staleSeconds={p.staleSeconds} />}
               </div>
             </div>
             {p.comparisonIdea && !p.comparisonPair && <div className={styles.banner} role="status">The option contract is missing from this idea, so its chart cannot be selected safely.</div>}
@@ -391,7 +402,7 @@ export function LiveChartView(p) {
           </div>
         </section>
         <aside className={`${styles.context} ${styles.side}`} aria-label="Context" data-side="context">
-          <SessionCard facts={sessionFacts(d.closed, d.indexSeries)} indexSeries={d.indexSeries} />
+          <SessionCard facts={sessionFacts(d.closed, d.indexSeries, p.timeframe)} indexSeries={d.indexSeries} />
           <LevelsCard trendReason={d.trend?.reason || ''} groupsOn={p.groupsOn} show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
           <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []}
             lastPrice={d.lastPrice} />

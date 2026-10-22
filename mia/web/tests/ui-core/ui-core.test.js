@@ -1,0 +1,208 @@
+// T-1397: the shared layout core (mia/web/lib/ui-core) used by the web app and the Desk. Behaviour checks; layout
+// numbers come from the one config (mia/web/lib/ui-layout.js, generated from mia/config/ui/layout.json).
+import {readFileSync, readdirSync} from 'node:fs';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {describe, expect, it} from 'vitest';
+import {LAYOUT} from '@/lib/ui-layout.js';
+import {layoutCards} from '@/lib/ui-core/layout-cards.js';
+import {kpiMoney, sentenceMoney, MINUS, NO_VALUE} from '@/lib/ui-core/money.js';
+import {ageOf, durationText} from '@/lib/ui-core/age.js';
+import {kpiState, changeTone} from '@/lib/ui-core/kpi-state.js';
+import {breakpointFor, kpiCount, gridCols} from '@/lib/ui-core/breakpoint.js';
+
+const CORE = fileURLToPath(new URL('../../lib/ui-core/', import.meta.url));
+const cards = (n, extra = {}) => Array.from({length: n}, (_, i) => ({id: `c${i + 1}`, ...extra}));
+
+// every cell of the cols x rows grid is covered by exactly one placed card
+function cellMap(placed, cols) {
+  const grid = Array.from({length: LAYOUT.rows}, () => Array(cols).fill(null));
+  for (const p of placed) {
+    for (let r = p.r0; r < p.r0 + p.h; r++) {
+      for (let c = p.c0; c < p.c0 + p.w; c++) {
+        expect(r).toBeLessThan(LAYOUT.rows);
+        expect(c).toBeLessThan(cols);
+        expect(grid[r][c], `cell ${r},${c} used twice`).toBeNull();
+        grid[r][c] = p.card.id;
+      }
+    }
+  }
+  return grid;
+}
+
+describe('layoutCards', () => {
+  const cols = LAYOUT.bp['1366'].cols.full;
+
+  it('shows at most maxCards slots and puts the rest behind "More (n)"', () => {
+    const placed = layoutCards(cards(LAYOUT.maxCards + 2), cols, LAYOUT);
+    expect(placed.length).toBeLessThanOrEqual(LAYOUT.maxCards);
+    const more = placed.find(p => p.card.more);
+    const shown = placed.filter(p => !p.card.more).length;
+    expect(more.card.title).toBe(`More (${LAYOUT.maxCards + 2 - shown})`);
+    expect(more.card.cards.map(c => c.id)).toEqual(cards(LAYOUT.maxCards + 2).slice(shown).map(c => c.id));
+  });
+
+  it('leaves no blank cell when there are enough cards (cards grow down into free cells)', () => {
+    for (const n of [1, 3, 5, 7, LAYOUT.maxCards, LAYOUT.maxCards + 5]) {
+      const grid = cellMap(layoutCards(cards(n), cols, LAYOUT), cols);
+      const used = grid.flat().filter(Boolean).length;
+      expect(used, `${n} cards`).toBe(n >= cols ? cols * LAYOUT.rows : n * LAYOUT.rows);
+    }
+  });
+
+  it('few cards fill their column to the full grid height', () => {
+    const placed = layoutCards(cards(cols), cols, LAYOUT);
+    expect(placed.map(p => p.h)).toEqual(Array(cols).fill(LAYOUT.rows));
+  });
+
+  it('places in reading order, first fit, and keeps wide and tall cards', () => {
+    const placed = layoutCards([{id: 'chart', w: 2, h: 2}, {id: 'a'}, {id: 'b'}, {id: 'c'}], cols, LAYOUT);
+    expect(placed[0]).toMatchObject({r0: 0, c0: 0, w: 2});
+    expect(placed[0].h).toBeGreaterThanOrEqual(2);
+    expect(placed[1]).toMatchObject({r0: 0, c0: 2});
+    cellMap(placed, cols);
+  });
+
+  it('never makes a card wider than the grid and gives a tall card one row when two do not fit', () => {
+    const placed = layoutCards([{id: 'wide', w: 9}], 2, LAYOUT);
+    expect(placed[0].w).toBe(2);
+    const full = layoutCards([...cards(2 * (LAYOUT.rows - 1)), {id: 'tall', h: 2}], 2, LAYOUT);
+    const tall = full.find(p => p.card.id === 'tall');
+    expect(tall).toMatchObject({r0: LAYOUT.rows - 1, h: 1});
+  });
+
+  it('does not grow a nogrow card or the More card, and does not change its input', () => {
+    const input = [{id: 'fixed', nogrow: true}, ...cards(LAYOUT.maxCards + 3)];
+    const copy = JSON.parse(JSON.stringify(input));
+    const placed = layoutCards(input, cols, LAYOUT);
+    expect(placed.find(p => p.card.id === 'fixed').h).toBe(1);
+    expect(placed.find(p => p.card.more).h).toBe(1);
+    expect(input).toEqual(copy);
+    const pair = layoutCards([{id: 'fixed', nogrow: true}, {id: 'free'}], cols, LAYOUT);
+    expect(pair.map(p => [p.card.id, p.h])).toEqual([['fixed', 1], ['free', LAYOUT.rows]]);
+  });
+
+  it('returns nothing for no cards or no columns', () => {
+    expect(layoutCards([], cols, LAYOUT)).toEqual([]);
+    expect(layoutCards(cards(3), 0, LAYOUT)).toEqual([]);
+  });
+});
+
+describe('money', () => {
+  it('KPI values use the rupee sign, Indian grouping, a true minus and an optional plus', () => {
+    expect(kpiMoney(42264)).toBe('₹42,264');
+    expect(kpiMoney(-2161)).toBe(`${MINUS}₹2,161`);
+    expect(kpiMoney(4821, {sign: true})).toBe('+₹4,821');
+    expect(kpiMoney(4821)).toBe('₹4,821');
+    expect(kpiMoney(625.4)).toBe('₹625');
+    expect(kpiMoney(0, {sign: true})).toBe('₹0');
+  });
+
+  it('KPI values stay compact (lakh / crore) and inside the KPI text budget', () => {
+    expect(kpiMoney(99999)).toBe('₹99,999');
+    expect(kpiMoney(150000)).toBe('₹1.5 L');
+    expect(kpiMoney(1243000)).toBe('₹12.4 L');
+    expect(kpiMoney(-12500000)).toBe(`${MINUS}₹1.25 Cr`);
+    expect(kpiMoney(9999999)).toBe('₹1 Cr');
+    for (const v of [-99999, 99999, -9999999, 9876543210, -9876543210]) {
+      expect(kpiMoney(v, {sign: true}).length, String(v)).toBeLessThanOrEqual(LAYOUT.text.kpiValueMax);
+    }
+  });
+
+  it('sentences use "Rs" and the full amount', () => {
+    expect(sentenceMoney(42264)).toBe('Rs 42,264');
+    expect(sentenceMoney(-625)).toBe(`${MINUS}Rs 625`);
+    expect(sentenceMoney(750, {sign: true})).toBe('+Rs 750');
+    expect(sentenceMoney(1243000)).toBe('Rs 12,43,000');
+  });
+
+  it('a missing amount is a dash, never "₹NaN" or "₹0"', () => {
+    for (const v of [null, undefined, NaN, '42', Infinity]) {
+      expect(kpiMoney(v)).toBe(NO_VALUE);
+      expect(sentenceMoney(v)).toBe(NO_VALUE);
+    }
+  });
+});
+
+describe('age', () => {
+  const now = Date.parse('2026-10-23T10:00:00+05:30');
+  const at = s => new Date(now - s * 1000).toISOString();
+
+  it('fresh values read as a short age', () => {
+    expect(ageOf({asOf: at(7), now, staleAfterS: 30})).toEqual({state: 'fresh', seconds: 7, text: '7 s', tone: 'info'});
+    expect(ageOf({asOf: now - 180000, now, staleAfterS: 600}).text).toBe('3 min');
+    expect(durationText(7200)).toBe('2 h');
+    expect(durationText(3 * 86400 + 5)).toBe('3 d');
+  });
+
+  it('over the budget a value says STALE in amber, over three times in red', () => {
+    expect(ageOf({asOf: at(180), now, staleAfterS: 120})).toMatchObject({state: 'stale', text: 'STALE 3 min', tone: 'act'});
+    expect(ageOf({asOf: at(400), now, staleAfterS: 120})).toMatchObject({state: 'stale', tone: 'crit'});
+  });
+
+  it('a missing or unreadable time is "Not available"; market closed reads "close"; skew is never negative', () => {
+    for (const asOf of [null, undefined, '', 'not a time']) {
+      expect(ageOf({asOf, now, staleAfterS: 30})).toMatchObject({state: 'unavailable', text: 'Not available'});
+    }
+    expect(ageOf({asOf: at(5000), now, staleAfterS: 30, closed: true})).toMatchObject({state: 'closed', text: 'close'});
+    expect(ageOf({asOf: now + 2000, now, staleAfterS: 30})).toMatchObject({state: 'fresh', seconds: 0, text: '0 s'});
+    expect(ageOf({asOf: new Date(now - 1000), now: new Date(now), staleAfterS: 30}).text).toBe('1 s');
+  });
+});
+
+describe('kpiState', () => {
+  const rules = [{op: '>', value: 0, state: 'crit', word: 'At the stop'}, {op: '==', value: 0, state: 'ok'}];
+
+  it('the first matching rule sets the colour state and its word', () => {
+    expect(kpiState({value: 2, rules})).toEqual({state: 'crit', word: 'At the stop', greyed: false});
+    expect(kpiState({value: 0, rules})).toEqual({state: 'ok', word: 'Fine', greyed: false});
+    expect(kpiState({value: -1, rules})).toEqual({state: 'info', word: 'Info', greyed: false});
+  });
+
+  it('a stale or unavailable value never looks fine', () => {
+    expect(kpiState({value: 0, rules, age: {state: 'stale'}})).toEqual({state: 'act', word: 'STALE', greyed: true});
+    expect(kpiState({value: 0, rules, age: {state: 'unavailable'}})).toEqual({state: 'info', word: 'Not available', greyed: true});
+    expect(kpiState({value: 0, rules, age: {state: 'fresh'}}).state).toBe('ok');
+  });
+
+  it('rejects an unknown rule instead of guessing', () => {
+    expect(() => kpiState({value: 1, rules: [{op: '~', value: 0, state: 'ok'}]})).toThrow(/unknown op/);
+    expect(() => kpiState({value: 1, rules: [{op: '>', value: 0, state: 'green'}]})).toThrow(/unknown state/);
+  });
+
+  it('change tone: blue / orange for price direction, green / red for money', () => {
+    expect([changeTone(1.2), changeTone(-0.4), changeTone(0)]).toEqual(['up', 'down', 'info']);
+    expect([changeTone(500, 'money'), changeTone(-500, 'money')]).toEqual(['ok', 'crit']);
+  });
+});
+
+describe('breakpoints from the one layout config', () => {
+  it('maps screen widths to breakpoints, KPI counts and grid columns', () => {
+    const {laptop, desktop, phone} = LAYOUT.viewports;
+    expect(breakpointFor(laptop.w, LAYOUT)).toBe('1366');
+    expect(breakpointFor(desktop.w, LAYOUT)).toBe('1920');
+    expect(breakpointFor(1700, LAYOUT)).toBe('1600');
+    expect(breakpointFor(phone.w, LAYOUT)).toBe('phone');
+    expect(breakpointFor(1024, LAYOUT)).toBe('1366');
+    expect(kpiCount(laptop.w, LAYOUT)).toBe(LAYOUT.bp['1366'].kpis);
+    expect(kpiCount(desktop.w, LAYOUT)).toBe(LAYOUT.bp['1920'].kpis);
+    expect(gridCols(laptop.w, true, LAYOUT)).toBe(LAYOUT.bp['1366'].cols.list);
+    expect(gridCols(phone.w, false, LAYOUT)).toBe(LAYOUT.bp.phone.cols);
+  });
+
+  it('the layout config is read-only at runtime', () => {
+    expect(Object.isFrozen(LAYOUT) && Object.isFrozen(LAYOUT.bp['1366'].cols)).toBe(true);
+  });
+});
+
+describe('the core is loadable by the Desk as plain static ES modules', () => {
+  it('has no imports, no DOM, no network and no bundler-only syntax', () => {
+    const files = readdirSync(CORE).filter(f => f.endsWith('.js'));
+    expect(files.sort()).toEqual(['age.js', 'breakpoint.js', 'kpi-state.js', 'layout-cards.js', 'money.js']);
+    for (const f of files) {
+      const src = readFileSync(join(CORE, f), 'utf8');
+      expect(src, f).not.toMatch(/^\s*import\b|require\(|\bdocument\.|\bwindow\.|\bfetch\(|localStorage|process\.env|@\//m);
+      expect(src, f).toMatch(/^export (function|const) /m);
+    }
+  });
+});

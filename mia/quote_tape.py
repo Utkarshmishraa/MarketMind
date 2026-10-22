@@ -13,7 +13,9 @@ from __future__ import annotations
 import bisect
 import json
 import os
-from datetime import datetime
+import threading
+from array import array
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from zoneinfo import ZoneInfo
@@ -53,11 +55,18 @@ class QuoteTape:
         symbol, leg = body.get("tradingsymbol"), body.get("leg") or {}
         identity = (body.get("timestamp"), leg.get("lastPrice"), leg.get("bidprice"), leg.get("askPrice"),
                     leg.get("totalTradedVolume"), leg.get("openInterest"))
-        if not symbol or self._last.get(symbol) == identity:
+        if not symbol:
             return False
         received = (received or datetime.now(IST)).astimezone(IST)
         day = received.date().isoformat()
-        if self._lines.get(day, 0) >= MAX_LINES_PER_DAY:
+        if day not in self._lines:
+            # T-1420: both maps are per session day. The writer lives as long as the decisions process, so without this
+            # reset _last kept every contract ever quoted (thousands a day) and _lines one key per day, run after run.
+            self._last.clear()
+            self._lines = {day: 0}
+        if self._last.get(symbol) == identity:
+            return False
+        if self._lines[day] >= MAX_LINES_PER_DAY:
             self.last_error = f"tape cap of {MAX_LINES_PER_DAY} lines reached for {day}"
             return False
         try:
@@ -73,8 +82,26 @@ class QuoteTape:
         return True
 
 
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_US = timedelta(microseconds=1)
+_FILE_SHIFT = 40          # a line's location = file index << 40 | byte offset (files under 1 TB)
+_HEAD_BYTES = 64          # the first bytes of a file, kept to notice a file replaced by another (rotation)
+
+
+def _micros(at: datetime) -> int:
+    return (at - _EPOCH) // _US
+
+
 class TapeReplay:
-    """Read-only view of one recorded session's tape files (one session folder), queried at a replay clock."""
+    """Read-only view of one recorded session's tape files (one session folder), queried at a replay clock.
+
+    T-1194 (22 Oct live: the decisions service held up to three full parsed copies of the day's tape, ~440 MiB each,
+    and ran pinned at its memory limit): the reader keeps only an index, per contract the receive times (integer
+    microseconds) and each line's byte location, in two ``array('q')`` (16 bytes a line); a quote's body is read back
+    from the file when asked. ``refresh()`` reads only the bytes appended since the last read (a live tape grows every
+    few seconds) and starts over when a file shrank or was replaced (truncated / rotated). Only newline-terminated lines
+    are indexed: a torn last line is counted in ``bad_lines`` and read again once the writer finishes it. Order is the
+    one a full parse gives: by receive time, then file order, then line order. Thread safe."""
 
     def __init__(self, paths):
         self.paths = [Path(p) for p in ([paths] if isinstance(paths, (str, Path)) else paths)]
@@ -82,48 +109,131 @@ class TapeReplay:
             raise ValueError("no tape files to replay")
         self.path = self.paths[0]
         self.session = self.path.parent.name
-        self._times: dict[str, list[datetime]] = {}
-        self._bodies: dict[str, list[dict]] = {}
-        self.bad_lines = 0
-        for path in self.paths:
-            self._load(path)
+        self._lock = threading.Lock()
+        self.bytes_read = 0      # every byte parsed since this reader was made (tests: a refresh reads appended bytes only)
+        self.resets = 0          # times the index was rebuilt because a file shrank or was replaced
+        self._reset()
+        self.refresh()
 
-    def _load(self, path: Path) -> None:
-        with path.open(encoding="utf-8") as handle:
+    def _reset(self) -> None:
+        self._times: dict[str, array] = {}
+        self._locs: dict[str, array] = {}
+        self._offsets = [0] * len(self.paths)
+        self._ids: list[tuple | None] = [None] * len(self.paths)   # (device, inode, first bytes) of each file read
+        self._bad = 0
+        self._torn = 0
+
+    @property
+    def bad_lines(self) -> int:
+        return self._bad + self._torn
+
+    def refresh(self) -> "TapeReplay":
+        """Index the lines appended since the last read; a shrunk or replaced file rebuilds the index. OSError when a
+        file cannot be read (the caller reports the tape unavailable)."""
+        with self._lock:
+            stats = [path.stat() for path in self.paths]
+            for i, (path, stat) in enumerate(zip(self.paths, stats)):
+                ident = self._ids[i]
+                if ident is None:
+                    continue
+                if stat.st_size < self._offsets[i] or (stat.st_dev, stat.st_ino) != ident[:2] or self._head(path) != ident[2]:
+                    self._reset()
+                    self.resets += 1
+                    break
+            self._torn = 0
+            for i, (path, stat) in enumerate(zip(self.paths, stats)):
+                if self._ids[i] is None:
+                    self._ids[i] = (stat.st_dev, stat.st_ino, self._head(path))
+                if stat.st_size > self._offsets[i] or self._offsets[i] == 0:
+                    self._read(i, path)
+        return self
+
+    @staticmethod
+    def _head(path: Path) -> bytes:
+        with path.open("rb") as handle:
+            return handle.read(_HEAD_BYTES)
+
+    def _read(self, index: int, path: Path) -> None:
+        offset = self._offsets[index]
+        base = index << _FILE_SHIFT
+        with path.open("rb") as handle:
+            handle.seek(offset)
             for line in handle:
+                if not line.endswith(b"\n"):   # the writer has not finished this line: read it again next time
+                    try:
+                        json.loads(line)
+                    except ValueError:
+                        self._torn = 1        # a torn last line (power cut) is counted, never guessed
+                    break
+                self.bytes_read += len(line)
                 try:
                     row = json.loads(line)
-                    at, body = datetime.fromisoformat(row["r"]), row["q"]
-                    symbol = body["tradingsymbol"]
+                    at, symbol = datetime.fromisoformat(row["r"]), row["q"]["tradingsymbol"]
+                    key = _micros(at)
                 except (ValueError, KeyError, TypeError):
-                    self.bad_lines += 1   # a torn last line (power cut) is skipped and counted, never guessed
+                    self._bad += 1            # a corrupt line is skipped and counted, never guessed
+                    offset += len(line)
                     continue
-                times = self._times.setdefault(symbol, [])
-                bodies = self._bodies.setdefault(symbol, [])
-                i = bisect.bisect_right(times, at)
-                times.insert(i, at)
-                bodies.insert(i, body)
+                if not isinstance(symbol, str):
+                    self._bad += 1
+                    offset += len(line)
+                    continue
+                times = self._times.get(symbol)
+                if times is None:
+                    times = self._times[symbol] = array("q")
+                    self._locs[symbol] = array("q")
+                locs, loc = self._locs[symbol], base | offset
+                i = bisect.bisect_right(times, key)
+                while i > 0 and times[i - 1] == key and locs[i - 1] > loc:   # same time: file order, then line order
+                    i -= 1
+                if i == len(times):
+                    times.append(key)
+                    locs.append(loc)
+                else:
+                    times.insert(i, key)
+                    locs.insert(i, loc)
+                offset += len(line)
+        self._offsets[index] = offset
 
     @property
     def symbols(self) -> list[str]:
-        return sorted(self._times)
+        with self._lock:
+            return sorted(self._times)
 
     def span(self) -> tuple[datetime, datetime] | None:
-        firsts = [t[0] for t in self._times.values() if t]
-        lasts = [t[-1] for t in self._times.values() if t]
-        return (min(firsts), max(lasts)) if firsts else None
+        with self._lock:
+            firsts = [t[0] for t in self._times.values() if t]
+            lasts = [t[-1] for t in self._times.values() if t]
+        if not firsts:
+            return None
+        return ((_EPOCH + min(firsts) * _US).astimezone(IST), (_EPOCH + max(lasts) * _US).astimezone(IST))
+
+    def _row(self, loc: int) -> dict | None:
+        with self.paths[loc >> _FILE_SHIFT].open("rb") as handle:
+            handle.seek(loc & ((1 << _FILE_SHIFT) - 1))
+            line = handle.readline()
+        try:
+            row = json.loads(line)
+            return row if isinstance(row, dict) and isinstance(row.get("q"), dict) else None
+        except ValueError:
+            return None
 
     def quote_at(self, symbol: str, at: datetime, relabel: bool = True) -> dict | None:
         """The latest body received at or before ``at``, labelled KITE_REPLAY; None before the first one. ``relabel``
         False keeps the recorded source (only for the offline verdict check, which never serves a quote to anyone)."""
-        times = self._times.get(symbol)
-        if not times:
+        with self._lock:
+            times = self._times.get(symbol)
+            if not times:
+                return None
+            i = bisect.bisect_right(times, _micros(at.astimezone(IST))) - 1
+            if i < 0:
+                return None
+            loc = self._locs[symbol][i]
+        row = self._row(loc)   # a fresh parse of the recorded line: callers never edit the tape
+        if row is None:       # the file changed under the index (rotated since the last refresh)
             return None
-        i = bisect.bisect_right(times, at.astimezone(IST)) - 1
-        if i < 0:
-            return None
-        body = json.loads(json.dumps(self._bodies[symbol][i]))   # a copy: callers never edit the tape
+        body = row["q"]
         if relabel:
             body["source"] = REPLAY_SOURCE
-        body["replay"] = {"session": self.session, "recorded_at": times[i].isoformat()}
+        body["replay"] = {"session": self.session, "recorded_at": datetime.fromisoformat(row["r"]).isoformat()}
         return body

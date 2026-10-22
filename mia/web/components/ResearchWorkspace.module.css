@@ -21,7 +21,7 @@
 .switcher button[aria-pressed='true'] { border-color: var(--text); color: var(--text); font-weight: 650; }
 .workspace .primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 .workspace a { color: var(--focus); }
-.panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; overflow: hidden; }   /* T-1021: nightly results first */
+.panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; overflow: hidden; }   /* T-1021: nightly results first */
 .resultsPane { min-height: 0; min-width: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; }   /* T-1049: nightly results, then replay a day */
 .resultsPane > * { flex-shrink: 0; }
 .pane { min-height: 0; min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
@@ -39,6 +39,7 @@
 .workspace label { display: grid; min-width: 0; gap: 4px; font-size: 13px; margin-bottom: 10px; }
 .workspace input, .workspace textarea { width: 100%; min-width: 0; box-sizing: border-box; background: var(--surface-soft); color: var(--text); border: 1px solid var(--border-strong, var(--border)); border-radius: 6px; padding: 8px; font: inherit; }
 .workspace input { min-height: 35px; color-scheme: dark; }
+:global([data-theme='light']) .workspace input { color-scheme: light; }
 .workspace textarea { resize: vertical; min-height: 64px; max-height: 220px; }
 .workspace .limit { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .limit input { width: 75px; }
@@ -65,10 +66,8 @@
   .heading { gap: 8px; }
   .heading h1 { font-size: 19px; }
   .heading p { display: none; }
-  /* T-452: three fixed equal rows. With auto rows the first paint (HTML parsed up to the Backtesting pane, Knowledge not
-     yet in the document) gave the results pane ~470px; when Knowledge arrived the rows re-split and Backtesting jumped
-     255px (CLS 0.14 on a 390px phone). Fixed tracks keep every pane where it will end up from the first paint. */
-  .panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(3, minmax(0, 1fr)); }
+  /* Two fixed rows keep the results and Backtesting panels stable on phones. */
+  .panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); }
   .pane[data-active='false'] { display: none; }
   .switcher { width: 100%; }
   .switcher button { flex: 1; }

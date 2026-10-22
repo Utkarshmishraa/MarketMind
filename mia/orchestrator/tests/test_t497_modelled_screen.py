@@ -8,6 +8,7 @@ import copy
 import pytest
 
 from orchestrator.ideas import backtest_gate
+from replay_lab.backtest import gate_rules
 from orchestrator.tests.test_backtest_gate import (BT, CONFIG, EVENT, KEY, LIBRARY, RISK, bundle, codes,  # noqa: F401
                                                    good_cell, regime, subject, trades)
 from replay_lab.backtest.certify import certify
@@ -28,10 +29,10 @@ def modelled_bundle():
 # ── MODELLED may only hold ──────────────────────────────────────────────────────────────────────────────────
 
 def test_committed_option_layer_is_modelled():
-    assert backtest_gate.layer_type(COMMITTED_LAYER) == "MODELLED" and backtest_gate.screen_only(COMMITTED_LAYER)
-    assert not backtest_gate.screen_only(RISK["backtest_gate"]["real_option_layer"])
-    assert not backtest_gate.screen_only(RISK["backtest_gate"]["layers"]["EQUITY"])
-    assert not backtest_gate.screen_only(None)
+    assert gate_rules.layer_type(COMMITTED_LAYER) == "MODELLED" and gate_rules.screen_only(COMMITTED_LAYER)
+    assert not gate_rules.screen_only(RISK["backtest_gate"]["real_option_layer"])
+    assert not gate_rules.screen_only(RISK["backtest_gate"]["layers"]["EQUITY"])
+    assert not gate_rules.screen_only(None)
 
 
 def test_a_perfect_modelled_cell_still_holds_and_is_labelled():

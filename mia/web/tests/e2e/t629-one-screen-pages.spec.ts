@@ -1,5 +1,7 @@
 import {test, expect} from './support/test';
 import {BASE_URL} from './support/env';
+import {BOARD_AI_ON} from './support/ops-board-fixture';
+import {shellSettled} from './support/visual';
 
 async function mockReadOnlyBackends(page: import('@playwright/test').Page) {
   const app = new URL(BASE_URL);
@@ -12,20 +14,15 @@ async function mockReadOnlyBackends(page: import('@playwright/test').Page) {
     if (url.origin === app.origin && (['/session', '/settings', '/system', '/development', '/ai/news'].includes(url.pathname) || url.pathname.startsWith('/_next/') || url.pathname === '/favicon.ico')) {
       return route.continue();
     }
+    if (url.pathname.endsWith('/api/operations/board')) return route.fulfill({json: {...BOARD_AI_ON, computed_at: '2026-10-08T06:11:00Z'}});
     if (url.pathname.endsWith('/news')) {
       const items = Array.from({length: 18}, (_, index) => ({id: `fixture-news-${index + 1}`, title: `Market update ${index + 1}: NIFTY and rate context`,
         description: 'Fixture headline summary with context for the page fit check.', url: `https://example.invalid/news/${index + 1}`,
-        source: `Fixture wire ${index + 1}`, publisher: `Publisher ${index + 1}`, region: 'India', publishedAt: '2026-10-08T06:11:00Z',
+        source: `Fixture wire ${index + 1}`, publisher: `Publisher ${index + 1}`, region: 'IN', publishedAt: '2026-10-08T06:11:00Z',   // the server's region code (market_feed.py); T-1097 filters on it
+       
         tickers: index === 0 ? ['NIFTY'] : [], indiaImpact: index < 2 ? [{channel: 'rates', interpretation: 'Context only; not a trade call.'}] : []}));
       return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items, total: 18,
         page: {nextOffset: 18, hasMore: false}, fetchedAt: '2026-10-08T06:11:00Z', ingestion: {sourceCount: 3, refreshing: false}})});
-    }
-    if (url.pathname.endsWith('/system/links')) {
-      const groups = ['Trading services', 'Market data', 'AI services', 'Operations'];
-      const items = Array.from({length: 21}, (_, index) => ({name: `Service ${String(index + 1).padStart(2, '0')}`,
-        group: groups[Math.floor(index / 6)], status: index % 4 === 0 ? 'DEGRADED' : 'UP', ms: 18 + index,
-        description: `Fixture health detail for service ${index + 1}.`, url: 'http://127.0.0.1:8000/health'}));
-      return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items, observed_at: '2026-10-08T06:11:00Z'})});
     }
     if (url.pathname.endsWith('/development/board')) {
       const states = ['TODO', 'IN PROGRESS', 'IN REVIEW', 'READY TO DEPLOY', 'BLOCKED', 'DONE', 'UNKNOWN'];
@@ -35,10 +32,6 @@ async function mockReadOnlyBackends(page: import('@playwright/test').Page) {
       return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items, task_count: items.length,
         done_count: 6, source: 'fixture', updated_at: '2026-10-08T06:11:00Z', completion_basis: 'fixture'})});
     }
-    if (url.pathname.endsWith('/system/links')) return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({
-      observed_at: '2026-10-08T06:11:00Z', items: Array.from({length: 21}, (_, index) => ({name: `Service ${String(index + 1).padStart(2, '0')}`,
-        group: index < 6 ? 'Trading services' : index < 12 ? 'Market data' : index < 18 ? 'AI services' : 'Operations',
-        status: index % 4 === 0 ? 'DEGRADED' : 'UP', ms: 18 + index, description: `Fixture health detail for service ${index + 1}.`}))})});
     if (url.pathname.endsWith('/api/orchestrator/settings-overview')) return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({
       generated_at: '2026-10-08T06:11:00Z', settings: [{key: 'MARKET_DATA_MODE', value: 'SIMULATED', group: 'Market data'}]})});
     if (url.pathname.endsWith('/api/orchestrator/batch-health')) return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({
@@ -47,7 +40,7 @@ async function mockReadOnlyBackends(page: import('@playwright/test').Page) {
   });
 }
 
-test('T-985 System combines readiness, services, nightly jobs, and settings on one screen at 1366x768 @visual', async ({page}, info) => {
+test('T-1286 System combines platform operations, readiness, jobs, and settings at 1366x768 @visual', async ({page}, info) => {
   const pageErrors: string[] = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.setViewportSize({width: 1366, height: 768});
@@ -62,13 +55,17 @@ test('T-985 System combines readiness, services, nightly jobs, and settings on o
   const root = page.locator('[data-system-page]');
   await expect(root).toBeVisible();
   await expect(root.getByRole('heading', {name: 'Health and readiness'})).toBeVisible();
-  await expect(root.getByRole('heading', {name: 'Services and nightly jobs'})).toBeVisible();
+  await expect(root.getByRole('heading', {name: 'Platform operations'})).toBeVisible();
+  await expect(root.getByRole('heading', {name: 'Nightly jobs and research scans'})).toBeVisible();
   await expect(root.getByRole('heading', {name: 'Settings'})).toBeVisible();
   await expect(root.getByText('Today\'s checks')).toBeVisible();
-  const services = root.locator('[data-system-section="services"]');
-  await expect(services, 'T-1022: services start open, no click needed').toHaveAttribute('open', '');
-  await expect(services.getByText('Service 21', {exact: true})).toBeVisible();
-  await expect(services).toContainText('Backtest results are from 7 Oct 2026');
+  const platform = root.getByRole('group', {name: 'Platform service cards'});
+  await expect(platform.locator('[data-testid^="system-card-"]')).toHaveCount(7);
+  await expect(platform.getByTestId('system-card-market-data')).toHaveAttribute('data-degrading', 'true');
+  await expect(page.getByTestId('board-kite')).toContainText('NEAR LIMIT');
+  const jobs = root.locator('[data-system-section="jobs"]');
+  await expect(jobs, 'nightly jobs stay on the System page').toHaveAttribute('open', '');
+  await expect(jobs).toContainText('Backtest results are from 7 Oct 2026');
   expect(pageErrors, 'System renders without browser errors').toEqual([]);
   await page.evaluate(() => document.querySelectorAll('nextjs-portal').forEach(node => node.remove()));
   const bounds = await page.evaluate(() => {
@@ -80,8 +77,9 @@ test('T-985 System combines readiness, services, nightly jobs, and settings on o
   expect(bounds.documentHeight, 'System has no page-level scroll').toBeLessThanOrEqual(769);
   expect(bounds.bottom, 'System root fits below the shell').toBeLessThanOrEqual(769);
   // T-1075 (owner 19 Oct: "not able to scroll ... data down there"): System has more data than one screen (14 jobs,
-  // 20+ services); the old one-screen rule was met by cutting the cards off. The System page now scrolls inside its
+  // seven platform services plus readiness and settings); the old one-screen rule was met by cutting cards off. The page scrolls inside its
   // own root (never the document); reaching the last row is guarded by t1068-system-kite-login.spec.ts T-1075.
+  await shellSettled(page);
   await expect(page).toHaveScreenshot('system-page-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
   await info.attach('system-page-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });
@@ -116,6 +114,7 @@ test('T-629 Development keeps board counts visible and long columns collapsed at
   expect(bounds.bottom, 'Development root fits below the shell').toBeLessThanOrEqual(769);
   await more.locator('summary').click();
   await todo.evaluate(element => { element.scrollTop = 0; });
+  await shellSettled(page);
   await expect(page).toHaveScreenshot('development-board-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
   await info.attach('development-board-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });
@@ -139,6 +138,7 @@ test('T-629 News keeps filters and the newest fixture story on one screen at 136
   expect(bounds.documentHeight, 'News has no page-level scroll').toBeLessThanOrEqual(769);
   expect(bounds.bottom, 'News root fits below the shell').toBeLessThanOrEqual(769);
   expect(bounds.scrollHeight, 'News root does not contain a hidden second page').toBeLessThanOrEqual(bounds.clientHeight + 2);
+  await shellSettled(page);
   await expect(page).toHaveScreenshot('market-news-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
   await info.attach('market-news-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });

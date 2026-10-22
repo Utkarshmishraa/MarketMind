@@ -18,15 +18,21 @@ GATE = (ROOT / "scripts/release-gate.sh").read_text(encoding="utf-8")
 
 # The top-level cases of tests/e2e/desk-v2-ui.cjs at ae2295c7 (before the split), in run order: one per [ok] line (the
 # viewport loop and the closing-auction / after-close strip loop gave one per iteration).
-PRE_SPLIT = ["switch", "framed", "T-546", "T-611", "T-603", "T-612", "T-652", "T-527", "T-531", "T-525", "T-602", "T-585",
+PRE_SPLIT = ["switch", "framed", "T-546", "T-611", "T-612", "T-652", "T-527", "T-531", "T-602", "T-585",
              "T-826", "T-856", "T-863", "1366x768", "1920x1080", "390x844", "strip 15:25 LIVE", "strip 16:30 CLOSED",
              "T-586", "throwaway Orchestrator"]
-PRE_SPLIT_ASSERTS = 417   # assert.<method>( calls in desk-v2-ui.cjs at ae2295c7
+# T-1348 (owner 22 Oct ~15:00: "remove unwanted filters"; Watchlist and Ended date tabs removed): cases retired WITH the
+# feature they tested, never to make the gate pass: T-603 (desk tabs, stage strip, tier filter), T-525 (Watchlist cards and
+# their modal), T-1054 (the Ended date picker; earlier days are in Review > Results by day). The new Desk is covered by
+# tests/e2e/desk-left-column-ui.cjs. A retired name may never come back silently.
+RETIRED_BY_T1348 = ["T-603", "T-525", "T-1054"]
+# assert.<method>( calls: 417 in desk-v2-ui.cjs at ae2295c7; T-1348 removed the three cases above (370 remain on 22 Oct)
+PRE_SPLIT_ASSERTS = 370
 # The cases registered since the split, in run order, each added deliberately (a new case is listed here when it is
 # registered, so a case that silently disappears fails too): T-883 the late-stylesheet boot, T-937 the phone boot CLS,
 # T-966 the Desk time-to-filled with live-like latencies, T-934 the Desk wording facts, T-833 the review link to the ledger,
 # and T-590 immediate feedback for safe actions.
-ADDED_SINCE_SPLIT = ["T-883", "T-937", "T-966", "T-934", "T-833", "T-590", "T-976", "T-911", "T-1026", "T-1054", "T-1059", "T-1060", "T-1061"]
+ADDED_SINCE_SPLIT = ["T-883", "T-937", "T-966", "T-934", "T-833", "T-590", "T-976", "T-911", "T-1026", "T-1059", "T-1060", "T-1061"]
 PARTS = sorted(E2E.glob("desk-v2-*-ui.cjs"))
 
 
@@ -53,6 +59,7 @@ def test_three_parts_named_for_the_gate_glob_and_no_old_script():
 def test_every_registered_case_runs_in_exactly_one_part_and_no_pre_split_case_is_lost():
     registered = _registered()
     assert len(registered) == len(set(registered)), "a case name is registered twice"
+    assert not set(registered) & set(RETIRED_BY_T1348), "a case retired with its feature (T-1348) is registered again"
     assert [n for n in registered if n in PRE_SPLIT] == PRE_SPLIT, "a pre-split case is missing or out of its old order"
     assert [n for n in registered if n not in PRE_SPLIT] == ADDED_SINCE_SPLIT, "a case added since the split is missing, new or out of order"
     in_parts = [n for p in PARTS for n in _part_cases(p)]

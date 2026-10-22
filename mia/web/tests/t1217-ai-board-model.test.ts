@@ -2,11 +2,11 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createElement} from 'react';
 import {AI_OFF_TEXT, healthChip, mapBoard, mapHeader, mapKnowledge, mapSystemCard} from '../components/ai/model';
-import AiOff from '../components/ai/AiOff';
 import {KnowledgeCard, SystemCard} from '../components/ai/AiBoardParts';
 import {mapFeed, formatPublishedAt} from '../components/ai/news/model';
 import type {OpsBoard, OpsSystemCard} from '../hooks/useOpsBoard';
 import {BOARD_AI_OFF, BOARD_AI_ON, NEWS_BODY} from './e2e/support/ops-board-fixture';
+import {mapPlatformBoard} from '../components/system/operations-model';
 
 // T-1217 / T-1219 / T-1223: the AI board and News mappers. SIMULATED fixtures only (tests/e2e/support/ops-board-fixture.ts).
 const on = BOARD_AI_ON as unknown as OpsBoard;
@@ -26,6 +26,11 @@ describe('AI board mapper (T-1217)', () => {
     // a slow p95 the server did NOT flag stays un-flagged
     expect(view.cards.find((c) => c.id === 'server')!.degrading).toBe(false);
     expect(view.header.degrading).toEqual(['Market data']);
+  });
+
+  it('an over-age figure cannot say LIVE even when the cached over_budget flag is false', () => {
+    const card = {...on.cards[0], freshness: {age_seconds: 57600, budget_seconds: 300, over_budget: false, market_trading: true}};
+    expect(mapSystemCard(card as OpsSystemCard).freshness).toEqual({state: 'STALE', detail: 'data 16 h old (budget 5 min)'});
   });
 
   it('formats the figures (ms / s, %, MB / GB, restarts) and shows missing ones as unavailable', () => {
@@ -83,6 +88,22 @@ describe('AI board mapper (T-1217)', () => {
   });
 });
 
+describe('System platform board mapper (T-1286)', () => {
+  it('keeps the header and seven non-AI services in server order, with the source timestamp', () => {
+    const view = mapPlatformBoard(on);
+    expect(view.cards.map(card => card.id)).toEqual(['decisions', 'live-signals', 'market-data', 'server', 'trades', 'jobs', 'web']);
+    expect(view.header.overall).toEqual({state: 'WARN', label: 'DEGRADED'});
+    expect(view.asOf).toBe('11:00 IST');
+  });
+
+  it('leaves the AI card and AI figures on the AI page', () => {
+    const view = mapPlatformBoard(on);
+    expect(view.cards.some(card => card.id === 'ai')).toBe(false);
+    expect(mapBoard(on).cards.find(card => card.id === 'ai')?.health).toBe('OK');
+    expect(mapBoard(on).ai.on).toBe(true);
+  });
+});
+
 describe('AI off (T-1219)', () => {
   it('the AI section is UNAVAILABLE with the plain message; system cards still map', () => {
     const view = mapBoard(off);
@@ -92,15 +113,6 @@ describe('AI off (T-1219)', () => {
     expect(view.cards.find((c) => c.id === 'ai')).toMatchObject({health: 'UNAVAILABLE', message: AI_OFF_TEXT});
     expect(view.cards.filter((c) => c.id !== 'ai').every((c) => c.stats.length > 0)).toBe(true);
     expect(mapKnowledge(off.ai)).toMatchObject({state: 'UNAVAILABLE', reason: AI_OFF_TEXT});
-  });
-
-  it('renders the message, the UNAVAILABLE chip, the mm ai on command and a copy button, and no Start button', () => {
-    const out = html(createElement(AiOff, {message: AI_OFF_TEXT}));
-    expect(out).toContain('AI is off (on demand; trading never waits on it)');
-    expect(out).toContain('data-state="UNAVAILABLE"');
-    expect(out).toContain('>mm ai on</code>');
-    expect(out).toContain('aria-label="Copy the command mm ai on"');
-    expect(out.match(/<button/g)).toHaveLength(1);   // the copy button only: no Start button (T-1221 pending)
   });
 
   it('the Knowledge (RAG) card says UNAVAILABLE with dashes while AI is off', () => {
@@ -125,6 +137,13 @@ describe('News under AI mapper (T-1223)', () => {
   it('filters by region and search words', () => {
     expect(mapFeed([NEWS_BODY as never], {region: 'IN'}, NOW).matching).toBe(1);
     expect(mapFeed([NEWS_BODY as never], {search: 'oil'}, NOW).matching).toBe(1);
+  });
+
+  it('supports the News default of India stories matched to an NSE symbol or index', () => {
+    const feed = mapFeed([NEWS_BODY as never], {region: 'IN', linkedOnly: true}, NOW);
+    expect(feed.matching).toBe(1);
+    expect(feed.pinned.map((s) => s.title)).toEqual(['Rates and currency update (fixture)']);
+    expect(feed.stories).toEqual([]);
   });
 
   it('no pages yet means waiting, not an empty success', () => {

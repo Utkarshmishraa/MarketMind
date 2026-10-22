@@ -22,17 +22,11 @@
 .freshness { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .info { flex: none; color: var(--muted); cursor: help; }
 .body { flex: 1; min-height: 0; overflow: auto;   /* scrolls only when its own content overflows, never a fixed short box */ padding: 0 10px 10px; border-top: 1px solid var(--border); }
-.serviceList { grid-template-columns: minmax(0, 1fr); }
-.serviceList, .jobList { display: grid; gap: 5px; margin: 8px 0 0; padding: 0; list-style: none; }
-.serviceList li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 3px 8px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-raised, var(--background)); }
+.jobList { display: grid; gap: 5px; margin: 8px 0 0; padding: 0; list-style: none; }
 .jobList li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 8px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-raised, var(--background)); }
-.serviceList li b, .jobList li b { min-width: 0; overflow-wrap: anywhere; }
-.serviceList li span:not(.dot), .jobList li span { color: var(--muted); font-size: 12px; }
-.serviceList li small, .jobList li small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
-.dot { width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--muted); display: inline-block; }
-.serviceList li[data-status='up'] .dot { background: var(--ok); }   /* T-1070: healthy = ok green (blue is price up) */
-.serviceList li[data-status='degraded'] .dot { background: var(--act); }
-.serviceList li[data-status='down'] .dot { background: var(--crit); }   /* down = critical red (orange is price down) */
+.jobList li b { min-width: 0; overflow-wrap: anywhere; }
+.jobList li span { color: var(--muted); font-size: 12px; }
+.jobList li small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
 .warning { padding: 8px; border: 1px solid var(--actL); border-radius: 7px; background: var(--actBg); color: var(--act); }
 .quiet, .readiness { color: var(--muted); }
 .searchLabel { display: block; margin: 8px 0 4px; font-size: 12px; color: var(--muted); }
@@ -51,11 +45,9 @@
 .valueLines li span { color: var(--muted); }
 .valueLines li b { font-weight: 500; text-align: right; overflow-wrap: anywhere; }
 
-/* T-1022: one line per job (name, status, last run) and per service, so the services column fits a 1366x768 screen */
+/* T-1022: one line per job (name, status, last run) */
 .jobList li { grid-template-columns: minmax(0, 1fr) auto auto; padding: 4px 8px; }
 .jobList li small { grid-column: auto; white-space: nowrap; }
-.serviceList li { grid-template-columns: auto minmax(0, 1fr) auto auto; padding: 4px 8px; }
-.serviceList li small { grid-column: auto; white-space: nowrap; }
 
 @media (max-width: 900px) {
   .sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -85,22 +77,14 @@ details.settingsGroup[open] > summary { margin-bottom: 5px; }
 .jobList li span[data-tone='ok'] { color: var(--ok); }
 .jobList li span[data-tone='critical'] { color: var(--crit); font-weight: 600; }
 .jobList li span[data-tone='action'] { color: var(--act); }
-/* T-1072: compact Kite login on the overview; services in two short columns; settings group names left-aligned */
+/* T-1072: compact Kite login on the overview; settings group names left-aligned */
 .kiteCompact { display: grid; gap: 6px; padding-top: 8px; font-size: 13px; }
 .kiteCompact p { margin: 0; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .kiteCompact a { color: var(--up); font-size: 12px; }
 .kiteCompact a.kiteLogin { justify-self: start; padding: 7px 14px; border-radius: 7px; background: var(--up); color: var(--page-bg, #0e1116); font-size: 14px; font-weight: 700; text-decoration: none; }
 .kiteCompact .kiteWarn { color: var(--act); }
 .kiteCompact .kiteCash { font-size: 12px; }
-.serviceList { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.serviceList li { font-size: 12.5px; padding: 3px 7px; }
-.serviceList li b { font-weight: 600; }
 details.settingsGroup > summary h3 { flex: 1; text-align: left; font-size: 13px; }
-.serviceList li { grid-template-columns: auto minmax(0, 1fr) auto auto; }
-.serviceList li b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.serviceList li span:not(.dot) { font-size: 11px; }
-.serviceList li[data-status='degraded'] b { color: var(--act); }   /* T-1072: degraded = amber name (the word is on hover) */
-.serviceList li[data-status='down'] b { color: var(--crit); }
 
 /* T-1075 (owner 19 Oct: "not able to scroll ... data down there"): a <details> card clipped its body (overflow hidden)
    while the body grew to its full height (a <details> does not give its content a flex height), so the end of the

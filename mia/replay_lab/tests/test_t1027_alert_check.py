@@ -43,7 +43,7 @@ def fixture_ideas() -> list[Idea]:
                        ("STOP_HIT", "11:00", 95.0, {"stop": 95.0, "return_pct": -5.0, "final": True})]),
         _idea("SIMB", [("NEW_IDEA", "10:15", 100.0, ENTRY),
                        ("TARGET_1_HIT", "11:30", 105.0, {"return_pct": 5.0, "new_stop": 100.0})]),
-        # a THIN entry card (the live quote read is simulated by the test's verdict)
+        # an option entry whose quote would be THIN: an entry alert like any other (owner 22 Oct 2026)
         _idea("SIMC", [("NEW_IDEA", "12:00", 100.0, ENTRY)]),
     ]
 
@@ -74,10 +74,9 @@ def day(tmp_path, monkeypatch):
     for n, (event_type, hhmm) in enumerate(tracker_events()):
         _accept_tracker(store, n, event_type, hhmm)
     rows = alert_check.inbox_rows(store.database_path)
-    thin = {ideas[2].idea_id}
     work = tmp_path / "work"
     work.mkdir()
-    return {"rows": rows, "thin": thin, "work": work, "ideas": ideas, "live": live, "tmp": tmp_path}
+    return {"rows": rows, "work": work, "ideas": ideas, "live": live, "tmp": tmp_path}
 
 
 def _by(result, symbol, event_type, nth=0):
@@ -88,7 +87,7 @@ def _by(result, symbol, event_type, nth=0):
 def test_fixture_day_matches_the_written_rules(day):
     assert len(day["rows"]) == 9   # every SIMULATED event reached the replay inbox (TEST rows)
     assert all(r["test"] for r in day["rows"])
-    result = alert_check.check_rows(day["rows"], day["work"], day["thin"])
+    result = alert_check.check_rows(day["rows"], day["work"])
     v = result["verdicts"]
     assert v.get("MISSING", 0) == v.get("UNEXPECTED", 0) == v.get("MISMATCH", 0) == 0, result
     assert _by(result, "SIMA", "NEW_IDEA")["verdict"] == "MATCH"
@@ -102,21 +101,22 @@ def test_fixture_day_matches_the_written_rules(day):
     stop = _by(result, "SIMA", "STOP_HIT")
     assert stop["verdict"] == "MATCH" and stop["actual"]["tier"] == "info"           # AT-8: an idea nobody tracks
     assert _by(result, "SIMB", "TARGET_1_HIT")["actual"]["tier"] == "info"
-    thin = _by(result, "SIMC", "NEW_IDEA")
-    assert thin["verdict"] == "MATCH" and thin["expected"]["decision"] == "WITHDRAWN_THIN"
-    # supersede and THIN withdrawal show in the state at the session close
+    simc_entry = _by(result, "SIMC", "NEW_IDEA")
+    assert simc_entry["verdict"] == "MATCH" and simc_entry["expected"]["decision"] == "FIRED"
+    # supersede shows in the state at the session close
     states = {s["alert"].split("|")[0] + "|" + s["alert"].split("|")[1]: s for s in result["state_checks"]}
     assert all(s["ok"] for s in result["state_checks"]), result["state_checks"]
     sima = f"idea:{day['ideas'][0].idea_id}"
     assert states["STOP_NEAR|pos:P-SIM-1"]["actual"] == {"state": "RESOLVED", "reason": "SUPERSEDED"}
     assert states["STOP_HIT|pos:P-SIM-1"]["actual"]["state"] == "FIRING"          # critical TTL 72 h
-    assert states[f"NEW_IDEA|{sima}"]["actual"]["state"] == "EXPIRED"            # action TTL = session end
+    # T-1315: the idea's STOP_HIT (11:00) resolves its open entry alert (alerts.yaml supersedes), not the 15:40 TTL
+    assert states[f"NEW_IDEA|{sima}"]["actual"] == {"state": "RESOLVED", "reason": "SUPERSEDED"}
     simc = f"idea:{day['ideas'][2].idea_id}"
-    assert states[f"NEW_IDEA|{simc}"]["actual"] == {"state": "RESOLVED", "reason": "WATCH_ONLY_THIN"}
+    assert states[f"NEW_IDEA|{simc}"]["actual"]["state"] == "EXPIRED"            # fired, never withdrawn
 
 
 def test_replayed_time_not_the_wall_clock_drives_fire_cooldown_and_expiry(day):
-    result = alert_check.check_rows(day["rows"], day["work"], day["thin"])
+    result = alert_check.check_rows(day["rows"], day["work"])
     entry = _by(result, "SIMA", "NEW_IDEA")
     assert alert_check._parse(entry["actual"]["fired_at"]) == _at("09:45")
     near = _by(result, "SIMD", "STOP_NEAR", 0)
@@ -130,29 +130,26 @@ def test_missing_unexpected_and_mismatch_are_reported(day):
     rules = alert_check.load_rules()
     no_cooldown = copy.deepcopy(rules)
     no_cooldown["cooldown_by_kind"]["STOP_NEAR"] = 0.0        # the rules now say the repeat should fire
-    result = alert_check.check_rows(day["rows"], day["work"], day["thin"], rules=no_cooldown)
+    result = alert_check.check_rows(day["rows"], day["work"], rules=no_cooldown)
     assert _by(result, "SIMD", "STOP_NEAR", 1)["verdict"] == "MISSING"
 
     retired = copy.deepcopy(rules)
     retired["retired"].add("TARGET_1_HIT")                     # the rules now say TARGET_1_HIT is no alert
     other = day["tmp"] / "work2"
     other.mkdir()
-    result = alert_check.check_rows(day["rows"], other, day["thin"], rules=retired)
+    result = alert_check.check_rows(day["rows"], other, rules=retired)
     assert _by(result, "SIMB", "TARGET_1_HIT")["verdict"] == "UNEXPECTED"
 
     tier = copy.deepcopy(rules)
     tier["action"] = set(tier["action"]) - {"STOP_NEAR"}       # the rules now say a held STOP_NEAR is INFO
     third = day["tmp"] / "work3"
     third.mkdir()
-    result = alert_check.check_rows(day["rows"], third, day["thin"], rules=tier)
+    result = alert_check.check_rows(day["rows"], third, rules=tier)
     assert _by(result, "SIMD", "STOP_NEAR", 0)["verdict"] == "MISMATCH"
 
 
-def test_thin_card_left_open_is_unexpected():
-    exp = {"decision": "WITHDRAWN_THIN", "at": "2026-10-16T06:30:00+00:00"}
-    act = {"decision": "FIRED", "state_after_read": "FIRING", "resolve_reason_after_read": None}
-    assert alert_check.classify(exp, act)[0] == "UNEXPECTED"
-    assert alert_check.classify({"decision": "FIRED", "tier": "action", "at": exp["at"]},
+def test_an_expected_alert_not_raised_is_missing():
+    assert alert_check.classify({"decision": "FIRED", "tier": "action", "at": "2026-10-16T06:30:00+00:00"},
                                 {"decision": "NOT_ALERT"})[0] == "MISSING"
 
 
@@ -160,7 +157,7 @@ def test_nothing_is_written_to_a_live_store(day, monkeypatch):
     from orchestrator import test_mode
     replay_db = Path(test_mode.status()["database"])
     before = replay_db.stat().st_mtime_ns if replay_db.exists() else None
-    alert_check.check_rows(day["rows"], day["work"], day["thin"])
+    alert_check.check_rows(day["rows"], day["work"])
     assert not day["live"].exists()                                         # the live Orchestrator DB path
     assert (replay_db.stat().st_mtime_ns if replay_db.exists() else None) == before   # the shared replay DB
     made = {p.name for p in day["work"].iterdir()}

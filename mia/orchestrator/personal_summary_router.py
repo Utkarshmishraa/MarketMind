@@ -139,11 +139,14 @@ async def fetch_past_day(tracker_url: str | None, day: str) -> tuple[dict | None
         return None, "Trade Tracker URL not configured"
     if not _loopback(tracker_url):
         return None, "Trade Tracker URL is not a loopback address"
+    from orchestrator.loopback_url import service_client, within
+
+    async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+        async with service_client(5) as client:
+            return await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/trades",
+                                    params={"from": day, "to": day})
     try:
-        import httpx
-        async with httpx.AsyncClient(timeout=5) as client:
-            response = await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/trades",
-                                        params={"from": day, "to": day})
+        response = await within(call(), 5)
         response.raise_for_status()
         return response.json(), None
     except Exception as exc:  # noqa: BLE001 - unknown historical data is stated, never substituted with today's

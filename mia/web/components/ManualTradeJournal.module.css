@@ -18,6 +18,7 @@
 .span4 { grid-column: span 4; }
 .form input, .form select, .exitForm input { height: 28px; min-width: 0; width: 100%; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border);
   background: var(--surface-soft); color: var(--text); font: inherit; font-size: 13.5px; color-scheme: dark; }
+:global([data-theme='light']) .form input, :global([data-theme='light']) .form select, :global([data-theme='light']) .exitForm input { color-scheme: light; }
 .form select:disabled { color: var(--muted); }
 .form input:focus-visible, .form select:focus-visible, .exitForm input:focus-visible,
 .primary:focus-visible, .small:focus-visible, .ghost:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

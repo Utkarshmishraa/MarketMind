@@ -216,3 +216,41 @@ async def test_cache_and_single_flight(store):
     await board.get()
     assert board.computations == 2
     assert len(calls) == 2                          # AI result cached for AI_CACHE_SECONDS (30 s): one read each
+
+
+def test_t1333_a_docker_restart_is_counted_though_the_pid_stays_1(tmp_path):
+    """T-1333 (live 22 Oct): in Docker every service is pid 1, so the old pid-change rule never saw the decisions
+    watchdog restart at 14:52 ('Restarts 0'). A restart resets the process's cpu_seconds: that drop is counted."""
+    ops = Operations(Repository(tmp_path / "ops.db"), {})
+    with ops.store.connect() as conn:
+        for minutes, cpu in ((90, 400.0), (60, 950.0), (30, 12.0), (5, 80.0)):   # restarted between -60 and -30
+            r = {"captured_at": (NOW - timedelta(minutes=minutes)).isoformat(),
+                 "services": [{"service": "ORCHESTRATOR", "status": "UP", "runtime": {"pid": 1, "cpu_seconds": cpu}},
+                              {"service": "TRACKER", "status": "UP", "runtime": {"pid": 1, "cpu_seconds": 10.0 + minutes * -0.1}}]}
+            conn.execute("INSERT INTO operational_reports VALUES (?,?)", (r["captured_at"], json.dumps(r)))
+    with ops.store.connect() as conn:
+        counts = ops_board.restarts(conn, NOW)
+    assert counts == {"ORCHESTRATOR": 1, "TRACKER": 0}
+
+
+def test_t1333_history_sorts_in_memory_not_in_temp_files(store, monkeypatch):
+    """T-1333 (live 22 Oct): the container's root filesystem is read-only, SQLite's temp files failed ('database or
+    disk is full') and the whole history was empty. history() keeps temp b-trees in memory."""
+    seen = {}
+    real = store.connect
+
+    def connect():
+        ctx = real()
+
+        class Wrap:
+            def __enter__(self):
+                seen["conn"] = ctx.__enter__()
+                return seen["conn"]
+
+            def __exit__(self, *a):
+                seen["temp_store"] = seen["conn"].execute("PRAGMA temp_store").fetchone()[0]
+                return ctx.__exit__(*a)
+        return Wrap()
+    monkeypatch.setattr(store, "connect", connect)
+    out = ops_board.history(store, NOW)
+    assert seen["temp_store"] == 2 and "sparklines" in out and "restarts" in out

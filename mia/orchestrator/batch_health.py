@@ -171,7 +171,8 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
                    ban_loaded: Callable[[date], bool], is_trading_day: Callable[[date], bool],
                    today: date, observed_at: datetime, incidents: list[dict] | None = None,
                    ban_fallback: Callable[[date], dict | None] | None = None,
-                   backtest_results: dict | None = None, worker_events: list[dict] | None = None) -> dict:
+                   backtest_results: dict | None = None, worker_events: list[dict] | None = None,
+                   backtest_version: dict | None = None) -> dict:
     from batch_scheduler.runner import advisory_jobs
     jobs = _jobs(settings, state)
     sources = _sources(events_config, source_status)
@@ -238,11 +239,17 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
                        "session": backtest_results.get("expected_session"), "at": backtest_results.get("observed_at"),
                        "attempts": None, "reason": backtest_results.get("state"),
                        "message": backtest_results.get("message")})
+    # T-1358: a deploy that changed the backtest code version leaves new entry checks without a figure until the
+    # rebuild (orchestrator/backtest_version_watch.py); in enforce_negative those entries are not held.
+    from orchestrator.backtest_version_watch import alert as version_alert
+    if (blind := version_alert(backtest_version)) is not None:
+        alerts.append(blind)
     alerts.sort(key=lambda a: (a["severity"] != INCIDENT, str(a.get("at") or "")))
     return {"observed_at": observed_at.isoformat(), "jobs": jobs, "sources": sources, "ban_list": ban,
             "alerts": alerts, "incident_count": sum(a["severity"] == INCIDENT for a in alerts),
             "warning_count": sum(a["severity"] == WARNING for a in alerts),
-            "collector_incidents": incidents or [], "backtest_results": backtest_results, "read_only": True}
+            "collector_incidents": incidents or [], "backtest_results": backtest_results,
+            "backtest_version": backtest_version, "read_only": True}
 
 
 def ban_list_loaded(ban_store, day: date) -> bool:
@@ -266,7 +273,7 @@ def ban_fallback(ban_store, day: date) -> dict | None:
     return {"as_of_date": prev.isoformat(), "label": ban_gate.previous_day_label(prev)} if prev else None
 
 
-def snapshot(ban_store, operations=None, *, now: datetime | None = None) -> dict:
+def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_connect=None) -> dict:
     """Live snapshot from the deployed config and state files."""
     from batch_scheduler.jobs import IST, ExchangeCalendar, load_settings
     from batch_scheduler.runner import StateStore
@@ -294,23 +301,28 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None) -> dict
     except Exception as exc:  # noqa: BLE001 - unknown is stated, never "current"
         backtest_results = {"state": "UNAVAILABLE", "stale": True, "observed_at": now.isoformat(),
                             "message": f"Backtest results freshness unknown ({type(exc).__name__}); treat them as not current."}
+    backtest_version = None
+    if idea_connect is not None:   # T-1358: only with the live idea store (its stored verdicts are counted)
+        from orchestrator import backtest_version_watch
+        backtest_version = backtest_version_watch.current_cached(idea_connect)
     result = build_snapshot(settings=settings, state=state,
                           events_config=events_config, source_status=EventStore(data_dir(events_config)).status(),
                           ban_loaded=lambda d: ban_list_loaded(ban_store, d), is_trading_day=calendar.is_trading_day,
                           today=session_today, observed_at=now, incidents=incidents,
                           ban_fallback=lambda d: ban_fallback(ban_store, d), backtest_results=backtest_results,
-                          worker_events=worker_events)
+                          worker_events=worker_events, backtest_version=backtest_version)
     result["minute_history_data"] = history
     return result
 
 
-def build_router(ban_store, operations=None) -> APIRouter:
+def build_router(ban_store, operations=None, idea_store=None) -> APIRouter:
     router = APIRouter()
 
     @router.get('/api/orchestrator/batch-health')
     async def batch_health():
         try:
-            return await asyncio.to_thread(snapshot, ban_store, operations)
+            return await asyncio.to_thread(snapshot, ban_store, operations,
+                                           idea_connect=idea_store.connect if idea_store is not None else None)
         except Exception as exc:  # config/state unreadable: say so instead of looking healthy
             return {"observed_at": datetime.now(timezone.utc).isoformat(), "jobs": [], "sources": [],
                     "ban_list": None, "incident_count": 1, "warning_count": 0, "collector_incidents": [],

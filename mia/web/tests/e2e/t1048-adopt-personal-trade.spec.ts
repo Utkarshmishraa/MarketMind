@@ -27,7 +27,7 @@ test('personal position offers Track with this plan only for one exact hint and 
       return route.fulfill({json:{status:'APPROVED',adopted_after_entry:true,link:{state:'ENTERED'}}});
     }
     if (endpoint === 'monitor') return route.fulfill({json:{version:'1',as_of:AT,active:[exact,ambiguous],waiting:[],
-      queue:{items:[],blocked:[],held:[],watch_only:[]},alerts:[],config:{quote_stale_seconds:120},closed_today:{count:0,items:[]}}});
+      queue:{items:[],blocked:[],held:[]},alerts:[],config:{quote_stale_seconds:120},closed_today:{count:0,items:[]}}});
     if (endpoint === 'ideas') return route.fulfill({json:{items:[
       {idea_id:'idea-1',symbol:'SIMULATED',kind:'OPTION',side:'BUY',contract:{tradingsymbol:'SIMULATED_100CE',option_type:'CE',lot_size:100},status:'ACTIVE',opened_session:'2026-10-05',events:[{at:AT}]}
     ]}});

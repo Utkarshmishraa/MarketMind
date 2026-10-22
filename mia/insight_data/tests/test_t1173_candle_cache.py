@@ -176,9 +176,15 @@ def test_the_cache_is_bounded_least_recently_used_first():
 
 
 def test_cache_policy_never_stores_a_window_inside_the_current_bar():
-    now = NOW.replace(tzinfo=None)
-    assert cc.cache_policy("5minute", now - timedelta(minutes=5, seconds=cc.COMPLETE_GRACE_SECONDS - 1), NOW) is False
-    assert cc.cache_policy("5minute", now - timedelta(minutes=5, seconds=cc.COMPLETE_GRACE_SECONDS), NOW) == cc.TODAY_TTL_SECONDS
+    now = NOW.replace(tzinfo=None)                                       # 11:00:00, the 11:00 5m bar is forming
+    # T-1313: the last bar a window can hold opens at 'to' aligned down to the 09:15 grid (Kite stamps bar opens)
+    grace = timedelta(seconds=cc.COMPLETE_GRACE_SECONDS)
+    second = timedelta(seconds=1)
+    assert cc.cache_policy("5minute", now, NOW) is False                          # can hold the forming 11:00 bar
+    assert cc.cache_policy("5minute", now - second, NOW) is False                 # 10:55 bar closed, inside the grace
+    assert cc.cache_policy("5minute", now - second, NOW + grace - second) is False
+    assert cc.cache_policy("5minute", now - second, NOW + grace) == cc.TODAY_TTL_SECONDS
+    assert cc.cache_policy("5minute", now - timedelta(minutes=5, seconds=1), NOW) == cc.TODAY_TTL_SECONDS  # 10:50 bar
     assert cc.cache_policy("day", now - timedelta(days=1), NOW) is None
     assert cc.cache_policy("week", now - timedelta(days=9), NOW) is False
 

@@ -13,10 +13,7 @@
 services:
   ai:
     networks: [backend, ollama-egress, ai-egress]   # compose.yaml's two, plus internet egress for the news feeds
-    # Not measured yet under Docker (no samples of the ai container in orchestrator-observability.sqlite3 before
-    # T-1258): small by the owner's direction, as it loads no model; re-size from the watchdog's samples (T-1172 rule).
-    mem_limit: 1g
-    cpus: "1.0"
+    # T-1417: its memory / CPU limit (1g, 1) is in compose.yaml, the same for both AI modes
 
 networks:
   ai-egress:

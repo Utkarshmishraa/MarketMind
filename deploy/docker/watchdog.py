@@ -313,6 +313,12 @@ def storage_budget(samples: list[dict], free_bytes: int, *, days: int = 7, safet
     {"day": "YYYY-MM-DD", "total": bytes}. Growth per day = the largest day-to-day increase seen (per elapsed day);
     budget = days x that x safety. Fewer than two samples: UNKNOWN (never a guessed number)."""
     pts = sorted((s["day"], s["total"]) for s in samples if isinstance(s.get("total"), int))
+    # T-1117: a one-day spike that is gone the next day (19 Oct: 81 GB between 4.4 GB days, a transient file in a
+    # data folder) is not growth. A sample more than 3x BOTH neighbours is dropped and named; the newest sample is
+    # always kept, so real growth today still warns.
+    spikes = [pts[i][0] for i in range(1, len(pts) - 1)
+              if pts[i][1] > 3 * max(pts[i - 1][1], 1) and pts[i][1] > 3 * max(pts[i + 1][1], 1)]
+    pts = [p for p in pts if p[0] not in spikes]
     if len(pts) < 2:
         return {"state": "UNKNOWN", "reason": "needs two daily size samples", "samples": len(pts)}
     from datetime import date as _d
@@ -325,7 +331,8 @@ def storage_budget(samples: list[dict], free_bytes: int, *, days: int = 7, safet
     covers = None if peak <= 0 else round(free_bytes / peak, 1)
     state = "ok" if peak <= 0 or free_bytes >= budget else "warn"
     return {"state": state, "samples": len(pts), "peak_growth_mb_per_day": round(peak / 2**20, 1), "budget_days": days,
-            "safety": safety, "budget_gb": round(budget / GIB, 2), "free_gb": round(free_bytes / GIB, 1), "covers_days": covers}
+            "safety": safety, "budget_gb": round(budget / GIB, 2), "free_gb": round(free_bytes / GIB, 1), "covers_days": covers,
+            "dropped_spikes": spikes}
 
 
 def kernel_state(paged_bytes: int | None, handles: int | None, top: dict | None = None, *,

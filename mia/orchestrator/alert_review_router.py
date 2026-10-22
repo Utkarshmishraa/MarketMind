@@ -1,0 +1,33 @@
+"""T-1343: GET /api/orchestrator/alert-review/board?weeks=1, the flaw board of the nightly alert review.
+
+Per flaw tag: how many alerts (successor chains counted once) had it, how many could not be checked and why, and the
+PAPER outcome of the tagged chains against the clear ones (paper_scores.score_cell: counts only below min_n).
+PAPER / SIMULATED, decision support only: read only (no write in a GET, T-442), never an order, never a rule change.
+The server computes everything; the Desk only shows it. Contract: orchestrator/alert_review.py ``board_view``."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Query
+
+from orchestrator import alert_review
+from orchestrator.paper_ledger import PaperLedger, ledger_path
+
+_log = logging.getLogger(__name__)
+
+
+def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) -> APIRouter:
+    router = APIRouter()
+    store = ledger or PaperLedger(ledger_path(trading_db))
+
+    @router.get("/api/orchestrator/alert-review/board")
+    async def alert_review_board(weeks: int = Query(1, ge=1, le=12)):
+        try:
+            return await asyncio.to_thread(alert_review.board_view, store, weeks)
+        except Exception as exc:
+            _log.warning("alert_review_board_failed error=%s", type(exc).__name__)
+            raise HTTPException(503, "Alert review unavailable; check Operations.") from exc
+
+    return router

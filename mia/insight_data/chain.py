@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import time
 from datetime import date, datetime, time as dtime, timedelta
 from pathlib import Path
+from urllib.parse import urlparse
 
+import httpx
 import yaml
 
 import index_constituents
@@ -20,10 +23,30 @@ CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 STRIKES_EACH_SIDE = 20
 VIX = "NSE:INDIA VIX"
 MAX_OPTION_QUOTES = 100   # T-526: contracts per option-quotes call (one Kite /quote call)
-_TRADINGSYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{1,39}$")
+# T-1289 (live 22 Oct: WIPRO26NOV192.5CE, a listed half-rupee strike, was refused as "not an option contract in the
+# Kite NFO instrument list"): a Kite tradingsymbol carries the strike as written, so a fractional strike has a '.'.
+_TRADINGSYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_.-]{1,39}$")
 OPTION_QUOTE_WAIT = 2.0   # T-526: longest a request waits for the Kite fetch (below the orchestrator's 3 s timeout)
 OPTION_QUOTE_TTL = 10.0   # T-526: option quote cache (incl. missing contracts): outlives one orchestrator read cycle
 OPTION_QUOTE_SERVE_STALE = 60.0   # T-792: an expired quote is still served (its own timestamp) while the refetch runs
+# T-1295: one started fetch refreshes every contract asked for in the last OPTION_QUOTE_SERVE_STALE seconds that is not
+# fresh (all callers' misses and the expired, served-stale entries), up to this many. Kite /quote takes "up to 500
+# instruments in one go" (https://kite.trade/docs/connect/v3/market-quotes/, retrieved 22 Oct 2026); 200 stays well
+# inside it and inside kite.QUOTE_BATCH (400), so a fetch is always exactly ONE Kite /quote call.
+OPTION_QUOTE_FETCH_MAX = 200
+# T-1314 (T-1305 live profile 22 Oct: option-quotes waited its full 2.0 s on Kite REST, the quote budget at ~80%): a
+# contract is answered first from the signal engine's live Kite WebSocket ticks (GET /ticks/latest, tier C: the read
+# also keeps the contract subscribed); Kite REST (/quote) is only the fallback for contracts with no fresh, two-sided
+# tick. Technical bounds, no trading value: a tick older than ENGINE_TICK_MAX_AGE is not used (the same 10 s as the
+# Desk's IDEAS_WS_QUOTE_MAX_AGE_SECONDS default), the engine read is given ENGINE_TICK_TIMEOUT, and an engine that did
+# not answer is not asked again for ENGINE_RETRY seconds (REST answers meanwhile).
+ENGINE_URL_ENV, ENGINE_URL_DEFAULT = "SIGNAL_ENGINE_URL", "http://127.0.0.1:8005"
+ENGINE_HOSTS = {"127.0.0.1", "localhost", "::1", "live-signals"}   # loopback, or the compose service (T-1201 names)
+ENGINE_TICK_MAX_AGE = 10.0
+ENGINE_TICK_TIMEOUT = 0.3
+ENGINE_RETRY = 30.0
+ENGINE_TICKS_MAX = 200   # the engine's /ticks/latest limit per request (signal_engine/service.py _tokens)
+FEED_WS, FEED_REST = "KITE_WEBSOCKET", "KITE_REST"
 CHAIN_SERVE_STALE = 30.0   # T-951: an expired chain build is served this long while one background rebuild runs
 INDICES_SERVE_STALE = 30.0   # T-1267: the same for the index list (technical cache window, no trading value)
 # (readers still judge freshness from the chain's Kite quote timestamp: the orchestrator rejects one over 60 s old)
@@ -31,6 +54,10 @@ LIVE_MAX_AGE_SECONDS = 120   # a Kite quote older than this is not live (the lim
 ATM_BAND_STEPS = 2   # T-1175: the chain rows that matter for LIVE are ATM +-2 strikes: the band active_strikes_from_chain
 # serves and config/insight_signals.yaml atm_signals.steps (2) / config/market_context.yaml atm_strikes_each_side (2) use
 SOURCE_LIVE, SOURCE_CLOSED, SOURCE_STALE = "KITE_LIVE", "KITE_CLOSED", "KITE_STALE"
+LAST_SESSION_SOURCE = "KITE_DAILY_CANDLES"   # T-1086: the previous session's move comes from Kite daily candle closes
+LAST_SESSION_LOOKBACK_DAYS = 14   # calendar days of daily candles read: covers the longest NSE holiday run
+LAST_SESSION_WAIT = 2.0   # longest an index request waits for the once-a-day load (technical bound, no trading value)
+LAST_SESSION_RETRY = 300.0   # a failed symbol is retried after this many seconds, never on every request
 # KITE_STALE (T-1175): the market is open but the rows that matter are older than LIVE_MAX_AGE_SECONDS, or the chain
 # is served while its rebuild failed. Every consumer accepts only an explicit *_LIVE allowlist, so it fails closed.
 
@@ -95,6 +122,47 @@ def kite_time(value) -> datetime | None:
     return None if stamp.timestamp() <= 0 else stamp
 
 
+def engine_base() -> str | None:
+    """The signal engine URL from SIGNAL_ENGINE_URL when it is loopback or the live-signals service, else None (the
+    engine path is then off and REST answers): an environment value can never point this read anywhere else."""
+    raw = (os.getenv(ENGINE_URL_ENV) or ENGINE_URL_DEFAULT).strip().rstrip("/")
+    try:
+        url = urlparse(raw)
+        url.port  # noqa: B018 - raises ValueError on a malformed port
+    except ValueError:
+        return None
+    if url.scheme != "http" or url.username or url.password or (url.hostname or "").lower() not in ENGINE_HOSTS:
+        return None
+    return raw
+
+
+def _tick_num(v) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf") else None
+
+
+def tick_quote(tick) -> dict | None:
+    """Pure: one engine watch tick as a Kite /quote-shaped dict, or None when it is not a fresh, complete book (ltp,
+    two-sided top of depth, exchange time, at most ENGINE_TICK_MAX_AGE old). Volume / OI / previous close are kept
+    when the tick carries them and left out otherwise (never invented)."""
+    if not isinstance(tick, dict):
+        return None
+    ltp, bid, ask, age = (_tick_num(tick.get(k)) for k in ("ltp", "bid", "ask", "age_s"))
+    stamp = kite_time(tick.get("exchange_ts"))
+    if None in (ltp, bid, ask, age) or stamp is None or ltp <= 0 or age > ENGINE_TICK_MAX_AGE:
+        return None
+    traded = kite_time(tick.get("last_trade_ts"))
+    q = {"last_price": ltp, "timestamp": stamp.astimezone(IST).isoformat(),
+         "depth": {"buy": [{"price": bid, "quantity": 1}], "sell": [{"price": ask, "quantity": 1}]}}
+    if traded is not None:
+        q["last_trade_time"] = traded.astimezone(IST).isoformat()
+    for src, key in (("volume", "volume"), ("oi", "oi")):
+        if (v := _tick_num(tick.get(src))) is not None:
+            q[key] = v
+    if (close := _tick_num(tick.get("prev_close"))) is not None and close > 0:
+        q["ohlc"] = {"close": close}
+    return q
+
+
 def _age(stamp, now: datetime) -> float | None:
     ts = kite_time(stamp)
     return round((now - ts).total_seconds(), 1) if ts else None
@@ -154,6 +222,27 @@ def label_indices(payload: dict, now: datetime, refresh_error: str | None = None
             "judged_at": now.isoformat()}
 
 
+def last_session_move(candles: list, today: date) -> tuple[dict | None, str | None]:
+    """T-1086: (move, None) for the latest completed session before ``today`` from Kite daily candles
+    ([timestamp, open, high, low, close, volume, ...]); (None, reason) when fewer than two completed closes exist.
+    Daily candles exist only for sessions that traded, so the two latest are consecutive sessions."""
+    closes = []
+    for c in candles or []:
+        stamp = kite_time(c[0]) if c else None
+        close = c[4] if c and len(c) > 4 else None
+        if stamp and isinstance(close, (int, float)) and close > 0 and stamp.astimezone(IST).date() < today:
+            closes.append((stamp.astimezone(IST).date(), float(close)))
+    closes.sort()
+    if len(closes) < 2:
+        return None, f"fewer than two completed daily closes before {today.isoformat()} in Kite daily candles"
+    (prev_day, prev_close), (day, close) = closes[-2], closes[-1]
+    change = round(close - prev_close, 2)
+    return {"date": day.isoformat(), "close": round(close, 2), "change": change,
+            "change_pct": round(change / prev_close * 100, 2),
+            "previous_date": prev_day.isoformat(), "previous_close": round(prev_close, 2),
+            "source": LAST_SESSION_SOURCE}, None
+
+
 def oi_analytics_from_chain(chain: dict) -> dict:
     """OI analytics derived only from one option chain, so every value shares that chain's provider (T-150)."""
     stats = chain["_analytics"]
@@ -208,7 +297,15 @@ class InsightData:
         self._prev_oi_tasks: dict[str, asyncio.Task] = {}
         self._optquote_task: asyncio.Task | None = None       # T-526: the one Kite option-quote fetch in flight
         self._optquote_failed: tuple[float, KiteError] | None = None
+        self._optquote_wanted: dict[str, tuple[float, dict]] = {}   # T-1295: symbol -> (last asked, instrument row)
+        self._engine_down_until = 0.0                          # T-1314: monotonic time before which the engine is skipped
+        # T-1314: tokens -> {token: tick} from the signal engine; None (REST only) when no acceptable engine URL is set
+        self.engine_ticks = self._engine_ticks if engine_base() else None
         self.tape = QuoteTape.from_env()   # T-827: live option quotes recorded for the off-hours replay (off by default)
+        self._last_session_day: str | None = None            # T-1086: IST day the cache below belongs to
+        self._last_session_rows: dict[str, dict] = {}        # symbol -> last completed session's move (that day)
+        self._last_session_failed: dict[str, tuple[float, str]] = {}   # symbol -> (monotonic, reason)
+        self._last_session_task: asyncio.Future | None = None
 
     async def _cached(self, key: str, build, serve_stale: float = 0.0):
         """``build()`` cached for the TTL, one build at a time per key. With ``serve_stale`` (T-951), an expired value
@@ -315,6 +412,59 @@ class InsightData:
                               "breadth": {"advances": adv, "declines": dec, "ratio": round(adv / dec, 2) if dec else None,
                                           "constituents_quoted": sum(1 for i in self.constituents if i in quotes)},
                               "built_at": now.isoformat()}, now)
+
+    async def last_sessions(self, now: datetime | None = None, wait: float = LAST_SESSION_WAIT) -> dict[str, dict]:
+        """T-1086: per index symbol {"last_session": {...} | None, "last_session_reason": str | None}: the move of the
+        latest COMPLETED session (before today, IST) from the two most recent Kite daily candle closes. Before the open
+        Kite's quote has last_price == ohlc.close, so the live change reads 0.00; this carries the previous move.
+        Load bound: one daily-candle call per index per IST day (through the shared Kite client and its T-1173 candle
+        cache), run as ONE background task; a request waits at most ``wait`` seconds for it, never queues on Kite. A
+        failed symbol is retried after LAST_SESSION_RETRY seconds, not on every request. Unknown = None with a reason."""
+        today = (now or datetime.now(IST)).astimezone(IST).date()
+        day = today.isoformat()
+        if self._last_session_day != day:
+            self._last_session_day, self._last_session_rows, self._last_session_failed = day, {}, {}
+        wanted = [s for s in self.symbols if s not in self._last_session_rows]
+        retry_due = [s for s in wanted if time.monotonic() - self._last_session_failed.get(s, (-1e9, ""))[0]
+                     >= LAST_SESSION_RETRY]
+        task = self._last_session_task
+        running = task is not None and not task.done() and task.get_loop() is asyncio.get_running_loop()
+        if retry_due and not running:
+            task = self._last_session_task = asyncio.ensure_future(self._load_last_sessions(day, today, retry_due))
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved exception
+            running = True
+        if running and wait > 0:
+            await asyncio.wait({task}, timeout=wait)
+        out = {}
+        for symbol in self.symbols:
+            if symbol in self._last_session_rows:
+                out[symbol] = {"last_session": self._last_session_rows[symbol], "last_session_reason": None}
+            elif symbol in self._last_session_failed:
+                out[symbol] = {"last_session": None, "last_session_reason": self._last_session_failed[symbol][1]}
+            else:
+                out[symbol] = {"last_session": None,
+                               "last_session_reason": "previous session is being loaded from Kite daily candles"}
+        return out
+
+    async def _load_last_sessions(self, day: str, today: date, symbols: list[str]) -> None:
+        start = datetime.combine(today - timedelta(days=LAST_SESSION_LOOKBACK_DAYS), dtime(0, 0))
+        end = datetime.combine(today - timedelta(days=1), dtime(23, 59, 59))   # completed days only: a stable cache key
+        for symbol in symbols:
+            token = self.symbols[symbol].get("zerodha_token")
+            try:
+                if not token:
+                    raise KiteError(f"no Kite instrument token configured for {symbol}", "MISSING")
+                candles = await self.kite.historical(token, "day", start, end, oi=False)
+                move, reason = last_session_move(candles, today)
+            except Exception as exc:  # noqa: BLE001 — reported as the row's reason, never raised into a reader
+                move, reason = None, f"Kite daily candles unavailable: {exc}"[:200]
+            if self._last_session_day != day:
+                return                                    # the IST day rolled while loading; the next read reloads
+            if move:
+                self._last_session_rows[symbol] = move
+                self._last_session_failed.pop(symbol, None)
+            else:
+                self._last_session_failed[symbol] = (time.monotonic(), reason)
 
     def _source(self, stamps) -> str:
         live = market_session()["is_market_open"]
@@ -488,7 +638,10 @@ class InsightData:
         Load bound (T-526 re-land): at most one Kite fetch runs at a time (a background task). A call never queues
         behind it: it waits at most ``wait`` seconds (OPTION_QUOTE_WAIT) and then answers with what is cached, listing
         the rest in `pending`; the fetch still completes and fills the cache for the next read. A failed fetch is
-        remembered for the TTL, so a broken Kite costs one call per TTL, not one per request."""
+        remembered for the TTL, so a broken Kite costs one call per TTL, not one per request.
+        T-1295 (live 22 Oct: ~50 pending cards, served-stale bodies aging past the 60 s gate): a fetch used to carry only
+        the misses of the call that started it, so N callers meant N serial Kite calls on the shared 0.8/s budget. A
+        started fetch now refreshes every contract recently asked for that is not fresh (_optquote_batch)."""
         wanted = list(dict.fromkeys(str(s or "").strip().upper() for s in tradingsymbols))
         if len(wanted) > MAX_OPTION_QUOTES:
             raise KiteError(f"At most {MAX_OPTION_QUOTES} contracts per option-quotes call", "INVALID")
@@ -504,9 +657,15 @@ class InsightData:
                 invalid.append({"tradingsymbol": symbol, "reason": f"{symbol} expired on {inst['expiry']}"})
             else:
                 valid[symbol] = inst
-        deadline = time.monotonic() + (OPTION_QUOTE_WAIT if wait is None else max(0.0, wait))
+        started = time.monotonic()
+        live = await self._ws_option_quotes(valid)          # T-1314: live ticks first; REST only for the rest
+        rest = {s: inst for s, inst in valid.items() if s not in live}
+        asked = time.monotonic()
+        for symbol, inst in rest.items():
+            self._optquote_wanted[symbol] = (asked, inst)   # T-1295: the next fetch refreshes it, whoever starts it
+        deadline = started + (OPTION_QUOTE_WAIT if wait is None else max(0.0, wait))   # the engine read counts too
         while True:
-            misses = [s for s in valid if self._fresh_quote(s) is None]
+            misses = [s for s in rest if self._fresh_quote(s) is None]
             if not misses:
                 break
             task, mine = self._optquote_task, False
@@ -514,7 +673,7 @@ class InsightData:
                 failed = self._optquote_failed
                 if failed and time.monotonic() - failed[0] < self._optquote_ttl():
                     raise failed[1]
-                task = self._optquote_task = asyncio.ensure_future(self._fetch_option_quotes(misses, valid))
+                task = self._optquote_task = asyncio.ensure_future(self._fetch_option_quotes(misses))
                 task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved exception
                 mine = True
             remaining = deadline - time.monotonic()
@@ -529,6 +688,9 @@ class InsightData:
                 break
         quotes, missing, pending = {}, [], []
         for s in valid:
+            if s in live:
+                quotes[s] = live[s]
+                continue
             body = self._fresh_quote(s)
             if body is None:
                 # T-792: while the refetch is in flight, answer with the last quote (its timestamp is the truth; the
@@ -544,8 +706,70 @@ class InsightData:
         return {"source": self._source(stamps) if quotes else None, "provider": "KITE", "quotes": quotes,
                 "invalid": invalid, "missing": missing, "pending": pending}
 
-    async def _fetch_option_quotes(self, symbols: list[str], insts: dict[str, dict]) -> None:
-        """ONE Kite /quote call; every symbol is cached, a contract Kite has no quote for as {} (missing)."""
+    async def _engine_ticks(self, tokens: list[int]) -> dict:
+        """The engine's latest watch ticks for ``tokens`` ({str(token): tick}); raises on any trouble (caller backs off).
+        Read-only loopback GET: it never calls Kite and carries no credential."""
+        base = engine_base()
+        if base is None:
+            raise OSError("no acceptable SIGNAL_ENGINE_URL")
+        async with httpx.AsyncClient(timeout=ENGINE_TICK_TIMEOUT) as client:
+            response = await client.get(f"{base}/ticks/latest",
+                                        params={"tokens": ",".join(str(t) for t in tokens), "tier": "C"})
+        response.raise_for_status()
+        body = response.json()
+        ticks = body.get("ticks") if isinstance(body, dict) else None
+        return ticks if isinstance(ticks, dict) else {}
+
+    async def _ws_option_quotes(self, valid: dict[str, dict]) -> dict[str, dict]:
+        """T-1314: {symbol: option-quote body} for every contract with a fresh, complete engine tick; {} when the market
+        is closed (no live tick to serve), the engine is off, backing off, or slow. Never raises."""
+        if (not valid or self.engine_ticks is None or time.monotonic() < self._engine_down_until
+                or not market_session()["is_market_open"]):
+            return {}
+        by_token: dict[int, str] = {}
+        for symbol, inst in valid.items():
+            tok = str(inst.get("instrument_token") or "")
+            if tok.isdigit() and len(by_token) < ENGINE_TICKS_MAX:
+                by_token.setdefault(int(tok), symbol)
+        if not by_token:
+            return {}
+        try:
+            ticks = await asyncio.wait_for(self.engine_ticks(sorted(by_token)), ENGINE_TICK_TIMEOUT)
+        except Exception:   # noqa: BLE001 - the engine is optional: REST answers, and the engine is skipped a while
+            self._engine_down_until = time.monotonic() + ENGINE_RETRY
+            return {}
+        out = {}
+        for tok, symbol in by_token.items():
+            q = tick_quote(ticks.get(str(tok)))
+            if q is None:
+                continue
+            body = self._option_quote_body(symbol, valid[symbol], q)
+            body["feed"] = FEED_WS
+            out[symbol] = body
+            tape = getattr(self, "tape", None)
+            if tape is not None:
+                tape.record(body)   # deduplicated by the tape: an unchanged tick writes nothing
+        return out
+
+    def _optquote_batch(self, first: list[str]) -> list[str]:
+        """T-1295: what one fetch refreshes: the starter's misses first, then every other contract asked for within
+        OPTION_QUOTE_SERVE_STALE seconds that is not fresh (another caller's miss, or an expired body being served
+        stale), most recently asked first, up to OPTION_QUOTE_FETCH_MAX. Contracts nobody asked for in that window are
+        forgotten, so a card that left the queue costs nothing."""
+        now = time.monotonic()
+        self._optquote_wanted = {s: v for s, v in self._optquote_wanted.items() if now - v[0] < OPTION_QUOTE_SERVE_STALE}
+        others = sorted((s for s in self._optquote_wanted if s not in first and self._fresh_quote(s) is None),
+                        key=lambda s: self._optquote_wanted[s][0], reverse=True)
+        head = [s for s in first if s in self._optquote_wanted][:OPTION_QUOTE_FETCH_MAX]
+        return head + others[:OPTION_QUOTE_FETCH_MAX - len(head)]
+
+    async def _fetch_option_quotes(self, first: list[str]) -> None:
+        """ONE Kite /quote call for the batch _optquote_batch picks when the task starts (so callers that arrived
+        since it was scheduled are in it); every symbol is cached, a contract Kite has no quote for as {} (missing)."""
+        symbols = self._optquote_batch(first)
+        insts = {s: self._optquote_wanted[s][1] for s in symbols}
+        if not symbols:
+            return
         try:
             raw = await self.kite.quote([f"NFO:{s}" for s in symbols])
         except KiteError as exc:
@@ -558,7 +782,7 @@ class InsightData:
         now = time.monotonic()
         for s in symbols:
             q = dict(raw.get(f"NFO:{s}") or {})
-            body = self._option_quote_body(s, insts[s], q) if q else {}
+            body = {**self._option_quote_body(s, insts[s], q), "feed": FEED_REST} if q else {}
             self._cache[f"optquote:{s}"] = (now, body)
             tape = getattr(self, "tape", None)
             if body and tape is not None:

@@ -42,13 +42,16 @@ async function mockLedger(page: Page) {
   });
 }
 
-test('paper results keep live and replay separate and let the user inspect a session', async ({page}) => {
+test('T-1096 paper results and footer nav identify the current page', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date('2026-10-17T04:15:00.000Z'));
   await mockLedger(page);
   await page.goto(`${BASE_URL}/paper-ledger`);
 
   await expect(page.getByRole('heading', {name: 'Paper ledger'})).toBeVisible();
+  const navLedger = page.getByRole('navigation', {name: 'Other pages'}).getByRole('link', {name: 'Paper ledger'});
+  await expect(navLedger).toBeVisible();
+  await expect(navLedger).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('paper-ledger-banner')).toContainText('PAPER / SIMULATED');
   await expect(page.getByTestId('paper-ledger-banner')).toContainText('Decision support only');
   await expect(page.getByTestId('ledger-cell-opening-range-v3')).toContainText('25 of 40');

@@ -9,6 +9,7 @@ import sqlite3
 import pytest
 
 from orchestrator.ideas import backtest_gate
+from replay_lab.backtest import gate_rules
 from orchestrator.tests.test_backtest_gate import (CONFIG, EVENT, bundle, codes, good_cell, idea, live_store,  # noqa: F401
                                                    regime, subject)
 from replay_lab.backtest import gate_store
@@ -26,13 +27,13 @@ def test_committed_drawdown_threshold_is_nine_r_and_never_threshold_missing():
     gate = committed_gate()
     assert gate["max_drawdown_r"] == 9 and "max_drawdown_daily_budgets" not in gate
     assert "max_drawdown_r" in backtest_gate.REQUIRED and "max_drawdown_daily_budgets" not in backtest_gate.REQUIRED
-    over = backtest_gate.threshold_reasons(good_cell(max_dd_r=12.0), gate, 30)
+    over = gate_rules.threshold_reasons(good_cell(max_dd_r=12.0), gate, 30)
     assert ("DRAWDOWN_EXCEEDED", "max_dd_r 12.00 > 9.00") in over
     assert not [c for c, d in over if c == "THRESHOLD_MISSING"], over
-    under = {c for c, _ in backtest_gate.threshold_reasons(good_cell(max_dd_r=5.0), gate, 30)}
+    under = {c for c, _ in gate_rules.threshold_reasons(good_cell(max_dd_r=5.0), gate, 30)}
     assert not under & {"DRAWDOWN_EXCEEDED", "THRESHOLD_MISSING", "MISSING_STAT"}, under
     # the rupee drawdown is information only: a huge rupee figure with a small R drawdown is not a breach
-    rupees = {c for c, _ in backtest_gate.threshold_reasons(good_cell(max_dd=10_000_000.0, max_dd_r=5.0), gate, 30)}
+    rupees = {c for c, _ in gate_rules.threshold_reasons(good_cell(max_dd=10_000_000.0, max_dd_r=5.0), gate, 30)}
     assert "DRAWDOWN_EXCEEDED" not in rupees
 
 

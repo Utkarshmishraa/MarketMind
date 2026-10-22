@@ -135,7 +135,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
     version; default: all of them once ``recorded`` finds a record). ``prior_trials`` / ``prior_trial_sharpes`` come
     from the trial ledger of earlier runs. Returns {"records": rows to write, "cells": status of every candidate cell,
     "trials": the cumulative trial count across runs, "fdr_trials": tests in this run's FDR}."""
-    from orchestrator.ideas.backtest_gate import screen_only, threshold_reasons
+    from replay_lab.backtest.gate_rules import screen_only, threshold_reasons
 
     repeat = set(repeat or ())
     stamp = (now or datetime.now(timezone.utc)).isoformat()
@@ -341,7 +341,7 @@ def approval_state(cert: dict | None) -> str | None:
 
 def cell_report(store, version: str, gate: dict, library: dict) -> list[dict]:
     """UNIVERSE cells of the deciding layers with a threshold verdict and their certification status."""
-    from orchestrator.ideas.backtest_gate import layer_type, screen_only, threshold_reasons
+    from replay_lab.backtest.gate_rules import layer_type, screen_only, threshold_reasons
     families = library.get("families") or {}
     layers = set((gate.get("layers") or {}).values())
     out = []

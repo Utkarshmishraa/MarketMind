@@ -70,12 +70,14 @@ def without_gate(text: str) -> dict:
 
 # ── committed enforcement and explicit annotate mode ─────────────────────────────────────────────────────────
 
-def test_committed_config_is_shadow_and_keeps_the_enforce_settings_ready():
-    """T-775 (owner, 15 Oct 2026): shadow, as before 13 Oct; the enforce-only settings stay fail-closed."""
+def test_committed_config_is_enforce_negative_and_keeps_the_enforce_settings_ready():
+    """T-1357 (owner, 22 Oct 2026; replaces the T-775 shadow of 15 Oct for negative families only): enforce_negative
+    holds, approvable with a written reason; the index plan and the pipeline release gate stay as in shadow."""
     from orchestrator.tests.test_backtest_gate import RISK
     gate = RISK["backtest_gate"]
-    assert gate["mode"] == "shadow" and gate["allow_override"] is False and gate["index_plan"] == "info_only"
-    assert backtest_gate.enforce_mode() is False
+    assert gate["mode"] == "enforce_negative" and gate["allow_override"] is True and gate["index_plan"] == "info_only"
+    assert backtest_gate.enforce_mode() is True
+    assert backtest_gate.index_plan_policy() is None          # info_only exists only in enforce
     assert backtest_gate.pipeline_release_gate() is None     # the release gate exists only in enforce
 
 
@@ -102,6 +104,7 @@ def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
 
     block = {k: v for k, v in RISK["backtest_gate"].items() if k != "index_plan"}   # the file, not the resolved gate
     block["mode"] = "shadow"   # routing-only change: enforce hashes like the previously committed annotate mode
+    block["allow_override"] = False   # routing-only too (T-1357 set it true for the enforce_negative holds)
     assert gate_store.gate_config_version() == batch2_version(block)
     for name in ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml", "backtest.yaml"):
         (tmp_path / name).write_bytes((folder / name).read_bytes())
@@ -115,6 +118,7 @@ def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
 
     assert version_with() == base
     assert version_with(mode="enforce", allow_override=True, index_plan="something") == base
+    assert version_with(mode="enforce_negative", allow_override=False) == base == version_with(mode="shadow")   # T-1357
     assert version_with(min_trades=31) != base
 
 
@@ -260,7 +264,7 @@ def test_enforce_approve_is_refused_and_override_is_a_config_key(tmp_path, gate_
     # (which would otherwise lapse them) do not change what this test checks.
     from orchestrator.ideas import monitor
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
-    set_mode(monkeypatch, "enforce")
+    set_mode(monkeypatch, "enforce", allow_override=False)   # the enforce path as built (T-1357 set the file true)
     store = live_store(tmp_path / "live.sqlite3")
     held = [c for c in store.save_ideas(scenario_ideas(1, held_stop=False)) if c["status"] == "HELD_BACKTEST"][0]
     settings = make_settings(tmp_path / "live.sqlite3", insight=False)

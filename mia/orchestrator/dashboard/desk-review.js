@@ -21,9 +21,12 @@
     {id: 'outcomes', title: 'Results by day', blurb: 'Every idea MIA triggered on a day and how it ended: entry to exit time, how long, the best move, why it ended, and a link to the moment (paper, 1 lot, after costs where known).'},
     {id: 'quiet', title: 'Why no alert', blurb: 'Per idea family: ideas found, alerts that reached you, what held the rest back and the backtest gate. Read-only.'},
     {id: 'closed', title: 'Your closed trades', blurb: 'What happened and what to learn, from your own fills and rules. Not advice.'},
+    {id: 'dayreview', title: 'Your day vs MIA', blurb: "Evening review: your trades (wins, losses, net after costs, weak entries, flips) next to MIA's paper ideas the same day. Facts, not advice; MIA's figures are simulated (paper)."},
+    {id: 'flaws', title: 'Alert flaws & tuning', blurb: 'Nightly alert review: which flaws MIA\'s alerts had this week (wick entries, premium-only triggers, levels out of scale, repeats, late entries or exits, chased fills) and how those alerts ended on paper. Review labels only: nothing changes a rule until you approve a change.'},
     {id: 'alerts', title: 'Alert history', blurb: 'Every alert today, including grouped, capped and snoozed ones. CSV for study.'},
     {id: 'replay', title: 'Day replay', blurb: 'NIFTY day replay from Kite candles against the recorded decisions. The chart opens when you load a session.'},
     {id: 'test', title: 'TEST runs', blurb: 'Historical replay of recorded sessions: TEST data, never forwarded, never approvable.'},
+    {id: 'watching', title: 'Watching', blurb: "Today's plan, the daily-scan picks and the signal engine's observed signals (moved off the Desk, T-1348). Watch only: nothing here is an entry or approvable."},
     {id: 'paper', title: 'Paper ideas', blurb: 'MIA\'s recorded rule ideas (paper), the watchlist and the daily scan. Not your trades.'},
     {id: 'scanner', title: 'Scanner', blurb: 'Rising / falling stocks and price-action tags; per-stock indicators. UNPROVEN, watch only, not alerts.'},
     {id: 'markets', title: 'Markets (watch)', blurb: 'Manual watch charts for an index, a stock or a listed contract. Watching is never approval.'},
@@ -46,23 +49,27 @@
     ['Stale-price banner', 'desk', 'banner slot, amber; step 6 "as of"'],
     ['Trade monitor heading, segment F&O / Stocks', 'desk', 'list header segment F&O | Stocks | All'],
     ['Live / Test data toggle', 'desk', 'strip Live | TEST data'],
-    ['Active trades table (name, side, qty, LTP, P&L, stop, T1, verdict, last alert)', 'desk', 'lane Active (open positions; no P&L on the desk, T-612) + case file box 6'],
+    ['Active trades table (name, side, qty, LTP, P&L, stop, T1, verdict, last alert)', 'desk', 'My trades (open positions; no P&L on the desk, T-612) + case file box 6'],
     ['Closed today', 'desk', 'Review › Your closed trades (closed trades left the desk, T-612)'],
-    ['Approved, waiting (I took this / Skip)', 'desk', 'lane Approved · waiting; step 6'],
-    ['Approval queue rows, chips, Blocked, Held, show more', 'desk', 'lane To decide (chips; "+N more (older)")'],
+    ['Approved, waiting (I took this / Skip)', 'desk', 'Ideas list, phase TRACKED · BUY NOW; step 6'],
+    ['Approval queue rows, chips, Blocked, Held, show more', 'desk', 'Ideas list, phase DECIDE (chips; "+N more (older)"); folded footer: Hard to exit · skipped, Held by backtest'],
     ['Approval card (quote, sizing, gate, backtest, Insight, reasons, invalidation, notification text, override)', 'desk', 'case header and steps 2-5; side card market context'],
     ['TEST backlog in the queue', 'desk', 'TEST data mode (hatched rows, never approvable)'],
-    ['Queue history (decided today)', 'desk', 'lane Ended today (time order, label, time and reason; T-612.4)'],
+    ['Queue history (decided today)', 'desk', 'Ideas list, phase ENDED, at the bottom (label, time and reason; T-612.4)'],
     ['Early-exit warning text', 'desk', 'steps 1 and 6'],
     ['Alerts feed rows, info summary, Ack, snooze menu', 'desk', 'row marks, "this row\'s events", Info filter; Acknowledge / Snooze in step 1; a, s keys'],
     ['Acknowledge all', 'desk', 'Shift+A (ACTION only; CRITICAL one by one)'],
     ['Flood-mode note and grouping', 'desk', 'flood line above the lanes (ACTION grouped by type)'],
-    ['"N more alerts today (cap reached)" line', 'desk', 'To decide: "+N more today (cap reached)"'],
+    ['"N more alerts today (cap reached)" line', 'desk', 'Ideas list: "+N more today (cap reached)"'],
     ['Alert load meter', 'desk', 'strip Load pill'],
     ['Chart dock', 'desk', 'chart overlay on demand (F / Open chart)'],
-    ['Game plan (pre-market plan)', 'desk', 'Watching: Today\'s plan'],
-    ['Today\'s picks', 'desk', 'Watching: picks (5 fixed slots)'],
-    ['Observed signals', 'desk', 'Watching: observed'],
+    ['Game plan (pre-market plan)', 'watching', 'Today\'s plan (T-1348: off the Desk)'],
+    ['Today\'s picks', 'watching', 'picks (5 fixed slots)'],
+    ['Observed signals', 'watching', 'observed signals'],
+    ['Desk stage chips, desk tabs, tier filter (T-1348)', 'desk', 'removed: one day line (open trades · to decide · alerts today, why?) over the sections'],
+    ['Desk Watchlist cards and Options to watch (T-1348)', 'desk', 'Ideas list: phase DECIDE (trigger set, approvable) and WAITING (watching, approaching)'],
+    ['Ended: earlier days (T-1348)', 'outcomes', 'Results by day (date picker)'],
+    ['Your decision on an idea of an earlier day (approved, rejected, lapsed)', 'alerts', 'Alert history: every alert of that day with its decision (and the CSV)'],
     ['Market context (Insight)', 'desk', 'case file side card'],
     ['Session outcomes panel', 'outcomes', 'date picker, totals, by family, failures by reason, rows with detail'],
     ['Alert history + Download CSV', 'alerts', 'same table and the same CSV export'],
@@ -584,6 +591,125 @@
   // ── Your closed trades: "what happened, what to learn". The Tracker's closed-leg record (GET /personal/closed: stop at
   // entry, trail, targets, charges, events) + 1-minute candles of the contract from the desk chart's route (GET
   // /watch/chart, read once per trade, on demand); desk-model closedReview is the fallback when the record is missing.
+  // ── Your day vs MIA (T-1323, owner 22 Oct 2026): GET /personal/day-review?date=, read once when the section opens, when
+  // the day changes or on Refresh (no polling). Two cards side by side, the facts and every unavailable part with its reason.
+  BUILDERS.dayreview = (box, a) => {
+    const bar = el('div', 'dv-drhead'), day = el('input'), status = el('span', 'dv-note');
+    day.type = 'date'; day.value = a.F.todayIst(); day.setAttribute('aria-label', 'Day to review'); day.dataset.testid = 'dayreview-date';
+    status.setAttribute('role', 'status');
+    const body = el('div');
+    bar.append(el('label', 'dv-note', 'Day'), day, btn('Refresh', 'dv-btn-small', () => load(), 'Read the review again'), status);
+    box.append(bar, body);
+    let seq = 0, alive = true;
+    const card = (part, c) => {
+      const n = el('section', 'dv-drcard'); n.dataset.part = part; n.dataset.testid = `dayreview-${part}`;
+      const h = el('h3', null, c.title); h.appendChild(tag(c.tag, part === 'mia' ? 'test' : 'info'));
+      n.appendChild(h);
+      if (c.label) n.appendChild(el('p', 'dv-note', c.label));
+      if (c.unavailable) n.appendChild(el('p', 'dv-empty', `Unavailable: ${c.unavailable}`));
+      else n.appendChild(kvList(c.rows));
+      if (c.byUnderlying && c.byUnderlying.length) { n.appendChild(el('p', 'dv-note', 'By underlying')); n.appendChild(kvList(c.byUnderlying)); }
+      return n;
+    };
+    function paint(v) {
+      if (!v.available) { body.replaceChildren(el('p', 'dv-empty', v.text)); return; }
+      status.textContent = `${v.label}${v.asOf ? ` · as of ${a.F.hhmm(v.asOf)} IST` : ''}`;
+      const kids = [];
+      const cards = el('div', 'dv-drcards'); cards.append(card('yours', v.yours), card('mia', v.mia)); kids.push(cards);
+      if (v.overlap.length) { kids.push(el('h3', 'dv-rh3', 'Where you and MIA traded the same thing')); const ul = el('ul', 'dv-drlist'); v.overlap.forEach(t => ul.appendChild(el('li', null, t))); kids.push(ul); }
+      kids.push(el('h3', 'dv-rh3', 'Facts (not advice)'));
+      if (v.facts.length) { const ul = el('ul', 'dv-drlist'); ul.dataset.testid = 'dayreview-facts'; v.facts.forEach(t => ul.appendChild(el('li', null, t))); kids.push(ul); }
+      else kids.push(el('p', 'dv-empty', 'No facts reported for this day.'));
+      if (v.unavailable.length) {
+        kids.push(el('h3', 'dv-rh3', 'Not available'));
+        const ul = el('ul', 'dv-drlist'); ul.dataset.kind = 'unavailable'; ul.dataset.testid = 'dayreview-unavailable';
+        v.unavailable.forEach(u => ul.appendChild(el('li', null, `${u.part}: ${u.reason}`))); kids.push(ul);
+      }
+      kids.push(el('p', 'dv-note', "Advisory review only: nothing here blocks, approves or orders anything. MIA's figures are paper results (simulated, 1 lot), not trades."));
+      body.replaceChildren(...kids);
+    }
+    async function load() {
+      const mine = ++seq;
+      status.textContent = 'Loading…';
+      try {
+        const r = await fetch(`${a.API}/personal/day-review?date=${encodeURIComponent(day.value || a.F.todayIst())}`, {cache: 'no-store', headers: {Accept: 'application/json'}});
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const d = await r.json();
+        if (alive && mine === seq) paint(a.M.dayReviewView(d));
+      } catch (e) {
+        if (alive && mine === seq) { status.textContent = ''; body.replaceChildren(el('p', 'dv-empty', `The day review could not be read (${e.message || 'network'}).`)); }
+      }
+    }
+    day.addEventListener('change', () => load());
+    load();
+    return () => { alive = false; };
+  };
+
+  // ── Alert flaws & tuning (T-1343 phase 1, owner 22 Oct 2026): GET /alert-review/board?weeks=, read once when the
+  // section opens, when the week span changes or on Refresh (no polling). One card per flaw tag in vertical columns; the
+  // server computes every count and rate (counts only below the minimum sample). Candidates are phase 2 (T-1346).
+  const FLAW_TITLES = {WICK_ACTIVATION: 'Wick entry', PREMIUM_ONLY_TRIGGER: 'Premium-only trigger', LEVELS_OUT_OF_SCALE: 'Levels out of scale',
+    RR_FAIL_SHOWN: 'Shown with failed reward:risk', REGIME_UNMAPPED: 'Unknown market regime', LATE: 'Seen late', VERY_OLD_ENTRY: 'Very old entry',
+    REPEAT_ALERT: 'Repeat alert', REENTRY_AFTER_STOP: 'Re-entry after stop', STALE_INPUT: 'Stale input', CHASED_FILL: 'Chased fill', EXIT_DETECTED_LATE: 'Exit seen late', EXIT_ILLIQUID: 'Illiquid exit'};
+  const FLAW_KIND = {TUNABLE: ['tunable', 'info'], SELECTION: ['which alerts reach you', 'mute'], DEFECT: ['defect to fix', 'act']};
+  function flawOutcome(c, F) {
+    if (!c || !c.n) return 'no decided paper outcome yet';
+    const counts = `${c.n} decided: ${c.hits} target 1 first · ${c.stops} stop first${c.expired ? ` · ${c.expired} expired` : ''}`;
+    if (c.status !== 'OK') return `${counts} — too few for a rate (minimum ${c.min_n})`;
+    const pc = v => `${Math.round(v * 100)}%`;
+    const ci = Array.isArray(c.hit_rate_ci) ? `, ${Math.round(c.ci_level * 100)}% range ${pc(c.hit_rate_ci[0])}–${pc(c.hit_rate_ci[1])}` : '';
+    return `${counts} (${pc(c.hit_rate)}${ci})${c.net_rupees_1_lot == null ? '' : ` · net ${F.signedMoney(c.net_rupees_1_lot)} (1 lot, paper)`}`;
+  }
+  BUILDERS.flaws = (box, a) => {
+    const bar = el('div', 'dv-drhead'), status = el('span', 'dv-note'); status.setAttribute('role', 'status');
+    const body = el('div');
+    let weeks = 1, seq = 0, alive = true;
+    const spans = [1, 2, 4].map(w => { const b = btn(`${w} week${w > 1 ? 's' : ''}`, 'dv-btn-small', () => { weeks = w; load(); }, `Review the last ${w} week(s)`); b.dataset.weeks = String(w); return b; });
+    bar.append(el('label', 'dv-note', 'Span'), ...spans, btn('Refresh', 'dv-btn-small', () => load(), 'Read the review again'), status);
+    box.append(bar, body);
+    const card = b => {
+      const n = el('section', 'dv-drcard'); n.dataset.testid = `flaw-${b.tag}`; n.dataset.kind = b.kind;
+      const h = el('h3', null, FLAW_TITLES[b.tag] || a.F.words(b.tag)); const k = FLAW_KIND[b.kind] || [b.kind, 'mute'];
+      h.appendChild(tag(k[0], k[1])); n.appendChild(h);
+      n.appendChild(el('p', 'dv-note', b.meaning));
+      const checked = b.chains.TAGGED + b.chains.CLEAR;
+      n.appendChild(kvList([{k: 'Alerts with this flaw', v: `${b.chains.TAGGED} of ${checked} checked`, tone: b.chains.TAGGED ? 'act' : ''},
+        {k: 'Could not check', v: String(b.chains.UNAVAILABLE)},
+        {k: 'Flagged alerts ended (paper)', v: flawOutcome(b.tagged, a.F)},
+        {k: 'Other alerts ended (paper)', v: flawOutcome(b.untagged, a.F)}]));
+      if (b.unavailable_reasons.length) {
+        const ul = el('ul', 'dv-drlist'); ul.dataset.kind = 'unavailable'; ul.dataset.testid = `flaw-${b.tag}-unavailable`;
+        b.unavailable_reasons.forEach(u => ul.appendChild(el('li', null, `${u.n} × ${u.reason}`))); n.appendChild(ul);
+      }
+      return n;
+    };
+    function paint(d) {
+      spans.forEach(s => s.setAttribute('aria-pressed', String(s.dataset.weeks === String(weeks))));
+      if (d.status !== 'OK') { status.textContent = ''; body.replaceChildren(el('p', 'dv-empty', `Not available yet: ${d.reason || 'no alert review stored'}`)); return; }
+      const first = d.sessions[0], last = d.sessions[d.sessions.length - 1];
+      status.textContent = `${d.label} · ${first === last ? first : `${first} to ${last}`} · ${d.chains} alerts (repeats counted once)`;
+      const cards = el('div', 'dv-drcards'); cards.dataset.testid = 'flaw-cards'; d.tags.forEach(b => cards.appendChild(card(b)));
+      const cand = el('section', 'dv-drcard'); cand.dataset.testid = 'flaw-candidates';
+      const ch = el('h3', null, 'Tuning candidates'); ch.appendChild(tag('not built', 'mute')); cand.append(ch, el('p', 'dv-note', d.candidates?.note || 'phase 2: not built yet'));
+      cards.appendChild(cand);
+      body.replaceChildren(cards, el('p', 'dv-note', d.multiple_comparisons), el('p', 'dv-note', d.note));
+    }
+    async function load() {
+      const mine = ++seq;
+      status.textContent = 'Loading…';
+      try {
+        const r = await fetch(`${a.API}/alert-review/board?weeks=${weeks}`, {cache: 'no-store', headers: {Accept: 'application/json'}});
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const d = await r.json();
+        if (alive && mine === seq) paint(d);
+      } catch (e) {
+        if (alive && mine === seq) { status.textContent = ''; body.replaceChildren(el('p', 'dv-empty', `The alert review could not be read (${e.message || 'network'}).`)); }
+      }
+    }
+    load();
+    return () => { alive = false; };
+  };
+
   BUILDERS.closed = (box, a) => {
     const list = el('div', 'dv-rlist'), status = el('p', 'dv-note'); status.setAttribute('role', 'status');
     box.appendChild(el('p', 'dv-note', 'Only checks MarketMind can measure from your own Kite fills, the Tracker record and your rules. A check whose input is missing says UNAVAILABLE with the reason. No generic tips, no advice.'));
@@ -655,7 +781,7 @@
       const rows = a.closedRows(), src = a.src(), now = Date.now();
       const recs = closed?.items || [], byId = new Map(recs.map(r => [String(r.id), r]));
       const m = src.monitor || {};
-      const rules = a.M.rulesFromItems ? a.M.rulesFromItems([...(m.queue?.items || []), ...(m.queue?.blocked || []), ...(m.queue?.held || []), ...(src.history || [])], true) : {};
+      const rules = a.M.rulesFromItems ? a.M.rulesFromItems([...(m.queue?.items || []), ...(m.queue?.blocked || []), ...(m.queue?.hard_to_exit || []), ...(m.queue?.held || []), ...(src.history || [])], true) : {};
       const seenOf = id => (src.seen && typeof src.seen.get === 'function' ? src.seen.get(String(id)) || null : null);
       const items = [];
       const done = new Set();
@@ -797,6 +923,26 @@
   };
 
   // ── Paper ideas (ideas-view.js endpoints: /ideas, /ideas/top, /ideas/stock-profiles) ──────────────────────────────────
+  // T-1348 (owner 22 Oct ~15:00): the Desk's old Watching list (plan, picks, observed), the same rows (desk-model.js
+  // watchingRows over the polls the Desk already runs); refreshed while shown. Read-only.
+  BUILDERS.watching = (box, a) => {
+    const body = el('div'); box.appendChild(body);
+    let sig = '';
+    const KIND = {plan: "Today's plan", pick: 'Pick', observed: 'Observed'};
+    function paint() {
+      const rows = (a.model() && a.model().reviewRows) || [];
+      const s2 = JSON.stringify(rows.map(r => [r.key, r.sub, r.metric, r.chip && r.chip.text, r.flags]));
+      if (s2 === sig) return;
+      sig = s2;
+      if (!rows.length) { body.replaceChildren(el('p', 'dv-empty', 'Nothing on watch: no plan, picks or observed signals today (or their answers have not arrived).')); return; }
+      // a name opens that row's case file on the Desk (the same case file the old Watching row opened)
+      const open = r => { const b = btn(r.name, 'dv-link', () => a.select(r.key), 'Open its case file on the Desk'); b.dataset.key = r.key; return b; };
+      body.replaceChildren(table(['Kind', 'Name', 'Detail', 'Value', 'State'], rows.map(r => [KIND[r.kind] || r.kind, open(r), r.sub, r.metric || '—', [r.chip ? r.chip.text : '', ...(r.flags || [])].filter(Boolean).join(' · ')]), 'dv-watchtable'));
+    }
+    paint();
+    const t = setInterval(() => { if (!document.hidden) paint(); }, 5000);
+    return () => clearInterval(t);
+  };
   BUILDERS.paper = (box, a) => {
     const {F} = a;
     const st = {segment: 'FNO', untracked: false, shorts: false, history: false, ideas: null, top: null, profiles: new Map(), err: null};

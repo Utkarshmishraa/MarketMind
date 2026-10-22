@@ -42,8 +42,9 @@ def annotate(conn, alerts: list[dict], now: datetime) -> list[dict]:
 
 
 # T-1270: alert kinds the service raises with no inbox row behind them, listed in the feed so the Desk shows them
-# (MONITORING_FAILED: the monitor pass, subject monitor:desk). Read-only; firing is unchanged.
-SERVICE_ONLY_PRODUCERS = (service.MONITOR,)
+# (MONITORING_FAILED: the monitor pass, subject monitor:desk; T-1335 LIQUIDITY_WORSENED / LIQUIDITY_IMPROVED: the
+# liquidity watch, on the position or the idea card). Read-only; firing is unchanged.
+SERVICE_ONLY_PRODUCERS = (service.MONITOR, "LIQUIDITY_WATCH")
 
 
 def service_only(conn, now: datetime, skip: set[str] | None = None) -> list[dict]:

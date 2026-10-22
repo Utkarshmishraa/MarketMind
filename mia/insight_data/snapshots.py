@@ -43,6 +43,12 @@ CREATE TABLE IF NOT EXISTS index_snapshots (
 );
 CREATE INDEX IF NOT EXISTS chain_snapshots_day ON chain_snapshots(symbol, captured_at);
 """
+# T-1415: the option guide's ATM-IV history (orchestrator option_guide.stored_atm_iv) finds each day's last snapshot
+# with a correlated MAX(captured_at) per (symbol, substr(captured_at, 1, 10)); without this index every snapshot row
+# re-scanned the symbol's whole history (318-442 ms per symbol on the 22 Oct copy, 1 ms with it). Created after the
+# expiry-key migration, which rebuilds chain_snapshots and would otherwise drop it with the old table.
+DAY_INDEX = ("CREATE INDEX IF NOT EXISTS chain_snapshots_symbol_day "
+             "ON chain_snapshots(symbol, substr(captured_at, 1, 10), captured_at)")
 
 
 def keep_days() -> int:
@@ -69,6 +75,7 @@ class SnapshotStore:
         conn.execute("PRAGMA foreign_keys=OFF")
         conn.executescript(SCHEMA)
         self._migrate_expiry_key(conn)
+        conn.execute(DAY_INDEX)
         conn.execute("PRAGMA foreign_keys=ON")
         # Additive upgrade; serialize concurrent first connections and preserve
         # legacy rows as unknown rather than reconstructing quote identities.
@@ -171,23 +178,6 @@ class SnapshotStore:
                 [(minute.isoformat(), i["symbol"], i.get("last"), i.get("change"), i.get("percent_change"),
                   indices.get("source", "KITE")) for i in indices.get("indices", [])])
 
-    def previous_indices(self, before_day: str) -> dict:
-        """Last recorded index values on the latest stored session before ``before_day``."""
-        with self.connect() as conn:
-            day = conn.execute(
-                "SELECT MAX(substr(captured_at, 1, 10)) FROM index_snapshots WHERE captured_at < ? AND source = ?",
-                (f"{before_day}T00:00:00", "KITE")).fetchone()[0]
-            if not day:
-                return {}
-            rows = conn.execute(
-                "SELECT i.symbol, i.last, i.change, i.percent_change, i.captured_at FROM index_snapshots i "
-                "JOIN (SELECT symbol, MAX(captured_at) AS captured_at FROM index_snapshots "
-                "WHERE substr(captured_at, 1, 10) = ? AND source = ? GROUP BY symbol) latest "
-                "ON latest.symbol = i.symbol AND latest.captured_at = i.captured_at ORDER BY i.symbol",
-                (day, "KITE")).fetchall()
-        return {symbol: {"date": day, "last": last, "change": change, "percent_change": percent,
-                         "timestamp": captured_at} for symbol, last, change, percent, captured_at in rows}
-
     def previous_chain_oi(self, symbol: str, before_day: str, expiry: str | None = None) -> dict | None:
         """Last recorded chain ΔOI per strike from the latest session before ``before_day``."""
         where_expiry = " AND expiry = ?" if expiry else ""
@@ -197,7 +187,9 @@ class SnapshotStore:
         with self.connect() as conn:
             header = conn.execute(
                 "SELECT id, substr(captured_at, 1, 10), captured_at, atm FROM chain_snapshots "
-                "WHERE symbol = ? AND captured_at < ? AND source = 'KITE'" + where_expiry +
+                # T-1287: recorded chains are labelled KITE_LIVE / KITE_CLOSED (never plain 'KITE'), so the old filter
+                # matched nothing; a KITE_STALE chain is not a session baseline.
+                "WHERE symbol = ? AND captured_at < ? AND source IN ('KITE_LIVE', 'KITE_CLOSED', 'KITE')" + where_expiry +
                 " ORDER BY captured_at DESC LIMIT 1", args).fetchone()
             if not header:
                 return None

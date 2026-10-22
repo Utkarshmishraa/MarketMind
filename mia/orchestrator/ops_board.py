@@ -78,7 +78,7 @@ SPARKLINE_HOURS = 24
 # card id -> (label, telemetry service, probe name in the 60 s Operations report)
 CARDS: tuple[tuple[str, str, str, str | None], ...] = (
     ("decisions", "Decisions", "ORCHESTRATOR", "ORCHESTRATOR"),
-    ("live-signals", "Live signals", "SIGNAL_ENGINE", None),
+    ("live-signals", "Live signals", "SIGNAL_ENGINE", "SIGNAL_ENGINE"),   # T-1285: liveness probe (/health)
     ("market-data", "Market data", "INSIGHT_DATA", "INSIGHT"),
     ("server", "Server", "SERVER", "SERVER"),
     ("trades", "Trades", "TRACKER", "TRACKER"),
@@ -163,7 +163,9 @@ def sparklines(conn: sqlite3.Connection, now: datetime) -> dict[str, list[dict[s
 
 
 def restarts(conn: sqlite3.Connection, now: datetime) -> dict[str, int]:
-    """Process restarts per probed service in the last 24 h: pid changes between consecutive probe reports."""
+    """Process restarts per probed service in the last 24 h: the pid changes, or the process's cpu_seconds goes DOWN
+    between consecutive probe reports (T-1333, 22 Oct: in Docker every service is pid 1, so pid alone never changed and
+    the System card showed 'Restarts 0' after the decisions watchdog restart at 14:52)."""
     rows = conn.execute("SELECT payload FROM operational_reports WHERE captured_at >= ? ORDER BY captured_at",
                         (_iso(now - timedelta(hours=24)),)).fetchall()
     last: dict[str, Any] = {}
@@ -174,19 +176,27 @@ def restarts(conn: sqlite3.Connection, now: datetime) -> dict[str, int]:
         except ValueError:
             continue
         for item in report.get("services") or []:
-            pid = (item.get("runtime") or {}).get("pid")
+            runtime = item.get("runtime") or {}
+            pid, cpu = runtime.get("pid"), runtime.get("cpu_seconds")
             name = item.get("service")
             if pid is None or name is None:
                 continue
-            if name in last and last[name] != pid:
-                counts[name] = counts.get(name, 0) + 1
-            last[name] = pid
+            if name in last:
+                was_pid, was_cpu = last[name]
+                went_back = isinstance(cpu, (int, float)) and isinstance(was_cpu, (int, float)) and cpu < was_cpu
+                if was_pid != pid or went_back:
+                    counts[name] = counts.get(name, 0) + 1
+            last[name] = (pid, cpu)
             counts.setdefault(name, 0)
     return counts
 
 
 def history(store: Any, now: datetime) -> dict[str, Any]:
     with store.connect() as conn:
+        # T-1333: the GROUP BY / ORDER BY temp b-trees go to memory - the container's root filesystem is read-only, so
+        # SQLite's default temp files failed with 'database or disk is full' and the whole history (baseline,
+        # sparklines, restarts) was empty all day
+        conn.execute("PRAGMA temp_store = MEMORY")
         return {"baseline": baseline(conn, now), "sparklines": sparklines(conn, now), "restarts": restarts(conn, now),
                 "computed_at": _iso(now)}
 
@@ -317,8 +327,12 @@ def ai_card(ai: dict[str, Any]) -> dict[str, Any]:
 # ── network reads (short timeout, own cache) ──────────────────────────────────────────────────────────────────
 
 async def _http_get(url: str, headers: dict[str, str], timeout: float) -> tuple[int, Any]:
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await client.get(url, headers=headers, timeout=timeout)
+    from orchestrator.loopback_url import service_client, within
+
+    async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+        async with service_client(timeout) as client:
+            return await client.get(url, headers=headers, timeout=timeout)
+    response = await within(call(), timeout)
     return response.status_code, (response.json() if response.status_code == 200 else None)
 
 

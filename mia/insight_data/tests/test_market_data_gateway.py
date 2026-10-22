@@ -93,4 +93,4 @@ def test_app_wires_metadata_only_kite_usage_into_operations_telemetry(monkeypatc
     create_app(data=InsightData(kite, ttl=0), store=SnapshotStore(tmp_path / 'snapshots.db'), record=False)
     kite.request_observer(family='quote', status=200, duration_ms=1.5)
     assert sink.events == [('kite_market_request', {
-        'endpoint_family': 'quote', 'status': 200, 'duration_ms': 1.5})]
+        'endpoint_family': 'quote', 'status': 200, 'duration_ms': 1.5, 'caller': 'unknown'})]   # T-1313: no tag given

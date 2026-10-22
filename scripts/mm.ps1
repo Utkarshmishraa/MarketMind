@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   The one way to run MarketMind's routine jobs (owner, 20 Oct 2026: "a unified way of doing things, updated as and when we
   encounter problems"). Works the same from PowerShell and from Git Bash:
@@ -13,6 +13,9 @@
     precheck <area>           scripts/precheck.sh client|python|ops|all (WSL)
     test-js                   Desk/dashboard node tests: node --test mia/tests/*.js (WSL)
     deploy <sha> [service]    Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA
+                              from its commit-tagged images (T-1416: no rebuild when marketmind/<service>:<sha8> exist)
+    rollback [sha] [service]  start the last good SHA (or <sha>) from its commit-tagged images, no build (T-1416); rebuilds
+                              only when a tag is missing; then the smoke. -DryRun says REUSE or BUILD and changes nothing
     smoke [sha]               Playwright smoke of the live stack (T-1133): pages read-only + one no-op write probe (T-1275)
     cleanup [-DryRun]         daily cleanup (T-1135); skips market hours
     hotfix <sha> <service>    market-hours lane (T-1131, T-1253): changed-area checks at low priority, refusal rules,
@@ -47,21 +50,26 @@ function MarketHours {
     return (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held
 }
 $lastGood = Join-Path $repo 'local-data\deploy-smoke\last-good.txt'
+. (Join-Path $repo 'deploy\docker\DeployImages.ps1')   # T-1416: commit-tagged images and the good-commit history
 function Smoke([string]$sha, [string]$stamp = '', [string]$pages = '') {
     if (-not $stamp) { $stamp = $sha }   # 'none': the web app was not part of this deploy, its stamp is not checked
     $smokeArgs = @($sha, 'http://127.0.0.1:3300', $stamp)
     if ($pages) { $smokeArgs += $pages }   # T-1253: a hotfix smokes its service's pages
     $code = InWsl 'scripts/post-deploy-smoke.sh' $smokeArgs
-    if ($code -eq 0 -and $sha) { New-Item -ItemType Directory -Force -Path (Split-Path $lastGood) | Out-Null; Set-Content -LiteralPath $lastGood -Value $sha -Encoding ascii }
+    if ($code -eq 0 -and $sha) {
+        New-Item -ItemType Directory -Force -Path (Split-Path $lastGood) | Out-Null; Set-Content -LiteralPath $lastGood -Value $sha -Encoding ascii
+        Add-MmGoodSha -SmokeDir (Split-Path $lastGood) -Sha $sha   # T-1416: the daily cleanup keeps these commits' images
+    }
     return $code
 }
-function Deploy([string]$sha, [string]$service) {
+function Deploy([string]$sha, [string]$service, [switch]$Reuse) {
     # Known problem 3: Run-Docker inside this PowerShell turns docker's stderr progress into errors; run it as a child process.
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', 'up', '-Ref', $sha)
     if ($service) { $a += @('-Service', $service) }
+    if ($Reuse) { $a += '-ReuseImages' }   # T-1416: a rollback starts the commit-tagged images, no build
     $env:MM_SMOKE_BY_CALLER = '1'   # Run-Docker skips its own smoke; ours below adds the rollback
     Say "deploy $sha $service"
-    & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception' } | ForEach-Object { Write-Host "  $_" }
+    & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception|T-1416' } | ForEach-Object { Write-Host "  $_" }
     # T-1272 (22 Oct): Run-Docker stopped on a bad folder name before building anything, and this said nothing; the
     # smoke then failed on the old build and the "rollback" stopped the same way. Say it plainly.
     if ($LASTEXITCODE -ne 0) { Say "Run-Docker FAILED (exit $LASTEXITCODE) for $sha before or during start: the running containers may be unchanged" }
@@ -102,13 +110,33 @@ function AiStatus {
     if (@($rows | Where-Object { $_ -notmatch '\(healthy\)' -and $_ -notmatch 'health: starting' }).Count) { Say 'AI is NOT healthy (see above)'; return 1 }
     Say 'AI is on'; return 0
 }
-function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '') {
+$KnownServices = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals', 'jobs', 'ai')
+function RunningShaMismatch([string]$sha, [string]$service) {
+    # 23 Oct 00:15 (T-1422): 'mm deploy <sha> -DryRun' took -DryRun as a service, deployed nothing and said DEPLOYED (the
+    # smoke of a non-web deploy does not read the build stamp). Every running container of the deploy must run the image
+    # this SHA built (T-1416 tags each build marketmind/<service>:<sha8>); a mismatch fails the deploy like a failed smoke.
+    $want = $sha.Substring(0, [Math]::Min(8, $sha.Length))
+    $names = @(& docker ps --filter 'label=com.docker.compose.project=marketmind-prod' --format '{{.Names}}' 2>$null)
+    if ($service) { $names = @($names | Where-Object { $_ -eq "marketmind-prod-$service" }) }
+    $bad = @()
+    foreach ($n in $names) {
+        $svc = $n -replace '^marketmind-prod-', ''
+        $running = (& docker inspect -f '{{.Image}}' $n 2>$null)
+        $built = (& docker image inspect -f '{{.Id}}' "marketmind/${svc}:$want" 2>$null)
+        if (-not $built -or $running -ne $built) { $bad += "$n does not run marketmind/${svc}:$want" }
+    }
+    if (-not $names) { $bad += "no running container for $(if ($service) { $service } else { 'the stack' })" }
+    return $bad
+}
+function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [switch]$Reuse) {
     $prev = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
-    Deploy $sha $service
+    Deploy $sha $service -Reuse:$Reuse
     for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' marketmind-prod-web 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }   # T-972 name
     $stamp = if (-not $service -or $service -eq 'web') { $sha } else { 'none' }
-    if ((Smoke $sha $stamp $pages) -eq 0) { Say "DEPLOYED $sha and smoke PASSED"; return 0 }
-    if ($prev -and $prev -ne $sha) { Say "smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service; [void](Smoke $prev); return 1 }
+    $mismatch = @(RunningShaMismatch $sha $service)
+    if ($mismatch) { Say "NOT DEPLOYED: $($mismatch -join '; ')" }
+    elseif ((Smoke $sha $stamp $pages) -eq 0) { Say "DEPLOYED $sha and smoke PASSED"; return 0 }
+    if ($prev -and $prev -ne $sha) { Say "deploy or smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service -Reuse; [void](Smoke $prev); return 1 }
     Say "smoke FAILED on $sha and no earlier good SHA is recorded: check local-data\deploy-smoke\$sha"; return 1
 }
 
@@ -120,8 +148,25 @@ switch ($Command) {
     'cleanup' { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') @Rest; exit $LASTEXITCODE }
     'deploy' {
         if (-not $Rest) { Say 'usage: deploy <gated sha> [service]'; exit 2 }
+        $svc = $Rest | Select-Object -Skip 1 -First 1
+        if ($svc -and $svc -notin $KnownServices) { Say "refused: '$svc' is not a service ($($KnownServices -join ', ')); deploy has no -DryRun (use rollback -DryRun)"; exit 2 }
         if (MarketHours) { Say 'refused: full deploys wait until 15:45 IST on trading days; use: hotfix <service> <sha>'; exit 2 }
         exit (DeployWithSmoke $Rest[0] ($Rest | Select-Object -Skip 1 -First 1))
+    }
+    'rollback' {
+        # T-1416 (owner 22 Oct: instant rollback): the last good SHA (or the one given), from its commit-tagged images
+        $dry = $Rest -contains '-DryRun'
+        $args2 = @($Rest | Where-Object { $_ -ne '-DryRun' })
+        $sha = if ($args2.Count -gt 0) { $args2[0] } elseif (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
+        if (-not $sha) { Say 'usage: rollback [sha] [service] [-DryRun]   (no last good SHA is recorded)'; exit 2 }
+        $service = $args2 | Select-Object -Skip 1 -First 1
+        if ($dry) {
+            $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', 'up', '-Ref', $sha, '-ReuseImages', '-DryRun')
+            if ($service) { $a += @('-Service', $service) }
+            & powershell.exe @a 2>&1 | ForEach-Object { Say "$_" }; exit $LASTEXITCODE
+        }
+        if (-not $service -and (MarketHours)) { Say 'refused: a full rollback waits until 15:45 IST on trading days; roll back one service: rollback <sha> <service>'; exit 2 }
+        exit (DeployWithSmoke $sha $service '' -Reuse)
     }
     'hotfix' {
         # T-1253: `hotfix <sha> <service>` (the old order <service> <sha> still works). The rules (one service, no compose,

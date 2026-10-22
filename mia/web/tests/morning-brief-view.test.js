@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {morningBriefView} from '../components/dashboard/morningBriefModel';
+import {calendarSummary, morningBriefView} from '../components/dashboard/morningBriefModel';
 
 describe('T-1218 morning brief display mapping', () => {
   it('passes backend copy and Dashboard rows through with their freshness metadata', () => {
@@ -19,5 +19,12 @@ describe('T-1218 morning brief display mapping', () => {
   });
   it('keeps absent plan data unavailable for the view to explain', () => {
     expect(morningBriefView(null).brief).toBeNull();
+  });
+  it('T-1077 gives an empty event list plain trader copy and keeps missing data unavailable', () => {
+    expect(calendarSummary({items: [], reason: 'no entries for today in config/event_calendar.yaml'}))
+      .toEqual({kind: 'empty', text: 'No market events listed for today'});
+    expect(calendarSummary({items: null, reason: 'calendar read timed out'}))
+      .toEqual({kind: 'unavailable', text: 'UNAVAILABLE (calendar read timed out)'});
+    expect(calendarSummary({items: [{label: 'RBI policy'}]})).toEqual({kind: 'listed', text: ''});
   });
 });

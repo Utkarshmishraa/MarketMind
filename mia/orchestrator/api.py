@@ -116,13 +116,9 @@ def create_app(
     decision_events = DecisionEvents()
     from orchestrator.operations import Operations
     from market_observability.client import configure, RequestTelemetry
-    operations = Operations(repo, {
-        'SERVER': 'http://127.0.0.1:8000/api/runtime',
-        'CLIENT': 'http://127.0.0.1:3000/orchestrator',
-        'INSIGHT': f"{config.insight_data_url}/api/runtime",   # MIA's Kite-built Insight data service (:8004)
-        'ORCHESTRATOR': f'http://127.0.0.1:{config.port}/api/runtime',
-        'TRACKER': f"{config.trade_tracker_url or 'http://127.0.0.1:8002'}/api/runtime",
-    })   # T-1183: no notifier service; the Desk never forwards outside the app
+    from orchestrator.operations import probe_targets
+    operations = Operations(repo, probe_targets(config.insight_data_url, config.port, config.trade_tracker_url))
+    # T-1183: no notifier service; the Desk never forwards outside the app. T-1285: Docker-aware probe targets.
     telemetry = configure('ORCHESTRATOR', operations.accept)
     decision_events.telemetry = telemetry.emit   # T-586: SSE subscriber / resync counters (throttled, non-blocking)
     from orchestrator.operations import KiteTransitions
@@ -177,19 +173,20 @@ def create_app(
         """Approved equity idea handoffs go to Trade Tracker for position monitoring."""
         import asyncio
         import httpx
-        async with httpx.AsyncClient(timeout=3) as client:
+        from orchestrator.loopback_url import service_client, within
+        async with service_client(3) as client:   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline per post
             while True:
                 supervisor.beat("deliver_equity_handoffs")   # T-261 heartbeat
                 if config.trade_tracker_url:
                     for handoff in await asyncio.to_thread(idea_store.pending_equity_handoffs):
                         try:
-                            response = await client.post(
+                            response = await within(client.post(
                                 f"{config.trade_tracker_url.rstrip('/')}/api/equity-ideas", json=handoff,
-                                headers=service_headers())   # T-1190
+                                headers=service_headers()), 3)   # T-1190
                             response.raise_for_status()
                             if response.json().get("status") == "accepted":
                                 await asyncio.to_thread(idea_store.accept_equity_handoff, handoff["idea_id"])
-                        except (httpx.HTTPError, ValueError):
+                        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
                             break
                 await asyncio.sleep(5)
 
@@ -219,22 +216,23 @@ def create_app(
     async def deliver_handoffs():
         import asyncio
         import httpx
-        async with httpx.AsyncClient(timeout=3) as client:
+        from orchestrator.loopback_url import service_client, within
+        async with service_client(3) as client:   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline per post
             while True:
                 supervisor.beat("deliver_handoffs")   # T-261 heartbeat
                 handoff_ready.clear()
                 if config.trade_tracker_url:
                     for setup in await asyncio.to_thread(repo.pending_tracker_handoffs):
                         try:
-                            response = await client.post(f"{config.trade_tracker_url.rstrip('/')}/api/trades", json=setup,
-                                                         headers=service_headers())   # T-1190
+                            response = await within(client.post(f"{config.trade_tracker_url.rstrip('/')}/api/trades",
+                                                                json=setup, headers=service_headers()), 3)   # T-1190
                             response.raise_for_status()
                             acknowledgement = response.json()
                             if acknowledgement.get('status') != 'accepted' or acknowledgement.get('trade_id') != setup['trade_id']:
                                 break
                             await asyncio.to_thread(repo.accept_tracker_handoff, setup)
                             notification_ready.set()
-                        except (httpx.HTTPError, ValueError):
+                        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
                             break
                 try:
                     await asyncio.wait_for(handoff_ready.wait(), timeout=2)
@@ -250,6 +248,12 @@ def create_app(
         for create_tables in getattr(app.state, "startup_schema", ()):   # T-948: bookkeeping tables, never made by a GET
             create_tables()
         manager.initialize_health()
+        try:   # T-1358: say at startup when this code's backtest version has no results (entry checks without figures)
+            from orchestrator import backtest_version_watch
+            await asyncio.to_thread(backtest_version_watch.log_at_startup, idea_store.connect)
+        except Exception:  # noqa: BLE001 - a status line never stops the start
+            import logging
+            logging.getLogger(__name__).warning("backtest_version_watch_failed", exc_info=True)
         if repo.latest_decision() is None:
             engine.create_decision()
         # T-487 (01 D7, P1-14): continue today's NIFTY setup from the last forecasts row, or mark it
@@ -481,6 +485,7 @@ def create_app(
     from orchestrator.desk_watch_router import build_router as build_desk_watch_router; app.include_router(build_desk_watch_router(repo, idea_store, config, ideas_service))   # 9 Oct demo: stable NIFTY bias, rule's contract + checks, morning watchlist, read-only
     from orchestrator.personal_closed_router import build_router as build_personal_closed_router; app.include_router(build_personal_closed_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: full closed-leg records for the desk Review card, read-only
     from orchestrator.personal_summary_router import build_router as build_personal_summary_router; app.include_router(build_personal_summary_router(getattr(config, "trade_tracker_url", None)))   # review S6 (8 Oct): compact read-only personal-trades summary for AIAD's trade desk
+    from orchestrator.personal_day_review import build_router as build_day_review_router; app.include_router(build_day_review_router(getattr(config, "trade_tracker_url", None), idea_store, config.database_path))   # T-1323 evening review: your trades vs MIA's paper ideas, facts only, read-only
     from orchestrator.personal_prices_router import build_router as build_personal_prices_router; app.include_router(build_personal_prices_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: live position prices (Kite stream) for the desk, read-only
     from orchestrator.desk_ai_router import build_router as build_desk_ai_router; app.include_router(build_desk_ai_router(repo, idea_store, getattr(config, "trade_tracker_url", None)))   # 9 Oct demo: desk AI assistant (AIAD explain / ask / debrief), advisory, read-only
     from orchestrator.observed_signals_router import build_router as build_observed_router; app.include_router(observed_router := build_observed_router(idea_store)); app.state.observed_signals, app.state.observed_bars = observed_router.observed_service, observed_router.observed_bars   # T-333 (R-098) observed-signals live board, read-only; T-953 its outcomes are stored by a worker
@@ -490,6 +495,7 @@ def create_app(
     from orchestrator.session_outcomes_router import build_router as build_session_outcomes_router; app.include_router(build_session_outcomes_router(idea_store, getattr(config, "trade_tracker_url", None)))   # T-236 (R-082) session outcomes
     from orchestrator.quote_tape_router import build_router as build_quote_tape_router; app.include_router(build_quote_tape_router())   # T-977 recorded book at a moment (Tracker execution facts), read-only
     from orchestrator.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only
+    from orchestrator.alert_review_router import build_router as build_alert_review_router; app.include_router(build_alert_review_router(config.database_path))   # T-1343 nightly alert review flaw board (PAPER / SIMULATED), read-only
     from orchestrator.strategy_register import build_router as build_strategy_register_router; app.include_router(build_strategy_register_router(config.database_path, idea_store))   # owner 22 Oct: rules and strategies with their results and changelog, read-only
     from orchestrator.backtest_summary import build_router as build_backtest_summary_router; app.include_router(build_backtest_summary_router())   # T-1021 Backtest page: per-family results, read-only
     from orchestrator.replay_check import build_router as build_replay_check_router; app.include_router(build_replay_check_router())
@@ -545,7 +551,7 @@ def create_app(
 
     # T-216: after-close batch failures, UNAVAILABLE event sources and a missing F&O ban list, read-only.
     from orchestrator.batch_health import build_router as build_batch_health_router
-    app.include_router(build_batch_health_router(ban_list_store, operations))
+    app.include_router(build_batch_health_router(ban_list_store, operations, idea_store))
     from orchestrator.market_context import router as market_context_router   # R-089 / T-314: Insight analytics, information only
     app.include_router(market_context_router())
     from orchestrator.option_guide_router import build_router as option_guide_router; app.include_router(option_guide_router(config.insight_data_url))   # R-092 / T-316: information-only option guide
@@ -1608,16 +1614,19 @@ def create_app(
     ) -> dict[str, Any]:
         tracker_url = config.trade_tracker_url
         if tracker_url:
-            import httpx as _httpx
+            from orchestrator.loopback_url import service_client, within
 
-            try:
-                async with _httpx.AsyncClient(timeout=5.0) as _c:
+            async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
+                async with service_client(5.0) as _c:
                     resp = await _c.get(
                         f"{tracker_url}/api/tracker/trades",
                         params={"limit": limit, "offset": offset},
                     )
                     resp.raise_for_status()
                     return resp.json()
+
+            try:
+                return await within(call(), 5.0)
             except Exception as exc:
                 _log.warning("Trade Tracker proxy failed: %s", exc)
         return {"items": [], "limit": limit, "offset": offset, "status": "TRADE_TRACKER_UNAVAILABLE"}

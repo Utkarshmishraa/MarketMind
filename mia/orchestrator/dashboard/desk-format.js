@@ -174,7 +174,9 @@
   const btStats = s => !(s && s.n) ? 'n 0'
     : btTooFew(s) ? `too few trades to judge (n=${s.n}) · ${btMoney(s.expectancy_rupees)}/lot`
     : `n ${s.n}${btT1(s)} · ${btMoney(s.expectancy_rupees)}/lot`;
-  // T-278 / T-318 / T-335: server blockers (blocked_by LIQUIDITY_THIN / LIQUIDITY_NO_QUOTE / INVALID_LEVELS); no override.
+  // T-278 / T-318 / T-335: server blockers (blocked_by LIQUIDITY_NO_QUOTE / INVALID_LEVELS); no override. Since the owner
+  // decision of 22 Oct 2026 the server no longer sends LIQUIDITY_THIN (a THIN quote is a gate BLOCK approvable with a
+  // written reason); the 'Quote too thin' text stays only for the desk fixtures that still use it (follow-up ticket).
   function approveBlockReason(item) {
     const codes = Array.isArray(item.blocked_by) ? item.blocked_by.filter(Boolean) : [];
     if (!codes.length) return '';

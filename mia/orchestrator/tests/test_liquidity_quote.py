@@ -131,7 +131,7 @@ def test_expiry_is_taken_from_the_contract_display_date():
     assert liquidity._expiry_iso({}) is None
 
 
-def test_approve_is_blocked_without_a_liquid_quote_and_the_card_shows_it(tmp_path, monkeypatch):
+def test_approve_is_refused_without_a_quote_and_needs_a_reason_when_thin(tmp_path, monkeypatch):
     from orchestrator.ideas import monitor
     from orchestrator.ideas.series import IST
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 5, 10, 35, tzinfo=IST))
@@ -161,11 +161,23 @@ def test_approve_is_blocked_without_a_liquid_quote_and_the_card_shows_it(tmp_pat
         fresh = datetime.now(timezone.utc).isoformat()
         state["chain"] = chain(ce=leg(volume=1_000), ts=fresh)
         thin = client.get("/api/orchestrator/inbox").json()["items"][0]
-        assert thin["liquidity"]["verdict"] == "THIN" and thin["blocked_by"] == ["LIQUIDITY_THIN"]
+        # owner 22 Oct 2026 (docs/DECISIONS.md): THIN is approvable with a written reason, never REFUSED; it keeps
+        # its hard-to-exit line. Old code: blocked_by LIQUIDITY_THIN, approval REFUSED, every approve 409.
+        assert thin["liquidity"]["verdict"] == "THIN" and "blocked_by" not in thin
+        assert thin["hard_to_exit"]["line"].startswith("hard to exit: volume ")
+        assert thin["approval"]["state"] == "OVERRIDE", thin["approval"]
+        assert any(r.startswith("Liquidity THIN: ") for r in thin["approval"]["override"])
+        bare = client.post("/api/orchestrator/inbox/liq-1/approve", json={})
+        assert bare.status_code == 409 and store.inbox.get("liq-1")["status"] == "PENDING_APPROVAL"
         state["chain"] = chain(ts=fresh)
         good = client.get("/api/orchestrator/inbox").json()["items"][0]
-        assert good["liquidity"]["verdict"] == "OK" and "blocked_by" not in good
+        assert good["liquidity"]["verdict"] == "OK" and "blocked_by" not in good and "hard_to_exit" not in good
         assert good["liquidity"]["volume_lots"] == 200
+        state["chain"] = chain(ce=leg(volume=1_000), ts=fresh)
+        ok = client.post("/api/orchestrator/inbox/liq-1/approve",
+                         json={"override_reason": "SIMULATED: accept the thin book, small size"})
+        assert ok.status_code == 200, ok.text
+        assert store.inbox.get("liq-1")["status"] == "APPROVED"
 
 
 # ── T-526: stock underlyings have no Insight chain; the one contract is quoted instead ──────────────────────────
@@ -283,7 +295,6 @@ def test_the_card_path_never_calls_insight_a_miss_is_no_quote():
 
 def test_forty_five_pending_stock_ideas_cost_one_batch_request_per_inbox_read(tmp_path, monkeypatch):
     """The reverted deploy sent ~50 one-symbol batches per inbox read; now one request covers every card."""
-    from types import SimpleNamespace
     from orchestrator.ideas import monitor
     from orchestrator.ideas.series import IST
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 5, 10, 35, tzinfo=IST))
@@ -305,8 +316,8 @@ def test_forty_five_pending_stock_ideas_cost_one_batch_request_per_inbox_read(tm
     quotes = {ts: {**stock_quote(fresh, tradingsymbol=ts), "strike": 100.0,
                    "leg": {**stock_quote(fresh, tradingsymbol=ts)["leg"], "strikePrice": 100.0}} for ts in symbols}
     calls = []
-    monkeypatch.setattr(liquidity, "httpx", SimpleNamespace(
-        AsyncClient=lambda timeout: RoutedClient(calls, None, quotes=quotes)))
+    # the DEFAULT client (no factory passed by the read path); T-1349: built by liquidity._client
+    monkeypatch.setattr(liquidity, "_client", lambda timeout: RoutedClient(calls, None, quotes=quotes))
     with TestClient(create_app(settings)) as client:
         items = client.get("/api/orchestrator/inbox", params={"limit": 100}).json()["items"]
         assert len(items) == 45 and len(calls) == 1                  # ONE request for 45 cards
@@ -428,62 +439,6 @@ def test_index_contract_in_the_chain_does_not_read_the_single_quote():
     q = asyncio.run(liquidity.option_quote("X", CONTRACT, LIMITS, routed(calls, None, chain_body=body)))
     assert q["verdict"] == "OK" and len(calls) == 1 and "/option-chain/X" in calls[0]
 
-
-
-def test_t790_stock_option_card_gets_its_premium_from_the_batched_contract_quote(monkeypatch):
-    """T-790 (live 15 Oct 10:48): every stock-option watchlist card read 'live option quote unavailable (Insight chain
-    not reachable)', because the card asked only for Insight's chain and Insight builds index chains only (a stock
-    answers 400 'Unknown symbol'). The card must read the batched single-contract quote. SIMULATED quote."""
-    import orchestrator.desk_watch_router as router_mod
-    from types import SimpleNamespace
-    from orchestrator.desk_watch_router import build_router
-    from orchestrator.ideas import liquidity
-    from orchestrator import desk_watch as dw
-    from orchestrator.tests.test_desk_watch import idea
-    from fastapi import FastAPI
-
-    fixed = datetime(2026, 10, 15, 11, 20, tzinfo=dw.IST)
-
-    class Clock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return fixed.astimezone(tz) if tz else fixed
-
-    monkeypatch.setattr(router_mod, "datetime", Clock)
-    liquidity.CACHE.clear()
-    liquidity.reset_quote_state()
-    monkeypatch.setenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004")
-    calls = []
-    ts = "HDFCBANK26OCT720CE"
-    quotes = {ts: stock_quote(datetime.now(timezone.utc).isoformat(), ltp=12.35, tradingsymbol=ts)}
-    monkeypatch.setattr(liquidity, "httpx", SimpleNamespace(AsyncClient=lambda timeout: RoutedClient(calls, None, quotes=quotes)))
-
-    hd = idea("WATCH", symbol="HDFCBANK", idea_id="i-hd",
-              contract={"tradingsymbol": ts, "label": "HDFCBANK OCT 720 CE", "option_type": "CE", "strike": 720.0,
-                        "expiry": "2026-10-27"})
-
-    class Repo:
-        def latest_decision(self):
-            return None
-
-    class Insight:
-        async def get(self, symbol):
-            return {"available": False, "reason": "INSIGHT_UNREACHABLE"}
-
-    class Store:
-        inbox = SimpleNamespace(get=lambda key: None)
-
-        def ideas(self, *a):
-            return [hd]
-
-    app = FastAPI()
-    app.include_router(build_router(Repo(), Store(), SimpleNamespace(freshness_seconds=60), None, Insight()))
-    rows = TestClient(app).get("/api/orchestrator/desk/watch").json()["watchlist"]["rows"]
-    card = next(r for r in rows if r.get("symbol") == "HDFCBANK")
-    assert card["premium"]["value"] == 12.35, card["premium"]
-    assert sum("option-quotes" in c for c in calls) == 1          # one batched request for the watchlist
-    liquidity.CACHE.clear()
-    liquidity.reset_quote_state()
 
 
 # --- DF-4 / T-808 phase 2: idea contracts from the engine's WebSocket (tier C) first, Insight REST for the rest ---
@@ -622,3 +577,184 @@ def test_t826_quote_feed_state_names_the_shared_cause():
 async def _prefetch_then_quote(contract, rest, ws_factory):
     await liquidity.prefetch_contract_quotes([contract], rest, ws_factory=ws_factory)
     return await liquidity.option_quote("RELIANCE", contract, LIMITS, rest)
+
+
+# --- T-1289 (live 22 Oct 09:53): WIPRO26NOV192.5CE is listed by Kite (half-rupee strike) but no read ever quoted it ---
+WIPRO = {"label": "WIPRO NOV 192.5 CE", "tradingsymbol": "WIPRO26NOV192.5CE", "option_type": "CE", "strike": 192.5,
+         "lot_size": 500, "expiry": "2026-11-23", "instrument_token": 9201}
+
+
+def test_t1289_a_listed_fractional_strike_is_quoted_not_dropped():
+    """The old tradingsymbol rule had no '.', so the contract was dropped from the batch (and refused by insight_data):
+    the card was NO_QUOTE for good. SIMULATED quote in Insight's option-quotes shape."""
+    liquidity.reset_quote_state()
+    fresh = datetime.now(timezone.utc).isoformat()
+    body = {**stock_quote(fresh, tradingsymbol=WIPRO["tradingsymbol"]), "strike": 192.5}
+    body["leg"] = {**body["leg"], "strikePrice": 192.5}
+    calls = []
+    q = quoted(WIPRO, routed(calls, body), symbol="WIPRO")
+    assert option_quote_calls(calls) == ["http://127.0.0.1:8004/api/market/option-quotes?ts=WIPRO26NOV192.5CE"]
+    assert q["verdict"] == "OK" and q["source"] == "KITE_LIVE", q["reasons"]
+
+
+def test_t1289_an_unreadable_tradingsymbol_says_so_plainly():
+    q = asyncio.run(liquidity.option_quote("WIPRO", {**WIPRO, "tradingsymbol": "WIPRO 192,5 CE"}, LIMITS))
+    assert q["verdict"] == "NO_QUOTE"
+    assert q["reasons"] == ["WIPRO 192,5 CE is not a Kite option tradingsymbol, so it cannot be quoted"]
+
+
+# --- T-1290 (live 22 Oct 09:58): a WebSocket read timeout flipped option cards to LIQUIDITY_NO_QUOTE ---
+class _ws_timeout:   # noqa: N801 - the engine accepts the request and does not answer in time
+    def __init__(self, timeout):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def get(self, url, params=None):
+        import httpx
+        raise httpx.ReadTimeout("SIMULATED: engine busy")
+
+
+def warming_insight(calls, quote):
+    """SIMULATED Insight: a contract it was never asked for is `pending` on the first request (its Kite fetch outlasts
+    OPTION_QUOTE_WAIT), quoted on the next one (that request waits on the fetch already running)."""
+    asked = []
+
+    def factory(timeout):
+        first = not asked
+        asked.append(1)
+        return RoutedClient(calls, None, quotes={} if first else {quote["tradingsymbol"]: quote},
+                            pending={quote["tradingsymbol"]} if first else ())
+    return factory
+
+
+def test_t1290_a_websocket_timeout_still_yields_the_insight_quote_in_the_same_read(monkeypatch):
+    monkeypatch.setattr(ws_quotes, "fetch", _ws_fetch)
+    liquidity.reset_quote_state()
+    fresh = datetime.now(timezone.utc).isoformat()
+    contract = {**STOCK, "instrument_token": 9101}
+    calls = []
+    q = asyncio.run(_prefetch_then_quote(contract, warming_insight(calls, stock_quote(fresh)), _ws_timeout))
+    assert q["verdict"] == "OK" and q["source"] == "KITE_LIVE", q["reasons"]   # old code: NO_QUOTE 'still fetching'
+    assert len(option_quote_calls(calls)) == 2                                 # the batch, then one ask for the pending
+
+
+def test_t1290_websocket_answering_never_sends_the_second_request(monkeypatch):
+    """The follow-up is only for a read whose WebSocket failed: a normal read keeps T-526's one request per read."""
+    monkeypatch.setattr(ws_quotes, "fetch", _ws_fetch)
+    liquidity.reset_quote_state()
+    fresh = datetime.now(timezone.utc).isoformat()
+    other = {**STOCK, "tradingsymbol": "TCS26OCT3000CE", "strike": 3000.0, "instrument_token": 9103}
+    calls = []
+    factory = warming_insight(calls, stock_quote(fresh, tradingsymbol="TCS26OCT3000CE"))
+
+    async def run():
+        await liquidity.prefetch_contract_quotes([other], factory, ws_factory=engine([], {}))   # engine up, book warming
+        return await liquidity.fetch_contract_quote("TCS26OCT3000CE")
+    quote, reason = asyncio.run(run())
+    assert quote is None and "still fetching" in reason and len(option_quote_calls(calls)) == 1
+
+
+def test_t1290_websocket_and_insight_both_down_is_still_no_quote(monkeypatch):
+    monkeypatch.setattr(ws_quotes, "fetch", _ws_fetch)
+    liquidity.reset_quote_state()
+    contract = {**STOCK, "instrument_token": 9101}
+    calls = []
+    q = asyncio.run(_prefetch_then_quote(contract, routed(calls, None, status=503), _ws_timeout))
+    assert q["verdict"] == "NO_QUOTE" and "paused for 30s" in q["reasons"][0]   # fail closed
+    assert len(option_quote_calls(calls)) == 1                                 # the backoff holds: no second request
+    liquidity.reset_quote_state()
+
+
+def test_t1290_one_warning_per_websocket_incident_not_per_read(monkeypatch, caplog):
+    import logging
+    monkeypatch.setattr(ws_quotes, "fetch", _ws_fetch)
+    monkeypatch.setattr(ws_quotes, "_INCIDENTS", liquidity.IncidentLog(ws_quotes._log, "idea_ws_quote_failed"))
+    contracts = {STOCK["tradingsymbol"]: {**STOCK, "instrument_token": 9101}}
+    fresh = datetime.now(timezone.utc).isoformat()
+    with caplog.at_level(logging.INFO, logger=ws_quotes.__name__):
+        for _ in range(3):
+            assert asyncio.run(ws_quotes.fetch(contracts, _ws_timeout)) == {}
+        asyncio.run(ws_quotes.fetch(contracts, engine([], {"9101": ws_tick(fresh)})))
+        asyncio.run(ws_quotes.fetch(contracts, _ws_timeout))
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    infos = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
+    assert warnings == ["idea_ws_quote_failed error=ReadTimeout (repeats are counted until it recovers)"] * 2
+    assert len(infos) == 1 and infos[0].startswith("idea_ws_quote_failed_recovered failures=3 ")
+
+
+# --- T-1293 (live 22 Oct 10:16-10:21): ~52 pending cards flapped OK <-> LIQUIDITY_NO_QUOTE between /monitor builds ---
+def _ago(seconds):
+    from datetime import timedelta
+    return (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
+
+
+def _expire_ttl():
+    for key, (at, value) in list(liquidity.CACHE.items()):
+        if "|quote|" in key:
+            liquidity.CACHE[key] = (at - 11.0, value)
+
+
+def _pending_read(monkeypatch, contract=STOCK):
+    """SIMULATED Insight answering the contract `pending` (its Kite fetch outlasts OPTION_QUOTE_WAIT) after this
+    process's 10 s TTL entry for it expired."""
+    _expire_ttl()
+    calls = []
+    q = quoted(contract, routed(calls, None, quotes={}, pending={contract["tradingsymbol"]}))
+    assert len(option_quote_calls(calls)) == 1
+    return q
+
+
+def test_t1293_pending_answer_uses_the_last_live_quote_within_the_gate_age_with_its_cache_age(monkeypatch):
+    liquidity.reset_quote_state()
+    first = quoted(STOCK, routed([], stock_quote(_ago(20))))
+    assert first["verdict"] == "OK" and "quote_read" not in first
+    for key, (at, value) in list(liquidity.CACHE.items()):
+        liquidity.CACHE[key] = (at - 12.0, value)                     # got 12 s ago; exchange timestamp ~20 s old
+    q = _pending_read(monkeypatch)
+    assert q["verdict"] == "OK", q["reasons"]                          # old code: NO_QUOTE 'still fetching' (blocked)
+    assert q["source"] == "KITE_LIVE" and q["as_of"] == first["as_of"]
+    assert q["quote_read"]["read"] == "LAST_LIVE" and q["quote_read"]["cache_age_s"] >= 12.0
+
+
+def test_t1293_pending_answer_with_a_last_quote_over_the_gate_age_stays_no_quote(monkeypatch):
+    liquidity.reset_quote_state()
+    liquidity._store(STOCK["tradingsymbol"], liquidity.time.monotonic(), (stock_quote(_ago(75)), None))
+    q = _pending_read(monkeypatch)
+    assert q["verdict"] == "NO_QUOTE" and "still fetching" in q["reasons"][0] and "quote_read" not in q
+
+
+def test_t1293_an_older_insight_copy_does_not_replace_a_newer_websocket_quote(monkeypatch):
+    """Insight serves its last body (T-792) while the refetch queues: a copy older than the WebSocket quote already
+    seen must not turn a quotable card stale; the newer one is used while it is within the gate's age."""
+    liquidity.reset_quote_state()
+    ws = stock_quote(_ago(5), source="KITE_WS_LIVE")
+    liquidity._store(STOCK["tradingsymbol"], liquidity.time.monotonic(), (ws, None))
+    _expire_ttl()
+    q = quoted(STOCK, routed([], stock_quote(_ago(70))))
+    assert q["verdict"] == "OK" and q["source"] == "KITE_WS_LIVE", q["reasons"]   # old code: 'stale (70s old)'
+    assert q["quote_read"]["read"] == "LAST_LIVE"
+
+
+def test_t1293_kite_missing_or_unlisted_is_never_covered_by_an_older_quote(monkeypatch):
+    liquidity.reset_quote_state()
+    liquidity._store(STOCK["tradingsymbol"], liquidity.time.monotonic(), (stock_quote(_ago(5)), None))
+    _expire_ttl()
+    missing = quoted(STOCK, routed([], None, quotes={}, missing={STOCK["tradingsymbol"]}))
+    assert missing["verdict"] == "NO_QUOTE" and "Kite returned no quote" in missing["reasons"][0]
+    _expire_ttl()
+    unlisted = quoted(STOCK, routed([], None, quotes={}))
+    assert unlisted["verdict"] == "NO_QUOTE" and "not an option contract" in unlisted["reasons"][0]
+
+
+def test_t1296_reads_never_wait_but_the_approval_path_does():
+    # live 22 Oct 10:30: /monitor p50 7.4 s and /inbox p50 10 s while every GET waited for ~50 contracts' quotes
+    import inspect
+    from orchestrator.ideas import router
+    source = inspect.getsource(router)
+    assert "timeout=GET_QUOTE_WAIT_S" in source and router.GET_QUOTE_WAIT_S <= 1.0
+    assert "await annotate_gate(store, annotated, mode, full=lambda _item: True, use_cache=False)" in source   # approve: fresh

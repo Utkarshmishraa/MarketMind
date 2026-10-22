@@ -5,12 +5,15 @@ name: marketmind-prod   # owner 20 Oct: stacks are prod and dev
 x-python-defaults: &python-defaults
   build:
     context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
+    # T-1418 (owner 22 Oct: faster builds with cached downloads): the locked requirements are installed BEFORE the source
+    # is copied, so a code-only change reuses the package layer; pip's downloads live in a BuildKit cache mount (never in
+    # the image), so a requirements change or a pruned layer cache downloads only what changed. Same files, same versions.
     dockerfile_inline: |
       FROM python:3.10-slim
-      ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+      ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
       WORKDIR /opt/mia
       COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
-      RUN python -m pip install --no-cache-dir -r /tmp/runtime.lock.txt \
+      RUN --mount=type=cache,target=/root/.cache/pip python -m pip install -r /tmp/runtime.lock.txt \
           && groupadd --gid 10001 mia \
           && useradd --system --uid 10001 --gid 10001 --create-home mia \
           && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
@@ -56,7 +59,8 @@ services:
         FROM node:20-bookworm-slim AS build
         WORKDIR /opt/mia/web
         COPY web/package.json web/package-lock.json ./
-        RUN npm ci
+        # T-1418: npm's download cache in a BuildKit cache mount; npm ci still installs exactly package-lock.json
+        RUN --mount=type=cache,target=/root/.npm npm ci
         COPY web/ ./
         COPY config/ /opt/mia/config/
         COPY docs/ /opt/mia/docs/
@@ -102,11 +106,11 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/client-cache
+      - type: volume
+        source: client-cache
         target: /opt/mia/web/.next/cache
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     # T-1190: the service token folder is group 10001 (the Python services' gid) and 0750 on Linux hosts; the client
@@ -140,6 +144,13 @@ services:
       timeout: 5s
       retries: 5
       start_period: 45s
+    # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
+    # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
+    # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
+    # Peak RSS: no operational_reports sample (CLIENT runtime is not polled); docker stats peak 165 MiB after the close ->
+    # 512m (~3x: the in-session load is not sampled yet; re-size from in-session samples). Peak CPU 21% of one core -> 1.
+    mem_limit: 512m
+    cpus: 1
     logging: *bounded-logging
 
   server:
@@ -151,7 +162,7 @@ services:
       <<: *python-environment
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       SERVER_DATA_DIR: /opt/mia/server/data
-      SERVER_KITE_ENV_FILE: /opt/mia/server/data/.env.local
+      SERVER_KITE_ENV_FILE: /var/lib/mia/server-kite/.env.local   # T-946: the D: bind, outside the data volume
       INSIGHT_KITE_SESSION_FILE: /var/lib/mia/insight-session/session.env
       SERVER_LOG_DIR: /opt/mia/server/data/logs
       DATA_DIR: /opt/mia/server/data
@@ -190,24 +201,31 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
+      - type: volume
+        source: kite-limiter
         target: /var/lib/mia/kite-limiter
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
+      # T-946 (owner 22 Oct): the server's data root is a named volume; the D: folder server-state stays a bind only for the
+      # Kite env file (.env.local, written by an atomic rename that a single-file bind mount cannot take): SERVER_KITE_ENV_FILE.
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/server-state
-        target: /opt/mia/server/data
+        target: /var/lib/mia/server-kite
         bind:
           create_host_path: true
+      - type: volume
+        source: server-state
+        target: /opt/mia/server/data
+        volume:
+          nocopy: true
       # T-1200: the server's one data root is /opt/mia/server/data (server-state). The candle folder (server-candles,
       # migrated from the old name) keeps its own host folder and sub-structure: its zerodha, config and tickers
       # folders are mounted at the same names inside the data root.
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/server-candles/zerodha
+      - type: volume
+        source: server-candles
         target: /opt/mia/server/data/zerodha
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/server-candles/config
         target: /opt/mia/server/data/config
@@ -223,11 +241,11 @@ services:
         target: /var/lib/mia/insight-session
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
+      - type: volume
+        source: replay-data
         target: /opt/mia/replay_lab/data
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
     networks: [backend, kite-egress]
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
@@ -235,6 +253,13 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+    # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
+    # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
+    # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
+    # Peak RSS 476 MiB (22 Oct 08:51 UTC, 660 samples since 22 Oct 03:06 UTC; median 375 MiB; docker stats 230 MiB) -> 1g.
+    # Peak CPU 8% of one core -> 1 (one-core floor: start-up imports).
+    mem_limit: 1g
+    cpus: 1
     logging: *bounded-logging
 
   decisions:
@@ -245,6 +270,9 @@ services:
     environment:
       <<: *python-environment
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
+      # T-1420: 16 worker threads each kept their own glibc arena, so memory a read freed was never given back; 2 arenas
+      # measured 180 -> 155 MiB resident offline
+      MALLOC_ARENA_MAX: "2"
       ORCHESTRATOR_DB_PATH: /var/lib/mia/orchestrator/orchestrator.sqlite3
       AI_BASE_URL: http://server:8000
       SERVER_INTERNAL_URL: http://server:8000
@@ -273,27 +301,35 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
+      - type: volume
+        source: kite-limiter
         target: /var/lib/mia/kite-limiter
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
         target: /var/lib/mia/insight-session
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state
+      - type: volume
+        source: orchestrator-state
         target: /var/lib/mia/orchestrator
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       # T-762: the same folder at the code's default orchestrator/data path (market events, index constituents),
       # which was read-only in the image, so the jobs service's writes and the decisions service's reads meet.
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state
+      - type: volume
+        source: orchestrator-state
         target: /opt/mia/orchestrator/data
+        volume:
+          nocopy: true
+      # T-946: the morning check is written on the HOST (scripts/go_no_go.py, 08:30 task) into the D: folder, so it stays
+      # a bind, laid over the volume at MARKETMIND_VERIFY_DIR, read-only (the Desk pre-market checklist only reads it).
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state/morning-check
+        target: /var/lib/mia/orchestrator/morning-check
+        read_only: true
         bind:
           create_host_path: true
       # T-795: the AIAD client token, written once by Run-Docker.ps1 -Action aiad-token, mounted read-only.
@@ -309,19 +345,23 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
+      - type: volume
+        source: replay-data
         target: /opt/mia/replay_lab/data
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
     depends_on:
       server: {condition: service_healthy}
       market-data: {condition: service_healthy}
-    # T-1172 limit, sized ~2x the peak in local-data/docker/orchestrator-state/orchestrator-observability.sqlite3
-    # (operational_reports, 9 218 one-minute /api/runtime samples 14-21 Oct 2026: RSS of the service process, CPU % of one core).
-    # Peak RSS 1 321 MiB (19 Oct 10:04 UTC; median 432 MiB) -> 2 700m. Peak CPU 80% of one core (16 Oct 04:33 UTC) -> 2.
-    mem_limit: 2700m
-    cpus: 2
+    # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
+    # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
+    # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
+    # Peak RSS 2 708 MiB (22 Oct 09:50 UTC, AT the old 2 700m cap: it sat at 2.66-2.69 GB from 15:15 to 16:00 IST; daily
+    # peaks 215 / 556 / 719 / 629 / 603 / 1 321 / 870 / 1 280 / 2 708 MiB, 14-22 Oct; median 439 MiB) -> 4g, NOT 2x (5.4 GB
+    # does not fit the 8 GB WSL VM next to jobs): the week-long growth is a separate investigation. Peak CPU 193% of one core
+    # (22 Oct 04:37 UTC, AT the old cap of 2) -> 4.
+    mem_limit: 4g
+    cpus: 4
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8001/health/live', timeout=3)"]
       interval: 15s
@@ -352,17 +392,18 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/tracker-state
+      - type: volume
+        source: tracker-state
         target: /var/lib/mia/tracker
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
     depends_on:
       decisions: {condition: service_healthy}
-    # T-1172 limit, sized ~2x the peak in local-data/docker/orchestrator-state/orchestrator-observability.sqlite3
-    # (operational_reports, 9 218 one-minute /api/runtime samples 14-21 Oct 2026: RSS of the service process, CPU % of one core).
-    # Peak RSS 88 MiB (21 Oct; median 69 MiB) -> 192m. Peak CPU 26% of one core (19 Oct) -> 1: never below one full core, the
-    # start-up imports run on one core at 100% and fall between the one-minute samples.
+    # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
+    # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
+    # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
+    # Peak RSS 90 MiB (22 Oct 10:02 UTC; median 69 MiB) -> 192m (unchanged). Peak CPU 26% of one core (19 Oct) -> 1: never
+    # below one full core, the start-up imports run on one core at 100% and fall between the one-minute samples.
     mem_limit: 192m
     cpus: 1
     healthcheck:
@@ -385,6 +426,7 @@ services:
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
       INSIGHT_QUOTE_TAPE_DIR: /opt/mia/replay_lab/data/live_sessions   # T-827: live option quotes for the off-hours replay
+      SIGNAL_ENGINE_URL: http://live-signals:8005   # T-1314: option quotes from the engine's live ticks first, REST fallback
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
       - type: bind
@@ -393,33 +435,34 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
+      - type: volume
+        source: kite-limiter
         target: /var/lib/mia/kite-limiter
-        bind:
-          create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-data-state
+        volume:
+          nocopy: true
+      - type: volume
+        source: insight-data-state
         target: /var/lib/mia/insight-data
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
         target: /var/lib/mia/insight-session
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
+      - type: volume
+        source: replay-data
         target: /opt/mia/replay_lab/data
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
     networks: [backend, kite-egress]
-    # T-1172 limit, sized ~2x the peak in local-data/docker/orchestrator-state/orchestrator-observability.sqlite3
-    # (operational_reports, 9 218 one-minute /api/runtime samples 14-21 Oct 2026: RSS of the service process, CPU % of one core).
-    # Peak RSS 315 MiB (19 Oct 08:53 UTC; median 210 MiB) -> 640m. Peak CPU 21% of one core (20 Oct) -> 1 (one-core floor, as tracker).
+    # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
+    # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
+    # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
+    # Peak RSS 327 MiB (22 Oct 01:40 UTC; median 213 MiB) -> 640m (unchanged). Peak CPU 71% of one core (22 Oct 01:37 UTC) -> 1.5.
     mem_limit: 640m
-    cpus: 1
+    cpus: 1.5
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8004/health', timeout=3)"]
       interval: 15s
@@ -436,12 +479,13 @@ services:
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
       dockerfile_inline: |
         FROM python:3.10-slim
-        ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+        ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
         WORKDIR /opt/mia
         COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
         COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt
-        RUN python -m pip install --no-cache-dir -r /tmp/runtime.lock.txt \
-            && python -m pip install --no-cache-dir -c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt \
+        # T-1418: requirements before the source, pip downloads in a BuildKit cache mount (see x-python-defaults)
+        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install -r /tmp/runtime.lock.txt \
+            && python -m pip install -c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt \
             && python -c "import pyarrow, polars, duckdb, numba" \
             && groupadd --gid 10001 mia \
             && useradd --system --uid 10001 --gid 10001 --create-home mia \
@@ -470,22 +514,22 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
+      - type: volume
+        source: kite-limiter
         target: /var/lib/mia/kite-limiter
-        bind:
-          create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
+        volume:
+          nocopy: true
+      - type: volume
+        source: replay-data
         target: /opt/mia/replay_lab/data
-        bind:
-          create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-data-state
+        volume:
+          nocopy: true
+      - type: volume
+        source: insight-data-state
         target: /var/lib/mia/insight-data
         read_only: true
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
         target: /var/lib/mia/insight-session
@@ -502,6 +546,14 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+    # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
+    # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
+    # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
+    # Peak RSS: no operational_reports sample (SIGNAL_ENGINE runtime is not polled); docker stats peak 136 MiB after the close,
+    # 272 MiB the highest earlier docker stats reading -> 1g (~3.7x: it captures the live ticks and must never be OOM-killed
+    # in session, and the in-session load is not sampled yet). Peak CPU 17% of one core after the close -> 2 (tick bursts).
+    mem_limit: 1g
+    cpus: 2
     logging: *bounded-logging
 
   # T-762 (C-04): the after-close batches, F&O ban list and live-session recorder (the WSL systemd timers) for
@@ -539,44 +591,44 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
+      - type: volume
+        source: kite-limiter
         target: /var/lib/mia/kite-limiter
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
         target: /var/lib/mia/insight-session
         read_only: true
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state
+      - type: volume
+        source: orchestrator-state
         target: /var/lib/mia/orchestrator
-        bind:
-          create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state
+        volume:
+          nocopy: true
+      - type: volume
+        source: orchestrator-state
         target: /opt/mia/orchestrator/data
-        bind:
-          create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-data-state
+        volume:
+          nocopy: true
+      - type: volume
+        source: insight-data-state
         target: /var/lib/mia/insight-data
-        bind:
-          create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
+        volume:
+          nocopy: true
+      - type: volume
+        source: replay-data
         target: /opt/mia/replay_lab/data
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       # T-1066: the nightly Kite archive copies the trader's positions and orders: READ-ONLY (it can never change them)
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/tracker-state
+      - type: volume
+        source: tracker-state
         target: /var/lib/mia/tracker-ro
         read_only: true
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       # T-1066: finished archive days wait here until Mirror-Archive.ps1 has copied and verified them on the external drive
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/archive-outbox
@@ -590,6 +642,8 @@ services:
     # Batch jobs (backtests) are CPU heavy: keep them from starving the live services. 17 Oct: the backtest-result
     # rebuild hit 3 GB and thrashed (equity phase, 50 of 755 symbols in ~45 min); heavy jobs run after the close, when the
     # live services are idle (16 CPUs / 12 GB in WSL), so 6 GB and 4 CPUs; still bounded so a runaway job cannot starve them.
+    # T-1417: unchanged (never below the current value). Peak RSS: no operational_reports sample; docker stats peak 739 MiB
+    # / 108% CPU after the close, 22 Oct (the 17 Oct backtest rebuild reached 3 GB).
     mem_limit: 6g
     cpus: 4
     healthcheck:
@@ -614,10 +668,17 @@ services:
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/aiad
       dockerfile_inline: |
         FROM python:3.11-slim
-        ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+        ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
         WORKDIR /opt/aiad
+        # T-1418: the dependencies listed in pyproject.toml first (a cached layer; pip downloads in a BuildKit cache mount),
+        # then the source and the package itself without re-resolving them: the same packages as the one `pip install`
+        COPY pyproject.toml /tmp/aiad-pyproject.toml
+        RUN --mount=type=cache,target=/root/.cache/pip python -c "import tomllib; print(chr(10).join(tomllib.load(open('/tmp/aiad-pyproject.toml', 'rb'))['project']['dependencies']))" > /tmp/aiad-requirements.txt \
+            && python -m pip install -r /tmp/aiad-requirements.txt
         COPY . /opt/aiad
-        RUN python -m pip install --no-cache-dir /opt/aiad             && groupadd --gid 10001 aiad             && useradd --system --uid 10001 --gid 10001 --create-home aiad             && mkdir -p /var/lib/aiad && chown 10001:10001 /var/lib/aiad
+        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --no-deps /opt/aiad \
+            && groupadd --gid 10001 aiad && useradd --system --uid 10001 --gid 10001 --create-home aiad \
+            && mkdir -p /var/lib/aiad && chown 10001:10001 /var/lib/aiad
         USER 10001:10001
         CMD ["ai-router", "serve", "--port", "8766"]
     user: "10001:10001"
@@ -652,17 +713,24 @@ services:
       AIAD_ANALYSIS_PROVIDERS: local
       MARKETMIND_NEWS_WRITER: ${MARKETMIND_NEWS_WRITER:-aiad}   # T-1258: same value as the server's
     volumes:
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-state
+      - type: volume
+        source: aiad-state
         target: /var/lib/aiad
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
     healthcheck:
       test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8766), 3).close()"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 30s
+    # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
+    # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
+    # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
+    # Peak RSS: no operational_reports sample; docker stats peak 143 MiB (the model runs in Ollama on Windows, not here) ->
+    # 1g, the value T-1258 set in compose.ai-always.yaml (never below it; now here for both AI modes). Peak CPU 9% -> 1.
+    mem_limit: 1g
+    cpus: 1
     logging: *bounded-logging
 
 networks:
@@ -679,3 +747,32 @@ networks:
     driver: bridge
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
+
+# T-946 (owner 22 Oct 2026: "move live data to Docker volumes"; T-841 measured the D: bind 100-200x slower per SQLite
+# commit, and its locks are not seen by Windows/WSL processes): the live databases, quote tapes and caches are named
+# volumes (ext4 in the Docker VM), one per former D: folder, named <prefix>-<key> so the prod and dev stacks never share
+# one. The ONE list is deploy/docker/data-volumes.json (tests/ops/test_t946_volumes.py keeps it equal to this block).
+# Every mount uses nocopy (no image content is copied into a volume) and Run-Docker.ps1 / run-docker.sh give each volume
+# its service owner before 'up'. Secrets, host-written folders and hand-edited config stay bind mounts above.
+# Copies: Volume-Copy.ps1 (hourly in-session safety copy into <prefix>-safety, after-close copy to
+# local-data\volume-backup) and the nightly snapshot (Run-Docker.ps1 -Action snapshot) read these volumes.
+volumes:
+  orchestrator-state:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-orchestrator-state
+  tracker-state:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-tracker-state
+  insight-data-state:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-insight-data-state
+  replay-data:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-replay-data
+  server-state:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-server-state
+  server-candles:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-server-candles
+  kite-limiter:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-kite-limiter
+  aiad-state:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-aiad-state
+  client-cache:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-client-cache
+

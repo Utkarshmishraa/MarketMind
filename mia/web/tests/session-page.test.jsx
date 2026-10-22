@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { loadSessionConfig, machineRole, nestedValue, timerSlots } from '../components/session/server-config.js';
 import {
   attemptLine, banCheck, buildChecks, calendarCheck, CHECK_SLOTS, cashCheck, controlRows, dataCheck, expiryKind, kiteCheck, NEVER_FROM_BROWSER,
-  readiness, readMark, READ_STEPS, riskRows, routineAt, sessionChecks, tradingDaysTo, validateBanPaste,
+  readiness, readMark, READ_STEPS, riskRows, routineAt, sessionChecks, serviceHealthLines, serviceSummary, SERVICE_LABELS, tradingDaysTo, validateBanPaste,
 } from '../components/session/model.js';
 import { LEARN, readLearn, writeLearn, LEARN_KEY } from '../components/session/teaching.js';
 import Session, { BAN_FETCH_PATH, banFetchMessage, noteBody, noteView, ReadinessSummary, READ_PATHS, retryBanFetch, SessionView } from '../components/session/Session.jsx';
@@ -365,6 +365,22 @@ describe('5-8. Cash read, services, mode, recorder', () => {
     const bad = { ...TODAY_OK, checks: TODAY_OK.checks.map(c => (c.name === 'Trading mode SHADOW' ? { ...c, status: 'FAIL', detail: 'Mode PAPER' } : c)) };
     expect(sessionChecks({ today: bad })[1].state).toBe('FAIL');
     expect(sessionChecks({ today: null, error: 'HTTP 500' })[0].state).toBe('UNAVAILABLE');
+  });
+  it('uses page names for service ids and shows degradation causes returned by the health read', () => {
+    expect(SERVICE_LABELS).toMatchObject({server: 'MarketMind server', insight: 'Insight data', orchestrator: 'Decisions', tracker: 'Trades', ai: 'AI'});
+    expect(serviceSummary('platform degraded, orchestrator healthy, server healthy, insight degraded, tracker healthy, ai healthy'))
+      .toBe('MarketMind platform degraded · Decisions healthy · MarketMind server healthy · Insight data degraded · Trades healthy · AI healthy');
+    const lines = serviceHealthLines({platform: 'degraded', required: ['orchestrator', 'server', 'tracker'], orchestrator: 'healthy', server: 'healthy', tracker: 'healthy',
+      zerodha: 'expired', zerodha_detail: 'Kite EXPIRED', insight: 'degraded', insight_detail: 'Kite token state: EXPIRED'});
+    expect(lines).toEqual(['MarketMind platform: Kite session: Kite EXPIRED', 'Insight data: Kite token state: EXPIRED']);
+    const [services] = sessionChecks({today: {...TODAY_OK, checks: TODAY_OK.checks.map(row => row.name === 'Services'
+      ? {...row, status: 'FAIL', detail: 'platform degraded, insight degraded'} : row)}, serviceHealth: {
+      platform: 'degraded', required: ['server'], server: 'healthy', zerodha: 'expired', zerodha_detail: 'Kite token expired',
+      insight: 'degraded', insight_detail: 'Insight health returned UNREACHABLE',
+    }});
+    expect(services.detail).toContain('MarketMind platform degraded · Insight data degraded');
+    expect(services.lines).toEqual(['MarketMind platform: Kite session: Kite token expired', 'Insight data: Insight health returned UNREACHABLE']);
+    expect(sessionChecks({today: TODAY_OK, serviceHealthError: 'HTTP 503'})[0].lines).toEqual(['Detailed service reasons unavailable (HTTP 503)']);
   });
   it('readiness: FAIL names the failing check; UNKNOWN is waiting, not a failure; read mark needs every step', () => {
     const checks = [{ id: 'a', title: 'A', state: 'PASS' }, { id: 'b', title: 'Ban', state: 'FAIL' }, { id: 'c', title: 'C', state: 'N/A' }];

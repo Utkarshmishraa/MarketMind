@@ -123,15 +123,16 @@ def enforce_policy(monkeypatch):
     configured, version = risk_gate.load_config()
     policy = copy.deepcopy(configured)
     policy["backtest_gate"]["mode"] = "enforce"
+    policy["backtest_gate"]["allow_override"] = False   # the enforce path as built (T-1357 set true for its holds)
     policy["idea_gate"]["non_blocking_checks"] = [
         c for c in policy["idea_gate"]["non_blocking_checks"] if c != "historical_expectancy"]
     monkeypatch.setattr(risk_gate, "load_config", lambda *a, **k: (policy, version))
     return policy
 
 
-def test_config_is_shadow_by_owner_decision_and_every_threshold_comes_from_risk_yaml():
-    assert RISK["backtest_gate"]["mode"] == "shadow"          # T-775 (owner, 15 Oct 2026)
-    assert RISK["backtest_gate"]["on_missing"] == "HOLD" and RISK["backtest_gate"]["allow_override"] is False
+def test_config_is_enforce_negative_by_owner_decision_and_every_threshold_comes_from_risk_yaml():
+    assert RISK["backtest_gate"]["mode"] == "enforce_negative"   # T-1357 (owner, 22 Oct 2026; T-775 shadow before)
+    assert RISK["backtest_gate"]["on_missing"] == "HOLD" and RISK["backtest_gate"]["allow_override"] is True
     assert all(GATE.get(k) is not None for k in backtest_gate.REQUIRED)
     assert load_validation()["backtest_gate"]["certification_ledger"].endswith(".jsonl")
     assert verdict()["verdict"] == "ELIGIBLE" and verdict()["thresholds"] == "UNCALIBRATED"

@@ -1,12 +1,11 @@
 """R-088 / T-310 / T-311: the Orchestrator's loopback proxies for the engine's scanner and per-stock indicators.
 Display only: GET-only, symbol validation, engine down -> 200 with engine: UNREACHABLE. No network: httpx is faked where the
 engine should answer."""
-from types import SimpleNamespace
 
 import httpx
 import pytest
 
-from orchestrator import signal_router
+from orchestrator import loopback_url, signal_router
 from orchestrator.tests.test_signal_router import Harness, cfg_file  # noqa: F401  (fixture re-export)
 
 
@@ -39,7 +38,8 @@ def fake_httpx(monkeypatch, status=200, body=None, raises=None):
                 raise raises
             return FakeReply(status, body)
 
-    monkeypatch.setattr(signal_router, "httpx", SimpleNamespace(AsyncClient=Client, HTTPError=httpx.HTTPError))
+    # T-1381: the router builds its client through loopback_url.service_client (shared TLS context)
+    monkeypatch.setattr(loopback_url, "service_client", lambda timeout, **kw: Client(timeout=timeout, **kw))
     return calls
 
 

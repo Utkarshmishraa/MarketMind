@@ -46,7 +46,9 @@ async def live_prices_stream(symbols: str | None = Query(default=None)) -> Strea
         else:
             symbol = item
             exchange = "NFO" if symbol.endswith(("CE", "PE", "FUT")) else "NSE"
-        if exchange not in {"NSE", "NFO", "BSE", "BFO"} or len(symbol) > 40 or not symbol.replace("-", "").replace("&", "").isalnum():
+        # T-1314 / T-1308: an index tradingsymbol has single spaces ("NSE:NIFTY 50", "NSE:NIFTY BANK")
+        if (exchange not in {"NSE", "NFO", "BSE", "BFO"} or len(symbol) > 40 or "  " in symbol
+                or not symbol.replace("-", "").replace("&", "").replace(" ", "").isalnum()):
             parsed = []
             break
         parsed.append((exchange, symbol))
@@ -86,9 +88,9 @@ async def live_prices_stream(symbols: str | None = Query(default=None)) -> Strea
                 return
             engine = os.getenv("SIGNAL_ENGINE_URL", "http://127.0.0.1:8005").rstrip("/")
             async with httpx.AsyncClient(timeout=httpx.Timeout(connect=5, read=None, write=5, pool=5)) as client:
-                # DF-4 / T-808: chart and page prices are contract analysis (tier C); open positions are leased at
-                # tier D by the Trade Tracker, which a C lease can never evict.
-                async with client.stream("GET", f"{engine}/ticks/stream", params={"tokens": ",".join(token_symbols), "tier": "C"}) as response:
+                # DF-4 / T-808, T-1314: chart and page prices are tier V, the lowest lease: the Desk's contracts (C)
+                # and the Tracker's open positions (D) evict them, never the reverse. Universe tokens are pinned.
+                async with client.stream("GET", f"{engine}/ticks/stream", params={"tokens": ",".join(token_symbols), "tier": "V"}) as response:
                     if response.status_code != 200:
                         yield f"data: {_json.dumps({'source': 'none', 'prices': [], 'error': 'ticker_stream_unavailable'})}\n\n"
                         return

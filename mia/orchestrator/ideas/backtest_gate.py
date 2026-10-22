@@ -9,13 +9,20 @@ exception all give HOLD with a code, never ELIGIBLE.
 
 ``verdicts_for`` (impure, read-only) gathers those inputs once per ``IdeaStore.save_ideas`` call. The verdict is
 computed when an entry event is first accepted and frozen into the event detail and the inbox payload; nothing
-re-decides it later. In ``mode: shadow`` (the committed setting) the verdict is stored and shown, and routing,
+re-decides it later. In ``mode: shadow`` the verdict is stored and shown, and routing,
 ``PENDING_APPROVAL``, the T-198 risk gate and approvals are unchanged (``routing: UNCHANGED``).
 
 Batch 3 (``mode: enforce`` only; see "enforce path" at the end of this module): an entry event whose verdict is not
 ELIGIBLE / N/A is accepted as ``HELD_BACKTEST`` (never pending, takes no notification-budget slot, cannot be
 approved unless ``allow_override``), later events of a held idea are held too, the NIFTY 09:30 index plan becomes
 information only (``index_plan: info_only``) and pipeline ALERT decisions need a ``BACKTEST_GATE`` release gate.
+
+T-1357 (``mode: enforce_negative``, owner 22 Oct 2026, the committed setting): only an entry event whose verdict
+carries a backtest expectancy after costs below zero is held (``HELD_BACKTEST``, the same holding path, approvable
+with a written reason when ``allow_override``); every other entry, the index plan and the release gates stay
+exactly as in shadow. T-1358 (owner, 22 Oct 2026): while the cache is built for an older config version, an entry
+whose cell had a negative expectancy in that last complete run is held too, labelled 'built for older version <v>
+(as of <date>)'; an old figure never releases an entry or makes anything ELIGIBLE.
 
 Approval never waits on a backtest: the cache is opened read-only (an indexed SQLite lookup) and an absent cache
 file is HOLD ``NO_CACHE``. Decision support only: nothing here sizes, approves, routes or places an order.
@@ -24,7 +31,6 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import threading
 import time as clock
 from dataclasses import dataclass, field
@@ -33,17 +39,21 @@ from pathlib import Path
 from typing import Any, Callable
 
 from orchestrator.ideas.series import IST
+from replay_lab.backtest.gate_rules import finite, layer_type, screen_only, threshold_reasons   # T-1358: fingerprinted rules
 
 SCHEMA = 1
 ELIGIBLE, HOLD, NOT_APPLICABLE = "ELIGIBLE", "HOLD", "N/A"
-MODES = ("off", "shadow", "enforce")
+MODES = ("off", "shadow", "enforce", "enforce_negative")
+# T-1357 (owner, 22 Oct 2026): the modes that hold entry events. enforce holds every entry that is not ELIGIBLE;
+# enforce_negative holds only an entry whose verdict carries a backtest expectancy after costs below zero.
+HOLDING_MODES = ("enforce", "enforce_negative")
 DIRECTION = {"CE": 1, "BUY": 1, "PE": -1, "SELL": -1}
 from market_contracts.kite_names import index_daily_key   # T-905: IdeaStore daily-bar key of an index (one home)
 REQUIRED = ("min_trades", "min_sessions", "min_t_stat", "min_t1_rate", "min_expectancy_rupees", "min_expectancy_ci_low_rupees",
             "min_stressed_expectancy_rupees", "max_drawdown_r", "min_walk_forward_positive_share",
             "max_stats_age_sessions", "layers")
 TEXT = {
-    "INVALID_MODE": "backtest_gate.mode is not off / shadow / enforce",
+    "INVALID_MODE": "backtest_gate.mode is not off / shadow / enforce / enforce_negative",
     "THRESHOLD_MISSING": "a risk.yaml backtest_gate threshold is missing",
     "UNKNOWN_KIND": "no deciding layer for this idea kind",
     "UNMAPPED_FAMILY": "family not in config/strategies.yaml",
@@ -86,12 +96,6 @@ log = logging.getLogger(__name__)
 
 # ── pure evaluation ───────────────────────────────────────────────────────────────────────────────────────────
 
-def _num(value) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value) if math.isfinite(float(value)) else None
-
-
 def subject(idea: dict) -> dict:
     """Cell coordinates of an idea: options are keyed by the NFO underlying and CE/PE, equity by symbol and side."""
     contract = idea.get("contract") or {}
@@ -116,74 +120,6 @@ def _cell_view(row: dict | None) -> dict | None:
             "ci_high", "p_value", "stressed_expectancy", "max_dd", "max_dd_r", "wf_positive_share", "wf_folds",
             "break_even_t1_rate", "from_session", "to_session", "symbols", "run_id")
     return {k: row.get(k) for k in keys if row.get(k) is not None}
-
-
-THRESHOLDS = (("expectancy", "min_expectancy_rupees", "NEGATIVE_EXPECTANCY", True),
-              ("ci_low", "min_expectancy_ci_low_rupees", "CI_BELOW_MIN", True),
-              ("stressed_expectancy", "min_stressed_expectancy_rupees", "COST_STRESS_FAIL", True),
-              # T-878: drawdown in R (each trade's own initial risk per lot), never rupees tied to a personal
-              # daily budget or capital; a cell without max_dd_r (old cache rows) is MISSING_STAT -> HOLD.
-              ("max_dd_r", "max_drawdown_r", "DRAWDOWN_EXCEEDED", False),
-              ("wf_positive_share", "min_walk_forward_positive_share", "WALK_FORWARD_FAIL", True))
-
-
-# T-497 (review 05 section 10, recommendation 6a): MODELLED evidence (option premiums priced by Black-Scholes from the
-# underlying at a realised-volatility proxy, no skew / event premium / spread widening) is a SCREEN. It may add HOLD
-# reasons; it never makes an idea ELIGIBLE and is never certified (replay_lab/backtest/certify.py). Only real
-# evidence (REAL_OPTION option candles, EQUITY bars) can promote.
-SCREEN_ONLY_LAYER_TYPES = ("MODELLED",)
-
-
-def layer_type(layer: str | None) -> str | None:
-    """Data type of a ``"TYPE|interval"`` layer key ("MODELLED|5minute" -> "MODELLED"); None when unknown."""
-    return str(layer).split("|", 1)[0] if layer else None
-
-
-def screen_only(layer: str | None) -> bool:
-    """True when the layer's evidence may only hold (MODELLED), never promote or certify."""
-    return layer_type(layer) in SCREEN_ONLY_LAYER_TYPES
-
-
-def threshold_reasons(stats: dict, gate: dict, min_trades: int,
-                      checks: tuple[str, ...] = ("expectancy", "ci_low", "stressed_expectancy", "max_dd_r",
-                                                 "wf_positive_share")) -> list[tuple[str, str]]:
-    """Every risk.yaml backtest_gate minimum a cell's statistics miss (also used by the certification)."""
-    out: list[tuple[str, str]] = []
-    n = int(stats.get("n") or 0)
-    if n < min_trades:
-        out.append(("INSUFFICIENT_TRADES", f"n {n} < {min_trades}"))
-    min_sessions = _num(gate.get("min_sessions"))
-    sessions = _num(stats.get("sessions"))
-    if min_sessions is None:
-        out.append(("THRESHOLD_MISSING", "risk.yaml backtest_gate.min_sessions missing"))
-    elif sessions is None:
-        out.append(("MISSING_STAT", "sessions missing"))
-    elif sessions < min_sessions:
-        out.append(("INSUFFICIENT_SESSIONS", f"sessions {sessions:g} < {min_sessions:g}"))
-    min_t = _num(gate.get("min_t_stat"))
-    t_stat = _num(stats.get("t_stat"))
-    if min_t is None:
-        out.append(("THRESHOLD_MISSING", "risk.yaml backtest_gate.min_t_stat missing"))
-    elif t_stat is None:
-        out.append(("MISSING_STAT", "session-level t statistic missing"))
-    elif t_stat < min_t:
-        out.append(("T_STAT_BELOW_MIN", f"session-level t {t_stat:.2f} < {min_t:.2f}"))
-    t1_min, t1 = gate.get("min_t1_rate"), _num(stats.get("t1_rate"))
-    t1_limit = _num(stats.get("break_even_t1_rate")) if t1_min == "break_even" else _num(t1_min)
-    if t1 is None or t1_limit is None:
-        out.append(("MISSING_STAT", "T1 rate or its break-even limit missing"))
-    elif t1 < t1_limit:
-        out.append(("T1_RATE_BELOW_MIN", f"T1 {t1:.2%} < {t1_limit:.2%}"))
-    for key, limit_key, code, below in THRESHOLDS:
-        if key not in checks:
-            continue
-        value, limit = _num(stats.get(key)), _num(gate.get(limit_key))
-        if value is None or limit is None:
-            out.append(("MISSING_STAT" if limit is not None else "THRESHOLD_MISSING",
-                        f"{key} missing" if limit is not None else f"risk.yaml backtest_gate.{limit_key} missing"))
-        elif (value < limit) if below else (value > limit):
-            out.append((code, f"{key} {value:,.2f} {'<' if below else '>'} {limit:,.2f}"))
-    return out
 
 
 def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, config: dict) -> dict:
@@ -281,7 +217,7 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
              f"cache {run.get('config_version')} vs live {cache_row.get('live_config_version')}")
     else:
         covered, session = cache_row.get("covered_through"), regime_today.get("session")
-        age, max_age = cache_row.get("age_sessions"), _num(gate.get("max_stats_age_sessions"))
+        age, max_age = cache_row.get("age_sessions"), finite(gate.get("max_stats_age_sessions"))
         if not covered or not session:
             hold("STALE", "cache coverage or decision session unknown")
         elif covered >= session:
@@ -319,20 +255,20 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
         if own and n_own >= min_trades:
             stats = dict(own)
             out["cell"]["source"] = "SYMBOL"
-        elif fallback.get("enabled") and peer and int(peer.get("n") or 0) > 0 and _num(peer.get("expectancy")) is not None:
-            k = _num((config.get("peer") or {}).get("shrinkage_k"))
+        elif fallback.get("enabled") and peer and int(peer.get("n") or 0) > 0 and finite(peer.get("expectancy")) is not None:
+            k = finite((config.get("peer") or {}).get("shrinkage_k"))
             if k is None:
                 hold("THRESHOLD_MISSING", "backtest.yaml gate_cache.peer.shrinkage_k missing")
             else:
                 stats = dict(peer)
-                stats["expectancy"] = shrunk(n_own, _num((own or {}).get("expectancy")), k, float(peer["expectancy"]))
+                stats["expectancy"] = shrunk(n_own, finite((own or {}).get("expectancy")), k, float(peer["expectancy"]))
                 stats["n"] = int(peer["n"])
                 out["cell"]["source"] = "PEER"
                 out["cell"]["peer_source"] = f"PEER:{cache_row.get('peer_kind')}={cache_row.get('peer_name')} (n {peer['n']})"
                 veto = fallback.get("own_veto_min_trades")
                 if veto is None:
                     hold("THRESHOLD_MISSING", "backtest_gate.peer_fallback.own_veto_min_trades missing")
-                elif n_own >= int(veto) and (_num((own or {}).get("expectancy")) or 0.0) < 0:
+                elif n_own >= int(veto) and (finite((own or {}).get("expectancy")) or 0.0) < 0:
                     hold("SYMBOL_CONTRADICTS", f"own n {n_own}, expectancy {own.get('expectancy')} < 0")
         if stats is None:
             if own and n_own:
@@ -341,20 +277,20 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
                 hold("NO_CELL", f"no {layer} cell for {who['symbol']} {who['family']} {who['side']} {market}|{align}")
         else:
             n = int(stats.get("n") or 0)
-            out.update({"n": n, "expectancy": _num(stats.get("expectancy")), "ci_low": _num(stats.get("ci_low")),
-                        "ci_high": _num(stats.get("ci_high")), "t1_rate": _num(stats.get("t1_rate")),
-                        "break_even_t1_rate": _num(stats.get("break_even_t1_rate")),
-                        "stressed_expectancy": _num(stats.get("stressed_expectancy")),
-                        "max_dd": _num(stats.get("max_dd")), "max_dd_r": _num(stats.get("max_dd_r")),
-                        "wf_positive_share": _num(stats.get("wf_positive_share")),
-                        "wf_folds": stats.get("wf_folds")})
+            out.update({"n": n, "expectancy": finite(stats.get("expectancy")), "ci_low": finite(stats.get("ci_low")),
+                        "ci_high": finite(stats.get("ci_high")), "t1_rate": finite(stats.get("t1_rate")),
+                        "break_even_t1_rate": finite(stats.get("break_even_t1_rate")),
+                        "stressed_expectancy": finite(stats.get("stressed_expectancy")),
+                        "max_dd": finite(stats.get("max_dd")), "max_dd_r": finite(stats.get("max_dd_r")),
+                        "wf_positive_share": finite(stats.get("wf_positive_share")),
+                        "wf_folds": stats.get("wf_folds"), "sessions": finite(stats.get("sessions"))})
             for code, detail in threshold_reasons(stats, gate, min_trades):
                 hold(code, detail)
         if who["kind"] == "OPTION" and real:
             veto_n = gate.get("real_option_veto_min_trades")
             if veto_n is None:
                 hold("THRESHOLD_MISSING", "backtest_gate.real_option_veto_min_trades missing")
-            elif int(real.get("n") or 0) >= int(veto_n) and (_num(real.get("expectancy")) or 0.0) < 0:
+            elif int(real.get("n") or 0) >= int(veto_n) and (finite(real.get("expectancy")) or 0.0) < 0:
                 hold("REAL_OPTION_CONTRADICTS", f"real option n {real.get('n')}, expectancy {real.get('expectancy')} < 0")
 
     # 5. a MODELLED deciding layer can only hold (T-497): listed after every other reason so the first code stays
@@ -369,6 +305,18 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
     out.update(verdict=verdict, code=reasons[0]["code"] if reasons else ELIGIBLE,
                reason=reasons[0]["detail"] if reasons else "regime-matched backtest meets every minimum",
                reasons=reasons)
+    # T-1358 (owner, 22 Oct 2026): on a version mismatch, the same cells of the LAST COMPLETE run (built for the older
+    # version) are evaluated by the same rules and attached as ``older_version``. Information and the enforce_negative
+    # hold only: this verdict stays HOLD CONFIG_VERSION_MISMATCH and carries no figure of its own, so an old figure
+    # never releases an entry or makes anything ELIGIBLE.
+    prior = cache_row.get("prior")
+    old_version = (run or {}).get("config_version")
+    if (isinstance(prior, dict) and old_version and prior.get("live_config_version") == old_version
+            and any(r["code"] == "CONFIG_VERSION_MISMATCH" for r in reasons)):
+        old = evaluate(idea, event, regime_today, {**prior, "prior": None}, config)
+        if finite(old.get("expectancy")) is not None:
+            out["older_version"] = {**hold_figures(old), "config_version": old_version, "verdict": old.get("verdict"),
+                                    "code": old.get("code")}
     return out
 
 
@@ -658,9 +606,21 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
 
                 def certification(family, side, market, lay, _r=reader, _v=live_version):
                     return _r.certification(family, side, market, lay, _v)
+                sector = sectors.get(who["daily_symbol"]) or sectors.get(who["symbol"])
                 bundle = cache_bundle(lookup, run, live_version, who, regime, layer, gate,
-                                      config["peer"], sectors.get(who["daily_symbol"]) or sectors.get(who["symbol"]),
-                                      certification, session, calendar, gate.get("real_option_layer"))
+                                      config["peer"], sector, certification, session, calendar,
+                                      gate.get("real_option_layer"))
+                built_for = (run or {}).get("config_version")
+                if built_for and built_for != live_version:
+                    # T-1358: the same cells of the last complete run, read at the version it was built for
+                    def old_lookup(symbol, family, side, key, lay, _r=reader, _v=built_for):
+                        return _r.cell(symbol, family, side, key, lay, _v)
+
+                    def old_certification(family, side, market, lay, _r=reader, _v=built_for):
+                        return _r.certification(family, side, market, lay, _v)
+                    bundle["prior"] = cache_bundle(old_lookup, run, built_for, who, regime, layer, gate,
+                                                   config["peer"], sector, old_certification, session, calendar,
+                                                   gate.get("real_option_layer"))
             else:
                 bundle = {"status": status, "detail": detail, "run": None, "live_config_version": live_version}
             verdict = evaluate(idea_d, event_d, regime, bundle, config)
@@ -683,10 +643,12 @@ def _event_dict(event) -> dict:
     return {"event_id": event.event_id, "type": event.type, "at": event.at.isoformat()}
 
 
-# ── enforce path (T-225 Batch 3; only when risk.yaml backtest_gate.mode is exactly "enforce") ─────────────────
+# ── enforce path (T-225 Batch 3; risk.yaml backtest_gate.mode "enforce", and T-1357 "enforce_negative") ────────
 #
 # Nothing below changes anything in mode off / shadow: every entry point returns "not enforcing" first, and the
-# callers then take exactly the Batch 2 path.
+# callers then take exactly the Batch 2 path. enforce_negative (owner, 22 Oct 2026, docs/DECISIONS.md) uses the same
+# holding path but holds only an entry whose verdict carries a negative expectancy after costs; every other entry
+# keeps the shadow routing (pending, sound), and the index plan and the pipeline release gate stay as in shadow.
 
 from orchestrator.inbox import HELD_BACKTEST, INFO_ONLY  # noqa: E402  (one definition: the inbox owns statuses)
 
@@ -698,10 +660,11 @@ _last_mode: str | None = None    # T-878: the last backtest_gate.mode read succe
 
 
 def enforce_mode(settings: dict | None = None) -> bool:
-    """True when risk.yaml backtest_gate.mode is exactly ``enforce``. T-878: fails CLOSED. When the config cannot be
-    read, True if the last mode read in this process was ``enforce`` or no mode was ever read, False only when the
-    last known mode was off / shadow; a warning ``backtest_gate_config_unreadable`` is logged. ``verdicts_for`` still
-    records nothing on an unreadable config (no verdict is invented)."""
+    """True when risk.yaml backtest_gate.mode holds entry events (``HOLDING_MODES``: ``enforce``, or T-1357
+    ``enforce_negative``). T-878: fails CLOSED. When the config cannot be read, True if the last mode read in this
+    process was a holding mode or no mode was ever read, False only when the last known mode was off / shadow; a
+    warning ``backtest_gate_config_unreadable`` is logged. ``verdicts_for`` still records nothing on an unreadable
+    config (no verdict is invented)."""
     global _last_mode
     try:
         gate = (settings if settings is not None else load_settings())["gate"]
@@ -709,9 +672,9 @@ def enforce_mode(settings: dict | None = None) -> bool:
             raise TypeError("backtest_gate is not a mapping")
     except Exception as exc:
         log.warning("backtest_gate_config_unreadable error=%s last_mode=%s", type(exc).__name__, _last_mode)
-        return _last_mode is None or _last_mode == "enforce"
+        return _last_mode is None or _last_mode in HOLDING_MODES
     _last_mode = str(gate.get("mode", "off"))
-    return _last_mode == "enforce"
+    return _last_mode in HOLDING_MODES
 
 
 @dataclass
@@ -729,21 +692,99 @@ class Screen:
                       {**self.holds, **other.holds}, self.held_ideas | other.held_ideas)
 
 
-def hold_record(entry_event_id: str, verdict: dict) -> dict:
-    return {"gate": "BACKTEST", "status": HELD_BACKTEST, "held_by_event_id": entry_event_id,
-            "code": verdict.get("code"), "reason": verdict.get("reason")}
+NEGATIVE_EXPECTANCY_HOLD = "NEGATIVE_EXPECTANCY_AFTER_COSTS"   # T-1357 hold code (mode enforce_negative)
+# T-1357: the compact figures a held card carries (payload.backtest_hold.figures), so the Desk's "Held by backtest"
+# section shows them without any arithmetic in the browser. They are the verdict's own deciding statistics: the
+# symbol's cell, or the shrunk peer cell the verdict used (figures.source SYMBOL / PEER).
+HOLD_FIGURES = ("family", "symbol", "side", "kind", "layer", "evidence", "n", "sessions", "t1_rate",
+                "break_even_t1_rate", "expectancy", "stressed_expectancy", "ci_low", "run_id", "evaluated_at")
+
+
+def negative_expectancy(verdict: dict | None) -> float | None:
+    """T-1357: the verdict's expectancy after costs (rupees per lot, the deciding cell: own, else the shrunk peer the
+    verdict used) when it is a number below zero; None otherwise (no evaluated cell, unknown, zero or positive)."""
+    if not isinstance(verdict, dict):
+        return None
+    value = finite(verdict.get("expectancy"))
+    return value if value is not None and value < 0 else None
+
+
+def hold_figures(verdict: dict) -> dict:
+    """T-1357: the compact numbers of a held card (HOLD_FIGURES plus the cell source, regime and the cache's as-of
+    session); a missing figure is left out, never invented."""
+    out = {k: verdict.get(k) for k in HOLD_FIGURES if verdict.get(k) is not None}
+    cell = verdict.get("cell") if isinstance(verdict.get("cell"), dict) else {}
+    regime = verdict.get("regime") if isinstance(verdict.get("regime"), dict) else {}
+    for key, value in (("source", cell.get("source")), ("peer_source", cell.get("peer_source")),
+                       ("regime_key", regime.get("regime_key")), ("as_of", verdict.get("cache_covered_through"))):
+        if value is not None:
+            out[key] = value
+    return out
+
+
+def older_negative_expectancy(verdict: dict | None) -> float | None:
+    """T-1358 (owner, 22 Oct 2026): on a CONFIG_VERSION_MISMATCH verdict, the expectancy after costs of the same cells
+    in the last complete run (built for the older version, ``verdict.older_version``) when it is below zero; None
+    otherwise. Used only to HOLD in enforce_negative, never to release or to make anything ELIGIBLE."""
+    if not isinstance(verdict, dict) or not isinstance(verdict.get("older_version"), dict):
+        return None
+    if not any(isinstance(r, dict) and r.get("code") == "CONFIG_VERSION_MISMATCH" for r in verdict.get("reasons") or []):
+        return None
+    value = finite(verdict["older_version"].get("expectancy"))
+    return value if value is not None and value < 0 else None
+
+
+def older_version_label(older: dict) -> str:
+    """'built for older version <v> (as of <date>)': stated on every hold that uses an older run's figure."""
+    return f"built for older version {older.get('config_version')} (as of {older.get('as_of') or 'unknown'})"
+
+
+def hold_record(entry_event_id: str, verdict: dict, mode: str = "enforce") -> dict:
+    """The payload.backtest_hold record of a held event. In mode enforce_negative (T-1357) its code and reason name
+    the rule that held it (NEGATIVE_EXPECTANCY_AFTER_COSTS, with the figure), not the verdict's first HOLD reason.
+    T-1358: when the hold rests on the older version's figure (the cache is not yet rebuilt for the running code),
+    the figures are that run's, and the reason and ``older_version`` carry 'built for older version <v> (as of <d>)'."""
+    record = {"gate": "BACKTEST", "status": HELD_BACKTEST, "held_by_event_id": entry_event_id, "mode": mode,
+              "code": verdict.get("code"), "reason": verdict.get("reason"), "figures": hold_figures(verdict)}
+    value, label = negative_expectancy(verdict), None
+    if mode == "enforce_negative" and value is None and older_negative_expectancy(verdict) is not None:
+        older = verdict["older_version"]
+        value, label = older_negative_expectancy(verdict), older_version_label(older)
+        record["figures"] = {k: v for k, v in older.items() if k not in ("verdict", "code")}
+        record["older_version"] = {"config_version": older.get("config_version"), "as_of": older.get("as_of"),
+                                   "label": label}
+    if mode == "enforce_negative" and value is not None:
+        figures = record["figures"]
+        t1, be = finite(figures.get("t1_rate")), finite(figures.get("break_even_t1_rate"))
+        rate = f", T1 {t1:.0%} vs break-even {be:.0%}" if t1 is not None and be is not None else ""
+        record.update(code=NEGATIVE_EXPECTANCY_HOLD,
+                      reason=f"backtest expectancy after costs {value:,.0f} rupees per lot is negative "
+                             f"(n {figures.get('n')}{rate})" + (f"; {label}" if label else ""))
+    return record
+
+
+def _holds_entry(verdict: dict, mode: str) -> bool:
+    """Does this new entry event's verdict hold its idea? enforce: anything not ELIGIBLE / N/A. enforce_negative
+    (T-1357): only a negative expectancy after costs; unknown, zero or positive figures keep the shadow routing.
+    T-1358: on a version mismatch, also the older run's negative figure (the old figure never releases anything)."""
+    if mode == "enforce_negative":
+        return negative_expectancy(verdict) is not None or older_negative_expectancy(verdict) is not None
+    return verdict.get("verdict") not in (ELIGIBLE, NOT_APPLICABLE)
 
 
 def holds_for(ideas: list, verdicts: dict[str, dict], stored: dict[str, dict], known: set[str],
               entry_events: set[str], mode: str = "enforce") -> tuple[dict[str, dict], set[str]]:
-    """Which new events are held (enforce only). Per idea, in event order: the first entry event whose verdict is
-    not ELIGIBLE / N/A holds itself and every later event of that idea (a user is never sent a target or stop of a
-    trade they were never offered). Already-saved events keep their routing: a saved entry event holds the idea
-    only when it was itself saved as HELD_BACKTEST (its stored verdict says ``routing: HELD_BACKTEST``).
-    Fail closed: a new entry event without a verdict gets HOLD EVALUATION_ERROR (added to ``verdicts``). The new
-    verdicts' ``routing`` is set to HELD_BACKTEST or RELEASED (``verdicts`` is updated in place)."""
+    """Which new events are held (a holding mode only). Per idea, in event order: the first entry event whose
+    verdict holds (``_holds_entry``) holds itself and every later event of that idea (a user is never sent a target
+    or stop of a trade they were never offered). Already-saved events keep their routing: a saved entry event holds
+    the idea only when it was itself saved as HELD_BACKTEST (its stored verdict says ``routing: HELD_BACKTEST``).
+    A new entry event without a verdict gets HOLD EVALUATION_ERROR (added to ``verdicts``): in enforce that holds it
+    (fail closed); in enforce_negative it carries no expectancy figure, so it keeps the shadow routing. The new
+    verdicts' ``routing`` is set to HELD_BACKTEST, else RELEASED (enforce) or UNCHANGED (enforce_negative: the
+    shadow routing, exactly as before); ``verdicts`` is updated in place."""
     holds: dict[str, dict] = {}
     held_ideas: set[str] = set()
+    released = "UNCHANGED" if mode == "enforce_negative" else RELEASED
     for idea in ideas:
         by: tuple[str, dict] | None = None
         for event in idea.events:
@@ -758,19 +799,19 @@ def holds_for(ideas: list, verdicts: dict[str, dict], stored: dict[str, dict], k
                     if not isinstance(verdict, dict):
                         verdict = verdicts[event.event_id] = error_verdict(
                             _idea_dict(idea), _event_dict(event), "no verdict recorded", mode)
-                    if by is None and verdict.get("verdict") not in (ELIGIBLE, NOT_APPLICABLE):
+                    if by is None and _holds_entry(verdict, mode):
                         by = (event.event_id, verdict)
-                    verdict["routing"] = HELD_BACKTEST if by is not None else RELEASED
+                    verdict["routing"] = HELD_BACKTEST if by is not None else released
             if by is not None and new:
-                holds[event.event_id] = hold_record(*by)
+                holds[event.event_id] = hold_record(*by, mode)
         if by is not None:
             held_ideas.add(idea.idea_id)
     return holds, held_ideas
 
 
 def index_plan_policy(settings: dict | None = None) -> str | None:
-    """None = accept the NIFTY 09:30 index plan exactly as today (every mode except enforce, or INDEX_PLAN not in
-    applies_to). In enforce the policy is always ``info_only`` (the only one implemented; any other value is treated
+    """None = accept the NIFTY 09:30 index plan exactly as today (every mode except enforce, enforce_negative
+    included (T-1357: everything but the negative families is unchanged), or INDEX_PLAN not in applies_to). In enforce the policy is always ``info_only`` (the only one implemented; any other value is treated
     as info_only, so the plan can never become pending): the plan has no idea_id, its family INDEX_LEVELS is
     UNPROVEN and never backtested, and a timestamped verdict in its payload would break the plan's idempotent
     re-accept every five minutes (design D4)."""
@@ -778,7 +819,8 @@ def index_plan_policy(settings: dict | None = None) -> str | None:
         settings = settings if settings is not None else load_settings()
     except Exception:   # T-889: fail closed, as enforce_mode() does for an unreadable risk.yaml
         return "info_only" if enforce_mode() else None
-    if not enforce_mode(settings) or "INDEX_PLAN" not in (settings["gate"].get("applies_to") or []):
+    if (not enforce_mode(settings) or settings["gate"].get("mode") != "enforce"
+            or "INDEX_PLAN" not in (settings["gate"].get("applies_to") or [])):
         return None
     return "info_only"
 

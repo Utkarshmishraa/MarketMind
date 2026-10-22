@@ -139,6 +139,12 @@ class FakeKite:
             await asyncio.sleep(self.latency)
             if instrument_token in self.fail_tokens:
                 raise RuntimeError("fake Kite failure")
+            if interval != "day":               # T-1313: Kite selects by bar OPEN; a 'to' strictly inside a bar
+                step = timedelta(minutes=INTERVAL_MINUTES[interval])   # holds that bar (the close-bound below)
+                anchor = to_dt.astimezone(IST).replace(hour=9, minute=15, second=0, microsecond=0)
+                opened = anchor + step * ((to_dt.astimezone(IST) - anchor) // step)
+                if opened != to_dt:
+                    to_dt = opened + step
             if self.clock is not None:          # never a bar Kite has not published yet (closed + publish delay)
                 to_dt = min(to_dt, self.clock() - timedelta(seconds=self.publish_delay_s))
             rows = self.bars(instrument_token, interval, from_dt, to_dt)

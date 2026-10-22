@@ -1,19 +1,19 @@
 'use client';
 // T-394.2 status strip (shell): the page name once, the phase with its next boundary, Kite + quote
-// age, the data source when it is not Kite, the mode (when the settings overview is available), and
+// age, the data source when it is not Kite, the mode (settings overview on System/Settings, else the readiness read), and
 // server's flag, and Learn / Tour / Refresh / density as visibly button-styled controls. Pure props, so it is tested
 // with fixed inputs. Read-only: nothing here changes a mode, an approval, a setting or an order.
 // T-983: status and controls live in the shell footer; the top bar contains page tabs and the live clock.
 import {useState} from 'react';
 import Link from 'next/link';
-import {readinessLine} from '@/components/dashboard/model';
+import {SYSTEM_SHORTS, systemHealthLine} from './system-health';
 import {ALERT_FOCUS_EVENT, alertsHref, useAlertCount, useAlertFocusId} from '../alerts-global/alert-count';
 import {istClock, istDateWeekday, refreshedAgo, timestampAge} from '@/lib/ist-format';
 import Icon from '../ui/Icon';
 import fx from '../alerts-global/fx';
 import {useSoundToggle} from '../alerts-global/sound-toggle';
 import styles from './Shell.module.css';
-import {countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase} from './model';
+import {countdown, dataSourcePill, kiteView, modeView, phaseShort, readinessModeView, shellPhase} from './model';
 import {auctionWhy, phaseWhy, quoteWhy, TOUR, WHY} from './teaching';
 
 /** "11:42:07" and "Wed 7 Oct" in IST. */
@@ -33,7 +33,8 @@ export function stripView(status, now) {
     countdown: phase && phase.id !== 'UNVERIFIED' ? countdown(status.session, status.sessionAt, now) : null,
     kite: kiteView({kite: status?.kite, machine: ctx?.machine ?? null, phase, stamps: status?.stamps, staleSeconds: ctx?.staleSeconds ?? null, now}),
     data: dataSourcePill(status?.selection),
-    mode: status?.overviewNotRequested ? {text: 'mode UNAVAILABLE', tone: 'info'}
+    // T-1291: pages without the settings overview (T-1266) take the mode from the readiness read every page has.
+    mode: status?.overviewNotRequested ? readinessModeView(status?.today)
       : status?.overview === undefined ? {text: 'mode …', tone: 'info'} : modeView(status.overview),
   };
 }
@@ -172,9 +173,8 @@ export default function Strip({pageName, pageInNav = false, status, now, learn, 
               <span className={styles.whyReserve} aria-hidden="true" /></>}
           <Pill chip="mode" tone={v.mode.tone} icon="settings" short={v.mode.short} phone={v.mode.phone} full={v.mode.text} />
           <Why id="mode" open={why} onToggle={setWhy} label="SHADOW mode" />
-          {/* T-1141: readiness lives here once (the Dashboard no longer repeats it) */}
-          {status?.today === undefined ? <span className={`${styles.pill} ${styles.pillReserve}`} data-chip="system" aria-hidden="true">System …</span>
-            : (() => { const r = readinessLine(status.today); return <Link href="/system" prefetch={false} className={styles.headLink}><Pill chip="system" tone={r.tone === 'critical' ? 'critical' : r.tone === 'action' ? 'action' : 'ok'} icon="info" short={r.text.split(' · ')[0]} full={r.text} /></Link>; })()}
+          {(() => { const r = systemHealthLine(status, now); return <Link href="/system" prefetch={false} className={styles.headLink}><Pill chip="system" tone={r.tone} icon="info" data-short={r.short} full={r.text}
+            short={<span className={styles.stack}>{SYSTEM_SHORTS.map(word => <span key={word} data-now={word === r.short ? '' : undefined}>{word}</span>)}</span>} /></Link>; })()}
           <span className={styles.grow} />
           <div className={styles.controls}>
             {/* T-607: between 1280 and 1439 px these controls show an icon (the name stays the label and the tooltip) */}

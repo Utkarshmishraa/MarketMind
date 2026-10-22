@@ -11,10 +11,10 @@ from signal_engine.spool import replay_spool
 
 try:
     from .fake_ticker import FakeTicker, ist, kite_tick
-    from .test_collector import FakeKT, make, run_with, until
+    from .test_collector import FakeKT, make, make_cfg, run_with, until
 except ImportError:                                                     # pragma: no cover
     from fake_ticker import FakeTicker, ist, kite_tick
-    from test_collector import FakeKT, make, run_with, until
+    from test_collector import FakeKT, make, make_cfg, run_with, until
 
 
 class WatchTicker(FakeTicker):
@@ -78,11 +78,10 @@ def test_watched_tick_keeps_the_contracts_own_last_trade_time(tmp_path):
     asyncio.run(run_with(c, lambda _: None, drive))
 
 
-def test_lease_expiry_unsubscribes_and_the_cap_refuses(tmp_path, monkeypatch):
-    monkeypatch.setenv(col.WATCH_MAX_ENV, "2")
+def test_lease_expiry_unsubscribes_and_the_cap_refuses(tmp_path):
     clock = [1000.0]
     port = WatchTicker()
-    c, _, _ = make(tmp_path, port=port, clock=lambda: clock[0])
+    c, _, _ = make(tmp_path, port=port, cfg=make_cfg(watch_max=2), clock=lambda: clock[0])
     assert c.watch_max == 2
     assert c.want([1, 2, 3]) == [3] and c.watch_refused == 1
     c._apply_watch()
@@ -93,9 +92,8 @@ def test_lease_expiry_unsubscribes_and_the_cap_refuses(tmp_path, monkeypatch):
     assert port.unsubs == [[1]] and c.stats()["watch"]["subscribed"] == 1
 
 
-def test_cap_stays_inside_kite_3000_per_connection(tmp_path, monkeypatch):
-    monkeypatch.setenv(col.WATCH_MAX_ENV, "5000")
-    c, _, _ = make(tmp_path)
+def test_cap_stays_inside_kite_3000_per_connection(tmp_path):
+    c, _, _ = make(tmp_path, cfg=make_cfg(watch_max=5000))
     assert c.watch_max == col.KITE_INSTRUMENTS_PER_CONNECTION - 4        # the test universe has 4 tokens
 
 

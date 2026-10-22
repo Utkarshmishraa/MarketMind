@@ -1,15 +1,16 @@
 'use client';
 // System overview (T-1227: container only). hooks/useSystem (React Query, one key per endpoint) -> ./model (words,
 // groups, stamps) -> the cards below. Each card renders as soon as its own read settles (T-1022: the nightly-jobs read
-// took 19 s live and must never hold the services and settings back). Read-only except the Kite login.
+// took 19 s live and must never hold platform operations and settings back). Read-only except the Kite login.
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {useBatchHealth, useKiteUsage, useSettingsOverview, useSystemLinks} from '@/hooks/useSystem';
+import {useBatchHealth, useKiteUsage, useSettingsOverview} from '@/hooks/useSystem';
 import {kiteUsageRows, kiteUsageSummary} from './kite-usage';
 import {freshness, overviewView, settingsGroups} from './model';
 import Session from '@/components/session/Session';
 import ResearchOperations from '@/components/session/ResearchOperations';
 import BanListPanel from '@/components/BanListPanel';
 import KiteLoginSection from './KiteLoginSection';
+import PlatformOperations from './PlatformOperations';
 import {SystemTabs} from './system-tabs';
 import styles from './SystemWorkspace.module.css';
 
@@ -34,7 +35,6 @@ function Section({id, title, help, freshness: stamp, children, open = false}) {
 const settled = query => query.status !== 'pending';
 
 export default function SystemWorkspace({config, kiteConfig = null}) {
-  const links = useSystemLinks();
   const batch = useBatchHealth();
   const settings = useSettingsOverview();
   const kiteUse = useKiteUsage();
@@ -44,23 +44,24 @@ export default function SystemWorkspace({config, kiteConfig = null}) {
   useEffect(() => { const typed = searchRef.current?.value; if (typed) setQuery(typed); }, []);
 
   const errors = {
-    links: links.isError ? 'Service status is unavailable.' : '',
     batch: batch.isError ? 'Nightly job status is unavailable.' : '',
     settings: settings.isError ? 'Settings overview is unavailable.' : '',
     kiteUse: kiteUse.isError ? 'Operations summary unavailable' : '',
   };
-  const done = {links: settled(links), batch: settled(batch), settings: settled(settings), kiteUse: settled(kiteUse)};
-  const view = overviewView({links: links.data, batch: batch.data, settings: settings.data});
+  const done = {batch: settled(batch), settings: settled(settings), kiteUse: settled(kiteUse)};
+  const view = overviewView({batch: batch.data, settings: settings.data});
   const visibleSettings = useMemo(() => settingsGroups(view.settingsRows, query), [view.settingsRows, query]);
   const usage = done.kiteUse && !kiteUse.isError ? kiteUse.data ?? null : null;
   const usageSummary = kiteUsageSummary(usage, errors.kiteUse);
 
   return <main className={styles.page} data-system-page>
     <header className={styles.header}>
-      <div><h1>System</h1><p>Readiness, services, nightly jobs, and the settings they use.</p></div>
+      <div><h1>System</h1><p>Platform health, readiness, nightly jobs, and settings.</p></div>
       <span className={styles.readOnly}>Read-only (except the Kite login)</span>
     </header>
     <SystemTabs view="overview" />
+
+    <PlatformOperations />
 
     <div className={styles.sections}>
       {/* T-1068: the Kite login (lost when Settings was folded in here) sits above the readiness checks in the first column */}
@@ -74,17 +75,10 @@ export default function SystemWorkspace({config, kiteConfig = null}) {
         </Section>
       </div>
 
-      <Section id="services" title="Services and nightly jobs" help="Service status and recorded background job results. No job is started here." freshness={view.stamps.jobs} open>
-        {/* T-1072: less text: research scans fold away; a service shows a dot, its name and time (the word only when not UP) */}
+      <Section id="jobs" title="Nightly jobs and research scans" help="Recorded background job results and research scans. No job is started here." freshness={view.stamps.jobs} open>
+        {/* T-1072: less text: research scans fold away until opened. */}
         <details className={styles.fold}><summary>Research scans</summary><ResearchOperations now={Date.now()} /></details>
-        {errors.links ? <p role="alert">{errors.links}</p> : null}
-        <ul className={styles.serviceList}>
-          {view.services.map(item => <li key={item.key} data-status={item.status} title={item.title}>
-            <span className={styles.dot} aria-hidden="true" /><b>{item.name}</b><span>{item.word}</span>
-            {item.ms ? <small>{item.ms}</small> : null}
-          </li>)}
-        </ul>
-        {!errors.links && !view.services.length ? <p role="status">{done.links ? 'No service checks were returned.' : 'Checking services…'}</p> : null}
+        <h3>Nightly jobs</h3>
         {/* T-1143: three fixed rows from first paint (no shift); the full counts are in each row's tooltip */}
         <div className={styles.kiteUse} data-testid="kite-usage" data-status={usage?.status || (errors.kiteUse ? 'UNAVAILABLE' : 'LOADING')}>
           <p data-tone={usageSummary.tone}><b>Kite API use</b> · {usageSummary.text}</p>

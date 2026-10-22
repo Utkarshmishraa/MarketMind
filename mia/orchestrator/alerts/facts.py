@@ -87,23 +87,14 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
     severity = "critical" if acfg is None else "action" if entry else alert_budget.tier_of(view, acfg)
     when = parse_time(item.get("event_at")) or parse_time(item.get("received_at")) or at
     as_of, source = data_time(item, payload)
-    # T-1247: an option entry whose live quote was judged THIN when it was saved (ideas/store._entry_quotes; the same
-    # liquidity.watch_only rule the card read applies) is born watch-only: the service never fires it.
-    thin = entry and _thin(payload.get("entry_liquidity"))
     return Fact(kind=kind, subject=subject_of(payload, kind, item["event_id"]), severity=severity,
                 producer=f"{item.get('source') or 'UNKNOWN'}:{category}", producer_ref=item["event_id"], at=when,
                 data_as_of=as_of, data_source=source, entry=entry, symbol=item.get("symbol"), title=item.get("title"),
                 category=category, position_id=payload.get("position_id"), idea_id=payload.get("idea_id"),
                 tradingsymbol=payload.get("tradingsymbol") or _contract(payload).get("tradingsymbol"),
-                test=bool(item.get("test")), watch_only=bool(thin),
-                detail={"watch_only": thin} if thin else (
-                    {"reason": INVALIDATION_REASON, "invalidation": detail.get("invalidation"),
-                     "underlying": detail.get("underlying")} if invalidated else {}))
-
-
-def _thin(quote) -> dict | None:
-    from orchestrator.ideas import liquidity
-    return liquidity.watch_only(quote) if isinstance(quote, dict) else None
+                test=bool(item.get("test")),
+                detail={"reason": INVALIDATION_REASON, "invalidation": detail.get("invalidation"),
+                        "underlying": detail.get("underlying")} if invalidated else {})
 
 
 def _is_long(row: dict) -> bool:
@@ -164,3 +155,74 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
                 out.append(Fact(kind="TARGET_APPROACHING", severity="info", producer_ref="", data_as_of=as_of,
                                 data_source="quote", detail={"level": idx + 1, "target": target, "ltp": ltp}, **base))
     return out
+
+
+# ── T-1335: the liquidity watch (owner 22 Oct 2026 13:45: "it should be kept under check and watch for liquidity") ───
+# Inputs come from the monitor worker pass (monitor._exit_values: every open option leg and pending option card judged
+# with risk.yaml option_quality from the ONE batched quote read). LIQUIDITY_WORSENED: an open leg's live quote is thin
+# (spread past the limit, volume / OI under it) or has no bid; it stays open until a FRESH read is better than the
+# limits by alerts.yaml liquidity_hysteresis.clear_margin (UNCALIBRATED, ADVISORY), then clears and LIQUIDITY_IMPROVED
+# fires. A thin idea card (its first shown quote was THIN) fires LIQUIDITY_IMPROVED once when a fresh read clears the
+# limits by that margin. A read that is not fresh (stale copy, too old, pending, backoff) HOLDS an open alert with the
+# reason and age and never fires IMPROVED. Severity action, no sound (alerts-fx maps neither kind).
+LIQUIDITY_WATCH = "LIQUIDITY_WATCH"
+LIQUIDITY_WORSENED, LIQUIDITY_IMPROVED = "LIQUIDITY_WORSENED", "LIQUIDITY_IMPROVED"
+LIQUIDITY_KINDS = (LIQUIDITY_WORSENED, LIQUIDITY_IMPROVED)
+
+
+def _quote_facts(q: dict) -> dict:
+    return {k: q.get(k) for k in ("verdict", "bid", "ask", "spread_pct", "volume_lots", "oi_lots", "as_of", "source",
+                                  "minutes_since_last_trade")} | {"limits": q.get("limits"), "reasons": q.get("reasons")}
+
+
+def liquidity_worse(q: dict) -> bool:
+    """A judged quote (liquidity.build_quote) past a limit: THIN, or no bid to sell into."""
+    bid = _num(q.get("bid"))
+    return q.get("verdict") == "THIN" or bid is None or bid <= 0
+
+
+def liquidity_clear(q: dict, margin: float) -> bool:
+    """Better than every limit by ``margin`` (a share of the limit): spread <= max * (1 - m), volume and OI >= min * (1 + m)."""
+    lim = q.get("limits") or {}
+    spread, vol, oi = _num(q.get("spread_pct")), _num(q.get("volume_lots")), _num(q.get("oi_lots"))
+    mx, mv, mo = _num(lim.get("max_spread_pct")), _num(lim.get("min_volume_lots")), _num(lim.get("min_oi_lots"))
+    if q.get("verdict") != "OK" or None in (spread, vol, oi, mx, mv, mo) or not (_num(q.get("bid")) or 0) > 0:
+        return False
+    return spread <= mx * (1 - margin) and vol >= mv * (1 + margin) and oi >= mo * (1 + margin)
+
+
+def liquidity_watch(subjects: list[dict] | None, now: datetime, cfg: dict, open_ids=frozenset(), fired_ids=frozenset(),
+                    thin_ideas=frozenset()) -> tuple[list[Fact], list[str]]:
+    """(facts that hold now, ids of open WORSENED alerts to clear). ``open_ids``: the open liquidity alerts; ``fired_ids``:
+    every liquidity alert id of this session (an idea's IMPROVED fires once); ``thin_ideas``: idea ids whose first shown
+    quote was THIN (idea_alert_snapshots.quote_verdict)."""
+    margin = float((cfg.get("liquidity") or {}).get("clear_margin") or 0.0)
+    session = now.astimezone(IST).date().isoformat()
+    out: list[Fact] = []
+    clears: list[str] = []
+    for s in subjects or []:
+        subject, q = s.get("subject"), s.get("quote") if isinstance(s.get("quote"), dict) else {}
+        if not subject:
+            continue
+        leg = subject.startswith("pos:")
+        worsened_id = alert_id(LIQUIDITY_WORSENED, subject, session)
+        improved_id = alert_id(LIQUIDITY_IMPROVED, subject, session)
+        base = dict(subject=subject, severity="action", producer=LIQUIDITY_WATCH, producer_ref="", at=now,
+                    position_id=s.get("position_id"), idea_id=s.get("idea_id"), tradingsymbol=s.get("tradingsymbol"),
+                    symbol=s.get("symbol"), title=s.get("title"), category=s.get("category"),
+                    data_as_of=parse_time(q.get("as_of")), data_source="quote")
+        if not s.get("fresh"):
+            if leg and worsened_id in open_ids:   # hold, never clear on a read that is not fresh
+                out.append(Fact(kind=LIQUIDITY_WORSENED, detail={"read": "UNAVAILABLE", "reason": s.get("why"),
+                                                                "age_s": s.get("age_s")}, **base))
+            continue
+        detail = {"read": "FRESH", "age_s": s.get("age_s"), **_quote_facts(q)}
+        if leg:
+            if liquidity_worse(q) or (worsened_id in open_ids and not liquidity_clear(q, margin)):
+                out.append(Fact(kind=LIQUIDITY_WORSENED, detail=detail, **base))
+            elif worsened_id in open_ids:
+                clears.append(worsened_id)
+                out.append(Fact(kind=LIQUIDITY_IMPROVED, detail=detail, **base))
+        elif s.get("idea_id") in thin_ideas and improved_id not in fired_ids and liquidity_clear(q, margin):
+            out.append(Fact(kind=LIQUIDITY_IMPROVED, detail=detail, **base))
+    return out, clears

@@ -98,8 +98,8 @@ function Strip({strip, syncMsg, open = true, onToggle}) {
     {onToggle ? <BandToggle open onToggle={onToggle} /> : null}
     <div className={styles.kpiRow} id="pt-band">
       {k(strip.realised.label, fmtRupees(strip.realised.value), strip.realised.sub, tone(strip.realised.value), 'strip-realised')}
-      {k('Gross today', fmtRupees(strip.gross.value), strip.gross.sub, tone(strip.gross.value))}
-      {k('Charges today', fmtRupees(strip.charges.value, {signed: false}), strip.charges.sub)}
+      {k('Gross today', fmtRupees(strip.gross.value), strip.gross.sub, tone(strip.gross.value), 'strip-gross')}
+      {k('Charges today', fmtRupees(strip.charges.value, {signed: false}), strip.charges.sub, undefined, 'strip-charges')}
       {k('Open P&L', fmtRupees(strip.open.value), `${isNum(strip.open.count) ? `${fmtInt(strip.open.count)} open · ` : ''}${strip.open.sub} · Kite ${strip.lastSync ? afterClose ? 'market closed' : ageText(strip.age) : UNAVAILABLE}`, strip.stale && !afterClose ? undefined : tone(strip.open.value), 'strip-open')}
       <div className={styles.k} data-testid="strip-risk" data-state={r.state}><span>Loss if every stop fills</span>
         <LiveNumber className={styles.num} tone={r.state === 'unavailable' ? 'act' : undefined} value={r.state === 'ok' ? r.text : UNAVAILABLE} />

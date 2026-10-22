@@ -1,4 +1,4 @@
-# Architecture (updated 21 Oct 2026)
+# Architecture (updated 22 Oct 2026)
 
 The target is the owner's architecture of 21 Oct (`docs/architecture/target-2026-10/`): every review checks work
 against it, and its "Gap audit and plan" lists where the code differs, each with a ticket. This file describes the
@@ -102,3 +102,63 @@ hold it. Missing token = writes refused. Details: `docs/OPERATIONS.md` (security
 
 The pre-push hook runs the gate for `develop` and `main`. `scripts/mm.ps1 deploy <sha>` deploys with a browser smoke
 and automatic rollback.
+
+## 7. UI: one layout for the whole app (owner approved and FROZEN 22 Oct, T-1394)
+Spec `docs/designs/T-1394-layout-system.md`, mockup `docs/designs/T-1394-mockup/index.html` (open "Recommended" and
+"Consistency"). Every screen - the Desk (`mia/orchestrator/dashboard`, vanilla JS) and every web page (`mia/web`, React),
+including the AI screens (System > AI, News + Knowledge; AIAD serves no page) - uses the same five zones:
+```
+| header 36 px: app name . 8 pages . current page's tabs                     |                                    |
+|----------------------------------------------------------------------------| right rail (280 px @1366, 320 @1920)|
+| KPI strip: 5 KPI cards @1366, 6 @1920 - page-specific facts only           |  Market & status panel (always on): |
+| (label, big value, unit, change, age, colour state; click -> drawer)       |  NIFTY 50, BANK NIFTY, FIN NIFTY,  |
+|----------------------------------------------------------------------------|  MIDCAP, India VIX (price, %, age), |
+| [list, Desk/Trades/Charts]  equal-height card grid: 4 half-height rows,     |  session + time left, Kite, data   |
+|                             max 10 cards, 'More (n)', grow to fill         |  age, SHADOW, open risk (never P&L)|
+|                             detail drawer slides in from the right         |  Alert box: newest first, CRITICAL |
+|                                                                            |  pinned, Seen, <= 5 s flash        |
+```
+- No footer. No page repeats an index price, session, Kite or risk fact; the shell reads `GET /api/market/indices` once
+  per poll for the whole app (15 s in session, 60 s closed).
+- One source for every visual value: `mia/config/ui/` (tokens, layout, performance budgets) -> generated
+  `mia/web/app/ui-tokens.css`, `mia/orchestrator/dashboard/ui-tokens.css`, `mia/web/lib/ui-layout.js`; shared logic in
+  `mia/web/lib/ui-core/` (card layout, money, age, KPI state) used by both web and Desk. The freeze guard
+  (`mia/config/ui/FROZEN.sha256`, `tests/ops/test_ui_freeze.py`, commit-msg hook) refuses a change without
+  "UI-CHANGE approved by owner (T-xxxx)".
+- Plain-language layer (T-1359): each idea card carries four coloured answers (made money before? gain vs loss? exit
+  easily? still on time?), a "what happens next" line and rupees per lot; jargon behind Show details and "?" glossary.
+  Facts, never a score (D-008/D-009).
+- Performance budgets enforced by the gate: KPI strip visible <= 800 ms, CLS 0 across polls, page weight <= 330 KB (Desk
+  600 -> 400 KB with the one-writer snapshot T-1380), drawer/more <= 100 ms, each API URL read once per poll.
+- Review path: mockup -> preview on the dev stack `localhost:3000` (real data, no Kite login) -> gate -> `:3300`.
+- Tests check behaviour and the trader's needs (facts with ages, no overlap, legibility, no layout shift), never frozen
+  pixels; layout values come from the one config (owner rule 22 Oct).
+- Build tickets: F1 freeze guard, B0 tokens/config, B1 shared core, B2+B3 components, B4 shell + Market panel + Alert box,
+  B5 performance harness, P1 Desk, P2-P4 Trades/Dashboard/Options, P5-P8 System/Backtest/News/Charts, F2 live probe.
+
+## 8. Data storage (owner 22 Oct, T-946)
+Live data (SQLite stores, quote tapes, caches, limiter state) lives in Docker named volumes
+`marketmind-prod-<key>` listed in `deploy/docker/data-volumes.json` - Linux ext4 inside Docker Desktop's disk on D:
+(`D:\DockerDesktop\...\docker_data.vhdx`). Measured 22 Oct: 1,000 SQLite commits 2,852 ms on the old D: bind mount vs
+22 ms on a volume. Secrets, the Kite env file (`/var/lib/mia/server-kite/.env.local` in the server container; host path
+unchanged), morning-check, watchdog and archive outbox stay bind mounts. Copies: hourly safety copy 09:00-16:00 into
+`marketmind-prod-safety` (keep 3), after-close copies 16:10 and 20:30 into `local-data/volume-backup/<date>` (keep 5),
+nightly snapshot reads the volumes. Migration and rollback: `docs/COMMANDS.md` "Data volumes".
+
+## 9. Alert quality loop
+- **Backtest gate** (owner 22 Oct): `risk.yaml backtest_gate.mode: enforce_negative` - an entry is HELD_BACKTEST only when
+  its family's expectancy after costs is negative; on a version mismatch the last complete negative figure still holds
+  (labelled "built for older version"), never releases. Held cards are approvable with a written reason. The version
+  fingerprint is the import closure of the backtest build + certification (`replay_lab/backtest/gate_store.py`,
+  threshold rules in `gate_rules.py`), so plumbing deploys no longer blind the gate (T-1357, T-1358).
+- **Alert review** (T-1343): nightly flaw tags per live alert (wick activation, premium-only trigger, levels out of
+  scale, reward:risk failed but shown, regime unmapped, late/very old entry, repeat alert, stale input, chased fill,
+  hard to exit) with paper outcomes; board in Desk Review.
+- **Test a day** (T-1383, building): a sealed sandbox (`replay_lab/sandbox`, audit-hook guard: no network, no
+  subprocess, no live DB, no writes outside the run dir) runs the live engines on a recorded day's snapshot
+  (`live_sessions/<d>/live_day.sqlite3` + manifest of gaps) on a simulated clock; report = rule checks, outcomes,
+  flaw tags, per-strategy/rule breakdown and a diff vs what live did.
+- **Automatic tuning with one-click approval** (owner 22 Oct, T-1346): nightly candidate search through Test a day,
+  holdout scored once, forward paper track on live sessions; only proven winners reach the owner, whose click is the
+  only switch. Candidates today (all off): past-stop cancel, 5-minute-close activation, compression filter, underlying
+  confirmation, minimum trigger volume.

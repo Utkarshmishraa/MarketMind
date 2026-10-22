@@ -1,5 +1,7 @@
 """GET /api/orchestrator/desk/watch (user 9 Oct 2026): the stable NIFTY bias, the staged rule's contract with the Market
-Insight cross-check and the truth checks, and the morning watchlist. READ-ONLY; logic in orchestrator/desk_watch.py.
+Insight cross-check and the truth checks, and why there is no index idea today. READ-ONLY; logic in
+orchestrator/desk_watch.py. T-1348 (owner 22 Oct ~15:00): the morning watchlist and "Options to watch" blocks are gone
+(their contracts are the Desk's Ideas cards); the Desk's NIFTY bias chip is this route's one reader.
 
 Reads only what the Orchestrator already has: stored decisions (the NIFTY context per cycle), the idea store, the Kite
 instrument list in memory (WatchMarket.snapshot, no Kite call), Insight on loopback (:8004, Kite-derived), the signal
@@ -147,23 +149,9 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
                                                         spot_age, spot_src, fresh_s, quote_stale, insight)
         elif bias.get("state") != "OK":
             out["rule_contract"]["reason"] = f"no contract: the bias is {bias.get('state', 'UNAVAILABLE').lower()}"
-        # 3. morning watchlist
-        out["watchlist"] = await _watchlist(cfg, staged, now, today, quote_stale, spot_val, spot_age, spot_src)
-        # 4. T-540: why there is no index idea today (the staged rule's own levels; read-only)
+        # 3. T-540: why there is no index idea today (the staged rule's own levels; read-only; shown in the bias details)
         out["index_why_none"] = await _index_why_none(staged, now, today)
-        # 5. T-1220: options to watch (waiting / triggered today / ended), from the idea store only
-        out["tracking"] = await _tracking(now, today)
         return out
-
-    async def _tracking(now, today) -> dict:
-        if idea_store is None:
-            return {"title": "Options to watch", "rows": [], "available": False, "reason": "idea store not attached"}
-        try:
-            ideas = await asyncio.to_thread(idea_store.ideas, None, 200, today.isoformat(), False, 0, "full")
-        except Exception as exc:  # noqa: BLE001 - unknown: say so, never an empty "nothing tracked"
-            log.warning("desk_watch_tracking_failed error=%s", type(exc).__name__)
-            return {"title": "Options to watch", "rows": [], "available": False, "reason": "today's ideas could not be read"}
-        return {**dw.tracking_list(ideas, now, today), "available": True}
 
     async def _index_why_none(staged, now, today) -> dict:
         try:
@@ -253,73 +241,5 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
             near = None
         out["insight"] = dw.insight_checks(side, insight if isinstance(insight, dict) else None, chosen.strike, near)
         return out
-
-    async def _watchlist(cfg, staged, now, today, quote_stale, spot_val, spot_age, spot_src) -> dict:
-        base = {"title": "Morning watchlist", "rows": [], "window": None}
-        if not cfg.get("valid") or not staged:
-            return {**base, "available": False, "reason": cfg.get("reason") or "ideas.yaml staged block unreadable"}
-        ist = now.astimezone(dw.IST)
-        show_from = dw._at(today, cfg["show_from"])
-        until = dw._at(today, staged["idea_expiry"])
-        base["window"] = {"show_from": cfg["show_from"], "until": staged["idea_expiry"], "earliest": staged["earliest"],
-                          "latest_watch": staged["latest_watch"], "idea_expiry": staged["idea_expiry"],
-                          "source": "config/ideas.yaml staged (earliest, latest_watch, idea_expiry)"}
-        if not (show_from <= ist < until):
-            return {**base, "available": True, "shown": False, "reason": f"shown {cfg['show_from']}–{staged['idea_expiry']} IST"}
-        if ist < dw._at(today, staged["earliest"]):
-            base["title"] = "Morning watchlist"
-        else:
-            base["title"] = "Watchlist"
-        ideas: list[dict] = []
-        plan = None
-        if idea_store is not None:
-            try:
-                ideas = await asyncio.to_thread(idea_store.ideas, None, 200, today.isoformat(), False, 0, "full")
-            except Exception as exc:  # noqa: BLE001
-                log.warning("desk_watch_ideas_failed error=%s", type(exc).__name__)
-            try:
-                item = await asyncio.to_thread(idea_store.inbox.get, f"INDEX_PLAN:NIFTY:{today}")
-                plan = (item or {}).get("payload") if isinstance(item, dict) else None
-            except Exception:  # noqa: BLE001
-                plan = None
-        live = [i for i in ideas if i.get("family") in dw.STAGED_FAMILIES and i.get("status") in dw.WATCH_STATUSES]
-        prices: dict[str, dict] = {}
-        from orchestrator.ideas import liquidity
-        await liquidity.prefetch_contract_quotes(   # T-790: ONE batched Insight request for every card's contract
-            [i.get("contract") for i in live[: cfg["max_rows"]] if isinstance(i.get("contract"), dict)])   # T-808: WS first
-        for idea in live[: cfg["max_rows"]]:
-            c = idea.get("contract") or {}
-            # T-525 (user 9 Oct 11:20: "pricing of contracts are coming wrong"): every card with a contract gets the
-            # contract's own premium quote AND the underlying price, so the card never shows the underlying number as if
-            # it were the contract's price.
-            if c.get("tradingsymbol") and f"opt:{c['tradingsymbol']}" not in prices:
-                q = await quote(c, str(idea.get("symbol") or "NIFTY").upper())
-                at = dw._parse(q.get("as_of"))
-                prices[f"opt:{c['tradingsymbol']}"] = (
-                    {"value": q.get("ltp"), "as_of": q.get("as_of"), "age_seconds": (now - at).total_seconds() if at else None,
-                     "source": q.get("source")} if dw._real(q.get("ltp")) else
-                    {"value": None, "reason": "; ".join(q.get("reasons") or ["no live quote"])})
-            if idea.get("symbol"):
-                sym = str(idea["symbol"]).upper()
-                key = f"und:{idea['symbol']}"
-                if key in prices:
-                    continue
-                if sym == "NIFTY" and spot_val is not None:
-                    prices[key] = {"value": spot_val, "age_seconds": spot_age, "source": spot_src}
-                    continue
-                from orchestrator.ideas import card_risk
-                ind = await card_risk.indicators(sym)
-                at = dw._parse((ind or {}).get("as_of"))
-                prices[key] = ({"value": ind["ltp"], "as_of": ind.get("as_of"),
-                                "age_seconds": (now - at).total_seconds() if at else None, "source": "signal engine"}
-                               if ind and dw._real(ind.get("ltp")) else
-                               {"value": None, "reason": "no live price from the signal engine"})
-        nifty = {"value": spot_val, "age_seconds": spot_age, "source": spot_src} if spot_val is not None else \
-            {"value": None, "reason": "NIFTY spot unavailable"}
-        rows = dw.watch_rows(live, prices, now, staged, cfg["max_rows"], quote_stale, plan=plan, nifty_spot=nifty)
-        empty = None if rows else (f"No staged watchlist rows yet today. The staged engine posts WATCHLIST from "
-                                   f"{staged['earliest']} after a {staged.get('watch_hold_minutes')}-minute hold beyond "
-                                   f"the previous-day level; the NIFTY index plan posts at 09:30.")
-        return {**base, "available": True, "shown": True, "rows": rows, "empty": empty, "quote_stale_seconds": quote_stale}
 
     return api

@@ -141,6 +141,7 @@ export function gapFor(row, phase) {
 
 /** Preserve sub-0.01% movements that would otherwise display as 0.00% beside a nonzero point move. */
 export function indexPercentChange(row) {
+  if (row?.move_label?.startsWith('last session') && isNum(row.percent_change)) return n(row.percent_change);
   if (isNum(row?.change) && isNum(row?.previous_close) && n(row.previous_close) > 0) {
     return n(row.change) / n(row.previous_close) * 100;
   }
@@ -341,7 +342,7 @@ export function eventsView(plan, error = '') {
   if (!cal) return {text: 'Events unavailable', detail: error || 'The pre-market calendar could not be read.', items: []};
   const items = Array.isArray(cal.events_today) ? cal.events_today : [];
   if (!items.length) {
-    return {items, text: 'No events today', detail: `${cal.events_reason || 'No events are listed for today.'} The calendar does not include a last-updated date, so this is not a safety signal.`};
+    return {items, text: 'No market events listed for today', detail: `${cal.events_reason || 'No events are listed for today.'} The calendar does not include a last-updated date, so this is not a safety signal.`};
   }
   return {items, text: items.map(e => `${e.label}${(e.symbols || []).length ? ` (${e.symbols.join(', ')})` : ''}`).join(' · '),
     detail: 'Events listed in the pre-market calendar. Check each event and its linked symbols before making a decision.'};

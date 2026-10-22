@@ -172,6 +172,20 @@ describe('partial exits', () => {
     const s = stripFigures({ day: DAY, positions: [C1, C2], riskDay: RISK_DAY_OK, phone: false, now: NOW });
     expect(s.realised).toMatchObject({ value: -331.96, sub: 'gross − charges' });
   });
+  it('T-1012: an empty today summary shows the no-trades reason once across realised, gross and charges', () => {
+    const strip = stripFigures({day: DAY, positions: [], riskDay: null, sync: {}, phone: false, now: NOW});
+    const lanes = buildLanes({positions: {items: []}, trades: {items: []}, now: NOW});
+    const html = renderToStaticMarkup(<PersonalTradesView lanes={lanes} range={{from: '2026-09-08', to: D}} selectedId={null} view="trades"
+      viewed={new Set()} errors={{}} strip={strip} phone={false} ctx={ctxFor({strip})} />);
+    const visible = text(html);
+    expect(strip.realised.value).toBeNull();
+    expect(strip.gross.value).toBeNull();
+    expect(strip.charges.value).toBeNull();
+    expect(visible.match(/No trades closed today/g) || []).toHaveLength(1);
+    expect(html).toMatch(/data-testid="strip-realised"[\s\S]*?No trades closed today/);
+    expect(visible).toContain('Gross today —');
+    expect(visible).toContain('Charges today —');
+  });
 });
 
 describe('the loss if every stop fills (risk-day, T-400; no daily budget since T-882)', () => {

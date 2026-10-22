@@ -1,0 +1,135 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+  T-946 (owner 22 Oct 2026): the Docker named volumes that hold MarketMind's live data, for every host script that needs
+  them (Run-Docker.ps1, Migrate-ToVolumes.ps1, Volume-Copy.ps1). The one list is deploy/docker/data-volumes.json.
+  Dot-source this file; nothing runs on load.
+
+  Get-MmDataVolumes          -> the list (key, host_dir, owner, exclude, copy, volume name for a prefix)
+  Get-MmVolumeState          -> per volume: exists, entries at its root, owner uid (one throwaway container, no network)
+  Initialize-MmDataVolumes   -> before 'up': create each missing volume with the compose labels, give its root the
+                                service owner, and REFUSE (throw) when a volume is empty while its D: folder still holds
+                                data: the migration has not run, and starting would give the services empty databases.
+  Get-MmVolumeTool           -> the committed copy of deploy/docker/volume_copy.py for a commit (git show), so the
+                                throwaway containers run reviewed code, never the working tree.
+#>
+
+function Get-MmDataVolumes {
+    param([string]$Prefix = 'marketmind-prod', [string]$ListFile = (Join-Path $PSScriptRoot 'data-volumes.json'))
+    $spec = Get-Content -LiteralPath $ListFile -Raw | ConvertFrom-Json
+    foreach ($v in $spec.volumes) {
+        $copy = $true
+        if ($null -ne $v.PSObject.Properties['copy']) { $copy = [bool]$v.copy }
+        [pscustomobject]@{
+            Key = [string]$v.key; HostDir = [string]$v.host_dir; Owner = [string]$v.owner
+            Exclude = @($v.exclude | Where-Object { $_ }); Copy = $copy; Name = "$Prefix-$($v.key)"
+        }
+    }
+}
+
+function Get-MmVolumeSettings {
+    param([string]$ListFile = (Join-Path $PSScriptRoot 'data-volumes.json'))
+    $spec = Get-Content -LiteralPath $ListFile -Raw | ConvertFrom-Json
+    [pscustomobject]@{ Safety = $spec.safety; AfterClose = $spec.after_close }
+}
+
+function Get-MmVolumeState {
+    <# One container mounts every existing volume read-only and prints "<key> <entries> <uid>" per volume. #>
+    param([Parameter(Mandatory)] $Volumes, [Parameter(Mandatory)] [string]$Image)
+    $existing = @(& docker volume ls -q)
+    $mounts = @(); $state = @{}
+    foreach ($v in $Volumes) {
+        $exists = $existing -contains $v.Name
+        $state[$v.Key] = [pscustomobject]@{ Key = $v.Key; Name = $v.Name; Exists = $exists; Entries = 0; Uid = '' }
+        if ($exists) { $mounts += @('-v', "$($v.Name):/v/$($v.Key):ro") }
+    }
+    if ($mounts.Count -gt 0) {
+        # no double quotes inside the script: Windows PowerShell 5.1 strips them from a native command's arguments
+        $out = & docker run --rm --network none --user 0 @mounts $Image sh -c 'for d in /v/*; do echo ${d#/v/} $(ls -A $d | wc -l) $(stat -c %u $d); done'
+        if ($LASTEXITCODE -ne 0) { throw "T-946: could not read the data volumes with $Image" }
+        foreach ($line in @($out)) {
+            $parts = "$line".Trim() -split '\s+'
+            if ($parts.Count -eq 3 -and $state.ContainsKey($parts[0])) { $state[$parts[0]].Entries = [int]$parts[1]; $state[$parts[0]].Uid = $parts[2] }
+        }
+    }
+    return $state
+}
+
+function Test-MmHostFolderHasData {
+    param([Parameter(Mandatory)] [string]$Folder, [string[]]$Exclude = @())
+    if (-not (Test-Path -LiteralPath $Folder)) { return $false }
+    foreach ($item in @(Get-ChildItem -LiteralPath $Folder -Force)) {
+        $skip = $false
+        foreach ($pattern in $Exclude) { if ($item.Name -like $pattern) { $skip = $true } }
+        if (-not $skip) { return $true }
+    }
+    return $false
+}
+
+function Initialize-MmDataVolumes {
+    param([Parameter(Mandatory)] [string]$Prefix, [Parameter(Mandatory)] [string]$Project, [Parameter(Mandatory)] [string]$Image,
+          [Parameter(Mandatory)] [string]$DataRoot, [switch]$AllowEmpty)
+    $volumes = @(Get-MmDataVolumes -Prefix $Prefix)
+    $state = Get-MmVolumeState -Volumes $volumes -Image $Image
+    $notMigrated = @(); $withData = @()
+    foreach ($v in $volumes) {
+        if (-not $v.Copy -or $AllowEmpty) { continue }
+        if (Test-MmHostFolderHasData -Folder (Join-Path $DataRoot $v.HostDir) -Exclude $v.Exclude) {
+            $withData += $v.HostDir
+            if ($state[$v.Key].Entries -eq 0) { $notMigrated += "$($v.Name) (from $($v.HostDir))" }
+        }
+    }
+    if ($notMigrated) {
+        throw "T-946: these volumes are empty while their D: folders hold data: $($notMigrated -join '; '). Nothing was started. Run deploy\docker\Migrate-ToVolumes.ps1 (outside 08:15-15:45 IST) first; starting now would give the services empty databases."
+    }
+    # a failed or partial migration never says 'verified': never start on half-copied volumes
+    $markerState = ''
+    try { $markerState = [string](Get-Content -LiteralPath (Join-Path $DataRoot 'volumes-migrated.json') -Raw | ConvertFrom-Json).state } catch { $markerState = '' }
+    if ($withData -and $markerState -ne 'verified') {
+        throw "T-946: the D: folders $($withData -join ', ') hold data and no verified migration is recorded (local-data\docker\volumes-migrated.json state '$markerState'; Migrate-ToVolumes.ps1 marks it verified only when every volume verified). Nothing was started."
+    }
+    foreach ($v in $volumes) {
+        if (-not $state[$v.Key].Exists) {
+            & docker volume create --label "com.docker.compose.project=$Project" --label "com.docker.compose.volume=$($v.Key)" $v.Name | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "T-946: docker volume create $($v.Name) failed" }
+        }
+    }
+    $fix = @(); $mounts = @()
+    foreach ($v in $volumes) {
+        $uid = $v.Owner.Split(':')[0]
+        if ("$($state[$v.Key].Uid)" -ne $uid) { $fix += "chown $($v.Owner) /v/$($v.Key)"; $mounts += @('-v', "$($v.Name):/v/$($v.Key)") }
+    }
+    if ($fix) {
+        # only each volume's top folder: the services create their own files under it (migrated content is already owned)
+        & docker run --rm --network none --user 0 @mounts $Image sh -c ($fix -join ' && ') | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'T-946: could not set the data volumes'' owners' }
+    }
+}
+
+function Get-MmVolumeTool {
+    <# The committed volume_copy.py of $Ref, extracted with git archive into local-data\volume-tools\<sha>\ (never the
+       working tree). Returns the folder to mount read-only at /tool. #>
+    param([Parameter(Mandatory)] [string]$RepoRoot, [string]$Ref = 'HEAD')
+    $sha = (& git -C $RepoRoot rev-parse --verify "$Ref^{commit}" 2>$null)
+    if ($LASTEXITCODE -ne 0 -or "$sha" -notmatch '^[0-9a-f]{40}$') { throw "T-946: unknown commit $Ref" }
+    $sha = "$sha".Trim()
+    $dir = Join-Path $RepoRoot "local-data\volume-tools\$($sha.Substring(0, 12))"
+    $file = Join-Path $dir 'volume_copy.py'
+    if (-not (Test-Path -LiteralPath $file)) {
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        # git archive + tar write the committed bytes (a console pipe would re-encode them); the same pair Run-Docker uses
+        $tar = Join-Path $dir 'tool.tar'
+        & git -C $RepoRoot archive --format=tar "--output=$tar" $sha -- deploy/docker/volume_copy.py 2>$null
+        $archived = $LASTEXITCODE -eq 0
+        if ($archived) { & tar.exe -xf $tar -C $dir; $archived = $LASTEXITCODE -eq 0 }
+        Remove-Item -LiteralPath $tar -ErrorAction SilentlyContinue   # only this function's own archive
+        $extracted = Join-Path $dir 'deploy\docker\volume_copy.py'
+        if (-not $archived -or -not (Test-Path -LiteralPath $extracted)) {
+            throw "T-946: commit $($sha.Substring(0, 8)) has no deploy/docker/volume_copy.py"
+        }
+        Move-Item -LiteralPath $extracted -Destination $file
+    }
+    return $dir
+}
+
+function ConvertTo-MmDockerPath { param([Parameter(Mandatory)] [string]$Path) return (Resolve-Path -LiteralPath $Path).Path.Replace('\', '/') }

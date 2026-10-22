@@ -41,7 +41,7 @@ def test_migration_ledger_covers_the_current_application_surface():
         "Web Next.js pages": 15,   # T-1225: - /chat (now a next.config redirect). 22 Oct (T-1217/T-1223): - /news, + /ai, + /ai/news. T-986: - /ux-designs. 21-22 Oct retirement: - /audit, /batches, /ledger-maintenance, /session, /settings
         "Web Next.js API": 9,    # T-1190: + /api/service-write/[backend]/[...path] (browser writes get the service token server-side). T-986: - three retired UX review routes. T-1141: + GET /api/shell/stream (top-bar WebSocket state). 21-22 Oct retirement: - 47 unused route modules
         "Server FastAPI": 130,   # T-1221: + GET /ai/model, POST /ai/model/warm (relay to AIAD). 21-22 Oct retirement: -5 (/fno/risk-gate, /broker/kite/ws-status, /ws-start, /zerodha/holdings/manual/import, /tickers/opportunities). T-977: + GET /broker/kite/orders, /broker/kite/orders/history (read-only). T-957: -1 POST /wealth/regime/classify (regime read from the Orchestrator). T-961: -3 duplicate /zerodha/live-prices, /refresh-snapshot, /market-state in holdings_controller
-        "Orchestrator FastAPI": 147,   # 22 Oct: + GET /api/orchestrator/strategy-register (T-1231), + GET /api/operations/board (T-1216), + 6 user-strategy routes (T-1245). 21-22 Oct retirement: - /_cancelled, /engine-strip.js. T-1048: POST /api/orchestrator/links/adopt (record that a personal trade follows an idea plan; no order). T-1060: GET /api/orchestrator/ideas/why-quiet (read-only). T-1049: GET/POST /api/orchestrator/replay/alert-check, GET .../{session} (replay one recorded day). T-1021: GET /api/orchestrator/backtest/families (read-only). T-911: GET /api/orchestrator/alerts, POST /alerts/{alert_id}/ack (one alert service). T-977: /quote-tape/book (read-only); T-585: /api/orchestrator/health alias; T-870: /family-evidence; T-830: /paper-ledger (2)
+        "Orchestrator FastAPI": 149,   # 22 Oct: + GET /api/orchestrator/alert-review/board (T-1343 flaw board), + GET /api/orchestrator/personal/day-review (T-1323 evening review), + GET /api/orchestrator/strategy-register (T-1231), + GET /api/operations/board (T-1216), + 6 user-strategy routes (T-1245). 21-22 Oct retirement: - /_cancelled, /engine-strip.js. T-1048: POST /api/orchestrator/links/adopt (record that a personal trade follows an idea plan; no order). T-1060: GET /api/orchestrator/ideas/why-quiet (read-only). T-1049: GET/POST /api/orchestrator/replay/alert-check, GET .../{session} (replay one recorded day). T-1021: GET /api/orchestrator/backtest/families (read-only). T-911: GET /api/orchestrator/alerts, POST /alerts/{alert_id}/ack (one alert service). T-977: /quote-tape/book (read-only); T-585: /api/orchestrator/health alias; T-870: /family-evidence; T-830: /paper-ledger (2)
         "Trade Tracker FastAPI": 26,  # T-494: POST /api/tracker/personal/positions/{id}/idea-link (the user links a trade to an idea). T-914: POST /api/tracker/personal/sync-request (read positions now after a Kite login)
         "Insight Data FastAPI": 35,   # T-777: instrument-master status + as-of; T-827: REPLAY service (3); T-895: -4 paper-bot tracker routes
     }
@@ -51,12 +51,12 @@ def test_migration_ledger_covers_the_current_application_surface():
     assert not (ROOT / "aiad" / "apps").exists()
     assert next_methods + sum(expected[key] for key in (
         "Server FastAPI", "Orchestrator FastAPI", "Trade Tracker FastAPI", "Insight Data FastAPI"
-    )) == 351   # T-1221: + 2 server /ai/model relay routes. T-1190: + 4 service-write proxy handlers. 22 Oct: + 8 decisions routes (strategy register, ops board, user strategies); T-1225: - 2 AIAD web handlers
+    )) == 353   # 22 Oct: + GET /api/orchestrator/alert-review/board (T-1343). + GET /api/orchestrator/personal/day-review (T-1323). T-1221: + 2 server /ai/model relay routes. T-1190: + 4 service-write proxy handlers. 22 Oct: + 8 decisions routes (strategy register, ops board, user strategies); T-1225: - 2 AIAD web handlers
     assert "| Web Next.js pages | 15 |" in ledger
     assert "| Web Next.js API | 0 pages | 13 across 9 route modules |" in ledger
     assert "AIAD Next.js" not in ledger
     for service, count in (
-        ("Server FastAPI", 130), ("Orchestrator FastAPI", 147),
+        ("Server FastAPI", 130), ("Orchestrator FastAPI", 149),
         ("Trade Tracker FastAPI", 26), ("Insight Data FastAPI", 35),
     ):
         assert f"| {service} | — | {count} declarations |" in ledger
@@ -64,4 +64,4 @@ def test_migration_ledger_covers_the_current_application_surface():
     assert "Complete as part of the broker feature extraction" in ledger
     assert "All 10 route modules delegate to a shared controller and server service" in ledger
     assert "The migration remains incomplete: waves 3–6 are still open" in ledger
-    assert "The migration is complete only when all 15 pages and all 351 declared HTTP handlers" in ledger
+    assert "The migration is complete only when all 15 pages and all 353 declared HTTP handlers" in ledger
