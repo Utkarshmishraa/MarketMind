@@ -139,9 +139,10 @@ export default function IdeaComparisonPanel({ idea, identity, role = 'option', i
   const shown = withLiveCandle(closed, live.candle);
   const liveAge = Number.isFinite(live.at) ? Math.max(0, Math.round(Date.now() / 1000 - live.at)) : null;
   const candleAt = closed.length ? closed.at(-1).time + (liveSeconds || 0) : null;
-  const historyText = Number.isFinite(candleAt)
+  // The source stays named (honest data: SIMULATED / REPLAY / a provider), followed by the candle's own age (T-1331).
+  const historyText = `${state.source || 'source unavailable'} · ${Number.isFinite(candleAt)
     ? `Last closed candle ${istClock(candleAt * 1000)} IST · ${ageLabel(Date.now() / 1000 - candleAt)} ago`
-    : 'Candle time unavailable';
+    : 'Candle time unavailable'}`;
   // T-1121: overlays and levels come from the closed history only; worked out once per history read, not per tick
   const drawn = useMemo(() => panelOverlays(closed, state.levels, { indOn: indOn || {}, groupsOn: groupsOn || {},
     show: show || SHOW_DEFAULT, index: state.index, ideas: idea ? [idea] : [], symbol }),

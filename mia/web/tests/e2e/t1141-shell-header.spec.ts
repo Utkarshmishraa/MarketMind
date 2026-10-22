@@ -53,7 +53,8 @@ test('T-1141 one top bar: MarketMind and the tabs on the left; session, Kite, WS
     }
     await expect(header(page).locator('[data-control="sound"]')).toHaveCount(1);
     await expect(footer(page).locator('[data-control="sound"]')).toHaveCount(0);
-    await expect(footer(page).locator('[data-chip="system"]')).toContainText('System OK');   // server-owned platform health
+    // server-owned platform health; the pill stacks its possible words for a stable width, so read its label
+    await expect(footer(page).locator('[data-chip="system"]')).toHaveAttribute('aria-label', /^System OK\b/);
     // left: brand then tabs; right: the status group; one row, nothing clipped or pushed sideways
     const geo = await page.evaluate(() => {
       const box = (q: string) => document.querySelector(q)!.getBoundingClientRect();

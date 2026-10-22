@@ -6,7 +6,7 @@
 // T-983: status and controls live in the shell footer; the top bar contains page tabs and the live clock.
 import {useState} from 'react';
 import Link from 'next/link';
-import {systemHealthLine} from './system-health';
+import {SYSTEM_SHORTS, systemHealthLine} from './system-health';
 import {ALERT_FOCUS_EVENT, alertsHref, useAlertCount, useAlertFocusId} from '../alerts-global/alert-count';
 import {istClock, istDateWeekday, refreshedAgo, timestampAge} from '@/lib/ist-format';
 import Icon from '../ui/Icon';
@@ -173,7 +173,8 @@ export default function Strip({pageName, pageInNav = false, status, now, learn, 
               <span className={styles.whyReserve} aria-hidden="true" /></>}
           <Pill chip="mode" tone={v.mode.tone} icon="settings" short={v.mode.short} phone={v.mode.phone} full={v.mode.text} />
           <Why id="mode" open={why} onToggle={setWhy} label="SHADOW mode" />
-          {(() => { const r = systemHealthLine(status, now); return <Link href="/system" prefetch={false} className={styles.headLink}><Pill chip="system" tone={r.tone} icon="info" short={r.short} full={r.text} /></Link>; })()}
+          {(() => { const r = systemHealthLine(status, now); return <Link href="/system" prefetch={false} className={styles.headLink}><Pill chip="system" tone={r.tone} icon="info" data-short={r.short} full={r.text}
+            short={<span className={styles.stack}>{SYSTEM_SHORTS.map(word => <span key={word} data-now={word === r.short ? '' : undefined}>{word}</span>)}</span>} /></Link>; })()}
           <span className={styles.grow} />
           <div className={styles.controls}>
             {/* T-607: between 1280 and 1439 px these controls show an icon (the name stays the label and the tooltip) */}

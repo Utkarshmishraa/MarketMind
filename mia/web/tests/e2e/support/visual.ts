@@ -12,8 +12,15 @@ export function linuxOnly() {
   test.skip(process.platform !== 'linux', 'visual baselines are rendered by Linux Chromium (the release gate)');
 }
 
+/** T-1330: the footer System pill reads the operations board (retry 1, ~1.2 s to an error on an unmocked fixture); a
+ *  whole-page shot waits until that first read has settled instead of racing "System …" against its result. */
+export async function shellSettled(page: Page) {
+  await expect(page.locator('[data-chip="system"][data-short="System …"]')).toHaveCount(0);
+}
+
 /** Wait until the page is still (fonts loaded, no hover, no dev overlay), then compare the viewport with the baseline. */
 export async function expectScreen(page: Page, name: string) {
+  await shellSettled(page);
   await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});
   await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));

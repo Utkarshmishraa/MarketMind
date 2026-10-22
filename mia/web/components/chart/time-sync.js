@@ -41,10 +41,10 @@ export function createTimeSync({ now = () => Date.now() } = {}) {
       const mark = () => { st.activeUntil = now() + ACTIVE_MS; };
       INPUT.forEach(type => element?.addEventListener(type, mark, { passive: true }));
       const onChange = range => {
+        if (range) record(chart, st);                         // the data-visible-* stamps follow what the chart shows
         if (!range || now() < st.quietUntil) return;          // the echo of a window this sync just set
         if (!st.leader && now() > st.activeUntil) return;     // a follower's own fit never moves the pair
         shared = range;
-        record(chart, st);
         for (const [other, os] of charts) {
           if (other === chart) continue;
           apply(other, os, range);

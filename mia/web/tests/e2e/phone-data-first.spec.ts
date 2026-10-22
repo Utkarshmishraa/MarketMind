@@ -1,5 +1,5 @@
 import {test, expect, type Page} from './support/test';
-import {VISUAL, linuxOnly} from './support/visual';
+import {VISUAL, linuxOnly, shellSettled} from './support/visual';
 
 const NOW = '2026-10-08T11:41:58+05:30';
 const QUOTE = '2026-10-08T07:24:58+05:30';
@@ -62,5 +62,6 @@ test('visual: phone dashboard shows index data first', VISUAL, async ({page}) =>
   await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   // Release SHA varies by commit and has its own shell-version regression.
+  await shellSettled(page);
   await expect(page).toHaveScreenshot('dashboard-phone-data-first.png', {mask: [page.getByTestId('marketmind-version')]});
 });

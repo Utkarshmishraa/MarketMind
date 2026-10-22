@@ -100,6 +100,7 @@ export default function LiveChart({ config }) {
   const containerRef = useRef(null), chartRef = useRef(null), seriesRef = useRef({}), linesRef = useRef([]), markersRef = useRef(null);
   const stockRef = useRef(null), requestRef = useRef(null), cacheRef = useRef(new Map()), armedRef = useRef(false);
   const olderRef = useRef({ loading: false, exhausted: false }), loadOlderRef = useRef(() => {}), fitKeyRef = useRef('');
+  const autoHistoryKeyRef = useRef('');
   const derivedRef = useRef(null), crossRef = useRef(null), visibleRef = useRef(null);
   // T-1051: panning/zooming re-derives the trend lines for the swings in view (the ref alone never repainted)
   const [visibleTick, setVisibleTick] = useState(0);
@@ -333,7 +334,22 @@ export default function LiveChart({ config }) {
       const body = await getJson(`${SERVER}/zerodha/candles/history?${historyQuery({ chartSymbol: symbol, exchange }, { interval: serverInterval(timeframe), range })}`, controller.signal, HISTORY_TIMEOUT_MS);
       if (controller.signal.aborted) return;
       const got = Math.floor(Date.now() / 1000);
-      const complete = body;   // 1D means the same session span for both charts; scrolling explicitly loads older data.
+      // T-1106 (owner, live-checked 22 Oct): right after the open 1D also loads the previous session (one older page when
+      // fewer than 60 bars) so EMA 20 is ready without a drag. The paired pane follows this span via historyStart (T-1309).
+      let complete = body;
+      if (range === '1D' && isIntraday(timeframe) && body.candles?.length > 0 && body.candles.length < 60 && autoHistoryKeyRef.current !== key) {
+        autoHistoryKeyRef.current = key;
+        try {
+          const older = await getJson(`${SERVER}/zerodha/candles/history?${historyQuery({ chartSymbol: symbol, exchange }, {
+            interval: serverInterval(timeframe), range: 'MAX', before: body.candles[0].time, days: 7,
+          })}`, controller.signal, HISTORY_TIMEOUT_MS);
+          if (controller.signal.aborted) return;
+          if (older.candles?.length) complete = { ...body, candles: mergeCandles(older.candles, body.candles) };
+        } catch {
+          if (controller.signal.aborted) return;
+          /* the current session remains usable if older history is unavailable */
+        }
+      }
       cacheRef.current.set(key, { payload: complete, receivedSec: got });
       setPayload(prev => (prev && prev.__key === key && prev.candles?.length > (complete.candles?.length || 0)
         ? { ...complete, __key: key, candles: mergeCandles(prev.candles, complete.candles) } : { ...complete, __key: key }));   // keep scrolled-back history
@@ -359,6 +375,7 @@ export default function LiveChart({ config }) {
     if (!ready || !selection) return undefined;
     const cached = cacheRef.current.get(key);
     setPayload(cached ? { ...cached.payload, __key: key } : null);
+    autoHistoryKeyRef.current = '';
     setReceivedSec(cached ? cached.receivedSec : null);
     setError(''); setNote(''); setReadout(''); crossRef.current = null;
     armedRef.current = false; olderRef.current = { loading: false, exhausted: false };

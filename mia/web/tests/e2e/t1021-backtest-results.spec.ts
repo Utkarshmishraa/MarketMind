@@ -1,6 +1,6 @@
 import {test, expect} from './support/test';
 import {BASE_URL} from './support/env';
-import {expectScreen} from './support/visual';
+import {expectScreen, shellSettled} from './support/visual';
 
 // T-1021 (owner 18 Oct): "we are doing so much back testing and yet the back testing page looks dead empty". The page
 // now leads with the nightly run per idea family (fixture figures, replay-labelled; unknown never shown as 0).
@@ -80,6 +80,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
       await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});
       await page.mouse.move(0, 0);
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await shellSettled(page);
       await expect(page).toHaveScreenshot(`t1278-backtest-columns-${width}x${height}.png`, {mask: [page.getByTestId('marketmind-version')]});
     }
   });

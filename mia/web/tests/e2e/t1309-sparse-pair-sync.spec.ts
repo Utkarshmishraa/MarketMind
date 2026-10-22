@@ -42,7 +42,8 @@ for (const [width, height] of [[1366, 768], [1568, 950]]) {
       await expect.poll(async () => ({
         mainFirst: await main.getAttribute('data-first-candle'), followerFirst: await follower.getAttribute('data-first-candle'),
         mainLast: await main.getAttribute('data-last-candle'), followerLast: await follower.getAttribute('data-last-candle'),
-      })).toEqual({mainFirst: String(OPEN), followerFirst: String(OPEN),
+      // T-1106: 1D with fewer than 60 bars includes the previous session's page; the follower loads the same span.
+      })).toEqual({mainFirst: String(OPEN - 7 * 86400), followerFirst: String(OPEN - 7 * 86400),
         mainLast: String(OPEN + (timeframe === '15minute' ? 10 * 900 : 32 * 300)),
         followerLast: String(OPEN + (timeframe === '15minute' ? 10 * 900 : 32 * 300))});
       const canvas = main.locator('.liveChartCanvas');

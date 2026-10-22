@@ -1,6 +1,10 @@
 import {overallChip} from '@/components/ai/model';
 import {ageLabel, timestampAge} from '@/lib/ist-format';
 
+// Every short form the footer pill can show. The pill stacks them in one grid cell so it keeps one width when the
+// board read settles (pending -> OK / UNAVAILABLE): the right-aligned footer must not shift (T-895 no layout shift).
+export const SYSTEM_SHORTS = Object.freeze(['System …', 'System OK', 'System DEGRADED', 'System FAULT', 'System UNAVAILABLE', 'System STALE']);
+
 // The same server-owned overall verdict that System's operations header displays.
 export function systemHealthLine(status, now) {
   if (status?.operationsPending) return {short: 'System …', text: 'Reading system health', tone: 'info'};

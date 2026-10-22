@@ -1,5 +1,5 @@
 import {test, expect} from './support/test';
-import {VISUAL, linuxOnly} from './support/visual';
+import {VISUAL, linuxOnly, shellSettled} from './support/visual';
 import {BASE_URL} from './support/env';
 import audit from '../../../../tests/e2e/cls-check.cjs';
 
@@ -35,5 +35,6 @@ test('visual: phone chart reserves status rows', VISUAL, async ({page}) => {
   linuxOnly();
   await audit.audit(page, BASE_URL, '/chart', {width: 390, height: 844});
   await expect(page.getByTestId('live-chart-last-price')).not.toHaveAttribute('data-stream-status', 'CONNECTING');
+  await shellSettled(page);
   await expect(page).toHaveScreenshot('chart-phone-status.png', {mask: [page.getByTestId('marketmind-version')]});
 });

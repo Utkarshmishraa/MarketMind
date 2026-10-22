@@ -12,7 +12,7 @@ import { useTrustedAppAccess } from '@/lib/app-access';
 import { marketSession } from '@/lib/trading-window';
 import { usePortfolio } from '@/hooks/usePortfolio';
 import { useHoldings } from '@/hooks/useHoldings';
-import QuoteAge from '@/components/ui/QuoteAge';
+import QuoteAge from './QuoteAge';
 import { mapPortfolioView, mapPortfolioReadState, dayGainPercentage, applyLivePrices, buildManualHolding, mapKiteHoldings, holdingValue, portfolioDecisionFields, livePriceState, livePriceCounts } from './model';
 import {PageGrid, Section, Card, StatTile, StatusChip, DataTable, EmptyState, ErrorState, Loading, KeyValueRows, Sparkline} from '@/components/ui';
 

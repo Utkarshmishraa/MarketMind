@@ -2,6 +2,8 @@
 import {useNow} from '@/hooks/useNow';
 import {ageLabel, timestampAge} from '@/lib/ist-format';
 
+// Lives with the portfolio, not in components/ui: it reads the clock and formats IST ages (lib), so it is not a
+// dumb primitive (tests/ui-primitives.test.tsx).
 /** A source quote time and a snapshot-read time are different facts; never substitute one silently. */
 export default function QuoteAge({at, checkedAt}: {at?: string | null; checkedAt?: string | null}) {
   const now = useNow();
