@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, Loading, StatTile } from './ui';
 import PageHeader from './ui/PageHeader';
 import NightlyResults from './backtesting/NightlyResults';
 import ReplayDay from './backtesting/ReplayDay';
+import TestReplayReport from './backtesting/TestReplayReport';
 import BacktestTabs from './backtesting/BacktestTabs';
 import { publishLine, resultView, runList, runRequest, savedRun } from './backtesting/model';
 import styles from './ResearchWorkspace.module.css';
@@ -70,7 +71,7 @@ export default function ResearchWorkspace() {
     <PageHeader title="Backtest" purpose="Test a strategy on past prices before trusting it. Check the result summary first; the detail tables are secondary." meta="Backtests here; evidence and knowledge under AI"
       actions={<a className={styles.primary} href="/ai/news">News &amp; knowledge</a>} />
     <div className={styles.panes}>
-      <div className={styles.resultsPane}><BacktestTabs nightly={<><NightlyResults /><ReplayDay /></>} /></div>
+      <div className={styles.resultsPane}><BacktestTabs nightly={<><NightlyResults /><ReplayDay /><TestReplayReport /></>} /></div>
       <section id="backtesting-pane" className={styles.pane} data-active aria-label="Backtesting">
         <header className={styles.paneHeading}><h2>Backtesting</h2><span>Historical simulation</span></header>
         <div className={styles.scroll}>

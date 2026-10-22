@@ -4,6 +4,7 @@ import {describe, expect, it} from 'vitest';
 import {accountsView, cashLine, freshness, jobRow, overviewView, readStamp, serviceRow, settingsGroups} from '../components/system/model.js';
 import {
   activeLimitReached, chartLink, exampleRows, familiesView, publishLine, replayView, resultView, runList, runMetrics, runRequest,
+  testReplayReportView,
   savedRun, strategyRuns,
 } from '../components/backtesting/model.js';
 
@@ -123,6 +124,21 @@ describe('Backtest mapper', () => {
     expect(view.last.rows[0]).toMatchObject({time: '14:00', expected: 'Alert · critical', raised: 'No alert', verdictText: 'Missing alert', bad: true, differences: 'a; b'});
     expect(view.last.ideas[0]).toMatchObject({ended: 'Still open when the day ended (result unknown)', alerted: 'no (min score)', levels: 'unknown'});
     expect(replayView(null)).toMatchObject({days: [], running: null, last: null, firstDay: '', freeze: false});
+  });
+
+  it('maps TEST replay report facts from the response without inventing aggregates', () => {
+    const view = testReplayReportView({sessions: ['2026-10-20'], symbols_with_data: 14,
+      new_ideas_per_session: {'2026-10-20': 3}, outcomes: {T1_BEFORE_STOP: 1, OPEN: 2},
+      reference_comparison: [{session: '2026-10-20', symbol: 'TCS', alert_id: 'a1', reproduced: true}],
+      validation: {missed_triggers: [{symbol: 'INFY'}], point_in_time_and_ordering_problems: [], duplicate_ideas: [{idea_id: 'd1'}]}});
+    expect(view).toMatchObject({
+      sessions: '2026-10-20', symbols: 14,
+      ideasBySession: ['2026-10-20: 3'],
+      outcomes: ['t1 before stop: 1', 'open: 2'],
+      reference: [{label: '2026-10-20 · TCS · a1', result: 'Reproduced'}],
+      missed: [{symbol: 'INFY'}], duplicates: [{idea_id: 'd1'}],
+    });
+    expect(testReplayReportView(null)).toBeNull();
   });
 
   it('daily-engine runs: fraction or legacy percent win rate, unknowns say Unavailable', () => {

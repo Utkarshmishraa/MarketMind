@@ -1,5 +1,48 @@
 export const simulationLabel = kind => kind === 'REPLAY' ? 'REPLAY / SIMULATED' : 'PAPER / SIMULATED';
 
+const reported = value => value == null || value === '' ? 'Not reported by the ideas endpoint' : String(value);
+const priceText = value => typeof value === 'number' && Number.isFinite(value) ? value.toFixed(2) : reported(value);
+
+/** Recorded rule ideas from the existing /ideas read; no outcome, score or execution is inferred here. */
+export function paperIdeaRows(data, istStamp = () => 'time unavailable', {segment = null, shorts = false, history = false, profiles = {}} = {}) {
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return items.filter(idea => {
+    const type = idea.segment || (idea.kind === 'OPTION' ? 'FNO' : 'STOCK');
+    const triggered = (idea.events || []).some(event => event.type === 'ACTIVATED' || event.type === 'NEW_IDEA');
+    const closed = triggered && idea.status !== 'ACTIVE';
+    const shortStock = type !== 'FNO' && String(idea.side || '').toUpperCase() === 'SELL';
+    return (!segment || type === segment) && (shorts || !shortStock) && (history || !closed);
+  }).map((idea, index) => {
+    const lastEvent = Array.isArray(idea.events) ? idea.events.at(-1) : null;
+    const at = idea.triggered_at || lastEvent?.at || idea.created_at;
+    const profile = profiles[String(idea.symbol || '').toUpperCase()];
+    return {
+      key: String(idea.idea_id ?? idea.id ?? index),
+      time: at ? istStamp(at) || 'time unavailable' : 'Time not reported by the ideas endpoint',
+      instrument: idea.contract?.tradingsymbol || idea.symbol || 'Instrument not reported by the ideas endpoint',
+      side: reported(idea.side || (idea.kind === 'OPTION' ? 'BUY' : null)),
+      state: reported(idea.status),
+      family: reported(idea.family),
+      ...(segment ? {stockContext: segment === 'STOCK' ? `${profile?.industry || 'Sector not reported'} · ${profile?.cap_bucket || 'Market-cap bucket not reported'}` : 'Only shown for stock ideas'} : {}),
+      entry: priceText(idea.entry),
+      stop: priceText(idea.stop),
+      target: priceText(idea.targets?.[0]),
+    };
+  });
+}
+
+export function paperApproachingRows(data, istStamp = () => 'time unavailable') {
+  return ['buy', 'sell'].flatMap(side => (data?.stocks?.[side] || []).filter(row => row.status === 'APPROACHING').map((row, index) => ({
+    key: `${side}:${row.symbol || index}`,
+    symbol: row.symbol || 'Symbol not supplied by daily scan',
+    side: row.side || side.toUpperCase(),
+    status: row.status,
+    scanned: row.as_of ? istStamp(row.as_of) || 'time unavailable' : 'Scan time not reported',
+    level: row.trigger ?? row.level ?? row.entry ?? 'Level not reported',
+    reasons: Array.isArray(row.reasons) ? row.reasons.slice(0, 2).join(' · ') : 'Reason not reported',
+  })));
+}
+
 export function cellView(cell = {}) {
   const n = Number.isFinite(cell.n) ? cell.n : 0;
   const hits = Number.isFinite(cell.hits) ? cell.hits : 0;

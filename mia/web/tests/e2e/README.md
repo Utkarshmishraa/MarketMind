@@ -421,3 +421,9 @@ T-1266 (22 Oct 2026): refresh only captures changed by loading settings-overview
 the shell now labels the mode UNAVAILABLE instead of showing a permanent loading placeholder; no mode is inferred or
 fetched there. This intentional status-text change appears in the shared footer across page screenshots; page geometry
 and fixture market data are unchanged.
+
+T-1281 (22 Oct 2026): add captures for the TEST replay report on Backtest, paper ideas and daily scan on Paper ledger,
+scanner plus Dashboard movers on Insight, and signal diagnostics on System. These destination cards expose existing read
+facts previously available only under Desk Review, using fixed fixtures; the captures record their new layouts without
+changing live data or results. Decision evidence and audit rows remain visibly UNAVAILABLE because no matching web read
+contract is exposed.
