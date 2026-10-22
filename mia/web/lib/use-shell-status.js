@@ -158,7 +158,7 @@ export function useShellStatus(fetchers = null, path = '') {
 
   useMiaRefresh(async () => {
     setBusy(true);
-    try { await load('refresh'); } finally { setBusy(false); }
+    try { await Promise.all([load('refresh'), indicesQuery.refetch()]); } finally { setBusy(false); }
   });
 
   const indices = indicesQuery.data;
