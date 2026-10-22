@@ -282,7 +282,7 @@ def test_the_ideas_read_path_has_no_per_idea_queries(tmp_path):
     items = s.ideas(limit=60)
     assert len(items) == 60 and all(len(i["events"]) == 4 for i in items)
     selects = [q for q in statements if q.lstrip().upper().startswith("SELECT")]
-    assert len(selects) <= 6, len(selects)   # was 1 + 60 + PRAGMA per call
+    assert len(selects) <= 7, len(selects)   # was 1 + 60 + PRAGMA per call; T-1353: +1 per 500-id chunk (conflicts)
 
 
 def test_ideas_pagination_and_event_modes(tmp_path):

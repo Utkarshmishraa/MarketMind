@@ -23,8 +23,9 @@ close (21 Oct), all day, while the live regime snapshot at 14:54 said BREAKDOWN_
   UNMAPPED. This is a vocabulary rename for display and evidence; it feeds no gate decision.
 * `orchestrator/ideas/intraday_regime.py`: the regime an idea is judged against now, with its capture time and age.
   Fresh (age <= `intraday_regime.max_age_minutes`, 15, UNCALIBRATED) = CURRENT_INTRADAY. Older, missing or unmapped =
-  STALE, said so with the reason, and the previous close's daily regime is named instead (basis PREVIOUS_CLOSE), or
-  NONE when neither is known. Never guessed.
+  STALE, said so with the reason. On a gate verdict the previous close's daily regime is then named instead (basis
+  PREVIOUS_CLOSE); on the idea itself the regime reads "unknown (reason)" and the previous close stays on the verdict
+  shown with it (the idea must read the same with the gate off or in shadow, T-225 parity). Never guessed.
 * Every entry event (IDEA / ACTIVATED / NEW_IDEA, every lane, including the staged lane) carries `intraday_regime`
   on its entry evidence and inbox payload: the regime, its age, the idea's alignment (AGAINST / WITH / NEUTRAL /
   UNKNOWN) and a plain label. An AGAINST entry's alert starts with e.g. "AGAINST the market now: NIFTY

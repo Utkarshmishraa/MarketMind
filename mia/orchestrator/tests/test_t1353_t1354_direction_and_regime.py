@@ -219,10 +219,15 @@ def test_intraday_regime_a_stale_snapshot_names_the_previous_close(store, monkey
     store.regime_source = lambda: _snapshot(when="11:50")            # 51 min old
     _save(store, _ce(when="12:40"), when="12:41", trend="RANGE")
     fact = _evidence(store, "dr-ce")[intraday_regime.INTRADAY_KEY]
-    assert fact["regime"]["basis"] == intraday_regime.PREVIOUS_CLOSE and fact["regime"]["stale"] is True
-    assert "51 min old" in fact["regime"]["stale_reason"] and fact["regime"]["previous_session"] == "2026-10-21"
-    assert fact["alignment"] == intraday_regime.NEUTRAL and fact["held"] is False   # stale never holds
-    assert "(stale)" in fact["label"] and "previous close 2026-10-21 RANGE" in fact["label"]
+    assert fact["regime"]["stale"] is True and "51 min old" in fact["regime"]["stale_reason"]
+    assert fact["alignment"] == intraday_regime.UNKNOWN and fact["held"] is False   # stale never holds
+    assert fact["label"] == "Market regime now: unknown (live regime snapshot is 51 min old (limit 15))."
+    # the previous close is named where the gate's daily regime lives (the verdict), kept out of the idea (T-225 parity)
+    view = intraday_regime.current(_snapshot(when="11:50"), at("12:41"), intraday_regime.DEFAULTS,
+                                   {"market_trend": "RANGE", "session": "2026-10-21"})
+    assert view["basis"] == intraday_regime.PREVIOUS_CLOSE and view["previous_session"] == "2026-10-21"
+    assert "previous close 2026-10-21 RANGE" in intraday_regime.label("OPTION", "BUY", {"option_type": "CE"}, view,
+                                                                      intraday_regime.NEUTRAL)
 
 
 def test_intraday_regime_hold_against_rule_shows_the_entry_as_information(store, monkeypatch):

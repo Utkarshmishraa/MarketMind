@@ -723,10 +723,10 @@ class IdeaStore:
                             routable = (idea.notify and event.event_id not in idea.silent_events and hold is None)
                             conflict = self._direction_conflict(conn, idea, event, arbiter, detected, now, routable)
                         stamp = self._entry_stamp(idea, event, gate_config)
-                        daily = (verdict or {}).get("regime") if isinstance((verdict or {}).get("regime"), dict) else {}
-                        regime_fact = intraday_regime.assess(
-                            idea.kind, idea.side, idea.contract, stamp.get("regime"), detected, regime_cfg,
-                            {"market_trend": daily.get("market_trend"), "session": daily.get("as_of_previous_close")})
+                        # no previous-close fallback here: the gate verdict on this event names it (label_intraday),
+                        # and the idea must read the same with the gate off or in shadow (T-225 parity)
+                        regime_fact = intraday_regime.assess(idea.kind, idea.side, idea.contract, stamp.get("regime"),
+                                                             detected, regime_cfg)
                         detail = {**detail, "evidence": {**(detail.get("evidence") or {}), **stamp,
                                                          REENTRY_KEY: reentry,
                                                          direction_arbiter.CONFLICT_KEY: conflict,
