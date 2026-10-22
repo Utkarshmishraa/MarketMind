@@ -5,6 +5,9 @@ import {ageLabel as sharedAgeLabel, clampAge, timestampAge} from '@/lib/ist-form
 import fx from './fx';
 
 export const MONITOR_PATH = '/api/orchestrator/monitor?mode=live&view=alerts';
+// T-1269: the Dashboard's full monitor read (its own React Query key). Both /monitor URLs live in this one module, the
+// owner of GET /monitor in the web app (docs/architecture/owners.yaml monitor_poll).
+export const DASHBOARD_MONITOR_PATH = '/api/orchestrator/monitor?mode=live';
 export const ACKS_PATH = '/api/orchestrator/alerts/acks';
 export const ACK_PATH = '/api/orchestrator/alerts/ack';
 export const DAY_POLICY_PATH = '/api/orchestrator/desk/day-policy';

@@ -7,7 +7,8 @@ import {useQuery} from '@tanstack/react-query';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {requestMonitor, useMonitorFeed} from '@/components/alerts-global/monitor-feed';
-import {getJson as queryGetJson, POLL_DEFAULTS, pollState, QUERY_KEYS} from '@/hooks/query-core';
+import {DASHBOARD_MONITOR_PATH} from '@/components/alerts-global/model';
+import {getJson as queryGetJson, POLL_DEFAULTS, pollState} from '@/hooks/query-core';
 
 /** The custom-poll paths this page reads (tests assert none is a chart request). Monitor uses React Query below. */
 export const POLL_PATHS = Object.freeze({
@@ -75,9 +76,8 @@ export function usePoll(load, ms, enabled = true) {
 }
 
 /** T-1269: the Dashboard keeps the full monitor payload on its own key; the shell reads only view=alerts. */
-export const DASHBOARD_MONITOR_PATH = '/api/orchestrator/monitor?mode=live';
 export function useMonitor() {
-  const query = useQuery({queryKey: QUERY_KEYS.dashboardMonitor,
+  const query = useQuery({queryKey: ['orchestrator', DASHBOARD_MONITOR_PATH],
     queryFn: () => queryGetJson(`${orchestratorBaseUrl()}${DASHBOARD_MONITOR_PATH}`),
     // retry: false like the page's other polls: a failed read says UNAVAILABLE at once, not "loading" through hidden retries
     refetchInterval: 15_000, staleTime: 10_000, retry: false, ...POLL_DEFAULTS});
