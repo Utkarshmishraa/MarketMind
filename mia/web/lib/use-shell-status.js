@@ -167,9 +167,6 @@ export function useShellStatus(fetchers = null, path = '') {
   const stamps = indices && indices.status !== 'UNAVAILABLE' && Array.isArray(indices.indices)
     ? indices.indices.map((row) => row?.timestamp).filter(Boolean) : null;
   return {...state, stamps, context: contextQuery.data, overview: overviewQuery.data,
-    // A failed board read says so at once, also while React Query waits to retry it (the footer never sits on "System …"
-    // through the retry delay, and a frozen test clock cannot keep it there).
-    operations: operationsQuery.data, operationsPending: operationsQuery.isPending && !operationsQuery.failureCount,
-    operationsError: operationsQuery.isError || operationsQuery.failureCount > 0,
+    operations: operationsQuery.data, operationsPending: operationsQuery.isPending, operationsError: operationsQuery.isError,
     overviewNotRequested: !includeOverview, busy, reload: () => load('refresh')};
 }
