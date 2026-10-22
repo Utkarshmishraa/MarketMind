@@ -113,9 +113,12 @@ export default function ContextBand({ ctx, open, onWhy, onTerm, tour }) {
       sub: counts.strikes ? <span>{windowText}</span> : <span className={s.dim}>no ATM ±2 rows</span>,
       why: counts.strikes ? `${BAND_WHY.buildup} Calls: ${countsWords(counts.ce)}. Puts: ${countsWords(counts.pe)}. ◆ long build-up · ▼ short build-up · ◇ short covering · △ long unwinding · □ unclassified.` : BAND_WHY.buildup },
   ];
+  const columns = [cards.slice(0, 2), cards.slice(2, 4), cards.slice(4, 6)];
   return (
     <section className={`${s.band} ${tour ? s.tourTarget : ''}`} data-tour="band" aria-label={`Market context: ${symbol}`}>
-      {cards.map(c => <BandCard key={c.id} symbol={symbol} staleAfter={staleAfter} {...c} open={open === c.id} onWhy={onWhy} onTerm={onTerm} />)}
+      {columns.map((column, index) => <div className={s.bandColumn} key={index} data-testid="mi-context-column">
+        {column.map(c => <BandCard key={c.id} symbol={symbol} staleAfter={staleAfter} {...c} open={open === c.id} onWhy={onWhy} onTerm={onTerm} />)}
+      </div>)}
     </section>
   );
 }

@@ -90,7 +90,8 @@
 .banner strong { letter-spacing: 0.04em; }
 
 /* band */
-.band { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; position: relative; }
+.band { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; position: relative; width: 100%; }
+.bandColumn { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 /* T-895: label + i / one value / one short line / freshness chip; fixed rows so polls never move the layout */
 .bandCard { position: relative; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 2px 8px 4px; min-width: 0;
   display: grid; grid-template-rows: 24px 26px 16px 16px; grid-template-columns: minmax(0, 1fr); align-items: center; }
@@ -365,8 +366,8 @@
   .screen > .strip > :global(div:first-child) { min-width: 0; flex-wrap: nowrap; }
   .screen > .strip > :global(div:first-child) > :global(div) { flex-wrap: nowrap; }
   .band { flex: 0 0 auto; gap: 8px; }
-  /* T-608: OI concentration ~30%, questions ~70% (was 60/40) */
-  .main { flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); gap: 8px; align-items: stretch; }
+  /* T-1009: keep each primary page column at or below two-thirds of the content width. */
+  .main { flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; align-items: stretch; }
   .visualPanel { min-width: 0; min-height: 0; overflow: hidden; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 4px 10px 8px; }
   .questionPanel { min-width: 0; min-height: 0; overflow: hidden; }
   .visualPanel { display: flex; flex-direction: column; gap: 6px; }
@@ -398,7 +399,7 @@
   .footer { display: none; }
 }
 
-@media (max-width: 1180px) { .band { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1180px) { .band { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1200px) and (max-width: 1440px) {
   .strip { flex-wrap: nowrap; }
   .controlLearn, .controlTour { display: none; }
@@ -406,8 +407,10 @@
 @media (max-width: 779px) {
   .bandCard:nth-child(2n) > .popover { left: auto; right: 0; }
   .bandCard > .popover { max-width: calc(100vw - 24px); }
-  .band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .band { grid-template-columns: minmax(0, 1fr); }
+  .bandColumn { max-width: 66.666%; }
   .main { grid-template-columns: minmax(0, 1fr); }
+  .main > .visualPanel, .main > .questionPanel { max-width: 66.666%; }
   .rail { position: static; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; }
   .railHead { width: 100%; padding: 0; }
   .qBtn { width: auto; flex: 1 1 calc(50% - 6px); border: 1px solid var(--line); border-radius: var(--r-lg); min-height: 44px; }

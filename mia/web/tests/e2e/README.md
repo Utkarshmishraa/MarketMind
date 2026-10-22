@@ -449,3 +449,7 @@ scanner plus Dashboard movers on Insight, and signal diagnostics on System. Thes
 facts previously available only under Desk Review, using fixed fixtures; the captures record their new layouts without
 changing live data or results. Decision evidence and audit rows remain visibly UNAVAILABLE because no matching web read
 contract is exposed.
+
+T-1009 (22 Oct 2026): refresh Insight captures after splitting the context band into three vertical card columns,
+limiting the question column to two-thirds and keeping the OI visual in one-third. This is the intended column layout;
+inspect affected desktop captures and the phone width check in the Linux WSL gate.
