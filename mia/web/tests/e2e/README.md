@@ -482,3 +482,5 @@ phone Dashboard and the t1100 light Dashboard captures show "Needs you / Your da
 T-1324 (22 Oct 2026): new 1366x768 and 1920x1080 Desk-shell baselines reserve a separate row for the standalone link above the iframe. The mocked Desk header and controls remain fully visible and clickable; fixture data only, fixed clock. This intentional row replaces the absolute overlay that intercepted Desk clicks.
 
 T-1330 (22 Oct 2026): footer System pill now reads server-owned operations-board overall health, matching System. Fixture captures may change from session-check counts/all-pass to DEGRADED, OK or UNAVAILABLE according to their operations-board fixture; this is an intentional correction of the displayed fact, not a layout refresh.
+
+T-1376 (22 Oct 2026, owner request): dark/light scrollable-card fixtures capture thin theme-matched native tracks and thumbs, replacing white browser-default tracks. Overflow and wheel/keyboard/drag scrolling remain enabled. Existing page captures may change only in visible scrollbars and the width reclaimed by thin tracks.

@@ -2414,6 +2414,14 @@ body {
 
 /* One viewport shell, one scroll owner per workspace; charts scroll inside their iframe. */
 html,body {height:100%;overflow:hidden;}
+/* T-1376: keep native scrolling and dragging, with tracks that follow the page theme. */
+@media (forced-colors: none) {
+  * {scrollbar-width:thin;scrollbar-color:var(--border-strong) var(--surface);}
+  *::-webkit-scrollbar {width:8px;height:8px;}
+  *::-webkit-scrollbar-track,*::-webkit-scrollbar-corner {background:var(--surface);}
+  *::-webkit-scrollbar-thumb {background:var(--border-strong);border:2px solid var(--surface);border-radius:8px;}
+  *::-webkit-scrollbar-thumb:hover {background:var(--muted);}
+}
 .viewport-layout .sidebar {padding:16px 12px;min-height:0;overflow-y:auto;scrollbar-width:thin;}
 .viewport-layout .sidebar-brand {font-size:19px;}
 .viewport-layout .sidebar-link {padding:8px 10px;font-size:14px;}
