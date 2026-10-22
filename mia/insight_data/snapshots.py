@@ -171,23 +171,6 @@ class SnapshotStore:
                 [(minute.isoformat(), i["symbol"], i.get("last"), i.get("change"), i.get("percent_change"),
                   indices.get("source", "KITE")) for i in indices.get("indices", [])])
 
-    def previous_indices(self, before_day: str) -> dict:
-        """Last recorded index values on the latest stored session before ``before_day``."""
-        with self.connect() as conn:
-            day = conn.execute(
-                "SELECT MAX(substr(captured_at, 1, 10)) FROM index_snapshots WHERE captured_at < ? AND source = ?",
-                (f"{before_day}T00:00:00", "KITE")).fetchone()[0]
-            if not day:
-                return {}
-            rows = conn.execute(
-                "SELECT i.symbol, i.last, i.change, i.percent_change, i.captured_at FROM index_snapshots i "
-                "JOIN (SELECT symbol, MAX(captured_at) AS captured_at FROM index_snapshots "
-                "WHERE substr(captured_at, 1, 10) = ? AND source = ? GROUP BY symbol) latest "
-                "ON latest.symbol = i.symbol AND latest.captured_at = i.captured_at ORDER BY i.symbol",
-                (day, "KITE")).fetchall()
-        return {symbol: {"date": day, "last": last, "change": change, "percent_change": percent,
-                         "timestamp": captured_at} for symbol, last, change, percent, captured_at in rows}
-
     def previous_chain_oi(self, symbol: str, before_day: str, expiry: str | None = None) -> dict | None:
         """Last recorded chain ΔOI per strike from the latest session before ``before_day``."""
         where_expiry = " AND expiry = ?" if expiry else ""

@@ -31,6 +31,10 @@ LIVE_MAX_AGE_SECONDS = 120   # a Kite quote older than this is not live (the lim
 ATM_BAND_STEPS = 2   # T-1175: the chain rows that matter for LIVE are ATM +-2 strikes: the band active_strikes_from_chain
 # serves and config/insight_signals.yaml atm_signals.steps (2) / config/market_context.yaml atm_strikes_each_side (2) use
 SOURCE_LIVE, SOURCE_CLOSED, SOURCE_STALE = "KITE_LIVE", "KITE_CLOSED", "KITE_STALE"
+LAST_SESSION_SOURCE = "KITE_DAILY_CANDLES"   # T-1086: the previous session's move comes from Kite daily candle closes
+LAST_SESSION_LOOKBACK_DAYS = 14   # calendar days of daily candles read: covers the longest NSE holiday run
+LAST_SESSION_WAIT = 2.0   # longest an index request waits for the once-a-day load (technical bound, no trading value)
+LAST_SESSION_RETRY = 300.0   # a failed symbol is retried after this many seconds, never on every request
 # KITE_STALE (T-1175): the market is open but the rows that matter are older than LIVE_MAX_AGE_SECONDS, or the chain
 # is served while its rebuild failed. Every consumer accepts only an explicit *_LIVE allowlist, so it fails closed.
 
@@ -154,6 +158,27 @@ def label_indices(payload: dict, now: datetime, refresh_error: str | None = None
             "judged_at": now.isoformat()}
 
 
+def last_session_move(candles: list, today: date) -> tuple[dict | None, str | None]:
+    """T-1086: (move, None) for the latest completed session before ``today`` from Kite daily candles
+    ([timestamp, open, high, low, close, volume, ...]); (None, reason) when fewer than two completed closes exist.
+    Daily candles exist only for sessions that traded, so the two latest are consecutive sessions."""
+    closes = []
+    for c in candles or []:
+        stamp = kite_time(c[0]) if c else None
+        close = c[4] if c and len(c) > 4 else None
+        if stamp and isinstance(close, (int, float)) and close > 0 and stamp.astimezone(IST).date() < today:
+            closes.append((stamp.astimezone(IST).date(), float(close)))
+    closes.sort()
+    if len(closes) < 2:
+        return None, f"fewer than two completed daily closes before {today.isoformat()} in Kite daily candles"
+    (prev_day, prev_close), (day, close) = closes[-2], closes[-1]
+    change = round(close - prev_close, 2)
+    return {"date": day.isoformat(), "close": round(close, 2), "change": change,
+            "change_pct": round(change / prev_close * 100, 2),
+            "previous_date": prev_day.isoformat(), "previous_close": round(prev_close, 2),
+            "source": LAST_SESSION_SOURCE}, None
+
+
 def oi_analytics_from_chain(chain: dict) -> dict:
     """OI analytics derived only from one option chain, so every value shares that chain's provider (T-150)."""
     stats = chain["_analytics"]
@@ -209,6 +234,10 @@ class InsightData:
         self._optquote_task: asyncio.Task | None = None       # T-526: the one Kite option-quote fetch in flight
         self._optquote_failed: tuple[float, KiteError] | None = None
         self.tape = QuoteTape.from_env()   # T-827: live option quotes recorded for the off-hours replay (off by default)
+        self._last_session_day: str | None = None            # T-1086: IST day the cache below belongs to
+        self._last_session_rows: dict[str, dict] = {}        # symbol -> last completed session's move (that day)
+        self._last_session_failed: dict[str, tuple[float, str]] = {}   # symbol -> (monotonic, reason)
+        self._last_session_task: asyncio.Future | None = None
 
     async def _cached(self, key: str, build, serve_stale: float = 0.0):
         """``build()`` cached for the TTL, one build at a time per key. With ``serve_stale`` (T-951), an expired value
@@ -315,6 +344,59 @@ class InsightData:
                               "breadth": {"advances": adv, "declines": dec, "ratio": round(adv / dec, 2) if dec else None,
                                           "constituents_quoted": sum(1 for i in self.constituents if i in quotes)},
                               "built_at": now.isoformat()}, now)
+
+    async def last_sessions(self, now: datetime | None = None, wait: float = LAST_SESSION_WAIT) -> dict[str, dict]:
+        """T-1086: per index symbol {"last_session": {...} | None, "last_session_reason": str | None}: the move of the
+        latest COMPLETED session (before today, IST) from the two most recent Kite daily candle closes. Before the open
+        Kite's quote has last_price == ohlc.close, so the live change reads 0.00; this carries the previous move.
+        Load bound: one daily-candle call per index per IST day (through the shared Kite client and its T-1173 candle
+        cache), run as ONE background task; a request waits at most ``wait`` seconds for it, never queues on Kite. A
+        failed symbol is retried after LAST_SESSION_RETRY seconds, not on every request. Unknown = None with a reason."""
+        today = (now or datetime.now(IST)).astimezone(IST).date()
+        day = today.isoformat()
+        if self._last_session_day != day:
+            self._last_session_day, self._last_session_rows, self._last_session_failed = day, {}, {}
+        wanted = [s for s in self.symbols if s not in self._last_session_rows]
+        retry_due = [s for s in wanted if time.monotonic() - self._last_session_failed.get(s, (-1e9, ""))[0]
+                     >= LAST_SESSION_RETRY]
+        task = self._last_session_task
+        running = task is not None and not task.done() and task.get_loop() is asyncio.get_running_loop()
+        if retry_due and not running:
+            task = self._last_session_task = asyncio.ensure_future(self._load_last_sessions(day, today, retry_due))
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved exception
+            running = True
+        if running and wait > 0:
+            await asyncio.wait({task}, timeout=wait)
+        out = {}
+        for symbol in self.symbols:
+            if symbol in self._last_session_rows:
+                out[symbol] = {"last_session": self._last_session_rows[symbol], "last_session_reason": None}
+            elif symbol in self._last_session_failed:
+                out[symbol] = {"last_session": None, "last_session_reason": self._last_session_failed[symbol][1]}
+            else:
+                out[symbol] = {"last_session": None,
+                               "last_session_reason": "previous session is being loaded from Kite daily candles"}
+        return out
+
+    async def _load_last_sessions(self, day: str, today: date, symbols: list[str]) -> None:
+        start = datetime.combine(today - timedelta(days=LAST_SESSION_LOOKBACK_DAYS), dtime(0, 0))
+        end = datetime.combine(today - timedelta(days=1), dtime(23, 59, 59))   # completed days only: a stable cache key
+        for symbol in symbols:
+            token = self.symbols[symbol].get("zerodha_token")
+            try:
+                if not token:
+                    raise KiteError(f"no Kite instrument token configured for {symbol}", "MISSING")
+                candles = await self.kite.historical(token, "day", start, end, oi=False)
+                move, reason = last_session_move(candles, today)
+            except Exception as exc:  # noqa: BLE001 — reported as the row's reason, never raised into a reader
+                move, reason = None, f"Kite daily candles unavailable: {exc}"[:200]
+            if self._last_session_day != day:
+                return                                    # the IST day rolled while loading; the next read reloads
+            if move:
+                self._last_session_rows[symbol] = move
+                self._last_session_failed.pop(symbol, None)
+            else:
+                self._last_session_failed[symbol] = (time.monotonic(), reason)
 
     def _source(self, stamps) -> str:
         live = market_session()["is_market_open"]
