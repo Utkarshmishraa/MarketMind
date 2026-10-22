@@ -1,6 +1,7 @@
 // T-394.3 global CRITICAL banner + one-tab sound ownership. SIMULATED monitor payloads only (never market evidence).
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 
 let currentPath = '/dashboard';
 let hookState = { items: [], readOnly: false, soundBlocked: false, announce: '', ack: () => {} };
@@ -17,6 +18,11 @@ import { ackBody, bannerItems, bannerLine, canAcknowledge, evaluate, isBannerEff
   unacked, writeDaySet, writePrefs } from '../components/alerts-global/model.js';
 import { createSoundToggle, isSoundToggleEvent } from '../components/alerts-global/sound-toggle.js';
 import { SoundButton } from '../components/shell/Strip.jsx';
+
+function renderShell(props = {}, children = 'page') {
+  const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
+  return renderToStaticMarkup(<QueryClientProvider client={client}><Shell {...props}>{children}</Shell></QueryClientProvider>);
+}
 
 const NOW = Date.parse('2026-10-08T11:00:00+05:30');
 const iso = (secAgo) => new Date(NOW - secAgo * 1000).toISOString();
@@ -88,7 +94,7 @@ describe('banner: on every page (the one shell, T-1198); Acknowledge not offered
   it.each(['/dashboard', '/personal-trades', '/news', '/settings', '/chart', '/market-insight'])('renders on %s', (p) => {
     currentPath = p;
     hookState = { ...hookState, items: [item], readOnly: false };
-    const html = renderToStaticMarkup(<Shell>page</Shell>);
+    const html = renderShell();
     expect(html).toContain('data-global-alert="STOP_HIT"');
     expect(html).toContain('rule stop 184.00 reached');
     expect(html).toContain('Show on the desk');
@@ -99,10 +105,10 @@ describe('banner: on every page (the one shell, T-1198); Acknowledge not offered
   it('no banner without a critical alert; no "Show on the desk" on the desk page itself', () => {
     currentPath = '/news';
     hookState = { ...hookState, items: [] };
-    expect(renderToStaticMarkup(<Shell>page</Shell>)).not.toContain('data-global-alert');
+    expect(renderShell()).not.toContain('data-global-alert');
     currentPath = '/orchestrator';
     hookState = { ...hookState, items: [item] };
-    expect(renderToStaticMarkup(<Shell>page</Shell>)).not.toContain('Show on the desk');
+    expect(renderShell()).not.toContain('Show on the desk');
   });
 
   it('read-only (and unknown) sessions get no Acknowledge control', () => {
@@ -287,7 +293,7 @@ describe('T-909 the one sound on / off button', () => {
   it('the shell top bar shows exactly one sound button on every page, with every label reserved (no layout shift)', () => {
     for (const path of ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/session']) {
       currentPath = path;
-      const html = renderToStaticMarkup(<Shell>page</Shell>);
+      const html = renderShell();
       expect(html.match(/data-sound-toggle/g)).toHaveLength(1);
       expect(html).not.toMatch(/type="range"|Sound test|Alert volume/);
     }

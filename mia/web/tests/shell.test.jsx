@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useRouter: () => ({ push: () => {} }) }));
 vi.mock('../components/CardGuide', () => ({ default: () => null }));
@@ -10,9 +11,15 @@ import Shell from '../components/shell/Shell.jsx';
 import Strip, { HeaderStatus, istStripClock, stripView } from '../components/shell/Strip.jsx';
 import { allLinks, documentTitleFor, footerItems, HOME, isTypingTarget, namedInNav, NAV, navItems, pageMenuItems, pageNameFor, pageTabItems, SHORTCUTS } from '../components/shell/nav.js';
 import { countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase } from '../components/shell/model.js';
-import { createStatusPoller, kiteBooleans, SHELL_POLL_MS } from '../lib/use-shell-status.js';
+import { createStatusPoller, kiteBooleans, needsSettingsOverview, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
+import {QUERY_KEYS} from '../hooks/query-core';
 import { parseYamlSubset } from '../components/dashboard/schedule.js';
 import { MARKETMIND_VERSION } from '../lib/version.js';
+
+function renderShell(props = {}, children = 'content') {
+  const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
+  return renderToStaticMarkup(<QueryClientProvider client={client}><Shell {...props}>{children}</Shell></QueryClientProvider>);
+}
 
 const CONFIG_DIR = path.resolve(__dirname, '../../config');
 const config = {
@@ -33,15 +40,30 @@ describe('T-931 shared IST clock formatting', () => {
   });
 });
 
+describe('T-1266 shared shell reads', () => {
+  it('loads settings overview only on System/Settings routes and shares endpoint keys', () => {
+    expect(needsSettingsOverview('/system')).toBe(true);
+    expect(needsSettingsOverview('/settings')).toBe(true);
+    expect(needsSettingsOverview('/system?view=accounts')).toBe(true);
+    expect(needsSettingsOverview('/dashboard')).toBe(false);
+    expect(shellIndicesPollMs('/dashboard')).toBe(0);
+    expect(shellIndicesPollMs('/system')).toBe(0);
+    expect(shellIndicesPollMs('/market-insight')).toBe(SHELL_POLL_MS);
+    expect(QUERY_KEYS.shellContext).toEqual(['next', '/api/shell/context']);
+    expect(QUERY_KEYS.marketIndices).toEqual(['orchestrator', '/api/market/indices']);
+    expect(QUERY_KEYS.settingsOverview).toEqual(['orchestrator', '/api/orchestrator/settings-overview']);
+  });
+});
+
 describe('the one app shell (T-1198: the v1 shell and its ?shell= switch are retired)', () => {
   it('the shell renders on the first render (no flash of an old shell)', () => {
-    const html = renderToStaticMarkup(<Shell>content</Shell>);
+    const html = renderShell();
     expect(html).toContain('data-shell="app"');
     expect(html).not.toContain('<header class="topbar"');
   });
 
   it('the shell renders MarketMind, one flat bar, strip, skip link first', () => {
-    const html = renderToStaticMarkup(<Shell>content</Shell>);
+    const html = renderShell();
     expect(html).toContain('data-shell="app"');
     expect(html).toContain('data-testid="marketmind-version"');
     expect(html).toContain(`aria-label="Version ${MARKETMIND_VERSION}"`);
@@ -76,7 +98,7 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
   });
 
   it('uses the nine approved page tabs and keeps secondary pages in the footer, hiding this-PC-only items off this PC', () => {
-    const html = renderToStaticMarkup(<Shell pathname="/ai/news" local={false}>x</Shell>);
+    const html = renderShell({pathname: '/ai/news', local: false}, 'x');
     expect(pageTabItems(true).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Backtest', 'System', 'Development board']);
     expect(pageTabItems(false).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Backtest', 'System']);
       expect(footerItems(false).map(i => i.label)).toEqual(['Portfolio', 'News', 'AI & Data']);
@@ -95,7 +117,7 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
   });
 
   it('T-983: Dashboard is a page tab; version sits in the footer and header links are unique', () => {
-    const html = renderToStaticMarkup(<Shell pathname="/dashboard" local>x</Shell>);
+    const html = renderShell({pathname: '/dashboard', local: true}, 'x');
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
     const nav = header.slice(header.indexOf('<nav'), header.indexOf('</nav>'));
     const hrefs = [...nav.matchAll(/<a [^>]*href="([^"]+)"/g)].map(m => m[1]);
@@ -145,7 +167,7 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(isTypingTarget({ tagName: 'textarea' })).toBe(true);
     expect(isTypingTarget({ tagName: 'DIV', isContentEditable: true })).toBe(true);
     expect(isTypingTarget({ tagName: 'BODY' })).toBe(false);
-    const html = renderToStaticMarkup(<Shell pathname="/dashboard" local>x</Shell>);
+    const html = renderShell({pathname: '/dashboard', local: true}, 'x');
     expect(html).toContain('aria-label="Open page menu"');
     expect(html).toContain('aria-controls="shell-pages"');
     expect(SHORTCUTS.h).toBe('/dashboard');
@@ -170,8 +192,8 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
   });
 
   it('page name rule only inside v2: in-page titles hidden except on the Kite callback page', () => {
-    expect(renderToStaticMarkup(<Shell pathname="/dashboard">x</Shell>)).toContain('data-page-title="strip"');
-    expect(renderToStaticMarkup(<Shell pathname="/kite-callback">x</Shell>)).toContain('data-page-title="page"');
+    expect(renderShell({pathname: '/dashboard'}, 'x')).toContain('data-page-title="strip"');
+    expect(renderShell({pathname: '/kite-callback'}, 'x')).toContain('data-page-title="page"');
   });
 });
 
