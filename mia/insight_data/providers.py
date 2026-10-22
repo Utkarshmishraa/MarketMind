@@ -66,7 +66,7 @@ class KiteProvider:
                 "healthy": bool(api_key and token) and not error, "last_error": error}
 
     async def indices(self) -> dict:
-        return await self.data.indices()
+        return await self.data.indices_served()   # T-1267: never waits behind a Kite rebuild
 
     async def option_chain(self, symbol: str, expiry: str | None = None) -> dict:
         return await self.data.option_chain_served(symbol, expiry)   # T-951: never waits behind a Kite rebuild

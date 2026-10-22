@@ -33,9 +33,12 @@ REPLAY_DATA = Path(__file__).resolve().parents[2] / "replay_lab" / "data" / "uni
 from replay_lab.paths import reports_dir as _reports_dir
 REPLAY_REPORTS = _reports_dir()
 # T-262: concurrent GET /monitor calls share one computation, and a finished body is reused for this long. A technical
-# cache window (no trading value): the dashboard polls every monitoring.poll_seconds (15 s), so 2 s only coalesces
+# cache window (no trading value): the dashboard polls every monitoring.poll_seconds (15 s), so this only coalesces
 # bursts (several tabs and views polling together). Any write through this router ends the window at once.
-MONITOR_REUSE_SECONDS = 2.0
+# T-1267 (21 Oct session: 1,207 of 1,526 slow builds were separate full-view rebuilds of the same state): 2 -> 5 s, and
+# the full, desk and alerts views of one (mode, segment) share ONE build; only the rendering differs per view.
+MONITOR_REUSE_SECONDS = 5.0
+MONITOR_VIEWS = "^(desk|alerts)$"
 # T-570 (desk polling load): a GET /monitor that names the last body's ETag (If-None-Match) is answered 304 at once,
 # with no SQLite read, no Tracker read and no annotation, while (1) no change hint was published on the T-586 bus,
 # (2) no write went through this router, (3) the last body held no open or closing position (prices move without a
@@ -225,6 +228,60 @@ def desk_view(result: dict) -> dict:
                        "trimmed": [f"{where}.{k}" for where, keys in DESK_LIST_TRIM.items() for k in keys],
                        "trimmed_lanes": ["queue.items", "queue.blocked", "queue.held", "queue.watch_only",
                                          "queue.watch"]}}
+
+
+ALERT_BRIEF_KEYS = ("alert_id", "alert_key", "event_id", "kind", "event_type", "severity", "tier", "fired_at",
+                    "event_at", "symbol", "tradingsymbol", "position_id")
+ALERTS_VIEW_MAX_KEYS = 50
+
+
+def _alert_time(alert: dict) -> str:
+    return str(alert.get("fired_at") or alert.get("event_at") or "")
+
+
+def _alert_lane(alerts) -> dict:
+    """Counts, the newest unacknowledged alert (brief) and the unacknowledged ids of one alert list (T-1267)."""
+    rows = [a for a in alerts or [] if isinstance(a, dict)]
+    open_ = sorted((a for a in rows if not a.get("acked")), key=_alert_time, reverse=True)
+    newest = open_[0] if open_ else None
+    return {"count": len(rows), "unacknowledged": len(open_),
+            "critical_unacknowledged": sum(1 for a in open_ if str(a.get("tier") or "").lower() == "critical"),
+            "newest_unacknowledged": {k: newest.get(k) for k in ALERT_BRIEF_KEYS if newest.get(k) is not None}
+            if newest else None,
+            "unacknowledged_keys": [str(a.get("alert_key") or a.get("event_id")) for a in open_
+                                    if a.get("alert_key") or a.get("event_id")][:ALERTS_VIEW_MAX_KEYS]}
+
+
+def alerts_view(result: dict) -> dict:
+    """T-1267: the /monitor body for view=alerts, for the app shell's global alerts poll (T-1269 switches it): only
+    what tells it something alert-relevant changed. The feed alerts and the Desk checks (alerts_derived) as counts, the
+    newest unacknowledged one (id, severity, tier, time) and the unacknowledged ids; the queue's entry and watch-only
+    card ids (the new-idea chime); the counts and the alert policy. Prices, positions and card evidence are left out,
+    so its ETag changes only when one of these does; the full or desk view carries the rest. Same build, no new rule."""
+    queue = result.get("queue") or {}
+    derived = result.get("alerts_derived")
+    policy = result.get("alerts_policy") or {}
+    stats = result.get("alert_stats") or {}
+    return {"mode": result.get("mode"), "as_of": result.get("as_of"), "view": "alerts",
+            "alerts": _alert_lane(result.get("alerts")),
+            "derived": None if derived is None else _alert_lane(derived),   # None: the alert service was unreadable
+            "queue": {"items": [i.get("event_id") for i in queue.get("items") or [] if isinstance(i, dict)],
+                      "watch_only": [i.get("event_id") for i in queue.get("watch_only") or [] if isinstance(i, dict)]},
+            "counts": result.get("counts"), "active_reason": result.get("active_reason"),
+            "alerts_policy": policy, "flood": bool(stats.get("flood")) if isinstance(stats, dict) else False,
+            "quote_feed_state": (result.get("quote_feed") or {}).get("state"),
+            "full": {"path": "/api/orchestrator/monitor", "note": "positions, prices, cards and the feed rows"}}
+
+
+def render_monitor(result: dict, view: str | None) -> tuple[bytes, str, bool]:
+    """One view of a /monitor build rendered exactly as FastAPI renders a returned dict (jsonable_encoder, then
+    JSONResponse), its ETag (hash of the body without the top-level `as_of`, the read instant) and whether the build is
+    idle. Runs in a worker thread."""
+    shaped = desk_view(result) if view == "desk" else alerts_view(result) if view == "alerts" else result
+    body = JSONResponse(jsonable_encoder(shaped)).body
+    stamp = json.dumps({"as_of": shaped.get("as_of")}, separators=(",", ":"))[1:-1].encode()
+    digest = hashlib.blake2b(body.replace(stamp, b"", 1), digest_size=12).hexdigest()
+    return body, f'"{view or "full"}-{digest}"', _monitor_idle(result)
 
 
 def _monitor_idle(result: dict) -> bool:
@@ -1592,7 +1649,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
 
     @router.get("/api/orchestrator/monitor")
     async def monitor_view(request: Request, mode: str = "live", segment: str | None = None,
-                           view: str | None = Query(default=None, pattern="^desk$")):
+                           view: str | None = Query(default=None, pattern=MONITOR_VIEWS)):
         """Active trades (open personal positions, enriched when linked to an approved idea), approved ideas waiting
         for entry, the compact approval queue and the alerts feed, with a version hash for patch-only UIs.
 
@@ -1600,7 +1657,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         reads it from GET /api/orchestrator/inbox/{event_id}. T-570: every 200 carries an ETag; a request whose
         If-None-Match names it gets 304 with no body, at once and with no SQLite / Tracker work while nothing can have
         changed (see MONITOR_IDLE_REVALIDATE_SECONDS), else after the usual build when the new body is the same. A
-        request without If-None-Match always gets the body."""
+        request without If-None-Match always gets the body.
+        T-1267: `view=alerts` is the compact body for the global alerts poll (alerts_view), with its own ETag / 304.
+        The views of one (mode, segment) share one build within MONITOR_REUSE_SECONDS; each view is rendered once
+        per build."""
         if mode != "live":
             raise HTTPException(422, "The monitor covers live positions only")
         if segment is not None and segment.upper() not in SEGMENTS:
@@ -1618,9 +1678,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             return Response(status_code=304, headers={"ETag": last["etag"], "Cache-Control": "no-cache",
                                                       "X-Monitor-Revalidated": "unchanged"})
 
-        # T-262: one computation per (mode, segment, view) at a time. Callers that arrive while it runs, or within
-        # MONITOR_REUSE_SECONDS after it finished (and with no write through this router since), get the same bytes.
-        flight = monitor_flights.get(key)
+        # T-262: one computation per (mode, segment) at a time (T-1267: shared by every view). Callers that arrive while
+        # it runs, or within MONITOR_REUSE_SECONDS after it finished (and with no write through this router since), get
+        # the same build, and the same bytes for the same view.
+        build_key = (mode, seg)
+        flight = monitor_flights.get(build_key)
         task = None
         if flight is not None and flight["generation"] == monitor_writes["generation"]:
             if not flight["task"].done():
@@ -1628,13 +1690,20 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             elif flight["done_at"] is not None and time.monotonic() - flight["done_at"] < MONITOR_REUSE_SECONDS:
                 task = flight["task"]
         if task is None:
-            flight = {"generation": monitor_writes["generation"], "done_at": None, "task": None, "seq": seq}
+            flight = {"generation": monitor_writes["generation"], "done_at": None, "task": None, "seq": seq,
+                      "renders": {}}
             flight["task"] = asyncio.ensure_future(monitor_body(seg, view, flight))
             flight["task"].add_done_callback(lambda t: t.cancelled() or t.exception())   # never "exception not retrieved"
             if monitor_writes["active"] == 0:   # a read that overlaps a write is never shared
-                monitor_flights[key] = flight
+                monitor_flights[build_key] = flight
             task = flight["task"]
-        body, etag, idle = await asyncio.shield(task)
+        await asyncio.shield(task)
+        render = flight["renders"].get(view)
+        if render is None:   # another view's build: render this view from the same result (once per build)
+            render = flight["renders"][view] = asyncio.ensure_future(
+                asyncio.to_thread(render_monitor, flight["result"], view))
+            render.add_done_callback(lambda t: t.cancelled() or t.exception())
+        body, etag, idle = await asyncio.shield(render)
         if flight["generation"] == monitor_writes["generation"] and monitor_writes["active"] == 0:
             monitor_last[key] = {"etag": etag, "seq": flight["seq"], "generation": flight["generation"],
                                  "idle": idle, "done_at": flight["done_at"] or time.monotonic()}
@@ -1644,9 +1713,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         return Response(content=body, media_type="application/json", headers=headers)
 
     async def monitor_body(seg: str | None, view: str | None, flight: dict) -> tuple[bytes, str, bool]:
-        """The /monitor body rendered exactly as FastAPI renders a returned dict (jsonable_encoder, then
-        JSONResponse), but in a worker thread: a 250 KB body is no longer encoded on the event loop.
-        T-570: also its ETag (hash of the body without the top-level `as_of`, the read instant) and whether it is idle."""
+        """One /monitor build (kept on the flight for the other views, T-1267) and the requesting view rendered
+        (render_monitor, in a worker thread: a 250 KB body is no longer encoded on the event loop)."""
         from orchestrator.ideas import monitor
         stages = stage_timing.start()   # this task's own context (ensure_future copied it): never shared with another build
         started = time.monotonic()
@@ -1667,8 +1735,12 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             _lap("annotate", t)
         try:
             from orchestrator.ideas import liquidity as _liq   # T-976: open option legs valued at the fresh best bid
+
+            async def exit_quotes(contracts: list) -> dict:
+                # T-1267: the GET never waits for Insight's quote fetch (cache / WebSocket, one background refresh)
+                return await _liq.prefetch_contract_quotes(contracts, wait=False)
             result = await monitor.build_monitor(live, getattr(config, "trade_tracker_url", None), catalogue_snapshot(),
-                                                 annotate, seg, quotes=_liq.prefetch_contract_quotes)
+                                                 annotate, seg, quotes=exit_quotes)
         except monitor.MonitoringConfigError as exc:
             raise HTTPException(503, f"Monitoring config invalid: {exc}") from exc
         # T-826: one shared cause for every option idea without a quote (the desk shows a banner, not N BLOCKED rows)
@@ -1677,16 +1749,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         t = time.monotonic()
         result = {**result, "quote_feed": await liquidity.quote_feed_state()}   # a copy: the computed body is shared
         _lap("quote_feed", t)
-
-        def render() -> tuple[bytes, str, bool]:
-            shaped = desk_view(result) if view == "desk" else result
-            body = JSONResponse(jsonable_encoder(shaped)).body
-            stamp = json.dumps({"as_of": shaped.get("as_of")}, separators=(",", ":"))[1:-1].encode()
-            digest = hashlib.blake2b(body.replace(stamp, b"", 1), digest_size=12).hexdigest()
-            return body, f'"{view or "full"}-{digest}"', _monitor_idle(result)
+        flight["result"] = result   # T-1267: the other views of this build render from it
         t = time.monotonic()
-        out = await asyncio.to_thread(render)
+        out = await asyncio.to_thread(render_monitor, result, view)
         _lap("render", t)
+        done = asyncio.get_running_loop().create_future()
+        done.set_result(out)
+        flight["renders"][view] = done
         flight["done_at"] = time.monotonic()
         total = flight["done_at"] - started
         if total > MONITOR_SLOW_SECONDS:

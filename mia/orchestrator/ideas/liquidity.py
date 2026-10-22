@@ -150,7 +150,16 @@ async def fetch_contract_quote(tradingsymbol: str, client_factory=None) -> tuple
     return None, "no live quote was fetched for this contract in this read"
 
 
-async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_factory=None) -> dict:
+def _ttl_stale() -> float:
+    """T-1267: how long an expired cached quote is still shown (with its cache age) by a no-wait read. Technical cache
+    window, no trading value: the quote's own exchange timestamp still decides fresh vs stale (exit_value's limit)."""
+    return max(_ttl(), _env_float("IDEAS_QUOTE_SERVE_STALE_SECONDS", 60.0))
+
+
+WS_NOWAIT_TIMEOUT = 0.5   # T-1267: the no-wait read's engine WebSocket read (loopback, in-memory ticks) gives up after this
+
+
+async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_factory=None, wait: bool = True) -> dict:
     """ONE ``/api/market/option-quotes?ts=A,B,...`` request for every contract of this read cycle not already in the
     TTL cache (at most MAX_BATCH; Insight serves it with one Kite /quote call). Load rules (T-526 re-land):
     concurrent readers share one in-flight request (single flight); a failed or timed-out request starts a backoff
@@ -160,7 +169,11 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
 
     DF-4 / T-808 phase 2: an item may be the contract dict instead of its tradingsymbol. A contract with an
     instrument token is first read from the signal engine's WebSocket (tier C lease, ws_quotes); only contracts
-    without a fresh, complete WebSocket book go to Insight, so the REST batch shrinks as the stream warms up."""
+    without a fresh, complete WebSocket book go to Insight, so the REST batch shrinks as the stream warms up.
+
+    T-1267 ``wait=False`` (the /monitor GET's exit values only): see read_without_waiting. It never awaits the Insight
+    request and never sets this read's card snapshot or the tape (the approval-queue annotation still makes its own
+    waiting read, so no card verdict or gate changes)."""
     contracts: dict[str, dict] = {}
     for item in tradingsymbols or []:
         if isinstance(item, dict) and isinstance(item.get("tradingsymbol"), str):
@@ -168,6 +181,8 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
     symbols = list(dict.fromkeys(s.upper() for s in (i.get("tradingsymbol") if isinstance(i, dict) else i
                                                      for i in tradingsymbols or [])
                                  if isinstance(s, str) and _TRADINGSYMBOL.match(s.upper())))
+    if not wait:
+        return await read_without_waiting(symbols, contracts, client_factory, ws_factory)
     got: dict = {}
     if symbols and contracts:
         from orchestrator.ideas import ws_quotes
@@ -183,6 +198,65 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
         if quote:
             _TAPE.record(quote)
     return snapshot
+
+
+def _with_read(quote: dict, read: str, age: float) -> dict:
+    """A copy of a quote with how this read got it (T-1267): WEBSOCKET | CACHE | STALE_CACHE and the cache age."""
+    return {**quote, "cache_read": {"read": read, "cache_age_s": round(max(0.0, age), 1)}}
+
+
+async def read_without_waiting(symbols: list[str], contracts: dict[str, dict], client_factory=None,
+                               ws_factory=None) -> dict:
+    """T-1267 (21 Oct session: the /monitor GET waited up to Insight's 2 s OPTION_QUOTE_WAIT on every rebuild with an
+    open option leg, build p50 2.56 s). Answers at once: (1) the engine WebSocket's fresh complete books (a loopback
+    in-memory read, WS_NOWAIT_TIMEOUT), (2) the TTL cache, (3) an expired cached quote up to _ttl_stale() s old, marked
+    STALE_CACHE with its cache age. Every symbol not fresh in the cache starts ONE background Insight batch (the shared
+    single flight, backoff respected) that fills the cache for the next read and the worker pass; nothing waits for it.
+    A symbol with nothing cached is (None, reason). Each quote carries ``cache_read`` (how and how old); its own
+    exchange ``timestamp`` is unchanged, so exit_value still judges fresh vs stale from it. Never raises."""
+    got: dict[str, tuple[dict | None, str | None]] = {}
+    if symbols and contracts:
+        from orchestrator.ideas import ws_quotes
+        streamed = await ws_quotes.fetch({s: contracts[s] for s in symbols if s in contracts}, ws_factory,
+                                         timeout=WS_NOWAIT_TIMEOUT)
+        now = time.monotonic()
+        for s, quote in streamed.items():
+            CACHE[_quote_key(s)] = (now, (quote, None))
+            got[s] = (_with_read(quote, "WEBSOCKET", 0.0), None)
+    now, misses = time.monotonic(), []
+    for s in symbols:
+        if s in got:
+            continue
+        hit = CACHE.get(_quote_key(s))
+        age = now - hit[0] if hit else None
+        answer = hit[1] if hit and isinstance(hit[1], tuple) and len(hit[1]) == 2 else None
+        if answer is not None and age < _ttl():
+            got[s] = (_with_read(answer[0], "CACHE", age), None) if isinstance(answer[0], dict) else answer
+            continue
+        misses.append(s)
+        if answer is not None and isinstance(answer[0], dict) and age < _ttl_stale():
+            got[s] = (_with_read(answer[0], "STALE_CACHE", age), None)
+    if misses:
+        _refresh_in_background(misses, client_factory)
+        left = (_QSTATE.get("backoff_until") or 0.0) - time.monotonic()
+        why = (f"Insight option-quotes paused for {left:.0f}s after a failed read ({_QSTATE.get('backoff_reason')})"
+               if left > 0 else "the live quote is being fetched in the background (shown on the next refresh)")
+        for s in misses:
+            got.setdefault(s, (None, why))
+    return got
+
+
+def _refresh_in_background(symbols: list[str], client_factory) -> None:
+    """T-1267: start ONE Insight batch for these symbols unless a flight is already running on this loop or the backoff
+    holds (the same single flight _prefetch shares, so a waiting reader joins it instead of sending another)."""
+    if time.monotonic() < (_QSTATE.get("backoff_until") or 0.0):
+        return
+    loop = asyncio.get_running_loop()
+    flight = _QSTATE.get("flight")
+    if flight is not None and not flight.done() and flight.get_loop() is loop:
+        return
+    task = _QSTATE["flight"] = loop.create_task(_load_batch(symbols[:MAX_BATCH], client_factory))
+    task.add_done_callback(lambda t: t.cancelled() or t.exception())   # _load_batch never raises; never unretrieved
 
 
 async def _prefetch(symbols: list[str], client_factory) -> dict:

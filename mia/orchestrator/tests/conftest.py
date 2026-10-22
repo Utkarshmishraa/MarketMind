@@ -40,7 +40,7 @@ def liquid_quote_unless_testing_liquidity(request, monkeypatch):
         return {"verdict": "OK", "reasons": [], "source": "TEST", "spread_pct": 1.0, "volume_lots": 1000, "oi_lots": 5000}
     monkeypatch.setattr(liquidity, "option_quote", liquid)
 
-    async def no_prefetch(tradingsymbols, client_factory=None):   # T-526: no real Insight read from other tests
+    async def no_prefetch(tradingsymbols, client_factory=None, **_kw):   # T-526: no real Insight read from other tests
         return None
     monkeypatch.setattr(liquidity, "prefetch_contract_quotes", no_prefetch)
 
