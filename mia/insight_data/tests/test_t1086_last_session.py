@@ -95,9 +95,13 @@ def test_previous_session_chain_oi_rows(tmp_path):
     friday = datetime.fromisoformat("2026-10-16T15:30:00+05:30")
     side = {"lastPrice": 10, "bidprice": 9, "askPrice": 11, "openInterest": 200,
             "changeinOpenInterest": 25, "totalTradedVolume": 100, "impliedVolatility": 12}
-    store.save_chain(friday, {"symbol": "NIFTY", "expiry": "2026-10-27", "source": "KITE",
+    # T-1287: the recorder stores KITE_LIVE / KITE_CLOSED labels (the old filter wanted 'KITE' and found nothing)
+    store.save_chain(friday, {"symbol": "NIFTY", "expiry": "2026-10-27", "source": "KITE_CLOSED",
                               "spot_price": 23148.8, "atm_strike": 23150,
                               "strikes": [{"strikePrice": 23150, "CE": side, "PE": {**side, "changeinOpenInterest": -12}}]})
+    later = datetime.fromisoformat("2026-10-16T15:40:00+05:30")   # a stale chain after the close is no baseline
+    store.save_chain(later, {"symbol": "NIFTY", "expiry": "2026-10-27", "source": "KITE_STALE", "spot_price": 1.0,
+                             "atm_strike": 99999, "strikes": [{"strikePrice": 99999, "CE": side, "PE": side}]})
     chain = store.previous_chain_oi("NIFTY", "2026-10-19", "2026-10-27")
     assert chain["date"] == "2026-10-16" and chain["atm_strike"] == 23150
     assert chain["strike_comparison"] == [{"strike": 23150, "ce_oi": 200, "ce_oi_chg": 25,

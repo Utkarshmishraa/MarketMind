@@ -180,7 +180,9 @@ class SnapshotStore:
         with self.connect() as conn:
             header = conn.execute(
                 "SELECT id, substr(captured_at, 1, 10), captured_at, atm FROM chain_snapshots "
-                "WHERE symbol = ? AND captured_at < ? AND source = 'KITE'" + where_expiry +
+                # T-1287: recorded chains are labelled KITE_LIVE / KITE_CLOSED (never plain 'KITE'), so the old filter
+                # matched nothing; a KITE_STALE chain is not a session baseline.
+                "WHERE symbol = ? AND captured_at < ? AND source IN ('KITE_LIVE', 'KITE_CLOSED', 'KITE')" + where_expiry +
                 " ORDER BY captured_at DESC LIMIT 1", args).fetchone()
             if not header:
                 return None
