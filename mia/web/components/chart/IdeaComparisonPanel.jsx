@@ -12,6 +12,7 @@ import { buildLevelLines, seriesPoints } from '@/lib/chart-history';
 import { computeIndicators } from './indicators';
 import { CHART_INDICATORS } from './catalogue';
 import { SHOW_DEFAULT, effectiveIndicators } from './display';
+import {useLiveQuery} from '@/lib/use-live-query';
 
 /**
  * T-853 (owner 16 Oct: "indicators or levels are only getting applied to options chart not on underlying"): the second
@@ -78,13 +79,11 @@ function loadedText(at) {
 }
 
 export default function IdeaComparisonPanel({ idea, identity, role = 'option', indOn = null, groupsOn = null, show = null, range = '1D', timeframe = '5minute', timeSync = null, historyStart = null, staleSeconds = null }) {
-  const [state, setState] = useState({ candles: [], levels: null, loading: true, error: '', source: '', asOf: null });
   const { symbol, exchange, label } = identity;
   // T-1146 (owner 20 Oct): the second chart was fixed at 5 minutes / 1 day; it now follows the toolbar's range and timeframe
   const dataKey = `${symbol}|${exchange || ''}|${range}|${timeframe}`;
-  const load = useCallback(async signal => {
+  const load = useCallback(async ({signal}) => {
     const query = historyQuery({ chartSymbol: symbol, exchange }, { interval: timeframe, range });
-    try {
       const body = await getJson(`${serverBaseUrl()}/zerodha/candles/history?${query}`, signal, HISTORY_TIMEOUT_MS);
       let candles = cleanHistory(body);
       if (Number.isFinite(historyStart) && candles.length && historyStart < candles[0].time) {
@@ -93,17 +92,15 @@ export default function IdeaComparisonPanel({ idea, identity, role = 'option', i
         const older = await getJson(`${serverBaseUrl()}/zerodha/candles/history?${olderQuery}`, signal, HISTORY_TIMEOUT_MS);
         candles = mergeCandles(cleanHistory(older), candles);
       }
-      if (signal?.aborted) return;
-      setState({ key: dataKey, candles, levels: body?.levels || null, index: Boolean(body?.is_index), loading: false, error: body?.error || '', refreshError: '', source: body?.source || body?.provider || 'source unavailable', asOf: body?.as_of || body?.timestamp || null, loadedAt: Date.now() });
-    } catch (error) {
-      if (signal?.aborted) return;
-      const message = error?.message || 'Request failed';
-      // T-840: a failed refresh keeps the candles already drawn (with their age); only a first load can be empty.
-      // T-1146: only candles of THIS contract, range and timeframe are kept, never the previous selection's
-      setState(prev => (prev.key === dataKey && prev.candles.length ? { ...prev, loading: false, refreshError: message }
-        : { key: dataKey, candles: [], levels: null, loading: false, error: message, refreshError: '', source: '', asOf: null, loadedAt: null }));
-    }
+      return {key: dataKey, candles, levels: body?.levels || null, index: Boolean(body?.is_index), error: body?.error || '',
+        source: body?.source || body?.provider || 'source unavailable', asOf: body?.as_of || body?.timestamp || null};
   }, [symbol, exchange, range, timeframe, dataKey, historyStart]);
+  const read = useLiveQuery({key: ['comparison-history', symbol, exchange, range, timeframe, historyStart],
+    queryFn: load, intervalMs: 60_000});
+  // The query key isolates selections; a failed refresh retains only this key's candles and their original stamp.
+  const state = {...(read.data || {key: dataKey, candles: [], levels: null, source: '', asOf: null}),
+    loading: !read.data && !read.error, error: read.data ? read.data.error : read.error,
+    refreshError: read.data ? read.error : '', loadedAt: read.updatedAt};
   // T-1107 (owner 19 Oct: "underlying charts are not loading on ws"): history alone refreshed every 60 s, so the pane
   // lagged the main chart by up to a minute. The forming bar now follows the same Kite WebSocket stream; the 60 s history
   // read still replaces closed bars (and keeps indicators on closed candles only).
@@ -124,14 +121,6 @@ export default function IdeaComparisonPanel({ idea, identity, role = 'option', i
     }, [`${market}:${symbol}`]);
     return () => { active = false; subscription.close(); };
   }, [symbol, exchange, liveSeconds, staleSeconds]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setState(prev => (prev.key === dataKey ? prev : { key: dataKey, candles: [], levels: null, loading: true, error: '', source: '', asOf: null }));
-    load(controller.signal);
-    const timer = window.setInterval(() => { if (!document.hidden) load(controller.signal); }, 60_000);
-    return () => { controller.abort(); window.clearInterval(timer); };
-  }, [load]);
 
   const title = idea?.contract?.display_name || label;
   const current = state.key === dataKey;

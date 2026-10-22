@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { renderToStaticMarkup } from 'react-dom/server';
+import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import KeyValueRows from '../components/ui/KeyValueRows.jsx';
 import ManualTradeJournal from '../components/ManualTradeJournal.jsx';
 import { ALERT_CAP_PATH, alertCapBody, alertCapChoices, buildControls } from '../lib/session-controls.js';

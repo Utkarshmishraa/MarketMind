@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { renderToStaticMarkup } from 'react-dom/server';
+import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 
 // T-389.15: the Orchestrator page shows its name ONCE. The shell names it (top-bar link, or the status strip when the bar is
 // collapsed, T-385); the page itself keeps only a screen-reader <h1>; the embedded dashboard hides its own brand in a frame.

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { renderToStaticMarkup } from 'react-dom/server';
+import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import DevelopmentBoard, { ARCHITECTURE, ARCHITECTURE_DETAIL } from '../components/DevelopmentBoard.jsx';
 
 const PUBLIC = path.join(__dirname, '..', 'public', 'architecture');
