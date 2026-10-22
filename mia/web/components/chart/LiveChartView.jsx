@@ -31,6 +31,8 @@ export function Why({ text, label }) {
 }
 
 function Rail({ sections, ideasError, selectedKey, onSelect, stockValue, onStockChange, onStockSubmit, stockRef }) {
+  const [heldSections, setHeldSections] = useState(null);
+  const release = event => { if (!event.currentTarget.contains(document.activeElement)) setHeldSections(null); };
   const items = rows => <ul className={styles.railList}>
     {rows.map(it => (
       <li key={it.key}>
@@ -44,8 +46,11 @@ function Rail({ sections, ideasError, selectedKey, onSelect, stockValue, onStock
     ))}
   </ul>;
   return (
-    <nav className={`${styles.rail} ${styles.side}`} aria-label="Symbols" data-side="rail">
-      {sections.map(sec => (
+    <nav className={`${styles.rail} ${styles.side}`} aria-label="Symbols" data-side="rail"
+      onPointerEnter={() => setHeldSections(current => current || sections)} onPointerLeave={release}
+      onFocusCapture={() => setHeldSections(current => current || sections)}
+      onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setHeldSections(null); }}>
+      {(heldSections || sections).map(sec => (
         <details key={sec.id} className={styles.railSection} data-rail={sec.id} open={sec.id === 'indices'}>
           <summary className={styles.railHead}>{sec.title}<span className={styles.railCount}>{sec.items.length}</span></summary>
           {sec.items.length === 0 && <p className={styles.dim}>{sec.empty}</p>}
