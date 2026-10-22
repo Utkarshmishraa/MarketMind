@@ -444,11 +444,6 @@ T-1286 (owner 22 Oct 2026): System now owns the operations-board header and seve
 the AI service card and AI analysis only. The System screenshot changes because the replaced probe list is richer platform
 health data, and the News screenshot's AI tab label changes from "Systems & AI" to "AI". Fixture values are unchanged.
 
-T-1281 (22 Oct 2026): add captures for the TEST replay report on Backtest, paper ideas and daily scan on Paper ledger,
-scanner plus Dashboard movers on Insight, and signal diagnostics on System. These destination cards expose existing read
-facts previously available only under Desk Review, using fixed fixtures; the captures record their new layouts without
-changing live data or results. Decision evidence and audit rows remain visibly UNAVAILABLE because no matching web read
-contract is exposed.
 
 T-1009 (22 Oct 2026): refresh Insight captures after splitting the context band into three vertical card columns,
 limiting the question column to two-thirds and keeping the OI visual in one-third. This is the intended column layout;

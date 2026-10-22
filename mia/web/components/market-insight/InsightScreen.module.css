@@ -15,9 +15,6 @@
   font-family: var(--sans); font-size: 14px; line-height: 1.42; color: var(--tx); background: var(--bg);
   display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 4px 0 18px; position: relative;
 }
-.scannerHome { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.scannerDetailButton { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 3px 7px; background: var(--s2); color: var(--tx); cursor: pointer; }
-.scannerNote { color: var(--dim); font-size: var(--fs-meta); margin: 8px 0 0; }
 :global(:root[data-theme='light']) .root {
   --bg: #f6f7f9; --s1: #ffffff; --s2: #f0f2f5; --s3: #e6e9ee; --plot: #fbfcfd; --line: #d5dae1; --line2: #7d8795;
   --tx: #161b22; --mu: #4a5462; --dim: #5f6977; --focus: #161b22; --pri: #1f5f99; --priL: #174a78; --up: #1f5f99; --down: #944308;

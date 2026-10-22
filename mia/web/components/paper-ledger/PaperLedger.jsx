@@ -4,7 +4,6 @@ import PageHeader from '@/components/ui/PageHeader';
 import {istStamp} from '@/lib/ist-format';
 import {usePaperLedger} from '@/hooks/usePaperLedger';
 import {cellTestId, cellView, fetchLedgerSession, simulationLabel} from './model';
-import PaperIdeasCard from './PaperIdeasCard';
 import s from './PaperLedger.module.css';
 
 const dash = 'Not available';
@@ -144,7 +143,6 @@ export default function PaperLedger() {
         {sessionResult?.status === 'UNAVAILABLE' ? <p className={s.state} role="status">{sessionResult.reason || 'No rows are available for this session.'}</p> : null}
         {sessionResult?.status === 'OK' ? <SessionCards items={sessionResult.items} kind={kind} /> : null}
       </section>
-      <PaperIdeasCard />
     </main>
   );
 }

@@ -1,36 +1,7 @@
 import {describe, expect, it, vi} from 'vitest';
-import {cellView, fetchLedger, fetchLedgerSession, paperApproachingRows, paperIdeaRows, simulationLabel} from '../components/paper-ledger/model.js';
+import {cellView, fetchLedger, fetchLedgerSession, simulationLabel} from '../components/paper-ledger/model.js';
 
 describe('paper ledger view contract', () => {
-  it('maps the existing paper-ideas read without inferring outcomes or missing levels', () => {
-    const rows = paperIdeaRows({items: [{idea_id: 'i1', triggered_at: '2026-10-22T03:30:00Z', symbol: 'TCS', side: 'BUY', status: 'ACTIVE',
-      family: 'STAGED_BREAKOUT', entry: 4012.5, stop: 3990, targets: [4050]}]}, value => `IST(${value})`);
-    expect(rows).toEqual([{key: 'i1', time: 'IST(2026-10-22T03:30:00Z)', instrument: 'TCS', side: 'BUY', state: 'ACTIVE', family: 'STAGED_BREAKOUT',
-      entry: '4012.50', stop: '3990.00', target: '4050.00'}]);
-    expect(paperIdeaRows({items: [{idea_id: 'i2'}]})[0]).toMatchObject({
-      time: 'Time not reported by the ideas endpoint', instrument: 'Instrument not reported by the ideas endpoint',
-      side: 'Not reported by the ideas endpoint', entry: 'Not reported by the ideas endpoint',
-    });
-    expect(paperIdeaRows({items: []})).toEqual([]);
-  });
-
-  it('keeps the Desk segment, short-stock, and history controls on Paper ledger', () => {
-    const data = {items: [
-      {idea_id: 'fno', kind: 'OPTION', symbol: 'NIFTY', status: 'ACTIVE'},
-      {idea_id: 'buy', kind: 'STOCK', symbol: 'INFY', side: 'BUY', status: 'ACTIVE'},
-      {idea_id: 'short', kind: 'STOCK', symbol: 'TCS', side: 'SELL', status: 'ACTIVE'},
-      {idea_id: 'closed', kind: 'STOCK', symbol: 'SBIN', side: 'BUY', status: 'STOPPED', events: [{type: 'ACTIVATED'}]},
-    ]};
-    expect(paperIdeaRows(data, undefined, {segment: 'STOCK'}).map(row => row.key)).toEqual(['buy']);
-    expect(paperIdeaRows(data, undefined, {segment: 'STOCK', shorts: true}).map(row => row.key)).toEqual(['buy', 'short']);
-    expect(paperIdeaRows(data, undefined, {segment: 'STOCK', shorts: true, history: true}).map(row => row.key)).toEqual(['buy', 'short', 'closed']);
-  });
-
-  it('keeps the latest daily-scan approaching rows without inferring levels', () => {
-    expect(paperApproachingRows({stocks: {buy: [{symbol: 'INFY', status: 'APPROACHING', as_of: 'stamp', trigger: 1700, reasons: ['near PDH']}]}}, value => `IST(${value})`))
-      .toEqual([{key: 'buy:INFY', symbol: 'INFY', side: 'BUY', status: 'APPROACHING', scanned: 'IST(stamp)', level: 1700, reasons: 'near PDH'}]);
-  });
-
   it('keeps insufficient samples from presenting a hit rate, interval, or expectancy', () => {
     expect(cellView({status: 'INSUFFICIENT_SAMPLE', n: 4, min_n: 30, hits: 2, hit_rate: null, hit_rate_ci: null,
       expectancy_r: {n: 0, mean: null, ci: null}})).toEqual({

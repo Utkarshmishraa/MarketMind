@@ -24,7 +24,6 @@ import { StaleAfterContext } from './ui';
 import { DECISION_SUPPORT, PAIRS, PROVIDER_NOTE, pairOf } from './lib/labels';
 import { useTestMode } from '@/hooks/useTestMode';
 import {createLearnPreference} from '@/components/ui/learn-preference';
-import ScannerHome from './ScannerHome';
 
 // Market insight: context band first, then five questions and a Reference corner, charts on demand, one shared stale
 // limit from config, and the teaching layer. This is the single supported Insight screen; legacy links resolve here.
@@ -39,9 +38,6 @@ export const DEFAULT_RENDERERS = {
   optionChart: ({ request, atm, session, now, onOpenChart }) => <OptionChartTab request={request} atm={atm} session={session} now={now} onOpenChart={onOpenChart} />,
   indexChart: ({ symbol, session, now }) => <IndexChartTab initialSymbol={symbol} session={session} now={now} />,
   confluence: ({ symbol, session, now, onOpenChart, compact = false }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} compact={compact} />,
-  // T-1281: the scanner + Dashboard movers card reads its own data (React Query), so it is a renderer like the drawers and
-  // the pure InsightScreenView stays renderable from fixtures without a query client.
-  scanner: () => <ScannerHome />,
 };
 
 const LEARN_KEY = 'marketmind.mi.v2.learn';
@@ -181,7 +177,6 @@ export function InsightScreenView({ symbol, symbols, pair, q, strike, drawer, ch
         </ChartDrawer>
       ))}
       </>}
-      {renderers.scanner ? renderers.scanner() : null}
       {ui.term ? <GlossaryCard id={ui.term} onClose={actions.closeTerm} /> : null}
     </main>
   );

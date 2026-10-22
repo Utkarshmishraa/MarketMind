@@ -11,10 +11,6 @@
 .select { min-width: 170px; min-height: 38px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; }
 .summary { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 12px; align-items: stretch; }
-.ideaCards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 14px; }
-.ideaCards nav[aria-label="Paper idea segment"] { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
-.ideaToggle { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; }
-.button[aria-pressed="true"] { border-color: var(--focus); background: var(--surface-soft); }
 .card { min-width: 0; padding: 15px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); box-shadow: none; }
 .cardHeader { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .cardHeader h2 { margin: 0; font-size: 17px; line-height: 1.3; }

@@ -151,26 +151,6 @@ export function replayView(state) {
   };
 }
 
-/** TEST replay report, mapped without deriving totals absent from the report response. */
-export function testReplayReportView(data) {
-  if (!data) return null;
-  const validation = data.validation || {};
-  return {
-    sessions: Array.isArray(data.sessions) ? data.sessions.join(', ') : 'Unavailable',
-    symbols: data.symbols_with_data ?? 'Unavailable',
-    ideasBySession: Object.entries(data.new_ideas_per_session || {}).map(([session, count]) => `${session}: ${count}`),
-    outcomes: Object.entries(data.outcomes || {}).map(([outcome, count]) => `${outcome.toLowerCase().replace(/_/g, ' ')}: ${count}`),
-    reference: Array.isArray(data.reference_comparison) ? data.reference_comparison.map(row => ({
-      key: `${row.session || ''}-${row.symbol || ''}-${row.alert_id || ''}`,
-      label: [row.session, row.symbol, row.alert_id].filter(Boolean).join(' · ') || 'Reference alert',
-      result: row.reproduced ? 'Reproduced' : 'Not reproduced',
-    })) : [],
-    missed: Array.isArray(validation.missed_triggers) ? validation.missed_triggers : [],
-    orderingProblems: Array.isArray(validation.point_in_time_and_ordering_problems) ? validation.point_in_time_and_ordering_problems : [],
-    duplicates: Array.isArray(validation.duplicate_ideas) ? validation.duplicate_ideas : [],
-  };
-}
-
 // ── the daily engine's runs (Research lab) ───────────────────────────────────────────────────────────────────────────
 const present = value => (value == null ? 'Unavailable' : typeof value === 'object' ? JSON.stringify(value) : String(value));
 const numeric = value => typeof value === 'number' && Number.isFinite(value);

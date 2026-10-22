@@ -8,15 +8,12 @@ import {
   backendFetch, getBacktestFamilies, getBacktestRuns, getKnowledgeSyncStatus, getReplayCheck, runBacktest, startReplayCheck,
   syncKnowledge,
 } from '@/lib/api-client';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
-import {getJson} from './query-core';
 
 type Json = any;   // mapped by components/backtesting/model.js
 
 export const BACKTEST_KEYS = {
   families: ['orchestrator', '/api/orchestrator/backtest/families'],
   replay: ['orchestrator', '/api/orchestrator/replay/alert-check'],
-  testReplayReport: ['orchestrator', '/api/orchestrator/replay/ideas/report'],
   runs: (symbol: string, limit: number) => ['next', '/api/backtest/runs', symbol, limit],
   knowledgeSync: ['next', '/api/knowledge/sync/status'],
 } as const;
@@ -24,7 +21,6 @@ export const BACKTEST_KEYS = {
 export const REPLAY_POLL_MS = 3_000;      // T-1049: the replay card re-reads every 3 s while a day is replaying
 export const PUBLISH_POLL_MS = 2_000;     // the knowledge publish runs in the background; read until it finishes
 const ONCE = {retry: false, refetchOnWindowFocus: false} as const;
-const orch = (path: string) => getJson(`${orchestratorBaseUrl()}${path}`);
 
 /** T-1021: the nightly backtest's latest run per idea family and side. */
 export const useBacktestFamilies = () => useQuery<Json>({queryKey: BACKTEST_KEYS.families, queryFn: getBacktestFamilies, staleTime: 60_000, ...ONCE});
@@ -33,14 +29,6 @@ export const useBacktestFamilies = () => useQuery<Json>({queryKey: BACKTEST_KEYS
 export const useReplayCheck = () => useQuery<Json>({
   queryKey: BACKTEST_KEYS.replay, queryFn: getReplayCheck, staleTime: 0, ...ONCE,
   refetchInterval: query => (query.state.data?.running ? REPLAY_POLL_MS : false), refetchIntervalInBackground: false,
-});
-
-/** The TEST-only replay report shown on Backtest (same read as Desk Review's TEST runs). */
-export const useTestReplayReport = () => useQuery<Json>({
-  queryKey: BACKTEST_KEYS.testReplayReport,
-  queryFn: () => orch('/api/orchestrator/replay/ideas/report'),
-  staleTime: 30_000,
-  ...ONCE,
 });
 
 export function useStartReplay() {
