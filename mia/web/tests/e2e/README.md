@@ -429,3 +429,7 @@ the intended visual change; validate and update only affected captures in the Li
 T-1097 (22 Oct 2026): refresh the News first-screen capture after defaulting the feed to India and NSE-linked stories,
 adding the NSE-linked filter and placing matched symbols above each headline. These content and filter changes are the
 intended layout difference; the current Linux baseline still needs validation in the WSL release checks.
+
+T-1085 (22 Oct 2026): add the existing /health details below the System services check and use the user-facing service
+names. This can increase the checked card height for a degraded service, so the fixture capture records its explained
+pre-open state; the reason comes from the read response and no readiness state is inferred from the clock.

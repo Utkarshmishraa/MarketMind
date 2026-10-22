@@ -2,6 +2,7 @@
 // /api/orchestrator/settings-overview, /api/orchestrator/risk-budget) into the words, groups and stamps the page shows.
 // Formatting and grouping only: every status, value and time arrives from the server; nothing here decides a state.
 import {istStamp} from '@/lib/ist-format';
+import {serviceLabel} from '@/lib/service-labels';
 import {banListHint} from '@/lib/batch-health';
 import {UNAVAILABLE, anchoredTime, baseLine, frozenAt, plainWords} from '@/components/settings/model';
 import {readableValue} from './setting-value';
@@ -62,7 +63,7 @@ export function settingsGroups(rows, query = '') {
 export function serviceRow(item) {
   const status = String(item?.status || 'UNKNOWN');
   return {
-    key: item?.name, name: displayWords(item?.name), status: status.toLowerCase(),
+    key: item?.name, name: displayWords(serviceLabel(item?.name)), status: status.toLowerCase(),
     word: ['UP', 'DEGRADED'].includes(item?.status) ? '' : displayWords(item?.status === 'NOT_DEPLOYED' ? 'Not deployed' : item?.status || 'Unknown'),
     ms: item?.ms != null ? `${item.ms} ms` : null,
     title: [item?.status, item?.description ? displayWords(item.description) : ''].filter(Boolean).join(': ') || undefined,

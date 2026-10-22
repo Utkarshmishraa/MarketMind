@@ -29,9 +29,11 @@ describe('System overview mapper', () => {
   });
 
   it('a service shows its status word only when it is not UP or DEGRADED; a job shows its IST run time', () => {
-    expect(serviceRow({name: 'Orchestrator', status: 'UP', ms: 12})).toMatchObject({name: 'Orchestrator', word: '', ms: '12 ms', status: 'up'});
+    expect(serviceRow({name: 'orchestrator', status: 'UP', ms: 12})).toMatchObject({name: 'Decisions', word: '', ms: '12 ms', status: 'up'});
     expect(serviceRow({name: 'AI app', status: 'NOT_DEPLOYED'})).toMatchObject({word: 'Not deployed', ms: null});
     expect(serviceRow({name: 'X'})).toMatchObject({status: 'unknown', word: 'Unknown'});
+    expect(['server', 'insight', 'decisions', 'trades', 'ai'].map(name => serviceRow({name, status: 'UP'}).name))
+      .toEqual(['MarketMind server', 'Insight data', 'Decisions', 'Trades', 'AI']);
     expect(jobRow({job: 'backtest_run', status: 'SUCCESS', finished_at: '2026-10-19T01:40:00Z'})).toMatchObject({name: 'backtest run', tone: 'ok', ran: expect.stringMatching(/^Last run /)});
     expect(jobRow({job: 'certify', status: 'FAILED'})).toMatchObject({tone: 'critical', ran: 'Last run not recorded'});
   });

@@ -4,10 +4,13 @@ import {useState} from 'react';
 import {getTickerScanStatus, triggerTickerScan} from '@/lib/api-client';
 import {timestampAge} from '@/lib/ist-format';
 import {ageText} from '../dashboard/model';
-import {ORCHESTRATOR_URL, useOrchestratorIdeas, useScanStatus, useServiceHealth} from '../dashboard/useDashboardData';
+import {ORCHESTRATOR_URL, useOrchestratorIdeas, useScanStatus} from '../dashboard/useDashboardData';
+import {useOrchestratorHealth} from '@/hooks/useSystem';
+import {serviceHealthLines} from './model';
+import {SERVICE_LABELS} from '@/lib/service-labels';
 import styles from './Session.module.css';
 
-const SERVICES = {server: 'Research API', orchestrator: 'Orchestrator', tracker: 'Trade tracker', insight: 'Insight feed', zerodha: 'Kite session'};
+const HEALTH_SERVICES = ['platform', 'orchestrator', 'server', 'insight', 'tracker', 'zerodha'];
 
 export async function runResearchScan(trigger = triggerTickerScan, post = fetch) {
   await Promise.all([
@@ -53,9 +56,11 @@ export function ResearchOperationsView({scan, health, ideas, now, starting = fal
       <h2 className={styles.h}>Service health <button type="button" className={styles.info} aria-label="About this card"
         title="The last service-health read. Healthy services do not prove that market data is fresh; see the data check.">ⓘ</button>
         <Freshness at={health.at} error={health.error} now={now} /></h2>
-      <dl className={styles.serviceFacts}>{Object.entries(SERVICES).map(([key, label]) => {
+      <dl className={styles.serviceFacts}>{HEALTH_SERVICES.filter(key => health.data && key in health.data).map(key => {
+        const label = SERVICE_LABELS[key];
         const state = health.error ? 'unknown' : health.data?.[key] || 'unknown';
-        return <div key={key}><dt>{label}</dt><dd data-service-state={state}>{state}</dd></div>;
+        const reason = serviceHealthLines(health.data).find(line => line.startsWith(`${label}:`));
+        return <div key={key}><dt>{label}</dt><dd data-service-state={state}>{state}{reason ? <small>{reason}</small> : null}</dd></div>;
       })}</dl>
       {health.error ? <p className={styles.cons}>Service health is unreachable; current states are unknown.</p> : null}
     </section>
@@ -64,7 +69,7 @@ export function ResearchOperationsView({scan, health, ideas, now, starting = fal
 
 export default function ResearchOperations({now}) {
   const scan = useScanStatus(getTickerScanStatus);
-  const health = useServiceHealth();
+  const health = useOrchestratorHealth();
   const ideas = useOrchestratorIdeas();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
