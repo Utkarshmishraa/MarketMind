@@ -72,7 +72,7 @@ def test_restart_mid_bar_gap_is_refilled_from_history_and_continuity_passes():
         out = run(pipeline.refill_session_gaps(manager, OPEN, ist(15, 15), now, http_client=None, clock=Clock()))
     assert fetch.await_count == 1
     kw = fetch.await_args.kwargs
-    assert kw["interval"] == "5m" and kw["strict"] is True and kw["from_dt"] == kw["to_dt"] == ist(11, 10)
+    assert kw["interval"] == "5m" and kw["strict"] is True and kw["from_dt"] == ist(11, 10) and kw["to_dt"] == ist(11, 15)   # the whole bucket (from == to returned 0 bars live)
     assert out["refilled"] == [ist(11, 10)] and out["failed"] is None
 
     refilled = [c for c in manager.closed_history("5m") if c.open_time == ist(11, 10)]
@@ -108,6 +108,8 @@ def test_latest_closed_bucket_missing_is_refilled_too():
     assert out["refilled"] == [ist(11, 55)]
     assert data_integrity.candle_continuity(manager.closed_history("5m"), OPEN, now)["status"] == "PASS"
     assert all(c.is_closed for c in manager.closed_history("5m"))      # the forming 12:00 bar was not taken
+    kw = fetch.call_args.kwargs                                         # live 22 Oct: from == to returned 0 bars
+    assert kw["to_dt"] - kw["from_dt"] >= timedelta(minutes=5), (kw["from_dt"], kw["to_dt"])
 
 
 def test_refill_failure_keeps_the_check_failing_with_the_reason_and_backs_off():

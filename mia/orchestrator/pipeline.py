@@ -153,7 +153,9 @@ async def refill_session_gaps(candle_manager: CandleManager, session_open: datet
                                            from_dt=start_, to_dt=end_, strict=True)
 
     try:   # the one bar path with the engine left out: the engine's answer is what left the gap
-        fetched = await bar_source.read_candles(_nifty_token(), "5m", missing[0], missing[-1], history=history,
+        # 22 Oct live: a single missing bucket asked Kite for from == to and got nothing (0 of 1); the window must cover
+        # the whole last bucket, so it ends where that 5-minute bar ends (the forming bar is filtered out below)
+        fetched = await bar_source.read_candles(_nifty_token(), "5m", missing[0], missing[-1] + timedelta(minutes=5), history=history,
                                                 engine=None, client=http_client)
         wanted = set(missing)
         bars = [dataclasses.replace(c, source=REFILL_SOURCE) for c in fetched
