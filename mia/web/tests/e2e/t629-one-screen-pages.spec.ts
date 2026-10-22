@@ -17,7 +17,8 @@ async function mockReadOnlyBackends(page: import('@playwright/test').Page) {
     if (url.pathname.endsWith('/news')) {
       const items = Array.from({length: 18}, (_, index) => ({id: `fixture-news-${index + 1}`, title: `Market update ${index + 1}: NIFTY and rate context`,
         description: 'Fixture headline summary with context for the page fit check.', url: `https://example.invalid/news/${index + 1}`,
-        source: `Fixture wire ${index + 1}`, publisher: `Publisher ${index + 1}`, region: 'India', publishedAt: '2026-10-08T06:11:00Z',
+        source: `Fixture wire ${index + 1}`, publisher: `Publisher ${index + 1}`, region: 'IN', publishedAt: '2026-10-08T06:11:00Z',   // the server's region code (market_feed.py); T-1097 filters on it
+       
         tickers: index === 0 ? ['NIFTY'] : [], indiaImpact: index < 2 ? [{channel: 'rates', interpretation: 'Context only; not a trade call.'}] : []}));
       return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items, total: 18,
         page: {nextOffset: 18, hasMore: false}, fetchedAt: '2026-10-08T06:11:00Z', ingestion: {sourceCount: 3, refreshing: false}})});

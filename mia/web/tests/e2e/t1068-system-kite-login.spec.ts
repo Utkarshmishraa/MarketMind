@@ -137,7 +137,7 @@ for (const [width, height] of [[1920, 911], [1366, 768], [390, 844]] as const) {
     const jobs = Array.from({length: 30}, (_, i) => ({job: `fixture_job_${String(i + 1).padStart(2, '0')}`, status: 'SUCCESS', finished_at: '2026-10-18T11:00:00Z'}));
     await page.route('**/api/orchestrator/batch-health', route => route.fulfill({json: {observed_at: '2026-10-19T01:59:00Z', alerts: [], jobs}}));
     await page.goto('/system');
-    const last = page.locator('[data-system-section="services"]').getByText('fixture job 30', {exact: true});
+    const last = page.locator('[data-system-section="jobs"]').getByText('fixture job 30', {exact: true});
     await last.scrollIntoViewIfNeeded();
     await expect(last).toBeInViewport({ratio: 1});
     const onTop = await last.evaluate(el => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return Boolean(hit && (hit === el || el.contains(hit))); });

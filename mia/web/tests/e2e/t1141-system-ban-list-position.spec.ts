@@ -25,7 +25,7 @@ test('the F&O ban list loader sits under the Kite login, above services and nigh
   await page.goto('/system');
   const kite = page.locator('[data-system-section="kite"]');
   const ban = page.locator('details[aria-label="Load F&O ban list"]');
-  const services = page.locator('[data-system-section="services"]');
+  const services = page.locator('[data-system-section="jobs"]');
   await expect(kite).toBeVisible();
   await expect(ban).toBeVisible();
   await expect(services).toBeVisible();
