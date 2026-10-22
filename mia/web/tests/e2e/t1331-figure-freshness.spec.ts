@@ -6,7 +6,7 @@ test('Options spot uses the selected index quote timestamp, not an unstamped env
   await page.route('**/api/market-insight/context*', route => route.fulfill({json: F.CONTEXT_CONFIG}));
   await page.route('**/api/market-insight/market/session*', route => route.fulfill({json: F.OPEN}));
   await page.route('**/api/market-insight/market/indices*', route => route.fulfill({json: {
-    ...F.INDICES, indices: F.INDICES.indices.map(row => ({...row, timestamp: new Date(Date.parse(F.NOW) - 8000).toISOString()})),
+    ...F.INDICES, indices: F.INDICES.indices.map(row => ({...row, timestamp: new Date(F.NOW - 8000).toISOString()})),
   }}));
   await page.goto('/market-insight');
   await expect(page.locator('[data-card="spot"] [data-fresh]')).toContainText('8 s');
