@@ -231,3 +231,25 @@ def test_single_route_pending_is_503(monkeypatch, tmp_path):
     monkeypatch.setattr(data, "option_quotes", pending)
     client = TestClient(create_app(data=data, store=SnapshotStore(tmp_path / "s.db"), record=False))
     assert client.get("/api/market/option-quote/STOCK126OCT100PE").status_code == 503
+
+
+def test_t1289_a_listed_fractional_strike_is_quoted_not_invalid(monkeypatch):
+    """Live 22 Oct 09:53: WIPRO26NOV192.5CE is in Kite's NFO list (half-rupee strike) but the tradingsymbol rule had no
+    '.', so option-quotes answered 'not an option contract in the Kite NFO instrument list'. SIMULATED Kite."""
+    _now(monkeypatch)
+
+    class HalfStrikeKite(StockKite):
+        async def instruments(self, exchange="NFO"):
+            return [{"name": "WIPRO", "instrument_type": "CE", "segment": "NFO-OPT", "expiry": "2026-11-23",
+                     "strike": "192.5", "tradingsymbol": "WIPRO26NOV192.5CE", "instrument_token": "7", "lot_size": "3000"}]
+
+        async def quote(self, names):
+            self.quotes.append(list(names))
+            return {n: {"last_price": 3.1, "oi": 9000, "volume": 30000, "timestamp": "2026-10-05 10:59:58",
+                        "depth": {"buy": [{"price": 3.05, "quantity": 3000}], "sell": [{"price": 3.15, "quantity": 3000}]}}
+                    for n in names}
+    kite = HalfStrikeKite()
+    body = asyncio.run(InsightData(kite, ttl=3.0).option_quotes(["WIPRO26NOV192.5CE", "WIPRO26NOV192.5.5CE"]))
+    assert list(body["quotes"]) == ["WIPRO26NOV192.5CE"] and body["quotes"]["WIPRO26NOV192.5CE"]["strike"] == 192.5
+    assert kite.quotes == [["NFO:WIPRO26NOV192.5CE"]]
+    assert [i["tradingsymbol"] for i in body["invalid"]] == ["WIPRO26NOV192.5.5CE"]   # still checked against the list

@@ -52,7 +52,9 @@ MAX_BATCH = 100                  # contracts per Insight option-quotes request (
 _READ: contextvars.ContextVar[dict | None] = contextvars.ContextVar("idea_quote_read", default=None)
 _LIVE = {"KITE_LIVE", "NSE_LIVE", "FYERS_LIVE", "KITE_WS_LIVE"}   # KITE_WS_LIVE: the engine's WebSocket (T-808)
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
-_TRADINGSYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{1,39}$")
+# T-1289 (live 22 Oct: WIPRO26NOV192.5CE, listed by Kite, was dropped from every read and never quoted): a Kite
+# tradingsymbol carries a fractional strike with a '.', so the validator must accept it (insight_data.chain agrees).
+_TRADINGSYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_.-]{1,39}$")
 OK, THIN, NO_QUOTE = "OK", "THIN", "NO_QUOTE"
 
 
@@ -65,6 +67,34 @@ def _env_float(name: str, default: float) -> float:
 
 def _ttl() -> float:
     return _env_float("IDEAS_QUOTE_TTL_SECONDS", 10.0)
+
+
+class IncidentLog:
+    """T-1290 (live 22 Oct: 'Idea ws quote failed: ReadTimeout' 5 times in 10 min, one WARN per read): ONE warning per
+    incident per key, the repeats of that incident only counted (debug), and one info line with the count when the
+    key answers again."""
+
+    def __init__(self, logger: logging.Logger, event: str):
+        self.logger, self.event, self.open = logger, event, {}
+
+    def failed(self, key: str, error: str) -> None:
+        state = self.open.get(key)
+        if state is None:
+            self.open[key] = {"since": time.monotonic(), "count": 1}
+            self.logger.warning("%s %serror=%s (repeats are counted until it recovers)", self.event,
+                                f"symbol={key} " if key else "", error)
+            return
+        state["count"] += 1
+        self.logger.debug("%s %serror=%s repeat=%d", self.event, f"symbol={key} " if key else "", error, state["count"])
+
+    def recovered(self, key: str) -> None:
+        state = self.open.pop(key, None)
+        if state is not None:
+            self.logger.info("%s_recovered %sfailures=%d over_s=%.0f", self.event, f"symbol={key} " if key else "",
+                             state["count"], time.monotonic() - state["since"])
+
+
+_CHAIN_INCIDENTS = IncidentLog(_log, "idea_quote_chain_failed")
 
 
 def _base() -> str:
@@ -110,9 +140,10 @@ async def fetch_chain(symbol: str, expiry: str | None, client_factory=None) -> d
                 response = await client.get(url)
                 chain = response.json() if response.status_code == 200 else None
         except Exception as exc:   # noqa: BLE001 - upstream trouble is NO_QUOTE, never an error
-            _log.warning("idea_quote_chain_failed symbol=%s error=%s", symbol, type(exc).__name__)
+            _CHAIN_INCIDENTS.failed(symbol, type(exc).__name__)   # T-1290: one WARN per incident, not one per TTL
             CACHE[key] = (time.monotonic(), None)
             return None
+        _CHAIN_INCIDENTS.recovered(symbol)
         chain = chain if isinstance(chain, dict) and chain.get("symbol") in (None, symbol) else None
         CACHE[key] = (time.monotonic(), chain)   # a failure is cached too: Insight down costs one timeout per TTL
         return chain
@@ -184,20 +215,41 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
     if not wait:
         return await read_without_waiting(symbols, contracts, client_factory, ws_factory)
     got: dict = {}
+    ws_failed = None
     if symbols and contracts:
         from orchestrator.ideas import ws_quotes
+        ws_quotes.LAST_FAILURE.set(None)
         streamed = await ws_quotes.fetch({s: contracts[s] for s in symbols if s in contracts}, ws_factory)
+        ws_failed = ws_quotes.LAST_FAILURE.get()
         now = time.monotonic()
         for s, quote in streamed.items():
             got[s] = (quote, None)
             CACHE[_quote_key(s)] = (now, got[s])
     rest = [s for s in symbols if s not in got]
     snapshot = {**got, **(await _prefetch(rest, client_factory) if rest else {})}
+    if ws_failed:
+        snapshot.update(await _after_ws_failure(rest, contracts, snapshot, client_factory))
     _READ.set(snapshot)
     for quote, _reason in snapshot.values():   # T-827: tape what the gate used (WebSocket or REST) for the REPLAY
         if quote:
             _TAPE.record(quote)
     return snapshot
+
+
+async def _after_ws_failure(rest: list[str], contracts: dict[str, dict], snapshot: dict, client_factory) -> dict:
+    """T-1290 (live 22 Oct 09:58: NESTLEIND / DELHIVERY / ASIANPAINT NOV PE cards flipped to LIQUIDITY_NO_QUOTE while
+    market-data quoted them KITE_LIVE). Contracts the engine WebSocket normally answers are never asked of Insight, so its
+    per-contract cache is cold for them; when the WebSocket read fails (timeout, refused) they all go to Insight at once,
+    Insight's Kite fetch outlasts its OPTION_QUOTE_WAIT (2 s) and it answers them `pending`, which the card read as
+    NO_QUOTE until the next read. This asks Insight ONCE more, within the same read, for exactly those still-pending
+    contracts: Insight's second request waits on the Kite fetch it already started (no extra Kite call), and the shared
+    single flight and backoff still apply. Nothing answers -> they stay NO_QUOTE (fail closed). Bound: one more request
+    of at most the 3 s client timeout, only in a read whose WebSocket read failed."""
+    pending = _QSTATE.get("pending") or {}
+    retry = [s for s in rest if s in contracts and snapshot.get(s) is None and s in pending]
+    if not retry:
+        return {}
+    return await _prefetch(retry, client_factory)
 
 
 def _with_read(quote: dict, read: str, age: float) -> dict:
@@ -478,10 +530,14 @@ async def option_quote(symbol: str | None, contract: dict | None, limits: dict, 
         if not _SYMBOL.match(symbol):
             return build_quote(None, contract, limits)
         contract = contract or {}
-        chain = await fetch_chain(symbol, _expiry_iso(contract), client_factory)
         tradingsymbol = str(contract.get("tradingsymbol") or "").upper()
-        if tradingsymbol and _TRADINGSYMBOL.match(tradingsymbol) and \
-                (not isinstance(chain, dict) or _row_for(chain, contract) is None):
+        if tradingsymbol and not _TRADINGSYMBOL.match(tradingsymbol):
+            # T-1289: say what is wrong with the contract, never a transient-looking "chain not reachable"
+            out = build_quote(None, contract, limits)
+            out["reasons"] = [f"{tradingsymbol} is not a Kite option tradingsymbol, so it cannot be quoted"]
+            return out
+        chain = await fetch_chain(symbol, _expiry_iso(contract), client_factory)
+        if tradingsymbol and (not isinstance(chain, dict) or _row_for(chain, contract) is None):
             # T-526: no chain for this underlying (Insight builds index chains only) or the contract is outside it:
             # quote the one contract instead. Every build_quote check still applies to the real numbers.
             quote, reason = await fetch_contract_quote(tradingsymbol)   # cache only: prefetched by the read
