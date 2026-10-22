@@ -14,6 +14,10 @@ SHARED_WITH_STAGED = ("ambiguous_bar_rule", "exits", "entry_timing", "relative_v
 # lapse / link / UI timings). They are left out of the version hash, so tuning them keeps every idea's
 # config_version and the T-225 backtest gate cache version (replay_lab.backtest.gate_store) unchanged.
 UNVERSIONED_BLOCKS = ("monitoring",)
+# T-1353 / T-1354: blocks that change only how an entry is routed (shown / held as information / an older idea
+# withdrawn), never a backtest cell or gate verdict. They stay in each idea's config_version (provenance) but are left
+# out of the T-225 gate cache version, so setting them does not invalidate the nightly backtest cache.
+ROUTING_ONLY_BLOCKS = ("direction_arbiter", "intraday_regime")
 
 
 def versioned_bytes(raw: bytes, exclude: tuple[str, ...] = UNVERSIONED_BLOCKS) -> bytes:

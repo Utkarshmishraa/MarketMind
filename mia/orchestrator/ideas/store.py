@@ -104,6 +104,18 @@ CREATE TABLE IF NOT EXISTS idea_contract_attachments (
 CREATE INDEX IF NOT EXISTS idea_contract_attachments_owner ON idea_contract_attachments(owner_idea_id);
 CREATE INDEX IF NOT EXISTS idea_contract_attachments_session ON idea_contract_attachments(mode, session);
 """
+# T-1353 (live 22 Oct DRREDDY 1250 CE vs 1220 PE, INFY, LTM, MANKIND, COFORGE): the direction arbiter's record. One row per
+# (newer idea, older opposite-direction idea live when the newer posted), with the rule in force and what it did
+# (orchestrator/ideas/direction_arbiter.py). The label is always on; the rule (config direction_arbiter.rule) ships off.
+_DIRECTION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS idea_direction_conflicts (
+  idea_id TEXT NOT NULL, other_idea_id TEXT NOT NULL, mode TEXT NOT NULL, session TEXT NOT NULL, symbol TEXT,
+  idea_side TEXT, idea_label TEXT, idea_at TEXT, other_side TEXT, other_label TEXT, other_since TEXT,
+  other_status TEXT, rule TEXT NOT NULL, action TEXT NOT NULL, recorded_at TEXT NOT NULL,
+  PRIMARY KEY (idea_id, other_idea_id, mode));
+CREATE INDEX IF NOT EXISTS idea_direction_conflicts_other ON idea_direction_conflicts(other_idea_id, mode);
+CREATE INDEX IF NOT EXISTS idea_direction_conflicts_session ON idea_direction_conflicts(mode, session, symbol);
+"""
 # T-1351 (live 22 Oct HDFCBANK 690 PE: stopped 10:37, a new idea 12:53 activated 13:26 with nothing saying so): a new
 # entry on a contract (same underlying, side and CE / PE; same stock and side) whose earlier idea of the same session
 # was stopped carries the fact, stamped once at detection in its entry evidence. A label only: nothing is suppressed
@@ -319,6 +331,7 @@ class IdeaStore:
             conn.executescript(_QUARANTINE_SCHEMA)
             conn.executescript(_NOTIFY_LOG_SCHEMA)
             conn.executescript(_ATTACH_SCHEMA)
+            conn.executescript(_DIRECTION_SCHEMA)   # T-1353
             self._void_premature_expiries(conn)
             self._annotate_double_lifecycles(conn)
             if self.mode == "LIVE":
@@ -597,6 +610,17 @@ class IdeaStore:
             costs = risk_budget.load_costs()
         except Exception:  # noqa: BLE001 - unreadable: the close line says "not computed"
             costs = None
+        from orchestrator.ideas import direction_arbiter, intraday_regime
+        if test:
+            arbiter, regime_cfg = dict(direction_arbiter.DEFAULTS), dict(intraday_regime.DEFAULTS)
+        else:   # T-1353 / T-1354: files only, before the transaction; unreadable -> rules off, labels on
+            try:
+                from orchestrator.ideas.params import load_params
+                params = load_params()
+            except Exception:  # noqa: BLE001
+                params = {}
+            arbiter, regime_cfg = direction_arbiter.settings(params), intraday_regime.settings(params)
+        self._arbiter_out_now: set[str] = set()   # T-1353: ids the arbiter withdrew in this call
         with self.connect() as conn:
             try:
                 provenance.record_in(conn)   # the config behind config_id stays reconstructable from this database
@@ -621,6 +645,9 @@ class IdeaStore:
                     idea, prior, replaced = self._chain(conn, idea, back, prior)
                     event_ids = [e.event_id for e in idea.events]
                 chained = bool(replaced)
+                if idea.idea_id in self._arbiter_out_now:   # T-1353: withdrawn earlier in this call; frozen
+                    self.last_save["terminal"] += 1
+                    continue
                 if prior is not None:
                     outcome = self.history_check(prior, event_ids)
                     if outcome == "TERMINAL":
@@ -665,6 +692,7 @@ class IdeaStore:
                         self._attach(conn, idea, holder, now)
                         continue
                 reentry = self._UNSET   # T-1351: looked up once per idea, only when it has a new entry event
+                conflict = self._UNSET  # T-1353: the direction arbiter, once per idea, only on a new entry event
                 payload_json = _json(idea_payload(idea))
                 if prior is None or prior["payload_json"] != payload_json or prior["status"] != idea.status:
                     conn.execute("INSERT OR REPLACE INTO ideas VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -687,14 +715,28 @@ class IdeaStore:
                     detail = {**event.detail, "backtest_gate": verdict} if verdict is not None else event.detail
                     if hold is not None:
                         detail = {**detail, "backtest_hold": hold}
+                    regime_fact = None   # T-1354: the idea against the current intraday regime (entry events)
                     if not test and event.type in self.EVIDENCE_EVENT_TYPES:
                         if reentry is self._UNSET:
                             reentry = self._reentry_after_stop(conn, idea)
-                        detail = {**detail, "evidence": {**(detail.get("evidence") or {}),
-                                                         **self._entry_stamp(idea, event, gate_config),
-                                                         REENTRY_KEY: reentry}}
+                        if conflict is self._UNSET:
+                            routable = (idea.notify and event.event_id not in idea.silent_events and hold is None)
+                            conflict = self._direction_conflict(conn, idea, event, arbiter, detected, now, routable)
+                        stamp = self._entry_stamp(idea, event, gate_config)
+                        daily = (verdict or {}).get("regime") if isinstance((verdict or {}).get("regime"), dict) else {}
+                        regime_fact = intraday_regime.assess(
+                            idea.kind, idea.side, idea.contract, stamp.get("regime"), detected, regime_cfg,
+                            {"market_trend": daily.get("market_trend"), "session": daily.get("as_of_previous_close")})
+                        detail = {**detail, "evidence": {**(detail.get("evidence") or {}), **stamp,
+                                                         REENTRY_KEY: reentry,
+                                                         direction_arbiter.CONFLICT_KEY: conflict,
+                                                         intraday_regime.INTRADAY_KEY: regime_fact}}
                         if reentry is not None:   # T-1351: the trader sees it on the alert itself
                             message = f"{reentry['label']}\n{message}"
+                        if conflict is not None:   # T-1353
+                            message = f"{conflict['label']}\n{message}"
+                        if regime_fact["alignment"] == intraday_regime.AGAINST:   # T-1354
+                            message = f"{regime_fact['label']}\n{message}"
                     replayed = guard is not None and event.at.astimezone(IST).date() < guard
                     conn.execute("INSERT INTO idea_events (event_id, idea_id, mode, type, at, price, detail_json,"
                                  " message, bar_time, detected_at, code_commit, config_id, data_source, provenance,"
@@ -760,6 +802,12 @@ class IdeaStore:
                              else None)
                     if again is not None:   # T-1351
                         note = f" · RE-ENTRY after stop {again['stop_hhmm']}{note}"
+                    clash = (conflict if event.type in self.EVIDENCE_EVENT_TYPES and conflict is not self._UNSET
+                             else None)
+                    if clash is not None:   # T-1353
+                        note = f" · CONFLICT with {clash['other_word']}{note}"
+                    if regime_fact is not None and regime_fact["alignment"] == intraday_regime.AGAINST:   # T-1354
+                        note = f" · AGAINST MARKET{' (held)' if regime_fact['held'] else ''}{note}"
                     payload = {"idea_id": idea.idea_id, "event_type": event.type, "price": event.price,
                                "detail": event.detail, "mode": "TEST" if test else "ALERT", "kind": idea.kind,
                                "symbol": idea.symbol, "side": idea.side, "contract": idea.contract}
@@ -773,6 +821,14 @@ class IdeaStore:
                     if hold is not None:      # enforce: recorded and listed as held, never pending
                         payload["backtest_hold"] = hold
                         extra["status"] = HELD_BACKTEST
+                    if clash is not None:
+                        payload[direction_arbiter.CONFLICT_KEY] = clash
+                        if clash["holds_newer"] and event.type in ENTRY_TYPES and "status" not in extra:
+                            extra["status"] = ALERT_ONLY   # T-1353 rule hold_newer (default off): information only
+                    if regime_fact is not None:
+                        payload[intraday_regime.INTRADAY_KEY] = regime_fact
+                        if regime_fact["held"] and event.type in ENTRY_TYPES and "status" not in extra:
+                            extra["status"] = ALERT_ONLY   # T-1354 rule hold_against (default off): information only
                     created.append(self.inbox.accept_in(
                         conn, event_id=event.event_id, source="REPLAY" if test else "IDEAS",
                         category=category,
@@ -1080,7 +1136,100 @@ class IdeaStore:
         rows = conn.execute(f"SELECT idea_id FROM ideas WHERE mode=? AND status=? AND family IN ({','.join('?' * len(families))})"
                             f" AND opened_session IN ({','.join('?' * len(sessions))})",
                             (self.mode, WITHDRAWN, *families, *sessions)).fetchall()
-        return {successor_id(r["idea_id"]): r["idea_id"] for r in rows}
+        return {successor_id(r["idea_id"]): r["idea_id"] for r in rows if not self._arbiter_withdrew(conn, r["idea_id"])}
+
+    def _arbiter_withdrew(self, conn: sqlite3.Connection, idea_id: str) -> bool:
+        """T-1353: the direction arbiter withdrew this idea (rule withdraw_older)."""
+        from orchestrator.ideas.direction_arbiter import WITHDRAWN_OLDER
+        if idea_id in getattr(self, "_arbiter_out_now", ()):
+            return True
+        try:
+            return conn.execute("SELECT 1 FROM idea_direction_conflicts WHERE other_idea_id=? AND mode=? AND action=?"
+                                " LIMIT 1", (idea_id, self.mode, WITHDRAWN_OLDER)).fetchone() is not None
+        except sqlite3.Error:   # no table yet (older database before initialize): nothing was withdrawn by it
+            return False
+
+    def _direction_conflict(self, conn: sqlite3.Connection, idea: Idea, event, arbiter: dict, detected: datetime,
+                            now: str, routable: bool) -> dict | None:
+        """T-1353: the direction arbiter for one idea with a new entry event. The pair is found when the idea POSTS
+        (IDEA / NEW_IDEA) while an opposite-direction idea on the same underlying is live the same session
+        (direction_arbiter.LIVE_STATUSES), recorded once, and returned as a plain fact on every later entry event of
+        the newer idea. The rule (``arbiter['rule']``, default off) acts only at the post of a routable entry:
+        withdraw_older withdraws an older side still PENDING / APPROACHING (labelled; never an ACTIVE one);
+        hold_newer shows the newer side's entries as information while the older side is live."""
+        from orchestrator.ideas import direction_arbiter as da
+        mine = da.direction(idea.kind, idea.side, idea.contract)
+        if mine is None:
+            return None
+        rule = arbiter.get("rule", "off")
+        try:
+            rows = [dict(r) for r in conn.execute(
+                "SELECT c.*, i.status AS live_status FROM idea_direction_conflicts c LEFT JOIN ideas i"
+                " ON i.idea_id = c.other_idea_id WHERE c.idea_id=? AND c.mode=? ORDER BY c.other_since DESC",
+                (idea.idea_id, self.mode))]
+            if not rows and event.type in da.POST_TYPES:
+                rows = self._record_conflicts(conn, idea, event, mine, rule, detected, now, routable)
+        except (sqlite3.Error, TypeError, ValueError):   # a label only: unreadable history never blocks saving
+            _log.warning("idea_direction_conflict_failed idea_id=%s", idea.idea_id, exc_info=True)
+            return None
+        if not rows:
+            return None
+        top = rows[0]
+        status = top.get("live_status") or top.get("other_status")
+        since = datetime.fromisoformat(top["other_since"]).astimezone(IST).strftime("%H:%M") if top["other_since"] else None
+        posted = datetime.fromisoformat(top["idea_at"]).astimezone(IST).strftime("%H:%M") if top["idea_at"] else None
+        holds_newer = top["action"] == da.HELD_NEWER and status in da.LIVE_STATUSES
+        shown = top["action"] if top["action"] != da.HELD_NEWER or holds_newer else da.LABEL_ONLY
+        return {"other_idea_id": top["other_idea_id"], "other_label": top["other_label"],
+                "other_word": top["other_side"], "other_status": status, "other_since": top["other_since"],
+                "idea_at": top["idea_at"], "pairs": len(rows), "rule": top["rule"], "action": top["action"],
+                "holds_newer": holds_newer,
+                "label": da.fact(top["idea_side"], top["other_side"], top["other_label"], since, posted, shown)}
+
+    def _record_conflicts(self, conn: sqlite3.Connection, idea: Idea, event, mine: int, rule: str,
+                          detected: datetime, now: str, routable: bool) -> list[dict]:
+        """T-1353: record (once) every live opposite-direction idea on this idea's underlying when it posts, and apply
+        the rule in force (default off: LABEL_ONLY)."""
+        from orchestrator.ideas import direction_arbiter as da
+        live = sorted(da.LIVE_STATUSES)
+        found = conn.execute(
+            f"SELECT idea_id, kind, side, status, payload_json FROM ideas WHERE mode=? AND opened_session=? AND symbol=?"
+            f" AND idea_id<>? AND status IN ({','.join('?' * len(live))})",
+            (self.mode, idea.opened_session.isoformat(), idea.symbol, idea.idea_id, *live)).fetchall()
+        my_word = da.side_word(idea.kind, idea.contract, mine)
+        my_label = (idea.contract or {}).get("label") or idea.symbol
+        out = []
+        for row in found:
+            payload = json.loads(row["payload_json"] or "{}")
+            other = da.direction(row["kind"], row["side"], payload.get("contract"))
+            if other is None or other != -mine:
+                continue
+            first = conn.execute(f"SELECT MIN(at) AS at FROM idea_events WHERE idea_id=? AND void_reason IS NULL AND type"
+                                 f" IN ({','.join('?' * len(da.SINCE_TYPES))})", (row["idea_id"], *da.SINCE_TYPES)).fetchone()
+            since = first["at"] if first is not None else None
+            action = da.LABEL_ONLY
+            if routable and rule == "withdraw_older" and row["status"] in da.PENDING_STATUSES:
+                if self._withdraw(conn, row["idea_id"], da.WITHDRAW_REASON, detected):
+                    action = da.WITHDRAWN_OLDER
+                    self._arbiter_out_now.add(row["idea_id"])
+                    self.last_save.setdefault("arbiter_withdrawn", []).append(row["idea_id"])
+            elif routable and rule == "hold_newer":
+                action = da.HELD_NEWER
+            rec = {"idea_id": idea.idea_id, "other_idea_id": row["idea_id"], "mode": self.mode,
+                   "session": idea.opened_session.isoformat(), "symbol": idea.symbol, "idea_side": my_word,
+                   "idea_label": my_label, "idea_at": event.at.isoformat(),
+                   "other_side": da.side_word(row["kind"], payload.get("contract"), other),
+                   "other_label": (payload.get("contract") or {}).get("label") or payload.get("symbol"),
+                   "other_since": since, "other_status": row["status"], "rule": rule, "action": action,
+                   "recorded_at": now}
+            conn.execute(f"INSERT OR IGNORE INTO idea_direction_conflicts ({', '.join(rec)}) VALUES"
+                         f" ({','.join('?' * len(rec))})", tuple(rec.values()))
+            self._note(conn, "idea_state_changed", [row["idea_id"]])
+            _log.info("idea_direction_conflict idea_id=%s other=%s symbol=%s rule=%s action=%s", idea.idea_id,
+                      row["idea_id"], idea.symbol, rule, action)
+            out.append({**rec, "live_status": WITHDRAWN if action == da.WITHDRAWN_OLDER else row["status"]})
+        out.sort(key=lambda r: r["other_since"] or "", reverse=True)
+        return out
 
     _UNSET = object()
 
@@ -1099,8 +1248,8 @@ class IdeaStore:
         if prior is self._UNSET:
             prior = self._stored_state(conn, [idea.idea_id]).get(idea.idea_id)
         for _ in range(8):
-            if prior is None or prior["status"] != WITHDRAWN:
-                break
+            if prior is None or prior["status"] != WITHDRAWN or self._arbiter_withdrew(conn, idea.idea_id):
+                break   # T-1353: an idea the direction arbiter withdrew has no successor; it stays withdrawn
             replaced.append(idea.idea_id)
             idea = rekey_idea(idea, successor_id(idea.idea_id))
             prior = self._stored_state(conn, [idea.idea_id]).get(idea.idea_id)
@@ -1640,6 +1789,22 @@ class IdeaStore:
                              "last_at": a["last_at"],
                              "note": f"{a['family']} also fired on this contract"
                                      f"{f' at {at:%H:%M}' if at else ''}: recorded here, not a separate idea"})
+                if "idea_direction_conflicts" in tables:   # T-1353: both sides of a direction conflict carry it
+                    from orchestrator.ideas.direction_arbiter import older_fact
+                    for c in conn.execute(f"SELECT * FROM idea_direction_conflicts WHERE idea_id IN ({marks})"
+                                          f" OR other_idea_id IN ({marks}) ORDER BY idea_at", chunk + chunk):
+                        posted = datetime.fromisoformat(c["idea_at"]).astimezone(IST) if c["idea_at"] else None
+                        base = {"rule": c["rule"], "action": c["action"], "session": c["session"]}
+                        if c["idea_id"] in by_id:
+                            by_id[c["idea_id"]].setdefault("direction_conflicts", []).append(
+                                {**base, "role": "NEWER", "other_idea_id": c["other_idea_id"],
+                                 "other_label": c["other_label"], "other_side": c["other_side"],
+                                 "other_since": c["other_since"]})
+                        if c["other_idea_id"] in by_id:
+                            by_id[c["other_idea_id"]].setdefault("direction_conflicts", []).append(
+                                {**base, "role": "OLDER", "other_idea_id": c["idea_id"], "other_label": c["idea_label"],
+                                 "other_side": c["idea_side"], "other_since": c["idea_at"],
+                                 "note": older_fact(dict(c), f"{posted:%H:%M}" if posted else None)})
         for idea in ideas:   # T-1351: the re-entry fact stamped on the idea's first entry event
             fact = next(((e["detail"].get("evidence") or {}).get(REENTRY_KEY) for e in idea.get("events") or []
                          if isinstance((e["detail"].get("evidence") or {}).get(REENTRY_KEY), dict)), None)

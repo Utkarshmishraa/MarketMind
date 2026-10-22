@@ -173,6 +173,22 @@ staged:
 # than `min_sessions` sessions with that slot = unknown: no signal (fails closed), never the session mean. 5 / 3 fit
 # the 7 calendar days of 5-minute history the live pass already holds. UNCALIBRATED.
 # Copied into `staged` by params.load_params.
+# T-1353 direction arbiter (orchestrator/ideas/direction_arbiter.py). Always on, a label only: an idea that posts while
+# an opposite-direction idea on the same underlying is live carries the fact, and the pair is recorded. The rule is the
+# owner's decision (approve-first) and ships OFF. off | withdraw_older (withdraw the older side while still PENDING /
+# APPROACHING, labelled) | hold_newer (the newer side's entries are information only while the older side is live).
+# Replay comparison: docs/reviews/2026-10/t1353-direction-arbiter.md. Routing only: no backtest cell or verdict reads it.
+direction_arbiter:
+  rule: "off"   # quoted: bare off is YAML false
+
+# T-1354 current intraday regime (orchestrator/ideas/intraday_regime.py). Always on, a label: entry events and gate
+# verdicts carry the live regime snapshot with its age; older than max_age_minutes (UNCALIBRATED) it is STALE and the
+# previous close is named instead. hold_against (OFF, owner's decision): an entry AGAINST a fresh current regime is
+# information only. Replay comparison: docs/reviews/2026-10/t1354-intraday-regime.md. Routing only (no cell / verdict).
+intraday_regime:
+  max_age_minutes: 15
+  hold_against: false
+
 relative_volume:
   sessions: 5
   min_sessions: 3
