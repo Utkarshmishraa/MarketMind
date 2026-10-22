@@ -421,3 +421,9 @@ T-1266 (22 Oct 2026): refresh only captures changed by loading settings-overview
 the shell now labels the mode UNAVAILABLE instead of showing a permanent loading placeholder; no mode is inferred or
 fetched there. This intentional status-text change appears in the shared footer across page screenshots; page geometry
 and fixture market data are unchanged.
+
+T-1278 (owner 22 Oct 2026): remove the duplicate News and AI & Data footer entries so the AI tab is the shell's only AI
+entry, with News & knowledge reachable inside the AI tabs; remove the Knowledge card from Systems & AI and Backtest, keeping
+one card on News & knowledge. Backtest changes from three panes to its two working panes. The T-1021 Backtest visual test
+now captures both desktop sizes so the two-column layout has an explicit baseline; T-629's News capture also needs a
+refresh for the changed shell links. These are intended navigation and content removals, not fixture changes.

@@ -4,13 +4,13 @@
 // user's strategies, the daily engine's runs, and the AIAD knowledge publish. Nothing here approves a trade.
 import { useEffect, useState } from 'react';
 import { istStamp } from '@/lib/ist-format';
-import { useBacktestRuns, useKnowledgeSync, useOpenBacktestRun, useRunBacktest } from '@/hooks/useBacktest';
+import { useBacktestRuns, useOpenBacktestRun, useRunBacktest } from '@/hooks/useBacktest';
 import { EmptyState, ErrorState, Loading, StatTile } from './ui';
 import PageHeader from './ui/PageHeader';
 import NightlyResults from './backtesting/NightlyResults';
 import ReplayDay from './backtesting/ReplayDay';
 import BacktestTabs from './backtesting/BacktestTabs';
-import { publishLine, resultView, runList, runRequest, savedRun } from './backtesting/model';
+import { resultView, runList, runRequest, savedRun } from './backtesting/model';
 import styles from './ResearchWorkspace.module.css';
 
 const message = (error, fallback) => error instanceof Error ? error.message : fallback;
@@ -39,7 +39,6 @@ export default function ResearchWorkspace() {
   const history = useBacktestRuns(asked, limit);
   const run = useRunBacktest();
   const open = useOpenBacktestRun();
-  const sync = useKnowledgeSync();
 
   const typed = Boolean(symbol.trim());
   const runs = typed ? runList(history.data).map((r, i) => savedRun(r, i, istStamp)) : [];
@@ -49,7 +48,6 @@ export default function ResearchWorkspace() {
   const opening = open.isPending ? open.variables : null;
   const runError = formError || (run.isError ? message(run.error, 'Failed to run backtest') : '') || (open.isError ? message(open.error, 'Failed to open saved run') : '');
   const shown = resultView(result);
-  const publish = publishLine(sync.response);
 
   function handleRun(event) {
     event.preventDefault();
@@ -114,20 +112,6 @@ export default function ResearchWorkspace() {
               {saved.metrics && <Metrics metrics={saved.metrics} />}
               {saved.id != null && <button type="button" disabled={opening !== null || running} onClick={() => openRun(saved)}>{opening === saved.id ? 'Opening…' : `Open run ${saved.id}`}</button>}
             </article>)}
-          </section>
-        </div>
-      </section>
-      <section className={styles.pane} data-active aria-label="Knowledge publishing">
-        <header className={styles.paneHeading}><h2>Knowledge</h2><span>Managed by AIAD</span></header>
-        <div className={styles.scroll}>
-          <section className={styles.block}>
-            <p className={styles.hint}>MIA publishes its news, market events, ticker snapshots, research documents and Orchestrator evidence to AIAD, which stores and searches them (with point-in-time cut-offs). Browse what it holds under AI · News &amp; knowledge.</p>
-            <div className={styles.actions}>
-              <a className={styles.primary} href="/ai/news">Open News &amp; knowledge</a>
-              <button type="button" onClick={sync.publish} disabled={sync.syncing}>{sync.syncing ? 'Publishing…' : 'Publish MIA data to AIAD now'}</button>
-            </div>
-            {sync.error && <ErrorState title="Publishing to AIAD failed" message={sync.error} />}
-            {publish && <p role="status" className={styles.hint}>{publish}</p>}
           </section>
         </div>
       </section>

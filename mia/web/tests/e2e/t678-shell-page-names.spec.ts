@@ -2,7 +2,7 @@ import {test, expect} from './support/test';
 
 const PAGE_NAMES = [
   ['/personal-trades', 'Trades', 'Trades'], ['/market-insight', 'Insight', 'Insight'], ['/chart', 'Charts', 'Charts'],
-  ['/ai', 'AI', 'AI'], ['/ai/news', 'News', 'News'], ['/portfolio', 'Portfolio', 'Portfolio'], ['/backtesting', 'Backtest', 'Backtest'],
+  ['/ai', 'AI', 'AI'], ['/portfolio', 'Portfolio', 'Portfolio'], ['/backtesting', 'Backtest', 'Backtest'],
   ['/system', 'System', 'System'],
   ['/development', 'Development board', 'Development board'], ['/insight', 'Insight', 'Insight'],
   ['/orchestrator', 'Desk', 'Desk'],

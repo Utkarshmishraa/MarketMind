@@ -8,7 +8,7 @@ import {useOpsBoard} from '@/hooks/useOpsBoard';
 import AiModelCard from './AiModelCard';
 import AiOff from './AiOff';
 import AiTabs from './AiTabs';
-import {AiCards, BoardHeader, HelpedCard, KnowledgeCard, SystemCard} from './AiBoardParts';
+import {AiCards, BoardHeader, HelpedCard, SystemCard} from './AiBoardParts';
 import {mapBoard} from './model';
 import styles from './AiBoard.module.css';
 
@@ -42,7 +42,6 @@ export default function AiBoard() {
                   <AiOff message={view.ai.message} reason={view.ai.reason} />
                   <Card title="AI figures" state={<StatusChip state="UNAVAILABLE" />} meta="Model, VRAM, queue, answers, usefulness and jobs return when AI is on." />
                   <HelpedCard helped={view.ai.helped} />
-                  <KnowledgeCard knowledge={view.ai.knowledge} />
                 </>
               )}
             </PageGrid>
