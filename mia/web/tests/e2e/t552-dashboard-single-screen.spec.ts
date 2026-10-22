@@ -179,8 +179,7 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
 
-  // Every index response waits for the release, not only the first request: the shell strip asks the same endpoint, and
-  // since the dashboard renders after mount (no clock-derived server HTML) the shell's request is no longer second.
+  // The shell strip and Dashboard share one React Query entry, so this holds their single initial index read.
   let releaseIndices!: () => void;
   const firstIndexResponse = new Promise<void>(resolve => { releaseIndices = resolve; });
   let indexRequests = 0, changed = false;
@@ -227,7 +226,8 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   });
   const requestsBeforeChange = indexRequests;
   changed = true;
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  // The shared query polls every 5 s in-session; advance the fixed clock to its next scheduled read.
+  await page.clock.runFor(5_000);
   await expect.poll(() => indexRequests, {timeout: 10_000}).toBeGreaterThan(requestsBeforeChange);
   // 16 Oct: 10/10 alone, but twice red in the parallel release gate (the refetch landed, the re-render came after the
   // 5 s default); the same 10 s budget as the request poll above, same content asserted
