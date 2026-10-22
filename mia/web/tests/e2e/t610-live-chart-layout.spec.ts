@@ -175,7 +175,7 @@ test('chart subscribes to Kite WebSocket ticks and paints the live forming bar',
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
   await expect(page.getByTestId('live-chart-last-price')).toContainText('Kite WebSocket');
   await expect(page.getByTestId('live-chart-last-price')).toContainText('123.45');
-  await expect(page.getByTestId('live-chart-last-price')).toHaveAttribute('data-age', 'LIVE');
+  await expect(page.getByTestId('live-chart-stream-status')).toHaveText(' · ticks LIVE');   // T-1142: inside the last-price pill
   await expect(page.getByTestId('live-chart-frame')).toHaveAttribute('data-live-candle', String(sec('11:40:00')));
   // T-1107: the underlying pane opens its own stream (NSE:NIFTY) too; the main chart's stream is the option's
   const streams = await page.evaluate(() => (window as any).__miaSseUrls.filter((url: string) => url.includes('/api/zerodha/prices/stream')));

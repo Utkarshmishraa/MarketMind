@@ -5,8 +5,9 @@ import {useMemo} from 'react';
 import {Card, ErrorState, Loading, PageGrid, PageHeader, Section, StatusChip} from '@/components/ui';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import AiModelCard from './AiModelCard';
+import AiOff from './AiOff';
 import AiTabs from './AiTabs';
-import {AiCards, HelpedCard} from './AiBoardParts';
+import {AiCards, HelpedCard, SystemCard} from './AiBoardParts';
 import {mapBoard} from './model';
 import styles from './AiBoard.module.css';
 
@@ -19,10 +20,7 @@ export default function AiBoard() {
       <PageHeader title="AI" meta="Every system's health and the AI's work, in one place · read-only"
         purpose="Which system is healthy, which is slowing down against its usual hour, and what the AI is doing for the analysis. DEGRADING and every state come from the server; trading never waits on AI."
         status={<AiTabs current="/ai" />} />
-      <Section title="AI status" meta="The latest model check · trading never waits on AI">
-        <AiModelCard />
-      </Section>
-      {query.isPending ? <Loading label="Loading recent AI activity" lines={6} /> : null}
+      {query.isPending ? <Loading label="Loading the operations board" lines={6} /> : null}
       {query.isError && !view ? (
         <ErrorState title="Board unavailable" message={query.error instanceof Error ? query.error.message : 'The Orchestrator did not answer.'}
           action={<button type="button" onClick={() => query.refetch()}>Try again</button>} />
@@ -30,13 +28,14 @@ export default function AiBoard() {
       {view ? (
         <>
           {query.isError ? <StatusChip state="STALE" detail="last board shown; the latest read failed" /> : null}
-          <Section title="Recent AI activity" meta="Activity reports do not change the model status above">
+          <Section title="AI" meta={view.ai.on ? 'AI service and analysis · figures from the operations board' : 'AI off'}>
             <PageGrid label="AI cards" column="md">
+              {view.cards.filter((card) => card.id === 'ai').map((card) => <SystemCard key={card.id} card={card} />)}
+              <AiModelCard />
               {view.ai.on ? <AiCards ai={view.ai} /> : (
                 <>
-                  <Card title="Activity figures not available" meta="The activity report did not answer. The model status above comes from its own check.">
-                    {view.ai.reason ? <details><summary>Show details</summary><p>{view.ai.reason}</p></details> : null}
-                  </Card>
+                  <AiOff message={view.ai.message} reason={view.ai.reason} />
+                  <Card title="AI figures" state={<StatusChip state="UNAVAILABLE" />} meta="Model, VRAM, queue, answers, usefulness and jobs return when AI is on." />
                   <HelpedCard helped={view.ai.helped} />
                 </>
               )}

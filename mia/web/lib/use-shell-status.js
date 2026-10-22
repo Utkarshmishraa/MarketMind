@@ -17,7 +17,6 @@ import {useMiaRefresh} from './mia-refresh';
 import {useQuery} from '@tanstack/react-query';
 import {QUERY_KEYS} from '@/hooks/query-core';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
-import {useOpsBoard} from '@/hooks/useOpsBoard';
 
 export const SHELL_POLL_MS = 15000;
 export const MODE_EVERY = 4;   // the mode is re-read every 4th poll (once a minute)
@@ -118,7 +117,6 @@ export function useShellStatus(fetchers = null, path = '') {
     queryFn: () => fetchers?.fetchOverview ? fetchers.fetchOverview() : fetchOverview(),
     enabled: includeOverview, staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
   const indicesQuery = useMarketIndices(shellIndicesPollMs(path));
-  const operationsQuery = useOpsBoard();
   const [state, setState] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
   const count = useRef(0);
@@ -167,6 +165,5 @@ export function useShellStatus(fetchers = null, path = '') {
   const stamps = indices && indices.status !== 'UNAVAILABLE' && Array.isArray(indices.indices)
     ? indices.indices.map((row) => row?.timestamp).filter(Boolean) : null;
   return {...state, stamps, context: contextQuery.data, overview: overviewQuery.data,
-    operations: operationsQuery.data, operationsPending: operationsQuery.isPending, operationsError: operationsQuery.isError,
     overviewNotRequested: !includeOverview, busy, reload: () => load('refresh')};
 }

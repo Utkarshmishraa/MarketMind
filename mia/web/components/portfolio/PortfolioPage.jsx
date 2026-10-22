@@ -12,7 +12,6 @@ import { useTrustedAppAccess } from '@/lib/app-access';
 import { marketSession } from '@/lib/trading-window';
 import { usePortfolio } from '@/hooks/usePortfolio';
 import { useHoldings } from '@/hooks/useHoldings';
-import QuoteAge from '@/components/ui/QuoteAge';
 import { mapPortfolioView, mapPortfolioReadState, dayGainPercentage, applyLivePrices, buildManualHolding, mapKiteHoldings, holdingValue, portfolioDecisionFields, livePriceState, livePriceCounts } from './model';
 import {PageGrid, Section, Card, StatTile, StatusChip, DataTable, EmptyState, ErrorState, Loading, KeyValueRows, Sparkline} from '@/components/ui';
 
@@ -447,7 +446,7 @@ export function HoldingsTable({ rows: sorted, showRupees = false, sortBy, sortDi
     {key: 'qty', header: 'QTY', align: 'end', sortValue: row => row.qty, render: row => fmt(row.qty, 0)},
     ...(showRupees ? [
       {key: 'avgCost', header: 'AVG COST', align: 'end', sortValue: row => row.avgCost, render: row => fmtRupees(row.avgCost, {signed: false})},
-      {key: 'ltp', header: 'LTP', align: 'end', sortValue: row => row.ltp, render: row => <>{fmtRupees(row.ltp, {signed: false})}<QuoteAge at={row.priceAt} checkedAt={row.priceCheckedAt} /></>},
+      {key: 'ltp', header: 'LTP', align: 'end', sortValue: row => row.ltp, render: row => fmtRupees(row.ltp, {signed: false})},
       {key: 'invested', header: 'INVESTED', align: 'end', sortValue: row => row.invested, render: row => fmtCur(row.invested)},
       {key: 'curVal', header: 'CUR. VAL', align: 'end', sortValue: row => row.curVal, render: row => fmtCur(row.curVal)},
       {key: 'pnl', header: 'P&L', align: 'end', sortValue: row => row.pnl, render: row => fmtRupees(row.pnl)},
@@ -473,7 +472,7 @@ const holdingNumber = value => holdingValue(value) == null ? '—' : fmt(holding
 const holdingRupees = value => holdingValue(value) == null ? '—' : fmtRupees(value, {signed: false});
 
 /** Kite's read-only holding snapshot; kept separate from the user's locally imported holdings list. */
-export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = null}) {
+export function KiteHoldingsTable({rows = [], showRupees = false}) {
   if (!Array.isArray(rows) || rows.length === 0) return null;
   const mappedRows = mapKiteHoldings(rows).valued;
   return (
@@ -500,7 +499,7 @@ export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = nu
               {row.pledgedVisible && <small style={{ display: 'block', color: 'var(--muted)' }}>pledged {holdingNumber(row.pledgedQuantity)}</small>}
             </td>
             {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingRupees(row.avgPrice)}</td>}
-            {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingRupees(row.ltp)}<QuoteAge at={row.priceAt || row.price_at} checkedAt={checkedAt} /></td>}
+            {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingRupees(row.ltp)}</td>}
             <td data-dir={row.dayDirection} style={{ textAlign: 'right', padding: 9 }}>
               {row.dayChangeText}
               {row.dayChange !== null && <span className={styles.pnlTrack} role="img" aria-label={row.dayChangeAccessible}>
@@ -516,14 +515,14 @@ export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = nu
   );
 }
 
-export function KiteHoldingsVisual({rows = [], broker = null, showRupees = false, className = '', checkedAt = null}) {
+export function KiteHoldingsVisual({rows = [], broker = null, showRupees = false, className = ''}) {
   const {valued, allocation, total, slices, gradient} = mapKiteHoldings(rows);
   return (
     <aside className={`${styles.kiteVisual} ${className}`} aria-label="Kite holdings overview">
       <div className={styles.kiteVisualHead}><h3>Kite holdings</h3><span>{showRupees ? 'from Kite · read-only' : 'from Kite · read-only · P&L values hidden on this host'}</span></div>
       {broker && <div className={styles.kiteBroker} role="status" data-state={broker.state}><b>{broker.title}</b><span>{broker.detail}</span></div>}
       {valued.length ? <>
-        <KiteHoldingsTable rows={valued} showRupees={showRupees} checkedAt={checkedAt} />
+        <KiteHoldingsTable rows={valued} showRupees={showRupees} />
         <div className={styles.allocation} data-testid="kite-allocation">
           {total > 0 ? <div className={styles.donut} role="img" aria-label={`Allocation of ${allocation.length} Kite holdings with reported market values`} style={{background: `conic-gradient(${gradient})`}}><span>{allocation.length}<small>quoted</small></span></div>
             : <div className={styles.donutUnavailable} role="status">Allocation UNAVAILABLE · no quoted market values</div>}
@@ -959,7 +958,7 @@ export default function PortfolioPage() {
       </div>
 
       <div className={styles.portfolioContent}>
-      <KiteHoldingsVisual rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} />
+      <KiteHoldingsVisual rows={kiteRows} broker={broker} showRupees={showRupees} />
       <div className={styles.importedPanel}>
 
       {manualStoreMsg && (

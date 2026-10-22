@@ -77,9 +77,7 @@ export default function ContextBand({ ctx, open, onWhy, onTerm, tour }) {
   const painPts = maxPain !== null && !frozen.frozen && isNum(spot) ? Math.round((maxPain - spot) * 10) / 10 : null;
 
   const cards = [
-    { id: 'spot', head: 'Spot', term: frozen.frozen ? 'frozen' : 'atm',
-      st: stOf({...data.indices, data: row ? {...data.indices?.data, timestamp: row.timestamp || data.indices?.data?.timestamp} : data.indices?.data}),
-      data: row || data.indices?.data, tickValue: spot,
+    { id: 'spot', head: 'Spot', term: frozen.frozen ? 'frozen' : 'atm', st: stOf(data.indices), data: data.indices?.data, tickValue: spot,
       value: frozen.frozen ? `FROZEN ${price(spot)}` : price(spot), valueCls: frozen.frozen ? 'act' : up === null ? undefined : up ? 'up' : 'down',
       sub: <>
         <span className={s.num}>{frozen.frozen ? (frozen.since ? `since ${frozen.since}` : 'start time not in the schedule') : up === null ? DASH : <>{useLastSessionSpot ? `last session · ${prior.date} · ` : ''}{up ? '▲' : '▼'} {signed(spotChange)} {signed(spotChangePct, 2, '%')}</>}</span>

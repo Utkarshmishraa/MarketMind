@@ -98,11 +98,10 @@ export function ideaLevelsFor(symbol, ideas) {
   const out = [];
   for (const idea of Array.isArray(ideas) ? ideas : []) {
     const sym = String(idea?.symbol || idea?.underlying || '').toUpperCase().replace(/^NSE:/, '');
+    if (!sym || sym !== want) continue;
     const kind = idea.kind === 'OPTION' ? 'opt' : 'stk';
-    const premium = kind === 'opt' && String(idea.contract?.tradingsymbol || '').toUpperCase() === want;
-    if (!sym || (sym !== want && !premium)) continue;
     // Option ideas price the contract, not the underlying: their premium levels would be wrong on a spot chart.
-    if (kind === 'opt' && !premium) {
+    if (kind === 'opt') {
       const inv = num(idea.underlying_invalidation);
       if (inv !== null) add(out, 'idea', `inv${idea.id}`, `INVALIDATION ${price(inv)}`, inv, { styleKey: 'SL_IDEA', lineStyle: 2 });
       continue;

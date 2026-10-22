@@ -112,10 +112,7 @@ export function HelpedCard({helped}: {helped: AiSectionView['helped']}) {
       meta="AI calls by task in the trading app" footer={helped.window || undefined}>
       <div data-testid="ai-helped">
         <DataTable label="AI calls by task" columns={HELPED_COLUMNS} rows={helped.rows} rowKey={(r) => r.task}
-          empty={<EmptyState title={helped.reason ? 'Activity report not available' : 'No AI calls recorded'}>
-            {helped.reason ? 'Recent AI activity could not be read.' : 'No AI calls have been recorded since the app started.'}
-          </EmptyState>} />
-        {helped.reason ? <details><summary>Show details</summary><p>{helped.reason}</p></details> : null}
+          empty={<EmptyState title="No AI calls recorded">{helped.reason || 'The server has not used AI since it started.'}</EmptyState>} />
       </div>
     </Card>
   );
@@ -125,8 +122,8 @@ export function HelpedCard({helped}: {helped: AiSectionView['helped']}) {
 export function AiCards({ai}: {ai: AiSectionView}) {
   return (
     <>
-      <Card id="ai-model" title="Model & GPU"
-        meta={`Models in the last activity report: ${ai.runtime.models}`} footer={ai.fetchedAt ? `Activity read at ${ai.fetchedAt}` : undefined}>
+      <Card id="ai-model" title="Model & GPU" state={<StatusChip state={ai.runtime.state} label={ai.runtime.label} />}
+        meta={`Loaded: ${ai.runtime.models}`} footer={ai.fetchedAt ? `AIAD read at ${ai.fetchedAt}` : undefined}>
         {ai.runtime.gpus.length ? <Stats stats={ai.runtime.gpus} label="GPU figures" /> : <p className={styles.note}>No GPU reported.</p>}
         {ai.runtime.installed ? <p className={styles.note}>Installed: {ai.runtime.installed}</p> : null}
       </Card>
