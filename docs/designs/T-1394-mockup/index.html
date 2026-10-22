@@ -41,6 +41,7 @@ button{font:inherit;color:inherit}
 .pill b{color:var(--text);font-weight:600}
 .pill.money{border-color:var(--critL)} .pill.state{border-color:var(--okL)}
 .clock{font-family:var(--mono);font-size:14px}
+.hend{margin-left:auto;display:flex;gap:4px;align-items:center;white-space:nowrap}
 .pos{color:var(--ok)} .neg{color:var(--crit)} .up{color:var(--up)} .down{color:var(--down)}
 .body{display:grid;min-height:0;min-width:0}
 .main{position:relative;display:grid;grid-template-rows:var(--bar-h) var(--kpi-h) minmax(0,1fr);row-gap:var(--gap);padding:0 var(--pad) var(--pad);min-height:0;min-width:0;overflow:hidden}
@@ -141,7 +142,7 @@ button{font:inherit;color:inherit}
    a full-height right rail: Market & status panel on top (always visible), the one Alert box under it ===== */
 .lcol{position:relative;display:grid;grid-template-rows:var(--top-h) var(--kpi-h) minmax(0,1fr);row-gap:var(--gap);min-height:0;min-width:0;overflow:hidden}
 .lcol .kstrip,.lcol .content{margin:0 var(--pad)} .lcol .content{margin-bottom:var(--pad)}
-.hdr{display:flex;align-items:center;gap:10px;padding:0 12px;border-bottom:1px solid var(--line);background:#0b0f14;white-space:nowrap;min-width:0;overflow:hidden}
+.hdr{display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line);background:#0b0f14;white-space:nowrap;min-width:0;overflow:hidden}
 .hdr .tabs{margin-left:auto;display:flex;gap:2px;align-items:center;padding-left:10px;border-left:1px solid var(--line)}
 .hdr .tabs .ctl{margin-left:6px;display:flex;gap:6px}
 .lcol .drawer{top:calc(var(--top-h) + 1px)}
@@ -341,10 +342,10 @@ const PAGES={
 
 // ===== shell parts =====
 const IDX=[['NIFTY 50','22,687.65',-0.54],['BANK NIFTY','54,925.70',-0.09],['FIN NIFTY','24,657.70',-0.14],['MIDCAP','13,315.20',-0.39],['India VIX','15.76',0.51]];
-// the ONE always-visible Market & status panel (top of the right rail): session + clock, mode, Kite, data age, open risk
+// the ONE always-visible Market & status panel (top of the right rail): session + time left (clock is in the header), mode, Kite, data age, open risk
 // (never P&L), and the index prices from the one shell poll of /api/market/indices
 function marketPanel(state='live'){
-  const sess=state==='closed'?'<span class="chip info">CLOSED · opens Fri 09:15</span><span class="clock">18:12:30</span>':'<span class="chip ok">IN SESSION · 3 h 19 m left</span><span class="clock">12:03:48</span>';
+  const sess=state==='closed'?'<span class="chip info">CLOSED · opens Fri 09:15</span>':'<span class="chip ok">IN SESSION · 3 h 19 m left</span>';
   const age=state==='closed'?'close':state==='stale'?'2 min':'7 s';
   const kite=state==='down'?'<span class="neg">Kite logged out</span>':'<span class="pos">Kite OK</span>';
   return `<section class="mkt${state==='stale'?' stale':''}" aria-label="Market and status"><div class="mh">${sess}</div>
@@ -355,7 +356,7 @@ function marketPanel(state='live'){
 }
 function header(P,tab){
   return `<div class="hdr"><span class="brand">MarketMind</span><nav class="nav">${NAV.map(p=>`<a class="${p===P.nav?'on':''}">${p}</a>`).join('')}</nav>
-  <span class="tabs">${P.tabs.length>1?P.tabs.map(t=>`<button type="button" class="tab${t===tab?' on':''}" data-tab="${t}">${t}</button>`).join(''):''}${P.ctl?`<span class="ctl">${P.ctl}</span>`:''}</span></div>`;
+  <span class="tabs">${P.tabs.length>1?P.tabs.map(t=>`<button type="button" class="tab${t===tab?' on':''}" data-tab="${t}">${t}</button>`).join(''):''}${P.ctl?`<span class="ctl">${P.ctl}</span>`:''}</span><span class="hend"><span class="clock" title="IST · refreshed 12 s ago">12:03</span><button type="button" class="tab" title="Refresh · refreshed 12 s ago" aria-label="Refresh">↻</button><button type="button" class="tab" title="Help · Learn mode · Density · version">?</button></span></div>`;
 }
 const ALERTS=[['crit','YOUR STOP','12:02 · 40 s','AXISBANK NOV 1200 PE','Stop reached. About -Rs 1,250 on your 1 lot if you exit now.'],['good','TARGET 1','11:58 · 4 min','KALYANKJIL OCT 530 PE','Target 1 reached: +Rs 8,505. Your plan: book part or trail.'],
   ['dec','NEW IDEA','11:51 · 11 min','BHARTIARTL NOV 1880 CE','Entry reached at Rs 61.75: decide on the Desk.'],['act','NEAR STOP','11:44 · 19 min','RELIANCE NOV 1190 PE','Rs 2.10 above your stop. At the stop you lose about Rs 2,479.']];
@@ -450,7 +451,7 @@ function show(v){
   } else if(v==='rec'){
     stage.innerHTML=`<p class="caption"><b>Recommended</b> (Desk at ${W}x${h}, the page the trader lives on). Every page uses this shell.</p>
     <ul class="why"><li><b>Index prices always visible, at no cost to the page:</b> NIFTY 50, BANK NIFTY, FIN NIFTY, MIDCAP SELECT and India VIX sit in a Market &amp; status panel at the top of the right rail, the column the Alert box already owns on every page. The page keeps its full height; the Alert box gives up ${LAYOUT.mktH} px and still shows 4 alerts (a stop alert is always pinned on top).</li>
-    <li><b>All common details in one place:</b> session and time left, clock, SHADOW, Kite, data age and open risk (never P&amp;L) moved from the top bar, the Desk header, the System page and the footer into that panel. Pages show only their own KPIs.</li>
+    <li><b>All common details in one place:</b> session and time left, SHADOW, Kite, data age and open risk (never P&amp;L) moved from the top bar, the Desk header, the System page and the footer into that panel. Pages show only their own KPIs.</li>
     <li><b>Header and page bar merged, footer deleted:</b> one 36 px line holds the name, the 8 pages and the current page's tabs. The page gets 32 px more height than the first draft, so on the Desk at 1366 the open trades, the decisions and the Waiting head all fit with no scroll.</li>
     <li><b>AI screens are pages of the same app</b> (AIAD is backend only): News › Knowledge and System › AI use the same header, KPI strip, cards and drawer; every AI answer carries its provider label (AI · qwen3:8b · local) and never approves, sizes or places a trade.</li>
     <li><b>Not chosen:</b> a ticker strip under the header (costs 28 px on every page and needs about 1,250 px of width for the indices plus status, so it would not fit at 1366); folding the indices into the top bar (no room next to 8 page links).</li></ul>

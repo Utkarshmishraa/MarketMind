@@ -39,10 +39,10 @@ wording, open risk only in the top bar (never a P&L figure there), personal limi
 
 | Zone | Size | Content | Rule |
 |---|---|---|---|
-| Header | `top-h` 36 px, one line, content width only | name · 8 page links · this page's tabs (right, after a divider) · at most one page control (Charts interval, News window) | the page bar of the first draft is merged in (-32 px); no status, no prices, no money here |
-| Market & status panel | top of the right rail, `mkt-h` 186 px, rail width (280 / 320) | session + time left + clock · SHADOW · Kite · data age · **Open n · risk Rs x at stops** (never P&L) · NIFTY 50, BANK NIFTY, FIN NIFTY, MIDCAP, India VIX (last, change %, direction cue, age) | always visible, never scrolls; section 2.1 |
+| Header | `top-h` 36 px, one line, content width only | name · 8 page links · this page's tabs (right, after a divider) · at most one page control (Charts interval, News window) · right end: **IST clock** (HH:MM; the refresh age on hover and turning amber when stale) · Refresh icon · **? menu** (Help, Learn mode, Density compact/comfort, version) | the page bar of the first draft is merged in (-32 px); no status, no prices, no money here. Owner 22 Oct 19:05: "make sure we are not removing time from header" - the clock stays in the header |
+| Market & status panel | top of the right rail, `mkt-h` 186 px, rail width (280 / 320) | session + time left · SHADOW · Kite · data age · **Open n · risk Rs x at stops** (never P&L) · NIFTY 50, BANK NIFTY, FIN NIFTY, MIDCAP, India VIX (last, change %, direction cue, age) | always visible, never scrolls; section 2.1 |
 | Alert box | the rest of the rail | the one Alert box (T-1360 / T-1361 section 1.3) | at 1366 shows 4 alerts; unacknowledged CRITICAL pinned on top |
-| Footer | none | deleted: its links live in the nav or System, its status lives in the panel | |
+| Footer | none | deleted, nothing lost (owner 22 Oct 19:05): status pills -> Market panel; clock, Refresh + refreshed time, Help, Learn, Density, version -> header right end and its ? menu; Other pages links -> nav or System tabs | the B4 test asserts every old footer item is present at its new place |
 
 Navigation (T-1361 section 1.2): Dashboard · Desk · Trades · Options · Charts · News · Backtest · System; Insight -> Options,
 Portfolio -> Trades > Holdings, Paper ledger -> Backtest > Paper, AI health and Dev board -> System tabs; old URLs redirect.
@@ -66,7 +66,7 @@ which does not fit at 1366); folding the indices into the top bar (no room besid
 header (that repeats what the panel shows).
 
 ### 2.1 Market & status panel (one place, always visible)
-- **Content, top to bottom:** session chip ("IN SESSION · 3 h 19 m left" / "CLOSED · opens Fri 09:15" / "PRE-OPEN") + clock;
+- **Content, top to bottom:** session chip ("IN SESSION · 3 h 19 m left" / "CLOSED · opens Fri 09:15" / "PRE-OPEN"); the clock is in the header, not repeated here;
   "SHADOW · Kite OK · Data 2 s" (Kite red "Kite logged out" when the session ends); the open-risk line with a red outline
   ("Open 3 · risk ₹16,394 at stops", click -> Trades; never a P&L figure); one row per index: name, last price (tabular),
   direction cue ▲/▼ + change % (blue up / orange down with a sign), age.
