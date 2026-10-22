@@ -2414,6 +2414,14 @@ body {
 
 /* One viewport shell, one scroll owner per workspace; charts scroll inside their iframe. */
 html,body {height:100%;overflow:hidden;}
+/* T-1376: keep native scrolling and dragging, with tracks that follow the page theme. */
+@media (forced-colors: none) {
+  * {scrollbar-width:thin;scrollbar-color:var(--border-strong) var(--surface);}
+  *::-webkit-scrollbar {width:8px;height:8px;}
+  *::-webkit-scrollbar-track,*::-webkit-scrollbar-corner {background:var(--surface);}
+  *::-webkit-scrollbar-thumb {background:var(--border-strong);border:2px solid var(--surface);border-radius:8px;}
+  *::-webkit-scrollbar-thumb:hover {background:var(--muted);}
+}
 .viewport-layout .sidebar {padding:16px 12px;min-height:0;overflow-y:auto;scrollbar-width:thin;}
 .viewport-layout .sidebar-brand {font-size:19px;}
 .viewport-layout .sidebar-link {padding:8px 10px;font-size:14px;}
@@ -2428,7 +2436,7 @@ html,body {height:100%;overflow:hidden;}
 .viewport-layout .insight-embed-header p {font-size:12px;}
 .viewport-layout .insight-embed-frame {height:100%;min-height:0;border-radius:9px;}
 .viewport-layout .orchestrator-full-bleed > .insight-embed-frame {flex:1 1 0;width:100%;height:100%;min-height:0;border:0;border-radius:0;}
-.viewport-layout .orchestrator-standalone-link {position:absolute;z-index:2;top:8px;right:12px;padding:5px 9px;border:1px solid var(--border-strong);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;line-height:1.2;text-decoration:none;opacity:.88;}
+.viewport-layout .orchestrator-standalone-link {align-self:flex-end;flex:0 0 auto;margin:4px 12px;padding:5px 9px;border:1px solid var(--border-strong);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;line-height:1.2;text-decoration:none;opacity:.88;}
 .viewport-layout .orchestrator-standalone-link:hover {opacity:1;}
 .viewport-layout .compact-index-card,.viewport-layout .compact-trade-card,.workspace-modal {background:var(--surface);border-color:var(--border-strong);color:var(--text);}
 .viewport-layout .compact-index-card small,.viewport-layout .compact-trade-card small,.research-date,.heatmap-company,.heatmap-sector {color:var(--muted);}

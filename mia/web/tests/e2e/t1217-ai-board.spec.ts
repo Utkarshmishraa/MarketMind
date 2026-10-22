@@ -92,8 +92,8 @@ for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {
     await page.setViewportSize(size);
     const reads = await mock(page);
     await page.goto('/ai');
-    await expect(page.getByTestId('system-card-ai')).toBeVisible();
-    await expect(page.locator('[data-testid^="system-card-"]')).toHaveCount(1);
+    await expect(page.locator('#ai-start').getByRole('status')).toHaveCount(1);
+    await expect(page.locator('[data-testid^="system-card-"]')).toHaveCount(0);
     for (const id of PLATFORM_SYSTEMS) await expect(page.getByTestId(`system-card-${id}`)).toHaveCount(0);
     await expect(page.getByTestId('board-overall')).toHaveCount(0);
     await expect(page.getByTestId('board-kite')).toHaveCount(0);
@@ -101,7 +101,7 @@ for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {
     await expect(page.getByTestId('board-incidents')).toHaveCount(0);
 
     // AI section
-    await expect(page.locator('#ai-model')).toContainText('READY');
+    await expect(page.locator('#ai-model').getByRole('status')).toHaveCount(0);
     await expect(page.locator('#ai-model')).toContainText('qwen2.5:7b-instruct');
     await expect(page.locator('#ai-model')).toContainText('4.5 GB');
     await expect(page.locator('#ai-answers')).toContainText('6.4 s');
@@ -116,21 +116,17 @@ for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {
   });
 }
 
-test('T-1219 AI off: the plain message, UNAVAILABLE, the copy-able mm ai on command, and system cards still working', async ({page}) => {
+test('T-1329 unavailable activity figures never infer the AI model is off', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await mock(page, BOARD_AI_OFF);
   await page.goto('/ai');
-  await expect(page.getByTestId('ai-off-message')).toHaveText('AI is off (on demand; trading never waits on it)');
-  await expect(page.locator('#ai-off [data-state="UNAVAILABLE"]')).toBeVisible();
-  await expect(page.getByTestId('ai-on-command')).toHaveText('mm ai on');
-  await page.getByRole('button', {name: 'Copy the command mm ai on'}).click();
-  await expect(page.getByRole('button', {name: 'Copy the command mm ai on'})).toHaveText('Copied');
-  expect(await page.evaluate(() => (window as unknown as {__copied: string[]}).__copied)).toEqual(['mm ai on']);
+  await expect(page.getByRole('heading', {name: 'Activity figures not available'})).toBeVisible();
+  await expect(page.locator('#ai-start').getByRole('status')).toHaveCount(1);
+  await expect(page.getByText('AI off', {exact: true})).toHaveCount(0);
   // T-1221 (owner approved 22 Oct): Start AI exists but is disabled while the AI service does not answer (/ai/model unmocked)
   await expect(page.locator('#ai-start').getByRole('button', {name: 'Start AI'})).toBeDisabled();
   // the AI card says UNAVAILABLE; platform cards live on System
-  await expect(page.getByTestId('system-card-ai')).toHaveAttribute('data-health', 'UNAVAILABLE');
-  await expect(page.locator('#system-ai')).toContainText('AI is off (on demand; trading never waits on it)');
+  await expect(page.getByTestId('system-card-ai')).toHaveCount(0);
   for (const id of PLATFORM_SYSTEMS) await expect(page.getByTestId(`system-card-${id}`)).toHaveCount(0);
   await expect(page.getByTestId('knowledge-card')).toHaveCount(0);
   await expect(page.locator('#ai-model')).toHaveCount(0);

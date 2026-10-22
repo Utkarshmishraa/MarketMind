@@ -51,8 +51,8 @@ test('T-1286 AI owns only its service card and AI figures, with News & knowledge
   const reads = await mockPlatform(page);
   await page.goto('/ai');
 
-  await expect(page.getByTestId('system-card-ai')).toBeVisible();
-  await expect(page.locator('[data-testid^="system-card-"]')).toHaveCount(1);
+  await expect(page.locator('#ai-start').getByRole('status')).toHaveCount(1);
+  await expect(page.locator('[data-testid^="system-card-"]')).toHaveCount(0);
   for (const id of PLATFORM) await expect(page.getByTestId(`system-card-${id}`)).toHaveCount(0);
   await expect(page.getByTestId('board-overall')).toHaveCount(0);
   await expect(page.getByTestId('board-kite')).toHaveCount(0);

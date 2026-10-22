@@ -1,0 +1,24 @@
+import {test, expect} from './support/test';
+import {BOARD_AI_ON, BOARD_AT} from './support/ops-board-fixture';
+
+test('footer and System share degraded health even when all readiness checks pass', async ({page}) => {
+  await page.clock.setFixedTime(new Date(BOARD_AT));
+  const board = {...BOARD_AI_ON, header: {...BOARD_AI_ON.header,
+    incidents_today: {...BOARD_AI_ON.header.incidents_today, count: 4}}};
+  let reads = 0;
+  await page.route('**/api/operations/board', route => {reads++; return route.fulfill({json: board});});
+  await page.route('**/session/today', route => route.fulfill({json: {
+    checks: Array.from({length: 5}, (_, i) => ({name: `SIMULATED check ${i}`, status: 'PASS'})),
+  }}));
+  await page.goto('/system');
+  const pill = page.locator('footer [data-chip="system"]');
+  await expect(pill).toHaveAttribute('data-tone', 'action');
+  await expect(pill).toHaveAttribute('aria-label', /System DEGRADED · 4 incidents today/);
+  await expect(page.getByTestId('board-overall')).toContainText('DEGRADED');
+  await expect(page.getByTestId('system-card-jobs')).toHaveAttribute('data-health', 'WARN');
+  await expect(page.getByTestId('board-incidents')).toContainText('4 today');
+  await expect(pill).not.toContainText('all pass');
+  expect(reads, 'shell and System reuse one React Query cache read').toBe(1);
+  await pill.click();
+  await expect(page).toHaveURL(/\/system$/);
+});

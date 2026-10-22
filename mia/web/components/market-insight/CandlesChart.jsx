@@ -43,7 +43,7 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
       if (!mod || disposed) return;
       const pal = chartPalette();   // T-1070: house colours (up blue, down orange), per theme
       const c = mod.createChart(el, {
-        width: el.clientWidth, height,
+        width: el.clientWidth, height: typeof height === 'number' ? height : el.clientHeight,
         layout: { background: { type: 'solid', color: 'transparent' }, textColor: pal.text, fontSize: 11 },
         grid: { vertLines: { color: pal.grid }, horzLines: { color: pal.grid } },
         timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 5, barSpacing: 8, minBarSpacing: 3, tickMarkFormatter: istTickFormatter },
@@ -60,7 +60,8 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
       }
       fitted.current = false;
       if (timeSync) unsync = timeSync.add(c, { element: el });   // T-1146: a pair of charts shares one time window
-      ro = new ResizeObserver(() => c.applyOptions({ width: el.clientWidth }));
+      ro = new ResizeObserver(() => c.applyOptions({ width: el.clientWidth,
+        height: typeof height === 'number' ? height : el.clientHeight }));
       ro.observe(el);
       apply();
     })();
@@ -110,11 +111,12 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
       if (!adopted) chart.current.timeScale().fitContent();
       fitted.current = true;
     }
+    timeSync?.reapply?.(chart.current);
   }
 
   useEffect(() => { apply(); });   // every render with new candles (a tick-only change updates the last bar alone)
 
-  return <div ref={box} className={s.chartBox} style={{ height }} role="img" aria-label={label || 'Candlestick chart'} />;
+  return <div ref={box} className={s.chartBox} style={{ height, ...(typeof height !== 'number' ? {flex: '1 1 0', minHeight: 0} : {}) }} role="img" aria-label={label || 'Candlestick chart'} />;
 }
 
 /** "HH:MM" on an IST trade date -> epoch seconds; null when unparseable. */
