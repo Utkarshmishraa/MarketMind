@@ -475,5 +475,6 @@ secondary-page links changes from "Portfolio · News · AI & Data" to "Portfolio
 ledger, T-1278 drops the duplicate AI entries); nothing else moves in t552, t595, t607, t608, t610, t757, t1018, t1019,
 t1057, t1087 and T-629 Development. Content changes: T-629 System (T-1286 operations board), T-629 News (T-1097 India +
 NSE-linked default), Session research tools (T-1286 System layout). New: t1100 light-theme captures, t984 Backtest paper
-evidence and the T-1278 two-column Backtest captures. The Dashboard monitor read keeps `retry: false`, so the phone
-Dashboard capture still shows UNAVAILABLE for a failed read (no baseline change).
+evidence and the T-1278 two-column Backtest captures. The Dashboard monitor read (T-1269, own React Query key) has `retry:
+false` like the page's other polls, so a failed read is UNAVAILABLE at once; it now carries the server's reason, so the
+phone Dashboard and the t1100 light Dashboard captures show "Needs you / Your day: UNAVAILABLE · <reason>".
