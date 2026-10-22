@@ -34,9 +34,11 @@ def test_insight_is_the_source_and_the_orchestrator_the_one_proxy():
     orchestrator = _text(MIA_ROOT / "orchestrator" / "api.py")
     assert '@app.get("/api/market/indices")' in orchestrator and "manager.fetch_kite_indices()" in orchestrator
     # the browser reads the index levels from the Orchestrator relay, never through the server
-    for reader in ("lib/use-shell-status.js", "components/dashboard/useDashboardData.js"):
-        source = _text(WEB_ROOT / reader)
-        assert re.search(r"(orchestratorBaseUrl\(\)|ORCHESTRATOR_URL)\}?/api/market/indices", source), reader
+    # T-1266: one shared reader (hooks/useMarketIndices.ts, one React Query key); the shell and the Dashboard use it
+    reader = _text(WEB_ROOT / "hooks" / "useMarketIndices.ts")
+    assert re.search(r"(orchestratorBaseUrl\(\)|ORCHESTRATOR_URL)\}?/api/market/indices", reader)
+    for user in ("lib/use-shell-status.js", "components/dashboard/useDashboardData.js"):
+        assert "useMarketIndices" in _text(WEB_ROOT / user), user
 
 
 def test_server_catalogue_route_passes_the_catalogue_through_unchanged(monkeypatch):
@@ -60,6 +62,6 @@ def test_server_catalogue_route_passes_the_catalogue_through_unchanged(monkeypat
     assert client.get("/broker/kite/dashboard/indices").status_code == 503
 
     hook = _text(WEB_ROOT / "components" / "dashboard" / "useDashboardData.js")   # useIndexCatalogue
-    assert "getDashboardMarket('indices')" in hook and "data.indices" in hook
+    assert "getDashboardMarket('indices')" in hook and "data?.indices" in hook
     view = _text(WEB_ROOT / "components" / "dashboard" / "Dashboard.jsx")
     assert "useIndexCatalogue" in view and "has_members" in view and "r.symbol" in view
