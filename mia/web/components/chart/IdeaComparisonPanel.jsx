@@ -18,7 +18,7 @@ import { SHOW_DEFAULT, effectiveIndicators } from './display';
  * range, swings, 20D/52W, range) the toolbar has switched on, computed from ITS OWN candles and levels. Pane indicators
  * (RSI, ATR, ADX) stay on the main chart. Pure.
  */
-export function panelOverlays(candles, levels, { indOn = {}, groupsOn = {}, show = SHOW_DEFAULT, index = false } = {}) {
+export function panelOverlays(candles, levels, { indOn = {}, groupsOn = {}, show = SHOW_DEFAULT, index = false, ideas = [], symbol = '' } = {}) {
   const list = Array.isArray(candles) ? candles : [];
   if (!list.length) return { overlays: [], lines: [] };
   const on = effectiveIndicators(indOn, show);
@@ -29,8 +29,8 @@ export function panelOverlays(candles, levels, { indOn = {}, groupsOn = {}, show
     const ids = def.id === 'bb' ? ['bb_upper', 'bb_mid', 'bb_lower'] : [def.id];
     for (const id of ids) if (ind[id]) overlays.push({ id, color: def.color, points: seriesPoints(list, ind[id]) });
   }
-  const lines = show.levels === false ? [] : buildLevelLines(levels, { candles: list, ideas: [], symbol: '' })
-    .filter(l => l.group !== 'idea' && groupsOn[l.group])
+  const lines = buildLevelLines(levels, { candles: list, ideas, symbol })
+    .filter(l => l.group === 'idea' ? show.ideas !== false : show.levels !== false && groupsOn[l.group])
     .map(l => ({ price: l.price, title: show.labels === false ? '' : l.title, color: l.color, lineWidth: l.lineWidth, lineStyle: l.lineStyle }));
   return { overlays, lines };
 }
@@ -138,8 +138,9 @@ export default function IdeaComparisonPanel({ idea, identity, role = 'option', i
   const shown = withLiveCandle(closed, live.candle);
   const liveAge = Number.isFinite(live.at) ? Math.max(0, Math.round(Date.now() / 1000 - live.at)) : null;
   // T-1121: overlays and levels come from the closed history only; worked out once per history read, not per tick
-  const drawn = useMemo(() => (indOn ? panelOverlays(state.candles, state.levels, { indOn, groupsOn: groupsOn || {}, show: show || SHOW_DEFAULT, index: state.index }) : { overlays: [], lines: [] }),
-    [state.candles, state.levels, state.index, indOn, groupsOn, show]);
+  const drawn = useMemo(() => panelOverlays(closed, state.levels, { indOn: indOn || {}, groupsOn: groupsOn || {},
+    show: show || SHOW_DEFAULT, index: state.index, ideas: idea ? [idea] : [], symbol }),
+    [state.candles, state.levels, state.index, indOn, groupsOn, show, idea, symbol]);
   return (
     <section className={styles.chartPane} aria-label={role === 'underlying' ? 'Underlying chart' : 'Suggested option chart'} data-testid={role === 'underlying' ? 'live-chart-trade-underlying-pane' : 'live-chart-option-pane'}
       data-range={range} data-timeframe={timeframe} data-candle-count={closed.length}

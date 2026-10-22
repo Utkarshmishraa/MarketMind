@@ -59,6 +59,14 @@ for (const [width, height] of [[1366, 768], [1568, 950]]) {
       });
       expect(overflow, 'the complete follower canvas and time axis fit inside the panel').toEqual({outside: false, clipped: false});
     }
+    await expect(follower).toHaveAttribute('data-levels', '5'); // T-1310: exact idea entry, stop and three targets
+    const show = page.getByTestId('live-chart-overlay-menu');
+    await show.locator('summary').click();
+    await show.locator('[data-show="ideas"]').click();
+    await expect(follower).toHaveAttribute('data-levels', '0');
+    await show.locator('[data-show="ideas"]').click();
+    await expect(follower).toHaveAttribute('data-levels', '5');
+    await show.locator('summary').click();
     await expect(pair).toHaveScreenshot(`t1309-sparse-pair-${width}.png`);
   });
 }

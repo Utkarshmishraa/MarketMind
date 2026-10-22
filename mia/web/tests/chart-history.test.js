@@ -89,4 +89,12 @@ describe('level lines', () => {
   it('series points skip undefined indicator values', () => {
     expect(seriesPoints([{ time: 1 }, { time: 2 }, { time: 3 }], [null, 5, 6])).toEqual([{ time: 2, value: 5 }, { time: 3, value: 6 }]);
   });
+  it('option premium levels are drawn only for their exact contract, never on the underlying', () => {
+    const idea = {id: 'fixture', symbol: 'LICHSGFIN', kind: 'OPTION', entry: 17.25, stop: 14.1,
+      targets: [19.5, 21.55, 23.75], underlying_invalidation: 510.12,
+      contract: {tradingsymbol: 'LICHSGFIN26NOV500PE'}};
+    expect(ideaLevelsFor('LICHSGFIN26NOV500PE', [idea]).map(line => line.price)).toEqual([17.25, 14.1, 19.5, 21.55, 23.75]);
+    expect(ideaLevelsFor('LICHSGFIN', [idea]).map(line => line.price)).toEqual([510.12]);
+    expect(ideaLevelsFor('OTHER26NOV500PE', [idea])).toEqual([]);
+  });
 });
