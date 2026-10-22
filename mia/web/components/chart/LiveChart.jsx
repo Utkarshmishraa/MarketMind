@@ -100,7 +100,6 @@ export default function LiveChart({ config }) {
   const containerRef = useRef(null), chartRef = useRef(null), seriesRef = useRef({}), linesRef = useRef([]), markersRef = useRef(null);
   const stockRef = useRef(null), requestRef = useRef(null), cacheRef = useRef(new Map()), armedRef = useRef(false);
   const olderRef = useRef({ loading: false, exhausted: false }), loadOlderRef = useRef(() => {}), fitKeyRef = useRef('');
-  const autoHistoryKeyRef = useRef('');
   const derivedRef = useRef(null), crossRef = useRef(null), visibleRef = useRef(null);
   // T-1051: panning/zooming re-derives the trend lines for the swings in view (the ref alone never repainted)
   const [visibleTick, setVisibleTick] = useState(0);
@@ -283,6 +282,7 @@ export default function LiveChart({ config }) {
   const symbol = view.chartSymbol;
   const exchange = view.exchange || '';
   const key = `${symbol}|${exchange}|${range}|${timeframe}`;
+  useEffect(() => { timeSync.reset(); }, [key, timeSync]);
   const rawCandlesRef = useRef([]);
   rawCandlesRef.current = payload?.__key === key ? payload.candles || [] : [];
   useEffect(() => {
@@ -333,20 +333,7 @@ export default function LiveChart({ config }) {
       const body = await getJson(`${SERVER}/zerodha/candles/history?${historyQuery({ chartSymbol: symbol, exchange }, { interval: serverInterval(timeframe), range })}`, controller.signal, HISTORY_TIMEOUT_MS);
       if (controller.signal.aborted) return;
       const got = Math.floor(Date.now() / 1000);
-      let complete = body;
-      if (range === '1D' && isIntraday(timeframe) && body.candles?.length > 0 && body.candles.length < 60 && autoHistoryKeyRef.current !== key) {
-        autoHistoryKeyRef.current = key;
-        try {
-          const older = await getJson(`${SERVER}/zerodha/candles/history?${historyQuery({ chartSymbol: symbol, exchange }, {
-            interval: serverInterval(timeframe), range: 'MAX', before: body.candles[0].time, days: 7,
-          })}`, controller.signal, HISTORY_TIMEOUT_MS);
-          if (controller.signal.aborted) return;
-          if (older.candles?.length) complete = { ...body, candles: mergeCandles(older.candles, body.candles) };
-        } catch {
-          if (controller.signal.aborted) return;
-          /* the current session remains usable if older history is unavailable */
-        }
-      }
+      const complete = body;   // 1D means the same session span for both charts; scrolling explicitly loads older data.
       cacheRef.current.set(key, { payload: complete, receivedSec: got });
       setPayload(prev => (prev && prev.__key === key && prev.candles?.length > (complete.candles?.length || 0)
         ? { ...complete, __key: key, candles: mergeCandles(prev.candles, complete.candles) } : { ...complete, __key: key }));   // keep scrolled-back history
@@ -372,7 +359,6 @@ export default function LiveChart({ config }) {
     if (!ready || !selection) return undefined;
     const cached = cacheRef.current.get(key);
     setPayload(cached ? { ...cached.payload, __key: key } : null);
-    autoHistoryKeyRef.current = '';
     setReceivedSec(cached ? cached.receivedSec : null);
     setError(''); setNote(''); setReadout(''); crossRef.current = null;
     armedRef.current = false; olderRef.current = { loading: false, exhausted: false };
@@ -535,6 +521,7 @@ export default function LiveChart({ config }) {
       trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
       comparisonIdea={comparisonIdea} comparisonPair={comparisonPair} tradePair={tradePair} onFocusLevel={focusLevel} timeSync={timeSync}
+      historyStart={d.closed[0]?.time}
       stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)}
       onStockSubmit={e => { e.preventDefault(); const sym = stock.trim().toUpperCase(); if (sym) setSelection({ kind: 'stock', symbol: sym }); }}
       onSelect={onSelect} onBasis={setBasis} onRange={id => { setTimeframe(tf => timeframeForRange(id, tf)); setRange(id); }} onTimeframe={setTimeframe}

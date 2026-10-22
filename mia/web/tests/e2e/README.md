@@ -486,3 +486,5 @@ T-1330 (22 Oct 2026): footer System pill now reads server-owned operations-board
 T-1376 (22 Oct 2026, owner request): dark/light scrollable-card fixtures capture thin theme-matched native tracks and thumbs, replacing white browser-default tracks. Overflow and wheel/keyboard/drag scrolling remain enabled. Existing page captures may change only in visible scrollbars and the width reclaimed by thin tracks.
 
 T-1329 (22 Oct 2026): fixed-clock loaded/idle/unavailable AI-page fixtures show one authoritative model-status card and separate unavailable activity figures. The duplicate service verdict and inferred AI-off card are retired; raw timeout detail is folded. These new captures document that intentional hierarchy change.
+
+T-1309 (22 Oct 2026, recurring investigation before fix): sparse-history pair fixtures at 1366x768 and 1568x950 now keep the requested 1D span on both charts, share the closed-candle convention and resize the follower canvas into its available panel. The intentional baselines verify both time axes remain inside their panels; no market/account data. Manual history expansion is propagated to the follower.

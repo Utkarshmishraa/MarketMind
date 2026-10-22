@@ -10,9 +10,33 @@ const INPUT = ['pointerdown', 'wheel', 'touchstart', 'keydown'];
 export function createTimeSync({ now = () => Date.now() } = {}) {
   const charts = new Map();   // chart -> {leader, quietUntil, activeUntil}
   let shared = null;          // the window the pair shows now
+  const record = (chart, st) => {
+    const range = chart.timeScale().getVisibleRange?.();
+    if (st.element?.dataset && range) {
+      st.element.dataset.visibleFrom = String(range.from);
+      st.element.dataset.visibleTo = String(range.to);
+      st.element.dataset.barSpacing = String(chart.timeScale().options?.().barSpacing ?? '');
+    }
+  };
+  const apply = (chart, st, range) => {
+    st.quietUntil = now() + QUIET_MS;
+    try {
+      chart.timeScale().setVisibleRange(range);
+      if (st.element?.dataset) { st.element.dataset.timeSync = 'ready'; st.element.removeAttribute?.('title'); }
+      record(chart, st);
+    } catch {
+      st.quietUntil = 0;
+      if (st.element?.dataset) {
+        st.element.dataset.timeSync = 'pending';
+        st.element.title = 'Waiting for matching chart history';
+      }
+    }
+  };
   return {
+    reset() { shared = null; for (const st of charts.values()) { st.quietUntil = 0; st.activeUntil = 0; } },
+    reapply(chart) { const st = charts.get(chart); if (st && shared && !st.leader) apply(chart, st, shared); },
     add(chart, { leader = false, element = null } = {}) {
-      const st = { leader, quietUntil: 0, activeUntil: 0 };
+      const st = { leader, element, quietUntil: 0, activeUntil: 0 };
       const ts = chart.timeScale();
       const mark = () => { st.activeUntil = now() + ACTIVE_MS; };
       INPUT.forEach(type => element?.addEventListener(type, mark, { passive: true }));
@@ -20,11 +44,10 @@ export function createTimeSync({ now = () => Date.now() } = {}) {
         if (!range || now() < st.quietUntil) return;          // the echo of a window this sync just set
         if (!st.leader && now() > st.activeUntil) return;     // a follower's own fit never moves the pair
         shared = range;
+        record(chart, st);
         for (const [other, os] of charts) {
           if (other === chart) continue;
-          os.quietUntil = now() + QUIET_MS;
-          // a window outside the other chart's candles is refused by the library; that chart keeps its own window
-          try { other.timeScale().setVisibleRange(range); } catch { os.quietUntil = 0; }
+          apply(other, os, range);
         }
       };
       ts.subscribeVisibleTimeRangeChange(onChange);
