@@ -1,0 +1,106 @@
+import {test, expect, type Page} from './support/test';
+import {mockBackends, AT} from './support/dashboard-fixtures';
+import {BOARD_AI_ON} from './support/ops-board-fixture';
+import * as F from '../market-insight-fixtures.js';
+
+const SHELL_REASON = 'T-1399 B4 moves the shell polls';
+const SHELL_PATHS = new Set(['/api/shell/context', '/api/shell/stream', '/api/data-sources',
+  '/mia-backend/orchestrator/api/orchestrator/session/mode', '/api/broker/kite/status',
+  '/mia-backend/server/broker/kite/status', '/mia-backend/server/session/today',
+  '/mia-backend/orchestrator/api/market/indices', '/mia-backend/orchestrator/api/operations/board',
+  '/mia-backend/orchestrator/api/orchestrator/settings-overview',
+  '/mia-backend/orchestrator/api/orchestrator/desk/day-policy',
+  '/mia-backend/orchestrator/api/orchestrator/alerts/acks']);
+const shellOwned = (url: string) => {
+  const u = new URL(url, 'http://fixture');
+  return SHELL_PATHS.has(u.pathname) || (u.pathname.endsWith('/api/orchestrator/monitor') && u.searchParams.get('view') === 'alerts');
+};
+
+async function settled(page: Page) {
+  await expect.poll(() => page.evaluate(() => {
+    const client = (window as any).__TANSTACK_QUERY_CLIENT__;
+    return client ? client.isFetching() : -1;
+  })).toBe(0);
+}
+
+// /trades is /personal-trades in this checkout; /insight redirects to /market-insight.
+for (const [label, path] of [['/', '/'], ['/dashboard', '/dashboard'], ['/trades', '/personal-trades'],
+  ['/insight', '/insight'], ['/chart', '/chart'], ['/backtesting', '/backtesting'],
+  ['/system', '/system'], ['/development', '/development'], ['/orchestrator', '/orchestrator']]) {
+  test(`T-1405 ${label}: one read per URL on each poll, zero hidden reads`, async ({page}, info) => {
+    await page.clock.install({time: new Date(AT)});
+    await page.clock.pauseAt(new Date(Date.parse(AT) + 1000));
+    await page.addInitScript(() => {
+      // A persistent, idle SIMULATED stream: an HTTP-503 SSE mock would test browser reconnects as data polls.
+      class FixtureEventSource extends EventTarget {
+        constructor(_url: string) { super(); queueMicrotask(() => this.dispatchEvent(new Event('open'))); }
+        close() {}
+      }
+      Object.defineProperty(window, 'EventSource', {configurable: true, value: FixtureEventSource});
+    });
+    await mockBackends(page);
+    await page.route('**/api/operations/board', route => route.fulfill({json: BOARD_AI_ON}));
+    const insight: Record<string, unknown> = {'context': F.CONTEXT_CONFIG, 'market/session': F.OPEN,
+      'market/indices': F.INDICES, 'fyers/status': F.PROVIDER, 'oi/analytics/NIFTY': F.OI,
+      'signals/atm-signals': F.ATM, 'signals/smart-money/NIFTY': F.SMART_MONEY,
+      'signals/decision/NIFTY': F.DECISION, 'market/option-chain/NIFTY': F.CHAIN, 'confluence/NIFTY': F.CONFLUENCE};
+    await page.route('**/api/market-insight/**', route => {
+      const key = new URL(route.request().url()).pathname.split('/api/market-insight/')[1];
+      return route.fulfill({json: insight[key] || {status: 'SIMULATED', items: [], dates: []}});
+    });
+    await page.route('**/development/board', route => route.fulfill({json: {items: [], task_count: 0, done_count: 0, source: 'SIMULATED'}}));
+    await page.route('**/api/orchestrator/paper-ledger*', route => route.fulfill({json: {items: [], day: {}, status: 'SIMULATED'}}));
+    await page.route('**/api/orchestrator/backtest/families*', route => route.fulfill({json: {items: [], families: []}}));
+    await page.route('**/api/orchestrator/replay/alert-check*', route => route.fulfill({json: {running: false, days: []}}));
+    let reads: string[] = [];
+    page.on('request', req => {
+      const u = new URL(req.url());
+      if (req.method() === 'GET' && (u.pathname.startsWith('/api/') || u.pathname.startsWith('/mia-backend/'))) {
+        u.searchParams.sort();
+        reads.push(u.pathname + u.search);
+      }
+    });
+    await page.goto(path);
+    if (path === '/chart') {
+      // Let React's Suspense commit timer run after the dynamic chart chunk resolves.
+      await expect(page.getByLabel('Loading chart', {exact: true}).or(page.getByTestId('chart'))).toBeVisible();
+      await page.clock.runFor(1000);
+    }
+    await expect(page.locator('main, [data-testid="chart"]').first()).toBeVisible();
+    if (path === '/system') await page.locator('[data-system-page]').getByText('Research scans', {exact: true}).click();
+    await settled(page);
+    await page.clock.fastForward(2000);   // settle fixture failures with the app's existing single retry
+    await settled(page);
+    await page.clock.runFor(1);
+    await settled(page);
+    const initial = reads;
+    expect(initial.length, 'the guard observed actual backend reads').toBeGreaterThan(0);
+    const results: object[] = [];
+    for (let poll = 1; poll <= 2; poll++) {
+      reads = [];
+      // fastForward fires each due interval once, without sleeping through the slowest 60 s cadence.
+      await page.clock.fastForward(60_000);
+      await settled(page);
+      const counts = reads.reduce<Record<string, number>>((acc, url) => ({...acc, [url]: (acc[url] || 0) + 1}), {});
+      results.push({poll, counts});
+      for (const [url, count] of Object.entries(counts)) {
+        if (shellOwned(url)) info.annotations.push({type: SHELL_REASON, description: `${poll}: ${url} = ${count}`});
+        else expect(count, `${label} poll ${poll}: ${url}`).toBe(1);
+      }
+      expect(reads.length, 'polling remains active while visible').toBeGreaterThan(0);
+    }
+    reads = [];
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
+      Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'hidden'});
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.clock.fastForward(600_000);
+    await settled(page);
+    const hidden = reads.filter(url => !shellOwned(url));
+    expect(hidden, `${label}: hidden page requests`).toEqual([]);
+    results.push({hidden: reads, shellReason: SHELL_REASON});
+    await info.attach('poll-request-counts', {body: JSON.stringify({initial, results}, null, 2), contentType: 'application/json'});
+  });
+}
