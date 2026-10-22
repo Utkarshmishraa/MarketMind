@@ -460,3 +460,7 @@ The Development board now uses five readable status cards, displays the newest t
 T-984 (22 Oct 2026): add the paper ledger's server-scored LIVE and REPLAY cards to Backtest beside the existing nightly
 and alert-replay results. The Backtest viewport now includes both separately sourced score cards; this is an intentional
 content and layout change, captured with fixed mocked data in `t984-backtest-paper-evidence-1366x768-linux.png`.
+
+T-1100 (22 Oct 2026): add fixed-clock light-theme captures for Dashboard, Insight, Trades and System at 1366x768. The
+existing pages already carry representative layout tests; these captures use a closed, deterministic UNAVAILABLE fixture
+for every backend read so the snapshots isolate the shared light palette without recording market or account data.
