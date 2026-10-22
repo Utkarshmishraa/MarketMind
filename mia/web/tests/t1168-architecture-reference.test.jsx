@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import DevelopmentBoard, { ARCHITECTURE, ARCHITECTURE_DETAIL } from '../components/DevelopmentBoard.jsx';
 
 const PUBLIC = path.join(__dirname, '..', 'public', 'architecture');
@@ -16,7 +17,8 @@ describe('target architecture reference', () => {
     expect(fs.readdirSync(PUBLIC).sort()).toEqual([...linked].sort());
   });
   it('the page renders the links (always visible, above the board)', () => {
-    const html = renderToStaticMarkup(<DevelopmentBoard />);
+    const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
+    const html = renderToStaticMarkup(<QueryClientProvider client={client}><DevelopmentBoard /></QueryClientProvider>);
     expect(html).toContain('data-testid="dev-architecture"');
     for (const [, file] of ARCHITECTURE) expect(html).toContain(`href="/architecture/${file}"`);
   });

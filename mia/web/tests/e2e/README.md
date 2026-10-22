@@ -421,3 +421,5 @@ T-1266 (22 Oct 2026): refresh only captures changed by loading settings-overview
 the shell now labels the mode UNAVAILABLE instead of showing a permanent loading placeholder; no mode is inferred or
 fetched there. This intentional status-text change appears in the shared footer across page screenshots; page geometry
 and fixture market data are unchanged.
+# T-1102 Development board baseline update
+The Development board now uses five readable status cards, displays the newest ten items with a count, and omits retired states. Its prior screenshot captured seven raw-state columns and folded ticket lists, so only `development-board-one-screen-1366x768.png` is expected to change.
