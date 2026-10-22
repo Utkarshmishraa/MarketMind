@@ -53,6 +53,7 @@ TIMING=(
   mia/orchestrator/tests/test_t412_t262_followup.py
   mia/orchestrator/tests/test_t530_loop_stall.py
   mia/orchestrator/tests/test_t566_inbox_diet.py
+  mia/orchestrator/tests/test_t1297_card_facts_per_build.py   # 22 Oct: wall-clock margin failed twice under parallel load
   mia/orchestrator/tests/test_ws_a_http.py
   mia/trade_tracker/tests/test_live_ticks.py
   mia/trade_tracker/tests/test_t261_health_ready.py
