@@ -8,6 +8,11 @@
 import {backendFetch} from '@/lib/api-client';
 
 export const QUERY_KEYS = {
+  // T-1266: shell and page readers share the same endpoint cache; these tuples also match the System page keys.
+  shellContext: ['next', '/api/shell/context'] as const,
+  settingsOverview: ['orchestrator', '/api/orchestrator/settings-overview'] as const,
+  marketIndices: ['orchestrator', '/api/market/indices'] as const,
+  dashboardMarket: (resource: string, params = '') => ['server', `/broker/kite/dashboard/${resource}`, params] as const,
   systemStatus: ['system-status'] as const,
   opsBoard: ['ops-board'] as const,
   aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)
@@ -26,7 +31,6 @@ export const QUERY_KEYS = {
   portfolioKiteConnection: ['portfolio-kite-connection'] as const,
   portfolioKiteHoldings: ['portfolio-kite-holdings'] as const,
   portfolioLivePrices: (symbols: readonly string[]) => ['portfolio-live-prices', symbols] as const,
-  portfolioSession: ['portfolio-session'] as const,
   portfolioInsights: (holdings: readonly unknown[]) => ['portfolio-insights', holdings] as const,
 } as const;
 

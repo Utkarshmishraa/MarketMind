@@ -42,7 +42,7 @@ export function usePortfolio() {
     ...POLL_DEFAULTS,
   });
   const session = useQuery({
-    queryKey: QUERY_KEYS.portfolioSession,
+    queryKey: QUERY_KEYS.shellContext,   // Shell and alerts share this page-level read.
     queryFn: fetchShellContext,
     staleTime: 5 * IDLE_POLL_MS,
     ...POLL_DEFAULTS,

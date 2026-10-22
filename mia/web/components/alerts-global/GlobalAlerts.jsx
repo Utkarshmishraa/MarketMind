@@ -4,10 +4,10 @@
 import CriticalBanner from './CriticalBanner';
 import {useGlobalAlerts} from './useGlobalAlerts';
 
-export default function GlobalAlerts({pathname}) {
-  const {items, readOnly, soundBlocked, announce, ack} = useGlobalAlerts(pathname);
+export default function GlobalAlerts({pathname, readOnly}) {
+  const {items, readOnly: sessionReadOnly, soundBlocked, announce, ack} = useGlobalAlerts(pathname, readOnly);
   return (
-    <CriticalBanner items={items} readOnly={readOnly} onAck={ack} soundBlocked={soundBlocked}
+    <CriticalBanner items={items} readOnly={sessionReadOnly} onAck={ack} soundBlocked={soundBlocked}
       announce={announce} showDeskLink={pathname !== '/orchestrator'} />
   );
 }

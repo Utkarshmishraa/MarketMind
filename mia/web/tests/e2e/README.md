@@ -416,3 +416,8 @@ moved to the footer, so every capture showing the top bar shifted (27 captures: 
 Performance columns, Portfolio + stock analysis, main text token, Dashboard, Portfolio, Personal trades, Insight, Live chart,
 paired panes, Development, System). The News capture is the new /ai/news board (Feed status, Knowledge (RAG) UNAVAILABLE
 with AI off, pinned stories with themed links). Inspected News and System at 1366x768: fixture data unchanged.
+
+T-1266 (22 Oct 2026): refresh only captures changed by loading settings-overview on System/Settings routes. On other pages
+the shell now labels the mode UNAVAILABLE instead of showing a permanent loading placeholder; no mode is inferred or
+fetched there. This intentional status-text change appears in the shared footer across page screenshots; page geometry
+and fixture market data are unchanged.

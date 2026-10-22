@@ -34,7 +34,7 @@ function NavItem({item, pathname, className, onNavigate, short = true}) {
   }
   const active = isActive(pathname, item.href);
   return (
-    <Link href={item.href} prefetch={true} aria-current={active ? 'page' : undefined} onClick={onNavigate} {...named}
+    <Link href={item.href} prefetch={false} aria-current={active ? 'page' : undefined} onClick={onNavigate} {...named}
       className={active ? `${className} ${styles.active}` : className}>{text}</Link>
   );
 }
@@ -53,7 +53,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const [trusted, setTrusted] = useState(null);   // null until known: no Log out flash on this PC
   const local = localProp ?? trusted;
   const [density, setDensity] = useState('comfort');
-  const status = useShellStatus(statusFetchers);
+  const status = useShellStatus(statusFetchers, pathname);
   const [now, setNow] = useState(null);
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const [help, setHelp] = useState(false);
@@ -141,7 +141,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       </header>
 
       <div className="app-content">
-        <GlobalAlerts pathname={pathname} />
+        <GlobalAlerts pathname={pathname} readOnly={status.context?.readOnly} />
         <div id="shell-content" tabIndex={-1} data-page-title={hideTitle ? 'strip' : 'page'} className={`content-wrap ${styles.content}${hideTitle ? ` ${styles.hideTitle}` : ''}`}>
           {children}
         </div>

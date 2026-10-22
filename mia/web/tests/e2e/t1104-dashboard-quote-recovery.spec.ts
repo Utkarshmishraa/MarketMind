@@ -11,14 +11,7 @@ test('a slow Dashboard index refresh does not overlap and the next poll recovers
   let releaseFirst!: () => void;
   const firstResponse = new Promise<void>(resolve => { releaseFirst = resolve; });
   await page.route('**/mia-backend/orchestrator/api/market/indices', async route => {
-    // The shell's status strip also reads this endpoint (through backendFetch, which tags x-client-page). Keep that
-    // independent mocked read immediate and measure only Dashboard's own direct index refresh below.
-    if (route.request().headers()['x-client-page']) {
-      await route.fulfill({json: {source: 'SIMULATED', indices: [{symbol: 'NIFTY', last: 25184.3,
-        change: 104.7, percent_change: .42, low: 25061, high: 25201, previous_close: 25079.6,
-        open: 25090, timestamp: QUOTE}]}});
-      return;
-    }
+    // The shell strip and Dashboard share one React Query entry; count their single combined read.
     count += 1;
     if (count === 1) {
       await firstResponse;

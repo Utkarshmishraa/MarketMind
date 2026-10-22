@@ -169,7 +169,7 @@ for (const [width, height] of SIZES) {
     await open(page, width, height);
     await expect(page.getByTestId('trade-file')).toBeVisible({timeout: 60_000});
     await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('BANKNIFTY OCT 56500 CE');
-    await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 30_000});
+    await expect(page.locator('[data-chip="mode"]')).toContainText('mode UNAVAILABLE');
     await expect(page.getByTestId('closed-toggle')).toContainText('History · Closed (10)');
     await expect(page.getByTestId('closed-toggle')).toContainText('net +₹29,305.00');
     await expect(page.getByTestId('strip-realised')).toContainText('+₹2,930.50');
@@ -191,7 +191,7 @@ for (const [width, height] of SIZES) {
     expect(f.list / f.vh, `trade list ${Math.round(f.list)} px of ${f.vh}`).toBeGreaterThanOrEqual(0.6);
     expect(f.body / f.vh, `trade file ${Math.round(f.body)} px of ${f.vh}`).toBeGreaterThanOrEqual(0.6);
     expect(await largestEmptyAreaRatio(page), `largest empty region stays below 10% of the viewport at ${width}x${height}`).toBeLessThanOrEqual(0.10);
-    // honest status stays visible in the one-row header: phase, Kite, mode (SHADOW), the clock
+    // honest status stays visible in the one-row header: phase, Kite, unavailable mode, the clock
     for (const chip of ['phase', 'kite', 'mode', 'clock']) await expect(page.locator(`[data-chip="${chip}"]`)).toBeInViewport({ratio: 1});
     // nothing in the header or the toolbar is clipped at the right edge
     await expect(page.locator('[data-control="refresh"]')).toBeInViewport({ratio: 1});
@@ -221,7 +221,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
 test('T-607 no horizontal scroll at any width from 1280 to 1920', async ({page}) => {
   await open(page, 1280, 720);
   await expect(page.getByTestId('trade-file')).toBeVisible({timeout: 60_000});
-  await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 30_000});
+  await expect(page.locator('[data-chip="mode"]')).toContainText('mode UNAVAILABLE');
   for (let width = 1280; width <= 1920; width += 32) {
     await page.setViewportSize({width, height: 760});
     await page.waitForTimeout(60);
@@ -255,7 +255,7 @@ test('T-607 every warning stays visible in the one-row header at 1280', async ({
 for (const path of ['/dashboard', '/portfolio', '/ai/news']) {
   test(`T-607 the shell header is one row at 1280 on ${path}`, async ({page}) => {
     await open(page, 1280, 720, path);
-    await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 60_000});
+    await expect(page.locator('[data-chip="mode"]')).toContainText('mode UNAVAILABLE');
     const f = await facts(page);
     expect(f.header).toBeLessThanOrEqual(64);
     expect(f.scrollWidth, f.widest).toBe(f.vw);
@@ -279,7 +279,7 @@ test('T-607 the summary band collapses to one line and remembers it', async ({pa
 // T-983: the top row contains only the fixed page tabs; status, version and secondary links live in the footer.
 test('T-983 the header has only page tabs and the footer keeps secondary links', async ({page}) => {
   await open(page, 1920, 1080);
-  await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 60_000});
+  await expect(page.locator('[data-chip="mode"]')).toContainText('mode UNAVAILABLE');
   const header = page.locator('[data-shell="app"] > header');
   await expect(header.getByText(/^(Trade|Market)$/)).toHaveCount(0);
   // T-1141: the tabs are unique; outside them the top bar links only System (status) and the Desk (alerts)
@@ -304,7 +304,7 @@ for (const [width, height] of VISUAL_SIZES) {
     linuxOnly();
     await open(page, width, height);
     await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('BANKNIFTY OCT 56500 CE', {timeout: 60_000});
-    await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 30_000});
+    await expect(page.locator('[data-chip="mode"]')).toContainText('mode UNAVAILABLE');
     await expect(page.getByTestId('trade-file')).toContainText('stream live');
     // The mocked Tracker figures update just after mount; let the 400 ms value-change cue finish before pixel comparison.
     await page.waitForTimeout(450);
