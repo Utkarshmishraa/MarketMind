@@ -8,7 +8,7 @@ import { middleware } from '../middleware.js';
 import { serviceWritePath } from '../lib/service-write-routes.js';
 import { SERVICE_TOKEN_HEADER, readServiceToken, serviceTokenHeaders } from '../lib/server/service-token.server.js';
 import { createWriteProxyService } from '../lib/server/service-write/write-proxy-service.server.js';
-import { splitWritePath, writeProxyController } from '../lib/server/service-write/write-proxy-controller.js';
+import { writeTarget, writeProxyController } from '../lib/server/service-write/write-proxy-controller.js';
 import { createBrokerService } from '../lib/server/broker/broker-service.server.js';
 
 const tokenFile = (value) => {
@@ -92,12 +92,21 @@ describe('the Node proxy attaches the token server-side', () => {
     const service = createWriteProxyService({ request: upstream, tokenHeaders: () => ({}) });
     expect((await service.forward('ai', 'v1/apply', '', 'POST', new Headers(), new ArrayBuffer(0))).status).toBe(404);
     expect(upstream).not.toHaveBeenCalled();
-    expect(splitWritePath('/api/service-write/tracker/api/trades')).toEqual({ backend: 'tracker', path: 'api/trades' });
+    expect(writeTarget({ backend: 'tracker', path: ['api', 'trades'] })).toEqual({ backend: 'tracker', path: 'api/trades' });
+  });
+
+  it('T-1273: after the middleware rewrite the target comes from the route params, not the browser path', async () => {
+    // live 22 Oct: nextUrl.pathname is still /mia-backend/server/... here; reading it gave 404 'Not found' on every write
+    const forward = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
+    const reply = await writeProxyController.forward(request('/mia-backend/server/ai/model/warm', { method: 'POST' }),
+      { params: { backend: 'server', path: ['ai', 'model', 'warm'] } }, { forward });
+    expect(reply.status).toBe(202);
+    expect(forward.mock.calls[0].slice(0, 2)).toEqual(['server', 'ai/model/warm']);
   });
 
   it('answers 502 when the backend cannot be reached', async () => {
     const reply = await writeProxyController.forward(request('/api/service-write/tracker/api/trades', { method: 'POST' }),
-      { forward: () => Promise.reject(new Error('down')) });
+      { params: { backend: 'tracker', path: ['api', 'trades'] } }, { forward: () => Promise.reject(new Error('down')) });
     expect(reply.status).toBe(502);
   });
 

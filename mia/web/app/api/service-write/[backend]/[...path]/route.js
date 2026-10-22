@@ -4,7 +4,7 @@ import { writeProxyController } from '@/lib/server/service-write/write-proxy-con
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-export async function POST(request) { return writeProxyController.forward(request); }
-export async function PUT(request) { return writeProxyController.forward(request); }
-export async function PATCH(request) { return writeProxyController.forward(request); }
-export async function DELETE(request) { return writeProxyController.forward(request); }
+export async function POST(request, context) { return writeProxyController.forward(request, context); }
+export async function PUT(request, context) { return writeProxyController.forward(request, context); }
+export async function PATCH(request, context) { return writeProxyController.forward(request, context); }
+export async function DELETE(request, context) { return writeProxyController.forward(request, context); }
