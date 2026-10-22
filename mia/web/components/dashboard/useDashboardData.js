@@ -5,6 +5,7 @@ import {getDashboardMarket} from '@/lib/api-client';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {QUERY_KEYS} from '@/hooks/query-core';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
+import {useMiaRefresh} from '@/lib/mia-refresh';
 
 // T-129: same-origin proxy in the browser (no direct :8001 call); internal URL on the server.
 export const ORCHESTRATOR_URL = orchestratorBaseUrl();
@@ -57,6 +58,8 @@ export function useOrchestratorIdeas() {
 // the last values and its reason (e.g. "Kite session expired"); the strip then marks every tile stale.
 export function useInsightIndices(ms = 60_000) {
   const query = useMarketIndices(ms);
+  const refresh = useCallback(() => query.refetch(), [query.refetch]);
+  useMiaRefresh(refresh);
   return {data: query.data ?? null, error: query.error?.message || ''};
 }
 

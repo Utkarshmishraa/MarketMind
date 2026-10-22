@@ -226,9 +226,8 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   });
   const requestsBeforeChange = indexRequests;
   changed = true;
-  // The shared query polls every 5 s in-session and every 60 s otherwise; advance one full cadence.
-  await page.bringToFront();
-  await page.clock.runFor(60_000);
+  // The shared query also listens to the shell's explicit refresh action; the fixture is independent of tab focus.
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('mia-refresh', {detail: {source: 'e2e'}})));
   await expect.poll(() => indexRequests, {timeout: 10_000}).toBeGreaterThan(requestsBeforeChange);
   // 16 Oct: 10/10 alone, but twice red in the parallel release gate (the refetch landed, the re-render came after the
   // 5 s default); the same 10 s budget as the request poll above, same content asserted
