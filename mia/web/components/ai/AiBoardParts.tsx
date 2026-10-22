@@ -112,7 +112,10 @@ export function HelpedCard({helped}: {helped: AiSectionView['helped']}) {
       meta="AI calls by task in the trading app" footer={helped.window || undefined}>
       <div data-testid="ai-helped">
         <DataTable label="AI calls by task" columns={HELPED_COLUMNS} rows={helped.rows} rowKey={(r) => r.task}
-          empty={<EmptyState title="No AI calls recorded">{helped.reason || 'The server has not used AI since it started.'}</EmptyState>} />
+          empty={<EmptyState title={helped.reason ? 'Activity report not available' : 'No AI calls recorded'}>
+            {helped.reason ? 'Recent AI activity could not be read.' : 'No AI calls have been recorded since the app started.'}
+          </EmptyState>} />
+        {helped.reason ? <details><summary>Show details</summary><p>{helped.reason}</p></details> : null}
       </div>
     </Card>
   );
