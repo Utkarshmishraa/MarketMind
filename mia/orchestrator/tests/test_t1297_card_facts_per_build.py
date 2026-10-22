@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import time
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -92,20 +91,32 @@ def test_card_facts_read_each_underlying_once_per_build_not_per_card(monkeypatch
 
 
 def test_sixty_cards_fit_the_desk_budget_when_the_engine_is_slow(monkeypatch, tmp_path):
+    """The wall-time effect, counted instead of timed (22 Oct: the 0.7 s wall-clock margin failed three times under gate
+    load, because the CPU part of 60 cards inflates both paths alike): the engine wait a build pays is the number of
+    sequential WAVES of engine calls x the engine's answer time. Shared memo: the 3 underlyings are asked once, all in
+    flight together = 1 wave. Old path: 60 calls, at most ANNOTATE_CONCURRENCY in flight = ceil(60 / 8) = 8 waves
+    (1.6 s at a 0.2 s engine). The fake engine's sleep is a simulated answer time, not a wait in the code under test."""
     monkeypatch.setenv("MARKET_EVENTS_DIR", str(tmp_path))
-    _engine(monkeypatch, latency=0.2)
-    t = time.monotonic()
+    state = {"inflight": 0, "max": 0, "calls": 0}
+
+    async def indicators(symbol, timeout=3.0):
+        state["calls"] += 1
+        state["inflight"] += 1
+        state["max"] = max(state["max"], state["inflight"])
+        await asyncio.sleep(0.01)
+        state["inflight"] -= 1
+        return {"ltp": 25000.0, "as_of": "2026-10-22T10:47:00+05:30", "atr": {"5minute": 40.0}}
+    monkeypatch.setattr(card_risk, "indicators", indicators)
+
+    def waves() -> int:
+        return -(-state["calls"] // max(1, state["max"]))
+
     asyncio.run(_annotate(Store(), _cards(), lambda memo={"memo": {}}: memo))
-    shared_s = time.monotonic() - t
-    t = time.monotonic()
-    asyncio.run(_annotate(Store(), _cards(), lambda: {}))   # the old path: every card waits for its own engine answer
-    per_card_s = time.monotonic() - t
-    # old: 60 cards / 8 at a time = 8 waves x 0.2 s = 1.6 s of engine wait; shared: the 3 underlyings answer together
-    # (0.2 s). The rest of a card's work is the same on both paths, so the gap is the engine wait saved.
-    # the engine waits are sleeps (load-independent); the CPU part inflates both paths alike on a busy machine, so the
-    # check is the 1.4 s of saved engine wait as a margin, not an absolute wall time (22 Oct: failed under a gate run)
-    assert per_card_s >= 1.6, (shared_s, per_card_s)
-    assert per_card_s - shared_s >= 0.7, (shared_s, per_card_s)
+    assert state["calls"] == len(UNDERLYINGS) and state["max"] == len(UNDERLYINGS) and waves() == 1, state
+    state.update(inflight=0, max=0, calls=0)
+    asyncio.run(_annotate(Store(), _cards(), lambda: {}))   # the old path: every card asks the engine itself
+    assert state["calls"] == CARDS and state["max"] == ANNOTATE_CONCURRENCY, state
+    assert waves() == -(-CARDS // ANNOTATE_CONCURRENCY) == 8, state
 
 
 def test_a_failed_shared_read_is_the_same_unavailable_answer_for_every_card(monkeypatch, tmp_path):

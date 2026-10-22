@@ -62,8 +62,7 @@ REGISTRATIONS = [
 TIMING = """mia/orchestrator/tests/test_t413_kite_limiter_shared.py mia/orchestrator/tests/test_shutdown.py
 mia/orchestrator/tests/test_t262_monitor_load.py mia/orchestrator/tests/test_t374_reliability.py
 mia/orchestrator/tests/test_t412_t262_followup.py mia/orchestrator/tests/test_t530_loop_stall.py
-mia/orchestrator/tests/test_t566_inbox_diet.py mia/orchestrator/tests/test_t1297_card_facts_per_build.py
-mia/orchestrator/tests/test_ws_a_http.py
+mia/orchestrator/tests/test_t566_inbox_diet.py mia/orchestrator/tests/test_ws_a_http.py
 mia/trade_tracker/tests/test_live_ticks.py mia/trade_tracker/tests/test_t261_health_ready.py
 mia/signal_engine/tests/test_scanner.py mia/insight_data/tests/test_option_quote.py
 mia/server/tests/test_v14_session_today_cache.py""".split()
