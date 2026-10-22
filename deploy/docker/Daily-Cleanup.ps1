@@ -1,11 +1,16 @@
-<#
+﻿<#
 .SYNOPSIS
   T-1135 (owner, 20 Oct 2026: "perform system cleanup everyday so nothing piles up"): one daily cleanup after the close.
 
   Removes only rebuildable debris:
-    - Docker build cache above -KeepCacheGB (default 6 GB) and dangling images
+    - Docker build cache above -KeepCacheGB (default 4 GB) and dangling images
     - MarketMind images no container uses: the old 'marketmind-local/*' name, gate leftovers, and marketmind/* older
-      than -KeepImageDays (default 7)
+      than -KeepImageDays (default 1; owner 22 Oct: "images are getting build up on docker... cleanup everyday is
+      necessary for everything on docker" - retired names like aiad-web / client / python-api / signal-engine held ~5 GB)
+    - stopped one-off containers (docker run leftovers such as copy helpers); the stack's own compose containers stay
+  NEVER Docker volumes: the live databases, tapes and caches are named volumes (T-946) and look 'unused' whenever the
+  stack is stopped (a deploy, the storage move), so no volume prune and no 'system prune --volumes', ever.
+  Skips while a release gate runs (it builds images and uses the build cache).
     - deploy\docker\.docker-context\<sha> build folders except the newest -KeepContexts (default 3)
     - local-data\gate-logs\<sha> and local-data\deploy-smoke\<sha> older than -KeepDays (default 7), always keeping the newest 5
     - WSL leftovers of gate / test runs in /tmp and /dev/shm older than 12 h
@@ -14,10 +19,10 @@
   local-data\cleanup\cleanup.jsonl. -DryRun lists what would go and removes nothing.
 #>
 param(
-    [int]$KeepCacheGB = 6,
+    [int]$KeepCacheGB = 4,
     [int]$KeepContexts = 3,
     [int]$KeepDays = 7,
-    [int]$KeepImageDays = 7,
+    [int]$KeepImageDays = 1,
     [switch]$DryRun,
     [switch]$Force
 )
@@ -28,6 +33,9 @@ $ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India 
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
 $inSession = (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held
 if ($inSession -and -not $Force) { Write-Output "SKIP: market hours ($($ist.ToString('HH:mm')) IST); cleanup runs after the close"; exit 0 }
+# a running release gate builds images and reads the build cache: pruning under it fails the gate
+$gateRunning = @(& wsl.exe -d Ubuntu-22.04 -u root -- pgrep -f 'release-gate.sh' 2>$null).Count -gt 0
+if ($gateRunning -and -not $Force) { Write-Output 'SKIP: a release gate is running; the next scheduled cleanup takes it'; exit 0 }
 
 $removed = New-Object System.Collections.Generic.List[string]
 function Drop([string]$path) {
@@ -66,6 +74,15 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
         if (-not $DryRun) { & docker rmi $ref 2>&1 | Out-Null }
     }
     if (-not $DryRun) { & docker image prune -f 2>&1 | Out-Null }
+}
+
+# 1c. stopped one-off containers (docker run leftovers); the compose project's own containers are never removed here
+if (Get-Command docker -ErrorAction SilentlyContinue) {
+    if ($DryRun) { $removed.Add('docker container prune (stopped, not compose project marketmind-prod)') }
+    else {
+        & docker container prune -f --filter 'label!=com.docker.compose.project=marketmind-prod' 2>&1 | Out-Null
+        $removed.Add('stopped one-off containers removed')
+    }
 }
 
 # 2. build contexts: keep the newest few

@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
   Register the daily cleanup (T-1135, owner approval 20 Oct 2026: "schedule the daily cleanup at 16:30 every day") as a
@@ -7,7 +7,7 @@
   when the PC is next available; the script itself skips market hours. -Remove unregisters it. -WhatIf shows it only.
 #>
 [CmdletBinding(SupportsShouldProcess)]
-param([switch]$Remove, [string]$At = '16:30')
+param([switch]$Remove, [string]$At = '16:30', [string]$AtNight = '23:30')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $name = 'MarketMind daily cleanup'
@@ -17,9 +17,10 @@ if ($Remove) {
 }
 $script = Join-Path $root 'deploy\docker\Daily-Cleanup.ps1'
 $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`"" -WorkingDirectory $root
-$trigger = New-ScheduledTaskTrigger -Daily -At $At
+# owner 22 Oct: a second run at night removes what the evening builds and gates left behind
+$trigger = @((New-ScheduledTaskTrigger -Daily -At $At), (New-ScheduledTaskTrigger -Daily -At $AtNight))
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1) -StartWhenAvailable -Hidden
-if ($PSCmdlet.ShouldProcess($name, "Register (daily at $At)")) {
+if ($PSCmdlet.ShouldProcess($name, "Register (daily at $At and $AtNight)")) {
     Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
-    Write-Host "Registered '$name' daily at $At. Results: local-data\cleanup\cleanup.jsonl" -ForegroundColor Green
+    Write-Host "Registered '$name' daily at $At and $AtNight. Results: local-data\cleanup\cleanup.jsonl" -ForegroundColor Green
 }
