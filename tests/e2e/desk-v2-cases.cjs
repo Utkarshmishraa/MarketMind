@@ -1461,7 +1461,10 @@ C('T-863', async () => {
         await page.mouse.move(vp.width - 5, vp.height - 5);
         await page.evaluate(() => { window.__cls = 0; });
         for (let i = 0; i < 20; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
-        await sleep(300);
+        // 22 Oct (gate after 15:40 under load): a fixed 300 ms sleep sometimes read the list mid-rebuild (one row short);
+        // wait until the rebuilt list settles back to the same keys (a real reorder or a lost row never matches: timeout)
+        await page.waitForFunction(b => [...document.querySelectorAll('.dv-row')].map(n => n.dataset.key).join() === b, before, {timeout: 10000})
+          .catch(e => { throw new Error(`rows did not settle back to the same keys within 10 s across polls: ${e.message}`); });
         const cls = await page.evaluate(() => window.__cls);
         assert.equal(await page.locator('.dv-row').evaluateAll(ns => ns.map(n => n.dataset.key).join()), before, 'rows keep their order across polls');
         assert.ok(cls < 0.001, `${tag}: CLS ${cls} across 20 polls`);
