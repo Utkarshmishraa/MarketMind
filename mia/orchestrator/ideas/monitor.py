@@ -544,6 +544,104 @@ def _auto_link(store, positions: list[dict], now: datetime, cfg: dict) -> dict[s
     return ambiguous
 
 
+ALERT_LINK_REASON = ("linked automatically: your buy on the exact contract of the idea MIA alerted at {alert} today "
+                     "(bought {entered}); you did not approve it on the Desk")
+
+
+def alert_matches(store, positions: list[dict], now: datetime, cfg: dict) -> dict[str, dict]:
+    """T-1338 (live 22 Oct: HDFCBANK / TMPV / RADICO bought on the exact contracts of alerted ideas minutes after the
+    alerts, none approved, so nothing linked and the Tracker planned each fill from scratch). Read-only. For every OPEN
+    BUY position with no link, the ideas whose entry card MIA put up today (inbox received_at; link.categories /
+    link.entry_events; rejected and quarantined cards excluded) on the SAME tradingsymbol and exchange, at or before the
+    position's first fill in the same IST session. Never a different strike or expiry (exact symbol only).
+    {position_id: {"state": "MATCH", "card", "idea"} | {"state": "UNLINKED", "reason", "idea_ids"}}; a position with no
+    such idea is absent. One idea and one position: MATCH. Two ideas on the contract, two open positions for one idea,
+    or an idea that already has a link (approved, skipped, closed: its own flows decide): UNLINKED with the reason."""
+    session = now.astimezone(IST).date()
+    links = store.links()
+    linked_positions = {link["position_id"] for link in links if link.get("position_id")}
+    open_buys = []
+    for position in positions:
+        entered = _entry_time(position)
+        if (position.get("status") == "OPEN" and position.get("side") == "BUY" and position.get("id")
+                and position["id"] not in linked_positions and position.get("tradingsymbol")
+                and entered is not None and entered.astimezone(IST).date() == session):
+            open_buys.append((position, entered))
+    if not open_buys:
+        return {}
+    start = datetime.combine(session, time(0, 0), IST)
+    cards = store.alerted_entry_cards(_iso(start), _iso(start + timedelta(days=1)),
+                                      {str(p["tradingsymbol"]) for p, _ in open_buys})
+    first: dict[str, dict] = {}   # idea_id -> its first entry card today (MIA put it up: received_at)
+    for card in cards:
+        payload = card.get("payload") or {}
+        if (card.get("category") in cfg["link_categories"] and payload.get("event_type") in cfg["link_entry_events"]
+                and payload.get("idea_id") and payload["idea_id"] not in first):
+            first[payload["idea_id"]] = card
+    if not first:
+        return {}
+    ideas = store.ideas_by_id(first)
+    linked_ideas = {link["idea_id"]: link["state"] for link in links}
+    matches: dict[str, list[str]] = {}
+    for position, entered in open_buys:
+        for idea_id, card in first.items():
+            contract = (card.get("payload") or {}).get("contract") or {}
+            alerted = _parse(card.get("received_at"))
+            if (contract.get("tradingsymbol") == position.get("tradingsymbol")
+                    and (contract.get("exchange") or "NFO") == (position.get("exchange") or "NFO")
+                    and alerted is not None and alerted <= entered
+                    and str((ideas.get(idea_id) or {}).get("side") or "BUY").upper() == "BUY"):
+                matches.setdefault(position["id"], []).append(idea_id)
+    per_idea: dict[str, list[str]] = {}
+    for position_id, idea_ids in matches.items():
+        for idea_id in idea_ids:
+            per_idea.setdefault(idea_id, []).append(position_id)
+    by_id = {p["id"]: (p, entered) for p, entered in open_buys}
+    out: dict[str, dict] = {}
+    for position_id, idea_ids in matches.items():
+        idea_ids = sorted(idea_ids)
+        taken = [i for i in idea_ids if i in linked_ideas]
+        if len(idea_ids) > 1:
+            reason = (f"not linked: {len(idea_ids)} alerted MIA ideas on this exact contract today "
+                      f"({', '.join(idea_ids)}); which one you took cannot be told apart, link it on the Desk")
+        elif taken:
+            reason = (f"not linked automatically: MIA idea {taken[0]} on this contract already has a "
+                      f"{linked_ideas[taken[0]]} link")
+        elif len(per_idea[idea_ids[0]]) > 1:
+            reason = (f"not linked: {len(per_idea[idea_ids[0]])} open positions on this contract match MIA idea "
+                      f"{idea_ids[0]}; link the one you took on the Desk")
+        elif ideas.get(idea_ids[0]) is None:
+            reason = f"not linked: MIA idea {idea_ids[0]} is not in the idea store"
+        else:
+            card = first[idea_ids[0]]
+            out[position_id] = {"state": "MATCH", "idea_id": idea_ids[0], "card": card, "idea": ideas[idea_ids[0]],
+                                "reason": ALERT_LINK_REASON.format(
+                                    alert=_parse(card["received_at"]).astimezone(IST).strftime("%H:%M"),
+                                    entered=by_id[position_id][1].astimezone(IST).strftime("%H:%M"))}
+            continue
+        out[position_id] = {"state": "UNLINKED", "reason": reason, "idea_ids": idea_ids}
+    return out
+
+
+def auto_link_alerted(store, positions: list[dict], now: datetime, cfg: dict) -> dict[str, dict]:
+    """T-1338: the worker pass's automatic links (AUTO_ALERT) for alert_matches' unique matches; returns alert_matches'
+    answer (the UNLINKED reasons are shown on the position row). Never a GET (T-442)."""
+    if not cfg["auto_link"]:
+        return {}
+    with _WRITES:
+        found = alert_matches(store, positions, now, cfg)
+        session = now.astimezone(IST).date().isoformat()
+        for position_id, match in found.items():
+            if match["state"] != "MATCH":
+                continue
+            link = store.insert_alert_link(match["card"], match["idea"], position_id=position_id, at=_iso(now),
+                                           session=session, reason=match["reason"])
+            if link is not None:
+                _log.info("link_auto_alert link_id=%s idea_id=%s position_id=%s", link["link_id"], link["idea_id"],
+                          position_id)
+        return found
+
+
 def close_links(store, positions_by_id: dict[str, dict], now: datetime) -> list[str]:
     """ENTERED links whose position is CLOSED (or no longer listed by a successful Tracker read) move to CLOSED."""
     with _WRITES:
@@ -1089,6 +1187,31 @@ async def _exit_values(state: dict, quotes, now: datetime, watch: bool = False) 
             title=item.get("title"), category=item.get("category")))
 
 
+def record_shown_cards(store, state: dict, cfg: dict, now: datetime) -> int:
+    """T-1345: the alert journal (idea_alert_snapshots, ideas/journal.record_first_shown) for every entry card of the
+    queue: the first worker pass that sees a pending entry card (within early_exit.yaml worker_interval_seconds of MIA
+    putting it up; the Desk shows the same queue) records when, the idea's price and the live quote this pass judged
+    for the card's contract (the liquidity watch's build_quote with risk.yaml option_quality, the option gate's own
+    rule). First write wins, so each alert is written once. Root cause: T-494 added the writer, documented as "called
+    once per annotated pending entry card", but no production code ever called it, and T-442 (17 Oct) later made every
+    GET read-only, so the inbox read it was meant for cannot write. Recording only: nothing reads it to decide. Returns
+    rows written; never raises into the pass."""
+    from orchestrator.ideas import journal
+    quotes = {s["idea_id"]: s["quote"] for s in state.get("liquidity_watch") or []
+              if str(s.get("subject") or "").startswith("idea:") and s.get("idea_id")}
+    notices = _notice_events()
+    written = 0
+    for item in state.get("pending") or []:
+        idea_id = (item.get("payload") or {}).get("idea_id")
+        if not idea_id or queue_kind(item, cfg) != "entry" or _event_type(item) in notices:
+            continue
+        try:
+            written += bool(journal.record_first_shown(store, {**item, "liquidity": quotes.get(idea_id)}, now))
+        except Exception:  # noqa: BLE001 - recording only; retried on the next pass (first write wins)
+            _log.warning("alert_snapshot_failed event_id=%s", item.get("event_id"), exc_info=True)
+    return written
+
+
 def _report_liquidity(store, subjects: list[dict] | None, now: datetime) -> None:
     """T-1335: the liquidity watch reported to the one alert service (worker pass only, never a GET)."""
     from orchestrator.alerts import service as alert_service
@@ -1147,6 +1270,8 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
         if writes and getattr(store, "mode", "LIVE") == "LIVE":   # T-1335: the worker pass only, never a GET
             await asyncio.to_thread(stage_timing.timed, "build.liquidity_watch", _report_liquidity, store,
                                     state.get("liquidity_watch"), now)
+    if writes and getattr(store, "mode", "LIVE") == "LIVE":   # T-1345: the worker pass only, never a GET (T-442)
+        await asyncio.to_thread(stage_timing.timed, "build.alert_snapshots", record_shown_cards, store, state, cfg, now)
     await annotate(state["pending"])
     return await asyncio.to_thread(stage_timing.timed, "build.finish", _monitor_finish, store, cfg, now, rows, loaded_at,
                                    segment, tracker_reason, state)
@@ -1221,9 +1346,14 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
     positions = list(body["items"]) if body else []
     by_id = {p["id"]: p for p in positions if p.get("id")}
     ambiguous: dict[str, list[str]] = {}
+    alerted: dict[str, dict] = {}
     if body is not None and writes:   # T-442: link writes belong to the worker pass, never to a GET
         ambiguous = auto_link(store, positions, now, cfg)
+        # T-1338: after the approved links, a buy on the exact contract of an alerted (unapproved) idea links itself
+        alerted = auto_link_alerted(store, [p for p in positions if p.get("id") not in ambiguous], now, cfg)
         close_links(store, by_id, now)
+    elif body is not None and cfg["auto_link"]:   # a GET only shows what the worker pass will do
+        alerted = alert_matches(store, positions, now, cfg)
 
     t = stage_timing.clock()   # T-1316: sub-stage timers (build.read.*) name where the read time goes
     links = store.links()
@@ -1276,6 +1406,12 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                                 f"link {last.get('state_reason') or 'lapsed'} before this buy")
                         note = f"matches an MIA idea you approved ({what}); not linked"
                     hint = {"idea_ids": matches, "note": note}
+                found = alerted.get(position["id"])
+                if found is not None:   # T-1338: why an alerted idea's exact contract did (not yet) link
+                    hint = {"idea_ids": found.get("idea_ids") or [found["idea_id"]],
+                            "note": found["reason"] if found["state"] == "UNLINKED" else
+                            "matches the MIA idea alerted on this exact contract: it links automatically on the next "
+                            "monitor pass (not approved)"}
             quote_contract = _position_quote_contract(position, rows) if position.get("kind") == "OPTION" else {}
             contract = _position_contract({**position, **quote_contract}, rows, today)
             levels = position.get("levels") or {}
@@ -1286,6 +1422,7 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "source_label": ("MIA idea · adopted after entry" if link and any(
                     event.get("to") == "ENTERED" and "adopted after entry" in str(event.get("note") or "").lower()
                     for event in link.get("history") or []) else
+                    "MIA idea · linked automatically (alerted, not approved)" if link["link_basis"] == "AUTO_ALERT" else
                     f"MIA idea · linked {'auto' if link['link_basis'] == 'AUTO_SYMBOL' else 'manual'}")
                 if link else "Personal",
                 "name": position.get("display_name") or position.get("tradingsymbol"),
@@ -1430,8 +1567,10 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     for item in pending:
         link = open_links.get((item.get("payload") or {}).get("idea_id"))
         if link is not None and link["inbox_event_id"] != item["event_id"]:
+            # T-1338: basis AUTO_ALERT = the user bought it without approving (approved_at None), said as such
             item["already_approved"] = {"link_id": link["link_id"], "state": link["state"],
-                                        "approved_at": link["approved_at"], "inbox_event_id": link["inbox_event_id"]}
+                                        "approved_at": link["approved_at"], "inbox_event_id": link["inbox_event_id"],
+                                        "basis": link.get("link_basis")}
     newest = lambda i: (_event_time(i).timestamp() if _event_time(i) else 0.0, i["event_id"])  # noqa: E731
     # Owner 22 Oct 2026 (docs/DECISIONS.md, replaces the T-976 watch-only lane): a THIN option entry is an entry card
     # like any other; its spread / volume / OI checks BLOCK in the gate (approvable with a written reason) and it keeps

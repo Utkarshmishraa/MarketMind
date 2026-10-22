@@ -68,6 +68,10 @@ ALERT_CLASS = {"STOP_HIT": "CRITICAL", "PLAN_EXIT_REACHED": "CRITICAL",
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 log = logging.getLogger(__name__)
 
+# T-1338: levels that are an idea's plan (Orchestrator levels.apply_plan), not rule levels computed from the fill
+PLAN_BASES = ("APPROVED_PLAN", "ALERTED_IDEA_PLAN")
+
+
 def _provenance() -> dict:
     """T-365: {code_commit, config_id} of this process (the shared, stdlib-only stamp module; never raises)."""
     try:
@@ -119,6 +123,12 @@ class PersonalConfig:
     # T-887 (owner 16 Oct 2026: no personal rules): the DAILY_BUDGET_LOW / DAILY_BUDGET_USED alerts and their switch
     # PERSONAL_DAILY_LIMIT_ALERT are removed with the personal daily budget (T-882).
     levels_retry_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_LEVELS_RETRY_SECONDS", 300))
+    # T-1338: a new leg tracked on rule levels asks again this often, for plan_link_window_seconds after it was first
+    # seen, whether MIA linked it to an idea (the Orchestrator worker links within ~30 s of the fill); a linked leg then
+    # switches to that idea's plan before any alert fired on the rule levels
+    plan_recheck_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_PLAN_RECHECK_SECONDS", 30))
+    plan_link_window_seconds: float = field(
+        default_factory=lambda: _float_env("PERSONAL_PLAN_LINK_WINDOW_SECONDS", 300))
     sync_min_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_SYNC_MIN_SECONDS", 10))
     http_timeout: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_HTTP_TIMEOUT_SECONDS", 10))
     # T-408 (live 8 Oct 2026: WATCH_LOST at 12:44:34, 12:58:10 and 12:58:31 IST, each a `marketmind update` restart):
@@ -770,7 +780,8 @@ class PersonalTracker(LivePriceMixin):
         return {"ltp": ltp, "as_of": body.get("as_of"), "source": "SIGNAL_ENGINE", "reason": None,
                 "atr": {tf: _num((v or {}).get("atr14")) for tf, v in tfs.items() if isinstance(v, dict)}}
 
-    async def _levels(self, client: httpx.AsyncClient, pos: dict, trail_state: dict | None = None) -> dict:
+    async def _levels(self, client: httpx.AsyncClient, pos: dict, trail_state: dict | None = None,
+                      plan_check: bool = False) -> dict:
         _local(self.cfg.orchestrator_base)
         request = {"kind": pos.get("kind"), "tradingsymbol": pos["tradingsymbol"], "underlying": pos.get("underlying"),
                    "side": pos.get("side"), "entry_price": pos.get("anchor_entry") or pos.get("avg_price"),
@@ -780,6 +791,8 @@ class PersonalTracker(LivePriceMixin):
                    "position_id": pos.get("id")}   # AT-1: the Orchestrator returns the approved plan for a linked trade
         if trail_state:
             request["trail_state"] = trail_state
+        if plan_check:   # T-1338: only "is this leg linked to an idea plan now?" (NO_PLAN when not)
+            request["plan_check"] = True
         try:
             response = await client.post(self.cfg.orchestrator_base + "/api/orchestrator/levels", json=request,
                                          headers=service_headers())   # T-1190
@@ -1320,9 +1333,37 @@ class PersonalTracker(LivePriceMixin):
         bounds = session_bounds(self.cfg, local.date())
         return bounds is not None and bounds[0] <= local.time() <= bounds[1]
 
+    def _plan_recheck_due(self, pos: dict, now: datetime, asked: datetime) -> bool:
+        """T-1338: a young open leg still on rule levels (no idea plan), untouched by any alert, target, trail or own
+        stop, asks again every plan_recheck_seconds within plan_link_window_seconds of first being seen."""
+        levels = pos.get("levels") or {}
+        first = _parse(pos.get("first_seen"))
+        return (levels.get("status") == "AVAILABLE" and levels.get("basis") not in PLAN_BASES
+                and pos.get("status") == "OPEN" and first is not None
+                and (now - first).total_seconds() <= self.cfg.plan_link_window_seconds
+                and (now - asked).total_seconds() >= self.cfg.plan_recheck_seconds
+                and not pos.get("targets_hit") and "STOP_HIT" not in (pos.get("events_seen") or [])
+                and pos.get("current_stop") == levels.get("stop") and not pos.get("user_plan"))
+
     async def _ensure_levels(self, client, pos: dict, now: datetime) -> None:
         asked = _parse(pos.get("levels_requested_at"))
         have = (pos.get("levels") or {}).get("status") == "AVAILABLE"
+        if asked and have and self._plan_recheck_due(pos, now, asked):
+            levels = await self._levels(client, pos, plan_check=True)
+            pos["levels_requested_at"] = _iso(now)
+            if levels.get("status") == "AVAILABLE" and levels.get("basis") in PLAN_BASES:
+                # the leg is linked to an idea now: track it on that idea's plan (the rule levels are kept for audit)
+                pos["levels_before_plan"] = {k: (pos.get("levels") or {}).get(k)
+                                             for k in ("stop", "targets", "method", "basis", "config_version")}
+                levels = {**levels, "provenance": _provenance()}
+                pos["levels"] = levels
+                pos["current_stop"] = levels.get("stop")
+                pos["trail_state"] = (levels.get("trailing") or {}).get("state")
+                pos["levels_at_entry"] = {k: levels.get(k) for k in ("stop", "targets", "underlying_invalidation",
+                                                                     "method", "config_version", "entry_price")}
+            with self.repo.connect() as conn:
+                self._save(conn, pos, now)
+            return
         if asked and (have or (now - asked).total_seconds() < self.cfg.levels_retry_seconds):
             return
         levels = await self._levels(client, pos)

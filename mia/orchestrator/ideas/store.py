@@ -26,20 +26,24 @@ TERMINAL = {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_
 # had not arrived. Such events stay in the database (append-only evidence) with this void_reason; read models skip them.
 PREMATURE_EXPIRY = "premature expiry (RC5)"
 LINK_STATES = ("WAITING_ENTRY", "ENTERED", "SKIPPED", "LAPSED", "CLOSED")
-_LINKS_SCHEMA = """
+# T-1338: AUTO_ALERT = linked automatically, never approved: the user's buy on the exact contract of an idea MIA alerted
+# today, after the alert (monitor.alert_matches). Such a link has no approval time (approved_at NULL).
+AUTO_ALERT = "AUTO_ALERT"
+_LINKS_TABLE = """
 CREATE TABLE IF NOT EXISTS idea_position_links (
   link_id TEXT PRIMARY KEY, idea_id TEXT NOT NULL, inbox_event_id TEXT NOT NULL UNIQUE, category TEXT NOT NULL,
   segment TEXT NOT NULL, tradingsymbol TEXT, exchange TEXT, instrument_token INTEGER, underlying TEXT,
   session TEXT NOT NULL,
   state TEXT NOT NULL CHECK (state IN ('WAITING_ENTRY','ENTERED','SKIPPED','LAPSED','CLOSED')),
-  state_reason TEXT, link_basis TEXT CHECK (link_basis IN ('AUTO_SYMBOL','MANUAL') OR link_basis IS NULL),
+  state_reason TEXT,
+  link_basis TEXT CHECK (link_basis IN ('AUTO_SYMBOL','MANUAL','AUTO_ALERT') OR link_basis IS NULL),
   position_id TEXT UNIQUE,
-  approved_at TEXT NOT NULL, lapse_at TEXT, entered_at TEXT, closed_at TEXT, updated_at TEXT NOT NULL,
+  approved_at TEXT, lapse_at TEXT, entered_at TEXT, closed_at TEXT, updated_at TEXT NOT NULL,
   history_json TEXT NOT NULL DEFAULT '[]'
-);
-CREATE INDEX IF NOT EXISTS links_state ON idea_position_links(state, session);
-CREATE INDEX IF NOT EXISTS links_idea ON idea_position_links(idea_id);
-"""
+)"""
+_LINKS_INDEXES = ("CREATE INDEX IF NOT EXISTS links_state ON idea_position_links(state, session)",
+                  "CREATE INDEX IF NOT EXISTS links_idea ON idea_position_links(idea_id)")
+_LINKS_SCHEMA = _LINKS_TABLE + ";\n" + ";\n".join(_LINKS_INDEXES) + ";\n"
 # T-252 / WS-C evidence and lifecycle schema (idempotent; nothing here deletes or rewrites idea history).
 _EVIDENCE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS idea_outcomes (
@@ -1337,6 +1341,56 @@ class IdeaStore:
             raise ValueError("That position or idea was linked by another request") from exc
         self._note(conn, "idea_state_changed", [idea_id], link_state="ENTERED")
         log_monitoring(idea_id, contract["tradingsymbol"], None, "ENTERED", "adopted after entry")
+
+    def alerted_entry_cards(self, start_utc: str, end_utc: str, tradingsymbols: set[str]) -> list[dict]:
+        """T-1338: the inbox entry cards MIA put up between ``start_utc`` and ``end_utc`` (received_at, UTC ISO) on these
+        exact option contracts, oldest first. Rejected cards and replay rows quarantined into live are left out (the
+        user said no / it was never a live alert). Read-only."""
+        if not tradingsymbols:
+            return []
+        symbols = sorted(tradingsymbols)
+        with self.inbox.connect() as conn:
+            visible = self.inbox._visible(conn, False)
+            rows = conn.execute(
+                "SELECT * FROM notification_inbox WHERE received_at >= ? AND received_at < ? AND status <> 'REJECTED'"
+                f" AND json_extract(payload_json, '$.contract.tradingsymbol') IN ({','.join('?' * len(symbols))})"
+                + (f" AND {visible}" if visible else "") + " ORDER BY received_at, rowid",
+                (start_utc, end_utc, *symbols)).fetchall()
+        return [self.inbox._row(row) for row in rows]
+
+    def insert_alert_link(self, item: dict, idea: dict, *, position_id: str, at: str, session: str,
+                          reason: str) -> dict | None:
+        """T-1338: an ENTERED link made automatically (link_basis AUTO_ALERT) for the user's buy on the exact contract
+        of an alerted idea; never an approval (approved_at stays NULL) and never an order. None when the card, the idea
+        or the position already has a link (another writer won): nothing is overwritten."""
+        payload = item.get("payload") or {}
+        idea_id = payload.get("idea_id")
+        contract = idea.get("contract") or payload.get("contract") or {}
+        if not idea_id or not contract.get("tradingsymbol") or not position_id:
+            return None
+        link_id = sha256(item["event_id"].encode()).hexdigest()[:16]
+        history = [{"at": at, "from": None, "to": "ENTERED", "basis": AUTO_ALERT, "by": "auto-link (alert match)",
+                    "position_id": position_id, "note": reason[:300]}]
+        token = contract.get("instrument_token")
+        with self.connect() as conn:
+            if conn.execute("SELECT 1 FROM idea_position_links WHERE position_id=? OR idea_id=? OR inbox_event_id=?"
+                            " LIMIT 1", (position_id, idea_id, item["event_id"])).fetchone() is not None:
+                return None
+            try:
+                conn.execute("INSERT INTO idea_position_links (link_id, idea_id, inbox_event_id, category, segment,"
+                             " tradingsymbol, exchange, instrument_token, underlying, session, state, state_reason,"
+                             " link_basis, position_id, approved_at, lapse_at, entered_at, closed_at, updated_at,"
+                             " history_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                             (link_id, idea_id, item["event_id"], item["category"], item.get("segment") or "FNO",
+                              contract["tradingsymbol"], contract.get("exchange") or "NFO",
+                              int(token) if token is not None else None,
+                              contract.get("underlying") or payload.get("symbol"), session, "ENTERED", reason[:300],
+                              AUTO_ALERT, position_id, None, None, at, None, at, _json(history)))
+            except sqlite3.IntegrityError:
+                return None
+            self._note(conn, "idea_state_changed", [idea_id], link_state="ENTERED")
+            log_monitoring(idea_id, contract["tradingsymbol"], None, "ENTERED", "linked automatically (alert match)")
+            return self._link(conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone())
 
     def link(self, link_id: str) -> dict | None:
         with self.connect() as conn:

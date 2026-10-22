@@ -133,7 +133,9 @@ def test_open_levels_once_events_deduped_and_delivered(setup):
     assert view["levels"]["label"] == "MIA rule levels — decision support, not advice"
     assert view["risk"]["rupees_to_stop"] == 6300.0 and "one_r" not in view["risk"]   # T-887: no personal 1R
     assert "within_limit" not in view["risk"] and "per_trade_limit" not in view["risk"]
-    assert upstream.count("/api/orchestrator/levels") == 1  # asked once per new position
+    # asked once per new position; T-1338: a minute later the young leg only checks whether it is linked to an idea
+    levels_calls = [body for _, path, body in upstream.calls if path == "/api/orchestrator/levels"]
+    assert [bool(body.get("plan_check")) for body in levels_calls] == [False, True]
     assert types(tracker) == ["PERSONAL_OPENED"]
     assert [e["event_type"] for e in upstream.inbox] == ["PERSONAL_OPENED"]
     event = upstream.inbox[0]
@@ -526,7 +528,8 @@ def test_partial_exit_uses_fifo_and_keeps_levels_anchored_when_size_is_added(set
     after = tracker.positions(NOW)["items"][0]
     assert after["avg_price"] == 55.5 and after["quantity"] == 700 and after["anchor_entry"] == 51.0
     assert after["levels"]["stop"] == 42.0 and after["levels"]["targets"] == [60.0, 65.0, 72.0]
-    rule_requests = [b for _, p, b in upstream.calls if p == "/api/orchestrator/levels" and not b.get("trail_state")]
+    rule_requests = [b for _, p, b in upstream.calls if p == "/api/orchestrator/levels" and not b.get("trail_state")
+                     and not b.get("plan_check")]   # T-1338: the young leg's linked-plan check recomputes nothing
     assert len(rule_requests) == 1 and rule_requests[0]["entry_price"] == 51.0   # asked once, anchored to entry
     # 2 lots held, stop risk per lot = (55.5-42) x 350 = 4,725: facts only (T-887: no 1R, no lot count or flag)
     assert after["sizing"] == {"risk_at_stop": 9450.0, "one_lot_risk": 4725.0}
