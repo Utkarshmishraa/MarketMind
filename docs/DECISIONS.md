@@ -125,3 +125,11 @@ class names or full row-key lists. Layout values (column widths, card heights, g
 CSS tokens / a layout config the tests read, so a layout change edits that place and the tests follow. Visual baselines
 are kept for a few key screens only and are refreshed with a stated reason when the owner changes a layout. The rules
 that guard against bugs (no layout shift on polls, no lost row, no overlap, legibility minimums) stay.
+
+## 22 Oct 2026: automatic rule tuning with one-click owner approval (owner)
+Owner, ~18:55, after asking that "our system should auto tune it's rules to produce best result based on past tests"
+and weighing the overfitting risk (about 6 recorded sessions): "Yes: automatic nightly search, holdout scoring and
+forward shadow runs; proven winners come to me for one-click approval." The search, holdout scoring (once per
+candidate, Holm across candidates, costs included) and a forward paper track on live sessions (labelled, no alerts)
+run automatically; only a candidate that beats the current rules on forward data reaches the owner, and the owner's
+click is the only switch (then the normal ticket, gate and deploy). Builds on T-1343/T-1346 and Test a day (T-1383).
