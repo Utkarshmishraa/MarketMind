@@ -12,6 +12,7 @@ import styles from './ManualTradeJournal.module.css';
 import WarningTooltip from './ui/WarningTooltip';
 import {istClock} from '@/lib/ist-format';
 import {inTradingWindow, tradingWindow} from '@/lib/trading-window';
+import {useLiveQuery} from '@/lib/use-live-query';
 
 // T-166 manual trade journal. Records what the user traded by hand, as evidence for the post-market review.
 // It never places, sizes, approves or rejects anything; MIA stays in SHADOW. Records carry source "MANUAL".
@@ -89,28 +90,19 @@ export function KiteTodayBody({ view }) {
 
 // Today's personal positions and closed trades from the Kite account (Trade Tracker personal ledger). Read-only.
 function KiteToday({ onView }) {
-  const [view, setView] = useState(null);
-  const [error, setError] = useState('');
+  const read = useLiveQuery({key: ['journal', 'kite-today'], queryFn: () => loadKiteToday(backendFetch), intervalMs: REFRESH_MS});
+  const view = read.data;
+  const error = read.error ? kiteProblem(new Error(read.error)) : view?.error || '';
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState('');
 
-  const load = useCallback(async () => {
-    try { const v = await loadKiteToday(backendFetch); setView(v); setError(v.error); onView(v); }
-    catch (e) { setError(kiteProblem(e)); }
-  }, [onView]);
-
-  // Refresh every 30 s while the page is visible, and at once when it becomes visible again.
   useEffect(() => {
-    load();
-    const tick = () => { if (document.visibilityState === 'visible') load(); };
-    const timer = setInterval(tick, REFRESH_MS);
-    document.addEventListener('visibilitychange', tick);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
-  }, [load]);
+    if (view) onView(view);
+  }, [view, onView]);
 
   async function sync() {
     setSyncing(true); setSyncMsg('');
-    try { setSyncMsg(syncResult(await syncPersonal(backendFetch))); await load(); }
+    try { setSyncMsg(syncResult(await syncPersonal(backendFetch))); await read.refetch(); }
     catch (e) { setSyncMsg(kiteProblem(e)); }
     finally { setSyncing(false); }
   }

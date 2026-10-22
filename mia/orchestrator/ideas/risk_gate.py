@@ -25,6 +25,7 @@ import yaml
 from orchestrator import reward_risk
 from orchestrator.ideas.series import IST
 from orchestrator.risk import _RISK_CONFIG as RISK_CONFIG  # one path for the RiskEngine and the idea gate
+from orchestrator import clock as clk
 
 LABELS = {"risk_reward": "Reward : risk", "last_entry_time": "Last entry time",
           "opening_window": "Opening window", "market_session": "Market session", "expiry": "Contract expiry",
@@ -349,7 +350,7 @@ def _quote(name: str, context: dict) -> dict:
     quote = context.get("quote") if isinstance(context.get("quote"), dict) else None
     if not quote:
         return _check(name, "UNAVAILABLE", reason=QUOTE_REASON)
-    now = context.get("now") if isinstance(context.get("now"), datetime) else datetime.now(timezone.utc)
+    now = context.get("now") if isinstance(context.get("now"), datetime) else clk.now()
     max_age = _num((context.get("approval_quote") or {}).get("max_quote_age_seconds"))
     max_age = 60.0 if max_age is None or max_age <= 0 else max_age
     try:

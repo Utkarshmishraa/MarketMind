@@ -5,6 +5,7 @@ import PageHeader from '@/components/ui/PageHeader';
 import { orchestratorDashboardUrl } from '@/lib/backend-transport';
 import { PROBE_MS, probeOrchestrator, unreachableText } from '@/lib/orchestrator-frame';
 import { ALERT_FOCUS_EVENT, focusFromSearch } from '@/components/alerts-global/alert-count';
+import {useLiveQuery} from '@/lib/use-live-query';
 
 export default function OrchestratorPage() {
   // Keep a gesture that arrives before the lazy frame loads; deliver it once after its receiver can listen.
@@ -51,21 +52,17 @@ export default function OrchestratorPage() {
   useEffect(() => setUrl(orchestratorDashboardUrl(window.location)), []);
   // T-469: a failed health probe replaces the frame with a notice (time of the first failure), never a blank frame.
   const [downSince, setDownSince] = useState(null);
+  const failures = useRef({count: 0, first: null});
+  const probe = useLiveQuery({key: ['orchestrator-probe'], queryFn: () => probeOrchestrator(), intervalMs: PROBE_MS});
   useEffect(() => {
     // Two failed probes in a row (about a minute) before the frame is swapped: one slow answer must never unmount
     // and reload the live desk. `since` keeps the time of the FIRST failure of that run.
-    let alive = true, since = null, firstFail = null, fails = 0;
-    const probe = async () => {
-      const ok = await probeOrchestrator();
-      fails = ok ? 0 : fails + 1;
-      firstFail = ok ? null : (firstFail || new Date());
-      since = fails >= 2 ? firstFail : null;
-      if (alive) setDownSince(since);
-    };
-    probe();
-    const timer = setInterval(probe, PROBE_MS);
-    return () => { alive = false; clearInterval(timer); };
-  }, []);
+    if (!probe.updatedAt) return;
+    const run = failures.current;
+    run.count = probe.data ? 0 : run.count + 1;
+    run.first = probe.data ? null : (run.first || new Date(probe.updatedAt));
+    setDownSince(run.count >= 2 ? run.first : null);
+  }, [probe.updatedAt, probe.data]);
 
   return (
     <main className="insight-embed-page orchestrator-full-bleed" data-testid="orchestrator-frame-page">

@@ -17,8 +17,8 @@ import asyncio
 import logging
 import time as real_time
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
 
+from orchestrator import clock as clk
 from orchestrator.ideas import service as service_module
 from orchestrator.ideas.lifecycle import Idea
 from orchestrator.ideas.messages import LATE_DETAIL_KEY, LATE_LABEL, render
@@ -36,14 +36,13 @@ def _greedy_equity_service(tmp_path, monkeypatch, symbols: int = 12):
     service.tuning = PassTuning(slow_budget_s=30.0, fast_budget_s=30.0, cycle_sleep_s=1.0, quote_screen=False)
     service.ban_list = None
     offset = [0.0]
-    monkeypatch.setattr(service_module, "time",
-                        SimpleNamespace(monotonic=lambda: real_time.monotonic() + offset[0], time=real_time.time))
+    monkeypatch.setattr(clk, "monotonic", lambda: real_time.monotonic() + offset[0])   # T-1388: the clock seam
     sweeps = []
 
     async def greedy_sweep(symbols_, tokens, start, now, deadline, params, sectors):
         sweeps.append(len(symbols_))
         if symbols_:
-            offset[0] += max(0.0, deadline - service_module.time.monotonic()) + 0.01   # the whole budget it was given
+            offset[0] += max(0.0, deadline - clk.monotonic()) + 0.01   # the whole budget it was given
         return 0
     monkeypatch.setattr(service, "_equity_sweep", greedy_sweep)
     return service, kite, names, sweeps

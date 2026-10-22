@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-import time
 from contextlib import contextmanager
 from dataclasses import asdict, fields, replace
 from datetime import date, datetime, timezone
@@ -20,6 +19,7 @@ from orchestrator.ideas.messages import (DERIVATION_KEY, LATE_DETAIL_KEY, LEVELS
 from orchestrator.ideas.policy import DUPLICATE_CHECKED
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, Inbox
+from orchestrator import clock as clk
 
 TERMINAL = {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"}
 # T-229 (RC5): an IDEA_EXPIRED followed by a later ACTIVATED / NEW_IDEA of the same idea was stamped at a cut-off that
@@ -370,7 +370,7 @@ class IdeaStore:
             note = f"second lifecycle starts at {kind} {event_id}; count outcomes from the events before it"
             cursor = conn.execute("INSERT OR IGNORE INTO idea_annotations (idea_id, kind, note, created_at)"
                                   " VALUES (?,?,?,?)", (current, DOUBLE_LIFECYCLE, note,
-                                                        datetime.now(timezone.utc).isoformat()))
+                                                        clk.now().isoformat()))
             flagged += cursor.rowcount
 
         for row in rows:
@@ -426,7 +426,7 @@ class IdeaStore:
                       if event_at and received_at and _ist_day(event_at) and _ist_day(received_at)
                       and _ist_day(event_at) < _ist_day(received_at)}
         inbox_rows |= marked_events & set(received)
-        now = datetime.now(timezone.utc).isoformat()
+        now = clk.now().isoformat()
         from orchestrator.provenance import REPLAYED_INTO_LIVE
         for event_id in sorted(marked_events):
             conn.execute("UPDATE idea_events SET provenance=? WHERE event_id=? AND provenance IS NULL",
@@ -571,7 +571,7 @@ class IdeaStore:
         created: list[dict] = []
         triggered: list[tuple[dict, object]] = []  # live ideas whose entry triggered now, for AIAD analysis
         test = self.mode == "REPLAY"
-        detected = detected_at or datetime.now(timezone.utc)
+        detected = detected_at or clk.now()
         now = detected.isoformat()
         self.last_save = {"latencies": [], "terminal": 0, "conflicts": [], "behind": 0, "new_events": 0}
         self._contract_refused: list[tuple[Idea, str]] = []
@@ -990,7 +990,7 @@ class IdeaStore:
     _CONTRACT_WRITE_GAP_S = 300   # a VALID check is re-recorded at most every 5 minutes per contract
 
     def remember_valid_contract(self, symbol: str, token: int, session: date, reason: str) -> None:
-        key, now = (symbol, int(token), session.isoformat()), datetime.now(timezone.utc)
+        key, now = (symbol, int(token), session.isoformat()), clk.now()
         seen = self.__dict__.setdefault("_contract_written", {})
         if key in seen and (now - seen[key]).total_seconds() < self._CONTRACT_WRITE_GAP_S:
             return
@@ -1005,7 +1005,7 @@ class IdeaStore:
         """The kept VALID check of today, or None. T-262: while the catalogue is not loaded, every contract check of one
         /monitor read lands here (600+ calls, a new SQLite connection each); answers are reused for 2 s per contract,
         and a write by this store replaces its own entry at once."""
-        key, mark = (symbol, int(token), session.isoformat()), time.monotonic()
+        key, mark = (symbol, int(token), session.isoformat()), clk.monotonic()
         memo = self.__dict__.setdefault("_contract_read", {})
         hit = memo.get(key)
         if hit is not None and mark - hit[0] < self._CONTRACT_READ_TTL_S:
@@ -1263,7 +1263,7 @@ class IdeaStore:
                 stored |= {r["idea_id"] for r in conn.execute(
                     f"SELECT idea_id FROM ideas WHERE idea_id IN ({','.join('?' * len(chunk))})", chunk)}
         refused: set[str] = set()
-        today = datetime.now(IST).date()
+        today = clk.now(IST).date()
         for idea in candidates:
             if idea.idea_id in stored:
                 continue
@@ -1721,7 +1721,7 @@ class IdeaStore:
         """Upsert derived outcome rows (``evidence.compute_outcome`` + the entry evidence stamped on the entry
         event). A closed row never changes again; the first outcome, once set, is kept."""
         written = 0
-        now = datetime.now(timezone.utc).isoformat()
+        now = clk.now().isoformat()
         with self.connect() as conn:
             for row in rows:
                 prior = conn.execute("SELECT closed, first_outcome FROM idea_outcomes WHERE idea_id=?",

@@ -9,9 +9,9 @@ import json
 import logging
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator
+from orchestrator import clock as clk
 
 STATUSES = ("PENDING_APPROVAL", "APPROVED", "REJECTED", "HELD_BACKTEST", "INFO_ONLY", "ALERT_ONLY", "LAPSED")
 # T-225 Batch 3 (risk.yaml backtest_gate.mode: enforce only): HELD_BACKTEST = an idea event the backtest gate held
@@ -39,7 +39,7 @@ def segment_of(category: str, payload: dict | None = None) -> str:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return clk.now().isoformat()
 
 
 def _json(value: Any) -> str:

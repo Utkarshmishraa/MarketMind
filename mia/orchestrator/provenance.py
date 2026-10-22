@@ -19,9 +19,9 @@ import hashlib
 import json
 import os
 import threading
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping
+from orchestrator import clock as clk
 
 MIA_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = MIA_ROOT / "config"
@@ -157,7 +157,7 @@ def record_in(conn, cfg: dict | None = None) -> str:
         conn.execute(REGISTRY_SCHEMA)   # one statement: execute (executescript would commit the caller's transaction)
     conn.execute("INSERT OR IGNORE INTO config_registry (config_id, first_seen_at, code_commit, env_keys_json,"
                  " env_json, files_json) VALUES (?,?,?,?,?,?)",
-                 (cfg["config_id"], datetime.now(timezone.utc).isoformat(), code_commit(),
+                 (cfg["config_id"], clk.now().isoformat(), code_commit(),
                   json.dumps(cfg["env_keys"]), json.dumps(cfg["env"], sort_keys=True),
                   json.dumps(cfg["files"], sort_keys=True)))
     return cfg["config_id"]

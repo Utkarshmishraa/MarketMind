@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { renderToStaticMarkup } from 'react-dom/server';
+import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import { InsightScreenView } from '../components/market-insight/InsightScreen.jsx';
 import { BuildupPill } from '../components/market-insight/ui.jsx';
 import AtmSignalsTable from '../components/market-insight/AtmSignalsTable.jsx';

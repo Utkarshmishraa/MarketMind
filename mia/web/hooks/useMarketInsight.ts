@@ -9,11 +9,11 @@
 // that comes back empty keeps the last good value of the SAME key (structuralSharing gets only this key's previous data,
 // so a value is never carried across symbols); T-1145: a symbol picked (again) starts empty (its own key, gcTime 0), never
 // with another symbol's rows or its own old answer.
-import {useQuery, type UseQueryResult} from '@tanstack/react-query';
+import {liveQueryOptions, useLiveQuery} from '@/lib/use-live-query';
 import {insightApi as relayApi, insightGet} from '@/components/market-insight/lib/api';
 import {keepLastIndices, keepLastList} from '@/components/market-insight/model';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
-import {pollState, QUERY_KEYS} from './query-core';
+import {QUERY_KEYS} from './query-core';
 
 type Params = Record<string, string | number | boolean | null>;
 type Keep = (previous: unknown, next: unknown) => unknown;
@@ -29,20 +29,14 @@ export async function loadInstrumentCatalogue(fetcher: typeof fetch = fetch) {
 
 /** One Insight read. No AbortSignal is passed: the relay reads are small and every key is shared. */
 export function insightQuery(path: string, params: Params, load: () => Promise<unknown>, {intervalMs = 5000, enabled = true, keep}: {intervalMs?: number; enabled?: boolean; keep?: Keep} = {}) {
-  return {
-    queryKey: QUERY_KEYS.insight(path, params),
-    queryFn: load,
-    enabled,
-    retry: false,
-    refetchInterval: intervalMs > 0 ? intervalMs : (false as const),
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: false,
+  return liveQueryOptions({
+    key: QUERY_KEYS.insight(path, params), queryFn: load, intervalMs, enabled,
     staleTime: intervalMs > 0 ? 0 : 60_000,
     // T-1145: a key nobody reads is dropped at once, so going back to an index reads it afresh and the ladder says
     // "loading <index>…" over the last drawn rows, instead of showing that index's old answer as if it were current.
     gcTime: 0,
     ...(keep ? {structuralSharing: (previous: unknown, next: unknown) => keep(previous ?? null, next)} : {}),
-  };
+  });
 }
 
 const keepList = (listKey: string): Keep => (previous, next) => keepLastList(previous, next, listKey);
@@ -79,8 +73,12 @@ export const INSIGHT_QUERIES = {
 
 /** One endpoint as the view reads it: {data, error, loading, at, reload}. A switched-off read (drawer closed, no strike,
  * HISTORICAL mode) shows nothing, never a cached answer that is no longer refreshed. */
-export function useInsight<T = unknown>(options: {queryKey: readonly unknown[]; enabled?: boolean}) {
-  const state = pollState<T>(useQuery(options as never) as UseQueryResult<T>, 'Request failed');
+export function useInsight<T = unknown>(options: ReturnType<typeof insightQuery>) {
+  const read = useLiveQuery({key: options.queryKey, queryFn: options.queryFn, enabled: options.enabled,
+    intervalMs: typeof options.refetchInterval === 'number' ? options.refetchInterval : 0, structuralSharing: options.structuralSharing,
+    gcTime: options.gcTime, staleTime: options.staleTime});
+  const state = {data: read.data as T | null, error: read.error, loading: !read.data && !read.error,
+    at: read.updatedAt, reload: read.refetch};
   return options.enabled === false ? {...state, data: null, error: '', loading: false} : state;
 }
 

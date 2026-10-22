@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { renderToStaticMarkup } from 'react-dom/server';
+import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import { parseYamlSubset } from '../components/dashboard/schedule.js';
 import ManualTradeJournal, { timeProblem } from '../components/ManualTradeJournal.jsx';
 import { inTradingWindow, tradingWindow } from '../lib/trading-window.js';

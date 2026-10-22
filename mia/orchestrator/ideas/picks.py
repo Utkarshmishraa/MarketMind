@@ -26,6 +26,7 @@ import yaml
 
 from orchestrator.ideas import ban_gate
 from orchestrator.ideas.series import IST
+from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)
 
@@ -129,8 +130,8 @@ def load_config(picks_path: Path | None = None, risk_path: Path | None = None,
             "near_atr": float(tracking["near_atr"]), "near_exit_factor": float(tracking["near_exit_factor"]),
             "confirm_on_close": bool(tracking["confirm_on_close"]),
             "last_entry": _schedule_time(tracking.get("last_entry_ist") or entry.get("last_new_entry_time_ist"), "last_entry",
-                                         datetime.now(IST).date()),   # T-874: may be a schedule anchor
-            "session_end": _schedule_time(tracking["session_end_ist"], "session_end_ist", datetime.now(IST).date()),
+                                         clk.now(IST).date()),   # T-874: may be a schedule anchor
+            "session_end": _schedule_time(tracking["session_end_ist"], "session_end_ist", clk.now(IST).date()),
             "session_end_spec": tracking["session_end_ist"],   # T-873: resolved per day by session_end_on
             "max_tick_age": float(tracking["max_tick_age_seconds"]),
             "engine_timeout": float(tracking["engine_timeout_seconds"]),
@@ -716,8 +717,7 @@ class PicksStore:
 
     def provenance(self) -> dict:
         """The code/config that wrote the row LAST (an update re-stamps it); never raises."""
-        import time as _time
-        now = _time.monotonic()
+        now = clk.monotonic()
         if self._stamp is None or now - self._stamp[0] > self.STAMP_TTL_S:
             try:
                 from orchestrator import provenance
@@ -798,7 +798,7 @@ class PicksService:
         self.store = PicksStore(live)
         self.paths = (picks_path, risk_path, ideas_path)
         self.engine_url = engine_url
-        self.clock = now or (lambda: datetime.now(timezone.utc))
+        self.clock = now or clk.now
         self.fetch = fetch or self._http_fetch
         self.lock = asyncio.Lock()
         self.state: dict | None = None
@@ -1061,7 +1061,7 @@ class PicksService:
     async def worker(self, sleep=None) -> None:
         """Supervised loop: evaluate on the configured interval, only around the trading day (reads also evaluate).
         ``sleep`` (T-261) lets the supervisor beat while the loop waits; default ``asyncio.sleep``."""
-        sleep = sleep or asyncio.sleep
+        sleep = sleep or clk.sleep
         while True:
             interval = 15.0
             try:

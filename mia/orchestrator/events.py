@@ -29,7 +29,7 @@ import threading
 import time
 import uuid
 from collections import deque
-from datetime import datetime, timezone
+from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)
 
@@ -145,7 +145,7 @@ class DecisionEvents:
                 raise ValueError(f"unknown change type {type_!r}")
             clean = [str(i) for i in dict.fromkeys(i for i in (ids or ()) if i not in (None, ""))]
             body = {"type": type_, "ids": clean[:MAX_IDS] if len(clean) <= MAX_IDS else [],
-                    "at": datetime.now(timezone.utc).isoformat(), "schema": SCHEMA, "epoch": self.epoch}
+                    "at": clk.now().isoformat(), "schema": SCHEMA, "epoch": self.epoch}
             if len(clean) > MAX_IDS:
                 body["truncated"] = True
                 body["count"] = len(clean)
@@ -230,7 +230,7 @@ class DecisionEvents:
             seq = self._seq
         return _frame("resync", f"{self.epoch}-{seq}", {"type": "resync", "reason": reason, "seq": seq,
                                                          "epoch": self.epoch, "schema": SCHEMA,
-                                                         "at": datetime.now(timezone.utc).isoformat()})
+                                                         "at": clk.now().isoformat()})
 
     async def stream(self, last_event_id: str | None = None):
         if self.closed:

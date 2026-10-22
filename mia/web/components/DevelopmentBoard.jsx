@@ -1,5 +1,6 @@
 'use client';
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {useMemo,useState} from 'react';
+import {useLiveQuery} from '@/lib/use-live-query';
 import {getDevelopmentBoard} from '@/lib/api-client';
 import styles from './DevelopmentBoard.module.css';
 import PageHeader from './ui/PageHeader';
@@ -29,24 +30,11 @@ export const ARCHITECTURE_DETAIL = [
 ];
 
 export default function DevelopmentBoard(){
-  const [data,setData]=useState(null),[error,setError]=useState(''),[owner,setOwner]=useState('All'),[query,setQuery]=useState(''),[category,setCategory]=useState('Tasks'),[selected,setSelected]=useState(null),[copied,setCopied]=useState(false);
-  const [stage,setStage]=useState('All'),[refreshing,setRefreshing]=useState(true),[fetchedAt,setFetchedAt]=useState('');
-  const refresh=useRef(()=>{});
-  useEffect(()=>{
-    let active=true,busy=false;
-    async function load(){
-      if(busy||document.hidden)return;
-      busy=true;if(active)setRefreshing(true);
-      try{const result=await getDevelopmentBoard();if(active){setData(result);setError('');setFetchedAt(new Date().toISOString());}}
-      catch{if(active)setError('Development board unavailable. It is local-only and may be disabled by MIA_DEVELOPMENT_BOARD_ENABLED.');}
-      finally{busy=false;if(active)setRefreshing(false);}
-    }
-    refresh.current=load;
-    const onVisible=()=>{if(!document.hidden)load();};
-    load();const timer=setInterval(load,30000);
-    document.addEventListener('visibilitychange',onVisible);window.addEventListener('focus',onVisible);
-    return()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);window.removeEventListener('focus',onVisible);};
-  },[]);
+  const [owner,setOwner]=useState('All'),[query,setQuery]=useState(''),[category,setCategory]=useState('Tasks'),[selected,setSelected]=useState(null),[copied,setCopied]=useState(false);
+  const [stage,setStage]=useState('All');
+  const read=useLiveQuery({key:['server','/development/board'],queryFn:getDevelopmentBoard,intervalMs:30000});
+  const data=read.data, refreshing=read.isFetching, fetchedAt=read.updatedAt;
+  const error=read.error?'Development board unavailable. It is local-only and may be disabled by MIA_DEVELOPMENT_BOARD_ENABLED.':'';
   const rows=useMemo(()=>(data?.items||[]).filter(row=>(owner==='All'||(row.owner||'').includes(owner))&&(category==='All'||category==='Tasks'&&['TASK','REVIEW'].includes(row.category)||category==='Findings'&&row.category==='FINDING'||category==='Requirements'&&row.category==='REQUIREMENT')&&`${row.id} ${row.title} ${row.scope} ${row.reported_status}`.toLowerCase().includes(query.toLowerCase())),[data,owner,query,category]);
   const selectedRow=data?.items?.find(row=>row.id===selected);
   const counts=useMemo(()=>Object.fromEntries(columns.map(state=>[state,rows.filter(row=>stageOf(row)===state).length])),[rows]);
@@ -55,7 +43,7 @@ export default function DevelopmentBoard(){
   async function copyHandoff(){if(!selectedRow)return;const r=selectedRow;try{await navigator.clipboard.writeText(`${HANDOFF_WHERE} Read CLAUDE.md, docs/CODEX-ONBOARDING.md and docs/BOARD.md (status block, then your ticket row).\nTask ${r.id}: ${r.title}\nOwner: ${r.owner}; reviewer: ${r.reviewer}.\nScope/acceptance: ${r.scope}\nCurrent status: ${r.reported_status}\nTicket first: set it IN PROGRESS before editing; commit only your files (git commit -- paths); run the tests; never --no-verify; set IN REVIEW with the commit. No worktrees, no broker orders, no deploys ${HANDOFF_FREEZE} IST on trading days.`);setCopied(true);}catch{setCopied(false);}}
   return <main className={styles.page} data-development-board>
     <PageHeader title="Development board" purpose="Progress of the build tasks (read-only). Open items are listed first." meta={data?`${data.done_count}/${data.task_count} tasks/reviews reported done · read-only tracker`:error?'Unavailable':'Loading…'}
-      actions={<IconButton icon="refresh" label={refreshing?'Refreshing…':'Refresh board'} busy={refreshing} onClick={()=>refresh.current()} />} />
+      actions={<IconButton icon="refresh" label={refreshing?'Refreshing…':'Refresh board'} busy={refreshing} onClick={()=>read.refetch()} />} />
     {error&&<p className={styles.error} role="alert">{error}{data&&' Showing the last fetched snapshot; current stages may have changed.'}</p>}
     <div className={styles.toolbar}><label>Owner <select value={owner} onChange={e=>setOwner(e.target.value)}>{['All','Codex','Claude','User'].map(item=><option key={item}>{item}</option>)}</select></label><label>Show <select value={category} onChange={e=>setCategory(e.target.value)}>{['Tasks','Findings','Requirements','All'].map(item=><option key={item}>{item}</option>)}</select></label><input aria-label="Search tasks" placeholder="Search task, blocker or requirement" value={query} onChange={e=>setQuery(e.target.value)}/></div>
     <nav className={styles.architecture} aria-label="Target architecture" data-testid="dev-architecture"><b title="Owner 21 Oct 2026: cross-check every ticket and review against these">Target architecture</b>
