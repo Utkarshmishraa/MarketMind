@@ -128,6 +128,14 @@ def idea_direction(idea: dict[str, Any]) -> str | None:
     return {"BUY": "bullish view (stock)", "SELL": "bearish view (stock)"}.get(side)
 
 
+ENTRY_EVENT_TYPES = frozenset({"ACTIVATED", "NEW_IDEA"})   # the events that mean the idea's entry fired
+
+
+def idea_entered(idea: dict[str, Any]) -> bool:
+    """True only when an entry event fired (ACTIVATED for staged ideas, NEW_IDEA for at-limit intraday ideas)."""
+    return any(isinstance(e, dict) and str(e.get("type") or "").upper() in ENTRY_EVENT_TYPES for e in idea.get("events") or [])
+
+
 def idea_evidence(idea: dict[str, Any], review: dict[str, Any]) -> dict[str, Any]:
     slim = {k: idea.get(k) for k in ("idea_id", "symbol", "kind", "segment", "family", "horizon", "status",
                                      "opened_session", "entry_at", "entry", "targets", "targets_hit", "score",
@@ -139,6 +147,12 @@ def idea_evidence(idea: dict[str, Any], review: dict[str, Any]) -> dict[str, Any
     test = str(idea.get("mode") or review.get("mode") or "").upper() in ("TEST", "REPLAY")         or idea.get("provenance") == "REPLAYED_INTO_LIVE"
     slim["data_mode"] = "REPLAY (historical test data, not live)" if test else "LIVE (shadow: not traded by MarketMind)"
     slim["direction"] = idea_direction(idea)
+    # T-1355 (live 22 Oct, DRREDDY 3dfc16e5: WATCHLIST 12:16, IDEA 12:53, no entry): the AI read the first event's time
+    # as 'time since entry'. Only an entry event makes an idea entered; otherwise the evidence says so in words.
+    entered = idea_entered(idea)
+    slim["entered"] = entered
+    if not entered:
+        slim["entry_at"] = "not entered: the entry level has not been reached"
     slim["data_mode_note"] = ("data_mode says live trading day versus historical replay only; whether the option's price "
                               "is available now is in quote_now")
     return fit({"note": "One MIA trade idea and its computed review. MarketMind never places orders: its ideas are not "

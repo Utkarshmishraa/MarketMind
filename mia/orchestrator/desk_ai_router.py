@@ -41,7 +41,8 @@ ASK_LOCK_WAIT_S = 25.0
 EXPLAIN_IDEA_Q = (
     "In three short parts with these exact headings - 'Why it fired:', 'What to check:', 'Data quality:' - describe "
     "this idea from the evidence only: the rule reasons and events that opened it; the facts in the evidence worth "
-    "verifying (entry, initial and current stop, targets, contract and expiry, time since entry); and whether the "
+    "verifying (entry, initial and current stop, targets, contract and expiry; time since entry only when "
+    "'entered' is true, otherwise say it has not entered); and whether the "
     "data is live or replay and what is missing. State the market view exactly as the evidence's 'direction' says. "
     "For data quality use 'quote_now' and every field marked UNAVAILABLE; never say nothing is missing unless "
     "quote_now is LIVE. Describe; no instructions. Under 120 words.")
@@ -151,7 +152,8 @@ def _row(i: dict[str, Any]) -> dict[str, Any]:
 
 
 def _entered(i: dict[str, Any]) -> bool:
-    return any(isinstance(e, dict) and e.get("type") == "ACTIVATED" for e in i.get("events") or [])
+    from orchestrator.explain import idea_entered
+    return idea_entered(i)
 
 
 def day_ideas(ideas: list[dict[str, Any]]) -> dict[str, Any]:
