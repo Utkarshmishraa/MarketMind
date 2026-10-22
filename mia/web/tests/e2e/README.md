@@ -445,9 +445,6 @@ the AI service card and AI analysis only. The System screenshot changes because 
 health data, and the News screenshot's AI tab label changes from "Systems & AI" to "AI". Fixture values are unchanged.
 
 
-T-1009 (22 Oct 2026): refresh Insight captures after splitting the context band into three vertical card columns,
-limiting the question column to two-thirds and keeping the OI visual in one-third. This is the intended column layout;
-inspect affected desktop captures and the phone width check in the Linux WSL gate.
 
 # T-1102 Development board baseline update
 The Development board now uses five readable status cards, displays the newest ten items with a count, and omits retired states. Its prior screenshot captured seven raw-state columns and folded ticket lists, so only `development-board-one-screen-1366x768.png` is expected to change.
