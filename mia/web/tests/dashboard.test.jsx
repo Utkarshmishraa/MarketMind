@@ -336,6 +336,7 @@ describe('UNAVAILABLE paths', () => {
     expect(Object.keys(POLL_PATHS)).not.toContain('sessionToday');
     expect(breadthView({ data: {} }).main).toBe('UNAVAILABLE');
     expect(eventsView(null, 'timed out').text).toBe('Events unavailable');
+    expect(eventsView({ calendar: { events_today: [] } }).text).toBe('No market events listed for today');
     expect(eventsView({ calendar: { events_today: [] } }).detail).toContain('not a safety signal');
   });
   it('the page renders UNAVAILABLE with reasons when the desk and the index feed are down', () => {
