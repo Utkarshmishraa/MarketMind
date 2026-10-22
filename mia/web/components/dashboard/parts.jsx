@@ -75,7 +75,7 @@ export function PreOpenCard({phaseId, gaps, vix, events, prevRanges}) {
   );
 }
 
-function InfoNote({id, label, text}) {
+export function InfoNote({id, label, text}) {
   const [open, setOpen] = useState(false);
   return <span className={styles.whyWrap}>
     <button type="button" className={styles.why} aria-label={label} aria-expanded={open} aria-controls={`pre-info-${id}`}

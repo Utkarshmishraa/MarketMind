@@ -341,7 +341,7 @@ export function eventsView(plan, error = '') {
   if (!cal) return {text: 'Events unavailable', detail: error || 'The pre-market calendar could not be read.', items: []};
   const items = Array.isArray(cal.events_today) ? cal.events_today : [];
   if (!items.length) {
-    return {items, text: 'No events today', detail: `${cal.events_reason || 'No events are listed for today.'} The calendar does not include a last-updated date, so this is not a safety signal.`};
+    return {items, text: 'No market events listed for today', detail: `${cal.events_reason || 'No events are listed for today.'} The calendar does not include a last-updated date, so this is not a safety signal.`};
   }
   return {items, text: items.map(e => `${e.label}${(e.symbols || []).length ? ` (${e.symbols.join(', ')})` : ''}`).join(' · '),
     detail: 'Events listed in the pre-market calendar. Check each event and its linked symbols before making a decision.'};

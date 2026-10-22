@@ -1,6 +1,7 @@
 'use client';
 import styles from './MorningBrief.module.css';
 import {morningBriefView} from './morningBriefModel';
+import {InfoNote} from './parts';
 
 function FactSource({source, asOf, stale}) {
   return <small className={styles.source}>{source || 'Source unavailable'} · as of {asOf || 'UNAVAILABLE (source timestamp not held)'}{stale ? ' · STALE' : ''}</small>;
@@ -53,9 +54,10 @@ export default function MorningBrief({plan, leaders, laggards, movers, source, a
       </div>
       {brief && <div className={styles.columns}>
         <section><h2>Market signals</h2><Metric label="India VIX" item={brief.india_vix} /><Metric label="PCR · NIFTY" item={brief.pcr} /></section>
-        <section><h2>Today’s calendar</h2><FactSource source={brief.events.source} asOf={brief.events.as_of} stale={view.planStale} />
-          {brief.events.items.length ? <ul>{brief.events.items.map((item, i) => <li key={`${item.kind}-${i}`}>{item.label}{item.symbols?.length ? ` · ${item.symbols.join(', ')}` : ''}</li>)}</ul>
-            : <p>UNAVAILABLE ({brief.events.reason || 'no calendar events reported'})</p>}
+        <section><h2>Today’s calendar</h2><small className={styles.source}>Calendar · as of {brief.events.as_of || 'UNAVAILABLE'}{view.planStale ? ' · STALE' : ''}</small>
+          {view.calendar.kind === 'listed' ? <ul>{brief.events.items.map((item, i) => <li key={`${item.kind}-${i}`}>{item.label}{item.symbols?.length ? ` · ${item.symbols.join(', ')}` : ''}</li>)}</ul>
+            : <p>{view.calendar.text}</p>}
+          <InfoNote id="brief-events" label="Calendar details" text={`Source: ${brief.events.source || 'UNAVAILABLE'} · as of ${brief.events.as_of || 'UNAVAILABLE'} · ${brief.events.reason || 'Calendar event details are not supplied.'}`} />
           <h3>F&amp;O ban list</h3><FactSource source={brief.fno_ban.source} asOf={brief.fno_ban.as_of} stale={view.planStale} />
           {brief.fno_ban.items == null ? <p>UNAVAILABLE ({brief.fno_ban.reason || 'ban list not loaded'})</p>
             : brief.fno_ban.items.length ? <p>{brief.fno_ban.items.join(', ')}</p> : <p>No symbols listed</p>}
