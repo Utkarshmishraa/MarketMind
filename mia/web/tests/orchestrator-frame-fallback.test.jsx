@@ -25,7 +25,7 @@ describe('Orchestrator frame fallback', () => {
     expect(src).toMatch(/className="insight-embed-page orchestrator-full-bleed"/);
     expect(src).toMatch(/<PageHeader title="Desk" \/>/);
     expect(guide).toMatch(/Open Orchestrator standalone/);
-    expect(src).toMatch(/setInterval\(probe, PROBE_MS\)/);
-    expect(src).toMatch(/fails >= 2 \? firstFail : null/);   // one slow probe never swaps the live frame
+    expect(src).toMatch(/useLiveQuery\(\{key: \['orchestrator-probe'\], queryFn: \(\) => probeOrchestrator\(\), intervalMs: PROBE_MS\}/);
+    expect(src).toMatch(/run.count >= 2 \? run.first : null/);   // one slow probe never swaps the live frame
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderToStaticMarkup } from 'react-dom/server';
+import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import InsightHeader from '../components/market-insight/InsightHeader.jsx';
 import AtmSignalsTable from '../components/market-insight/AtmSignalsTable.jsx';
 import { ConfluenceView } from '../components/market-insight/OptionConfluenceTab.jsx';

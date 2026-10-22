@@ -1,6 +1,6 @@
 import {pageMetadata} from '@/lib/page-names';
 
-import { ChartConfigProvider } from '@/components/chart/ChartSwitch';
+import { ChartConfigProvider } from '@/components/chart/chart-config';
 import { loadDashboardConfig } from '@/components/dashboard/server-config';
 
 // The chart labels the closing-auction freeze, next session on a holiday, and quote-stale limit from MIA's config

@@ -47,14 +47,20 @@ async function mockInsight(page: Page) {
 
 async function watchIndexMove(page: Page, tab: RegExp = /Index move/, card = 'indices') {
   await page.setViewportSize({width: 1366, height: 768});
-  await page.clock.setFixedTime(new Date(F.NOW));
+  await page.clock.install({time: new Date(F.NOW)});
+  await page.clock.pauseAt(new Date(Number(new Date(F.NOW)) + 1000));
   await mockInsight(page);
   await page.goto('/market-insight');
   await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
   await page.getByRole('tab', {name: tab}).click();
   const view = page.locator(`[data-mi-card="${card}"]`).first();
   await expect(view).toBeVisible();
-  await expect.poll(() => tick, {timeout: 20_000}).toBeGreaterThan(1);   // first data in (polls every 5 s); then watch
+  await expect.poll(() => tick).toBeGreaterThan(0);
+  await page.clock.fastForward(5000);
+  await expect.poll(() => tick).toBeGreaterThan(1);   // first completed poll; then watch
+  const settled = () => expect.poll(() => page.evaluate(() =>
+    (window as any).__TANSTACK_QUERY_CLIENT__.isFetching())).toBe(0);
+  await settled();
 
   await page.evaluate(() => {
     const root = document.querySelector('[data-testid="market-insight-screen"]') as HTMLElement;
@@ -73,7 +79,12 @@ async function watchIndexMove(page: Page, tab: RegExp = /Index move/, card = 'in
     }).observe(root, {subtree: true, childList: true});
   });
   const start = tick;
-  await expect.poll(() => tick, {timeout: 40_000}).toBeGreaterThanOrEqual(start + 4);   // four refreshes
+  for (let refresh = 1; refresh <= 4; refresh++) {
+    await page.clock.fastForward(5000);
+    await expect.poll(() => tick).toBeGreaterThanOrEqual(start + refresh);
+    await settled();
+  }
+  expect(tick).toBeGreaterThanOrEqual(start + 4);   // the same four completed refreshes
   const seen = await page.evaluate(() => (window as unknown as {__t1139: {removed: string[]; resized: string[]}}).__t1139);
   console.log('T-1139 removed:', JSON.stringify(seen.removed.slice(0, 40)), 'resized:', JSON.stringify(seen.resized.slice(0, 20)));
   return seen;
