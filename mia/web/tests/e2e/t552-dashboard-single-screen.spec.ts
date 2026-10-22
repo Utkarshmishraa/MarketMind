@@ -110,8 +110,9 @@ test('dashboard labels fresh pre-open index data and preserves small point-deriv
 test('T-1086 Dashboard keeps last-session index moves and result colours before the first tick', async ({page}) => {
   const friday = '2026-10-16';
   const previous = {...INDICES, indices: INDICES.indices.map((row, i) => ({...row,
-    change: 0, percent_change: 0, last_session: {date: friday, last: row.last, change: i === 1 ? -5.2 : 148.8,
-      percent_change: i === 1 ? -0.04 : 0.65}}))};
+    change: 0, percent_change: 0, last_session: {date: friday, close: row.last,
+      previous_close: row.last - (i === 1 ? -5.2 : 148.8), change: i === 1 ? -5.2 : 148.8,
+      change_pct: i === 1 ? -0.04 : 0.65}}))};
   await page.setViewportSize({width: 1366, height: 768});
   await mockBackends(page);
   await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill({status: 200,

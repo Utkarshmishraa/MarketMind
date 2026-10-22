@@ -421,3 +421,7 @@ T-1266 (22 Oct 2026): refresh only captures changed by loading settings-overview
 the shell now labels the mode UNAVAILABLE instead of showing a permanent loading placeholder; no mode is inferred or
 fetched there. This intentional status-text change appears in the shared footer across page screenshots; page geometry
 and fixture market data are unchanged.
+
+T-1086 (22 Oct 2026): refresh Dashboard and Insight pre-open captures to show `last_session.close`, `change` and
+`change_pct` with the source session date until today's first tick. The displayed prior-session close and signed move are
+the intended visual change; validate and update only affected captures in the Linux WSL gate.
