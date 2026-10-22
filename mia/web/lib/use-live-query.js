@@ -28,8 +28,9 @@ export function liveQueryOptions({key, url = undefined, queryFn = undefined, int
     // Custom retention (e.g. Insight's empty strike list) still shares unchanged JSON recursively.
     structuralSharing: typeof structuralSharing === 'function'
       ? (previous, next) => replaceEqualDeep(previous, structuralSharing(previous, next)) : structuralSharing,
-    // Retain only the SAME key: switching a symbol must never show another symbol's data.
-    placeholderData: (previous, query) => JSON.stringify(query?.queryKey) === JSON.stringify(key) ? previous : undefined,
+    // Keep active reads only. An evicted gcTime:0 query must not be resurrected when returning to its symbol
+    // after a different symbol failed: QueryObserver still remembers its last successful query in that case.
+    placeholderData: (previous, query) => query?.isActive() && JSON.stringify(query.queryKey) === JSON.stringify(key) ? previous : undefined,
     ...(gcTime === undefined ? {} : {gcTime}),
   };
 }

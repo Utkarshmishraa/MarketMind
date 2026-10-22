@@ -74,3 +74,22 @@ it('changing a key never borrows another symbol, and disabled reads do not fetch
   await vi.advanceTimersByTimeAsync(10000);
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it('returning after a failed symbol does not resurrect an evicted successful symbol as placeholder data', async () => {
+  const observer = watch({key: ['NIFTY'], gcTime: 0});
+  await vi.advanceTimersByTimeAsync(1);
+  expect(observer.getCurrentResult().data).toEqual({price: 101, rows: [{symbol: 'SIMULATED'}]});
+  observer.setOptions(liveQueryOptions({key: ['NO-OI'], gcTime: 0,
+    queryFn: async () => { throw new Error('no OI for this symbol'); }}));
+  await vi.advanceTimersByTimeAsync(1);
+  expect(client.getQueryData(['NIFTY'])).toBeUndefined();
+  expect(observer.getCurrentResult().error.message).toBe('no OI for this symbol');
+  let answer;
+  observer.setOptions(liveQueryOptions({key: ['NIFTY'], gcTime: 0,
+    queryFn: () => new Promise(resolve => { answer = resolve; })}));
+  expect(observer.getCurrentResult().data, 'the returning symbol starts loading, not with evicted data').toBeUndefined();
+  expect(observer.getCurrentResult().isLoading).toBe(true);
+  answer({price: 102});
+  await vi.advanceTimersByTimeAsync(1);
+  expect(observer.getCurrentResult().data).toEqual({price: 102});
+});
