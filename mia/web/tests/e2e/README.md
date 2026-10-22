@@ -488,3 +488,15 @@ T-1376 (22 Oct 2026, owner request): dark/light scrollable-card fixtures capture
 T-1329 (22 Oct 2026): fixed-clock loaded/idle/unavailable AI-page fixtures show one authoritative model-status card and separate unavailable activity figures. The duplicate service verdict and inferred AI-off card are retired; raw timeout detail is folded. These new captures document that intentional hierarchy change.
 
 T-1309 (22 Oct 2026, recurring investigation before fix): sparse-history pair fixtures at 1366x768 and 1568x950 now keep the requested 1D span on both charts, share the closed-candle convention and resize the follower canvas into its available panel. The intentional baselines verify both time axes remain inside their panels; no market/account data. Manual history expansion is propagated to the follower.
+
+Release fix of Codex's 22 Oct branch (Claude, 22 Oct 2026, after gate 1be5bcea failed): baselines refreshed only where the
+merged tickets changed the screen, each diff inspected. Every whole-page capture (t552, t595, t607, t608, t610 live chart,
+t629 System / Development / News, t1018, t1019, t1021 Backtest, t1057, t1087, t1100 light Dashboard / Insight / Trades /
+System, Session research tools, t757 broker-risk whose summary box reaches the footer): only the footer System pill moves
+(T-1330: operations-board overall health, here 'System UNAVAILABLE' or the fixture's board value; the pill keeps one
+width for every word, so the controls to its right sit at a fixed place). Whole-page captures now wait for the pill's
+first board read to settle (support/visual shellSettled). t610 option pair: T-1331 last-price pill reads SNAPSHOT /
+waiting for ticks without a live tick, the option pane meta names its source and its last closed candle, the shown
+session ends at the candle's end time (T-1310), the follower canvas fills its panel (T-1309). t452 phone chart: the
+ticks word left the last-price pill (T-1331, now data-stream-status), so the pill is one line. t1309 pair: the
+previous session is in both panes again (T-1106 restored; the pair shares that span).
