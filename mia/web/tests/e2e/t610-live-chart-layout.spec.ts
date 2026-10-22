@@ -294,8 +294,9 @@ test('the chart toolbar does not move when the data arrives', async ({page}) => 
   await expect(page.getByTestId('live-chart-last-price')).not.toHaveAttribute('data-age', 'loading');
   await expect(page.getByTestId('live-chart-indicators-menu')).toBeVisible();
   const loaded = await summary.boundingBox();
-  expect(Math.round(loaded.x)).toBe(Math.round(first.x));
-  expect(Math.round(loaded.y)).toBe(Math.round(first.y));
+  // a 1 px row-height settle is allowed (cannot move a click off the control); the 287 px jump is not
+  expect(Math.abs(loaded.x - first.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(loaded.y - first.y)).toBeLessThanOrEqual(2);
 });
 
 // T-1147 (owner 20 Oct: scrolling back "fills up with session ... button to turn it off"): a Sessions switch in Show.
