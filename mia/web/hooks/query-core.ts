@@ -15,6 +15,8 @@ export const QUERY_KEYS = {
   dashboardMarket: (resource: string, params = '') => ['server', `/broker/kite/dashboard/${resource}`, params] as const,
   systemStatus: ['system-status'] as const,
   opsBoard: ['ops-board'] as const,
+  // T-1269: the Dashboard's full read is distinct from the shell's ETag-backed view=alerts poll.
+  dashboardMonitor: ['orchestrator', '/api/orchestrator/monitor?mode=live'] as const,
   aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)
   news: (params: Record<string, string | number | boolean>) => ['news', params] as const,
   // T-1227: Personal trades (hooks/usePersonalTrades.ts) and Market insight (hooks/useMarketInsight.ts)

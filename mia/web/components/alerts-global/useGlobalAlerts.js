@@ -1,6 +1,6 @@
 'use client';
 // T-394.3 global critical alerts (a safety feature). One hook per MIA tab:
-//   - reads the Orchestrator /monitor payload the desk already polls (every 15 s; through this origin's proxy). It does NOT
+//   - reads the Orchestrator's compact view=alerts payload (every 15 s with ETag; through this origin's proxy). It does NOT
 //     read it while this tab shows the desk frame (the frame polls it and shows its own banner), and while the tab is hidden
 //     only the tab that owns sound keeps reading (review must-fix 3); every other hidden tab pauses;
 //   - applies the desk's own rules (alerts-fx.js classify / plan: CRITICAL, quiet window, flood mode, mute, the new-idea
@@ -11,13 +11,13 @@
 // Read-only GETs, plus one POST /alerts/ack when the user presses Acknowledge (= seen; never offered on a read-only session).
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {newestAlertId, publishAlertCount} from './alert-count';
-import {publishMonitor, setMonitorRequester} from './monitor-feed';
+import {publishMonitor, publishMonitorAcks, publishMonitorUnchanged, setMonitorRequester} from './monitor-feed';
 import {orchestratorBaseUrl, orchestratorDashboardUrl} from '@/lib/backend-transport';
 import fx from './fx';
 import {createShellSound} from './coordinator';
 import {deskAudioRequest} from './desk-audio';
 import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, DAY_POLICY_PATH, FIRED_KEY, MONITOR_PATH, PREFS_KEY, ackBody, bannerItems,
-  bannerLine, criticalAlertKeys, evaluate, readDaySet, readPrefs, soundsToPlay, writeDaySet, writePrefs} from './model';
+  bannerLine, criticalAlertKeys, evaluate, readAlertsView, readDaySet, readPrefs, soundsToPlay, writeDaySet, writePrefs} from './model';
 import {isSoundToggleEvent, soundToggle} from './sound-toggle';
 
 const POLICY_MS = 300000;
@@ -45,7 +45,7 @@ export function useGlobalAlerts(pathname, readOnly) {
   const [announce, setAnnounce] = useState('');
   const r = useRef(null);
   if (r.current === null) {
-    r.current = {coord: null, monitor: null, policy: null, policyAt: 0, audio: null, budget: {}, coal: {}, ideaState: {},
+    r.current = {coord: null, monitor: null, etag: null, policy: null, policyAt: 0, audio: null, budget: {}, coal: {}, ideaState: {},
       repeats: new Map(), pending: new Map(), serverAcked: new Set(), lastPoll: 0, polling: false, announced: new Set(),
       savedTitle: null, items: []};
   }
@@ -114,10 +114,14 @@ export function useGlobalAlerts(pathname, readOnly) {
     s.polling = true; s.lastPoll = Date.now();
     try {
       const base = orchestratorBaseUrl();
-      const monitor = await getJson(`${base}${MONITOR_PATH}`);
-      if (!monitor) { publishMonitor({error: 'unavailable'}); return; }   // keep the last payload: nothing is inferred
+      let answer;
+      try { answer = await readAlertsView(fetch, `${base}${MONITOR_PATH}`, s.etag); }
+      catch { publishMonitor({error: 'unavailable'}); return; }   // keep the last payload: nothing is inferred
+      if (answer.unchanged && !s.monitor) { publishMonitor({error: 'unavailable'}); return; }
+      if (!answer.unchanged) { s.monitor = answer.data; s.etag = answer.etag; }
+      const monitor = s.monitor;
       // Server acknowledgements of the alerts that would show or sound (the desk may have acknowledged them), plus the
-      // CRITICAL alert ids the Dashboard counts (T-1181: it reads this answer from the feed instead of its own poll).
+      // CRITICAL alert ids the Dashboard counts from its separate full monitor query.
       const pre = evaluate({monitor, now: Date.now(), fired: new Set(readDaySet(storage(), FIRED_KEY, today())), acked: () => false});
       const ids = [...new Set([...pre.effects.filter((e) => e.source === 'alert' && e.visual !== 'none').map((e) => e.id),
         ...criticalAlertKeys(monitor)])].filter((id) => !s.serverAcked.has(id)).slice(0, 50);
@@ -127,13 +131,14 @@ export function useGlobalAlerts(pathname, readOnly) {
         if (!body) acksError = 'unavailable';
         (body?.acks || []).forEach((a) => { if (a && a.acked) s.serverAcked.add(String(a.key)); });
       }
-      publishMonitor({data: monitor, at: Date.now(), acks: {acks: [...s.serverAcked].map((key) => ({key, acked: true}))}, acksError});
+      const acks = {acks: [...s.serverAcked].map((key) => ({key, acked: true}))};
+      if (answer.unchanged) { publishMonitorUnchanged(); publishMonitorAcks({acks, acksError}); }
+      else publishMonitor({data: monitor, at: Date.now(), acks, acksError});
       if (s.coord?.shellPlays() && Date.now() - s.policyAt > POLICY_MS) {
         s.policyAt = Date.now();
         const p = await getJson(`${base}${DAY_POLICY_PATH}`);
         if (p && typeof p === 'object') s.policy = p;
       }
-      s.monitor = monitor;
       if (s.coord?.deskConnected()) return;   // the desk frame took over while this was loading
       ingest(monitor);
     } finally { s.polling = false; }

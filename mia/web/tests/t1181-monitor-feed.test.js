@@ -38,12 +38,12 @@ describe('one alert rule module', () => {
 });
 
 describe('one /monitor reader per tab', () => {
-  it('the Dashboard no longer polls /monitor or /alerts/acks itself', () => {
+  it('the Dashboard reads the full monitor through its own query key; the shell owns acknowledgements', () => {
     expect(Object.values(POLL_PATHS).some((p) => /\/monitor|\/alerts\/acks/.test(p))).toBe(false);
-    // code only: the hook's comments may name the paths it no longer polls
     const hook = read('../components/dashboard/useDashboard.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    expect(hook).not.toMatch(/orchestrator\/monitor|alerts\/acks/);
-    expect(hook).toMatch(/useMonitorFeed/);
+    expect(hook).toMatch(/QUERY_KEYS\.dashboardMonitor/);
+    expect(hook).toMatch(/DASHBOARD_MONITOR_PATH/);
+    expect(hook).toMatch(/useMonitorFeed/); // acknowledgement state only
   });
 
   it('the feed keeps the last payload on a failed poll and forwards an early-read request to the shell poll', () => {
@@ -62,5 +62,6 @@ describe('one /monitor reader per tab', () => {
     const shell = read('../components/alerts-global/useGlobalAlerts.js');
     expect(shell).toMatch(/publishMonitor\(/);
     expect(shell).toMatch(/MONITOR_PATH/);
+    expect(shell).toMatch(/readAlertsView/);
   });
 });
