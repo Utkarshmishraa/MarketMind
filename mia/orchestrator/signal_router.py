@@ -427,8 +427,12 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
     @router.post("/api/orchestrator/signals")
     @router.post("/api/orchestrator/signals/intraday")
     async def post_signal(request: Request, body: dict = Body(...)):
-        if loopback_only and not is_loopback(request):
-            return error(403, "signals are accepted from the loopback interface only")
+        # T-1110 (owner approved 22 Oct 12:30; live: engine_signals 0 rows, every delivery REFUSED): under Docker the
+        # signal engine posts from the live-signals container, never loopback. A caller holding the machine's service
+        # token (T-1190) is the engine on the backend network; anything else still needs loopback.
+        from market_observability.service_token import token_ok
+        if loopback_only and not is_loopback(request) and not token_ok("POST", request.headers):
+            return error(403, "signals are accepted from the loopback interface or with the service token only")
         if is_browser(request):
             return error(403, "browser requests are not accepted on the signal gateway")
         if not limiter.allow():

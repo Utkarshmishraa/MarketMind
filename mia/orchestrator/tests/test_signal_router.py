@@ -313,3 +313,17 @@ def test_research_family_is_observed_never_an_inbox_item_even_in_submit(tmp_path
     body = h.post(payload(family=family, family_status="RESEARCH", gateway_mode="submit")).json()
     assert body["status"] == "observed" and body["idea_id"] is None and "research" in body["reason"]
     assert h.inbox() == []
+
+
+def test_t1110_the_live_signals_container_with_the_service_token_is_accepted(tmp_path, cfg_file):
+    # live 22 Oct: under Docker the engine posts from the live-signals container (never loopback) and every signal was
+    # refused (engine_signals 0 rows). The machine's service token (T-1190) identifies it; everything else stays refused.
+    from market_observability.service_token import HEADER, read_token
+    h = Harness(tmp_path, cfg_file("submit"))
+    h.host = "172.18.0.7"                                       # the live-signals container on the backend network
+    token = read_token()
+    assert token, "the test session provides a service token (mia/conftest.py)"
+    assert h.post(payload(), headers={HEADER: token}).status_code != 403
+    assert h.post(payload(), headers={HEADER: "wrong"}).status_code == 403
+    assert h.post(payload()).status_code == 403
+    assert h.post(payload(), headers={HEADER: token, "Origin": "http://evil.example"}).status_code == 403   # a browser never
