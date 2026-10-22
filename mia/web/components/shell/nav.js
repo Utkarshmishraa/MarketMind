@@ -14,6 +14,7 @@ export const NAV = [
   {href: '/ai', label: PAGE_NAMES['/ai'], key: 'a'},   // T-1217: the AI board, where the News tab was
   {href: '/portfolio', label: 'Portfolio'},
   {href: '/backtesting', label: PAGE_NAMES['/backtesting']},
+  {href: '/paper-ledger', label: 'Paper ledger', footerOnly: true},
   {href: '/system', label: PAGE_NAMES['/system']},
   {href: '/development', label: PAGE_NAMES['/development'], short: 'Dev board', localOnly: true},   // T-1141: room for the top-bar status
   // T-1217 / T-1223 (owner 22 Oct): the AI admin board opens inside the app (no separate AIAD page); News moved out of

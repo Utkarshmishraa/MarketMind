@@ -101,13 +101,13 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     const html = renderShell({pathname: '/ai/news', local: false}, 'x');
     expect(pageTabItems(true).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Backtest', 'System', 'Development board']);
     expect(pageTabItems(false).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Backtest', 'System']);
-      expect(footerItems(false).map(i => i.label)).toEqual(['Portfolio', 'News', 'AI & Data']);
+      expect(footerItems(false).map(i => i.label)).toEqual(['Portfolio', 'Paper ledger', 'News', 'AI & Data']);
       expect(footerItems(false).find(i => i.label === 'AI & Data').href).toBe('/ai');   // T-1217: opens inside the app, on every device
-    for (const label of ['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Backtest', 'System', 'News', 'AI &amp; Data']) {
+    for (const label of ['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Backtest', 'System', 'News', 'AI &amp; Data', 'Paper ledger']) {
       expect(html).toContain(`>${label}</a>`);
     }
       expect(NAV.map(i => i.label)).toEqual(['Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Portfolio', 'Backtest',
-        'System', 'Development board', 'News', 'AI & Data']);
+        'Paper ledger', 'System', 'Development board', 'News', 'AI & Data']);
       expect(navItems(true).map(i => i.href)).not.toEqual(expect.arrayContaining(['/session', '/settings', '/batches']));
     const offPc = navItems(false).map(i => i.label);
     expect(offPc).not.toContain('Development board');
@@ -150,6 +150,8 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(pageNameFor('/dashboard')).toBe('Dashboard');
     expect(pageNameFor('/backtesting')).toBe('Backtest');
     expect(pageNameFor('/paper-ledger')).toBe('Paper ledger');
+    const ledger = renderShell({pathname: '/paper-ledger', local: true}, 'x');
+    expect(ledger).toMatch(/aria-current="page"[^>]*href="\/paper-ledger"/);
     for (const gone of ['/fno', '/signals', '/analysis']) expect(pageNameFor(gone)).not.toMatch(/F&O|Signals|Analysis/);
     expect(pageNameFor('/')).toBe('Dashboard');
   });
