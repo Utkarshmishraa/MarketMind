@@ -28,6 +28,9 @@
 .row { display: flex; gap: 6px; align-items: center; }
 
 .pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 13px; color: var(--mu); background: var(--s2); }
+/* 22 Oct night: room for the loaded price from the first paint, so the toolbar never shifts when data arrives */
+.pill[data-testid='live-chart-last-price'] { min-width: 25ch; font-variant-numeric: tabular-nums; }
+.menuNote { margin: 0; padding: 6px 2px; font-size: 12px; color: var(--mu); }
 .pill[data-tone='ok'] { color: var(--ok); border-color: var(--ok); }
 .pill[data-tone='live'] { color: var(--ok); border-color: var(--ok); }
 .pill[data-tone='stale'] { color: var(--mu); }

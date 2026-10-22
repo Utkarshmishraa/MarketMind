@@ -281,6 +281,23 @@ test('T-1146 switching symbol drops a focused level and gives the price scale ba
   await expect(frame).not.toHaveAttribute('data-focused-level', /.+/);
 });
 
+// 22 Oct night (release gate flake, root cause): the price pill and the Indicators menu appeared only when data arrived and
+// pushed Show from x 764 to 1051 px, so a click during loading landed on another control. The toolbar holds still now.
+test('the chart toolbar does not move when the data arrives', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.goto('/chart', {waitUntil: 'commit'});
+  const summary = page.getByTestId('live-chart-overlay-menu').locator('summary');
+  await summary.waitFor();
+  const first = await summary.boundingBox();
+  await expect(page.getByTestId('live-chart-last-price')).not.toHaveAttribute('data-age', 'loading');
+  await expect(page.getByTestId('live-chart-indicators-menu')).toBeVisible();
+  const loaded = await summary.boundingBox();
+  expect(Math.round(loaded.x)).toBe(Math.round(first.x));
+  expect(Math.round(loaded.y)).toBe(Math.round(first.y));
+});
+
 // T-1147 (owner 20 Oct: scrolling back "fills up with session ... button to turn it off"): a Sessions switch in Show.
 test('T-1147 the Show menu has a Sessions switch that is remembered', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});

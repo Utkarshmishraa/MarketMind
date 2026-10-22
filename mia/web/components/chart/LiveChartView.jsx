@@ -98,8 +98,11 @@ function Toolbar({ view, d, liveStatus, basis, onBasis, range, onRange, timefram
   return (
     <div className={styles.toolbar} data-testid="live-chart-toolbar">
       <h2 className={styles.symbol}>{view.title}</h2>
-      {d && <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-stream-status={liveStatus || 'CONNECTING'} data-testid="live-chart-last-price" title={d.age.title}>
-        Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>}
+      {/* 22 Oct night: the price pill and the Indicators menu hold their place from the first paint (loading state), so the
+          toolbar never shifts under the pointer when data arrives (Show jumped 764 -> 1051 px; a click landed elsewhere) */}
+      {d ? <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-stream-status={liveStatus || 'CONNECTING'} data-testid="live-chart-last-price" title={d.age.title}>
+        Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
+        : <span className={styles.pill} data-age="loading" data-testid="live-chart-last-price" title="Loading the chart data">Last — · loading</span>}
       {view.option && (
         <Seg label="Price">
           <button type="button" aria-pressed={basis === 'premium'} onClick={() => onBasis('premium')}>Premium</button>
@@ -114,9 +117,10 @@ function Toolbar({ view, d, liveStatus, basis, onBasis, range, onRange, timefram
         <select className={styles.select} aria-label="Timeframe" value={timeframe} onChange={e => onTimeframe(e.target.value)} data-testid="live-chart-timeframe">
           {tfs.map(t => <option key={t.id} value={t.id} disabled={!t.ok} title={t.ok ? t.label : t.reason}>{t.label.split(' (')[0]}{t.ok ? '' : ' ✕'}</option>)}
         </select></label>
-      {onToggleInd && d && (
+      {onToggleInd && (
         <ToolMenu label="Indicators" testId="live-chart-indicators-menu" count={indCount}>
-          <IndicatorsCard indOn={indOn} onToggle={onToggleInd} onAllOff={onAllOff} rules={d.rules} why={why} indexSeries={d.indexSeries} />
+          {d ? <IndicatorsCard indOn={indOn} onToggle={onToggleInd} onAllOff={onAllOff} rules={d.rules} why={why} indexSeries={d.indexSeries} />
+            : <p className={styles.menuNote}>Indicators appear when the chart data has loaded.</p>}
         </ToolMenu>
       )}
       {onToggleGroup && (
