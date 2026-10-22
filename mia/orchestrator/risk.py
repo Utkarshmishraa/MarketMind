@@ -8,6 +8,7 @@ from typing import Any
 
 from orchestrator.contracts import RiskDecision
 from orchestrator.instruments import ContractFactsStore, get_contract_facts
+from orchestrator import clock as clk
 
 try:
     import yaml
@@ -58,7 +59,7 @@ class RiskContext:
     is_opening_period: bool
     is_expiry_day: bool
     minutes_to_close: float | None
-    now: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    now: datetime = field(default_factory=clk.now)
     stock_evidence: StockRiskEvidence | None = None
     # T-220: the selected contract's planned option stop and first target (premium levels). The index (NIFTY)
     # path checks reward:risk, one-trade rupee risk and the daily loss remaining from these, the premium and the
@@ -151,7 +152,7 @@ class RiskEngine:
         return {}
 
     def _today(self) -> str:
-        return datetime.now(_IST).strftime("%Y-%m-%d")
+        return clk.now(_IST).strftime("%Y-%m-%d")
 
     def _reset_if_new_day(self) -> None:
         today = self._today()

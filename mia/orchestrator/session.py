@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 import sys
+from orchestrator import clock as clk
 if sys.version_info >= (3, 11):
     from enum import StrEnum
 else:
@@ -125,7 +126,7 @@ class MarketSessionEngine:
 
     def _now_ist(self, now: datetime | None = None) -> datetime:
         if now is None:
-            now = datetime.now(tz=UTC)
+            now = clk.now(UTC)
         return self._to_ist(now)
 
     def current_session(self, now: datetime | None = None) -> MarketSession:

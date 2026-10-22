@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
+from orchestrator import clock as clk
 from orchestrator.api import create_app
 from orchestrator.ideas import liquidity, ws_quotes
 from orchestrator.ideas.store import IdeaStore
@@ -723,7 +724,7 @@ def test_t1293_pending_answer_uses_the_last_live_quote_within_the_gate_age_with_
 
 def test_t1293_pending_answer_with_a_last_quote_over_the_gate_age_stays_no_quote(monkeypatch):
     liquidity.reset_quote_state()
-    liquidity._store(STOCK["tradingsymbol"], liquidity.time.monotonic(), (stock_quote(_ago(75)), None))
+    liquidity._store(STOCK["tradingsymbol"], clk.monotonic(), (stock_quote(_ago(75)), None))
     q = _pending_read(monkeypatch)
     assert q["verdict"] == "NO_QUOTE" and "still fetching" in q["reasons"][0] and "quote_read" not in q
 
@@ -733,7 +734,7 @@ def test_t1293_an_older_insight_copy_does_not_replace_a_newer_websocket_quote(mo
     seen must not turn a quotable card stale; the newer one is used while it is within the gate's age."""
     liquidity.reset_quote_state()
     ws = stock_quote(_ago(5), source="KITE_WS_LIVE")
-    liquidity._store(STOCK["tradingsymbol"], liquidity.time.monotonic(), (ws, None))
+    liquidity._store(STOCK["tradingsymbol"], clk.monotonic(), (ws, None))
     _expire_ttl()
     q = quoted(STOCK, routed([], stock_quote(_ago(70))))
     assert q["verdict"] == "OK" and q["source"] == "KITE_WS_LIVE", q["reasons"]   # old code: 'stale (70s old)'
@@ -742,7 +743,7 @@ def test_t1293_an_older_insight_copy_does_not_replace_a_newer_websocket_quote(mo
 
 def test_t1293_kite_missing_or_unlisted_is_never_covered_by_an_older_quote(monkeypatch):
     liquidity.reset_quote_state()
-    liquidity._store(STOCK["tradingsymbol"], liquidity.time.monotonic(), (stock_quote(_ago(5)), None))
+    liquidity._store(STOCK["tradingsymbol"], clk.monotonic(), (stock_quote(_ago(5)), None))
     _expire_ttl()
     missing = quoted(STOCK, routed([], None, quotes={}, missing={STOCK["tradingsymbol"]}))
     assert missing["verdict"] == "NO_QUOTE" and "Kite returned no quote" in missing["reasons"][0]

@@ -17,6 +17,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
+from orchestrator import clock as clk
 
 IST = timezone(timedelta(hours=5, minutes=30))
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
@@ -72,7 +73,7 @@ def _market_open(value):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         import market_schedule
     try:
-        resolved = market_schedule.resolve_time(value, _dt.now(_tz(_td(hours=5, minutes=30))).date())
+        resolved = market_schedule.resolve_time(value, clk.now(_tz(_td(hours=5, minutes=30))).date())
     except Exception as exc:  # noqa: BLE001 - a bad value is a config error
         raise AlertConfigError(f"risk.yaml idea_gate.market_open_ist: not HH:MM or a schedule anchor ({value!r})") from exc
     if resolved is None:

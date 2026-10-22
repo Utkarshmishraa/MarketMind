@@ -44,6 +44,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from orchestrator.paper_ledger import LIVE, PaperLedger, ledger_path
+from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
 
@@ -683,7 +684,7 @@ def write_session(ledger: PaperLedger, session: str, version: str, rows: list[di
                    "unavailable": sum(r["status"] == UNAVAILABLE for r in rows), "fingerprint": fingerprint(rows)}
         conn.execute("INSERT OR REPLACE INTO alert_review_runs (session, tag_version, built_at, ideas, rows, tagged, "
                      "unavailable, fingerprint, inputs_json) VALUES (?,?,?,?,?,?,?,?,?)",
-                     (session, version, datetime.now(timezone.utc).isoformat(), summary["ideas"], summary["rows"],
+                     (session, version, clk.now().isoformat(), summary["ideas"], summary["rows"],
                       summary["tagged"], summary["unavailable"], summary["fingerprint"],
                       json.dumps(inputs, sort_keys=True)))
     return summary

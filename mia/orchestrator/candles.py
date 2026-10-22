@@ -10,6 +10,7 @@ import httpx
 import market_schedule
 from market_contracts.kite_session import response_session_expired
 from orchestrator.kite_messages import KITE_LOGIN_MESSAGE
+from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)
 
@@ -103,7 +104,7 @@ def parse_zerodha_candles(
 ) -> list[Candle]:
     """Parse Zerodha candle rows into Candle objects sorted ascending by open_time."""
     if now is None:
-        now = datetime.now(tz=UTC)
+        now = clk.now(UTC)
 
     candles: list[Candle] = []
     for row in raw:

@@ -32,7 +32,6 @@ from __future__ import annotations
 import json
 import logging
 import threading
-import time as clock
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -40,6 +39,7 @@ from typing import Any, Callable
 
 from orchestrator.ideas.series import IST
 from replay_lab.backtest.gate_rules import finite, layer_type, screen_only, threshold_reasons   # T-1358: fingerprinted rules
+from orchestrator import clock as clk
 
 SCHEMA = 1
 ELIGIBLE, HOLD, NOT_APPLICABLE = "ELIGIBLE", "HOLD", "N/A"
@@ -492,10 +492,10 @@ def _vix_bars(root: Path | None, config: dict) -> list:
         return []
     key = f"{root}|{symbol}"
     with _vix_lock:
-        if _vix_cache["key"] == key and clock.monotonic() - _vix_cache["at"] < 300:
+        if _vix_cache["key"] == key and clk.monotonic() - _vix_cache["at"] < 300:
             return _vix_cache["bars"]
         bars = Cache(root, config).daily(symbol)
-        _vix_cache.update(key=key, bars=bars, at=clock.monotonic())
+        _vix_cache.update(key=key, bars=bars, at=clk.monotonic())
         return bars
 
 
@@ -624,7 +624,7 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
             else:
                 bundle = {"status": status, "detail": detail, "run": None, "live_config_version": live_version}
             verdict = evaluate(idea_d, event_d, regime, bundle, config)
-            verdict["evaluated_at"] = (now or datetime.now(timezone.utc)).isoformat()
+            verdict["evaluated_at"] = (now or clk.now()).isoformat()
             out[event.event_id] = verdict
         except Exception as exc:
             out[event.event_id] = error_verdict(idea_d, event_d, exc, mode)

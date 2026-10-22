@@ -4,11 +4,10 @@ import csv
 import io
 import math
 import os
-import time
 from datetime import date
 
 from market_contracts.kite_names import INDEX_SPOT_NAMES
-from market_contracts.session_date import ist_today
+from orchestrator import clock as clk
 
 
 def _tick(value):
@@ -23,7 +22,7 @@ OPTION_EXCHANGES = ('NFO', 'BFO')   # Kite F&O exchanges: NSE F&O (NFO) and BSE 
 
 
 def parse_instruments(text, today=None):
-    today = today or ist_today()   # T-443
+    today = today or clk.today()   # T-443: the IST session date (T-1388: of the process clock)
     rows = []
     for raw in csv.DictReader(io.StringIO(text)):
         try:
@@ -72,7 +71,7 @@ class WatchMarket:
         from zoneinfo import ZoneInfo
         from datetime import datetime
         async with self.lock:
-            if self.rows and time.monotonic() - self.loaded_at < 3600:
+            if self.rows and clk.monotonic() - self.loaded_at < 3600:
                 return self.rows
             rows = []
             for exchange in ('NSE', 'NFO'):
@@ -93,11 +92,11 @@ class WatchMarket:
                 writer = csv.DictWriter(csv_rows, fieldnames=fields, extrasaction='ignore')
                 writer.writeheader(); writer.writerows(payload.get('instruments') or [])
                 rows.extend(await asyncio.to_thread(parse_instruments, csv_rows.getvalue(),
-                    datetime.now(ZoneInfo('Asia/Kolkata')).date()))
+                    clk.now(ZoneInfo('Asia/Kolkata')).date()))
             if not rows:
                 raise ValueError('Kite returned no supported instruments')
-            self.rows, self.loaded_at = rows, time.monotonic()
-            self.loaded_day, self.loaded_wall = datetime.now(ZoneInfo('Asia/Kolkata')).date(), time.time()
+            self.rows, self.loaded_at = rows, clk.monotonic()
+            self.loaded_day, self.loaded_wall = clk.now(ZoneInfo('Asia/Kolkata')).date(), clk.epoch()
             return rows
 
     def snapshot(self):
@@ -106,7 +105,7 @@ class WatchMarket:
         from zoneinfo import ZoneInfo
         from datetime import datetime
         day = getattr(self, 'loaded_day', None)
-        if not self.rows or day != datetime.now(ZoneInfo('Asia/Kolkata')).date():
+        if not self.rows or day != clk.now(ZoneInfo('Asia/Kolkata')).date():
             return None, None
         return self.rows, datetime.fromtimestamp(self.loaded_wall, ZoneInfo('Asia/Kolkata')).isoformat()
 

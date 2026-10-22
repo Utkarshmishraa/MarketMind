@@ -11,10 +11,11 @@ from typing import Any
 from market_observability.sqlite_pool import pooled_connection
 from orchestrator.side_stores import decode_evidence, encode_evidence, evidence_store
 from orchestrator.contracts import CanonicalMarketSnapshot, DataStatus, Source
+from orchestrator import clock as clk
 
 
 def utc_iso(value: datetime | None = None) -> str:
-    current = value or datetime.now(timezone.utc)
+    current = value or clk.now()
     return current.astimezone(timezone.utc).isoformat()
 
 

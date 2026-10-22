@@ -27,6 +27,7 @@ from orchestrator.alerts import config as service_config
 from orchestrator.alerts.model import (DUPLICATE, ESCALATE, FIRE, NOOP, NOT_ALERT, NOTIFYING, OPEN_STATES, REFIRE,
                                        REFRESH, RESOLVE, SUPPRESS, Fact, alert_key, data_age, decide,
                                        effective_state, expires_at, parse_time, split_key, IST)
+from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)
 COLUMNS = ("alert_id", "kind", "subject", "session", "severity", "state", "fire_no", "first_fired_at", "fired_at",
@@ -38,7 +39,7 @@ _tiers_cache: dict = {}
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return clk.now()
 
 
 def _iso(at: datetime | None) -> str | None:

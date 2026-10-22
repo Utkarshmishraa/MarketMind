@@ -32,7 +32,8 @@ def no_background_idea_scans(monkeypatch):
 def liquid_quote_unless_testing_liquidity(request, monkeypatch):
     """T-278/T-318: live option ideas need a live quote to be approved. Other tests exercise approvals, not the quote,
     so the quote is stubbed OK; test_liquidity_quote.py runs the real code (its own tests stub the chain read)."""
-    if request.module.__name__.endswith(("test_liquidity_quote", "test_t827_desk_tape")):   # T-827: the tape runs the real prefetch
+    # T-827: the tape runs the real prefetch; T-1389: the replay quotes port runs through the real prefetch
+    if request.module.__name__.endswith(("test_liquidity_quote", "test_t827_desk_tape", "test_t1389_data_ports")):
         return
     from orchestrator.ideas import liquidity
 

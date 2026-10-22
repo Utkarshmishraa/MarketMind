@@ -35,11 +35,12 @@ import json
 import logging
 import sys
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
 from orchestrator.paper_ledger import COLUMNS, LIVE, PaperLedger, _at, ledger_path, paper_row
+from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)
 
@@ -232,7 +233,7 @@ def write(ledger: PaperLedger, candidate: Candidate, session: str, rows: list[di
                    "admitted": sum(r["admitted"] for r in rows), "fingerprint": fingerprint(rows)}
         conn.execute("INSERT OR REPLACE INTO paper_replay_runs (rule_version_id, session, built_at, params_json, "
                      "preregistration, rows, admitted, fingerprint, tape_status, context_status) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                     (candidate.id, session, datetime.now(timezone.utc).isoformat(),
+                     (candidate.id, session, clk.now().isoformat(),
                       json.dumps({"rule": candidate.rule, **candidate.params}, sort_keys=True), candidate.preregistration,
                       summary["rows"], summary["admitted"], summary["fingerprint"], tape_status, context_status))
     return summary

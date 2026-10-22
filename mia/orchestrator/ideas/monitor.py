@@ -22,6 +22,7 @@ from orchestrator.ideas.trade_attribution import execution_comparison
 from orchestrator.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
 from orchestrator.ideas.series import IST
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED
+from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
 PENDING = "PENDING_APPROVAL"
@@ -38,7 +39,7 @@ class MonitoringConfigError(ValueError):
 
 def clock() -> datetime:
     """Current time (UTC). Tests replace it; production never does."""
-    return datetime.now(timezone.utc)
+    return clk.now()
 
 
 # ── config ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -89,7 +90,7 @@ def load_monitoring(params: dict | None = None) -> dict:
         cfg = {
             "lapse": lapse, "link": link,
             "session_close": _schedule_time(lapse["session_close"], "approval_lapse.session_close",
-                                            datetime.now(IST).date(), schedule),
+                                            clk.now(IST).date(), schedule),
             "session_close_spec": lapse["session_close"],   # T-873: resolved per day by close_on
             "schedule": schedule,   # T-927: the session schedule close_on resolves with (one read per config load)
             "idea_expiry": _hhmm((params.get("staged") or {})["idea_expiry"], "staged.idea_expiry"),
@@ -705,8 +706,7 @@ def _event_type(item: dict) -> str:
 
 def _notice_events() -> frozenset:
     """risk.yaml idea_gate.not_approvable_events (the approve route's own refusal list), re-read at most every 30 s."""
-    import time as _time
-    if _NOTICES["events"] is not None and _time.monotonic() - _NOTICES["at"] < QUALITY_TTL_SECONDS:
+    if _NOTICES["events"] is not None and clk.monotonic() - _NOTICES["at"] < QUALITY_TTL_SECONDS:
         return _NOTICES["events"]
     try:
         from orchestrator.ideas import risk_gate
@@ -715,7 +715,7 @@ def _notice_events() -> frozenset:
     except Exception:  # noqa: BLE001 - the approve route refuses these anyway; only the lane they are listed in depends on it
         _log.warning("notice_events_unreadable", exc_info=True)
         events = NOTICE_DEFAULT
-    _NOTICES.update(at=_time.monotonic(), events=events)
+    _NOTICES.update(at=clk.monotonic(), events=events)
     return events
 
 
@@ -1000,8 +1000,7 @@ def _option_quality() -> dict:
     """T-1335: risk.yaml option_quality (the gate's own spread / volume / OI limits), re-read at most every 30 s. The
     open legs' exit facts were judged with no limits ({}), so every leg read NO_QUOTE ("limit missing"); cards and
     positions now follow ONE rule. Unreadable: {} (the quote then says the limit is missing: fail closed, never OK)."""
-    import time as _time
-    if _QUALITY["limits"] is not None and _time.monotonic() - _QUALITY["at"] < QUALITY_TTL_SECONDS:
+    if _QUALITY["limits"] is not None and clk.monotonic() - _QUALITY["at"] < QUALITY_TTL_SECONDS:
         return _QUALITY["limits"]
     try:
         from orchestrator.ideas import risk_gate
@@ -1009,7 +1008,7 @@ def _option_quality() -> dict:
     except Exception:  # noqa: BLE001 - judged as "limit missing" (NO_QUOTE), never as OK
         _log.warning("option_quality_unreadable", exc_info=True)
         limits = {}
-    _QUALITY.update(at=_time.monotonic(), limits=limits if isinstance(limits, dict) else {})
+    _QUALITY.update(at=clk.monotonic(), limits=limits if isinstance(limits, dict) else {})
     return _QUALITY["limits"]
 
 
