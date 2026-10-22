@@ -88,7 +88,7 @@ const SIZES = [[1536, 730], [1366, 768], [1673, 908], [1280, 720]] as const;
 const QUESTIONS = ['q1', 'q2', 'q3', 'q5', 'ref'];   // T-895: q4 (rule readings) merged into Reference
 
 for (const [width, height] of SIZES) {
-  test(`T-608 Market insight at ${width}x${height}: all questions visible, no sideways scroll, OI 30 / questions 70`, async ({page}) => {
+  test(`T-608 Market insight at ${width}x${height}: all questions visible, no sideways scroll, OI 33 / questions 67`, async ({page}) => {
     // RECURRING (T-608/T-618/T-627): Linux gate fonts are wider than the live-machine Segoe UI / IBM Plex Mono; wrapping
     // q4's long headings now gives the table intrinsic slack without shrinking numeric cells or hiding overflow.
     await page.setViewportSize({width, height});
@@ -96,6 +96,18 @@ for (const [width, height] of SIZES) {
     await mockInsight(page);
     await page.goto('/market-insight?mi=v1');   // legacy links must still land on the only supported (new) screen
     await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
+    const cardWidths = await page.evaluate(() => {
+      const root = document.querySelector('[data-testid="market-insight-screen"]') as HTMLElement;
+      const contentWidth = root.clientWidth;
+      const columns = [...root.querySelectorAll('[data-testid="mi-context-column"]')] as HTMLElement[];
+      const panels = ['[data-testid="mi-content-row"] > [data-testid="mi-ladder"]', '[data-testid="mi-content-row"] > [data-testid="mi-panel"]']
+        .map(selector => root.querySelector(selector) as HTMLElement);
+      return [...columns, ...panels].map(node => {
+        const selector = node.dataset.testid === 'mi-context-column' ? 'context column' : node.getAttribute('data-testid') || 'panel';
+        return {selector, ratio: node.getBoundingClientRect().width / contentWidth};
+      });
+    });
+    for (const item of cardWidths) expect(item.ratio, `${item.selector} stays within two-thirds`).toBeLessThanOrEqual(0.667);
     const emptyArea = await emptyAreaRatio(page);
     expect(emptyArea, `largest empty rectangle stays below 10% at ${width}x${height}`).toBeLessThanOrEqual(0.10);
     await expect(page.getByText('Back to old page', {exact: false})).toHaveCount(0);
@@ -128,7 +140,7 @@ for (const [width, height] of SIZES) {
       expect(t.textClipped, `${t.q} label not truncated`).toBe(false);
     }
 
-    // 2. The OI ladder is 28-32% of the content row and its strikes fill the column.
+    // 2. OI stays in one-third of the row; the question column takes the remaining two-thirds.
     const ratio = await page.evaluate(() => {
       const row = document.querySelector('[data-testid="mi-content-row"]')!.getBoundingClientRect();
       const oi = document.querySelector('[data-testid="mi-ladder"]')!.getBoundingClientRect();
@@ -137,8 +149,8 @@ for (const [width, height] of SIZES) {
       const first = strikes[0].getBoundingClientRect(), last = strikes[strikes.length - 1].getBoundingClientRect();
       return {width: oi.width / row.width, visualHeight: fly.height / oi.height, rowSpan: (last.bottom - first.top) / oi.height};
     });
-    expect(ratio.width).toBeGreaterThanOrEqual(0.28);
-    expect(ratio.width).toBeLessThanOrEqual(0.32);
+    expect(ratio.width).toBeGreaterThanOrEqual(0.32);
+    expect(ratio.width).toBeLessThanOrEqual(0.34);
     expect(ratio.visualHeight).toBeGreaterThanOrEqual(0.65);
     expect(ratio.rowSpan).toBeGreaterThanOrEqual(0.55);
     await expect(page.locator('[data-question="q1"] [data-drawer-launcher="oiTable"]')).toBeVisible();   // T-895: the strike table opens as a drawer
@@ -172,6 +184,26 @@ for (const [width, height] of SIZES) {
     }
   });
 }
+
+test('T-1009 Insight columns stay within two-thirds of the content width on a phone', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockInsight(page);
+  await page.goto('/market-insight');
+  await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
+  const widths = await page.evaluate(() => {
+    const root = document.querySelector('[data-testid="market-insight-screen"]') as HTMLElement;
+    const width = root.clientWidth;
+    const columns = [...root.querySelectorAll('[data-testid="mi-context-column"]')] as HTMLElement[];
+    const panels = ['[data-testid="mi-content-row"] > [data-testid="mi-ladder"]', '[data-testid="mi-content-row"] > [data-testid="mi-panel"]']
+      .map(selector => root.querySelector(selector) as HTMLElement);
+    return [...columns, ...panels].map(element => {
+      const selector = element.dataset.testid === 'mi-context-column' ? 'context column' : element.getAttribute('data-testid') || 'panel';
+      return {selector, ratio: element.getBoundingClientRect().width / width};
+    });
+  });
+  for (const item of widths) expect(item.ratio, `${item.selector} stays within two-thirds`).toBeLessThanOrEqual(0.667);
+});
 
 test('T-608 question tabs work from the keyboard (arrow keys, Home, End)', async ({page}) => {
   await page.setViewportSize({width: 1536, height: 730});
