@@ -421,3 +421,7 @@ T-1266 (22 Oct 2026): refresh only captures changed by loading settings-overview
 the shell now labels the mode UNAVAILABLE instead of showing a permanent loading placeholder; no mode is inferred or
 fetched there. This intentional status-text change appears in the shared footer across page screenshots; page geometry
 and fixture market data are unchanged.
+
+T-1085 (22 Oct 2026): add the existing /health details below the System services check and use the user-facing service
+names. This can increase the checked card height for a degraded service, so the fixture capture records its explained
+pre-open state; the reason comes from the read response and no readiness state is inferred from the clock.

@@ -55,7 +55,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(research).toContainText('SIMULATED replay');
     const services = page.getByTestId('session-services');
     await expect(services).toBeInViewport({ratio: 1});
-    await expect(services.getByText('Research API', {exact: true})).toBeVisible();
+    await expect(services.getByText('MarketMind server', {exact: true})).toBeVisible();
     await expect(services.getByText('healthy', {exact: true})).toHaveCount(4);
     await expect(services).not.toContainText(/notifier|telegram/i);   // T-1183: the notifier row is retired
     for (const card of [research, services]) {
