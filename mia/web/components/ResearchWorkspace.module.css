@@ -39,6 +39,7 @@
 .workspace label { display: grid; min-width: 0; gap: 4px; font-size: 13px; margin-bottom: 10px; }
 .workspace input, .workspace textarea { width: 100%; min-width: 0; box-sizing: border-box; background: var(--surface-soft); color: var(--text); border: 1px solid var(--border-strong, var(--border)); border-radius: 6px; padding: 8px; font: inherit; }
 .workspace input { min-height: 35px; color-scheme: dark; }
+:global([data-theme='light']) .workspace input { color-scheme: light; }
 .workspace textarea { resize: vertical; min-height: 64px; max-height: 220px; }
 .workspace .limit { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .limit input { width: 75px; }

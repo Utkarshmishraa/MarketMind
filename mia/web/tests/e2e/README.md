@@ -421,3 +421,7 @@ T-1266 (22 Oct 2026): refresh only captures changed by loading settings-overview
 the shell now labels the mode UNAVAILABLE instead of showing a permanent loading placeholder; no mode is inferred or
 fetched there. This intentional status-text change appears in the shared footer across page screenshots; page geometry
 and fixture market data are unchanged.
+
+T-1100 (22 Oct 2026): add fixed-clock light-theme captures for Dashboard, Insight, Trades and System at 1366x768. The
+existing pages already carry representative layout tests; these captures use a closed, deterministic UNAVAILABLE fixture
+for every backend read so the snapshots isolate the shared light palette without recording market or account data.
