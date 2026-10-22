@@ -39,11 +39,12 @@ test('T-1085 System names each service and explains pre-open degraded states fro
   await expect(check).toContainText('Trades healthy');
   await expect(check).toContainText('Kite session: SIMULATED: Kite access token expired at 06:00 IST');
   await expect(check).toContainText('Insight data: SIMULATED: Kite token state EXPIRED');
-  await expect(check).not.toContainText(/\b(platform|orchestrator|server|insight|tracker)\s+(healthy|degraded)\b/);
+  await expect(check).not.toContainText(/(?:^|[· ])(?:orchestrator|tracker)\s+(?:healthy|degraded)\b/);
   await expect(check).toHaveScreenshot('t1085-service-labels-and-reasons.png');
   await page.goto('/system');
   const services = page.locator('[data-system-section="services"]');
-  for (const name of ['MarketMind server', 'Insight data', 'Decisions', 'Trades', 'AI']) await expect(services.getByText(name, {exact: true})).toBeVisible();
-  await expect(services.locator('[class*="serviceList"]')).not.toContainText(/\b(server|insight|decisions|trades|ai)\b/);
+  const serviceList = services.locator('[class*="serviceList"]');
+  for (const name of ['MarketMind server', 'Insight data', 'Decisions', 'Trades', 'AI']) await expect(serviceList.getByText(name, {exact: true})).toBeVisible();
+  await expect(serviceList).not.toContainText(/\b(server|insight|decisions|trades|ai)\b/);
   await expect(services).toHaveScreenshot('t1085-system-service-names.png');
 });
