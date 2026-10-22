@@ -26,6 +26,11 @@ _TRADINGSYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_.-]{1,39}$")
 OPTION_QUOTE_WAIT = 2.0   # T-526: longest a request waits for the Kite fetch (below the orchestrator's 3 s timeout)
 OPTION_QUOTE_TTL = 10.0   # T-526: option quote cache (incl. missing contracts): outlives one orchestrator read cycle
 OPTION_QUOTE_SERVE_STALE = 60.0   # T-792: an expired quote is still served (its own timestamp) while the refetch runs
+# T-1295: one started fetch refreshes every contract asked for in the last OPTION_QUOTE_SERVE_STALE seconds that is not
+# fresh (all callers' misses and the expired, served-stale entries), up to this many. Kite /quote takes "up to 500
+# instruments in one go" (https://kite.trade/docs/connect/v3/market-quotes/, retrieved 22 Oct 2026); 200 stays well
+# inside it and inside kite.QUOTE_BATCH (400), so a fetch is always exactly ONE Kite /quote call.
+OPTION_QUOTE_FETCH_MAX = 200
 CHAIN_SERVE_STALE = 30.0   # T-951: an expired chain build is served this long while one background rebuild runs
 INDICES_SERVE_STALE = 30.0   # T-1267: the same for the index list (technical cache window, no trading value)
 # (readers still judge freshness from the chain's Kite quote timestamp: the orchestrator rejects one over 60 s old)
@@ -235,6 +240,7 @@ class InsightData:
         self._prev_oi_tasks: dict[str, asyncio.Task] = {}
         self._optquote_task: asyncio.Task | None = None       # T-526: the one Kite option-quote fetch in flight
         self._optquote_failed: tuple[float, KiteError] | None = None
+        self._optquote_wanted: dict[str, tuple[float, dict]] = {}   # T-1295: symbol -> (last asked, instrument row)
         self.tape = QuoteTape.from_env()   # T-827: live option quotes recorded for the off-hours replay (off by default)
         self._last_session_day: str | None = None            # T-1086: IST day the cache below belongs to
         self._last_session_rows: dict[str, dict] = {}        # symbol -> last completed session's move (that day)
@@ -572,7 +578,10 @@ class InsightData:
         Load bound (T-526 re-land): at most one Kite fetch runs at a time (a background task). A call never queues
         behind it: it waits at most ``wait`` seconds (OPTION_QUOTE_WAIT) and then answers with what is cached, listing
         the rest in `pending`; the fetch still completes and fills the cache for the next read. A failed fetch is
-        remembered for the TTL, so a broken Kite costs one call per TTL, not one per request."""
+        remembered for the TTL, so a broken Kite costs one call per TTL, not one per request.
+        T-1295 (live 22 Oct: ~50 pending cards, served-stale bodies aging past the 60 s gate): a fetch used to carry only
+        the misses of the call that started it, so N callers meant N serial Kite calls on the shared 0.8/s budget. A
+        started fetch now refreshes every contract recently asked for that is not fresh (_optquote_batch)."""
         wanted = list(dict.fromkeys(str(s or "").strip().upper() for s in tradingsymbols))
         if len(wanted) > MAX_OPTION_QUOTES:
             raise KiteError(f"At most {MAX_OPTION_QUOTES} contracts per option-quotes call", "INVALID")
@@ -588,7 +597,10 @@ class InsightData:
                 invalid.append({"tradingsymbol": symbol, "reason": f"{symbol} expired on {inst['expiry']}"})
             else:
                 valid[symbol] = inst
-        deadline = time.monotonic() + (OPTION_QUOTE_WAIT if wait is None else max(0.0, wait))
+        asked = time.monotonic()
+        for symbol, inst in valid.items():
+            self._optquote_wanted[symbol] = (asked, inst)   # T-1295: the next fetch refreshes it, whoever starts it
+        deadline = asked + (OPTION_QUOTE_WAIT if wait is None else max(0.0, wait))
         while True:
             misses = [s for s in valid if self._fresh_quote(s) is None]
             if not misses:
@@ -598,7 +610,7 @@ class InsightData:
                 failed = self._optquote_failed
                 if failed and time.monotonic() - failed[0] < self._optquote_ttl():
                     raise failed[1]
-                task = self._optquote_task = asyncio.ensure_future(self._fetch_option_quotes(misses, valid))
+                task = self._optquote_task = asyncio.ensure_future(self._fetch_option_quotes(misses))
                 task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved exception
                 mine = True
             remaining = deadline - time.monotonic()
@@ -628,8 +640,25 @@ class InsightData:
         return {"source": self._source(stamps) if quotes else None, "provider": "KITE", "quotes": quotes,
                 "invalid": invalid, "missing": missing, "pending": pending}
 
-    async def _fetch_option_quotes(self, symbols: list[str], insts: dict[str, dict]) -> None:
-        """ONE Kite /quote call; every symbol is cached, a contract Kite has no quote for as {} (missing)."""
+    def _optquote_batch(self, first: list[str]) -> list[str]:
+        """T-1295: what one fetch refreshes: the starter's misses first, then every other contract asked for within
+        OPTION_QUOTE_SERVE_STALE seconds that is not fresh (another caller's miss, or an expired body being served
+        stale), most recently asked first, up to OPTION_QUOTE_FETCH_MAX. Contracts nobody asked for in that window are
+        forgotten, so a card that left the queue costs nothing."""
+        now = time.monotonic()
+        self._optquote_wanted = {s: v for s, v in self._optquote_wanted.items() if now - v[0] < OPTION_QUOTE_SERVE_STALE}
+        others = sorted((s for s in self._optquote_wanted if s not in first and self._fresh_quote(s) is None),
+                        key=lambda s: self._optquote_wanted[s][0], reverse=True)
+        head = [s for s in first if s in self._optquote_wanted][:OPTION_QUOTE_FETCH_MAX]
+        return head + others[:OPTION_QUOTE_FETCH_MAX - len(head)]
+
+    async def _fetch_option_quotes(self, first: list[str]) -> None:
+        """ONE Kite /quote call for the batch _optquote_batch picks when the task starts (so callers that arrived
+        since it was scheduled are in it); every symbol is cached, a contract Kite has no quote for as {} (missing)."""
+        symbols = self._optquote_batch(first)
+        insts = {s: self._optquote_wanted[s][1] for s in symbols}
+        if not symbols:
+            return
         try:
             raw = await self.kite.quote([f"NFO:{s}" for s in symbols])
         except KiteError as exc:

@@ -168,7 +168,8 @@ def test_a_batch_never_queues_behind_a_slow_fetch(monkeypatch):
         assert elapsed < 1.0                                    # bounded wait, no queue behind the held Kite call
         assert a["pending"] == ["STOCK126OCT100PE"] and a["quotes"] == {}
         assert b["pending"] == ["STOCK126OCT100PE", "STOCK226OCT100PE"]
-        assert kite.quotes == [["NFO:STOCK126OCT100PE"]]        # one Kite call in flight, the second did not add one
+        # one Kite call in flight; T-1295: the second caller's miss joined it instead of waiting for its own call
+        assert kite.quotes == [["NFO:STOCK126OCT100PE", "NFO:STOCK226OCT100PE"]]
         kite.release.set()
         await asyncio.sleep(0)
         await asyncio.sleep(0)
@@ -253,3 +254,95 @@ def test_t1289_a_listed_fractional_strike_is_quoted_not_invalid(monkeypatch):
     assert list(body["quotes"]) == ["WIPRO26NOV192.5CE"] and body["quotes"]["WIPRO26NOV192.5CE"]["strike"] == 192.5
     assert kite.quotes == [["NFO:WIPRO26NOV192.5CE"]]
     assert [i["tradingsymbol"] for i in body["invalid"]] == ["WIPRO26NOV192.5.5CE"]   # still checked against the list
+
+
+# ── T-1295: one started fetch refreshes every contract recently asked for (live 22 Oct: ~50 cards, served-stale
+# bodies aging past the 60 s gate because each fetch carried only its starter's misses) ─────────────────────────
+
+class _Clock:
+    """A fake monotonic clock for chain.py (asyncio's own loop clock is untouched); every other time.* is real."""
+    def __init__(self):
+        import time as real
+        self._real, self.now = real, 1_000.0
+
+    def monotonic(self):
+        return self.now
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+def _stock(i):
+    return f"STOCK{i}26OCT100PE"
+
+
+def test_t1295_two_callers_with_different_misses_share_one_kite_call(monkeypatch):
+    """Before: caller A's fetch carried only A's miss; B waited for it, then started a second Kite call for its own."""
+    _now(monkeypatch)
+    kite = ManyKite()
+    data = InsightData(kite, ttl=3.0)
+
+    async def run():
+        return await asyncio.gather(data.option_quotes([_stock(1)], wait=1.0),
+                                    data.option_quotes([_stock(2), _stock(3)], wait=1.0))
+    a, b = asyncio.run(run())
+    assert len(kite.quotes) == 1
+    assert sorted(kite.quotes[0]) == sorted(f"NFO:{_stock(i)}" for i in (1, 2, 3))
+    assert list(a["quotes"]) == [_stock(1)] and sorted(b["quotes"]) == [_stock(2), _stock(3)]
+    assert a["pending"] == b["pending"] == []
+
+
+def test_t1295_expired_cached_contracts_are_refreshed_in_the_same_call(monkeypatch):
+    """Before: a fetch started for STOCK4 left STOCK1-3 (expired, served stale) for their own later, separate calls."""
+    _now(monkeypatch)
+    clock = _Clock()
+    monkeypatch.setattr(chain_mod, "time", clock)
+    kite = ManyKite()
+    data = InsightData(kite, ttl=3.0)
+    old = [_stock(i) for i in (1, 2, 3)]
+    asyncio.run(data.option_quotes(old))
+    clock.now += 15.0                                     # past the 10 s TTL, inside the 60 s serve-stale window
+    asyncio.run(data.option_quotes([_stock(4)]))
+    assert len(kite.quotes) == 2
+    assert kite.quotes[1][0] == f"NFO:{_stock(4)}"        # the starter's miss first
+    assert sorted(kite.quotes[1]) == sorted(f"NFO:{s}" for s in old + [_stock(4)])
+    again = asyncio.run(data.option_quotes(old))          # already refreshed: no further Kite call
+    assert sorted(again["quotes"]) == old and len(kite.quotes) == 2
+    clock.now += 61.0                                     # nobody asked for STOCK1-3 within the window: forgotten
+    asyncio.run(data.option_quotes([_stock(5)]))
+    assert kite.quotes[2] == [f"NFO:{_stock(5)}"]
+
+
+def test_t1295_a_fetch_is_capped_and_keeps_the_starters_misses(monkeypatch):
+    _now(monkeypatch)
+    monkeypatch.setattr(chain_mod, "OPTION_QUOTE_FETCH_MAX", 5)
+    kite = ManyKite()
+    data = InsightData(kite, ttl=3.0)
+
+    async def run():
+        await asyncio.gather(data.option_quotes([_stock(i) for i in range(0, 3)], wait=1.0),
+                             data.option_quotes([_stock(i) for i in range(10, 20)], wait=1.0))
+    asyncio.run(run())
+    first = kite.quotes[0]
+    assert len(first) == 5 and first[:3] == [f"NFO:{_stock(i)}" for i in range(0, 3)]
+    assert all(len(call) <= 5 for call in kite.quotes)    # never over the cap (one Kite /quote call each)
+
+
+def test_t1295_kite_quote_calls_per_minute_with_many_pollers(monkeypatch):
+    """Budget accounting: 10 pollers x 4 distinct contracts, every 10.5 s for a minute (the cache expires each cycle).
+    Before: one Kite /quote call per poller per cycle (60 calls, more than the 0.8/s shared budget can serve with the
+    index and stock quotes); now one call per cycle covering all 40 contracts."""
+    _now(monkeypatch)
+    clock = _Clock()
+    monkeypatch.setattr(chain_mod, "time", clock)
+    kite = ManyKite()
+    data = InsightData(kite, ttl=3.0)
+    pollers = [[_stock(p * 4 + k) for k in range(4)] for p in range(10)]
+
+    async def cycle():
+        return await asyncio.gather(*(data.option_quotes(symbols, wait=1.0) for symbols in pollers))
+    for _ in range(6):
+        results = asyncio.run(cycle())
+        assert all(r["pending"] == [] and len(r["quotes"]) == 4 for r in results)
+        clock.now += 10.5
+    assert len(kite.quotes) == 6 and all(len(call) == 40 for call in kite.quotes)
