@@ -478,3 +478,5 @@ NSE-linked default), Session research tools (T-1286 System layout). New: t1100 l
 evidence and the T-1278 two-column Backtest captures. The Dashboard monitor read (T-1269, own React Query key) has `retry:
 false` like the page's other polls, so a failed read is UNAVAILABLE at once; it now carries the server's reason, so the
 phone Dashboard and the t1100 light Dashboard captures show "Needs you / Your day: UNAVAILABLE · <reason>".
+
+T-1324 (22 Oct 2026): new 1366x768 and 1920x1080 Desk-shell baselines reserve a separate row for the standalone link above the iframe. The mocked Desk header and controls remain fully visible and clickable; fixture data only, fixed clock. This intentional row replaces the absolute overlay that intercepted Desk clicks.
