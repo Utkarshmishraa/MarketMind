@@ -175,7 +175,7 @@ def test_open_option_position_exit_is_valued_at_the_best_bid_with_its_basis(real
         return {"items": [dict(leg)], "day": {"trades": 0}, "sync": {"last_sync_at": at("10:04:55").isoformat()}}, None
     asked = []
 
-    async def prefetch(contracts, client_factory=None, ws_factory=None):
+    async def prefetch(contracts, client_factory=None, ws_factory=None, wait=True):
         asked.append([x["tradingsymbol"] for x in contracts])
         return {"IEX26OCT107PE": _answer()}
     monkeypatch.setattr(monitor, "tracker_positions", tracker)
@@ -187,9 +187,11 @@ def test_open_option_position_exit_is_valued_at_the_best_bid_with_its_basis(real
     assert facts["bid"]["value"] == 1.99 and facts["minutes_since_last_trade"]["value"] == pytest.approx(8.6, abs=0.05)
     assert asked and asked[0][0] == "IEX26OCT107PE"   # one batched read for the open legs (and the cards)
 
-    async def nothing(contracts, client_factory=None, ws_factory=None):
+    async def nothing(contracts, client_factory=None, ws_factory=None, wait=True):
         return {}
     monkeypatch.setattr(liquidity, "prefetch_contract_quotes", nothing)
+    from orchestrator.ideas import router as ideas_router   # T-1267: full and desk share a build inside the window
+    monkeypatch.setattr(ideas_router, "MONITOR_REUSE_SECONDS", 0.0)
     row = c.get(MONITOR).json()["active"][0]
     assert row["exit_value"]["basis"] == "LTP" and row["exit_value"]["price"] == 2.05
     assert "no live quote came back" in row["exit_value"]["reason"]

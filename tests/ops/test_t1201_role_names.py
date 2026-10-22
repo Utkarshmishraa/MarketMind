@@ -80,7 +80,8 @@ def test_data_folders_keep_their_names_so_no_data_moves():
             sources.add(mount["source"].split("}/", 1)[1].split("/", 1)[0])   # the top host folder (T-1200: server-candles/<sub>)
     assert sources == {"client-cache", "aiad-client", "kite-limiter", "server-state", "server-candles", "insight-session",
                        "replay-data", "orchestrator-state", "tracker-state", "insight-data-state", "archive-outbox",
-                       "aiad-state", "secrets"}   # T-1190: the service token folder
+                       "aiad-state", "secrets",   # T-1190: the service token folder
+                       "watchdog"}   # T-1276: the host watchdog's status.json, read-only into decisions
 
 
 def test_first_deploy_replaces_containers_with_the_old_service_names():

@@ -33,10 +33,32 @@ def annotate(conn, alerts: list[dict], now: datetime) -> list[dict]:
             continue            # not an alert, suppressed, expired or resolved: history only
         if view["alert_id"] in seen:
             continue            # one row per alert: the newest evidence is listed first
-        row = {**alert, **{k: view.get(k) for k in FEED_FIELDS}, "alert_state": view["state"]}
+        row = {**alert, **{k: view.get(k) for k in FEED_FIELDS}, "alert_state": view["state"],
+               "kind": view["kind"], "alert_detail": view.get("detail") or {}}
         seen[view["alert_id"]] = row
         out.append(row)
+    out.extend(service_only(conn, now, skip=set(seen)))
     return out
+
+
+# T-1270: alert kinds the service raises with no inbox row behind them, listed in the feed so the Desk shows them
+# (MONITORING_FAILED: the monitor pass, subject monitor:desk). Read-only; firing is unchanged.
+SERVICE_ONLY_PRODUCERS = (service.MONITOR,)
+
+
+def service_only(conn, now: datetime, skip: set[str] | None = None) -> list[dict]:
+    rows = []
+    for view in service.read(conn, open_only=True, now=now, limit=50):
+        if view.get("producer") not in SERVICE_ONLY_PRODUCERS or view["alert_id"] in (skip or set()):
+            continue
+        rows.append({"event_id": view["event_id"] or view["alert_id"], "category": view.get("category") or view["producer"],
+                     "status": "ALERT_ONLY", "event_at": view.get("fired_at"), "title": view.get("title"),
+                     "symbol": view.get("symbol"), "segment": None, "event_type": view["kind"],
+                     "position_id": view.get("position_id"), "idea_id": view.get("idea_id"),
+                     "tradingsymbol": view.get("tradingsymbol"), "name": None,
+                     **{k: view.get(k) for k in FEED_FIELDS}, "alert_state": view["state"], "kind": view["kind"],
+                     "alert_detail": view.get("detail") or {}})
+    return rows
 
 
 def derived(conn, active: list[dict] | None, now: datetime) -> list[dict]:

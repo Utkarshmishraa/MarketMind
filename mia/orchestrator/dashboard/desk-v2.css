@@ -112,6 +112,11 @@ body.desk-v2-on #app, body.desk-v2-on .lm-tour, body.desk-v2-on .coach-toggle.is
 .dv-tag { font-size: 12px; letter-spacing: .04em; font-weight: 700; border-radius: 4px; padding: 0 6px; white-space: nowrap; line-height: 17px; }
 .t-crit { color: var(--dv-crit); background: var(--dv-crit-bg); } .t-act { color: var(--dv-act); background: var(--dv-act-bg); }
 .t-dec { color: var(--dv-dec); background: var(--dv-dec-bg); } .t-info { color: var(--dv-info); background: var(--dv-info-bg); }
+/* T-1270: the alert service's own kinds. Colour = the severity tone above (t-crit / t-act / t-info); the kind adds its label and,
+   for a monitoring failure (nothing is being watched), a dashed edge so it never reads as an ordinary alert. */
+.dv-tag.k-signal-invalidated, .dv-tag.k-monitoring-failed { letter-spacing: 0; white-space: normal; }
+.dv-tag.k-monitoring-failed { border: 1px dashed currentColor; }
+.dv-tag .dv-kindlabel { font-weight: 800; margin-right: 4px; text-transform: uppercase; letter-spacing: .04em; }
 .t-mute { color: var(--dv-dim); background: var(--dv-s2); } .t-test { color: var(--dv-act); background: var(--dv-test-bg); }
 /* tier glyphs: shape + colour, so tier is never colour only */
 .dv-g { display: inline-block; width: 10px; height: 10px; }

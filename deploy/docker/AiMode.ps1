@@ -40,3 +40,24 @@ function Resolve-AiHostMode {
     }
     [pscustomobject]@{ Mode = $mode; NewsWriter = $writer }
 }
+
+# T-1271: `mm ai off` is respected for the rest of that IST day's AI window. The watchdog (deploy/docker/watchdog.py
+# warm_step) loads the model 08:55-15:45 on trading days; without this marker it reloaded the model ~2 minutes after
+# the owner turned it off. The marker lives in aiad-state (mounted in the ai container at /var/lib/aiad), so `mm ai on`
+# here and the board's Start AI (AIAD POST /v1/model/warm, aiad/api/model_warm.py) both clear it. It holds only the IST
+# day, so it lapses at that day's window end by itself (no clock arithmetic here; the window lives in deploy/ops.conf).
+$script:AiManualOffName = 'ai-manual-off'
+function Set-AiManualOff {
+    param([Parameter(Mandatory)][string]$DataRoot)
+    $dir = Join-Path $DataRoot 'aiad-state'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $now = [DateTime]::UtcNow
+    $day = $now.AddMinutes(330).ToString('yyyy-MM-dd')   # IST = UTC+05:30, no DST
+    $body = '{"day": "' + $day + '", "set_at": "' + $now.ToString('yyyy-MM-ddTHH:mm:ssZ') + '", "by": "mm ai off"}'
+    Set-Content -LiteralPath (Join-Path $dir $script:AiManualOffName) -Value $body -Encoding ascii -NoNewline
+}
+function Clear-AiManualOff {
+    param([Parameter(Mandatory)][string]$DataRoot)
+    $path = Join-Path (Join-Path $DataRoot 'aiad-state') $script:AiManualOffName
+    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+}

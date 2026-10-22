@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 // T-1133 (owner, 20 Oct 2026: "put playwright in place so it can run on gate deployment and capture any issues").
 // Read-only Playwright smoke of the LIVE stack after a deploy: every page loads, renders content, throws no uncaught
-// error, and serves the deployed build. Any non-GET request is aborted, so the smoke can never write, approve or order.
+// error, and serves the deployed build. Any non-GET request from the pages is aborted, so the smoke can never write,
+// approve or order. T-1275: plus ONE write that changes nothing (scripts/smoke-write-probe.cjs: POST along the browser's
+// path through the web write proxy, refused by decisions at body validation); it fails the smoke when browser writes do
+// not reach the backend with the service token (the T-1273 defect: every write answered the proxy's own 404).
 // Usage: node scripts/post-deploy-smoke.cjs [--base http://127.0.0.1:3300] [--sha <deployed sha>] [--out <dir>]
 // Exit 0 = PASS, 1 = FAIL (the caller rolls back). Console errors are recorded as warnings (Kite-off days log them).
 const fs = require('node:fs');
 const path = require('node:path');
 const {chromium} = require('playwright');
+const {writeProbe} = require('./smoke-write-probe.cjs');
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : dflt; };
 const BASE = arg('base', 'http://127.0.0.1:3300');
@@ -55,11 +59,13 @@ const PAGES = ASKED.length ? ASKED : ALL_PAGES;
     await page.close();
   }
   await browser.close();
+  const probe = await writeProbe(BASE);
+  results.push({page: 'write probe', fails: probe.ok ? [] : [probe.reason], warnings: [], ms: 0, status: probe.status});
   fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify({base: BASE, sha: SHA || null, at: new Date().toISOString(), results}, null, 1));
   const failed = results.filter(r => r.fails.length);
   for (const r of results) {
     console.log(`${r.fails.length ? 'FAIL' : 'ok  '} ${r.page.padEnd(17)} ${String(r.ms).padStart(6)} ms${r.warnings.length ? ` · ${r.warnings.length} warning(s)` : ''}${r.fails.length ? ` · ${r.fails.join(' | ')}` : ''}`);
   }
-  console.log(failed.length ? `[FAIL] post-deploy smoke — ${failed.length} of ${results.length} pages (${OUT})` : `[PASS] post-deploy smoke — ${results.length} pages (${OUT})`);
+  console.log(failed.length ? `[FAIL] post-deploy smoke — ${failed.length} of ${results.length} checks (${OUT})` : `[PASS] post-deploy smoke — ${results.length - 1} pages + write probe (${OUT})`);
   process.exit(failed.length ? 1 : 0);
 })().catch(e => { console.log(`[FAIL] post-deploy smoke — ${e.message}`); process.exit(1); });

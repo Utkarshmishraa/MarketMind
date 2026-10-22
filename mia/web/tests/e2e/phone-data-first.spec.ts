@@ -33,14 +33,11 @@ for (const path of ['/dashboard', '/ai/news']) {
     await mockPhone(page);
     await page.goto(path);
     const mode = page.locator('[data-testid="shell-strip"] [data-chip="mode"]');
-    await expect(mode).toContainText('SHADOW');
+    await expect(mode).toContainText('mode UNAVAILABLE');
     const clipped = await page.locator('[data-testid="shell-strip"] [data-chip]').evaluateAll(chips =>
       chips.filter(el => el.checkVisibility() && el.scrollWidth > el.clientWidth + 1).map(el => el.getAttribute('data-chip')));
     expect(clipped, 'every visible status chip fits').toEqual([]);
-    const visibleMode = await mode.evaluate(el => [...el.querySelectorAll('span')]
-      .filter(span => span.checkVisibility() && span.getBoundingClientRect().width > 1).map(span => span.textContent).join(' '));
-    expect(visibleMode).toContain('SHADOW');
-    expect(visibleMode).not.toContain('fwd');   // T-1183: forwarding is retired, the pill carries no forwarding state
+    expect(await mode.innerText()).not.toContain('fwd');   // T-1183: forwarding is retired, the pill carries no forwarding state
     if (path.startsWith('/dashboard')) {
       const tile = page.locator('[data-region="idx"] [class*="idxTile"]').first();
       await expect(tile).toBeInViewport({ratio: 1});
@@ -60,7 +57,7 @@ test('visual: phone dashboard shows index data first', VISUAL, async ({page}) =>
   linuxOnly();
   await mockPhone(page);
   await page.goto('/dashboard');
-  await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW');
+  await expect(page.locator('[data-chip="mode"]')).toContainText('mode UNAVAILABLE');
   await expect(page.locator('[data-region="idx"]')).toContainText('price 4 h 17 min old');
   await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));

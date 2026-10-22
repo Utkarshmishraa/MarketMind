@@ -29,6 +29,13 @@ describe('direct backend transport',()=>{
     await read('/news');await read('/news');await read('/live-prices');await read('/live-prices');
     expect(fetcher).toHaveBeenCalledTimes(4);
   });
+  it('leaves live market index snapshots to the React Query cache',async()=>{
+    const fetcher=vi.fn(async()=>new Response('{"indices":[]}',{headers:{'content-type':'application/json'}}));
+    const read=createReadTransport(fetcher);
+    await read('http://127.0.0.1/mia-backend/orchestrator/api/market/indices');
+    await read('http://127.0.0.1/mia-backend/orchestrator/api/market/indices');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('T-771 Docker localhost: desk frame and streams stay on this origin',()=>{

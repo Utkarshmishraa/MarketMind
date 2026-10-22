@@ -261,6 +261,29 @@ def test_watchdog_source_faults_when_the_last_check_is_older_than_three_runs(tmp
     assert stale["status"] == "FAULT" and stale["alarms"][0]["code"] == "WATCHDOG_STALE"
 
 
+def test_watchdog_source_reads_the_docker_watchdog_report_on_its_own_interval(tmp_path):
+    """T-1276: under Docker the card said '/var/lib/marketmind/status.json is missing: the watchdog has never run'
+    while the host watchdog (deploy/docker/watchdog.py, every 2 min) was running. Its status.json carries its own
+    interval, so a 4-minute-old check is fresh, a 7-minute-old one stale, and the age reaches the board header."""
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "mm_watchdog_t1276", Path(__file__).resolve().parents[3] / "deploy" / "docker" / "watchdog.py")
+    watchdog = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(watchdog)
+    clock = Clock()
+    report = {"at": (NOW - timedelta(minutes=4)).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), "maintenance": False,
+              "actions": [{"service": "trades", "action": "report", "reason": "container exited"}],
+              "disk": {"level": "ok"}, "kernel": {"level": "ok"}, "storage": {"state": "ok"}}
+    status_file = tmp_path / "status.json"
+    status_file.write_text(json.dumps(watchdog.status_body(report, interval_seconds=120)), encoding="utf-8")
+    out = ss.watchdog_source(status_file, clock.now)()
+    assert out["status"] == "WARN" and out["watchdog"] == "docker" and out["required_failing"] == ["trades"]
+    assert out["age_seconds"] == 240.0 and out["stale_after_seconds"] == 360.0 and out["maintenance"] is False
+    clock.advance(180)
+    assert ss.watchdog_source(status_file, clock.now)()["status"] == "FAULT"
+
+
 def test_http_errors_source_reports_the_5xx_share_and_no_traffic_is_not_ok():
     clock = Clock()
     summary = {"window": "last hour", "request_metrics": {"ORCHESTRATOR": {"sample_size": 200, "errors": 2},

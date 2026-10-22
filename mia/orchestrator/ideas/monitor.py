@@ -854,7 +854,11 @@ async def _exit_values(state: dict, quotes, now: datetime) -> None:
     """T-976: ``exit_value`` (liquidity.exit_value) on every open option row, plus that quote's exit facts. ONE batched
     read (the option gate's own path: engine WebSocket first, then one Insight request, shared TTL cache) for the open
     legs AND the pending cards' contracts, so the annotation that follows finds the cards in the cache and this read
-    still sends one request. Never raises: a failed read gives every row its labelled LTP fallback with the reason."""
+    still sends one request. Never raises: a failed read gives every row its labelled LTP fallback with the reason.
+
+    T-1267: the GET passes the no-wait read (liquidity.read_without_waiting): a quote served from the cache says so in
+    ``exit_value.quote_read`` (WEBSOCKET | CACHE | STALE_CACHE, cache age) and an expired one is ``stale``; its age
+    from the exchange timestamp (``age_s``) and the LTP fallback past the limit are unchanged (never shown as live)."""
     from orchestrator.ideas import liquidity
     rows = [r for r in state.get("active") or [] if _option_leg(r)]
     if not rows:
@@ -877,6 +881,10 @@ async def _exit_values(state: dict, quotes, now: datetime) -> None:
             answer = (None, failed or "no live quote came back for this contract in this read")
         row["exit_value"] = liquidity.exit_value(row, answer, now)
         quote = answer[0] if isinstance(answer, tuple) and isinstance(answer[0], dict) else None
+        read = quote.get("cache_read") if quote else None
+        if isinstance(read, dict) and isinstance(row["exit_value"], dict):
+            row["exit_value"]["quote_read"] = read
+            row["exit_value"]["stale"] = read.get("read") == "STALE_CACHE"
         built = liquidity.build_quote(liquidity.chain_from_contract_quote(quote, row.get("underlying") or "")
                                       if quote else None,
                                       {"tradingsymbol": row["tradingsymbol"], "lot_size": row.get("lot_size")},
@@ -892,9 +900,10 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
                         persist_early_exit: bool = False, bookkeeping: bool | None = None,
                         quotes: Callable[[list], Awaitable[dict]] | None = None) -> dict:
     """GET /api/orchestrator/monitor body (§3).
-    ``quotes`` (T-976, the browser read only): liquidity.prefetch_contract_quotes. With it every open option position
-    carries ``exit_value`` (the exit at the fresh best bid, LTP only as a labelled fallback); without it (the worker pass,
-    tests) the rows are unchanged.
+    ``quotes`` (T-976): liquidity.prefetch_contract_quotes. With it every open option position carries ``exit_value``
+    (the exit at the fresh best bid, LTP only as a labelled fallback); without it (tests) the rows are unchanged. T-1267:
+    the browser GET passes the no-wait form (cache / WebSocket only, one background refresh); the worker pass passes the
+    waiting form, so it refreshes the cache the GET reads. Timed as build.exit_values.
     ``persist_early_exit`` is True only for the server-side early-exit worker (early_exit.run_once, every
     worker_interval_seconds): that pass alone writes, running the lapse sweep, link lapses, auto-link and link closing
     first and filing early-exit warnings. T-442: the browser GET (False) never writes anything; it shows due lapses of
@@ -926,7 +935,11 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
     if writes and getattr(store, "mode", "LIVE") == "LIVE":   # T-1187: the worker pass only, never a GET
         await asyncio.to_thread(report_monitoring, store, state, tracker_reason, now)
     if quotes is not None:
-        await _exit_values(state, quotes, now)
+        t = stage_timing.clock()
+        try:
+            await _exit_values(state, quotes, now)
+        finally:
+            stage_timing.lap("build.exit_values", t)   # T-1267: the stage the 21 Oct log could not name
     await annotate(state["pending"])
     return await asyncio.to_thread(stage_timing.timed, "build.finish", _monitor_finish, store, cfg, now, rows, loaded_at,
                                    segment, tracker_reason, state)

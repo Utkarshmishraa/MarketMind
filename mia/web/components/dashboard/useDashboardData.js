@@ -1,7 +1,10 @@
 'use client';
 import {useCallback, useEffect, useRef, useState} from 'react';
+import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {getDashboardMarket} from '@/lib/api-client';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {QUERY_KEYS} from '@/hooks/query-core';
+import {useMarketIndices} from '@/hooks/useMarketIndices';
 
 // T-129: same-origin proxy in the browser (no direct :8001 call); internal URL on the server.
 export const ORCHESTRATOR_URL = orchestratorBaseUrl();
@@ -53,35 +56,9 @@ export function useOrchestratorIdeas() {
 // Orchestrator with its verdict (status, source timestamp). Not the remote reference feed. A failed refresh keeps
 // the last values and its reason (e.g. "Kite session expired"); the strip then marks every tile stale.
 export function useInsightIndices(ms = 60_000) {
-  const [state, setState] = useState({data: null, error: ''});
-  const busy = useRef(false);
-  const load = useCallback(async () => {
-    // An 8 s request can outlive the 5 s session poll. Keep one refresh in flight so a slow quote queue does not
-    // amplify itself; after a failure, the next scheduled poll still retries normally.
-    if (busy.current) return;
-    busy.current = true;
-    try {
-      // React StrictMode can remount the hook during development while the first request is still pending.
-      // Share that request across hook instances too; each mounted instance still applies its own result.
-      if (!insightIndicesInFlight) {
-        insightIndicesInFlight = getJson(`${ORCHESTRATOR_URL}/api/market/indices`)
-          .finally(() => { insightIndicesInFlight = null; });
-      }
-      const body = await insightIndicesInFlight;
-      // An unavailable provider answers 200 with status UNAVAILABLE: keep the last values and show the reason.
-      if (body?.status === 'UNAVAILABLE') { setState(previous => ({...previous, error: body.detail || 'Index feed unavailable'})); return; }
-      setState({data: body, error: ''});
-    }
-    catch (error) {
-      const reason = error?.name === 'AbortError' ? 'Index feed timed out' : error?.message || 'Index feed unavailable';
-      setState(previous => ({...previous, error: reason}));
-    } finally { busy.current = false; }
-  }, []);
-  usePolling(load, ms);
-  return state;
+  const query = useMarketIndices(ms);
+  return {data: query.data ?? null, error: query.error?.message || ''};
 }
-
-let insightIndicesInFlight = null;
 
 export function useServiceHealth() {
   const [state, setState] = useState({data: null, error: false, at: null});
@@ -113,19 +90,19 @@ export function useScanStatus(getStatus) {
 }
 
 export function useIndexCatalogue() {
-  const [state, setState] = useState({rows: [], error: ''});
-  useEffect(() => {
-    let active = true;
-    getDashboardMarket('indices')
-      .then(data => active && setState({rows: data.indices || [], error: ''}))
-      .catch(() => active && setState({rows: [], error: 'Index catalogue unavailable'}));
-    return () => { active = false; };
-  }, []);
-  return state;
+  const query = useQuery({queryKey: QUERY_KEYS.dashboardMarket('indices'), queryFn: () => getDashboardMarket('indices'),
+    retry: false, staleTime: 60_000, refetchOnWindowFocus: false});
+  return {rows: query.data?.indices || [], error: query.error ? 'Index catalogue unavailable' : ''};
+}
+
+function readDashboardMarket(client, resource, params, staleTime) {
+  return client.fetchQuery({queryKey: QUERY_KEYS.dashboardMarket(resource, params),
+    queryFn: () => getDashboardMarket(resource, params), staleTime, retry: false});
 }
 
 // Index membership with Kite quotes in 50-symbol batches; membership survives a failed quote session.
 export function useIndexUniverse(providerSymbol, interval = 60_000) {
+  const client = useQueryClient();
   const [state, setState] = useState({name: '', items: [], indexQuote: null, status: 'LOADING', source: '', error: ''});
   useEffect(() => {
     if (!providerSymbol) return;
@@ -140,8 +117,8 @@ export function useIndexUniverse(providerSymbol, interval = 60_000) {
       if (busy) return; busy = true;
       try {
         const [indexResult, membershipResult] = await Promise.allSettled([
-          getDashboardMarket('quotes', `symbols=${encodeURIComponent(providerSymbol)}`),
-          getDashboardMarket('members', `symbol=${encodeURIComponent(name)}`),
+          readDashboardMarket(client, 'quotes', `symbols=${encodeURIComponent(providerSymbol)}`, Math.min(interval, 15_000)),
+          readDashboardMarket(client, 'members', `symbol=${encodeURIComponent(name)}`, Math.min(interval, 15_000)),
         ]);
         if (!active) return;
         const indexQuote = indexResult.status === 'fulfilled' ? (indexResult.value.quotes || [])[0] || null : null;
@@ -149,7 +126,9 @@ export function useIndexUniverse(providerSymbol, interval = 60_000) {
         const membership = membershipResult.value, members = membership.members || [];
         const batches = [];
         for (let i = 0; i < members.length; i += 50) {
-          batches.push(getDashboardMarket('quotes', new URLSearchParams(members.slice(i, i + 50).map(row => ['symbols', row.provider_symbol])).toString()));
+          batches.push(readDashboardMarket(client, 'quotes',
+            new URLSearchParams(members.slice(i, i + 50).map(row => ['symbols', row.provider_symbol])).toString(),
+            Math.min(interval, 15_000)));
         }
         const results = await Promise.allSettled(batches);
         if (!active) return;
@@ -176,6 +155,6 @@ export function useIndexUniverse(providerSymbol, interval = 60_000) {
     load();
     const stopPolling = startPolling(load, interval);
     return () => { active = false; stopPolling(); };
-  }, [providerSymbol, interval]);
+  }, [providerSymbol, interval, client]);
   return state;
 }

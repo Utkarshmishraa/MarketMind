@@ -131,7 +131,6 @@ def board_snapshot() -> dict:
 def batch_snapshot() -> dict:
     from src.services import market_feed, trade_journal
     from src.services.knowledge_client import aiad_jobs
-    from src.services.aiad_links import AIAD_WEB
     from src.controllers.knowledge_controller import _knowledge_sync_state
     now = datetime.now(timezone.utc).isoformat()
     news = market_feed.news_ingestion_scheduler_state()
@@ -151,8 +150,9 @@ def batch_snapshot() -> dict:
          'interval_seconds': None, 'history': [], 'result': {}, 'coverage': 'Manual job (Research lab button); current process status only.',
          'source': 'knowledge_controller.py:_knowledge_sync_state', 'href': '/backtesting'}]
     # Jobs that run in AIAD (evidence intake, daily reference comparison), shown here so one page covers all.
+    # T-1277: they link the in-app AI page; the separate AIAD web app (:3100) is retired (T-1225).
     for job in aiad_jobs():
-        jobs.append({**job, 'href': AIAD_WEB, 'source': 'AIAD /v1/operations/jobs'})
+        jobs.append({**job, 'href': '/ai', 'source': 'AIAD /v1/operations/jobs'})
     jobs.append({'id': 'broker-fill-capture', 'name': 'Broker fill capture', 'owner': 'MarketMind server / Portfolio',
         'status': 'WORKER_RUNNING' if trade_journal._worker and trade_journal._worker.is_alive() else 'WORKER_STOPPED',
         'interval_seconds': 60, 'history': [], 'result': {},

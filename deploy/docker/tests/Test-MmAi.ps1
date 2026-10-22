@@ -40,6 +40,18 @@ foreach ($verb in 'on', 'off') {
     $global:ChildExit = 1
     & $mm ai $verb *> $null; Check "ai $verb exit 1 when Run-Docker fails" ($LASTEXITCODE -eq 1)
 }
+# T-1271: off records the manual-off marker (today's IST day) for the watchdog; on clears it; a failed off removes it
+$marker = Join-Path $env:MM_AI_DATA_ROOT 'aiad-state\ai-manual-off'
+$global:AiRows = @{}; $global:ChildExit = 0
+& $mm ai off *> $null
+$today = [DateTime]::UtcNow.AddMinutes(330).ToString('yyyy-MM-dd')
+Check 'ai off records the manual-off marker for today (IST)' ((Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json).day -eq $today))
+& $mm ai on *> $null
+Check 'ai on clears the manual-off marker' (-not (Test-Path -LiteralPath $marker))
+$global:ChildExit = 1
+& $mm ai off *> $null
+Check 'a failed ai off leaves no marker' (-not (Test-Path -LiteralPath $marker))
+$global:ChildExit = 0
 # T-1258: an ai-mode always host: the container is required (missing = exit 1); a healthy one with the model unloaded is fine
 Set-Content -LiteralPath (Join-Path $env:MM_AI_DATA_ROOT 'ai-mode') -Value 'always' -NoNewline
 $global:AiRows = @{}

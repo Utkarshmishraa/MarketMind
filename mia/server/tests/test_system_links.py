@@ -21,9 +21,38 @@ def test_links_cover_mia_aiad_and_local_ai_with_status(monkeypatch):
     monkeypatch.setattr(httpx, "get", fake_get)
     items = TestClient(create_app()).get("/system/links").json()["items"]
     by_name = {i["name"]: i for i in items}
-    assert {"MIA", "MIA APIs", "AIAD", "Local AI"} == {i["group"] for i in items}
-    assert by_name["Requests"]["url"].endswith("/?tab=requests") and by_name["Requests"]["status"] == "UP"
+    assert {"MIA", "MIA APIs", "AI", "AIAD", "Local AI"} == {i["group"] for i in items}
+    assert by_name["AI"]["url"].endswith(":3000/ai") and by_name["AI"]["status"] == "UP"
+    assert by_name["News & knowledge"]["url"].endswith(":3000/ai/news")
     assert by_name["AIAD API"]["status"] == "UP"  # 401 = running, needs a token
     assert by_name["Ollama"]["status"] == "DOWN"
     assert "Insight original (compare)" not in by_name
     assert all(":4174" not in item["url"] for item in items)
+
+
+def _web_redirect_sources() -> set[str]:
+    """The paths the web app redirects elsewhere (mia/web/next.config.js redirects()), read, never typed."""
+    import re
+    config = (AI_APP_ROOT.parents[0] / "web" / "next.config.js").read_text(encoding="utf-8")
+    block = config[config.index("async redirects()"):config.index("async rewrites()")]
+    return {s for s in re.findall(r"'(/[^'\s]*)'", block) if ":" not in s and "destination" not in s} - {
+        d for d in re.findall(r"destination:\s*'(/[^']*)'", block)}
+
+
+def test_system_links_name_no_retired_or_redirecting_screen():
+    """T-1277: the AIAD web app (:3100, T-1225) and /session, /batches are retired; a row for them reads DOWN or
+    lands on another page. Every web-app row must be a page that answers itself, never a redirect source."""
+    from urllib.parse import urlparse
+
+    from src.controllers.system_controller import DOCKER_PROBE_HOSTS, SYSTEM_LINKS
+    redirects = _web_redirect_sources()
+    assert {"/session", "/batches", "/chat", "/news"} <= redirects   # the reader still sees next.config.js
+    for group, name, url, probe, _ in SYSTEM_LINKS:
+        for target in (url, probe):
+            parsed = urlparse(target)
+            assert parsed.port != 3100, f"{name} points at the retired AIAD web app: {target}"
+            if parsed.port == 3000:
+                assert parsed.path.rstrip("/") not in redirects, f"{name} probes a redirecting page: {target}"
+    assert not any(":3100" in host or ":3100" in svc for host, svc in DOCKER_PROBE_HOSTS.items())
+    names = {n for _, n, _, _, _ in SYSTEM_LINKS}
+    assert {"AI", "News & knowledge"} <= names and not names & {"Session control", "Batch jobs", "Chat", "Requests"}

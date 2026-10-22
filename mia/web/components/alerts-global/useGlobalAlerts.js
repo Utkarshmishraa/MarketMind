@@ -39,9 +39,8 @@ function dashboardOrigin() {
   try { return new URL(orchestratorDashboardUrl(window.location), window.location.href).origin; } catch { return null; }
 }
 
-export function useGlobalAlerts(pathname) {
+export function useGlobalAlerts(pathname, readOnly) {
   const [items, setItems] = useState([]);
-  const [readOnly, setReadOnly] = useState(undefined);
   const [soundBlocked, setSoundBlocked] = useState(false);
   const [announce, setAnnounce] = useState('');
   const r = useRef(null);
@@ -220,7 +219,6 @@ export function useGlobalAlerts(pathname) {
       if (document.hidden) return;
       coord.focus();
       if (coord.shouldPoll(false)) poll();
-      getJson('/api/shell/context').then((b) => setReadOnly(b ? b.readOnly === true : undefined));
     };
     const onStorage = (ev) => {
       coord.onStorage(ev);
@@ -241,7 +239,6 @@ export function useGlobalAlerts(pathname) {
     document.addEventListener('keydown', unlock, true);
     // T-803 RECURRING: a gesture made before hydration reached no listener; the root layout's head script kept it.
     if (window.__mmGesture) unlock(window.__mmGesture);
-    getJson('/api/shell/context').then((b) => setReadOnly(b ? b.readOnly === true : undefined));
     // the desk frame says hello first; T-1181: skipped when a page's early request already read it
     const first = setTimeout(() => { if (!s.lastPoll && coord.shouldPoll(document.hidden)) poll(); }, 1500);
     const tick = setInterval(() => {

@@ -179,8 +179,7 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
 
-  // Every index response waits for the release, not only the first request: the shell strip asks the same endpoint, and
-  // since the dashboard renders after mount (no clock-derived server HTML) the shell's request is no longer second.
+  // The shell strip and Dashboard share one React Query entry, so this holds their single initial index read.
   let releaseIndices!: () => void;
   const firstIndexResponse = new Promise<void>(resolve => { releaseIndices = resolve; });
   let indexRequests = 0, changed = false;
@@ -207,6 +206,9 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   const niftyValue = nifty.locator('[class*="idxLast"]');
   const bankValue = bank.locator('[class*="idxLast"]');
   await expect(niftyValue).toBeVisible({timeout: 30_000});
+  await expect(niftyValue).toContainText('25,184.3', {timeout: 30_000});
+  await expect.poll(() => page.evaluate(() => (window as any).__TANSTACK_QUERY_CLIENT__
+    ?.getQueryCache().find({queryKey: ['orchestrator', '/api/market/indices']})?.state.fetchStatus), {timeout: 10_000}).toBe('idle');
   const loadedSizes = await page.locator('main[data-phase] [class*="idxTile"]:not([class*="Skeleton"])').evaluateAll(items => items.map(item => {
     const box = item.getBoundingClientRect();
     return {width: box.width, height: box.height};
@@ -227,7 +229,8 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   });
   const requestsBeforeChange = indexRequests;
   changed = true;
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  // The shared query also listens to the shell's explicit refresh action; the fixture is independent of tab focus.
+  await page.getByRole('button', {name: "Refresh this page's data (read-only)"}).click();
   await expect.poll(() => indexRequests, {timeout: 10_000}).toBeGreaterThan(requestsBeforeChange);
   // 16 Oct: 10/10 alone, but twice red in the parallel release gate (the refetch landed, the re-render came after the
   // 5 s default); the same 10 s budget as the request poll above, same content asserted

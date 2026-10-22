@@ -14,9 +14,21 @@ import {serverBaseUrl, orchestratorBaseUrl} from './backend-transport';
 import {fetchDataSources} from './data-sources';
 import {loadSettingsOverview} from './settings-overview';
 import {useMiaRefresh} from './mia-refresh';
+import {useQuery} from '@tanstack/react-query';
+import {QUERY_KEYS} from '@/hooks/query-core';
+import {useMarketIndices} from '@/hooks/useMarketIndices';
 
 export const SHELL_POLL_MS = 15000;
 export const MODE_EVERY = 4;   // the mode is re-read every 4th poll (once a minute)
+const routePath = (path = '') => String(path).split('?')[0];
+export const needsSettingsOverview = (path = '') => {
+  const route = routePath(path);
+  return route === '/system' || route.startsWith('/system/') || route === '/settings' || route.startsWith('/settings/');
+};
+export const shellIndicesPollMs = (path = '') => {
+  const route = routePath(path);
+  return route === '/dashboard' || needsSettingsOverview(route) ? 0 : SHELL_POLL_MS;
+};
 
 async function getJson(url, ms = 6000, fetcher = backendFetch) {
   const controller = new AbortController();
@@ -45,12 +57,6 @@ export function kiteBooleans(body) {
 
 export async function fetchKite(fetcher) {
   return kiteBooleans(await getJson('/api/broker/kite/status', 6000, fetcher));
-}
-
-export async function fetchIndexStamps(fetcher) {
-  const body = await getJson(`${orchestratorBaseUrl()}/api/market/indices`, 6000, fetcher);
-  if (!body || body.status === 'UNAVAILABLE' || !Array.isArray(body.indices)) return null;
-  return body.indices.map((r) => r && r.timestamp).filter(Boolean);
 }
 
 export async function fetchSelection() {
@@ -102,28 +108,31 @@ const EMPTY = {session: undefined, sessionAt: null, kite: undefined, selection: 
   context: undefined, stream: undefined, today: undefined, at: null};
 
 /** The strip's one status source. `fetchers` is for tests. */
-export function useShellStatus(fetchers = null) {
+export function useShellStatus(fetchers = null, path = '') {
+  const includeOverview = needsSettingsOverview(path);
+  const contextQuery = useQuery({queryKey: QUERY_KEYS.shellContext,
+    queryFn: () => fetchers?.fetchShellContext ? fetchers.fetchShellContext() : fetchShellContext(),
+    staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
+  const overviewQuery = useQuery({queryKey: QUERY_KEYS.settingsOverview,
+    queryFn: () => fetchers?.fetchOverview ? fetchers.fetchOverview() : fetchOverview(),
+    enabled: includeOverview, staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
+  const indicesQuery = useMarketIndices(shellIndicesPollMs(path));
   const [state, setState] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
   const count = useRef(0);
-  const f = {fetchStream, fetchToday, ...(fetchers || {fetchSessionMode, fetchKite, fetchSelection, fetchIndexStamps, fetchOverview, fetchShellContext})};
+  const f = {fetchStream, fetchToday, ...(fetchers || {fetchSessionMode, fetchKite, fetchSelection})};
 
   const load = useCallback(async (why = 'poll') => {
     const n = count.current++;
     const withMode = n % MODE_EVERY === 0 || why === 'refresh';
-    const withContext = why !== 'poll';
-    const [session, kite, selection, stamps, overview, context, stream, today] = await Promise.all([
-      f.fetchSessionMode(), f.fetchKite(), f.fetchSelection(), f.fetchIndexStamps(),
-      withMode ? f.fetchOverview() : Promise.resolve(undefined),
-      withContext ? f.fetchShellContext() : Promise.resolve(undefined),
-      f.fetchStream(),
+    if (why === 'visible') contextQuery.refetch();
+    const [session, kite, selection, stream, today] = await Promise.all([
+      f.fetchSessionMode(), f.fetchKite(), f.fetchSelection(), f.fetchStream(),
       withMode ? f.fetchToday() : Promise.resolve(undefined),   // readiness changes slowly: once a minute
     ]);
     const at = Date.now();
     setState((prev) => ({
-      session, sessionAt: at, kite, selection, stamps,
-      overview: overview === undefined ? prev.overview : overview,
-      context: context === undefined ? prev.context : context,
+      session, sessionAt: at, kite, selection,
       stream: stream ?? prev.stream ?? null,
       today: today === undefined ? prev.today : today,
       at,
@@ -152,5 +161,9 @@ export function useShellStatus(fetchers = null) {
     try { await load('refresh'); } finally { setBusy(false); }
   });
 
-  return {...state, busy, reload: () => load('refresh')};
+  const indices = indicesQuery.data;
+  const stamps = indices && indices.status !== 'UNAVAILABLE' && Array.isArray(indices.indices)
+    ? indices.indices.map((row) => row?.timestamp).filter(Boolean) : null;
+  return {...state, stamps, context: contextQuery.data, overview: overviewQuery.data,
+    overviewNotRequested: !includeOverview, busy, reload: () => load('refresh')};
 }

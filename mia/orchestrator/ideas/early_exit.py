@@ -628,12 +628,16 @@ async def run_once(store, tracker_url: str | None, now: datetime | None = None, 
 
         async def no_annotation(items: list) -> None:   # the approval-queue annotation is not needed here
             return None
+        from orchestrator.ideas import liquidity
         builder = build or monitor.build_monitor
         try:
             catalogue = store.catalogue_source() if getattr(store, "catalogue_source", None) else (None, None)
         except Exception:   # noqa: BLE001 - no catalogue only means contract checks are skipped, as on the GET path
             catalogue = (None, None)
-        body = await builder(store, tracker_url, catalogue, no_annotation, None, now, persist_early_exit=True)
+        # T-1267: this pass refreshes the open legs' option quotes (the waiting read, off the browser path) so the GET,
+        # which only reads the cache and never waits, finds them. Display values only: nothing below reads them.
+        body = await builder(store, tracker_url, catalogue, no_annotation, None, now, persist_early_exit=True,
+                             quotes=liquidity.prefetch_contract_quotes)
         rows = body.get("active") or []
         return {"positions": sum(1 for r in rows if not r.get("closing")),
                 "warnings_active": sum(len((r.get("early_exit") or {}).get("active") or []) for r in rows)}

@@ -1,6 +1,6 @@
 'use client';
 // T-394.2 status strip (shell): the page name once, the phase with its next boundary, Kite + quote
-// age, the data source when it is not Kite, the mode (SHADOW · no orders), and
+// age, the data source when it is not Kite, the mode (when the settings overview is available), and
 // server's flag, and Learn / Tour / Refresh / density as visibly button-styled controls. Pure props, so it is tested
 // with fixed inputs. Read-only: nothing here changes a mode, an approval, a setting or an order.
 // T-983: status and controls live in the shell footer; the top bar contains page tabs and the live clock.
@@ -33,7 +33,8 @@ export function stripView(status, now) {
     countdown: phase && phase.id !== 'UNVERIFIED' ? countdown(status.session, status.sessionAt, now) : null,
     kite: kiteView({kite: status?.kite, machine: ctx?.machine ?? null, phase, stamps: status?.stamps, staleSeconds: ctx?.staleSeconds ?? null, now}),
     data: dataSourcePill(status?.selection),
-    mode: status?.overview === undefined ? {text: 'mode …', tone: 'info'} : modeView(status.overview),
+    mode: status?.overviewNotRequested ? {text: 'mode UNAVAILABLE', tone: 'info'}
+      : status?.overview === undefined ? {text: 'mode …', tone: 'info'} : modeView(status.overview),
   };
 }
 
@@ -107,7 +108,7 @@ export function AlertsButton() {
   const id = useAlertFocusId();
   const onClick = () => { try { window.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: id || 'latest'}})); } catch { /* the link still opens the Desk */ } };
   return (
-    <Link href={alertsHref(id)} onClick={onClick} data-focus-id={id || 'latest'} className={`${styles.pill} ${styles.headLink}`} data-chip="alerts" data-tone={n ? 'critical' : 'info'}
+    <Link href={alertsHref(id)} prefetch={false} onClick={onClick} data-focus-id={id || 'latest'} className={`${styles.pill} ${styles.headLink}`} data-chip="alerts" data-tone={n ? 'critical' : 'info'}
       aria-label={n ? `${n} alert${n === 1 ? '' : 's'} waiting: open the Desk` : 'No alerts waiting: open the Desk'} title="Incoming alerts (Desk)">
       <Icon name="bell" size={13} className={styles.pillIcon} /><span className={styles.alertsWord}>Alerts</span>{n ? <b>{n}</b> : null}
     </Link>
@@ -123,7 +124,7 @@ export function HeaderStatus({status, now}) {
   return (
     <div className={styles.headerStatus} data-testid="shell-header-status">
       {/* one link (one tab stop) to the System page, where each of the three is explained in full */}
-      <Link href="/system" className={styles.headLink} aria-label={`${phaseFull} · ${v.kite.title || v.kite.text} · ${ws.title}: open System`}>
+      <Link href="/system" prefetch={false} className={styles.headLink} aria-label={`${phaseFull} · ${v.kite.title || v.kite.text} · ${ws.title}: open System`}>
         <Pill chip="phase" tone={v.phase?.tone || 'info'} data-phase={v.phase?.id || 'LOADING'} icon="pulse"
           short={v.loading ? phaseFull : phaseShort(v.phase)} full={phaseFull} />
         {/* compact form (below 1536 px and on phones): 'Kite' when fine, the warning's words otherwise */}
@@ -173,7 +174,7 @@ export default function Strip({pageName, pageInNav = false, status, now, learn, 
           <Why id="mode" open={why} onToggle={setWhy} label="SHADOW mode" />
           {/* T-1141: readiness lives here once (the Dashboard no longer repeats it) */}
           {status?.today === undefined ? <span className={`${styles.pill} ${styles.pillReserve}`} data-chip="system" aria-hidden="true">System …</span>
-            : (() => { const r = readinessLine(status.today); return <Link href="/system" className={styles.headLink}><Pill chip="system" tone={r.tone === 'critical' ? 'critical' : r.tone === 'action' ? 'action' : 'ok'} icon="info" short={r.text.split(' · ')[0]} full={r.text} /></Link>; })()}
+            : (() => { const r = readinessLine(status.today); return <Link href="/system" prefetch={false} className={styles.headLink}><Pill chip="system" tone={r.tone === 'critical' ? 'critical' : r.tone === 'action' ? 'action' : 'ok'} icon="info" short={r.text.split(' · ')[0]} full={r.text} /></Link>; })()}
           <span className={styles.grow} />
           <div className={styles.controls}>
             {/* T-607: between 1280 and 1439 px these controls show an icon (the name stays the label and the tooltip) */}

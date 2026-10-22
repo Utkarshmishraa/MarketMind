@@ -181,7 +181,7 @@ if ($Stack -eq 'dev') {
 }
 $requiredDataDirs = @(
     'client-cache', 'server-state', 'server-candles\zerodha', 'server-candles\config', 'server-candles\tickers', 'insight-session',
-    'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data', 'kite-limiter', 'aiad-state', 'aiad-client', 'archive-outbox', 'secrets'
+    'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data', 'kite-limiter', 'aiad-state', 'aiad-client', 'archive-outbox', 'secrets', 'watchdog'
 )
 # T-1200 one-time host folder rename, removed by T-1202: the server's data folders had the old product name. A full 'up'
 # renames them while the containers are stopped (never merged, copied or deleted); both present = stop for the owner.

@@ -12,10 +12,12 @@ import {
 import {orchestratorBaseUrl, serverBaseUrl} from '@/lib/backend-transport';
 import {fetchDataSources} from '@/lib/data-sources';
 import {getJson} from '@/lib/get-json';
-import {SETTINGS_OVERVIEW_PATH, loadSettingsOverview} from '@/lib/settings-overview';
+import {loadSettingsOverview} from '@/lib/settings-overview';
 import {ALERT_CAP_PATH} from '@/lib/session-controls';
 import {REGISTER_PATH} from '@/lib/strategy-register';
 import {fetchStaged} from '@/components/dashboard/useDashboard';
+import {QUERY_KEYS} from './query-core';
+import {useMarketIndices} from './useMarketIndices';
 
 type Json = any;   // the bodies are mapped by components/system/model.js and the settings/session models
 
@@ -25,7 +27,7 @@ export const SYSTEM_KEYS = {
   batchHealth: ['orchestrator', '/api/orchestrator/batch-health'],
   batchOverview: ['ai', '/operations/batches'],
   dailyReports: ['orchestrator', '/api/orchestrator/batch/daily?limit=20'],
-  settingsOverview: ['orchestrator', SETTINGS_OVERVIEW_PATH],
+  settingsOverview: QUERY_KEYS.settingsOverview,
   operationsSummary: ['orchestrator', '/api/operations/summary'],
   kiteStatus: ['server', '/broker/kite/status'],
   riskBudget: ['orchestrator', '/api/orchestrator/risk-budget'],
@@ -38,7 +40,7 @@ export const SYSTEM_KEYS = {
   banState: ['orchestrator', '/api/orchestrator/ban-list/state'],
   contractFacts: ['orchestrator', '/api/orchestrator/contract-facts'],
   premarketPlan: ['orchestrator', '/api/orchestrator/premarket-plan'],
-  indices: ['orchestrator', '/api/market/indices'],
+  indices: QUERY_KEYS.marketIndices,
   chainSnapshots: (date: string) => ['next', '/api/market-insight/snapshots/status', date],
   sessionToday: ['server', '/session/today'],
   sessionNotes: ['server', '/session/notes'],
@@ -106,7 +108,7 @@ export function useSessionReads({date, kite = true, full = true}: {date: string;
     banState: useSessionRead(SYSTEM_KEYS.banState, () => orch('/api/orchestrator/ban-list/state'), 60_000),
     facts: useSessionRead(SYSTEM_KEYS.contractFacts, () => orch('/api/orchestrator/contract-facts'), 300_000),
     plan: useSessionRead(SYSTEM_KEYS.premarketPlan, () => orch('/api/orchestrator/premarket-plan', 12_000), 300_000),
-    indices: useSessionRead(SYSTEM_KEYS.indices, () => orch('/api/market/indices'), 60_000),
+    indices: asRead(useMarketIndices(60_000)),
     chainSnapshots: useSessionRead(SYSTEM_KEYS.chainSnapshots(date), () => getJson(`/api/market-insight/snapshots/status?date=${date}`), 60_000),
     risk: useSessionRead(SYSTEM_KEYS.riskBudget, () => orch('/api/orchestrator/risk-budget', 10_000), 60_000),
     riskDay: useSessionRead(SYSTEM_KEYS.riskDay, () => orch('/api/orchestrator/risk-day'), 60_000),

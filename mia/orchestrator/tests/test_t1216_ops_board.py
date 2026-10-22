@@ -135,6 +135,52 @@ async def test_a_hanging_ai_does_not_slow_the_board(store, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_slow_but_running_ai_is_not_called_off_or_unreachable(store):
+    """T-1276, live 22 Oct: a healthy ai container whose summary took longer than 1.5 s read 'AI is off (on demand)
+    Reason: AIAD unreachable: ReadTimeout'. A read timeout means AIAD accepted the connection: running, slow."""
+    async def slow(url, headers, timeout):
+        raise httpx.ReadTimeout("slow", request=httpx.Request("GET", url))
+    board = await make_board(store, {}, slow).get()
+    assert board["ai"]["state"] == "UNAVAILABLE"
+    assert "unreachable" not in board["ai"]["reason"] and "did not answer" in board["ai"]["reason"]
+    assert board["ai"]["message"] == ops_board.AI_SLOW_MESSAGE and card(board, "ai")["message"] == ops_board.AI_SLOW_MESSAGE
+    assert ops_board.AI_TIMEOUT_SECONDS >= 5.0   # the summary probes CPU, nvidia-smi and Ollama: 1.5 s cut it off
+
+
+@pytest.mark.asyncio
+async def test_ai_down_on_an_always_host_does_not_say_on_demand(store, monkeypatch):
+    monkeypatch.setenv("MARKETMIND_AI_MODE", "always")
+    board = await make_board(store, {}, ai_down).get()
+    assert board["ai"]["message"] == ops_board.AI_DOWN_ALWAYS_MESSAGE and "on demand" not in board["ai"]["message"]
+    assert board["ai"]["ai_mode"] == "always"
+
+
+@pytest.mark.asyncio
+async def test_an_expired_ai_read_is_served_while_one_background_read_refreshes(store):
+    """T-1276: the longer AI limit must not slow later boards: past the AI cache the old value is served at once."""
+    clock = [0.0]
+    gate = asyncio.Event()
+    calls = []
+    async def ai(url, headers, timeout):
+        calls.append(url)
+        if len([u for u in calls if u.endswith("/v1/operations/summary")]) > 1:
+            await gate.wait()
+        raise httpx.ConnectError("refused")
+    board = make_board(store, {}, ai, clock=clock)
+    await board.get()
+    clock[0] = ops_board.AI_CACHE_SECONDS + 1
+    started = asyncio.get_running_loop().time()
+    again = await board.get()
+    assert asyncio.get_running_loop().time() - started < 1.0 and again["ai"]["state"] == "UNAVAILABLE"
+    await board.get()
+    clock[0] += 11
+    await board.get()
+    assert len([u for u in calls if u.endswith("/v1/operations/summary")]) == 2   # one refresh in flight, not one per board
+    gate.set()
+    await asyncio.sleep(0)
+
+
+@pytest.mark.asyncio
 async def test_ai_up_fills_the_section_and_where_ai_helped(store):
     seen = []
     async def up(url, headers, timeout):

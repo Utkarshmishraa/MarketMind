@@ -260,6 +260,10 @@ services:
       # T-1211: scripts/go_no_go.py (Windows, scheduled 08:30) writes go-no-go-*.md to
       # local-data/docker/orchestrator-state/morning-check; the Desk pre-market checklist reads it from here.
       MARKETMIND_VERIFY_DIR: /var/lib/mia/orchestrator/morning-check
+      # T-1276: the host watchdog (deploy/docker/watchdog.py) writes local-data/docker/watchdog/status.json every run;
+      # the Watchdog card (orchestrator system_status) reads it here, read-only. The AI card words follow this host's AI mode.
+      MARKETMIND_STATE_DIR: /var/lib/mia/watchdog
+      MARKETMIND_AI_MODE: ${MARKETMIND_AI_MODE:-on-demand}
     networks: [backend, kite-egress]
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
@@ -296,6 +300,12 @@ services:
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client
         target: /run/aiad
+        read_only: true
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/watchdog
+        target: /var/lib/mia/watchdog
         read_only: true
         bind:
           create_host_path: true

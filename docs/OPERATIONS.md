@@ -526,6 +526,14 @@ section is filled when the report runs on the recording machine (or `SESSION_ENG
   `sudo python3 scripts/disk_guard.py record`). Sizes of root-only folders need root. Nothing is ever deleted.
 - AIAD stays ADVISORY: the go/no-go "Local AI model (advisory)" line reports it without failing; in Docker it is on
   demand (`scripts/mm.ps1 ai on|off|status`) and trading never waits on it.
+- Local model in market hours (T-1221, T-1271). The Docker watchdog loads the model 08:55-15:45 IST on trading days
+  (the market calendar, `mia/market_schedule.py`); its keep-alive ends at 15:45 and Ollama unloads it by itself. Turned
+  off by hand with `scripts\mm.ps1 ai off`, it stays off for the rest of that day's window (marker
+  `local-data\dockeriad-statei-manual-off`, holds the IST day only); `mm ai on` or the Start AI card on `/ai`
+  loads it again and removes the marker. State: `GET /ai/model` on the server (:8000; `loaded`, `idle`, `loading`,
+  `unavailable`, with the time of the check). Start: `POST /ai/model/warm` (needs the service token; the web app adds
+  it): one load at a time, at most one start a minute (429 otherwise). The server tells AIAD whether today is a
+  session, so a Start AI on an NSE holiday keeps the model only for the idle 30 minutes, not to 15:45.
 
 ## Reporting baseline for hit rates (T-293)
 
