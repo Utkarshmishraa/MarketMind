@@ -116,13 +116,9 @@ def create_app(
     decision_events = DecisionEvents()
     from orchestrator.operations import Operations
     from market_observability.client import configure, RequestTelemetry
-    operations = Operations(repo, {
-        'SERVER': 'http://127.0.0.1:8000/api/runtime',
-        'CLIENT': 'http://127.0.0.1:3000/orchestrator',
-        'INSIGHT': f"{config.insight_data_url}/api/runtime",   # MIA's Kite-built Insight data service (:8004)
-        'ORCHESTRATOR': f'http://127.0.0.1:{config.port}/api/runtime',
-        'TRACKER': f"{config.trade_tracker_url or 'http://127.0.0.1:8002'}/api/runtime",
-    })   # T-1183: no notifier service; the Desk never forwards outside the app
+    from orchestrator.operations import probe_targets
+    operations = Operations(repo, probe_targets(config.insight_data_url, config.port, config.trade_tracker_url))
+    # T-1183: no notifier service; the Desk never forwards outside the app. T-1285: Docker-aware probe targets.
     telemetry = configure('ORCHESTRATOR', operations.accept)
     decision_events.telemetry = telemetry.emit   # T-586: SSE subscriber / resync counters (throttled, non-blocking)
     from orchestrator.operations import KiteTransitions

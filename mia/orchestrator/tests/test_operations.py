@@ -89,6 +89,8 @@ def test_insight_probe_targets_the_local_kite_built_service(monkeypatch):
     """F7-05: the Operations INSIGHT probe is MIA's local Kite-built service (owner 20 Oct: INSIGHT_DATA_BASE_URL is the
     one Insight setting; the remote INSIGHT_API_BASE_URL is retired)."""
     import inspect, orchestrator.api as api
+    from orchestrator.operations import probe_targets
     source = inspect.getsource(api.create_app)
-    assert "'INSIGHT': f\"{config.insight_data_url}/api/runtime\"" in source
+    assert "probe_targets(config.insight_data_url" in source   # T-1285: the targets are built in one place
+    assert probe_targets("http://market-data:8004", 8001, None, env={}, in_docker=True)["INSIGHT"] == "http://market-data:8004/api/runtime"
     assert "insight_base_url" not in source and "INSIGHT_API_BASE_URL" not in source

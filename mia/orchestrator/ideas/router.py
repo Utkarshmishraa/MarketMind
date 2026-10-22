@@ -230,47 +230,95 @@ def desk_view(result: dict) -> dict:
                                          "queue.watch"]}}
 
 
-ALERT_BRIEF_KEYS = ("alert_id", "alert_key", "event_id", "kind", "event_type", "severity", "tier", "fired_at",
-                    "event_at", "symbol", "tradingsymbol", "position_id")
-ALERTS_VIEW_MAX_KEYS = 50
+# T-1269 contract: view=alerts carries, under the FULL body's own key names, only the fields the app shell's global
+# alerts read (mia/web/components/alerts-global/model.js evaluate / criticalAlertKeys / bannerItems, useGlobalAlerts.js,
+# through the Desk's alerts-fx.js classify / plan / newIdeaIds / newIdeaSound), so the shell runs the same rules on it.
+ALERTS_VIEW_ALERT_KEYS = ("event_id", "alert_key", "event_type", "tier", "category", "event_at", "position_id",
+                          "idea_id", "name", "tradingsymbol", "symbol", "title")
+ALERTS_VIEW_DERIVED_KEYS = ("alert_key", "kind", "event_type", "position_id", "title", "tradingsymbol")
+ALERTS_VIEW_DERIVED_DETAIL = ("quote_age_seconds", "level")
+# position_id / key / name / tradingsymbol / link.idea_id: alert to position match; current_stop / stop / ltp: the banner
+# line; closing / quote_stale / quote_age_seconds / avg_price / side / targets: alerts-fx's fallback checks, which run
+# only when alerts_derived is not a list (the alert service unreadable)
+ALERTS_VIEW_ACTIVE_KEYS = ("position_id", "key", "name", "tradingsymbol", "current_stop", "stop", "ltp", "closing",
+                           "quote_stale", "quote_age_seconds", "avg_price", "side", "targets")
+TRAIL_EVENT_TYPES = ("STOP_TRAILED", "TRAIL_MOVED", "STOP_TO_COST")   # alerts-fx trailHistory (T-1115 banner detail)
+TRAIL_EVENT_KEYS = ("event_type", "type", "kind", "event_at", "at", "created_at")
+TRAIL_STOP_KEYS = ("previous_stop", "old_stop", "from", "new_stop", "current_stop", "stop", "to")
+ALERTS_VIEW_QUEUE_KEYS = ("event_id", "status", "test", "category", "event_type", "watch_only", "tradingsymbol",
+                          "side", "symbol")
+ALERTS_VIEW_PAYLOAD_KEYS = ("event_type", "option_type", "side", "underlying", "symbol")
+ALERTS_VIEW_CONTRACT_KEYS = ("tradingsymbol", "option_type", "underlying")
 
 
-def _alert_time(alert: dict) -> str:
-    return str(alert.get("fired_at") or alert.get("event_at") or "")
+def _pick(row, keys) -> dict:
+    return {k: row[k] for k in keys if k in row} if isinstance(row, dict) else {}
 
 
-def _alert_lane(alerts) -> dict:
-    """Counts, the newest unacknowledged alert (brief) and the unacknowledged ids of one alert list (T-1267)."""
-    rows = [a for a in alerts or [] if isinstance(a, dict)]
-    open_ = sorted((a for a in rows if not a.get("acked")), key=_alert_time, reverse=True)
-    newest = open_[0] if open_ else None
-    return {"count": len(rows), "unacknowledged": len(open_),
-            "critical_unacknowledged": sum(1 for a in open_ if str(a.get("tier") or "").lower() == "critical"),
-            "newest_unacknowledged": {k: newest.get(k) for k in ALERT_BRIEF_KEYS if newest.get(k) is not None}
-            if newest else None,
-            "unacknowledged_keys": [str(a.get("alert_key") or a.get("event_id")) for a in open_
-                                    if a.get("alert_key") or a.get("event_id")][:ALERTS_VIEW_MAX_KEYS]}
+def _trail_event(event: dict) -> dict | None:
+    kind = str(event.get("event_type") or event.get("type") or event.get("kind") or "").upper()
+    if kind not in TRAIL_EVENT_TYPES:
+        return None
+    out = {**_pick(event, TRAIL_EVENT_KEYS), **_pick(event, TRAIL_STOP_KEYS)}
+    for nested in ("detail", "payload"):
+        if isinstance(event.get(nested), dict):
+            out[nested] = _pick(event[nested], TRAIL_STOP_KEYS)
+    return out
+
+
+def _alerts_active_row(row: dict) -> dict:
+    out = _pick(row, ALERTS_VIEW_ACTIVE_KEYS)
+    link = row.get("link")
+    out["link"] = {"idea_id": link.get("idea_id")} if isinstance(link, dict) else None
+    trail = [t for t in (_trail_event(e) for e in row.get("alerts") or [] if isinstance(e, dict)) if t]
+    if trail:
+        out["alerts"] = trail
+    return out
+
+
+def _alerts_queue_row(item: dict) -> dict:
+    out = _pick(item, ALERTS_VIEW_QUEUE_KEYS)
+    pay = item.get("payload")
+    if isinstance(pay, dict):
+        out["payload"] = _pick(pay, ALERTS_VIEW_PAYLOAD_KEYS)
+        if isinstance(pay.get("contract"), dict):
+            out["payload"]["contract"] = _pick(pay["contract"], ALERTS_VIEW_CONTRACT_KEYS)
+    if isinstance(item.get("contract"), dict):
+        out["contract"] = _pick(item["contract"], ALERTS_VIEW_CONTRACT_KEYS)
+    for block in ("risk_gate", "liquidity"):
+        if isinstance(item.get(block), dict):
+            out[block] = {"verdict": item[block].get("verdict")}
+    return out
+
+
+def _derived_row(row: dict) -> dict:
+    out = _pick(row, ALERTS_VIEW_DERIVED_KEYS)
+    if isinstance(row.get("detail"), dict):
+        out["detail"] = _pick(row["detail"], ALERTS_VIEW_DERIVED_DETAIL)
+    return out
 
 
 def alerts_view(result: dict) -> dict:
-    """T-1267: the /monitor body for view=alerts, for the app shell's global alerts poll (T-1269 switches it): only
-    what tells it something alert-relevant changed. The feed alerts and the Desk checks (alerts_derived) as counts, the
-    newest unacknowledged one (id, severity, tier, time) and the unacknowledged ids; the queue's entry and watch-only
-    card ids (the new-idea chime); the counts and the alert policy. Prices, positions and card evidence are left out,
-    so its ETag changes only when one of these does; the full or desk view carries the rest. Same build, no new rule."""
+    """T-1267 / T-1269: the /monitor body for view=alerts, the app shell's global alerts poll on every page but the
+    Dashboard (which keeps the full read under its own query key). Same key names as the full body, rows trimmed to
+    the fields the shell reads (ALERTS_VIEW_* above): `alerts` and `alerts_derived` (null stays null: the alert service
+    was unreadable), `active` (null stays null: Tracker unreadable), `queue.items`, `queue.watch_only` (ids only),
+    `alerts_policy` and `alert_stats.flood`. Prices, P&L, closed_today, the other queue lanes and card evidence are
+    left out, so its ETag changes only when one of these does (an open leg's ltp does change it). Same build."""
     queue = result.get("queue") or {}
     derived = result.get("alerts_derived")
-    policy = result.get("alerts_policy") or {}
-    stats = result.get("alert_stats") or {}
+    active = result.get("active")
+    stats = result.get("alert_stats")
     return {"mode": result.get("mode"), "as_of": result.get("as_of"), "view": "alerts",
-            "alerts": _alert_lane(result.get("alerts")),
-            "derived": None if derived is None else _alert_lane(derived),   # None: the alert service was unreadable
-            "queue": {"items": [i.get("event_id") for i in queue.get("items") or [] if isinstance(i, dict)],
-                      "watch_only": [i.get("event_id") for i in queue.get("watch_only") or [] if isinstance(i, dict)]},
-            "counts": result.get("counts"), "active_reason": result.get("active_reason"),
-            "alerts_policy": policy, "flood": bool(stats.get("flood")) if isinstance(stats, dict) else False,
-            "quote_feed_state": (result.get("quote_feed") or {}).get("state"),
-            "full": {"path": "/api/orchestrator/monitor", "note": "positions, prices, cards and the feed rows"}}
+            "alerts": [_pick(a, ALERTS_VIEW_ALERT_KEYS) for a in result.get("alerts") or [] if isinstance(a, dict)],
+            "alerts_derived": [_derived_row(d) for d in derived if isinstance(d, dict)]
+            if isinstance(derived, list) else derived,
+            "active": [_alerts_active_row(r) for r in active if isinstance(r, dict)] if isinstance(active, list) else active,
+            "queue": {"items": [_alerts_queue_row(i) for i in queue.get("items") or [] if isinstance(i, dict)],
+                      "watch_only": [{"event_id": i.get("event_id")} for i in queue.get("watch_only") or []
+                                     if isinstance(i, dict)]},
+            "alerts_policy": result.get("alerts_policy") or {},
+            "alert_stats": {"flood": bool(stats.get("flood")) if isinstance(stats, dict) else False}}
 
 
 def render_monitor(result: dict, view: str | None) -> tuple[bytes, str, bool]:
