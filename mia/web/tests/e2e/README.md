@@ -480,3 +480,5 @@ false` like the page's other polls, so a failed read is UNAVAILABLE at once; it 
 phone Dashboard and the t1100 light Dashboard captures show "Needs you / Your day: UNAVAILABLE · <reason>".
 
 T-1324 (22 Oct 2026): new 1366x768 and 1920x1080 Desk-shell baselines reserve a separate row for the standalone link above the iframe. The mocked Desk header and controls remain fully visible and clickable; fixture data only, fixed clock. This intentional row replaces the absolute overlay that intercepted Desk clicks.
+
+T-1330 (22 Oct 2026): footer System pill now reads server-owned operations-board overall health, matching System. Fixture captures may change from session-check counts/all-pass to DEGRADED, OK or UNAVAILABLE according to their operations-board fixture; this is an intentional correction of the displayed fact, not a layout refresh.

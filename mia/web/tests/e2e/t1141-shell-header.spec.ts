@@ -18,6 +18,8 @@ async function mockShell(page: Page, {kiteExpired = false, streamDelay = 0, stre
     if (request.method() !== 'GET' && request.method() !== 'HEAD' && request.method() !== 'OPTIONS') return route.abort();
     if (url.origin === appOrigin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
     const p = url.pathname;
+    if (p.endsWith('/api/operations/board')) return route.fulfill(json({schema: 'mm.operations_board.v1',
+      header: {overall: 'OK', incidents_today: {count: 0}}, computed_at: NOW.toISOString()}));
     if (p.endsWith('/api/shell/stream')) { if (streamDelay) await new Promise(r => setTimeout(r, streamDelay)); return route.fulfill(json(stream)); }
     if (p.endsWith('/api/orchestrator/session/mode')) return route.fulfill(json({mode: 'LIVE', session: 'ACTIVE', trading_day: true}));
     if (p.endsWith('/broker/kite/status')) return route.fulfill(json(kiteExpired ? {connected: false, hasCredentials: true, tokenExpired: true, tokenUnverified: false}
@@ -51,7 +53,7 @@ test('T-1141 one top bar: MarketMind and the tabs on the left; session, Kite, WS
     }
     await expect(header(page).locator('[data-control="sound"]')).toHaveCount(1);
     await expect(footer(page).locator('[data-control="sound"]')).toHaveCount(0);
-    await expect(footer(page).locator('[data-chip="system"]')).toContainText('System 2/2');   // readiness moved from the Dashboard
+    await expect(footer(page).locator('[data-chip="system"]')).toContainText('System OK');   // server-owned platform health
     // left: brand then tabs; right: the status group; one row, nothing clipped or pushed sideways
     const geo = await page.evaluate(() => {
       const box = (q: string) => document.querySelector(q)!.getBoundingClientRect();
