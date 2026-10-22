@@ -135,6 +135,9 @@ async def run(session_date: date, base_url: str, stop_time: time, poll_interval:
                 print(f"[T-001] Stop time reached ({stop_time} IST). Wrapping up.", flush=True)
                 break
             new, total = await poll_once(client, base_url, seen_ids, log_path)
+            # T-1103: one heartbeat per poll, so the readiness check can tell a running, quiet recorder (no new
+            # events) from a dead one; event readers keep only type EVENT.
+            _append(log_path, {"type": "HEARTBEAT", "at": now.isoformat(), "new": new, "total": total})
             if new:
                 print(f"[T-001] {now.strftime('%H:%M:%S IST')}  +{new} new events  (total seen: {total})", flush=True)
             await asyncio.sleep(poll_interval)
