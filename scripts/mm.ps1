@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   The one way to run MarketMind's routine jobs (owner, 20 Oct 2026: "a unified way of doing things, updated as and when we
   encounter problems"). Works the same from PowerShell and from Git Bash:
@@ -110,13 +110,33 @@ function AiStatus {
     if (@($rows | Where-Object { $_ -notmatch '\(healthy\)' -and $_ -notmatch 'health: starting' }).Count) { Say 'AI is NOT healthy (see above)'; return 1 }
     Say 'AI is on'; return 0
 }
+$KnownServices = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals', 'jobs', 'ai')
+function RunningShaMismatch([string]$sha, [string]$service) {
+    # 23 Oct 00:15 (T-1422): 'mm deploy <sha> -DryRun' took -DryRun as a service, deployed nothing and said DEPLOYED (the
+    # smoke of a non-web deploy does not read the build stamp). Every running container of the deploy must run the image
+    # this SHA built (T-1416 tags each build marketmind/<service>:<sha8>); a mismatch fails the deploy like a failed smoke.
+    $want = $sha.Substring(0, [Math]::Min(8, $sha.Length))
+    $names = @(& docker ps --filter 'label=com.docker.compose.project=marketmind-prod' --format '{{.Names}}' 2>$null)
+    if ($service) { $names = @($names | Where-Object { $_ -eq "marketmind-prod-$service" }) }
+    $bad = @()
+    foreach ($n in $names) {
+        $svc = $n -replace '^marketmind-prod-', ''
+        $running = (& docker inspect -f '{{.Image}}' $n 2>$null)
+        $built = (& docker image inspect -f '{{.Id}}' "marketmind/${svc}:$want" 2>$null)
+        if (-not $built -or $running -ne $built) { $bad += "$n does not run marketmind/${svc}:$want" }
+    }
+    if (-not $names) { $bad += "no running container for $(if ($service) { $service } else { 'the stack' })" }
+    return $bad
+}
 function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [switch]$Reuse) {
     $prev = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
     Deploy $sha $service -Reuse:$Reuse
     for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' marketmind-prod-web 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }   # T-972 name
     $stamp = if (-not $service -or $service -eq 'web') { $sha } else { 'none' }
-    if ((Smoke $sha $stamp $pages) -eq 0) { Say "DEPLOYED $sha and smoke PASSED"; return 0 }
-    if ($prev -and $prev -ne $sha) { Say "smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service -Reuse; [void](Smoke $prev); return 1 }
+    $mismatch = @(RunningShaMismatch $sha $service)
+    if ($mismatch) { Say "NOT DEPLOYED: $($mismatch -join '; ')" }
+    elseif ((Smoke $sha $stamp $pages) -eq 0) { Say "DEPLOYED $sha and smoke PASSED"; return 0 }
+    if ($prev -and $prev -ne $sha) { Say "deploy or smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service -Reuse; [void](Smoke $prev); return 1 }
     Say "smoke FAILED on $sha and no earlier good SHA is recorded: check local-data\deploy-smoke\$sha"; return 1
 }
 
@@ -128,6 +148,8 @@ switch ($Command) {
     'cleanup' { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') @Rest; exit $LASTEXITCODE }
     'deploy' {
         if (-not $Rest) { Say 'usage: deploy <gated sha> [service]'; exit 2 }
+        $svc = $Rest | Select-Object -Skip 1 -First 1
+        if ($svc -and $svc -notin $KnownServices) { Say "refused: '$svc' is not a service ($($KnownServices -join ', ')); deploy has no -DryRun (use rollback -DryRun)"; exit 2 }
         if (MarketHours) { Say 'refused: full deploys wait until 15:45 IST on trading days; use: hotfix <service> <sha>'; exit 2 }
         exit (DeployWithSmoke $Rest[0] ($Rest | Select-Object -Skip 1 -First 1))
     }

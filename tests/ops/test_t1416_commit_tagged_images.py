@@ -63,3 +63,15 @@ def test_stubbed_docker_behaviour():
     out = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(PS_TEST)],
                          capture_output=True, text=True, timeout=180)
     assert out.returncode == 0 and "PASSED" in out.stdout, out.stdout + out.stderr
+
+
+def test_t1422_a_deploy_never_reports_success_for_a_build_that_is_not_running():
+    # 23 Oct 00:15: 'mm deploy <sha> -DryRun' took -DryRun as a service, deployed nothing and said DEPLOYED
+    mm = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8-sig")
+    assert "if ($svc -and $svc -notin $KnownServices)" in mm and "exit 2" in mm
+    body = mm[mm.index("function DeployWithSmoke"):mm.index("switch ($Command)")]
+    assert body.index("RunningShaMismatch $sha $service") < body.index("Smoke $sha $stamp $pages")
+    assert "if ($mismatch) { Say \"NOT DEPLOYED" in body
+    check = mm[mm.index("function RunningShaMismatch"):mm.index("function DeployWithSmoke")]
+    assert "docker inspect -f '{{.Image}}' $n" in check and '"marketmind/${svc}:$want"' in check
+    assert "$running -ne $built" in check
