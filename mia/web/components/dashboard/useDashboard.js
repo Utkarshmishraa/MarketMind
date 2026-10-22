@@ -79,7 +79,8 @@ export const DASHBOARD_MONITOR_PATH = '/api/orchestrator/monitor?mode=live';
 export function useMonitor() {
   const query = useQuery({queryKey: QUERY_KEYS.dashboardMonitor,
     queryFn: () => queryGetJson(`${orchestratorBaseUrl()}${DASHBOARD_MONITOR_PATH}`),
-    refetchInterval: 15_000, staleTime: 10_000, ...POLL_DEFAULTS});
+    // retry: false like the page's other polls: a failed read says UNAVAILABLE at once, not "loading" through hidden retries
+    refetchInterval: 15_000, staleTime: 10_000, retry: false, ...POLL_DEFAULTS});
   return pollState(query, 'Monitor unavailable');
 }
 

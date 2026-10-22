@@ -470,3 +470,10 @@ T-1286 renames System's "Services and nightly jobs" section to "Nightly jobs and
 `jobs`) and opens System with the operations board, so the research card is scrolled to before its whole-card check;
 T-1269's shell poll accepts only a `view: 'alerts'` body, so alert/sound specs answer that contract; T-1097's India +
 NSE-linked default makes unfiltered-feed specs pick Region All, and T-629's fixture uses the server's region code `IN`.
+Baselines refreshed in that integration (Linux WSL, reviewed one by one): every page capture whose footer shows the
+secondary-page links changes from "Portfolio · News · AI & Data" to "Portfolio · Paper ledger" (T-1096 adds Paper
+ledger, T-1278 drops the duplicate AI entries); nothing else moves in t552, t595, t607, t608, t610, t757, t1018, t1019,
+t1057, t1087 and T-629 Development. Content changes: T-629 System (T-1286 operations board), T-629 News (T-1097 India +
+NSE-linked default), Session research tools (T-1286 System layout). New: t1100 light-theme captures, t984 Backtest paper
+evidence and the T-1278 two-column Backtest captures. The Dashboard monitor read keeps `retry: false`, so the phone
+Dashboard capture still shows UNAVAILABLE for a failed read (no baseline change).

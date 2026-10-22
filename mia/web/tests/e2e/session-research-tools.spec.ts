@@ -71,6 +71,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await research.getByRole('button', {name: 'Run research scan', exact: true}).click();
     await expect(research.getByRole('progressbar', {name: 'Scan progress'})).toHaveAttribute('aria-valuenow', '50');
     await expect(research.getByRole('button', {name: /Scanning 25\/50/})).toBeDisabled();
+    await services.scrollIntoViewIfNeeded();   // T-1286: the click scrolled to the research card; the services card stays whole
     await expect(services).toBeInViewport({ratio: 1});
     expect(calls.ticker).toBe(1); expect(calls.ideas).toBe(1);
     calls.done = true;
