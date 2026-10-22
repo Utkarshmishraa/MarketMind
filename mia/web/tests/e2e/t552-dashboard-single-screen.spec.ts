@@ -207,6 +207,8 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   const bankValue = bank.locator('[class*="idxLast"]');
   await expect(niftyValue).toBeVisible({timeout: 30_000});
   await expect(niftyValue).toContainText('25,184.3', {timeout: 30_000});
+  await expect.poll(() => page.evaluate(() => (window as any).__TANSTACK_QUERY_CLIENT__
+    ?.getQueryCache().find({queryKey: ['orchestrator', '/api/market/indices']})?.state.fetchStatus), {timeout: 10_000}).toBe('idle');
   const loadedSizes = await page.locator('main[data-phase] [class*="idxTile"]:not([class*="Skeleton"])').evaluateAll(items => items.map(item => {
     const box = item.getBoundingClientRect();
     return {width: box.width, height: box.height};
