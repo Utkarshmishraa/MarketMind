@@ -4,6 +4,12 @@ import {VISUAL, expectScreen, linuxOnly} from './support/visual';
 
 async function fixtures(page: Page) {
   await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
+  // No live-price stream in this fixture: the stream's own answer raced the 503 REST read, so the price chip showed
+  // either "UNAVAILABLE" bare or with the read's reason depending on timing. Only the REST read decides here.
+  await page.addInitScript(() => {
+    class OfflineStream extends EventTarget { close() {} }
+    Object.defineProperty(window, 'EventSource', {value: OfflineStream, configurable: true});
+  });
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin === new URL(BASE_URL).origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
@@ -45,9 +51,10 @@ for (const [width, height] of [[1366, 768], [1673, 908]]) {
     expect(secondKiteRowFits, JSON.stringify(secondKiteRowFits)).toMatchObject({fits: true});
     const analyze = page.getByRole('button', {name: 'Analyze RELIANCE', exact: true});
     await expect(analyze).toBeVisible();
-    await expect(page.getByText('Kite WebSocket is disconnected — holding prices may be stale until it reconnects.', {exact: true})).toBeVisible();
+    await expect(page.getByText('Kite WebSocket is disconnected — holding prices may be stale until it reconnects.', {exact: true}).first()).toBeVisible();
     // the first live-price read has finished (its 503 is the fixture), so the capture is not mid-refresh
     await expect(page.getByRole('button', {name: /Refresh Live Prices/})).toBeVisible();
+    await expect(page.locator('[data-state="UNAVAILABLE"][aria-label*="Kite WebSocket is disconnected"]')).toBeVisible();
     await expectScreen(page, `portfolio-${width}x${height}`);
     await analyze.click();
     await expect(page.getByText('UNIFIED DECISION ANALYSIS', {exact: true})).toBeVisible();

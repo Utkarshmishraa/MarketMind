@@ -503,3 +503,5 @@ previous session is in both panes again (T-1106 restored; the pair shares that s
 The operations-board read no longer retries (a failed read is UNAVAILABLE at once), so the Session research tools
 capture shows System's 'Platform operations unavailable' box (its paused clock had kept the retry pending, a loading
 skeleton) and the t757 phone capture shows the settled 'System UNAVAILABLE' pill (it raced 'System ...' before).
+t1057 portfolio-1673x908: the fixture now has no live-price stream (it raced the 503 REST read), so both sizes show the
+settled chip 'UNAVAILABLE · Kite WebSocket is disconnected ...' (the old 1673 capture had caught the bare word).
