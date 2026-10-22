@@ -240,10 +240,13 @@ export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf,
   const todayGross = aggregatePnlContract(closedToday, 'pnl_today');
   const todayCharges = aggregatePnlContract(closedToday, 'charges_today');
   const todayNet = aggregatePnlContract(closedToday, 'net_today');
-  out.realised = {value: todayNet.value, label: 'Realised today', sub: todayNet.value == null ? `net ${UNAVAILABLE}: ${todayNet.reason}` : todayNet.basis || 'Tracker net_today contract'};
-  out.gross = {value: todayGross.value, sub: todayGross.value == null ? `${UNAVAILABLE}: ${todayGross.reason}` : todayGross.basis || 'Tracker pnl_today contract'};
+  const noClosedToday = closedToday.length === 0;
+  out.realised = {value: todayNet.value, label: 'Realised today', sub: todayNet.value == null
+    ? (noClosedToday ? 'No trades closed today' : `net ${UNAVAILABLE}: ${todayNet.reason}`) : todayNet.basis || 'Tracker net_today contract'};
+  out.gross = {value: todayGross.value, sub: todayGross.value == null
+    ? (noClosedToday ? '' : `${UNAVAILABLE}: ${todayGross.reason}`) : todayGross.basis || 'Tracker pnl_today contract'};
   out.charges = {value: todayCharges.value,
-    sub: todayCharges.value == null ? `${UNAVAILABLE}: ${todayCharges.reason}` : todayCharges.basis || 'Tracker charges_today contract'};
+    sub: todayCharges.value == null ? (noClosedToday ? '' : `${UNAVAILABLE}: ${todayCharges.reason}`) : todayCharges.basis || 'Tracker charges_today contract'};
   const openSnapshot = Array.isArray(positions) ? openPnlSnapshot(positions) : null;
   out.open = openSnapshot
     ? {...openSnapshot, sub: 'gross · open trade rows'}
@@ -396,7 +399,8 @@ export function bandLine(strip, {afterClose = false} = {}) {
   const stale = Boolean(strip.stale) && !afterClose && !strip.marketClosed;
   const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
   const parts = [
-    {key: 'realised', label: strip.realised?.label || 'Realised today', value: fmtRupees(strip.realised?.value), tone: tone(strip.realised?.value)},
+    {key: 'realised', label: strip.realised?.label || 'Realised today',
+      value: `${fmtRupees(strip.realised?.value)}${strip.realised?.sub === 'No trades closed today' ? ` · ${strip.realised.sub}` : ''}`, tone: tone(strip.realised?.value)},
     {key: 'open', label: 'Open P&L', value: `${fmtRupees(strip.open?.value)}${stale ? ' · fills STALE' : ''}`, tone: stale ? 'act' : tone(strip.open?.value)},
     {key: 'risk', label: 'Loss if every stop fills', value: r.state === 'ok' ? r.text : UNAVAILABLE, tone: r.state === 'unavailable' ? 'act' : undefined},
     {key: 'trades', label: 'Trades today', value: fmtInt(strip.trades?.value)},
