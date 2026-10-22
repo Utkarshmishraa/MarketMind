@@ -2,8 +2,8 @@
 import {useEffect, useState} from 'react';
 import PageHeader from '@/components/ui/PageHeader';
 import {istStamp} from '@/lib/ist-format';
-import {usePoll} from '@/components/market-insight/usePoll';
-import {cellTestId, cellView, fetchLedger, fetchLedgerSession, simulationLabel} from './model';
+import {usePaperLedger} from '@/hooks/usePaperLedger';
+import {cellTestId, cellView, fetchLedgerSession, simulationLabel} from './model';
 import PaperIdeasCard from './PaperIdeasCard';
 import s from './PaperLedger.module.css';
 
@@ -74,7 +74,7 @@ export default function PaperLedger() {
   const [sessionResult, setSessionResult] = useState(null);
   const [sessionError, setSessionError] = useState('');
   const [sessionLoading, setSessionLoading] = useState(false);
-  const scores = usePoll(() => fetchLedger(fetch, kind), kind, 30000);
+  const scores = usePaperLedger(kind);
   const sessions = Array.isArray(scores.data?.sessions) ? scores.data.sessions : [];
 
   useEffect(() => {
@@ -127,8 +127,8 @@ export default function PaperLedger() {
         </button>
       </div>
 
-      {scores.loading && !scores.data ? <p className={s.state} role="status">Loading {kind === 'REPLAY' ? 'replay' : 'paper'} scores…</p> : null}
-      {scores.error ? <p className={`${s.state} ${s.error}`} role="alert">Scores unavailable: {scores.error}</p> : null}
+      {scores.isPending && !scores.data ? <p className={s.state} role="status">Loading {kind === 'REPLAY' ? 'replay' : 'paper'} scores…</p> : null}
+      {scores.error ? <p className={`${s.state} ${s.error}`} role="alert">Scores unavailable: {scores.error?.message || 'Request failed'}</p> : null}
       {scores.data?.status === 'UNAVAILABLE' ? <p className={s.state} role="status">{scores.data.reason || 'No scores are available yet.'}</p> : null}
       {scores.data?.status === 'OK' ? <>
         <p className={s.summary}>{kind === 'REPLAY' ? 'Replay results are separate from live paper scores.' : `${scores.data.live_rows ?? 0} live paper rows · minimum sample ${scores.data.min_n ?? 'not available'}`}</p>

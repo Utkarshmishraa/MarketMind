@@ -456,3 +456,7 @@ inspect affected desktop captures and the phone width check in the Linux WSL gat
 
 # T-1102 Development board baseline update
 The Development board now uses five readable status cards, displays the newest ten items with a count, and omits retired states. Its prior screenshot captured seven raw-state columns and folded ticket lists, so only `development-board-one-screen-1366x768.png` is expected to change.
+
+T-984 (22 Oct 2026): add the paper ledger's server-scored LIVE and REPLAY cards to Backtest beside the existing nightly
+and alert-replay results. The Backtest viewport now includes both separately sourced score cards; this is an intentional
+content and layout change, captured with fixed mocked data in `t984-backtest-paper-evidence-1366x768-linux.png`.
