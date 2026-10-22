@@ -114,6 +114,21 @@ def test_a_real_run_dumps_the_orchestrator_stacks_before_the_restart(tmp_path, m
     assert (tmp_path / "watchdog" / "incidents.jsonl").read_text(encoding="utf-8").count("\n") == 1
 
 
+def test_t1276_every_real_run_writes_the_status_the_watchdog_card_reads(tmp_path, monkeypatch):
+    """T-1276: the decisions Watchdog card read a WSL path and said 'the watchdog has never run' under Docker. Each
+    real run now leaves <data>/watchdog/status.json (checked_at, interval, failing services); a dry run leaves none."""
+    monkeypatch.setattr(wd, "inspect_project", lambda: [row("decisions"), row("trades", status="exited", health=None)])
+    monkeypatch.setattr(wd.shutil, "disk_usage", lambda p: type("U", (), {"free": 200 * wd.GIB})())
+    wd.run(dry_run=True, data_root=tmp_path)
+    assert not (tmp_path / "watchdog" / "status.json").exists()
+    report = wd.run(data_root=tmp_path)
+    body = json.loads((tmp_path / "watchdog" / "status.json").read_text(encoding="utf-8"))
+    assert body["source"] == "docker" and body["required_failing"] == "trades" and body["platform"] == "warn"
+    assert body["checked_at"].startswith(f"{report['at'][:4]}-{report['at'][4:6]}-{report['at'][6:8]}T")
+    assert body["interval_seconds"] == 60 * int(wd.ops_conf().get("WIN_WATCHDOG_INTERVAL_MINUTES", 2))
+    assert not (tmp_path / "watchdog" / "status.json.tmp").exists()
+
+
 def test_the_watchdog_never_deletes_and_never_touches_brokers():
     text = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
     for word in ("rm ", "unlink(", "rmtree", "remove(", "place_order", "kite.trade", "docker rm", '"rm"', "prune"):

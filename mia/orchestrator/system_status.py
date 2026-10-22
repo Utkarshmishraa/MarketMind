@@ -344,7 +344,10 @@ def incidents_source(folder: Path, now: Callable[[], datetime], limit: int = 5, 
 
 def watchdog_source(status_file: Path, now: Callable[[], datetime],
                     stale_seconds: float = 3 * WATCHDOG_PERIOD_SECONDS) -> SourceFn:
-    """Age of the WSL watchdog's last check (/var/lib/marketmind/status.json, written every run)."""
+    """Age of the watchdog's last check (``status.json``, written every run). Under Docker (T-1276) that is the host
+    watchdog's report, deploy/docker/watchdog.py -> local-data/docker/watchdog/status.json, mounted read-only into
+    decisions at MARKETMIND_STATE_DIR; on WSL /var/lib/marketmind/status.json. A file that names its own
+    ``interval_seconds`` (the Docker watchdog runs every WIN_WATCHDOG_INTERVAL_MINUTES) is stale after three of them."""
     def read() -> dict[str, Any]:
         if not status_file.is_file():
             return unavailable(f"{status_file} is missing: the watchdog has never run on this machine")
@@ -352,13 +355,20 @@ def watchdog_source(status_file: Path, now: Callable[[], datetime],
         checked = _parse(body.get("checked_at"))
         if checked is None:
             return unavailable("the watchdog status file has no checked_at")
+        period = body.get("interval_seconds")
+        period = float(period) if isinstance(period, (int, float)) and not isinstance(period, bool) and period > 0 \
+            else float(WATCHDOG_PERIOD_SECONDS)
+        stale_after = max(stale_seconds, 3 * period)
         age = (now() - checked).total_seconds()
-        out = {"observed_at": _iso(checked), "platform": body.get("platform"),
+        out = {"observed_at": _iso(checked), "age_seconds": round(max(0.0, age), 1), "platform": body.get("platform"),
+               "watchdog": body.get("source") or "wsl",
                "required_failing": [s for s in str(body.get("required_failing") or "").split() if s],
-               "stale_after_seconds": stale_seconds,
-               "maintenance": (status_file.parent / "maintenance").exists()}
-        if age > stale_seconds:
-            reason = f"the watchdog last checked {int(age)} s ago (runs every {WATCHDOG_PERIOD_SECONDS} s)"
+               "stale_after_seconds": stale_after,
+               # the Docker watchdog says itself (its flag expires by age); the WSL one: the flag file exists
+               "maintenance": body["maintenance"] if isinstance(body.get("maintenance"), bool)
+               else (status_file.parent / "maintenance").exists()}
+        if age > stale_after:
+            reason = f"the watchdog last checked {int(age)} s ago (runs every {int(period)} s)"
             return {**out, "status": FAULT, "reason": reason, "alarms": [{"code": "WATCHDOG_STALE", "message": reason}]}
         if body.get("platform") != "ok":
             return {**out, "status": WARN, "reason": f"watchdog sees the platform {body.get('platform')}"}

@@ -62,6 +62,9 @@
       TIME_EXIT:          {severity: 'critical', sound: 'coins',    banner: true,  hold: true,  stopRelated: true, label: 'Idea time exit reached, position still open: the idea says exit'},
       EXPIRY_EXIT:        {severity: 'critical', sound: 'coins',    banner: true,  hold: true,  stopRelated: true, label: 'Idea expiry exit reached, position still open: the idea says exit'},
       WATCH_LOST:         {severity: 'warn',     sound: 'siren',     banner: true,  hold: true,  stopRelated: true, label: 'NOT WATCHED: your open positions could not be read'},
+      // T-1270: the one alert service's MONITORING_FAILED (orchestrator/alerts/kinds.py): the Desk check could not watch the
+      // approved trades this pass. Same treatment as WATCH_LOST (banner until acknowledged), the quieter 'consider' sound.
+      MONITORING_FAILED:  {severity: 'warn',     sound: 'consider', banner: true,  hold: true,  stopRelated: true, label: 'MONITORING FAILED: approved trades are not being watched'},
       TRAIL_PROFIT:       {severity: 'good',     sound: 'coins',    banner: false, hold: false, label: 'Trailing stop moved: profit protected (your plan)'},
       POSITION_ADDED:     {severity: 'info',     sound: null,       banner: false, hold: false, label: 'Position added (more quantity)'},
       USER_STOP_MOVED:    {severity: 'info',     sound: null,       banner: false, hold: false, label: 'You moved your stop'},
@@ -79,7 +82,7 @@
       PLAN_EXIT_REACHED: 'PLAN_EXIT_REACHED', PLAN_EXIT_NEAR: 'PLAN_EXIT_NEAR',
       // T-905: every alerts.yaml critical / action type has an effect (tests/test_t905_alert_types.js)
       TIME_EXIT: 'TIME_EXIT', EXPIRY_EXIT: 'EXPIRY_EXIT', STOP_TO_COST: 'TRAIL_PROFIT',
-      WATCH_LOST: 'WATCH_LOST', TRAIL_MOVED: 'TRAIL_PROFIT', STOP_TRAILED: 'TRAIL_PROFIT', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
+      WATCH_LOST: 'WATCH_LOST', MONITORING_FAILED: 'MONITORING_FAILED', TRAIL_MOVED: 'TRAIL_PROFIT', STOP_TRAILED: 'TRAIL_PROFIT', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
     },
   };
   // Per-alert-type wording for stop-related events that share the STOP_HIT effect. The exit is the user's own plan, never an instruction.
@@ -177,7 +180,7 @@
       if (!ev || !a.event_id) continue;
       const row = byPos.get(str(a.position_id)) || byIdea.get(str(a.idea_id));
       if (!row && a.position_id && closed.has(str(a.position_id)) && !(cfg.events[ev] || {}).stopRelated) continue;
-      const held = Boolean(a.position_id) || Boolean(row) || a.category === 'PERSONAL_TRADE' || a.category === 'TRADE' || /^DAILY_(LIMIT|BUDGET)/.test(ev) || ev === 'WATCH_LOST';
+      const held = Boolean(a.position_id) || Boolean(row) || a.category === 'PERSONAL_TRADE' || a.category === 'TRADE' || /^DAILY_(LIMIT|BUDGET)/.test(ev) || ev === 'WATCH_LOST' || ev === 'MONITORING_FAILED';
       if (!held || /EXPIRED/.test(type)) continue;
       const at = Date.parse(a.event_at);
       const ageS = Number.isFinite(at) ? Math.max(0, (now - at) / 1000) : Infinity;

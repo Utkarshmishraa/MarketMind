@@ -5,8 +5,9 @@ holds: the platform-health model (``/api/system/status``), the Operations collec
 (``/api/operations/summary``), the 60 s probe reports and the raw ``operational_events`` (7-day same-hour baseline,
 24 h sparkline through ``market_observability.ops_minutes.minute_stats``). Functions are called directly, never over
 HTTP; the only network reads are AIAD's ``/v1/operations/summary`` (decisions' existing AIAD client token) and the
-server's ``/ai/status`` usage counts, each with a short timeout and its own cache, so AI being off never slows or
-fails the board: that section is ``UNAVAILABLE``.
+server's ``/ai/status`` usage counts, each with a bounded timeout and its own cache refreshed in the background, so
+AI being off or slow never slows or fails the board: that section is ``UNAVAILABLE`` with a message that says which
+(off, slow, not configured, error; T-1276).
 
 DEGRADING (per card): the last-hour p95 or 5xx rate is more than ``DEGRADING_RATIO`` times the same clock hour over the
 previous ``BASELINE_DAYS`` days, or the card's data is older than its freshness budget while the market trades. Both
@@ -36,6 +37,17 @@ SCHEMA = "mm.operations_board.v1"
 OK, WARN, FAULT, UNAVAILABLE = "OK", "WARN", "FAULT", "UNAVAILABLE"
 _RANK = {OK: 0, UNAVAILABLE: 1, WARN: 2, FAULT: 3}
 AI_OFF_MESSAGE = "AI is off (on demand; trading never waits on it)"
+# T-1276: the card says what was actually seen, not "off" for every failure.
+AI_SLOW_MESSAGE = "AI is running but its status read was too slow (trading never waits on it)"
+AI_DOWN_ALWAYS_MESSAGE = "AI should be on (this host runs it always) but did not answer (trading never waits on it)"
+AI_NOT_CONFIGURED_MESSAGE = "AI is not configured for this service (no AIAD client token)"
+AI_ERROR_MESSAGE = "AI answered with an error (trading never waits on it)"
+
+
+def _ai_mode() -> str:
+    """This host's AI mode (deploy/docker/AiMode.ps1 -> MARKETMIND_AI_MODE in compose); unset = on-demand."""
+    mode = os.getenv("MARKETMIND_AI_MODE", "").strip().lower()
+    return mode if mode in ("always", "on-demand") else "on-demand"
 
 
 def _env_float(name: str, default: float) -> float:
@@ -55,7 +67,11 @@ MIN_SAMPLES = int(_env_float("OPS_BOARD_MIN_SAMPLES", 30))
 ERROR_RATE_FLOOR = _env_float("OPS_BOARD_ERROR_RATE_FLOOR", 0.01)   # a zero-error baseline compares against 1 %
 BASELINE_ROWS_PER_WINDOW = int(_env_float("OPS_BOARD_BASELINE_ROWS_PER_WINDOW", 10000))
 DECISION_FRESHNESS_BUDGET_SECONDS = _env_float("OPS_BOARD_DECISION_FRESHNESS_SECONDS", 300.0)
-AI_TIMEOUT_SECONDS = _env_float("OPS_BOARD_AI_TIMEOUT_SECONDS", 1.5)
+# T-1276: AIAD's /v1/operations/summary is not a cheap ping: it samples CPU (0.2 s), runs nvidia-smi, asks Ollama for
+# its inventory (3 calls to the Windows host) and reads the request and knowledge stores. 1.5 s cut that off on a
+# healthy AI (live 22 Oct: "AIAD unreachable: ReadTimeout" while the ai container was healthy). The read is cached
+# and refreshed in the background (_Timed), so a longer limit never slows the board after its first read.
+AI_TIMEOUT_SECONDS = _env_float("OPS_BOARD_AI_TIMEOUT_SECONDS", 8.0)
 AI_CACHE_SECONDS = _env_float("OPS_BOARD_AI_CACHE_SECONDS", 30.0)
 SPARKLINE_HOURS = 24
 
@@ -282,7 +298,7 @@ def build_card(card: str, label: str, service: str, probe_name: str | None, *, s
 def ai_card(ai: dict[str, Any]) -> dict[str, Any]:
     if ai.get("state") != OK:
         return {"id": "ai", "label": "AI", "service": "AIAD", "health": UNAVAILABLE, "degrading": False,
-                "degrading_reasons": [], "message": AI_OFF_MESSAGE, "sparkline": []}
+                "degrading_reasons": [], "message": ai.get("message") or AI_OFF_MESSAGE, "sparkline": []}
     body = ai.get("summary") or {}
     latency, errors = body.get("latency") or {}, body.get("errors") or {}
     runtime = body.get("runtime") or {}
@@ -307,17 +323,27 @@ async def _http_get(url: str, headers: dict[str, str], timeout: float) -> tuple[
 
 
 class _Timed:
-    """A cached async read with its own TTL and single flight; a failure is cached too (AI off stays cheap)."""
+    """A cached async read with its own TTL and single flight; a failure is cached too (AI off stays cheap).
+    T-1276: once a value is held, an expired one is served while ONE background read refreshes it, so a slow AIAD
+    summary delays only the very first board, never a later one."""
 
     def __init__(self, fn: Callable[[], Awaitable[dict]], ttl: float, monotonic: Callable[[], float]):
         self.fn, self.ttl, self._monotonic = fn, ttl, monotonic
         self._cached: tuple[float, dict] | None = None
         self._lock = asyncio.Lock()
+        self._refresh: asyncio.Task | None = None
+
+    async def _refresh_now(self) -> None:
+        async with self._lock:
+            value = await self.fn()
+            self._cached = (self._monotonic(), value)
 
     async def get(self) -> dict:
         if self._cached and self._monotonic() - self._cached[0] < self.ttl:
             return self._cached[1]
-        if self._lock.locked() and self._cached:
+        if self._cached:
+            if not self._lock.locked() and (self._refresh is None or self._refresh.done()):
+                self._refresh = asyncio.create_task(self._refresh_now())
             return self._cached[1]
         async with self._lock:
             if self._cached and self._monotonic() - self._cached[0] < self.ttl:
@@ -327,8 +353,13 @@ class _Timed:
             return value
 
 
-def _unavailable(reason: str) -> dict[str, Any]:
-    return {"state": UNAVAILABLE, "message": AI_OFF_MESSAGE, "reason": redact_text(reason, 200)}
+def _unavailable(reason: str, message: str | None = None) -> dict[str, Any]:
+    return {"state": UNAVAILABLE, "message": message or AI_OFF_MESSAGE, "reason": redact_text(reason, 200),
+            "ai_mode": _ai_mode()}
+
+
+def _down_message() -> str:
+    return AI_DOWN_ALWAYS_MESSAGE if _ai_mode() == "always" else AI_OFF_MESSAGE
 
 
 class OpsBoard:
@@ -370,17 +401,22 @@ class OpsBoard:
     async def _read_ai(self) -> dict[str, Any]:
         base, token = self.aiad_cfg()
         if not token:
-            return _unavailable("AIAD client token is not configured")
+            return _unavailable("AIAD client token is not configured", AI_NOT_CONFIGURED_MESSAGE)
+        slow = f"AIAD did not answer within {AI_TIMEOUT_SECONDS:g} s"
         try:
             code, body = await asyncio.wait_for(
                 self.http_get(f"{base}/v1/operations/summary", {"Authorization": f"Bearer {token}"},
                               AI_TIMEOUT_SECONDS), AI_TIMEOUT_SECONDS + 0.5)
         except (TimeoutError, asyncio.TimeoutError):
-            return _unavailable(f"AIAD did not answer within {AI_TIMEOUT_SECONDS:g} s")
+            return _unavailable(slow, AI_SLOW_MESSAGE)
+        except httpx.ConnectTimeout as exc:   # no connection made: the same as refused
+            return _unavailable(f"AIAD unreachable: {type(exc).__name__}", _down_message())
+        except httpx.TimeoutException as exc:  # T-1276: connected, answer too slow (live: ReadTimeout) = running
+            return _unavailable(f"{slow} ({type(exc).__name__})", AI_SLOW_MESSAGE)
         except Exception as exc:  # noqa: BLE001 - AI off/unreachable is a state, never an error
-            return _unavailable(f"AIAD unreachable: {type(exc).__name__}")
+            return _unavailable(f"AIAD unreachable: {type(exc).__name__}", _down_message())
         if code != 200 or not isinstance(body, dict):
-            return _unavailable(f"AIAD HTTP {code}")
+            return _unavailable(f"AIAD HTTP {code}", AI_ERROR_MESSAGE)
         return {"state": OK, "summary": body, "fetched_at": _iso(self._now())}
 
     async def _read_helped(self) -> dict[str, Any]:

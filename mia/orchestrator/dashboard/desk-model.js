@@ -73,6 +73,8 @@
   const FILTERS = Object.freeze(['all', 'critical', 'action', 'decide', 'info']);
 
   const tierOfAlert = a => {
+    const sev = String(a.severity || '').toLowerCase();   // T-1270: a service kind's tier is the severity it fired with
+    if (serviceKindOf(a) && (sev === 'critical' || sev === 'action' || sev === 'info')) return sev;
     const t = String(a.tier || '').toLowerCase();
     if (t === 'critical' || t === 'action' || t === 'info') return t;
     // fallback for an older server: fail towards visibility, held positions only (as ideas-view.js tierOf)
@@ -92,6 +94,36 @@
   const RETIRED_ALERT_TYPES = Object.freeze(['LIMIT_STOP_ADVISED', 'LIMIT_LOSS_EXIT', 'DAILY_BUDGET_USED', 'DAILY_BUDGET_LOW',
     'DAILY_LIMIT_NEAR', 'DAILY_LIMIT_REACHED', 'DAILY_LIMIT_HIT']);
   const retiredAlert = a => RETIRED_ALERT_TYPES.includes(String(a && a.event_type || '').toUpperCase());
+  // T-1270: the two alert kinds the one alert service raises itself (orchestrator/alerts/kinds.py, T-1187). Their feed
+  // row carries the service's `kind`, `severity` and `alert_detail` (alerts/feed.py); the inbox event type of an
+  // invalidated idea stays IDEA_CANCELLED, so the desk reads `kind`. Their tier is the service's severity (it fired them).
+  const SERVICE_ALERT_KINDS = Object.freeze({
+    SIGNAL_INVALIDATED: Object.freeze({label: 'Idea cancelled', css: 'k-signal-invalidated'}),
+    MONITORING_FAILED: Object.freeze({label: 'Monitoring failed', css: 'k-monitoring-failed'}),
+  });
+  const MONITORING_CAUSES = Object.freeze({
+    PASS_FAILED: 'the Desk check could not run',
+    POSITIONS_UNREADABLE: 'your open positions could not be read',
+    APPROVED_DATA_STALE: 'every approved trade has a stale price',
+  });
+  const serviceKindOf = a => { const k = String(a && a.kind || '').toUpperCase(); return SERVICE_ALERT_KINDS[k] ? k : ''; };
+  const alertKindOf = a => serviceKindOf(a) || String(a && a.event_type || '').toUpperCase();
+  const levelWord = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : F.price(Number(v)));
+  // One plain-language line per service kind; null for every other kind (the caller keeps its own words).
+  function serviceAlertText(a) {
+    const kind = serviceKindOf(a), d = (a && a.alert_detail) || {};
+    if (kind === 'SIGNAL_INVALIDATED') {
+      // ideas/staged.py: detail.invalidation = the level, detail.underlying = the underlying's close that broke it
+      const und = String(a.symbol || 'the underlying'), lvl = levelWord(d.invalidation), close = levelWord(d.underlying);
+      return `idea cancelled: ${und} broke ${lvl || 'its invalidation level (level not reported)'}${close ? ` (closed ${close})` : ''}`;
+    }
+    if (kind === 'MONITORING_FAILED') {
+      const causes = (Array.isArray(d.causes) ? d.causes : []).map(c => MONITORING_CAUSES[String(c).toUpperCase()] || String(c).toLowerCase().replace(/_/g, ' '));
+      return `monitoring failed: ${causes.length ? causes.join('; ') : 'reason not reported'}`;
+    }
+    return null;
+  }
+  const severityTone = tier => (tier === 'critical' ? 't-crit' : tier === 'action' ? 't-act' : 't-info');
   function groupAlerts(list, windowSeconds, opts) {
     const win = (Number(windowSeconds) || 300) * 1000;
     const floodAction = Boolean(opts && opts.flood);
@@ -2274,7 +2306,7 @@
     return Object.prototype.hasOwnProperty.call(CHANGE_SOURCES, type) ? [...CHANGE_SOURCES[type]] : [];
   }
 
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, pastDayRows, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts, watchOnlyLine, exitFactLines, exitValueText,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, pastDayRows, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts, watchOnlyLine, exitFactLines, exitValueText,
     DESK_TABS, OTHER_TAB, ALL_TAB, TAB_IDS, DEFAULT_TAB, tabDef, tabOf, tabOfCard, unitOf, instrumentOf, cardInstrument, tabBadges, parseTabPrefs,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,

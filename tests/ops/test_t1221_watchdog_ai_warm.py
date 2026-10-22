@@ -71,7 +71,10 @@ class Cal:
         return day.isoformat() in self.open_days
 
 
-def _step(when, rows, models, open_days=("2026-10-22",), dry_run=False, state=None):
+NO_MARKER = ROOT / "tests" / "ops" / "no-such-data-root"   # never the live local-data (T-1271 marker)
+
+
+def _step(when, rows, models, open_days=("2026-10-22",), dry_run=False, state=None, data_root=NO_MARKER):
     calls, asked = [], []
 
     def docker(*args, timeout=60):
@@ -83,7 +86,7 @@ def _step(when, rows, models, open_days=("2026-10-22",), dry_run=False, state=No
         return models
     new_state: dict = {}
     out = wd.warm_step(rows, state or {}, new_state, {}, when.timestamp(), dry_run=dry_run, models_fn=models_fn,
-                       schedule_fn=lambda: Cal(set(open_days)), docker=docker)
+                       schedule_fn=lambda: Cal(set(open_days)), docker=docker, data_root=data_root)
     return out, calls, asked, new_state
 
 
@@ -105,7 +108,7 @@ def test_warm_step_holiday_dry_run_and_unloadable_calendar():
     out, calls, _, _ = _step(at("2026-10-22", "10:00"), AI, [], dry_run=True)
     assert out["skipped"] == "dry run or maintenance" and calls == []
     out = wd.warm_step(AI, {}, {}, {}, at("2026-10-22", "10:00").timestamp(), dry_run=False, models_fn=lambda: [],
-                       schedule_fn=lambda: None, docker=lambda *a, **k: (_ for _ in ()).throw(AssertionError("no docker")))
+                       schedule_fn=lambda: None, data_root=NO_MARKER, docker=lambda *a, **k: (_ for _ in ()).throw(AssertionError("no docker")))
     assert out["reason"].startswith("market calendar could not load")
 
 

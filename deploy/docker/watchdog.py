@@ -184,6 +184,21 @@ AI_WARM_WINDOW = "08:55-15:45"
 AI_WARM_RETRY_S = 600          # a failed load is retried after 10 minutes, not every run
 WARM_UNTIL_SLACK_S = 300       # a model that stays loaded to within 5 minutes of the window end counts as warm
 IST = timezone(timedelta(hours=5, minutes=30))
+# T-1271: `mm ai off` (scripts/mm.ps1 -> deploy/docker/AiMode.ps1 Set-AiManualOff) writes this marker with the IST day;
+# while it names today the market-hours load leaves the model unloaded for the rest of the window. `mm ai on` and the board's
+# Start AI (AIAD POST /v1/model/warm; AIAD clears it in its data dir, the same folder) undo it. A marker for another day is
+# ignored, so it lapses at the window end by itself.
+MANUAL_OFF_FILE = Path("aiad-state") / "ai-manual-off"
+
+
+def manual_off_day(data_root: Path = DATA_ROOT) -> str | None:
+    """The IST day ('YYYY-MM-DD') of the last `mm ai off`, or None (no marker / unreadable: no manual off)."""
+    try:
+        body = json.loads((data_root / MANUAL_OFF_FILE).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    day = body.get("day") if isinstance(body, dict) else None
+    return day if isinstance(day, str) else None
 
 
 def _load_schedule(path: Path = SCHEDULE_MODULE):
@@ -228,9 +243,11 @@ def _expires(raw) -> datetime | None:
 
 
 def ai_warm_decision(now: datetime, rows: list[dict], models: list[dict] | None, *, day_open: bool | None,
-                     window: str = AI_WARM_WINDOW, last_try: float | None = None, now_epoch: float | None = None) -> dict:
+                     window: str = AI_WARM_WINDOW, last_try: float | None = None, now_epoch: float | None = None,
+                     manual_off: str | None = None) -> dict:
     """Pure. {"action": "warm" | "none", "reason", "name"?}. ``day_open``: Schedule.is_trading_day (None = the calendar
-    does not cover the day: weekday rule). ``models``: Ollama /api/ps models, None = Ollama not answering."""
+    does not cover the day: weekday rule). ``models``: Ollama /api/ps models, None = Ollama not answering.
+    ``manual_off``: the IST day of the last `mm ai off` (T-1271); today's means no load for the rest of the window."""
     local = now.astimezone(IST)
     ai = next((r for r in rows if r.get("service") in ON_DEMAND and r.get("status") == "running"), None)
     if ai is None:
@@ -246,6 +263,8 @@ def ai_warm_decision(now: datetime, rows: list[dict], models: list[dict] | None,
     end = local.replace(hour=eh, minute=em, second=0, microsecond=0)
     if not (start <= local < end):
         return {"action": "none", "reason": "outside the market window"}
+    if manual_off == local.date().isoformat():
+        return {"action": "none", "reason": "turned off by hand today (mm ai off); mm ai on or Start AI loads it again"}
     if models is None:
         return {"action": "none", "reason": "Ollama not answering on this host"}
     for m in models:
@@ -422,7 +441,7 @@ def diagnose(name: str, diag_dir: Path, stamp: str) -> Path:
 
 
 def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: float, *, dry_run: bool,
-              models_fn=None, schedule_fn=_load_schedule, docker=None) -> dict:
+              models_fn=None, schedule_fn=_load_schedule, docker=None, data_root: Path = DATA_ROOT) -> dict:
     """T-1221 side effects around ai_warm_decision: Ollama is only asked when the ai container runs, the calendar only
     inside the window; the load runs `ai-router warm` in the ai container. ``new_state['ai_warm_try']`` carries the
     last attempt so a failure is retried after AI_WARM_RETRY_S."""
@@ -433,14 +452,15 @@ def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: f
     if last_try is not None:
         new_state["ai_warm_try"] = last_try
     at = datetime.fromtimestamp(now, timezone.utc)
-    pre = ai_warm_decision(at, rows, [], day_open=True, window=window)   # cheap gates first: container + clock
+    off = manual_off_day(data_root)
+    pre = ai_warm_decision(at, rows, [], day_open=True, window=window, manual_off=off)   # cheap gates first: container, clock, marker
     if pre["action"] == "none":
         return pre
     schedule = schedule_fn()
     if schedule is None:
         return {"action": "none", "reason": "market calendar could not load (mia/market_schedule.py)"}
     decision = ai_warm_decision(at, rows, models_fn(), day_open=schedule.is_trading_day(at.astimezone(IST).date()),
-                                window=window, last_try=last_try, now_epoch=now)
+                                window=window, last_try=last_try, now_epoch=now, manual_off=off)
     if decision["action"] != "warm":
         return decision
     if dry_run:
@@ -502,7 +522,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
         with sizes_file.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(sample) + "\n")
     storage = storage_budget(samples, usage.free)
-    model_load = warm_step(rows, state, new_state, conf, now, dry_run=dry_run or paused)
+    model_load = warm_step(rows, state, new_state, conf, now, dry_run=dry_run or paused, data_root=data_root)
     report = {"at": stamp, "dry_run": dry_run, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
               "ai_mode": ai_host["mode"], "news_writer": ai_host["news_writer"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
@@ -511,10 +531,30 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
         state_dir.mkdir(parents=True, exist_ok=True)
         if not paused:
             state_file.write_text(json.dumps(new_state), encoding="utf-8")
+        # T-1276: every real run, paused or not, so the Watchdog card can tell a running watchdog from a missing one
+        interval = 60 * max(1, _int(conf, "WIN_WATCHDOG_INTERVAL_MINUTES", 2))
+        tmp = state_dir / "status.json.tmp"   # whole file or none: the reader never sees half a write
+        tmp.write_text(json.dumps(status_body(report, interval_seconds=interval)), encoding="utf-8")
+        os.replace(tmp, state_dir / "status.json")
         if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or any(a["action"] in ("handover", "report") for a in actions):
             with (state_dir / "incidents.jsonl").open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(report) + "\n")
     return report
+
+
+PLATFORM_WORDS = {0: "ok", 1: "warn", 2: "fail"}
+
+
+def status_body(report: dict, *, interval_seconds: int) -> dict:
+    """T-1276: the last run's summary for the decisions service's Watchdog card (orchestrator system_status
+    watchdog_source reads <state>/status.json, mounted read-only). Pure; names services only, no log text."""
+    at = datetime.strptime(report["at"], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    failing = sorted({a["service"] for a in report.get("actions") or [] if a.get("action") in ("report", "handover", "restart")})
+    code = exit_code(report)
+    level = "warn" if failing and code == 0 else PLATFORM_WORDS.get(code, "warn")   # a reported container is not ok
+    return {"checked_at": at.isoformat(), "source": "docker", "interval_seconds": interval_seconds, "platform": level,
+            "required_failing": " ".join(failing), "maintenance": bool(report.get("maintenance")),
+            "disk": (report.get("disk") or {}).get("level")}
 
 
 def exit_code(report: dict) -> int:

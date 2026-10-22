@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 import os
+import threading
 from datetime import datetime, time, timedelta, timezone
 
 import httpx
@@ -65,14 +66,37 @@ def idle_keep_alive() -> str | int:
         return raw
 
 
+# T-1271: MIA owns the market calendar (mia/market_schedule.py). The server's Start AI relay sends today's answer with
+# POST /v1/model/warm; AIAD then uses it instead of its own weekday rule, so a Start AI on an NSE holiday keeps the
+# model only for the idle keep-alive, not to 15:45. One entry (the latest IST day told); a day MIA has not told AIAD
+# about (e.g. the watchdog's `ai-router warm`, which checks the calendar itself) falls back to the weekday rule.
+_session_hint: dict[str, bool] = {}
+_session_lock = threading.Lock()
+
+
+def set_session_day(day: str, trading_day: bool | None) -> None:
+    """Record MIA's trading-day answer for the IST ``day`` ('YYYY-MM-DD'). None (MIA's calendar does not cover the
+    day) counts as not a session: fail closed, the model is kept only for the idle keep-alive."""
+    with _session_lock:
+        _session_hint.clear()
+        _session_hint[day] = trading_day is True
+
+
+def _session_day(local: datetime) -> bool:
+    with _session_lock:
+        told = _session_hint.get(local.date().isoformat())
+    return told if told is not None else local.weekday() < 5
+
+
 def session_keep_alive(now: datetime | None = None) -> str | int:
-    """Bounded keep-alive, never -1. Inside the market window on weekdays: the seconds until the window end (at least
-    SESSION_MIN_KEEP_ALIVE_S) as an Ollama duration string, e.g. "20700s" at 10:00 for 08:55-15:45; else the idle value."""
+    """Bounded keep-alive, never -1. Inside the market window on a session day (MIA's answer when it sent one, else
+    weekdays): the seconds until the window end (at least SESSION_MIN_KEEP_ALIVE_S) as an Ollama duration string,
+    e.g. "20700s" at 10:00 for 08:55-15:45; else the idle value."""
     window = market_window()
     if window is None:
         return idle_keep_alive()
     local = (now or datetime.now(timezone.utc)).astimezone(IST)
-    if local.weekday() >= 5 or not (window[0] <= local.time() <= window[1]):
+    if not _session_day(local) or not (window[0] <= local.time() <= window[1]):
         return idle_keep_alive()
     end = datetime.combine(local.date(), window[1], tzinfo=IST)
     remaining = math.ceil((end - local).total_seconds())

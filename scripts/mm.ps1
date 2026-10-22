@@ -13,7 +13,7 @@
     precheck <area>           scripts/precheck.sh client|python|ops|all (WSL)
     test-js                   Desk/dashboard node tests: node --test mia/tests/*.js (WSL)
     deploy <sha> [service]    Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA
-    smoke [sha]               read-only Playwright smoke of the live stack (T-1133)
+    smoke [sha]               Playwright smoke of the live stack (T-1133): pages read-only + one no-op write probe (T-1275)
     cleanup [-DryRun]         daily cleanup (T-1135); skips market hours
     hotfix <sha> <service>    market-hours lane (T-1131, T-1253): changed-area checks at low priority, refusal rules,
                               that one service only, its pages' smoke, auto rollback; evidence in
@@ -24,6 +24,7 @@
                               (its screens are the web app's AI tab, T-1225), from the image the last full deploy built.
                               ai-mode always (this PC): the container stays up (it writes the news); on/off only load or
                               unload the model in Ollama; status shows the container and whether a model is loaded (Run-Docker -Action ai-on|ai-off); off is a normal state. Any time.
+                              off also stops the watchdog's market-hours reload for the rest of today (T-1271).
 #>
 param([Parameter(Position = 0)][string]$Command = 'help', [Parameter(Position = 1, ValueFromRemainingArguments = $true)][string[]]$Rest)
 $ErrorActionPreference = 'Continue'
@@ -70,9 +71,9 @@ function Deploy([string]$sha, [string]$service) {
 function AiHostMode {
     # T-1258: this host's ai-mode / news-writer (deploy/docker/AiMode.ps1; the same files Run-Docker.ps1 reads)
     . (Join-Path $repo 'deploy\docker\AiMode.ps1')
-    $root = if ($env:MM_AI_DATA_ROOT) { $env:MM_AI_DATA_ROOT } else { Join-Path $repo 'local-data\docker' }   # tests point it elsewhere
-    try { return Resolve-AiHostMode -DataRoot $root } catch { Say "$_"; return $null }
+    try { return Resolve-AiHostMode -DataRoot (AiDataRoot) } catch { Say "$_"; return $null }
 }
+function AiDataRoot { if ($env:MM_AI_DATA_ROOT) { $env:MM_AI_DATA_ROOT } else { Join-Path $repo 'local-data\docker' } }   # tests point it elsewhere
 function ModelStatus {
     # T-1258: is a model loaded in Ollama on this PC (read-only GET /api/ps)? Unloaded is normal outside AI use (T-1169).
     try {
@@ -160,9 +161,17 @@ switch ($Command) {
         # the commit last deployed and smoke-passed, so Run-Docker reuses its build context (ai-on never builds)
         if (Test-Path -LiteralPath $lastGood) { $a += @('-Ref', (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim()) }
         Say "ai $act"
+        # T-1271: off is recorded BEFORE the unload (so the watchdog's 08:55-15:45 warm cannot reload in between) and
+        # holds for the rest of today's AI window; on clears it. A failed off removes the marker again.
+        . (Join-Path $repo 'deploy\docker\AiMode.ps1')
+        if ($act -eq 'off') { Set-AiManualOff -DataRoot (AiDataRoot); Say 'manual off recorded: the watchdog will not reload the model today (mm ai on or Start AI undoes it)' }
+        else { Clear-AiManualOff -DataRoot (AiDataRoot) }
         & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Stopped|Removed|Error|error:|refus|Could not|FAIL|missing|AI is' } | ForEach-Object { Write-Host "  $_" }
         $code = $LASTEXITCODE
-        if ($code -ne 0) { Say "ai $act FAILED (exit $code)"; exit 1 }
+        if ($code -ne 0) {
+            if ($act -eq 'off') { Clear-AiManualOff -DataRoot (AiDataRoot) }
+            Say "ai $act FAILED (exit $code)"; exit 1
+        }
         exit (AiStatus)
     }
     default { Get-Help $PSCommandPath -Detailed | Out-String | Write-Output }

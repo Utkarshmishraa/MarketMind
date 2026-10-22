@@ -15,12 +15,27 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
 
 from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT
 
 WARM_MIN_INTERVAL_S = 60.0
+# T-1271: written by `mm ai off` (deploy/docker/AiMode.ps1) in the host folder mounted here as AIAD_DATA_DIR; the host
+# watchdog leaves the model unloaded while it names today. Start AI is the owner turning AI back on, so it clears it.
+MANUAL_OFF_NAME = "ai-manual-off"
+
+
+def clear_manual_off(data_dir: Path) -> bool:
+    """Remove the manual-off marker; True when one was there."""
+    try:
+        (data_dir / MANUAL_OFF_NAME).unlink()
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return False   # a read-only folder must not block the start; the watchdog then keeps the manual off
 
 
 def loaded_models(endpoint: str = DEFAULT_ENDPOINT, transport: httpx.BaseTransport | None = None,

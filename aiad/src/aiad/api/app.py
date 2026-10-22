@@ -105,6 +105,13 @@ class RetentionRequest(BaseModel):
     confirm: bool = False
 
 
+class ModelWarmRequest(BaseModel):
+    """T-1271: MIA's market-calendar answer for today (mia/market_schedule.py), sent by the server's Start AI relay.
+    trading_day None = MIA's calendar does not cover the day (fail closed: not a session)."""
+    session_day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    trading_day: bool | None = None
+
+
 class ProposeRequest(BaseModel):
     project_id: str = Field(min_length=1, max_length=128)
     task: str = Field(min_length=3, max_length=2000)
@@ -573,9 +580,18 @@ def create_app(
         return model_warmer.state()
 
     @app.post("/v1/model/warm", status_code=202)
-    def model_warm(client: str = Depends(client_guard)) -> dict:
-        """Start loading the session model (bounded keep-alive, aiad.core.warm). 429 while one runs or within a minute."""
+    def model_warm(body: ModelWarmRequest | None = None, client: str = Depends(client_guard)) -> dict:
+        """Start loading the session model (bounded keep-alive, aiad.core.warm). 429 while one runs or within a minute.
+        T-1271: ``session_day`` + ``trading_day`` are MIA's calendar answer (used instead of AIAD's weekday rule); a
+        start also clears the host's `mm ai off` marker in the data dir."""
+        from aiad.api.model_warm import clear_manual_off
+        from aiad.core.warm import set_session_day
+        from aiad.storage.db import default_data_dir
+
         require_capability(client, "model/warm")
+        if body is not None and body.session_day:
+            set_session_day(body.session_day, body.trading_day)
+        clear_manual_off(default_data_dir())
         started, state = model_warmer.start()
         if not started:
             raise HTTPException(status_code=429, detail="a model start is already running or ran under a minute ago")

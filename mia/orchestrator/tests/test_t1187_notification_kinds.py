@@ -136,3 +136,29 @@ def test_desk_monitoring_state_changes_are_one_line_each(store, caplog):
         'desk_monitoring idea_id=I-SIM symbol=NIFTYSIM100CE from_state=new to_state=approved reason="approved"',
         'desk_monitoring idea_id=I-SIM symbol=NIFTYSIM100CE from_state=approved to_state=monitoring reason="auto link"',
         'desk_monitoring idea_id=I-SIM symbol=NIFTYSIM100CE from_state=monitoring to_state=closed reason="position closed"']
+
+
+def test_t1270_the_monitor_feed_carries_both_service_kinds_for_the_desk(store):
+    """T-1270: the Desk reads the monitor feed. An invalidated idea's feed row kept its inbox type IDEA_CANCELLED and a
+    monitoring failure (no inbox row) never reached the feed, so the Desk could not show either kind. The feed now
+    carries the service's kind, severity and detail, and lists the service-only MONITORING_FAILED alert. Read-only."""
+    from orchestrator.alerts import feed
+    row = _row("IDEA_CANCELLED", "OPTION_IDEA", idea_id="I-SIM", position_id=None,
+               detail={"reason": "UNDERLYING_INVALIDATION", "invalidation": 100.0, "underlying": 99.0})
+    now = T0 + timedelta(minutes=1)
+    with store.connect() as conn:
+        service.report_in(conn, facts.from_inbox(row, None, T0), T0)
+        service.report_monitoring_in(conn, ["POSITIONS_UNREADABLE"], T0)
+        shown = feed.annotate(conn, [{"event_id": row["event_id"], "event_type": "IDEA_CANCELLED",
+                                      "event_at": T0.isoformat()}], now)
+        again = feed.annotate(conn, [], now)
+        service.report_monitoring_in(conn, [], now)   # a healthy pass resolves it: it leaves the feed
+        healed = feed.annotate(conn, [], now)
+    by_kind = {r["kind"]: r for r in shown}
+    assert set(by_kind) == {"SIGNAL_INVALIDATED", "MONITORING_FAILED"}
+    inv = by_kind["SIGNAL_INVALIDATED"]
+    assert inv["event_type"] == "IDEA_CANCELLED" and inv["alert_detail"]["invalidation"] == 100.0 and inv["alert_key"]
+    mon = by_kind["MONITORING_FAILED"]
+    assert mon["event_type"] == "MONITORING_FAILED" and mon["severity"] == "action" and mon["alert_key"]
+    assert mon["alert_detail"]["causes"] == ["POSITIONS_UNREADABLE"] and mon["status"] == "ALERT_ONLY"
+    assert [r["kind"] for r in again] == ["MONITORING_FAILED"] and healed == []

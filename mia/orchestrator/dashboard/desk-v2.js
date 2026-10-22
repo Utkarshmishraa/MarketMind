@@ -1132,7 +1132,17 @@
   }
   // Flood mode: ACTION alerts grouped by type across the desk (a group click selects its first row; nothing moves by
   // itself). Alerts tied to no row (for example a daily-budget notice) are listed here too, so none is invisible.
-  function renderAlertLine() {
+  // T-1270: an alert on no row. A service kind (SIGNAL_INVALIDATED, MONITORING_FAILED) gets its own label, its plain line
+  // and the colour of its severity; every other kind keeps the event-type words it had.
+  function looseAlertTag(g) {
+    const a = g.latest, kind = M.alertKindOf(a), def = M.SERVICE_ALERT_KINDS[kind], line = M.serviceAlertText(a);
+    const tail = `${hhmm(a.event_at)}${g.count > 1 ? ` ×${g.count}` : ''}`;
+    if (!def || !line) return el('span', `dv-tag t-${g.tier === 'critical' ? 'crit' : 'act'}`, `${words(a.event_type).toLowerCase()} ${tail}`);
+    const tag = el('span', `dv-tag ${M.severityTone(g.tier)} ${def.css}`);
+    tag.dataset.kind = kind;
+    tag.append(el('b', 'dv-kindlabel', def.label), document.createTextNode(` ${line} ${tail}`));
+    return tag;
+  }  function renderAlertLine() {
     const fl = deskModel.flood, lo = deskModel.looseOpen || [];
     const sig = JSON.stringify([fl && [fl.threshold, fl.windowMinutes, fl.groups], lo.map(g => [g.id, g.count, g.tier])]);
     if (alertLine.dataset.sig === sig) return;
@@ -1147,7 +1157,7 @@
     }
     if (lo.length) {
       kids.push(el('strong', null, `${lo.length} alert${lo.length === 1 ? '' : 's'} not on a row:`));
-      lo.slice(0, 4).forEach(g => kids.push(el('span', `dv-tag t-${g.tier === 'critical' ? 'crit' : 'act'}`, `${words(g.latest.event_type).toLowerCase()} ${hhmm(g.latest.event_at)}${g.count > 1 ? ` ×${g.count}` : ''}`)));
+      lo.slice(0, 4).forEach(g => kids.push(looseAlertTag(g)));
       if (lo.length > 4) kids.push(document.createTextNode(` +${lo.length - 4} more (Review → Alert history)`));
     }
     alertLine.replaceChildren(...kids);
@@ -2003,7 +2013,8 @@
   function eventsCard(row) {
     const card = el('section', 'dv-card'); card.appendChild(el('h3', null, "This row's events"));
     const items = [];
-    row.alerts.forEach(g => items.push({at: g.latest.event_at, tier: isAcked(g) ? 'acked' : g.tier, text: `${words(g.latest.event_type).toLowerCase()}${g.count > 1 ? ` ×${g.count}` : ''}${num(g.latest.price) ? ` at ${price(g.latest.price)}` : ''}`}));
+    // T-1270: a service kind (idea cancelled / monitoring failed) says what happened in plain words, not its inbox event type
+    row.alerts.forEach(g => items.push({at: g.latest.event_at, tier: isAcked(g) ? 'acked' : g.tier, text: `${M.serviceAlertText(g.latest) || words(g.latest.event_type).toLowerCase()}${g.count > 1 ? ` ×${g.count}` : ''}${num(g.latest.price) ? ` at ${price(g.latest.price)}` : ''}`}));
     if (row.kind === 'position') items.push(...M.legEvents(row.src).filter(e => !items.some(i => i.at === e.at)));
     if (row.idea?.events) row.idea.events.forEach(e => items.push({at: e.at, tier: 'info', text: `${words(e.type).toLowerCase()}${num(e.price) ? ` at ${price(e.price)}` : ''}`}));
     items.sort((a, b) => tsOf(b.at) - tsOf(a.at));
