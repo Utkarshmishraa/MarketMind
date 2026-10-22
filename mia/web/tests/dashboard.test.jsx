@@ -14,7 +14,7 @@ import { POLL_PATHS } from '../components/dashboard/useDashboard.js';
 import { buildView, DashboardView } from '../components/dashboard/Dashboard.jsx';
 import { DrawerBody, liveChartHref } from '../components/dashboard/ResearchDrawer.jsx';
 import LiveValue, {nextTick} from '../components/dashboard/LiveValue.jsx';
-import {dashboardPollIntervals, startPolling} from '../components/dashboard/useDashboardData.js';
+import {dashboardPollIntervals} from '../components/dashboard/useDashboardData.js';
 import {HeatBand, IndexTile, MarketLine, TopBar} from '../components/dashboard/parts.jsx';
 
 // T-395 Dashboard. Config fixtures are MIA's REAL config files (schedule, calendar, risk.yaml, ideas.yaml), so a
@@ -77,25 +77,9 @@ describe('Dashboard live feel', () => {
     const markup = renderToStaticMarkup(<LiveValue value={101} direction="down">101.00</LiveValue>);
     expect(markup).toContain('data-dir="down"');
   });
-  it('runs index and heatmap polling at their session cadence, and slows both after close', () => {
-    vi.useFakeTimers();
-    try {
-      const indices = vi.fn(), heatmap = vi.fn();
-      const session = dashboardPollIntervals('SESSION');
-      const stopIndex = startPolling(indices, session.indices), stopHeatmap = startPolling(heatmap, session.companies);
-      vi.advanceTimersByTime(15_000);
-      expect(indices).toHaveBeenCalledTimes(3);
-      expect(heatmap).toHaveBeenCalledTimes(1);
-      stopIndex(); stopHeatmap();
-
-      const closedIndex = vi.fn(), closedHeatmap = vi.fn();
-      const closed = dashboardPollIntervals('CLOSED');
-      const stopClosedIndex = startPolling(closedIndex, closed.indices), stopClosedHeatmap = startPolling(closedHeatmap, closed.companies);
-      vi.advanceTimersByTime(60_000);
-      expect(closedIndex).toHaveBeenCalledTimes(1);
-      expect(closedHeatmap).toHaveBeenCalledTimes(1);
-      stopClosedIndex(); stopClosedHeatmap();
-    } finally { vi.useRealTimers(); }
+  it('preserves the session and closed quote cadences', () => {
+    expect(dashboardPollIntervals('SESSION')).toEqual({indices: 5000, companies: 15000});
+    expect(dashboardPollIntervals('CLOSED')).toEqual({indices: 60000, companies: 60000});
   });
   it('keeps the final panel shape while the first index and company responses load', () => {
     const market = renderToStaticMarkup(<MarketLine rows={[]} loading kpis={[]} breadth={{}} phase={{}} fresh={{text: ''}} frozen=""

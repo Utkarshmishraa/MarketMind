@@ -2,13 +2,14 @@
 // T-395 Dashboard data hooks. Every poll pauses while the tab is hidden (zero requests) and refreshes once when it
 // becomes visible again. A failed refresh keeps the last values with the reason. No chart endpoint is ever polled here:
 // charts open on demand on the Live chart page.
-import {useCallback, useEffect, useRef, useState} from 'react';
-import {useQuery} from '@tanstack/react-query';
+import {useEffect, useState} from 'react';
+import {useQueryClient} from '@tanstack/react-query';
+import {useLiveQuery} from '@/lib/use-live-query';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {requestMonitor, useMonitorFeed} from '@/components/alerts-global/monitor-feed';
 import {DASHBOARD_MONITOR_PATH} from '@/components/alerts-global/model';
-import {getJson as queryGetJson, POLL_DEFAULTS, pollState} from '@/hooks/query-core';
+import {getJson as queryGetJson} from '@/hooks/query-core';
 
 /** The custom-poll paths this page reads (tests assert none is a chart request). Monitor uses React Query below. */
 export const POLL_PATHS = Object.freeze({
@@ -52,36 +53,13 @@ export async function fetchStaged(load, {hasData = false, stages = STAGED_MS.len
 }
 const stagedMs = attempt => STAGED_MS[Math.min(attempt || 0, STAGED_MS.length - 1)];
 
-export function usePoll(load, ms, enabled = true) {
-  // loading = no answer yet and no error: the page shows "loading…", never UNAVAILABLE, until the first answer settles
-  const [state, setState] = useState({data: null, error: '', at: null});
-  const busy = useRef(false);
-  const hasData = useRef(false);
-  const run = useCallback(async () => {
-    if (busy.current) return;
-    busy.current = true;
-    try { const data = await fetchStaged(load, {hasData: hasData.current}); hasData.current = true; setState({data, error: '', at: Date.now()}); }
-    catch (error) { setState(previous => ({...previous, error: error?.message || 'unavailable'})); }
-    finally { busy.current = false; }
-  }, [load]);
-  useEffect(() => {
-    if (!enabled) return undefined;
-    run();
-    const timer = setInterval(() => { if (!document.hidden) run(); }, ms);
-    const onVisible = () => { if (!document.hidden) run(); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
-  }, [run, ms, enabled]);
-  return {...state, loading: !state.data && !state.error, reload: run};
-}
-
 /** T-1269: the Dashboard keeps the full monitor payload on its own key; the shell reads only view=alerts. */
 export function useMonitor() {
-  const query = useQuery({queryKey: ['orchestrator', DASHBOARD_MONITOR_PATH],
+  const query = useLiveQuery({key: ['orchestrator', DASHBOARD_MONITOR_PATH],
     queryFn: () => queryGetJson(`${orchestratorBaseUrl()}${DASHBOARD_MONITOR_PATH}`),
     // retry: false like the page's other polls: a failed read says UNAVAILABLE at once, not "loading" through hidden retries
-    refetchInterval: 15_000, staleTime: 10_000, retry: false, ...POLL_DEFAULTS});
-  return pollState(query, 'Monitor unavailable');
+    intervalMs: 15_000, staleTime: 10_000});
+  return {...query, at: query.updatedAt, loading: !query.data && !query.error, reload: query.refetch};
 }
 
 /** Acknowledgement state for the CRITICAL alerts (looked up by event id): the shell's poll looks these keys up with its own
@@ -95,12 +73,17 @@ export function useAcks(keys) {
 
 /** T-513 (D-02) / T-885: the open risk at the stops, the same GET /risk-day the desk and Personal trades read. */
 export function useRiskDay() {
-  const load = useCallback(attempt => getJson(`${orchestratorBaseUrl()}${POLL_PATHS.riskDay}`, stagedMs(attempt)), []);
-  return usePoll(load, 60_000);
+  const client = useQueryClient();
+  const key = ['orchestrator', POLL_PATHS.riskDay];
+  const read = useLiveQuery({key, intervalMs: 60_000,
+    queryFn: () => fetchStaged(attempt => getJson(`${orchestratorBaseUrl()}${POLL_PATHS.riskDay}`, stagedMs(attempt)),
+      {hasData: client.getQueryData(key) !== undefined})});
+  return {...read, at: read.updatedAt, loading: !read.data && !read.error, reload: read.refetch};
 }
 
 export function usePremarketPlan(enabled) {
-  const load = useCallback(() => getJson(`${orchestratorBaseUrl()}${POLL_PATHS.premarketPlan}`, 12_000), []);
-  return usePoll(load, 300_000, enabled);
+  const read = useLiveQuery({key: ['orchestrator', POLL_PATHS.premarketPlan], intervalMs: 300_000, enabled,
+    queryFn: () => getJson(`${orchestratorBaseUrl()}${POLL_PATHS.premarketPlan}`, 12_000)});
+  return {...read, at: read.updatedAt, loading: !read.data && !read.error, reload: read.refetch};
 }
 
