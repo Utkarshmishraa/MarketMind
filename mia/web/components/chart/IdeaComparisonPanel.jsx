@@ -132,6 +132,8 @@ export default function IdeaComparisonPanel({ idea, identity, role = 'option', i
     [state.candles, state.levels, state.index, indOn, groupsOn, show]);
   return (
     <section className={styles.chartPane} aria-label={role === 'underlying' ? 'Underlying chart' : 'Suggested option chart'} data-testid={role === 'underlying' ? 'live-chart-trade-underlying-pane' : 'live-chart-option-pane'}
+      data-range={range} data-timeframe={timeframe} data-candle-count={shown.length}
+      data-first-candle={shown[0]?.time ?? undefined} data-last-candle={shown.at(-1)?.time ?? undefined}
       data-overlays={drawn.overlays.length} data-levels={drawn.lines.length} data-live-candle={live.candle?.time || undefined}>
       <h2>{title} · {role === 'underlying' ? 'underlying' : 'suggested option'}</h2>
       <p className={styles.chartMeta} data-testid="option-pane-meta">{state.loading || !current ? 'Loading candles…' : state.error ? `Unavailable · ${state.error}` : liveAge !== null ? `LIVE · Kite WebSocket · ${liveAge} s ago` : `${state.source} · ${state.asOf || 'time not reported'}`}
