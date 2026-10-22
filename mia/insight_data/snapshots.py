@@ -43,6 +43,12 @@ CREATE TABLE IF NOT EXISTS index_snapshots (
 );
 CREATE INDEX IF NOT EXISTS chain_snapshots_day ON chain_snapshots(symbol, captured_at);
 """
+# T-1415: the option guide's ATM-IV history (orchestrator option_guide.stored_atm_iv) finds each day's last snapshot
+# with a correlated MAX(captured_at) per (symbol, substr(captured_at, 1, 10)); without this index every snapshot row
+# re-scanned the symbol's whole history (318-442 ms per symbol on the 22 Oct copy, 1 ms with it). Created after the
+# expiry-key migration, which rebuilds chain_snapshots and would otherwise drop it with the old table.
+DAY_INDEX = ("CREATE INDEX IF NOT EXISTS chain_snapshots_symbol_day "
+             "ON chain_snapshots(symbol, substr(captured_at, 1, 10), captured_at)")
 
 
 def keep_days() -> int:
@@ -69,6 +75,7 @@ class SnapshotStore:
         conn.execute("PRAGMA foreign_keys=OFF")
         conn.executescript(SCHEMA)
         self._migrate_expiry_key(conn)
+        conn.execute(DAY_INDEX)
         conn.execute("PRAGMA foreign_keys=ON")
         # Additive upgrade; serialize concurrent first connections and preserve
         # legacy rows as unknown rather than reconstructing quote identities.

@@ -277,6 +277,17 @@ def iv_percentile(history: list[float], current: float | None, min_days: int) ->
     return {"value": round(100.0 * below / days, 1), "history_days": days, "reason": None}
 
 
+# Each session's last snapshot ATM IV. T-1415: the correlated MAX is served by the snapshot store's
+# chain_snapshots_symbol_day index (symbol, substr(captured_at, 1, 10), captured_at); keep the substr expression
+# exactly as written there, or SQLite stops using the index.
+ATM_IV_SQL = ("SELECT substr(s.captured_at,1,10) AS day, AVG(r.iv) FROM chain_snapshots s "
+              "JOIN chain_rows r ON r.snapshot_id = s.id AND r.strike = s.atm "
+              "WHERE s.symbol = ? AND substr(s.captured_at,1,10) < ? AND r.iv IS NOT NULL AND r.iv > 0 "
+              "AND s.captured_at = (SELECT MAX(x.captured_at) FROM chain_snapshots x "
+              "WHERE x.symbol = s.symbol AND substr(x.captured_at,1,10) = substr(s.captured_at,1,10)) "
+              "GROUP BY day ORDER BY day")
+
+
 def stored_atm_iv(symbol: str, before_day: str, cfg: dict) -> list[float]:
     """One ATM IV (percent, CE and PE averaged) per stored session, the last snapshot of each day, read-only.
 
@@ -291,13 +302,7 @@ def stored_atm_iv(symbol: str, before_day: str, cfg: dict) -> list[float]:
         conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=30)
         conn.execute("PRAGMA busy_timeout=30000")
         try:
-            rows = conn.execute(
-                "SELECT substr(s.captured_at,1,10) AS day, AVG(r.iv) FROM chain_snapshots s "
-                "JOIN chain_rows r ON r.snapshot_id = s.id AND r.strike = s.atm "
-                "WHERE s.symbol = ? AND substr(s.captured_at,1,10) < ? AND r.iv IS NOT NULL AND r.iv > 0 "
-                "AND s.captured_at = (SELECT MAX(x.captured_at) FROM chain_snapshots x "
-                "WHERE x.symbol = s.symbol AND substr(x.captured_at,1,10) = substr(s.captured_at,1,10)) "
-                "GROUP BY day ORDER BY day", (symbol, before_day)).fetchall()
+            rows = conn.execute(ATM_IV_SQL, (symbol, before_day)).fetchall()
         finally:
             conn.close()
     except sqlite3.Error:

@@ -401,7 +401,8 @@ def test_board_shows_nothing_below_min_n_and_labels_paper(fx):
     fx.run()
     view = ar.board_view(fx.ledger, 1, CUTS, CFG)
     assert view["status"] == "OK" and view["label"] == "PAPER / SIMULATED" and view["simulated"] is True
-    assert "12 tags" in view["multiple_comparisons"] and "not adjusted" in view["multiple_comparisons"]
+    assert len(ar.TAG_ORDER) == 13                                   # flaw_tags/2 (T-1351) added REENTRY_AFTER_STOP
+    assert "13 tags" in view["multiple_comparisons"] and "not adjusted" in view["multiple_comparisons"]
     assert "not its cause" in view["multiple_comparisons"]
     assert view["candidates"]["status"] == "NOT_BUILT"
     for block in view["tags"]:

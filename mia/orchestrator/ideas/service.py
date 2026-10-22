@@ -764,6 +764,15 @@ class IdeasService:
             if any(i.get("status") == WITHDRAWN for i in stored):
                 fresh_staged = await asyncio.to_thread(self.store.resolve_successors, fresh_staged)
                 fresh = fresh_slow + fresh_staged
+            # T-1352: an idea the store attached to another idea's contract is never created; it takes no budget slot
+            # and no part in the duplicate rule. It is still handed to save_ideas, which records its new events on the
+            # attachment (and never creates it).
+            attached_ids = await asyncio.to_thread(self.store.attached_ids, today)
+            attached = [i for i in fresh if i.idea_id in attached_ids]
+            if attached:
+                fresh_slow = [i for i in fresh_slow if i.idea_id not in attached_ids]
+                fresh_staged = [i for i in fresh_staged if i.idea_id not in attached_ids]
+                fresh = fresh_slow + fresh_staged
             fresh_ids = {i.idea_id for i in fresh}
             ghosts = []
             for item in stored:
@@ -803,7 +812,7 @@ class IdeasService:
             # T-225: saving also reads the backtest gate cache (file + SQLite I/O); keep it off the event loop.
             # T-365 (K-003): a live pass observes today only; past-session ideas it re-simulates are context, never
             # new live records (they belong to the replay store) and past-dated events are never routed as alerts.
-            created = len(await asyncio.to_thread(self.store.save_ideas, fresh, None, screen, detected,
+            created = len(await asyncio.to_thread(self.store.save_ideas, fresh + attached, None, screen, detected,
                                                   live_session=today))
             self._note_latency(self.store.last_save, detected)
             await asyncio.to_thread(self._record_outcomes, fresh, bars_for)

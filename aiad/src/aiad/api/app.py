@@ -610,8 +610,7 @@ def create_app(
 
         def indexed_since(start_iso: str) -> int:
             with knowledge._connect_db(timeout=2.0) as kconn:
-                return int(kconn.execute("SELECT COUNT(1) FROM rag_documents WHERE indexed_at >= ?",
-                                         (start_iso,)).fetchone()[0])
+                return int(kconn.execute(knowledge.INDEXED_SINCE_SQL, (start_iso,)).fetchone()[0])
 
         now = datetime.now(UTC)
         conn = open_db()

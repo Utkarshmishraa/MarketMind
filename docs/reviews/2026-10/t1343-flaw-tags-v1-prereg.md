@@ -37,7 +37,7 @@ Which 5-minute bar is the entry bar:
 Outcomes (board only): the paper ledger's LIVE rows, counted once per successor chain. The chain's outcome is its
 newest member that has a ledger row. A chain is TAGGED if any member is TAGGED. Statistics come from
 `paper_scores.score_cell`, with `validation.yaml reporting.min_n` (30). Below that, the board shows counts only: no
-rate, no interval, no rupees. The board shows 12 tags side by side and does not adjust its intervals for multiple
+rate, no interval, no rupees. The board shows 12 tags (13 from `flaw_tags/2`) side by side and does not adjust its intervals for multiple
 comparisons. A tag's association with an outcome is not its cause.
 
 Known gaps (UNAVAILABLE, never CLEAR):
@@ -46,3 +46,13 @@ Known gaps (UNAVAILABLE, never CLEAR):
 - The 5-minute ATR is not stored at entry.
 - An open idea has no exit yet.
 - The Tracker read lists closed trades only, so an open position is not matched until it closes.
+
+## Addendum 22 Oct 2026: definitions `flaw_tags/2` (T-1351)
+
+Written before any scoring of the new tag. Version 2 adds one tag; the 12 v1 definitions and every cut are unchanged.
+Rows stored under `flaw_tags/1` are kept, never rewritten. The board shows the current version only, so a session
+shows on it again once the batch job has re-tagged it under v2.
+
+| Tag | Definition | Cut |
+|---|---|---|
+| REENTRY_AFTER_STOP (REPEATS, SELECTION) | An earlier idea of the same session on the same contract (an option: the same underlying, side and CE / PE; a stock: the same symbol and side) had a `STOP_HIT` or `TRAILING_STOP_HIT` at or before this idea's first event. The latest such idea, its stop time, entry and exit are stored. UNAVAILABLE when the idea's payload or events were not stored. | none |

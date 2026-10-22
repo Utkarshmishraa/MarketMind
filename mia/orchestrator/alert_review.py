@@ -48,7 +48,7 @@ from orchestrator.paper_ledger import LIVE, PaperLedger, ledger_path
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
 
 SCHEMA_VERSION = "alert_review/1"
-TAG_DEFINITIONS = "flaw_tags/1"
+TAG_DEFINITIONS = "flaw_tags/2"   # /2 (T-1351): + REENTRY_AFTER_STOP
 LABEL = "PAPER / SIMULATED"
 TAGGED, CLEAR, UNAVAILABLE = "TAGGED", "CLEAR", "UNAVAILABLE"
 EXIT_CONFIG_ERROR = 2
@@ -82,6 +82,8 @@ TAGS: dict[str, tuple[str, str, str]] = {
     "LATE": ("TIMING", "SELECTION", "seen later than the 90-second target after its bar closed"),
     "VERY_OLD_ENTRY": ("TIMING", "SELECTION", "shown as an entry long after its bar (an old setup shown as new)"),
     "REPEAT_ALERT": ("REPEATS", "DEFECT", "the same setup alerted again under a new idea id (successor chain)"),
+    "REENTRY_AFTER_STOP": ("REPEATS", "SELECTION",
+                           "a new entry on a contract whose earlier idea the same day had already hit its stop"),
     "STALE_INPUT": ("DATA", "DEFECT", "an input (regime snapshot, gate data or first-shown quote) was stale"),
     "CHASED_FILL": ("YOUR_FILL", "SELECTION", "your buy was well past MIA's entry (reward:risk from your price shown)"),
     "EXIT_DETECTED_LATE": ("HARD_TO_EXIT", "DEFECT", "the stop/target/exit was seen long after its bar"),
@@ -369,6 +371,18 @@ def tag_repeat(ev, ctx, cuts) -> dict:
     return _row(tag, TAGGED if chain["earlier_shown"] and shown else CLEAR, value)
 
 
+def tag_reentry(ev, ctx, cuts) -> dict:
+    """T-1351: the latest earlier idea of the session on the same contract (stock: symbol and side; option: underlying,
+    side and CE / PE) whose stop was hit before this idea's first event (``reentries``)."""
+    tag = "REENTRY_AFTER_STOP"
+    found = ev["reentry"]
+    if found is None:
+        return _missing(tag, "the idea's payload or first event was not stored")
+    if not found:
+        return _row(tag, CLEAR, {"earlier_stopped": None})
+    return _row(tag, TAGGED, found)
+
+
 def tag_stale(ev, ctx, cuts) -> dict:
     tag = "STALE_INPUT"
     entry = ev["entry"]
@@ -470,7 +484,7 @@ def tag_exit_illiquid(ev, ctx, cuts) -> dict:
 TAGGERS = {"WICK_ACTIVATION": tag_wick, "PREMIUM_ONLY_TRIGGER": tag_premium_only,
            "LEVELS_OUT_OF_SCALE": tag_levels_scale, "RR_FAIL_SHOWN": tag_rr_fail_shown,
            "REGIME_UNMAPPED": tag_regime_unmapped, "LATE": tag_late, "VERY_OLD_ENTRY": tag_very_old,
-           "REPEAT_ALERT": tag_repeat, "STALE_INPUT": tag_stale, "CHASED_FILL": tag_chased,
+           "REPEAT_ALERT": tag_repeat, "REENTRY_AFTER_STOP": tag_reentry, "STALE_INPUT": tag_stale, "CHASED_FILL": tag_chased,
            "EXIT_DETECTED_LATE": tag_exit_late, "EXIT_ILLIQUID": tag_exit_illiquid}
 assert tuple(TAGGERS) == TAG_ORDER
 
@@ -500,6 +514,44 @@ def chains(idea_ids: set[str], shown_entry: dict[str, bool]) -> dict[str, dict]:
                            "earlier_shown": any(shown_entry.get(m) for m in members[:pos])}
     for i in idea_ids - set(out):   # a cycle (never expected): each its own chain
         out[i] = {"chain_id": i, "position": 0, "size": 1, "earlier_shown": False}
+    return out
+
+
+# -- re-entries after a stop (T-1351) --------------------------------------------------------------------------------
+def _contract_key(payload: dict) -> tuple | None:
+    if not payload.get("symbol") or not payload.get("side"):
+        return None
+    option_type = (payload.get("contract") or {}).get("option_type") if payload.get("kind") == "OPTION" else None
+    return payload["symbol"], payload.get("kind"), payload["side"], option_type
+
+
+def reentries(found: dict) -> dict[str, dict | None]:
+    """{idea_id: {} (none) | the earlier stopped idea's fact | None (payload / events missing)} over the session's
+    ideas (``read_session``): an idea is a re-entry when an earlier idea on its contract ended at its stop before this
+    idea's first event. Pure."""
+    from orchestrator.ideas.store import REENTRY_STOPS
+    stops: dict[tuple, list] = {}
+    for idea_id in found["ids"]:
+        key = _contract_key(found["payloads"].get(idea_id) or {})
+        stop = next((e for e in found["events"].get(idea_id, []) if e["type"] in REENTRY_STOPS), None)
+        entry = entry_event(found["events"].get(idea_id, []))
+        if key is not None and stop is not None and _at(stop["at"]) is not None:
+            stops.setdefault(key, []).append((_at(stop["at"]), idea_id, stop, entry))
+    out: dict[str, dict | None] = {}
+    for idea_id in found["ids"]:
+        key = _contract_key(found["payloads"].get(idea_id) or {})
+        events = found["events"].get(idea_id, [])
+        first = _at(events[0]["at"]) if events else None
+        if key is None or first is None:
+            out[idea_id] = None
+            continue
+        earlier = [s for s in stops.get(key, []) if s[1] != idea_id and s[0] <= first]
+        if not earlier:
+            out[idea_id] = {}
+            continue
+        at, other, stop, entry = max(earlier, key=lambda s: (s[0], s[1]))
+        out[idea_id] = {"earlier_stopped": other, "stop_event": stop["type"], "stop_at": _hhmm(at),
+                        "earlier_entry": _num((entry or {}).get("price")), "earlier_exit": _num(stop.get("price"))}
     return out
 
 
@@ -576,14 +628,14 @@ def trade_matches(rows: list[dict], found: dict, session: date, trades: list[dic
 
 
 def evidence(row: dict, found: dict, chain: dict, matches: dict | None, trades_reason: str | None, tape,
-             tape_reason: str | None) -> dict:
+             tape_reason: str | None, reentry: dict | None = None) -> dict:
     events = found["events"].get(row["idea_id"], [])
     entry = entry_event(events)
     return {"row": row, "events": events, "entry": entry, "exit": exit_event(events, entry),
             "level_inputs": level_inputs(events), "notify": found["notify"], "chain": chain,
             "snapshot": found["snapshots"].get(row["idea_id"]), "bearish": bearish(row),
             "trade_match": None if matches is None else matches.get(row["idea_id"]), "trades_reason": trades_reason,
-            "tape": tape, "tape_reason": tape_reason}
+            "tape": tape, "tape_reason": tape_reason, "reentry": reentry}
 
 
 def tag_session(rows: list[dict], found: dict, session: date, cuts: dict, bars_of, trades: list[dict] | None,
@@ -598,9 +650,11 @@ def tag_session(rows: list[dict], found: dict, session: date, cuts: dict, bars_o
         shown_entry[idea_id] = bool(entry and found["notify"].get(entry["event_id"]))
     chain_of = chains(set(found["ids"]) | {r["idea_id"] for r in live}, shown_entry)
     matches = trade_matches(live, found, session, trades)
+    again = reentries(found)
     out = []
     for row in sorted(live, key=lambda r: (str(r.get("entry_at") or ""), r["idea_id"])):
-        ev = evidence(row, found, chain_of[row["idea_id"]], matches, trades_reason, tape, tape_reason)
+        ev = evidence(row, found, chain_of[row["idea_id"]], matches, trades_reason, tape, tape_reason,
+                      again.get(row["idea_id"]))
         bars5, why = bars_of(row.get("symbol"))
         for item in tag_idea(ev, bars5, why, cuts):
             out.append({"session": session.isoformat(), "idea_id": row["idea_id"],

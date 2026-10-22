@@ -21,7 +21,7 @@ from orchestrator.alerts import service
 from orchestrator.alerts.model import Fact
 from orchestrator.ideas.backtest_gate import Screen, hold_record
 from orchestrator.ideas.policy import silence_duplicate_options
-from orchestrator.ideas.store import IdeaStore
+from orchestrator.ideas.store import ATTACHED_REASON, IdeaStore
 from orchestrator.tests.test_monitor_links import at, make_idea
 from orchestrator.tests.test_t911_alert_service import CFG, T0
 
@@ -77,7 +77,7 @@ def test_the_idea_that_alerted_first_keeps_the_contract_on_a_bar_time_tie(store)
     assert _inbox_types(store, "i-bharti") == []                     # old: its NEW_IDEA alerted the contract again
     with store.connect() as conn:
         row = conn.execute("SELECT shown, reason FROM idea_notify_log WHERE idea_id='i-bharti'").fetchone()
-    assert (row["shown"], row["reason"]) == (0, "duplicate_option")
+    assert (row["shown"], row["reason"]) == (0, ATTACHED_REASON)   # T-1352: recorded on the owner, never created
     staged.status = "CLOSED"
     staged.emit("STOP_HIT", at("11:46"), 8.0, return_pct=-20.0, targets_hit=0)
     _pass(store, intraday, staged)
@@ -94,16 +94,20 @@ def test_a_target_of_the_alerted_idea_is_never_silenced_and_the_duplicates_follo
         _pass(store, intraday, staged)
     assert _inbox_types(store, "s-bharti") == ["IDEA", "TARGET_1_HIT"]   # old (VBL 11:02): silenced, no record
     assert _inbox_types(store, "i-bharti") == []        # never told about the intraday idea: never its target either
-    lines = [r.getMessage() for r in caplog.records if "idea_followup_silenced" in r.getMessage()]
-    assert len(lines) == 1 and "i-bharti" in lines[0] and "TARGET_1_HIT" in lines[0] and "duplicate_option" in lines[0]
+    # T-1352: the intraday idea is never created; its target is recorded on the idea that holds the contract
+    assert store.idea("i-bharti") is None
+    assert store.idea("s-bharti")["attached"][0]["last_type"] == "TARGET_1_HIT"
 
 
 def test_a_silenced_follow_up_is_logged_with_its_rule(store, caplog):
+    """The duplicate is saved before its owner in one pass (the owner's entry is earlier on the bars but later in the
+    list), so it is created silenced as duplicate_option (T-1352 attaches only to an owner already shown); its
+    follow-up is logged with that rule."""
     first, second = make_idea("d-1", "XSIM26OCT100CE", 9502, "10:00"), make_idea("d-2", "XSIM26OCT101CE", 9503, "10:30")
     second.family = "INTRADAY_BREAKOUT"
     second.emit("STOP_HIT", at("10:50"), 8.0, return_pct=-20.0, targets_hit=0)
     with caplog.at_level(logging.INFO, logger="orchestrator.ideas.store"):
-        _pass(store, first, second)
+        _pass(store, second, first)
     assert _inbox_types(store, "d-2") == []
     lines = [r.getMessage() for r in caplog.records if "idea_followup_silenced" in r.getMessage()]
     assert len(lines) == 1 and "d-2" in lines[0] and "STOP_HIT" in lines[0] and "reason=duplicate_option" in lines[0]
@@ -123,12 +127,14 @@ def test_a_held_entry_never_owns_the_contract_against_an_eligible_one(store):
     assert _inbox_types(store, "i-bharti") == ["NEW_IDEA"]
 
 
-def test_the_same_family_is_not_a_duplicate(store):
+def test_the_same_family_on_a_held_contract_is_attached_too(store):
+    """T-1352 (RADICO 4200 PE x4): one live idea per contract whatever the lane; the alert rule alone let a same-family
+    idea through (it judged families), so the staged lane posted one contract four times."""
     staged, other = _staged_and_intraday(9507)
     other.family = staged.family
     _pass(store, staged)
     _pass(store, other, staged)
-    assert _inbox_types(store, "i-bharti") == ["NEW_IDEA"]
+    assert _inbox_types(store, "i-bharti") == [] and store.idea("i-bharti") is None
 
 
 def test_a_caller_that_never_de_duplicates_is_unchanged(store):
