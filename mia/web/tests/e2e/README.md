@@ -464,3 +464,9 @@ T-1291 (22 Oct 2026, regression from T-1266): pages without the settings overvie
 readiness read every page already polls (GET /session/today, the server's "Trading mode SHADOW" check, "Mode <MODE>").
 Captures whose fixture answers /session/today with that check now show "SHADOW" where they showed "mode UNAVAILABLE";
 captures whose fixture does not answer it keep "mode UNAVAILABLE". Geometry and market data are unchanged.
+
+Integration of Codex's 22 Oct branches (Claude, 22 Oct 2026): specs follow merged behaviour, not weaker checks.
+T-1286 renames System's "Services and nightly jobs" section to "Nightly jobs and research scans" (`data-system-section`
+`jobs`) and opens System with the operations board, so the research card is scrolled to before its whole-card check;
+T-1269's shell poll accepts only a `view: 'alerts'` body, so alert/sound specs answer that contract; T-1097's India +
+NSE-linked default makes unfiltered-feed specs pick Region All, and T-629's fixture uses the server's region code `IN`.

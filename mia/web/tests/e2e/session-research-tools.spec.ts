@@ -54,6 +54,9 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(research.getByTestId('replay-mode')).toContainText('Test mode');
     await expect(research).toContainText('SIMULATED replay');
     const services = page.getByTestId('session-services');
+    // T-1286: System now opens with the platform operations board, so the research card sits lower on a 768 px screen;
+    // it must still be whole (not clipped by its card) once scrolled to.
+    await services.scrollIntoViewIfNeeded();
     await expect(services).toBeInViewport({ratio: 1});
     await expect(services.getByText('MarketMind server', {exact: true})).toBeVisible();
     await expect(services.getByText('healthy', {exact: true})).toHaveCount(4);
