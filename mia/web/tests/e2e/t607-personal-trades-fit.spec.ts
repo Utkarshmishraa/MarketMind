@@ -275,6 +275,20 @@ test('T-607 the summary band collapses to one line and remembers it', async ({pa
   await expect(page.getByTestId('band-toggle')).toHaveAttribute('aria-expanded', 'false', {timeout: 60_000});
 });
 
+test('T-1012 no closed trades has one reason across the today totals', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(NOW);
+  await mockBackends(page);
+  await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items: []})}));
+  await page.route('**/mia-backend/tracker/api/tracker/personal/trades*', route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items: []})}));
+  await page.goto('/personal-trades');
+  await expect(page.getByTestId('strip-realised')).toBeVisible({timeout: 30_000});
+  await expect(page.getByTestId('strip-gross')).toContainText('—');
+  await expect(page.getByTestId('strip-charges')).toContainText('—');
+  await expect(page.getByTestId('strip-realised')).toContainText('No trades closed today');
+  await expect(page.locator('#pt-band').getByText('No trades closed today')).toHaveCount(1);
+});
+
 
 // T-983: the top row contains only the fixed page tabs; status, version and secondary links live in the footer.
 test('T-983 the header has only page tabs and the footer keeps secondary links', async ({page}) => {
