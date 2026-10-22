@@ -21,11 +21,12 @@ the COUNTERFACTUAL carry (next open, next plan exit, gap through the stop). Reco
 """
 from __future__ import annotations
 
-import functools
 import json
 import logging
 import os
 import re
+import threading
+from collections import OrderedDict
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -757,15 +758,42 @@ def plan_exit_time(session: date | None = None) -> tuple[time | None, str | None
         return None, f"{PLAN_EXIT_SOURCE} not readable ({type(exc).__name__})"
 
 
-@functools.lru_cache(maxsize=2)
-def _load_tape(files: tuple):
+# T-1194: one reader per set of tape files, kept while it is used. The old cache was keyed by each file's size and
+# mtime, so a live tape (appended every few seconds) missed on every call and parsed the whole day again (22 Oct:
+# ~440 MiB a copy, up to three copies). quote_tape.TapeReplay now keeps an index only and refresh() reads the appended
+# bytes; a session's reader is replaced only when its file set changes (the second tape file appears).
+TAPE_CACHE_MAX = 2   # today's session and one earlier one (the pre-market plan reads yesterday and today)
+_TAPES: "OrderedDict[tuple[str, ...], object]" = OrderedDict()
+_TAPES_LOCK = threading.Lock()
+
+
+def clear_tape_cache() -> None:
+    with _TAPES_LOCK:
+        _TAPES.clear()
+
+
+def _load_tape(files: tuple[str, ...]):
+    """The cached reader of ``files`` (sorted paths), refreshed to the bytes on disk now."""
     from quote_tape import TapeReplay
-    return TapeReplay([Path(f[0]) for f in files])
+    with _TAPES_LOCK:
+        tape = _TAPES.get(files)
+        if tape is None:
+            folders = {str(Path(f).parent) for f in files}
+            for key in [k for k in _TAPES if {str(Path(f).parent) for f in k} == folders]:
+                del _TAPES[key]   # the same session with a different file set: the new reader replaces it
+            tape = TapeReplay([Path(f) for f in files])   # the first read of the files, under the lock: one parse
+            _TAPES[files] = tape
+            while len(_TAPES) > TAPE_CACHE_MAX:
+                _TAPES.popitem(last=False)
+            return tape
+        _TAPES.move_to_end(files)
+    return tape.refresh()
 
 
 def session_tape(session: date, roots=_UNSET) -> tuple[object | None, dict]:
     """T-859: the recorded quote tape of ``session`` (quote_tape files under ORCH_QUOTE_TAPE_DIR / INSIGHT_QUOTE_TAPE_DIR,
-    ``<root>/<YYYY-MM-DD>/``), read only, or (None, why). Cached per file size and mtime (a live tape grows)."""
+    ``<root>/<YYYY-MM-DD>/``), read only, or (None, why). T-1194: one cached reader per file set that reads only the
+    lines appended since its last read (a live tape grows); it holds an index, not the quotes."""
     if roots is _UNSET:
         roots = [os.getenv(var, "").strip() for var in TAPE_DIR_VARS]
     from quote_tape import TAPE_FILES
@@ -779,7 +807,7 @@ def session_tape(session: date, roots=_UNSET) -> tuple[object | None, dict]:
                 continue
             if path.resolve() not in seen and stat.st_size > 0:
                 seen.add(path.resolve())
-                files.append((str(path), stat.st_size, stat.st_mtime_ns))
+                files.append(str(path))
     if not files:
         return None, {"status": "UNAVAILABLE", "reason": "no quote tape for this session (ORCH_QUOTE_TAPE_DIR / "
                                                          "INSIGHT_QUOTE_TAPE_DIR)", "files": 0}

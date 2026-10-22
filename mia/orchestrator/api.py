@@ -487,6 +487,7 @@ def create_app(
     from orchestrator.session_outcomes_router import build_router as build_session_outcomes_router; app.include_router(build_session_outcomes_router(idea_store, getattr(config, "trade_tracker_url", None)))   # T-236 (R-082) session outcomes
     from orchestrator.quote_tape_router import build_router as build_quote_tape_router; app.include_router(build_quote_tape_router())   # T-977 recorded book at a moment (Tracker execution facts), read-only
     from orchestrator.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only
+    from orchestrator.alert_review_router import build_router as build_alert_review_router; app.include_router(build_alert_review_router(config.database_path))   # T-1343 nightly alert review flaw board (PAPER / SIMULATED), read-only
     from orchestrator.strategy_register import build_router as build_strategy_register_router; app.include_router(build_strategy_register_router(config.database_path, idea_store))   # owner 22 Oct: rules and strategies with their results and changelog, read-only
     from orchestrator.backtest_summary import build_router as build_backtest_summary_router; app.include_router(build_backtest_summary_router())   # T-1021 Backtest page: per-family results, read-only
     from orchestrator.replay_check import build_router as build_replay_check_router; app.include_router(build_replay_check_router())

@@ -150,6 +150,21 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler
 - About 20 minutes with 3 workers. Editing the ideas / strategies / costs / validation / risk / backtest config or
   `mia/replay_lab/backtest/gate_store.py` makes the results stale until this rebuild.
 
+## Alert review (T-1343: nightly flaw tags, read-only inputs, no Kite call)
+
+```powershell
+# The nightly job (batches.yaml alert_review, 16:45 after paper_ledger); re-run one session
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.cli run --job alert_review --force-session <YYYY-MM-DD>"
+# Tests (WSL)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests -k alert_review'
+```
+- CLI: `python -m orchestrator.alert_review --session YYYY-MM-DD [--db D] [--ledger L] [--minute-dir M] [--tapes ROOT ...]
+  [--tracker-url U | --no-tracker | --trades-file F] [--from-outcomes] [--allow-missing-bars] [--json OUT]`. DEFERRED
+  (not a failure) while the session's paper-ledger run or archived 1-minute bars are missing. A live check runs it on
+  read-only copies (sqlite3 backup API) in `/dev/shm`, never on the live files.
+- Read: `GET /api/orchestrator/alert-review/board?weeks=1` (Desk Review > "Alert flaws & tuning"). Desk test:
+  `node tests/e2e/desk-alert-review-ui.cjs` (WSL).
+
 ## Cleanup
 
 ```powershell

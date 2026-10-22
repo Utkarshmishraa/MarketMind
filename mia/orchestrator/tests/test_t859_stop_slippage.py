@@ -29,7 +29,7 @@ def tape(tmp_path, quotes):
 def report(tmp_path, ideas, roots=()):
     s = store(tmp_path)
     s.save_ideas(ideas)
-    so._load_tape.cache_clear()
+    so.clear_tape_cache()
     return so.build(s, DAY, load_costs(), tape_roots=list(roots))
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 from datetime import datetime, timedelta
 
 import httpx
@@ -13,6 +14,8 @@ from fastapi import APIRouter
 
 from orchestrator import premarket_plan as pp
 from orchestrator.session import IST
+
+OUTCOMES_CACHE_S = 120.0   # T-1194: how long one session-outcomes report serves the plan (operational, not a market rule)
 
 
 def _yaml(path) -> dict:
@@ -93,10 +96,31 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
             day -= timedelta(days=1)
         today = datetime.now(IST).date()
         costs = _costs()
-        body, today_body = await asyncio.gather(
-            asyncio.to_thread(session_outcomes.build, idea_store, day, costs, 500),
-            asyncio.to_thread(session_outcomes.build, idea_store, today, costs, 500))
+        body, today_body = await asyncio.gather(session_report(day, costs), session_report(today, costs))
         return {"body": body, "date": day, "today_body": today_body, "today_date": today}
+
+    # T-1194: the Desk polls this plan every 60 s and the plan is rebuilt after 15 s, so every poll built yesterday's and
+    # today's session outcomes again (and a source timeout left the thread running while the next poll started another).
+    # One build per session at a time; its report is reused for OUTCOMES_CACHE_S.
+    reports: dict = {}       # session -> (monotonic time, report)
+    running: dict = {}       # session -> the build in flight
+
+    async def session_report(day, costs):
+        hit = reports.get(day)
+        if hit and time.monotonic() - hit[0] < OUTCOMES_CACHE_S:
+            return hit[1]
+        task = running.get(day)
+        if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():
+            task = asyncio.ensure_future(asyncio.to_thread(session_outcomes.build, idea_store, day, costs, 500))
+            running[day] = task
+
+            def keep(done, day=day):
+                if not done.cancelled() and done.exception() is None:
+                    reports[day] = (time.monotonic(), done.result())
+                    for old in [d for d in reports if d < day - timedelta(days=10)]:
+                        reports.pop(old, None)
+            task.add_done_callback(keep)
+        return await asyncio.shield(task)   # a timed-out read never starts a second build of the same session
 
     async def static():
         risk, _ = risk_gate.load_config()

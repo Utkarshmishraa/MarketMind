@@ -15,6 +15,7 @@ def enforce_policy(monkeypatch):
     configured, version = risk_gate.load_config()
     policy = copy.deepcopy(configured)
     policy["backtest_gate"]["mode"] = "enforce"
+    policy["backtest_gate"]["allow_override"] = False   # the enforce path as built (T-1357 set true for its holds)
     policy["idea_gate"]["non_blocking_checks"] = [
         c for c in policy["idea_gate"]["non_blocking_checks"] if c != "historical_expectancy"]
     monkeypatch.setattr(risk_gate, "load_config", lambda *a, **k: (policy, version))

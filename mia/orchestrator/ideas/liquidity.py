@@ -686,6 +686,31 @@ def thin_only(item: dict | None) -> bool:
     return all(str(r).startswith(("Liquidity THIN:", "Risk gate BLOCK:")) for r in approval.get("override") or [])
 
 
+NOT_FRESH_READS = frozenset({"STALE_CACHE", "LAST_LIVE"})   # T-1335: a copy of an older answer, never a fresh read
+
+
+def read_state(answer, now: datetime, max_age_s: float | None = None) -> tuple[bool, str | None, float | None]:
+    """T-1335 (pure): whether one (quote, reason) answer of the batched read is a FRESH live read: a live feed, its
+    exchange timestamp at most IDEAS_QUOTE_MAX_AGE_SECONDS old, and not a stale cache copy (STALE_CACHE / LAST_LIVE).
+    Returns (fresh, why not, age in seconds). A missing answer (pending, backoff, not quoted) is never fresh."""
+    quote, why = answer if isinstance(answer, tuple) and len(answer) == 2 else (None, "no live quote was read for it")
+    if not isinstance(quote, dict):
+        return False, why or "no live quote", None
+    stamp = _stamp(quote.get("timestamp"))
+    age = round(max(0.0, (now - stamp).total_seconds()), 1) if stamp is not None else None
+    limit = _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0) if max_age_s is None else max_age_s
+    read = (quote.get("cache_read") or {}).get("read") if isinstance(quote.get("cache_read"), dict) else None
+    if quote.get("source") not in _LIVE:
+        return False, f"not a live feed (source {quote.get('source')})", age
+    if age is None:
+        return False, "the quote has no valid timestamp", None
+    if age > limit:
+        return False, f"the quote is {age:.0f}s old (limit {limit:.0f}s)", age
+    if read in NOT_FRESH_READS:
+        return False, f"{read} copy of an earlier read (a fresh read is being fetched)", age
+    return True, None, age
+
+
 def exit_value(position: dict, answer, now: datetime, max_age_s: float | None = None) -> dict | None:
     """T-976 (pure): what an open OPTION position would get on exit now. A long leg sells into the best bid, a short leg
     buys at the best ask (exchange price-time priority: a limit fills at once only at or through the other side of the

@@ -1287,7 +1287,7 @@ class IdeaStore:
 
     def backtest_screen(self, ideas: list[Idea]):
         """T-225: the gate's verdicts for the new entry events and, only when risk.yaml backtest_gate.mode is
-        enforce, which new events are held (``backtest_gate.holds_for``). Read-only. In off / shadow the holds are
+        enforce or enforce_negative (T-1357), which new events are held (``backtest_gate.holds_for``). Read-only. In off / shadow the holds are
         empty, so saving and routing are exactly the Batch 2 path."""
         from orchestrator.ideas import backtest_gate
         verdicts = self._backtest_verdicts(ideas)
@@ -1300,7 +1300,8 @@ class IdeaStore:
         if settings is None or not backtest_gate.enforce_mode(settings):
             return backtest_gate.Screen(False, verdicts)
         known, stored = self._stored_gate(ideas)
-        holds, held = backtest_gate.holds_for(ideas, verdicts, stored, known, set(settings["entry_events"]))
+        holds, held = backtest_gate.holds_for(ideas, verdicts, stored, known, set(settings["entry_events"]),
+                                              str(settings["gate"].get("mode") or "enforce"))   # T-1357
         return backtest_gate.Screen(True, verdicts, holds, held)
 
     def _stored_gate(self, ideas: list[Idea]) -> tuple[set[str], dict[str, dict]]:

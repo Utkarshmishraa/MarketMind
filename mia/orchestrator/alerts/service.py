@@ -26,7 +26,7 @@ from typing import Iterable
 from orchestrator.alerts import config as service_config
 from orchestrator.alerts.model import (DUPLICATE, ESCALATE, FIRE, NOOP, NOT_ALERT, NOTIFYING, OPEN_STATES, REFIRE,
                                        REFRESH, RESOLVE, SUPPRESS, Fact, alert_key, data_age, decide,
-                                       effective_state, expires_at, parse_time, split_key)
+                                       effective_state, expires_at, parse_time, split_key, IST)
 
 _log = logging.getLogger(__name__)
 COLUMNS = ("alert_id", "kind", "subject", "session", "severity", "state", "fire_no", "first_fired_at", "fired_at",
@@ -586,6 +586,54 @@ def report_derived_in(conn: sqlite3.Connection, active: list[dict] | None, now: 
         if row["alert_id"] not in live:
             _resolve(conn, row["alert_id"], now, "CONDITION_CLEARED", DESK_CHECK)
             counts[RESOLVE] = counts.get(RESOLVE, 0) + 1
+    return counts
+
+
+def _thin_ideas(conn: sqlite3.Connection, idea_ids: set[str]) -> frozenset[str]:
+    """T-1335: the ideas whose first shown quote was THIN (idea_alert_snapshots.quote_verdict, ideas/journal.py)."""
+    if not idea_ids or not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='idea_alert_snapshots'").fetchone():
+        return frozenset()
+    marks = ",".join("?" * len(idea_ids))
+    rows = conn.execute(f"SELECT DISTINCT idea_id FROM idea_alert_snapshots WHERE quote_verdict='THIN' AND idea_id IN ({marks})",
+                        tuple(idea_ids)).fetchall()
+    return frozenset(str(r[0]) for r in rows)
+
+
+def report_liquidity_in(conn: sqlite3.Connection, subjects: list[dict] | None, now: datetime | None = None,
+                        bus=None) -> dict:
+    """T-1335 worker pass: the liquidity watch (alerts.facts.liquidity_watch) of the Desk checks. Unlike the price
+    checks of report_derived_in, an open LIQUIDITY_WORSENED is NOT resolved because this pass did not report it: it
+    clears only on a fresh read past the hysteresis margin (or when its position is no longer watched), and a read that
+    is not fresh holds it with the reason and age. LIQUIDITY_IMPROVED is never resolved by a pass: it ends at its TTL.
+    Returns decision counts."""
+    from orchestrator.alerts.facts import LIQUIDITY_KINDS, LIQUIDITY_WATCH, LIQUIDITY_WORSENED, liquidity_watch
+    now = now or _now()
+    cfg = load_config()
+    session = now.astimezone(IST).date().isoformat()
+    rows = _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts WHERE producer=? AND session=?",
+                               (LIQUIDITY_WATCH, session)))
+    open_ids = frozenset(r["alert_id"] for r in rows if effective_state(r, now) in OPEN_STATES)
+    ideas = {str(s.get("idea_id")) for s in subjects or [] if s.get("idea_id")}
+    facts_now, clears = liquidity_watch(subjects, now, cfg, open_ids, frozenset(r["alert_id"] for r in rows),
+                                        _thin_ideas(conn, ideas))
+    counts: dict[str, int] = {}
+    bucket = int(now.timestamp() // 60)   # one evidence ref per minute per alert (bounded audit rows)
+    for aid in clears:
+        _resolve(conn, aid, now, "CONDITION_CLEARED", LIQUIDITY_WATCH)
+        counts[RESOLVE] = counts.get(RESOLVE, 0) + 1
+    for fact in facts_now:
+        fact = Fact(**{**fact.__dict__, "producer_ref": f"liq:{fact.alert_id}:{bucket}"})
+        out = report_in(conn, fact, now, bus, cfg)
+        if out["decision"] in (REFRESH, DUPLICATE):   # an open alert shows what the latest read said (or why none)
+            conn.execute("UPDATE alerts SET detail_json=? WHERE alert_id=?", (_json(fact.detail), fact.alert_id))
+        counts[out["decision"]] = counts.get(out["decision"], 0) + 1
+    watched = {s.get("subject") for s in subjects or []}
+    for row in rows:   # a position that is no longer open is not watched: its open WORSENED is history
+        if (row["kind"] == LIQUIDITY_WORSENED and row["alert_id"] in open_ids and row["subject"] not in watched
+                and row["alert_id"] not in clears):
+            _resolve(conn, row["alert_id"], now, "SUBJECT_GONE", LIQUIDITY_WATCH)
+            counts[RESOLVE] = counts.get(RESOLVE, 0) + 1
+    assert all(f.kind in LIQUIDITY_KINDS for f in facts_now)
     return counts
 
 

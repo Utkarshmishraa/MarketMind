@@ -433,18 +433,18 @@ settings:
     kind: yaml
     file: mia/config/risk.yaml
     path: backtest_gate.mode
-  default: shadow
+  default: enforce_negative
   label: Backtest gate mode
-  meaning: 'off: nothing. shadow: a verdict is stored and shown, routing unchanged. enforce: only backtest-eligible ideas enter the approval inbox; missing or unproven evidence is held.'
+  meaning: 'off: nothing. shadow: a verdict is stored and shown, routing unchanged. enforce: only backtest-eligible ideas enter the approval inbox; missing or unproven evidence is held. enforce_negative: only an idea whose backtest expectancy after costs is negative is held (no sound, not in To decide, listed under Held by backtest with its numbers); every other idea is routed as in shadow.'
   unit: mode
-  range: off | shadow | enforce
+  range: off | shadow | enforce | enforce_negative
   risk_class: SAFETY_LIMIT
-  status: DECISION_PENDING
-  enforcement: ADVISORY
-  enforcement_evidence: 'backtest_gate.mode is shadow: the gate records and shows its verdict and blocks nothing.'
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'backtest_gate.mode is enforce_negative: an entry whose verdict carries a negative expectancy after costs is stored HELD_BACKTEST (orchestrator/ideas/backtest_gate.py holds_for; tests mia/orchestrator/tests/test_t1357_negative_expectancy_hold.py).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Shadow by owner decision on 15 Oct 2026 (T-775); enforcing it needs your approval.'
+  note: 'Owner decision 22 Oct 2026 ~15:00 (T-1357, docs/DECISIONS.md): "Yes: families whose backtest expectancy after costs is negative are held from sound and To decide, shown in a visible ''Held by backtest'' section with the numbers; everything else unchanged. Keep improving those families with replay-tested fixes." Replaces the T-775 shadow (owner, 15 Oct 2026) for the negative families only; unproven families and unknown expectancy are unchanged. A routing policy chosen by the owner, not a market fact, so validation does not apply (NOT_APPLICABLE).'
   glance: backtest_gate
 - id: rules.backtest_gate_allow_override
   group: rules
@@ -452,17 +452,18 @@ settings:
     kind: yaml
     file: mia/config/risk.yaml
     path: backtest_gate.allow_override
-  default: false
+  default: true
   label: 'Backtest gate: allow override'
-  meaning: 'Enforce only: whether a held idea may be approved with a written reason.'
+  meaning: 'Holding modes only (enforce, enforce_negative): whether a held idea may be approved with a written reason (idea_gate.min_override_chars).'
   unit: yes/no
   range: true | false
   risk_class: SAFETY_LIMIT
-  status: DECISION_PENDING
-  enforcement: ADVISORY
-  enforcement_evidence: Only matters when the backtest gate blocks; it is in shadow mode.
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'Approving a HELD_BACKTEST item without a reason of at least idea_gate.min_override_chars characters is refused with 409 (orchestrator/ideas/router.py approve; test_t1357_negative_expectancy_hold.py).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Owner decision 22 Oct 2026 (T-1357): the families held for a negative backtest expectancy are approvable with a written reason, consistent with the thin-contract decision of the same day ("Approvable with a reason"). Switching the mode to enforce needs a fresh owner decision on overrides.'
 - id: rules.trading_mode
   group: rules
   source:
@@ -3012,6 +3013,21 @@ settings:
     max_retries: 0
     kite_heavy: false
     require_output: true
+  - name: alert_review
+    config_error_exit_codes:
+    - 2
+    module: orchestrator.alert_review
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 75
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300
+    max_retries: 0
+    kite_heavy: false
+    require_output: true
   - name: kite_archive
     module: replay_lab.tools.kite_archive
     args:
@@ -3092,6 +3108,32 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: alerts.alert_review_cuts
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alert_review.yaml
+    path: tags
+  default:
+    atr_period: 14
+    wick_range_bars: 10
+    wick_reclaim_bars: 2
+    levels_scale_ratio_max: 3.0
+    very_old_entry_minutes: 15
+    stale_input_seconds: 300
+    chase_pct: 5.0
+    exit_late_minutes: 10
+    exit_spread_pct_max: 5.0
+  label: Nightly alert review flaw-tag cuts
+  meaning: 'T-1343: the cuts the nightly alert review uses to label each LIVE entered idea after the session (wick activation, premium-only trigger, levels out of scale, very old entry, stale input, chased fill, late or illiquid exit). Review labels only: nothing is gated, sized, routed or silenced by them and no live rule changes from them; the owner approves any rule change through a ticket. Definitions: docs/reviews/2026-10/t1343-flaw-tags-v1-prereg.md (written before any scoring). A changed value starts a new tag version; rows of the old version are kept, never rewritten.'
+  unit: mixed (bars, minutes, seconds, ratio, percent)
+  range: 'bars 1-30, minutes 1-120, ratio 1-10, percent 1-20'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'UNCALIBRATED: no primary source; chosen before any scoring and only changed through a recorded review (phase 2, T-1346).'
 - id: ops.batch_recovery
   group: ops
   source:
@@ -4098,6 +4140,8 @@ settings:
       QUOTE_STALE: 600
       STOP_APPROACHING: 1800
       TARGET_APPROACHING: 1800
+      LIQUIDITY_WORSENED: 1800
+      LIQUIDITY_IMPROVED: 1800
     cooldown_seconds:
       default: 300
       by_kind:
@@ -4107,6 +4151,8 @@ settings:
         STOP_APPROACHING: 900
         TARGET_APPROACHING: 900
         EARLY_EXIT_WARNING: 3600
+        LIQUIDITY_WORSENED: 900
+        LIQUIDITY_IMPROVED: 900
     supersedes:
       STOP_HIT:
       - STOP_NEAR
@@ -4624,12 +4670,12 @@ settings:
     file: mia/config/risk.yaml
     path: backtest_gate
   default:
-    mode: shadow
+    mode: enforce_negative
     applies_to:
     - OPTION
     - EQUITY
     - INDEX_PLAN
-    allow_override: false
+    allow_override: true
     index_plan: info_only
     min_trades: 200
     min_sessions: 40
@@ -4661,7 +4707,7 @@ settings:
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ADVISORY
-  enforcement_evidence: Thresholds of the backtest gate, which is in shadow mode (shows a verdict, blocks nothing).
+  enforcement_evidence: 'Thresholds of the backtest gate verdict, which is shown on every card; in mode enforce_negative (T-1357) only a negative expectancy after costs holds an entry, the other thresholds block nothing.' 
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: engine.rules_all
@@ -5297,6 +5343,29 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions.'
+- id: alerts.liquidity_hysteresis
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: liquidity_hysteresis
+  default:
+    clear_margin: 0.1
+  label: 'Liquidity watch: clear buffer'
+  meaning: 'An open "harder to exit" alert on an option position clears, and "easier to exit" fires, only when a fresh
+    live quote beats every option_quality limit by this share of it (spread at most 90% of the maximum, volume and open
+    interest at least 110% of the minimum at 0.1), so a spread sitting on the limit raises one alert instead of one per
+    poll. A thin idea card says "easier to exit" on the same rule.'
+  unit: fraction of each option_quality limit
+  range: 0 to under 1 (invalid or missing = 0, clears at the limit itself)
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1335 (owner 22 Oct 2026: watch hard-to-exit contracts for liquidity). Presentation bookkeeping, not a market
+    rule: a first guess with no fitted data; re-check against the evening Alert load report. Nothing is blocked or
+    approved by it; the limits themselves are risk.yaml option_quality (T-496, PROVISIONAL).'
 - id: alerts.approach_hysteresis
   group: alerts
   source:

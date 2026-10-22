@@ -1014,7 +1014,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 never.append(f"{event_type} is a notice, not an entry: it cannot be approved")
             policy = backtest_policy or {}
             if (mode == "live" and event_type in set(gate.get("entry_events") or [])
-                    and policy.get("mode") not in {"off", "shadow"} and policy.get("allow_override") is not True):
+                    and policy.get("mode") not in {"off", "shadow", "enforce_negative"}
+                    and policy.get("allow_override") is not True):
+                # T-1357: enforce_negative leaves every entry it does not hold exactly as in shadow (its held cards go
+                # through the HELD_BACKTEST override path of the approve route)
                 evidence = pay.get("backtest_gate")
                 if not isinstance(evidence, dict) or evidence.get("verdict") != "ELIGIBLE":
                     never.append("Strategy eligibility evidence is missing or not ELIGIBLE; risk overrides cannot release it")

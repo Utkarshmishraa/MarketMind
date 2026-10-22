@@ -22,6 +22,10 @@ SPEC_7_6 = {
                    "producer": "Desk check facts.derived / Tracker WATCH_LOST -> facts.from_inbox"},
     "monitoring_failure": {"kinds": ("MONITORING_FAILED",),
                            "producer": "monitor worker pass -> service.report_monitoring_in"},
+    # T-1335 (owner 22 Oct 2026: watch hard-to-exit contracts for liquidity): not a MASTER-SPEC 7.6 row; listed so every
+    # kind the service raises has its producer here
+    "liquidity_change": {"kinds": ("LIQUIDITY_WORSENED", "LIQUIDITY_IMPROVED"),
+                         "producer": "liquidity watch facts.liquidity_watch (monitor worker) -> service.report_liquidity_in"},
 }
 
 

@@ -146,7 +146,7 @@ def _verdict_inputs(block):
     if not isinstance(block, dict):
         return block
     out = {k: v for k, v in block.items() if k not in ROUTING_ONLY_KEYS}
-    if out.get("mode") == "enforce":
+    if out.get("mode") in ("enforce", "enforce_negative"):   # T-1357: enforce_negative is routing policy too
         out["mode"] = "shadow"
     if "allow_override" in out:
         out["allow_override"] = False

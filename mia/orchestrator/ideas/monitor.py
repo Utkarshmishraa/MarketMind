@@ -925,7 +925,35 @@ def _option_leg(row: dict) -> bool:
     return not row.get("closing") and (symbol.endswith("CE") or symbol.endswith("PE"))
 
 
-async def _exit_values(state: dict, quotes, now: datetime) -> None:
+_QUALITY: dict = {"at": 0.0, "limits": None}
+QUALITY_TTL_SECONDS = 30.0
+
+
+def _option_quality() -> dict:
+    """T-1335: risk.yaml option_quality (the gate's own spread / volume / OI limits), re-read at most every 30 s. The
+    open legs' exit facts were judged with no limits ({}), so every leg read NO_QUOTE ("limit missing"); cards and
+    positions now follow ONE rule. Unreadable: {} (the quote then says the limit is missing: fail closed, never OK)."""
+    import time as _time
+    if _QUALITY["limits"] is not None and _time.monotonic() - _QUALITY["at"] < QUALITY_TTL_SECONDS:
+        return _QUALITY["limits"]
+    try:
+        from orchestrator.ideas import risk_gate
+        limits = (risk_gate.load_config()[0] or {}).get("option_quality") or {}
+    except Exception:  # noqa: BLE001 - judged as "limit missing" (NO_QUOTE), never as OK
+        _log.warning("option_quality_unreadable", exc_info=True)
+        limits = {}
+    _QUALITY.update(at=_time.monotonic(), limits=limits if isinstance(limits, dict) else {})
+    return _QUALITY["limits"]
+
+
+def _watch_subject(subject: str, answer, built: dict, now: datetime, **meta) -> dict:
+    """T-1335: one liquidity-watch input (alerts.facts.liquidity_watch): the judged quote and whether its read is fresh."""
+    from orchestrator.ideas import liquidity
+    fresh, why, age = liquidity.read_state(answer, now)
+    return {"subject": subject, "quote": built, "fresh": fresh, "why": why, "age_s": age, **meta}
+
+
+async def _exit_values(state: dict, quotes, now: datetime, watch: bool = False) -> None:
     """T-976: ``exit_value`` (liquidity.exit_value) on every open option row, plus that quote's exit facts. ONE batched
     read (the option gate's own path: engine WebSocket first, then one Insight request, shared TTL cache) for the open
     legs AND the pending cards' contracts, so the annotation that follows finds the cards in the cache and this read
@@ -933,27 +961,35 @@ async def _exit_values(state: dict, quotes, now: datetime) -> None:
 
     T-1267: the GET passes the no-wait read (liquidity.read_without_waiting): a quote served from the cache says so in
     ``exit_value.quote_read`` (WEBSOCKET | CACHE | STALE_CACHE, cache age) and an expired one is ``stale``; its age
-    from the exchange timestamp (``age_s``) and the LTP fallback past the limit are unchanged (never shown as live)."""
+    from the exchange timestamp (``age_s``) and the LTP fallback past the limit are unchanged (never shown as live).
+
+    T-1335 (owner 22 Oct 13:45: "kept under check and watch for liquidity"): the legs are judged with risk.yaml
+    option_quality (was {}), and ``state["liquidity_watch"]`` lists every open option leg and pending option card judged
+    from the SAME answers (no other quote request), for the worker pass's liquidity alerts. ``watch`` (the worker pass)
+    also reads the cards when no leg is open: the annotation that follows then finds them in the cache."""
     from orchestrator.ideas import liquidity
     rows = [r for r in state.get("active") or [] if _option_leg(r)]
-    if not rows:
+    cards = [(item, (item.get("payload") or {}).get("contract")) for item in state.get("pending") or []]
+    cards = [(item, c) for item, c in cards if isinstance(c, dict) and c.get("tradingsymbol")
+             and (item.get("payload") or {}).get("idea_id")]
+    state["liquidity_watch"] = []
+    if not rows and not (watch and cards):
         return
     contracts = [{"tradingsymbol": str(r["tradingsymbol"]).upper(), "instrument_token": r.get("instrument_token"),
                   "lot_size": r.get("lot_size"), "strike": r.get("strike"),
                   "option_type": r.get("option_type")} for r in rows]
-    for item in state.get("pending") or []:
-        contract = (item.get("payload") or {}).get("contract")
-        if isinstance(contract, dict) and contract.get("tradingsymbol"):
-            contracts.append(contract)
+    contracts += [c for _, c in cards]
     try:
         answers = await quotes(contracts)
         failed = None
     except Exception as exc:  # noqa: BLE001 - every row then says why (labelled LTP fallback)
         answers, failed = {}, f"option quote read failed ({type(exc).__name__})"
+    limits = _option_quality()
+    missing = failed or "no live quote came back for this contract in this read"
     for row in rows:
         answer = (answers or {}).get(str(row["tradingsymbol"]).upper())
         if answer is None:
-            answer = (None, failed or "no live quote came back for this contract in this read")
+            answer = (None, missing)
         row["exit_value"] = liquidity.exit_value(row, answer, now)
         quote = answer[0] if isinstance(answer, tuple) and isinstance(answer[0], dict) else None
         read = quote.get("cache_read") if quote else None
@@ -963,11 +999,37 @@ async def _exit_values(state: dict, quotes, now: datetime) -> None:
         built = liquidity.build_quote(liquidity.chain_from_contract_quote(quote, row.get("underlying") or "")
                                       if quote else None,
                                       {"tradingsymbol": row["tradingsymbol"], "lot_size": row.get("lot_size")},
-                                      {}, now)
+                                      limits, now)
         if quote is None:
             built["reasons"] = [answer[1] if isinstance(answer, tuple) and answer[1] else "no live quote"]
             built["facts"] = liquidity.quote_facts(built)
-        row["exit_liquidity"] = {"facts": built["facts"], "as_of": built.get("as_of"), "source": built.get("source")}
+        row["exit_liquidity"] = {"facts": built["facts"], "as_of": built.get("as_of"), "source": built.get("source"),
+                                 "verdict": built.get("verdict")}
+        key = str(row.get("position_id") or row.get("key") or "")
+        if key:
+            state["liquidity_watch"].append(_watch_subject(
+                f"pos:{key}", answer, built, now, position_id=key, tradingsymbol=row.get("tradingsymbol"),
+                symbol=row.get("underlying"), title=row.get("name"), category="PERSONAL_TRADE"))
+    for item, contract in cards:
+        answer = (answers or {}).get(str(contract["tradingsymbol"]).upper()) or (None, missing)
+        quote = answer[0] if isinstance(answer, tuple) and isinstance(answer[0], dict) else None
+        pay = item.get("payload") or {}
+        built = liquidity.build_quote(liquidity.chain_from_contract_quote(quote, pay.get("symbol") or "")
+                                      if quote else None, contract, limits, now)
+        state["liquidity_watch"].append(_watch_subject(
+            f"idea:{pay['idea_id']}", answer, built, now, idea_id=pay["idea_id"],
+            tradingsymbol=contract.get("tradingsymbol"), symbol=pay.get("symbol") or item.get("symbol"),
+            title=item.get("title"), category=item.get("category")))
+
+
+def _report_liquidity(store, subjects: list[dict] | None, now: datetime) -> None:
+    """T-1335: the liquidity watch reported to the one alert service (worker pass only, never a GET)."""
+    from orchestrator.alerts import service as alert_service
+    try:
+        with store.connect() as conn:
+            alert_service.report_liquidity_in(conn, subjects or [], now, getattr(store, "change_bus", None))
+    except Exception:  # noqa: BLE001 - retried on the next pass
+        _log.warning("liquidity_watch_report_failed", exc_info=True)
 
 
 async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotate: Callable[[list], Awaitable[None]],
@@ -1012,9 +1074,12 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
     if quotes is not None:
         t = stage_timing.clock()
         try:
-            await _exit_values(state, quotes, now)
+            await _exit_values(state, quotes, now, watch=writes)
         finally:
             stage_timing.lap("build.exit_values", t)   # T-1267: the stage the 21 Oct log could not name
+        if writes and getattr(store, "mode", "LIVE") == "LIVE":   # T-1335: the worker pass only, never a GET
+            await asyncio.to_thread(stage_timing.timed, "build.liquidity_watch", _report_liquidity, store,
+                                    state.get("liquidity_watch"), now)
     await annotate(state["pending"])
     return await asyncio.to_thread(stage_timing.timed, "build.finish", _monitor_finish, store, cfg, now, rows, loaded_at,
                                    segment, tracker_reason, state)
