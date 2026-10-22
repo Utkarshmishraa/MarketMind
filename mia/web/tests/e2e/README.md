@@ -425,3 +425,7 @@ and fixture market data are unchanged.
 T-1086 (22 Oct 2026): refresh Dashboard and Insight pre-open captures to show `last_session.close`, `change` and
 `change_pct` with the source session date until today's first tick. The displayed prior-session close and signed move are
 the intended visual change; validate and update only affected captures in the Linux WSL gate.
+
+T-1097 (22 Oct 2026): refresh the News first-screen capture after defaulting the feed to India and NSE-linked stories,
+adding the NSE-linked filter and placing matched symbols above each headline. These content and filter changes are the
+intended layout difference; the current Linux baseline still needs validation in the WSL release checks.

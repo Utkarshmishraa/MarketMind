@@ -87,16 +87,17 @@ export interface FeedView {
 type Body = NewsPageBody & {fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: Array<{source?: string; error?: string}>}};
 
 /** Merge the loaded pages (offset order), then filter by region and search words, pin the two newest India stories. */
-export function mapFeed(pages: ReadonlyArray<NewsPageBody | undefined>, {region = 'All', search = ''} = {}, now = Date.now()): FeedView {
+export function mapFeed(pages: ReadonlyArray<NewsPageBody | undefined>, {region = 'All', linkedOnly = false, search = ''} = {}, now = Date.now()): FeedView {
   const bodies = pages.filter(Boolean) as Body[];
   const items = bodies.reduce<NewsStory[]>((all, body) => mergeStories(all, Array.isArray(body.items) ? body.items : []), []);
   const words = search.toLowerCase();
   const filtered = items.filter((it) => {
     const item = it as Item;
     return (region === 'All' || (item.region || 'Global') === region)
+      && (!linkedOnly || (Array.isArray(item.tickers) && item.tickers.length > 0))
       && `${item.title || ''} ${item.description || ''}`.toLowerCase().includes(words);
   });
-  const pinnedRaw = [...items]
+  const pinnedRaw = [...filtered]
     .sort((a, b) => Number(Boolean((b as Item).indiaImpact?.length)) - Number(Boolean((a as Item).indiaImpact?.length))
       || (Date.parse(String((b as Item).publishedAt)) || 0) - (Date.parse(String((a as Item).publishedAt)) || 0))
     .slice(0, 2);
