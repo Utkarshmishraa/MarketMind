@@ -133,3 +133,28 @@ forward shadow runs; proven winners come to me for one-click approval." The sear
 candidate, Holm across candidates, costs included) and a forward paper track on live sessions (labelled, no alerts)
 run automatically; only a candidate that beats the current rules on forward data reaches the owner, and the owner's
 click is the only switch (then the normal ticket, gate and deploy). Builds on T-1343/T-1346 and Test a day (T-1383).
+
+## 22 Oct 2026: on a backtest version mismatch, keep holding families whose last complete backtest was negative (owner)
+Owner, ~17:45: "Yes: on a version mismatch, keep holding families whose last complete backtest was negative, labelled
+with the old version; never release on an old figure; approvable with a reason." In `mode: enforce_negative`, while the
+gate cache's newest complete run is built for another config version (a deploy changed the code before the rebuild),
+an entry whose cell had an expectancy after costs below zero in that run is HELD_BACKTEST with that run's figures and
+'built for older version <v> (as of <date>)'; the verdict itself stays HOLD CONFIG_VERSION_MISMATCH without a figure, so
+an old figure never releases an entry or makes anything ELIGIBLE (an older positive or unknown figure keeps the shadow
+routing; in `enforce` a mismatch still holds). Approvable with a written reason as in T-1357. Lead decision with it
+(T-1358, correctness): the config version fingerprints exactly the code the backtest build and the certification load
+(their import closure, guarded by replay_lab/tests/test_t1358_fingerprint.py) plus the config files that code reads
+(selection.yaml, market_rates.yaml and broker_rules.yaml added); live routing and plumbing (idea service, policy, bar
+cache, candles, signal engine, the gate's routing) no longer reset it; the threshold rules moved to
+replay_lab/backtest/gate_rules.py. Operations shows the share of the day's checks that were built for another version.
+
+## 22 Oct 2026: one UI layout for the whole app, approved and frozen (owner)
+Owner, ~20:50: "Approve the Recommended layout as in the mockup; freeze it and start building, preview on
+localhost:3000 first. Keep the designer's KPI picks; no SENSEX for now." Spec docs/designs/T-1394-layout-system.md and
+mockup docs/designs/T-1394-mockup/index.html: one-line header (pages + tabs), no footer, a right rail on every page with
+the always-visible Market & status panel (indices + VIX with ages, session, Kite, data age, SHADOW, open risk only -
+never P&L) above the one Alert box; every page = KPI strip of page-specific facts + equal-height card grid + drawer;
+repeated displays removed; AI screens (System > AI, News + Knowledge) inside the same layout. The token / layout /
+performance-budget config is FROZEN: changing it needs "UI-CHANGE approved by owner (T-xxxx)" (guard T-1395). Every page
+is previewed on localhost:3000 with real data before :3300. Supersedes the earlier Desk list-vs-board and alert-box
+layout details where they differ. Builds: T-1395..T-1404.
