@@ -17,7 +17,6 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
-from orchestrator import clock as clk
 
 IST = timezone(timedelta(hours=5, minutes=30))
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
@@ -69,9 +68,11 @@ def _market_open(value):
         return _hhmm(text, "risk.yaml idea_gate.market_open_ist")
     try:
         import market_schedule
+        from orchestrator import clock as clk   # T-1388 clock seam; lazy, so the file still loads on its own by path
     except ImportError:
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         import market_schedule
+        from orchestrator import clock as clk
     try:
         resolved = market_schedule.resolve_time(value, clk.now(_tz(_td(hours=5, minutes=30))).date())
     except Exception as exc:  # noqa: BLE001 - a bad value is a config error
