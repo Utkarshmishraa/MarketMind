@@ -1,24 +1,32 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  T-1279 (owner 22 Oct: "on machine startup only my usage is crossing 70%"): 10 minutes after logon, drop the WSL VM's
-  clean page cache once, so Windows gets back the memory the Docker stack's start-up reads left behind. -Remove unregisters it.
+  T-1279 (owner 22 Oct: "on machine startup only my usage is crossing 70%"; 11:27 Docker screenshot): drop the WSL VM's
+  clean page cache when it holds more than 3 GB - 10 minutes after logon, then every 30 minutes. -Remove unregisters it.
 .NOTES
-  .wslconfig autoMemoryReclaim=dropCache returns cache only while the VM is idle; right after a boot the stack is busy,
-  so the cache stayed (measured 22 Oct 07:32: vmmemWSL 8.0 GB -> 5.4 GB, host 67% -> 62% after one drop). All WSL2
-  distros share one kernel, so dropping in Ubuntu-22.04 frees the Docker distro's cache too. drop_caches=1 frees clean
-  page cache only (no data loss; later reads come from disk once).
+  .wslconfig autoMemoryReclaim=dropCache returns cache only while the VM is idle; the trading stack never idles, so the
+  cache stayed (07:32: vmmemWSL 8.0 GB with 4 GB cache; 11:30: 11.0 GB with 7.2 GB cache from test and data reads, host
+  83%). All WSL2 distros share one kernel, so dropping in Ubuntu-22.04 frees the Docker distro's cache too.
+  deploy/docker/wsl-cache-drop.sh drops clean page cache only (no data loss; later reads come from disk once) and does
+  nothing below 3 GB, so it costs nothing on a quiet machine.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param([switch]$Remove)
 $ErrorActionPreference = 'Stop'
-$name = 'MarketMind WSL cache drop at startup'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$name = 'MarketMind WSL cache drop'
+foreach ($old in @('MarketMind WSL cache drop at startup')) {   # the 07:35 version (logon only)
+    if (Get-ScheduledTask -TaskName $old -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $old -Confirm:$false }
+}
 if ($Remove) { if ($PSCmdlet.ShouldProcess($name, 'Unregister')) { Unregister-ScheduledTask -TaskName $name -Confirm:$false }; return }
-$action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument '--headless wsl.exe -d Ubuntu-22.04 -u root -- sh -c "sync; echo 1 > /proc/sys/vm/drop_caches"'
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
-$trigger.Delay = 'PT10M'
+$drive = $root.Substring(0, 1).ToLower()
+$script = '/mnt/' + $drive + ($root.Substring(2) -replace '\\', '/') + '/deploy/docker/wsl-cache-drop.sh'
+$action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless wsl.exe -d Ubuntu-22.04 -u root -- sh $script"
+$atLogon = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+$atLogon.Delay = 'PT10M'
+$every = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(5) -RepetitionInterval (New-TimeSpan -Minutes 30) -RepetitionDuration (New-TimeSpan -Days 3650)
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -Hidden
-if ($PSCmdlet.ShouldProcess($name, 'Register (10 min after logon)')) {
-    Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
-    Write-Host "Registered '$name' (10 min after logon)." -ForegroundColor Green
+if ($PSCmdlet.ShouldProcess($name, 'Register (10 min after logon, then every 30 min)')) {
+    Register-ScheduledTask -TaskName $name -Action $action -Trigger @($atLogon, $every) -Settings $settings -Force | Out-Null
+    Write-Host "Registered '$name' (10 min after logon, then every 30 min; drops only above 3 GB of cache)." -ForegroundColor Green
 }
