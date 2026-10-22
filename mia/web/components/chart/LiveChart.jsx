@@ -393,7 +393,10 @@ export default function LiveChart({ config }) {
     // T-844 (owner 16 Oct: "it keeps showing me one candle for few mins"): until this chart's history arrives, say so;
     // never "No candles in this window", and the lone live candle is not presented as the chart
     else if (loading && !(payload && payload.__key === key)) derived.empty = { kind: 'loading', reconnect: false, text: 'Loading candle history from Kite… (the live candle shows until it arrives)' };
-    if (!liveTick || liveTick.symbol !== symbol || liveTick.exchange !== (exchange || 'NSE')) return derived;
+    if (!liveTick || liveTick.symbol !== symbol || liveTick.exchange !== (exchange || 'NSE')) {
+      return derived.age?.tone === 'LIVE' ? {...derived, age: {...derived.age, tone: 'DELAYED',
+        text: `${derived.age.text.replace(/^LIVE/, 'SNAPSHOT')} · waiting for ticks`}} : derived;
+    }
     // T-1051 (owner 18 Oct: 'LIVE · Kite WebSocket · 2 s ago' on a Sunday): a relayed last price after the close is not
     // live. A closed or frozen market keeps the derived CLOSED / FROZEN state; only the last price is taken from the tick.
     if (derived.age?.tone === 'CLOSED' || derived.age?.tone === 'FROZEN') return { ...derived, lastPrice: liveTick.ltp };
@@ -516,7 +519,7 @@ export default function LiveChart({ config }) {
   return (
     <LiveChartView
       d={d} view={view} sections={sections} ideasError={ideasError} selectedKey={selectedKey} range={range} timeframe={timeframe} basis={basis}
-      liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time}
+      liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time} staleSeconds={config?.staleSeconds ?? null}
       sessionDividerDate={(() => { const dates = [...new Set(d.closed.map(c => istDate(c.time)))]; return dates.length > 1 ? dates[0] : undefined; })()}
       trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}

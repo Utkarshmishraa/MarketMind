@@ -60,6 +60,9 @@ for (const [width, height] of [[1366, 768], [1568, 950]]) {
       expect(overflow, 'the complete follower canvas and time axis fit inside the panel').toEqual({outside: false, clipped: false});
     }
     await expect(follower).toHaveAttribute('data-levels', '5'); // T-1310: exact idea entry, stop and three targets
+    await expect(page.getByTestId('live-chart-last-price')).toHaveAttribute('data-age', 'DELAYED'); // T-1331: no tick means snapshot, never LIVE
+    await expect(page.getByTestId('live-chart-last-price')).toContainText('SNAPSHOT');
+    await expect(follower.getByTestId('option-pane-meta')).toContainText('Last closed candle 12:00 IST · 2 min ago');
     const show = page.getByTestId('live-chart-overlay-menu');
     await show.locator('summary').click();
     await show.locator('[data-show="ideas"]').click();

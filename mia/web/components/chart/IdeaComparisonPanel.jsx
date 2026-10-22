@@ -7,6 +7,7 @@ import { subscribeLivePricesStream } from '@/lib/api-client';
 import { liveIntervalSeconds, nextLiveCandle } from './live-candle';
 import { HISTORY_TIMEOUT_MS, historyQuery, splitForming } from './model';
 import {mergeCandles} from '@/lib/chart-history';
+import {ageLabel, istClock} from '@/lib/ist-format';
 import { buildLevelLines, seriesPoints } from '@/lib/chart-history';
 import { computeIndicators } from './indicators';
 import { CHART_INDICATORS } from './catalogue';
@@ -76,7 +77,7 @@ function loadedText(at) {
   return s < 60 ? `${s} s ago` : `${Math.round(s / 60)} min ago`;
 }
 
-export default function IdeaComparisonPanel({ idea, identity, role = 'option', indOn = null, groupsOn = null, show = null, range = '1D', timeframe = '5minute', timeSync = null, historyStart = null }) {
+export default function IdeaComparisonPanel({ idea, identity, role = 'option', indOn = null, groupsOn = null, show = null, range = '1D', timeframe = '5minute', timeSync = null, historyStart = null, staleSeconds = null }) {
   const [state, setState] = useState({ candles: [], levels: null, loading: true, error: '', source: '', asOf: null });
   const { symbol, exchange, label } = identity;
   // T-1146 (owner 20 Oct): the second chart was fixed at 5 minutes / 1 day; it now follows the toolbar's range and timeframe
@@ -117,12 +118,12 @@ export default function IdeaComparisonPanel({ idea, identity, role = 'option', i
     let active = true;
     const subscription = subscribeLivePricesStream(packet => {
       if (!active) return;
-      const tick = tickFor(packet, symbol, market);
+      const tick = tickFor(packet, symbol, market, staleSeconds ?? 0);
       if (!tick) return;
       setLive(prev => ({ candle: nextLiveCandle(prev.candle, tick, liveSeconds, candlesRef.current), at: tick.received }));
     }, [`${market}:${symbol}`]);
     return () => { active = false; subscription.close(); };
-  }, [symbol, exchange, liveSeconds]);
+  }, [symbol, exchange, liveSeconds, staleSeconds]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -137,6 +138,10 @@ export default function IdeaComparisonPanel({ idea, identity, role = 'option', i
   const closed = current ? splitForming(state.candles, timeframe, Math.floor(Date.now() / 1000)).closed : [];
   const shown = withLiveCandle(closed, live.candle);
   const liveAge = Number.isFinite(live.at) ? Math.max(0, Math.round(Date.now() / 1000 - live.at)) : null;
+  const candleAt = closed.length ? closed.at(-1).time + (liveSeconds || 0) : null;
+  const historyText = Number.isFinite(candleAt)
+    ? `Last closed candle ${istClock(candleAt * 1000)} IST · ${ageLabel(Date.now() / 1000 - candleAt)} ago`
+    : 'Candle time unavailable';
   // T-1121: overlays and levels come from the closed history only; worked out once per history read, not per tick
   const drawn = useMemo(() => panelOverlays(closed, state.levels, { indOn: indOn || {}, groupsOn: groupsOn || {},
     show: show || SHOW_DEFAULT, index: state.index, ideas: idea ? [idea] : [], symbol }),
@@ -147,7 +152,7 @@ export default function IdeaComparisonPanel({ idea, identity, role = 'option', i
       data-first-candle={closed[0]?.time ?? undefined} data-last-candle={closed.at(-1)?.time ?? undefined}
       data-overlays={drawn.overlays.length} data-levels={drawn.lines.length} data-live-candle={live.candle?.time || undefined}>
       <h2>{title} · {role === 'underlying' ? 'underlying' : 'suggested option'}</h2>
-      <p className={styles.chartMeta} data-testid="option-pane-meta">{state.loading || !current ? 'Loading candles…' : state.error ? `Unavailable · ${state.error}` : liveAge !== null ? `LIVE · Kite WebSocket · ${liveAge} s ago` : `${state.source} · ${state.asOf || 'time not reported'}`}
+      <p className={styles.chartMeta} data-testid="option-pane-meta">{state.loading || !current ? 'Loading candles…' : state.error ? `Unavailable · ${state.error}` : liveAge !== null ? `${Number.isFinite(staleSeconds) && liveAge <= staleSeconds ? 'LIVE' : 'STALE'} · Kite WebSocket · ${liveAge} s ago` : historyText}
         {state.refreshError ? <span data-stale="true">{` · refresh failed (${state.refreshError}) · showing candles loaded ${loadedText(state.loadedAt)}`}</span> : null}</p>
       {shown.length ? <CandlesChart candles={shown} contractKey={dataKey} height="100%" volume label={`${label} candles`}
         overlays={drawn.overlays} lines={drawn.lines} timeSync={timeSync} /> : null}

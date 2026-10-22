@@ -34,6 +34,6 @@ test('layout audit /backtesting at 390x844 on a slow CPU (partly parsed first pa
 test('visual: phone chart reserves status rows', VISUAL, async ({page}) => {
   linuxOnly();
   await audit.audit(page, BASE_URL, '/chart', {width: 390, height: 844});
-  await expect(page.getByTestId('live-chart-stream-status')).not.toContainText('CONNECTING');
+  await expect(page.getByTestId('live-chart-last-price')).not.toHaveAttribute('data-stream-status', 'CONNECTING');
   await expect(page).toHaveScreenshot('chart-phone-status.png', {mask: [page.getByTestId('marketmind-version')]});
 });
