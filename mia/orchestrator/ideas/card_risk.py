@@ -66,6 +66,21 @@ def daily_series(service, underlying: str | None) -> tuple[float | None, list[tu
     return atr, [(b.session, b.close) for b in bars]
 
 
+async def _once(shared: dict, key: tuple, factory):
+    """T-1297 (live 22 Oct: annotate.row.card_facts summed 13-26 s per Desk refresh with ~50 option cards): what is per
+    underlying (signal-engine indicators, stored daily bars) or per build (India VIX bars) is read ONCE per list
+    annotation and shared by every card, through ``shared["memo"]`` (one dict per annotate_gate call). Without a memo
+    (a caller that passes none) the card reads it itself, as before. Read-only inputs: the facts are unchanged."""
+    memo = shared.get("memo")
+    if memo is None:
+        return await factory()
+    task = memo.get(key)
+    if task is None:
+        task = memo[key] = asyncio.ensure_future(factory())
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never "exception not retrieved"
+    return await asyncio.shield(task)
+
+
 def aligned_closes(series: dict[str, list[tuple[date, float]]]) -> dict[str, list[float]]:
     """Closes of each underlying on the sessions they all share (oldest first)."""
     if not series:
@@ -86,9 +101,10 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
     underlying = str(contract.get("underlying") or contract.get("name") or idea.get("symbol") or "").upper() or None
     out: dict[str, Any] = {}
     try:
-        ind = await indicators(underlying)
+        ind = await _once(shared, ("indicators", underlying), lambda: indicators(underlying))
         # T-564: the stored daily-bar read (SQLite) runs in a worker thread, never on the event loop
-        atr_daily, closes = await asyncio.to_thread(daily_series, service, underlying)
+        atr_daily, closes = await _once(shared, ("daily", underlying),
+                                        lambda: asyncio.to_thread(daily_series, service, underlying))
         tf = stop_check.setup_timeframe({**idea, **{k: v for k, v in subject.items() if k == "setup_timeframe"}}, cfg)
         invalidation = _num(idea.get("underlying_invalidation"))
         if invalidation is not None:
@@ -123,7 +139,7 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
         for p in positions or []:
             u = str(p.get("underlying") or "").upper()
             if u and u not in series:
-                _, s = await asyncio.to_thread(daily_series, service, u)
+                _, s = await _once(shared, ("daily", u), lambda u=u: asyncio.to_thread(daily_series, service, u))
                 if s:
                     series[u] = s
         risk_by_name = {leg.get("name"): -leg["pnl_at_stop"] if _num(leg.get("pnl_at_stop")) is not None and
@@ -151,7 +167,8 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
     try:
         from orchestrator.ideas import vix_context as vc
         store = getattr(service, "store", None)
-        bars = await asyncio.to_thread(store.daily_bars, vc.DAILY_KEY) if store is not None else []
+        bars = await _once(shared, ("vix",), lambda: asyncio.to_thread(store.daily_bars, vc.DAILY_KEY)) \
+            if store is not None else []
         out["vix"] = vc.vix_context(bars, now)
     except Exception as exc:  # noqa: BLE001 - display facts must never break the inbox
         log.warning("card_vix_failed error=%s", type(exc).__name__)

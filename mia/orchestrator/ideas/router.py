@@ -1194,6 +1194,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 _lap("annotate.load_days", t)
 
             shared: dict[Any, asyncio.Future] = {}
+            # T-1297: the card facts' per-underlying / per-build reads (indicators, daily bars, VIX) are shared by every
+            # card of this call through one memo (card_risk._once), never re-read per card
+            card_shared = {"schedule": schedule, "events": per_call["events"], "memo": {}}
 
             def once(key, factory):
                 """One computation per annotate call for what every card shares (ban list per day, sizing, guardrails)."""
@@ -1274,8 +1277,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                              costs=per_call["costs"])
                             item["risk_day"] = sizing_budget[2]
                             t = time.monotonic()
-                            await _attach_card_facts(item, subject, idea, sizing_budget, now, use_cache,
-                                                     {"schedule": schedule, "events": per_call["events"]})
+                            await _attach_card_facts(item, subject, idea, sizing_budget, now, use_cache, card_shared)
                             _lap("annotate.row.card_facts", t)
                         guard_cfg = await once("guardrails", lambda: asyncio.to_thread(guardrails.load))
                         if guard_cfg.get("enabled") is True:   # D-006: ADVISORY only, never part of the verdict
