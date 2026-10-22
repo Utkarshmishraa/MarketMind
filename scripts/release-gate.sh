@@ -78,6 +78,7 @@ T_START=$(date +%s)
 shopt -s nullglob
 
 # Test files that assert on wall-clock time (repo-relative). Kept out of the parallel phase, run serially at the end.
+# (22 Oct: + test_t1297_card_facts_per_build.py, its saved-wait margin failed twice under parallel load.)
 TIMING=(
   mia/orchestrator/tests/test_t413_kite_limiter_shared.py
   mia/orchestrator/tests/test_shutdown.py
@@ -86,7 +87,7 @@ TIMING=(
   mia/orchestrator/tests/test_t412_t262_followup.py
   mia/orchestrator/tests/test_t530_loop_stall.py
   mia/orchestrator/tests/test_t566_inbox_diet.py
-  mia/orchestrator/tests/test_t1297_card_facts_per_build.py   # 22 Oct: wall-clock margin failed twice under parallel load
+  mia/orchestrator/tests/test_t1297_card_facts_per_build.py
   mia/orchestrator/tests/test_ws_a_http.py
   mia/trade_tracker/tests/test_live_ticks.py
   mia/trade_tracker/tests/test_t261_health_ready.py

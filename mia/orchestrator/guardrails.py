@@ -272,15 +272,13 @@ def evaluate(cfg: dict, positions: dict | None, now: datetime, source_reason: st
     return {**base, "checks": checks, "warnings": [c["text"] for c in checks if c["status"] == WARN]}
 
 
-def for_list(block: dict) -> dict | None:
+def for_list(block: dict) -> dict:
     """The list-read shape of an evaluate() block (22 Oct, T-566 diet: the full block was ~950 B on every one of 60
-    cards, mostly the same day-level text): only the WARN rows, which are what the card shows; None (no block on the
-    card) when nothing warns. UNKNOWN / OK rows and the day facts are once per read in GET /risk-day `pattern`; the
-    detail read keeps the full block."""
+    cards, mostly the same day-level text): only the WARN rows, which are what the card shows; an empty list keeps the
+    advisory, never-blocking marker on every card. UNKNOWN / OK rows and the day facts are once per read in GET
+    /risk-day `pattern`; the detail read keeps the full block."""
     # weak_entry only repeats the card's own risk_gate risk_reward FAIL (the Desk reads that check directly)
     checks = [c for c in block.get("checks") or [] if c.get("status") == WARN and c.get("name") != "weak_entry"]
-    if not checks:
-        return None
     return {"enforcement": "ADVISORY", "blocking": False, "enabled": block.get("enabled") is True, "view": "list",
             "checks": checks, "warnings": [c["text"] for c in checks]}
 

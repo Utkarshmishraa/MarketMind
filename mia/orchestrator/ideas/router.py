@@ -1401,9 +1401,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                             guard = guardrails.evaluate(guard_cfg, positions, now or datetime.now(IST), why, card=item)
                             # 22 Oct gate (T-566 diet): list reads carry the card's own WARN rows only; the detail /
                             # approval read (use_cache False) keeps the full block; day facts are risk-day `pattern`
-                            listed = guardrails.for_list(guard) if use_cache else guard
-                            if listed is not None:
-                                item["guardrails"] = listed
+                            item["guardrails"] = guardrails.for_list(guard) if use_cache else guard
                 except Exception as exc:
                     item["risk_gate"] = {"verdict": "UNAVAILABLE", "checks": [], "config_source": None,
                                          "gate_error": True, "unavailable": ["gate_error"], "hard_failures": [],
