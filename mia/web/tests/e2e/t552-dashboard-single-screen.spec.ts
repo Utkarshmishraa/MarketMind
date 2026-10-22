@@ -227,6 +227,7 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   const requestsBeforeChange = indexRequests;
   changed = true;
   // The shared query polls every 5 s in-session; advance the fixed clock to its next scheduled read.
+  await page.bringToFront();
   await page.clock.runFor(5_000);
   await expect.poll(() => indexRequests, {timeout: 10_000}).toBeGreaterThan(requestsBeforeChange);
   // 16 Oct: 10/10 alone, but twice red in the parallel release gate (the refetch landed, the re-render came after the
