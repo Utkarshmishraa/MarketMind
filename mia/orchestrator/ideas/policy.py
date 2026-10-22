@@ -87,6 +87,10 @@ def apply_staged_budget(ideas: list[Idea], params: dict, sectors: dict[str, str]
 
 
 DUPLICATE_ENTRY_TYPES = ("IDEA", "NEW_IDEA", "ACTIVATED")   # = level_check.ENTRY_TYPES: the events that announce an entry
+# T-1315: set on every option idea silence_duplicate_options judged in this pass. The pass cannot see which idea already
+# reached the inbox; IdeaStore._contract_owner can (idea_notify_log, in save order) and corrects the owner, but only for
+# ideas this rule judged: a caller that never de-duplicates (the replay builders, unit fixtures) is not changed.
+DUPLICATE_CHECKED = "duplicate_option_checked"
 
 
 def _first_notified_entry(idea: Idea):
@@ -110,6 +114,8 @@ def silence_duplicate_options(ideas: list[Idea], held_ideas: set[str] | None = N
     first: dict = {}
     held_first: dict = {}
     options = [i for i in ideas if i.kind == "OPTION" and i.contract and i.events]
+    for idea in options:
+        setattr(idea, DUPLICATE_CHECKED, True)
     entries = {i.idea_id: _first_notified_entry(i) for i in options}
     for idea in sorted((i for i in options if entries[i.idea_id] is not None), key=lambda i: entries[i.idea_id]):
         key = (idea.symbol, idea.contract["option_type"], idea.opened_session)

@@ -304,80 +304,28 @@ def test_the_desk_and_the_app_shell_key_on_the_same_alert_ids():
     assert out.returncode == 0, out.stdout + out.stderr
 
 
-# ── (7) THIN watch-only cards (T-976) ──────────────────────────────────────────────────────────────────────────────
-
-def test_a_thin_watch_only_card_never_produces_an_entry_alert(store):
-    with store.connect() as conn:
-        out = service.report_in(conn, _fact(kind="NEW_IDEA", subject="idea:I-SIM", ref="i0", entry=True,
-                                            watch_only=True), T0, cfg=CFG)
-    assert out["decision"] == "WATCH_ONLY" and _alerts(store) == []
-    item = store.inbox.accept(event_id="i1", source="IDEAS", category="OPTION_IDEA", title="NEW IDEA (SIMULATED)",
-                              message="SIMULATED", payload={"idea_id": "I-SIM2", "event_type": "NEW_IDEA"},
-                              symbol="XSIM", event_at=datetime.now(UTC).isoformat())
-    (row,) = _alerts(store)
-    assert row["entry"] == 1 and row["state"] == "FIRING"
-    assert service.withdraw_watch_only(store, item) is True           # the read found the quote THIN
-    assert service.withdraw_watch_only(store, item) is False          # read-only once withdrawn
-    with store.connect() as conn:
-        assert service.get(conn, row["alert_id"])["resolve_reason"] == "WATCH_ONLY_THIN"
-
+# ── (7) THIN option entries are entry alerts (owner 22 Oct 2026; replaced the T-976 / T-1247 watch-only rule) ─
 
 THIN_QUOTE = {"verdict": "THIN", "reasons": ["volume 13 lots below minimum 100"], "source": "KITE_LIVE",
               "as_of": "2026-10-21T05:12:20+00:00", "spread_pct": 1.2, "volume_lots": 13.0, "oi_lots": 900.0,
               "limits": {"max_spread_pct": 2.0, "min_volume_lots": 100.0, "min_oi_lots": 500.0}}
-XSIM_CONTRACT = {"tradingsymbol": "XSIM26DEC3250PE", "instrument_token": 424242, "expiry": "2026-12-29",
-                 "exchange": "NFO", "label": "XSIM DEC 3250 PE (SIMULATED)", "expiry_display": "29 Dec 2026",
-                 "strike_display": "3250", "option_type": "PE", "lot_size": 150,
-                 "strike": 3250.0, "underlying": "XSIM"}
 
 
-def _option_idea(idea_id="I-SIM-THIN"):
-    from orchestrator.ideas.lifecycle import Idea
-    from orchestrator.ideas.series import IST
-    at = datetime.now(IST).replace(second=0, microsecond=0) - timedelta(minutes=1)
-    idea = Idea(idea_id=idea_id, kind="OPTION", symbol="XSIM", side="BUY", family="STAGED_BREAKOUT", horizon="OPTION",
-                entry=100.0, entry_at=at, stop=80.0, targets=[120.0, 140.0], reasons=["r"], opened_session=at.date(),
-                contract=XSIM_CONTRACT, status="PENDING")
-    idea.emit("IDEA", at, 100.0, horizon="OPTION", stop=80.0, targets=[120.0, 140.0], reasons=["r"],
-              underlying_invalidation=None, score=None, condition="above", cycle=1)
-    return idea
-
-
-def _saved_with_quote(store, verdict_block):
-    from orchestrator.ideas import risk_gate
-    asked = []
-    store.catalogue_source = lambda: ([{"instrument_token": 424242, "symbol": "XSIM26DEC3250PE", "exchange": "NFO"}],
-                                      datetime.now(UTC).isoformat())
-    store.entry_quote_source = lambda entries, limits: (asked.append((entries, limits)) or
-                                                        ({"XSIM26DEC3250PE": verdict_block} if verdict_block else {}))
-    (item,) = store.save_ideas([_option_idea()])
-    assert asked and asked[0][1] == risk_gate.load_config()[0]["option_quality"]   # the same risk.yaml limits
+def test_a_thin_option_entry_fires_an_entry_alert_like_any_entry(store):
+    """Owner 22 Oct 2026 (docs/DECISIONS.md: thin contracts approvable with a written reason, an entry alert again).
+    Old code: a row whose save-time quote was THIN (payload.entry_liquidity) was born WATCH_ONLY and never fired."""
+    import dataclasses
+    assert "watch_only" not in {f.name for f in dataclasses.fields(Fact)}
+    assert not hasattr(service, "withdraw_watch_only")
+    store.inbox.accept(event_id="thin-1", source="IDEAS", category="OPTION_IDEA", title="NEW IDEA (SIMULATED)",
+                       message="SIMULATED", symbol="XSIM", event_at=datetime.now(UTC).isoformat(),
+                       payload={"idea_id": "I-SIM-THIN", "event_type": "NEW_IDEA", "kind": "OPTION",
+                                "entry_liquidity": THIN_QUOTE})
+    (row,) = _alerts(store)
+    assert row["entry"] == 1 and row["state"] == "FIRING"
     with store.connect() as conn:
-        events = [dict(r) for r in conn.execute("SELECT action, reason FROM alert_events ORDER BY id")]
-        refs = [dict(r) for r in conn.execute("SELECT decision FROM alert_refs WHERE producer_ref=?", (item["event_id"],))]
-    return item, events, refs
-
-
-def test_t1247_thin_option_entry_watch_only_never_fires(store, caplog):
-    """21 Oct: 17 of 19 option entries FIRED and were RESOLVED WATCH_ONLY_THIN 5-40 s later (DMART NOV 3250 PE). The
-    quote is judged before the alert is reported: a THIN entry is one watch-only record, never a fired alert."""
-    caplog.set_level("INFO", logger="orchestrator.alerts.service")
-    item, events, refs = _saved_with_quote(store, THIN_QUOTE)
-    assert _alerts(store) == [] and events == []                       # no FIRED, so no fired-then-resolved pair
-    assert refs == [{"decision": "WATCH_ONLY"}]                         # exactly one watch-only record
-    assert item["payload"]["entry_liquidity"]["verdict"] == "THIN"     # the verdict stays in the history (inbox row)
-    assert service.withdraw_watch_only(store, item) is False           # the read finds nothing to withdraw
-    (line,) = [r.getMessage() for r in caplog.records if r.getMessage().startswith("alert_not_raised")]
-    assert "decision=WATCH_ONLY" in line and "hard to exit: volume 13 lots below minimum 100" in line
-
-
-def test_t1247_ok_and_unjudged_option_entries_fire_as_before(store, tmp_path):
-    item, events, _ = _saved_with_quote(store, {**THIN_QUOTE, "verdict": "OK", "reasons": []})
-    assert [e["action"] for e in events] == ["FIRED"] and item["payload"]["entry_liquidity"]["verdict"] == "OK"
-    other = IdeaStore(tmp_path / "other.sqlite3", "LIVE")
-    other.initialize()
-    item, events, _ = _saved_with_quote(other, None)                   # no usable quote at save: deferred, as before
-    assert [e["action"] for e in events] == ["FIRED"] and "entry_liquidity" not in item["payload"]
+        refs = [dict(r) for r in conn.execute("SELECT decision FROM alert_refs WHERE producer_ref='thin-1'")]
+    assert refs == [{"decision": "FIRED"}]
 
 
 # ── Desk checks server-side ────────────────────────────────────────────────────────────────────────────────────────

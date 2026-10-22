@@ -431,7 +431,7 @@ the quote age limit, or the stream is switched off, the REST snapshot stays the 
 |---|---|---|---|---|
 | `PERSONAL_LIVE_TICKS` | `true` | on/off | Use the Kite stream for open positions; off = REST snapshot only, labelled delayed (`mia/trade_tracker/live_ticks.py`) | not set in any unit file (code default) |
 | `PERSONAL_TICK_EVAL_MIN_SECONDS` | `0.25` | seconds | A position is re-checked at most this often from ticks; coalesced, the newest tick is always the one checked (a load control, not a market number) | not set in any unit file (code default) |
-| `SIGNAL_ENGINE_WATCH_MAX` | `50` | tokens | Most position tokens the collector will watch for readers; more are refused (counted in `/health` `collector.watch.refused`) (`mia/signal_engine/collector.py`) | not set in any unit file (code default) |
+| `ws.watch_max` in `mia/config/signal_engine.yaml` (T-1314; the old `SIGNAL_ENGINE_WATCH_MAX` variable is retired) | `1000` | tokens | Most leased instruments (positions, Desk contracts, chart prices) on the engine's Kite connection on top of the always-subscribed universe; more are refused (counted in `/health` `collector.watch.refused`); clamped to Kite's 3000 per connection minus the universe | config file |
 
 ## Configuration (environment; defaults in brackets)
 

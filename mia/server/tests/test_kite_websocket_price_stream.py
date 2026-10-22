@@ -46,7 +46,7 @@ def test_prices_stream_maps_ticker_sse_and_never_calls_rest_quotes(monkeypatch):
         def stream(self, method, url, *, params):
             assert method == "GET"
             assert url == "http://live-signals:8005/ticks/stream"
-            assert params == {"tokens": "738561", "tier": "C"}   # T-808: chart prices are tier C (contracts)
+            assert params == {"tokens": "738561", "tier": "V"}   # T-1314: chart prices are tier V, below Desk contracts
             return StreamResponse()
 
     rest_calls = []
@@ -70,6 +70,33 @@ def test_prices_stream_maps_ticker_sse_and_never_calls_rest_quotes(monkeypatch):
                                    "priceAt": "2026-10-13T04:00:00+00:00",
                                    "receivedAt": "2026-10-13T04:00:00.1+00:00", "ageSeconds": 0.1}]
     assert rest_calls == []
+
+
+def test_an_index_name_with_a_space_is_accepted(monkeypatch):
+    """T-1314 / T-1308 (live 22 Oct): 'NSE:NIFTY 50' was refused as invalid_symbols because of the space."""
+    asked = []
+
+    class FakeAsyncClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        def stream(self, method, url, *, params):
+            asked.append(params)
+            raise prices_controller.httpx.ConnectError("SIMULATED: engine not running")
+
+    monkeypatch.setattr(broker_positions, "_fetch_catalogue", lambda exchange, client=None: [
+        {"tradingsymbol": "NIFTY 50", "instrument_token": 256265}])
+    monkeypatch.setattr(prices_controller.httpx, "AsyncClient", FakeAsyncClient)
+    client = TestClient(create_app())
+    response = client.get("/zerodha/prices/stream", params={"symbols": "NSE:NIFTY 50"})
+    assert response.status_code == 200 and asked == [{"tokens": "256265", "tier": "V"}]
+    assert client.get("/zerodha/prices/stream", params={"symbols": "NSE:NIFTY  50"}).status_code == 400
 
 
 def test_prices_stream_rejects_unbounded_symbol_list(monkeypatch):
@@ -107,7 +134,7 @@ def test_prices_stream_resolves_nfo_option_and_nse_index_alias(monkeypatch):
             return False
 
         def stream(self, method, url, *, params):
-            assert params == {"tokens": "111,222", "tier": "C"}
+            assert params == {"tokens": "111,222", "tier": "V"}
             return StreamResponse()
 
     monkeypatch.setattr(broker_positions, "_fetch_catalogue", lambda exchange, client=None: [

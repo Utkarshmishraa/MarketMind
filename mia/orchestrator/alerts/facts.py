@@ -87,23 +87,14 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
     severity = "critical" if acfg is None else "action" if entry else alert_budget.tier_of(view, acfg)
     when = parse_time(item.get("event_at")) or parse_time(item.get("received_at")) or at
     as_of, source = data_time(item, payload)
-    # T-1247: an option entry whose live quote was judged THIN when it was saved (ideas/store._entry_quotes; the same
-    # liquidity.watch_only rule the card read applies) is born watch-only: the service never fires it.
-    thin = entry and _thin(payload.get("entry_liquidity"))
     return Fact(kind=kind, subject=subject_of(payload, kind, item["event_id"]), severity=severity,
                 producer=f"{item.get('source') or 'UNKNOWN'}:{category}", producer_ref=item["event_id"], at=when,
                 data_as_of=as_of, data_source=source, entry=entry, symbol=item.get("symbol"), title=item.get("title"),
                 category=category, position_id=payload.get("position_id"), idea_id=payload.get("idea_id"),
                 tradingsymbol=payload.get("tradingsymbol") or _contract(payload).get("tradingsymbol"),
-                test=bool(item.get("test")), watch_only=bool(thin),
-                detail={"watch_only": thin} if thin else (
-                    {"reason": INVALIDATION_REASON, "invalidation": detail.get("invalidation"),
-                     "underlying": detail.get("underlying")} if invalidated else {}))
-
-
-def _thin(quote) -> dict | None:
-    from orchestrator.ideas import liquidity
-    return liquidity.watch_only(quote) if isinstance(quote, dict) else None
+                test=bool(item.get("test")),
+                detail={"reason": INVALIDATION_REASON, "invalidation": detail.get("invalidation"),
+                        "underlying": detail.get("underlying")} if invalidated else {})
 
 
 def _is_long(row: dict) -> bool:

@@ -7,9 +7,11 @@ never logged, never returned to callers.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import csv
 import io
 import os
+import re
 import time
 from datetime import datetime, time as dtime, timedelta, timezone
 from pathlib import Path
@@ -22,6 +24,19 @@ MIN_INTERVAL = 0.35        # seconds between this process's Kite calls of ONE en
 QUOTE_CACHE_TTL = 1.5      # collapse Dashboard / Insight overlap at the shared quote budget (T-1104)
 IST = timezone(timedelta(hours=5, minutes=30))
 INSTRUMENTS_READY = dtime(8, 35)  # Kite's daily instrument dump is available by ~08:30 IST
+
+# T-1313: which MIA service asked. Each service's market-data client sends CALLER_HEADER; the app's middleware sets
+# CALLER for the request, and every kite_market_request event and the candle cache counters carry it. A shared
+# (coalesced) Kite call runs in the context of the request that started it.
+CALLER_HEADER = "X-MarketMind-Caller"
+CALLER: contextvars.ContextVar[str] = contextvars.ContextVar("marketmind_caller", default="unknown")
+_CALLER_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,39}")
+
+
+def caller_tag(value: str | None) -> str:
+    """A header value as a caller tag: lower-case [a-z0-9._-], at most 40 chars; anything else is "unknown"."""
+    tag = (value or "").strip().lower()
+    return tag if _CALLER_RE.fullmatch(tag) else "unknown"
 
 
 class KiteError(RuntimeError):
@@ -79,7 +94,7 @@ class KiteClient:
         if observer is None:
             return
         try:
-            observer(family=family, status=status, duration_ms=round(duration_ms, 2))
+            observer(family=family, status=status, duration_ms=round(duration_ms, 2), caller=CALLER.get())
         except Exception:
             # Telemetry must never make a read-only market-data request fail.
             pass
@@ -188,12 +203,14 @@ class KiteClient:
             self.master_error = f"{type(exc).__name__}: {exc}"[:200]
 
     async def historical(self, token: int | str, interval: str, start: datetime, end: datetime, oi: bool = True) -> list[list]:
-        """Kite candles through the T-1173 cache: the key is exactly what Kite is sent (token, interval, from, to, oi),
-        so every caller of one window shares it; only completed windows are stored, never an error."""
+        """Kite candles through the T-1173 cache: the key is what Kite is sent (token, interval, from, to, oi), with a
+        ``to`` strictly inside a bar keyed by that bar's open (T-1313: same bars selected), so every caller of one
+        window shares it; only completed windows are stored, never an error."""
+        from insight_data.candle_cache import window_key
         params = {"from": start.strftime("%Y-%m-%d %H:%M:%S"), "to": end.strftime("%Y-%m-%d %H:%M:%S"), "oi": int(oi)}
-        key = (str(token).strip(), interval, params["from"], params["to"], params["oi"])
+        key = (str(token).strip(), interval, params["from"], window_key(interval, end), params["oi"])
 
         async def fetch():
             data = await self._get(f"/instruments/historical/{token}/{interval}", params=params)
             return (data or {}).get("candles") or []
-        return await self.candle_cache.get(key, interval, end, fetch)
+        return await self.candle_cache.get(key, interval, end, fetch, caller=CALLER.get())

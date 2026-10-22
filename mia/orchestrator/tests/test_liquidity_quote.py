@@ -131,7 +131,7 @@ def test_expiry_is_taken_from_the_contract_display_date():
     assert liquidity._expiry_iso({}) is None
 
 
-def test_approve_is_blocked_without_a_liquid_quote_and_the_card_shows_it(tmp_path, monkeypatch):
+def test_approve_is_refused_without_a_quote_and_needs_a_reason_when_thin(tmp_path, monkeypatch):
     from orchestrator.ideas import monitor
     from orchestrator.ideas.series import IST
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 5, 10, 35, tzinfo=IST))
@@ -161,11 +161,23 @@ def test_approve_is_blocked_without_a_liquid_quote_and_the_card_shows_it(tmp_pat
         fresh = datetime.now(timezone.utc).isoformat()
         state["chain"] = chain(ce=leg(volume=1_000), ts=fresh)
         thin = client.get("/api/orchestrator/inbox").json()["items"][0]
-        assert thin["liquidity"]["verdict"] == "THIN" and thin["blocked_by"] == ["LIQUIDITY_THIN"]
+        # owner 22 Oct 2026 (docs/DECISIONS.md): THIN is approvable with a written reason, never REFUSED; it keeps
+        # its hard-to-exit line. Old code: blocked_by LIQUIDITY_THIN, approval REFUSED, every approve 409.
+        assert thin["liquidity"]["verdict"] == "THIN" and "blocked_by" not in thin
+        assert thin["hard_to_exit"]["line"].startswith("hard to exit: volume ")
+        assert thin["approval"]["state"] == "OVERRIDE", thin["approval"]
+        assert any(r.startswith("Liquidity THIN: ") for r in thin["approval"]["override"])
+        bare = client.post("/api/orchestrator/inbox/liq-1/approve", json={})
+        assert bare.status_code == 409 and store.inbox.get("liq-1")["status"] == "PENDING_APPROVAL"
         state["chain"] = chain(ts=fresh)
         good = client.get("/api/orchestrator/inbox").json()["items"][0]
-        assert good["liquidity"]["verdict"] == "OK" and "blocked_by" not in good
+        assert good["liquidity"]["verdict"] == "OK" and "blocked_by" not in good and "hard_to_exit" not in good
         assert good["liquidity"]["volume_lots"] == 200
+        state["chain"] = chain(ce=leg(volume=1_000), ts=fresh)
+        ok = client.post("/api/orchestrator/inbox/liq-1/approve",
+                         json={"override_reason": "SIMULATED: accept the thin book, small size"})
+        assert ok.status_code == 200, ok.text
+        assert store.inbox.get("liq-1")["status"] == "APPROVED"
 
 
 # ── T-526: stock underlyings have no Insight chain; the one contract is quoted instead ──────────────────────────

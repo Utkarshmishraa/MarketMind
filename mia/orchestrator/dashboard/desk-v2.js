@@ -257,7 +257,8 @@
   const watchPanel = el('section', 'dw-panel'); watchPanel.id = 'dv-watchpanel'; watchPanel.hidden = true;
   // T-846: the fold for the watchlist cards under the list (wide desk); its count follows the cards desk-watch.js renders
   const WCARDS_PREF = 'mia-desk-wcards-open';
-  let wcardsOpen = (() => { try { return localStorage.getItem(WCARDS_PREF) === '1'; } catch { return false; } })();
+  // T-1341 (owner 22 Oct ~14:00: "watchlist can stay open instead"): open unless this viewer folded it ('0')
+  let wcardsOpen = (() => { try { return localStorage.getItem(WCARDS_PREF) !== '0'; } catch { return true; } })();
   const wcardsToggle = el('button', 'dv-wcards-toggle'); wcardsToggle.type = 'button'; wcardsToggle.id = 'dv-wcards-toggle';
   wcardsToggle.setAttribute('aria-controls', 'dv-watchpanel');
   function syncWcards() {
@@ -507,8 +508,10 @@
       ids.forEach((id, i) => { const n = laneEls.get(id).lane; if (host.children[i] !== n) host.insertBefore(n, host.children[i] || null); });
     }
     for (const id of M.FOLDABLE_LANES) {
-      const L = laneEls.get(id), folded = Boolean(three && ui.folds[id]);
-      hide(L.fold, !three);
+      // T-1341: Hard to exit folds on every layout (folded by default); the other folds are three-column only
+      const foldsHere = three || id === 'hardexit';
+      const L = laneEls.get(id), folded = Boolean(foldsHere && ui.folds[id]);
+      hide(L.fold, !foldsHere);
       setAttr(L.lane, 'data-folded', folded ? '1' : '0');
       setAttr(L.fold, 'aria-expanded', String(!folded));
       setText(L.fold, folded ? '▸' : '▾');
@@ -533,7 +536,7 @@
     const keys = el('div', 'dv-keys');
     [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['1 … 7', "bring that step's card into view (flash)"], ['Esc', 'clear the flash · back to the list · clear the filter · close the chart'],
       ['a', 'acknowledge the selected row\'s alert'], ['Shift+A', 'acknowledge all ACTION alerts (never CRITICAL)'], ['s', 'snooze the selected ACTION alert 15 min (never CRITICAL)'],
-      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['t', 'cycle the tier filter'], ['[ / ]', 'previous / next desk tab'], ['g then 1-5', 'jump to a lane: 1 To decide, 2 Approved · waiting, 3 Active, 4 Ended today, 5 Watching'], ['?', 'this sheet']]
+      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['t', 'cycle the tier filter'], ['[ / ]', 'previous / next desk tab'], ['g then 1-6', 'jump to a lane: 1 My trades, 2 To decide, 3 Hard to exit, 4 Tracked · waiting, 5 Watching, 6 Ended'], ['?', 'this sheet']]
       .forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
     const settings = el('div');
     const tools = document.querySelector('.topbar-tools');
@@ -951,6 +954,17 @@
     const ageTxt = s => (num(s) ? (V ? V.fmtAge(s) : `${Math.round(s)}s`) : '?');
     if (sf.anyStale && ['live', 'last', 'opening'].includes(deskModel.phase.id)) want.push(bannerLine('stale', 'is-warn', n => { setText(n, `⏸ Prices STALE ${ageTxt(sf.kiteAge)} (limit ${ageTxt(sf.staleLimit)}) · stop/target alerts paused`); n.title = `Prices ${Math.round(sf.kiteAge)} s old (limit ${sf.staleLimit ?? '?'} s): stops and targets are not watched; stop/target alerts are paused until quotes are fresh.`; }));
     if (deskModel.phase.id === 'opening') want.push(bannerLine('quiet', 'is-info', n => setText(n, `${deskModel.phase.label}: new ideas are collected silently; CRITICAL on your trades still interrupts.`)));
+    // T-1320 / T-1321 (owner 22 Oct 2026): the advisory loss warning from the risk-day read the Desk already polls (no new
+    // poll). WARN = amber facts; UNKNOWN = the trades could not be read; OK / OFF = nothing. It never blocks (D-006).
+    const loss = M.lossPatternBanner(data.riskDay?.pattern, now);
+    if (loss) want.push(bannerLine('loss', loss.state === 'WARN' ? 'is-warn dv-lossban' : 'is-info dv-lossban', n => {
+      const sig = JSON.stringify(loss);
+      if (n.dataset.sig === sig) return;
+      n.dataset.sig = sig; n.dataset.testid = 'loss-warning'; n.dataset.state = loss.state;
+      n.setAttribute('role', 'status'); n.title = loss.tip;
+      const what = el('span', 'dv-grow', loss.text);
+      n.replaceChildren(...(loss.head ? [el('strong', null, loss.head)] : []), what, el('span', 'dv-advisory', loss.advisory));
+    }));
     const keep = new Set(want);
     bannerNodes.forEach((n, k) => { if (!keep.has(n)) { n.remove(); bannerNodes.delete(k); } });
     want.forEach((n, i) => { if (banners.children[i] !== n) banners.insertBefore(n, banners.children[i] || null); });
@@ -972,15 +986,22 @@
     const g = el('span', 'dv-g'), main = el('span', 'dv-rmain'), name = el('span', 'dv-rname'), subl = el('span', 'dv-rsub');
     const lvl = el('span', 'dv-rlvl');   // T-531 D6: avg / stop / target (positions), entry / stop / T1 (ideas)
     const side = el('span', 'dv-rside'), metric = el('span', 'dv-rmetric'), chips = el('span', 'dv-tags');
-    main.append(name, subl); side.append(metric, chips); n.append(g, main, side, lvl);
+    // T-1322: when the entry failed reward:risk, the red weak-entry chip ("Weak R:R 1.40") opens the line under the contract
+    // name (the narrow row keeps the whole name; the case header carries the full sentence beside it)
+    const subLine = el('span', 'dv-rsubline'), weak = el('span', 'dv-tag t-crit dv-weakchip'); weak.hidden = true; weak.dataset.testid = 'weak-entry';
+    subLine.append(weak, subl);
+    main.append(name, subLine); side.append(metric, chips); n.append(g, main, side, lvl);
     n.addEventListener('click', () => select(row.key, {focus: false}));
     n.addEventListener('dblclick', () => select(row.key, {focus: true}));
-    return {n, g, name, subl, lvl, metric, chips, sig: null};
+    return {n, g, name, subl, lvl, metric, chips, weak, sig: null};
   }
   function paintRow(entry, row) {
-    const sig = JSON.stringify([row.name, row.sub, row.lvl, row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, ui.selected === row.key]);
+    const weak = row.kind === 'idea' || row.kind === 'position' ? M.weakEntryOf(row.src) : null;
+    const sig = JSON.stringify([row.name, row.sub, row.lvl, row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, ui.selected === row.key, weak && weak.text]);
     if (entry.sig === sig) return;
     entry.sig = sig;
+    hide(entry.weak, !weak);
+    setText(entry.weak, weak ? weak.short : ''); setAttr(entry.weak, 'title', weak ? weak.tip : '');   // the row is narrow: the short form, full text in the title
     const glyph = row.tier === 'acked' ? 'acked' : row.tier || 'none';
     // every write is guarded: a changed age label rewrites that text only, nothing else in the row
     setAttr(entry.g, 'class', `dv-g g-${glyph}`);
@@ -999,9 +1020,9 @@
     cls(entry.n, 'is-test', row.test);
     cls(entry.n, 'is-capped', row.capped);
     setAttr(entry.n, 'aria-selected', String(ui.selected === row.key));
-    setAttr(entry.n, 'aria-label', `${row.name}. ${row.chip ? row.chip.text : ''}`);
+    setAttr(entry.n, 'aria-label', `${row.name}. ${row.chip ? row.chip.text : ''}${weak ? `. ${weak.text}` : ''}`);
   }
-  const phoneLaneTab = id => (id === 'active' ? 'active' : id === 'waiting' || id === 'approve' || id === 'ended' ? 'ideas' : 'watch');
+  const phoneLaneTab = id => (id === 'active' ? 'active' : id === 'waiting' || id === 'approve' || id === 'hardexit' || id === 'ended' ? 'ideas' : 'watch');
   function renderList(phone, force) {
     hide(skeleton, Boolean(data.monitor || data.monitorError));
     cls(root, 'is-down', Boolean(data.monitorError));   // T-886 spec 5: Orchestrator down: rows greyed (the alert bar says why)
@@ -1358,7 +1379,7 @@
     const steps = M.caseSteps(row, srcBundle(), {now, isAcked, isSnoozed, readOnly: readOnly()});
     // T-886 step 8: the ticket (spec 2.5) on the desk; the phone keeps its layout (spec 2.2)
     const T = V && !isPhone() ? V.ticketOf(row, steps, srcBundle(), now) : null;
-    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T, row.familyEvidence?.text || null]);   // T-870: the measured chip
+    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T, row.familyEvidence?.text || null, M.weakEntryOf(row.src)?.text || null, M.guardWarnings(row.src)]);   // T-870: the measured chip; T-1322 the warnings
     if (!force && sig === ui.caseSig) return;
     if (typing && ui.caseSig && JSON.parse(ui.caseSig)[0] === row.key) return;   // never rebuild under a half-typed reason
     ui.caseSig = sig;
@@ -1369,6 +1390,12 @@
     if (isPhone()) l1.appendChild(btn('‹ Back', 'dv-btn-small', () => { document.body.classList.remove('dv-case-open'); }));
     const h2 = el('h2', null, row.name); if (T) h2.dataset.field = 'instrument';
     l1.appendChild(h2);
+    // T-1321 / T-1322 (owner 22 Oct 2026): the advisory warnings next to the contract name: weak entry (red), flip / losing
+    // streak / cool-down (amber); one amber note under the header says what each found. Display only, never a gate (D-006).
+    const weak = row.kind === 'idea' || row.kind === 'position' ? M.weakEntryOf(row.src) : null;
+    const guards = row.kind === 'idea' ? M.guardWarnings(row.src) : [];
+    if (weak) { const w = tag(weak.text, 'crit'); w.classList.add('dv-weakchip'); w.dataset.testid = 'weak-entry'; w.title = weak.tip; l1.appendChild(w); }
+    for (const g of guards) { const w = tag(g.chip, 'act'); w.classList.add('dv-guardchip'); w.dataset.testid = `guard-${g.name}`; w.title = `${g.text}. ${M.ADVISORY_TEXT}.`; l1.appendChild(w); }
     const tags = el('span', 'dv-tags');
     const c = row.kind === 'idea' ? M.levelsOfItem(row.src, row.idea).c : row.kind === 'waiting' ? row.src.idea?.contract : null;
     // T-652: an idea's kind names its traded side first ("BUY PE · bearish idea"), never SELL for a long put; inside the kind
@@ -1403,6 +1430,11 @@
     if (row.test) tags.appendChild(tag('TEST', 'test'));
     l1.appendChild(tags);
     head.append(l1, l2);
+    if (guards.length) {
+      const note = el('p', 'dv-guardnote'); note.dataset.testid = 'guard-note'; note.setAttribute('role', 'status');
+      note.append(el('strong', null, '⚠ '), document.createTextNode(`${guards.map(g => g.text).join(' · ')} · `), el('span', 'dv-advisory', M.ADVISORY_TEXT));
+      head.appendChild(note);
+    }
     // 8 Oct 2026: a carried option idea (opened in an earlier session, still open): gap, weekend / holiday, trading days to expiry
     const carryIdea = row.kind === 'approaching' ? row.src : (row.ideaId ? (data.ideas || []).find(i => i.idea_id === row.ideaId) : null);
     const carry = carryIdea ? M.carryFacts(carryIdea, data.dayPolicy?.calendar || null, now) : null;
@@ -2449,7 +2481,7 @@
     }
     if (!overlay.hidden) return;   // while the chart is open, only Esc acts
     if (ui.view === 'review') { if (k === '?') { togglePop(); ev.preventDefault(); } return; }   // desk keys act on the Desk only
-    if (ui.gPending && /^[1-5]$/.test(k)) {
+    if (ui.gPending && /^[1-6]$/.test(k)) {
       ui.gPending = false;
       const lane = M.lanesInOrder(deskModel, navOrder())[Number(k) - 1];   // T-606: numbered in display order
       const first = lane?.rows[0]; if (first) select(first.key, {scroll: true});

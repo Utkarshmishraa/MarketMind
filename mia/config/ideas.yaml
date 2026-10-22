@@ -238,6 +238,10 @@ monitoring:
   poll_seconds: 15                    # /monitor polling from both UIs
   sweep_seconds: 60                   # background lapse sweep (it also runs on every /monitor and /inbox read)
   tracker_timeout_seconds: 5
+  # T-1339 alert-quality gate (fails closed): an entry (IDEA / NEW_IDEA / ACTIVATED) detected more than this long after
+  # its bar CLOSED is stored as evidence and shown once as a "missed" information row, never as an approvable entry;
+  # an unreadable bar or detection time counts as too old. UNCALIBRATED lead decision: 3 x 5-minute bar, no source.
+  max_entry_age_minutes: 15
 
 # T-362 (audit Q-002 / B-004 / I-008, 6 Oct 2026): the live option quote fetched when the user presses Approve is
 # COMPARED with the card (orchestrator/ideas/risk_gate.py quote_vs_levels; premium chase uses risk.yaml

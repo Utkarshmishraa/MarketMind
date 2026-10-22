@@ -295,17 +295,20 @@ def test_risk_engine_has_no_personal_limit_blocks_even_with_a_terrible_day(tmp_p
 
 # ── advisory guardrails (pure) ─────────────────────────────────────────────────────────────────────────────────────────
 def test_guardrails_warn_from_the_users_own_trades_and_never_block():
-    """T-882 (owner 16 Oct 2026: no personal rules): the trades-per-day and cooldown guardrails are removed; the shipped
-    file is off with no values, so the user's own trades give no warning row, and nothing ever blocks (D-006)."""
+    """T-882 (owner 16 Oct 2026): trades-per-day stays removed. T-1320 (owner 22 Oct 2026): the cool-down and losing
+    streak are back as the owner's ADVISORY warning preferences: the user's own trades give warning rows, and nothing
+    ever blocks (D-006)."""
     now = datetime(2026, 10, 7, 11, 0, tzinfo=IST)
     positions = {"day": {"realised": -2600.0, "entries_today": 5},
                  "items": [{"status": "CLOSED", "realised": -1700.0, "closed_at": "2026-10-07T10:50:00+05:30"},
                            {"status": "CLOSED", "realised": -900.0, "closed_at": "2026-10-07T10:00:00+05:30"}]}
     cfg = guardrails.load()
     out = guardrails.evaluate(cfg, positions, now)
-    # T-882: the personal guardrail feature is gone (off, no values, no checks) and never blocks
-    assert (cfg["enabled"] is False and cfg["trades_per_day"] is None and cfg["cooldown_after_loss_minutes"] is None
-            and out["checks"] == [] and out["blocking"] is False)
+    assert cfg["enabled"] is True and cfg["trades_per_day"] is None and cfg["cooldown_after_loss_minutes"] == 30
+    by = {c["name"]: c for c in out["checks"]}
+    assert "trades_today" not in by and by["cooldown"]["status"] == "WARN" and by["cooldown"]["value"] == 10
+    assert by["loss_streak"]["status"] == "OK" and by["loss_streak"]["value"] == 2   # 2 of 3
+    assert out["blocking"] is False and out["enforcement"] == "ADVISORY"
 
 
 # ── pure gate cases ported from docs/audit/2026-10/tools/I/gate_fuzz.py (D-006: personal-limit cases dropped) ─────────────

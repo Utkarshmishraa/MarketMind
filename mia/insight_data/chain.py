@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import time
 from datetime import date, datetime, time as dtime, timedelta
 from pathlib import Path
+from urllib.parse import urlparse
 
+import httpx
 import yaml
 
 import index_constituents
@@ -31,6 +34,19 @@ OPTION_QUOTE_SERVE_STALE = 60.0   # T-792: an expired quote is still served (its
 # instruments in one go" (https://kite.trade/docs/connect/v3/market-quotes/, retrieved 22 Oct 2026); 200 stays well
 # inside it and inside kite.QUOTE_BATCH (400), so a fetch is always exactly ONE Kite /quote call.
 OPTION_QUOTE_FETCH_MAX = 200
+# T-1314 (T-1305 live profile 22 Oct: option-quotes waited its full 2.0 s on Kite REST, the quote budget at ~80%): a
+# contract is answered first from the signal engine's live Kite WebSocket ticks (GET /ticks/latest, tier C: the read
+# also keeps the contract subscribed); Kite REST (/quote) is only the fallback for contracts with no fresh, two-sided
+# tick. Technical bounds, no trading value: a tick older than ENGINE_TICK_MAX_AGE is not used (the same 10 s as the
+# Desk's IDEAS_WS_QUOTE_MAX_AGE_SECONDS default), the engine read is given ENGINE_TICK_TIMEOUT, and an engine that did
+# not answer is not asked again for ENGINE_RETRY seconds (REST answers meanwhile).
+ENGINE_URL_ENV, ENGINE_URL_DEFAULT = "SIGNAL_ENGINE_URL", "http://127.0.0.1:8005"
+ENGINE_HOSTS = {"127.0.0.1", "localhost", "::1", "live-signals"}   # loopback, or the compose service (T-1201 names)
+ENGINE_TICK_MAX_AGE = 10.0
+ENGINE_TICK_TIMEOUT = 0.3
+ENGINE_RETRY = 30.0
+ENGINE_TICKS_MAX = 200   # the engine's /ticks/latest limit per request (signal_engine/service.py _tokens)
+FEED_WS, FEED_REST = "KITE_WEBSOCKET", "KITE_REST"
 CHAIN_SERVE_STALE = 30.0   # T-951: an expired chain build is served this long while one background rebuild runs
 INDICES_SERVE_STALE = 30.0   # T-1267: the same for the index list (technical cache window, no trading value)
 # (readers still judge freshness from the chain's Kite quote timestamp: the orchestrator rejects one over 60 s old)
@@ -104,6 +120,47 @@ def kite_time(value) -> datetime | None:
         return None
     stamp = stamp if stamp.tzinfo else stamp.replace(tzinfo=IST)
     return None if stamp.timestamp() <= 0 else stamp
+
+
+def engine_base() -> str | None:
+    """The signal engine URL from SIGNAL_ENGINE_URL when it is loopback or the live-signals service, else None (the
+    engine path is then off and REST answers): an environment value can never point this read anywhere else."""
+    raw = (os.getenv(ENGINE_URL_ENV) or ENGINE_URL_DEFAULT).strip().rstrip("/")
+    try:
+        url = urlparse(raw)
+        url.port  # noqa: B018 - raises ValueError on a malformed port
+    except ValueError:
+        return None
+    if url.scheme != "http" or url.username or url.password or (url.hostname or "").lower() not in ENGINE_HOSTS:
+        return None
+    return raw
+
+
+def _tick_num(v) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf") else None
+
+
+def tick_quote(tick) -> dict | None:
+    """Pure: one engine watch tick as a Kite /quote-shaped dict, or None when it is not a fresh, complete book (ltp,
+    two-sided top of depth, exchange time, at most ENGINE_TICK_MAX_AGE old). Volume / OI / previous close are kept
+    when the tick carries them and left out otherwise (never invented)."""
+    if not isinstance(tick, dict):
+        return None
+    ltp, bid, ask, age = (_tick_num(tick.get(k)) for k in ("ltp", "bid", "ask", "age_s"))
+    stamp = kite_time(tick.get("exchange_ts"))
+    if None in (ltp, bid, ask, age) or stamp is None or ltp <= 0 or age > ENGINE_TICK_MAX_AGE:
+        return None
+    traded = kite_time(tick.get("last_trade_ts"))
+    q = {"last_price": ltp, "timestamp": stamp.astimezone(IST).isoformat(),
+         "depth": {"buy": [{"price": bid, "quantity": 1}], "sell": [{"price": ask, "quantity": 1}]}}
+    if traded is not None:
+        q["last_trade_time"] = traded.astimezone(IST).isoformat()
+    for src, key in (("volume", "volume"), ("oi", "oi")):
+        if (v := _tick_num(tick.get(src))) is not None:
+            q[key] = v
+    if (close := _tick_num(tick.get("prev_close"))) is not None and close > 0:
+        q["ohlc"] = {"close": close}
+    return q
 
 
 def _age(stamp, now: datetime) -> float | None:
@@ -241,6 +298,9 @@ class InsightData:
         self._optquote_task: asyncio.Task | None = None       # T-526: the one Kite option-quote fetch in flight
         self._optquote_failed: tuple[float, KiteError] | None = None
         self._optquote_wanted: dict[str, tuple[float, dict]] = {}   # T-1295: symbol -> (last asked, instrument row)
+        self._engine_down_until = 0.0                          # T-1314: monotonic time before which the engine is skipped
+        # T-1314: tokens -> {token: tick} from the signal engine; None (REST only) when no acceptable engine URL is set
+        self.engine_ticks = self._engine_ticks if engine_base() else None
         self.tape = QuoteTape.from_env()   # T-827: live option quotes recorded for the off-hours replay (off by default)
         self._last_session_day: str | None = None            # T-1086: IST day the cache below belongs to
         self._last_session_rows: dict[str, dict] = {}        # symbol -> last completed session's move (that day)
@@ -597,12 +657,15 @@ class InsightData:
                 invalid.append({"tradingsymbol": symbol, "reason": f"{symbol} expired on {inst['expiry']}"})
             else:
                 valid[symbol] = inst
+        started = time.monotonic()
+        live = await self._ws_option_quotes(valid)          # T-1314: live ticks first; REST only for the rest
+        rest = {s: inst for s, inst in valid.items() if s not in live}
         asked = time.monotonic()
-        for symbol, inst in valid.items():
+        for symbol, inst in rest.items():
             self._optquote_wanted[symbol] = (asked, inst)   # T-1295: the next fetch refreshes it, whoever starts it
-        deadline = asked + (OPTION_QUOTE_WAIT if wait is None else max(0.0, wait))
+        deadline = started + (OPTION_QUOTE_WAIT if wait is None else max(0.0, wait))   # the engine read counts too
         while True:
-            misses = [s for s in valid if self._fresh_quote(s) is None]
+            misses = [s for s in rest if self._fresh_quote(s) is None]
             if not misses:
                 break
             task, mine = self._optquote_task, False
@@ -625,6 +688,9 @@ class InsightData:
                 break
         quotes, missing, pending = {}, [], []
         for s in valid:
+            if s in live:
+                quotes[s] = live[s]
+                continue
             body = self._fresh_quote(s)
             if body is None:
                 # T-792: while the refetch is in flight, answer with the last quote (its timestamp is the truth; the
@@ -639,6 +705,51 @@ class InsightData:
         stamps = [kite_time(b.get("timestamp")) for b in quotes.values()]
         return {"source": self._source(stamps) if quotes else None, "provider": "KITE", "quotes": quotes,
                 "invalid": invalid, "missing": missing, "pending": pending}
+
+    async def _engine_ticks(self, tokens: list[int]) -> dict:
+        """The engine's latest watch ticks for ``tokens`` ({str(token): tick}); raises on any trouble (caller backs off).
+        Read-only loopback GET: it never calls Kite and carries no credential."""
+        base = engine_base()
+        if base is None:
+            raise OSError("no acceptable SIGNAL_ENGINE_URL")
+        async with httpx.AsyncClient(timeout=ENGINE_TICK_TIMEOUT) as client:
+            response = await client.get(f"{base}/ticks/latest",
+                                        params={"tokens": ",".join(str(t) for t in tokens), "tier": "C"})
+        response.raise_for_status()
+        body = response.json()
+        ticks = body.get("ticks") if isinstance(body, dict) else None
+        return ticks if isinstance(ticks, dict) else {}
+
+    async def _ws_option_quotes(self, valid: dict[str, dict]) -> dict[str, dict]:
+        """T-1314: {symbol: option-quote body} for every contract with a fresh, complete engine tick; {} when the market
+        is closed (no live tick to serve), the engine is off, backing off, or slow. Never raises."""
+        if (not valid or self.engine_ticks is None or time.monotonic() < self._engine_down_until
+                or not market_session()["is_market_open"]):
+            return {}
+        by_token: dict[int, str] = {}
+        for symbol, inst in valid.items():
+            tok = str(inst.get("instrument_token") or "")
+            if tok.isdigit() and len(by_token) < ENGINE_TICKS_MAX:
+                by_token.setdefault(int(tok), symbol)
+        if not by_token:
+            return {}
+        try:
+            ticks = await asyncio.wait_for(self.engine_ticks(sorted(by_token)), ENGINE_TICK_TIMEOUT)
+        except Exception:   # noqa: BLE001 - the engine is optional: REST answers, and the engine is skipped a while
+            self._engine_down_until = time.monotonic() + ENGINE_RETRY
+            return {}
+        out = {}
+        for tok, symbol in by_token.items():
+            q = tick_quote(ticks.get(str(tok)))
+            if q is None:
+                continue
+            body = self._option_quote_body(symbol, valid[symbol], q)
+            body["feed"] = FEED_WS
+            out[symbol] = body
+            tape = getattr(self, "tape", None)
+            if tape is not None:
+                tape.record(body)   # deduplicated by the tape: an unchanged tick writes nothing
+        return out
 
     def _optquote_batch(self, first: list[str]) -> list[str]:
         """T-1295: what one fetch refreshes: the starter's misses first, then every other contract asked for within
@@ -671,7 +782,7 @@ class InsightData:
         now = time.monotonic()
         for s in symbols:
             q = dict(raw.get(f"NFO:{s}") or {})
-            body = self._option_quote_body(s, insts[s], q) if q else {}
+            body = {**self._option_quote_body(s, insts[s], q), "feed": FEED_REST} if q else {}
             self._cache[f"optquote:{s}"] = (now, body)
             tape = getattr(self, "tape", None)
             if body and tape is not None:

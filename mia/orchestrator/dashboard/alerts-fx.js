@@ -334,21 +334,20 @@
   }
   // New ideas waiting for approval (monitor.queue.items: PENDING_APPROVAL entries; risk-gate BLOCKED and backtest HELD
   // rows are listed separately and never chime). The first payload only primes `seen` (a reload never chimes). Pure.
-  // T-976 (lead decision 17 Oct, from T-973): `watchOnly` = monitor.queue.watch_only (THIN option entries: watch-only cards,
-  // never an entry alert). Their ids are marked seen without a chime, so a THIN card never chimes later either. A card
-  // whose live quote is NO_QUOTE is not chimed yet and not marked seen: it chimes once a quote judges it (fail closed for
-  // sound; a new contract's first read is often still being fetched). Server-side watch_only on a row counts the same.
+  // T-1334 (owner 22 Oct 13:45: "hard to exit card should now flow into the main alerts"): a gate BLOCK row chimes only
+  // when the server stamped it hard_to_exit.entry_alert (liquidity.thin_only: blocked by spread / volume / OI alone).
+  // A card whose live quote is NO_QUOTE is not chimed yet and not marked seen: it chimes once a quote judges it (fail
+  // closed for sound; a new contract's first read is often still being fetched).
   const IDEA_ENTRY = /^(IDEA|NEW_IDEA|ACTIVATED)$/;
-  function newIdeaIds(items, state, watchOnly) {
+  const hardToExitAlert = i => Boolean(i && i.hard_to_exit && i.hard_to_exit.entry_alert === true);
+  function newIdeaIds(items, state) {
     const list = Array.isArray(items) ? items : [];
     const entry = i => i && i.status === 'PENDING_APPROVAL' && i.event_id && !i.test
       && /_IDEA$/.test(String(i.category || '')) && IDEA_ENTRY.test(String((i.payload && i.payload.event_type) || i.event_type || 'IDEA'))
-      && !(i.risk_gate && i.risk_gate.verdict === 'BLOCK');
-    const quiet = [...(Array.isArray(watchOnly) ? watchOnly : []), ...list.filter(i => i && i.watch_only)].filter(i => i && i.event_id).map(i => String(i.event_id));
-    const ids = list.filter(i => entry(i) && !i.watch_only && !(i.liquidity && i.liquidity.verdict === 'NO_QUOTE'))
+      && (!(i.risk_gate && i.risk_gate.verdict === 'BLOCK') || hardToExitAlert(i));
+    const ids = list.filter(i => entry(i) && !(i.liquidity && i.liquidity.verdict === 'NO_QUOTE'))
       .map(i => String(i.event_id));
     state.seen = state.seen || new Set();
-    quiet.forEach(id => state.seen.add(id));
     if (!state.primed) list.filter(entry).forEach(i => state.seen.add(String(i.event_id)));   // a reload never chimes (NO_QUOTE too)
     const fresh = state.primed ? ids.filter(id => !state.seen.has(id)) : [];
     ids.forEach(id => state.seen.add(id));
@@ -702,7 +701,7 @@
   // 8 Oct 2026 (user decision): only top-ranked new ideas, and none after new_idea_sound_until (newIdeaSound above).
   function ideaChime() {
     const items = monitor && monitor.queue && Array.isArray(monitor.queue.items) ? monitor.queue.items : [];
-    const fresh = newIdeaIds(items, ideaState, monitor && monitor.queue && monitor.queue.watch_only);   // T-976
+    const fresh = newIdeaIds(items, ideaState);
     if (!fresh.length) return false;
     const byId = new Map(items.map(i => [String(i && i.event_id), i])), now = Date.now();
     const loud = fresh.filter(id => newIdeaSound(byId.get(id), dayPolicy, now).sound);

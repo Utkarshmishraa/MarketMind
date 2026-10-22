@@ -22,6 +22,7 @@ from market_contracts.kite_names import INDEX_ROOT_ALIASES
 from orchestrator.ideas.equity import DailyContext
 from orchestrator.ideas.evidence import entry_evidence
 from orchestrator.ideas.lifecycle import Idea, IdeaEvent, stable_id, step_option
+from orchestrator.ideas.messages import DERIVATION_KEY
 from orchestrator.ideas.options import Contract, bs_price, implied_vol
 from orchestrator.ideas.rvol import SlotProfile, relative_volume, slot_of
 from orchestrator.ideas.series import IST, Bar
@@ -639,6 +640,13 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
             if fresh is None or fresh >= expiry:
                 break
             start = fresh
+    # T-1339: what this derivation was decided on. Without the time-of-day volume profile the immediate "at" path is
+    # unknown (find_breakout_at fails closed), so a disagreement with a stored derivation that had the profile proves
+    # nothing (IdeaStore.save_ideas). An index has no immediate path: its derivation never depends on the profile.
+    mark = "not_applicable" if index else "present" if volume_profile is not None else "absent"
+    for idea in ideas:
+        for event in idea.events:
+            event.detail.setdefault(DERIVATION_KEY, {"rvol_profile": mark})
     return ideas
 
 

@@ -218,17 +218,15 @@ def desk_view(result: dict) -> dict:
     (DESK_DETAIL_KEYS); T-566: those and the watch rows also leave out DESK_LIST_TRIM. Positions, waiting links, alerts
     and counts are the default body's, so a field the desk reads elsewhere is kept."""
     queue = dict(result.get("queue") or {})
-    for lane in ("items", "blocked", "held", "watch_only"):   # T-976: watch-only (THIN) entry cards
-        if lane in queue or lane != "watch_only":
-            queue[lane] = [desk_row(i) for i in queue.get(lane) or []]
+    for lane in ("items", "blocked", "held"):
+        queue[lane] = [desk_row(i) for i in queue.get(lane) or []]
     if isinstance(queue.get("watch"), list):
         queue["watch"] = [desk_trim(i) for i in queue["watch"]]
     return {**result, "queue": queue, "view": "desk",
             "detail": {"path": "/api/orchestrator/inbox/{event_id}", "omitted": list(DESK_DETAIL_KEYS),
-                       "lanes": ["queue.items", "queue.blocked", "queue.held", "queue.watch_only"],
+                       "lanes": ["queue.items", "queue.blocked", "queue.held"],
                        "trimmed": [f"{where}.{k}" for where, keys in DESK_LIST_TRIM.items() for k in keys],
-                       "trimmed_lanes": ["queue.items", "queue.blocked", "queue.held", "queue.watch_only",
-                                         "queue.watch"]}}
+                       "trimmed_lanes": ["queue.items", "queue.blocked", "queue.held", "queue.watch"]}}
 
 
 # T-1269 contract: view=alerts carries, under the FULL body's own key names, only the fields the app shell's global
@@ -246,8 +244,7 @@ ALERTS_VIEW_ACTIVE_KEYS = ("position_id", "key", "name", "tradingsymbol", "curre
 TRAIL_EVENT_TYPES = ("STOP_TRAILED", "TRAIL_MOVED", "STOP_TO_COST")   # alerts-fx trailHistory (T-1115 banner detail)
 TRAIL_EVENT_KEYS = ("event_type", "type", "kind", "event_at", "at", "created_at")
 TRAIL_STOP_KEYS = ("previous_stop", "old_stop", "from", "new_stop", "current_stop", "stop", "to")
-ALERTS_VIEW_QUEUE_KEYS = ("event_id", "status", "test", "category", "event_type", "watch_only", "tradingsymbol",
-                          "side", "symbol")
+ALERTS_VIEW_QUEUE_KEYS = ("event_id", "status", "test", "category", "event_type", "tradingsymbol", "side", "symbol")
 ALERTS_VIEW_PAYLOAD_KEYS = ("event_type", "option_type", "side", "underlying", "symbol")
 ALERTS_VIEW_CONTRACT_KEYS = ("tradingsymbol", "option_type", "underlying")
 
@@ -289,6 +286,8 @@ def _alerts_queue_row(item: dict) -> dict:
     for block in ("risk_gate", "liquidity"):
         if isinstance(item.get(block), dict):
             out[block] = {"verdict": item[block].get("verdict")}
+    if isinstance(item.get("hard_to_exit"), dict) and item["hard_to_exit"].get("entry_alert") is True:
+        out["hard_to_exit"] = {"entry_alert": True}   # T-1334: alerts-fx newIdeaIds chimes this thin-only BLOCK card
     return out
 
 
@@ -303,9 +302,9 @@ def alerts_view(result: dict) -> dict:
     """T-1267 / T-1269: the /monitor body for view=alerts, the app shell's global alerts poll on every page but the
     Dashboard (which keeps the full read under its own query key). Same key names as the full body, rows trimmed to
     the fields the shell reads (ALERTS_VIEW_* above): `alerts` and `alerts_derived` (null stays null: the alert service
-    was unreadable), `active` (null stays null: Tracker unreadable), `queue.items`, `queue.watch_only` (ids only),
-    `alerts_policy` and `alert_stats.flood`. Prices, P&L, closed_today, the other queue lanes and card evidence are
-    left out, so its ETag changes only when one of these does (an open leg's ltp does change it). Same build."""
+    was unreadable), `active` (null stays null: Tracker unreadable), `queue.items`, `alerts_policy` and
+    `alert_stats.flood`. Prices, P&L, closed_today, the other queue lanes and card evidence are left out, so its ETag
+    changes only when one of these does (an open leg's ltp does change it). Same build."""
     queue = result.get("queue") or {}
     derived = result.get("alerts_derived")
     active = result.get("active")
@@ -315,9 +314,7 @@ def alerts_view(result: dict) -> dict:
             "alerts_derived": [_derived_row(d) for d in derived if isinstance(d, dict)]
             if isinstance(derived, list) else derived,
             "active": [_alerts_active_row(r) for r in active if isinstance(r, dict)] if isinstance(active, list) else active,
-            "queue": {"items": [_alerts_queue_row(i) for i in queue.get("items") or [] if isinstance(i, dict)],
-                      "watch_only": [{"event_id": i.get("event_id")} for i in queue.get("watch_only") or []
-                                     if isinstance(i, dict)]},
+            "queue": {"items": [_alerts_queue_row(i) for i in queue.get("items") or [] if isinstance(i, dict)]},
             "alerts_policy": result.get("alerts_policy") or {},
             "alert_stats": {"flood": bool(stats.get("flood")) if isinstance(stats, dict) else False}}
 
@@ -509,16 +506,26 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     detail_cache: dict[str, tuple[float, Any, bytes]] = {}
     detail_state = {"epoch": 0, "computes": 0}
     detail_lock = threading.Lock()
+    # T-1316: the shared card annotation (annotate_gate): row key -> {at, generation, idea_id, fields} for
+    # MONITOR_REUSE_SECONDS, the in-flight computations by row key, and counters (tests, diagnosis). Dropped with the
+    # detail reads (a change hint naming the row or its idea, any position change, any write through this router).
+    annot_memo: dict[tuple, dict] = {}
+    annot_flights: dict[tuple, dict] = {}
+    annot_state = {"hits": 0, "joins": 0, "computed": 0}
 
     def drop_details(event_ids=None, idea_ids=None) -> None:
         with detail_lock:
             detail_state["epoch"] += 1
             if event_ids is None and idea_ids is None:
                 detail_cache.clear()
+                annot_memo.clear()
                 return
             for key in [k for k, v in detail_cache.items()
                         if k in (event_ids or ()) or (idea_ids and v[1] in idea_ids)]:
                 detail_cache.pop(key, None)
+            for key in [k for k, v in annot_memo.items()
+                        if k[0] in (event_ids or ()) or (idea_ids and v["idea_id"] in idea_ids)]:
+                annot_memo.pop(key, None)
 
     def on_change(body: dict) -> None:
         """T-586 change hint (writer thread): drop the detail reads it may have changed."""
@@ -546,10 +553,12 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if request.method in ("GET", "HEAD", "OPTIONS") or request.url.path.startswith("/api/orchestrator/replay/"):
             yield   # reads, and TEST-mode replays (their own store, never the live monitor), leave the window alone
             return
+        from orchestrator.ideas import monitor as _mon
         monitor_writes["active"] += 1
         monitor_writes["generation"] += 1
         monitor_flights.clear()
         drop_details()
+        _mon.drop_feed_reads()   # T-1316: the alerts feed / statistics rows are read fresh after a write
         try:
             yield
         finally:
@@ -557,6 +566,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             monitor_writes["generation"] += 1
             monitor_flights.clear()
             drop_details()
+            _mon.drop_feed_reads()
 
     router = APIRouter(dependencies=[Depends(track_writes)])
     replay_tasks: dict[str, Any] = {"running": False, "last_error": None}
@@ -582,9 +592,6 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
 
     if getattr(live, "catalogue_source", None) is None:
         live.catalogue_source = catalogue_snapshot
-    if getattr(live, "entry_quote_source", None) is None:   # T-1247: judge an option entry before its alert
-        from orchestrator.ideas import liquidity as _liquidity
-        live.entry_quote_source = _liquidity.judge_entries
 
     def _underlying_token(name):
         """NSE instrument token for an underlying or index name from the cached catalogue (no Kite call); None if unknown."""
@@ -1018,6 +1025,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 if not isinstance(quote, dict):
                     never.append("no live option quote was fetched for this card (the gate could not run): approval "
                                  "needs a live quote")
+                elif quote.get("verdict") == liquidity.THIN:
+                    # owner 22 Oct 2026 (docs/DECISIONS.md): a thin contract is approvable with a written reason, like
+                    # any other gate BLOCK; the card keeps its 'hard to exit' line. No usable quote stays REFUSED.
+                    override.append(liquidity.block_reason(quote)
+                                    + " (hard to exit: approve only with a written reason)")
                 elif liquidity.block_reason(quote):
                     never.append(liquidity.block_reason(quote) + " (approval needs a live quote that meets the "
                                  "option_quality limits)")
@@ -1076,6 +1088,113 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             item.update(fields)
 
     async def annotate_gate(store: IdeaStore, items: list[dict], mode: str, full=None, use_cache: bool = True) -> None:
+        """The one card annotation (_annotate_rows) plus the display premiums. T-1316 (live 22 Oct: /monitor views and
+        /inbox each ran the same per-card annotation at once on the 2-CPU decisions container): a live read
+        (use_cache) of a fully annotated row reuses the annotation another read computed for the same row version
+        within MONITOR_REUSE_SECONDS, or joins it while it runs (single flight per row), so concurrent reads annotate
+        each card once. The approval and detail reads (use_cache=False) and replay rows always compute fresh."""
+        is_full = full or (lambda item: item.get("status") in FULL_STATUSES)
+        if use_cache and mode == "live" and store is live:
+            await _shared_rows(store, items, mode, is_full)
+        else:
+            await _annotate_rows(store, items, mode, full, use_cache)
+        if mode == "live":
+            # T-1288: APPROACHING / WATCHLIST option rows get their premium for DISPLAY (item["quote_display"]), after
+            # and apart from the gate: one no-wait read per build, never item["liquidity"] or any gate field.
+            import logging
+            from orchestrator.ideas import liquidity as _liq, monitor as _mon
+            t = time.monotonic()
+            try:
+                if await _liq.attach_display_quotes(items, FULL_STATUSES, _mon.clock()):
+                    _lap("annotate.display_quotes", t)
+            except Exception:  # noqa: BLE001 - display only; attach_display_quotes never raises
+                logging.getLogger(__name__).warning("idea_display_quotes_failed", exc_info=True)
+
+    def _annot_key(item: dict, full: bool) -> tuple:
+        """What one row's annotation depends on besides the shared inputs: the row version and the annotation shape."""
+        cached = _ANNOT_CONFIG.get("value")
+        version = cached[0][1] if cached is not None and time.monotonic() - _ANNOT_CONFIG["at"] < ANNOT_CONFIG_TTL \
+            else None
+        return (item.get("event_id"), item.get("status"), item.get("decided_at"), item.get("provenance"), full, version)
+
+    async def _shared_rows(store: IdeaStore, items: list[dict], mode: str, is_full) -> None:
+        """T-1316: reuse / join / compute each full row's annotation (see annotate_gate). Light rows and rows that are
+        not idea events are computed as before (the light shape has its own row-version cache)."""
+        t = time.monotonic()
+        generation = monitor_writes["generation"]
+        with detail_lock:
+            epoch = detail_state["epoch"]
+        loop = asyncio.get_running_loop()
+        compute: list[dict] = []
+        mine: list[tuple[dict, tuple, asyncio.Future, dict]] = []
+        joins: list[tuple[dict, asyncio.Future]] = []
+        hits = 0
+        from orchestrator.ideas import liquidity as _liq
+        # never longer than the option-quote cache (IDEAS_QUOTE_TTL_SECONDS): a reused card never shows a quote that a
+        # fresh annotation would have re-read
+        window = min(MONITOR_REUSE_SECONDS, _liq._ttl())
+        for item in items:
+            full = bool(is_full(item))
+            if not full or not (item.get("payload") or {}).get("idea_id") or monitor_writes["active"]:
+                compute.append(item)   # a read that overlaps a write never shares (T-262)
+                continue
+            key = _annot_key(item, full)
+            with detail_lock:
+                hit = annot_memo.get(key)
+            if hit is not None and hit["generation"] == generation \
+                    and time.monotonic() - hit["at"] < window:
+                item.update(hit["fields"])
+                hits += 1
+                continue
+            flight = annot_flights.get(key)
+            if flight is not None and flight["generation"] == generation and not flight["future"].done():
+                joins.append((item, flight["future"]))
+                continue
+            future = loop.create_future()
+            annot_flights[key] = {"generation": generation, "future": future}
+            mine.append((item, key, future, dict(item)))
+            compute.append(item)
+        annot_state["hits"] += hits
+        annot_state["joins"] += len(joins)
+        annot_state["computed"] += len(mine)
+        _lap("annotate.shared_lookup", t)
+        try:
+            if compute:
+                await _annotate_rows(store, compute, mode, is_full, True)
+            for item, key, future, before in mine:
+                fields = {k: v for k, v in item.items() if k not in before or before[k] is not v}
+                if not future.done():
+                    future.set_result(fields)
+                key = _annot_key(before, True)   # the risk.yaml version this annotation actually read
+                with detail_lock:
+                    if detail_state["epoch"] == epoch and monitor_writes["generation"] == generation:
+                        annot_memo[key] = {"at": time.monotonic(), "generation": generation,
+                                           "idea_id": (item.get("payload") or {}).get("idea_id"), "fields": fields}
+                        if len(annot_memo) > 2000:
+                            oldest = sorted(annot_memo, key=lambda k: annot_memo[k]["at"])[:1000]
+                            for old in oldest:
+                                annot_memo.pop(old, None)
+        finally:
+            for _item, key, future, _before in mine:
+                if not future.done():   # the computing read was cancelled or failed: joiners compute themselves
+                    future.cancel()
+                if annot_flights.get(key, {}).get("future") is future:
+                    annot_flights.pop(key, None)
+        if joins:
+            t = time.monotonic()
+            retry = []
+            for item, future in joins:
+                try:
+                    item.update(await asyncio.shield(future))
+                except asyncio.CancelledError:
+                    if not future.cancelled():
+                        raise   # this request itself was cancelled
+                    retry.append(item)
+            if retry:
+                await _annotate_rows(store, retry, mode, is_full, True)
+            _lap("annotate.shared_wait", t)
+
+    async def _annotate_rows(store: IdeaStore, items: list[dict], mode: str, full=None, use_cache: bool = True) -> None:
         """T-181/T-362: add item["risk_gate"] (PASS / BLOCK / UNAVAILABLE / N/A) and item["approval"] (what approving
         needs, with the reasons) to idea items. Never hides one; a failure here marks the card UNAVAILABLE with
         blocked_by GATE_ERROR (approval then needs an override, and an option card needs its live quote), so an
@@ -1238,18 +1357,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                         item["liquidity"] = await liquidity.option_quote(
                             (idea or {}).get("symbol") or item.get("symbol"), contract, risk.get("option_quality") or {})
                         _lap("annotate.row.option_quote", t)
-                        if liquidity.block_reason(item["liquidity"]):
-                            item["blocked_by"] = ["LIQUIDITY_" + item["liquidity"]["verdict"]]
-                        # T-976: a THIN contract is a watch-only card ("hard to exit: ..."), not an entry alert
-                        if (thin := liquidity.watch_only(item["liquidity"])) is not None:
-                            item["watch_only"] = thin
-                            # T-911: the one alert service holds the rule (a watch-only card is never an entry alert).
-                            # T-1247: a THIN entry judged at save never fired; this covers one unjudged then (NO_QUOTE)
-                            from orchestrator.alerts import service as alert_service
-                            try:
-                                await asyncio.to_thread(alert_service.withdraw_watch_only, store, item)
-                            except Exception:  # noqa: BLE001 - the card is watch-only anyway; the alert expires by TTL
-                                logging.getLogger(__name__).warning("watch_only_alert_withdraw_failed", exc_info=True)
+                        if item["liquidity"].get("verdict") not in (liquidity.OK, liquidity.THIN):   # NO_QUOTE: never
+                            item["blocked_by"] = ["LIQUIDITY_" + str(item["liquidity"].get("verdict"))]   # approvable
+                        # owner 22 Oct 2026 (docs/DECISIONS.md): a THIN contract is an entry card again (it alerts and
+                        # is approvable with a written reason through the gate's spread/volume/OI checks); it keeps
+                        # its plain warning line "hard to exit: ...".
+                        if (thin := liquidity.hard_to_exit(item["liquidity"])) is not None:
+                            item["hard_to_exit"] = thin
                         q = item["liquidity"]
                         context["quote_required"] = True
                         context["quote"] = ({"bid": q.get("bid"), "ask": q.get("ask"), "ltp": q.get("ltp"),
@@ -1284,7 +1398,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                             t = time.monotonic()
                             positions, why = await personal_positions_today()
                             _lap("annotate.row.positions", t)
-                            item["guardrails"] = guardrails.evaluate(guard_cfg, positions, now or datetime.now(IST), why)
+                            item["guardrails"] = guardrails.evaluate(guard_cfg, positions, now or datetime.now(IST), why, card=item)
                 except Exception as exc:
                     item["risk_gate"] = {"verdict": "UNAVAILABLE", "checks": [], "config_source": None,
                                          "gate_error": True, "unavailable": ["gate_error"], "hard_failures": [],
@@ -1320,16 +1434,6 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 if (item.get("payload") or {}).get("idea_id"):
                     item["approval"] = {"state": "REFUSED", "never": ["the risk gate could not run"], "override": [],
                                         "min_override_chars": 10, "why": ["the risk gate could not run"]}
-        if mode == "live":
-            # T-1288: APPROACHING / WATCHLIST option rows get their premium for DISPLAY (item["quote_display"]), after
-            # and apart from the gate: one no-wait read per build, never item["liquidity"] or any gate field.
-            from orchestrator.ideas import liquidity as _liq, monitor as _mon
-            t = time.monotonic()
-            try:
-                if await _liq.attach_display_quotes(items, FULL_STATUSES, _mon.clock()):
-                    _lap("annotate.display_quotes", t)
-            except Exception:  # noqa: BLE001 - display only; attach_display_quotes never raises
-                logging.getLogger(__name__).warning("idea_display_quotes_failed", exc_info=True)
 
     og_cache: dict[str, Any] = {"cfg": None}
 

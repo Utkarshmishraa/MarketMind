@@ -166,6 +166,7 @@ class ProviderManager:
         self.client = client or httpx.AsyncClient(
             timeout=settings.request_timeout_seconds,
             follow_redirects=False,
+            headers={"X-MarketMind-Caller": "orchestrator"},   # T-1313: market-data records who used the Kite budget
         )
         self._owns_client = client is None
         self.adapters = {

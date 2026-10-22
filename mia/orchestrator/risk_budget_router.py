@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from datetime import datetime, timezone
 from typing import Any
 
@@ -107,18 +108,41 @@ def legs_from_tracker(body: Any) -> tuple[list[dict] | None, str | None]:
     return legs, None
 
 
-async def fetch_legs(tracker_url: str | None) -> tuple[list[dict] | None, str | None]:
+_POSITIONS_TTL_S = 2.0
+_positions_memo: dict[str, Any] = {}
+
+
+async def fetch_positions(tracker_url: str | None) -> tuple[Any, str | None]:
+    """The Tracker personal positions body (status=all), or (None, reason). Kept 2 s so one risk-day read (legs and
+    the T-1320 loss pattern) is one Tracker read of the same body."""
     if not tracker_url:
         return None, "Trade Tracker not configured"
+    hit = _positions_memo.get(tracker_url)
+    if hit and time.monotonic() - hit[0] < _POSITIONS_TTL_S:
+        return hit[1], None
     try:
         import httpx
         async with httpx.AsyncClient(timeout=5) as client:
             response = await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/positions",
                                         params={"status": "all"})
         response.raise_for_status()
-        return legs_from_tracker(response.json())
+        body = response.json()
     except Exception as exc:  # noqa: BLE001 - unknown is shown as unknown
         return None, f"Trade Tracker unreachable ({type(exc).__name__})"
+    _positions_memo[tracker_url] = (time.monotonic(), body)
+    return body, None
+
+
+async def fetch_legs(tracker_url: str | None) -> tuple[list[dict] | None, str | None]:
+    body, reason = await fetch_positions(tracker_url)
+    return (None, reason) if reason else legs_from_tracker(body)
+
+
+async def loss_pattern(tracker_url: str | None, now: datetime | None = None) -> dict:
+    """T-1320 / T-1321: today's ADVISORY loss pattern from the user's own trades (never blocks, D-006)."""
+    from orchestrator import guardrails
+    body, reason = await fetch_positions(tracker_url)
+    return guardrails.day_pattern(guardrails.load(), body, now or datetime.now(timezone.utc), reason)
 
 
 async def fetch_closed_trade_nets(tracker_url: str | None, day: str) -> tuple[list[dict] | None, str | None]:
@@ -191,7 +215,8 @@ def build_router(repository=None, tracker_url: str | None = None) -> APIRouter:
     async def risk_day():
         _, budget = await current_budget()
         legs, reason = await fetch_legs(_state["tracker_url"])
-        return {**day_block(budget, legs, reason), "account": account_view(budget)}
+        return {**day_block(budget, legs, reason), "account": account_view(budget),
+                "pattern": await loss_pattern(_state["tracker_url"])}
 
     @router.get("/api/orchestrator/personal/closed-trades")
     async def closed_trade_nets(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):

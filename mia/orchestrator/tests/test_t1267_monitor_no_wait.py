@@ -178,7 +178,7 @@ def test_alerts_view_is_compact_with_its_own_etag_and_304(realistic, monkeypatch
     assert first.status_code == 200, first.text
     body = first.json()
     # T-1269: the rows the shell evaluates, under the full body's key names (contract: test_t1269_alerts_view_contract)
-    assert body["view"] == "alerts" and "closed_today" not in body and set(body["queue"]) == {"items", "watch_only"}
+    assert body["view"] == "alerts" and "closed_today" not in body and set(body["queue"]) == {"items"}
     assert any(a["event_id"] == "p-stop" for a in body["alerts"])
     assert len(first.content) < 4000, len(first.content)
     etag = first.headers["etag"]

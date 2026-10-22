@@ -4,7 +4,7 @@
 .dw-slot { position: relative; display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 52%; height: 26px; }
 .dw-slot:empty { display: none; }
 .dw-chip { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; height: 24px; padding: 0 9px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--dv-line, #2b3340); background: var(--dv-s2, #1b212a); color: var(--dv-tx, #e7eaef); font-size: 13px; white-space: nowrap; overflow: hidden; }
+  border: 1px solid var(--dv-line, #2b3340); background: var(--dv-s2, #1b212a); color: var(--dv-tx, #e7eaef); font-size: 12px; white-space: nowrap; overflow: hidden; }
 .dw-chiptext, .dw-chipchecks { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dw-chiptext { font-weight: 600; flex: 0 1 auto; min-width: 0; }
 .dw-chipchecks { color: var(--dv-mu, #a9b2bf); flex: 0 1 auto; min-width: 0; margin-left: 5px; }
@@ -14,10 +14,10 @@
 .dw-chip[data-tone="mute"] .dw-chiptext { color: var(--dv-dim, #8f99a8); }
 .dw-why { flex: none; height: 22px; padding: 0 6px; border: 1px solid var(--dv-line, #2b3340); border-radius: 6px; background: transparent; color: var(--dv-mu, #a9b2bf); font-size: 12px; cursor: pointer; }
 .dw-pop { position: absolute; top: 28px; left: 0; z-index: 40; width: min(560px, 92vw); max-height: 70vh; overflow: auto; padding: 10px 12px;
-  background: var(--dv-s1, #151a21); border: 1px solid var(--dv-line, #2b3340); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); font-size: 13.5px; color: var(--dv-tx, #e7eaef); }
+  background: var(--dv-s1, #151a21); border: 1px solid var(--dv-line, #2b3340); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); font-size: 14px; color: var(--dv-tx, #e7eaef); }
 .dw-pop[hidden] { display: none; }
-.dw-pop h4 { margin: 0 0 4px; font-size: 14px; } .dw-pop h5 { margin: 8px 0 2px; font-size: 13px; color: var(--dv-mu, #a9b2bf); }
-.dw-sub, .dw-label, .dw-whytext { margin: 3px 0; color: var(--dv-mu, #a9b2bf); font-size: 13px; }
+.dw-pop h4 { margin: 0 0 4px; font-size: 14px; } .dw-pop h5 { margin: 8px 0 2px; font-size: 12px; color: var(--dv-mu, #a9b2bf); }
+.dw-sub, .dw-label, .dw-whytext { margin: 3px 0; color: var(--dv-mu, #a9b2bf); font-size: 12px; }
 .dw-contract { margin-top: 6px; padding: 6px 8px; border: 1px solid var(--dv-line, #2b3340); border-radius: 6px; }
 .dw-contract.is-unverified { opacity: .62; border-style: dashed; }
 .dw-contract.is-unverified .dw-cline { color: var(--dv-dim, #8f99a8); }
@@ -27,7 +27,7 @@
 .dw-kv dd[data-tone="up"] { color: var(--dv-up, #79b8ff); } .dw-kv dd[data-tone="down"] { color: var(--dv-down, #f0883e); } .dw-kv dd[data-tone="mute"] { color: var(--dv-dim, #8f99a8); }
 /* panel: one fixed height while shown (rows scroll inside), 30 px when collapsed */
 .dw-panel { flex: none; height: 148px; margin: 4px 8px 0; background: var(--dv-s1, #151a21); border: 1px solid var(--dv-line, #2b3340); border-radius: 8px;
-  display: flex; flex-direction: column; overflow: hidden; font-size: 13.5px; }
+  display: flex; flex-direction: column; overflow: hidden; font-size: 14px; }
 .dw-panel[hidden] { display: none; }
 .dw-panel.is-collapsed { height: 30px; }
 .dw-head { display: flex; align-items: center; gap: 8px; height: 28px; flex: none; padding: 0 8px; border-bottom: 1px solid var(--dv-line, #2b3340); white-space: nowrap; overflow: hidden; }
@@ -45,7 +45,7 @@
 .dw-rtop, .dw-rmid { white-space: nowrap; overflow: hidden; }
 .dw-rtop { display: flex; gap: 8px; align-items: baseline; }
 .dw-stage { font-size: 12px; font-weight: 700; letter-spacing: .04em; padding: 0 5px; border-radius: 4px; background: var(--dv-dec-bg, #1b212a); color: var(--dv-dec, #c9b3ff); }
-.dw-rmid { display: flex; gap: 14px; color: var(--dv-mu, #a9b2bf); font-size: 13px; }
+.dw-rmid { display: flex; gap: 14px; color: var(--dv-mu, #a9b2bf); font-size: 12px; }
 body.desk-v2-phone .dw-slot { max-width: 100%; }
 body.desk-v2-phone .dw-panel:not(.is-collapsed) { height: 190px; }
 @media (prefers-reduced-motion: reduce) { .dw-row { transition: none; } }
@@ -75,7 +75,7 @@ body.desk-v2-phone .dw-panel:not(.is-collapsed) { height: 190px; }
 .dw-track { flex: none; height: 18px; padding: 0 6px; margin-left: auto; border: 1px solid var(--dv-line, #2b3340); border-radius: 9px; background: transparent;
   color: var(--dv-mu, #a9b2bf); font-size: 12px; line-height: 16px; cursor: pointer; white-space: nowrap; }
 .dw-track[aria-pressed="true"] { color: var(--dv-act, #f2b544); border-color: var(--dv-act, #f2b544); }
-.dw-vals { display: flex; gap: 10px; height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; font-size: 13px; }
+.dw-vals { display: flex; gap: 10px; height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; font-size: 12px; }
 .dw-val { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .dw-val[data-v="Stop"], .dw-val[data-v="Target 1"] { flex: 0 0 auto; } .dw-dist { color: var(--dv-mu, #a9b2bf); }
 .dw-prices .dw-val { flex: 0 1 auto; } .dw-prices .dw-val[data-v="Premium"] { color: var(--dv-tx, #e7eaef); font-weight: 600; }
@@ -95,7 +95,7 @@ body.desk-v2-phone .dw-panel:not(.is-collapsed) { height: 190px; }
   background: var(--dv-s1, #151a21); border: 1px solid var(--dv-line, #2b3340); border-radius: 10px; color: var(--dv-tx, #e7eaef); font-size: 14px; outline: none; }
 .dw-mhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dw-mhead h2 { margin: 0; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.dw-mcheck { margin: 0; font-weight: 600; } .dw-mtrig, .dw-mnote, .dw-mfoot { margin: 0; color: var(--dv-mu, #a9b2bf); font-size: 13px; }
+.dw-mcheck { margin: 0; font-weight: 600; } .dw-mtrig, .dw-mnote, .dw-mfoot { margin: 0; color: var(--dv-mu, #a9b2bf); font-size: 12px; }
 .dw-mvals { height: auto; font-size: 15px; gap: 18px; flex-wrap: wrap; white-space: normal; }
 .dw-mcharts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .dw-chart { min-width: 0; border: 1px solid var(--dv-line, #2b3340); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
@@ -124,15 +124,15 @@ body.desk-v2-phone .dw-panel:not(.is-collapsed) { height: 190px; }
 .dw-left { display: grid; grid-template-rows: repeat(4, 18px) 36px; min-width: 0; }
 .dw-card .dw-prices { display: contents; }
 .dw-card .dw-prices .dw-val { display: flex; height: 18px; line-height: 18px; min-width: 0; white-space: nowrap; overflow: hidden; }
-.dw-card .dw-none { color: var(--dv-dim, #8f99a8); font-family: var(--dv-font, inherit); font-size: 13px; }
+.dw-card .dw-none { color: var(--dv-dim, #8f99a8); font-family: var(--dv-font, inherit); font-size: 12px; }
 .dw-card .dw-rtop, #desk-v2.dv-3col .dw-card .dw-rtop { display: flex; align-items: center; gap: 8px; height: 18px; line-height: 18px; overflow: hidden; white-space: nowrap; }
 .dw-card .dw-rtop b { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }   /* the contract name may shorten: full text in its title */
 .dw-card .dw-rtop .dw-stage, .dw-card .dw-rtop .dw-track { flex: none; }
-.dw-trigrow { display: flex; align-items: baseline; gap: 6px; height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; font-size: 13px; }
+.dw-trigrow { display: flex; align-items: baseline; gap: 6px; height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; font-size: 12px; }
 .dw-trigrow i, .dw-lv i { font-style: normal; color: var(--dv-dim, #8f99a8); font-size: 12.5px; }
 .dw-trigv { flex: none; color: var(--dv-tx, #e7eaef); }
-.dw-check { height: 36px; line-height: 18px; font-size: 13px; color: var(--dv-tx, #e7eaef); white-space: normal; overflow-wrap: anywhere; overflow: hidden; }
-.dw-levels { display: grid; grid-template-rows: repeat(6, 18px); border-left: 1px solid var(--dv-line, #2b3340); padding-left: 9px; min-width: 0; font-size: 13px; }
+.dw-check { height: 36px; line-height: 18px; font-size: 12px; color: var(--dv-tx, #e7eaef); white-space: normal; overflow-wrap: anywhere; overflow: hidden; }
+.dw-levels { display: grid; grid-template-rows: repeat(6, 18px); border-left: 1px solid var(--dv-line, #2b3340); padding-left: 9px; min-width: 0; font-size: 12px; }
 .dw-lvhead { font-family: var(--dv-font, inherit); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--dv-dim, #8f99a8); white-space: nowrap; overflow: hidden; }
 .dw-lv { display: flex; align-items: baseline; gap: 6px; height: 18px; line-height: 18px; white-space: nowrap; min-width: 0; }
 .dw-lv i { flex: 0 0 50px; font-family: var(--dv-font, inherit); }

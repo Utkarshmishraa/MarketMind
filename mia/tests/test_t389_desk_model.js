@@ -39,9 +39,9 @@ const src = (over = {}) => ({monitor: monitor(), budget, session: session(), lim
   plan: {session: '2026-10-13', as_of: iso(180), backdrop: {indices: {NIFTY: {spot: 25184}}, regime: {canonical: 'TREND_UP'}}, checklist: []}, ...over});
 const laneKeys = desk => Object.fromEntries(desk.lanes.map(l => [l.id, l.rows.map(r => r.key)]));
 
-test('lane membership: one row per subject in five fixed lanes', () => {
+test('lane membership: one row per subject in six fixed lanes', () => {
   const desk = M.buildDesk(src(), {now: NOW});
-  assert.deepEqual(desk.lanes.map(l => l.id), ['active', 'approve', 'waiting', 'watching', 'ended']);   // T-612; owner 18 Oct: decide before waiting
+  assert.deepEqual(desk.lanes.map(l => l.id), ['active', 'approve', 'hardexit', 'waiting', 'watching', 'ended']);   // T-612; owner 18 Oct: decide before waiting; T-1341: Hard to exit after To decide
   const k = laneKeys(desk);
   assert.deepEqual(k.active, ['pos:25200', 'pos:25100']);   // newest entry first; T-612 (Q4): no closed fold, no closed row on the desk
   assert.deepEqual(k.waiting, ['wait:w1']);

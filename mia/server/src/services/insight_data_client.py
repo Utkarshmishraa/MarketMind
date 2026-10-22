@@ -22,6 +22,7 @@ def historical(instrument_token: int, interval: str, start: datetime, end: datet
     response = (client or httpx).get(
         f"{base_url()}/api/market/historical/{int(instrument_token)}/{interval}",
         params={"from": start.strftime("%Y-%m-%d %H:%M:%S"), "to": end.strftime("%Y-%m-%d %H:%M:%S"), "oi": oi},
+        headers={"X-MarketMind-Caller": "server"},   # T-1313: market-data records who used the Kite budget
         timeout=20,
     )
     response.raise_for_status()

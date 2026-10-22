@@ -36,7 +36,6 @@ FULL = {
                          "risk_gate": {"verdict": "PASS", "checks": [{"name": "x"}]},
                          "liquidity": {"verdict": "OK", "spread_pct": 1.2}}],
               "blocked": [{"event_id": "b1"}], "held": [], "watch": [{"event_id": "w1"}],
-              "watch_only": [{"event_id": "t1", "status": "PENDING_APPROVAL", "payload": {"x": 1}}],
               "counts": {"blocked": 1}},
     "alerts_policy": {"enabled": True, "quiet_from": "2026-10-22T09:15:00+05:30", "quiet_until": "2026-10-22T09:20:00+05:30"},
     "alert_stats": {"flood": True, "fired_today": 40},
@@ -69,7 +68,7 @@ def test_alerts_view_carries_the_rows_the_shell_evaluates():
                                                    "contract": {"tradingsymbol": "NIFTY26OCT22900CE",
                                                                 "option_type": "CE", "underlying": "NIFTY"}},
                                        "risk_gate": {"verdict": "PASS"}, "liquidity": {"verdict": "OK"}}]
-    assert view["queue"]["watch_only"] == [{"event_id": "t1"}]
+    assert set(view["queue"]) == {"items"}   # owner 22 Oct 2026: no watch-only lane (THIN cards are entries)
     assert view["alerts_policy"] == FULL["alerts_policy"] and view["alert_stats"] == {"flood": True}
     assert len(json.dumps(view)) < len(json.dumps(FULL)) / 2
 

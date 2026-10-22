@@ -136,11 +136,11 @@ C('T-546', async () => {
         await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
         await page.waitForSelector('#desk-v2 .dv-row');
         await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7);
-        // T-846: on the wide desk the watchlist cards are folded under the list; open the fold to use them
+        // T-846: on the wide desk the watchlist cards sit under the list; T-1341 (owner 22 Oct ~14:00: "watchlist can stay
+        // open instead"): the fold starts OPEN (was folded)
         if (vp.width >= 1200) {
-          assert.equal(await page.locator('#dv-watchpanel').isVisible(), false, `T-846 ${vp.width}: the watchlist cards start folded under the list`);
           assert.match(await page.locator('#dv-wcards-toggle').textContent(), /Watchlist \(7\)/);
-          await page.locator('#dv-wcards-toggle').click();
+          assert.equal(await page.locator('#dv-wcards-toggle').getAttribute('aria-expanded'), 'true', `T-1341 ${vp.width}: the watchlist cards start open under the list`);
           await page.waitForFunction(() => document.querySelector('#dv-watchpanel').getBoundingClientRect().height > 0);
         }
         await fetchFixture('/__fixture/flood?on=1');   // an alert line exists (T-846: it sits in the strip above the case file)
@@ -614,7 +614,7 @@ C('T-612', async () => {
           await sleep(150);
           const w = await where(), lanes = await model();
           // T-846 (owner 16 Oct, supersedes the T-606 / T-612 right column): ONE list holds every lane in lifecycle order
-          assert.deepEqual(w.left, ['active', 'approve', 'waiting', 'watching', 'ended'], `${tag} ${t}: the one list = To approve, Approved · waiting, Active, Watching, Ended today`);
+          assert.deepEqual(w.left, ['active', 'approve', 'hardexit', 'waiting', 'watching', 'ended'], `${tag} ${t}: the one list = To approve, Approved · waiting, Active, Watching, Ended today`);
           assert.deepEqual(w.right, [], `${tag} ${t}: no lane outside the list`);
           assert.ok(w.stripFirst, `${tag} ${t}: the stage strip sits at the top of the left column, under the tabs`);
           assert.ok(w.stage.h <= 28 && w.stageTops === 1 && !w.stageCut.length, `${tag} ${t}: stage strip one line, <= 28 px, no count cut ${JSON.stringify([w.stage, w.stageCut])}`);
@@ -667,8 +667,8 @@ C('T-612', async () => {
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), decideKeys[0], `${tag}: j steps from My trades into To decide`);
         await page.keyboard.press('g'); await page.keyboard.press('1');
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), active[0], `${tag}: g then 1 = My trades`);
-        await page.keyboard.press('g'); await page.keyboard.press('5');
-        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), ended[0].k, `${tag}: g then 5 = Ended today (T-846: Watching is lane 4 of the one list)`);
+        await page.keyboard.press('g'); await page.keyboard.press('6');
+        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), ended[0].k, `${tag}: g then 6 = Ended today (T-1341: Hard to exit is lane 3, Watching lane 5 of the one list)`);
         await page.waitForSelector('.dv-case .dv-factcard[data-step="alert"]');   // T-886: a fact card (was the step box)
         assert.match(await page.locator('.dv-case .dv-kind').textContent(), /Ended today · read-only/);
         assert.equal(await page.locator('.dv-case .dv-hdec').count(), 0, `${tag}: an ended idea has no decision buttons`);
@@ -739,8 +739,9 @@ C('T-612', async () => {
         page.on('pageerror', e => errors.push(`T-612 1180: ${e}`));
         await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
         await page.waitForSelector('#desk-v2 .dv-row[data-key="q:25100"]');
-        assert.deepEqual(await page.locator('.dv-list .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), ['active', 'approve', 'waiting', 'watching', 'ended'], 'T-612 1180: stacked order');
-        assert.equal(await page.locator('.dv-lanefold:visible').count(), 0, 'T-612 1180: no fold buttons in the stacked layout');
+        assert.deepEqual(await page.locator('.dv-list .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), ['active', 'approve', 'hardexit', 'waiting', 'watching', 'ended'], 'T-612 1180: stacked order');
+        // T-1341: only Hard to exit folds in the stacked layout (folded by default on every layout); no other fold button
+        assert.deepEqual(await page.locator('.dv-lanefold:visible').evaluateAll(ns => ns.map(n => n.closest('.dv-lane').dataset.lane)), ['hardexit'], 'T-612 1180: no other fold buttons in the stacked layout');
         await ctx.close();
       }
       await fetchFixture('/__fixture/t603?on=0');
@@ -1335,9 +1336,9 @@ C('T-863', async () => {
       // T-606: on the wide desk the left list holds To approve + waiting, the right column My trades, Watching, Done today
       // (document order: the right column comes first in the DOM); the phone keeps the five lanes in the list
       // T-612: the wide desk's left list = the idea lifecycle; the right column holds Watching
-      if (phone) assert.deepEqual(lanes, ['active', 'approve', 'waiting', 'watching', 'ended']);
+      if (phone) assert.deepEqual(lanes, ['active', 'approve', 'hardexit', 'waiting', 'watching', 'ended']);
       else {
-        assert.deepEqual(await page.locator('.dv-list .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), ['active', 'approve', 'waiting', 'watching', 'ended'], `${tag}: T-846 one list holds every lane`);
+        assert.deepEqual(await page.locator('.dv-list .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), ['active', 'approve', 'hardexit', 'waiting', 'watching', 'ended'], `${tag}: T-846 one list holds every lane`);
         assert.deepEqual(await page.locator('.dv-right .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), [], `${tag}: T-846 no lane outside the list`);
       }
       const keys = await page.locator('.dv-row').evaluateAll(ns => ns.map(n => n.dataset.key));
@@ -1968,9 +1969,12 @@ C('T-590', async () => {
 });
 C('T-976', async () => {
   // T-976 (from T-973, IEX 107 PE on 16 Oct: 13 lots traded all day; the IDEA alert carried no liquidity facts and the open
-  // leg showed only the LTP). A THIN entry (queue.watch_only) is a WATCH ONLY card under Watching with its "hard to exit"
-  // line and no Approve; its case file lists every exit fact with its as-of; an open option leg shows its exit at the best
-  // bid with the basis. SIMULATED rows on the fixture's /monitor, fixed clock. Old desk: queue.watch_only was not read.
+  // leg showed only the LTP). Owner 22 Oct 2026 (docs/DECISIONS.md): a THIN entry is an entry card again: a gate BLOCK in
+  // To decide, trackable with a written reason, that keeps its "hard to exit" line (item.hard_to_exit); its case file lists
+  // every exit fact with its as-of; an open option leg shows its exit at the best bid with the basis. SIMULATED rows on
+  // the fixture's /monitor, fixed clock. Old desk: the THIN card was WATCH ONLY under Watching with no Approve.
+  // T-1334 / T-1341 (owner 22 Oct 13:45 / ~14:00): a thin-ONLY card arrives in queue.items with hard_to_exit.entry_alert
+  // (server liquidity.thin_only) and sits in its own Hard to exit section (folded by default), chip HARD TO EXIT.
   const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push(`T-976: ${e}`));
@@ -1981,10 +1985,13 @@ C('T-976', async () => {
   await page.route('**/api/orchestrator/monitor*', async route => {
     const body = await (await route.fetch()).json();
     const base = body.queue.items[1];
-    body.queue.watch_only = [{...base, event_id: 'thin976', title: 'SIMULATED IEX OCT 107 PE', blocked_by: ['LIQUIDITY_THIN'],
+    body.queue.items = [...(body.queue.items || []), {...base, event_id: 'thin976', title: 'SIMULATED IEX OCT 107 PE', blocked_by: [],
       payload: {...base.payload, symbol: 'IEX', idea_id: 'i-thin976', price: 2.8, detail: {stop: 2.35, targets: [3.1]},
         contract: {tradingsymbol: 'IEX26OCT107PE', option_type: 'PE', lot_size: 4350, underlying: 'IEX', strike: 107, instrument_token: 7107, expiry: '2026-10-27', display_name: 'IEX OCT 107 PE'}},
-      watch_only: {code: 'LIQUIDITY_THIN', verdict: 'THIN', line},
+      hard_to_exit: {code: 'LIQUIDITY_THIN', verdict: 'THIN', line, entry_alert: true},
+      risk_gate: {verdict: 'BLOCK', checks: [{name: 'bid_ask_spread', status: 'FAIL'}, {name: 'option_volume', status: 'FAIL'}, {name: 'option_oi', status: 'FAIL'}],
+        reasons: ['Bid-ask spread: spread 3.49% vs maximum 2%']},
+      approval: {state: 'OVERRIDE', never: [], min_override_chars: 10},
       liquidity: {verdict: 'THIN', bid: 2.25, ask: 2.33, as_of: iso(0.3), lot_size: 4350, spread_pct: 3.49, volume_lots: 2, oi_lots: 48,
         reasons: ['spread 3.49% above maximum 2%'], limits: {max_spread_pct: 2, min_volume_lots: 100, min_oi_lots: 500}, facts}}];
     const leg = body.active.find(r => r.key === 'p2');
@@ -1995,13 +2002,17 @@ C('T-976', async () => {
   try {
     await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
     const thin = page.locator('.dv-row[data-key="q:thin976"]');
-    const watching = page.locator('.dv-lane[data-lane="watching"]');
+    const hardLane = page.locator('.dv-lane[data-lane="hardexit"]');
     await page.waitForSelector('#desk-v2 .dv-row[data-key^="pos:"]');
-    if (await watching.getAttribute('data-folded') === '1') await watching.locator('.dv-lanefold').click();
+    await page.waitForFunction(() => /newest/.test(document.querySelector('.dv-lane[data-lane="hardexit"] .dv-lanetitle')?.textContent || ''));
+    assert.equal(await hardLane.getAttribute('data-folded'), '1', 'T-1341: Hard to exit starts folded');
+    await hardLane.locator('.dv-lanefold').click();
     await thin.waitFor({timeout: 10000});
-    assert.equal(await page.locator('.dv-lane[data-lane="approve"] .dv-row[data-key="q:thin976"]').count(), 0, 'T-976: a THIN card is never in To approve');
-    assert.equal(await watching.locator('.dv-row[data-key="q:thin976"]').count(), 1, 'T-976: listed under Watching, never hidden');
-    assert.match(await thin.textContent(), /WATCH ONLY/);
+    assert.equal(await hardLane.locator('.dv-row[data-key="q:thin976"]').count(), 1, 'T-1341: a thin-only card is in Hard to exit');
+    assert.equal(await page.locator('.dv-lane[data-lane="approve"] .dv-row[data-key="q:thin976"]').count(), 0, 'T-1341: not mixed into To decide');
+    assert.equal(await page.locator('.dv-lane[data-lane="watching"] .dv-row[data-key="q:thin976"]').count(), 0, 'no longer watch-only');
+    assert.doesNotMatch(await thin.textContent(), /WATCH ONLY/);
+    assert.doesNotMatch(await thin.textContent(), /GATE BLOCK/, 'T-1334: the chip says HARD TO EXIT, not GATE BLOCK');
     await thin.click();
     await page.waitForSelector('.dv-factcard[data-step="evidence"]');
     const ev = (await page.locator('.dv-factcard[data-step="evidence"]').innerText()).replace(/\s+/g, ' ');
@@ -2009,9 +2020,9 @@ C('T-976', async () => {
     for (const re of [/Exit bid 2\.25 · as of \d\d:/, /Exit ask 2\.33 · as of \d\d:/, /Exit spread 3\.5% of premium · as of/, /Exit volume 2 lots · as of/, /Exit OI 48 lots · as of/, /Last trade 11 min ago at \d\d:\d\d · as of \d\d:/]) {
       assert.match(ev, re, `T-976 exit fact ${re}: ${ev}`);
     }
-    assert.equal(await page.locator('.dv-hdec button', {hasText: /^Track this trade/}).count(), 0, 'T-976: no Approve on a watch-only card');
-    assert.match((await page.locator('.dv-step[data-step="decision"]').innerText()).replace(/\s+/g, ' '), /Watch only, not an entry: hard to exit/);
-    await page.screenshot({path: path.join(SHOTS, 't976-watch-only-card.png')});
+    assert.equal(await page.locator('.dv-case button', {hasText: /Track anyway \(write a reason\)/}).count() > 0, true, 'owner 22 Oct: trackable with a written reason');
+    assert.match((await page.locator('.dv-step[data-step="decision"]').innerText()).replace(/\s+/g, ' '), /Hard to exit: spread 3\.49% above maximum 2%/);
+    await page.screenshot({path: path.join(SHOTS, 't976-thin-approvable-card.png')});
     const p2 = page.locator('.dv-row[data-key="pos:p2"]');
     assert.match(await p2.textContent(), /exit bid /, 'T-976: the open leg row shows its exit at the best bid');
     await p2.click();
@@ -2021,7 +2032,7 @@ C('T-976', async () => {
   } finally {
     await ctx.close();
   }
-  console.log('[ok] T-976 THIN card is watch-only with exit facts; open leg valued at the best bid');
+  console.log('[ok] T-976 THIN card is approvable with a reason, keeps its hard-to-exit line and exit facts; open leg valued at the best bid');
 });
 C('T-911', async () => {
   // T-911 (one alert service): every alert on /monitor carries the server's alert_key (sha256(kind|subject|session)); the

@@ -119,12 +119,22 @@ service:
       TARGET_APPROACHING: 900
       EARLY_EXIT_WARNING: 3600
   supersedes:                       # a higher alert on the same subject resolves these open lower ones (SUPERSEDED)
-    STOP_HIT: [STOP_NEAR, STOP_APPROACHING]
-    TRAILING_STOP_HIT: [STOP_NEAR, STOP_APPROACHING]
+    # T-1315 (live 22 Oct: 31 entry alerts of withdrawn / cancelled / stopped ideas FIRING until 15:40, 17 COFORGE): an
+    # entry kind (IDEA / NEW_IDEA / ACTIVATED) in a row means that event of an idea resolves the idea's open entry alerts
+    # whatever its own decision or subject (orchestrator/alerts/service._resolve_idea_entries). Bookkeeping only.
+    STOP_HIT: [STOP_NEAR, STOP_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
+    TRAILING_STOP_HIT: [STOP_NEAR, STOP_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
     PLAN_EXIT_REACHED: [PLAN_EXIT_NEAR]
-    TARGET_1_HIT: [TARGET_APPROACHING]
-    TARGET_2_HIT: [TARGET_APPROACHING]
-    TARGET_3_HIT: [TARGET_APPROACHING]
+    TARGET_HIT: [IDEA, NEW_IDEA, ACTIVATED]
+    TARGET_1_HIT: [TARGET_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
+    TARGET_2_HIT: [TARGET_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
+    TARGET_3_HIT: [TARGET_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
+    TIME_EXIT: [IDEA, NEW_IDEA, ACTIVATED]
+    EXPIRY_EXIT: [IDEA, NEW_IDEA, ACTIVATED]
+    IDEA_WITHDRAWN: [IDEA, NEW_IDEA, ACTIVATED]
+    IDEA_CANCELLED: [IDEA, NEW_IDEA, ACTIVATED]
+    SIGNAL_INVALIDATED: [IDEA, NEW_IDEA, ACTIVATED]
+    IDEA_EXPIRED: [IDEA, NEW_IDEA, ACTIVATED]
   derived:                          # the Desk's own checks, evaluated server-side on the monitor worker pass
     # The share of the entry-to-level distance still left (the same values as alerts-fx.js DEFAULT_CONFIG.approach,
     # checked by orchestrator/tests/test_t911_alert_service.py so the two never differ).

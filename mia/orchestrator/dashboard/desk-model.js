@@ -35,6 +35,9 @@
     // owner 18 Oct (approve-to-track U-3): My trades first, then what to decide, then tracked ideas waiting for your buy
     {id: 'active', title: 'My trades', empty: 'No open trades.'},
     {id: 'approve', title: 'To decide · one row per idea', empty: 'Nothing to decide.'},
+    // T-1341 (owner 22 Oct ~14:00: "hard to exit in another [section] folded by default"): the T-1334 entry alerts whose
+    // only problem is a thin quote (hard_to_exit.entry_alert) sit in their own section, never mixed into To decide
+    {id: 'hardexit', title: 'Hard to exit · thin quote', empty: 'No hard-to-exit idea.'},
     {id: 'waiting', title: 'Tracked · waiting for your buy', empty: 'No tracked idea is waiting for your buy.'},
     {id: 'watching', title: 'Watching · plan, picks, observed', empty: 'Nothing on watch.'},
     {id: 'ended', title: 'Ended today', empty: 'No idea has ended today.'},
@@ -53,9 +56,9 @@
   // right column). ONE list on the left holds every lane in lifecycle order; the right column is gone and the case file
   // takes its width.
   // owner 18 Oct (approve-to-track U-3): My trades on top
-  const COLUMNS = Object.freeze({left: Object.freeze(['active', 'approve', 'waiting', 'watching', 'ended']), right: Object.freeze([]), rightEnd: Object.freeze([])});
-  const FOLDABLE_LANES = Object.freeze(['watching', 'ended']);
-  const FOLDED_BY_DEFAULT = Object.freeze(['ended']);
+  const COLUMNS = Object.freeze({left: Object.freeze(['active', 'approve', 'hardexit', 'waiting', 'watching', 'ended']), right: Object.freeze([]), rightEnd: Object.freeze([])});
+  const FOLDABLE_LANES = Object.freeze(['hardexit', 'watching', 'ended']);
+  const FOLDED_BY_DEFAULT = Object.freeze(['hardexit', 'ended']);   // T-1341: Hard to exit folded by default
   // The display order of the lanes, which is also the j / k order and the "g then 1-5" numbering: on the three-column desk
   // the left lanes first (To decide, then Approved · waiting), then the right column top to bottom (My trades, Watching,
   // Done today; the watchlist cards between them are cards, not rows); otherwise LANES order (stacked column and phone).
@@ -280,9 +283,10 @@
       pctOfRisk: num(perLot) && num(lotRisk) && lotRisk > 0 ? perLot / lotRisk * 100 : null, spreadPct: num(q.spread_pct) ? q.spread_pct : null,
       volumeLots: num(q.volume_lots) ? q.volume_lots : null, oiLots: num(q.oi_lots) ? q.oi_lots : null, limits: lim, asOf: q.as_of || null, reasons: q.reasons || []};
   }
-  // T-976: the server's watch-only line ("hard to exit: <reasons>", liquidity.watch_only); a THIN quote without it says so too
-  function watchOnlyLine(item) {
-    const w = item && item.watch_only;
+  // T-976 warning, kept by the owner decision of 22 Oct 2026: the server's line ("hard to exit: <reasons>",
+  // liquidity.hard_to_exit); without its line the quote's reasons say so. The card stays an entry (approvable with a reason).
+  function hardToExitLine(item) {
+    const w = item && item.hard_to_exit;
     if (w && w.line) return String(w.line);
     const why = (item?.liquidity?.reasons || []).filter(Boolean).join('; ');
     return `hard to exit: ${why || 'the live quote is thin'}`;
@@ -474,6 +478,8 @@
     const nonOverridable = new Set(ctx.limits?.idea_gate?.non_overridable_checks || []);
     const hardFail = failed.filter(n => nonOverridable.has(n));
     const test = Boolean(ctx.test || item.test);
+    const thinQuote = Boolean(item.hard_to_exit);   // the server's T-976 warning (router: liquidity.hard_to_exit)
+    const entryAlert = !test && item.hard_to_exit?.entry_alert === true;   // T-1334: monitor stamps thin-only cards
     let chip, approval;
     if (test) { chip = {text: 'TEST', tone: 'test'}; approval = {mode: 'none', reason: 'TEST data: never approvable.', short: 'TEST data, never approvable'}; }
     else if (noticeOnly(item, ctx)) {   // audit 9 Oct: an APPROACHING notice is never approvable (risk.yaml not_approvable_events; server 409)
@@ -491,21 +497,19 @@
       chip = {text: 'NO QUOTE · KITE SESSION', tone: 'act'};
       approval = {mode: 'none', reason: `Not approvable: no live option quote, because ${ctx.quoteFeed.detail}. Nothing is wrong with this idea itself; its liquidity is checked again once Kite answers.`, short: 'no quote: Kite session'};
     }
-    else if (kind === 'watch_only' || item.watch_only) {
-      // T-976 (lead decision 17 Oct, from T-973 IEX 107 PE): a THIN contract is watch-only, not an entry alert (no chime,
-      // not in To decide); the line says in plain words why an exit may not fill (risk.yaml option_quality, UNVALIDATED)
-      chip = {text: 'WATCH ONLY', tone: 'act'};
-      approval = {mode: 'none', reason: `Watch only, not an entry: ${watchOnlyLine(item)}. Exits may not fill at the last price; a sell fills at once only at or below the best bid. Limits are risk.yaml option_quality (not yet calibrated).`, short: watchOnlyLine(item)};
-    }
     else if (blockWhy || hardFail.length) { chip = {text: 'BLOCKED', tone: 'crit'}; approval = {mode: 'none', reason: `Cannot be approved: ${blockWhy || hardFail.map(words).join(', ').toLowerCase()}. No override.`, short: `${blockWhy || hardFail.map(words).join(', ').toLowerCase()} · no override`}; }
     else if (kind === 'held') {   // trader review 8: a backtest-HELD idea is NEVER offered "Approve anyway"
       const hold = item.payload?.backtest_hold || {};
       chip = {text: 'HELD', tone: 'act'}; approval = {mode: 'none', reason: `Held by the backtest gate: ${hold.reason || hold.code || 'no reason recorded'}. Not approvable (backtest gate allow_override is off).`, short: `backtest gate: ${hold.reason || hold.code || 'no reason recorded'}`};
     } else if (item.status !== 'PENDING_APPROVAL') { chip = {text: words(item.status), tone: 'mute'}; approval = {mode: 'none', reason: `Status ${words(item.status).toLowerCase()}: nothing to approve.`, short: `status ${words(item.status).toLowerCase()}`}; }
     else if (kind === 'blocked' || item.risk_gate?.verdict === 'BLOCK') {
-      chip = {text: 'GATE BLOCK', tone: 'act'};
-      approval = ctx.limits?.idea_gate?.mode === 'enforce' ? {mode: 'override', reason: `Risk gate BLOCK: ${(item.risk_gate?.reasons || []).join('; ') || 'see step 3'}. Approving needs a written reason (at least ${ctx.limits?.idea_gate?.min_override_chars ?? '?'} characters; the server checks it).`, short: 'risk gate BLOCK'}
-        : {mode: 'approve', reason: 'Risk gate BLOCK shown only (gate not enforced).', short: 'risk gate BLOCK (not enforced)'};
+      // T-1334: a card blocked ONLY by its thin quote (server liquidity.thin_only) is an entry alert labelled HARD TO EXIT
+      chip = {text: entryAlert ? 'HARD TO EXIT' : 'GATE BLOCK', tone: 'act'};
+      // owner 22 Oct 2026: a THIN contract is approvable with a written reason like any gate BLOCK, and says why exits may not fill
+      const line = hardToExitLine(item);
+      const exitWarn = thinQuote ? ` ${line.charAt(0).toUpperCase()}${line.slice(1)}: exits may not fill at the last price; a sell fills at once only at or below the best bid (limits risk.yaml option_quality, not yet calibrated).` : '';
+      approval = ctx.limits?.idea_gate?.mode === 'enforce' ? {mode: 'override', reason: `Risk gate BLOCK: ${(item.risk_gate?.reasons || []).join('; ') || 'see step 3'}.${exitWarn} Approving needs a written reason (at least ${ctx.limits?.idea_gate?.min_override_chars ?? '?'} characters; the server checks it).`, short: thinQuote ? `risk gate BLOCK · ${line}` : 'risk gate BLOCK'}
+        : {mode: 'approve', reason: `Risk gate BLOCK shown only (gate not enforced).${exitWarn}`, short: 'risk gate BLOCK (not enforced)'};
     } else if (gate && gate.text === 'UNAVAILABLE') { chip = {text: 'UNAVAILABLE', tone: 'act'}; approval = {mode: 'approve', reason: `${gate.unavailable} risk check(s) could not run; the verdict is not PASS.`, short: `${gate.unavailable} check(s) could not run: not PASS`}; }
     else { chip = {text: 'DECIDE', tone: 'dec'}; approval = {mode: 'approve', reason: ''}; }
     const prem = premiumFacts(item, ctx.now);
@@ -517,13 +521,14 @@
     const lvl = lv.approaching ? approachText(lv.trigger, lv.spot, lv.d.distance_atr) : [num(lv.entry) && `E ${price(lv.entry)}`, num(lv.stop) && `SL ${price(lv.stop)}`, num(lv.targets[0]) && `T1 ${price(lv.targets[0])}`].filter(Boolean).join(' · ');
     // 8 Oct 2026 (user decision): why a new idea did or did not chime ("no sound: not top-ranked", "no sound after 14:45").
     // ctx.soundNote = alerts-fx.js ideaSoundNote with the day policy (desk-v2 passes it); the idea is listed either way.
-    const soundNote = !test && kind === 'pending' && typeof ctx.soundNote === 'function' ? String(ctx.soundNote(item) || '') : '';
+    const soundBase = !test && kind === 'pending' && typeof ctx.soundNote === 'function' ? String(ctx.soundNote(item) || '') : '';
+    const soundNote = entryAlert ? (soundBase ? `hard to exit · ${soundBase}` : 'hard to exit: alerted') : soundBase;   // T-1334
     // T-520 (user 9 Oct, live): a notice (APPROACHING) is never approvable, so it leaves "To decide" for "Watching"
     // (group 'approaching'): still listed, never hidden (alert-flow audit), and its alerts still attach to it.
     const notice = !test && approval.mode === 'none' && /^(APPROACHING|NOTICE)$/.test(chip.text);
-    const thin = !test && chip.text === 'WATCH ONLY';   // T-976: listed under Watching, never hidden
-    if (thin) flags.push('HARD TO EXIT');
-    return baseRow({soundNote, key: `q:${item.event_id}`, lane: notice || thin ? 'watching' : 'approve', group: notice ? 'approaching' : thin ? 'watch_only' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, watchOnly: thin ? watchOnlyLine(item) : '', ...(thin ? {kindLabel: 'Watch only · hard to exit (not an entry)'} : {}),
+    const thin = !test && thinQuote;   // T-976 warning (owner 22 Oct 2026: an entry card, approvable with a reason)
+    if (thin && !entryAlert) flags.push('HARD TO EXIT');   // T-1334: an entry alert says it in its chip (no duplicate)
+    return baseRow({soundNote, key: `q:${item.event_id}`, lane: notice ? 'watching' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '',
       exchange: lv.c?.exchange || (lv.c ? 'NFO' : 'NSE'), ideaId: item.payload?.idea_id || null, token: lv.c?.instrument_token, segment: item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO'),
       sortAt: tsOf(itemTimeIso(item)), name: displayName(lv.c, item.payload?.symbol || item.symbol || item.title),
       sub: `${ideaSideOf(item, idea).label} · ${idea ? ideaTimeLabel(idea, String(item.payload?.event_type || idea.status).toUpperCase()) : ideaTimeText(/^APPROACHING$/i.test(String(item.payload?.event_type || '')) ? 'approaching at' : ENTRY_EVENT.test(String(item.payload?.event_type || '')) ? 'triggered' : 'updated', itemTimeIso(item))}${lv.c ? ` · ${prem.text}` : ''}${soundNote ? ` · ${soundNote}` : ''}`, lvl: lvl || 'levels —', metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
@@ -799,7 +804,7 @@
     // D-05 / T-592: ended ideas in the time order they first fired, oldest first, stable across polls (immutable key last)
     if (id === 'ended') return rows.slice().sort((a, b) => (a.sortAt - b.sortAt) || String(a.key).localeCompare(String(b.key)));
     if (id === 'watching') {
-      const G = ['plan', 'index', 'picks', 'observed', 'approaching', 'watch_only'];
+      const G = ['plan', 'index', 'picks', 'observed', 'approaching'];
       return rows.slice().sort((a, b) => G.indexOf(a.group) - G.indexOf(b.group) || byNewest(a, b));
     }
     return rows.slice().sort(byNewest);
@@ -989,7 +994,7 @@
     for (const r of rows) {
       if (r.kind === 'closedGroup') continue;
       const id = r.tab || tabOf(r);
-      const approve = r.lane === 'approve' && !r.test;
+      const approve = (r.lane === 'approve' || r.lane === 'hardexit') && !r.test;   // T-1341: a hard-to-exit entry needs you too
       const alert = r.lane !== 'ended' && (r.alerts || []).some(g => !ack(g) && (g.tier === 'critical' || g.tier === 'action'));
       for (const b of [out[id], out.all]) {
         b.total += 1;
@@ -1083,9 +1088,8 @@
     const q = o.test ? src.testQueue : m.queue;
     const tctx = {...ctx, test: Boolean(o.test)};
     const seen = new Set();
-    // T-976: queue.watch_only = THIN option entries (watch-only cards under Watching, never To decide)
-    const newest = newestEntryPerIdea([[q?.items], [q?.blocked], [q?.held], [q?.watch_only]].flatMap(([l]) => l || []));
-    for (const [list, kind] of [[q?.items, 'pending'], [q?.blocked, 'blocked'], [q?.held, 'held'], [q?.watch_only, 'watch_only']]) {
+    const newest = newestEntryPerIdea([[q?.items], [q?.blocked], [q?.held]].flatMap(([l]) => l || []));
+    for (const [list, kind] of [[q?.items, 'pending'], [q?.blocked, 'blocked'], [q?.held, 'held']]) {
       for (const item of list || []) {
         if (queueKind(item) !== 'entry' || seen.has(item.event_id)) continue;
         const ideaId = item.payload?.idea_id;
@@ -1165,6 +1169,9 @@
       // one-line lane head and wrapped over the first rows. The head says only "Ended" (the day picker beside it names
       // the day); the counts are the lane's own results line (summary), results first.
       if (def.id === 'ended') title = 'Ended';
+      // T-1341: the folded Hard to exit header still says how many and when the newest one came (the count rides in its num)
+      const newestAt = def.id === 'hardexit' ? Math.max(0, ...all.map(r => r.sortAt || 0)) : 0;
+      if (newestAt > 0) title = `${def.title} · newest ${hhmm(new Date(newestAt).toISOString())}`;
       if (def.id === 'ended' && pastDay) { empty = src.pastIdeasError ? `Ideas of ${pastDay} unavailable: ${src.pastIdeasError}. Nothing is inferred.` : src.pastIdeas == null ? `Loading the ideas of ${pastDay}…` : `No idea fired on ${pastDay}.`; }
       const summary = def.id === 'ended' && labelCounts && labelCounts.text ? labelCounts.text : '';
       // rehearsal 9 Oct: TEST data is a 4.5 MB replay queue (15-20 s); the lane says so instead of "Nothing to approve"
@@ -1631,7 +1638,7 @@
           : kv('Spread', num(liq.pctOfRisk) ? `${liq.pctOfRisk.toFixed(1)} % of 1-lot risk · OK` : num(liq.spread) ? `${price(liq.spread)} · OK` : 'no two-sided quote', num(liq.spread) ? '' : 'act'));
         lines.push(kv('Volume / OI', `${num(liq.volumeLots) ? liq.volumeLots.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—'} lots (limit ≥ ${liq.limits.min_volume_lots ?? '—'} lots) · OI ${num(liq.oiLots) ? liq.oiLots.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—'} lots (limit ≥ ${liq.limits.min_oi_lots ?? '—'} lots)`));
         // T-976: every exit fact with its own as-of (UNAVAILABLE with the reason); the THIN line first
-        if (row.watchOnly) { lines.unshift(kv('Hard to exit', row.watchOnly.replace(/^hard to exit: /, ''), 'act')); hl.unshift(kv('Watch only', row.watchOnly, 'act')); }
+        if (row.hardToExit) { const why = row.hardToExit.replace(/^hard to exit: /, ''); lines.unshift(kv('Hard to exit', why, 'act')); hl.unshift(kv('Hard to exit', why, 'act')); }
         for (const f of exitFactLines(item.liquidity.facts)) lines.push(kv(f.label, f.text, f.tone));
       }
       // T-495: results / RBI / Budget in the card's window and the India VIX backdrop (annotation only, never a gate)
@@ -1656,7 +1663,7 @@
         lines.push(kv('Measured', fev.text.replace(/^Measured: /, ''), fev.tone === 'act' ? 'act' : ''));
         if (hl.length < 4) hl.push(kv('Measured', fev.text.replace(/^Measured: /, ''), fev.tone === 'act' ? 'act' : ''));
       }
-      steps.push({n: 3, id: 'evidence', title: 'Evidence', state: row.chip.text === 'BLOCKED' ? 'now' : ['HELD', 'UNAVAILABLE', 'GATE BLOCK', 'NO QUOTE · KITE SESSION', 'WATCH ONLY'].includes(row.chip.text) ? 'warn' : 'done',
+      steps.push({n: 3, id: 'evidence', title: 'Evidence', state: row.chip.text === 'BLOCKED' ? 'now' : ['HELD', 'UNAVAILABLE', 'GATE BLOCK', 'NO QUOTE · KITE SESSION'].includes(row.chip.text) ? 'warn' : 'done',
         chip: {text: row.chip.text === 'DECIDE' ? 'RULE-MATCH UNPROVEN' : row.chip.text, tone: row.chip.tone === 'dec' ? 'info' : row.chip.tone}, lines, notes: [], actions: [], headline: hl.slice(0, 4)});
     } else if (kind === 'position' && row.src.idea) steps.push({n: 3, id: 'evidence', title: 'Evidence', state: 'done', chip: {text: 'AS AT APPROVAL', tone: 'info'}, lines: [], notes: ['The checks ran when you approved the idea; see the idea in Review → Session outcomes.'], actions: [],
       headline: [], chipText: 'Evidence · as at approval'});
@@ -2003,7 +2010,7 @@
       const reasons = {...(s.by_reason || {})};
       const dup = reasons.duplicate_option || 0; delete reasons.duplicate_option;
       const inSeg = i => (i && (i.segment || 'FNO')) === seg;
-      const gateFailed = [...((queue && queue.blocked) || []), ...((queue && queue.held) || [])].filter(inSeg).length;
+      const gateFailed = [...((queue && queue.blocked) || []), ...((queue && queue.held) || [])].filter(i => inSeg(i) && !(i.hard_to_exit && i.hard_to_exit.entry_alert)).length;   // T-1334
       const others = Object.entries(reasons).sort((a, b) => b[1] - a[1]);
       const otherText = others.map(([r, n]) => r === 'session_budget'
         ? `${n} ${REASON_TEXT[r]}${num(s.budget_cap) ? ` of ${s.budget_cap}` : ''}${s.budget_full_at ? ` (from ${hhmm(s.budget_full_at)})` : ''}`
@@ -2017,6 +2024,7 @@
       const why = seg === 'FNO'
         ? (limitsOn ? 'F&O count limits are ON (session cap, one per 15-minute window, one per sector), so some ideas were held back. ' : 'F&O has no count limit (your decision, 8 Oct): every idea whose gates all pass is alerted. ')
           + 'An idea that fails a gate (risk, ban list, backtest, data quality) is never dropped: it stays listed for review under To decide with its reason. '
+          + 'An idea whose only failed checks are its thin quote (spread, volume, open interest) is alerted under Hard to exit; approving it needs a written reason. '
           + 'A duplicate is the same underlying and option type already alerted this session. Held-back ideas are still tracked (Review -> Paper ideas). '
           + 'The count-limit switch is notifications.fno_count_limits in config/ideas.yaml (off since 8 Oct). Counts start from when this record was added.'
         : 'Stock ideas need the minimum score in config/ideas.yaml (notifications.min_equity_score); the per-session count cap is off unless notifications.equity_count_limits is on. Held-back ideas are still tracked (Review -> Paper ideas).';
@@ -2168,11 +2176,11 @@
       const segs = ['FNO', 'STOCK'].map(seg => {
         const x = sil.by_segment[seg] || {shown: 0, silenced: 0, by_reason: {}};
         const reasons = {...(x.by_reason || {})}; const dup = reasons.duplicate_option || 0; delete reasons.duplicate_option;
-        const gateFailed = [...(q.blocked || []), ...(q.held || [])].filter(i => (i && (i.segment || 'FNO')) === seg).length;
+        const gateFailed = [...(q.blocked || []), ...(q.held || [])].filter(i => (i && (i.segment || 'FNO')) === seg && !(i.hard_to_exit && i.hard_to_exit.entry_alert)).length;   // T-1334
         return {segment: seg, alerted: Math.max(0, (x.shown || 0) - gateFailed), gateFailed, duplicates: dup, heldBack: Object.values(reasons).reduce((a, b) => a + b, 0)};
       });
       out.alerts = {segments: segs, total: segs.reduce((a, r) => ({alerted: a.alerted + r.alerted, gateFailed: a.gateFailed + r.gateFailed, duplicates: a.duplicates + r.duplicates, heldBack: a.heldBack + r.heldBack}), {alerted: 0, gateFailed: 0, duplicates: 0, heldBack: 0}),
-        note: "Gate-failed ideas are kept for review and never sounded. Counts start from when the notification log was added (GET /monitor 'silenced')."};
+        note: "Gate-failed ideas are kept for review and never sounded; hard-to-exit ideas (thin quote only) are alerted. Counts start from when the notification log was added (GET /monitor 'silenced')."};
     } else out.alerts = {unavailable: 'alert counts UNAVAILABLE: GET /monitor has no notification summary'};
     // 2. paper ideas per ranked tier (session outcomes, LIVE rows only)
     const rows = (Array.isArray(s.outcomes?.items) ? s.outcomes.items : []).filter(r => r && r.provenance === 'LIVE');
@@ -2338,12 +2346,95 @@
     return Object.prototype.hasOwnProperty.call(CHANGE_SOURCES, type) ? [...CHANGE_SOURCES[type]] : [];
   }
 
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, pastDayRows, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, watchOnlyLine, exitFactLines, exitValueText,
+  // T-1320 / T-1321 / T-1322 / T-1323 (owner 22 Oct 2026, after 14 of 15 trades lost): ADVISORY loss warnings. Display
+  // only: nothing here blocks, gates, sizes or changes an approval (D-006). Server shapes: GET /risk-day `pattern` and an
+  // entry card's `guardrails` block (orchestrator/guardrails.py rows {name, label, status, value, limit, text}).
+  const ADVISORY_TEXT = 'Advisory — nothing is blocked';
+  const rupeesSigned = v => (num(v) ? `${v < 0 ? '−' : v > 0 ? '+' : ''}₹${Math.abs(v).toLocaleString('en-IN', {maximumFractionDigits: 0})}` : '—');
+  const minutesText = m => (m < 1 ? 'under 1 min' : `${Math.round(m)} min`);
+  const limitText = v => String(Math.round(v * 100) / 100);   // 1.5 -> "1.5", 30 -> "30"
+  // The Desk-wide line from risk-day `pattern`: WARN = the facts (an exception the owner asked for: the realised net shows
+  // here only, never on the strip, Q3 / T-612.7); UNKNOWN = the trades could not be read; OK / OFF / absent = nothing.
+  function lossPatternBanner(pattern, now) {
+    const p = pattern && typeof pattern === 'object' ? pattern : null;
+    if (!p || p.enabled === false || !['WARN', 'UNKNOWN'].includes(p.status)) return null;
+    const checks = (Array.isArray(p.checks) ? p.checks : []).filter(c => c && typeof c === 'object');
+    const warnings = (Array.isArray(p.warnings) ? p.warnings : []).filter(Boolean).map(String);
+    const tipEnd = 'Your own preferences (config/guardrails.yaml); advisory only: nothing is blocked, gated or changed (D-006).';
+    if (p.status === 'UNKNOWN') {
+      const why = checks.map(c => String(c.text || '').replace(/^unknown:\s*/i, '')).find(Boolean) || warnings[0] || 'no reason given';
+      const text = `Loss warnings unavailable: your trades today could not be read (${why})`;
+      return {state: 'UNKNOWN', tone: 'info', text, advisory: ADVISORY_TEXT, tip: `${text}. ${tipEnd}`};
+    }
+    const f = p.facts && typeof p.facts === 'object' ? p.facts : {};
+    const chk = n => checks.find(c => c.name === n) || null;
+    const parts = [];
+    if (num(f.losses_in_a_row) && f.losses_in_a_row > 0) parts.push(`${f.losses_in_a_row} losing trade${f.losses_in_a_row === 1 ? '' : 's'} in a row today`);
+    else if (num(f.losses) && num(f.trades_today)) parts.push(`${f.losses} of ${f.trades_today} trades lost today`);
+    if (num(f.realised_net)) parts.push(`net ${rupeesSigned(f.realised_net)}`);
+    const lastAt = f.last_loss_at ? tsOf(f.last_loss_at) : null;
+    const since = num(lastAt) && num(now) ? Math.max(0, (now - lastAt) / 60000) : num(f.minutes_since_last_loss) ? f.minutes_since_last_loss : null;
+    if (since !== null) parts.push(`last loss ${minutesText(since)} ago`);
+    const cool = chk('cooldown');
+    if (cool && num(cool.limit)) parts.push(`cool-down preference ${limitText(cool.limit)} min${since !== null && since < cool.limit ? ` (${Math.ceil(cool.limit - since)} min left)` : ''}`);
+    const flip = chk('flip');
+    if (flip && flip.status === 'WARN' && flip.text) parts.push(String(flip.text));
+    if (!parts.length && warnings.length) parts.push(warnings[0]);
+    const text = parts.join(' · ');
+    return {state: 'WARN', tone: 'warn', head: '⚠ Losing streak', text, advisory: ADVISORY_TEXT,
+      tip: `${[text, ...warnings.filter(w => !text.includes(w))].join('. ')}. ${tipEnd}`};
+  }
+  // The weak-entry chip next to a contract: the card's guardrails weak_entry row when the block is there; else the card's
+  // own reward:risk check (risk_gate.checks risk_reward FAIL) or, on your own position, levels.risk.checks at entry.
+  function weakEntryOf(src) {
+    if (!src || typeof src !== 'object') return null;
+    const g = src.guardrails && Array.isArray(src.guardrails.checks) ? src.guardrails.checks.find(c => c && c.name === 'weak_entry') : null;
+    const c = g || [...(src.risk_gate?.checks || []), ...(src.levels?.risk?.checks || [])].find(x => x && x.name === 'risk_reward' && x.status === 'FAIL');
+    if (!c || (g && g.status !== 'WARN')) return null;
+    const lim = num(c.limit) ? limitText(c.limit) : null;
+    const text = num(c.value) && lim ? `Weak entry · reward:risk ${c.value.toFixed(2)} < ${lim}` : lim ? `Weak entry · reward:risk below ${lim}` : 'Weak entry · reward:risk below the minimum';
+    const why = String(g ? g.text || '' : c.reason || '').trim();
+    return {text, short: num(c.value) ? `Weak R:R ${c.value.toFixed(2)}` : 'Weak R:R', value: num(c.value) ? c.value : null, limit: num(c.limit) ? c.limit : null, source: g ? 'guardrails' : src.risk_gate?.checks?.includes(c) ? 'risk_gate' : 'levels',
+      tip: `${text}: at entry the reward to the first target was under the minimum reward:risk (risk.yaml entry.min_risk_reward).${why ? ` ${why}.` : ''} ${ADVISORY_TEXT}.`};
+  }
+  // The card's other advisory rows that WARN (flip, losing streak, cool-down, ...): amber chips and one note on the case file
+  const GUARD_CHIP = Object.freeze({flip: 'Flip', loss_streak: 'Losing streak', cooldown: 'Cool-down', trades_today: 'Trades today'});
+  function guardWarnings(src) {
+    const rows = src && src.guardrails && Array.isArray(src.guardrails.checks) ? src.guardrails.checks : [];
+    return rows.filter(c => c && c.status === 'WARN' && c.name !== 'weak_entry')
+      .map(c => ({name: c.name, chip: GUARD_CHIP[c.name] || c.label || words(c.name), text: String(c.text || c.label || words(c.name))}));
+  }
+  // T-1323: the evening review (GET /personal/day-review): your trades | MIA's paper ideas, the facts, the unavailable parts
+  function dayReviewView(body) {
+    if (!body || typeof body !== 'object') return {available: false, text: 'The day review could not be read.'};
+    const unavailable = (Array.isArray(body.unavailable) ? body.unavailable : []).filter(u => u && typeof u === 'object')
+      .map(u => ({part: String(u.part || 'part'), reason: String(u.reason || 'no reason given')}));
+    const missing = re => unavailable.find(u => re.test(u.part)) || null;
+    const n = v => (num(v) ? String(v) : '—');
+    const y = body.yours && typeof body.yours === 'object' ? body.yours : null, m = body.mia && typeof body.mia === 'object' ? body.mia : null;
+    const yours = {title: 'Your trades', tag: 'YOUR FILLS', unavailable: y ? null : (missing(/your|trade/i)?.reason || 'not reported'),
+      rows: y ? [{k: 'Trades', v: n(y.trades)}, {k: 'Wins / losses', v: `${n(y.wins)} / ${n(y.losses)}`},
+        {k: 'Net after costs', v: rupeesSigned(y.net), tone: num(y.net) ? (y.net < 0 ? 'crit' : 'up') : ''},
+        {k: 'Weak entries (reward:risk under the minimum)', v: n(y.weak_entries), tone: num(y.weak_entries) && y.weak_entries > 0 ? 'act' : ''},
+        {k: 'Flips (opposite side soon after a loss)', v: n(y.flips), tone: num(y.flips) && y.flips > 0 ? 'act' : ''}] : [],
+      byUnderlying: y && Array.isArray(y.by_underlying) ? y.by_underlying.filter(Boolean).map(u => ({k: String(u.underlying || '—'), v: `${n(u.trades)} trade${u.trades === 1 ? '' : 's'} · ${rupeesSigned(u.net)}`, tone: num(u.net) && u.net < 0 ? 'crit' : ''})) : []};
+    const mia = {title: "MIA's paper ideas", tag: 'SIMULATED · PAPER', unavailable: m ? null : (missing(/mia|idea|paper/i)?.reason || 'not reported'),
+      label: m ? [m.label, m.source].filter(Boolean).join(' · ') : '',
+      rows: m ? [{k: 'Ideas alerted', v: n(m.ideas_alerted)}, {k: 'T1 before stop', v: n(m.t1_before_stop)}, {k: 'Stopped', v: n(m.stopped)}, {k: 'Still open', v: n(m.open)},
+        {k: 'Net after costs (paper, 1 lot)', v: rupeesSigned(m.net_after_costs), tone: num(m.net_after_costs) ? (m.net_after_costs < 0 ? 'crit' : 'up') : ''}] : []};
+    const overlap = (Array.isArray(body.overlap) ? body.overlap : []).filter(Boolean)
+      .map(o => (typeof o === 'string' ? o : String(o.text || [o.underlying || o.symbol || o.contract, o.note || o.outcome].filter(Boolean).join(' · ') || '—')));
+    return {available: true, date: body.date || null, asOf: body.as_of || null, label: body.label || 'Facts, not advice', yours, mia, overlap,
+      facts: (Array.isArray(body.facts) ? body.facts : []).filter(Boolean).map(String), unavailable};
+  }
+
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, pastDayRows, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
     DESK_TABS, OTHER_TAB, ALL_TAB, TAB_IDS, DEFAULT_TAB, tabDef, tabOf, tabOfCard, unitOf, instrumentOf, cardInstrument, tabBadges, parseTabPrefs,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,
     carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
-    niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText, familyEvidence, VERDICT_WORDS, CHANGE_SOURCES, changeSources});
+    niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText, familyEvidence, VERDICT_WORDS, CHANGE_SOURCES, changeSources,
+    ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.MIA_DESK_MODEL = api;
 })(typeof window !== 'undefined' ? window : null);

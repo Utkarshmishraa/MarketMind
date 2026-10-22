@@ -6,7 +6,7 @@ import logging
 import sqlite3
 import time
 from contextlib import contextmanager
-from dataclasses import asdict, replace
+from dataclasses import asdict, fields, replace
 from datetime import date, datetime, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -15,7 +15,9 @@ from typing import Iterator
 from orchestrator import rule_version
 from orchestrator.ideas.level_check import ENTRY_TYPES, levels_issue
 from orchestrator.ideas.lifecycle import Idea, IdeaEvent, stable_id
-from orchestrator.ideas.messages import LATE_DETAIL_KEY, render
+from orchestrator.ideas.messages import (DERIVATION_KEY, LATE_DETAIL_KEY, LEVELS_CORRECTED_EVENT, MISSED_DETAIL_KEY,
+                                         MISSED_EVENT, render)
+from orchestrator.ideas.policy import DUPLICATE_CHECKED
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, Inbox
 
@@ -77,8 +79,8 @@ CREATE TABLE IF NOT EXISTS idea_quarantine (
 CREATE TABLE IF NOT EXISTS provenance_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL, rows INTEGER NOT NULL);
 """
 # 8 Oct 2026 (F&O notifications "missing"): one row per new ENTRY event a pass stored, saying whether it reached the
-# inbox and, if not, which notification rule kept it out (policy.py). Read-only visibility for the desk; it never
-# changes routing. Rows exist from the first pass after this table was added.
+# inbox and, if not, which notification rule kept it out (policy.py). Visibility for the desk, and (T-1315) the record of
+# which idea alerted a contract first (IdeaStore._contract_owner). Rows exist from the first pass after this table was added.
 _NOTIFY_LOG_SCHEMA = """
 CREATE TABLE IF NOT EXISTS idea_notify_log (
   event_id TEXT PRIMARY KEY, idea_id TEXT NOT NULL, mode TEXT NOT NULL, session TEXT NOT NULL, type TEXT NOT NULL,
@@ -149,10 +151,17 @@ def rekey_idea(idea: Idea, new_id: str) -> Idea:
         fresh = IdeaEvent(stable_id(new_id, event.type, index), new_id, event.type, event.at, event.price, event.detail)
         mapping[event.event_id] = fresh.event_id
         events.append(fresh)
-    return replace(idea, idea_id=new_id, events=events,
-                   silent_events={mapping.get(e, e) for e in idea.silent_events},
-                   annotations={mapping.get(k, k): v for k, v in idea.annotations.items()},
-                   silent_reasons={mapping.get(k, k): v for k, v in idea.silent_reasons.items()})
+    fresh_idea = replace(idea, idea_id=new_id, events=events,
+                         silent_events={mapping.get(e, e) for e in idea.silent_events},
+                         annotations={mapping.get(k, k): v for k, v in idea.annotations.items()},
+                         silent_reasons={mapping.get(k, k): v for k, v in idea.silent_reasons.items()})
+    # T-1339: marks set on the instance by the pass (policy.DUPLICATE_CHECKED) are not dataclass fields; ``replace``
+    # dropped them, so a re-keyed idea lost the duplicate check it had been through
+    names = {f.name for f in fields(idea)}
+    for key, value in vars(idea).items():
+        if key not in names:
+            setattr(fresh_idea, key, value)
+    return fresh_idea
 
 
 def _json(value) -> str:
@@ -219,9 +228,6 @@ class IdeaStore:
         self.inbox = Inbox(self.database_path, test=mode == "REPLAY")
         # T-229: () -> (catalogue rows | None, loaded_at | None) from the cached Kite instrument list (never a fetch).
         self.catalogue_source = None
-        # T-1247: [(underlying, contract)] -> {tradingsymbol: liquidity quote block} (liquidity.judge_entries, wired by
-        # the ideas router for the live store). None = option entries are routed unjudged (replay, tests).
-        self.entry_quote_source = None
         # T-365: where this store's bars come from (stamped on every new event); the live worker reads Kite historical
         self.data_source = "ZERODHA_HISTORICAL" if mode == "LIVE" else "REPLAY"
         self.last_save: dict = {"latencies": [], "terminal": 0, "conflicts": [], "behind": 0, "new_events": 0}
@@ -565,7 +571,6 @@ class IdeaStore:
             sell_ok = False
         guard = live_session if (live_session is not None and not test) else None
         self.last_save["past_session_skipped"] = 0
-        entry_quotes = {} if test else self._entry_quotes(ideas, gate_config[0])   # T-1247: before the transaction
         try:   # T-1222: the close line's net R after costs (config/costs.yaml), files only, before the transaction
             from orchestrator import risk_budget
             costs = risk_budget.load_costs()
@@ -580,17 +585,21 @@ class IdeaStore:
                 for event in refused.events:                     # (GET /monitor silenced), not only a log line
                     self._log_notify(conn, refused, event, {"reason": f"contract_{str(state).lower()}"})
             stored = self._stored_state(conn, [i.idea_id for i in ideas])
+            back = self._withdrawn_back(conn, ideas)   # T-1339: the successor chains of today's withdrawn ideas
             for idea in ideas:
                 prior = stored.get(idea.idea_id)
                 if guard is not None and prior is None and idea.opened_session < guard:
                     self.last_save["past_session_skipped"] += 1   # T-365: a live pass never creates past ideas
                     continue
                 event_ids = [e.event_id for e in idea.events]
-                chained = False
-                if prior is not None and prior["status"] == WITHDRAWN and idea.family in STAGED_IDEA_FAMILIES:
-                    idea, prior = self._successor(conn, idea)   # T-361: a withdrawn idea never blocks the real one
+                replaced: list[str] = []
+                if idea.family in STAGED_IDEA_FAMILIES:
+                    # T-361: a withdrawn idea never blocks the real one. T-1339: the one successor walk; ``replaced``
+                    # names the withdrawn ids before this one in its chain, whether this call re-keys the idea or
+                    # IdeasService._commit already did (resolve_successors), so a replaced setup is known as such.
+                    idea, prior, replaced = self._chain(conn, idea, back, prior)
                     event_ids = [e.event_id for e in idea.events]
-                    chained = True
+                chained = bool(replaced)
                 if prior is not None:
                     outcome = self.history_check(prior, event_ids)
                     if outcome == "TERMINAL":
@@ -609,12 +618,20 @@ class IdeaStore:
                             # disagreement keeps the stored (already alerted) idea and is only counted and logged.
                             self.last_save.setdefault("conflicts_kept", []).append(idea.idea_id)
                             continue
+                        if self._incomplete_derivation(conn, idea):
+                            # T-1339 (live 22 Oct PRESTIGE x6): a pass without the time-of-day volume profile (empty bar
+                            # cache after a restart) cannot decide the immediate "at" path, so its disagreement with a
+                            # stored derivation that had the profile is unknown, never proof (as _vanished_triggers).
+                            self.last_save.setdefault("conflicts_unknown", []).append(idea.idea_id)
+                            _log.warning("idea_history_conflict_unknown idea_id=%s reason=no_volume_profile_this_pass"
+                                         " kept=stored", idea.idea_id)
+                            continue
                         # T-361 (H-002): the stored staged history is no longer derived from closed bars (e.g. an entry
                         # taken from a forming bar). Withdraw it with a recorded reason, lapse its pending inbox rows,
                         # and save this pass's derivation under the successor id so the genuine setup is not blocked.
                         self._withdraw(conn, idea.idea_id, CONFLICT_REASON, detected)
                         self.last_save.setdefault("withdrawn", []).append(idea.idea_id)
-                        idea, prior = self._successor(conn, idea)
+                        idea, prior, replaced = self._chain(conn, idea, back)
                         event_ids = [e.event_id for e in idea.events]
                         if prior is not None and self.history_check(prior, event_ids) != "OK":
                             continue
@@ -672,8 +689,8 @@ class IdeaStore:
                     if not idea.notify or event.event_id in idea.silent_events:
                         why = idea.silent_reasons.get(event.event_id) or (
                             idea.silent_reasons.get("*") if not idea.notify else None) or {"reason": "unknown"}
-                        self._log_notify(conn, idea, event, why)
-                        continue
+                        if self._log_notify(conn, idea, event, why) is not None:
+                            continue   # T-1315: None = this idea alerted first and keeps its contract: routed
                     if event.type in ENTRY_TYPES and "stop" in event.detail and levels_issue(
                             idea.side, event.price, event.detail.get("stop"), event.detail.get("targets")):
                         # T-335: the event stays as evidence but an entry with incoherent levels never reaches the inbox
@@ -687,7 +704,19 @@ class IdeaStore:
                         # T-871: defence in depth: a cash-equity SELL entry is stored as evidence but never offered
                         self._log_notify(conn, idea, event, {"reason": "sell_not_offered"})
                         continue
-                    self._log_notify(conn, idea, event, None)
+                    if event.type in ENTRY_TYPES and not test:
+                        # T-1339 alert-quality gates (fail closed): an entry found too long after its bar closed, or the
+                        # entry of a successor whose replaced idea already reached the owner, is stored as evidence and
+                        # shown once as information, never as an approvable entry
+                        missed = (event.detail or {}).get(MISSED_DETAIL_KEY)
+                        earlier = None if missed else self._shown_entry_idea(conn, replaced)
+                        if missed or earlier:
+                            notice = self._entry_notice(conn, idea, event, subject, missed, earlier)
+                            if notice is not None:
+                                created.append(notice)
+                            continue
+                    if self._log_notify(conn, idea, event, None, held=hold is not None) is not None:
+                        continue   # T-1315: another family's idea already alerted this contract (or this is its follow-up)
                     if not test and hold is None:
                         triggered.append((idea_payload(idea), event))
                     category = ("WATCHLIST" if event.type == "WATCHLIST" else
@@ -700,12 +729,6 @@ class IdeaStore:
                                "symbol": idea.symbol, "side": idea.side, "contract": idea.contract}
                     if verdict is not None:   # shadow: stored and shown only; status/category/routing unchanged
                         payload["backtest_gate"] = verdict
-                    judged = entry_quotes.get(str((idea.contract or {}).get("tradingsymbol") or "").upper())
-                    if judged is not None and event.type in ENTRY_TYPES:
-                        # T-1247: the live quote judged before the alert is reported; the alert service reads it, so a
-                        # THIN entry is born watch-only (alerts/model.decide) and never fires. Kept in the inbox row.
-                        payload["entry_liquidity"] = {k: judged.get(k) for k in (
-                            "verdict", "reasons", "source", "as_of", "spread_pct", "volume_lots", "oi_lots", "limits")}
                     extra = {}
                     if event.type == "IDEA_CANCELLED":   # T-361: a cancellation notice is shown, never approvable
                         extra["status"] = ALERT_ONLY
@@ -723,37 +746,20 @@ class IdeaStore:
                 aiad_validation.submit_idea(self, payload, event)
         return created
 
-    def _entry_quotes(self, ideas: list[Idea], risk: dict | None) -> dict[str, dict]:
-        """T-1247: the live liquidity verdict of every option idea with a NEW entry event of this save, judged BEFORE
-        the write transaction and before its alert is reported (same option_quality limits and checks as the card read).
-        {} without a quote source, without new option entries or on any trouble (the entry is then routed as before)."""
-        if self.entry_quote_source is None or self.mode != "LIVE":
-            return {}
-        options = [i for i in ideas if i.kind == "OPTION" and isinstance(i.contract, dict)
-                   and i.contract.get("tradingsymbol") and any(e.type in ENTRY_TYPES for e in i.events)]
-        if not options:
-            return {}
-        try:
-            with self.connect() as conn:
-                stored = self._stored_state(conn, [i.idea_id for i in options])
-        except sqlite3.Error:
-            stored = {}
-        known = {k: set(v["event_ids"]) for k, v in stored.items()}
-        fresh = [i for i in options if any(e.type in ENTRY_TYPES and e.event_id not in known.get(i.idea_id, set())
-                                           for e in i.events)]
-        if not fresh:
-            return {}
-        limits = (risk or {}).get("option_quality") if isinstance((risk or {}).get("option_quality"), dict) else {}
-        try:
-            return self.entry_quote_source([(i.symbol, i.contract) for i in fresh], limits) or {}
-        except Exception:  # noqa: BLE001 - unjudged = today's deferred behaviour, never a lost idea
-            _log.warning("idea_entry_quote_source_failed", exc_info=True)
-            return {}
-
-    def _log_notify(self, conn: sqlite3.Connection, idea: Idea, event, why: dict | None) -> None:
-        """Record whether a new ENTRY event reached the inbox (``why`` None) or which rule kept it out. Evidence only."""
+    def _log_notify(self, conn: sqlite3.Connection, idea: Idea, event, why: dict | None, held: bool = False) -> dict | None:
+        """Record whether a new event reached the inbox (``why`` None) or which rule kept it out, and return the final
+        verdict (None = route it). ENTRY events go to idea_notify_log; a silenced follow-up (target, stop, exit, ...)
+        is logged with its rule (T-1315: before, it left no record at all). ``held``: the event is routed as
+        HELD_BACKTEST (it competes for the contract only with other held entries, like policy ``held_ideas``)."""
+        final = self._contract_owner(conn, idea, event, why, held)
+        if why is not None and final is None:
+            return None   # un-silenced: the routing path logs it once it is really routed
+        why = final
         if event.type not in ENTRY_TYPES:
-            return
+            if why is not None:
+                _log.info("idea_followup_silenced idea_id=%s event_id=%s type=%s reason=%s owner=%s", idea.idea_id,
+                          event.event_id, event.type, why.get("reason"), why.get("owner") or "-")
+            return why
         try:
             conn.execute("INSERT OR IGNORE INTO idea_notify_log (event_id, idea_id, mode, session, type, segment, family,"
                          " at, shown, reason, cap) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -763,6 +769,53 @@ class IdeaStore:
                           (why or {}).get("reason"), (why or {}).get("cap")))
         except sqlite3.Error:   # visibility aid only: never blocks saving an idea or routing its alert
             _log.warning("idea_notify_log_failed event_id=%s", event.event_id, exc_info=True)
+        return why
+
+    def _contract_owner(self, conn: sqlite3.Connection, idea: Idea, event, why: dict | None, held: bool) -> dict | None:
+        """T-1315 (live 22 Oct: BHARTIARTL26NOV1920CE staged IDEA alerted 11:18, an intraday NEW_IDEA for the same
+        contract alerted 11:27, then the staged STOP_HIT 11:46 was silenced; VBL TARGET_1_HIT 11:02 the same). Root
+        cause: policy.silence_duplicate_options re-picks the owner on every pass from the bar time of the first entry
+        only; two families' entries on one bar tie, the list order decides, so the owner flipped to the newcomer.
+        The pass has no record of what reached the inbox; this log has it, in save order. So, for option ideas:
+        * the owner is the idea of another family whose ENTRY reached the inbox first (same underlying, option type and
+          session; held entries compete only among held ones) and it keeps the contract: a later entry is silenced;
+        * no later event of an idea whose entry reached the inbox is silenced as a duplicate (the trader was told about
+          the trade, so its ACTIVATED / stop / target / exit reaches them);
+        * a follow-up of an idea whose entry was silenced as a duplicate is silenced too.
+        Any other rule's verdict (budget, levels, contract) is returned unchanged."""
+        dup = why is not None and why.get("reason") == "duplicate_option"
+        if idea.kind != "OPTION" or not isinstance(idea.contract, dict) or (why is not None and not dup):
+            return why
+        try:
+            rows = conn.execute(
+                "SELECT n.idea_id, n.shown, n.reason, n.family, i.payload_json, e.detail_json FROM idea_notify_log n"
+                " JOIN ideas i ON i.idea_id = n.idea_id LEFT JOIN idea_events e ON e.event_id = n.event_id"
+                f" WHERE n.mode=? AND n.session=? AND i.symbol=? AND n.type IN ({','.join('?' * len(ENTRY_TYPES))})"
+                " ORDER BY n.rowid", (self.mode, idea.opened_session.isoformat(), idea.symbol, *ENTRY_TYPES)).fetchall()
+        except sqlite3.Error:   # unreadable log: the pass's own verdict stands
+            _log.warning("idea_contract_owner_read_failed idea_id=%s", idea.idea_id, exc_info=True)
+            return why
+        own = [r for r in rows if r["idea_id"] == idea.idea_id]
+        if any(r["shown"] for r in own):
+            return None   # this idea reached the inbox: it keeps the contract and its later events reach the trader
+        if why is not None:
+            return why
+        if event.type not in ENTRY_TYPES:
+            silenced = next((r for r in own if r["reason"] == "duplicate_option"), None)
+            return None if silenced is None else {"reason": "duplicate_option", "cap": None, "owner": None}
+        if not getattr(idea, DUPLICATE_CHECKED, False):
+            return None   # the caller never de-duplicates (replay builders): no new rule for it
+        option_type = idea.contract.get("option_type")
+        for row in rows:
+            if row["idea_id"] == idea.idea_id or not row["shown"] or row["family"] == idea.family:
+                continue
+            try:
+                other = (json.loads(row["payload_json"] or "{}").get("contract") or {}).get("option_type")
+            except (TypeError, ValueError, AttributeError):
+                continue
+            if other == option_type and ('"backtest_hold"' in (row["detail_json"] or "")) == held:
+                return {"reason": "duplicate_option", "cap": None, "owner": row["idea_id"]}
+        return None
 
     _CONTRACT_WRITE_GAP_S = 300   # a VALID check is re-recorded at most every 5 minutes per contract
 
@@ -845,15 +898,121 @@ class IdeaStore:
 
     KEPT_ITEMS_LIMIT = 50
 
-    def _successor(self, conn: sqlite3.Connection, idea: Idea) -> tuple[Idea, dict | None]:
-        """``idea`` re-keyed past every withdrawn id in its chain, with the stored state of the id it lands on."""
-        prior = None
-        for _ in range(8):   # bounded: one successor per withdrawal of the same setup
+    def _withdrawn_back(self, conn: sqlite3.Connection, ideas: list[Idea]) -> dict[str, str]:
+        """T-1339: {successor id: the withdrawn id it replaces} over the WITHDRAWN staged ideas of the sessions of
+        ``ideas`` (one query per call)."""
+        sessions = sorted({i.opened_session.isoformat() for i in ideas if i.family in STAGED_IDEA_FAMILIES})
+        if not sessions:
+            return {}
+        families = sorted(STAGED_IDEA_FAMILIES)
+        rows = conn.execute(f"SELECT idea_id FROM ideas WHERE mode=? AND status=? AND family IN ({','.join('?' * len(families))})"
+                            f" AND opened_session IN ({','.join('?' * len(sessions))})",
+                            (self.mode, WITHDRAWN, *families, *sessions)).fetchall()
+        return {successor_id(r["idea_id"]): r["idea_id"] for r in rows}
+
+    _UNSET = object()
+
+    def _chain(self, conn: sqlite3.Connection, idea: Idea, back: dict[str, str],
+               prior=_UNSET) -> tuple[Idea, dict | None, list[str]]:
+        """T-1339: the one successor walk of a staged idea (T-361 / T-1293). Returns ``idea`` re-keyed past every
+        WITHDRAWN id of its setup, the stored state of the id it lands on, and the withdrawn ids it replaces (oldest
+        first; [] = not a successor). An idea that already carries a successor id (IdeasService._commit re-keys before
+        budgeting through ``resolve_successors``) gets the same answer, so a setup is replaced at most once: the T-1293
+        rule used to see such an idea as never replaced and withdrew it again on every disagreement (PRESTIGE x6)."""
+        replaced: list[str] = []
+        current = idea.idea_id
+        while current in back and len(replaced) < 16:   # bounded: one successor per withdrawal of the same setup
+            current = back[current]
+            replaced.insert(0, current)
+        if prior is self._UNSET:
+            prior = self._stored_state(conn, [idea.idea_id]).get(idea.idea_id)
+        for _ in range(8):
+            if prior is None or prior["status"] != WITHDRAWN:
+                break
+            replaced.append(idea.idea_id)
             idea = rekey_idea(idea, successor_id(idea.idea_id))
             prior = self._stored_state(conn, [idea.idea_id]).get(idea.idea_id)
-            if prior is None or prior["status"] != WITHDRAWN:
-                return idea, prior
-        return idea, prior
+        return idea, prior, replaced
+
+    def resolve_successors(self, ideas: list[Idea]) -> list[Idea]:
+        """T-1339: ``ideas`` with each staged one re-keyed past the withdrawn ids of its setup (``_chain``), so the
+        notification budget and duplicate silencing decide on the id the idea is saved under."""
+        if not any(i.family in STAGED_IDEA_FAMILIES for i in ideas):
+            return list(ideas)
+        with self.connect() as conn:
+            back = self._withdrawn_back(conn, ideas)
+            return [self._chain(conn, i, back)[0] if i.family in STAGED_IDEA_FAMILIES else i for i in ideas]
+
+    @staticmethod
+    def _profile_mark(details) -> str | None:
+        for detail in details:
+            mark = (detail.get(DERIVATION_KEY) or {}) if isinstance(detail, dict) else {}
+            if isinstance(mark, dict) and mark.get("rvol_profile"):
+                return mark["rvol_profile"]
+        return None
+
+    def _incomplete_derivation(self, conn: sqlite3.Connection, idea: Idea) -> bool:
+        """T-1339: this pass derived ``idea`` without the volume profile and the stored idea of the same id was derived
+        with it. A stored idea without the mark (stored before T-1339) or a pass with it keeps the T-361 rule."""
+        if self._profile_mark(e.detail for e in idea.events) != "absent":
+            return False
+        details = []
+        for row in conn.execute("SELECT detail_json FROM idea_events WHERE idea_id=? ORDER BY rowid", (idea.idea_id,)):
+            try:
+                details.append(json.loads(row["detail_json"] or "{}"))
+            except ValueError:
+                continue
+        return self._profile_mark(details) == "present"
+
+    def _shown_entry_idea(self, conn: sqlite3.Connection, replaced: list[str]) -> str | None:
+        """T-1339: the newest of the ``replaced`` ideas whose ENTRY reached the owner (idea_notify_log shown), or None."""
+        if not replaced:
+            return None
+        marks = ",".join("?" * len(replaced))
+        rows = conn.execute(f"SELECT DISTINCT idea_id FROM idea_notify_log WHERE mode=? AND shown=1 AND idea_id IN ({marks})"
+                            f" AND type IN ({','.join('?' * len(ENTRY_TYPES))})",
+                            (self.mode, *replaced, *ENTRY_TYPES)).fetchall()
+        shown = {r["idea_id"] for r in rows}
+        return next((i for i in reversed(replaced) if i in shown), None)
+
+    def _entry_notice(self, conn: sqlite3.Connection, idea: Idea, event, subject: str, missed: dict | None,
+                      earlier: str | None) -> dict | None:
+        """T-1339: an entry that may not reach the owner as an entry (``missed`` too old, or the successor of the
+        already shown ``earlier`` idea) is logged with its rule; the first such entry of the idea posts ONE information
+        row (ALERT_ONLY: alerts feed, never pending or approvable). Returns the new inbox row, or None."""
+        reason = "missed_entry" if missed else "levels_corrected"
+        posted = conn.execute("SELECT 1 FROM idea_notify_log WHERE mode=? AND idea_id=? AND reason=? LIMIT 1",
+                              (self.mode, idea.idea_id, reason)).fetchone()
+        self._log_notify(conn, idea, event, {"reason": reason, "cap": None})
+        _log.warning("idea_entry_not_offered idea_id=%s event=%s reason=%s earlier=%s", idea.idea_id, event.type,
+                     reason, earlier or "-")
+        if posted is not None:
+            return None
+        when = event.at.astimezone(IST)
+        if missed:
+            kind, title = MISSED_EVENT, f"MISSED · {subject}"
+            message = missed.get("message") or (f"Missed: the setup triggered at {when:%H:%M} at Rs {event.price}; "
+                                                "not an entry.")
+            detail = {"missed": missed}
+        else:
+            kind, title = LEVELS_CORRECTED_EVENT, f"LEVELS CORRECTED · {subject}"
+            stop, targets = event.detail.get("stop", idea.stop), event.detail.get("targets", idea.targets)
+            message = "\n".join([
+                f"Levels corrected: {subject}",
+                f"This replaces the earlier idea {earlier}, withdrawn because a later pass on closed bars derived "
+                "different levels for the same setup.",
+                f"Corrected {event.type.replace('_', ' ').lower()} {when:%H:%M}: entry Rs {event.price}, stop Rs {stop}, "
+                f"targets {', '.join(f'Rs {t}' for t in targets or [])}.",
+                "Information only: not a new entry. Do not act on the earlier entry alert.",
+                f"{when:%d %b %Y %H:%M IST}"])
+            detail = {"replaces": earlier, "entry_event": event.type, "stop": stop, "targets": targets}
+        payload = {"idea_id": idea.idea_id, "event_type": kind, "entry_event": event.type, "price": event.price,
+                   "detail": detail, "mode": "ALERT", "kind": idea.kind, "symbol": idea.symbol, "side": idea.side,
+                   "contract": idea.contract}
+        return self.inbox.accept_in(conn, event_id=event.event_id, source="IDEAS",
+                                    category="OPTION_IDEA" if idea.kind == "OPTION" else "STOCK_IDEA", title=title,
+                                    message=message, payload=payload, symbol=idea.symbol, event_at=when.isoformat(),
+                                    status=ALERT_ONLY)
 
     def _withdraw(self, conn: sqlite3.Connection, idea_id: str, reason: str, at: datetime) -> bool:
         """Mark a stored non-terminal idea WITHDRAWN: append an IDEA_WITHDRAWN event with the reason (append-only

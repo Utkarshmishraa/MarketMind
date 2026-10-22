@@ -3,8 +3,9 @@ blocked APPROVE and the IDEA alert went out with no liquidity facts; the open po
 
 Lead decision 17 Oct: (1) option cards carry best bid, best ask, spread % of premium, day volume, OI and the minutes since
 the last trade, each with its as-of, UNAVAILABLE with a reason when missing; (2) a THIN contract (the existing
-risk.yaml option_quality limits, UNVALIDATED, calibration T-496: no new number here) is a watch-only card with a plain
-'hard to exit: <reason>' line, not an entry alert; (3) an open option position's exit is valued at the fresh best bid,
+risk.yaml option_quality limits, UNVALIDATED, calibration T-496: no new number here) carries a plain
+'hard to exit: <reason>' line; owner 22 Oct 2026 (docs/DECISIONS.md): it is an entry card again (alerts, approvable
+with a written reason), no longer watch-only; (3) an open option position's exit is valued at the fresh best bid,
 the LTP only as a labelled fallback; (4) the minutes since the last trade are shown, never gated on.
 
 Every quote, card and position here is SIMULATED; no Kite, no network, no orders."""
@@ -38,7 +39,7 @@ IEX = {"tradingsymbol": "IEX26OCT107PE", "strike": 107.0, "option_type": "PE", "
 
 
 def test_iex_like_quote_is_thin_with_every_exit_fact_and_its_as_of():
-    """Old code: no `facts`, no minutes since the last trade, no watch-only line."""
+    """Old code: no `facts`, no minutes since the last trade, no hard-to-exit line."""
     quoted = at("10:54:41")
     q = liquidity.build_quote(_chain("IEX26OCT107PE", quoted, 4350), IEX, LIMITS, now=at("10:55"))
     assert q["verdict"] == liquidity.THIN
@@ -50,11 +51,11 @@ def test_iex_like_quote_is_thin_with_every_exit_fact_and_its_as_of():
     assert facts["spread_pct"]["value"] == pytest.approx(3.49, abs=0.01)
     assert facts["minutes_since_last_trade"]["value"] == 10.5
     assert facts["minutes_since_last_trade"]["last_trade_at"] == (quoted - timedelta(minutes=10, seconds=29)).isoformat()
-    w = liquidity.watch_only(q)
+    w = liquidity.hard_to_exit(q)
     assert w["code"] == "LIQUIDITY_THIN" and w["line"].startswith("hard to exit: ")
     for words in ("spread", "volume 2 lots below minimum 100", "open interest 48 lots below minimum 500"):
         assert words in w["line"], w["line"]
-    assert liquidity.watch_only(liquidity.build_quote(
+    assert liquidity.hard_to_exit(liquidity.build_quote(
         _chain("IEX26OCT107PE", quoted, 4350, bidprice=2.30, askPrice=2.31, totalTradedVolume=500 * 4350,
                openInterest=900 * 4350), IEX, LIMITS, now=at("10:55"))) is None   # an OK quote is an entry
 
@@ -63,7 +64,7 @@ def test_missing_facts_are_unavailable_with_the_reason_never_a_stale_number():
     stale = liquidity.build_quote(_chain("IEX26OCT107PE", at("10:50"), 4350), IEX, LIMITS, now=at("10:55"))
     assert stale["verdict"] == liquidity.NO_QUOTE
     assert all(f["state"] == "UNAVAILABLE" and f["value"] is None and "stale" in f["reason"] for f in stale["facts"])
-    assert liquidity.watch_only(stale) is None   # NO_QUOTE stays not approvable (block_reason), not watch-only
+    assert liquidity.hard_to_exit(stale) is None   # NO_QUOTE stays never approvable (block_reason), no warning line
     nolt = liquidity.build_quote(_chain("IEX26OCT107PE", at("10:54:41"), 4350, lastTradeTime=None), IEX, LIMITS,
                                  now=at("10:55"))
     fact = {f["key"]: f for f in nolt["facts"]}["minutes_since_last_trade"]
@@ -144,26 +145,37 @@ def _thin_for(thin_symbol: str):
     return quote
 
 
-def test_thin_contract_is_a_watch_only_card_and_never_an_entry_alert(realistic, monkeypatch):  # noqa: F811
-    """Old code: the THIN card stayed in queue.items (it chimed on the desk and in the app; 'to decide' counted it) and
-    carried no watch-only line or facts."""
+def test_thin_contract_is_an_approvable_entry_card_with_its_warning(realistic, monkeypatch):  # noqa: F811
+    """Owner 22 Oct 2026 (docs/DECISIONS.md: thin contracts approvable with a written reason). Old code (T-976): the
+    THIN card left the entry lanes for queue.watch_only, carried blocked_by LIQUIDITY_THIN and approval REFUSED."""
     c, store = realistic
     entry_ids, _ = seed_desk(store, entry=2, watch=0)
     monkeypatch.setattr(liquidity, "option_quote", _thin_for("X26OCT100CE"))
     for view in ("desk", None):
         body = c.get(MONITOR, params={"view": view} if view else {}).json()
         queue = body["queue"]
-        entries = queue["items"] + queue["blocked"] + queue["held"]   # the OK card (its gate verdict aside)
-        assert [i["event_id"] for i in entries] == [entry_ids[1]]
-        assert [i["event_id"] for i in queue["watch_only"]] == [entry_ids[0]]
-        card = queue["watch_only"][0]
-        assert card["watch_only"]["line"].startswith("hard to exit: ") and "volume 2 lots below minimum" in card["watch_only"]["line"]
-        assert card["status"] == "PENDING_APPROVAL" and card["blocked_by"] == ["LIQUIDITY_THIN"]   # never approvable
+        assert "watch_only" not in queue and "watch_only" not in queue["counts"]
+        cards = {i["event_id"]: i for i in queue["items"] + queue["blocked"] + queue["held"]}
+        assert set(cards) == set(entry_ids)                                   # both cards are entries
+        card = cards[entry_ids[0]]
+        # its spread / volume / OI checks BLOCK, and so does quote_vs_levels (the 2.31 premium is below the 8.00 stop):
+        # T-1334 lifts only a thin-ONLY card into items (entry_alert; test_t1334_hard_to_exit), this one stays blocked
+        assert card["event_id"] in {i["event_id"] for i in queue["blocked"]}
+        assert "entry_alert" not in card["hard_to_exit"]
+        assert card["hard_to_exit"]["line"].startswith("hard to exit: ")
+        assert "volume 2 lots below minimum" in card["hard_to_exit"]["line"]
+        assert card["status"] == "PENDING_APPROVAL" and "blocked_by" not in card and "watch_only" not in card
+        # thin liquidity is never a REFUSED reason (this fixture's card is refused for its levels, quote_vs_levels,
+        # which stays never-approvable); the approvable-with-a-reason path: test_liquidity_quote
+        assert not any(r.startswith("Liquidity") for r in card["approval"]["never"]), card["approval"]
+        if view is None:
+            assert any(r.startswith("Liquidity THIN: ") and "hard to exit" in r for r in card["approval"]["override"])
+            hard = set(card["risk_gate"].get("hard_failures") or [])
+            assert not hard & {"bid_ask_spread", "option_volume", "option_oi"}, hard
         facts = {f["key"]: f for f in card["liquidity"]["facts"]}
         assert facts["minutes_since_last_trade"]["value"] == 10.5 and facts["bid"]["as_of"] == at("10:04:41").isoformat()
-        ok = entries[0]
-        assert "watch_only" not in ok and {f["key"] for f in ok["liquidity"]["facts"]} >= {"bid", "ask", "oi_lots"}
-        assert queue["counts"]["watch_only"] == 1 and body["counts"]["queue"] == len(queue["items"])
+        ok = cards[entry_ids[1]]
+        assert "hard_to_exit" not in ok and {f["key"] for f in ok["liquidity"]["facts"]} >= {"bid", "ask", "oi_lots"}
 
 
 def test_open_option_position_exit_is_valued_at_the_best_bid_with_its_basis(realistic, monkeypatch):  # noqa: F811

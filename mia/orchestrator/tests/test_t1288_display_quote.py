@@ -4,7 +4,7 @@ UNKNOWN / "no live quote" while Insight answered LTP 16 / bid 15.5 KITE_LIVE.
 Root cause pinned here: annotate_gate attached the live quote (item["liquidity"]) only to live PENDING_APPROVAL option
 ENTRY rows, so a not-approvable APPROACHING notice (and a WATCHLIST watch row) never got one. Now such rows get a
 display-only item["quote_display"] from ONE no-wait read per build, apart from the gate: item["liquidity"], blocked_by,
-watch_only and the approval stay exactly as before.
+hard_to_exit and the approval stay exactly as before.
 
 Every idea, contract and quote here is SIMULATED; no Kite, no network, no orders."""
 from __future__ import annotations
@@ -79,7 +79,7 @@ def test_approaching_option_row_gets_a_display_quote_and_no_gate_field_while_the
     q = appr["quote_display"]
     assert q["state"] == "LIVE" and q["ltp"] == 16.0 and q["bid"] == 15.5 and q["age_s"] == 5.0 and q["display_only"]
     # never a gate field: the approach row stays the not-approvable notice it was
-    assert "liquidity" not in appr and "blocked_by" not in appr and "watch_only" not in appr
+    assert "liquidity" not in appr and "blocked_by" not in appr and "hard_to_exit" not in appr
     assert appr["approval"]["state"] == "REFUSED"
     # the entry path is unchanged: its gate quote (conftest option_quote stub) and no display block
     assert entry["liquidity"]["verdict"] == "OK" and "quote_display" not in entry

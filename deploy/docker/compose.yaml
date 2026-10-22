@@ -385,6 +385,7 @@ services:
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
       INSIGHT_QUOTE_TAPE_DIR: /opt/mia/replay_lab/data/live_sessions   # T-827: live option quotes for the off-hours replay
+      SIGNAL_ENGINE_URL: http://live-signals:8005   # T-1314: option quotes from the engine's live ticks first, REST fallback
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
       - type: bind

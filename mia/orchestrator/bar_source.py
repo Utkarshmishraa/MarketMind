@@ -205,7 +205,9 @@ async def _from_engine(engine: EngineBars, client, token: int, interval: str, st
         return None                  # the engine's series does not reach back to the window: history answers
     if through < end - timedelta(minutes=minutes) - ENGINE_MAX_LAG:
         return None                  # the engine is behind (socket stalled, warm-up): history answers
-    out = [c for c in resample(bars, interval, min(through, end)) if c.open_time >= start]
+    # T-1313: [start, end] selects bars by OPEN time, like the history API (a completed-window caller ends inside the
+    # last closed bar); the engine's watermark alone decides which buckets are complete.
+    out = [c for c in resample(bars, interval, through) if start <= c.open_time <= end]
     engine.counters["engine_served"] += 1
     return out
 

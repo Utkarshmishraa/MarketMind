@@ -75,6 +75,8 @@ idea_gate:
   #   (UNAVAILABLE: Tracker/ban list/quote/schedule missing, malformed card, gate error). A BLOCK or UNAVAILABLE can
   #   be approved only with a written reason of min_override_chars, EXCEPT a FAIL of a non_overridable_checks entry,
   #   an INVALID_LEVELS card or an option with no usable live quote: those are never approvable.
+  #   Owner 22 Oct 2026 (docs/DECISIONS.md): a THIN option (bid_ask_spread / option_volume / option_oi FAIL) is such an
+  #   overridable BLOCK: approvable with a written reason, an entry alert again, the card keeps its 'hard to exit' line.
   # annotate: show the verdict only (approval not gated). Any other or missing value is treated as enforce.
   mode: enforce
   min_override_chars: 10

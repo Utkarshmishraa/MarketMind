@@ -1971,7 +1971,9 @@ class PersonalTracker(LivePriceMixin):
                            "underlying_invalidation": levels.get("underlying_invalidation"),
                            "method": levels.get("method"), "label": levels.get("label"),
                            "config_version": levels.get("config_version"), "reasons": levels.get("reasons") or []},
-                "risk": {"rupees_to_stop": risk.get("rupees_to_stop"), "reward_risk_t1": risk.get("reward_risk_t1")},
+                # T-1322: MIA's entry checks (e.g. risk_reward FAIL) for the weak-entry chip and the evening review
+                "risk": {"rupees_to_stop": risk.get("rupees_to_stop"), "reward_risk_t1": risk.get("reward_risk_t1"),
+                         "checks": [dict(c) for c in risk.get("checks") or [] if isinstance(c, dict)]},
                 "events": [{"type": e["event_type"], "at": e["event_timestamp"], "price": e["price"],
                             "message": e["message"], "latency_seconds": e.get("latency_seconds"),
                             "retired": e["event_type"] in retired,

@@ -1168,7 +1168,7 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         return {"ws": {"state": "unavailable", "connected": False, "reason": reason}, "ticks": {}}
 
     @app.get("/ticks/latest")
-    async def ticks_latest(tokens: str = Query(default=""), tier: str = Query(default="D", pattern="^[CDcd]$")):
+    async def ticks_latest(tokens: str = Query(default=""), tier: str = Query(default="D", pattern="^[CDVcdv]$")):
         from fastapi.responses import JSONResponse
         wanted = _tokens(tokens)
         if wanted is None:
@@ -1181,7 +1181,7 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
 
     @app.get("/ticks/stream")
     async def ticks_stream(tokens: str = Query(default=""), heartbeat_s: float = Query(default=5.0, ge=0.5, le=30),
-                           tier: str = Query(default="D", pattern="^[CDcd]$"),
+                           tier: str = Query(default="D", pattern="^[CDVcdv]$"),
                            once: bool = Query(default=False)):
         """Server-sent events: one `data:` line per batch of watched ticks (and a heartbeat with the socket state).
         ``once=true`` sends the first event and ends (diagnostics, tests)."""

@@ -546,6 +546,8 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
 #desk-v2.dv-3col .dv-rlanes .dv-lanehead > .num { margin-left: auto; }
 #desk-v2.dv-3col .dv-rlanes .dv-lanehead > .dv-mineall:not([hidden]) + .num { margin-left: 6px; }
 #desk-v2.dv-3col .dv-lane[data-folded="1"] > :not(.dv-lanehead):not(.dv-lanesum) { display: none; }   /* owner 19 Oct: a folded Ended still shows its results line */
+/* T-1341: Hard to exit folds on every layout (phone and stacked too); its header keeps the count and the newest time */
+#desk-v2 .dv-lane[data-lane="hardexit"][data-folded="1"] > :not(.dv-lanehead) { display: none; }
 /* T-619 / T-611.3 / T-622: the narrower right column is a size container; up to 460 px its header row is fixed (CLS 0):
    NIFTY context (2 lines), bias chip, sound controls (2 lines) (the "Alert sound" label is the row's aria-label), so nothing overlaps */
 #desk-v2.dv-3col > .dv-right { container-type: inline-size; container-name: dvright; }
@@ -964,3 +966,21 @@ body.desk-v2-on .dv-lane[data-lane="ended"] .dv-lanehead { white-space: nowrap; 
 body.desk-v2-on .dv-lane[data-lane="ended"] .dv-lanetitle { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 body.desk-v2-on .dv-lanesum { margin: 2px 8px 6px; font-size: 12px; line-height: 1.4; color: var(--dv-mu); text-transform: none; letter-spacing: 0; }
 body.desk-v2-on .dv-rnever > summary { cursor: pointer; color: var(--dv-mu); font-size: 13px; padding: 6px 4px; }   /* never-entered ideas, folded */
+/* T-1320..T-1323 (owner 22 Oct 2026): advisory loss warnings (display only, never a gate, D-006). Type scale 12/14/16 px. */
+.dv-banner.dv-lossban strong { flex: none; }
+.dv-banner .dv-advisory, .dv-guardnote .dv-advisory { flex: none; font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: .02em; color: var(--dv-mu); border: 1px solid var(--dv-line2); border-radius: 4px; padding: 0 6px; }
+.dv-rsubline { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dv-rsubline > .dv-rsub { flex: 0 1 auto; min-width: 0; }
+.dv-rsubline > .dv-weakchip { flex: none; }
+.dv-weakchip[hidden] { display: none; }
+.dv-chl1 .dv-weakchip, .dv-chl1 .dv-guardchip { flex: none; }
+.dv-guardnote { margin: 4px 0 0; padding: 3px 10px; border: 1px solid var(--dv-act-l); background: var(--dv-act-bg); color: var(--dv-act); border-radius: 6px; font-size: 14px; line-height: 20px; }
+.dv-drhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0 0; }
+#desk-v2 .dv-drhead input { font: inherit; font-size: 14px; color: var(--dv-tx); background: var(--dv-s2); border: 1px solid var(--dv-line); border-radius: 4px; padding: 0 4px; }
+.dv-drcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; margin: 10px 0 0; align-items: start; }
+.dv-drcard { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--dv-line); border-radius: 8px; padding: 8px 12px; background: var(--dv-s2); min-width: 0; }
+.dv-drcard[data-part="mia"] { background: repeating-linear-gradient(135deg, var(--dv-s2) 0 10px, var(--dv-s1) 10px 20px); }
+.dv-drcard h3 { margin: 0; font-size: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dv-drcard .dv-kv { grid-template-columns: minmax(0, 1fr); }
+.dv-drlist { margin: 6px 0 0; padding-left: 18px; font-size: 14px; line-height: 20px; }
+.dv-drlist[data-kind="unavailable"] li { color: var(--dv-act); }

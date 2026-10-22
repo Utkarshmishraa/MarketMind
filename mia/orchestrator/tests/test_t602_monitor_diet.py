@@ -106,11 +106,9 @@ def test_desk_view_is_under_the_target_and_the_detail_read_has_the_evidence(real
     assert detail.status_code == 200, detail.text
     item = detail.json()["item"]
     for k in ideas_router.DESK_DETAIL_KEYS:
-        if k == "guardrails":
-            # T-882: the personal guardrails are off (no personal rules), so no card carries a guardrails block
-            assert k not in item, k
-            continue
         assert k in item, k
+    # T-1320 (owner 22 Oct 2026): the advisory loss warnings are on; the block never blocks (D-006)
+    assert item["guardrails"]["enabled"] is True and item["guardrails"]["blocking"] is False
     assert item["sizing"]["information_only"] is True and item["time_facts"]["dte_trading"] is not None
     assert item["message"] == by_id[one]["message"] and len(item["backtest"]["layers"]) == 3
     assert item["risk_gate"]["verdict"] == by_id[one]["risk_gate"]["verdict"]

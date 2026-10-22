@@ -1,20 +1,20 @@
 """DF-4 / T-808: Kite WebSocket subscription tiers. Pure rules + the collector's priority eviction (SIMULATED tokens)."""
 import pytest
 
-from signal_engine import collector as col
 from signal_engine import tiers as T
 
 try:
-    from .test_collector import make
+    from .test_collector import make, make_cfg
     from .test_watch_ticks import WatchTicker
 except ImportError:                                                     # pragma: no cover
-    from test_collector import make
+    from test_collector import make, make_cfg
     from test_watch_ticks import WatchTicker
 
 
 def test_priority_order_modes_and_what_may_be_leased():
-    assert T.ORDER == ("D", "C", "B", "A") and T.MODE == {"D": "full", "C": "full", "B": "full", "A": "ltp"}
-    assert T.normalise(None) == "D" and T.normalise("c") == "C"
+    assert T.ORDER == ("D", "C", "V", "B", "A")
+    assert T.MODE == {"D": "full", "C": "full", "V": "full", "B": "full", "A": "ltp"}
+    assert T.normalise(None) == "D" and T.normalise("c") == "C" and T.normalise("v") == "V"
     assert T.normalise("B") == "D" and T.normalise("x") == "D"          # B/A are not leased: positions by default
 
 
@@ -27,15 +27,14 @@ def test_only_a_strictly_lower_tier_is_evicted_lowest_tier_then_oldest():
 
 def test_report_never_claims_coverage_a_tier_does_not_have():
     r = T.report(universe=213, leases={1: ("D", 0.0), 2: ("C", 0.0)}, capacity=3000, refused={"C": 4}, evicted={"C": 1})
-    assert {t: r["tiers"][t]["subscribed"] for t in T.ORDER} == {"D": 1, "C": 1, "B": 213, "A": 0}
+    assert {t: r["tiers"][t]["subscribed"] for t in T.ORDER} == {"D": 1, "C": 1, "V": 0, "B": 213, "A": 0}
     assert r["tiers"]["A"]["note"].startswith("not configured") and r["used"] == 215 and r["free"] == 2785
     assert r["tiers"]["C"]["refused"] == 4 and r["tiers"]["C"]["evicted"] == 1
 
 
-def test_a_position_evicts_a_contract_when_the_watch_is_full(tmp_path, monkeypatch):
-    monkeypatch.setenv(col.WATCH_MAX_ENV, "2")
+def test_a_position_evicts_a_contract_when_the_watch_is_full(tmp_path):
     clock = [1000.0]
-    c, _, _ = make(tmp_path, port=WatchTicker(), clock=lambda: clock[0])
+    c, _, _ = make(tmp_path, port=WatchTicker(), cfg=make_cfg(watch_max=2), clock=lambda: clock[0])
     assert c.want([501], tier="C") == [] and c.want([502], tier="C") == []
     clock[0] += 1
     assert c.want([503], tier="C") == [503]                             # a contract does not evict a contract
@@ -47,9 +46,8 @@ def test_a_position_evicts_a_contract_when_the_watch_is_full(tmp_path, monkeypat
     assert subs["tiers"]["D"]["subscribed"] == 2 and subs["tiers"]["C"]["subscribed"] == 0 and subs["tiers"]["C"]["evicted"] == 2
 
 
-def test_a_contract_lease_renewed_as_a_position_is_upgraded(tmp_path, monkeypatch):
-    monkeypatch.setenv(col.WATCH_MAX_ENV, "2")
-    c, _, _ = make(tmp_path, port=WatchTicker(), clock=lambda: 1000.0)
+def test_a_contract_lease_renewed_as_a_position_is_upgraded(tmp_path):
+    c, _, _ = make(tmp_path, port=WatchTicker(), cfg=make_cfg(watch_max=2), clock=lambda: 1000.0)
     c.want([501], tier="C")
     c.want([501])                                                       # the contract was bought: now a position
     assert c._watch_tier[501][0] == "D"

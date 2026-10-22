@@ -10,6 +10,17 @@ TEST_LABEL = "🧪 TEST / HISTORICAL REPLAY — not a live recommendation"
 # is taken: the T-514 square-off flag on TIME_EXIT.)
 LATE_LABEL = "⏰ LATE"
 LATE_DETAIL_KEY = "late_detection"
+# T-1339 alert-quality gate (fails closed): an entry detected more than monitoring.max_entry_age_minutes after its bar
+# CLOSED (or with an unreadable bar / detection time) carries detail[MISSED_DETAIL_KEY]; it is stored as evidence and
+# reaches the owner only as one information row (MISSED_EVENT), never as an approvable entry.
+MISSED_DETAIL_KEY = "missed_entry"
+MISSED_EVENT = "ENTRY_MISSED"
+# T-1339: a successor of an idea whose entry already reached the owner is shown as one information row, never as a
+# second IDEA / ACTIVATED.
+LEVELS_CORRECTED_EVENT = "LEVELS_CORRECTED"
+# T-1339: what a staged derivation was decided on (event detail): rvol_profile "present" = the time-of-day volume
+# profile was known (the immediate "at" path could be decided), "absent" = it was not (that path unknown, not "no").
+DERIVATION_KEY = "derivation"
 STAGED_EVENTS = {"APPROACHING", "WATCHLIST", "IDEA", "ACTIVATED", "IDEA_EXPIRED", "IDEA_CANCELLED"}
 # T-1222 (Liquide follow-up study 22 Oct): standard follow-up lines. They describe only what the engine itself tracks:
 # the stop it moved, the targets it reached, the close and its result. Partial booking is not modelled (research only,

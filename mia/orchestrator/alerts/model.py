@@ -21,16 +21,14 @@ OPEN_STATES = ("FIRING", "ACKED")
 STATES = ("FIRING", "ACKED", "RESOLVED", "EXPIRED")
 
 # decisions
-FIRE, REFIRE, ESCALATE, REFRESH, SUPPRESS, RESOLVE, WATCH_ONLY, NOOP, DUPLICATE, NOT_ALERT = (
-    "FIRED", "REFIRED", "ESCALATED", "REFRESHED", "SUPPRESSED", "RESOLVED", "WATCH_ONLY", "NOOP", "DUPLICATE",
-    "NOT_ALERT")
+FIRE, REFIRE, ESCALATE, REFRESH, SUPPRESS, RESOLVE, NOOP, DUPLICATE, NOT_ALERT = (
+    "FIRED", "REFIRED", "ESCALATED", "REFRESHED", "SUPPRESSED", "RESOLVED", "NOOP", "DUPLICATE", "NOT_ALERT")
 NOTIFYING = (FIRE, REFIRE, ESCALATE)
 
 
 @dataclass(frozen=True)
 class Fact:
-    """What a producer saw. ``status`` "cleared" = the condition no longer holds (auto-resolve). ``watch_only`` = an
-    entry whose live quote is THIN (T-976): never an entry alert."""
+    """What a producer saw. ``status`` "cleared" = the condition no longer holds (auto-resolve)."""
     kind: str
     subject: str
     severity: str
@@ -40,7 +38,6 @@ class Fact:
     data_as_of: datetime | None = None
     data_source: str | None = None
     status: str = "active"
-    watch_only: bool = False
     entry: bool = False
     symbol: str | None = None
     title: str | None = None
@@ -106,8 +103,6 @@ def decide(existing: dict | None, fact: Fact, now: datetime, cfg: dict) -> tuple
     """(decision, reason). ``existing`` is the stored alert row of ``fact.alert_id`` (None when there is none)."""
     state = effective_state(existing, now) if existing else None
     is_open = state in OPEN_STATES
-    if fact.watch_only:   # T-976: a THIN watch-only card never produces (or keeps) an entry alert
-        return (RESOLVE, "WATCH_ONLY_THIN") if is_open else (WATCH_ONLY, "WATCH_ONLY_THIN")
     if fact.status == "cleared":
         return (RESOLVE, "CONDITION_CLEARED") if is_open else (NOOP, "not open")
     if existing is None:

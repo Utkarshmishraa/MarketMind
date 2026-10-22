@@ -39,8 +39,8 @@ def _files():
 def test_guardrails_file_has_no_rupee_keys():
     cfg = guardrails.load()
     assert "per_trade_loss_rupees" not in cfg and "daily_loss_rupees" not in cfg
-    # T-882 (owner 16 Oct 2026: no personal rules): the trade-count and cooldown warnings are removed too
-    assert cfg["enabled"] is False and cfg["trades_per_day"] is None and cfg["cooldown_after_loss_minutes"] is None
+    # T-882: the trade-count warning stays removed; T-1320 (owner 22 Oct 2026): the cool-down is an advisory preference
+    assert cfg["enabled"] is True and cfg["trades_per_day"] is None and cfg["cooldown_after_loss_minutes"] == 30
 
 
 def test_build_budget_has_no_ceilings_and_option_guide_budget_is_one_r_available():

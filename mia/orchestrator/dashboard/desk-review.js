@@ -21,6 +21,7 @@
     {id: 'outcomes', title: 'Results by day', blurb: 'Every idea MIA triggered on a day and how it ended: entry to exit time, how long, the best move, why it ended, and a link to the moment (paper, 1 lot, after costs where known).'},
     {id: 'quiet', title: 'Why no alert', blurb: 'Per idea family: ideas found, alerts that reached you, what held the rest back and the backtest gate. Read-only.'},
     {id: 'closed', title: 'Your closed trades', blurb: 'What happened and what to learn, from your own fills and rules. Not advice.'},
+    {id: 'dayreview', title: 'Your day vs MIA', blurb: "Evening review: your trades (wins, losses, net after costs, weak entries, flips) next to MIA's paper ideas the same day. Facts, not advice; MIA's figures are simulated (paper)."},
     {id: 'alerts', title: 'Alert history', blurb: 'Every alert today, including grouped, capped and snoozed ones. CSV for study.'},
     {id: 'replay', title: 'Day replay', blurb: 'NIFTY day replay from Kite candles against the recorded decisions. The chart opens when you load a session.'},
     {id: 'test', title: 'TEST runs', blurb: 'Historical replay of recorded sessions: TEST data, never forwarded, never approvable.'},
@@ -584,6 +585,60 @@
   // ── Your closed trades: "what happened, what to learn". The Tracker's closed-leg record (GET /personal/closed: stop at
   // entry, trail, targets, charges, events) + 1-minute candles of the contract from the desk chart's route (GET
   // /watch/chart, read once per trade, on demand); desk-model closedReview is the fallback when the record is missing.
+  // ── Your day vs MIA (T-1323, owner 22 Oct 2026): GET /personal/day-review?date=, read once when the section opens, when
+  // the day changes or on Refresh (no polling). Two cards side by side, the facts and every unavailable part with its reason.
+  BUILDERS.dayreview = (box, a) => {
+    const bar = el('div', 'dv-drhead'), day = el('input'), status = el('span', 'dv-note');
+    day.type = 'date'; day.value = a.F.todayIst(); day.setAttribute('aria-label', 'Day to review'); day.dataset.testid = 'dayreview-date';
+    status.setAttribute('role', 'status');
+    const body = el('div');
+    bar.append(el('label', 'dv-note', 'Day'), day, btn('Refresh', 'dv-btn-small', () => load(), 'Read the review again'), status);
+    box.append(bar, body);
+    let seq = 0, alive = true;
+    const card = (part, c) => {
+      const n = el('section', 'dv-drcard'); n.dataset.part = part; n.dataset.testid = `dayreview-${part}`;
+      const h = el('h3', null, c.title); h.appendChild(tag(c.tag, part === 'mia' ? 'test' : 'info'));
+      n.appendChild(h);
+      if (c.label) n.appendChild(el('p', 'dv-note', c.label));
+      if (c.unavailable) n.appendChild(el('p', 'dv-empty', `Unavailable: ${c.unavailable}`));
+      else n.appendChild(kvList(c.rows));
+      if (c.byUnderlying && c.byUnderlying.length) { n.appendChild(el('p', 'dv-note', 'By underlying')); n.appendChild(kvList(c.byUnderlying)); }
+      return n;
+    };
+    function paint(v) {
+      if (!v.available) { body.replaceChildren(el('p', 'dv-empty', v.text)); return; }
+      status.textContent = `${v.label}${v.asOf ? ` · as of ${a.F.hhmm(v.asOf)} IST` : ''}`;
+      const kids = [];
+      const cards = el('div', 'dv-drcards'); cards.append(card('yours', v.yours), card('mia', v.mia)); kids.push(cards);
+      if (v.overlap.length) { kids.push(el('h3', 'dv-rh3', 'Where you and MIA traded the same thing')); const ul = el('ul', 'dv-drlist'); v.overlap.forEach(t => ul.appendChild(el('li', null, t))); kids.push(ul); }
+      kids.push(el('h3', 'dv-rh3', 'Facts (not advice)'));
+      if (v.facts.length) { const ul = el('ul', 'dv-drlist'); ul.dataset.testid = 'dayreview-facts'; v.facts.forEach(t => ul.appendChild(el('li', null, t))); kids.push(ul); }
+      else kids.push(el('p', 'dv-empty', 'No facts reported for this day.'));
+      if (v.unavailable.length) {
+        kids.push(el('h3', 'dv-rh3', 'Not available'));
+        const ul = el('ul', 'dv-drlist'); ul.dataset.kind = 'unavailable'; ul.dataset.testid = 'dayreview-unavailable';
+        v.unavailable.forEach(u => ul.appendChild(el('li', null, `${u.part}: ${u.reason}`))); kids.push(ul);
+      }
+      kids.push(el('p', 'dv-note', "Advisory review only: nothing here blocks, approves or orders anything. MIA's figures are paper results (simulated, 1 lot), not trades."));
+      body.replaceChildren(...kids);
+    }
+    async function load() {
+      const mine = ++seq;
+      status.textContent = 'Loading…';
+      try {
+        const r = await fetch(`${a.API}/personal/day-review?date=${encodeURIComponent(day.value || a.F.todayIst())}`, {cache: 'no-store', headers: {Accept: 'application/json'}});
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const d = await r.json();
+        if (alive && mine === seq) paint(a.M.dayReviewView(d));
+      } catch (e) {
+        if (alive && mine === seq) { status.textContent = ''; body.replaceChildren(el('p', 'dv-empty', `The day review could not be read (${e.message || 'network'}).`)); }
+      }
+    }
+    day.addEventListener('change', () => load());
+    load();
+    return () => { alive = false; };
+  };
+
   BUILDERS.closed = (box, a) => {
     const list = el('div', 'dv-rlist'), status = el('p', 'dv-note'); status.setAttribute('role', 'status');
     box.appendChild(el('p', 'dv-note', 'Only checks MarketMind can measure from your own Kite fills, the Tracker record and your rules. A check whose input is missing says UNAVAILABLE with the reason. No generic tips, no advice.'));

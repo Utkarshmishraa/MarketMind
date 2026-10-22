@@ -82,7 +82,7 @@ def compact(report: dict, run: dict | None = None) -> dict:
                    "differences": r.get("differences") or []}
                   for r in rows
                   if (r.get("actual") or {}).get("decision") in RAISE
-                  or (r.get("expected") or {}).get("decision") in RAISE + ("WITHDRAWN_THIN",)
+                  or (r.get("expected") or {}).get("decision") in RAISE
                   or r.get("verdict") in FAILING]
     checks = res.get("state_checks") or []
     ideas = report.get("ideas") or []
@@ -93,7 +93,7 @@ def compact(report: dict, run: dict | None = None) -> dict:
     return {"label": report.get("label"), "sessions": report.get("sessions") or [], "generated_at": report.get("generated_at"),
             "ideas": (report.get("produced") or {}).get("ideas"), "queue_rows": report.get("inbox_rows"),
             "raised": sum(1 for r in rows if (r.get("actual") or {}).get("decision") in RAISE),
-            "expected": sum(1 for r in rows if (r.get("expected") or {}).get("decision") in RAISE + ("WITHDRAWN_THIN",)),
+            "expected": sum(1 for r in rows if (r.get("expected") or {}).get("decision") in RAISE),
             "verdicts": v, "failing": int(report.get("failing") or 0),
             "result": "PASS" if not report.get("failing") else "FAIL",
             "state_checks": {"ok": sum(1 for s in checks if s.get("ok")), "total": len(checks)},

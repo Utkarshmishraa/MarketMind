@@ -17,13 +17,15 @@ answers cached for the TTL. The per-card path (fetch_contract_quote) only reads 
 Units: Insight volume and open interest are UNITS (shares); the risk.yaml thresholds are in LOTS (contracts). The
 quote block therefore carries volume_lots / oi_lots = units / lot size, and the raw units alongside.
 
-Verdict: OK | THIN (a limit fails) | NO_QUOTE (no usable quote: fail closed). THIN and NO_QUOTE block APPROVE in the
-router with a stated reason; the card still shows everything. Thresholds are the existing, still UNVALIDATED ones.
+Verdict: OK | THIN (a limit fails) | NO_QUOTE (no usable quote: fail closed). NO_QUOTE is never approvable; THIN is
+approvable only with a written override reason (owner, 22 Oct 2026, docs/DECISIONS.md), like any other overridable
+gate BLOCK. The card still shows everything. Thresholds are the existing, still UNVALIDATED ones.
 
 T-976 (from T-973, IEX 107 PE on 16 Oct): every quote block also carries its exit facts (best bid, best ask, spread %
 of premium, day volume, OI, minutes since the last trade), each with its as-of or UNAVAILABLE with a reason; a THIN
-entry is a watch-only card (watch_only: no chime, not in To approve) with a plain 'hard to exit' line; an open option
-position's exit is valued at the fresh best bid (exit_value), the last traded price only as a labelled fallback.
+entry card carries a plain 'hard to exit' line (hard_to_exit; owner 22 Oct: an entry alert again, no longer
+watch-only); an open option position's exit is valued at the fresh best bid (exit_value), the last traded price only
+as a labelled fallback.
 """
 from __future__ import annotations
 
@@ -636,33 +638,6 @@ async def quote_feed_state(client_factory=None) -> dict:
             "login": login}
 
 
-def judge_entries(entries: list[tuple[str | None, dict | None]], limits: dict) -> dict[str, dict]:
-    """T-1247: the live quote block of each option entry BEFORE its alert is reported (blocking; called from the idea
-    save, which runs in a worker thread). ``entries`` = (underlying, contract) pairs; ``limits`` = risk.yaml
-    option_quality, the same limits and the same checks (option_quote / build_quote) the card read uses. Returns
-    {tradingsymbol: quote block}. One prefetch (the read's own batched path: WebSocket first, then one Insight request,
-    TTL cache, backoff), then one judgement per contract. Never raises; a thread that already runs an event loop gets {}
-    (every entry then stays unjudged, which is today's deferred NO_QUOTE behaviour)."""
-    wanted = [(s, c) for s, c in entries or [] if isinstance(c, dict) and isinstance(c.get("tradingsymbol"), str)]
-    if not wanted:
-        return {}
-    try:
-        asyncio.get_running_loop()
-        return {}
-    except RuntimeError:
-        pass
-
-    async def run() -> dict[str, dict]:
-        await prefetch_contract_quotes([c for _, c in wanted])
-        blocks = await asyncio.gather(*(option_quote(s, c, limits) for s, c in wanted))
-        return {str(c["tradingsymbol"]).upper(): b for (_, c), b in zip(wanted, blocks)}
-    try:
-        return asyncio.run(run())
-    except Exception as exc:   # noqa: BLE001 - unjudged = deferred, never an error
-        _log.warning("idea_entry_quote_failed error=%s", type(exc).__name__)
-        return {}
-
-
 def block_reason(quote: dict | None) -> str | None:
     """Why APPROVE is blocked (None when OK). Shown to the user; never silent."""
     if not quote or quote.get("verdict") == OK:
@@ -670,17 +645,45 @@ def block_reason(quote: dict | None) -> str | None:
     return f"Liquidity {quote.get('verdict')}: " + "; ".join(quote.get("reasons") or ["no live quote"])
 
 
-def watch_only(quote: dict | None) -> dict | None:
-    """T-976 (lead decision 17 Oct, from T-973: IEX 107 PE, 13 lots traded all day): an option entry whose live quote is
-    THIN by the existing option_quality limits is a WATCH-ONLY card, not an entry alert (no chime, not in To approve).
-    The line says why in plain words. NO_QUOTE is not watch-only: it stays not approvable (block_reason) and the desk
-    defers its chime until a quote judges it (alerts-fx newIdeaIds), because a new contract's first read is often still
-    being fetched. No new number: the limits are risk.yaml option_quality (UNVALIDATED, calibration T-496)."""
+def hard_to_exit(quote: dict | None) -> dict | None:
+    """T-976 warning line, kept by the owner decision of 22 Oct 2026 (docs/DECISIONS.md): an option entry whose live
+    quote is THIN by the existing option_quality limits shows a plain 'hard to exit: <reasons>' line. The card stays an
+    entry (it alerts and is approvable with a written override reason); this line only says why exits may not fill at
+    the last price.
+    NO_QUOTE gets no line: it stays never approvable (block_reason). No new number: the limits are risk.yaml
+    option_quality (UNVALIDATED, calibration T-496)."""
     if not isinstance(quote, dict) or quote.get("verdict") != THIN:
         return None
     reasons = [r for r in quote.get("reasons") or [] if r]
     return {"code": "LIQUIDITY_THIN", "verdict": THIN, "reasons": reasons, "as_of": quote.get("as_of"),
             "line": "hard to exit: " + ("; ".join(reasons) or "the live quote is thin")}
+
+
+# T-1334 (owner 22 Oct 13:45: "hard to exit card should now flow into the main alerts"): the gate checks a THIN quote
+# fails. A card blocked ONLY by these is an entry alert labelled hard to exit; any other failed check keeps it blocked.
+THIN_CHECKS = frozenset({"bid_ask_spread", "option_volume", "option_oi"})
+
+
+def thin_only(item: dict | None) -> bool:
+    """T-1334 (pure): True only when the card's sole problem is thin liquidity: its live quote is THIN, the risk gate
+    BLOCKs on nothing but the spread / volume / OI checks (no other FAIL, no UNAVAILABLE check, no hard failure), no
+    blocked_by code, and approval is OVERRIDE for liquidity only (the written-reason path; the server still checks
+    min_override_chars). NO_QUOTE, INVALID_LEVELS, quote_vs_levels, premium_chase, fo_ban... all return False."""
+    if not isinstance(item, dict) or not isinstance(item.get("hard_to_exit"), dict):
+        return False
+    quote, gate = item.get("liquidity"), item.get("risk_gate")
+    approval = item.get("approval")
+    if not (isinstance(quote, dict) and quote.get("verdict") == THIN and isinstance(gate, dict)
+            and gate.get("verdict") == "BLOCK" and isinstance(approval, dict) and approval.get("state") == "OVERRIDE"):
+        return False
+    if item.get("blocked_by") or gate.get("hard_failures") or gate.get("unavailable") or approval.get("never"):
+        return False
+    checks = [c for c in gate.get("checks") or [] if isinstance(c, dict) and not c.get("non_blocking")]
+    failed = {c.get("name") for c in checks if c.get("status") == "FAIL"}
+    if not failed or not failed <= THIN_CHECKS or any(c.get("status") == "UNAVAILABLE" for c in checks):
+        return False
+    # every override line is the liquidity one or the gate BLOCK it caused (approval_decision), nothing else
+    return all(str(r).startswith(("Liquidity THIN:", "Risk gate BLOCK:")) for r in approval.get("override") or [])
 
 
 def exit_value(position: dict, answer, now: datetime, max_age_s: float | None = None) -> dict | None:
@@ -782,7 +785,7 @@ async def attach_display_quotes(items: list[dict], statuses, now: datetime | Non
     """T-1288: item["quote_display"] (display_quote) on every APPROACHING / WATCHLIST option row in ``statuses`` that has
     no gate quote, from ONE no-wait read for all of them (prefetch_contract_quotes wait=False: WebSocket, the TTL cache,
     a labelled stale cache copy; misses start the one shared background batch). Never waits for Kite and never touches
-    item["liquidity"], blocked_by, watch_only or any field a gate, approval, alert or journal reads. Returns the number
+    item["liquidity"], blocked_by, hard_to_exit or any field a gate, approval, alert or journal reads. Returns the number
     of rows annotated. Never raises."""
     wanted = [(item, c) for item in items or [] if item.get("status") in statuses
               for c in [_display_contract(item)] if c is not None]
