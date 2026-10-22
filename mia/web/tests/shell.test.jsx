@@ -369,8 +369,23 @@ describe('owner status strip', () => {
     expect(stripView({ session: null, context: config }, ist('2026-10-08', '11:00')).phase.id).toBe('UNVERIFIED');
   });
 
-  it('T-1266 marks the mode unavailable when settings overview is intentionally not requested', () => {
-    expect(stripView({overviewNotRequested: true}, ist('2026-10-08', '11:00')).mode.text).toBe('mode UNAVAILABLE');
+  it('T-1266 marks the mode unavailable when settings overview is not requested and the readiness read has no mode', () => {
+    const now = ist('2026-10-08', '11:00');
+    expect(stripView({overviewNotRequested: true, today: null}, now).mode.text).toBe('mode UNAVAILABLE');
+    expect(stripView({overviewNotRequested: true, today: {checks: [{name: 'Trading mode SHADOW', status: 'UNKNOWN', detail: 'Mode unknown'}]}}, now).mode.text)
+      .toBe('mode UNAVAILABLE');
+    expect(stripView({overviewNotRequested: true}, now).mode.text).toBe('mode …');   // readiness not read yet
+  });
+
+  it('T-1291 pages without the settings overview show the mode from the readiness read (GET /session/today)', () => {
+    const today = {checks: [{name: 'Services', status: 'PASS', detail: 'platform healthy'},
+      {name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'}]};
+    const mode = stripView({overviewNotRequested: true, today}, ist('2026-10-08', '11:00')).mode;
+    expect(mode).toMatchObject({text: 'SHADOW · no orders', short: 'SHADOW', tone: 'info', mode: 'SHADOW'});
+    // a non-SHADOW mode is shown as reported and flagged, never rewritten
+    const paper = stripView({overviewNotRequested: true, today: {checks: [{name: 'Trading mode SHADOW', status: 'FAIL', detail: 'Mode PAPER'}]}},
+      ist('2026-10-08', '11:00')).mode;
+    expect(paper).toMatchObject({short: 'PAPER', tone: 'action'});
   });
 
   it('T-1141: before anything is read the top bar keeps every slot (session, Kite, WS, clock placeholders), so it never shifts', () => {

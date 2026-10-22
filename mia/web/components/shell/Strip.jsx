@@ -1,6 +1,6 @@
 'use client';
 // T-394.2 status strip (shell): the page name once, the phase with its next boundary, Kite + quote
-// age, the data source when it is not Kite, the mode (when the settings overview is available), and
+// age, the data source when it is not Kite, the mode (settings overview on System/Settings, else the readiness read), and
 // server's flag, and Learn / Tour / Refresh / density as visibly button-styled controls. Pure props, so it is tested
 // with fixed inputs. Read-only: nothing here changes a mode, an approval, a setting or an order.
 // T-983: status and controls live in the shell footer; the top bar contains page tabs and the live clock.
@@ -13,7 +13,7 @@ import Icon from '../ui/Icon';
 import fx from '../alerts-global/fx';
 import {useSoundToggle} from '../alerts-global/sound-toggle';
 import styles from './Shell.module.css';
-import {countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase} from './model';
+import {countdown, dataSourcePill, kiteView, modeView, phaseShort, readinessModeView, shellPhase} from './model';
 import {auctionWhy, phaseWhy, quoteWhy, TOUR, WHY} from './teaching';
 
 /** "11:42:07" and "Wed 7 Oct" in IST. */
@@ -33,7 +33,8 @@ export function stripView(status, now) {
     countdown: phase && phase.id !== 'UNVERIFIED' ? countdown(status.session, status.sessionAt, now) : null,
     kite: kiteView({kite: status?.kite, machine: ctx?.machine ?? null, phase, stamps: status?.stamps, staleSeconds: ctx?.staleSeconds ?? null, now}),
     data: dataSourcePill(status?.selection),
-    mode: status?.overviewNotRequested ? {text: 'mode UNAVAILABLE', tone: 'info'}
+    // T-1291: pages without the settings overview (T-1266) take the mode from the readiness read every page has.
+    mode: status?.overviewNotRequested ? readinessModeView(status?.today)
       : status?.overview === undefined ? {text: 'mode …', tone: 'info'} : modeView(status.overview),
   };
 }

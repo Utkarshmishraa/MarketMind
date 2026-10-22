@@ -464,3 +464,13 @@ content and layout change, captured with fixed mocked data in `t984-backtest-pap
 T-1100 (22 Oct 2026): add fixed-clock light-theme captures for Dashboard, Insight, Trades and System at 1366x768. The
 existing pages already carry representative layout tests; these captures use a closed, deterministic UNAVAILABLE fixture
 for every backend read so the snapshots isolate the shared light palette without recording market or account data.
+
+T-1085 / T-1286 integration (22 Oct 2026, Claude): `t1085-system-service-names.png` is deleted with the second half of the
+T-1085 spec. It captured the System "Services and nightly jobs" probe list (GET /system/links), which T-1286 replaces
+with the operations-board service cards (covered by `t1286-system-ai-single-home.spec.ts`). The Checks-tab capture
+`t1085-service-labels-and-reasons.png` and its label assertions stay.
+
+T-1291 (22 Oct 2026, regression from T-1266): pages without the settings overview take the footer mode from the
+readiness read every page already polls (GET /session/today, the server's "Trading mode SHADOW" check, "Mode <MODE>").
+Captures whose fixture answers /session/today with that check now show "SHADOW" where they showed "mode UNAVAILABLE";
+captures whose fixture does not answer it keep "mode UNAVAILABLE". Geometry and market data are unchanged.
