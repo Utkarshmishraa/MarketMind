@@ -98,17 +98,6 @@ function Toolbar({ view, d, liveStatus, basis, onBasis, range, onRange, timefram
   return (
     <div className={styles.toolbar} data-testid="live-chart-toolbar">
       <h2 className={styles.symbol}>{view.title}</h2>
-      {/* 22 Oct night: the price pill and the Indicators menu hold their place from the first paint (loading state), so the
-          toolbar never shifts under the pointer when data arrives (Show jumped 764 -> 1051 px; a click landed elsewhere) */}
-      {d ? <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-stream-status={liveStatus || 'CONNECTING'} data-testid="live-chart-last-price" title={d.age.title}>
-        Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
-        : <span className={styles.pill} data-age="loading" data-testid="live-chart-last-price" title="Loading the chart data">Last — · loading</span>}
-      {view.option && (
-        <Seg label="Price">
-          <button type="button" aria-pressed={basis === 'premium'} onClick={() => onBasis('premium')}>Premium</button>
-          <button type="button" aria-pressed={basis === 'underlying'} onClick={() => onBasis('underlying')}>Underlying</button>
-        </Seg>
-      )}
       <label className={styles.segWrap}><span className={styles.segLabel}>Range</span>
         <select className={styles.select} aria-label="Range" value={range} onChange={e => onRange(e.target.value)} data-testid="live-chart-range">
           {RANGES.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
@@ -139,6 +128,18 @@ function Toolbar({ view, d, liveStatus, basis, onBasis, range, onRange, timefram
             <button type="button" data-show="ideas" aria-pressed={!!show.ideas} onClick={() => onToggleShow('ideas')}>Ideas</button>
           </div>
         </details>
+      )}
+      {/* 22 Oct night: the late-arriving status (price pill, option Price switch) sits AFTER the fixed controls, so Range,
+          Timeframe, Indicators, Levels and Show never move under the pointer while data loads (Show jumped 764 -> 1051 px
+          and an early click hit another control: root cause of the T-1147 gate flake) */}
+      {d ? <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-stream-status={liveStatus || 'CONNECTING'} data-testid="live-chart-last-price" title={d.age.title}>
+        Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
+        : <span className={styles.pill} data-age="loading" data-testid="live-chart-last-price" title="Loading the chart data">Last — · loading</span>}
+      {view.option && (
+        <Seg label="Price">
+          <button type="button" aria-pressed={basis === 'premium'} onClick={() => onBasis('premium')}>Premium</button>
+          <button type="button" aria-pressed={basis === 'underlying'} onClick={() => onBasis('underlying')}>Underlying</button>
+        </Seg>
       )}
       <span className={styles.grow} />
       <button type="button" className={styles.btn} onClick={onRefresh} aria-busy={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
