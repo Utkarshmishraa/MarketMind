@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MarketMind redesign mockup</title>
+<!-- T-1361 / T-1360 mockup. FIXTURE DATA ONLY (shapes from the 22 Oct live QA screenshots); no live data, no network, no external scripts. -->
+<style>
+:root{
+  --bg:#0d1117;--panel:#151b23;--panel2:#1b222c;--line:#2a3340;--text:#e6edf3;--muted:#9aa9bd;--faint:#6b7889;
+  --up:#79b8ff;--down:#f0883e;--crit:#ff8a80;--critBg:#3b1c1e;--critL:#7a3236;
+  --act:#f2b544;--actBg:#33290f;--actL:#5f4a1e;--dec:#c9b3ff;--decBg:#241a3a;--decL:#8a74c9;
+  --info:#9aa9bd;--infoBg:#1e2530;--ok:#7fd8b4;--okBg:#13302a;--okL:#2b6b55;
+  --f12:12px;--f14:14px;--f16:16px;--f20:20px;
+  --mono:ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#06080b;color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.page-head{padding:12px 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--line);position:sticky;top:0;background:#06080b;z-index:5}
+.page-head h1{font-size:16px;margin:0 12px 0 0}
+.page-head button{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit;cursor:pointer}
+.page-head button[aria-pressed=true]{background:#2b3442;border-color:#5a6b80}
+.page-head .note{color:var(--muted);font-size:12px;margin-left:auto}
+.stage{padding:16px;overflow:hidden}
+.scaler{transform-origin:top left}
+.frame{background:var(--bg);border:1px solid #333;position:relative;overflow:hidden;display:grid;grid-template-rows:36px 1fr}
+.caption{color:var(--muted);font-size:12px;margin:0 0 8px}
+
+/* top bar */
+.top{display:flex;align-items:center;gap:12px;padding:0 12px;border-bottom:1px solid var(--line);background:#0b0f14;white-space:nowrap}
+.brand{font-weight:700;font-size:16px}
+.nav{display:flex;gap:2px}
+.nav a{color:var(--muted);text-decoration:none;padding:4px 8px;border-radius:6px;font-size:14px}
+.nav a.on{background:#232c38;color:var(--text)}
+.spacer{flex:1}
+.pill{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--muted);background:var(--panel)}
+.pill b{color:var(--text);font-weight:600}
+.pill.money{border-color:var(--critL)}
+.pill.state{border-color:var(--okL)}
+.clock{font-family:var(--mono);font-size:14px}
+.pos{color:var(--ok)} .neg{color:var(--crit)}
+.up{color:var(--up)} .down{color:var(--down)}
+
+/* body: content + alert box */
+.body{display:grid;min-height:0}
+.content{min-width:0;min-height:0;padding:10px;display:flex;flex-direction:column;gap:10px}
+
+/* alert box */
+.abox{border-left:1px solid var(--line);background:#0f141b;display:flex;flex-direction:column;min-height:0}
+.abox.flash{animation:boxflash .8s steps(1) 6}
+@keyframes boxflash{50%{box-shadow:inset 0 0 0 3px var(--crit)}}
+.ahead{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.ahead strong{font-size:14px;letter-spacing:.04em}
+.ahead .cnt{background:var(--critBg);color:var(--crit);border:1px solid var(--critL);border-radius:999px;padding:0 8px;font-size:12px;font-weight:700}
+.ahead .cnt.zero{background:var(--okBg);color:var(--ok);border-color:var(--okL)}
+.ahead .ib{margin-left:auto;display:flex;gap:4px}
+.ib span{border:1px solid var(--line);border-radius:6px;padding:0 6px;font-size:12px;color:var(--muted)}
+.alist{flex:1;overflow:auto;padding:6px;display:flex;flex-direction:column;gap:6px}
+.al{border:1px solid var(--line);border-left:4px solid var(--info);border-radius:6px;padding:6px 8px;background:var(--panel)}
+.al.crit{border-left-color:var(--crit);background:var(--critBg);border-color:var(--critL)}
+.al.crit.new{animation:itemflash .8s steps(1) 6}
+@keyframes itemflash{50%{background:#5a2226}}
+.al.act{border-left-color:var(--act)} .al.good{border-left-color:var(--ok)} .al.dec{border-left-color:var(--dec)} .al.data{border-left-color:var(--act);background:var(--actBg)}
+.al .t{display:flex;gap:6px;font-size:12px;color:var(--muted)}
+.al .t .tier{font-weight:700}
+.al.crit .tier{color:var(--crit)} .al.act .tier,.al.data .tier{color:var(--act)} .al.good .tier{color:var(--ok)} .al.dec .tier{color:var(--dec)}
+.al .x{margin-left:auto;font-size:12px;color:var(--muted)}
+.al .c{font-weight:600;font-size:14px}
+.al .m{font-size:14px}
+.al .b{display:flex;justify-content:space-between;margin-top:4px}
+.btn{border:1px solid var(--line);background:#222b36;color:var(--text);border-radius:6px;padding:1px 8px;font-size:12px}
+.btn.pri{border-color:#5a6b80}
+.afold{padding:6px 10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.afoot{padding:6px 10px;border-top:1px solid var(--line);font-size:12px;color:var(--faint)}
+.aempty{padding:16px 10px;color:var(--muted);font-size:14px}
+.aempty strong{display:block;color:var(--ok);font-size:16px;margin-bottom:4px}
+
+/* chips */
+.chip{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 6px;font-size:12px;font-weight:600;letter-spacing:.02em;white-space:nowrap}
+.chip.ok{color:var(--ok);background:var(--okBg);border-color:var(--okL)}
+.chip.act{color:var(--act);background:var(--actBg);border-color:var(--actL)}
+.chip.crit{color:var(--crit);background:var(--critBg);border-color:var(--critL)}
+.chip.dec{color:var(--dec);background:var(--decBg);border-color:var(--decL)}
+.chip.info{color:var(--info);background:var(--infoBg)}
+.q{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;border:1px solid var(--line);font-size:12px;color:var(--muted);vertical-align:middle;margin-left:4px}
+.age{font-size:12px;color:var(--faint)}
+
+/* desk */
+.desk{display:grid;min-height:0;gap:0}
+.dhead{padding:6px 10px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:14px}
+.dhead .idx{font-family:var(--mono)}
+.left{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.daystrip{display:flex;gap:6px;padding:8px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.sec{padding:6px 10px;font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--muted);display:flex;justify-content:space-between}
+.list{overflow:auto;flex:1;min-height:0;padding:0 6px 6px;display:flex;flex-direction:column;gap:6px}
+.ic{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:7px 9px;min-height:86px}
+.ic.sel{border-color:#7d93ad;box-shadow:0 0 0 1px #7d93ad}
+.ic .r1{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
+.ic .k{font-weight:700;font-size:14px}
+.ic .r2{font-size:14px;color:var(--muted)}
+.ic .r3{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap}
+.lights{display:inline-flex;gap:3px;margin-left:auto}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.dot.g{background:var(--ok)} .dot.a{background:var(--act)} .dot.r{background:var(--crit)} .dot.n{background:#566273}
+.foot{border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.foot div{padding:6px 10px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
+.centre{display:flex;flex-direction:column;min-height:0;padding:10px;gap:10px}
+.case{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:8px 12px}
+.case .l1{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.case .l1 .k{font-size:20px;font-weight:700}
+.case .l2{font-family:var(--mono);font-size:14px;margin-top:4px;display:flex;gap:14px;flex-wrap:wrap}
+.case .l2 span small{color:var(--muted);font-family:system-ui;font-size:12px;margin-right:3px}
+.case .l3{font-size:12px;color:var(--muted);margin-top:4px;display:flex;gap:8px;align-items:center}
+
+/* grid of equal cards */
+.grid{display:grid;gap:10px;flex:1;min-height:0;grid-template-rows:repeat(2,minmax(0,1fr))}
+.card{border:1px solid var(--line);border-radius:8px;background:var(--panel);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.card.w2{grid-column:span 2} .card.w3{grid-column:span 3} .card.t2{grid-row:span 2}
+.card h3{margin:0;padding:8px 12px 4px;font-size:14px;display:flex;align-items:center;gap:6px}
+.card h3 .chip,.card h3 .age{margin-left:auto}
+.card .bd{padding:2px 12px 8px;overflow:auto;flex:1;font-size:14px}
+.card .ft{padding:4px 12px 8px;font-size:12px;color:var(--faint);display:flex;justify-content:space-between}
+.card.more{align-items:center;justify-content:center;color:var(--muted);border-style:dashed}
+.big{font-size:20px;font-weight:700;font-family:var(--mono)}
+.qrow{display:grid;grid-template-columns:12px 1fr;gap:6px;align-items:start;margin:4px 0}
+.qrow .dot{margin-top:4px}
+.qrow .qq{font-size:12px;color:var(--muted)}
+.next{margin-top:6px;padding:6px 8px;border-radius:6px;background:var(--panel2);font-size:14px}
+.kv{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:14px}
+.kv span:nth-child(odd){color:var(--muted)}
+.kv span:nth-child(even){font-family:var(--mono);text-align:right}
+.ladder{font-family:var(--mono);font-size:14px;width:100%;border-collapse:collapse}
+.ladder td{padding:2px 0}
+.ladder td:last-child{text-align:right}
+.ladder tr.now td{color:var(--text);font-weight:700}
+.det{font-size:12px;color:var(--up);margin-top:4px}
+.idx{font-family:var(--mono)}
+.spark{height:28px;width:100%}
+.bar{height:6px;border-radius:3px;background:var(--panel2);overflow:hidden;display:flex}
+.bar i{display:block;height:100%}
+.trow{display:flex;justify-content:space-between;font-size:14px;padding:3px 0;border-bottom:1px solid #212934}
+.trow:last-child{border-bottom:0}
+.hline{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:8px 12px;display:flex;gap:24px;flex-wrap:wrap;align-items:baseline}
+.hline div small{display:block;font-size:12px;color:var(--muted)}
+.hline div b{font-size:20px;font-family:var(--mono)}
+.phone{width:390px;height:780px;border:1px solid #333;border-radius:24px;overflow:hidden;background:var(--bg);display:grid;grid-template-rows:44px 1fr 52px;position:relative}
+.states{display:grid;grid-template-columns:repeat(auto-fill,320px);gap:16px;align-items:start}
+.states .abox{height:560px;border:1px solid var(--line);border-radius:8px}
+.legend{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;margin-top:16px;font-size:12px;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){.abox.flash,.al.crit.new{animation:none;outline:2px solid var(--crit)}}
+</style>
+</head>
+<body>
+<div class="page-head" role="tablist">
+  <h1>MarketMind redesign · mockup</h1>
+  <button data-v="desk1366" aria-pressed="true">Desk 1366x768</button>
+  <button data-v="desk1920">Desk 1920x1080</button>
+  <button data-v="dash">Dashboard 1366</button>
+  <button data-v="trades">Trades 1366</button>
+  <button data-v="states">Alert box states</button>
+  <button data-v="phone">Phone</button>
+  <button id="replay">Replay "new stop alert"</button>
+  <span class="note">FIXTURE DATA · not live · decision support only, MarketMind never places an order</span>
+</div>
+<div class="stage" id="stage"></div>
+
+<script>
+// ---------- fixture (shapes from the 22 Oct QA screenshots; values are examples, not live) ----------
+const F = {
+  clock: '12:03:48',
+  money: {open: 3, now: '+Rs 621', today: '-Rs 32,908'},
+  alerts: [
+    {tier:'crit', label:'YOUR STOP', at:'12:02', age:'40 s', c:'AXISBANK NOV 1200 PE', m:'Stop reached. About -Rs 1,250 on your 1 lot if you exit now.', btn:'Open', isNew:true},
+    {tier:'good', label:'TARGET 1', at:'11:58', age:'4 min', c:'KALYANKJIL OCT 530 PE', m:'Target 1 reached: +Rs 8,505. Your plan: book part or trail the stop.', btn:'Open'},
+    {tier:'dec', label:'NEW IDEA', at:'11:51', age:'11 min', c:'HDFCBANK NOV 1700 PE', m:'Becomes a trade only if the premium rises above Rs 53.40.', btn:'Open', x:'x2'},
+    {tier:'act', label:'NEAR STOP', at:'11:44', age:'19 min', c:'RELIANCE NOV 1190 PE', m:'Rs 2.10 above your stop. At the stop you lose about Rs 2,479.', btn:'Open'},
+    {tier:'dec', label:'NEW IDEA', at:'11:30', age:'33 min', c:'TATAELXSI NOV 3900 CE', m:'Becomes a trade only if TATAELXSI rises above Rs 3,873.', btn:'Open'},
+  ],
+  trades: [
+    {k:'KALYANKJIL OCT 530 PE', s:'3 lots · now 6.70 · 17 s', pl:'+Rs 405', stop:'stop -Rs 10,621', chips:[['ok','TARGET 1 SOON']]},
+    {k:'AXISBANK NOV 1200 PE', s:'1 lot · now 23.10 · 13 s', pl:'-Rs 625', stop:'AT STOP', chips:[['crit','STOP REACHED']], sel:false},
+    {k:'RELIANCE NOV 1190 PE', s:'1 lot · now 34.95 · 5 s', pl:'+Rs 750', stop:'stop -Rs 2,479', chips:[['act','NEAR STOP']]},
+  ],
+  ideas: [
+    {k:'HDFCBANK NOV 1700 PE', s:'Buy above Rs 53.40 · now 51.90 · 8 s', ph:['dec','TO DECIDE'], l:['g','g','g','g'], sel:true},
+    {k:'TATAELXSI NOV 3900 CE', s:'Waits for TATAELXSI > 3,873 · now 3,868', ph:['info','WAITING'], l:['a','g','g','g']},
+    {k:'JUBLFOOD NOV 400 PE', s:'Waits for JUBLFOOD < 400.10 · now 400.45', ph:['info','WAITING'], l:['r','g','g','g']},
+    {k:'PRESTIGE NOV 1400 PE', s:'Buy above Rs 41.20 · now 44.90 · late', ph:['act','LATE'], l:['g','a','g','a']},
+    {k:'COFORGE NOV 2000 CE', s:'Ended 10:02 · price fell back before entry', ph:['info','ENDED'], l:['n','n','n','n']},
+    {k:'HCLTECH NOV 1440 CE', s:'Ended 11:47 · cancelled', ph:['info','ENDED'], l:['n','n','n','n']},
+  ],
+};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---------- shared parts ----------
+function topBar(active){
+  const pages=['Dashboard','Desk','Trades','Charts','Options','News','Backtest','System'];
+  return `<div class="top"><span class="brand">MarketMind</span>
+  <nav class="nav">${pages.map(p=>`<a class="${p===active?'on':''}">${p}</a>`).join('')}</nav><span class="spacer"></span>
+  <span class="pill money" title="What you hold: click opens Trades (open risk only, no P&amp;L - owner 22 Oct)">Open <b>${F.money.open} trades</b> · risk <b>₹16,394</b> at the stops</span>
+  <span class="pill state">SHADOW · <b>IN SESSION</b> 3 h 19 m · Kite OK · Data <b>2 s</b></span>
+  <span class="clock">${F.clock}</span></div>`;
+}
+function alertItem(a){
+  return `<div class="al ${a.tier}${a.isNew?' new':''}"><div class="t"><span class="tier">${a.label}</span><span>${a.at} · ${a.age}</span>${a.x?`<span class="x">${a.x}</span>`:''}</div>
+  <div class="c">${esc(a.c)}</div><div class="m">${esc(a.m)}</div>
+  <div class="b"><span class="btn pri">${a.btn}${a.tier==='crit'?' on Desk':''}</span><span class="btn">Seen</span></div></div>`;
+}
+function alertBox(state='mixed', flash=false){
+  let items='', count='', cls='';
+  if(state==='empty'){
+    count='<span class="cnt zero">0</span>';
+    items=`<div class="aempty"><strong>Nothing needs you right now.</strong>New alerts appear here, newest first. Your stops are being watched.</div>`;
+  } else if(state==='down'){
+    count='<span class="cnt">?</span>';
+    items=`<div class="al data"><div class="t"><span class="tier">ALERTS NOT READABLE</span><span>since 12:01 · 2 min</span></div><div class="m">Your stops are not being watched on this screen. Check the Desk or Kite directly.</div></div>`+F.alerts.slice(1,3).map(a=>alertItem({...a,isNew:false})).join('');
+  } else if(state==='crit'){
+    count='<span class="cnt">1</span>';
+    items=alertItem(F.alerts[0]);
+  } else if(state==='stale'){
+    count='<span class="cnt">2</span>';
+    items=`<div class="al data"><div class="t"><span class="tier">PRICES 2 MIN OLD</span><span>12:01 · 2 min</span></div><div class="m">Option prices stopped updating. Stops and targets are not being checked.</div><div class="b"><span class="btn pri">Why?</span><span></span></div></div>`+alertItem({...F.alerts[3]});
+  } else {
+    count='<span class="cnt">2</span>';
+    items=F.alerts.map(a=>alertItem({...a,isNew:a.isNew&&flash})).join('');
+  }
+  return `<aside class="abox${flash&&state!=='empty'?' flash':''}" aria-label="Alerts"><div class="ahead"><strong>ALERTS</strong>${count}<span style="font-size:12px;color:var(--muted)">need you</span><span class="ib"><span title="Sound on">sound on</span><span title="Collapse">&gt;</span></span></div>
+  <div class="alist">${items}</div>
+  <div class="afold">&#9656; Seen today (14)</div><div class="afold">&#9656; Information today (13) · silent</div>
+  <div class="afoot">Checked 12:03:46 · 2 s</div></aside>`;
+}
+function lights(l){return `<span class="lights" title="Made money before? · Gain bigger than loss? · Easy to exit? · Still on time?">${l.map(x=>`<i class="dot ${x}"></i>`).join('')}</span>`}
+
+// ---------- Desk ----------
+function caseCards(cols){
+  const cards=[
+    `<div class="card"><h3>Four questions <span class="q">?</span><span class="age">facts, not advice</span></h3><div class="bd">
+      <div class="qrow"><i class="dot g"></i><div>Made money before: <b>+Rs 140 per trade</b> after costs<span class="q" title="612 past trades · backtest 21 Oct">?</span></div></div>
+      <div class="qrow"><i class="dot g"></i><div>Gain bigger than loss: <b>Rs 2.3 for every Rs 1</b> risked<span class="q" title="to T1 vs to stop · minimum 1.5">?</span></div></div>
+      <div class="qrow"><i class="dot g"></i><div>Easy to get out: <b>yes</b>, 2,140 lots traded today<span class="q" title="spread 0.6 % · limit 2 %">?</span></div></div>
+      <div class="qrow"><i class="dot g"></i><div>Still on time: <b>yes</b>, premium below the entry, idea 11 min old</div></div>
+      <div class="next">Nothing to do yet. This becomes a trade only if the premium rises above <b>Rs 53.40</b>.</div></div></div>`,
+    `<div class="card"><h3>Money · 1 lot (550)<span class="age">8 s</span></h3><div class="bd">
+      <table class="ladder"><tr><td class="pos">Target 2 · 61.80</td><td class="pos">+Rs 4,620</td></tr><tr><td class="pos">Target 1 · 57.60</td><td class="pos">+Rs 2,310</td></tr>
+      <tr><td>Buy above · 53.40</td><td></td></tr><tr class="now"><td>Now · 51.90</td><td>not bought</td></tr><tr><td class="neg">Stop · 51.60</td><td class="neg">-Rs 990</td></tr></table>
+      <div style="margin-top:6px;font-size:14px">Your cash allows <b>3 lots</b> (Rs 88,100).</div><div class="det">Show details: points, R, slippage &#9662;</div></div></div>`,
+    `<div class="card"><h3>Your decision</h3><div class="bd">
+      <p style="margin:2px 0 8px">Track it to follow it end to end. MarketMind never places the order: you buy in Kite if you choose to.</p>
+      <div style="display:flex;gap:8px"><span class="btn pri" style="font-size:14px;padding:4px 12px">Track this idea</span><span class="btn" style="font-size:14px;padding:4px 12px">Not for me</span></div>
+      </div></div>`,
+    `<div class="card"><h3>Past results <span class="q">?</span><span class="chip ok">MADE MONEY</span></h3><div class="bd">
+      Staged breakdown family on HDFCBANK and peers: <b>+Rs 140 per trade</b> after costs, Target 1 hit 64 % (needs 58 % to break even).<div class="det">11 of 11 checks passed &#9662;</div></div><div class="ft"><span>REPLAY · 2016-2026</span><span>as of 21 Oct 22:10</span></div></div>`,
+    `<div class="card"><h3>AI note <span class="chip info">AI · qwen3:8b</span></h3><div class="bd">The price has fallen below yesterday's low on rising put volume. The idea fails if HDFCBANK closes back above 1,712.</div><div class="ft"><span>not advice</span><span>12:02</span></div></div>`,
+    `<div class="card"><h3>Idea</h3><div class="bd"><div class="kv"><span>Side</span><span>Buy PE · bearish</span><span>Entry</span><span>stop-limit above 53.40</span><span>Fails if</span><span>HDFCBANK > 1,712</span><span>Horizon</span><span>today</span></div></div></div>`,
+    `<div class="card"><h3>Market <span class="age">46 s</span></h3><div class="bd">NIFTY falling, next support 22,558. No clear side since 10:35.</div></div>`,
+    `<div class="card"><h3>Events</h3><div class="bd"><div class="trow"><span>11:51</span><span>idea created at 53.40</span></div><div class="trow"><span>11:58</span><span>approaching entry</span></div></div></div>`,
+  ];
+  const max=cols*2, shown=cards.slice(0,max-1), rest=cards.length-shown.length;
+  return `<div class="grid" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${shown.join('')}${rest>0?`<div class="card more"><div style="font-size:16px">More (${rest})</div><div style="font-size:12px">Idea · Market · Events</div></div>`:''}</div>`;
+}
+function desk(w,h,leftW,boxW,cols){
+  const tr=F.trades.map(t=>`<div class="ic"><div class="r1"><span class="k">${t.k}</span><b class="${t.pl.startsWith('-')?'neg':'pos'}">${t.pl}</b></div><div class="r2">${t.s}</div><div class="r3">${t.chips.map(c=>`<span class="chip ${c[0]}">${c[1]}</span>`).join('')}<span class="age" style="margin-left:auto">${t.stop}</span></div></div>`).join('');
+  const id=F.ideas.map(i=>`<div class="ic${i.sel?' sel':''}"><div class="r1"><span class="k">${i.k}</span><span class="chip ${i.ph[0]}">${i.ph[1]}</span></div><div class="r2">${i.s}</div><div class="r3">${lights(i.l)}</div></div>`).join('');
+  return `<div class="frame" style="width:${w}px;height:${h}px">${topBar('Desk')}
+  <div class="body" style="grid-template-columns:1fr ${boxW}px">
+   <div class="desk" style="grid-template-rows:auto 1fr;min-height:0">
+    <div class="dhead"><span class="idx">NIFTY 22,630.80 <span class="down">-180.55</span></span><span class="idx">BANKNIFTY 54,730.70 <span class="down">-246.20</span></span>
+      <span class="pill">If every stop fills <b class="neg">-Rs 16,394</b></span><span class="chip info">NIFTY: no clear side <span class="q">?</span></span><span class="chip act">2 losses in a row</span><span class="spacer"></span><span class="pill"><b>Desk</b> · Review</span></div>
+    <div style="display:grid;grid-template-columns:${leftW}px 1fr;min-height:0">
+     <div class="left">
+      <div class="daystrip"><span class="chip info">3 open</span><span class="chip dec">2 to decide</span><span class="chip info">122 alerts today <span class="q">?</span></span></div>
+      <div class="list"><div class="sec"><span>MY TRADES</span><span>3</span></div>${tr}<div class="sec"><span>IDEAS · to decide first</span><span>${F.ideas.length}</span></div>${id}</div>
+      <div class="foot"><div><span>&#9656; Hard to exit · not alerted</span><b>4</b></div><div><span>&#9656; Held by backtest · lost money before</span><b>39</b></div></div>
+     </div>
+     <div class="centre">
+      <div class="case"><div class="l1"><span class="k">HDFCBANK NOV 1700 PE</span><span class="chip dec">TO DECIDE</span><span class="age">exp 25 Nov · created 11:51</span><span class="spacer" style="flex:1"></span><span class="btn">Copy</span><span class="btn">Kite</span><span class="btn">Chart</span></div>
+       <div class="l2"><span><small>BUY ABOVE</small>53.40</span><span class="neg"><small>STOP</small>51.60 · -Rs 990</span><span class="pos"><small>T1</small>57.60 · +Rs 2,310</span><span class="pos"><small>T2</small>61.80 · +Rs 4,620</span><span><small>NOW</small>51.90 · 8 s LIVE</span></div></div>
+      ${caseCards(cols)}
+     </div>
+    </div>
+   </div>
+   ${alertBox('mixed', true)}
+  </div></div>`;
+}
+
+// ---------- Dashboard ----------
+function spark(color,pts){return `<svg class="spark" viewBox="0 0 100 28" preserveAspectRatio="none"><polyline fill="none" stroke="${color}" stroke-width="1.5" points="${pts}"/></svg>`}
+function dash(){
+  const p1='0,8 10,10 20,9 30,14 40,13 50,17 60,16 70,20 80,19 90,22 100,21';
+  const card=(t,body,ft,chip)=>`<div class="card"><h3>${t}${chip||''}</h3><div class="bd">${body}</div>${ft?`<div class="ft">${ft}</div>`:''}</div>`;
+  const cards=[
+    card('NIFTY 50',`<div class="big">22,625.20</div><div class="down">-186.15 · -0.82 %</div>${spark('var(--down)',p1)}<div class="age">Low 22,554.85 · High 22,785.00</div>`,'<span>LIVE</span><span>7 s</span>'),
+    card('NIFTY BANK',`<div class="big">54,718.30</div><div class="down">-258.60 · -0.47 %</div>${spark('var(--down)',p1)}<div class="age">Low 54,459.35 · High 55,134.45</div>`,'<span>LIVE</span><span>7 s</span>'),
+    card('My day',`<div class="big neg">-Rs 32,908</div><div>after charges · 9 closed</div><div style="margin-top:6px">Open now: <b class="pos">+Rs 621</b> on 3 trades</div><div>If every stop fills: <b class="neg">-Rs 16,394</b></div><div class="det">Open Trades &rarr;</div>`,'<span>Kite fills</span><span>11 s</span>'),
+    card('Market breadth <span class="q">?</span>',`<div class="big"><span class="up">6 up</span> · <span class="down">44 down</span></div><div class="bar" style="margin:8px 0"><i style="width:12%;background:var(--up)"></i><i style="width:88%;background:var(--down)"></i></div><div>Most NIFTY 50 stocks are falling today.</div>`,'<span>NIFTY 50 · 50 quoted</span><span>13 s</span>'),
+    card('Sectors',['Building +0.75','Telecom +0.24','Financials -0.49','Metals -1.29','Technology -1.95','FMCG -1.99'].map(s=>{const [n,v]=s.split(' ');return `<div class="trow"><span>${n}</span><span class="${v.startsWith('-')?'down':'up'}">${v} %</span></div>`}).join(''),'<span>average move</span><span>13 s</span>'),
+    card('Biggest moves',[['BAJFINANCE','+1.07'],['LT','+0.75'],['NESTLEIND','-2.96'],['TMPV','-2.54'],['TECHM','-2.53']].map(([n,v])=>`<div class="trow"><span>${n}</span><span class="${v.startsWith('-')?'down':'up'}">${v} %</span></div>`).join(''),'<span>vs previous close</span><span>13 s</span>'),
+  ];
+  return `<div class="frame" style="width:1366px;height:768px">${topBar('Dashboard')}<div class="body" style="grid-template-columns:1fr 280px"><div class="content">
+   <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">${cards.slice(0,5).join('')}<div class="card more"><div style="font-size:16px">More (5)</div><div style="font-size:12px">Biggest moves · Fin NIFTY · Midcap · VIX · Heatmap</div></div></div>
+   <div class="age">Price moves only, not a recommendation.</div></div>${alertBox('mixed')}</div></div>`;
+}
+
+// ---------- Trades ----------
+function trades(){
+  const list=F.trades.map((t,i)=>`<div class="ic${i===0?' sel':''}"><div class="r1"><span class="k">${t.k}</span><b class="${t.pl.startsWith('-')?'neg':'pos'}">${t.pl}</b></div><div class="r2">${t.s}</div><div class="r3">${t.chips.map(c=>`<span class="chip ${c[0]}">${c[1]}</span>`).join('')}<span class="age" style="margin-left:auto">${t.stop}</span></div></div>`).join('');
+  const card=(t,body,ft,extra='')=>`<div class="card ${extra}"><h3>${t}</h3><div class="bd">${body}</div>${ft?`<div class="ft">${ft}</div>`:''}</div>`;
+  return `<div class="frame" style="width:1366px;height:768px">${topBar('Trades')}<div class="body" style="grid-template-columns:1fr 280px"><div class="content">
+   <div class="hline"><div><small>Net today after charges</small><b class="neg">-Rs 32,908</b></div><div><small>Open now</small><b class="pos">+Rs 621</b></div><div><small>If every stop fills</small><b class="neg">-Rs 16,394</b></div><div><small>Trades today</small><b>11</b></div>
+    <span class="spacer" style="flex:1"></span><span class="pill">Today · <b>History</b> · Holdings</span><span class="chip crit">Rule broken 4</span><span class="chip crit">No stop 1</span><span class="age">Kite fills 12:04:37 · 3 s</span></div>
+   <div style="display:grid;grid-template-columns:330px 1fr;gap:10px;flex:1;min-height:0">
+    <div class="left" style="border:1px solid var(--line);border-radius:8px"><div class="list" style="padding-top:6px"><div class="sec"><span>OPEN NOW</span><span>3</span></div>${list}<div class="sec"><span>&#9656; CLOSED TODAY</span><span>8</span></div></div></div>
+    <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+     ${card('Now <span class="age" style="margin-left:auto">17 s</span>','<div class="big pos">+Rs 405</div><div>premium 6.70 vs your average 6.60 · 3 lots</div><div class="age">Kite stream · last trade 17 s ago</div>')}
+     ${card('At the stop','<div class="big neg">-Rs 10,621</div><div>if the premium falls to <b>Rs 4.05</b> (your stop), charges included</div><div class="det">Show details: broker GTT 5.00 vs MIA stop 4.05 &#9662;</div>')}
+     ${card('Targets',`<table class="ladder"><tr><td class="pos">Target 3 · 13.30</td><td class="pos">+Rs 27,135</td></tr><tr><td class="pos">Target 2 · 10.85</td><td class="pos">+Rs 17,213</td></tr><tr><td class="pos">Target 1 · 8.70</td><td class="pos">+Rs 8,505</td></tr><tr class="now"><td>Now · 6.70</td><td>+Rs 405</td></tr></table>`)}
+     <div class="card more"><div style="font-size:16px">More (4)</div><div style="font-size:12px">Your plan & GTT · Chart · Journal · Events</div></div>
+    </div></div></div>${alertBox('crit',false)}</div></div>`;
+}
+
+// ---------- states + phone ----------
+function states(){
+  const s=[['New stop alert (flashes up to 5 s, then stays red until Seen)','crit',true],['Busy: newest first, your-money item pinned on top','mixed',false],['Nothing needs you','empty',false],['Prices stale (amber data item)','stale',false],['Alert feed not readable','down',false]];
+  return `<p class="caption">The one Alert box: 280 px at 1366, 320 px at 1920, same component on the Desk and every web page. Tier colours: red = your money at risk, amber = careful / stale, green = in your favour, purple = new idea to decide, grey = information (folded, silent).</p>
+  <div class="states">${s.map(([t,st,fl])=>`<div><p class="caption">${t}</p>${alertBox(st,fl)}</div>`).join('')}</div>`;
+}
+function phone(){
+  return `<p class="caption">Phone (read-only, never sounds): the box becomes a bottom bar; a new stop alert adds one sticky line on top until opened.</p>
+  <div style="display:flex;gap:24px;flex-wrap:wrap">
+  <div class="phone"><div class="top" style="gap:8px"><span class="brand">MM</span><span class="pill money">3 open · <b class="pos">+Rs 621</b></span><span class="spacer"></span><span class="clock">12:03</span></div>
+   <div style="overflow:auto;padding:8px;display:flex;flex-direction:column;gap:8px">
+    <div class="al crit" style="position:sticky;top:0"><div class="t"><span class="tier">YOUR STOP</span><span>12:02 · 40 s</span></div><div class="c">AXISBANK NOV 1200 PE</div><div class="m">Stop reached. About -Rs 1,250 if you exit now.</div></div>
+    ${F.trades.map(t=>`<div class="ic"><div class="r1"><span class="k">${t.k}</span><b class="${t.pl.startsWith('-')?'neg':'pos'}">${t.pl}</b></div><div class="r2">${t.s}</div></div>`).join('')}
+   </div>
+   <div style="border-top:1px solid var(--line);display:flex;align-items:center;justify-content:center;gap:8px;background:var(--critBg);color:var(--crit);font-weight:700">ALERTS · 2 need you &#9652;</div></div>
+  <div class="phone" style="grid-template-rows:44px 1fr"><div class="top"><span class="brand">Alerts</span><span class="spacer"></span><span class="btn">Close</span></div><div style="overflow:auto">${alertBox('mixed').replace('class="abox"','class="abox" style="border:0;height:100%"')}</div></div>
+  </div>`;
+}
+
+// ---------- view switch with scale-to-fit ----------
+const stage=document.getElementById('stage');
+function fit(node,w,h){
+  const avail=stage.clientWidth-32, k=Math.min(1,avail/w);
+  node.style.transform=`scale(${k})`; node.parentElement.style.height=(h*k)+'px';
+}
+function show(v){
+  document.querySelectorAll('[data-v]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===v)));
+  const views={
+    desk1366:['Desk at 1366x768: left list (T-1348 cards), compact case header, 2 x 2 equal cards, the Alert box on the right.',()=>desk(1366,768,400,280,2),1366,768],
+    desk1920:['Desk at 1920x1080: same layout, 3 x 2 equal cards.',()=>desk(1920,1080,480,320,3),1920,1080],
+    dash:['Dashboard at 1366x768: 3 x 2 equal cards, the 10-card limit, More for the rest.',dash,1366,768],
+    trades:['Trades at 1366x768: one header line in rupees, open list, 2 x 2 cards for the selected trade.',trades,1366,768],
+  };
+  if(views[v]){
+    const [cap,fn,w,h]=views[v];
+    stage.innerHTML=`<p class="caption">${cap}</p><div><div class="scaler">${fn()}</div></div>`;
+    fit(stage.querySelector('.scaler'),w,h);
+    stage.dataset.w=w; stage.dataset.h=h;
+  } else { stage.innerHTML = v==='states'?states():phone(); stage.dataset.w=''; }
+  try{localStorage.setItem('mm-mock-view',v)}catch(e){}
+}
+document.querySelectorAll('[data-v]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.v)));
+document.getElementById('replay').addEventListener('click',()=>{
+  stage.querySelectorAll('.abox.flash,.al.crit.new').forEach(n=>{n.style.animation='none';void n.offsetWidth;n.style.animation='';});
+});
+window.addEventListener('resize',()=>{const s=stage.querySelector('.scaler'); if(s&&stage.dataset.w) fit(s,+stage.dataset.w,+stage.dataset.h);});
+let start='desk1366'; try{start=localStorage.getItem('mm-mock-view')||start}catch(e){}
+show(start);
+</script>
+</body>
+</html>

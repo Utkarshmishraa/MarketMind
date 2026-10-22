@@ -105,3 +105,13 @@ Owner, 22 Oct ~13:20 IST, after a day of 15 trades with 14 losses: "Yes, build t
 
 ## 22 Oct 2026: negative-expectancy families are held by the backtest gate (owner)
 Owner, 22 Oct ~15:00 IST, after the live engine review (STAGED_BREAKDOWN: 39 closed today, -13.8 R paper; its backtest cell n 406, T1 59% vs break-even 71%, expectancy -211 and stressed -391 rupees per lot after costs): "Yes: families whose backtest expectancy after costs is negative are held from sound and To decide, shown in a visible 'Held by backtest' section with the numbers; everything else unchanged. Keep improving those families with replay-tested fixes." Built as `backtest_gate.mode: enforce_negative` (T-1357, `mia/orchestrator/ideas/backtest_gate.py`, the one gate component): an entry whose verdict carries an expectancy after costs below zero (the deciding cell: the symbol's own, else the shrunk peer cell the verdict used) is stored HELD_BACKTEST, never pending and never an alert, with its figures (n, sessions, T1 rate vs break-even, expectancy, stressed expectancy, as-of) in `payload.backtest_hold`; later events of a held idea are held too; a held card is approvable with a written reason (`allow_override: true`, `idea_gate.min_override_chars`), consistent with the thin-contract decision above. This replaces the T-775 shadow (owner, 15 Oct) for the negative families only: unproven families without a figure, unknown expectancy (no cell, stale or rebuilt cache), zero and positive cells, the NIFTY index plan and the release gates stay exactly as in shadow. The held families keep being improved with replay-tested fixes (T-1342, T-1350..T-1356), not switched off.
+
+## 22 Oct 2026: UX redesign approved; open risk only in the top bar (owner)
+Owner, ~15:50: "Approve the redesign as in the mockup and spec, but keep the earlier rule: open risk only in the top bar,
+no P&L figure. Go with the designer's choices on the 4 open points." Spec docs/designs/T-1361-ux-redesign.md and mockup
+docs/designs/T-1361-mockup/index.html (T-1361): one right-side Alert box on every page (T-1360, CRITICAL pinned on top),
+8-page navigation (Insight renamed Options, News its own item, AI health and the Dev board inside System), equal-height
+card grid with at most 10 cards in 2 rows (wide/tall exception for charts, the OI ladder, tables, the Dev board), Desk case
+cards 2 x 2 at 1366, plain-language layer (T-1359). The top bar shows open trades and rupees at the stops, never a P&L
+figure (Q3 / T-612.7 stands). Build tickets T-1363..T-1374 (Desk: Claude; web: Codex). Hard-to-exit ideas are skipped
+(no sound, folded footer; reverses the 13:45 chime part of T-1334).
