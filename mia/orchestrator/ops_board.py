@@ -78,7 +78,7 @@ SPARKLINE_HOURS = 24
 # card id -> (label, telemetry service, probe name in the 60 s Operations report)
 CARDS: tuple[tuple[str, str, str, str | None], ...] = (
     ("decisions", "Decisions", "ORCHESTRATOR", "ORCHESTRATOR"),
-    ("live-signals", "Live signals", "SIGNAL_ENGINE", None),
+    ("live-signals", "Live signals", "SIGNAL_ENGINE", "SIGNAL_ENGINE"),   # T-1285: liveness probe (/health)
     ("market-data", "Market data", "INSIGHT_DATA", "INSIGHT"),
     ("server", "Server", "SERVER", "SERVER"),
     ("trades", "Trades", "TRACKER", "TRACKER"),
