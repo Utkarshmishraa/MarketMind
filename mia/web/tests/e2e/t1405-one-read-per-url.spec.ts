@@ -67,6 +67,9 @@ for (const [label, path] of [['/', '/'], ['/dashboard', '/dashboard'], ['/trades
       await page.clock.runFor(1000);
     }
     await expect(page.locator('main, [data-testid="chart"]').first()).toBeVisible();
+    if (path === '/' || path === '/dashboard') {
+      await expect(page.getByTestId('heatmap').getByRole('button', {name: /^HDFCBANK/})).toBeVisible();
+    }
     if (path === '/system') await page.locator('[data-system-page]').getByText('Research scans', {exact: true}).click();
     await settled(page);
     await page.clock.fastForward(2000);   // settle fixture failures with the app's existing single retry

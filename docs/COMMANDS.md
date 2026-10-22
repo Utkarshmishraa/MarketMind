@@ -98,6 +98,10 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
   `mia/web/tests/e2e/README.md` before committing. Precheck tests the **committed** code, so commit first.
 - **Read the precheck's detailed log in the same script.** The `/tmp/precheck-logs.*` folder it prints is gone by the next
   `wsl.exe` command, so grep `client-e2e-logs/*.log` for `Error:` at the end of that same script.
+- **Windows-native task worktree (23 Oct 2026):** WSL Git cannot read its Windows `.git` pointer. Run the existing
+  read-only-object validation bridge from PowerShell: `wsl.exe -d Ubuntu-22.04 -u root -- env TMPDIR=/dev/shm PW_WORKERS=1 bash /mnt/c/Users/utkar/.codex/worktrees/web-live-query/MarketMind/scripts/collaboration-wsl-check.sh /mnt/d/MarketMind/.git/objects <full-commit-sha> precheck.sh client`.
+  Substitute the current task worktree path and exact SHA. It runs `scripts/precheck.sh client` in a disposable Linux
+  checkout of that commit. Do not export `GIT_DIR` / `GIT_WORK_TREE` into tests or rewrite the native pointer.
 - **One client unit-test file (Vitest), without the 20-minute precheck:** in a script file, copy the client to
   `/dev/shm` without its Windows `node_modules` (`tar -C /mnt/d/MarketMind/mia/web --exclude=./node_modules
   --exclude=./.next -cf - . | tar -C /dev/shm/vt -xf -`), link `/opt/marketmind/mia/web/node_modules`

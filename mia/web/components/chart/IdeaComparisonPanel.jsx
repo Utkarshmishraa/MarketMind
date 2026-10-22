@@ -84,16 +84,16 @@ export default function IdeaComparisonPanel({ idea, identity, role = 'option', i
   const dataKey = `${symbol}|${exchange || ''}|${range}|${timeframe}`;
   const load = useCallback(async ({signal}) => {
     const query = historyQuery({ chartSymbol: symbol, exchange }, { interval: timeframe, range });
-      const body = await getJson(`${serverBaseUrl()}/zerodha/candles/history?${query}`, signal, HISTORY_TIMEOUT_MS);
-      let candles = cleanHistory(body);
-      if (Number.isFinite(historyStart) && candles.length && historyStart < candles[0].time) {
-        const olderQuery = historyQuery({chartSymbol: symbol, exchange}, {interval: timeframe, range: 'MAX',
-          before: candles[0].time, days: Math.max(1, Math.ceil((candles[0].time - historyStart) / 86400))});
-        const older = await getJson(`${serverBaseUrl()}/zerodha/candles/history?${olderQuery}`, signal, HISTORY_TIMEOUT_MS);
-        candles = mergeCandles(cleanHistory(older), candles);
-      }
-      return {key: dataKey, candles, levels: body?.levels || null, index: Boolean(body?.is_index), error: body?.error || '',
-        source: body?.source || body?.provider || 'source unavailable', asOf: body?.as_of || body?.timestamp || null};
+    const body = await getJson(`${serverBaseUrl()}/zerodha/candles/history?${query}`, signal, HISTORY_TIMEOUT_MS);
+    let candles = cleanHistory(body);
+    if (Number.isFinite(historyStart) && candles.length && historyStart < candles[0].time) {
+      const olderQuery = historyQuery({chartSymbol: symbol, exchange}, {interval: timeframe, range: 'MAX',
+        before: candles[0].time, days: Math.max(1, Math.ceil((candles[0].time - historyStart) / 86400))});
+      const older = await getJson(`${serverBaseUrl()}/zerodha/candles/history?${olderQuery}`, signal, HISTORY_TIMEOUT_MS);
+      candles = mergeCandles(cleanHistory(older), candles);
+    }
+    return {key: dataKey, candles, levels: body?.levels || null, index: Boolean(body?.is_index), error: body?.error || '',
+      source: body?.source || body?.provider || 'source unavailable', asOf: body?.as_of || body?.timestamp || null};
   }, [symbol, exchange, range, timeframe, dataKey, historyStart]);
   const read = useLiveQuery({key: ['comparison-history', symbol, exchange, range, timeframe, historyStart],
     queryFn: load, intervalMs: 60_000});

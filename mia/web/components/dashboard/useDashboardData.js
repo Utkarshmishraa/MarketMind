@@ -10,17 +10,6 @@ import {useMarketIndices} from '@/hooks/useMarketIndices';
 // T-129: same-origin proxy in the browser (no direct :8001 call); internal URL on the server.
 export const ORCHESTRATOR_URL = orchestratorBaseUrl();
 
-async function getJson(url, ms = 8000, init) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  try {
-    const response = await fetch(url, {cache: 'no-store', signal: controller.signal, ...init});
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.detail || `HTTP ${response.status}`);
-    return body;
-  } finally { clearTimeout(timer); }
-}
-
 /** Dashboard quote cadence follows the market phase: fast during the session, quiet when closed. */
 export function dashboardPollIntervals(phaseId) {
   return ['OPENING', 'SESSION', 'AUCTION'].includes(phaseId)
@@ -74,37 +63,36 @@ export function useIndexUniverse(providerSymbol, interval = 60_000) {
   const name = (providerSymbol || '').replace(/^NSE:/, '');
   const read = useLiveQuery({key: ['dashboard-universe', providerSymbol], enabled: Boolean(providerSymbol), intervalMs: interval,
     queryFn: async () => {
-        const [indexResult, membershipResult] = await Promise.allSettled([
-          readDashboardMarket(client, 'quotes', `symbols=${encodeURIComponent(providerSymbol)}`, Math.min(interval, 15_000)),
-          readDashboardMarket(client, 'members', `symbol=${encodeURIComponent(name)}`, Math.min(interval, 15_000)),
-        ]);
-        const indexQuote = indexResult.status === 'fulfilled' ? (indexResult.value.quotes || [])[0] || null : null;
-        if (membershipResult.status === 'rejected') throw new Error('membership');
-        const membership = membershipResult.value, members = membership.members || [];
-        const batches = [];
-        for (let i = 0; i < members.length; i += 50) {
-          batches.push(readDashboardMarket(client, 'quotes',
-            new URLSearchParams(members.slice(i, i + 50).map(row => ['symbols', row.provider_symbol])).toString(),
-            Math.min(interval, 15_000)));
-        }
-        const results = await Promise.allSettled(batches);
-        if (!active) return;
-        const bySymbol = new Map(results.flatMap(r => r.status === 'fulfilled' ? r.value.quotes || [] : []).map(row => [row.instrument, row]));
-        const failed = results.some(r => r.status === 'rejected') || indexResult.status === 'rejected';
+    const [indexResult, membershipResult] = await Promise.allSettled([
+      readDashboardMarket(client, 'quotes', `symbols=${encodeURIComponent(providerSymbol)}`, Math.min(interval, 15_000)),
+      readDashboardMarket(client, 'members', `symbol=${encodeURIComponent(name)}`, Math.min(interval, 15_000)),
+    ]);
+    const indexQuote = indexResult.status === 'fulfilled' ? (indexResult.value.quotes || [])[0] || null : null;
+    if (membershipResult.status === 'rejected') throw new Error('membership');
+    const membership = membershipResult.value, members = membership.members || [];
+    const batches = [];
+    for (let i = 0; i < members.length; i += 50) {
+      batches.push(readDashboardMarket(client, 'quotes',
+        new URLSearchParams(members.slice(i, i + 50).map(row => ['symbols', row.provider_symbol])).toString(),
+        Math.min(interval, 15_000)));
+    }
+    const results = await Promise.allSettled(batches);
+    const bySymbol = new Map(results.flatMap(r => r.status === 'fulfilled' ? r.value.quotes || [] : []).map(row => [row.instrument, row]));
+    const failed = results.some(r => r.status === 'rejected') || indexResult.status === 'rejected';
+    return {
+      name, indexQuote, source: membership.source,
+      status: membership.status === 'UNSUPPORTED' ? 'UNSUPPORTED' : failed ? 'DEGRADED' : membership.status || 'OK',
+      error: membership.status === 'UNSUPPORTED' ? 'No verified company list for this index yet.'
+        : failed ? 'Live quotes unavailable — Kite session needs a refresh. Showing membership only.' : '',
+      items: members.map(row => {
+        const quote = bySymbol.get(row.provider_symbol);
         return {
-          name, indexQuote, source: membership.source,
-          status: membership.status === 'UNSUPPORTED' ? 'UNSUPPORTED' : failed ? 'DEGRADED' : membership.status || 'OK',
-          error: membership.status === 'UNSUPPORTED' ? 'No verified company list for this index yet.'
-            : failed ? 'Live quotes unavailable — Kite session needs a refresh. Showing membership only.' : '',
-          items: members.map(row => {
-            const quote = bySymbol.get(row.provider_symbol);
-            return {
-              symbol: row.symbol, companyName: row.name, sector: row.sector || 'Unclassified',
-              currentPrice: quote?.last_price, dayChangePct: quote?.change_pct, dayOpen: quote?.open,   // T-835
-              quoteStatus: quote?.status || 'MISSING', quoteTimestamp: quote?.timestamp,
-            };
-          }),
+          symbol: row.symbol, companyName: row.name, sector: row.sector || 'Unclassified',
+          currentPrice: quote?.last_price, dayChangePct: quote?.change_pct, dayOpen: quote?.open,   // T-835
+          quoteStatus: quote?.status || 'MISSING', quoteTimestamp: quote?.timestamp,
         };
+      }),
+    };
     }});
   if (read.data) previous.current = read.data;
   if (read.error) return {...(read.data || {name, items: []}), status: 'UNAVAILABLE', error: 'Company list unavailable.'};
