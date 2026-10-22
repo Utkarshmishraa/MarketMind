@@ -142,7 +142,7 @@ function Toolbar({ view, d, liveStatus, basis, onBasis, range, onRange, timefram
         </Seg>
       )}
       <span className={styles.grow} />
-      <button type="button" className={styles.btn} onClick={onRefresh} aria-busy={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
+      <button type="button" className={`${styles.btn} ${styles.refreshBtn}`} onClick={onRefresh} aria-busy={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
     </div>
   );
 }
