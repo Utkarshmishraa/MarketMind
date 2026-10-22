@@ -307,37 +307,56 @@ def data_source(provider_rows: Callable[[], list[dict]], latest_decision: Callab
     return read
 
 
-def incidents_source(folder: Path, now: Callable[[], datetime], limit: int = 5, scan: int = 50) -> SourceFn:
-    """Watchdog incident reports written today (IST) in /var/log/marketmind/incidents. The files carry no
-    open/closed state, so "open" here means "recorded today"; ``needs-human`` reports raise an alarm."""
+def _incident_title(report: dict[str, Any]) -> str:
+    parts = [f"{a.get('service')}: {a.get('action')} ({a.get('reason') or 'no reason'})" for a in report.get("actions") or []]
+    if (report.get("disk") or {}).get("level") not in (None, "ok"):
+        parts.append(f"disk {report['disk'].get('level')} ({report['disk'].get('free_gb')} GB free)")
+    if (report.get("storage") or {}).get("state") == "warn":
+        parts.append(f"storage forecast warn (covers {report['storage'].get('covers_days')} days)")
+    if (report.get("kernel") or {}).get("level") == "warn":
+        parts.append("Windows kernel memory warn")
+    if str((report.get("ai_warm") or {}).get("result", "")).startswith("load failed"):
+        parts.append("AI model load failed")
+    return "; ".join(parts) or "watchdog incident"
+
+
+def incidents_source(path: Path, now: Callable[[], datetime], limit: int = 5, scan: int = 2000) -> SourceFn:
+    """T-1282: the Docker watchdog's incident log (deploy/docker/watchdog.py appends one JSON line per run that found
+    something: a container report / handover, disk, storage forecast, kernel memory, a failed model load), mounted
+    read-only into decisions under MARKETMIND_STATE_DIR. The WSL-era .md folder is retired. "Today" = IST; a
+    ``handover`` (restart budget used up) needs a human and raises the alarm. Repeats of one problem count once."""
     def read() -> dict[str, Any]:
-        if not folder.is_dir():
-            return unavailable(f"incident folder {folder} does not exist (watchdog not installed on this machine?)")
+        if not path.is_file():
+            return unavailable(f"{path} is missing: the watchdog has written no incident log on this machine")
         at = now()
-        start = datetime.combine(at.astimezone(IST).date(), datetime.min.time(), IST).timestamp()
-        today = []
-        for entry in os.scandir(folder):
-            if entry.is_file() and entry.name.endswith(".md"):
-                mtime = entry.stat().st_mtime
-                if mtime >= start:
-                    today.append((mtime, entry.name, entry.path))
-        today.sort(reverse=True)
-        latest = []
-        for mtime, name, path in today[:limit]:
-            with open(path, encoding="utf-8", errors="replace") as handle:
-                title = handle.readline(300).strip().removeprefix("# Incident:").strip()
-            latest.append({"file": name, "title": _clean(title), "needs_human": "-needs-human" in name,
-                           "at": _iso(datetime.fromtimestamp(mtime, timezone.utc))})
-        needs_human = sum("-needs-human" in name for _, name, _ in today[:scan])
+        day = at.astimezone(IST).date()
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            lines = handle.readlines()[-scan:]
+        today, needs_human = {}, 0
+        for line in lines:
+            try:
+                report = json.loads(line)
+                when = datetime.strptime(report["at"], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+            except (ValueError, KeyError, TypeError):
+                continue
+            if when.astimezone(IST).date() != day:
+                continue
+            title = _clean(_incident_title(report))
+            human = any(a.get("action") == "handover" for a in report.get("actions") or [])
+            needs_human += human
+            first = today.get(title)
+            today[title] = {"title": title, "needs_human": human or bool(first and first["needs_human"]),
+                            "at": _iso(when), "first_at": first["first_at"] if first else _iso(when),
+                            "count": (first["count"] + 1) if first else 1}
+        latest = sorted(today.values(), key=lambda r: r["at"], reverse=True)[:limit]
         out = {"observed_at": _iso(at), "window": "today (IST)", "count_today": len(today),
-               "needs_human_today": needs_human, "latest": latest,
-               "newest_at": latest[0]["at"] if latest else None}
+               "needs_human_today": needs_human, "latest": latest, "newest_at": latest[0]["at"] if latest else None}
         if needs_human:
             reason = f"{needs_human} incident(s) today need a human (restart budget used up)"
             return {**out, "status": FAULT, "reason": reason,
                     "alarms": [{"code": "INCIDENT_NEEDS_HUMAN", "message": reason}]}
         if today:
-            return {**out, "status": WARN, "reason": f"{len(today)} incident report(s) today"}
+            return {**out, "status": WARN, "reason": f"{len(today)} distinct incident(s) today"}
         return {**out, "status": OK}
     return read
 
@@ -450,7 +469,7 @@ def wire(*, supervisor: Any, repo: Any, manager: Any, operations: Any, config: A
         Source("kite", kite_source(kite_state, insight_witness, clock), blocking=False),
         Source("data", data_source(repo.provider_health, repo.latest_decision, float(config.freshness_seconds),
                                    session_engine.is_trading_active, clock)),
-        Source("incidents", incidents_source(log_dir / "incidents", clock)),
+        Source("incidents", incidents_source(state_dir / "incidents.jsonl", clock)),
         Source("watchdog", watchdog_source(state_dir / "status.json", clock)),
         Source("http_5xx", http_errors_source(operations.summary, clock)),
     ]

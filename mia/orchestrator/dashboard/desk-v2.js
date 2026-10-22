@@ -283,6 +283,12 @@
   const ctxPanel = el('section', 'dv-ctxpanel'); ctxPanel.id = 'dv-ctxpanel'; ctxPanel.hidden = true;
   ctxPanel.setAttribute('aria-label', 'NIFTY market context details');
   ctxToggle.addEventListener('click', () => { ui.ctxOpen = !ui.ctxOpen; ui.ctxSig = null; render(true); });
+  // T-1280 (live 22 Oct): the panel stayed over the case file until its own button was clicked again; Esc and a click
+  // outside the context line / panel close it, and focus returns to the toggle.
+  const closeCtx = () => { ui.ctxOpen = false; ui.ctxSig = null; render(true); ctxToggle.focus({preventScroll: true}); };
+  document.addEventListener('click', ev => {
+    if (ui.ctxOpen && !ctxLine.contains(ev.target) && !ctxPanel.contains(ev.target)) closeCtx();
+  });
   ctxWhyBtn.addEventListener('click', () => { ctxWhy.hidden = !ctxWhy.hidden; setAttr(ctxWhyBtn, 'aria-expanded', String(!ctxWhy.hidden)); });
   // B banners (the URGENT banner of alerts-fx.js and the entry-alarm banner of trade-alarm.js sit first, in fxBanners)
   const fxBanners = el('div', 'dv-fxbanners'); fxBanners.id = 'dv-fxbanners';
@@ -2433,6 +2439,7 @@
     if (k === 'Escape') {
       if (!overlay.hidden) { closeChart(); ev.preventDefault(); return; }
       if (!pop.hidden) { togglePop(false); return; }
+      if (ui.ctxOpen) { closeCtx(); ev.preventDefault(); return; }   // T-1280: Esc closes the NIFTY context panel
       if (clearFlash()) { ev.preventDefault(); return; }   // T-886: Esc clears the flashed card first
       if (boxCtx && boxCtx.openId && caseCol.contains(boxCtx.grid)) { const id = boxCtx.openId; openBox(null); boxCtx.faces.get(id)?.head?.focus({preventScroll: true}); ev.preventDefault(); return; }   // T-611: Esc closes the open step first
       if (document.body.classList.contains('dv-case-open')) { document.body.classList.remove('dv-case-open'); return; }
