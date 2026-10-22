@@ -46,7 +46,7 @@ for (const [width, height] of [[1366, 768], [1568, 950]]) {
         mainLast: String(OPEN + (timeframe === '15minute' ? 10 * 900 : 32 * 300)),
         followerLast: String(OPEN + (timeframe === '15minute' ? 10 * 900 : 32 * 300))});
       const canvas = main.locator('.liveChartCanvas');
-      const followerCanvas = follower.getByRole('img');
+      const followerCanvas = follower.getByRole('img', {name: 'LICHSGFIN NOV 500 PE (fixture) candles', exact: true});
       await expect.poll(async () => {
         const a = await canvas.evaluate(element => ({...element.dataset}));
         const b = await followerCanvas.evaluate(element => ({...element.dataset}));
