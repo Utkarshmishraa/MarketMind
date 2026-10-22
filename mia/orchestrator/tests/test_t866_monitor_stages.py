@@ -22,8 +22,15 @@ def test_t866_slow_build_logs_every_stage(client, monkeypatch, caplog):  # noqa:
     line = lines[0]
     assert re.search(r"total_s=\d+\.\d{3}", line)
     for stage in ("build=", "build.prepare=", "build.read=", "build.finish=", "build.tracker=",
-                  "quote_feed=", "render="):   # step 2: the build itself is split (live 16 Oct: build was 0.5 s of 0.52)
+                  "quote_feed="):   # step 2: the build itself is split (live 16 Oct: build was 0.5 s of 0.52)
         assert stage in line, line
+    # T-1380: rendering moved out of the build into the snapshot (once per build and view), so a slow render is its
+    # own line with the same threshold
+    renders = [r.getMessage() for r in caplog.records if r.getMessage().startswith("monitor_render_slow")]
+    assert len(renders) == 1, renders
+    for stage in ("view=", "render=", "encode=", "bytes="):
+        assert stage in renders[0], renders[0]
+    assert re.search(r"total_s=\d+\.\d{3}", renders[0])
 
 
 def test_t866_fast_build_logs_nothing_and_stages_never_leak(client, monkeypatch, caplog):  # noqa: F811
@@ -31,5 +38,5 @@ def test_t866_fast_build_logs_nothing_and_stages_never_leak(client, monkeypatch,
     monkeypatch.setattr(ideas_router, "MONITOR_SLOW_SECONDS", 3600.0)
     with caplog.at_level(logging.WARNING, logger=ideas_router.__name__):
         assert c.get(MONITOR).status_code == 200
-    assert not [r for r in caplog.records if r.getMessage().startswith("monitor_build_slow")]
+    assert not [r for r in caplog.records if r.getMessage().startswith(("monitor_build_slow", "monitor_render_slow"))]
     assert ideas_router._STAGES.get() is None                      # the test's own context: no build dict left behind

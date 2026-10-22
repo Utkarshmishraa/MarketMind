@@ -86,8 +86,9 @@ class MonitorSnapshot:
 
     def __init__(self, build: Callable[[Any], Awaitable[dict]], render: Callable[[dict, str | None], dict],
                  encode: Callable[[dict, str | None], tuple[bytes, str]], writes: dict,
-                 windows: Callable[[], tuple], bus=None) -> None:
+                 windows: Callable[[], tuple], bus=None, slow_seconds: Callable[[], float] | None = None) -> None:
         self.build, self.render, self.encode, self.writes, self.windows = build, render, encode, writes, windows
+        self.slow_seconds = slow_seconds   # the router's MONITOR_SLOW_SECONDS, read per call (tests patch it)
         self.bus = bus if bus is not None and hasattr(bus, "add_listener") else None
         self.entries: dict[Any, dict] = {}
         self.flights: dict[Any, _Flight] = {}
@@ -254,8 +255,17 @@ class MonitorSnapshot:
         return body, etag, how, meta
 
     def _encode(self, entry: dict, view: str | None) -> tuple[dict, bytes, str]:
+        started = time.perf_counter()
         encoded = self.render(entry["result"], view)
+        shaped = time.perf_counter()
         body, etag = self.encode(encoded, view)
+        # the render stage left the build line when rendering moved here (once per build and view): a slow render is
+        # reported on its own line, same threshold as monitor_build_slow (T-866)
+        total = time.perf_counter() - started
+        limit = self.slow_seconds() if self.slow_seconds is not None else None
+        if limit is not None and total >= limit:
+            _log.warning("monitor_render_slow view=%s total_s=%.3f render=%.3f encode=%.3f bytes=%d", view or "all",
+                         total, shaped - started, total - (shaped - started), len(body))
         return encoded, body, etag
 
     def _age(self, entry: dict, encoded: dict, view: str | None, elapsed: int) -> tuple[bytes, str]:

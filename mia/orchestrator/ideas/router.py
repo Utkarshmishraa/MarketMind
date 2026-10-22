@@ -1934,7 +1934,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     monitor_snapshot = MonitorSnapshot(
         monitor_build, shape_monitor, encode_monitor, monitor_writes,
         lambda: (MONITOR_REUSE_SECONDS, MONITOR_IDLE_REVALIDATE_SECONDS, MONITOR_PRICE_REFRESH_SECONDS),
-        getattr(live, "change_bus", None))
+        getattr(live, "change_bus", None), slow_seconds=lambda: MONITOR_SLOW_SECONDS)
 
 
     def link_or_404(link_id: str) -> dict:
