@@ -44,8 +44,8 @@ function AlertList({view, desk, onSelect, onAck, readOnly}) {
           onClick={() => { if (!g.firstKey) return; drawer.close(); onSelect(g.firstKey); }}>{g.text}</button></li>)}</ul> : null}
       {view.loose ? <>
         <p><strong>{view.loose.head}</strong></p>
-        <ul className={styles.groups}>{view.loose.tags.map((t, i) => <li key={i}><span className="ui-chip" data-tone={t.tone} data-kind={t.kind || undefined}>
-          {t.label ? <b>{t.label}</b> : null}{t.text}</span></li>)}</ul>
+        <ul className={styles.groups}>{view.loose.tags.map((t, i) => <li key={i}><span className={`ui-chip ${styles.kindtag}`} data-tone={t.tone} data-kind={t.kind || undefined}
+          data-testid="loose-tag">{t.label ? <b className={styles.kindlabel} data-field="kind-label">{t.label}</b> : null}{t.text}</span></li>)}</ul>
         {view.loose.more ? <p className={styles.muted}>{view.loose.more}</p> : null}
         {view.loose.canAck && !readOnly ? <button type="button" className="ui-btn" title={view.loose.ackTitle}
           onClick={() => onAck((desk.looseOpen || []).filter(g => g.tier === 'action'))}>Acknowledge</button> : null}

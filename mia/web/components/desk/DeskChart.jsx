@@ -13,7 +13,7 @@ import {useQuery} from '@tanstack/react-query';
 import {useDrawer} from '@/components/ui/Drawer';
 import {useContractQuickView} from '@/components/chart/ContractQuickView';
 import PairedChart from '@/components/chart/PairedChart';
-import {getJson} from '@/hooks/query-core';
+import {getJson} from '@/lib/get-json';
 import {M, V, F, contractOf} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 import styles from './DeskTools.module.css';
