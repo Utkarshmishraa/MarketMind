@@ -841,7 +841,10 @@ class IdeasService:
             # already replaced one and withdrew it again on every disagreement.
             if any(i.get("status") == WITHDRAWN for i in stored):
                 fresh_staged = await asyncio.to_thread(self.store.resolve_successors, fresh_staged)
-                fresh = fresh_slow + fresh_staged
+            # T-1491: events stored before the bar-time key keep their stored ids, so the budget, the silencing and
+            # the backtest gate below see them as stored (save_ideas does the same; this keeps their ids in step)
+            fresh_staged = await asyncio.to_thread(self.store.adopt_stored, fresh_staged)
+            fresh = fresh_slow + fresh_staged
             # T-1352: an idea the store attached to another idea's contract is never created; it takes no budget slot
             # and no part in the duplicate rule. It is still handed to save_ideas, which records its new events on the
             # attachment (and never creates it).
@@ -1580,7 +1583,7 @@ class IdeasService:
         ban = await asyncio.to_thread(self._ban_today, today)   # T-564: ban_list reads off the loop
         indices = ban_gate.index_underlyings()
         ideas_today = await asyncio.to_thread(self.store.ideas, None, 5000, today.isoformat(), False, 0, "none")
-        # T-1430: stored staged ideas re-derive with the APPROACHING notice they were stored with (positional event ids)
+        # T-1430: stored staged ideas re-derive with the APPROACHING notice they were stored with
         approached = await asyncio.to_thread(self.store.staged_approaching, today.isoformat())
         # NIFTY 50 (index) is never in the F&O ban list — only individual stocks are. A stock is left out when banned
         # or when today's list is not loaded (ban status unknown: fail closed, ideas/ban_gate.py).

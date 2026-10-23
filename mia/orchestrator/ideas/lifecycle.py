@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 
 from orchestrator.ideas.equity import DailyContext, short_term_levels
@@ -30,6 +30,29 @@ TRAILING_MODES = {"off", "apply"}  # notify-only is deliberately unsupported: se
 
 def stable_id(*parts: object) -> str:
     return sha256("|".join(str(p) for p in parts).encode()).hexdigest()[:16]
+
+
+# T-1491: families whose events are keyed by stage name + the stage's bar time, not by list position. A staged idea is
+# re-derived from the session's bars on every live pass and a re-derivation may gain or lose a stage (APPROACHING, live
+# 23 Oct: "event_id already exists"); a positional id then renamed every later event. (= policy.STAGED_FAMILIES)
+TIME_KEYED_FAMILIES = frozenset({"STAGED_BREAKOUT", "STAGED_BREAKDOWN"})
+
+
+def instant_key(at: datetime) -> str:
+    """One spelling per instant (an aware time in UTC), so a stored ISO time read back keys the same event."""
+    return at.isoformat() if at.tzinfo is None else at.astimezone(timezone.utc).isoformat()
+
+
+def event_id_for(idea_id: str, family: str, type_: str, at: datetime, index: int, earlier) -> str:
+    """The id of an idea's event at position ``index`` (``earlier``: the idea's events before it). Positional for every
+    family except TIME_KEYED_FAMILIES: there idea id + stage name + bar time, plus the count of earlier events of the
+    same stage and time only when there is one, so ids never shift when an earlier stage is dropped or added. Events
+    stored before T-1491 keep their positional ids (IdeaStore.adopt_stored_ids maps a derivation onto them)."""
+    if family not in TIME_KEYED_FAMILIES:
+        return stable_id(idea_id, type_, index)
+    key = instant_key(at)
+    same = sum(1 for e in earlier if e.type == type_ and instant_key(e.at) == key)
+    return stable_id(idea_id, type_, "at", key, same) if same else stable_id(idea_id, type_, "at", key)
 
 
 @dataclass(frozen=True)
@@ -77,7 +100,8 @@ class Idea:
 
     def emit(self, type_: str, at: datetime, price: float | None, **detail) -> IdeaEvent:
         # T-574: an unknown price (e.g. a WATCHLIST event with no option quote) stays None instead of crashing round()
-        event = IdeaEvent(stable_id(self.idea_id, type_, len(self.events)), self.idea_id, type_, at,
+        event = IdeaEvent(event_id_for(self.idea_id, self.family, type_, at, len(self.events), self.events),
+                          self.idea_id, type_, at,
                           None if price is None else round(price, 2),
                           detail)
         self.events.append(event)
