@@ -1607,6 +1607,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     item["approval"] = {"state": "REFUSED", "never": ["the risk gate could not run"], "override": [],
                                         "min_override_chars": 10, "why": ["the risk gate could not run"]}
 
+    # T-1579: the worker pass records each new entry card's quote and gate verdict with this same annotation
+    from orchestrator.ideas import journal as _journal
+
+    async def _annotate_for_journal(items: list[dict]) -> None:
+        await annotate_gate(live, items, "live", full=lambda _item: True, use_cache=True)
+    _journal.set_card_annotator(_annotate_for_journal)
+
     og_cache: dict[str, Any] = {"cfg": None}
 
     async def _attach_card_facts(item: dict, subject: dict, idea: dict | None, sizing_budget: tuple, now,
