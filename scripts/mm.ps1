@@ -47,7 +47,9 @@ function InWsl([string]$script, [string[]]$scriptArgs = @()) {
 function MarketHours {
     # Known problem 8: a plain weekday check treated NSE holidays as trading days; use the one holiday-aware rule
     . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')
-    return (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held
+    # T-1494: the change freeze 08:15-15:45 (the refusals below say so; the hold's own default is 08:45), the same window
+    # scripts/market_hours_guard.py holds inside run-gate.sh and precheck.sh
+    return (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json') -Start '08:15' -End '15:45').Held
 }
 $lastGood = Join-Path $repo 'local-data\deploy-smoke\last-good.txt'
 function LatestSmoke {
