@@ -168,7 +168,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const chips = [
     optionDated ? <Chip key="dated" tone="info">DATED {shortDate(optionDated)}</Chip> : null,
     frozen.frozen ? <Chip key="frozen" tone="act">SPOT FROZEN</Chip> : null,
-    <span key="src" className="ui-chip" data-testid="market-insight-source" title={PROVIDER_NOTE}>{source ? String(source).replace(/_/g, ' ') : 'source not read'}</span>,
+    <span key="src" className="ui-chip" data-testid="market-insight-source" title={PROVIDER_NOTE}>{source ? (closed && /LIVE/i.test(String(source)) ? 'RECORDED DATA' : String(source).replace(/_/g, ' ')) : 'source not read'}</span>,   // honest label: a closed market is recorded data, never LIVE
   ].filter(Boolean);
   const notices = <>
     {cfg === null && data.config && !data.config.loading ? <p className="ui-state" data-kind="stale">STALE LIMIT NOT LOADED: {data.config.error || 'the config route answered nothing'}; ages are shown, nothing is called LIVE.</p> : null}

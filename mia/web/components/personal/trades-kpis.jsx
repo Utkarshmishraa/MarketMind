@@ -45,7 +45,7 @@ export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayE
   const breakdown = day?.charges_breakdown && typeof day.charges_breakdown === 'object' ? Object.entries(day.charges_breakdown) : [];
   return [
     // an empty day is no trades closed, not zero and not "not available"
-    na({id: 'net', label: 'Net today', ...base, loading, value: net === null && trades === 0 ? 'No trades' : money(net), change: trades === null ? '' : `${trades} trade${trades === 1 ? '' : 's'}`,
+    na({id: 'net', label: 'Net today', ...base, loading, value: net === null && (trades === 0 || (trades === null && !error && at && !(lanes?.closedToday || []).length)) ? 'No trades' : money(net), change: trades === null ? '' : `${trades} trade${trades === 1 ? '' : 's'}`,
       changeValue: net ?? undefined, changeKind: 'money', numeric: net, rules: [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}],
       help: 'Money from the trades you closed today, after brokerage, taxes and fees.', source: 'Tracker personal/positions day.closed_net (after charges) · day.trades',
       detail: <div data-testid="net-today-detail">

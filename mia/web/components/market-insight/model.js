@@ -42,8 +42,11 @@ export const DRAWERS = {
 export const CHART_ENDPOINTS = ['smart-oi/trend', 'smart-oi/dates', 'option-chart/candles', 'option-chart/active-strikes',
   'buildup-lab/strikes', 'buildup-lab/timeline', 'buildup-lab/dates', 'price-vs-oi/data', 'price-vs-oi/dates'];
 
-const BAND = ['market/session', 'oi/analytics', 'signals/atm-signals', 'signals/smart-money', 'context-config'];
-const BY_QUESTION = { q1: [], q2: [], q3: ['market/option-chain'], q5: [], ref: ['signals/decision'] };
+// T-1394 (spec 6.4): every question is a card on the one screen (Liquidity and cost, Rules · Reference included), so the
+// data those cards draw is read with the band; before, it was read only while its question tab was open and the cards
+// stayed on "Loading option chain…" / without decision data
+const BAND = ['market/session', 'oi/analytics', 'signals/atm-signals', 'signals/smart-money', 'context-config', 'market/option-chain', 'signals/decision'];
+const BY_QUESTION = { q1: [], q2: [], q3: [], q5: [], ref: [] };
 const BY_DRAWER = {
   oi: [], oiTable: [], matrix: [],
   lab: ['buildup-lab/dates', 'buildup-lab/strikes', 'buildup-lab/timeline'],

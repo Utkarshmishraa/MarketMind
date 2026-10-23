@@ -104,8 +104,9 @@ async function open(page: Page, width: number, height: number, path = '/personal
 
 for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
   test(`T-1019 FUNCTIONAL and UX: Performance cards fit at ${width}`, async ({page}) => {
-    await open(page, width, height);
-    await page.getByRole('button', {name: 'Performance', exact: true}).click();
+    // T-1394 port (spec 6.3): Performance is the "Performance" view of Trades › History
+    await open(page, width, height, '/personal-trades?tab=history');
+    await page.getByTestId('history-views').getByRole('button', {name: 'Performance', exact: true}).click({timeout: 30_000});
     await expect(page.getByTestId('coverage')).toContainText('1 closed');
     await expect(page.getByTestId('performance')).toContainText('+₹2,930.50');
     if (width === 1366) {
@@ -128,8 +129,9 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
 for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
   test(`T-1019 vertical Performance columns at ${width}`, VISUAL, async ({page}) => {
     linuxOnly();
-    await open(page, width, height);
-    await page.getByRole('button', {name: 'Performance', exact: true}).click();
+    // T-1394 port (spec 6.3): Performance is the "Performance" view of Trades › History
+    await open(page, width, height, '/personal-trades?tab=history');
+    await page.getByTestId('history-views').getByRole('button', {name: 'Performance', exact: true}).click({timeout: 30_000});
     await expect(page.getByTestId('coverage')).toContainText('1 closed');
     await expectScreen(page, `performance-columns-${width}x${height}`);
   });

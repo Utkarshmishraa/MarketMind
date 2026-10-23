@@ -1,8 +1,7 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import MetricHelp from './MetricHelp';
 import {cardTooltip} from '../lib/card-guide';
-import {orchestratorDashboardUrl} from '../lib/backend-transport';
 
 const PAGE = {
   '/development':['This local board shows recorded requirements, task ownership and review status. A passing test is not financial validation.','The project board kept on this machine (read-only view).'],
@@ -16,9 +15,7 @@ const PAGE = {
 };
 
 export default function CardGuide({pathname}){
-  const [standaloneUrl,setStandaloneUrl]=useState('');
   const [meaning,owner]=PAGE[pathname] || ['Check the source, time and units before interpreting this information.','The service that supplies this page (see System for its status).'];
-  useEffect(()=>{if(pathname==='/orchestrator')setStandaloneUrl(orchestratorDashboardUrl(window.location));},[pathname]);
   useEffect(()=>{
     if(pathname==='/orchestrator')return;
     let timer;const original=new WeakMap();
@@ -43,5 +40,5 @@ export default function CardGuide({pathname}){
     observer.observe(root,{childList:true,subtree:true});
     return()=>{observer.disconnect();clearTimeout(timer);};
   },[pathname,meaning,owner]);
-  return <div className="page-learning-help"><MetricHelp meaning={meaning} owner={owner} action={pathname==='/orchestrator' && standaloneUrl ? <a href={standaloneUrl} target="_blank" rel="noreferrer">Open Orchestrator standalone</a> : null}/></div>;
+  return <div className="page-learning-help"><MetricHelp meaning={meaning} owner={owner} action={null}/></div>;
 }

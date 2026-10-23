@@ -28,8 +28,9 @@ async function mockBackends(page: Page, posted: unknown[]) {
 
 async function openJournalForm(page: Page) {
   await page.setViewportSize({width: 1366, height: 768});
-  await page.goto('/personal-trades');
-  await page.getByRole('button', {name: 'Journal, import and reconcile'}).click();
+  // T-1394 port (spec 6.3): the journal is the "Journal and import" view of Trades › History
+  await page.goto('/personal-trades?tab=history');
+  await page.getByTestId('history-views').getByRole('button', {name: 'Journal and import'}).click({timeout: 30_000});
   await page.getByText('Add a trade not in this Kite account').click();
   const form = page.getByRole('form', {name: 'Record a manual trade'});
   await expect(form).toBeVisible({timeout: 30_000});

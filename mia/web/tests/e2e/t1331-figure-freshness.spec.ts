@@ -1,16 +1,22 @@
 import {test, expect} from './support/test';
 import * as F from '../market-insight-fixtures.js';
 
+// T-1394 port: the Options page's Spot card moved to the shell's Market & status panel (spec 6.4: the spot price is not on
+// this page). Kept: the index row's age comes from that index's own quote timestamp, not an unstamped envelope; the
+// envelope here carries no observed_at, so only the row stamp can give "8 s". The page itself shows no spot card.
 test('Options spot uses the selected index quote timestamp, not an unstamped envelope', async ({page}) => {
   await page.clock.setFixedTime(new Date(F.NOW));
   await page.route('**/api/market-insight/context*', route => route.fulfill({json: F.CONTEXT_CONFIG}));
   await page.route('**/api/market-insight/market/session*', route => route.fulfill({json: F.OPEN}));
-  await page.route('**/api/market-insight/market/indices*', route => route.fulfill({json: {
+  await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill({json: {
     ...F.INDICES, indices: F.INDICES.indices.map(row => ({...row, timestamp: new Date(F.NOW - 8000).toISOString()})),
   }}));
   await page.goto('/market-insight');
-  await expect(page.locator('[data-card="spot"] [data-fresh]')).toContainText('8 s');
-  await expect(page.locator('[data-card="spot"]')).not.toContainText('time not reported');
+  const nifty = page.getByTestId('market-panel').locator('tr[data-index="NIFTY 50"]');
+  await expect(nifty).toContainText('25,010.50');
+  await expect(nifty.locator('td').last()).toHaveText('8 s');
+  await expect(page.locator('[data-card="spot"]')).toHaveCount(0);
+  await expect(page.getByTestId('market-insight-screen')).not.toContainText('25,010.5');
 });
 
 for (const stamped of [true, false]) {

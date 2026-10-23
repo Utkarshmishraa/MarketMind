@@ -1324,7 +1324,7 @@ export default function PortfolioPage() {
     importedState: holdingsRead.state, showRupees, closed: !marketOpen});
   const cards = [
     ...holdingCards(kite, {showRupees, kiteAt}),
-    {id: 'kite', title: 'Kite holdings', asOf: kite ? kiteAt : undefined, staleAfterS: 300, w: 1, h: 2,
+    {id: 'kite', title: 'Kite holdings', asOf: kite ? kiteAt : undefined, staleAfterS: 300, w: 2, h: 2,   // wide (spec 3.3 R3: a table): its 6 columns never fit one column (t1095)
       ...(kite ? {} : {state: kiteReason ? 'na' : undefined, reason: kiteReason || undefined}),
       chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{kite ? 'read-only' : 'not read'}</span>,
       body: <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} />},

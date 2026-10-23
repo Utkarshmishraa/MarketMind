@@ -17,14 +17,14 @@ describe('Orchestrator frame fallback', () => {
     expect(seen).toEqual([ORCH_HEALTH_PATH]);
   });
 
-  it('the page swaps the frame for the notice and keeps the standalone link', () => {
+  it('the page swaps the frame for the notice; the standalone link is retired (T-1401)', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'orchestrator', 'page.jsx'), 'utf8');
     const guide = fs.readFileSync(path.join(__dirname, '..', 'components', 'CardGuide.jsx'), 'utf8');
     expect(src).toMatch(/downSince \? \(/);
     expect(src).toMatch(/role="alert"/);
     expect(src).toMatch(/className="insight-embed-page orchestrator-full-bleed"/);
     expect(src).toMatch(/<PageHeader title="Desk" \/>/);
-    expect(guide).toMatch(/Open Orchestrator standalone/);
+    expect(guide).not.toMatch(/Open Orchestrator standalone/);   // T-1401 (owner 23 Oct): no stand-alone Desk opening
     expect(src).toMatch(/useLiveQuery\(\{key: \['orchestrator-probe'\], queryFn: \(\) => probeOrchestrator\(\), intervalMs: PROBE_MS\}/);
     expect(src).toMatch(/run.count >= 2 \? run.first : null/);   // one slow probe never swaps the live frame
   });

@@ -45,23 +45,25 @@ async function mockBackends(page: Page) {
   await page.route('**/mia-backend/orchestrator/api/orchestrator/settings-overview*', route => route.fulfill(json({settings: []})));
 }
 
-test('T-1013 live trades show newest open first and closed/expired only in collapsed History', async ({page}) => {
+// T-1394 port (spec 6.3): the list is "Open now · money at risk first" (equal risk keeps newest first), then "Closed today
+// · newest first"; trades closed on earlier days are on Trades › History. Kept: open rows newest first (both carry the same
+// risk here), closed and expired rows never mixed into the open rows and listed newest exit first. Replaced: the collapsed
+// History group (closed today is its own always-open section; earlier days are the History tab).
+test('T-1013 live trades show newest open first and closed/expired only in their own closed section', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(now);
   await mockBackends(page);
   await page.goto('/personal-trades');
 
-  const liveRows = page.locator('[data-testid="pt-list"] [data-testid="trade-row"]');
+  const liveRows = page.locator('[data-testid="lane-open"] [data-testid="trade-row"]');
   await expect(liveRows).toHaveCount(2, {timeout: 30_000});
   await expect(liveRows.nth(0)).toContainText('OPEN-NEWER');
   await expect(liveRows.nth(1)).toContainText('OPEN-OLDER');
-  await expect(page.getByTestId('closed-toggle')).toContainText('History');
-  await expect(page.getByTestId('closed-toggle')).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByTestId('closed-group')).toHaveCount(0);
+  await expect(page.getByTestId('lane-open')).not.toContainText(/CLOSED-OLDER|EXPIRED-NEWER/);
 
-  await page.getByTestId('closed-toggle').click();
-  const historyRows = page.locator('[data-testid="closed-group"] [data-testid="trade-row"]');
-  await expect(historyRows).toHaveCount(2);
-  await expect(historyRows.nth(0)).toContainText('EXPIRED-NEWER');
-  await expect(historyRows.nth(1)).toContainText('CLOSED-OLDER');
+  const closedRows = page.locator('[data-testid="lane-closed-today"] [data-testid="trade-row"]');
+  await expect(closedRows).toHaveCount(2);
+  await expect(closedRows.nth(0)).toContainText('EXPIRED-NEWER');
+  await expect(closedRows.nth(1)).toContainText('CLOSED-OLDER');
+  await expect(page.getByTestId('history-link')).toContainText('History (0)');
 });

@@ -11,6 +11,10 @@ async function mockFrame(page: Page) {
   await page.route('**/orchestrator-ui', route => route.fulfill({status: 200, contentType: 'text/html', body: embeddedDesk}));
 }
 
+// T-1401 / T-1394 (owner 23 Oct: "no standalone application opening"): the "Open Orchestrator standalone" link and its
+// row above the frame were retired with the stand-alone Desk (a top-level visit to the Desk redirects to this page). The
+// checks of that link are replaced by: no such link anywhere on the page or in its help note, and the frame now fills
+// everything under the header.
 test('T-650 frame fills the shell and Orchestrator help moves into the ? menu', async ({page}) => {
   await mockFrame(page);
   for (const [width, height] of sizes) {
@@ -21,22 +25,19 @@ test('T-650 frame fills the shell and Orchestrator help moves into the ? menu', 
     const lane = frame.getByTestId('first-lane-row');
     await expect(lane).toBeVisible();
     await expect(page.getByText('About', {exact: true})).toHaveCount(0);
-    await expect(page.getByTestId('orchestrator-frame-page').getByRole('link', {name: 'Open Orchestrator standalone'})).toBeVisible();
+    await expect(page.getByRole('link', {name: 'Open Orchestrator standalone'})).toHaveCount(0);
 
     const shell = await page.getByTestId('shell-header').boundingBox();
     const laneBox = await lane.boundingBox();
     const frameBox = await page.locator('iframe[title="Market Orchestrator dashboard"]').boundingBox();
     expect(shell && laneBox && frameBox).toBeTruthy();
     expect(laneBox!.y - (shell!.y + shell!.height)).toBeLessThanOrEqual(60);
-    // T-1324: the standalone link has its own row above the frame (it used to cover the Desk's buttons); the frame
-    // fills everything below that row.
-    const linkBox = await page.getByTestId('orchestrator-frame-page').getByRole('link', {name: 'Open Orchestrator standalone'}).boundingBox();
-    const linkRow = frameBox!.y - linkBox!.y;
-    expect(linkRow).toBeLessThanOrEqual(40);
-    expect(frameBox!.height).toBeGreaterThan(height - shell!.height - linkRow - 80);
+    // the frame starts right under the header and fills everything below it (no link row any more)
+    expect(frameBox!.y - (shell!.y + shell!.height)).toBeLessThanOrEqual(40);
+    expect(frameBox!.height).toBeGreaterThan(height - shell!.height - 80);
 
     await page.getByRole('button', {name: 'Explain this information'}).click();
     await expect(page.getByText(/Where trade ideas are checked by the rules and you decide\./)).toBeVisible();
-    await expect(page.getByRole('note').getByRole('link', {name: 'Open Orchestrator standalone'})).toBeVisible();
+    await expect(page.getByRole('note').getByRole('link', {name: 'Open Orchestrator standalone'})).toHaveCount(0);
   }
 });

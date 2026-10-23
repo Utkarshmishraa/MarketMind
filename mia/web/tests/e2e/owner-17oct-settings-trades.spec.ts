@@ -80,23 +80,26 @@ async function open(page: Page, path: string) {
   await page.goto(path);
 }
 
+// T-1394 port (spec 6.8): every setting is read and searched on demand in the drawer of System › Health ("Search every
+// setting"); the always-open settings section of the old overview (T-1022) was retired with it.
+const SETTINGS_BOX = '.ui-drawer[data-open="true"] [data-testid="system-settings"]';
 async function openRules(page: Page) {
   await open(page, '/system');
-  const settings = page.locator('[data-system-section="settings"]');
-  await expect(settings, 'T-1022: sections start open').toHaveAttribute('open', '');
+  await page.getByRole('button', {name: 'Search every setting'}).click({timeout: 30_000});
+  const settings = page.locator(SETTINGS_BOX);
   await settings.getByRole('searchbox', {name: 'Search settings'}).fill('Last entry time');
   await expect(settings.getByText('Last entry time', {exact: true})).toBeVisible();
 }
 
 test('System settings shows the resolved session time, with the schedule anchor in its tooltip', async ({page}) => {
   await openRules(page);
-  const last = page.locator('[data-system-section="settings"] dl > div').filter({has: page.getByText('Last entry time', {exact: true})});
+  const last = page.locator(`${SETTINGS_BOX} dl > div`).filter({has: page.getByText('Last entry time', {exact: true})});
   const value = last.locator('dd');
   await expect(value).toHaveText('15:15 next session, Mon, 19 Oct');
   await expect(value).toHaveAttribute('title', /session-schedule anchor INDEX\.close/);
   await expect(value).not.toContainText('INDEX.close');
-  await page.locator('[data-system-section="settings"] [aria-label="Search settings"]').fill('time stop');
-  const stop = page.locator('[data-system-section="settings"] dl > div').filter({has: page.getByText('alerts early exit time stop', {exact: true})});
+  await page.locator(`${SETTINGS_BOX} [aria-label="Search settings"]`).fill('time stop');
+  const stop = page.locator(`${SETTINGS_BOX} dl > div`).filter({has: page.getByText('alerts early exit time stop', {exact: true})});
   await expect(stop.locator('dd')).toContainText('15:15');
   await expect(stop.locator('dd')).toHaveAttribute('title', /session-schedule anchor INDEX\.close/);
   const main = await page.locator('main').innerText();
@@ -105,8 +108,8 @@ test('System settings shows the resolved session time, with the schedule anchor 
 
 test('System settings stays searchable with plain labels and no release policy IDs', async ({page}) => {
   await openRules(page);
-  await page.locator('[data-system-section="settings"] [aria-label="Search settings"]').fill('Last entry time');
-  await expect(page.locator('[data-system-section="settings"]')).toContainText('15:15');
+  await page.locator(`${SETTINGS_BOX} [aria-label="Search settings"]`).fill('Last entry time');
+  await expect(page.locator(SETTINGS_BOX)).toContainText('15:15');
   const body = await page.locator('body').innerText();
   expect(body).not.toMatch(ID);
 });
@@ -122,14 +125,17 @@ test('Trades on a Saturday says market closed, never STALE', async ({page}) => {
   const sync = page.getByTestId('pt-status').getByText(/fills synced/);
   await expect(sync).toHaveText('market closed · fills synced 11:08', {timeout: 30_000});
   await expect(sync).toHaveAttribute('title', /Weekend: no NSE session today; next session Mon, 19 Oct/);
-  await expect(page.getByTestId('strip-open')).not.toContainText('STALE');
+  // T-1394 port: the open P&L tile is the KPI "Open now"; on a closed day its age says "close", never STALE
+  await expect(page.locator('[data-kpi="open"]')).not.toContainText('STALE');
+  await expect(page.locator('[data-kpi="open"] .ui-kpi-age')).toHaveText('close');
   const t = await page.getByTestId('pt-page').innerText();
   expect(t).not.toMatch(/STALE|last 15:30/);
 });
 
 test('Trades Journal view: reconcile, a feature that does not exist, is one short line with the detail in its tooltip', async ({page}) => {
-  await open(page, '/personal-trades');
-  await page.getByRole('button', {name: 'Journal, import and reconcile'}).click();
+  // T-1394 port (spec 6.3): the journal is the "Journal and import" view of Trades › History
+  await open(page, '/personal-trades?tab=history');
+  await page.getByTestId('history-views').getByRole('button', {name: 'Journal and import'}).click({timeout: 30_000});
   const rec = page.getByTestId('reconcile');
   await expect(rec).toHaveText('Reconcile with the contract note: not available yet', {timeout: 30_000});
   await expect(rec).toHaveAttribute('title', /Console tradebook/);

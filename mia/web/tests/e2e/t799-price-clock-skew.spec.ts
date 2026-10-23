@@ -27,6 +27,8 @@ test('T-799 future source prices show zero age with an explicit skew title', asy
   await expect(prices).toHaveAttribute('title', 'source clock ahead of this PC by 6 s');
   const rowAge = page.getByTestId('trade-row').getByText(/last exchange update/);
   await expect(rowAge).toContainText('last exchange update 0 s ago · stream live');
-  await expect(rowAge).toHaveAttribute('title', 'source clock ahead of this PC by 6 s');
+  // T-1394 port: the row is one button whose title joins its lines (name · sub · price title · spot title); the skew
+  // explanation is in that title instead of on the age span itself
+  await expect(page.getByTestId('trade-row')).toHaveAttribute('title', /source clock ahead of this PC by 6 s/);
   await expect(prices).not.toContainText('-6');
 });

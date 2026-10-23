@@ -120,7 +120,9 @@ describe('charts only on demand: no chart instance or chart request until a draw
     expect([...requestPlan({ q: 'q2', drawer: 'lab' })].filter(chartish)).toEqual(['buildup-lab/dates', 'buildup-lab/strikes', 'buildup-lab/timeline']);
     expect([...requestPlan({ q: 'q5', drawer: 'indexChart' })]).toContain('smart-oi/trend');
     expect([...requestPlan({ q: 'q3', drawer: 'optionChart' })]).toContain('option-chart/candles');
-    expect(requestPlan({ q: 'q1' }).has('market/option-chain')).toBe(false);        // question data only for the open question
+    // T-1394: every question is a card on the one screen, so the chain (Liquidity card) is read whatever the deep-link question
+    expect(requestPlan({ q: 'q1' }).has('market/option-chain')).toBe(true);
+    expect(requestPlan({ q: 'q1' }).has('signals/decision')).toBe(true);
     expect(requestPlan({ q: 'q3' }).has('market/option-chain')).toBe(true);
   });
 

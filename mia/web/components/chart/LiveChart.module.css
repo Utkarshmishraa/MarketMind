@@ -228,7 +228,7 @@
 @media (min-width: 1181px) {
   .grid { grid-template-columns: minmax(180px, 15%) minmax(0, 1fr) minmax(210px, 18%); }   /* T-1403: floors = the T-1020 minimums (rail 180, context 210), so the 280 px Alert box rail still leaves the chart 60 % */
   .toolbar { flex-wrap: nowrap; }
-  .symbol { flex: 0 1 220px; min-width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
+  .symbol { flex: 0 0 180px; width: 180px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }   /* fixed: the title arriving with the data never moves Range ... Show (t610) */
   .segWrap { flex: none; gap: 4px; }
   .seg button { min-height: 26px; padding: 2px 6px; font-size: 12px; }
   .main { display: flex; flex-direction: column; overflow: hidden; }

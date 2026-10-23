@@ -341,9 +341,10 @@ export function LiveChartView(p) {
   return (
     <div className={`ui-page ${styles.page}`} data-ui-page="Charts" data-kpis="yes">
     <DrawerProvider>
+    {/* the page name sits outside the chart's scroll box (t617: a hidden heading must not escape its scroller) */}
+    <h1 className="ui-sr">Charts</h1>
     <KpiStrip kpis={kpis} label="Charts: key figures" />
     <div className={styles.root} data-testid="chart">
-      <h1 className="ui-sr">Charts</h1>
       {/* T-1141: session, Kite and read-only state live once in the app shell; T-1142: one compact toolbar row */}
       <Toolbar view={view} d={d} liveStatus={p.liveStatus} basis={p.basis} onBasis={p.onBasis} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
         onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow}

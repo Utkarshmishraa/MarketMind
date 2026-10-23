@@ -37,12 +37,14 @@ test('Insight keeps its fixed-clock session label with the shared context loader
   expect(Object.keys(config).sort()).toEqual(Object.keys(F.CONTEXT_CONFIG).sort());
   expect(Object.keys(config.schedule).sort()).toEqual(Object.keys(F.CONTEXT_CONFIG.schedule).sort());
   expect(config.schedule).toEqual(F.CONTEXT_CONFIG.schedule);
-  await expect(page.getByTestId('market-insight-source')).toHaveText('LIVE DATA');
+  // T-1402: the source chip sits on the OI ladder card and names the option data's own source (the payload's word)
+  await expect(page.getByTestId('market-insight-source')).toHaveText('KITE LIVE');
 });
 
 for (const state of [
-  {name: 'open', marketOpen: true, source: 'LIVE DATA'},
-  {name: 'closed', marketOpen: false, source: 'RECORDED DATA'},
+  {name: 'open', marketOpen: true, source: /^KITE LIVE$/},
+  // closed: recorded data must never read LIVE (the old header said RECORDED DATA; T-1402 moved the chip to the ladder card)
+  {name: 'closed', marketOpen: false, source: /^(?!.*LIVE).+/},
 ]) {
   // T-1141 / T-1399: Kite and the session are shown once, in the shell's Market & status panel; the page keeps only its data source
   test(`T-628 Market insight has one Kite status for ${state.name} data`, async ({page}) => {
@@ -57,8 +59,8 @@ for (const state of [
     await expect(page.getByTestId('market-insight-screen')).not.toContainText(/KITE ACTIVE|SESSION UNKNOWN| IST/);
     await expect(page.getByText('KITE_CLOSED', {exact: true})).toHaveCount(0);
     if (!state.marketOpen) {
-      await page.locator('[aria-label="Questions"] [data-q="q3"]').click();
-      await page.locator('[data-drawer-launcher="chain"] button').click();
+      // T-1402: the question rail is gone; the Full chain launcher is on the "Charts, tables, other indices" card
+      await page.locator('[data-card="tools"] [data-drawer-launcher="chain"] button').click();
       const closed = page.locator('[data-drawer="chain"] [data-kind="CLOSED"]').first();
       await expect(closed).toBeVisible();
       // T-913: the chain payload's own stamp, never the old constant "last 15:30" (F&O closes 15:40 since 3 Aug 2026)

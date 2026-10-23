@@ -19,9 +19,15 @@ test('T-1399 the Market panel details and System share degraded health even when
   await expect(pill).toHaveText('!');
   await expect(pill).toHaveAttribute('data-short', 'System DEGRADED');
   await expect(pill).toHaveAccessibleName(/System DEGRADED/);
-  await expect(page.getByTestId('board-overall')).toContainText('DEGRADED');
+  // T-1394 port: the System overview header became the KPI strip. DEGRADED reads "Slow" on the Overall KPI (its drawer,
+  // board-overall, names the slow part); the incident count is the "Incidents today" KPI (was board-incidents "4 today").
+  await expect(page.locator('[data-kpi="overall"] .ui-kpi-value')).toHaveText('Slow', {timeout: 30_000});
+  await expect(page.locator('[data-kpi="overall"]')).toHaveAttribute('data-state', 'act');
   await expect(page.getByTestId('system-card-jobs')).toHaveAttribute('data-health', 'WARN');
-  await expect(page.getByTestId('board-incidents')).toContainText('4 today');
+  await expect(page.locator('[data-kpi="incidents"] .ui-kpi-value')).toHaveText('4');
+  await page.locator('[data-kpi="overall"]').click();
+  await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('board-overall')).toContainText('Slow: ');
+  await page.keyboard.press('Escape');
   await expect(pill).not.toContainText('all pass');
   expect(reads, 'shell and System reuse one React Query cache read').toBe(1);
   await pill.click();

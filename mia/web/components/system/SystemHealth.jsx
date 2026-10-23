@@ -131,6 +131,8 @@ export default function SystemHealth({config, kiteConfig = null}) {
       // the research scans (run a scan, its progress, service health) need room: they open in the drawer
       footer: <OpenScans />},
     ...(board.data ? services.map(svc => ({id: svc.id, title: svc.title, chip: <Chip tone={HEALTH_TONE[svc.health] || 'act'}>{svc.health}</Chip>,
+      // T-1284: a service whose data is over its own budget greys as STALE (the board's freshness state, not a guess)
+      ...(String(svc.freshness?.state || '').toUpperCase() === 'STALE' ? {state: 'stale'} : {}),
       asOf: boardAt, staleAfterS: 120, body: <ServiceBody svc={svc} />, full: serviceFull(svc), footer: svc.footer}))
       : [{id: 'services', title: 'Services', state: board.isError ? 'na' : 'ok', reason: board.isError ? 'the operations board did not answer' : undefined,
         body: <p className="ui-state" role="status">Reading the operations board…</p>}]),
@@ -142,7 +144,9 @@ export default function SystemHealth({config, kiteConfig = null}) {
   ];
   // CLS 0 (was 0.39 live): the grid is placed once the board (which says how many service cards there are) and the Kite
   // status have answered or failed; the cards then never move. A slow nightly-jobs read only fills its own card.
-  const placed = board.status !== 'pending' && (dev || kite.status !== 'pending');
+  // isFetched stays true once a read has answered or failed: with `status` a failed Kite read that a mounting card retried
+  // went back to pending, unplaced the grid, unmounted the card, and looped (about 120 reads a second, found by t1284)
+  const placed = (board.isFetched || board.status !== 'pending') && (dev || kite.isFetched || kite.status !== 'pending');
   return (
     <main className={styles.screen} data-page="system-health" data-system-page>
       <h1 className="ui-sr">System · Health</h1>
