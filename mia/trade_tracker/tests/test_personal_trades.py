@@ -360,6 +360,13 @@ def test_t1311_level_sources_keep_mias_sl_and_your_gtt_apart():
     assert "never as SL" in block["rule"]
     no_gtt = level_sources({**pos, "broker_gtt": {"status": "NO_MATCHING_ACTIVE_EXIT", "triggers": []}})
     assert no_gtt["yours"]["gtt_stop"] is None and no_gtt["mia"]["stop"] == 4.6
+    # code review 23 Oct #8: two covering triggers at the SAME level (a duplicate after a modify) are one GTT level;
+    # two different ones are none (old code: None for both)
+    stop = {"label": "STOP_TRIGGER", "trigger": 5.0, "price": 4.95, "covers_position": True}
+    dup = level_sources({**pos, "broker_gtt": {"status": "AVAILABLE", "triggers": [stop, dict(stop)]}})
+    assert dup["yours"]["gtt_stop"] == 5.0
+    two = level_sources({**pos, "broker_gtt": {"status": "AVAILABLE", "triggers": [stop, {**stop, "trigger": 4.5}]}})
+    assert two["yours"]["gtt_stop"] is None
 
 
 def test_t1311_the_positions_view_carries_the_level_block(setup):
