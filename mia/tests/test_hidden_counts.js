@@ -16,9 +16,9 @@ const {src, NOW, qItem} = new Function('M', `${fixtures}; return {src, NOW, qIte
 
 test('Ended today (T-612.4, was Done today) flags the 200-row history limit', () => {
   const history = Array.from({length: 200}, (_, i) => ({event_id: `h${i}`, status: 'REJECTED', event_at: new Date(NOW - i * 1000).toISOString()}));
-  const done = M.buildDesk(src({history}), {now: NOW}).lanes.find(l => l.id === 'ideas');   // T-1348: ended ideas are in the Ideas list
+  const done = M.buildDesk(src({history}), {now: NOW}).lanes.find(l => l.id === 'done');   // T-1401: ended ideas are Done today
   assert.equal(done.historyCapped, true);
-  assert.equal(M.buildDesk(src(), {now: NOW}).lanes.find(l => l.id === 'ideas').historyCapped, false);
+  assert.equal(M.buildDesk(src(), {now: NOW}).lanes.find(l => l.id === 'done').historyCapped, false);
 });
 
 test('desk-v2.js shows the history note in the section head count (T-1348: no segment or tab chips hide rows)', () => {
