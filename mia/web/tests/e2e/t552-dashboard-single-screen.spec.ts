@@ -416,7 +416,9 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(page.getByTestId('sector-bars').locator('li')).toHaveCount(Object.keys(SECTORS).length);
     for (const id of ['sectors', 'moves']) {
       const card = page.locator(`[data-card="${id}"]`);
-      await expect(card.locator('.ui-card-head .ui-age')).toContainText('0 s');
+      // T-1445: a fresh card shows no age chip; its exact time is the title's tooltip
+      await expect(card.locator('.ui-card-head .ui-age')).toHaveCount(0);
+      await expect(card.locator('.ui-card-title')).toHaveAttribute('title', /updated \d\d:\d\d:\d\d/);
       await card.locator('.ui-card-title').click();
       const drawer = page.locator('.ui-drawer[data-open="true"]');
       await expect(drawer).toBeVisible();

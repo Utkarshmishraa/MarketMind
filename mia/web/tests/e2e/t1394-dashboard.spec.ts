@@ -36,10 +36,12 @@ for (const [w, h, bp] of SIZES) {
     await expect(page.locator('[data-kpi="stocks"] .ui-kpi-value')).toHaveText('31 / 18');
     await expect(page.locator('[data-kpi="range"] .ui-kpi-value')).toHaveText('140pts');
     const kpis = await page.locator('.ui-kpis [data-kpi]:not([data-kpi-hidden])').evaluateAll(els => els.map(e => ({id: e.getAttribute('data-kpi'),
-      value: e.querySelector('.ui-kpi-value')!.textContent, age: e.querySelector('.ui-kpi-age')!.textContent, avail: e.getAttribute('data-age')})));
+      value: e.querySelector('.ui-kpi-value')!.textContent, age: e.querySelector('.ui-kpi-age')!.textContent, avail: e.getAttribute('data-age'), title: e.getAttribute('title') || ''})));
     for (const k of kpis) {
       expect(k.value, `${k.id} value or reason`).not.toBe('');
-      if (k.avail !== 'unavailable') expect(k.age, `${k.id} age`).toMatch(/\d+ (s|min|h)|close/);
+      // T-1445: a fresh figure shows no age chip (its exact time "updated HH:MM:SS" is the tooltip); stale / closed show a coarse chip
+      if (k.avail === 'fresh') { expect(k.age, `${k.id} age`).toBe(''); expect(k.title, `${k.id} exact time`).toMatch(/updated \d\d:\d\d:\d\d/); }
+      else if (k.avail !== 'unavailable') expect(k.age, `${k.id} age`).toMatch(/^STALE · \d+ (min|h|d)$|^Closed · \d\d:\d\d$/);
     }
     await expect(page.locator('.ui-grid')).toHaveAttribute('data-grid-rows', String(LAYOUT.rows));
     const cards = await page.locator('.ui-grid > .ui-card').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
