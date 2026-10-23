@@ -90,8 +90,8 @@
     if(key==='Measured'&&(m=/^(below chance|no edge shown|above chance) \(([\d.]+%) vs ([\d.]+%), (?:(\d+) )?(held-out|development|unknown split) sessions, ([A-Za-z_ ]+)\)$/.exec(raw))){
       return `${m[1]==='no edge shown'?'no edge':m[1]}: ${m[2]} vs ${m[3]} by chance, ${m[4]?`${m[4]} `:''}${m[5]} sessions (${m[6].toLowerCase()})`;
     }
-    if(key==='Fills'&&(m=/^(BUY|SELL) ([\d,—]+)(?: \((\d+) lots?[^)]*\))? @ ([\d,.—]+)(?: · (\d\d:\d\d))?/.exec(raw))){
-      return `${m[1]==='BUY'?'Bought':'Sold'} ${m[2]}${m[3]?` (${m[3]} lot${m[3]==='1'?'':'s'})`:''} at ${m[4]}${m[5]?`, ${m[5]}`:''}`;
+    if(key==='Fills'&&(m=/^(BUY|SELL) ([\d,—]+)(?: \((\d+) lots?[^)]*\))? @ ([\d,.—]+)(?:\s*·\s*(.+))?$/.exec(raw))){
+      return `${m[1]==='BUY'?'Bought':'Sold'} ${m[2]}${m[3]?` (${m[3]} lot${m[3]==='1'?'':'s'})`:''} at ${m[4]}${m[5]?`, ${m[5].replace(/\s*·\s*/g,', ')}`:''}`;
     }
     return null;
   }

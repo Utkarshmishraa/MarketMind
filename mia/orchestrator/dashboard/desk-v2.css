@@ -183,7 +183,7 @@ body.desk-v2-on #app, body.desk-v2-on .lm-tour, body.desk-v2-on .coach-toggle.is
 .dv-kv { margin: 6px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 14px; }
 .dv-kv div { display: flex; flex-direction: column; min-width: 0; }
 .dv-kv dt { font-size: 12px; color: var(--dv-dim); }
-.dv-kv dd { margin: 0; font-family: var(--dv-mono); font-variant-numeric: tabular-nums; font-size: 14px; overflow-wrap: anywhere; }
+.dv-kv dd { margin: 0; font-family: var(--dv-font); font-variant-numeric: tabular-nums;   /* T-1512: facts in the normal font */ font-size: 14px; overflow-wrap: anywhere; }
 .dv-kv dd[data-tone="crit"] { color: var(--dv-crit); } .dv-kv dd[data-tone="act"] { color: var(--dv-act); } .dv-kv dd[data-tone="up"] { color: var(--dv-up); }
 .dv-kv dd[data-tone="down"] { color: var(--dv-down); } .dv-kv dd[data-tone="stale"] { color: var(--dv-dim); }
 .dv-note { margin: 5px 0 0; font-size: 14px; color: var(--dv-mu); }

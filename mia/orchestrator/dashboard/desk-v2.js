@@ -1798,7 +1798,8 @@
       }
       if (face.length) {
         const dl = el('dl', 'dv-bfacts');
-        for (const h of face) { const dd = el('dd', 'num', h.v); dd.dataset.tone = h.tone || ''; dd.dataset.key = h.k; dl.append(el('dt', null, h.k), dd); }
+        // T-1512: the phone's box faces read through the same formatter (words, sentence case, proportional font)
+        for (const h of face) { const v = factText(h.v), dd = el('dd', null, v); if (v !== h.v) dd.title = h.v; dd.dataset.tone = h.tone || ''; dd.dataset.key = h.k; dl.append(el('dt', null, h.k), dd); }
         dl.addEventListener('click', () => toggleBox(st.id));
         box.appendChild(dl);
       }
@@ -2041,7 +2042,7 @@
     }
     if (st.lines.length) {
       const dl = el('dl', 'dv-kv');
-      st.lines.forEach(l => { const d = el('div'); const dd = el('dd', null, l.v); dd.dataset.tone = l.tone || ''; d.append(el('dt', null, l.k), dd); dl.appendChild(d); });
+      st.lines.forEach(l => { const d = el('div'); const v = factText(l.v), dd = el('dd', null, v); if (v !== l.v) dd.title = l.v; dd.dataset.tone = l.tone || ''; d.append(el('dt', null, l.k), dd); dl.appendChild(d); });   // T-1512
       host.appendChild(dl);
     }
     st.notes.forEach(t => host.appendChild(el('p', 'dv-note', t)));

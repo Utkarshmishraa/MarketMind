@@ -1100,7 +1100,7 @@ C('T-863', async () => {
         assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-rsub').textContent(), /^112\.00 · ask/);
         assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-tags').textContent(), /CHASE 12\.0% past/);
         // T-882: checked up to the rupees per lot (no 1R; the R wording is a reported code issue)
-        assert.match(await page.locator('.dv-step[data-step="idea"]').textContent(), /SL 80\.00 \(−20\.00 = −₹1,300\/lot/);
+        assert.match(await page.locator('.dv-step[data-step="idea"]').textContent(), /SL 80\.00 \(−20\.00 = −₹1,300 per lot/);   // T-1512: '/lot' said as 'per lot'
         // T-602: the case file reads its evidence (sizing) from GET /inbox/{id} after the click; wait for that read to
         // finish (the documented LOADING state ends) before reading the step, or a loaded machine races it (16 Oct gate)
         await page.waitForFunction(() => !/Loading this card/.test(document.querySelector('.dv-step[data-step="risk"]')?.textContent || 'Loading this card'), null, {timeout: 15000});
@@ -1112,8 +1112,9 @@ C('T-863', async () => {
         const caseAll = await page.locator('.dv-case').textContent();
         assert.doesNotMatch(caseAll, /1R|1 R =|R unknown|your planned risk|by risk|by capital/, 'T-882: no 1R wording in the case file');
         assert.doesNotMatch(riskText, /Daily budget[^,]*₹|\(3 R\)|by risk \d|by capital \d|−₹1,260/);
-        assert.match(riskText, /48\.6 % after costs/); assert.doesNotMatch(riskText, /higher after costs/);
-        assert.match(riskText, /Theta.*UNAVAILABLE: IV unavailable/);
+        // T-1512: the formatter writes '48.6%' and says UNAVAILABLE in sentence case
+        assert.match(riskText, /48\.6 ?% after costs/); assert.doesNotMatch(riskText, /higher after costs/);
+        assert.match(riskText, /Theta.*Not available: IV unavailable/);
         assert.match(await page.locator('.dv-step[data-step="evidence"]').textContent(), /bid 101\.00 \/ ask 101\.50/);
         assert.match(await page.locator('.dv-casehead').textContent(), /exp 27th Oct/, 'monthly name carries the expiry date');
         await page.screenshot({path: path.join(SHOTS, `v2-${tag}-idea.png`)});
