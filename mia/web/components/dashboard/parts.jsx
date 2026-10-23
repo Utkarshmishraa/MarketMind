@@ -122,13 +122,13 @@ export function SectorBars({sectors, frozen}) {
   const scale = Math.max(0, ...sectors.map(s => Math.abs(s.avg)));
   const best = sectors[0], worst = sectors.length > 1 ? sectors[sectors.length - 1] : null;
   return (
-    <ol className={styles.bars} data-stale={Boolean(frozen) || undefined} data-testid="sector-bars"
+    <ol className={styles.sectorBars} data-stale={Boolean(frozen) || undefined} data-testid="sector-bars"
       aria-label={`Best ${best.name} ${signedPct(best.avg)}${worst ? `, worst ${worst.name} ${signedPct(worst.avg)}` : ''}`}>
       {sectors.map(s => {
         const w = scale ? Math.min(50, (Math.abs(s.avg) / scale) * 50) : 0;
         return (
           <li key={s.name} title={`${s.name}: ${signedPct(s.avg)} across ${s.count} priced ${s.count === 1 ? 'company' : 'companies'}`}>
-            <span className={styles.barName}>{sectorLabel(s.name)}</span>
+            <span className={styles.secName}>{sectorLabel(s.name)}</span>
             <span className={styles.divTrack} data-viz><i data-dir={dir(s.avg)} style={s.avg >= 0 ? {left: '50%', width: `${w}%`} : {right: '50%', width: `${w}%`}} /></span>
             <span className={styles.num} data-dir={dir(s.avg)}>{signedPct(s.avg)}</span>
             <small className={`${styles.num} ${styles.dim}`}>{s.count}</small>
@@ -143,7 +143,7 @@ export function SectorBars({sectors, frozen}) {
 function MoverRows({rows, side, scale, onOpen}) {
   if (!rows.length) return <p className="ui-state">No priced companies {side === 'up' ? 'rising' : 'falling'}.</p>;
   return (
-    <ol className={styles.moverList}>
+    <ol className={styles.barList}>
       {rows.map(r => (
         <li key={r.symbol}>
           <button type="button" className={styles.linkBtn} onClick={() => onOpen(r.symbol)} title={`${r.symbol} · ${r.sector}. Open research.`}>{r.symbol}</button>
@@ -224,7 +224,7 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh}) {
     {universe.error && <p className={styles.notice} role="status">{universe.error}</p>}
     {universe.status === 'SWITCHING' && <p className={styles.notice} role="status" data-testid="heat-switching">Loading {universe.switchingTo} companies…</p>}
     {frozen ? <p className={styles.dim} data-stale>{frozen}</p> : null}
-    <div className={styles.heat} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap" data-mode={mode}
+    <div className={`${styles.heat} ${styles.heatScroll}`} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap" data-mode={mode}
       aria-busy={universe.status === 'SWITCHING' || undefined} aria-label={`${universe.name || 'Index'} companies, price move only`}>
       {!universe.items.length && (universe.status === 'LOADING' ? <p className="ui-state" role="status" aria-label="Loading companies">Loading companies…</p>
         : <p className="ui-state">{universe.status === 'DEGRADED'

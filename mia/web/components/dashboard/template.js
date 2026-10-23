@@ -107,7 +107,8 @@ export function dashboardKpis(view) {
     {id: 'gap', label: 'Gap at the open', ...gap, asOf: indexAsOf, staleAfterS: stale, closed,
       help: 'Today\'s open (indicative during the pre-open) against the previous close. Not known before pre-open prices arrive.',
       source: 'market/indices indices[NIFTY].open vs previous_close'},
-  ].map(k => (k.value === null && !k.loading ? {...k, change: undefined} : k));
+  ].map(k => (view.indexLoading && ['stocks', 'range', 'gap'].includes(k.id) ? {...k, value: null, loading: true, change: undefined, reason: undefined}
+    : k.value === null && !k.loading ? {...k, change: undefined} : k));   // T-584: reading, not "Not available", before the first index answer
 }
 
 /** A move with its sign and arrow ("▲ +0.75%"), for card rows. */

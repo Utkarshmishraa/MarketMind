@@ -160,7 +160,10 @@ export function dashboardCards({view, ui, set, universe, sparks = {}}) {
   const closed = view.closed;
   const indexAge = row => (row?.timestamp ? {asOf: row.timestamp, staleAfterS: stale, closed} : {});
   const heatAge = view.dashboardAsOf ? {asOf: view.dashboardAsOf, staleAfterS: stale, closed: closed || Boolean(view.frozen)} : {};
+  // T-584: until the shell's first index answer arrives the index cards say they are reading, never "not in the feed"
+  const reading = <p className="ui-state" role="status" aria-label="Loading indices">Reading the index feed…</p>;
   const indexCard = (id, row, title) => {
+    if (!row && view.indexLoading) return {id, title, body: reading};
     const can = Boolean(row?.provider) && view.selectable.has(row.provider);
     return {id, title, ...indexAge(row), ...(row ? {} : {state: 'na', reason: view.indexError || 'not in the index feed'}),
       body: <IndexToday row={row} phase={phase} spark={row ? sparks[row.symbol] : undefined} can={can} selected={can && row.provider === ui.selected} onSelect={set.selected} />,
@@ -178,7 +181,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}}) {
   cards.push(
     indexCard('n50', view.nifty, 'NIFTY 50 today'),
     indexCard('bank', view.bank, 'NIFTY BANK today'),
-    {id: 'breadth', title: 'Breadth', ...indexAge(view.nifty), body: <BreadthBody breadth={view.breadth} frozen={view.frozen} />},
+    {id: 'breadth', title: 'Breadth', ...indexAge(view.nifty), body: view.indexLoading ? reading : <BreadthBody breadth={view.breadth} frozen={view.frozen} />},
     {id: 'plan', title: 'Levels to watch', ...(view.planAsOf ? {asOf: view.planAsOf, staleAfterS: 24 * 3600} : {}),
       ...(view.plan || !view.planError ? {} : {state: 'na', reason: `pre-market plan: ${view.planError}`}),
       body: <LevelsBody prevRanges={view.prevRanges} events={view.events} />},
