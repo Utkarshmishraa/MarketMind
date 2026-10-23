@@ -114,7 +114,12 @@ python scripts/architecture_diagrams.py
 python scripts/ui_tokens.py --check
 # Desk / dashboard JS unit tests
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && /opt/node/bin/node tests/test_t911_alert_ids.js'
-# Precheck before any push (client | python | ops | all); push only on PRECHECK PASSED
+# Precheck before any push (client | python | ops | all); push only on PRECHECK PASSED. T-1531: it is
+# `release-gate.sh --area <area> HEAD`, the gate's own suites of that area (area_of in the gate; all = the full gate):
+# client = vitest, next build, client e2e + visual, dashboard JS, node --test (mia/tests, tests/e2e/*.test.cjs),
+# browser smoke, desk panels;
+# python = every mia/ and aiad/ pytest suite incl. replay_lab; ops = tests/ops, shell tests, Windows deploy-script tests
+# (powershell.exe through WSL interop), docker images; ops/all also run cleanup-check.sh
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm bash scripts/precheck.sh all'
 # Full release gate on HEAD (about 5 min; evidence in local-data/gate-logs/<sha>). Speed knobs (T-1253): GATE_JOBS, GATE_ORCH_SHARDS,
 # GATE_TIMING_JOBS (4), GATE_TIMING_LANES (2; 1 = old serial lanes), GATE_DOCKER_REBUILD=1 (build images even when the

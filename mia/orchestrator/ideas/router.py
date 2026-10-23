@@ -1757,7 +1757,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 if len(reason) < minimum:
                     raise HTTPException(409, "; ".join(decision["override"]) + f". Approving needs an override reason "
                                              f"(at least {minimum} characters) that says what you checked yourself.")
-                # T-1578: the held line is already in the HELD_BACKTEST note above (session_report reads that form)
+                # T-1578: the held line is already in the HELD_BACKTEST note above (stored once, in one form)
                 others = [o for o in decision["override"] if not o.startswith(HELD_PREFIX)]
                 if others:
                     note = (f"OVERRIDE ({' | '.join(others)}): {reason}" + (f" | {body.note}" if body.note else ""))

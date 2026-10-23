@@ -51,4 +51,5 @@ def test_changed_lock_gets_a_cached_clean_install_once(tmp_path):
 
 def test_gate_and_precheck_use_the_helper():
     assert "nm_for" in (ROOT / "scripts" / "release-gate.sh").read_text(encoding="utf-8")
-    assert "nm_for" in (ROOT / "scripts" / "precheck.sh").read_text(encoding="utf-8")
+    # T-1531: precheck runs the gate's own client suites, so it uses the gate's helper call
+    assert 'release-gate.sh" --area "$WHAT"' in (ROOT / "scripts" / "precheck.sh").read_text(encoding="utf-8")
