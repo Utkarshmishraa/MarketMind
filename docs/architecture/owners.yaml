@@ -75,7 +75,6 @@ reasons:   # shared reason texts (YAML anchors), so one wording is used everywhe
   research_reader: &RESEARCH_READER "research tool that reads the decisions store offline (replay, study or scoreboard)"
   worker: &WORKER "in-service worker loop (polls, delivers, records or streams while the service runs); not a batch job"
   wait: &WAIT "bounded wait / retry / lock loop inside one call; not a schedule"
-  clock: &CLOCK "in-service clock schedule outside batches.yaml; under review"
   RL: &RL "decisions imports research code (replay_lab) in-process: backtest / paper gates and summaries read its ledgers and helpers"
   BS: &BS "decisions imports batch_scheduler in-process to read batch state / the session engine it shares"
   ME: &ME "decisions imports market_events in-process to read the ban list / event store"
@@ -335,7 +334,7 @@ domains:
           - {path: mia/market_events/sources.py, reason: *WAIT, ticket: T-1162}
           - {path: mia/market_observability/client.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/orchestrator/api.py, reason: *WORKER, ticket: T-1162}
-          - {path: mia/orchestrator/decision_scheduler.py, reason: *CLOCK, ticket: T-1252}
+          - {path: mia/orchestrator/decision_scheduler.py, reason: "reviewed T-1252, stays: the live decision cycle (30 s in session, 60 s pre-open) runs in the decisions process on its in-memory CycleRunner (one cycle in flight, a manual Refresh is answered from the last cycle) under the supervisor heartbeat; a batches.yaml job is a subprocess per run and cannot hold that state", ticket: T-1252}
           - {path: mia/orchestrator/ideas/early_exit.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/orchestrator/ideas/picks.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/orchestrator/ideas/service.py, reason: *WORKER, ticket: T-1162}
@@ -349,8 +348,8 @@ domains:
           - {path: mia/replay_lab/tools/live_session_recorder.py, reason: "session recorder started by the jobs loop (batches.yaml loop.recorder); stops itself at the stop time", ticket: T-1162}
           - {path: mia/server/src/controllers/news_controller.py, reason: "WebSocket push loop per connected client", ticket: T-1162}
           - {path: mia/server/src/controllers/ticker_controller.py, reason: "SSE stream loop per connected client", ticket: T-1162}
-          - {path: mia/server/src/services/market_feed.py, reason: *CLOCK, ticket: T-1252}
-          - {path: mia/server/src/services/ticker_intelligence_service.py, reason: *CLOCK, ticket: T-1252}
+          - {path: mia/server/src/services/market_feed.py, reason: "reviewed T-1252, stays: the ROLLBACK news writer only (it runs when MARKETMIND_NEWS_WRITER=server; otherwise AIAD's news clock is the one writer, T-1159) and refreshes the server's in-memory news state that its own routes serve", ticket: T-1252}
+          - {path: mia/server/src/services/ticker_intelligence_service.py, reason: "reviewed T-1252, stays: the ticker scanner refreshes the server's in-memory scan state (every TICKER_SCAN_INTERVAL_SECONDS in session, once after the close) that its SSE stream and routes serve; a batches.yaml subprocess cannot feed that stream", ticket: T-1252}
           - {path: mia/signal_engine/service.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/signal_engine/user_rules/runtime.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/trade_tracker/api.py, reason: *WORKER, ticket: T-1162}
