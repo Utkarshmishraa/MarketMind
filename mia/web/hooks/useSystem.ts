@@ -47,6 +47,7 @@ export const SYSTEM_KEYS = {
   testMode: ['orchestrator', '/api/orchestrator/test-mode'],
   signalEngine: ['orchestrator', '/api/orchestrator/signal-engine'],
   alertCap: ['orchestrator', ALERT_CAP_PATH],
+  storage: ['orchestrator', '/api/operations/storage'],
 } as const;
 
 const orch = (path: string, timeoutMs = 8000) => getJson(`${orchestratorBaseUrl()}${path}`, timeoutMs);
@@ -86,6 +87,9 @@ export const useRiskBudget = (o?: ReadOptions) => useQuery<Json>({queryKey: SYST
 export const useStrategyRegister = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.strategyRegister, queryFn: () => orch(REGISTER_PATH, 15_000), ...opts(o)});
 export const useBrokerAccounts = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.brokerAccounts, queryFn: getBrokerAccounts, ...opts(o)});
 export const useSettingsView = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.settingsView, queryFn: getSettingsView, ...opts(o)});
+/** T-1516 System › Storage: every data store's size, days held, growth, retention, the copies and disk headroom
+ *  (GET /api/operations/storage; the service caches it for 60 s, the sizes are measured by the host every 6 h). */
+export const useStorage = (o: ReadOptions = {pollMs: 60_000}) => useQuery<Json>({queryKey: SYSTEM_KEYS.storage, queryFn: () => orch('/api/operations/storage', 10_000), ...opts(o)});
 export const useDataSources = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.dataSources, queryFn: () => fetchDataSources(), ...opts(o)});
 
 /** {data, error, at, loading, reload}: the read shape the session and settings models take (null data, '' error). */
