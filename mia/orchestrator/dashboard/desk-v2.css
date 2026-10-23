@@ -913,3 +913,9 @@ body.desk-v2-phone .dv-listcol > .dv-tools { margin: 0 0 6px; flex-wrap: wrap; h
 /* T-1401: inside the shell the case is narrower (1366 screen: about 660 px); the case card's action line wraps rather than
    pushing Track this trade / Reject out of sight (they keep the right end of their line) */
 #desk-v2.dv-3col .dv-ticket .dv-chl2 { flex-wrap: wrap; overflow: visible; row-gap: 4px; }
+#desk-v2 .dv-tools > .dv-btfresh { max-width: none; flex: none; }
+/* T-1348 audit: an unacknowledged ACTION alert on no row keeps the line amber and pulsing until it is acknowledged */
+.dv-loosebtn[data-tone="action"] { animation: dv-pulse 1s ease-in-out 0s infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .dv-loosebtn[data-tone="action"] { animation: none; outline: 2px solid var(--dv-act); } }
+#desk-v2 .ui-drawer .dv-alertline { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#desk-v2 .ui-drawer .dv-alertline .dv-tag { white-space: normal; max-width: 100%; overflow-wrap: anywhere; height: auto; }

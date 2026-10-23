@@ -366,6 +366,11 @@
     kpiHost.classList.add('dv-kpis');
     render(true);
   }).catch(e => { kpiHost.textContent = `Key figures not available: ${e && e.message ? e.message : 'the layout components did not load'}`; kpiHost.dataset.state = 'na'; });
+  // T-1280 (live 22 Oct): a drawer never stays over the Desk once the trader works elsewhere: a click outside it closes it
+  // (Esc and "Close · Esc" too); the controls that open a drawer toggle it themselves
+  document.addEventListener('mousedown', ev => {
+    if (drawer && drawer.openId && !drawer.element.contains(ev.target) && !(ev.target.closest && ev.target.closest('.ui-kpi, .dv-loosebtn'))) drawer.close();
+  });
   // the shell's header Refresh (web /orchestrator page): re-read every source now (the shell shows when it was done)
   window.addEventListener('message', ev => {
     if (ev.origin !== location.origin || !ev.data || ev.data.mm !== 'shell-refresh') return;
