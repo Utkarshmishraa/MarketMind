@@ -101,6 +101,12 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && for f in
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/architecture'
 # Regenerate docs/ARCHITECTURE.md section 2 after editing docs/architecture/owners.yaml (Git Bash; --check to compare)
 python scripts/owners_table.py --write
+# T-1611 current-architecture drawings (SVG + architecture.json in mia/web/public/architecture/current and
+# docs/architecture/diagrams), generated from compose / environments / services / data-volumes, storage_stores.json,
+# batches.yaml, kite_limits.yaml, front-door-routes.json, owners.yaml: regenerate after editing any of them (Windows
+# `python` or the WSL venv; --check to compare). Guard: tests/ops/test_t1611_architecture_diagrams.py; view test:
+# mia/web/tests/t1611-architecture-view.test.jsx ("One client unit-test file" bullet below)
+python scripts/architecture_diagrams.py
 # UI tokens / layout / perf budgets (T-1394, FROZEN): regenerate both ui-tokens.css + mia/web/lib/ui-layout.js after an
 # owner-approved edit of mia/config/ui/*.json (--check to compare; --freeze rewrites FROZEN.sha256, commit message needs
 # "UI-CHANGE approved by owner (T-xxxx)"); guards: tests/ops/test_ui_tokens.py, tests/ops/test_ui_freeze.py
