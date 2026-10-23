@@ -97,7 +97,8 @@ def test_review_lists_every_card_of_the_session_with_its_state_gates_and_outcome
     assert cards["LAPSE"]["outcome"]["group"] == "other_exit" and cards["LAPSE"]["outcome"]["exit"] == 5.0
     assert cards["NOENT"]["outcome"]["group"] == "not_triggered" and cards["NOENT"]["outcome"]["net_rupees_1_lot"] is None
     gates = {g["gate"]: g for g in held["gates"]}
-    assert gates["backtest"]["verdict"] == "HOLD" and "UNMAPPED_FAMILY" in gates["backtest"]["words"]   # stamped then
+    assert gates["backtest"]["verdict"] == "HOLD" and gates["backtest"]["code"] == "UNMAPPED_FAMILY"   # stamped then
+    assert "OTHER_FAM is not in" in gates["backtest"]["words"]
     assert {g["gate"]: g for g in cards["THIN"]["gates"]}["liquidity"]["words"] == "THIN · spread 9.5 %"
     assert body["counts"]["to_review"] == 5 and body["counts"]["paper_priced"] >= 3
 

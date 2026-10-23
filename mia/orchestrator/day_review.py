@@ -198,8 +198,8 @@ def gate_rows(item: dict, card: dict | None) -> list[dict]:
     out = []
     bt = gates.get("backtest")
     out.append({"gate": "backtest", "name": "Backtest", "verdict": (bt or {}).get("verdict"),
-                "words": (f"{bt.get('verdict')}{' · ' + str(bt['code']) if bt.get('code') else ''}"
-                          f"{': ' + str(bt['reason']) if bt.get('reason') else ''}") if bt else "not stored for this card"})
+                "code": (bt or {}).get("code"),
+                "words": (str(bt.get("reason") or bt.get("verdict") or "no reason stored")) if bt else "not stored for this card"})
     risk = gates.get("risk")
     failed = ", ".join(risk.get("failed") or []) if isinstance(risk, dict) else ""
     out.append({"gate": "risk", "name": "Risk checks at entry", "verdict": (risk or {}).get("verdict"),
@@ -468,7 +468,7 @@ def _cards(store, ledger, session: date, costs_cfg, positions, positions_reason)
     live = [i for i in report["items"] if i.get("provenance") == LIVE]
     cards = [build_card(i, (ledger_by_id or {}).get(i.get("idea_id"))) for i in live]
     return {"cards": cards, "excluded_not_live": len(report["items"]) - len(live), "ledger_built_at": built_at,
-            "outcome_basis": ("nightly paper ledger, built " + built_at) if built_at else
+            "outcome_basis": "the nightly paper ledger (1 lot each, net after costs)" if built_at else
             "the paper ledger is not built for this session yet (nightly job paper_ledger): session outcomes figures",
             "personal_match_basis": report.get("personal_match_basis"), "costs_basis": report.get("costs_basis")}
 
