@@ -3044,6 +3044,19 @@ settings:
     max_retries: 1
     kite_heavy: true
     require_output: true
+  - name: traded_contracts
+    module: replay_lab.tools.fetch_traded_contracts
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 52
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true
+    require_output: true
   - name: replay_universe
     module: replay_lab.tools.fetch_universe
     args:

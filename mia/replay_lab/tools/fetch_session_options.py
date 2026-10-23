@@ -102,45 +102,53 @@ async def main(session: date, db: Path = LIVE_DB, *, settings=None, client_facto
     summary = {"contracts": len(contracts), "index_chain": len(chain), "written": 0, "already": 0, "empty": 0, "failed": 0}
     if not contracts:
         return summary
+    factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
+    async with factory() as client:
+        await archive_contracts(client, [(name, contracts[name], out, "OPTION") for name in sorted(contracts)], session,
+                                summary, settings=settings, limiter=limiter)
+    return summary
+
+
+async def archive_contracts(client, jobs: list[tuple[str, dict, Path, str]], session: date, summary: dict, *,
+                            settings=None, limiter=None) -> None:
+    """Fetch and merge one session's 1-minute bars per (name, contract, folder, kind) into ``<folder>/<name>.json``;
+    counts written / already / empty / failed in ``summary``. Shared with the traded-contracts job (T-1454).
+    Raises KiteSessionInvalid on the first 401/403."""
     start = datetime.combine(session, datetime.min.time(), IST)
     end = start + timedelta(hours=16)
-    factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
-    out.mkdir(parents=True, exist_ok=True)
-    async with factory() as client:
-        for name in sorted(contracts):
-            contract = contracts[name]
-            path = out / f"{name}.json"
-            if covers(path, session):
-                summary["already"] += 1
-                continue
+    for name, contract, folder, kind in jobs:
+        path = folder / f"{name}.json"
+        if covers(path, session):
+            summary["already"] += 1
+            continue
+        try:
+            rows = await fetch(client, settings, None, limiter, int(contract["instrument_token"]), "minute",
+                               start, end)
+        except KiteSessionInvalid:
+            raise
+        except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
+            summary["failed"] += 1
+            print(f"{name}: {type(exc).__name__}", flush=True)
+            continue
+        if not rows:
+            summary["empty"] += 1
+            continue
+        old = {}
+        if path.exists():
             try:
-                rows = await fetch(client, settings, None, limiter, int(contract["instrument_token"]), "minute",
-                                   start, end)
-            except KiteSessionInvalid:
-                raise
-            except (httpx.HTTPError, KeyError, ValueError) as exc:
-                summary["failed"] += 1
-                print(f"{name}: {type(exc).__name__}", flush=True)
-                continue
-            if not rows:
-                summary["empty"] += 1
-                continue
-            old = {}
-            if path.exists():
-                try:
-                    old = json.loads(path.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
-                    old = {}
-            merged = merge_candles(old.get("candles") or [], rows)
-            tmp = path.with_suffix(".json.tmp")
-            tmp.write_text(json.dumps({"symbol": name, "kind": "OPTION", "instrument_token": contract["instrument_token"],
-                                       "interval": "minute", "source": "KITE_HISTORICAL",
-                                       "from": min(old.get("from") or session.isoformat(), session.isoformat()),
-                                       "to": max(old.get("to") or session.isoformat(), session.isoformat()),
-                                       "candles": merged}), encoding="utf-8")
-            tmp.replace(path)
-            summary["written"] += 1
-    return summary
+                old = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                old = {}
+        merged = merge_candles(old.get("candles") or [], rows)
+        folder.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps({"symbol": name, "kind": kind, "instrument_token": contract["instrument_token"],
+                                   "interval": "minute", "source": "KITE_HISTORICAL",
+                                   "from": min(old.get("from") or session.isoformat(), session.isoformat()),
+                                   "to": max(old.get("to") or session.isoformat(), session.isoformat()),
+                                   "candles": merged}), encoding="utf-8")
+        tmp.replace(path)
+        summary["written"] += 1
 
 
 def verdict(summary: dict) -> tuple[int, str]:

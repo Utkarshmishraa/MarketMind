@@ -172,6 +172,21 @@ jobs:
     kite_heavy: true
     require_output: true
 
+  - name: traded_contracts
+    # T-1454: 1-minute bars of every contract the owner traded in the session (closed legs + open positions, from the
+    # Trade Tracker's read API, never its database file) that minute_history / session_options do not already hold,
+    # into the same archive folders. Listed after them and before kite_archive, so the day's archive includes them.
+    # No contract traded = success (expected 0); an unreadable tracker FAILS (retried).
+    module: replay_lab.tools.fetch_traded_contracts
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 52}      # 16:22 IST, right after session_options
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true
+    require_output: true
+
   - name: replay_universe
     # T-201/T-206: daily + 15-minute bars of the replay universe (needs the catalogue above). Makes replay work on
     # every machine from its own Kite data instead of a copy from another machine.
@@ -267,7 +282,7 @@ jobs:
     # the external drive and verifies it. Read-only on every source. A trading day with no core market data FAILS.
     module: replay_lab.tools.kite_archive
     args: ["--date", "{session}"]
-    schedule: {after_close_minutes: 75}      # 16:45 IST, last of the evening jobs (after minute_history, session_options, replay_universe)
+    schedule: {after_close_minutes: 75}      # 16:45 IST, last of the evening jobs (after minute_history, session_options, traded_contracts, replay_universe)
     trading_days_only: true
     catch_up: each
     timeout_seconds: 600                     # one day takes ~20 s (16 Oct: 16 datasets, 51 MB)

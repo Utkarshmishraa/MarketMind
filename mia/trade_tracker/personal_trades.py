@@ -2365,6 +2365,8 @@ class PersonalTracker(LivePriceMixin):
             else "; ".join(str(r) for r in (levels.get("reasons") or [])[:2]) or "MIA rule levels were unavailable")
         return {"id": pos["id"], "source": SOURCE, "tradingsymbol": pos["tradingsymbol"],
                 "name": pos.get("display_name") or pos["tradingsymbol"], "kind": pos.get("kind"),
+                # T-1454: the contract's Kite token, so the after-close archive can fetch the bars of what was traded
+                "instrument_token": pos.get("instrument_token"),
                 "underlying": pos.get("underlying"), "side": pos.get("side"), "product": pos.get("product"),
                 "leg_no": pos.get("leg_no"),
                 "entry_at": pos.get("opened_at"), "entry_at_basis": pos.get("opened_at_basis"), "entry_price": entry,
