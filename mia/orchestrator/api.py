@@ -511,6 +511,7 @@ def create_app(
     from orchestrator.desk_watch_router import build_router as build_desk_watch_router; app.include_router(build_desk_watch_router(repo, idea_store, config, ideas_service))   # 9 Oct demo: stable NIFTY bias, rule's contract + checks, morning watchlist, read-only
     from orchestrator.personal_closed_router import build_router as build_personal_closed_router; app.include_router(build_personal_closed_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: full closed-leg records for the desk Review card, read-only
     from orchestrator.personal_summary_router import build_router as build_personal_summary_router; app.include_router(build_personal_summary_router(getattr(config, "trade_tracker_url", None)))   # review S6 (8 Oct): compact read-only personal-trades summary for AIAD's trade desk
+    from orchestrator.service_restart import build_router as build_service_restart_router; app.include_router(build_service_restart_router())   # T-1519: System › Health Restart button: records ONE request for the host watchdog (no Docker here)
     from orchestrator.personal_day_review import build_router as build_day_review_router; app.include_router(build_day_review_router(getattr(config, "trade_tracker_url", None), idea_store, config.database_path))   # T-1323 evening review: your trades vs MIA's paper ideas, facts only, read-only
     from orchestrator.personal_prices_router import build_router as build_personal_prices_router; app.include_router(build_personal_prices_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: live position prices (Kite stream) for the desk, read-only
     from orchestrator.desk_ai_router import build_router as build_desk_ai_router; app.include_router(build_desk_ai_router(repo, idea_store, getattr(config, "trade_tracker_url", None)))   # 9 Oct demo: desk AI assistant (AIAD explain / ask / debrief), advisory, read-only
@@ -1088,6 +1089,7 @@ def create_app(
                 row["interpretation"] = "Market closed: no fresh quotes are expected (not an outage)"
             else:
                 row["interpretation"] = "Provider failing during market hours: check the last error"
+        from orchestrator import loop_watchdog
         return {
             "service": "market-orchestrator",
             "status": "ready",
@@ -1097,6 +1099,7 @@ def create_app(
             "latest_decision": await asyncio.to_thread(repo.latest_decision),
             "scheduler": decision_scheduler.status(),   # T-250: last_run_at / next_run_at / last_error
             "risk_today": risk_engine.risk_today(),     # T-340 polish: top-bar daily loss / trades meter (read-only)
+            "event_loop": loop_watchdog.stats(),        # T-1568: how often the loop woke late since the start
         }
 
     @app.get("/api/orchestrator/contract-facts")

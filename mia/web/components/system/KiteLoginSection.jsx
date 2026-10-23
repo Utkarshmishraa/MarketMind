@@ -43,7 +43,9 @@ export default function KiteLoginSection({config, Section}) {
   const kiteError = kite.isError ? kite.error?.message || 'unavailable' : '';
   const state = kiteState({status: kite.data ?? null, statusError: kiteError, phase, machineRole: config?.machine?.role, now,
     frozenAt: frozenAt(budget.data ?? null)});
-  const cashLine = cashLineOf(budget.data ?? null, budget.isError ? budget.error?.message || 'unavailable' : '');
+  // T-1561: "reading…" while the risk-budget read is out (it said UNAVAILABLE before any answer came)
+  const cashLine = budget.isPending && !budget.isError ? 'reading…'
+    : cashLineOf(budget.data ?? null, budget.isError ? budget.error?.message || 'unavailable' : '');
 
   return <Section id="kite" title={<>Zerodha Kite login <Tag tone={state.tone}>{state.tag}</Tag></>}
     help="Save the Kite key, log in on Kite each morning, check the read-only permissions. MarketMind never places an order."

@@ -29,6 +29,8 @@ for (const width of [1366, 1920]) for (const sample of cases) {
     expect(await kpi.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'the complete figure fits').toBe(true);
     await kpi.click();
     await expect(page.locator('.ui-drawer')).toContainText(sample.summary);
-    await expect(page.locator('.ui-drawer')).toContainText(sample.min === null ? 'minimum not reported' : 'minimum 30 to judge');
+    // T-1512: in the drawer the change is its own fact row ("Change  Minimum 30 to judge"), so it starts with a capital;
+    // the tile above keeps the lower-case line that reads on from the count
+    await expect(page.locator('.ui-drawer')).toContainText(sample.min === null ? 'Minimum not reported' : 'Minimum 30 to judge');
   });
 }

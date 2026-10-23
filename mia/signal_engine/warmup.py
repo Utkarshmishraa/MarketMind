@@ -15,7 +15,7 @@ from typing import List, Optional, Protocol
 
 from market_contracts.kite_session import response_session_expired
 
-from .bars import IST, in_session, to_ist
+from .bars import IST, SEGMENT, in_session, to_ist
 from .types import Bar
 
 log = logging.getLogger("signal_engine.warmup")
@@ -75,12 +75,12 @@ def parse_kite_ts(value) -> datetime:
     return dt.replace(tzinfo=IST) if dt.tzinfo is None else dt.astimezone(IST)
 
 
-def _candles_to_bars(symbol: str, candles, source: str) -> List[Bar]:
+def _candles_to_bars(symbol: str, candles, source: str, segment: str = SEGMENT) -> List[Bar]:
     out: List[Bar] = []
     for c in candles:
         try:
             ts = parse_kite_ts(c[0])
-            if not in_session(ts):
+            if not in_session(ts, segment):
                 continue
             out.append(Bar(symbol, "1m", ts, float(c[1]), float(c[2]), float(c[3]), float(c[4]),
                            int(c[5]) if len(c) > 5 and c[5] is not None else 0, source, 0))
@@ -174,8 +174,9 @@ def _fill_from_store(bars: List[Bar], store_root: Path, symbol: str, upto: date)
 
 
 async def fetch_today_minutes(client, base: str, auth: str, token: int, symbol: str, start: datetime,
-                              end: datetime, limiter: Optional[Limiter]) -> List[Bar]:
-    """GET ``{base}/api/market/historical/{token}/minute`` for ``[start, end]`` (source ``HIST``).
+                              end: datetime, limiter: Optional[Limiter], segment: str = SEGMENT) -> List[Bar]:
+    """GET ``{base}/api/market/historical/{token}/minute`` for ``[start, end]`` (source ``HIST``); bars outside the
+    continuous session of ``segment`` are left out (T-1552: a leased option contract asks with ``FO``).
     Raises ``HistoricalFetchError`` (status 403 means the session is invalid; never retried here)."""
     fmt = "%Y-%m-%d %H:%M:%S"
     try:
@@ -195,4 +196,4 @@ async def fetch_today_minutes(client, base: str, auth: str, token: int, symbol: 
     except (ValueError, KeyError, TypeError):
         raise HistoricalFetchError(f"{symbol}: malformed response", resp.status_code) from None
     _emit("warmup_rest_fetched", symbol=symbol, candles=len(candles))
-    return _candles_to_bars(symbol, candles, "HIST")
+    return _candles_to_bars(symbol, candles, "HIST", segment)

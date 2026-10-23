@@ -20,12 +20,9 @@ import pytest
 from orchestrator import loopback_url
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]   # mia/orchestrator
-FOLLOW_UP = "T-1381 follow-up after T-1351/1352/1356/1380"
 # relative path -> (number of AsyncClient(...) calls still allowed, reason)
 ALLOWED = {
     "loopback_url.py": (1, "the one shared-context factory itself"),
-    "ideas/monitor.py": (1, FOLLOW_UP),
-    "ideas/router.py": (2, FOLLOW_UP),
 }
 
 

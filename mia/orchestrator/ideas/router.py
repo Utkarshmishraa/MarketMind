@@ -1050,7 +1050,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
 
         async def fetch() -> tuple[dict | None, str | None]:
             try:
-                async with httpx.AsyncClient(timeout=5) as client:
+                from orchestrator.loopback_url import service_client   # T-1568: shared TLS context
+                async with service_client(5) as client:
                     response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions",
                                                 params={"status": "all"})
                 response.raise_for_status()
@@ -1922,8 +1923,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         url = getattr(config, "trade_tracker_url", None)
         if not url:
             raise HTTPException(503, "Trade Tracker URL not configured")
+        from orchestrator.loopback_url import service_client   # T-1568: shared TLS context
         try:
-            async with httpx.AsyncClient(timeout=5) as client:
+            async with service_client(5) as client:
                 response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions")
             response.raise_for_status()
             body = response.json()

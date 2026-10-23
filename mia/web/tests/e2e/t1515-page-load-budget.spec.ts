@@ -4,6 +4,7 @@ import {test, expect, type Page} from './support/test';
 import {mockBackends, AT} from './support/dashboard-fixtures';
 import {BOARD_AI_ON} from './support/ops-board-fixture';
 import * as F from '../market-insight-fixtures.js';
+import {POSITIONS, TRADES} from './support/trades-fixtures';
 
 // T-1515 (owner 23 Oct 2026 22:45: "response time of each page is too slow"). SIMULATED backends (the T-1405 fixture set),
 // fixed wall clock. Each page shows its first fresh card with data (Charts: the chart) within the per-page budget, and reads
@@ -41,6 +42,11 @@ async function mockAll(page: Page) {
   await page.route('**/api/orchestrator/backtest/families*', route => route.fulfill({json: {items: [], families: []}}));
   await page.route('**/api/orchestrator/replay/alert-check*', route => route.fulfill({json: {running: false, days: []}}));
   await page.route('**/api/news*', route => route.fulfill({json: {fetchedAt: AT, items: [], total: 0, page: {hasMore: false}}}));
+  // T-1561: Trades › Today draws its cards for the selected trade; with no Tracker reads answered it has no trade and so no
+  // card, and "first content" could never be seen (the page itself was fine). The SIMULATED Tracker payloads of the Trades specs.
+  await page.route('**/api/tracker/personal/positions*', route => route.fulfill({json: POSITIONS}));
+  await page.route('**/api/tracker/personal/trades*', route => route.fulfill({json: TRADES}));
+  await page.route('**/api/tracker/personal/prices*', route => route.fulfill({json: {items: [], quote: {state: 'LIVE', label: 'live (simulated)'}}}));
 }
 
 for (const [route, name] of PAGES) {
