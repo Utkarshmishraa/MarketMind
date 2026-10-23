@@ -919,9 +919,12 @@
     // own stop before entry (lead, live 22 Oct 14:49), then the ideas that ended today in the order they first fired
     if (id === 'ideas') {
       const rank = r => (r.lane === 'waiting' ? 0 : r.lane === 'approve' ? (r.pastSl ? 3 : 1) : r.lane === 'entrywait' ? 2 : 4);
-      const near = r => (num(r.distPct) ? r.distPct : Infinity);
+      // owner 23 Oct ("Desk cards are still shuffling"): sorting by the LIVE distance re-ordered the list on every quote.
+      // Distance bands instead (within 1 %, within 3 %, further, unknown), newest first inside a band: a card moves only
+      // when its price crosses a band edge, never on every tick
+      const band = r => { const d = num(r.distPct) ? Math.abs(r.distPct) : null; return d === null ? 3 : d <= 1 ? 0 : d <= 3 ? 1 : 2; };
       return rows.slice().sort((a, b) => rank(a) - rank(b) || (rank(a) === 4 ? (a.sortAt - b.sortAt) || String(a.key).localeCompare(String(b.key))
-        : near(a) - near(b) || byNewest(a, b)));
+        : band(a) - band(b) || byNewest(a, b)));
     }
     return rows.slice().sort(byNewest);
   }
@@ -2522,7 +2525,7 @@
       facts: (Array.isArray(body.facts) ? body.facts : []).filter(Boolean).map(String), unavailable};
   }
 
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, SECTION_OF, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, SECTION_OF, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
     unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,
