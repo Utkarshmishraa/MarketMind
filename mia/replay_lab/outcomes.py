@@ -18,7 +18,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-from config_cache import parse_yaml
+import yaml
 
 CONFIG = Path(__file__).resolve().parents[1] / "config"
 OUTCOMES = ("T1_BEFORE_STOP", "STOP_FIRST", "NEITHER", "NO_DATA")
@@ -27,7 +27,7 @@ AMBIGUOUS_RULES = ("stop_first", "target_first", "ohlc_path")
 
 def load_costs(path: Path | None = None) -> dict[str, Any]:
     raw = Path(path or CONFIG / "costs.yaml").read_bytes()
-    cfg = parse_yaml(raw, str(path or CONFIG / "costs.yaml")) or {}   # T-1515: parsed once per file content
+    cfg = yaml.safe_load(raw) or {}
     cfg["config_version"] = sha256(raw).hexdigest()[:12]
     return cfg
 

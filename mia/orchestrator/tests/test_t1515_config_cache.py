@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 import config_cache
-from orchestrator.ideas import ban_gate, params, risk_gate
+from orchestrator.ideas import ban_gate, risk_gate
 
 
 class _NothingLoaded:
@@ -62,23 +62,6 @@ def test_config_cache_unreadable_batches_yaml_stays_fail_closed(monkeypatch, tmp
     answer, note = ban_gate.trading_day(date(2026, 10, 22))
     assert answer is None and "unreadable" in note
     ban_gate._CALENDAR_CACHE.clear()
-
-
-def test_config_cache_params_parse_once_per_content_and_return_a_copy(monkeypatch, tmp_path):
-    source = tmp_path / "ideas.yaml"
-    source.write_text("a: 1\nstaged: {}\nexits: {t1: 2}\n", encoding="utf-8")
-    parsed = []
-    real = yaml.safe_load
-    monkeypatch.setattr(yaml, "safe_load", lambda raw: parsed.append(1) or real(raw))
-    first = params.load_params(source)
-    first["a"] = 99
-    first["staged"]["exits"]["t1"] = 0
-    second = params.load_params(source)
-    assert second["a"] == 1 and second["staged"]["exits"] == {"t1": 2}, "a caller's change leaked into the cache"
-    assert len(parsed) == 1
-    source.write_text("a: 2\n", encoding="utf-8")
-    third = params.load_params(source)
-    assert third["a"] == 2 and third["config_version"] != second["config_version"] and len(parsed) == 2
 
 
 def test_config_cache_risk_config_parse_once_per_content_and_return_a_copy(monkeypatch, tmp_path):

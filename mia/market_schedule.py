@@ -667,8 +667,8 @@ def load(path: Path | str | None = None, calendar_path: Path | str | None = None
         return _PINNED[0]
     p = Path(path) if path else default_path()
     try:
-        st = p.stat()   # T-1515: stat first and read the text only on a cache miss (a hit read the file every call)
-        mtime = (st.st_mtime_ns, st.st_size)
+        text = p.read_text(encoding="utf-8")
+        mtime = p.stat().st_mtime_ns
     except OSError as exc:
         return _calendar_only(f"session schedule unreadable: {type(exc).__name__}",
                               Path(calendar_path) if calendar_path else None, str(p))
@@ -680,10 +680,6 @@ def load(path: Path | str | None = None, calendar_path: Path | str | None = None
     key = (str(p), mtime, str(cal), cal_m)
     hit = _CACHE.get(key)
     if hit is None:
-        try:
-            text = p.read_text(encoding="utf-8")
-        except OSError as exc:
-            return _calendar_only(f"session schedule unreadable: {type(exc).__name__}", cal, str(p))
         hit = parse_schedule(text, cal, str(p))
         _CACHE.clear()
         _CACHE[key] = hit

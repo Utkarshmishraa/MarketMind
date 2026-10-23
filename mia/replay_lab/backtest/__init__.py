@@ -11,7 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-from config_cache import parse_yaml
+import yaml
 
 MIA_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = MIA_ROOT / "config" / "backtest.yaml"
@@ -20,7 +20,7 @@ REAL_OPTION, MODELLED, UNAVAILABLE = "REAL_OPTION", "MODELLED", "UNAVAILABLE"
 
 def load_config(path: Path | None = None) -> dict[str, Any]:
     raw = Path(path or CONFIG_PATH).read_bytes()
-    config = parse_yaml(raw, str(path or CONFIG_PATH)) or {}   # T-1515: parsed once per file content
+    config = yaml.safe_load(raw) or {}
     config["config_version"] = sha256(raw).hexdigest()[:12]
     return config
 

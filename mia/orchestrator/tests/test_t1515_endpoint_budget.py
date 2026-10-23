@@ -97,14 +97,18 @@ def test_heavy_list_reads_encode_their_body_off_the_event_loop(realistic, monkey
 
 
 # The config readers still parsed on every call (not on mia/config_cache.py): batches.yaml (its anchors resolve against
-# today's date) and market_events.yaml (its path follows an environment variable).
-UNCACHED_READERS = {"batch_scheduler/jobs.py", "market_events/store.py"}
+# today's date), market_events.yaml (its path follows an environment variable), and the readers inside the backtest
+# implementation fingerprint (replay_lab.backtest.gate_store.IMPLEMENTATION_FILES: ideas.yaml in params.py, costs.yaml,
+# backtest.yaml, the gate version itself): an edit there changes the gate cache version and every stored backtest
+# figure reads stale until the night recompute, so they move only in a release that plans that recompute.
+UNCACHED_READERS = {"batch_scheduler/jobs.py", "market_events/store.py", "orchestrator/ideas/params.py",
+                    "replay_lab/outcomes.py", "replay_lab/backtest/__init__.py", "replay_lab/backtest/gate_store.py"}
 
 
 def test_a_warm_desk_refresh_parses_no_config_yaml_again(realistic, monkeypatch):
     """T-1501 / T-1509: a /monitor rebuild and the Desk's other reads parsed ~50 YAML files per refresh (ideas.yaml in
     load_monitoring per build, risk.yaml, picks, guardrails, alert budget, desk day, gate version...). Warm, with no
-    config file changed, they parse none (old code: 51 parses on this fixture)."""
+    config file changed, none parses again except UNCACHED_READERS (old code: 51 parses on this fixture, all readers)."""
     import traceback
 
     import yaml
