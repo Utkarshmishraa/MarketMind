@@ -39,12 +39,13 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
       if ((e.why || []).includes('too old')) continue;   // a transient event past its hold (alerts-fx rule)
       put({id: e.id, tier: TIER[e.severity] || 'info', word: WORD[e.event] || str(e.label).toUpperCase().slice(0, 14),
         event: e.event, severity: e.severity, source: e.source, symbol: e.symbol, contract: str(e.tradingsymbol || e.symbol),
+        quick: {symbol: str(e.tradingsymbol || e.symbol), positionId: e.positionId ?? null},   // T-1475: the contract's quick view
         line: str(e.parts?.message || e.label) + str(e.parts?.late), at: Number.isFinite(e.at) ? e.at : null, desk: true});
     }
     for (const i of Array.isArray(monitor.queue?.items) ? monitor.queue.items : []) {
       if (!i || !i.event_id || i.test) continue;
       put({id: `idea:${i.event_id}`, tier: 'dec', word: 'NEW IDEA', event: 'NEW_IDEA', severity: 'decide', source: 'idea',
-        symbol: str(i.symbol || i.payload?.underlying), contract: ideaContract(i), line: 'Entry reached: decide on the Desk. You buy in Kite if you choose.',
+        symbol: str(i.symbol || i.payload?.underlying), contract: ideaContract(i), quick: {symbol: ideaContract(i)}, line: 'Entry reached: decide on the Desk. You buy in Kite if you choose.',
         at: null, desk: true, focus: str(i.event_id)});
     }
     if (monitor.active === null) {

@@ -116,6 +116,22 @@ export function parseReplayLink(search) {
   return { symbol, kind: q.get('kind') === 'index' ? 'index' : 'stock', at: Math.floor(at / 1000), what: String(q.get('replay') || 'alert').slice(0, 40),
     entry: num(q.get('entry')), stop: num(q.get('stop')), t1: num(q.get('t1')), t2: num(q.get('t2')) };
 }
+/**
+ * T-1475: the Contract quick view's "Open full chart" link: /chart?trade=<Tracker leg id> opens that leg (its fills and
+ * levels), /chart?symbol=<Kite symbol>[&exchange=NFO|BFO|BSE] that symbol (an index by its name). Null for anything else
+ * (and for a replay link, which parseReplayLink reads).
+ */
+export function parseChartLink(search) {
+  const q = new URLSearchParams(search || '');
+  if (q.get('at')) return null;
+  const trade = String(q.get('trade') || '').trim();
+  if (trade && /^[A-Za-z0-9:_.|-]{1,120}$/.test(trade)) return { kind: 'trade', id: trade };
+  const symbol = String(q.get('symbol') || '').toUpperCase();
+  if (!SYMBOL.test(symbol)) return null;
+  const exchange = String(q.get('exchange') || '').toUpperCase();
+  if (['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'].includes(symbol)) return { kind: 'index', symbol };
+  return { kind: 'stock', symbol, ...(['NFO', 'BFO', 'BSE'].includes(exchange) ? { exchange } : {}) };
+}
 /** The replayed idea's levels as idea-group lines, titled REPLAY so they never pass for a live idea. */
 export function replayLines(link) {
   if (!link) return [];
