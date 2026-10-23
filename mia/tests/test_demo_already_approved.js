@@ -20,7 +20,9 @@ const monitor = items => ({version: 'v', config: {poll_seconds: 15}, active: [],
 test('an entry row of an idea already approved is not approvable and says why', () => {
   const dup = item('ACT', 'ACTIVATED', {already_approved: {link_id: 'L1', state: 'WAITING_ENTRY', approved_at: iso(20), inbox_event_id: 'IDEA'}});
   const desk = M.buildDesk({monitor: monitor([dup, item('NEW', 'NEW_IDEA', {payload: {...item('x', 'NEW_IDEA').payload, idea_id: 'i-2'}})])}, {now: NOW});
-  const rows = desk.lanes.find(l => l.id === 'decide').rows;   // T-1401: Decide now
+  const desk2 = desk.lanes.find(l => l.id === 'watch').rows;   // T-1580: an update of an approved idea is Watch only
+  const rows = [...desk.lanes.find(l => l.id === 'decide').rows, ...desk2];
+  assert.ok(desk2.some(r => r.key === 'q:ACT') && desk.lanes.find(l => l.id === 'decide').rows.some(r => r.key === 'q:NEW'));
   const act = rows.find(r => r.key === 'q:ACT');
   assert.equal(act.approvable, false);
   assert.equal(act.chip.text, 'APPROVED');

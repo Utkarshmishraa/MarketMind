@@ -35,21 +35,33 @@
     // T-1401 (T-1394 section 6.2, owner-approved space-optimised List, 22 Oct ~20:50): the ideas in the order a trader acts
     // on them: what to decide now (approvable cards and tracked ideas waiting for your buy), then the ideas still waiting
     // for their entry (nearest first). Each card still says its phase in a chip. The ended ideas fold into Done today.
-    {id: 'decide', title: 'Decide now', empty: 'Nothing to decide now.'},
-    {id: 'entry', title: 'Waiting for entry', empty: 'No idea is waiting for its entry.'},
-    {id: 'done', title: 'Done today', empty: 'No idea has ended today.', footer: true},
-    // the footer, folded by default. Owner 22 Oct ~15:15: "lets skip hard to exit trades as those are risky, keep on left
-    // menu but folded at the footer bar" (reverses T-1334's chime): thin-quote entries are listed only here, never chime
-    {id: 'hardexit', title: 'Hard to exit · skipped', empty: 'No hard-to-exit idea.', footer: true},
-    // T-1357 (owner 22 Oct): ideas of a family whose backtest is losing after costs are HELD (no sound) and shown with the numbers
-    {id: 'held', title: 'Held by backtest', empty: 'No idea is held by the backtest.', footer: true},
+    // T-1580 (lead decision 24 Oct, owner delegated the naming; approvals study local-data/perf/approvals-2026-10-24.md:
+    // the only approvable cards sat in folded footer lanes): Ready to take = a plain Approve (and tracked ideas waiting for
+    // your buy); Take with care, directly below and never folded = every card whose approval needs a written reason (its
+    // chip says why: HARD TO EXIT, BACKTEST SAYS THIS LOSES or GATE BLOCK); Waiting for entry price = notices before the
+    // break, contracts waiting for their trigger and the index plan levels; Watch only = entry cards you cannot approve
+    // (blocked, TEST aside, or an update of an idea you already approved); Expired = the ideas that ended today. Thin and held cards still never chime (T-1348, T-1357).
+    {id: 'decide', title: 'Ready to take', empty: 'Nothing is ready to take now.'},
+    {id: 'care', title: 'Take with care', empty: 'No card needs a written reason now.'},
+    {id: 'entry', title: 'Waiting for entry price', empty: 'No idea is waiting for its entry price.'},
+    {id: 'watch', title: 'Watch only', empty: 'Nothing to watch only.'},
+    {id: 'done', title: 'Expired', empty: 'No idea has ended today.', footer: true},
   ]);
-  // T-1348: each row's phase (row.lane: active, waiting, approve, entrywait, ended, hardexit, held) and the section it is listed in
-  const SECTION_OF = Object.freeze({active: 'active', waiting: 'decide', approve: 'decide', entrywait: 'entry', ended: 'done', hardexit: 'hardexit', held: 'held'});
+  // T-1348: each row's phase (row.lane: active, waiting, approve, entrywait, ended, hardexit, held) and the section it is
+  // listed in. T-1580: an approve row's section follows its approval (sectionOf).
+  const SECTION_OF = Object.freeze({active: 'active', waiting: 'decide', approve: 'decide', entrywait: 'entry', ended: 'done', hardexit: 'care', held: 'care'});
+  function sectionOf(row) {
+    if (!row) return null;
+    if (row.lane === 'approve' && !row.test) {
+      if (row.approval?.mode === 'override') return 'care';
+      if (row.approval?.mode === 'none') return 'watch';
+    }
+    return SECTION_OF[row.lane] || null;
+  }
   // T-1348 (owner 22 Oct ~15:00: "redo the entire desk left section"): ONE list, in LANES order, on every layout; the footer
-  // sections fold (folded by default)
-  const FOLDABLE_LANES = Object.freeze(['done', 'hardexit', 'held']);
-  const FOLDED_BY_DEFAULT = Object.freeze(['done', 'hardexit', 'held']);
+  // section folds (folded by default). T-1580: Take with care is never folded.
+  const FOLDABLE_LANES = Object.freeze(['done']);
+  const FOLDED_BY_DEFAULT = Object.freeze(['done']);
   // The display order of the sections, which is also the j / k order and the "g then 1-4" numbering
   const laneOrder = () => LANES.map(l => l.id);
   const TIER_RANK = {critical: 4, action: 3, decide: 2, info: 1};
@@ -627,6 +639,24 @@
     if (n === null && !num(t1) && !num(ex)) return `${fam || 'family not stated'} · backtest numbers not in this answer (${h.reason || h.code || p.backtest_gate?.code || 'no reason recorded'})`;
     return `${fam || 'family not stated'} · n ${n ?? '—'} · T1 ${pctOf(t1)} vs break-even ${pctOf(be)} · expectancy ${rupeesLot(ex)}/lot after costs (stressed ${rupeesLot(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}`;
   }
+  // T-1578 (approvals study 24 Oct: every held card read "Not approvable (backtest gate allow_override is off)", which was
+  // false): the server's approval state decides (router.approval_decision: OVERRIDE naming the hold and its figures,
+  // REFUSED with its reasons). /monitor lists held cards without an annotation (only GET /inbox/{event_id} has one), so
+  // without a state the rule is the one the approve route applies: risk.yaml backtest_gate.allow_override (GET
+  // /ideas/config). The plain reason first, then the hold's own figures.
+  const HELD_NEGATIVE = 'NEGATIVE_EXPECTANCY_AFTER_COSTS';
+  function heldApproval(item, ctx) {
+    const hold = item.payload?.backtest_hold || {};
+    const why = hold.reason || hold.code || 'no reason recorded';
+    const plain = hold.code === HELD_NEGATIVE ? 'the backtest says this setup loses money after costs' : `the backtest gate held this idea (${why})`;
+    const state = item.approval?.state, allow = ctx.limits?.backtest_gate?.allow_override;
+    if (state === 'REFUSED') return {mode: 'none', reason: `Not approvable: ${(item.approval.never || []).join('; ') || 'the server refused it'}.`, short: 'not approvable'};
+    if (state === 'OVERRIDE' || allow === true) {
+      return {mode: 'override', reason: `Approve needs a reason: ${plain} (${backtestHoldLine(item)}). Write at least ${ctx.limits?.idea_gate?.min_override_chars ?? '?'} characters on what you checked yourself; the server checks it.`, short: `approve needs a reason: ${plain}`};
+    }
+    if (allow === false) return {mode: 'none', reason: `Not approvable: ${plain}, and risk.yaml backtest_gate allow_override is false.`, short: 'held: overrides switched off'};
+    return {mode: 'none', reason: `Not approvable yet: ${plain}; the approval rule (backtest_gate allow_override) is not in this answer.`, short: 'held: approval rule not loaded'};
+  }
   function ideaRow(item, kind, ctx) {
     const idea = ctx.ideasById.get(item.payload?.idea_id) || null;
     const lv = levelsOfItem(item, idea);
@@ -661,14 +691,9 @@
     }
     else if (blockWhy || hardFail.length) { chip = {text: 'BLOCKED', tone: 'crit'}; approval = {mode: 'none', reason: `Cannot be approved: ${blockWhy || hardFail.map(words).join(', ').toLowerCase()}. No override.`, short: `${blockWhy || hardFail.map(words).join(', ').toLowerCase()} · no override`}; }
     else if (kind === 'held') {
-      // T-1357 (owner 22 Oct): a held card is approvable only with a written reason, and only when the server's approval
-      // state for the card says OVERRIDE (risk.yaml backtest_gate.allow_override); never inferred here (server 409 otherwise)
-      const hold = item.payload?.backtest_hold || {};
-      const why = hold.reason || hold.code || 'no reason recorded';
-      chip = {text: 'HELD', tone: 'act'};
-      approval = item.approval?.state === 'OVERRIDE'
-        ? {mode: 'override', reason: `Held by the backtest gate: ${why}. Approving needs a written reason (at least ${ctx.limits?.idea_gate?.min_override_chars ?? '?'} characters; the server checks it).`, short: `backtest gate: ${why}`}
-        : {mode: 'none', reason: `Held by the backtest gate: ${why}. Not approvable (backtest gate allow_override is off).`, short: `backtest gate: ${why}`};
+      // T-1357 / T-1578 (owner 22 Oct, docs/DECISIONS.md): a held card is approvable with a written reason (heldApproval)
+      chip = {text: 'BACKTEST SAYS THIS LOSES', tone: 'act'};
+      approval = heldApproval(item, ctx);
     } else if (item.status !== 'PENDING_APPROVAL') { chip = {text: words(item.status), tone: 'mute'}; approval = {mode: 'none', reason: `Status ${words(item.status).toLowerCase()}: nothing to approve.`, short: `status ${words(item.status).toLowerCase()}`}; }
     else if (kind === 'blocked' || item.risk_gate?.verdict === 'BLOCK') {
       // T-1334: a card blocked ONLY by its thin quote (server liquidity.thin_only) is an entry alert labelled HARD TO EXIT
@@ -676,7 +701,9 @@
       // owner 22 Oct 2026: a THIN contract is approvable with a written reason like any gate BLOCK, and says why exits may not fill
       const line = hardToExitLine(item);
       const exitWarn = thinQuote ? ` ${line.charAt(0).toUpperCase()}${line.slice(1)}: exits may not fill at the last price; a sell fills at once only at or below the best bid (limits risk.yaml option_quality, not yet calibrated).` : '';
-      approval = ctx.limits?.idea_gate?.mode === 'enforce' ? {mode: 'override', reason: `Risk gate BLOCK: ${(item.risk_gate?.reasons || []).join('; ') || 'see step 3'}.${exitWarn} Approving needs a written reason (at least ${ctx.limits?.idea_gate?.min_override_chars ?? '?'} characters; the server checks it).`, short: thinQuote ? `risk gate BLOCK · ${line}` : 'risk gate BLOCK'}
+      // T-1580: the reason box says why in plain words first ("Approve needs a reason: hard to exit")
+      const gateWhy = `Risk gate BLOCK: ${(item.risk_gate?.reasons || []).join('; ') || 'see step 3'}.`;
+      approval = ctx.limits?.idea_gate?.mode === 'enforce' ? {mode: 'override', reason: `${thinQuote ? `Approve needs a reason: hard to exit (${line}).${exitWarn} ${gateWhy}` : `Approve needs a reason: ${gateWhy}`} Write at least ${ctx.limits?.idea_gate?.min_override_chars ?? '?'} characters; the server checks it.`, short: thinQuote ? `approve needs a reason: hard to exit · ${line}` : 'approve needs a reason: risk gate BLOCK'}
         : {mode: 'approve', reason: `Risk gate BLOCK shown only (gate not enforced).${exitWarn}`, short: 'risk gate BLOCK (not enforced)'};
     } else if (gate && gate.text === 'UNAVAILABLE') { chip = {text: 'UNAVAILABLE', tone: 'act'}; approval = {mode: 'approve', reason: `${gate.unavailable} risk check(s) could not run; the verdict is not PASS.`, short: `${gate.unavailable} check(s) could not run: not PASS`}; }
     else { chip = {text: 'DECIDE', tone: 'dec'}; approval = {mode: 'approve', reason: ''}; }
@@ -977,7 +1004,7 @@
       const rank = r => (r.lane === 'waiting' ? 0 : r.pastSl ? 2 : 1);
       return rows.slice().sort((a, b) => rank(a) - rank(b) || band(a) - band(b) || oldest(a, b));
     }
-    if (id === 'entry') return rows.slice().sort((a, b) => band(a) - band(b) || oldest(a, b));
+    if (id === 'entry' || id === 'watch') return rows.slice().sort((a, b) => band(a) - band(b) || oldest(a, b));
     if (id === 'done') return rows.slice().sort(oldest);
     return rows.slice().sort(byNewest);
   }
@@ -1292,7 +1319,7 @@
     // T-1348 (owner 22 Oct ~15:00: "remove unwanted filters"): no desk tabs, segment chips or tier filter; every lane
     // holds all of its rows (the daily cap and the "+N more (older)" line of To decide stay)
     const lanes = LANES.map(def => {
-      const all = orderLane(def.id, rows.filter(r => SECTION_OF[r.lane] === def.id));
+      const all = orderLane(def.id, rows.filter(r => sectionOf(r) === def.id));
       let more = 0, visible = all, capped = [];
       if (def.id === 'decide') {
         // R-101 daily cap: today's new approvable ideas past the cap fold into one line; the server's queue_visible_max
@@ -1772,12 +1799,14 @@
           losing ? 'crit' : family?.n || dev?.n ? '' : 'act'));
       } else hl.push(kv('Backtest', 'UNAVAILABLE: not in this payload', 'act'));
       const bg = item.payload?.backtest_gate;
-      if (bg && bg.verdict !== 'N/A') lines.push(kv('Backtest gate', `${bg.verdict} · ${bg.reason || bg.code || ''} · mode ${bg.mode || '?'}${row.queueKind === 'held' ? ' · HELD: not approvable' : ''}`, row.queueKind === 'held' ? 'act' : ''));
+      // T-1578: a held card says what approving it needs (row.approval, heldApproval), never a fixed "not approvable"
+      const heldTag = row.approvable ? 'approve needs a written reason' : 'not approvable';
+      if (bg && bg.verdict !== 'N/A') lines.push(kv('Backtest gate', `${bg.verdict} · ${bg.reason || bg.code || ''} · mode ${bg.mode || '?'}${row.queueKind === 'held' ? ` · HELD: ${heldTag}` : ''}`, row.queueKind === 'held' ? 'act' : ''));
       else if (row.queueKind === 'held') {
         const hold = item.payload?.backtest_hold || {};
-        lines.push(kv('Backtest gate', `HELD · ${hold.reason || hold.code || 'no reason recorded'} · HELD: not approvable`, 'act'));
+        lines.push(kv('Backtest gate', `HELD · ${hold.reason || hold.code || 'no reason recorded'} · HELD: ${heldTag}`, 'act'));
       }
-      if (row.queueKind === 'held') hl.push(kv('Backtest gate', 'HELD · not approvable', 'act'));
+      if (row.queueKind === 'held') hl.push(kv('Backtest gate', `HELD · ${heldTag}`, 'act'));
       const liq = liquidityFacts(item);
       if (liq) {
         lines.push(kv('Quote', `${liq.verdict} · bid ${price(liq.bid)} / ask ${price(liq.ask)}${liq.asOf ? ` · as of ${stamp(liq.asOf)}` : ''}`, liq.verdict === 'OK' ? '' : 'act'));
@@ -1811,7 +1840,7 @@
         lines.push(kv('Measured', fev.text.replace(/^Measured: /, ''), fev.tone === 'act' ? 'act' : ''));
         if (hl.length < 4) hl.push(kv('Measured', fev.text.replace(/^Measured: /, ''), fev.tone === 'act' ? 'act' : ''));
       }
-      steps.push({n: 3, id: 'evidence', title: 'Evidence', state: row.chip.text === 'BLOCKED' ? 'now' : ['HELD', 'UNAVAILABLE', 'GATE BLOCK', 'NO QUOTE · KITE SESSION'].includes(row.chip.text) ? 'warn' : 'done',
+      steps.push({n: 3, id: 'evidence', title: 'Evidence', state: row.chip.text === 'BLOCKED' ? 'now' : ['BACKTEST SAYS THIS LOSES', 'UNAVAILABLE', 'GATE BLOCK', 'NO QUOTE · KITE SESSION'].includes(row.chip.text) ? 'warn' : 'done',
         chip: {text: row.chip.text === 'DECIDE' ? 'RULE-MATCH UNPROVEN' : row.chip.text, tone: row.chip.tone === 'dec' ? 'info' : row.chip.tone}, lines, notes: [], actions: [], headline: hl.slice(0, 4)});
     } else if (kind === 'position' && row.src.idea) steps.push({n: 3, id: 'evidence', title: 'Evidence', state: 'done', chip: {text: 'AS AT APPROVAL', tone: 'info'}, lines: [], notes: ['The checks ran when you approved the idea; see the idea in Review → Session outcomes.'], actions: [],
       headline: [], chipText: 'Evidence · as at approval'});
@@ -2104,7 +2133,7 @@
     UNAVAILABLE: ['At least one risk check could not run, so the verdict is not PASS. Approving is possible; read step 3 first.', 'risk_gate.py (fail-closed)', 'UNAVAILABLE / fail-closed'],
     'GATE BLOCK': ['A risk check failed. In enforce mode approving needs a written reason; the server checks it.', 'risk.yaml idea_gate', 'UNAVAILABLE / fail-closed'],
     BLOCKED: ['A server blocker (thin or missing quote, invalid levels, or a non-overridable check) stops approval. No override.', 'risk.yaml idea_gate.non_overridable_checks', 'UNAVAILABLE / fail-closed'],
-    HELD: ['The backtest gate held this idea. A held idea is not approvable (backtest_gate allow_override is off).', 'risk.yaml backtest_gate', 'Rule match (unproven)'],
+    'BACKTEST SAYS THIS LOSES': ['The backtest gate held this idea: its family loses money after costs in the backtest. It never chimes. Approving needs a written reason (owner, 22 Oct); the server checks it.', 'risk.yaml backtest_gate (enforce_negative, allow_override)', 'Rule match (unproven)'],
     'RULES BROKEN': ['This trade of yours closed today with at least one of your own rules broken; "what happened, what to learn" is in step 7.', 'your Kite fills; risk gate limits; early_exit.yaml', 'Stop and trail'],
     TEST: ['Replayed from recorded sessions. TEST data is never forwarded and never approvable.', 'test-mode (FT-07)', 'SHADOW mode'],
   };
@@ -2176,8 +2205,8 @@
       const limitsOn = Boolean(reasons.session_budget || reasons.window || reasons.sector);
       const why = seg === 'FNO'
         ? (limitsOn ? 'F&O count limits are ON (session cap, one per 15-minute window, one per sector), so some ideas were held back. ' : 'F&O has no count limit (your decision, 8 Oct): every idea whose gates all pass is alerted. ')
-          + 'An idea that fails a gate (risk, ban list, backtest, data quality) is never dropped: it stays listed for review under To decide with its reason. '
-          + 'An idea whose only failed checks are its thin quote (spread, volume, open interest) is skipped: it never sounds and is listed only under Hard to exit at the foot of the list; approving it needs a written reason. '
+          + 'An idea that fails a gate (risk, ban list, backtest, data quality) is never dropped: it stays listed with its reason (Take with care when approving needs a written reason, else Watch only). '
+          + 'An idea whose only failed checks are its thin quote (spread, volume, open interest) is skipped: it never sounds and is listed under Take with care with the chip HARD TO EXIT; approving it needs a written reason. '
           + 'A duplicate is the same underlying and option type already alerted this session. Held-back ideas are still tracked (Review -> Paper ideas). '
           + 'The count-limit switch is notifications.fno_count_limits in config/ideas.yaml (off since 8 Oct). Counts start from when this record was added.'
         : 'Stock ideas need the minimum score in config/ideas.yaml (notifications.min_equity_score); the per-session count cap is off unless notifications.equity_count_limits is on. Held-back ideas are still tracked (Review -> Paper ideas).';
@@ -2625,7 +2654,7 @@
     if (st.n >= 2) { st.shown = raw; st.n = 0; }
     return st.shown;
   }
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, SECTION_OF, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, SECTION_OF, sectionOf, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
     unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,

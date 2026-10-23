@@ -161,7 +161,7 @@ test('T-531 D6 / T-1348 cards carry a levels line: avg / SL / T1 for a trade, E 
   assert.equal(d.byKey.get('pos:p2').lvl, 'avg 10.00 · NO STOP · T1 —');
   assert.equal(d.byKey.get('wait:w1').lvl, 'E 90.00 · SL 70.00 · T1 110.00');
   const v2 = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /line3 = row\.holdLine \|\| row\.lvl \|\| ''/);
+  assert.match(v2, /line3 = row\.lvl \|\| row\.holdLine \|\| ''/);   // T-1580: a held card shows its levels too
   assert.match(v2, /setText\(entry\.lvl, line3\)/);
 });
 

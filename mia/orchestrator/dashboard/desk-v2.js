@@ -76,8 +76,8 @@
   // The last /monitor row of each position this page saw while it was open (memory only, never stored): the after-close
   // review reads its stop, link and early-exit evidence, which the closed-trade rows do not carry.
   const seen = new Map();
-  // T-1348: the footer sections Hard to exit · skipped and Held by backtest fold on every layout; the choice is remembered on
-  // this browser only ({lane id: true when folded}); without storage they render folded (M.FOLDED_BY_DEFAULT)
+  // T-1348 / T-1580: the footer section Expired folds on every layout (Take with care never folds); the choice is remembered
+  // on this browser only ({lane id: true when folded}); without storage it renders folded (M.FOLDED_BY_DEFAULT)
   const FOLD_PREF = 'mia-dv-folds';
   const savedFolds = (() => { try { const v = JSON.parse(localStorage.getItem(FOLD_PREF) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } })();
   const ui = {folds: Object.fromEntries(M.FOLDABLE_LANES.map(id => [id, typeof savedFolds[id] === 'boolean' ? savedFolds[id] : M.FOLDED_BY_DEFAULT.includes(id)])), selected: null, test: false,
@@ -329,9 +329,9 @@
   for (let i = 0; i < 5; i += 1) skeleton.appendChild(el('div', 'dv-skeleton-row'));
   // T-1261 (owner 22 Oct): "No active alerts" when the shell's Alerts button opened the Desk and nothing is waiting
   const focusNote = el('p', 'dv-focusnote', 'No active alerts'); focusNote.hidden = true; focusNote.setAttribute('role', 'status'); focusNote.dataset.testid = 'focus-note';
-  // T-1348 / T-1401: Done today, Hard to exit and Held by backtest sit in a footer under the list, folded by default; each
+  // T-1348 / T-1401 / T-1580: Expired (the ideas that ended today) sits in a footer under the list, folded by default; it
   // expands in place (the footer then scrolls inside, capped height)
-  const listFooter = el('div', 'dv-listfooter'); listFooter.setAttribute('aria-label', 'Done today, hard to exit and held ideas');
+  const listFooter = el('div', 'dv-listfooter'); listFooter.setAttribute('aria-label', 'Ideas that ended today');
   listCol.append(tabs, focusNote, newPill, skeleton, list, listFooter, listFoot);
   // T-1348 (owner 22 Oct 15:13: "we can increase the width of left section"): a drag handle on the list's right edge sets
   // the width (wide desk only; arrows step 20 px, double-click resets to the layout's list width); remembered per viewer
@@ -454,7 +454,7 @@
     const keys = el('div', 'dv-keys');
     [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['1 … 7', "bring that step's card into view (flash)"], ['Esc', 'clear the flash · back to the list · close the chart or a popover'],
       ['a', 'acknowledge the selected row\'s alert'], ['Shift+A', 'acknowledge all ACTION alerts (never CRITICAL)'], ['s', 'snooze the selected ACTION alert 15 min (never CRITICAL)'],
-      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['g then 1-6', 'jump to a section: 1 My trades, 2 Decide now, 3 Waiting for entry, 4 Done today, 5 Hard to exit, 6 Held by backtest'], ['?', 'this sheet']]
+      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['g then 1-6', 'jump to a section: 1 My trades, 2 Ready to take, 3 Take with care, 4 Waiting for entry price, 5 Watch only, 6 Expired'], ['?', 'this sheet']]
       .forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
     const settings = el('div');
     const oldTools = document.querySelector('.topbar-tools');   // alerts/day, density and Learn from the hidden #app
@@ -673,11 +673,11 @@
       change: atStop ? `${atStop} at its stop` : near ? `${near} near stop` : '', state: atStop ? 'crit' : near ? 'act' : 'info',
       asOf: mon, staleAfterS: 60, source: 'GET /monitor active (Tracker positions)', help: 'Your open trades; red when one is at its stop',
       get detail() { return rowButtons(act.rows, 'No open trades.'); }});
-    k.push({id: 'decide', label: 'Decide now', loading, value: String(dec.total), unit: dec.total === 1 ? 'idea' : 'ideas', reason: monReason,
+    k.push({id: 'decide', label: 'Ready to take', loading, value: String(dec.total), unit: dec.total === 1 ? 'idea' : 'ideas', reason: monReason,
       change: newest ? `newest ${hhmm(new Date(newest).toISOString())}` : '', state: dec.total ? 'dec' : 'info',
       asOf: mon, staleAfterS: 60, source: 'GET /monitor queue: entry reached, tracked ideas waiting for your buy', help: 'Ideas whose entry is reached and the ideas you track that wait for your buy',
       get detail() { return dayDetail(dec.rows); }});
-    k.push({id: 'waiting', label: 'Waiting for entry', loading, value: String(ent.total), reason: monReason,
+    k.push({id: 'waiting', label: 'Waiting for entry price', loading, value: String(ent.total), reason: monReason,
       change: nearest && num(nearest.distPct) ? `nearest ${pct(nearest.distPct)}` : '', state: 'info',
       asOf: mon, staleAfterS: 60, source: 'GET /monitor watch: ideas waiting for their entry, nearest first', help: 'Ideas still waiting for their trigger or entry price',
       get detail() { return rowButtons(ent.rows, 'No idea is waiting for its entry.', r => r.dist || r.chip?.text || ''); }});
@@ -698,7 +698,7 @@
       source: 'GET /desk/watch bias (NIFTY context, closed 5-minute bars): context, not a price and not a signal', help: 'Which side the NIFTY context favours; context only',
       get detail() { ui.ctxOpen = true; ui.ctxSig = null; renderContext(Date.now(), true); return ctxBox; }});
     const closed = deskModel.closedRows ? deskModel.closedRows.length : 0;
-    k.push({id: 'done', label: 'Done today', loading, value: String(closed + done.total), reason: monReason,
+    k.push({id: 'done', label: 'Expired', loading, value: String(closed + done.total), reason: monReason,
       change: `${closed} exit${closed === 1 ? '' : 's'} · ${done.total} ended`, state: 'info',
       asOf: mon, staleAfterS: 120, source: 'closed trades today (Tracker) + ideas that ended today', help: 'Your exits today and the ideas that ended',
       get detail() { return doneDetail(done); }});
@@ -886,7 +886,7 @@
   // C list: lanes, fixed 64 px rows (T-531: name, sub, levels) patched in place, hover freeze with an "N new" pill, virtualisation above 60 rows
   list.addEventListener('mouseenter', () => { ui.hover = true; });
   list.addEventListener('mouseleave', () => { ui.hover = false; schedule(); });
-  list.addEventListener('scroll', () => { if ([...laneEls.values()].some(l => l.virtual)) schedule(); else { for (const id of ['decide', 'entry', 'done']) { const L = laneEls.get(id); if (L && L.below) belowLine(L, L.data || []); } } }, {passive: true});
+  list.addEventListener('scroll', () => { if ([...laneEls.values()].some(l => l.virtual)) schedule(); else { for (const id of ['decide', 'care', 'entry', 'watch', 'done']) { const L = laneEls.get(id); if (L && L.below) belowLine(L, L.data || []); } } }, {passive: true});
   // T-1359: the one glossary (day-policy `glossary`, else desk-model's local copy) and its '?' mark: the one-line meaning as
   // the title, and a click shows it in place (no new floating box)
   const plainGlossary = () => (data.dayPolicy && typeof data.dayPolicy.glossary === 'object' ? data.dayPolicy.glossary : null);
@@ -922,7 +922,9 @@
   const CHIP_TONE = f => (f === M.PAST_SL ? 'crit' : f === 'CHASE' || /EXIT|EXPIRES/.test(f) ? 'act' : 'info');
   function paintRow(entry, row) {
     const weak = row.kind === 'idea' || row.kind === 'position' ? M.weakEntryOf(row.src) : null;
-    const line2 = row.line2 || row.sub, line3 = row.holdLine || row.lvl || '';
+    // T-1580: a held card sits in Take with care among the cards you can take, so it shows its levels like them; the chip
+    // says the backtest loses, its figures are the tooltip and the case file's Backtest gate line
+    const line2 = row.line2 || row.sub, line3 = row.lvl || row.holdLine || '';
     const plain = row.kind === 'idea' ? M.plainOf(row.src, plainGlossary()) : null;
     const sig = JSON.stringify([row.name, row.side, line2, row.sub, row.dist, line3, row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, ui.selected === row.key, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])]);
     if (entry.sig === sig) return;
@@ -982,7 +984,7 @@
         rows = rows.slice(0, shown);
       }
       // T-1401: a folded footer section is one short word group on the footer line; its full title (newest time) is the tooltip
-      const short = lane.footer && L.lane.dataset.folded === '1' ? {done: 'Done today', hardexit: 'Hard to exit', held: 'Held by backtest'}[lane.id] : null;
+      const short = lane.footer && L.lane.dataset.folded === '1' ? {done: 'Expired'}[lane.id] : null;
       setText(L.ht, short || lane.title || '');   // TEST: the replay day shown (rehearsal 9 Oct)
       setAttr(L.ht, 'title', lane.title || '');
       if (L.sumLine) { setText(L.sumLine, lane.summary || ''); hide(L.sumLine, !lane.summary); }
@@ -1000,7 +1002,7 @@
       if (capText) L.capLine.title = `Your daily cap of ${alertCap()} new-idea alerts (Alerts/day in the ? menu, saved for every device) is reached: later ideas fold here and stay in Review → Alert history. Alerts about your own trades are never capped.`;
       rows.forEach(r => lastRows.set(r.key, r));
       deferred += patchLane(L, rows, frozen);
-      if (['decide', 'entry', 'done'].includes(lane.id)) belowLine(L, rows);   // owner 23 Oct: "Showing N of M · K more below"
+      if (['decide', 'care', 'entry', 'watch', 'done'].includes(lane.id)) belowLine(L, rows);   // owner 23 Oct: "Showing N of M · K more below"
     }
     for (const [id, b] of Object.entries(phoneTabs)) { setText(b, `${{active: 'Trades', ideas: 'Ideas'}[id]} ${laneCount[id]}`); setAttr(b, 'aria-pressed', String(ui.phoneTab === id)); }
     stats.deferred = deferred;
@@ -1137,7 +1139,7 @@
     if (!key) return;
     // T-606 / T-1348: a row inside a folded section (banner Show, flood group, j / k) unfolds that section
     const target = deskModel && deskModel.byKey.get(key);
-    const lane = target && M.SECTION_OF[target.lane];
+    const lane = target && M.sectionOf(target);   // T-1580: the section follows the row's approval
     if (lane && ui.folds[lane]) toggleFold(lane, true);
     const changed = ui.selected !== key;
     ui.selected = key;

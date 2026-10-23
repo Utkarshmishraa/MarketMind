@@ -77,9 +77,11 @@
     }
     if(key==='Backtest'){const b=btSentence(raw);if(b)return b;}
     if(key==='Backtest gate'&&(m=/^([A-Z/]+) · (.*?) · mode ([a-z_?]+)(.*)$/.exec(raw))){
-      return `${verdictWord(m[1])}: ${m[2]}${/not approvable/.test(m[4])?'; cannot be approved':''}${m[3]!=='?'?`; gate ${MODE_WORDS[m[3]]||m[3]}`:''}`;
+      // T-1578: a held card says what approving it needs ("approve needs a written reason" or "not approvable")
+      const held=/HELD: not approvable/.test(m[4])?'; cannot be approved':/HELD: approve needs a written reason/.test(m[4])?'; approve needs a written reason':'';
+      return `${verdictWord(m[1])}: ${m[2]}${held}${m[3]!=='?'?`; gate ${MODE_WORDS[m[3]]||m[3]}`:''}`;
     }
-    if(key==='Backtest gate'&&(m=/^HELD · (.*?) · HELD: not approvable/.exec(raw)))return `Held back: ${m[1]}; cannot be approved`;
+    if(key==='Backtest gate'&&(m=/^HELD · (.*?) · HELD: (not approvable|approve needs a written reason)/.exec(raw)))return `Held back: ${m[1]}; ${m[2]==='not approvable'?'cannot be approved':'approve needs a written reason'}`;
     if(key==='Quote'&&(m=/^([A-Z]+) · bid ([\d,.—]+) \/ ask ([\d,.—]+)(?: · as of (.+))?$/.exec(raw)))return `${verdictWord(m[1])}: bid ${m[2]}, ask ${m[3]}${m[4]?` at ${m[4]}`:''}`;
     if(key==='Premium now'){
       const lim=/chase limit ([\d.]+)%/.exec(raw),noLim=/chase limit not in this payload/.test(raw);
