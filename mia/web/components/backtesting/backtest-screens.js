@@ -66,7 +66,7 @@ export function familyKpis({families, paper, errors = {}}) {
   ];
 }
 
-/** Paper results (the 6th KPI): scored LIVE paper trades against the minimum sample, "too few to judge" below it. */
+/** Paper results: total scored LIVE trades; the minimum is a sample requirement, never a denominator. */
 export function paperKpi(paper, errors = {}) {
   const help = 'Live paper trades scored by the server, against the minimum sample before a result means anything.';
   const source = 'paper-ledger cells[].n vs min_n';
@@ -77,9 +77,10 @@ export function paperKpi(paper, errors = {}) {
   const min = num(paper.min_n);
   const enough = cells.filter(c => c.status !== 'INSUFFICIENT_SAMPLE').length;
   const built = list(paper.runs).at(-1)?.built_at || null;
-  return {id: 'paper', label: 'Paper results', value: min === null ? String(n) : `${n} of ${min}`, unit: 'trades',
-    change: enough ? `${enough} of ${cells.length} scored` : 'too few to judge', state: enough ? 'info' : 'act',
-    asOf: built, staleAfterS: STALE_AFTER_S, help, source};
+  return {id: 'paper', label: 'Paper results', value: String(n), unit: 'trades',
+    change: min === null ? 'minimum not reported' : `minimum ${min} to judge`, state: enough ? 'info' : 'act',
+    asOf: built, staleAfterS: STALE_AFTER_S,
+    help: `${help} ${enough} of ${cells.length} families have enough; the minimum applies to each family result.${enough ? '' : ' Too few to judge.'}`, source};
 }
 
 /** One card per family and side: rupees per trade after costs first (the answer), trades and Target 1 rate. */
