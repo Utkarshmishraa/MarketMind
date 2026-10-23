@@ -2,6 +2,7 @@ import path from 'node:path';
 import {test, expect, type Page} from './support/test';
 import {AT, mockBackends} from './support/dashboard-fixtures';
 import {BOARD_AI_ON, BOARD_AT, NEWS_BODY} from './support/ops-board-fixture';
+import {NOW as TRADES_NOW, mockTrades} from './support/trades-fixtures';
 import INVENTORY from './t1394-feature-inventory.json';
 
 // T-1394 no-loss guard (owner 23 Oct 2026: "no existing feature should be removed"). Every entry of
@@ -14,7 +15,7 @@ import INVENTORY from './t1394-feature-inventory.json';
 
 type Step = {click?: string; press?: string};
 type Item = {id: string; sel: string};
-type Entry = {page: string; path: string; mock?: 'board' | 'dashboard'; desk?: boolean; steps?: Step[]; url?: string; items: Item[]};
+type Entry = {page: string; path: string; mock?: 'board' | 'dashboard' | 'trades'; desk?: boolean; steps?: Step[]; url?: string; items: Item[]};
 
 const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -53,6 +54,7 @@ for (const entry of INVENTORY.pages as Entry[]) {
       await expect(page.locator('#desk-v2')).toBeAttached({timeout: 30_000});
     } else {
       if (entry.mock === 'dashboard') { await page.clock.setFixedTime(new Date(AT)); await mockBackends(page); }
+      else if (entry.mock === 'trades') { await page.clock.setFixedTime(TRADES_NOW); await mockTrades(page); }   // T-1402: Trades with SIMULATED trades
       else await mockBoard(page);
       await page.goto(entry.path);
       await expect(page.locator('[data-shell="app"]:not([data-local="unknown"])')).toBeAttached({timeout: 30_000});   // hydrated

@@ -19,7 +19,10 @@ describe('Portfolio page hook rendering', () => {
   it('renders the loading state from the React Query holdings hook', () => {
     const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
     const html = renderToStaticMarkup(<QueryClientProvider client={client}><PortfolioPage /></QueryClientProvider>);
-    expect(html).toContain('Loading manual holdings');
+    // T-1402: Trades › Holdings on the template: the KPIs say "…" until their reads answer (the cards draw after mount)
+    expect(html).toContain('data-testid="portfolio-page"');
+    expect(html).toContain('data-kpi="imported"');
+    expect(html).not.toContain('data-kpi-ready');
     expect(html).toContain('Holdings');
     client.clear();
   });

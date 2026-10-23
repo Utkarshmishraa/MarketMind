@@ -104,7 +104,7 @@ export default function OiLadder({ ctx }) {
             {bar(r, 'PE')}
           </div>
         ))}
-        {at !== null ? <div className={s.spotLine} data-spot-line style={{ top: `${at * 100}%` }}><span>spot {price(spot)}</span></div> : null}
+        {at !== null ? <div className={s.spotLine} data-spot-line style={{ top: `${at * 100}%` }} title={`spot ${price(spot)} (the price itself is in the Market panel)`}><span>spot</span></div> : null}
       </div>
       <div className={s.ladderLegend} aria-hidden="true"><span>■ largest</span><span>▨ runner-up</span><span>◇ max pain</span><span>▸ATM◂</span><span>┄ spot</span></div>
     </section>

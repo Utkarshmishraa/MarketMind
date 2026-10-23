@@ -11,7 +11,7 @@
 // with another symbol's rows or its own old answer.
 import {liveQueryOptions, useLiveQuery} from '@/lib/use-live-query';
 import {insightApi as relayApi, insightGet} from '@/components/market-insight/lib/api';
-import {keepLastIndices, keepLastList} from '@/components/market-insight/model';
+import {keepLastList} from '@/components/market-insight/model';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {QUERY_KEYS} from './query-core';
 
@@ -41,16 +41,20 @@ export function insightQuery(path: string, params: Params, load: () => Promise<u
 
 const keepList = (listKey: string): Keep => (previous, next) => keepLastList(previous, next, listKey);
 const sym = (s: string) => String(s || 'NIFTY').toUpperCase();
+/** T-1402: the Options page's OI and ATM ±2 cadence. */
+export const OPTIONS_POLL_MS = 15_000;
 
 /** The query options per endpoint (the tests drive these through a QueryObserver). */
 export const INSIGHT_QUERIES = {
   config: () => ({...insightQuery('context', {}, () => insightGet('context', null), {intervalMs: 300_000})}),
   catalogue: () => ({...insightQuery('contract-facts', {}, () => loadInstrumentCatalogue(), {intervalMs: 300_000}), queryKey: QUERY_KEYS.contractFacts}),
   session: () => insightQuery('market/session', {}, () => insightApi.session(), {intervalMs: 15_000}),
-  indices: () => insightQuery('market/indices', {}, () => insightApi.indices(), {keep: keepLastIndices}),
-  provider: () => insightQuery('fyers/status', {}, () => insightApi.providerStatus(), {intervalMs: 30_000}),
-  oi: (s: string) => insightQuery('oi/analytics', {symbol: sym(s)}, () => insightApi.oiAnalytics(s), {keep: keepList('strike_comparison')}),
-  atm: () => insightQuery('signals/atm-signals', {}, () => insightApi.atmSignals(), {keep: keepList('data')}),
+  // T-1402 (T-1394 perf budget "each URL at most once in the first 10 s"; owner 22 Oct "remove repetitive display"): the
+  // page no longer reads market/indices (index prices live in the Market panel; Index move reads the shell's one copy)
+  // or fyers/status (shown nowhere since T-1141). The 135 KB OI read and the ATM ±2 read poll every 15 s, the same
+  // cadence as the shell's index poll in session (was 5 s: three reads of each in the first 10 s, 692 KB measured 22 Oct).
+  oi: (s: string) => insightQuery('oi/analytics', {symbol: sym(s)}, () => insightApi.oiAnalytics(s), {intervalMs: OPTIONS_POLL_MS, keep: keepList('strike_comparison')}),
+  atm: () => insightQuery('signals/atm-signals', {}, () => insightApi.atmSignals(), {intervalMs: OPTIONS_POLL_MS, keep: keepList('data')}),
   smartMoney: (s: string) => insightQuery('signals/smart-money', {symbol: sym(s)}, () => insightApi.smartMoney(s)),
   chain: (s: string, enabled: boolean) => insightQuery('market/option-chain', {symbol: sym(s)}, () => insightApi.optionChain(s), {enabled, keep: keepList('strikes')}),
   decision: (s: string, enabled: boolean) => insightQuery('signals/decision', {symbol: sym(s)}, () => insightApi.decision(s), {enabled}),
@@ -82,14 +86,12 @@ export function useInsight<T = unknown>(options: ReturnType<typeof insightQuery>
   return options.enabled === false ? {...state, data: null, error: '', loading: false} : state;
 }
 
-/** The screen's own reads: context band, OI ladder, questions and the drawers that share them. */
+/** The screen's own reads: KPIs, OI ladder, cards and the drawers that share them (one request per endpoint). */
 export function useMarketInsight({symbol, chainOn, decisionOn}: {symbol: string; chainOn: boolean; decisionOn: boolean}) {
   return {
     config: useInsight(INSIGHT_QUERIES.config()),
     catalogue: useInsight(INSIGHT_QUERIES.catalogue()),
     session: useInsight(INSIGHT_QUERIES.session()),
-    indices: useInsight(INSIGHT_QUERIES.indices()),
-    provider: useInsight(INSIGHT_QUERIES.provider()),
     oi: useInsight(INSIGHT_QUERIES.oi(symbol)),
     atm: useInsight(INSIGHT_QUERIES.atm()),
     smartMoney: useInsight(INSIGHT_QUERIES.smartMoney(symbol)),

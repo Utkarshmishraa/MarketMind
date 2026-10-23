@@ -21,7 +21,9 @@ export const PAGES = Object.freeze([
 // the System page's own view links until P5 moves it). `href` may carry a query (a view of the same route);
 // `localOnly` = only on this PC (the Development board). A page with fewer than two tabs shows none.
 export const PAGE_TABS = Object.freeze({
-  trades: [{href: '/personal-trades', label: 'Today'}, {href: '/portfolio', label: 'Holdings'}],
+  // T-1402 (spec 6.3 / 6.4): Trades Today · History · Holdings; Options NIFTY · BANKNIFTY (a view of the same route)
+  trades: [{href: '/personal-trades', label: 'Today'}, {href: '/personal-trades?tab=history', label: 'History', title: 'Earlier trades, performance, journal and import'}, {href: '/portfolio', label: 'Holdings'}],
+  options: [{href: '/market-insight', label: 'NIFTY'}, {href: '/market-insight?index=BANKNIFTY', label: 'BANKNIFTY'}],
   // T-1403 P6 / P7 (spec 3.1): Backtest Idea families · Paper · Test a day · Run a test; News India · World · Knowledge
   backtest: [{href: '/backtesting', label: 'Idea families'}, {href: '/paper-ledger', label: 'Paper'},
     {href: '/backtesting?tab=test-day', label: 'Test a day', title: 'One recorded day through the real idea lanes (not wired yet)'},

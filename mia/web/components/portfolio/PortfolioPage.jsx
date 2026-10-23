@@ -2,11 +2,12 @@
 
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
-import PageFrame from '@/components/sections/PageFrame';
+import {useQuery} from '@tanstack/react-query';
+import {riskDayQuery} from '@/hooks/usePersonalTrades';
 import { randomId } from '@/lib/uuid';
 import styles from '@/app/portfolio/portfolio.module.css';
 import {fmtRupees} from '@/lib/personal-trades';
-import PnlContractFigures from '@/components/personal/PnlContractFigures';
+import {holdingCards, holdingsKpis, kiteFigures} from './holdings-template';
 import { brokerHoldingsState } from '@/lib/portfolio-broker';
 import { useTrustedAppAccess } from '@/lib/app-access';
 import { marketSession } from '@/lib/trading-window';
@@ -14,7 +15,7 @@ import { usePortfolio } from '@/hooks/usePortfolio';
 import { useHoldings } from '@/hooks/useHoldings';
 import QuoteAge from './QuoteAge';
 import { mapPortfolioView, mapPortfolioReadState, dayGainPercentage, applyLivePrices, buildManualHolding, mapKiteHoldings, holdingValue, portfolioDecisionFields, livePriceState, livePriceCounts } from './model';
-import {PageGrid, Section, Card, StatTile, StatusChip, DataTable, EmptyState, ErrorState, Loading, KeyValueRows, Sparkline} from '@/components/ui';
+import {PageGrid, PageLayout, Card, StatTile, StatusChip, DataTable, EmptyState, ErrorState, Loading, KeyValueRows, Sparkline} from '@/components/ui';
 
 const StockAnalysisModal = dynamic(() => import('@/components/StockAnalysisModal'), {
   ssr: false,
@@ -516,28 +517,6 @@ export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = nu
   );
 }
 
-export function KiteHoldingsVisual({rows = [], broker = null, showRupees = false, className = '', checkedAt = null}) {
-  const {valued, allocation, total, slices, gradient} = mapKiteHoldings(rows);
-  return (
-    <aside className={`${styles.kiteVisual} ${className}`} aria-label="Kite holdings overview">
-      <div className={styles.kiteVisualHead}><h3>Kite holdings</h3><span>{showRupees ? 'from Kite · read-only' : 'from Kite · read-only · P&L values hidden on this host'}</span></div>
-      {broker && <div className={styles.kiteBroker} role="status" data-state={broker.state}><b>{broker.title}</b><span>{broker.detail}</span></div>}
-      {valued.length ? <>
-        <KiteHoldingsTable rows={valued} showRupees={showRupees} checkedAt={checkedAt} />
-        <div className={styles.allocation} data-testid="kite-allocation">
-          {total > 0 ? <div className={styles.donut} role="img" aria-label={`Allocation of ${allocation.length} Kite holdings with reported market values`} style={{background: `conic-gradient(${gradient})`}}><span>{allocation.length}<small>quoted</small></span></div>
-            : <div className={styles.donutUnavailable} role="status">Allocation UNAVAILABLE · no quoted market values</div>}
-          <div className={styles.allocationLegend}>
-            {slices.slice(0, 6).map(x => <div key={x.row.symbol || x.row.tradingsymbol}><i style={{background: x.color}} /><span>{x.row.symbol || x.row.tradingsymbol}</span><b>{x.pct.toFixed(1)}%</b></div>)}
-            {rows.length > allocation.length && <small>{rows.length - allocation.length} holding(s) excluded: value unavailable</small>}
-          </div>
-        </div>
-        <p className={styles.kitePositionsNote}>Bought today (CNC) and F&amp;O positions: <a href="/personal-trades">Personal trades (T-391)</a>.</p>
-      </> : <p className={styles.kiteUnavailable}>Kite holdings are unavailable or empty. No substitute values are shown.</p>}
-    </aside>
-  );
-}
-
 const EMPTY_ROW = { instrument: '', qty: '', avgCost: '', ltp: '', dayChg: '' };
 
 function AddRowForm({ onAdd }) {
@@ -610,7 +589,7 @@ export default function PortfolioPage() {
   const [analysisTarget, setAnalysisTarget] = useState(null); // { symbol, row }
   const [insights, setInsights]             = useState(null);
   const [insightsErr, setInsightsErr]         = useState('');
-  const [lastUpdated, setLastUpdated] = useState(null);
+
   const [showAddForm, setShowAddForm] = useState(false);
   const [liveSyncMsg, setLiveSyncMsg] = useState('');
   const [liveSyncMsgType, setLiveSyncMsgType] = useState('info'); // 'success' | 'info' | 'warn'
@@ -631,8 +610,7 @@ export default function PortfolioPage() {
   const broker = brokerHoldingsState(portfolio.kiteConnection.data, portfolio.kiteHoldings.data);
   const kiteRows = portfolio.kiteHoldings.data?.ok && Array.isArray(portfolio.kiteHoldings.data.rows)
     ? portfolio.kiteHoldings.data.rows : [];
-  const personalTrades = portfolio.trades.data?.items || [];
-  const personalTradesError = portfolio.trades.error?.message || '';
+  const riskDay = useQuery(riskDayQuery(true));   // the shell's own key: the Market panel's open risk read, no second request
   const holdingsRead = mapPortfolioReadState({isLoading: portfolio.holdings.isLoading, isError: portfolio.holdings.isError, data: portfolio.holdings.data});
   const insightsLoading = portfolio.insights.isPending;
   const runInsights = portfolio.insights.mutateAsync;
@@ -669,7 +647,6 @@ export default function PortfolioPage() {
     const sequence = ++manualSaveSequenceRef.current;
     rowsRef.current = updated;
     setRows(updated);
-    setLastUpdated(new Date());
     setManualStoreMsg('Saving holdings…');
     manualSaveQueueRef.current = manualSaveQueueRef.current.catch(() => {}).then(async () => {
       const saved = await portfolio.saveHoldings(updated);
@@ -696,7 +673,6 @@ export default function PortfolioPage() {
         rowsRef.current = updated;
         setRows(updated);
       }
-      setLastUpdated(new Date(livePrices.data.asOf || Date.now()));
     }
   }, [livePrices.data]);
 
@@ -831,34 +807,11 @@ export default function PortfolioPage() {
     }
   }, [livePrices, persist]);
 
-  return (
-    <PageFrame
-      title="Portfolio"
-      purpose="Your holdings and how they are doing. Check the summary figures first; per-stock detail follows."
-      lastUpdated={lastUpdated}
-      onRefresh={() => refreshLivePrices(rows)}
-      initialSection="Holdings"
-      className={styles.oneScreen}
-    >
-
-      <section className={`${styles.section} ${styles.oneScreenSection}`} aria-label="Holdings">
-      <div className={styles.holdingsReadMeta}>
-      <details data-testid="portfolio-pnl-contract">
-        <summary>Personal trade P&amp;L · Trade Tracker contract</summary>
-        {personalTradesError ? <p role="status">Trade Tracker: UNAVAILABLE · {personalTradesError}</p> : null}
-        {personalTrades.length ? personalTrades.map((trade, index) => <div key={trade.id || index}>
-          <b>{trade.display_name || trade.tradingsymbol || 'Personal trade'}</b>
-          <PnlContractFigures items={trade} testid="pnl-contract" />
-          <PnlContractFigures items={trade} scope="today" testid="pnl-contract-today" />
-        </div>) : !personalTradesError ? <p>Loading Trade Tracker P&amp;L contract…</p> : null}
-      </details>
-      {holdingsRead.state === 'empty' && <span className={styles.emptyHoldingsMeta}>Manual tracker: no imported holdings</span>}
-      </div>
-      {/* ── Summary ──────────────────────────────── */}
+  // T-1402: the zones of Trades › Holdings. The imported (manual) list keeps every control it had; the Kite snapshot is the
+  // KPIs and one card per holding; Insights and the Portfolio summary are cards; the P&L contract lives on Trades.
+  const importedBody = (<div className={styles.imported} data-testid="portfolio-imported">
       {holdingsRead.state === 'loading' && <Loading label="Loading manual holdings" lines={2} />}
       {holdingsRead.state === 'error' && <ErrorState title="Manual holdings unavailable" message={portfolio.holdings.error?.message || holdingsRead.reason} action={<button onClick={() => portfolio.holdings.refetch()}>Retry</button>} />}
-      {rows.length > 0 && <HoldingsSummary summary={summary} showRupees={showRupees} />}
-
       {/* ── Toolbar ──────────────────────────────── */}
       <div className={styles.toolbar}>
         {rows.length > 0 && (
@@ -958,9 +911,6 @@ export default function PortfolioPage() {
         )}
       </div>
 
-      <div className={styles.portfolioContent}>
-      <KiteHoldingsVisual rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} />
-      <div className={styles.importedPanel}>
 
       {manualStoreMsg && (
         <div role="status" aria-live="polite" style={{
@@ -1043,18 +993,14 @@ export default function PortfolioPage() {
           onDelete={handleDelete}
         />
       )}
-      </div>
-      </div>
-
       {/* ── Footer note ─────────────────────────── */}
       <div className={styles.portfolioFooterNote} style={{ marginTop: 20, fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>
-        Data is stored locally in your browser. Use <strong style={{ color: 'var(--buy-text)' }}>↻ Refresh Live Prices</strong> to pull live LTP/day-change from Kite for your tracked symbols.
+        Your imported list is saved by MIA on this machine. Use <strong style={{ color: 'var(--buy-text)' }}>↻ Refresh Live Prices</strong> to pull live LTP/day-change from Kite for your tracked symbols.
         If a symbol has no live feed match, the last saved CSV value is retained.
       </div>
 
-      </section>
-      <section className={styles.section} aria-label="Insights">
-      <Section title="Insights">
+      </div>);
+  const insightsBody = (<div data-testid="portfolio-insights">
         {rows.length === 0 && <p className={styles.empty}>Add or upload holdings in the Holdings view to run position insights.</p>}
       {/* ── Portfolio Insights ───────────────────── */}
       {rows.length > 0 && (
@@ -1259,10 +1205,9 @@ export default function PortfolioPage() {
         </div>
       )}
 
-      </Section>
-      </section>
-      <section className={styles.section} aria-label="Portfolio summary">
-      <Section title="Portfolio summary">
+      </div>);
+  const summaryBody = (<div data-testid="portfolio-summary">
+      {rows.length > 0 && <HoldingsSummary summary={summary} showRupees={showRupees} />}
         {rows.length === 0 && <Card title="Portfolio summary"><EmptyState kind="portfolio" title="Portfolio summary">Portfolio summary is available after you add or upload holdings.</EmptyState></Card>}
       {/* ── Analysis panel ───────────────────────── */}
       {rows.length > 0 && (
@@ -1350,9 +1295,8 @@ export default function PortfolioPage() {
         </div>
       )}
 
-      </Section>
-      </section>
-      {analysisTarget && (
+      </div>);
+  const modal = analysisTarget ? (
         <StockAnalysisModal
           symbol={analysisTarget.symbol}
           exchange={analysisTarget.row.exchange || ''}
@@ -1367,7 +1311,64 @@ export default function PortfolioPage() {
             persist(updated);
           }}
         />
-      )}
-    </PageFrame>
+      ) : null;
+
+  const kite = portfolio.kiteHoldings.data?.ok ? kiteFigures(kiteRows) : null;
+  const kiteAt = portfolio.kiteHoldings.data?.syncedAt || portfolio.kiteHoldings.dataUpdatedAt || null;
+  const kiteReason = portfolio.kiteHoldings.data && !portfolio.kiteHoldings.data.ok ? broker.detail || broker.title
+    : portfolio.kiteHoldings.isError ? 'Kite holdings could not be read' : null;
+  const account = riskDay.data?.account || null;
+  const cashReason = riskDay.error ? `risk-day not readable (${riskDay.error.message || 'error'})` : riskDay.data && !isFinite(Number(account?.live_cash)) ? account?.unavailable || 'risk-day sent no cash figure' : null;
+  const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, cash: riskDay.data ? (isFinite(Number(account?.live_cash)) ? Number(account.live_cash) : null) : undefined,
+    cashAt: account?.live_cash_as_of || null, cashReason, imported: rows.length, importedPnl: rows.length ? summary.totalPnl : null,
+    importedState: holdingsRead.state, showRupees, closed: !marketOpen});
+  const cards = [
+    ...holdingCards(kite, {showRupees, kiteAt}),
+    {id: 'kite', title: 'Kite holdings', asOf: kite ? kiteAt : undefined, staleAfterS: 300, w: 1, h: 2,
+      ...(kite ? {} : {state: kiteReason ? 'na' : undefined, reason: kiteReason || undefined}),
+      chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{kite ? 'read-only' : 'not read'}</span>,
+      body: <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} />},
+    {id: 'cash', title: 'Cash and margin', asOf: account?.live_cash_as_of || undefined, staleAfterS: 900,
+      body: <dl className={styles.facts}>
+        <div><dt>Cash in Kite</dt><dd>{showRupees && isFinite(Number(account?.live_cash)) ? fmtCur(account.live_cash) : showRupees ? cashReason || 'reading…' : HIDDEN}</dd></div>
+        <div><dt>Day start</dt><dd>{showRupees && isFinite(Number(account?.opening_balance)) ? fmtCur(account.opening_balance) : '—'}</dd></div>
+      </dl>},
+    {id: 'imported', title: 'Imported list', w: 2, h: 2, chip: rows.length ? <span className="ui-chip">{rows.length} stocks</span> : null, body: importedBody},
+    {id: 'insights', title: 'Insights', h: 2, body: insightsBody},
+    {id: 'summary', title: 'Portfolio summary', body: summaryBody},
+  ];
+  return (
+    <main className={styles.holdingsPage} data-testid="portfolio-page">
+      <h1 className="ui-sr">Trades · Holdings</h1>
+      <PageLayout label="Trades · Holdings" kpis={kpis} cards={cards} />
+      {modal}
+    </main>
   );
+}
+
+/** The Kite holdings card: the broker state in words, the allocation and the holdings table (read-only, from Kite). */
+export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, checkedAt = null}) {
+  const kite = kiteFigures(rows);
+  return <section aria-label="Kite holdings overview" className={styles.kiteBody}>
+    {broker ? <p className="ui-state" role="status" data-state={broker.state} title={broker.detail}>{broker.title}{showRupees ? '' : ' · P&L values hidden on this host'}</p> : null}
+    {kite.valued.length ? <>
+      <KiteAllocation kite={kite} rows={rows} />
+      <KiteHoldingsTable rows={kite.valued} showRupees={showRupees} checkedAt={checkedAt} />
+    </> : <p className="ui-state">Kite holdings are unavailable or empty. No substitute values are shown.</p>}
+    <p className="ui-state">Bought today (CNC) and F&amp;O positions: <a href="/personal-trades">Trades › Today</a></p>
+  </section>;
+}
+
+/** The allocation of the Kite holdings by value (a donut and the top six), from the same snapshot. */
+export function KiteAllocation({kite, rows}) {
+  if (!kite) return null;
+  const {allocation, slices, gradient, total} = kite;
+  return <div className={styles.allocation} data-testid="kite-allocation">
+    {total > 0 ? <div className={styles.donut} role="img" aria-label={`Allocation of ${allocation.length} Kite holdings with reported market values`} style={{background: `conic-gradient(${gradient})`}}><span>{allocation.length}<small>quoted</small></span></div>
+      : <div className={styles.donutUnavailable} role="status">Allocation UNAVAILABLE · no quoted market values</div>}
+    <div className={styles.allocationLegend}>
+      {slices.slice(0, 6).map(x => <div key={x.row.symbol || x.row.tradingsymbol}><i style={{background: x.color}} /><span>{x.row.symbol || x.row.tradingsymbol}</span><b>{x.pct.toFixed(1)}%</b></div>)}
+      {rows.length > allocation.length && <small>{rows.length - allocation.length} holding(s) excluded: value unavailable</small>}
+    </div>
+  </div>;
 }
