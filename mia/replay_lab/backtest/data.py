@@ -167,6 +167,7 @@ class Cache:
         self._contracts: dict[str, dict[str, list[Contract]]] = {}
         self._by_file: dict[str, dict[str, list[Contract]]] = {}
         self.readjusted_symbols: dict[tuple[str, str], str] = {}   # T-820: (kind, symbol) -> when Kite re-adjusted it
+        self._captured: dict[str, list[Contract]] | None = None     # T-1583: captured option contracts, read once
 
     def _paths(self, kind: str, symbol: str) -> list[Path]:
         own = self.own / kind / f"{file_name(symbol)}.json"
@@ -250,6 +251,24 @@ class Cache:
 
     def underlyings(self) -> list[str]:
         return sorted(self.contracts())
+
+    def captured_contracts(self) -> dict[str, list[Contract]]:
+        """T-1583: every option contract whose 1-minute bars the backtest captured (``options_minute`` files with their
+        contract header), grouped by underlying. Which of them were listed on a session is decided from their bars
+        (``engine.traded_catalogue``), never from a later catalogue."""
+        if self._captured is None:
+            grouped: dict[str, list[Contract]] = {}
+            for path in sorted((self.own / "options_minute").glob("*.json")):
+                h = _option_header(path)
+                try:
+                    contract = Contract(str(h["symbol"]), int(h["instrument_token"]), str(h["underlying"]),
+                                        date.fromisoformat(str(h["expiry"])[:10]), float(h["strike"]),
+                                        str(h["option_type"]), int(h["lot_size"]))
+                except (KeyError, TypeError, ValueError):
+                    continue      # no contract header: it cannot be placed in a catalogue
+                grouped.setdefault(contract.underlying, []).append(contract)
+            self._captured = grouped
+        return self._captured
 
 
 def nse_symbol(underlying: str, config: dict) -> str:
@@ -433,6 +452,71 @@ def total_market_symbols(root: Path, config: dict, *, as_of: datetime | None = N
     except (OSError, ValueError):
         return []
     return [str(r["symbol"]).strip() for r in rows if r.get("symbol")]
+
+
+class LiquidityUniverse:
+    """T-1582: the point-in-time stock universe built by ``replay_lab.tools.cm_bhavcopy`` (house liquidity rule from
+    NSE CM bhavcopy files, as of each session's open). ``defined(day)``: a membership exists for that session;
+    ``member(symbol, day)``: the stock was in it. Stored as runs of day indexes per symbol (compact in every worker)."""
+
+    def __init__(self, payload: dict, path: Path | None = None) -> None:
+        self.path = path
+        self.days = [date.fromisoformat(d) for d in payload.get("days") or []]
+        self.index = {d: i for i, d in enumerate(self.days)}
+        self.runs = {s: [tuple(r) for r in spans] for s, spans in (payload.get("runs") or {}).items()}
+        self.rule = payload.get("rule") or {}
+        self.signature = [path.name if path else None, payload.get("built_at"), len(self.days), len(self.runs)]
+
+    def defined(self, day: date) -> bool:
+        return day in self.index and self.index[day] > 0     # day 0 has no earlier session to judge it from
+
+    def member(self, symbol: str, day: date) -> bool:
+        k = self.index.get(day)
+        return k is not None and any(a <= k <= b for a, b in self.runs.get(symbol, ()))
+
+    def members(self, day: date) -> set[str]:
+        return {s for s in self.runs if self.member(s, day)}
+
+
+_LIQUIDITY: dict[tuple, LiquidityUniverse] = {}
+
+
+def liquidity_universe(root: Path, config: dict) -> LiquidityUniverse | None:
+    """The configured point-in-time liquidity universe file (backtest.yaml engine.equity.point_in_time_universe.file
+    under the data root), parsed once per file version; None when not configured or not built."""
+    rel = (((config.get("engine") or {}).get("equity") or {}).get("point_in_time_universe") or {}).get("file")
+    if not rel:
+        return None
+    path = Path(root) / rel
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    if key not in _LIQUIDITY:
+        try:
+            payload = _read_json(path)
+        except (OSError, ValueError, EOFError):
+            return None
+        _LIQUIDITY.clear()
+        _LIQUIDITY[key] = LiquidityUniverse(payload, path)
+    return _LIQUIDITY[key]
+
+
+_OPTION_HEADER_KEYS = ("symbol", "instrument_token", "underlying", "expiry", "strike", "option_type", "lot_size")
+
+
+def _option_header(path: Path) -> dict:
+    """The contract fields an options_minute cache file carries before its candles (written by ``fetch``), read
+    without parsing the candles; the whole file is parsed only when the header is not in front."""
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(4096).decode("utf-8", "ignore")
+        cut = head.find(',"candles"')
+        payload = json.loads(head[:cut] + "}") if cut > 0 else _read_json(path)
+    except (OSError, ValueError, EOFError):
+        return {}
+    return {k: payload.get(k) for k in _OPTION_HEADER_KEYS}
 
 
 def kind_symbols(root: Path, config: dict, kind: str, underlyings: list[str],

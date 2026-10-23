@@ -346,7 +346,7 @@ def _modelled(underlying: str, interval: str) -> dict:
 
 def _equity(symbol: str) -> dict:
     from replay_lab.backtest import engine
-    from replay_lab.backtest.data import snapshot_entries
+    from replay_lab.backtest.data import liquidity_universe, snapshot_entries
     ctx, regime, config = _W["ctx"], _W["regime"], _W["config"]
     rel = (config.get("fetch") or {}).get("total_market_catalogue")
     interval = f"{int(ctx.equity.get('bar_minutes', 15))}minute"
@@ -369,8 +369,11 @@ def _equity(symbol: str) -> dict:
     def compute(rejected, gaps, marks, spans, resume):
         return engine.equity_trades(ctx, symbol, regime, rejected, gaps, resume=resume, marks=marks, spans=spans)
 
+    liquid = liquidity_universe(ctx.cache.root, config)   # T-1582: a rebuilt liquidity universe recomputes
+    liquidity = liquid.signature if liquid is not None else None
     return _incremental(_W["store"], _W["full"], engine.EQUITY, interval, symbol, compute,
-                        lambda before: {"universe": universe(before), "bench": _bench_digest(before)})
+                        lambda before: {"universe": universe(before), "liquidity": liquidity,
+                                        "bench": _bench_digest(before)})
 
 
 def _real_option(underlying: str) -> dict:
