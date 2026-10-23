@@ -1751,6 +1751,19 @@ class IdeaStore:
                 " AND e.event_id NOT IN (SELECT value FROM json_each(CASE WHEN json_type(ideas.payload_json,"
                 " '$.silent_events') = 'array' THEN json_extract(ideas.payload_json, '$.silent_events') ELSE '[]' END)))")
 
+    def staged_approaching(self, session: str) -> dict[str, datetime | None]:
+        """T-1430: {idea_id: time of its first APPROACHING event, or None} for every staged idea opened on ``session``
+        (voided events included, as the history check counts them). The live pass re-derives a stored idea with the
+        notice it was stored with (orchestrator/ideas/staged.find_approaching), so event ids never shift."""
+        families = sorted(STAGED_IDEA_FAMILIES)
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT i.idea_id, (SELECT MIN(e.at) FROM idea_events e WHERE e.idea_id = i.idea_id"
+                " AND e.type = 'APPROACHING') AS approached FROM ideas i"
+                f" WHERE i.opened_session = ? AND i.family IN ({','.join('?' * len(families))})",
+                (session, *families)).fetchall()
+        return {r["idea_id"]: datetime.fromisoformat(r["approached"]) if r["approached"] else None for r in rows}
+
     def ideas(self, status: str | None = None, limit: int = 200, session: str | None = None,
               include_void: bool = False, offset: int = 0, events: str = "full",
               idea_id: str | None = None, idea_ids: list[str] | None = None,

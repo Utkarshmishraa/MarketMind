@@ -217,6 +217,58 @@ def latest_probe(store: Any, now: datetime) -> dict[str, Any]:
     return {"captured_at": report.get("captured_at"), "services": services, "batch_failures_24h": failures}
 
 
+# ── jobs (T-1436) ─────────────────────────────────────────────────────────────────────────────────────────────
+
+JOBS_NO_HTTP_NOTE = "a scheduler, not a web service: no request timings, CPU or memory probe"
+
+
+def jobs_view(rows: list[dict], now: datetime, hold: tuple | None, trading_day: bool,
+              advisory: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:
+    """T-1436 (live 23 Oct 14:16: 'Jobs · UNAVAILABLE' with every metric '—' while the jobs container was healthy and
+    Nightly jobs read 17/17 done): the jobs container runs the batch scheduler loop, which serves no HTTP and has no
+    probe, so a card judged on request metrics alone could only ever say UNAVAILABLE. Its state comes from the
+    scheduler's own per-job records (the rows batch_health shows): WARN when a job's latest round failed, otherwise OK,
+    with a message saying what it is doing - idle by design inside the scheduler's weekday day hold (``hold`` =
+    (loop.day_hold_start_ist, first batch slot), config/batches.yaml), or how many jobs are done. ``rows``: batch_health
+    job rows (job, session, status): the latest round of each job, as the Nightly jobs count reads them."""
+    from orchestrator.batch_health import FAILED_STATES, IST
+    total = len(rows)
+    done = [r for r in rows if r.get("status") == "SUCCESS"]
+    failed = [r for r in rows if r.get("status") in FAILED_STATES]
+    sessions = sorted({r["session"] for r in rows if r.get("session")})
+    latest = f", newest session {sessions[-1]}" if sessions else ""
+    count = f"{len(done)} of {total} jobs done (latest run of each{latest})"
+    waiting = trading_day and hold is not None and hold[0] <= now.astimezone(IST).time() < hold[1]
+    if failed:
+        names = ", ".join(r["job"] for r in failed[:5]) + (" ..." if len(failed) > 5 else "")
+        blocking = [r for r in failed if r["job"] not in advisory]
+        state = "FAILED"
+        message = f"{len(failed)} job(s) failed ({names}){' - advisory only' if not blocking else ''}; {count}"
+    elif waiting:
+        state = "IDLE"
+        message = (f"Idle by design in market hours: the jobs run after the close (first pass "
+                   f"{hold[1].strftime('%H:%M')} IST) and overnight; {count}")
+    elif total and len(done) < total:
+        state = "PENDING"
+        pending = ", ".join(r["job"] for r in rows if r not in done and r not in failed)
+        message = f"{count}; not done yet: {pending}"
+    else:
+        state = "DONE" if total else "NONE"
+        message = count if total else "no batch jobs are configured"
+    return {"health": WARN if failed else OK, "state": state, "message": f"{message} ({JOBS_NO_HTTP_NOTE})",
+            "done": len(done), "total": total, "failed": len(failed)}
+
+
+def jobs_state(now: datetime) -> dict[str, Any]:
+    """The jobs card's state from the deployed batch config and state file, read-only (never moves the file)."""
+    try:
+        from orchestrator.batch_health import scheduler_jobs
+        return jobs_view(**scheduler_jobs(now))
+    except Exception as exc:  # noqa: BLE001 - unreadable state is said, never shown as healthy
+        return {"health": UNAVAILABLE, "state": "UNREADABLE",
+                "message": f"nightly job state could not be read ({type(exc).__name__})"}
+
+
 # ── degradation ───────────────────────────────────────────────────────────────────────────────────────────────
 
 def degradation(current: dict[str, Any] | None, base: dict[str, Any] | None,
@@ -264,7 +316,7 @@ def _freshness(card: str, sources: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def build_card(card: str, label: str, service: str, probe_name: str | None, *, status: dict, summary: dict,
-               probe: dict, hist: dict) -> dict[str, Any]:
+               probe: dict, hist: dict, jobs: dict | None = None) -> dict[str, Any]:
     sources = status.get("sources") or {}
     current = (summary.get("request_metrics") or {}).get(service) or {}
     n = int(current.get("sample_size") or 0)
@@ -279,6 +331,8 @@ def build_card(card: str, label: str, service: str, probe_name: str | None, *, s
         restarts_24h = (restarts_24h or 0) + worker_restarts
     if card == "market-data":
         health_parts.append((sources.get("data") or {}).get("status"))
+    if card == "jobs" and jobs is not None:   # T-1436: no HTTP and no probe; the scheduler's job records decide
+        health_parts = [jobs.get("health")]
     if card == "jobs" and probe.get("batch_failures_24h"):
         health_parts.append(WARN)
     freshness = _freshness(card, sources)
@@ -295,6 +349,7 @@ def build_card(card: str, label: str, service: str, probe_name: str | None, *, s
         "rss_bytes": runtime.get("working_set_bytes"),
         "restarts_24h": restarts_24h,
         "batch_failures_24h": probe.get("batch_failures_24h") if card == "jobs" else None,
+        **({"message": jobs.get("message"), "jobs_state": jobs.get("state")} if card == "jobs" and jobs else {}),
         # Hourly mean latency, oldest first; null = no request that hour. sparkline_detail has the counts too.
         "sparkline": ([p["mean_ms"] for p in hist["sparklines"][service]] if service in hist.get("sparklines", {})
                       else [None] * SPARKLINE_HOURS),
@@ -381,8 +436,10 @@ class OpsBoard:
                  aiad_cfg: Callable[[], tuple[str, str]], server_base: str | None,
                  http_get: Callable[[str, dict, float], Awaitable[tuple[int, Any]]] = _http_get,
                  ttl: float | None = None, monotonic: Callable[[], float] = time.monotonic,
-                 now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+                 now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                 jobs: Callable[[datetime], dict] = jobs_state):
         self.status_get, self.summary, self.store = status_get, summary, store
+        self.jobs = jobs
         self.aiad_cfg, self.server_base, self.http_get = aiad_cfg, server_base, http_get
         self.ttl = ttl if ttl is not None else CACHE_SECONDS
         self._monotonic, self._now = monotonic, now
@@ -467,11 +524,12 @@ class OpsBoard:
     async def _compute(self) -> dict[str, Any]:
         self.computations += 1
         now = self._now()
-        status, summary, probe, hist, ai, helped = await asyncio.gather(
+        status, summary, probe, hist, ai, helped, jobs = await asyncio.gather(
             self.status_get(), asyncio.to_thread(self.summary), asyncio.to_thread(latest_probe, self.store, now),
-            asyncio.to_thread(self._read_history, now), self.ai.get(), self.helped.get())
-        cards = [build_card(card, label, service, probe_name, status=status, summary=summary, probe=probe, hist=hist)
-                 for card, label, service, probe_name in CARDS]
+            asyncio.to_thread(self._read_history, now), self.ai.get(), self.helped.get(),
+            asyncio.to_thread(self.jobs, now))
+        cards = [build_card(card, label, service, probe_name, status=status, summary=summary, probe=probe, hist=hist,
+                            jobs=jobs) for card, label, service, probe_name in CARDS]
         cards.insert(6, ai_card(ai))      # decisions, live-signals, market-data, server, trades, jobs, ai, web
         sources = status.get("sources") or {}
         watchdog, incidents = sources.get("watchdog") or {}, sources.get("incidents") or {}

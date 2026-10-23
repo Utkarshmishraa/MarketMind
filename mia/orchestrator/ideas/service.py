@@ -1448,6 +1448,8 @@ class IdeasService:
         ban = await asyncio.to_thread(self._ban_today, today)   # T-564: ban_list reads off the loop
         indices = ban_gate.index_underlyings()
         ideas_today = await asyncio.to_thread(self.store.ideas, None, 5000, today.isoformat(), False, 0, "none")
+        # T-1430: stored staged ideas re-derive with the APPROACHING notice they were stored with (positional event ids)
+        approached = await asyncio.to_thread(self.store.staged_approaching, today.isoformat())
         # NIFTY 50 (index) is never in the F&O ban list — only individual stocks are. A stock is left out when banned
         # or when today's list is not loaded (ban status unknown: fail closed, ideas/ban_gate.py).
         # Alert-flow audit 9 Oct: the ban gate blocks NEW entries only. A stock with an ACTIVE staged idea of today is
@@ -1534,7 +1536,8 @@ class IdeasService:
                 for symbol, root, prev, bars, _, profile in plans:
                     derived = simulate_staged(symbol, prev, bars, contracts.get(root, []),
                                               lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
-                                              params["staged"], now=at, volume_profile=profile)
+                                              params["staged"], now=at, volume_profile=profile,
+                                              stored_approaching=approached)
                     if symbol in ban_blocked:   # exits of a stored idea only; never a new entry (see above)
                         derived = [i for i in derived if i.idea_id in stored_today]
                     fresh += derived
