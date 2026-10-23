@@ -202,3 +202,79 @@ def test_build_snapshot_counts_the_worker_incident():
                                        today=date(2026, 10, 18), observed_at=datetime(2026, 10, 18, tzinfo=timezone.utc),
                                        worker_events=[failing])
     assert snap["incident_count"] == 1 and snap["alerts"][0]["kind"] == "WORKER_FAILING"
+
+
+# ---- T-1002 live check (22 Oct): the liquidity quote batch reports to the supervisor -------------------------------
+class _Answer:
+    def __init__(self, status, body):
+        self.status_code, self._body = status, body
+
+    def json(self):
+        return self._body
+
+
+class _Insight:
+    """SIMULATED Insight option-quotes endpoint: 503 while ``down`` (Kite logged out), else a 200 with no quotes."""
+    down = True
+
+    def __init__(self, _timeout=None):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        return False
+
+    async def get(self, url):
+        if _Insight.down:
+            return _Answer(503, {"detail": "Kite session expired"})
+        return _Answer(200, {"quotes": {}, "invalid": [], "pending": []})
+
+
+def test_a_failing_liquidity_quote_loop_raises_one_incident_shown_on_system(monkeypatch):
+    from orchestrator import supervisor as supervision
+    from orchestrator.ideas import liquidity
+    monkeypatch.setenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004")
+    liquidity.reset_quote_state()
+    sv, events = _sv()
+    sv.install()
+    try:
+        _Insight.down = True
+        for _ in range(32):                                    # the 22 Oct morning: 32 failed batches in a row
+            assert asyncio.run(liquidity._load_batch(["X26OCT100CE"], _Insight)) == {}
+        failing = [d for e, d in events if e == "worker_failing"]
+        assert len(failing) == 1 and failing[0]["worker"] == liquidity.QUOTE_LOOP
+        assert failing[0]["error_class"] == "QuoteBatchFailed" and "HTTP 503" in failing[0]["error"]
+        assert failing[0]["consecutive_failures"] == 10
+        shown = _event("worker_failing", "ORCHESTRATOR", "2026-10-22T00:50:00+00:00", **failing[0])
+        alerts = batch_health.worker_alerts([shown])
+        assert len(alerts) == 1 and alerts[0]["severity"] == "INCIDENT" and liquidity.QUOTE_LOOP in alerts[0]["job"]
+        _Insight.down = False
+        asyncio.run(liquidity._load_batch(["X26OCT100CE"], _Insight))
+        assert _names(events).count("worker_recovered") == 1 and sv.failing() == []
+    finally:
+        asyncio.run(sv.stop())
+        liquidity.reset_quote_state()
+    assert supervision._PROCESS is None                        # stop() hands the process report back (no-op)
+    supervision.report_process(liquidity.QUOTE_LOOP, RuntimeError("x"))   # no supervisor running: nothing, no raise
+
+
+def test_a_refused_liquidity_batch_counts_with_its_own_error_class(monkeypatch):
+    from orchestrator.ideas import liquidity
+    monkeypatch.setenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004")
+
+    class Refused(_Insight):
+        async def get(self, url):
+            raise ConnectionRefusedError("SIMULATED: Insight down")
+    liquidity.reset_quote_state()
+    sv, events = _sv(incident_after=3)
+    sv.install()
+    try:
+        for _ in range(3):
+            asyncio.run(liquidity._load_batch(["X26OCT100CE"], Refused))
+        failing = [d for e, d in events if e == "worker_failing"]
+        assert len(failing) == 1 and failing[0]["error_class"] == "ConnectionRefusedError"
+    finally:
+        asyncio.run(sv.stop())
+        liquidity.reset_quote_state()
