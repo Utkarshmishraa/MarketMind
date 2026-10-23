@@ -43,6 +43,8 @@ from typing import Any, Callable, Iterable
 
 import yaml
 
+from config_cache import load_yaml
+
 IST = timezone(timedelta(hours=5, minutes=30))
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "alerts.yaml"
 CALLS, PUTS, NONE = "CALLS", "PUTS", "NONE"
@@ -94,7 +96,7 @@ def load_config(path: Path | None = None) -> dict:
     is UNAVAILABLE, so a config error never shows a side computed from guessed constants)."""
     out = {"valid": False, "reason": None, "source": "config/alerts.yaml desk_watch (UNCALIBRATED)"}
     try:
-        raw = (yaml.safe_load((path or CONFIG_PATH).read_text(encoding="utf-8")) or {}).get("desk_watch")
+        raw = (load_yaml(path or CONFIG_PATH) or {}).get("desk_watch")   # T-1515: parsed once per file content
     except (OSError, yaml.YAMLError) as exc:
         out["reason"] = f"alerts.yaml unreadable ({type(exc).__name__})"
         return out
