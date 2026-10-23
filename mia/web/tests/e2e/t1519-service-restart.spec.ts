@@ -15,7 +15,7 @@ const svc = (name: string, over: Record<string, unknown> = {}) => ({name, captur
 const STATE = {
   schema: 'mm.owner_restarts.v1', available: true, unavailable_reason: null, checked_at: iso(-0.5), interval_seconds: 60,
   services: ['web', 'server', 'decisions', 'trades', 'market-data', 'live-signals', 'jobs'].map(n => svc(n)),
-  rules: {budget_per_hour: 2, freeze_ist: '08:15-15:45', in_session_now: true, trading_day: true, request_max_age_seconds: 600},
+  rules: {budget_per_hour: 2, freeze_ist: '08:15-15:45', in_session_now: true, request_max_age_seconds: 600},
   results: [] as Record<string, unknown>[], pending: null as Record<string, unknown> | null, observed_at: iso(0),
 };
 const BOARD = {...BOARD_AI_ON, cards: BOARD_AI_ON.cards.map(card => card.id === 'decisions'

@@ -588,18 +588,6 @@ def session_guarded(service: str) -> bool:
     return any(s["name"] == service and s["capture"] for s in SERVICES) or service in SESSION_GUARDED_EXTRA
 
 
-def in_freeze(now: datetime, *, trading_day: bool | None, freeze: tuple[str, str] = FREEZE) -> bool:
-    """Pure: inside FREEZE_START-FREEZE_END IST on a trading day. ``trading_day`` None = the calendar could not be
-    read: counted as a trading day (fail closed: a guarded restart then needs the confirmation)."""
-    local = now.astimezone(IST)
-    a, b = _hhmm(freeze[0]), _hhmm(freeze[1])
-    if not a or not b:
-        a, b = _hhmm(FREEZE[0]), _hhmm(FREEZE[1])
-    inside = local.replace(hour=a[0], minute=a[1], second=0, microsecond=0) <= local \
-        < local.replace(hour=b[0], minute=b[1], second=0, microsecond=0)
-    return inside and (True if trading_day is None else bool(trading_day))
-
-
 def _parse_iso(raw) -> datetime | None:
     if not isinstance(raw, str) or not raw:
         return None
@@ -642,9 +630,11 @@ def parse_request(raw: bytes | None) -> tuple[dict | None, str]:
             "confirm_in_session": confirmed, "by": "owner (System > Health)"}, ""
 
 
-def owner_restart_decision(req: dict, now: datetime, *, trading_day: bool | None, recent: list[datetime],
+def owner_restart_decision(req: dict, now: datetime, *, in_session: bool, recent: list[datetime],
                            budget: int, present: set[str], blocked: str = "", freeze: tuple[str, str] = FREEZE) -> dict:
-    """Pure. {"outcome": "restart" | "refused", "reason"}. ``recent``: this service's owner restarts (done or failed)
+    """Pure. {"outcome": "restart" | "refused", "reason"}. ``in_session``: inside the freeze window on a day that is or
+    may be a session (in_freeze: an unreadable calendar counts as one, so a guarded restart then needs the
+    confirmation). ``recent``: this service's owner restarts (done or failed)
     in the last hour; ``present``: services with a container; ``blocked``: why nothing may run now (a deploy, Docker
     not answering, the watchdog restarted it this run), '' when free."""
     svc = req["service"]
@@ -656,7 +646,7 @@ def owner_restart_decision(req: dict, now: datetime, *, trading_day: bool | None
         return {"outcome": "refused", "reason": blocked}
     if svc not in present:
         return {"outcome": "refused", "reason": f"no {PROJECT}-{svc} container: a restart cannot start it (run a deploy)"}
-    if session_guarded(svc) and in_freeze(now, trading_day=trading_day, freeze=freeze) and not req["confirm_in_session"]:
+    if session_guarded(svc) and in_session and not req["confirm_in_session"]:
         return {"outcome": "refused", "reason": f"{svc} is not restarted {freeze[0]}-{freeze[1]} IST on a trading day "
                                                 f"without the owner's in-session confirmation of the cost"}
     window = [t for t in recent if (now - t).total_seconds() < HOUR]
@@ -693,13 +683,7 @@ def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: f
     results = [r for r in previous.get("results") or [] if isinstance(r, dict)][-RESULTS_KEPT:]
     freeze = (conf.get("FREEZE_START", FREEZE[0]), conf.get("FREEZE_END", FREEZE[1]))
     budget = max(1, _int(conf, "OWNER_RESTART_BUDGET", OWNER_RESTART_BUDGET))
-    trading_day: bool | None = None
-    if in_freeze(at, trading_day=True, freeze=freeze):   # the calendar is read only inside the window
-        schedule = (schedule_fn or _load_schedule)()
-        trading_day = None if schedule is None else bool(schedule.is_trading_day(at.astimezone(IST).date()))
-    else:
-        trading_day = False if at.astimezone(IST).weekday() >= 5 else None
-    session_now = in_freeze(at, trading_day=trading_day, freeze=freeze)
+    session_now = in_freeze(at, conf, schedule_fn or _load_schedule)   # the change freeze, one rule (T-1516)
     pending = data_root / REQUESTS_DIRNAME / PENDING_FILE
     try:
         raw = pending.read_bytes() if pending.is_file() else None
@@ -716,7 +700,7 @@ def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: f
                       for t in [_parse_iso(r.get("decided_at"))] if t]
             healed = any(a.get("service") == svc and a.get("action") == "restart" for a in actions)
             decision = owner_restart_decision(
-                req, at, trading_day=trading_day, recent=recent, budget=budget,
+                req, at, in_session=session_now, recent=recent, budget=budget,
                 present={r["service"] for r in rows if r.get("name") == f"{PROJECT}-{r.get('service')}"},
                 blocked=blocked or ("the watchdog restarted it this run" if healed else ""), freeze=freeze)
             result = {**{k: v for k, v in req.items() if k != "reason"}, "reason_given": req["reason"],
@@ -752,7 +736,7 @@ def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: f
         "services": [{"name": s["name"], "capture": s["capture"], "tier": s["tier"], "cost": s.get("restart", ""),
                       "command": restart_command(s["name"]), "session_guarded": session_guarded(s["name"]),
                       "watchdog_saw": seen.get(s["name"]) or ""} for s in SERVICES],
-        "rules": {"budget_per_hour": budget, "freeze_ist": f"{freeze[0]}-{freeze[1]}", "trading_day": trading_day,
+        "rules": {"budget_per_hour": budget, "freeze_ist": f"{freeze[0]}-{freeze[1]}",
                   "in_session_now": session_now, "request_max_age_seconds": REQUEST_MAX_AGE_S},
         "results": results,
     }

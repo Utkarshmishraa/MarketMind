@@ -26,7 +26,7 @@ class Schedule:
     def __init__(self, open_=True):
         self.open = open_
 
-    def is_trading_day(self, day):
+    def may_be_session(self, day):   # the change-freeze rule (watchdog.in_freeze) asks this
         return self.open and day.weekday() < 5
 
 
@@ -102,7 +102,7 @@ def test_in_session_guarded_service_is_refused_without_the_confirmation(tmp_path
     assert docker.calls == []
     (res,) = out["body"]["results"]
     assert res["outcome"] == "refused" and "08:15-15:45 IST on a trading day" in res["reason"]
-    assert out["body"]["rules"]["in_session_now"] is True and out["body"]["rules"]["trading_day"] is True
+    assert out["body"]["rules"]["in_session_now"] is True
 
 
 def test_in_session_guarded_service_runs_with_the_owner_confirmation(tmp_path):

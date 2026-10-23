@@ -37,7 +37,7 @@ export interface RestartState {
   checked_at: string | null;
   interval_seconds: number | null;
   services: RestartService[];
-  rules: {budget_per_hour?: number; freeze_ist?: string; in_session_now?: boolean; trading_day?: boolean | null; request_max_age_seconds?: number};
+  rules: {budget_per_hour?: number; freeze_ist?: string; in_session_now?: boolean; request_max_age_seconds?: number};
   results: RestartResult[];
   pending: {id: string; service: string; requested_at: string; confirm_in_session: boolean} | null;
   observed_at: string;
