@@ -133,3 +133,45 @@ test('desk-ctx-close: Esc closes the NIFTY context and gives focus back to its K
   await page.locator('[data-testid="react-desk"] [data-testid="desk-row"]').first().click();
   await expect(drawer).toHaveCount(0);
 });
+
+// ── desk-lanehead-contrast-ui (owner 22 Oct): the section titles read clearly, >= 9:1 in both themes, >= 12 px ────────
+for (const scheme of ['dark', 'light'] as const) {
+  test(`desk-lanehead-contrast: every section title is readable in the ${scheme} theme`, async ({page}) => {
+    await page.emulateMedia({colorScheme: scheme});
+    await openNew(page, fx);
+    await readyNew(page);
+    const heads = await page.locator('[data-testid="desk-list"] section[data-lane] > [class*="lanehead"]').evaluateAll(nodes => nodes.filter(n => (n as HTMLElement).offsetParent).map(n => {
+      const lum = (c: string) => { const v = (c.match(/\d+(\.\d+)?/g) || ['0', '0', '0']).slice(0, 3).map(Number).map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+      let bgNode: Element = n; let bg = getComputedStyle(n).backgroundColor;
+      while ((bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent') && bgNode.parentElement) { bgNode = bgNode.parentElement; bg = getComputedStyle(bgNode).backgroundColor; }
+      const a = lum(getComputedStyle(n).color), b = lum(bg);
+      return {text: (n.textContent || '').trim().slice(0, 24), ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), size: parseFloat(getComputedStyle(n).fontSize)};
+    }));
+    expect(heads.length).toBeGreaterThanOrEqual(3);
+    for (const h of heads) {
+      expect(h.ratio, `${scheme}: "${h.text}" contrast`).toBeGreaterThanOrEqual(9);
+      expect(h.size, `${scheme}: "${h.text}" size`).toBeGreaterThanOrEqual(12);
+    }
+  });
+}
+
+// ── desk-list-below-ui (owner 23 Oct, "cards are disappearing"): a section says how many cards wait below ─────────────
+test('desk-list-below: "Showing N of M · K more below" under a section whose cards run past the list\'s edge; gone at the end', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 420});   // a short window: the list overflows
+  await openNew(page, fx);
+  await readyNew(page);
+  const line = page.locator('[data-testid="desk-list"] [data-testid="list-below"]').first();
+  await expect(line).toBeVisible();
+  const text = (await line.textContent()) || '';
+  const m = /^Showing (\d+) of (\d+) · (\d+) more below ↓$/.exec(text);
+  expect(m, text).toBeTruthy();
+  expect(Number(m![1]) + Number(m![3])).toBe(Number(m![2]));
+  expect(Number(m![3])).toBeGreaterThan(0);
+  // scrolled to the end: nothing waits below, the lines go away
+  await page.getByTestId('desk-list').evaluate(l => {
+    let s: HTMLElement | null = l as HTMLElement;
+    while (s && !/(auto|scroll)/.test(getComputedStyle(s).overflowY)) s = s.parentElement;
+    if (s) { s.scrollTop = s.scrollHeight; s.dispatchEvent(new Event('scroll')); }
+  });
+  await expect(page.locator('[data-testid="desk-list"] [data-testid="list-below"]')).toHaveCount(0);
+});

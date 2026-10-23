@@ -880,7 +880,7 @@
       if (capView) L.capLine.title = capView.title;
       rows.forEach(r => lastRows.set(r.key, r));
       deferred += patchLane(L, rows, frozen);
-      if (['decide', 'care', 'entry', 'watch', 'done'].includes(lane.id)) belowLine(L, rows);   // owner 23 Oct: "Showing N of M · K more below"
+      if (V.BELOW_LANES.includes(lane.id)) belowLine(L, rows);   // owner 23 Oct: "Showing N of M · K more below"
     }
     for (const t of V.phoneTabCounts(deskModel.lanes)) { setText(phoneTabs[t.id], t.text); setAttr(phoneTabs[t.id], 'aria-pressed', String(ui.phoneTab === t.id)); }
     stats.deferred = deferred;
@@ -952,7 +952,7 @@
     }
     const shown = Math.max(0, rows.length - below);
     hide(L.below, !below);
-    if (below) setText(L.below, `Showing ${shown} of ${rows.length} · ${below} more below ↓`);   // writes only on a change (T-883)
+    if (below) setText(L.below, V.belowText(shown, rows.length, below));   // writes only on a change (T-883); T-1607: one wording
   }
   function patchLane(L, rows, frozen) {
     let deferred = 0;

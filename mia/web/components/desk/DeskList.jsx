@@ -3,9 +3,9 @@
 // only, then the footer section Finished (folded by default; T-1580 / T-1601 names). Rows, lanes, their order and every word come from the
 // Desk's model (desk-model.js buildDesk lanes, rowView, entryLaneView); this file only draws them. Selecting a row never
 // reorders the list.
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {useDrawer} from '@/components/ui/Drawer';
-import {M} from './desk-core';
+import {M, V} from './desk-core';
 import styles from './Desk.module.css';
 
 export function Chip({text, tone, title, testid, ...rest}) {
@@ -44,14 +44,48 @@ export function useDeskFolds() {
   return [folds, setFolds];
 }
 
+/** {laneId: rows below the list's visible edge} for the idea sections (desk-view.js BELOW_LANES), kept current on scroll
+ * and resize: the line under a section says how many wait below, so a card out of view is never taken for a lost one. */
+function useBelowCounts(ref, sig) {
+  const [counts, setCounts] = useState({});
+  useEffect(() => {
+    const host = ref.current;
+    if (!host) return undefined;
+    let scroller = host;
+    while (scroller && scroller !== document.body && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    if (!scroller || scroller === document.body) scroller = null;
+    let raf = 0;
+    const measure = () => {
+      raf = 0;
+      const bottom = scroller ? scroller.getBoundingClientRect().bottom : window.innerHeight;
+      const next = {};
+      host.querySelectorAll('section[data-lane]').forEach(sec => {
+        const id = sec.getAttribute('data-lane');
+        if (!V.BELOW_LANES.includes(id)) return;
+        next[id] = [...sec.querySelectorAll('[data-testid="desk-row"]')].filter(n => n.getBoundingClientRect().top >= bottom).length;
+      });
+      setCounts(c => (JSON.stringify(c) === JSON.stringify(next) ? c : next));
+    };
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(measure); };
+    measure();
+    const target = scroller || window;
+    target.addEventListener('scroll', schedule, {passive: true});
+    window.addEventListener('resize', schedule);
+    return () => { cancelAnimationFrame(raf); target.removeEventListener('scroll', schedule); window.removeEventListener('resize', schedule); };
+  }, [ref, sig]);
+  return counts;
+}
+
 export default function DeskList({desk, selected, glossary, onSelect, bp, phone, isAcked, folds, setFolds, laneFoot = null}) {
   // T-1607 (desk-ctx-close, T-1280): a click on a row closes an open KPI drawer (the NIFTY context, a KPI's basis), as the
   // old Desk's panel did; the chart drawer stays (it follows the selection)
   const drawer = useDrawer();
+  const host = useRef(null);
   const pick = key => { if (String(drawer.openId || '').startsWith('kpi:')) drawer.close(); onSelect(key); };
   const [entryAll, setEntryAll] = useState(false);
+  const below = useBelowCounts(host, desk.lanes.map(l => `${l.id}:${l.rows.length}`).join('|') + `|${JSON.stringify(folds)}|${entryAll}`);
   return (
-    <div className={styles.lists} role="listbox" aria-label="Desk list" data-testid="desk-list">
+    <div ref={host} className={styles.lists} role="listbox" aria-label="Desk list" data-testid="desk-list">
       {desk.lanes.filter(l => !l.hideLane).map(lane => {
         const folded = Boolean(lane.footer && folds[lane.id]);
         let rows = lane.rows;
@@ -71,6 +105,7 @@ export default function DeskList({desk, selected, glossary, onSelect, bp, phone,
               {!lane.rows.length ? <p className={styles.laneempty} data-tone={lane.id === 'active' && desk.trackerDown ? 'bad' : undefined}>{lane.empty}</p> : null}
               {rows.map(r => <DeskRow key={r.key} row={r} selected={selected === r.key} glossary={glossary} onSelect={pick} />)}
               {lane.more ? <p className={styles.lanebelow}>+{lane.more} more (older)</p> : null}
+              {below[lane.id] ? <p className={styles.lanebelow} data-testid="list-below">{V.belowText(rows.length - below[lane.id], rows.length, below[lane.id])}</p> : null}
               {laneFoot ? laneFoot(lane) : null}
             </>}
           </section>
