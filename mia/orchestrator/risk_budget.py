@@ -25,6 +25,7 @@ import option_charges
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "risk_budget.yaml"
 COSTS_PATH = Path(__file__).resolve().parents[1] / "config" / "costs.yaml"
+INSTRUMENTS_PATH = Path(__file__).resolve().parents[1] / "config" / "instruments.yaml"
 # T-882 / T-887: no personal settings exist, so the served label states facts only (guard: test_t887_served_labels.py)
 LABEL = "SIZING FACTS - account facts from your Kite margins and the contract; information only, not an approved limit"
 DECIDES = "nothing: personal limits are advisory (D-006); this block is information only"
@@ -49,6 +50,62 @@ def load_config(path: Path | None = None) -> dict:
 
 def load_costs() -> dict:
     return _load(COSTS_PATH)
+
+
+_FREEZE_CACHE: dict = {}
+FREEZE_SOURCE = "NSE/FAOP/76693 (index limits from 5 Oct 2026); NSE/FAOP/73928 ch. 1.9 (larger orders are rejected)"
+STOCK_FREEZE_RULE = ("the lesser of 1 % of the MWPL or about Rs 2.5 crore of value (NSE/FAOP/73928 ch. 1.9); it "
+                     "needs the day's MWPL, so it is not computed here")
+
+
+def load_freeze_limits(path: Path | None = None) -> dict:
+    """T-1544: instruments.yaml freeze_quantity.index_units ({underlying: units}); {} when unreadable. Cached per file
+    modification time (one parse per file change, not per card)."""
+    p = Path(path or INSTRUMENTS_PATH)
+    try:
+        stamp = p.stat().st_mtime_ns
+    except OSError:
+        return {}
+    hit = _FREEZE_CACHE.get(str(p))
+    if hit and hit[0] == stamp:
+        return hit[1]
+    block = _load(p).get("freeze_quantity")
+    units = (block or {}).get("index_units") if isinstance(block, dict) else None
+    limits = {str(k).upper(): int(v) for k, v in (units or {}).items()
+              if isinstance(v, int) and not isinstance(v, bool) and v > 0}
+    _FREEZE_CACHE[str(p)] = (stamp, limits)
+    return limits
+
+
+def freeze_quantity_fact(underlying: str | None, lot_size: int | None, cash_lots: int | None,
+                         limits: dict | None = None) -> dict:
+    """T-1544: the exchange quantity freeze limit as a FACT next to the lots the cash covers. Decision support only:
+    it never gates, sizes or splits anything (an index order above the limit is rejected by the exchange)."""
+    limits = load_freeze_limits() if limits is None else limits
+    name = str(underlying or "").upper() or None
+    limit = limits.get(name) if name else None
+    lot = lot_size if isinstance(lot_size, int) and not isinstance(lot_size, bool) and lot_size > 0 else None
+    lots = cash_lots if isinstance(cash_lots, int) and not isinstance(cash_lots, bool) and cash_lots >= 0 else None
+    out = {"underlying": name, "limit_units": limit, "cash_covered_units": None, "above_limit": None,
+           "text": None, "source": FREEZE_SOURCE, "enforced": False}
+    if limit is None:
+        out["text"] = (f"Exchange freeze limit for {name or 'this underlying'}: not configured (stock F&O: "
+                       f"{STOCK_FREEZE_RULE}).")
+        return out
+    if lot is None or lots is None:
+        out["text"] = (f"Exchange freeze limit for {name}: {limit:,} units per order; the units the cash covers are "
+                       "unknown.")
+        return out
+    units = lots * lot
+    out["cash_covered_units"] = units
+    out["above_limit"] = units > limit
+    if units > limit:
+        out["text"] = (f"The {lots} lots the cash covers ({units:,} units) are above the exchange freeze limit of "
+                       f"{limit:,} units for {name}: the exchange rejects a single order above it.")
+    else:
+        out["text"] = (f"The {lots} lots the cash covers ({units:,} units) are within the exchange freeze limit of "
+                       f"{limit:,} units for {name}.")
+    return out
 
 
 REMOVED_REASON = ("removed (T-882): no personal rule; no SEBI / NSE / broker source sets a risk percent, daily budget "
@@ -410,6 +467,13 @@ def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None, da
     except Exception as exc:   # noqa: BLE001 - a display block must never break the inbox
         return {"label": LABEL, "enforced": False, "fit": "UNAVAILABLE", "lots_that_fit": None,
                 "notes": [f"sizing not computed ({type(exc).__name__})"], "information_only": True, "decides": DECIDES}
+    if kind == "OPTION":
+        # T-1544: the exchange freeze limit as a fact beside the lots the cash covers (never a gate)
+        fact = freeze_quantity_fact(contract.get("underlying") or contract.get("name"),
+                                    int(lot) if lot else None, out.get("lots_that_fit_by_cash"))
+        out["freeze_quantity"] = fact
+        if fact["above_limit"]:
+            out.setdefault("notes", []).append(fact["text"])
     if out.get("fit") == "UNAVAILABLE":
         out["reason"] = out.get("text") or (out["notes"][0] if out.get("notes") else "sizing not computed")
     out["unit"] = "lots" if kind == "OPTION" else "shares"

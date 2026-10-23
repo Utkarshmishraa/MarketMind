@@ -57,7 +57,7 @@ eras:
         close_method: "INDEX_FROM_CONSTITUENT_CLOSES"
   - id: "NSE-CAS-2026-08"
     valid_from: "2026-08-03"
-    valid_to: null
+    valid_to: "2026-09-06"
     verified_on: "2026-10-06"
     verified_by: "T-360 (sources read in W4-EXPERT-decisions.md section 0 and X-data-temporal-crossexam.md, 6 Oct 2026)"
     circulars: ["NSE/CMTR/74466", "NSE/FAOP/74467", "NSE/CMTR/73362"]
@@ -65,7 +65,7 @@ eras:
       - "https://nsearchives.nseindia.com/content/circulars/CMTR74466.zip"
       - "https://nsearchives.nseindia.com/content/circulars/FAOP74467.zip"
       - "https://nsearchives.nseindia.com/content/circulars/CMTR73362.pdf"
-    notes: "Closing Auction Session (CAS) for stocks with derivatives, live from 3 Aug 2026. The internal pre-open split from 7 Sep 2026 (09:00-09:05 / 09:05-09:10 / 09:10-09:12 matching / 09:12-09:15 buffer) is search-confirmed only and is used by no MIA rule, so it is not encoded."
+    notes: "Closing Auction Session (CAS) for stocks with derivatives, live from 3 Aug 2026. F&O futures pre-open of this era: order entry 09:00-09:08 (NSE/FAOP/73928 consolidated circular of 28 Apr 2026, sec. 1.1). T-1543 (23 Oct 2026): the modified pre-open from 7 Sep 2026 is era NSE-CAS-2026-09 below."
     # Index options settle on the index closing value, which comes from the CAS closing prices (determined about
     # 15:28-15:30, matched 15:30-15:35). Options keep trading to 15:40 at intrinsic: the variance clock ends at
     # 15:30, NOT 15:40 (derivatives cross-exam XD-007 reverses RULES-VERIFICATION RV-007).
@@ -90,6 +90,73 @@ eras:
         close_method: "VWAP_LAST_30_MIN"
       FO:
         preopen: ["09:00", "09:08"]
+        continuous: ["09:15", "15:40"]
+        trade_modification_end: "16:15"
+        official_close_known_at: "15:40"
+        close_method: "VWAP_15:10-15:40"
+      INDEX:
+        # The published index uses the continuous-session LTP of CAS stocks: frozen from 15:15 until the
+        # official close is disseminated after the auction (NSE/CMTR/73362 section 6.5). Spot-derived values
+        # (VWAP, ATR, IV/delta, spot vs strike) after 15:15 are stale.
+        continuous: ["09:15", "15:15"]
+        frozen: ["15:15", "15:35"]
+        official_close_known_at: "15:35"
+        close_method: "INDEX_FROM_CAS_CLOSES"
+  - id: "NSE-CAS-2026-09"
+    valid_from: "2026-09-07"
+    valid_to: null
+    verified_on: "2026-10-23"
+    verified_by: "T-1543 (rules research local-data/plugin-reviews/rules-research-2026-10-23.md, owner approved 23 Oct 2026 23:25)"
+    circulars: ["NSE/CMTR/74466", "NSE/FAOP/74467", "NSE/CMTR/73362", "NSE/FAOP/74970", "NSE/FAOP/76186"]
+    sources:
+      - "https://nsearchives.nseindia.com/content/circulars/CMTR74466.zip"
+      - "https://nsearchives.nseindia.com/content/circulars/FAOP74467.zip"
+      - "https://nsearchives.nseindia.com/content/circulars/CMTR73362.pdf"
+      - "https://nsearchives.nseindia.com/content/circulars/FAOP76186.pdf"
+    # Rule pages for the F&O pre-open split (not circular archives; retrieved 2026-10-23):
+    #   NSE "Pre-Open Session" (Equity Derivatives): https://www.nseindia.com/static/products-services/equity-derivatives-pre-open-session
+    #   SEBI circular 16 Jan 2026 "Introduction of Closing Auction Session (CAS)...", para 5.1:
+    #   https://www.sebi.gov.in/sebi_data/attachdocs/jan-2026/1768576287344.pdf
+    # NSE/FAOP/74970 "Modifications in the Pre-Open Call Auction framework" supersedes the 09:00-09:08 split of
+    # NSE/FAOP/73928 sec. 1.1; it went live on 7 Sep 2026 after the mock sessions of 29 Aug and 5 Sep 2026 (NSE/FAOP/76186).
+    # T-1546 (dated note, no value change): SEBI circular 15 Oct 2026 "Review of certain aspects of the CAS, market
+    # timings and settlement methodology" (https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf,
+    # retrieved 2026-10-23) changes this era from 7 Dec 2026: F&O continuous to 15:45 (expiring index contracts stop at
+    # 15:30 on expiry day), CAS 15:30-15:40 (ref price 15:30, entry 15:31-15:36, limit only 15:36-15:40, random close
+    # 15:38-15:40), CAS-stock continuous to 15:30 (so INDEX.close and the last entry move to 15:30), expiry settlement
+    # on a last-30-minute VWAP. Add it as a NEW era valid_from 2026-12-07 once NSE's implementing circular is read.
+    notes: "Modified pre-open call auction from 7 Sep 2026 (NSE/FAOP/74970); everything else as era NSE-CAS-2026-08. F&O futures pre-open: 09:00-09:05 limit and market orders, 09:05-09:10 limit orders only, order entry closes at a random time 09:08-09:10, matching to 09:12, buffer 09:12-09:15. Options have no pre-open (they open at 09:15)."
+    # Index options settle on the index closing value, which comes from the CAS closing prices (determined about
+    # 15:28-15:30, matched 15:30-15:35). Options keep trading to 15:40 at intrinsic: the variance clock ends at
+    # 15:30, NOT 15:40 (derivatives cross-exam XD-007 reverses RULES-VERIFICATION RV-007).
+    index_option_expiry_instant: "15:30"
+    segments:
+      CM_CAS:
+        preopen: ["09:00", "09:15"]
+        continuous: ["09:15", "15:15"]
+        auction: ["15:15", "15:35"]
+        auction_phases:
+          reference_price: ["15:15", "15:20"]
+          order_entry: ["15:20", "15:25"]
+          limit_only_random_close: ["15:25", "15:30"]
+          matching: ["15:30", "15:35"]
+        postclose: ["15:50", "16:00"]
+        official_close_known_at: "15:35"
+        close_method: "CAS_EQUILIBRIUM_PRICE"
+      CM_NONCAS:
+        preopen: ["09:00", "09:15"]
+        continuous: ["09:15", "15:30"]
+        official_close_known_at: "15:30"
+        close_method: "VWAP_LAST_30_MIN"
+      FO:
+        # preopen = the order-entry window, ending at the latest random close (09:10); FUTURES only, options excluded
+        preopen: ["09:00", "09:10"]
+        preopen_phases:
+          order_entry: ["09:00", "09:05"]
+          limit_only: ["09:05", "09:10"]
+          random_close: ["09:08", "09:10"]
+          matching: ["09:10", "09:12"]
+          buffer: ["09:12", "09:15"]
         continuous: ["09:15", "15:40"]
         trade_modification_end: "16:15"
         official_close_known_at: "15:40"
