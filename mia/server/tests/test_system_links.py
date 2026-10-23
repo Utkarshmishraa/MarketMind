@@ -22,8 +22,8 @@ def test_links_cover_mia_aiad_and_local_ai_with_status(monkeypatch):
     items = TestClient(create_app()).get("/system/links").json()["items"]
     by_name = {i["name"]: i for i in items}
     assert {"MIA", "MIA APIs", "AI", "AIAD", "Local AI"} == {i["group"] for i in items}
-    assert by_name["AI"]["url"].endswith(":3000/ai") and by_name["AI"]["status"] == "UP"
-    assert by_name["News & knowledge"]["url"].endswith(":3000/ai/news")
+    assert by_name["AI"]["url"].endswith(":3000/system?tab=ai") and by_name["AI"]["status"] == "UP"
+    assert by_name["News & knowledge"]["url"].endswith(":3000/news?tab=knowledge")
     assert by_name["AIAD API"]["status"] == "UP"  # 401 = running, needs a token
     assert by_name["Ollama"]["status"] == "DOWN"
     assert "Insight original (compare)" not in by_name
@@ -46,7 +46,7 @@ def test_system_links_name_no_retired_or_redirecting_screen():
 
     from src.controllers.system_controller import DOCKER_PROBE_HOSTS, SYSTEM_LINKS
     redirects = _web_redirect_sources()
-    assert {"/session", "/batches", "/chat", "/news"} <= redirects   # the reader still sees next.config.js
+    assert {"/session", "/batches", "/chat", "/ai", "/ai/news"} <= redirects   # the reader still sees next.config.js (T-1403: /news is a page)
     for group, name, url, probe, _ in SYSTEM_LINKS:
         for target in (url, probe):
             parsed = urlparse(target)
