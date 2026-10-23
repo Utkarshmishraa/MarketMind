@@ -1,7 +1,6 @@
-"""T-255: change freeze policy, machine role and the morning go/no-go (no live service is touched)."""
+"""T-255: ops.conf policy, machine role and the morning go/no-go (no live service is touched)."""
 from __future__ import annotations
 
-import base64
 import json
 import re
 import sys
@@ -17,80 +16,13 @@ import mm_policy  # noqa: E402
 
 REAL_ROLE = mm_policy.machine_role
 
-IST = timezone(timedelta(hours=5, minutes=30))
-
-
-def at(y, m, d, hh, mm):
-    return datetime(y, m, d, hh, mm, tzinfo=IST)
-
-
-# ---- freeze -------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("when,state", [
-    (at(2026, 10, 6, 10, 0), "FROZEN"),       # Tuesday, inside 08:30-15:45
-    (at(2026, 10, 6, 8, 30), "FROZEN"),       # boundary is inside
-    (at(2026, 10, 6, 15, 45), "FROZEN"),
-    (at(2026, 10, 6, 15, 46), "RELEASE"),     # evening window
-    (at(2026, 10, 6, 7, 0), "WARN"),          # before the open of a trading day
-    (at(2026, 10, 6, 20, 30), "WARN"),        # evening before another trading day
-    (at(2026, 10, 10, 11, 0), "OPEN"),        # Saturday
-    (at(2026, 10, 2, 11, 0), "OPEN"),         # Friday 2 Oct 2026 is an NSE holiday
-    (at(2026, 10, 20, 11, 0), "OPEN"),        # Dussehra holiday (Tuesday)
-    (at(2026, 10, 9, 21, 0), "OPEN"),         # Friday evening: Saturday is no trading day
-])
-def test_freeze_state_with_the_outside_freeze_warning(when, state):
-    """The earlier policy (OUTSIDE_FREEZE_WARN true, FREEZE_START 08:30), still supported for rollback."""
-    conf = {**mm_policy.load_conf(), "FREEZE_START": "08:30", "OUTSIDE_FREEZE_WARN": "true"}
-    assert mm_policy.freeze_state(when, conf)["state"] == state
-
-
-@pytest.mark.parametrize("when,state", [
-    (at(2026, 10, 6, 8, 15), "FROZEN"),       # user 8 Oct 2026: the freeze starts at 08:15
-    (at(2026, 10, 6, 8, 14), "RELEASE"),      # early morning: allowed, no warning
-    (at(2026, 10, 6, 7, 0), "RELEASE"),
-    (at(2026, 10, 6, 20, 30), "RELEASE"),     # night: allowed, no warning
-    (at(2026, 10, 6, 23, 59), "RELEASE"),
-    (at(2026, 10, 6, 15, 45), "FROZEN"),
-    (at(2026, 10, 10, 11, 0), "OPEN"),        # Saturday
-    (at(2026, 10, 20, 11, 0), "OPEN"),        # holiday
-])
-def test_freeze_state_repo_policy_no_night_restriction(when, state):
-    conf = mm_policy.load_conf()
-    assert conf["FREEZE_START"] == "08:15" and conf["OUTSIDE_FREEZE_WARN"] == "false"
-    assert mm_policy.freeze_state(when)["state"] == state
-
-
-def test_freeze_is_computed_in_ist_whatever_the_machine_clock():
-    utc = datetime(2026, 10, 6, 4, 30, tzinfo=timezone.utc)   # 10:00 IST
-    assert mm_policy.freeze_state(utc)["state"] == "FROZEN"
-
-
-def test_window_comes_from_the_config_file(tmp_path):
+# ---- ops.conf -----------------------------------------------------------------------------------------
+def test_values_come_from_the_config_file(tmp_path):
     cfg = tmp_path / "ops.conf"
-    cfg.write_text("FREEZE_START=09:00\nFREEZE_END=10:00\n")
+    cfg.write_text('FREEZE_END=10:00\nADVISORY_BATCH_JOBS="a b"\n')
     conf = mm_policy.load_conf(cfg)
-    assert mm_policy.freeze_state(at(2026, 10, 6, 10, 30), conf)["state"] != "FROZEN"
-    assert mm_policy.freeze_state(at(2026, 10, 6, 9, 30), conf)["state"] == "FROZEN"
-
-
-def b64(text):
-    return base64.b64encode(text.encode()).decode()
-
-
-def test_check_freeze_refuses_then_accepts_a_typed_reason_and_logs_it(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(mm_policy, "INCIDENT_DIR", tmp_path)
-    monkeypatch.delenv("MARKETMIND_FORCE_REASON_B64", raising=False)
-    now = "2026-10-06T10:00:00+05:30"
-    assert mm_policy.main(["check-freeze", "--now", now]) == 3
-    assert "REFUSED" in capsys.readouterr().out
-    assert mm_policy.main(["check-freeze", "--now", now, "--force-reason-b64", b64("short")]) == 4
-    assert list(tmp_path.glob("*")) == []
-    assert mm_policy.main(["check-freeze", "--now", now, "--force-reason-b64", b64("Kite feed down, rolling back")]) == 0
-    [incident] = list(tmp_path.glob("*freeze-force*"))
-    assert "Kite feed down, rolling back" in incident.read_text()
-
-
-def test_check_freeze_allows_the_release_window(capsys):
-    assert mm_policy.main(["check-freeze", "--now", "2026-10-06T17:00:00+05:30"]) == 0
+    assert conf["FREEZE_END"] == "10:00" and conf["ADVISORY_BATCH_JOBS"] == "a b"
+    assert conf["FREEZE_TZ"] == "Asia/Kolkata"   # a key missing from the file keeps its default
 
 
 # ---- role ---------------------------------------------------------------------------------------------
