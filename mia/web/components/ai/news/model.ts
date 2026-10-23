@@ -93,7 +93,9 @@ export function mapFeed(pages: ReadonlyArray<NewsPageBody | undefined>, {region 
   const words = search.toLowerCase();
   const filtered = items.filter((it) => {
     const item = it as Item;
-    return (region === 'All' || (item.region || 'Global') === region)
+    // T-1403 P7: the World tab is every story outside India
+    const where = item.region || 'Global';
+    return (region === 'All' || (region === 'WORLD' ? where !== 'IN' : where === region))
       && (!linkedOnly || (Array.isArray(item.tickers) && item.tickers.length > 0))
       && `${item.title || ''} ${item.description || ''}`.toLowerCase().includes(words);
   });

@@ -1,11 +1,13 @@
 'use client';
-// T-1223 (owner 22 Oct): News, the base for AI over stored news (RAG). T-1403: at /news again; what the AI knows is the
-// Knowledge tab (components/ai/AiScreens NewsKnowledge). Container only: useNews
-// pages (GET /api/news) and the board's AI slice (useOpsBoard) -> ./model -> components/ui. While AI is off the
-// stored headlines still show, labelled STALE, and the Knowledge (RAG) card says UNAVAILABLE.
-import {useState} from 'react';
+// T-1223 (owner 22 Oct): News, the base for AI over stored news (RAG). T-1403 P7 (T-1394 section 6.6): News › India and
+// News › World on the one-layout template (what the AI knows is the Knowledge tab, components/ai/AiScreens). Container
+// only: useNews pages (GET /api/news) and the board's AI slice (useOpsBoard) -> ./model (stories) + ./news-screens (KPIs)
+// -> PageLayout. One story per card, newest first, the two newest India-effect stories pinned first; the window, search,
+// NSE-linked filter, refresh and Load more sit in the first card ("Find stories"). While AI is off the stored headlines
+// still show and the Feed KPI says so. Feed errors are in the Feed KPI's drawer; knowledge counts are on Knowledge.
+import {useState, type ReactNode} from 'react';
 import {useQueries, useQueryClient} from '@tanstack/react-query';
-import {Card, EmptyState, ErrorState, IconButton, Loading, PageGrid, PageHeader, Section, StatusChip} from '@/components/ui';
+import {Chip, PageLayout, type GridCard} from '@/components/ui';
 import {getMarketNews} from '@/lib/api-client';
 import {newsQuery} from '@/hooks/useNews';
 import type {NewsPageBody} from '@/hooks/useNews';
@@ -14,39 +16,38 @@ import type {OpsBoard} from '@/hooks/useOpsBoard';
 import {QUERY_KEYS} from '@/hooks/query-core';
 import {mapFeed, NEWS_PAGE_SIZE, WINDOWS} from './model';
 import type {StoryView} from './model';
+import {newsKpis} from './news-screens';
 import styles from '../AiBoard.module.css';
+import own from './News.module.css';
 
 const selectAi = (board: OpsBoard) => board.ai;
 
-function StoryCard({story, pinned = false}: {story: StoryView; pinned?: boolean}) {
-  const headline = story.url ? <a className={styles.storyLink} href={story.url} target="_blank" rel="noopener noreferrer">{story.title}</a> : story.title;
-  const title = <span className={styles.storyHeading}>
-    {story.tickers ? <span className={styles.storyMeta} aria-label="Ticker name matches">{story.tickers}</span> : null}
-    {story.tickers ? <span aria-hidden="true">{' · '}</span> : null}
-    <span>{headline}</span>
-  </span>;
-  return (
-    <Card title={title} meta={<><strong title={story.attribution}>{story.attribution}</strong> · {story.region}{pinned ? ' · Pinned' : ''}</>}
-      footer={<time title={story.publishedTitle} dateTime={story.publishedAt || undefined}>{story.published}</time>}>
-      <div className={styles.story} data-testid="news-story">
-        <p className={styles.storyMeta}>{story.outlets}</p>
-        <details>
-          <summary>Summary & India context</summary>
-          <p>{story.summary}</p>
-          {story.context.map((c) => <p key={c.key}><strong>{c.label}</strong> {c.text}</p>)}
-          {story.url ? <a className={styles.sourceLink} href={story.url} target="_blank" rel="noopener noreferrer">Read original source</a> : null}
-        </details>
-      </div>
-    </Card>
-  );
+function storyCard(story: StoryView, pinned: boolean): GridCard {
+  const headline: ReactNode = story.url
+    ? <a className={styles.storyLink} href={story.url} target="_blank" rel="noopener noreferrer">{story.title}</a> : story.title;
+  const tag = story.tickers || (story.india ? 'India effect' : story.region === 'IN' ? 'India' : story.region);
+  const full = <div className={styles.story}>
+    <p className={styles.storyMeta}>{story.outlets}</p>
+    <p className={own.text}>{story.summary}</p>
+    {story.context.map((c) => <p key={c.key} className={own.text}><strong>{c.label}</strong> {c.text}</p>)}
+    {story.url ? <a className={styles.sourceLink} href={story.url} target="_blank" rel="noopener noreferrer">Read original source</a> : null}
+  </div>;
+  return {
+    id: `story-${story.key}`, title: `${tag} · ${story.attribution}`,
+    chip: pinned ? <Chip tone="dec">Pinned</Chip> : story.india ? <Chip tone="info">India effect</Chip> : null,
+    body: <div data-testid="news-story" data-region={story.region}>
+      <p className={own.headline}>{headline}</p>
+      <p className={styles.storyMeta}><time title={story.publishedTitle} dateTime={story.publishedAt || undefined}>{story.published}</time></p>
+    </div>,
+    full, detail: <><p className={own.headline}>{headline}</p>{full}<p className={styles.storyMeta}>{story.published}</p></>,
+  };
 }
 
-export default function NewsBoard() {
+export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
   const client = useQueryClient();
   const [windowHours, setWindowHours] = useState<number>(72);
   const [offsets, setOffsets] = useState<number[]>([0]);
-  const [region, setRegion] = useState('IN');
-  const [linkedOnly, setLinkedOnly] = useState(true);
+  const [linkedOnly, setLinkedOnly] = useState(tab === 'india');   // the old default: India stories matched to an NSE symbol
   const [search, setSearch] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState('');
@@ -54,7 +55,7 @@ export default function NewsBoard() {
   const pages = useQueries({queries: offsets.map((offset) => newsQuery({windowHours, offset, limit: NEWS_PAGE_SIZE}))});
   const ai = useOpsBoard(selectAi);
   const bodies = pages.map((p) => p.data as NewsPageBody | undefined);
-  const feed = mapFeed(bodies, {region, linkedOnly, search});   // a few hundred stories at most: cheap per render
+  const feed = mapFeed(bodies, {region: tab === 'india' ? 'IN' : 'WORLD', linkedOnly, search});
   const aiOff = ai.data ? ai.data.state !== 'OK' : false;
   const first = pages[0];
   const loadingMore = pages.some((p) => p.isFetching);
@@ -72,74 +73,43 @@ export default function NewsBoard() {
     }
   };
 
-  const feedState = aiOff
-    ? <StatusChip state="STALE" label="Stored headlines" detail="AI is off: not analysed" />
-    : feed.refreshing ? <StatusChip state="DELAYED" label="Refreshing" /> : null;
+  const kpis = newsKpis(bodies, {tab, aiOff, failed: first.isError});
+  const feedKpi = kpis.find((k) => k.id === 'feed');
+  if (feedKpi) {
+    (feedKpi as {detail?: ReactNode}).detail = <div data-testid="news-feed-state" data-ai={aiOff ? 'off' : ai.data ? 'on' : 'unknown'}>
+      <p className={own.text}>{feed.status}</p>
+      {aiOff ? <p className={own.text}>AI is off (on demand; trading never waits on it). These are the stored headlines; nothing new is analysed until AI starts.</p> : null}
+      {feed.errors.length ? <ul>{feed.errors.map((e, i) => <li key={`${e.source}-${i}`}>{e.source}: {e.error}</li>)}</ul> : <p className={own.text}>No source failed.</p>}
+    </div>;
+  }
 
+  const find: GridCard = {id: 'find', title: 'Find stories', body: <div className={own.find}>
+    <label>Window <select value={windowHours} onChange={(e) => chooseWindow(Number(e.target.value))} aria-label="Publication window">
+      {WINDOWS.map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
+    </select></label>
+    <label>Search <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Oil, rates, NIFTY…" aria-label="Search headlines" /></label>
+    <label className={own.check}><input type="checkbox" checked={linkedOnly} onChange={(e) => setLinkedOnly(e.target.checked)} /> NSE-linked stories</label>
+    <span role="status" className={own.text}>{feed.matching} matching · {feed.loaded} loaded · {feed.total} source records</span>
+    <span className={own.actions}>
+      <button type="button" className={styles.copy} disabled={first.isPending || refreshing || feed.refreshing} onClick={refresh}>
+        {refreshing || feed.refreshing ? 'Refreshing feed…' : 'Refresh news'}</button>
+      <button type="button" className={styles.copy} disabled={loadingMore || !feed.hasMore}
+        onClick={() => setOffsets((list) => (list.includes(feed.nextOffset) ? list : [...list, feed.nextOffset]))}>
+        {loadingMore ? 'Loading…' : feed.hasMore ? 'Load more stories' : 'End of available records'}</button>
+    </span>
+    {refreshError ? <p role="alert" className={own.text}>Refresh failed: {refreshError}</p> : null}
+  </div>, nogrow: false};
+
+  const stories = [...feed.pinned.map((s) => storyCard(s, true)), ...feed.stories.map((s) => storyCard(s, false))];
+  const empty: GridCard[] = first.isError ? [{id: 'none', title: 'Market news', state: 'na', reason: first.error instanceof Error ? first.error.message : 'Could not load market news'}]
+    : first.isSuccess && !feed.loaded ? [{id: 'none', title: feed.refreshing ? 'Checking the news feed' : 'No stories', body: <p className="ui-state">
+      {feed.refreshing ? 'News sources are being refreshed in the background. This page updates when the fetch completes.' : feed.noSources}</p>}]
+      : first.isSuccess && !feed.matching ? [{id: 'none', title: 'No stories match', body: <p className="ui-state">No stories match these filters. Widen the window or clear the search.</p>}] : [];
+  const label = tab === 'india' ? 'News · India' : 'News · World';
   return (
-    <main className={`container ${styles.page} ${styles.newsPage}`} data-page="ai-news">
-      <PageHeader title="News" meta="India & global · India effects are context, not trade calls"
-        purpose="Headlines that may move the market, kept with the AI so its answers can search them. Read the newest first; tags show which stocks or sectors a story touches."
-        actions={<IconButton icon="refresh" label={refreshing || feed.refreshing ? 'Refreshing feed…' : 'Refresh news'}
-          busy={refreshing || feed.refreshing} disabled={first.isPending} onClick={refresh} />} />
-
-      <div className={styles.filters}>
-        <label>Publication window <select value={windowHours} onChange={(e) => chooseWindow(Number(e.target.value))}>
-          {WINDOWS.map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
-        </select></label>
-        <label>Search headlines <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Oil, rates, NIFTY…" /></label>
-        <label>Region <select value={region} onChange={(e) => { setRegion(e.target.value); if (e.target.value !== 'IN') setLinkedOnly(false); }}>
-          {feed.regions.map((r) => <option key={r} value={r}>{r === 'IN' ? 'India' : r}</option>)}
-        </select></label>
-        <label><input type="checkbox" checked={linkedOnly} onChange={(e) => setLinkedOnly(e.target.checked)} /> NSE-linked stories</label>
-        <span role="status">{feed.matching} matching stories</span>
-      </div>
-
-      {/* T-629: one scroll owner for the stories; the header and filters stay put. */}
-      <div className={styles.newsScroll} role="region" aria-label="News feed" tabIndex={0}>
-      <Section title="Feed" meta={`${feed.loaded} unique stories loaded · ${feed.total} source records in selected window`}>
-        <PageGrid label="Feed" column="md">
-          <Card id="news-feed" title="Feed status" state={feedState} meta={feed.status}>
-            <div data-testid="news-feed-state" data-ai={aiOff ? 'off' : ai.data ? 'on' : 'unknown'}>
-              {aiOff ? <p className={styles.note}>AI is off (on demand; trading never waits on it). These are the stored headlines; nothing new is analysed until AI starts.</p> : null}
-              {first.isError ? <ErrorState title="Could not load market news" message={first.error instanceof Error ? first.error.message : undefined} /> : null}
-              {refreshError ? <ErrorState title="Refresh failed" message={refreshError} /> : null}
-              {first.isPending ? <Loading label="Loading stories" /> : null}
-              {first.isSuccess && !feed.loaded ? (
-                feed.refreshing
-                  ? <EmptyState title="Checking the news feed">News sources are being refreshed in the background. This page updates when the fetch completes.</EmptyState>
-                  : <EmptyState title="No stories were returned by the configured sources">{feed.noSources}</EmptyState>
-              ) : null}
-              {feed.errors.length ? (
-                <details>
-                  <summary>{feed.errors.length} source or feed errors</summary>
-                  <ul>{feed.errors.map((e, i) => <li key={`${e.source}-${i}`}>{e.source}: {e.error}</li>)}</ul>
-                </details>
-              ) : null}
-            </div>
-          </Card>
-        </PageGrid>
-      </Section>
-
-      {feed.pinned.length ? (
-        <Section title="Pinned · India context" meta="Recent India transmission context first">
-          <PageGrid label="Pinned stories" column="md">{feed.pinned.map((s) => <StoryCard key={s.key} story={s} pinned />)}</PageGrid>
-        </Section>
-      ) : null}
-
-      <Section title="Market news stories" meta={feed.loaded && !feed.matching ? 'No stories match these filters.' : undefined}>
-        <PageGrid label="Stories" column="md">{feed.stories.map((s) => <StoryCard key={s.key} story={s} />)}</PageGrid>
-        {feed.matching > 0 && !feed.stories.length ? <p className={styles.note} role="status">All matching stories are pinned above. Widen the publication window for older context.</p> : null}
-        {feed.loaded ? (
-          <div className={styles.more}>
-            <button type="button" className={styles.copy} disabled={loadingMore || !feed.hasMore}
-              onClick={() => setOffsets((list) => (list.includes(feed.nextOffset) ? list : [...list, feed.nextOffset]))}>
-              {loadingMore ? 'Loading…' : feed.hasMore ? 'Load more stories' : 'End of available source records'}
-            </button>
-          </div>
-        ) : null}
-      </Section>
-      </div>
+    <main className={own.screen} data-page="news" data-tab={tab}>
+      <h1 className="ui-sr">{label}</h1>
+      <PageLayout label={label} kpis={kpis} cards={first.isPending ? [] : [find, ...stories, ...empty]} />
     </main>
   );
 }
