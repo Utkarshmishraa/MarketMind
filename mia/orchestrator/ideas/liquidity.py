@@ -40,7 +40,7 @@ from datetime import date, datetime
 from orchestrator.ideas import ports
 from orchestrator.numeric import finite_number as _num
 from quote_tape import DESK_TAPE_FILE, TAPE_FILES, QuoteTape, TapeReplay
-from orchestrator import clock as clk
+from orchestrator import chain_symbols, clock as clk
 from market_observability.incidents import IncidentLog
 from orchestrator.inbox import HELD_BACKTEST
 
@@ -88,16 +88,20 @@ def _client(timeout: float):
     return service_client(timeout)
 
 
-async def _get_json(factory, timeout: float, url: str, lenient: bool = False) -> tuple[int, object]:
+async def _get_json(factory, timeout: float, url: str, lenient: bool = False,
+                    error_detail: bool = False) -> tuple[int, object]:
     """T-1349: one GET with a TOTAL deadline (loopback_url.within), returning (status, body). Default: the body is read
     only on a 200 and an unreadable 200 body raises (the caller's failure path, as before); ``lenient``: the body of
-    any status is read and a non-JSON body is None (the batch's rule, as before)."""
+    any status is read and a non-JSON body is None (the batch's rule, as before). ``error_detail`` (T-1566): the body
+    of a non-200 answer is its ``detail`` text (None when unreadable), so the chain read can tell an "Unknown symbol"."""
     from orchestrator.loopback_url import within
 
     async def call() -> tuple[int, object]:
         async with factory(timeout) as client:
             response = await client.get(url)
             if not lenient:
+                if error_detail and response.status_code != 200:
+                    return response.status_code, chain_symbols.detail_of(response)
                 return response.status_code, response.json() if response.status_code == 200 else None
             try:
                 return response.status_code, response.json()
@@ -135,15 +139,21 @@ async def fetch_chain(symbol: str, expiry: str | None, client_factory=None) -> d
     """The Insight chain (loopback), cached for the TTL, one in-flight request per (symbol, expiry). None on any
     trouble (also cached for the TTL, so a recovered Insight is seen within one TTL). T-1389: with a quotes port
     installed (a sandbox run) there is no chain (none is recorded): None, and option_quote reads the contract's own
-    recorded quote instead."""
+    recorded quote instead. T-1566: an underlying market-data builds no chain for (a stock) is never asked: that
+    request was always a 400 "Unknown symbol", so the answer (None) is the same without it (orchestrator.chain_symbols)."""
     if ports.quotes() is not None:
         return None
-    key = f"{_base()}|{symbol}|{expiry or ''}"
+    base, factory = _base(), client_factory or _client
+    if not chain_symbols.may_ask(symbol, base, factory):
+        return None
+    key = f"{base}|{symbol}|{expiry or ''}"
 
     async def load() -> dict | None:
-        url = f"{_base()}/api/market/option-chain/{symbol}" + (f"?expiry={expiry}" if expiry else "")
+        url = f"{base}/api/market/option-chain/{symbol}" + (f"?expiry={expiry}" if expiry else "")
         try:
-            status, body = await _get_json(client_factory or _client, _env_float("IDEAS_QUOTE_TIMEOUT_SECONDS", 3.0), url)
+            status, body = await _get_json(factory, _env_float("IDEAS_QUOTE_TIMEOUT_SECONDS", 3.0), url,
+                                           error_detail=True)
+            chain_symbols.note_answer(symbol, base, status, body)
             chain = body if status == 200 else None
         except Exception as exc:   # noqa: BLE001 - upstream trouble is NO_QUOTE, never an error
             _CHAIN_INCIDENTS.failed(symbol, type(exc).__name__)   # T-1290: one WARN per incident, not one per TTL
