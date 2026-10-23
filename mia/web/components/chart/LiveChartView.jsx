@@ -5,7 +5,7 @@ import {chartKpis} from './chart-kpis';
 import { useState } from 'react';
 import Popover from '@/components/ui/Popover';
 import styles from './LiveChart.module.css';
-import { RANGES, LEVEL_GROUPS, TIMEFRAMES, rangeForTimeframe } from '@/lib/chart-history';
+import { RANGES, LEVEL_GROUPS, TIMEFRAMES, indicatorColor, rangeForTimeframe } from '@/lib/chart-history';
 import { CHART_INDICATORS as INDICATORS } from './catalogue';
 import { hmText } from '@/components/dashboard/schedule';
 import PairedChart from './PairedChart';
@@ -183,7 +183,7 @@ function IndicatorsCard({ indOn, onToggle, onAllOff, rules, why, indexSeries }) 
                 data-off={r.ok ? undefined : 'true'} data-ind={i.id}
                 title={indexSeries && (i.id === 'volume' || i.id === 'vwap') ? 'indices have no traded volume' : undefined}
                 onClick={() => { if (r.ok) onToggle(i.id); }}>
-                <i className={styles.swatch} style={{ borderTopColor: i.color }} />{i.label}{r.ok ? '' : ' (unavailable)'}
+                <i className={styles.swatch} style={{ borderTopColor: indicatorColor(i) }} />{i.label}{r.ok ? '' : ' (unavailable)'}
               </button>
               {(i.id === 'ema9' || !i.id.startsWith('ema')) && <Why label={i.label} text={why[whyKey(i.id)]} />}
             </li>
@@ -229,7 +229,7 @@ function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, 
         ))}
       </ul>
       {hasTrade && show?.mine && mineNotes.map(n => <p key={n} className={styles.reason} data-mine-note>{n}</p>)}
-      {hasTrade && <p className={styles.dim}>My trade lines are drawn {styleWord(MINE_STYLES.avg)} white and red/green, never amber like PDH/PDL. <Why label="open average and first entry" text={why.average} /></p>}
+      {hasTrade && <p className={styles.dim}>My trade lines are drawn {styleWord(MINE_STYLES.avg)} in the text colour, stops red and targets green; market levels are grey dashes. <Why label="open average and first entry" text={why.average} /></p>}
       {groupsOn.trend !== false && trendReason && <p className={styles.reason} data-testid="live-chart-trend-reason">{trendReason}</p>}
     </section>
   );

@@ -710,3 +710,14 @@ spec passed at 1366x768 and 1673x908. Each new PNG and its diff against the old 
   sits directly below it, so "Waiting for entry price" moves further down the left rail. Only the left rail's lane
   headings and rows changed; the chart panes, toolbar, side panel and header are pixel-identical. Linux Chromium on a
   disposable copy of the fix commit, fixture data only, fixed clock; the old/new diff was checked to touch only the rail.
+
+### 24 Oct 2026: chart colours from the UI tokens (T-1486), six chart baselines re-taken
+
+Linux Chromium in a disposable copy of the change, fixture data only, fixed clock. Old and new images were opened side by
+side; only line colours on the chart canvases changed, no layout moved:
+
+- `t610-live-chart-layout` live-chart-1366x768, -1673x908, live-chart-option-pair-1366x768 and -1673x908,
+  `t1309-sparse-pair-sync` t1309-sparse-pair-1366 and -1568: market levels (PDH/PDL, OR, swing, 20D/52W) are one
+  neutral grey (`lineStrong`) told apart by dash pattern and name instead of six hues; the default indicators use the
+  `act` / `dec` / `muted` / `lineStrong` tones at 1 px (VWAP was a 2 px yellow line); idea entry is `dec`; the session
+  divider marker is `faint`, not the up-candle blue. Candles, your trade lines, labels and every panel are unchanged.

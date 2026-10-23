@@ -2,7 +2,7 @@
 // history read cleaned, the forming bar from the Kite stream on top, the overlays and lines it draws, and its price with
 // the T-1445 freshness words. Moved here from the retired IdeaComparisonPanel (T-853, T-1107, T-1121) so every pane uses
 // the same rules. No DOM, no network.
-import {buildLevelLines, seriesPoints} from '@/lib/chart-history';
+import {buildLevelLines, indicatorColor, seriesPoints} from '@/lib/chart-history';
 import {computeIndicators} from './indicators';
 import {CHART_INDICATORS} from './catalogue';
 import {SHOW_DEFAULT, drawnLines} from './display';
@@ -64,7 +64,7 @@ export function paneDrawing(candles, levels, {indOn = {}, groupsOn = {}, show = 
   for (const def of CHART_INDICATORS) {
     if (def.kind !== 'overlay' || !on[def.id] || def.id === 'volume' || def.id === 'supertrend') continue;
     const ids = def.id === 'bb' ? ['bb_upper', 'bb_mid', 'bb_lower'] : [def.id];
-    for (const id of ids) if (ind[id]) overlays.push({id, color: def.color, points: seriesPoints(list, ind[id])});
+    for (const id of ids) if (ind[id]) overlays.push({id, color: indicatorColor(def), points: seriesPoints(list, ind[id])});
   }
   return {overlays, lines: drawn};
 }

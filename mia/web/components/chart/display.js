@@ -1,6 +1,7 @@
 // T-521 Live chart readability (user 9 Oct 2026: "too crowded with all the marking ... text appears twice").
 // The "Show:" toggles on the toolbar decide which drawn groups reach the canvas. They are display preferences only
 // (remembered per browser); turning a group off removes its series data / price lines without refetching anything.
+import { chartColor } from '@/lib/chart-palette';
 
 export const SHOW_KEY = 'mia.chart.v2.show';
 // T-1510 (owner 23 Oct 22:30: "simplify the selectors and other indicators on chart", no duplicate controls): the old
@@ -70,7 +71,7 @@ export function sessionDividers(closed, dateOf, show = SHOW_DEFAULT, timeframe =
   let prev = null;
   closed.forEach((c, i) => {
     const k = unitKey(dates[i], unit);
-    if (prev !== null && k.key !== prev) out.push({ time: c.time, position: 'aboveBar', color: '#79b8ff', shape: 'square', text: show.labels === false ? '' : k.text });
+    if (prev !== null && k.key !== prev) out.push({ time: c.time, position: 'aboveBar', color: chartColor('faint'), shape: 'square', text: show.labels === false ? '' : k.text });
     prev = k.key;
   });
   return out;
@@ -135,8 +136,8 @@ export function parseChartLink(search) {
 /** The replayed idea's levels as idea-group lines, titled REPLAY so they never pass for a live idea. */
 export function replayLines(link) {
   if (!link) return [];
-  return [['entry', 'REPLAY ENTRY', '#c9b3ff', 0], ['stop', 'REPLAY STOP', '#ff8a80', 2], ['t1', 'REPLAY T1', '#79b8ff', 2], ['t2', 'REPLAY T2', '#79b8ff', 2]]
-    .filter(([k]) => link[k] !== null).map(([k, title, color, style]) => ({ id: `replay:${k}`, group: 'idea', title: `${title} ${link[k]}`, price: link[k], color, lineWidth: 1, lineStyle: style }));
+  return [['entry', 'REPLAY ENTRY', 'dec', 0], ['stop', 'REPLAY STOP', 'crit', 2], ['t1', 'REPLAY T1', 'ok', 2], ['t2', 'REPLAY T2', 'ok', 2]]
+    .filter(([k]) => link[k] !== null).map(([k, title, tone, style]) => ({ id: `replay:${k}`, group: 'idea', title: `${title} ${link[k]}`, price: link[k], color: chartColor(tone), lineWidth: 1, lineStyle: style }));
 }
 export function replayNote(link) {
   const when = new Date(link.at * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });

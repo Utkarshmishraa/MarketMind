@@ -58,7 +58,11 @@ describe('level lines', () => {
     // T-845: a swing low never reads as a stop-loss ('SL 95.00' next to the trade's stop)
     expect(labels.some(t => /^S[LH] /.test(t))).toBe(false);
     expect(new Set(lines.map(l => l.group))).toEqual(new Set(['prev', 'orb', 'long', 'swing']));
-    expect(new Set(lines.map(l => `${l.color}|${l.lineStyle}`)).size).toBeGreaterThanOrEqual(6);
+    // T-1486: one neutral tone; each group has its own dash pattern (prev solid, OR dashed, swing dotted, 20D / 52W long dash)
+    expect(new Set(lines.map(l => l.color)).size).toBe(1);
+    const dash = new Map(lines.map(l => [l.group, l.lineStyle]));
+    expect(new Set(lines.map(l => `${l.group}|${l.lineStyle}`)).size).toBe(dash.size);
+    expect(new Set(dash.values()).size).toBe(4);
     expect(LEVEL_GROUPS.map(g => g.id)).toEqual(['prev', 'orb', 'swing', 'trend', 'long', 'range', 'idea']);   // T-1029: trend lines (drawn as their own series)
   });
   it('recomputes swings and range high/low for the visible range', () => {
