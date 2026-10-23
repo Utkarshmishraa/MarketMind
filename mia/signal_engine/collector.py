@@ -395,8 +395,14 @@ def _book(d: dict) -> dict:
         if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and 0 <= v < float("inf"):
             out[key] = v
     # T-1314: the previous close (Kite tick ohlc.close), so market-data's option quote from a tick has change / pChange
-    if (close := pos((d.get("ohlc") if isinstance(d.get("ohlc"), dict) else {}).get("close"))) is not None:
+    ohlc = d.get("ohlc") if isinstance(d.get("ohlc"), dict) else {}
+    if (close := pos(ohlc.get("close"))) is not None:
         out["prev_close"] = close
+    # T-1148: the day's open / high / low (full-mode ohlc), so market-data's /quotes answers a stock or index from the
+    # stream with every field its readers use (Kite /quote ohlc)
+    for key in ("open", "high", "low"):
+        if (value := pos(ohlc.get(key))) is not None:
+            out[f"day_{key}"] = value
     return out
 
 
@@ -906,8 +912,7 @@ class Collector:
             self._watch_tier.pop(t, None)
         self._end_bar_leases(now)
         for t in [t for t, end in self._pinned_read.items() if end < now]:
-            del self._pinned_read[t]
-            self.latest.pop(t, None)
+            del self._pinned_read[t]   # T-1148: its latest packet stays (pinned tokens are always on the socket)
         want = set(self._watch_lease) - self._pinned
         add, drop = sorted(want - self._watch_on), sorted(self._watch_on - want - self._pinned)
         if add and hasattr(self.port, "subscribe"):
@@ -941,7 +946,9 @@ class Collector:
         ref = self._last_tick_at
         return {"state": self._state, "connected": connected, "reason": self._reason,
                 "last_tick_age_s": None if ref is None else round(self._clock() - ref, 3),
-                "watched": len(self._watch_on), "cap": self.watch_max, "seq": self.watch_seq}
+                "watched": len(self._watch_on), "cap": self.watch_max, "seq": self.watch_seq,
+                # T-1148: the per-symbol liveness window readers apply to a quiet token (stream_quote.QUIET)
+                "symbol_live_after_s": self._symbol_live_after}
 
     def symbol_live(self, symbol: str) -> bool:
         """T-1317: this symbol itself ticked within its liveness window (the socket ticking for other symbols proves
@@ -980,19 +987,23 @@ class Collector:
         return self.watch_seq
 
     def _note_watch(self, d: dict, epoch: float) -> bool:
+        """Keep the latest packet of a watched token. T-1148: a pinned (universe) token's latest packet is kept ALWAYS
+        (it is always subscribed), so market-data's first quote read of NIFTY 50 or a universe stock is answered from the
+        stream instead of Kite REST; only a read-leased token wakes the watch readers (returns True)."""
         tok = d.get("instrument_token")
-        if tok not in self._watch_on and tok not in self._pinned_read:
+        read = tok in self._watch_on or tok in self._pinned_read
+        if not read and tok not in self._pinned:
             return False
         ltp = d.get("last_price")
         if not isinstance(ltp, (int, float)) or isinstance(ltp, bool) or ltp <= 0 or ltp != ltp:
-            return True
+            return read
         ts = _utc(d.get("exchange_timestamp")) or _utc(d.get("last_trade_time"))
         traded = _utc(d.get("last_trade_time"))   # T-976: the contract's own last trade (full mode), for the card
         self.latest[int(tok)] = {"ltp": float(ltp), "exchange_ts": ts.isoformat() if ts else None,
                                  "last_trade_ts": traded.isoformat() if traded else None,
                                  "recv_ts": datetime.fromtimestamp(epoch, UTC).isoformat(), "recv_epoch": epoch,
                                  **_book(d)}
-        return True
+        return read
 
     # -- drain: spool first, then sink, then ack ---------------------------------------------------
     def _drain_once(self, sink: Callable[[Tick], None]) -> int:

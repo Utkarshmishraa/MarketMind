@@ -3,8 +3,11 @@
 docs/architecture/market-data-owner.md section 2. Every fast pass renews ``POST {SIGNAL_ENGINE_URL}/leases`` with
 the contracts it will read next (the engine's lease lasts ``leases.ttl_s``, 5 minutes, after the last renewal):
 
-* tier D (never evicted by C): contracts of open positions (idea position links ENTERED) and of ACTIVE option ideas;
-* tier C: today's option ideas still waiting for their entry (PENDING / APPROACHING / WATCH).
+* tier D (never evicted by C): contracts of open positions (idea position links ENTERED) and of option ideas whose
+  position is open (picks.OPEN_STATUSES: TRIGGERED / ACTIVE / T1 / T2 / T3; T-1148: T1..T3 and TRIGGERED were missing,
+  so a card past its first target lost its stream quote);
+* tier C: today's option ideas still waiting for their entry (the service's ENTRY_PENDING_STATUSES; T-1148: WATCH_ONLY
+  was missing). These are the Desk's cards and what its quick view opens, so every contract a reader quotes is held.
 
 The engine then subscribes them on its one Kite WebSocket, records their tick tape (so a replay can prove stage 3)
 and builds their 1-minute bars. Reading those bars is a separate switch (``ideas.option_bars_source``, default
@@ -18,6 +21,7 @@ import os
 import re
 
 from orchestrator import clock as clk
+from orchestrator.ideas.picks import OPEN_STATUSES
 
 _log = logging.getLogger(__name__)
 
@@ -41,7 +45,8 @@ def _contract(item: dict) -> tuple[int, str] | None:
     return token, symbol
 
 
-def lease_targets(active_ideas: list[dict], today_ideas: list[dict], entered_links: list[dict]) -> dict[str, dict[int, str]]:
+def lease_targets(active_ideas: list[dict], today_ideas: list[dict], entered_links: list[dict],
+                  waiting_statuses=WAITING) -> dict[str, dict[int, str]]:
     """{"D": {token: tradingsymbol}, "C": {...}}: what the next passes read. A token in D is never also in C."""
     held: dict[int, str] = {}
     waiting: dict[int, str] = {}
@@ -50,11 +55,11 @@ def lease_targets(active_ideas: list[dict], today_ideas: list[dict], entered_lin
         if (link.get("state") == "ENTERED" and isinstance(token, int) and not isinstance(token, bool) and token > 0
                 and _SYMBOL.match(symbol) and (link.get("exchange") or "NFO") in OPTION_EXCHANGES):
             held[token] = symbol
-    for item in active_ideas:
-        if item.get("kind") == "OPTION" and item.get("status") == "ACTIVE" and (c := _contract(item)):
+    for item in [*active_ideas, *today_ideas]:
+        if item.get("kind") == "OPTION" and item.get("status") in OPEN_STATUSES and (c := _contract(item)):
             held[c[0]] = c[1]
     for item in today_ideas:
-        if item.get("kind") == "OPTION" and item.get("status") in WAITING and (c := _contract(item)) and c[0] not in held:
+        if item.get("kind") == "OPTION" and item.get("status") in waiting_statuses and (c := _contract(item)) and c[0] not in held:
             waiting[c[0]] = c[1]
     return {"D": held, "C": waiting}
 

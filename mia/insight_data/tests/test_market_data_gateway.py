@@ -35,7 +35,9 @@ class GatewayKite:
 
 def test_market_instrument_and_nse_quote_routes_share_insight_kite_client(tmp_path):
     kite = GatewayKite()
-    app = create_app(data=InsightData(kite, ttl=0), store=SnapshotStore(tmp_path / "snapshots.db"), record=False)
+    data = InsightData(kite, ttl=0)
+    data.engine_ticks = None                    # no engine stream: every instrument goes to Kite REST (T-1148)
+    app = create_app(data=data, store=SnapshotStore(tmp_path / "snapshots.db"), record=False)
     client = TestClient(app)
 
     instruments = client.get("/api/market/instruments/NSE")
@@ -48,9 +50,10 @@ def test_market_instrument_and_nse_quote_routes_share_insight_kite_client(tmp_pa
     quotes = client.get("/api/market/quotes", params=[("symbols", "NSE:EXAMPLE"), ("symbols", "NSE:MISSING")])
     assert quotes.status_code == 200
     assert quotes.json() == {"quotes": {"NSE:EXAMPLE": {"last_price": 105.0,
-            "timestamp": "2026-10-09 15:30:00", "ohlc": {"close": 100.0}}},
+            "timestamp": "2026-10-09 15:30:00", "ohlc": {"close": 100.0}, "feed": "KITE_REST"}},
+        "feeds": {"NSE:EXAMPLE": "KITE_REST"}, "pending": ["NSE:MISSING"],   # T-1148: who answered, what Kite lacked
         "provider": "KITE", "mode": "MONITOR_ONLY"}
-    assert kite.instrument_calls == ["NSE"]
+    assert kite.instrument_calls == ["NSE", "NSE"]                         # T-1148: /quotes maps names to tokens
     assert kite.quote_calls == [["NSE:EXAMPLE", "NSE:MISSING"]]
 
 

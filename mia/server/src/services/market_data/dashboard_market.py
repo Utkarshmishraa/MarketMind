@@ -97,9 +97,13 @@ def quotes(symbols,client=None):
             ohlc=raw.get('ohlc') or {};close=ohlc.get('close');opened=ohlc.get('open')
             # T-835: Kite's quote carries the day's open; it was dropped here, so Movers "vs open" was always UNAVAILABLE
             day_open=float(opened) if isinstance(opened,(int,float)) and not isinstance(opened,bool) and math.isfinite(opened) and opened>0 else None
+            # T-1148: a stream answer with no update since (stream.state QUIET: connected, held) keeps its last price,
+            # labelled "last trade HH:MM", never STALE (the T-1327 rule); its timestamp stays the last update's own
+            quiet=isinstance(raw.get('stream'),dict) and raw['stream'].get('state')=='QUIET'
             rows.append({'instrument':symbol,'last_price':price if valid else None,'open':day_open if valid else None,
                 'change_pct':round((price/close-1)*100,2) if valid and isinstance(close,(int,float)) and close>0 else None,
-                'status':'INVALID' if not valid else 'VALID' if age is not None and 0<=age<=60 else 'STALE',
+                'status':'INVALID' if not valid else 'VALID' if quiet or (age is not None and 0<=age<=60) else 'STALE',
+                'price_label':raw['stream'].get('label') if quiet else None,
                 'timestamp':observed.astimezone(timezone.utc).isoformat() if observed else None})
         return {'quotes':rows,'received_at':now.isoformat(),'source':'KITE','mode':'MONITOR_ONLY'}
     finally:
