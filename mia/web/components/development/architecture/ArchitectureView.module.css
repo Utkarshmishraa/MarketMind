@@ -1,0 +1,44 @@
+/* T-1611: the current-architecture view. Colours are the shared tokens (app/ui-tokens.css), so light and dark both work;
+   the generated SVGs carry mm-* classes that are styled here. Cards in vertical columns; nothing scrolls inside a card. */
+.root { container-type: inline-size; display: flex; flex-direction: column; gap: var(--gap); color: var(--text); font-size: 14px; }
+.header h2 { font-size: 17px; margin: 0 0 4px; }
+.header p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); align-items: start; }
+/* below about 1250 px of view width one column keeps every drawing at or above its drawn size (12 px text floor) */
+@container (max-width: 1250px) { .columns { grid-template-columns: minmax(0, 1fr); } }
+.column { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; min-width: 0; }
+.card h3 { font-size: 15px; margin: 0 0 8px; }
+.safety { border-color: var(--critL); background: var(--critBg); }
+.safety h3 { color: var(--crit); }
+.figure { margin: 0; }
+.figure figcaption { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+.drawing { max-width: 760px; }
+.drawing :global(svg) { display: block; width: 100%; height: auto; }
+.notes { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.notes li + li { margin-top: 4px; }
+.open { display: inline-block; margin-top: 8px; font-size: 13px; color: var(--up); }
+.parts { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.part dt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 14px; }
+.part dd { margin: 2px 0 0; font-size: 13px; line-height: 1.5; }
+.port { color: var(--muted); font-family: var(--font-mono); font-size: 13px; }
+.tag { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: var(--r-pill); padding: 0 6px; }
+.restart { color: var(--muted); }
+.status { margin: 0; color: var(--muted); font-size: 13px; }
+.error { margin: 0; padding: 8px; border: 1px solid var(--critL); border-radius: var(--r-control); color: var(--crit); font-size: 13px; }
+.sources { font-size: 13px; color: var(--muted); }
+.sources summary { cursor: pointer; }
+.sources ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
+
+/* generated drawing classes (scripts/architecture_diagrams.py) */
+.drawing :global(.mm-t) { fill: var(--text); font-family: var(--font-sans); }
+.drawing :global(.mm-muted) { fill: var(--muted); }
+.drawing :global(.mm-crit-text) { fill: var(--crit); }
+.drawing :global(.mm-box) { fill: var(--panel2); stroke: var(--line); }
+.drawing :global(.mm-box-soft) { fill: var(--panel); stroke: var(--lineStrong); stroke-dasharray: 4 3; }
+.drawing :global(.mm-box-accent) { stroke: var(--up); }
+.drawing :global(.mm-box-crit) { fill: var(--critBg); stroke: var(--critL); }
+.drawing :global(.mm-zone) { fill: none; stroke: var(--lineStrong); }
+.drawing :global(.mm-edge), .drawing :global(.mm-edge-strong) { stroke: var(--lineStrong); color: var(--lineStrong); }
+.drawing :global(.mm-edge-crit) { stroke: var(--crit); color: var(--crit); }
+.drawing :global(.mm-rule) { stroke: var(--line); }

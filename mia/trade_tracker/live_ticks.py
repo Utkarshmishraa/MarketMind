@@ -27,6 +27,8 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 
+from trade_tracker.price_freshness import tick_is_live
+
 log = logging.getLogger(__name__)
 UTC = timezone.utc
 WS_SOURCE, REST_SOURCE = "KITE_WS_TICK", "KITE_REST_POSITIONS"
@@ -201,7 +203,8 @@ class LivePriceMixin:
 
     # ── prices ──
     def live_tick(self, token, now: datetime) -> LiveTick | None:
-        """A tick for `token` that is usable as the position's price: stream up and the tick within the quote age."""
+        """A tick for `token` that is usable as the position's price: stream up, the tick within the quote age and the
+        contract not silent (T-1600: price_freshness.tick_is_live)."""
         feed = self.feed
         if feed is None or token is None or not feed.connected():
             return None
@@ -209,7 +212,7 @@ class LivePriceMixin:
             tick = feed.latest.get(int(token))
         except (TypeError, ValueError):
             return None
-        if tick is None or abs((now - tick.at).total_seconds()) > self.cfg.quote_max_age_seconds:
+        if tick is None or not tick_is_live(tick.at, tick.recv, now, self.cfg.quote_max_age_seconds):
             return None
         return tick
 

@@ -1,0 +1,1177 @@
+{
+ "schema": "mm.architecture_current.v1",
+ "generated_by": "scripts/architecture_diagrams.py",
+ "sources": [
+  "deploy/docker/compose.yaml",
+  "deploy/docker/services.json",
+  "deploy/docker/environments.json",
+  "deploy/docker/data-volumes.json",
+  "mia/config/storage_stores.json",
+  "mia/config/batches.yaml",
+  "mia/config/kite_limits.yaml",
+  "mia/config/signal_engine.yaml",
+  "mia/config/ideas.yaml",
+  "mia/config/tracker.yaml",
+  "mia/config/session_schedule.yaml",
+  "mia/config/backtest.yaml",
+  "mia/web/lib/front-door-routes.json",
+  "docs/architecture/owners.yaml",
+  "mia/orchestrator/dashboard/desk-poll.js"
+ ],
+ "internal_networks": [
+  "backend"
+ ],
+ "services": [
+  {
+   "name": "web",
+   "port": null,
+   "does": "every page you open; the only door in, adds the service token to writes",
+   "tier": 1,
+   "capture": false,
+   "on_demand": false,
+   "restart": "The pages stop answering until the web container is healthy again (usually under a minute); nothing is lost. If this page itself is down, the button cannot reach it: run the command instead.",
+   "networks": [
+    "backend",
+    "host-ingress"
+   ],
+   "kite_egress": false,
+   "ollama_egress": false,
+   "calls": [
+    "server",
+    "decisions",
+    "trades",
+    "market-data",
+    "live-signals"
+   ],
+   "volumes": [
+    {
+     "volume": "client-cache",
+     "target": "/opt/mia/web/.next/cache",
+     "read_only": false
+    }
+   ],
+   "published": [
+    {
+     "host": "127.0.0.1",
+     "default_port": 4000,
+     "container_port": 3000
+    }
+   ]
+  },
+  {
+   "name": "server",
+   "port": 8000,
+   "does": "Kite login and your account reads (positions, orders, margins), news, charts",
+   "tier": 1,
+   "capture": false,
+   "on_demand": false,
+   "restart": "The Kite login is kept (it is a file), but broker reads, the price stream and news stop until the server is healthy again; screens show the last values as stale meanwhile.",
+   "networks": [
+    "backend",
+    "kite-egress"
+   ],
+   "kite_egress": true,
+   "ollama_egress": false,
+   "calls": [
+    "decisions",
+    "market-data",
+    "ai",
+    "live-signals",
+    "trades"
+   ],
+   "volumes": [
+    {
+     "volume": "kite-limiter",
+     "target": "/var/lib/mia/kite-limiter",
+     "read_only": false
+    },
+    {
+     "volume": "server-state",
+     "target": "/opt/mia/server/data",
+     "read_only": false
+    },
+    {
+     "volume": "server-candles",
+     "target": "/opt/mia/server/data/zerodha",
+     "read_only": false
+    },
+    {
+     "volume": "replay-data",
+     "target": "/opt/mia/replay_lab/data",
+     "read_only": false
+    }
+   ],
+   "published": []
+  },
+  {
+   "name": "decisions",
+   "port": 8001,
+   "does": "trade ideas, the risk and alert gates, the approval inbox, the Desk",
+   "tier": 1,
+   "capture": false,
+   "on_demand": false,
+   "restart": "Decisions loses its warm caches (quotes, board, ideas): the Desk, alerts and new ideas pause until it is healthy again (start allowance 60 s) and the caches refill over the next minutes. Stored decisions and trades are kept. The watchdog saves a stack dump first.",
+   "networks": [
+    "backend",
+    "kite-egress"
+   ],
+   "kite_egress": true,
+   "ollama_egress": false,
+   "calls": [
+    "server",
+    "trades",
+    "market-data",
+    "live-signals",
+    "ai"
+   ],
+   "volumes": [
+    {
+     "volume": "kite-limiter",
+     "target": "/var/lib/mia/kite-limiter",
+     "read_only": false
+    },
+    {
+     "volume": "orchestrator-state",
+     "target": "/var/lib/mia/orchestrator",
+     "read_only": false
+    },
+    {
+     "volume": "orchestrator-state",
+     "target": "/opt/mia/orchestrator/data",
+     "read_only": false
+    },
+    {
+     "volume": "replay-data",
+     "target": "/opt/mia/replay_lab/data",
+     "read_only": false
+    }
+   ],
+   "published": []
+  },
+  {
+   "name": "trades",
+   "port": 8002,
+   "does": "your real positions and fills, stop and target checks",
+   "tier": 1,
+   "capture": false,
+   "on_demand": false,
+   "restart": "Trade tracking pauses until the service is healthy again; open trades are kept in its store and read again at start.",
+   "networks": [
+    "backend"
+   ],
+   "kite_egress": false,
+   "ollama_egress": false,
+   "calls": [
+    "decisions",
+    "server",
+    "live-signals"
+   ],
+   "volumes": [
+    {
+     "volume": "tracker-state",
+     "target": "/var/lib/mia/tracker",
+     "read_only": false
+    }
+   ],
+   "published": []
+  },
+  {
+   "name": "market-data",
+   "port": 8004,
+   "does": "the one Kite REST owner: quotes, option chains, OI, candle history",
+   "tier": 1,
+   "capture": false,
+   "on_demand": false,
+   "restart": "Option chain, OI and market reads stop until the service is healthy again; its caches refill afterwards.",
+   "networks": [
+    "backend",
+    "kite-egress"
+   ],
+   "kite_egress": true,
+   "ollama_egress": false,
+   "calls": [
+    "decisions",
+    "live-signals"
+   ],
+   "volumes": [
+    {
+     "volume": "kite-limiter",
+     "target": "/var/lib/mia/kite-limiter",
+     "read_only": false
+    },
+    {
+     "volume": "insight-data-state",
+     "target": "/var/lib/mia/insight-data",
+     "read_only": false
+    },
+    {
+     "volume": "replay-data",
+     "target": "/opt/mia/replay_lab/data",
+     "read_only": false
+    }
+   ],
+   "published": []
+  },
+  {
+   "name": "live-signals",
+   "port": 8005,
+   "does": "the one Kite WebSocket: ticks, 1-minute bars, observe-only signals",
+   "tier": 1,
+   "capture": true,
+   "on_demand": false,
+   "restart": "Capture service: the one Kite tick stream closes, so ticks during the gap are lost for good and the minute bars of those minutes are incomplete; signals pause until it reconnects.",
+   "networks": [
+    "backend",
+    "kite-egress"
+   ],
+   "kite_egress": true,
+   "ollama_egress": false,
+   "calls": [
+    "decisions",
+    "market-data"
+   ],
+   "volumes": [
+    {
+     "volume": "kite-limiter",
+     "target": "/var/lib/mia/kite-limiter",
+     "read_only": false
+    },
+    {
+     "volume": "replay-data",
+     "target": "/opt/mia/replay_lab/data",
+     "read_only": false
+    },
+    {
+     "volume": "insight-data-state",
+     "target": "/var/lib/mia/insight-data",
+     "read_only": true
+    }
+   ],
+   "published": []
+  },
+  {
+   "name": "jobs",
+   "port": null,
+   "does": "after-close and night batches, the ban-list download, the session recorder",
+   "tier": 1,
+   "capture": true,
+   "on_demand": false,
+   "restart": "Capture service: the session recorder and any running batch job stop; what would have been recorded in those minutes is lost and a stopped job waits for its next slot.",
+   "networks": [
+    "backend",
+    "kite-egress"
+   ],
+   "kite_egress": true,
+   "ollama_egress": false,
+   "calls": [
+    "decisions",
+    "server",
+    "market-data",
+    "live-signals",
+    "trades"
+   ],
+   "volumes": [
+    {
+     "volume": "kite-limiter",
+     "target": "/var/lib/mia/kite-limiter",
+     "read_only": false
+    },
+    {
+     "volume": "orchestrator-state",
+     "target": "/var/lib/mia/orchestrator",
+     "read_only": false
+    },
+    {
+     "volume": "orchestrator-state",
+     "target": "/opt/mia/orchestrator/data",
+     "read_only": false
+    },
+    {
+     "volume": "insight-data-state",
+     "target": "/var/lib/mia/insight-data",
+     "read_only": false
+    },
+    {
+     "volume": "replay-data",
+     "target": "/opt/mia/replay_lab/data",
+     "read_only": false
+    },
+    {
+     "volume": "tracker-state",
+     "target": "/var/lib/mia/tracker-ro",
+     "read_only": true
+    }
+   ],
+   "published": []
+  },
+  {
+   "name": "ai",
+   "port": 8766,
+   "does": "local AI (Qwen via Ollama): news, explanations; never approves or sizes a trade",
+   "tier": 3,
+   "capture": false,
+   "on_demand": true,
+   "restart": "AI answers stop until the model is loaded again (can take minutes); trading never waits on AI.",
+   "networks": [
+    "backend",
+    "ollama-egress"
+   ],
+   "kite_egress": false,
+   "ollama_egress": true,
+   "calls": [],
+   "volumes": [
+    {
+     "volume": "aiad-state",
+     "target": "/var/lib/aiad",
+     "read_only": false
+    }
+   ],
+   "published": []
+  }
+ ],
+ "environments": [
+  {
+   "id": "prod",
+   "url": "http://127.0.0.1:4000",
+   "port": 4000,
+   "name": "marketmind-prod",
+   "image_tag": "prod",
+   "kite_login": true,
+   "market_source": "kite",
+   "data_dir": "local-data/docker"
+  },
+  {
+   "id": "dev",
+   "url": "http://localhost:3000",
+   "port": 3000,
+   "name": "marketmind-dev",
+   "image_tag": "dev",
+   "kite_login": false,
+   "market_source": "replay",
+   "data_dir": "local-data/docker-dev"
+  }
+ ],
+ "volumes": [
+  {
+   "key": "orchestrator-state",
+   "why": "decisions + jobs SQLite (orchestrator, evidence, observability, paper ledger), scheduler state, market events, settings snapshots: written every few seconds",
+   "writers": [
+    "decisions",
+    "jobs"
+   ],
+   "readers": [],
+   "copied": true,
+   "stores": [
+    {
+     "id": "decisions",
+     "name": "Decisions, ideas and alerts",
+     "holds": "every decision, trade idea, alert, approval and the day's settings the decisions service used",
+     "keep": "kept forever",
+     "shared": false
+    },
+    {
+     "id": "evidence",
+     "name": "Decision evidence",
+     "holds": "the full inputs behind each decision (prices, checks, reasons) for the alert chart and reviews",
+     "keep": "30 days (logging.yaml)",
+     "shared": false
+    },
+    {
+     "id": "operations-log",
+     "name": "Operations log",
+     "holds": "request timings, service events and health samples behind the System pages",
+     "keep": "14 days (logging.yaml)",
+     "shared": false
+    },
+    {
+     "id": "paper-ledger",
+     "name": "Paper results",
+     "holds": "how each alert would have played out on paper, per session",
+     "keep": "kept forever",
+     "shared": false
+    },
+    {
+     "id": "job-history",
+     "name": "Nightly job history",
+     "holds": "the result of every nightly and morning job run",
+     "keep": "120 days (batches.yaml)",
+     "shared": false
+    },
+    {
+     "id": "market-events",
+     "name": "Market events",
+     "holds": "results, expiries, index changes and the F&O ban list fetched from the exchanges",
+     "keep": "400 days (market_events.yaml)",
+     "shared": false
+    },
+    {
+     "id": "upgrade-copies",
+     "name": "Copies made before upgrades",
+     "holds": "a copy of each database taken before its format was upgraded",
+     "keep": "kept forever",
+     "shared": true
+    }
+   ]
+  },
+  {
+   "key": "tracker-state",
+   "why": "trades SQLite (positions, fills, lifecycle)",
+   "writers": [
+    "trades"
+   ],
+   "readers": [
+    "jobs"
+   ],
+   "copied": true,
+   "stores": [
+    {
+     "id": "trades",
+     "name": "Your trades",
+     "holds": "your positions, fills, broker orders and their life cycle",
+     "keep": "kept forever",
+     "shared": false
+    },
+    {
+     "id": "upgrade-copies",
+     "name": "Copies made before upgrades",
+     "holds": "a copy of each database taken before its format was upgraded",
+     "keep": "kept forever",
+     "shared": true
+    }
+   ]
+  },
+  {
+   "key": "insight-data-state",
+   "why": "market-data instrument master + snapshots.db + daily instrument files",
+   "writers": [
+    "market-data",
+    "jobs"
+   ],
+   "readers": [
+    "live-signals"
+   ],
+   "copied": true,
+   "stores": [
+    {
+     "id": "option-chain",
+     "name": "Option chain snapshots",
+     "holds": "the index option chains and index levels captured through each session",
+     "keep": "kept forever (env INSIGHT_SNAPSHOT_DAYS, default 0)",
+     "shared": false
+    },
+    {
+     "id": "instruments",
+     "name": "Instrument lists",
+     "holds": "Kite's daily list of every tradable contract (NSE, NFO, BSE) and its history",
+     "keep": "kept forever",
+     "shared": false
+    },
+    {
+     "id": "history-days-cache",
+     "name": "Market-data history cache",
+     "holds": "day pieces of Kite candles the market-data service already fetched, so no history is asked for twice",
+     "keep": "256 MB (env INSIGHT_HISTORY_DAYS_MAX_MB)",
+     "shared": false
+    }
+   ]
+  },
+  {
+   "key": "replay-data",
+   "why": "quote tapes (live_sessions), signal-engine ticks/bars/spool + engine.sqlite3, replay.sqlite3, backtest gate cache, minute history",
+   "writers": [
+    "server",
+    "decisions",
+    "market-data",
+    "live-signals",
+    "jobs"
+   ],
+   "readers": [],
+   "copied": true,
+   "stores": [
+    {
+     "id": "quote-tapes",
+     "name": "Quote tapes (live sessions)",
+     "holds": "the option quotes the Desk and the liquidity check saw, per session, for replays",
+     "keep": "kept forever",
+     "shared": false
+    },
+    {
+     "id": "live-ticks",
+     "name": "Live ticks",
+     "holds": "every Kite tick of the live-signals stream, per stock and day",
+     "keep": "kept forever",
+     "shared": false
+    },
+    {
+     "id": "live-bars",
+     "name": "Live 1-minute bars",
+     "holds": "1-minute bars built from the live ticks, per stock and day",
+     "keep": "kept forever",
+     "shared": false
+    },
+    {
+     "id": "tick-spool",
+     "name": "Tick spool",
+     "holds": "raw ticks waiting to be turned into bars",
+     "keep": "3 days (signal_engine.yaml)",
+     "shared": false
+    },
+    {
+     "id": "engine-signals",
+     "name": "Live signals",
+     "holds": "the observe-only signals of the live-signals engine and their outcomes",
+     "keep": "kept forever",
+     "shared": false
+    },
+    {
+     "id": "minute-history",
+     "name": "Minute history",
+     "holds": "Kite 1-minute and day candles per stock for replays and checks",
+     "keep": "kept forever",
+     "shared": false
+    },
+    {
+     "id": "option-minute-bars",
+     "name": "Option minute bars",
+     "holds": "1-minute candles of option contracts (ideas, index chains) for replays and backtests",
+     "keep": "kept forever",
+     "shared": false
+    },
+    {
+     "id": "stock-candles",
+     "name": "Stock candle history",
+     "holds": "day, 5- and 15-minute candles of the stock universe, India VIX and the index lists",
+     "keep": "kept forever",
+     "shared": false
+    },
+    {
+     "id": "backtest-cache",
+     "name": "Backtest cache",
+     "holds": "years of candles and the backtest results the idea checks read",
+     "keep": "kept forever",
+     "shared": false
+    },
+    {
+     "id": "day-checks",
+     "name": "Day checks and reports",
+     "holds": "the after-close comparison of live bars with Kite and the day reports",
+     "keep": "kept forever",
+     "shared": false
+    },
+    {
+     "id": "upgrade-copies",
+     "name": "Copies made before upgrades",
+     "holds": "a copy of each database taken before its format was upgraded",
+     "keep": "kept forever",
+     "shared": true
+    }
+   ]
+  },
+  {
+   "key": "server-state",
+   "why": "server news.db, chroma, logs, session exports. The Kite env file .env.local is NOT moved: it stays on the D: bind (mounted at /var/lib/mia/server-kite); zerodha/config/tickers are mount points of other mounts",
+   "writers": [
+    "server"
+   ],
+   "readers": [],
+   "copied": true,
+   "stores": [
+    {
+     "id": "server-news",
+     "name": "Server news and broker fills",
+     "holds": "older news headlines (read-only since news moved to the AI service), market events and broker fill notes",
+     "keep": "kept forever",
+     "shared": false
+    },
+    {
+     "id": "session-exports",
+     "name": "Session exports",
+     "holds": "the evening session notes and exports",
+     "keep": "kept forever",
+     "shared": false
+    },
+    {
+     "id": "upgrade-copies",
+     "name": "Copies made before upgrades",
+     "holds": "a copy of each database taken before its format was upgraded",
+     "keep": "kept forever",
+     "shared": true
+    }
+   ]
+  },
+  {
+   "key": "server-candles",
+   "why": "server candle cache (candles_*.json), rewritten on every chart/candle fetch",
+   "writers": [
+    "server"
+   ],
+   "readers": [],
+   "copied": true,
+   "stores": [
+    {
+     "id": "chart-candles",
+     "name": "Chart candle cache",
+     "holds": "candles the charts fetched, one file per symbol and interval",
+     "keep": "kept forever",
+     "shared": false
+    }
+   ]
+  },
+  {
+   "key": "kite-limiter",
+   "why": "shared Kite rate-limiter state, written on every Kite call by five services",
+   "writers": [
+    "server",
+    "decisions",
+    "market-data",
+    "live-signals",
+    "jobs"
+   ],
+   "readers": [],
+   "copied": true,
+   "stores": []
+  },
+  {
+   "key": "aiad-state",
+   "why": "AIAD SQLite (aiad, knowledge, news). session_token is regenerated by AIAD at every start and is never copied",
+   "writers": [
+    "ai"
+   ],
+   "readers": [],
+   "copied": true,
+   "stores": [
+    {
+     "id": "ai-news",
+     "name": "News (AI service)",
+     "holds": "the news headlines the AI service collects, de-duplicated",
+     "keep": "30 days (env AIAD_NEWS_RETENTION_DAYS)",
+     "shared": false
+    },
+    {
+     "id": "ai-knowledge",
+     "name": "AI knowledge",
+     "holds": "documents and text chunks the AI searches when it explains",
+     "keep": "kept forever",
+     "shared": false
+    },
+    {
+     "id": "ai-app",
+     "name": "AI requests",
+     "holds": "the AI service's requests, answers and model checks",
+     "keep": "kept forever",
+     "shared": false
+    }
+   ]
+  },
+  {
+   "key": "client-cache",
+   "why": "the web app's Next.js cache: disposable, rebuilt on demand",
+   "writers": [
+    "web"
+   ],
+   "readers": [],
+   "copied": false,
+   "stores": []
+  }
+ ],
+ "backups": {
+  "safety": {
+   "volume": "safety",
+   "keep": 3,
+   "window_ist": [
+    "09:00",
+    "16:00"
+   ],
+   "interval_minutes": 60
+  },
+  "after_close": {
+   "folder": "local-data\\volume-backup",
+   "keep_days": 5,
+   "times_ist": [
+    "16:10",
+    "20:30"
+   ]
+  }
+ },
+ "jobs": [
+  {
+   "order": 1,
+   "name": "replay_catalogue",
+   "words": "index members + the NFO option list",
+   "module": "replay_lab.tools.catalogue",
+   "due_ist": "15:55",
+   "when": "evening",
+   "kite_heavy": true,
+   "catch_up": "latest",
+   "timeout_minutes": 10
+  },
+  {
+   "order": 2,
+   "name": "market_events",
+   "words": "results, expiries, F&O ban list",
+   "module": "market_events.cli",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": true,
+   "catch_up": "latest",
+   "timeout_minutes": 10
+  },
+  {
+   "order": 3,
+   "name": "signal_outcomes",
+   "words": "how the observed signals played out",
+   "module": "signal_engine.outcomes",
+   "due_ist": "16:10",
+   "when": "evening",
+   "kite_heavy": false,
+   "catch_up": "each",
+   "timeout_minutes": 15
+  },
+  {
+   "order": 4,
+   "name": "minute_history",
+   "words": "the day's 1-minute candles (F&O universe)",
+   "module": "replay_lab.tools.fetch_minute_history",
+   "due_ist": "16:15",
+   "when": "evening",
+   "kite_heavy": true,
+   "catch_up": "each",
+   "timeout_minutes": 90
+  },
+  {
+   "order": 5,
+   "name": "live_reconcile",
+   "words": "live bars compared with Kite's candles",
+   "module": "data_quality.reconcile_day",
+   "due_ist": "16:30",
+   "when": "evening",
+   "kite_heavy": false,
+   "catch_up": "latest",
+   "timeout_minutes": 15
+  },
+  {
+   "order": 6,
+   "name": "vix_history",
+   "words": "India VIX day + 5-minute bars",
+   "module": "replay_lab.tools.vix_history",
+   "due_ist": "16:17",
+   "when": "evening",
+   "kite_heavy": true,
+   "catch_up": "each",
+   "timeout_minutes": 5
+  },
+  {
+   "order": 7,
+   "name": "session_options",
+   "words": "1-minute bars of the ideas' option contracts",
+   "module": "replay_lab.tools.fetch_session_options",
+   "due_ist": "16:20",
+   "when": "evening",
+   "kite_heavy": true,
+   "catch_up": "each",
+   "timeout_minutes": 60
+  },
+  {
+   "order": 8,
+   "name": "traded_contracts",
+   "words": "1-minute bars of contracts you traded",
+   "module": "replay_lab.tools.fetch_traded_contracts",
+   "due_ist": "16:22",
+   "when": "evening",
+   "kite_heavy": true,
+   "catch_up": "each",
+   "timeout_minutes": 30
+  },
+  {
+   "order": 9,
+   "name": "replay_universe",
+   "words": "day + 15-minute bars of the replay universe",
+   "module": "replay_lab.tools.fetch_universe",
+   "due_ist": "16:25",
+   "when": "evening",
+   "kite_heavy": true,
+   "catch_up": "latest",
+   "timeout_minutes": 90
+  },
+  {
+   "order": 10,
+   "name": "insight_archive",
+   "words": "archive of the day's market-data snapshots",
+   "module": "insight_data.archive",
+   "due_ist": "16:00",
+   "when": "evening",
+   "kite_heavy": true,
+   "catch_up": "latest",
+   "timeout_minutes": 30
+  },
+  {
+   "order": 11,
+   "name": "scoreboard",
+   "words": "the session's idea scoreboard",
+   "module": "replay_lab.tools.scoreboard",
+   "due_ist": "16:40",
+   "when": "evening",
+   "kite_heavy": false,
+   "catch_up": "latest",
+   "timeout_minutes": 30
+  },
+  {
+   "order": 12,
+   "name": "paper_ledger",
+   "words": "paper results of every entered idea",
+   "module": "orchestrator.paper_ledger",
+   "due_ist": "16:45",
+   "when": "evening",
+   "kite_heavy": false,
+   "catch_up": "each",
+   "timeout_minutes": 5
+  },
+  {
+   "order": 13,
+   "name": "paper_replay",
+   "words": "replay of the candidate rule versions",
+   "module": "orchestrator.paper_replay",
+   "due_ist": "16:45",
+   "when": "evening",
+   "kite_heavy": false,
+   "catch_up": "each",
+   "timeout_minutes": 5
+  },
+  {
+   "order": 14,
+   "name": "alert_review",
+   "words": "flaw tags per entered idea",
+   "module": "orchestrator.alert_review",
+   "due_ist": "16:45",
+   "when": "evening",
+   "kite_heavy": false,
+   "catch_up": "each",
+   "timeout_minutes": 5
+  },
+  {
+   "order": 15,
+   "name": "kite_archive",
+   "words": "the day's Kite data as Parquet + checksums",
+   "module": "replay_lab.tools.kite_archive",
+   "due_ist": "16:45",
+   "when": "evening",
+   "kite_heavy": false,
+   "catch_up": "each",
+   "timeout_minutes": 10
+  },
+  {
+   "order": 16,
+   "name": "backtest_fetch",
+   "words": "more Kite history for the backtest",
+   "module": "replay_lab.backtest.cli",
+   "due_ist": "01:30",
+   "when": "night",
+   "kite_heavy": true,
+   "catch_up": "latest",
+   "timeout_minutes": 90
+  },
+  {
+   "order": 17,
+   "name": "backtest_run",
+   "words": "backtest of the idea families + gate cache",
+   "module": "replay_lab.backtest.cli",
+   "due_ist": "02:00",
+   "when": "night",
+   "kite_heavy": true,
+   "catch_up": "latest",
+   "timeout_minutes": 120
+  },
+  {
+   "order": 18,
+   "name": "backtest_certify",
+   "words": "holdout certification of family cells",
+   "module": "replay_lab.backtest.certify",
+   "due_ist": "02:00",
+   "when": "night",
+   "kite_heavy": true,
+   "catch_up": "latest",
+   "timeout_minutes": 60
+  },
+  {
+   "order": 19,
+   "name": "user_strategies_replay",
+   "words": "your own strategies, research only",
+   "module": "strategy_lab.user_replay",
+   "due_ist": "02:00",
+   "when": "night",
+   "kite_heavy": true,
+   "catch_up": "latest",
+   "timeout_minutes": 40
+  }
+ ],
+ "schedule": {
+  "close_ist": "15:30",
+  "close_anchor": "CM_NONCAS.close",
+  "batch_slots_ist": [
+   "16:00",
+   "16:20",
+   "16:45",
+   "20:00"
+  ],
+  "ban_list_slots_ist": [
+   "07:30",
+   "07:50",
+   "08:05",
+   "08:20",
+   "08:40",
+   "08:55",
+   "17:30",
+   "19:00",
+   "21:30"
+  ],
+  "recorder": {
+   "start_ist": "08:50",
+   "stop_ist": "15:35",
+   "max_starts": 5
+  },
+  "day_hold_start_ist": "08:45",
+  "kite_history_blackout_ist": {
+   "start": "08:45",
+   "end": "15:45"
+  },
+  "live_window_ist": [
+   "09:15",
+   "15:40"
+  ],
+  "schedule_era": "NSE-CAS-2026-09",
+  "recovery_sessions": 20
+ },
+ "flow": {
+  "limits": [
+   {
+    "family": "quote",
+    "limit_per_second": 1.0,
+    "target_per_second": 0.8
+   },
+   {
+    "family": "historical",
+    "limit_per_second": 3.0,
+    "target_per_second": 2.5
+   },
+   {
+    "family": "other",
+    "limit_per_second": 10.0,
+    "target_per_second": 8.0
+   }
+  ],
+  "limits_source": {
+   "url": "https://kite.trade/docs/connect/v3/exceptions/",
+   "title": "Kite Connect 3 / API documentation: Exceptions and errors, API rate limit",
+   "retrieved": "2026-10-23"
+  },
+  "ws": {
+   "connections": 1,
+   "mode": "full",
+   "watch_max": 1000,
+   "lease_max_contracts": 400,
+   "lease_ttl_s": 300
+  },
+  "signal_mode": "observe",
+  "option_bars_source": "kite_history",
+  "account_reads": "poll",
+  "gateway_owner": [
+   "mia/insight_data/",
+   "mia/kite_limiter.py"
+  ],
+  "direct_callers": [
+   {
+    "path": "mia/orchestrator/operations.py",
+    "reason": "reads the shared limiter's per-minute usage counts for the System 'Kite API use' card; makes no Kite call",
+    "ticket": "T-1520"
+   },
+   {
+    "path": "mia/server/src/controllers/broker_controller.py",
+    "reason": "user-run Kite permission probe (/broker/kite/diagnostics: profile, margins, quote, ltp, historical)",
+    "ticket": "T-1520"
+   },
+   {
+    "path": "mia/server/src/services/broker_config_service.py",
+    "reason": "names the Kite MCP endpoint of a broker account (MCP holdings / candle fallback)",
+    "ticket": "T-1520"
+   },
+   {
+    "path": "mia/server/src/services/candle_sync.py",
+    "reason": "Kite MCP get_historical_data day-candle fallback after the market-data history read",
+    "ticket": "T-1520"
+   },
+   {
+    "path": "mia/server/src/services/mcp_sse_client.py",
+    "reason": "Kite MCP SSE transport (read-only tool allowlist) used by the candle and holdings fallbacks",
+    "ticket": "T-1520"
+   },
+   {
+    "path": "mia/server/src/services/holdings_sync_service.py",
+    "reason": "holdings: Kite MCP fallback (the REST read now goes through broker_positions' shared reader)",
+    "ticket": "T-1520"
+   },
+   {
+    "path": "mia/server/src/services/broker_positions.py",
+    "reason": "the server's Kite REST reader: positions, orders, order history, GTTs, profile, holdings, margins (other class, shared limiter, single flight)",
+    "ticket": "T-1520"
+   },
+   {
+    "path": "mia/server/src/services/trade_journal.py",
+    "reason": "fill capture: GET /trades, /orders, /user/profile through the shared limiter",
+    "ticket": "T-1520"
+   },
+   {
+    "path": "mia/server/src/services/kite_auth_service.py",
+    "reason": "Kite login and session token (POST /session/token, profile check at login). STAYS with the server (owner 23 Oct): the gateway reads the session file it writes",
+    "ticket": "T-1520"
+   },
+   {
+    "path": "mia/signal_engine/collector.py",
+    "reason": "the one Kite WebSocket (KiteTicker): live ticks for the engine, option quotes and the server price stream",
+    "ticket": "T-1520"
+   }
+  ],
+  "event_stream": "/api/orchestrator/events",
+  "price_stream": "/api/zerodha/prices/stream",
+  "proxies": [
+   "/mia-backend/server",
+   "/mia-backend/orchestrator",
+   "/mia-backend/tracker"
+  ]
+ },
+ "safety": [
+  "MarketMind never places, modifies or cancels a broker order: no service calls place_order, modify_order or cancel_order, and the Kite MCP is limited to a read-only allowlist.",
+  "Every Kite read is a read: market data through market-data, account reads (positions, orders, GTTs, margins) through the server, order updates passed through read-only by live-signals.",
+  "AI never approves, sizes or executes a trade; the owner approves every idea in the inbox.",
+  "Secrets stay on the machine (mounted files); the browser never sees the service token or the Kite key."
+ ],
+ "diagrams": [
+  {
+   "id": "1-containers",
+   "title": "Containers and ports",
+   "claim": "Containers: only the web app publishes a port; every other service sits on the internal network.",
+   "file": "1-containers.svg",
+   "legend": [
+    "Only web publishes a port: 127.0.0.1:4000 / 3000 on the PC -> 3000 in the container (prod :4000 / dev :3000).",
+    "Services on the internal network: server :8000, decisions :8001, trades :8002, market-data :8004, live-signals :8005, jobs, ai :8766.",
+    "Kite egress: server, decisions, market-data, live-signals, jobs; AI egress (Ollama): ai.",
+    "Browser routes: /mia-backend/server, /mia-backend/orchestrator, /mia-backend/tracker (reads), /api/service-write/* (writes, token added by the web server)."
+   ],
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 642\" role=\"img\" aria-label=\"Containers: only the web app publishes a port; every other service sits on the internal network.\" font-family=\"system-ui, sans-serif\" class=\"mm-diagram\">\n<title>Containers: only the web app publishes a port; every other service sits on the internal network.</title>\n<defs><marker id=\"arch-containers-arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"currentColor\"/></marker></defs>\n<rect class=\"mm-box mm-box-soft\" x=\"10\" y=\"20\" width=\"150\" height=\"56\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"85\" y=\"43\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">Browser</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"85\" y=\"61\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">PC, phone (Tailscale)</text>\n<line class=\"mm-edge\" x1=\"85\" y1=\"76\" x2=\"85\" y2=\"132\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"92\" y=\"94\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">127.0.0.1</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"92\" y=\"108\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">prod :4000</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"92\" y=\"121\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">dev :3000</text>\n<rect class=\"mm-box mm-box-accent\" x=\"10\" y=\"136\" width=\"150\" height=\"100\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"85\" y=\"158\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">web :3000</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"85\" y=\"178\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">every page you open;</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"85\" y=\"193\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">the only door in,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"85\" y=\"208\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">adds the service</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"85\" y=\"223\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">token to writes</text>\n<rect class=\"mm-zone\" x=\"196\" y=\"20\" width=\"262\" height=\"594\" rx=\"6\" fill=\"none\" stroke=\"currentColor\" stroke-dasharray=\"5 4\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"206\" y=\"36\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">internal network: no published port</text>\n<rect class=\"mm-box\" x=\"206\" y=\"48\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"65\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">server :8000</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"82\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Kite login and your account reads</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"97\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">(positions, orders, margins), news,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"112\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">charts</text>\n<rect class=\"mm-box\" x=\"206\" y=\"128\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"145\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">decisions :8001</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"162\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">trade ideas, the risk and alert</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"177\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">gates, the approval inbox, the Desk</text>\n<rect class=\"mm-box\" x=\"206\" y=\"208\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"225\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">trades :8002</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"242\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">your real positions and fills, stop</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"257\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">and target checks</text>\n<rect class=\"mm-box\" x=\"206\" y=\"288\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"305\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">market-data :8004</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"322\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the one Kite REST owner: quotes,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"337\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">option chains, OI, candle history</text>\n<rect class=\"mm-box\" x=\"206\" y=\"368\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"385\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">live-signals :8005</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"440\" y=\"385\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">capture</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"402\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the one Kite WebSocket: ticks,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"417\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">1-minute bars, observe-only signals</text>\n<rect class=\"mm-box\" x=\"206\" y=\"448\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"465\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">jobs (no port)</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"440\" y=\"465\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">capture</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"482\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">after-close and night batches, the</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"497\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">ban-list download, the session</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"512\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">recorder</text>\n<rect class=\"mm-box mm-box-soft\" x=\"206\" y=\"528\" width=\"242\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"214\" y=\"545\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">ai :8766</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"440\" y=\"545\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">on demand</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"562\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">local AI (Qwen via Ollama): news,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"577\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">explanations; never approves or</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"214\" y=\"592\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">sizes a trade</text>\n<line class=\"mm-edge\" x1=\"160\" y1=\"182\" x2=\"204\" y2=\"72\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge\" x1=\"160\" y1=\"182\" x2=\"204\" y2=\"152\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge\" x1=\"160\" y1=\"182\" x2=\"204\" y2=\"232\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge\" x1=\"160\" y1=\"182\" x2=\"204\" y2=\"312\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge\" x1=\"160\" y1=\"182\" x2=\"204\" y2=\"392\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<rect class=\"mm-box mm-box-crit\" x=\"496\" y=\"48\" width=\"94\" height=\"448\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-title\" x=\"543\" y=\"70\" text-anchor=\"middle\" font-size=\"14\" font-weight=\"600\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"543\" y=\"88\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">(Zerodha)</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"543\" y=\"112\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">reads only,</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"543\" y=\"128\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">no orders</text>\n<line class=\"mm-edge mm-edge-crit\" x1=\"448\" y1=\"72\" x2=\"494\" y2=\"72\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge mm-edge-crit\" x1=\"448\" y1=\"152\" x2=\"494\" y2=\"152\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge mm-edge-crit\" x1=\"448\" y1=\"312\" x2=\"494\" y2=\"312\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge mm-edge-crit\" x1=\"448\" y1=\"392\" x2=\"494\" y2=\"392\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<line class=\"mm-edge mm-edge-crit\" x1=\"448\" y1=\"472\" x2=\"494\" y2=\"472\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<rect class=\"mm-box mm-box-soft\" x=\"496\" y=\"528\" width=\"94\" height=\"72\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"543\" y=\"545\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">Ollama</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"543\" y=\"562\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">on the PC :11434</text>\n<line class=\"mm-edge\" x1=\"448\" y1=\"552\" x2=\"494\" y2=\"552\" stroke=\"currentColor\" marker-end=\"url(#arch-containers-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"470\" y=\"630\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">red = Kite egress network (kite-egress)</text>\n</svg>\n"
+  },
+  {
+   "id": "2-market-data-flow",
+   "title": "Market-data flow",
+   "claim": "Market data: Kite REST through market-data's one queue, the one WebSocket in live-signals, into decisions, trades and the web.",
+   "file": "2-market-data-flow.svg",
+   "legend": [
+    "One API key for every service; the limiter spaces calls below Kite's limits: quote 1/s (target 0.8/s); historical 3/s (target 2.5/s); other 10/s (target 8/s) (source: https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-10-23).",
+    "Market REST owner: mia/insight_data/, mia/kite_limiter.py. The one WebSocket: live-signals (1 connection, watch cap 1000, bar leases 400, lease 300 s).",
+    "Named direct Kite callers still to move to the owner (10): operations.py, broker_controller.py, broker_config_service.py, candle_sync.py, mcp_sse_client.py, holdings_sync_service.py, broker_positions.py, trade_journal.py, kite_auth_service.py, collector.py.",
+    "Switches now: option bars from kite_history; trades' account reads poll; signal engine observe."
+   ],
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 554\" role=\"img\" aria-label=\"Market data: Kite REST through market-data&#x27;s one queue, the one WebSocket in live-signals, into decisions, trades and the web.\" font-family=\"system-ui, sans-serif\" class=\"mm-diagram\">\n<title>Market data: Kite REST through market-data&#x27;s one queue, the one WebSocket in live-signals, into decisions, trades and the web.</title>\n<defs><marker id=\"arch-flow-arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"currentColor\"/></marker></defs>\n<rect class=\"mm-box mm-box-crit\" x=\"10\" y=\"10\" width=\"580\" height=\"88\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-title\" x=\"20\" y=\"30\" text-anchor=\"start\" font-size=\"14\" font-weight=\"600\" fill=\"currentColor\">Kite (one API key, every service shares it)</text>\n<text class=\"mm-t mm-small\" x=\"20\" y=\"50\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">REST limits: quote 1/s (we use 0.8/s); historical 3/s (we use 2.5/s); other 10/s (we</text>\n<text class=\"mm-t mm-small\" x=\"20\" y=\"66\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">use 8/s)</text>\n<text class=\"mm-t mm-small\" x=\"20\" y=\"82\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">WebSocket: 1 connection, full mode, up to 1000 instruments watched</text>\n<rect class=\"mm-box mm-box-accent\" x=\"10\" y=\"144\" width=\"186\" height=\"112\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"18\" y=\"162\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">market-data</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"18\" y=\"181\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">one queue per limit class,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"18\" y=\"196\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">day-piece history cache,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"18\" y=\"211\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">quotes from the stream</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"18\" y=\"226\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">first</text>\n<rect class=\"mm-box mm-box-accent\" x=\"207\" y=\"144\" width=\"186\" height=\"112\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"215\" y=\"162\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">live-signals</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"215\" y=\"181\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the one WebSocket: ticks</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"215\" y=\"196\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">-&gt; 1-minute bars; leases</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"215\" y=\"211\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">up to 400 option</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"215\" y=\"226\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">contracts; signals</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"215\" y=\"241\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">observe-only</text>\n<rect class=\"mm-box\" x=\"404\" y=\"144\" width=\"186\" height=\"112\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"412\" y=\"162\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">server</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"412\" y=\"181\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">login + account reads</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"412\" y=\"196\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">(positions, orders, GTTs,</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"412\" y=\"211\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">margins); 10 named direct</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"412\" y=\"226\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">callers to move</text>\n<line class=\"mm-edge mm-edge-crit\" x1=\"103\" y1=\"98\" x2=\"103\" y2=\"142\" stroke=\"currentColor\" marker-end=\"url(#arch-flow-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"109\" y=\"125\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">quote, history</text>\n<line class=\"mm-edge mm-edge-crit\" x1=\"300\" y1=\"98\" x2=\"300\" y2=\"142\" stroke=\"currentColor\" marker-end=\"url(#arch-flow-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"306\" y=\"125\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">ticks</text>\n<line class=\"mm-edge mm-edge-crit\" x1=\"497\" y1=\"98\" x2=\"497\" y2=\"142\" stroke=\"currentColor\" marker-end=\"url(#arch-flow-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"491\" y=\"125\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">account reads</text>\n<rect class=\"mm-box mm-box-accent\" x=\"10\" y=\"320\" width=\"383\" height=\"92\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"18\" y=\"338\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">decisions</text>\n<rect class=\"mm-box mm-box-soft\" x=\"18\" y=\"350\" width=\"112\" height=\"26\" rx=\"4\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-small\" x=\"74\" y=\"367\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">ideas</text>\n<rect class=\"mm-box mm-box-soft\" x=\"142\" y=\"350\" width=\"112\" height=\"26\" rx=\"4\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-small\" x=\"198\" y=\"367\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">risk gate</text>\n<line class=\"mm-edge\" x1=\"130\" y1=\"363\" x2=\"140\" y2=\"363\" stroke=\"currentColor\" marker-end=\"url(#arch-flow-arrow)\"/>\n<rect class=\"mm-box mm-box-soft\" x=\"266\" y=\"350\" width=\"112\" height=\"26\" rx=\"4\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-small\" x=\"322\" y=\"367\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">approval inbox</text>\n<line class=\"mm-edge\" x1=\"254\" y1=\"363\" x2=\"264\" y2=\"363\" stroke=\"currentColor\" marker-end=\"url(#arch-flow-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"18\" y=\"398\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">option bars: kite_history (stream after a replay proof)</text>\n<rect class=\"mm-box\" x=\"404\" y=\"320\" width=\"186\" height=\"92\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"412\" y=\"338\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">trades</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"412\" y=\"357\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">your positions, stop and</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"412\" y=\"372\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">target checks; account</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"412\" y=\"387\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">reads: poll</text>\n<line class=\"mm-edge\" x1=\"103\" y1=\"256\" x2=\"103\" y2=\"318\" stroke=\"currentColor\" marker-end=\"url(#arch-flow-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"109\" y=\"282\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">quotes, chains, bars</text>\n<line class=\"mm-edge\" x1=\"250\" y1=\"256\" x2=\"250\" y2=\"318\" stroke=\"currentColor\" marker-end=\"url(#arch-flow-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"256\" y=\"282\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">ticks, bars, leases</text>\n<line class=\"mm-edge\" x1=\"497\" y1=\"256\" x2=\"497\" y2=\"318\" stroke=\"currentColor\" marker-end=\"url(#arch-flow-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"503\" y=\"282\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">positions, fills</text>\n<line class=\"mm-edge\" x1=\"380\" y1=\"256\" x2=\"440\" y2=\"318\" stroke=\"currentColor\" marker-end=\"url(#arch-flow-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"410\" y=\"308\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">order updates</text>\n<line class=\"mm-edge\" x1=\"404\" y1=\"390\" x2=\"395\" y2=\"390\" stroke=\"currentColor\" marker-end=\"url(#arch-flow-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"398\" y=\"428\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">inbox events</text>\n<rect class=\"mm-box mm-box-accent\" x=\"10\" y=\"466\" width=\"580\" height=\"78\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"18\" y=\"484\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">web (data hub)</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"18\" y=\"504\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">one event stream per browser: /api/orchestrator/events (push first, polls as the safety</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"18\" y=\"520\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">net)</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"18\" y=\"536\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">live prices: /api/zerodha/prices/stream (server, unbuffered)</text>\n<line class=\"mm-edge\" x1=\"200\" y1=\"412\" x2=\"200\" y2=\"464\" stroke=\"currentColor\" marker-end=\"url(#arch-flow-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"206\" y=\"442\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">events, cards</text>\n<line class=\"mm-edge\" x1=\"497\" y1=\"412\" x2=\"497\" y2=\"464\" stroke=\"currentColor\" marker-end=\"url(#arch-flow-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"503\" y=\"442\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">trades</text>\n</svg>\n"
+  },
+  {
+   "id": "3-stores",
+   "title": "Stores and retention",
+   "claim": "Stores: which service writes each Docker volume, what it holds and how long it is kept.",
+   "file": "3-stores.svg",
+   "legend": [
+    "9 Docker volumes, 27 stores (storage_stores.json); the System > Storage page shows their sizes and first / last day.",
+    "Retention values are read from their setting at generation time; 'kept forever' means no rule deletes it.",
+    "Secrets (Kite env file, service token, AI client token) stay in host folders mounted read-only, never in a volume copy."
+   ],
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 1117\" role=\"img\" aria-label=\"Stores: which service writes each Docker volume, what it holds and how long it is kept.\" font-family=\"system-ui, sans-serif\" class=\"mm-diagram\">\n<title>Stores: which service writes each Docker volume, what it holds and how long it is kept.</title>\n<defs><marker id=\"arch-stores-arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"currentColor\"/></marker></defs>\n<rect class=\"mm-box\" x=\"10\" y=\"10\" width=\"580\" height=\"167\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"18\" y=\"27\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">orchestrator-state</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"27\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">writes: decisions, jobs</text>\n<line class=\"mm-rule\" x1=\"18\" y1=\"36\" x2=\"582\" y2=\"36\" stroke=\"currentColor\" stroke-opacity=\"0.25\"/>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"52\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Decisions, ideas and alerts</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"52\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"69\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Decision evidence</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"69\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">30 days (logging.yaml)</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"86\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Operations log</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"86\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">14 days (logging.yaml)</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"103\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Paper results</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"103\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"120\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Nightly job history</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"120\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">120 days (batches.yaml)</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"137\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Market events</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"137\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">400 days (market_events.yaml)</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"154\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Copies made before upgrades</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"154\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<rect class=\"mm-box\" x=\"10\" y=\"185\" width=\"580\" height=\"82\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"18\" y=\"202\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">tracker-state</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"202\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">writes: trades  ·  reads only: jobs</text>\n<line class=\"mm-rule\" x1=\"18\" y1=\"211\" x2=\"582\" y2=\"211\" stroke=\"currentColor\" stroke-opacity=\"0.25\"/>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"227\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Your trades</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"227\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"244\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Copies made before upgrades</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"244\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<rect class=\"mm-box\" x=\"10\" y=\"275\" width=\"580\" height=\"99\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"18\" y=\"292\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">insight-data-state</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"292\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">writes: market-data, jobs  ·  reads only: live-signals</text>\n<line class=\"mm-rule\" x1=\"18\" y1=\"301\" x2=\"582\" y2=\"301\" stroke=\"currentColor\" stroke-opacity=\"0.25\"/>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"317\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Option chain snapshots</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"317\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever (env INSIGHT_SNAPSHOT_DAYS, default 0)</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"334\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Instrument lists</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"334\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"351\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Market-data history cache</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"351\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">256 MB (env INSIGHT_HISTORY_DAYS_MAX_MB)</text>\n<rect class=\"mm-box\" x=\"10\" y=\"382\" width=\"580\" height=\"235\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"18\" y=\"399\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">replay-data</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"399\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">writes: server, decisions, market-data, live-signals, jobs</text>\n<line class=\"mm-rule\" x1=\"18\" y1=\"408\" x2=\"582\" y2=\"408\" stroke=\"currentColor\" stroke-opacity=\"0.25\"/>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"424\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Quote tapes (live sessions)</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"424\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"441\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Live ticks</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"441\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"458\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Live 1-minute bars</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"458\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"475\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Tick spool</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"475\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">3 days (signal_engine.yaml)</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"492\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Live signals</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"492\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"509\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Minute history</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"509\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"526\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Option minute bars</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"526\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"543\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Stock candle history</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"543\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"560\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Backtest cache</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"560\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"577\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Day checks and reports</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"577\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"594\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Copies made before upgrades</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"594\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<rect class=\"mm-box\" x=\"10\" y=\"625\" width=\"580\" height=\"99\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"18\" y=\"642\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">server-state</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"642\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">writes: server</text>\n<line class=\"mm-rule\" x1=\"18\" y1=\"651\" x2=\"582\" y2=\"651\" stroke=\"currentColor\" stroke-opacity=\"0.25\"/>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"667\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Server news and broker fills</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"667\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"684\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Session exports</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"684\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"701\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Copies made before upgrades</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"701\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<rect class=\"mm-box\" x=\"10\" y=\"732\" width=\"580\" height=\"65\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"18\" y=\"749\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">server-candles</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"749\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">writes: server</text>\n<line class=\"mm-rule\" x1=\"18\" y1=\"758\" x2=\"582\" y2=\"758\" stroke=\"currentColor\" stroke-opacity=\"0.25\"/>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"774\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Chart candle cache</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"774\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<rect class=\"mm-box mm-box-soft\" x=\"10\" y=\"805\" width=\"580\" height=\"82\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"18\" y=\"822\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">kite-limiter</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"822\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">writes: server, decisions, market-data, live-signals, jobs</text>\n<line class=\"mm-rule\" x1=\"18\" y1=\"831\" x2=\"582\" y2=\"831\" stroke=\"currentColor\" stroke-opacity=\"0.25\"/>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"847\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">shared Kite rate-limiter state, written on every Kite call by</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"847\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\"></text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"864\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">five services</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"864\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\"></text>\n<rect class=\"mm-box\" x=\"10\" y=\"895\" width=\"580\" height=\"99\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"18\" y=\"912\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">aiad-state</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"912\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">writes: ai</text>\n<line class=\"mm-rule\" x1=\"18\" y1=\"921\" x2=\"582\" y2=\"921\" stroke=\"currentColor\" stroke-opacity=\"0.25\"/>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"937\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">News (AI service)</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"937\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">30 days (env AIAD_NEWS_RETENTION_DAYS)</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"954\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">AI knowledge</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"954\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"971\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">AI requests</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"971\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">kept forever</text>\n<rect class=\"mm-box mm-box-soft\" x=\"10\" y=\"1002\" width=\"580\" height=\"65\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-strong\" x=\"18\" y=\"1019\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">client-cache</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"1019\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">writes: web</text>\n<line class=\"mm-rule\" x1=\"18\" y1=\"1028\" x2=\"582\" y2=\"1028\" stroke=\"currentColor\" stroke-opacity=\"0.25\"/>\n<text class=\"mm-t mm-small\" x=\"18\" y=\"1044\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the web app&#x27;s Next.js cache: disposable, rebuilt on demand</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"582\" y=\"1044\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">not copied (cache)</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"10\" y=\"1085\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Copies: hourly safety copy 09:00-16:00 (keep 3); after-close copy at 16:10, 20:30 (keep 5</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"10\" y=\"1101\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">days).</text>\n</svg>\n"
+  },
+  {
+   "id": "4-batches",
+   "title": "After-close and night batches",
+   "claim": "Batches: the jobs container's day, the evening chain after the close and the night chain, in run order.",
+   "file": "4-batches.svg",
+   "legend": [
+    "A job runs at the first batch pass after it is due, in the order listed; a missed job is caught up for up to 20 past sessions.",
+    "'Kite' = Kite-heavy: never started inside the live window 09:15-15:40; night jobs never start in the morning hold.",
+    "The F&O ban list is downloaded 9 times a weekday; the session recorder runs 08:50-15:35 (restarted at most 5 times)."
+   ],
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 566\" role=\"img\" aria-label=\"Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order.\" font-family=\"system-ui, sans-serif\" class=\"mm-diagram\">\n<title>Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order.</title>\n<defs><marker id=\"arch-batches-arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"currentColor\"/></marker></defs>\n<text class=\"mm-t mm-strong\" x=\"10\" y=\"18\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">One weekday (IST)</text>\n<rect class=\"mm-box mm-box-crit\" x=\"224.2\" y=\"30\" width=\"163.3\" height=\"26\" rx=\"3\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-small\" x=\"305.85\" y=\"47\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">no heavy jobs</text>\n<rect class=\"mm-zone\" x=\"20\" y=\"30\" width=\"560\" height=\"26\" rx=\"3\" fill=\"none\" stroke=\"currentColor\" stroke-dasharray=\"5 4\"/>\n<rect class=\"mm-box mm-box-soft\" x=\"226.1\" y=\"61\" width=\"157.50000000000003\" height=\"16\" rx=\"3\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-small\" x=\"304.85\" y=\"73\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">session recorder</text>\n<line class=\"mm-edge\" x1=\"195.0\" y1=\"80\" x2=\"195.0\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"202.8\" y1=\"80\" x2=\"202.8\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"208.6\" y1=\"80\" x2=\"208.6\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"214.4\" y1=\"80\" x2=\"214.4\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"222.2\" y1=\"80\" x2=\"222.2\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"228.1\" y1=\"80\" x2=\"228.1\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"428.3\" y1=\"80\" x2=\"428.3\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"463.3\" y1=\"80\" x2=\"463.3\" y2=\"90\" stroke=\"currentColor\"/>\n<line class=\"mm-edge\" x1=\"521.7\" y1=\"80\" x2=\"521.7\" y2=\"90\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"191.0\" y=\"89\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">ban list x9</text>\n<line class=\"mm-edge-strong\" x1=\"393.3\" y1=\"26\" x2=\"393.3\" y2=\"60\" stroke=\"currentColor\" stroke-width=\"2\"/>\n<line class=\"mm-edge-strong\" x1=\"401.1\" y1=\"26\" x2=\"401.1\" y2=\"60\" stroke=\"currentColor\" stroke-width=\"2\"/>\n<line class=\"mm-edge-strong\" x1=\"410.8\" y1=\"26\" x2=\"410.8\" y2=\"60\" stroke=\"currentColor\" stroke-width=\"2\"/>\n<line class=\"mm-edge-strong\" x1=\"486.7\" y1=\"26\" x2=\"486.7\" y2=\"60\" stroke=\"currentColor\" stroke-width=\"2\"/>\n<line class=\"mm-edge-strong\" x1=\"55.0\" y1=\"26\" x2=\"55.0\" y2=\"60\" stroke=\"currentColor\" stroke-width=\"2\"/>\n<line class=\"mm-edge-strong\" x1=\"66.7\" y1=\"26\" x2=\"66.7\" y2=\"60\" stroke=\"currentColor\" stroke-width=\"2\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"20.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">00</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"90.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">03</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"160.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">06</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"230.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">09</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"300.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">12</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"370.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">15</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"440.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">18</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"510.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">21</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"580.0\" y=\"106\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">24</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"10\" y=\"124\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">thick ticks: batch passes 16:00, 16:20, 16:45, 20:00; night 01:30, 02:00</text>\n<text class=\"mm-t mm-strong\" x=\"10\" y=\"158\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">After the close (15:30), in run order</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"184\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 1</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"184\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">15:55</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"184\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">replay_catalogue</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"184\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">index members + the NFO option list</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"184\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"202\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 2</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"202\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"202\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">market_events</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"202\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">results, expiries, F&amp;O ban list</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"202\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"220\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 3</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"220\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:10</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"220\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">signal_outcomes</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"220\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">how the observed signals played out</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"238\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 4</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"238\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:15</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"238\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">minute_history</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"238\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the day&#x27;s 1-minute candles (F&amp;O universe)</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"238\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"256\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 5</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"256\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:30</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"256\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">live_reconcile</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"256\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">live bars compared with Kite&#x27;s candles</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"274\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 6</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"274\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:17</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"274\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">vix_history</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"274\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">India VIX day + 5-minute bars</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"274\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"292\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 7</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"292\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:20</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"292\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">session_options</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"292\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">1-minute bars of the ideas&#x27; option contracts</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"292\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"310\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 8</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"310\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:22</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"310\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">traded_contracts</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"310\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">1-minute bars of contracts you traded</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"310\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"328\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\"> 9</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"328\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:25</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"328\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">replay_universe</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"328\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">day + 15-minute bars of the replay universe</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"328\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"346\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">10</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"346\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"346\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">insight_archive</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"346\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">archive of the day&#x27;s market-data snapshots</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"346\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"364\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">11</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"364\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:40</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"364\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">scoreboard</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"364\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the session&#x27;s idea scoreboard</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"382\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">12</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"382\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:45</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"382\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">paper_ledger</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"382\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">paper results of every entered idea</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"400\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">13</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"400\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:45</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"400\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">paper_replay</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"400\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">replay of the candidate rule versions</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"418\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">14</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"418\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:45</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"418\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">alert_review</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"418\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">flaw tags per entered idea</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"436\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">15</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"436\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16:45</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"436\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">kite_archive</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"436\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">the day&#x27;s Kite data as Parquet + checksums</text>\n<text class=\"mm-t mm-strong\" x=\"10\" y=\"464\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">Night (for the previous session), in run order</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"490\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">16</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"490\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">01:30</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"490\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">backtest_fetch</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"490\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">more Kite history for the backtest</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"490\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"508\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">17</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"508\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">02:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"508\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">backtest_run</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"508\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">backtest of the idea families + gate cache</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"508\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"526\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">18</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"526\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">02:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"526\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">backtest_certify</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"526\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">holdout certification of family cells</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"526\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"14\" y=\"544\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">19</text>\n<text class=\"mm-t mm-small\" x=\"34\" y=\"544\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">02:00</text>\n<text class=\"mm-t mm-small mm-strong\" x=\"76\" y=\"544\" text-anchor=\"start\" font-size=\"12\" font-weight=\"600\" fill=\"currentColor\">user_strategies_replay</text>\n<text class=\"mm-t mm-small mm-muted\" x=\"252\" y=\"544\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">your own strategies, research only</text>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"588\" y=\"544\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite</text>\n</svg>\n"
+  },
+  {
+   "id": "5-environments",
+   "title": "The two environments",
+   "claim": "Two environments: the live app logs in to Kite; the local copy runs the same images on replay data and cannot.",
+   "file": "5-environments.svg",
+   "legend": [
+    "prod: http://127.0.0.1:4000 (marketmind-prod, Kite login yes) · dev: http://localhost:3000 (marketmind-dev, Kite login refused).",
+    "Both run the same compose file; a port changes only in deploy/docker/environments.json.",
+    "Test builds (precheck, gate, targeted Playwright) use free ports and mocked data; they are not an environment."
+   ],
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 238\" role=\"img\" aria-label=\"Two environments: the live app logs in to Kite; the local copy runs the same images on replay data and cannot.\" font-family=\"system-ui, sans-serif\" class=\"mm-diagram\">\n<title>Two environments: the live app logs in to Kite; the local copy runs the same images on replay data and cannot.</title>\n<defs><marker id=\"arch-envs-arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"currentColor\"/></marker></defs>\n<rect class=\"mm-box mm-box-accent\" x=\"10\" y=\"10\" width=\"280\" height=\"150\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-title\" x=\"20\" y=\"30\" text-anchor=\"start\" font-size=\"14\" font-weight=\"600\" fill=\"currentColor\">live app (prod)</text>\n<text class=\"mm-t mm-strong\" x=\"20\" y=\"52\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">http://127.0.0.1:4000</text>\n<text class=\"mm-t mm-small\" x=\"20\" y=\"70\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">project marketmind-prod, images :prod</text>\n<text class=\"mm-t mm-small\" x=\"20\" y=\"88\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">market data: kite</text>\n<text class=\"mm-t mm-small\" x=\"20\" y=\"106\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">host folder: local-data/docker</text>\n<line class=\"mm-edge mm-edge-crit\" x1=\"150.0\" y1=\"160\" x2=\"150.0\" y2=\"196\" stroke=\"currentColor\" marker-end=\"url(#arch-envs-arrow)\"/>\n<text class=\"mm-t mm-small mm-muted\" x=\"156.0\" y=\"182\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">Kite login</text>\n<rect class=\"mm-box\" x=\"300\" y=\"10\" width=\"280\" height=\"150\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-title\" x=\"310\" y=\"30\" text-anchor=\"start\" font-size=\"14\" font-weight=\"600\" fill=\"currentColor\">local copy (dev)</text>\n<text class=\"mm-t mm-strong\" x=\"310\" y=\"52\" text-anchor=\"start\" font-size=\"13\" font-weight=\"600\" fill=\"currentColor\">http://localhost:3000</text>\n<text class=\"mm-t mm-small\" x=\"310\" y=\"70\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">project marketmind-dev, images :dev</text>\n<text class=\"mm-t mm-small\" x=\"310\" y=\"88\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">market data: replay</text>\n<text class=\"mm-t mm-small\" x=\"310\" y=\"106\" text-anchor=\"start\" font-size=\"12\" fill=\"currentColor\">host folder: local-data/docker-dev</text>\n<line class=\"mm-edge mm-edge-crit\" x1=\"440.0\" y1=\"160\" x2=\"440.0\" y2=\"190\" stroke=\"currentColor\" stroke-dasharray=\"3 3\"/>\n<text class=\"mm-t mm-small mm-crit-text\" x=\"432.0\" y=\"182\" text-anchor=\"end\" font-size=\"12\" fill=\"currentColor\">Kite login refused (role dev)</text>\n<rect class=\"mm-box mm-box-crit\" x=\"10\" y=\"198\" width=\"580\" height=\"30\" rx=\"6\" fill=\"none\" stroke=\"currentColor\"/>\n<text class=\"mm-t mm-small\" x=\"300\" y=\"218\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">Kite: one session per API key, so only the live app may log in</text>\n</svg>\n"
+  }
+ ],
+ "parts": [
+  {
+   "name": "web",
+   "port": null,
+   "does": "every page you open; the only door in, adds the service token to writes",
+   "on_demand": false,
+   "capture": false,
+   "restart": "The pages stop answering until the web container is healthy again (usually under a minute); nothing is lost. If this page itself is down, the button cannot reach it: run the command instead."
+  },
+  {
+   "name": "server",
+   "port": 8000,
+   "does": "Kite login and your account reads (positions, orders, margins), news, charts",
+   "on_demand": false,
+   "capture": false,
+   "restart": "The Kite login is kept (it is a file), but broker reads, the price stream and news stop until the server is healthy again; screens show the last values as stale meanwhile."
+  },
+  {
+   "name": "decisions",
+   "port": 8001,
+   "does": "trade ideas, the risk and alert gates, the approval inbox, the Desk",
+   "on_demand": false,
+   "capture": false,
+   "restart": "Decisions loses its warm caches (quotes, board, ideas): the Desk, alerts and new ideas pause until it is healthy again (start allowance 60 s) and the caches refill over the next minutes. Stored decisions and trades are kept. The watchdog saves a stack dump first."
+  },
+  {
+   "name": "trades",
+   "port": 8002,
+   "does": "your real positions and fills, stop and target checks",
+   "on_demand": false,
+   "capture": false,
+   "restart": "Trade tracking pauses until the service is healthy again; open trades are kept in its store and read again at start."
+  },
+  {
+   "name": "market-data",
+   "port": 8004,
+   "does": "the one Kite REST owner: quotes, option chains, OI, candle history",
+   "on_demand": false,
+   "capture": false,
+   "restart": "Option chain, OI and market reads stop until the service is healthy again; its caches refill afterwards."
+  },
+  {
+   "name": "live-signals",
+   "port": 8005,
+   "does": "the one Kite WebSocket: ticks, 1-minute bars, observe-only signals",
+   "on_demand": false,
+   "capture": true,
+   "restart": "Capture service: the one Kite tick stream closes, so ticks during the gap are lost for good and the minute bars of those minutes are incomplete; signals pause until it reconnects."
+  },
+  {
+   "name": "jobs",
+   "port": null,
+   "does": "after-close and night batches, the ban-list download, the session recorder",
+   "on_demand": false,
+   "capture": true,
+   "restart": "Capture service: the session recorder and any running batch job stop; what would have been recorded in those minutes is lost and a stopped job waits for its next slot."
+  },
+  {
+   "name": "ai",
+   "port": 8766,
+   "does": "local AI (Qwen via Ollama): news, explanations; never approves or sizes a trade",
+   "on_demand": true,
+   "capture": false,
+   "restart": "AI answers stop until the model is loaded again (can take minutes); trading never waits on AI."
+  }
+ ]
+}

@@ -1,4 +1,4 @@
-# Kite Connect request limits per endpoint class (T-1520): the ONE place the limits live. Read only by
+# Kite Connect request limits per endpoint class (T-1520): the ONE place the limits live. `families` is read only by
 # mia/kite_limiter.py, the shared request budget every MIA process takes its Kite REST slots from (T-374, T-413).
 # The limits are per API key; one key is shared by every service here.
 #
@@ -25,3 +25,22 @@ families:
   other:          # every other read: /instruments, /portfolio/*, /orders (GET), /trades, /user/*, /gtt/triggers
     limit_per_second: 10.0
     target_per_second: 8.0
+# Historical candles: the most calendar days asked of Kite in ONE request, by interval (T-1548, 24 Oct 2026). The one
+# place this cap lives: read through market_contracts/kite_history.py by the server's live-chart pager
+# (chart_history_service) and replay_lab/tools/fetch_history.py; the other fetchers keep smaller chunk sizes of their
+# own, checked against this cap (orchestrator/tests/test_t1548_kite_history_cap.py).
+# UNVALIDATED: Kite publishes no per-request day cap. "Historical candle data"
+# (https://kite.trade/docs/connect/v3/historical/, retrieved 2026-10-24) lists the intervals and states no range limit.
+# The working caps known from the API's own error text are community reports only (secondary: Kite forum, e.g.
+# https://kite.trade/forum/discussion/15111/historical-data-limit-60-days): minute 60, 3/5/10minute 100,
+# 15/30minute 200, 60minute 400, day 2000. The values below are at or under them (15/30minute 100 is conservative).
+# Confirm a cap only from Kite's error text on the LIVE machine, off-market; never from the dev machine (no Kite there).
+history_max_days:
+  minute: 60
+  3minute: 100
+  5minute: 100
+  10minute: 100
+  15minute: 100
+  30minute: 100
+  60minute: 400
+  day: 2000

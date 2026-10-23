@@ -39,6 +39,7 @@ def make(tmp_path, port=None, cfg=None, universe=None, **kw):
     port = port or FakeTicker()
     kw.setdefault("credentials", lambda: ("key", TOKEN_VALUE))
     kw.setdefault("in_session", lambda now: True)
+    kw.setdefault("tape_open", lambda epoch: True)        # T-1606: tests run on any day; the gate has its own tests
     kw.setdefault("poll_s", 0.01)
     kw.setdefault("session_retry_s", 0.1)
     kw.setdefault("backoff_max_s", 0.2)
