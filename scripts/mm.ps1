@@ -148,7 +148,15 @@ function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [s
     if ($mismatch) { Say "NOT DEPLOYED: $($mismatch -join '; ')"; Record $sha $service "NOT DEPLOYED (Run-Docker exit $deployExit): $($mismatch -join '; ')" }
     else {
         $code = Smoke $sha $stamp $pages
-        if ($code -eq 0) { Record $sha $service "DEPLOYED, smoke passed (Run-Docker exit $deployExit)" (LatestSmoke); Say "DEPLOYED $sha and smoke PASSED"; return 0 }
+        if ($code -eq 0) {
+            Record $sha $service "DEPLOYED, smoke passed (Run-Docker exit $deployExit)" (LatestSmoke); Say "DEPLOYED $sha and smoke PASSED"
+            # T-1569 (owner 24 Oct: "docker images keep getting accumulated, do cleanup on every deploy"): the daily cleanup
+            # right after every good deploy. It keeps the running images and the rollback images of last-good and the newest
+            # smoke-passed commits, never touches volumes, and skips itself in market hours and while a gate runs.
+            Say 'post-deploy cleanup (images, build cache, old build contexts)'
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') | Out-Host
+            return 0
+        }
         Record $sha $service "SMOKE FAILED (smoke exit $code, Run-Docker exit $deployExit)" (LatestSmoke)
     }
     if ($prev -and $prev -ne $sha) {
