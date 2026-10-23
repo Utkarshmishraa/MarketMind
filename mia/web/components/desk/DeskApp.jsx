@@ -19,7 +19,8 @@ import {useAiCore} from './AiNote';
 import DeskList, {useDeskFolds} from './DeskList';
 import DeskCase from './DeskCase';
 import {caseCards} from './deskCards';
-import ReviewDrawer from './ReviewDrawer';
+import ReviewDrawer, {REVIEW_KEY} from './ReviewDrawer';
+import {useDeskLive} from './DeskLive';
 import NiftyDrawer from './NiftyDrawer';
 import {DeskLiveProvider} from './DeskLive';
 import styles from './Desk.module.css';
@@ -53,7 +54,8 @@ function kpiDetail(k, desk, reads, now, onSelect) {
       {d.details.length ? <p className={styles.state}>{d.details[0].why}</p> : null}
       {d.kept.rows.length ? <div><p className={styles.state}>{`Kept for review (not sent to you): ${d.kept.rows.length}${d.kept.more ? ` newest of ${d.kept.rows.length + d.kept.more}` : ''}`}</p>
         {d.kept.rows.map((r, i) => <p key={i} className={styles.notice}>{r.text}</p>)}</div> : null}
-      <p className={styles.notice}>{d.info ? d.info : 'No info alerts today.'}</p></div>;
+      <p className={styles.notice}>{d.info ? `${d.info} ` : 'No info alerts today. '}<ReviewAt section="alerts" title="Review → Alert history: every alert today">Alert history</ReviewAt></p>
+      <p className={styles.notice}>{V.DECIDE_NOTE}</p></div>;
   }
   if (k.id === 'losses') {
     const loss = k.loss;
@@ -70,6 +72,15 @@ function kpiDetail(k, desk, reads, now, onSelect) {
 }
 
 const openReview = (drawer, src, now) => drawer.open({id: 'desk-review', title: 'Review', body: <ReviewDrawer src={src} now={now} />});
+/** A button that opens the Review on one section (the old Desk's "Alert history" in the Decide drawer). */
+function ReviewAt({section, title, children}) {
+  const drawer = useDrawer();
+  const live = useDeskLive();
+  return <button type="button" className="ui-btn" title={title} onClick={() => {
+    try { window.localStorage.setItem(REVIEW_KEY, section); } catch { /* preference only */ }
+    drawer.close(); openReview(drawer, live?.src, live?.now);
+  }}>{children}</button>;
+}
 function ReviewButton({src, now}) {
   const drawer = useDrawer();
   return <button type="button" className="ui-btn" data-testid="desk-review-open" onClick={() => openReview(drawer, src, now)}>Review</button>;
@@ -163,7 +174,7 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
   const head = row && T ? V.caseHead(row, steps, T, src, {now, phase: desk.phase}) : null;
   const kpis = M.deskKpiFacts(desk, reads, now).map(k => ({...k, detail: kpiDetail(k, desk, reads, now, setSelected)}));
   const loading = !reads.monitor && !reads.monitorError;
-  const down = V.monitorDownLine(reads.monitor, reads.monitorError);   // T-1607: the old Desk's line; the rows stay the last known
+  const lines = V.stateLines({desk, monitor: reads.monitor, monitorError: reads.monitorError, src, now});   // T-1607: the old Desk's state lines
   const back = useCallback(() => setSelected(null), []);
   usePhoneBack(env.phone && Boolean(row), back);
   useAlertMarks(desk, {test: test.on, readOnly: env.readOnly});
@@ -190,9 +201,12 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
         <TestSwitch test={test} onChange={offQueueRow} />
         <TourChip tour={tour} />
         <HelpButton tour={tour} src={src} now={now} />
-        {down ? <span className={styles.note} role="alert" data-testid="desk-monitor-down" title={down.title}>{down.text}</span> : null}
+
       </div>
       <TestBanner test={test} />
+      {/* T-1607: the Desk's state lines, urgent first (desk-view.js stateLines, as the old Desk) */}
+      {lines.map(ln => <p key={ln.key} className={styles.stateline} data-tone={ln.tone} role={ln.tone === 'bad' ? 'alert' : 'status'} title={ln.title}
+        data-testid={ln.key === 'mon' ? 'desk-monitor-down' : `desk-state-${ln.key}`}>{ln.text}</p>)}
       <DeskTour tour={tour} />
       <DeskKeys ctx={keyCtx} tour={tour} src={src} now={now} />
       <AlertLine desk={desk} isAcked={isAcked} actions={actions} readOnly={env.readOnly} onSelect={setSelected} />
