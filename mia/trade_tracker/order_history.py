@@ -29,11 +29,13 @@ from urllib.parse import quote
 
 import httpx
 from market_observability.incidents import IncidentLog
+from trade_tracker.account_reads import sleep_or_wake
 
 IST = timezone(timedelta(hours=5, minutes=30))
 log = logging.getLogger(__name__)
 
 FINAL = {"COMPLETE", "CANCELLED", "REJECTED"}
+WAKE_MIN_SECONDS = 2.0   # T-1556: an order update's book read waits this long (a load control, not a market number)
 # The only upstream paths this module may request (all GET). The guard test greps this module for any other.
 ORDERS_PATH = "/broker/kite/orders"
 # the id goes in the query string: request logs record the path only, so the order id never reaches a log line
@@ -138,6 +140,11 @@ class OrderRecorder:
         self.beat: Any = lambda: None
         # T-1002: the supervisor's pass report (error or None); only a raised error counts, not a DEGRADED read.
         self.report: Any = lambda error=None: None
+        # T-1556: a Kite order update (mode events) reads the book now instead of up to poll_seconds later
+        self._wake = asyncio.Event()
+
+    def wake(self) -> None:
+        self._wake.set()
 
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(timeout=self.pcfg.http_timeout, transport=self.transport)
@@ -289,7 +296,8 @@ class OrderRecorder:
                     self.state.update(last_status="DEGRADED", last_error=type(exc).__name__)
                     self._incident.failed("", type(exc).__name__, next_try_s=f"{self.poll_seconds:g}")
                     self.report(exc)
-            await asyncio.sleep(self.poll_seconds)
+            if await sleep_or_wake(self._wake, self.poll_seconds):   # T-1556: an order update reads the book now
+                await asyncio.sleep(WAKE_MIN_SECONDS)   # updates of one burst share one book read
 
 
 # ── read side: execution facts of a leg (pure, never writes) ────────────────────────────────────────────────────

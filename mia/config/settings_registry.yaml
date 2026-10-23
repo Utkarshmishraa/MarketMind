@@ -2111,6 +2111,49 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: alerts.personal_account_reads
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/tracker.yaml
+    path: tracker.account_reads
+  default: poll
+  label: How the Tracker reads your Kite account
+  meaning: 'poll (today): positions, GTTs and the trade journal every 3 s in session. events (T-1556): a Kite order update reads them at once and keeps the 3 s cadence for a short burst; between updates they are read on the reconcile intervals. Stop and target checks keep running every pass on the live tick price; any open position without a fresh tick, an unhealthy update stream or a failed read brings back the 3 s cadence by itself. The environment TRACKER_ACCOUNT_READS overrides it on one machine.'
+  unit: mode
+  range: poll | events
+  risk_class: OPERATIONS
+  status: DECISION_PENDING
+  enforcement: ENFORCED
+  enforcement_evidence: 'mia/trade_tracker/account_reads.py AccountReadSchedule.due, called by PersonalTracker.session_pass every pass.'
+  decided_by: USER
+  note: 'Owner 24 Oct 2026: default poll until the Monday live check of events mode passes.'
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant; needs a Tracker restart outside market hours.'
+- id: alerts.personal_account_read_intervals
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/tracker.yaml
+    path: tracker.events
+  default:
+    positions_reconcile_seconds: 20
+    gtts_reconcile_seconds: 60
+    trades_reconcile_seconds: 300
+    burst_seconds: 15
+    stream_silence_seconds: 15
+    stream_heartbeat_seconds: 5
+    stream_path: /orders/stream
+  label: Account read intervals (events mode)
+  meaning: 'Only in events mode: positions every 20 s (capped at two thirds of the 30 s quote age), GTTs every 60 s, the trade journal every 5 min and after each fill; 15 s of the 3 s cadence after an update; the update stream counts as unhealthy after 15 s without a message.'
+  unit: seconds
+  range: 1-600
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'mia/trade_tracker/account_reads.py load_config / AccountReadSchedule.due.'
+  decided_by: ARCHITECT
+  note: 'Load and staleness trade-off; no primary source. Message format of Kite order updates: https://kite.trade/docs/connect/v3/websocket/ (retrieved 2026-10-24).'
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant; needs a Tracker restart outside market hours.'
 - id: alerts.personal_plan_exit
   group: alerts
   source:
