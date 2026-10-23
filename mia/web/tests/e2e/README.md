@@ -535,3 +535,5 @@ Linux Chromium, fixture data only, fixed clock; each PNG was opened and only the
 - `t452-layout-audit` chart-phone-status: Charts on the phone in the one layout (KPI row, header "Updated").
 - `t629-one-screen-pages` system-page, market-news and development-board one-screen: the three screens on the one layout; short cards take the rows their content needs instead of scrolling.
 - `session-research-tools` 1366x768 and 1673x908: System › Health with the research-scans drawer; the spec now steps its paused clock until the shell's refused first reads settle (it used to time out waiting for the Market panel and the Alert box).
+
+- `t629-one-screen-pages` market-news-one-screen (re-taken again, 23 Oct 20:40): News story cards became compact rows, many per card, with a `+n more` line to the drawer.
