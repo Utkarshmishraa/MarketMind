@@ -49,7 +49,7 @@
       const age = num(p.age_seconds) ? Math.round((p.age_seconds + elapsed) * 10) / 10 : null;
       const max = body && body.quote && num(body.quote.max_age_seconds) ? body.quote.max_age_seconds : null;
       const out = {...row, ltp: p.ltp, quote_age_seconds: age, price_source: p.source, price_delayed: Boolean(p.delayed),
-        price_live: !p.delayed};
+        price_live: !p.delayed, price_label: p.price_label || null};   // T-1327: the Tracker's own words for the price
       if (num(p.pnl)) out.pnl = p.pnl;
       if (num(age) && num(max) && row.quote_state !== 'MARKET_CLOSED') out.quote_stale = age > max;
       return out;

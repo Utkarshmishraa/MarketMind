@@ -600,14 +600,16 @@ test('T-1348 audit: a contract watch row shows the live premium with its age and
 });
 
 test('broker exit plan is visible in the personal Desk case while entry R stays unknown', () => {
-  const row = pos('gtt', 5, {stop:null,current_stop:7.9,current_stop_source:'BROKER_GTT',targets:[],r_multiple_now:null,
+  // T-1311 follow-up: the monitor's current_stop is MIA's stop only; with no MIA level the row says NO STOP and the GTT
+  // rides along as "your GTT" (the old current_stop_source BROKER_GTT shape no longer exists)
+  const row = pos('gtt', 5, {stop:null,current_stop:null,current_stop_source:null,targets:[],r_multiple_now:null,
     broker_gtt:{status:'AVAILABLE',triggers:[{label:'STOP_TRIGGER',trigger:8,price:7.9,quantity:65,covers_position:true},{label:'TARGET_TRIGGER',trigger:12,price:11.9,quantity:65,covers_position:true}]}});
   const source=src({monitor:monitor({active:[row]})});
   const desk=M.buildDesk(source,{now:NOW});
   const held=desk.byKey.get('pos:gtt');
-  assert.equal(held.noStop,false);
+  assert.equal(held.noStop,true);
   // T-1311 rule (T-1348 row): SL / T1 are MIA's levels; the GTT stop and target ride along as "your GTT"
-  assert.match(held.lvl,/SL — · T1 — · your GTT SL 8\.00 \/ T 12\.00$/);
+  assert.match(held.lvl,/NO STOP · T1 — · your GTT SL 8\.00 \/ T 12\.00$/);
   const trade=M.caseSteps(held,source,{now:NOW}).find(step=>step.id==='trade');
   assert.match(JSON.stringify(trade),/Broker GTT/);
   // T-758: the broker plan is a visible fact line next to MIA's stop, not only a note (notes live in the info tooltip)
@@ -666,4 +668,54 @@ test('T-1437: a held (backtest) row shows its premium and age from item.quote_di
   assert.doesNotMatch(withQ.sub, /no live quote/); assert.match(withQ.sub, /now 16\.50/);
   const without = mk(null);
   assert.equal(without.premium.live, null); assert.match(without.sub, /no live quote/);
+});
+
+// T-1327 follow-up (live 22 Oct, RELIANCE NOV 1190 PE: Desk 33.90 'delayed (Kite snapshot)' while the stream's last trade
+// was 33.45): the price word follows the source. Old code: every non-live price said "delayed (Kite snapshot)".
+test('T-1327: a position price says live, the stream last trade or the Kite snapshot by its source', () => {
+  const row = over => M.buildDesk(src({monitor: monitor({active: [pos('px', 5, over)]})}), {now: NOW}).byKey.get('pos:px');
+  const tick = row({price: {ltp: 110, source: 'KITE_WS_TICK', label: 'live · Kite stream', age_seconds: 1, delayed: false}});
+  assert.match(tick.line2, /^LTP 110\.00 · live · /); assert.doesNotMatch(tick.line2, /snapshot|delayed/);
+  const last = row({price: {ltp: 110, source: 'KITE_WS_TICK_LAST', label: 'last trade 11:20:05 · Kite stream (no trade since)', age_seconds: 40, delayed: true}});
+  assert.match(last.line2, /^LTP 110\.00 · last trade 11:20:05 · Kite stream \(no trade since\) · /);
+  assert.doesNotMatch(last.line2 + last.sub, /snapshot|delayed/);
+  assert.doesNotMatch(last.line2, /STALE|\d+ s\b/);                                  // T-1445: a fresh price shows no age
+  const rest = row({price: {ltp: 110, source: 'KITE_REST_POSITIONS', label: 'delayed · Kite positions snapshot read 11:19:00', age_seconds: 20, delayed: true}});
+  assert.match(rest.line2, /^LTP 110\.00 · delayed \(Kite snapshot\) · /);
+  // the 1 s price feed overlay (price_source / price_label) wins over the older monitor block
+  assert.equal(M.positionPriceWord({price_source: 'KITE_WS_TICK_LAST', price_label: 'last trade 11:29:58 · Kite stream (no trade since)',
+    price: {source: 'KITE_REST_POSITIONS', label: 'delayed · snapshot'}}), 'last trade 11:29:58 · Kite stream (no trade since)');
+  assert.equal(M.positionPriceWord({price_source: 'KITE_WS_TICK_LAST', price: {source: 'KITE_REST_POSITIONS', label: 'x'}}), 'last trade · Kite stream (no trade since)');
+  // T-1445: stale shows STALE · N min (whole minutes), never a clock that ticks in seconds
+  const stale = row({quote_stale: true, quote_age_seconds: 400, price: {ltp: 110, source: 'KITE_REST_POSITIONS', age_seconds: 400, delayed: true}});
+  assert.match(stale.line2, /^LTP 110\.00 · STALE · 7 min · delayed \(Kite snapshot\) · /);
+});
+
+// T-1311 follow-up (owner 22 Oct: "system should keep its own sl and mine for reference"): T1 is MIA's first target from
+// level_sources.mia, never the GTT target; your GTT shows from level_sources.yours. Old code: positionTargets put the GTT
+// target first (T1 12.00) and a BROKER_GTT current_stop_source branch could show the GTT stop as SL.
+test('T-1311: position SL and T1 come from level_sources.mia; your GTT from level_sources.yours', () => {
+  const ls = {mia: {source: 'MIA_RULE', stop: 92, initial_stop: 90, targets: [125, 140]},
+    yours: {source: 'BROKER_GTT', gtt_stop: 85, gtt_target: 150, own_stop: 88, own_stop_source: 'USER_PLAN'}};
+  const gtt = {status: 'AVAILABLE', triggers: [{label: 'STOP_TRIGGER', trigger: 85, price: 84.9, quantity: 65, covers_position: true},
+    {label: 'TARGET_TRIGGER', trigger: 150, price: 149.9, quantity: 65, covers_position: true}]};
+  const r = pos('lv', 5, {stop: 90, current_stop: 92, current_stop_source: 'MIA_RULE', targets: [125, 140], level_sources: ls, broker_gtt: gtt});
+  assert.deepEqual(M.positionTargets(r), [125, 140]);
+  const s = src({monitor: monitor({active: [r]})});
+  const row = M.buildDesk(s, {now: NOW}).byKey.get('pos:lv');
+  assert.match(row.lvl, /^avg 100\.00 · SL 92\.00 · T1 125\.00 · your GTT SL 85\.00 \/ T 150\.00 · your stop 88\.00$/);
+  assert.equal(row.stopNow, 92); assert.equal(row.noStop, false);
+  const trade = M.caseSteps(row, s, {now: NOW}).find(x => x.id === 'trade');
+  assert.equal(trade.lines.find(l => l.k === 'Current stop').v, '92.00');
+  assert.equal(trade.lines.find(l => l.k === 'Targets').v, '125.00 / 140.00');
+  // MIA has no level (only your GTT): NO STOP, no T1, never the GTT values as SL / T1
+  const bare = pos('nb', 5, {stop: null, current_stop: null, targets: [], broker_gtt: gtt,
+    level_sources: {mia: {source: 'MIA_RULE', stop: null, targets: []}, yours: ls.yours}});
+  const s2 = src({monitor: monitor({active: [bare]})});
+  const nb = M.buildDesk(s2, {now: NOW}).byKey.get('pos:nb');
+  assert.match(nb.lvl, /^avg 100\.00 · NO STOP · T1 — · your GTT SL 85\.00 \/ T 150\.00 · your stop 88\.00$/);
+  assert.equal(nb.noStop, true);
+  assert.equal(M.caseSteps(nb, s2, {now: NOW}).find(x => x.id === 'trade').lines.find(l => l.k === 'Current stop').v, 'NO STOP');
+  // the dead BROKER_GTT stop-source branch is gone from the model
+  assert.doesNotMatch(fs.readFileSync(path.join(dash, 'desk-model.js'), 'utf8'), /current_stop_source === 'BROKER_GTT'/);
 });

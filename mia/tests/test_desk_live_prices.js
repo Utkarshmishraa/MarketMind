@@ -50,6 +50,11 @@ test('overlay: live LTP and P&L, an age that counts up, delayed label kept hones
   const byToken = lp.overlay({key: 'x', instrument_token: 8, ltp: 49, pnl: 7}, t + 27_000);
   assert.strictEqual(byToken.price_delayed, true); assert.strictEqual(byToken.pnl, 7);   // unknown P&L never overwrites
   assert.strictEqual(byToken.quote_stale, true);                                        // 31 s > 30 s
+  // T-1327: the Tracker's price_label rides along, so the stream's last trade is not called a snapshot
+  poll.active()[0].onData({alert_seq: 1, items: [{id: 'p3', ltp: 33.45, age_seconds: 40, source: 'KITE_WS_TICK_LAST', delayed: true,
+    price_label: 'last trade 11:20:05 · Kite stream (no trade since)'}]});
+  const last = lp.overlay({position_id: 'p3', ltp: 33.9}, t);
+  assert.strictEqual(last.price_source, 'KITE_WS_TICK_LAST'); assert.strictEqual(last.price_label, 'last trade 11:20:05 · Kite stream (no trade since)');
   const other = {position_id: 'zz', ltp: 1};
   assert.strictEqual(lp.overlay(other, t), other);                                      // no live price: row unchanged
 });

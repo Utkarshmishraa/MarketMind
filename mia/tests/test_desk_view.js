@@ -21,10 +21,19 @@ test('a cut value keeps an ellipsis and stays within the word limit',()=>{
  const cards=V.factCards([{n:4,id:'risk',title:'Risk',lines:[{k:'Worst case',v:'one two three four five six seven eight nine ten eleven twelve thirteen fourteen'}],notes:[]}]);
  assert.match(cards[0].rows[0].value,/ …$/);assert.ok(V.wordCount(cards[0].rows[0].value)<=12);assert.match(cards[0].rows[0].tip,/fourteen$/);
 });
-test('T-902: a broker-GTT position ticket ladder uses the same target as the card',()=>{
- const p={kind:'position',name:'SIMULATED gtt',chip:{text:'HOLD'},src:{side:'BUY',quantity:65,lot_size:65,avg_price:10,current_stop:7.9,targets:[],ltp:11,
+// T-1311 follow-up (replaces T-902's "broker GTT target first"): the ticket and the Levels card read MIA's levels from
+// level_sources.mia; the GTT stop / target are "your GTT", never SL or T1. Old code: T1 12.00 (the GTT target).
+test('T-1311: a position ticket takes SL and T1 from MIA levels and shows your GTT apart',()=>{
+ const p={kind:'position',name:'SIMULATED gtt',chip:{text:'HOLD'},src:{side:'BUY',quantity:65,lot_size:65,avg_price:10,current_stop:8.4,targets:[11.5,12.5],ltp:11,
+  level_sources:{mia:{source:'MIA_RULE',stop:8.4,initial_stop:8.0,targets:[11.5,12.5]},yours:{source:'BROKER_GTT',gtt_stop:8,gtt_target:12,own_stop:null}},
   broker_gtt:{status:'AVAILABLE',triggers:[{label:'STOP_TRIGGER',trigger:8,price:7.9,quantity:65,covers_position:true},{label:'TARGET_TRIGGER',trigger:12,price:11.9,quantity:65,covers_position:true}]}}};
- const t=V.ticketOf(p,[],src,NOW);assert.deepEqual(t.ladder.targets,[12]);assert.equal(t.targets[0].value,'12.00');
+ const t=V.ticketOf(p,[],src,NOW);
+ assert.equal(t.stop.value,'8.40');assert.deepEqual(t.ladder.targets,[11.5,12.5]);assert.equal(t.targets[0].value,'11.50');
+ assert.deepEqual(t.allTargets.map(x=>x.value),['11.50','12.50']);
+ assert.equal(t.yours.label,'Your GTT');assert.equal(t.yours.text,'SL 8.00 / T 12.00');
+ // no MIA levels: NO STOP and no target, even with a GTT on the broker
+ const none=V.ticketOf({...p,src:{...p.src,current_stop:null,targets:[],level_sources:{mia:{source:'MIA_RULE',stop:null,targets:[]},yours:p.src.level_sources.yours}}},[],src,NOW);
+ assert.equal(none.stop.value,'NO STOP');assert.deepEqual(none.targets,[]);assert.equal(none.yours.text,'SL 8.00 / T 12.00');
 });
 test('position ticket uses current stop, source quote age and no open P&L',()=>{
  const p={kind:'position',name:'SIMULATED position',chip:{text:'STOP REACHED'},product:'NRML',src:{side:'BUY',quantity:65,lot_size:65,avg_price:100,current_stop:90,targets:[130],ltp:89.5,quote_stale:true,quote_age_seconds:2800,pnl:-682.5}};
