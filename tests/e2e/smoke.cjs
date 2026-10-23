@@ -61,10 +61,15 @@ const monitor = (version, reverse = false) => ({
   });
 
   monitorBody = monitor('v1');
-  await page.goto(`${ORCH}/`, {waitUntil: 'domcontentloaded'});   // 21 Oct: the Desk is the only layout (no ?desk=v1)
-  await page.waitForSelector('#desk-v2 .dv-lane', {timeout: 30000}).catch(() => {});
+  // T-1401 (owner 23 Oct: "no standalone application opening"): the Desk runs only inside the web app, which frames it; a
+  // browser's top-level visit is sent to the web app's Desk page. So the smoke frames it too, like /orchestrator does.
+  const top = await page.request.get(`${ORCH}/`, {headers: {'Sec-Fetch-Dest': 'document'}, maxRedirects: 0});
+  check(top.status() === 302 && /\/orchestrator$/.test(top.headers().location || ''), `a top-level visit goes to the web app's Desk (${top.status()} ${top.headers().location || ''})`);
+  await page.setContent(`<!doctype html><body style="margin:0"><iframe id="f" src="${ORCH}/" title="Market Orchestrator dashboard" style="width:100vw;height:100vh;border:0;display:block" allow="autoplay"></iframe></body>`);
+  const desk = await (await page.waitForSelector('#f')).contentFrame();   // 21 Oct: the Desk is the only layout (no ?desk=v1)
+  await desk.waitForSelector('#desk-v2 .dv-lane', {timeout: 30000}).catch(() => {});
   await sleep(6000);
-  check((await page.title()).length > 0, 'dashboard page loads');
+  check((await desk.title()).length > 0, 'dashboard page loads');
   check(pageErrors.length === 0, `no uncaught page errors ${pageErrors.slice(0, 3).join(' | ')}`);
   // Expected on a fresh instance with no Kite and no replay data: 404/409/422/503 answers to optional panels.
   const noise = consoleErrors.filter(t => !/Failed to load resource.*(404|409|422|503)/.test(t));
@@ -77,30 +82,30 @@ const monitor = (version, reverse = false) => ({
   // My trades lane: fixture rows, newest first, stable across polls.
   const ROWS = '#desk-v2 .dv-lane[data-lane="active"] .dv-row:not(.dv-closedgrp)';
   const NEWEST_KEYS = ['pos:p-new', 'pos:p-mid', 'pos:p-old'];
-  const keys = () => page.$$eval(ROWS, els => els.map(e => e.dataset.key));
+  const keys = () => desk.$$eval(ROWS, els => els.map(e => e.dataset.key));
   const first = await keys();
   check(JSON.stringify(first) === JSON.stringify(NEWEST_KEYS), `My trades newest first (${first.join(' > ')})`);
-  await page.$$eval(ROWS, els => els.forEach((e, i) => { e.dataset.smokeId = String(i); }));
+  await desk.$$eval(ROWS, els => els.forEach((e, i) => { e.dataset.smokeId = String(i); }));
   monitorBody = monitor('v2', true);     // new version, answer order reversed, new LTP: the lane must not reshuffle
   await sleep(7500);
   const second = await keys();
   check(JSON.stringify(second) === JSON.stringify(NEWEST_KEYS), `order stable across a poll (${second.join(' > ')})`);
-  const kept = await page.$$eval(ROWS, els => els.length > 0 && els.every(e => e.dataset.smokeId !== undefined));
+  const kept = await desk.$$eval(ROWS, els => els.length > 0 && els.every(e => e.dataset.smokeId !== undefined));
   check(kept, 'rows patched in place (same DOM nodes survive a poll)');
 
   // Approve lives in the case header of an entry idea only: no card to decide is a lifecycle notice or the index plan
   // (watch), and no list row carries an Approve button of its own. T-1348: one Ideas list; a row's phase is in the model.
-  const approveKeys = await page.evaluate(() => (window.MIA_DESK_V2?.model()?.rows || []).filter(r => r.lane === 'approve').map(r => r.key));
+  const approveKeys = await desk.evaluate(() => (window.MIA_DESK_V2?.model()?.rows || []).filter(r => r.lane === 'approve').map(r => r.key));
   const bad = approveKeys.filter(k => /q-stop|q-watch/.test(k));
   check(bad.length === 0, `no lifecycle notice or watch row to approve (${approveKeys.join(', ') || 'none'})`);
-  const rowApproves = await page.$$eval('#desk-v2 .dv-row button', els => els.filter(b => /^Approve/.test(b.textContent.trim())).length);
+  const rowApproves = await desk.$$eval('#desk-v2 .dv-row button', els => els.filter(b => /^Approve/.test(b.textContent.trim())).length);
   check(rowApproves === 0, `no Approve button inside a list row (${rowApproves})`);
 
   // Wheel over a chart scrolls the page (chart factory from T-254; an older build without it is tolerated).
-  const hasFactory = await page.evaluate(() => typeof window.MIA_CHART?.create === 'function' && typeof window.LightweightCharts !== 'undefined');
+  const hasFactory = await desk.evaluate(() => typeof window.MIA_CHART?.create === 'function' && typeof window.LightweightCharts !== 'undefined');
   if (!hasFactory) { console.log('[SKIP] wheel test: this build has no MIA_CHART factory'); }
   else {
-    await page.evaluate(() => {
+    await desk.evaluate(() => {
       const spacer = document.createElement('div'); spacer.style.height = '4000px'; spacer.id = 'smoke-spacer';
       const box = document.createElement('div'); box.id = 'smoke-chart'; box.style.cssText = 'height:260px;width:600px;margin:40px';
       document.body.append(box, spacer);
@@ -108,12 +113,12 @@ const monitor = (version, reverse = false) => ({
       box.scrollIntoView({block: 'center'});
     });
     await sleep(400);
-    const before = await page.evaluate(() => window.scrollY);
-    const rect = await (await page.$('#smoke-chart')).boundingBox();
+    const before = await desk.evaluate(() => window.scrollY);
+    const rect = await (await desk.$('#smoke-chart')).boundingBox();
     await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
     for (let i = 0; i < 5; i += 1) { await page.mouse.wheel(0, 240); await sleep(80); }
     await sleep(300);
-    const after = await page.evaluate(() => window.scrollY);
+    const after = await desk.evaluate(() => window.scrollY);
     check(after > before + 200, `plain wheel over a chart scrolls the page (scrollY ${before} -> ${after})`);
   }
 
