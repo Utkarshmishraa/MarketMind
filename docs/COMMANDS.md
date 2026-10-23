@@ -198,6 +198,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps
 # What is in the volumes / the safety copies
 docker volume ls --filter name=marketmind-prod-
 docker run --rm -v marketmind-prod-safety:/s:ro marketmind/decisions:prod ls -la /s
+# T-1516 what each store holds, days, size, growth, retention, the copies, disk left: System > Storage
+# (GET /api/operations/storage). The watchdog writes local-data\docker\watchdog\storage.json every run and measures the
+# volumes (read-only container, mia/data_backup/storage_survey.py) every 6 h outside 08:15-15:45 IST; the store list and
+# the urgency limits are mia/config/storage_stores.json. Measure now: delete "survey_attempt_at" from that file, then
+python deploy\docker\watchdog.py
 # Window tests (fixed clock, no Docker)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-VolumeMigrationHold.ps1
 ```
