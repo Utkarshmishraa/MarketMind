@@ -55,7 +55,7 @@ export const INSIGHT_QUERIES = {
   // cadence as the shell's index poll in session (was 5 s: three reads of each in the first 10 s, 692 KB measured 22 Oct).
   oi: (s: string) => insightQuery('oi/analytics', {symbol: sym(s)}, () => insightApi.oiAnalytics(s), {intervalMs: OPTIONS_POLL_MS, keep: keepList('strike_comparison')}),
   atm: () => insightQuery('signals/atm-signals', {}, () => insightApi.atmSignals(), {intervalMs: OPTIONS_POLL_MS, keep: keepList('data')}),
-  smartMoney: (s: string) => insightQuery('signals/smart-money', {symbol: sym(s)}, () => insightApi.smartMoney(s)),
+  smartMoney: (s: string, enabled = true) => insightQuery('signals/smart-money', {symbol: sym(s)}, () => insightApi.smartMoney(s), {enabled}),
   chain: (s: string, enabled: boolean) => insightQuery('market/option-chain', {symbol: sym(s)}, () => insightApi.optionChain(s), {enabled, keep: keepList('strikes')}),
   decision: (s: string, enabled: boolean) => insightQuery('signals/decision', {symbol: sym(s)}, () => insightApi.decision(s), {enabled}),
   smartOiTrend: (s: string, interval: number, date: string | null, range: string, intervalMs: number) =>
@@ -87,14 +87,14 @@ export function useInsight<T = unknown>(options: ReturnType<typeof insightQuery>
 }
 
 /** The screen's own reads: KPIs, OI ladder, cards and the drawers that share them (one request per endpoint). */
-export function useMarketInsight({symbol, chainOn, decisionOn}: {symbol: string; chainOn: boolean; decisionOn: boolean}) {
+export function useMarketInsight({symbol, chainOn, decisionOn, smartMoneyOn = true}: {symbol: string; chainOn: boolean; decisionOn: boolean; smartMoneyOn?: boolean}) {
   return {
     config: useInsight(INSIGHT_QUERIES.config()),
     catalogue: useInsight(INSIGHT_QUERIES.catalogue()),
     session: useInsight(INSIGHT_QUERIES.session()),
     oi: useInsight(INSIGHT_QUERIES.oi(symbol)),
     atm: useInsight(INSIGHT_QUERIES.atm()),
-    smartMoney: useInsight(INSIGHT_QUERIES.smartMoney(symbol)),
+    smartMoney: useInsight(INSIGHT_QUERIES.smartMoney(symbol, smartMoneyOn)),
     chain: useInsight(INSIGHT_QUERIES.chain(symbol, chainOn)),
     decision: useInsight(INSIGHT_QUERIES.decision(symbol, decisionOn)),
   };

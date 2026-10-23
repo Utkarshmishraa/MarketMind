@@ -278,8 +278,14 @@ function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice }) {
             <div><dt>{t.status === 'OPEN' ? 'Open average' : 'Entry average'}</dt><dd>{fmtPrice(t.status === 'OPEN' ? t.avg_price : (t.entry_price ?? t.avg_price))}</dd></div>
             <div><dt>First entry (anchor)</dt><dd>{fmtPrice(t.anchor_entry)}</dd></div>
             {t.status === 'CLOSED' && <div><dt>Exit average</dt><dd>{fmtPrice(t.exit_price)}</dd></div>}
-            <div><dt>Stop at entry</dt><dd>{fmtPrice(t.levels_at_entry?.stop ?? (t.levels?.status === 'AVAILABLE' ? t.levels?.stop : null))}</dd></div>
-            <div><dt>Stop now</dt><dd>{fmtPrice(t.levels?.current_stop)}</dd></div>
+            {/* T-1327: the one price block of this leg (the Desk shows the same): its price, source label and age */}
+            {t.status === 'OPEN' && t.price && Number.isFinite(Number(t.price.ltp)) ? <div data-testid="live-chart-position-price"><dt>Price</dt><dd>{fmtPrice(t.price.ltp)} <small>{t.price.label || 'source n/a'}{Number.isFinite(Number(t.price.age_seconds)) ? ` · ${Math.round(Number(t.price.age_seconds))} s old` : ''}</small></dd></div> : null}
+            <div><dt>{t.level_sources ? 'MIA stop at entry' : 'Stop at entry'}</dt><dd>{fmtPrice(t.levels_at_entry?.stop ?? t.level_sources?.mia?.initial_stop ?? (t.levels?.status === 'AVAILABLE' ? t.levels?.stop : null))}</dd></div>
+            <div><dt>{t.level_sources ? 'MIA stop now' : 'Stop now'}</dt><dd>{fmtPrice(t.level_sources ? t.level_sources.mia?.stop : t.levels?.current_stop)}</dd></div>
+            {t.level_sources?.yours && (Number.isFinite(Number(t.level_sources.yours.gtt_stop)) || Number.isFinite(Number(t.level_sources.yours.gtt_target)) || Number.isFinite(Number(t.level_sources.yours.own_stop))) ? <div data-testid="live-chart-your-levels"><dt>Yours</dt><dd>{[
+              Number.isFinite(Number(t.level_sources.yours.gtt_stop)) ? `GTT stop ${fmtPrice(t.level_sources.yours.gtt_stop)}` : null,
+              Number.isFinite(Number(t.level_sources.yours.gtt_target)) ? `GTT target ${fmtPrice(t.level_sources.yours.gtt_target)}` : null,
+              Number.isFinite(Number(t.level_sources.yours.own_stop)) ? `own stop ${fmtPrice(t.level_sources.yours.own_stop)}` : null].filter(Boolean).join(' · ')}</dd></div> : null}
             <div><dt>P&amp;L</dt><dd>{t.status === 'OPEN' ? fmtPrice(t.pnl) : fmtPrice(t.realised)} <small>gross, before charges</small></dd></div>
             <div><dt>Basis</dt><dd>{t.avg_basis || t.pnl_basis || 'UNKNOWN'}</dd></div>
           </dl>

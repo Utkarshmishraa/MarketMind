@@ -23,7 +23,7 @@ async function mockOptions(page: Page, onRequest?: (r: Request) => void) {
   await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(new URL(r.request().url()).pathname.endsWith('/BANKNIFTY') ? BANK_OI : F.OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));
   await page.route('**/api/market-insight/signals/smart-money/*', r => r.fulfill(json(F.SMART_MONEY)));
-  await page.route('**/api/market-insight/market/option-chain*', r => r.fulfill(json(F.CHAIN)));
+  await page.route('**/api/market-insight/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
   await page.route('**/api/market-insight/signals/decision/*', r => r.fulfill(json(F.DECISION)));
 }
 
@@ -90,7 +90,14 @@ test('T-1402 Options keeps every feature (inventory INS-xx): index pair, ten cha
   await expect(tools.getByRole('group', {name: 'Context index'})).toBeVisible();
   await expect(tools.locator('[data-drawer-launcher]')).toHaveCount(10);
   await expect(page.getByTestId('mi-ladder')).toBeAttached();
-  for (const q of ['q2', 'q3', 'q5', 'ref']) await expect(page.locator(`[data-question="${q}"]`).first(), q).toBeAttached();
+  // card fit (23 Oct): each question's card shows its facts; its whole view is the card's drawer (title click)
+  const CARD: Record<string, string> = {q2: 'change', q3: 'liquidity', q5: 'move', ref: 'ref'};
+  for (const q of ['q2', 'q3', 'q5', 'ref']) {
+    await expect(page.locator(`[data-card="${CARD[q]}"] [data-question-compact="${q}"]`), `${q} facts in the card`).toBeAttached();
+    await page.locator(`[data-card="${CARD[q]}"] .ui-card-title`).click();
+    await expect(page.locator(`.ui-drawer[data-open="true"] [data-question="${q}"]`), `${q} view in the drawer`).toBeAttached();
+    await page.keyboard.press('Escape');
+  }
   await page.locator('[data-card="means"] .ui-card-title').click();   // OI concentration (q1) is the drawer of "What this means"
   await expect(page.locator('.ui-drawer[data-open="true"] [data-question="q1"]')).toBeAttached();
   await page.keyboard.press('Escape');
@@ -110,8 +117,12 @@ test('T-1402 Options: no layout shift on load and across three polls (CLS 0)', a
     new PerformanceObserver(list => {
       for (const e of list.getEntries() as unknown as {value: number; hadRecentInput: boolean; sources?: {node?: Element}[]}[]) {
         if (e.hadRecentInput) continue;
+        // this page's own content only: the Market & status panel's index prices are the shell's (a changed price is a
+        // different width in the same cell) and have their own owner and budget
+        const own = (e.sources || []).some(x => { const n = x.node as Node | undefined; const el = n && n.nodeType === 3 ? n.parentElement : (n as Element | undefined); return Boolean(el?.closest('[data-ui-page]')); });
+        if (!own) continue;
         w.__cls += e.value;
-        w.__shifts.push(`${e.value.toFixed(4)}: ${(e.sources || []).map(x => x.node ? `${x.node.nodeName}.${(x.node as HTMLElement).className || ''}` : '?').join(', ')}`);
+        w.__shifts.push(`${e.value.toFixed(4)}: ${(e.sources || []).map(x => x.node ? `${x.node.nodeName}.${(x.node as HTMLElement).className || ''}[${(x.node.parentElement?.closest('[data-card],[data-kpi]') as HTMLElement | null)?.dataset.card || (x.node.parentElement?.closest('[data-kpi]') as HTMLElement | null)?.dataset.kpi || x.node.parentElement?.className || ''}:${(x.node.textContent || '').slice(0, 14)}]` : '?').join(', ')}`);
       }
     }).observe({type: 'layout-shift', buffered: true});
   });

@@ -73,8 +73,17 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
 
   // T-1139 (no flicker: an empty refresh keeps the same key's last good rows) lives in the hook; chain and decision are
   // read only while a question or drawer needs them.
-  const reads = useMarketInsight({ symbol, chainOn: on('market/option-chain'), decisionOn: on('signals/decision') });
-  const { config, catalogue, session, oi, atm, smartMoney, chain, decision } = reads;
+  // T-1439 (first Options open took 5.4 s live): the page asked for eight reads at once (OI 135 KB, ATM ±2, option chain,
+  // rule decision, smart money, context, lots, session) on a browser that runs six connections per origin beside the
+  // shell's stream, and drew nothing until the slowest of OI / ATM / session answered. Now the KPI strip and ladder need
+  // only the OI read; the chain, the rule decision and the OI-change flow (cards' drawers, not the first screen) start once
+  // OI has answered, and each card says "loading" until its own read lands (the grid keeps its place: CLS 0).
+  const [later, setLater] = useState(false);
+  const reads = useMarketInsight({ symbol, chainOn: on('market/option-chain') && later, decisionOn: on('signals/decision') && later, smartMoneyOn: later });
+  const { config, catalogue, session, oi, atm } = reads;
+  const waiting = x => (later ? x : { ...x, loading: true });
+  const smartMoney = waiting(reads.smartMoney), chain = waiting(reads.chain), decision = waiting(reads.decision);
+  useEffect(() => { if (!later && (oi.data || oi.error)) setLater(true); }, [later, oi.data, oi.error]);
   // T-1402: the index day facts (Index move) read the shell's ONE /api/market/indices copy; this page reads none of its own
   const shellIndices = useMarketIndices();
   // T-1139 (gate 23 Oct, t1139): the shell's read has no "keep the last good list" of its own, so an empty refresh
@@ -125,7 +134,9 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   // re-placed, and the ladder lost the last drawn index it shows, labelled, while the next one loads. Once placed, the grid
   // stays; a later load shows in the cards (the ladder says "loading BANKNIFTY…").
   const placed = useRef(false);
-  if (!placed.current && [oi, atm, session].every(x => !x || x.data || x.error)) placed.current = true;
+  // T-1439: the grid is placed once the OI answer is in (the KPIs and the ladder are drawn from it); the ATM ±2 and session
+  // cards hold their own boxes and say "loading" until their reads land.
+  if (!placed.current && (oi.data || oi.error)) placed.current = true;
   const optionRequest = useMemo(() => chartRequest
     || (strike ? { symbol, strike: strike.strike, optionType: strike.type, at: 0 } : { symbol, strike: null, optionType: 'CE', at: 0 }),
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -190,29 +201,32 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     {optionDated ? <p className="ui-state">DATED: option data from {shortDate(optionDated)}, not today.</p> : null}
   </>;
   const view = id => { const V = QUESTION_VIEWS[id]; return <div className={s.cardQ} data-question={id}><V ctx={ctx} /></div>; };
+  // the card shows the answer's facts (compact); the whole view is the card's drawer (click the title)
+  const cctx = { ...ctx, compact: true };
+  const compactView = id => { const V = QUESTION_VIEWS[id]; return <V ctx={cctx} />; };
   // CLS 0: the grid area is reserved and filled once the OI and ATM ±2 reads (what every card is drawn from) have answered
-  const pending = !placed && [data.oi, data.atm, data.session].some(x => x && !x.data && !x.error);
+  const pending = !placed && Boolean(data.oi && !data.oi.data && !data.oi.error);
   const cards = pending ? [] : !demoView.show ? [
     { id: 'nolive', title: 'No live data', w: 3, body: <p className="ui-state" role="status" data-testid="no-live-data">NO LIVE DATA: {demoView.empty}</p> },
   ] : [
-    { id: 'ladder', title: 'Open interest by strike', h: 2, ...age, chip: chips.length ? <>{chips}</> : null,
+    { id: 'ladder', title: 'Open interest by strike', h: 3, ...age, chip: chips.length ? <>{chips}</> : null,
       body: <OiLadder ctx={ctx} />, detail: <>{notices}<OiTable ctx={ctx} /></> },
-    { id: 'change', title: 'Change in open interest today', w: 2, ...atmAge, body: view('q2') },
+    { id: 'change', title: 'Change in open interest today', w: 2, ...atmAge, body: compactView('q2'), detail: view('q2') },
     { id: 'means', title: 'What this means', ...age,
-      body: words ? <><p className={s.cardLead}>{words.lead}</p><p className={s.cardNote}>{words.caveat}</p></> : <p className="ui-state">Needs the OI read: largest put and call open interest.</p>,
+      body: words ? <><p className={s.cardLead} data-sentence>{words.lead}</p><p className={s.cardNote} data-sentence>{words.caveat}</p></> : <p className="ui-state">Needs the OI read: largest put and call open interest.</p>,
       full: view('q1') },
     { id: 'pain', title: 'Max pain', ...age,
       body: <><p className="ui-kpi-value">{isNum(oi?.max_pain) ? fmtStrike(oi.max_pain) : '—'}</p><p className="ui-state">{isNum(oi?.max_pain) ? (frozen.frozen ? 'distance n/a' : pts(oi.max_pain)) : 'not in the OI payload'} · descriptive only; not a forecast.</p></>,
       full: <p className="ui-state">{MAXPAIN_WHY}</p> },
     { id: 'atm', title: 'Near-the-money signals', ...atmAge,
       body: near ? <dl className={s.cardRows} data-testid="near-money"><div><dt>Strikes read</dt><dd>{near.strikes}</dd></div><div><dt>Puts vs calls (ATM ±2)</dt><dd>{near.pcr ?? '—'}</dd></div>
-        <div><dt>Calls</dt><dd><GlyphCounts side={counts.ce} /></dd></div><div><dt>Puts</dt><dd><GlyphCounts side={counts.pe} /></dd></div></dl> : <p className="ui-state">Not available: no ATM ±2 row for {symbol} yet.</p>,
+        <div><dt>Calls</dt><dd><GlyphCounts side={counts.ce} /></dd></div><div><dt>Puts</dt><dd><GlyphCounts side={counts.pe} /></dd></div></dl> : <p className="ui-state">{data.atm?.loading ? `Loading the ATM ±2 rows for ${symbol}…` : `Not available: no ATM ±2 row for ${symbol} yet.`}</p>,
       full: near ? <p className="ui-state">{windowText}. {BUILDUP_WHY} Calls: {countsWords(counts.ce)}. Puts: {countsWords(counts.pe)}. ◆ long build-up · ▼ short build-up · ◇ short covering · △ long unwinding · □ unclassified.</p> : null,
       footer: <DrawerLauncher id="matrix" onOpen={actions.openDrawer} /> },
-    { id: 'liquidity', title: 'Liquidity and cost', body: view('q3') },
-    { id: 'move', title: `${symbol} today`, body: view('q5') },
+    { id: 'liquidity', title: 'Liquidity and cost', body: compactView('q3'), detail: view('q3') },
+    { id: 'move', title: `${symbol} today`, body: compactView('q5'), detail: view('q5') },
     { id: 'ref', title: 'Rules · Reference', chip: cfg?.problems?.length || (cfg === null && data.config && !data.config.loading) ? <Chip tone="act">CONFIG</Chip> : null,
-      body: <>{notices}{view('ref')}</> },
+      body: <>{notices}{compactView('ref')}</>, detail: <>{notices}{view('ref')}</> },
     { id: 'tools', title: 'Charts, tables, other indices',
       body: <div className={s.cardTools} data-testid="mi-tools">
         <Seg label="Index pair" value={pair} onChange={actions.setPair} options={Object.entries(PAIRS).map(([k, v]) => [k, v.label])} />

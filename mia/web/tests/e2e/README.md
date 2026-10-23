@@ -522,3 +522,18 @@ T-1329 on System › AI (23 Oct 2026, ui/t1394-port): new baselines t1329-ai-{lo
 one-layout template. When the activity report does not answer, the AI KPI follows the model's own check, an "Activity
 figures not available" card says so, and when the model check does not answer either no "AI off" label or "Off" KPI is
 shown. Fixture data only, fixed clock.
+
+## One-layout port: Options and Charts baselines (23 Oct 2026)
+
+Fixture data only, re-taken on Linux Chromium after the one-layout UI; one line per spec:
+
+- `t608-market-insight-layout` market-insight-v2-1366x768 / 1673x908: the Options card grid replaced the old question rail; the shell's Market panel and Alert box now show fixture data (mockShell), the cards show each answer's facts (card fit).
+- `t610-live-chart-layout` live-chart-1366x768 / 1673x908 and live-chart-option-pair-1366x768 / 1673x908: the Charts page sits on the one layout (KPI strip, picker rail, Market panel and Alert box on fixture data from `support/chart-fixtures`).
+- `t640-market-insight-drawers` chain-1280 / 1673 and confluence-1280 / 1673: the drawer is the shared 45 % drawer left of the right rail (was a 1,100 px overlay); the content is unchanged.
+- `t1309-sparse-pair-sync` t1309-sparse-pair-1366 / 1568: the pair of chart panes is sized by the one layout (640 x 438 instead of 564 x 482); the alignment checks of the spec are unchanged.
+- `t1324-standalone-link` t1324-desk-shell-1366 / 1920: the framed Desk sits under the one-layout header.
+- `session-research-tools` session-research-tools-1366x768 / 1673x908: the System page on the one layout (research scans open from the Nightly jobs card in the drawer); the capture now steps the paused clock until the Market panel and Alert box have answered.
+
+T-1432 (Options Rules · Reference labels): the rule table's labels are one line each (ellipsis plus the full text in the title), asserted in `t1432-rules-table-labels`.
+T-1439 (Options first paint): KPI strip and OI ladder come from the OI read alone; the chain, decision and smart-money reads start once OI has answered. Mocked slow relay (OI 0.5 s, ATM 1.8 s): ladder 1,967 ms before, 956 ms after (`t1439-options-first-paint`).
+Options cards (card fit): the Change in OI, Liquidity and cost, "<index> today" and Rules · Reference cards show the answer's facts and one small visual; each question's whole view is the card's drawer (click the title). Replaced check: "the full view is visible inside the card" is now "the card shows the facts, the drawer shows the view" in t895 / t898 / t608 / t773 / t832 / t640 / t1394-options.

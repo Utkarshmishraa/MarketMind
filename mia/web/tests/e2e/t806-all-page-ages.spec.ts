@@ -61,7 +61,7 @@ for(const route of ['/dashboard','/market-insight','/chart','/personal-trades','
     // the freshness chips of its cards (OI ladder, change in OI), which keep the clamped "0 s" and the skew explanation
     if(route==='/market-insight') {
       await expect(page.locator('[data-kpi="pcr"] .ui-kpi-age')).not.toContainText('-');
-      await expect(page.locator('.ui-grid [data-fresh][title]').filter({hasText:/0 s/}).first()).toHaveAttribute('title',new RegExp(TITLE),{timeout:30_000});   // the cards are placed once the OI / ATM / session reads answer (CLS 0)
+      await expect(page.locator('.ui-grid [data-fresh][title]').filter({hasText:/0 s$/}).first()).toHaveAttribute('title',new RegExp(TITLE),{timeout:30_000});   // the cards are placed once the OI / ATM / session reads answer (CLS 0)
     }
     if(route==='/chart') {await expect(page.getByTestId('live-chart-last-price')).toHaveAttribute('title',TITLE);await expect(page.getByTestId('live-chart-last-price')).toContainText('0 s');}
     if(route === '/personal-trades') {await expect(page.getByTestId('pt-status').locator('span').first()).toHaveAttribute('title',TITLE);await expect(page.getByTestId('row-underlying-spot')).toHaveAttribute('title',TITLE);}
