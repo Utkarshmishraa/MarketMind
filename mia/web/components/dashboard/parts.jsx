@@ -219,7 +219,7 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh}) {
   const greyAll = Boolean(frozen) || fresh.stale;
   return <>
     {universe.error && <p className={styles.notice} role="status">{universe.error}</p>}
-    {universe.status === 'SWITCHING' && <p className={styles.notice} role="status" data-testid="heat-switching">Loading {universe.switchingTo} companies…</p>}
+    {universe.status === 'SWITCHING' && <p className={styles.notice} role="status" data-testid="heat-switching">Loading {universe.switchingTo} companies… the map below is still {universe.name}.</p>}
     {frozen ? <p className={styles.dim} data-stale>{frozen}</p> : null}
     <div className={`${styles.heat} ${styles.heatScroll}`} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap" data-mode={mode}
       aria-busy={universe.status === 'SWITCHING' || undefined} aria-label={`${universe.name || 'Index'} companies, price move only`}>
@@ -235,10 +235,12 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh}) {
             const has = pricedItem(item);
             const lastClose = item.quoteStatus === 'LAST_CLOSE';
             const stale = greyAll || (item.quoteStatus !== 'VALID' && !lastClose);
-            const value = !has ? 'no quote' : lastClose ? rupees(item.currentPrice) : signedPct(item.dayChangePct);
-            const ariaValue = !has ? 'no quote' : lastClose ? `last close ${rupees(item.currentPrice)} · ${signedPct(item.dayChangePct)}` : signedPct(item.dayChangePct);
+            const none = item.quoteStatus === 'PENDING' ? 'loading…' : 'no quote';   // T-1328: still being fetched, not absent
+            const value = !has ? none : lastClose ? rupees(item.currentPrice) : signedPct(item.dayChangePct);
+            const ariaValue = !has ? none : lastClose ? `last close ${rupees(item.currentPrice)} · ${signedPct(item.dayChangePct)}` : signedPct(item.dayChangePct);
             return (
               <button key={item.symbol} type="button" className={styles.tile} data-stale={(has && stale) || undefined} data-missing={!has || undefined}
+                data-pending={item.quoteStatus === 'PENDING' || undefined}
                 style={has ? {background: moveTint(item.dayChangePct, stale)} : undefined} onClick={() => onOpen(item.symbol)}
                 title={`${item.symbol} · ${item.sector}`}
                 aria-label={`${item.symbol} ${ariaValue}, ${item.sector}${frozen ? ', frozen in the closing auction' : ''}. Open research.`}>

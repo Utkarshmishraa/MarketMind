@@ -59,3 +59,40 @@ def test_kite_index_spellings_resolve_and_unverified_indices_are_flagged(monkeyp
     with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200,json=rows))) as client:
         flags={r['symbol']:r['has_members'] for r in market.catalogue(client)['indices']}
     assert flags=={'NIFTY BANK':True,'NIFTY MID SELECT':False,'INDIA VIX':False}
+
+
+def test_t1328_pending_quotes_are_pending_and_a_failed_batch_is_served_from_held_rows(monkeypatch):
+    """T-1328 (live 22 Oct: an index switch answered 503 and the map stuck on 'Loading'): an instrument the market-data
+    service is still fetching is PENDING (the page asks again), and a batch it cannot answer is a 200 with the held rows
+    (re-aged) plus the service's reason, never a 503. Fails on the old code: MISSING, then an exception (the 503)."""
+    market._HELD.clear();monkeypatch.setattr(market,'_marketdata_base_url',lambda:'http://127.0.0.1:8004')
+    stamp=datetime.now(timezone.utc).isoformat()
+    def first(request):
+        return httpx.Response(200,json={'provider':'KITE','quotes':{'NSE:A':{'last_price':105,'ohlc':{'close':100},'timestamp':stamp}},
+                                        'pending':['NSE:B']})
+    with httpx.Client(transport=httpx.MockTransport(first)) as client:
+        rows=market.quotes(['NSE:A','NSE:B','NSE:C'],client)['quotes']
+    assert [r['status'] for r in rows]==['VALID','PENDING','MISSING']
+    def limited(request):
+        return httpx.Response(503,json={'detail':'Kite quote budget busy','status':'RATE_LIMITED','provider':'KITE'})
+    with httpx.Client(transport=httpx.MockTransport(limited)) as client:
+        body=market.quotes(['NSE:A','NSE:B'],client)
+    assert body['error']=='Kite quote budget busy (HTTP 503)'
+    assert body['quotes'][0]['last_price']==105 and body['quotes'][0]['status']=='VALID'
+    assert body['quotes'][1]=={'instrument':'NSE:B','status':'PENDING'}
+    # a held row older than 60 s is never shown as fresh
+    held_at,row=market._HELD['NSE:A'];market._HELD['NSE:A']=(held_at,{**row,'timestamp':'2026-01-01T00:00:00+00:00'})
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200,text='not json'))) as client:
+        body=market.quotes(['NSE:A'],client)
+    assert body['quotes'][0]['status']=='STALE' and body['error']
+
+
+def test_t1328_dashboard_quotes_route_answers_200_when_the_market_data_service_is_down(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from src.controllers import broker_controller
+    app=FastAPI();app.include_router(broker_controller.router)
+    market._HELD.clear();monkeypatch.setattr(market,'_marketdata_base_url',lambda:'http://127.0.0.1:1')
+    response=TestClient(app).get('/broker/kite/dashboard/quotes',params=[('symbols','NSE:A')])
+    assert response.status_code==200
+    assert response.json()['quotes']==[{'instrument':'NSE:A','status':'PENDING'}] and response.json()['error']
