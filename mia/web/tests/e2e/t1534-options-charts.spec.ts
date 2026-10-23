@@ -63,8 +63,11 @@ test('T-1534 IV smile: scaled to the ATM ±10 smile, outliers on the edge, 3+ y 
   await expect(smile.locator('[data-strike="24600"]')).toHaveAttribute('title', /calls 48\.0%/);   // the value is in the hover
 });
 
-test('T-1534 Change in OI: a cut bar points toward the strike, an added bar away; build-up in words', async ({page}) => {
-  await openOptions(page);
+// the user's two screens: the card columns differ, so words and legends must stay whole at both
+const SIZES = [[1366, 768], [1673, 908]] as const;
+
+for (const [w, h] of SIZES) test(`T-1534 at ${w}x${h}: Change in OI, a cut bar points toward the strike, an added bar away; build-up in words`, async ({page}) => {
+  await openOptions(page, w, h);
   const card = page.locator('[data-card="change"]');
   const bars = await card.locator('[data-viz="doi-mirror"]').evaluate(el => [...el.querySelectorAll<HTMLElement>('[data-strike]')].map(row => {
     const track = (side: string) => {
@@ -89,8 +92,8 @@ test('T-1534 Change in OI: a cut bar points toward the strike, an added bar away
   expect(cut, 'the build-up words are whole in the card').toEqual([]);
 });
 
-test('T-1534 OI ladder: the legend names only drawn marks, an off-ladder largest strike is named at the edge, values never cut', async ({page}) => {
-  await openOptions(page);
+for (const [w, h] of SIZES) test(`T-1534 at ${w}x${h}: OI ladder, the legend names only drawn marks, an off-ladder largest strike is named at the edge, values never cut`, async ({page}) => {
+  await openOptions(page, w, h);
   const ladder = page.getByTestId('mi-ladder');
   await expect(ladder.locator('[data-off-ladder="CE"]')).toHaveText('▲ Largest call OI 25700 · 210 L, above these rows');
   await expect(ladder.locator('[data-off-ladder="PE"]')).toHaveCount(0);   // the largest put 24900 is drawn
@@ -126,7 +129,8 @@ test('T-1534 OI ladder: the legend names only drawn marks, an off-ladder largest
   const fit = await page.locator('[data-card="ladder"]').evaluate(card => {
     const box = card.getBoundingClientRect(), legend = card.querySelector('[class*="ladderLegend"]')!.getBoundingClientRect();
     const last = card.querySelector('[data-strike="24500"]')!.getBoundingClientRect();
-    return {legend: legend.bottom <= box.bottom + 0.5, last: last.bottom <= box.bottom + 0.5};
+    const keys = [...card.querySelectorAll('[class*="ladderLegend"] > span')].filter(k => k.getBoundingClientRect().right > legend.right + 0.5).map(k => k.textContent);
+    return {legend: legend.bottom <= box.bottom + 0.5, last: last.bottom <= box.bottom + 0.5, cutKeys: keys};
   });
-  expect(fit).toEqual({legend: true, last: true});
+  expect(fit).toEqual({legend: true, last: true, cutKeys: []});
 });

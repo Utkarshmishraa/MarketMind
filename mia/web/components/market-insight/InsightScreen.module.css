@@ -65,8 +65,9 @@
 .ladderSwitching { flex: none; font-size: var(--fs-meta); color: var(--act); white-space: nowrap; }
 .spotLine { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--tx); pointer-events: none; }
 .spotLine > span { position: absolute; left: 0; top: -8px; font: 600 var(--fs-meta)/16px var(--mono); color: var(--tx); background: var(--s1); padding: 0 4px; border-radius: 3px; }
-.ladderLegend { display: flex; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; justify-content: center; gap: 2px 8px; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); }
-.ladderKey { display: inline-block; width: 14px; height: 8px; margin-right: 3px; border-radius: 2px; vertical-align: middle; background: var(--line2); }
+/* T-1534: the legend wraps rather than cutting its last key (1673 px: "┄ spo"); each key stays whole */
+.ladderLegend { display: flex; flex-wrap: wrap; white-space: nowrap; justify-content: center; gap: 0 8px; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); }
+.ladderKey { display: inline-block; width: 12px; height: 8px; margin-right: 3px; border-radius: 2px; vertical-align: middle; background: var(--line2); }
 .ladderKey[data-largest] { box-shadow: 0 0 0 1px var(--tx); }
 .ladderKey[data-runner] { background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(0, 0, 0, 0.45) 3px 5px); }
 .ladderGone { margin: 0; font: 600 var(--fs-meta)/16px var(--sans); color: var(--crit); }

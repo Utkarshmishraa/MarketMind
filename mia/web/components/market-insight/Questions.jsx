@@ -230,9 +230,10 @@ export function Q2View({ ctx }) {
   const atmRow = rows.find(r => r.strike === entry?.atm_strike);
   const since = /\d\d:\d\d/.exec(windowText || '')?.[0];
   const facts = [
-    // T-1534: build-up in words; no sub-line, so the words arriving after the first paint move nothing beside them
-    { label: 'Calls · ATM ±2', value: counts.strikes ? <span className={s.glyphRow}><AddCutCounts side={counts.ce} /></span> : DASH, title: `Calls, ATM ±2 build-up: ${countsWords(counts.ce)}` },
-    { label: 'Puts · ATM ±2', value: counts.strikes ? <span className={s.glyphRow}><AddCutCounts side={counts.pe} /></span> : DASH, title: `Puts, ATM ±2 build-up: ${countsWords(counts.pe)}` },
+    // T-1534: build-up in words, short labels so the words stay whole in a 300 px card column (ATM ±2 is in the title);
+    // no sub-line, so the words arriving after the first paint move nothing beside them
+    { label: 'Calls', value: counts.strikes ? <span className={s.glyphRow}><AddCutCounts side={counts.ce} /></span> : DASH, title: `Calls, ATM ±2 build-up: ${countsWords(counts.ce)}` },
+    { label: 'Puts', value: counts.strikes ? <span className={s.glyphRow}><AddCutCounts side={counts.pe} /></span> : DASH, title: `Puts, ATM ±2 build-up: ${countsWords(counts.pe)}` },
     { label: 'ATM strike PCR', value: isNum(atmRow?.strike_pcr) ? fixed(atmRow.strike_pcr, 2) : DASH, sub: 'put OI ÷ call OI' },
     { label: 'Window', value: since || DASH, sub: windowText },
   ];
