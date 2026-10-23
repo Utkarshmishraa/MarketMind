@@ -59,15 +59,29 @@ UPDATE="--update-snapshots=none"   # the gate never writes a baseline
 [ "${UPDATE_SNAPSHOTS:-0}" = 1 ] && UPDATE="--update-snapshots=changed"
 NOTESTS=(); [ "${#EXTRA[@]}" -gt 0 ] && NOTESTS=(--pass-with-no-tests)
 rc=0
-step() {   # label, log name, grep flag
-  local label="$1" log="$LOGDIR/$2.log" filter="$3"
+# Gate aaab946c: the page-load budget specs (wall-clock first-content limits, tests/e2e/t1515-*, t1439-*) failed at
+# 1509-1892 ms against 1500 while 8 Playwright workers and the gate's Python shards shared the CPUs; alone they take
+# 290-520 ms on the same build. Specs tagged @timing therefore run after the rest, on ONE worker, inside the same
+# "client e2e" verdict (the Python TIMING files' rule in release-gate.sh). Budgets and assertions are unchanged.
+count() { sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -oE "^ *[0-9]+ $2" | tail -1 | tr -dc 0-9; }
+step() {   # label, log name, grep flag, pattern
+  local label="$1" log="$LOGDIR/$2.log" filter="$3" pattern="$4"
   local files
-  files="$(cd "$C" && ./node_modules/.bin/playwright test --list "$filter" @visual "${EXTRA[@]}" 2>/dev/null | sed -n 's/.*Total: [0-9]* tests\{0,1\} in \([0-9]*\) files\{0,1\}.*/\1/p')"
-  (cd "$C" && CI=1 timeout 1200 ./node_modules/.bin/playwright test "$filter" @visual --reporter=list "$UPDATE" "${NOTESTS[@]}" "${EXTRA[@]}") >"$log" 2>&1
+  files="$(cd "$C" && ./node_modules/.bin/playwright test --list "$filter" "$pattern" "${EXTRA[@]}" 2>/dev/null | sed -n 's/.*Total: [0-9]* tests\{0,1\} in \([0-9]*\) files\{0,1\}.*/\1/p')"
+  (cd "$C" && CI=1 timeout 1200 ./node_modules/.bin/playwright test "$filter" "$pattern" --reporter=list "$UPDATE" "${NOTESTS[@]}" "${EXTRA[@]}") >"$log" 2>&1
   local code=$? passed failed skipped
-  passed="$(sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -oE '^ *[0-9]+ passed' | tail -1 | tr -dc 0-9)"
-  failed="$(sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -oE '^ *[0-9]+ failed' | tail -1 | tr -dc 0-9)"
-  skipped="$(sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -oE '^ *[0-9]+ skipped' | tail -1 | tr -dc 0-9)"
+  passed="$(count "$log" passed)"; failed="$(count "$log" failed)"; skipped="$(count "$log" skipped)"
+  if [ "$2" = client-e2e ]; then   # the @timing specs, alone on one worker, into the same verdict
+    local tlog="$LOGDIR/client-e2e-timing.log" tcode
+    (cd "$C" && CI=1 PW_WORKERS=1 timeout 600 ./node_modules/.bin/playwright test --grep @timing --grep-invert @visual --reporter=list "$UPDATE" --pass-with-no-tests "${EXTRA[@]}") >"$tlog" 2>&1
+    tcode=$?
+    cat "$tlog" >>"$log"
+    [ "$tcode" = 0 ] || code=$tcode
+    local tp tf
+    tp="$(count "$tlog" passed)"; tf="$(count "$tlog" failed)"
+    passed=$(( ${passed:-0} + ${tp:-0} ))
+    [ -n "$tf" ] && failed=$(( ${failed:-0} + tf ))
+  fi
   if [ "$code" = 0 ] && [ "${passed:-0}" -gt 0 ]; then
     echo "[PASS] $label — ${files:-?} specs, ${passed} tests passed${skipped:+, $skipped skipped (test.fixme quarantine)}"
   elif [ "$code" = 0 ] && [ "${#EXTRA[@]}" -gt 0 ]; then
@@ -78,7 +92,7 @@ step() {   # label, log name, grep flag
     rc=1
   fi
 }
-step "client e2e" client-e2e --grep-invert
-step "visual regression" visual-regression --grep
+step "client e2e" client-e2e --grep-invert '@visual|@timing'
+step "visual regression" visual-regression --grep @visual
 trap - EXIT; stop_server
 exit "$rc"

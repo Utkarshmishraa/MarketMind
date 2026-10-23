@@ -6,6 +6,8 @@ import type {ChipState} from '@/components/ui';
 import type {BoardHealth, OpsBoard, OpsBoardHeader, OpsSystemCard} from '@/hooks/useOpsBoard';
 
 export const AI_OFF_TEXT = 'AI is off (on demand; trading never waits on it)';
+/** T-1296: the server's words when AIAD is running but its status read took too long (ops_board AI_SLOW_MESSAGE). */
+export const AI_SLOW_PREFIX = 'AI is running but its status read was too slow';
 export const DASH = null;   // StatTile shows null as an em dash read as "unavailable"
 
 type Rec = Record<string, unknown>;
@@ -66,6 +68,27 @@ export function fmtIst(iso: unknown): string | null {
   const at = new Date(s);
   if (Number.isNaN(at.getTime())) return null;
   return `${at.toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata'})} IST`;
+}
+
+// ── AI on / busy / off (T-1296) ─────────────────────────────────────────────────────────────────────────────
+
+export type AiKind = 'on' | 'busy' | 'off' | 'unknown';
+export interface AiStatusView { kind: AiKind; text: string }
+
+/**
+ * T-1296 (live 22 Oct: News said 'AI is off: not analysed' while the model answered): a slow status read is AI busy,
+ * never AI off. `lastOkAt` = fetched_at of the last read that answered, so the trader sees how old the facts are.
+ */
+export function aiStatus(ai: {state?: unknown; message?: unknown} | null | undefined, lastOkAt: string | null = null, now = Date.now()): AiStatusView {
+  if (!ai) return {kind: 'unknown', text: 'AI status not read yet'};
+  if (ai.state === 'OK') return {kind: 'on', text: 'AI on'};
+  const message = str(ai.message);
+  if (message && message.startsWith(AI_SLOW_PREFIX)) {
+    const at = lastOkAt ? Date.parse(lastOkAt) : NaN;
+    const age = Number.isFinite(at) ? fmtAge((now - at) / 1000) : null;
+    return {kind: 'busy', text: age ? `AI busy · status ${age} old` : 'AI busy · status not read yet'};
+  }
+  return {kind: 'off', text: message || AI_OFF_TEXT};
 }
 
 // ── header strip ──────────────────────────────────────────────────────────────────────────────────────────────

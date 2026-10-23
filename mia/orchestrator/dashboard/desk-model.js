@@ -374,10 +374,10 @@
     const entry = approaching ? null : set(idea?.entry ?? pay.price);
     const stop = approaching ? null : set(d.stop ?? idea?.stop);
     const targets = d.targets ?? idea?.targets ?? [];
-    // T-349: the server's reward_risk on the gate's basis; without it, to T1 (labelled so), as ideas-view.js does
-    const rrT1 = num(entry) && num(stop) && num(targets[0]) && entry !== stop ? Math.abs(targets[0] - entry) / Math.abs(entry - stop) : null;
-    const rr = num(item?.reward_risk) ? item.reward_risk : rrT1;
-    return {pay, c, d, entry, stop, targets, rr, approaching, trigger: set(d.level), spot: set(d.spot ?? (approaching ? pay.price : null)), rrUsed: num(item?.reward_risk) ? (item?.rr_used || 'gate basis') : rrT1 !== null ? 'T1' : null};
+    // T-349 / T-1522: the server's reward_risk on the gate's basis, as served (the router attaches it on every path);
+    // no reward:risk is worked out in the browser
+    const rr = num(item?.reward_risk) ? item.reward_risk : null;
+    return {pay, c, d, entry, stop, targets, rr, approaching, trigger: set(d.level), spot: set(d.spot ?? (approaching ? pay.price : null)), rrUsed: rr !== null ? (item?.rr_used || 'gate basis') : null};
   }
   // Kite name; a monthly contract carries its expiry date (weekly Kite names already say "13th w").
   function displayName(c, fallback) {
@@ -392,7 +392,7 @@
   const istClock = (now, hm) => {   // epoch ms of today's HH:MM IST
     const m = /^(\d{2}):(\d{2})$/.exec(String(hm || ''));
     if (!m) return null;
-    const day = new Date(now).toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'});
+    const day = F.todayIst(now);   // T-1607: the one kept IST-day formatter (same en-CA YYYY-MM-DD)
     const t = Date.parse(`${day}T${m[1]}:${m[2]}:00+05:30`);
     return Number.isNaN(t) ? null : t;
   };
@@ -424,7 +424,7 @@
   // EXPIRES TODAY with a countdown to the F&O close of the schedule (no broker auto-exit time is shown).
   function expiryFacts(expiryIso, phase, now) {
     if (!expiryIso) return null;
-    const today = new Date(now).toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'});
+    const today = F.todayIst(now);   // T-1607: kept per instant
     const day = String(expiryIso).slice(0, 10);
     const daysLeft = Math.round((Date.parse(`${day}T00:00:00+05:30`) - Date.parse(`${today}T00:00:00+05:30`)) / 86400e3);
     if (!Number.isFinite(daysLeft)) return null;

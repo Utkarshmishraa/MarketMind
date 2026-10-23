@@ -34,7 +34,9 @@ export default function MarketPanel({status, now, risk, learn = false}) {
         <span className="ui-chip" data-tone={v.session.tone} data-chip="phase" data-phase={v.session.id} title={v.session.title}>{v.session.text}</span>
         {/* the platform health, always visible (the old footer's System pill, owner 23 Oct: no feature removed); opens System */}
         <Link href="/system" prefetch={false} className={`ui-chip ${styles.sys}`} data-chip="system" data-tone={HEALTH_TONE[sys.tone] || 'info'}
-          data-short={sys.short} title={sys.text} aria-label={`${sys.text}: open System`}>{systemPillText(sys.short)}</Link>
+          data-short={sys.short} title={sys.text} aria-label={`${sys.text}: open System`}>
+          {/* T-1616: a new mark is a new text node (key), so "…" -> "OK" re-centred in the fixed pill is not a layout shift */}
+          <span key={systemPillText(sys.short)}>{systemPillText(sys.short)}</span></Link>
       </div>
       <div className={styles.mktStatus} data-testid="market-status">
         {/* fixed slots, so a word that changes length (Kite …, Kite OK; Data 2 s, Data 12 s) never moves its neighbours */}
@@ -52,10 +54,10 @@ export default function MarketPanel({status, now, risk, learn = false}) {
           {v.indices.rows.map((r) => (
             <tr key={r.name} data-index={r.name} data-age-state={r.ageState} title={r.title || undefined}>
               <th scope="row">{r.name}</th>
-              {/* a new price cues up / down for 400 ms (the Dashboard tiles' tick, T-584) */}
-              <LiveValue as="td" className={styles.num} value={r.lastValue}>{r.last}</LiveValue>
-              <td className={`${styles.num} ui-tone`} data-tone={r.tone}>{r.change}</td>
-              <td className={styles.age} data-age-tone={r.ageTone} title={r.ageTitle || undefined}>{r.age}</td>
+              {/* a new price cues up / down for 400 ms (the Dashboard tiles' tick, T-584); T-1616: each value in a .cell span (no shift when it gains a digit) */}
+              <LiveValue as="td" className={styles.num} value={r.lastValue}><span className={styles.cell}>{r.last}</span></LiveValue>
+              <td className={`${styles.num} ui-tone`} data-tone={r.tone}><span className={styles.cell}>{r.change}</span></td>
+              <td className={styles.age} data-age-tone={r.ageTone} title={r.ageTitle || undefined}><span className={styles.cell}>{r.age}</span></td>
             </tr>
           ))}
         </tbody>

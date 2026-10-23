@@ -743,7 +743,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     except Exception:  # noqa: BLE001 - without it the bar-based causes report "no bar source wired"
         pass
 
-    def show_lapses(store: IdeaStore, items: list[dict]) -> set[str]:
+    def show_lapses(store: IdeaStore, items: list[dict], cfg: dict | None = None) -> set[str]:
         """T-442: a GET never writes. The lapse sweep runs in the background (api.lapse_sweeper, sweep_seconds); a live
         read shows each due item exactly as the sweep will store it (monitor.project_lapses), so an expired item is
         never shown approvable. A rule that cannot be read leaves rows as stored and is logged. Returns the ids."""
@@ -752,7 +752,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         import logging
         from orchestrator.ideas import monitor
         try:
-            return {event_id for event_id, _ in monitor.project_lapses(live, items, None, catalogue_snapshot()[0])}
+            return {event_id for event_id, _ in monitor.project_lapses(live, items, None, catalogue_snapshot()[0],
+                                                                       cfg=cfg)}
         except monitor.MonitoringConfigError as exc:
             logging.getLogger(__name__).warning("inbox_lapse_projection_skipped reason=%s", exc)
             return set()
@@ -765,14 +766,14 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             return {}
         from orchestrator.ideas import monitor
         try:
-            categories = monitor.load_monitoring()["queue_categories"]
+            cfg = monitor.load_monitoring()   # T-1515: one read serves the selection and the projection
         except monitor.MonitoringConfigError as exc:   # rows stay as stored, as the sweep would leave them
             import logging
             logging.getLogger(__name__).warning("inbox_lapse_projection_skipped reason=%s", exc)
             return {}
-        rows = store.inbox.select(statuses=[monitor.PENDING], categories=categories, limit=100000,
+        rows = store.inbox.select(statuses=[monitor.PENDING], categories=cfg["queue_categories"], limit=100000,
                                   include_quarantined=True)
-        due = show_lapses(store, rows)
+        due = show_lapses(store, rows, cfg)
         return {row["event_id"]: row for row in rows if row["event_id"] in due}
 
     def store_for(mode: str) -> IdeaStore:
@@ -1114,21 +1115,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             return None
 
     def _attach_rr(item: dict, subject: dict, risk: dict) -> None:
-        """T-349: the card shows reward:risk on the SAME basis the gate used (risk.yaml entry.rr_basis), additively."""
+        """T-349: the card shows reward:risk on the SAME basis the gate used (risk.yaml entry.rr_basis), additively.
+        T-1522: the one helper's card fields (reward_risk.card_fields); also called on the gate-error path, so every
+        reader (plain_facts, the Desk) only reads it."""
         from orchestrator import reward_risk
         from orchestrator.ideas import risk_gate
         try:
-            entry_cfg = risk.get("entry") or {}
             levels = risk_gate._levels(subject, "risk_reward")
             if isinstance(levels, dict):
                 return
-            basis = reward_risk.basis_of(entry_cfg)
-            m = reward_risk.measure(levels[0], levels[1], subject.get("targets"), basis)
-            rs = m["rs"] + [None] * (3 - len(m["rs"]))
-            item["rr_basis"] = basis
-            item["reward_risk"] = m["value"]
-            item["rr_used"] = m["used"]
-            item["rr_t1"], item["rr_t2"], item["rr_t3"] = rs[0], rs[1], rs[2]
+            item.update(reward_risk.card_fields(levels[0], levels[1], subject.get("targets"),
+                                                reward_risk.basis_of(risk.get("entry"))))
         except Exception:  # noqa: BLE001 - display only; the gate verdict is unaffected
             pass
 
@@ -1174,7 +1171,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 else:
                     never.append(f"{HELD_PREFIX}: {hold.get('reason') or hold.get('code') or 'no reason recorded'}; "
                                  "risk.yaml backtest_gate.allow_override is false, so a held idea cannot be approved")
-            if mode == "live" and item.get("status") == "PENDING_APPROVAL" and _option_entry(item, gate):
+            if mode == "live" and item.get("status") in FULL_STATUSES and _option_entry(item, gate):
+                # T-1605: a HELD_BACKTEST option card is approvable (with a reason, T-1578), so it needs the same
+                # fresh live quote as a pending one; before, a held card went through on the reason alone
                 quote = item.get("liquidity")
                 if not isinstance(quote, dict):
                     never.append("no live option quote was fetched for this card (the gate could not run): approval "
@@ -1376,13 +1375,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         try:
             # T-262: config work runs in a worker thread so the event loop stays free while the queue is annotated.
             def annotation_config():
-                from replay_lab.backtest.gate_store import gate_config_version
+                from orchestrator.ideas.backtest_gate import live_gate_version   # T-1515: re-hashed only on a file change
                 loaded = risk_gate.load_config()
                 policy = loaded[0].get("backtest_gate") or {}
                 live_version = None
                 if policy.get("mode") not in {"off", "shadow"}:
                     try:
-                        live_version = gate_config_version()
+                        live_version = live_gate_version()
                     except Exception as exc:
                         logging.getLogger(__name__).warning("approval_gate_version_failed error=%s", type(exc).__name__)
                 return loaded, risk_gate.approval_quote_config(), live_version, per_call_inputs()
@@ -1412,7 +1411,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     wanted = []
                     for item in items:
                         pay = item.get("payload") or {}
-                        if item.get("status") != "PENDING_APPROVAL" or not pay.get("idea_id") \
+                        if item.get("status") not in FULL_STATUSES or not pay.get("idea_id") \
                                 or not _option_entry(item, gate) or not is_full(item):
                             continue
                         contract = pay.get("contract")
@@ -1503,14 +1502,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     t = time.monotonic()
                     item["backtest"] = await asyncio.to_thread(idea_backtest, item, idea, backtest_shared)   # its own 60 s stats cache
                     _lap("annotate.row.backtest", t)
+                    # T-1605: every approvable row (PENDING_APPROVAL, HELD_BACKTEST) is judged at the approval / read
+                    # instant with its live quote; before, a held card got neither (no quote, time checks at event time)
                     pending = item.get("status") == "PENDING_APPROVAL"
+                    approvable = item.get("status") in FULL_STATUSES
                     subject = risk_gate.subject_from_item(item, idea)
-                    when = now if (now is not None and pending) else None
+                    when = now if (now is not None and approvable) else None
                     ban_day = when.date() if when else day
                     context = {"idea": idea, "config_version": version, "backtest": item["backtest"],
                                "ban": await once(("ban", ban_day), lambda: asyncio.to_thread(ban_status, ban_day)),
                                "now": when, "approval_quote": quote_cfg, "schedule": schedule}
-                    if mode == "live" and pending and _option_entry(item, gate):
+                    if mode == "live" and approvable and _option_entry(item, gate):
                         # T-278/T-318 (R-092) + T-362 (Q-002): the live quote is fetched at approval AND compared with
                         # the card (quote_vs_levels, premium_chase, spread/volume/OI checks in the gate).
                         from orchestrator.ideas import liquidity
@@ -1579,6 +1581,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     item["blocked_by"] = [*(item.get("blocked_by") or []), "GATE_ERROR"]
                     item.setdefault("backtest", {"status": "UNAVAILABLE", "layers": {}, "primary": None,
                                                  "reason": "backtest lookup skipped (inbox annotation failed)"})
+                    if "reward_risk" not in item:   # T-1522 (T-1503 root): the card's own levels, the gate's basis
+                        try:
+                            _attach_rr(item, risk_gate.subject_from_item(item, None), risk)
+                        except Exception:  # noqa: BLE001 - display only; a malformed payload has no figure
+                            pass
                 item["approval"] = approval_decision(item, gate, mode, version is not None,
                                                       risk.get("backtest_gate"), live_gate_version)
 
@@ -1759,7 +1766,12 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                              f"(at least {minimum} characters) that says what you checked yourself.")
                 # T-1578: the held line is already in the HELD_BACKTEST note above (stored once, in one form)
                 others = [o for o in decision["override"] if not o.startswith(HELD_PREFIX)]
-                if others:
+                if others and also_from == HELD_BACKTEST:
+                    # T-1605: a held option card now also carries its quote / gate overrides; the held line (which
+                    # already holds the reason) stays first so the 500-character cut never removes it
+                    note = f"{body.note} | OVERRIDE ({' | '.join(others)})"
+                    body = Decision(note=note[:500], override_reason=body.override_reason)
+                elif others:
                     note = (f"OVERRIDE ({' | '.join(others)}): {reason}" + (f" | {body.note}" if body.note else ""))
                     body = Decision(note=note[:500], override_reason=body.override_reason)
         snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=also_from,

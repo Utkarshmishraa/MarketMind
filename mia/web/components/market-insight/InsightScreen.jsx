@@ -207,6 +207,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const compactView = id => { const V = QUESTION_VIEWS[id]; return <V ctx={cctx} />; };
   // CLS 0: the grid area is reserved and filled once the OI and ATM ±2 reads (what every card is drawn from) have answered
   const pending = !placed && Boolean(data.oi && !data.oi.data && !data.oi.error);
+  const atmPending = data.atm?.loading ? `Loading the ATM ±2 rows for ${symbol}…` : `Not available: no ATM ±2 row for ${symbol} yet.`;
   const cards = pending ? [] : !demoView.show ? [
     { id: 'nolive', title: 'No live data', w: 3, body: <p className="ui-state" role="status" data-testid="no-live-data">NO LIVE DATA: {demoView.empty}</p> },
   ] : [
@@ -219,9 +220,13 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     { id: 'pain', title: 'Max pain', ...age,
       body: <><p className="ui-kpi-value">{isNum(oi?.max_pain) ? fmtStrike(oi.max_pain) : '—'}</p><p className="ui-state">{isNum(oi?.max_pain) ? (frozen.frozen ? 'distance n/a' : pts(oi.max_pain)) : 'not in the OI payload'} · descriptive only; not a forecast.</p></>,
       full: <p className="ui-state">{MAXPAIN_WHY}</p> },
+    // CLS 0 (gate aaab946c): the card keeps its four fixed-height rows while the ATM ±2 read loads (the state is the first
+    // row's value). A one-line "loading" body made the grid measure a different fit for the loading and the loaded card
+    // (CardGrid's tight padding), so the footer moved 4 px when the rows landed after the first paint.
     { id: 'atm', title: 'Near-the-money signals', ...atmAge,
-      body: near ? <dl className={s.cardRows} data-testid="near-money"><div><dt>Strikes read</dt><dd>{near.strikes}</dd></div><div><dt>Puts vs calls (ATM ±2)</dt><dd>{near.pcr ?? '—'}</dd></div>
-        <div><dt>Calls</dt><dd><AddCutCounts side={counts.ce} /></dd></div><div><dt>Puts</dt><dd><AddCutCounts side={counts.pe} /></dd></div></dl> : <p className="ui-state">{data.atm?.loading ? `Loading the ATM ±2 rows for ${symbol}…` : `Not available: no ATM ±2 row for ${symbol} yet.`}</p>,
+      body: <dl className={s.cardRows} data-testid={near ? 'near-money' : 'near-money-pending'}>
+        <div><dt>Strikes read</dt><dd title={near ? undefined : atmPending}>{near ? near.strikes : atmPending}</dd></div><div><dt>Puts vs calls (ATM ±2)</dt><dd>{near?.pcr ?? '—'}</dd></div>
+        <div><dt>Calls</dt><dd>{near ? <AddCutCounts side={counts.ce} /> : '—'}</dd></div><div><dt>Puts</dt><dd>{near ? <AddCutCounts side={counts.pe} /> : '—'}</dd></div></dl>,
       full: near ? <p className="ui-state">{windowText}. {BUILDUP_WHY} Calls: {countsWords(counts.ce)}. Puts: {countsWords(counts.pe)}. ◆ long build-up · ▼ short build-up · ◇ short covering · △ long unwinding · □ unclassified.</p> : null,
       footer: <DrawerLauncher id="matrix" onOpen={actions.openDrawer} /> },
     { id: 'liquidity', title: 'Liquidity and cost', body: compactView('q3'), detail: view('q3') },

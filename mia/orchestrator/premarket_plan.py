@@ -273,7 +273,7 @@ def watch_block(picks: dict | None, scanner: dict | None, banned: list[str] | No
         lv = row.get("levels") or {}
         p_rows.append({"symbol": row.get("symbol"), "side": row.get("side"), "status": row.get("status"), "rank": row.get("rank"),
                        "entry": _num(lv.get("entry")), "stop": _num(lv.get("stop")), "targets": [t for t in (lv.get("targets") or []) if _num(t) is not None],
-                       "rr_t1": _num(lv.get("rr_t1")), "tags": list(row.get("tags") or []), "triggers": pick_triggers(row)})
+                       "rr": _num(lv.get("rr")), "rr_used": lv.get("rr_used"), "tags": list(row.get("tags") or []), "triggers": pick_triggers(row)})
     rising: list[dict] = []
     falling: list[dict] = []
     if not isinstance(scanner, dict) or scanner.get("stale") or scanner.get("engine") == "UNREACHABLE":
