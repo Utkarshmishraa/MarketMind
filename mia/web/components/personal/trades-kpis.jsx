@@ -14,7 +14,7 @@ export function lossStreak(riskDay) {
   const pattern = riskDay?.pattern || null;
   const n = num(pattern?.facts?.losses_in_a_row);
   const check = (pattern?.checks || []).find(c => c?.name === 'loss_streak');
-  return {n, limit: num(check?.limit), text: check?.text || null, reason: pattern ? (n === null ? pattern?.note || 'the loss pattern has no facts today' : null) : null};
+  return {n, limit: num(check?.limit), text: check?.text || null, reason: pattern ? (n === null ? pattern?.note || 'the loss pattern has no facts today' : null) : riskDay ? 'risk-day sent no loss pattern' : null};
 }
 
 /** The rows on the page that broke a rule / have no stop (the two red chips). */
@@ -56,6 +56,7 @@ export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayE
         <p>Net = gross minus charges, closed legs only; the open trades are in “Open now”.</p>
       </div>}),
     na({id: 'wonlost', label: 'Won / lost', ...base, loading, value: wins === null || losses === null ? null : `${wins} / ${losses}`, unit: 'trades',
+      reason: wins === null || losses === null ? 'the Tracker day block has no wins / losses' : undefined,
       change: wins !== null && losses !== null && wins + losses > 0 ? `${Math.round((100 * wins) / (wins + losses))} % won` : '',
       numeric: wins !== null && losses !== null && wins + losses > 0 ? wins / (wins + losses) : null, rules: [{op: '<', value: 0.5, state: 'act'}],
       help: 'Closed trades today that made money / lost money.', source: 'Tracker personal/positions day.wins / day.losses'}),

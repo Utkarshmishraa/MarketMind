@@ -62,7 +62,7 @@ test('T-1087 Dashboard uses the softer shared dark text token', VISUAL, async ({
   await page.clock.setFixedTime(new Date(NOW));
   await mockDashboard(page);
   await page.goto('/dashboard');
-  const dashboard = page.getByTestId('dash-board');
+  const dashboard = page.locator('main[data-page="dashboard"][data-phase]');   // T-1394: the template page
   await expect(dashboard).toBeVisible({timeout: 30_000});
   await expect.poll(() => dashboard.evaluate(el => getComputedStyle(el).getPropertyValue('--tx').trim())).toBe('#cdd5df');
   await expect.poll(() => page.locator(':root').evaluate(el => getComputedStyle(el).getPropertyValue('--text').trim())).toBe('#cdd5df');

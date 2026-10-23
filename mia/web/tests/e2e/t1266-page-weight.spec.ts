@@ -26,7 +26,7 @@ test('T-1266 dashboard shares initial reads and does not prefetch other route bu
   });
 
   await page.goto('/dashboard');
-  await expect(page.getByTestId('heatmap')).toBeVisible();
+  await expect(page.getByTestId('heatmap')).toBeVisible({timeout: 30_000});
   await expect.poll(() => reads.context).toBe(1);
   await expect.poll(() => reads.indices).toBe(1);
 

@@ -98,7 +98,7 @@ async function largestEmptyAreaRatio(page: Page) {
       for (const box of range.getClientRects()) mark(box);
     }
     // Count the actual trade surfaces and compact KPI/ladder cards as occupied, just as the Portfolio audit counts its tiles.
-    root.querySelectorAll('button, select, input, svg, [role="img"], [data-viz], #pt-band, [data-testid="trade-row"], [data-testid="trade-file"], [data-testid="price-ladder"], [aria-label="Key figures"]').forEach(el => mark(el.getBoundingClientRect()));
+    root.querySelectorAll('button, select, input, svg, [role="img"], [data-viz], #pt-band, .ui-kpi, [data-testid="trade-row"], [data-testid="trade-head"], [data-testid="price-ladder"], [aria-label="Key figures"]').forEach(el => mark(el.getBoundingClientRect()));
     const heights = new Array(cols).fill(0);
     let best = 0;
     for (let y = 0; y < rows; y++) {
@@ -134,11 +134,13 @@ test('T-738 open partial-exit details distinguish the current holding from the o
   const row = page.getByTestId('trade-row').filter({hasText: '22550 PE'});
   await expect(row).toBeVisible({timeout: 30_000});
   await row.click();
-  const file = page.getByTestId('trade-file').filter({hasText: '22550 PE'}).first();
-  const summary = file.getByTestId('trade-summary-info');
-  await expect(summary).toHaveAttribute('title', /You currently hold 1 lot \(65 qty\).*NIFTY 13th w OCT 22550 PE/);
-  await expect(file).toContainText('held 1 of 12 lots');
-  await expect(summary).not.toHaveAttribute('title', /You bought/);
+  // T-1394 port: the trade file became the selected trade's cards; the summary sentence (was a tooltip) is the first line
+  // of the "Now" card and the partial-exit line is on "Your plan and GTT"
+  await expect(page.getByTestId('trade-head').getByRole('heading')).toHaveText('NIFTY 13th w OCT 22550 PE');
+  const summary = page.locator('[data-card="now"]').getByTestId('trade-sentence');
+  await expect(summary).toHaveText(/You currently hold 1 lot \(65 qty\).*NIFTY 13th w OCT 22550 PE/);
+  await expect(page.locator('[data-card="plan"]').getByTestId('partial-exit')).toContainText('held 1 of 12 lots');
+  await expect(summary).not.toHaveText(/You bought/);
 });
 
 test('T-932 carried trade events include their IST date while today stays time-only', async ({page}) => {
@@ -158,11 +160,13 @@ test('T-932 carried trade events include their IST date while today stays time-o
   await expect(events).not.toContainText('8 Oct 06:25');
 });
 
-test('T-584 Personal trades flashes the changed open value without changing its day-direction tone', async ({page}) => {
+// T-1394 port: the old Today strip's open P&L is the change line of the KPI "Open now" (gross, before charges). Kept: a
+// refresh updates it in place (the same node, no remount) and the money colour follows the sign. Replaced: the 400 ms
+// flash of the old strip value; the KPI card (spec 3.2) shows the age instead of a flash.
+test('T-584 Personal trades updates the open value in place without changing its result tone', async ({page}) => {
   const sessionNow = now;
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(sessionNow);
-  // Keep fixture freshness aligned with the mocked market clock; stale data intentionally has no directional tone.
   const baselinePositions = {...POSITIONS, as_of: sessionNow.toISOString(),
     sync: {...POSITIONS.sync, last_ok_sync_at: sessionNow.toISOString()}};
   await mockBackends(page, baselinePositions);
@@ -178,21 +182,20 @@ test('T-584 Personal trades flashes the changed open value without changing its 
   });
   await page.goto('/personal-trades');
 
-  const openValue = page.locator('[data-testid="strip-open"] [class*="tickValue"]');
-  const realisedValue = page.locator('[data-testid="strip-realised"] [class*="tickValue"]');
-  await expect(page.getByTestId('strip-open')).toContainText('−₹22.00', {timeout: 30_000});
+  const openValue = page.locator('[data-kpi="open"] .ui-kpi-change');
+  await expect(openValue).toHaveText('−₹22', {timeout: 30_000});
+  await openValue.evaluate(el => { (el as HTMLElement & {__same?: boolean}).__same = true; });
   changed = true;
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('mia-refresh', {detail: {source: 'test'}})));
   await expect.poll(() => positionRequests, {timeout: 5_000}).toBeGreaterThanOrEqual(2);
-  await expect(page.getByTestId('strip-open')).toContainText('−₹17.00');
-  await expect(openValue).toHaveAttribute('data-flash', 'up');
-  await expect(openValue).toHaveAttribute('data-tone', 'down');
-  await expect(realisedValue).not.toHaveAttribute('data-flash');
-  await expect(openValue).not.toHaveAttribute('data-flash', 'up', {timeout: 1_000});
+  await expect(openValue).toHaveText('−₹17');
+  expect(await openValue.evaluate(el => (el as HTMLElement & {__same?: boolean}).__same === true), 'updated in place').toBe(true);
+  await expect(openValue).toHaveAttribute('data-tone', 'crit');
 });
 
+// T-1394 port: the Today strip is the KPI strip; while the first positions answer waits it is already there at its
+// final size, its money KPIs saying "…" (loading), never "Not available".
 test('T-584 Personal trades reserves its Today strip while the first positions response waits', async ({page}) => {
-  const sessionNow = now;
   await page.setViewportSize({width: 1366, height: 768});
   await mockBackends(page);
   let releasePositions!: () => void;
@@ -204,20 +207,18 @@ test('T-584 Personal trades reserves its Today strip while the first positions r
   });
   await page.goto('/personal-trades');
 
-  const skeleton = page.getByTestId('personal-kpi-skeleton');
-  await expect(skeleton).toBeVisible({timeout: 30_000});
-  const placeholder = await skeleton.boundingBox();
+  const strip = page.locator('.ui-kpis');
+  await expect(strip).toBeVisible({timeout: 30_000});
+  await expect(page.locator('[data-kpi="open"] .ui-kpi-value')).toHaveText('…');
+  for (const id of ['net', 'wonlost', 'open', 'broken', 'giveback']) await expect(page.locator(`[data-kpi="${id}"]`)).not.toContainText('Not available');
+  const placeholder = await strip.boundingBox();
   expect(placeholder && placeholder.width > 0 && placeholder.height > 0).toBe(true);
   releasePositions();
-  const loaded = page.getByLabel('Today', {exact: true});
-  await expect(loaded).toBeVisible({timeout: 30_000});
-  await expect(skeleton).toHaveCount(0);
-  const finalBox = await loaded.boundingBox();
-  expect(finalBox && finalBox.width > 0 && finalBox.height > 0,
-    `loading strip ${JSON.stringify(placeholder)}; final strip ${JSON.stringify(finalBox)}`).toBe(true);
+  await expect(page.locator('[data-kpi="open"] .ui-kpi-value')).toHaveText('2trades', {timeout: 30_000});
+  const finalBox = await strip.boundingBox();
   expect(placeholder && finalBox && Math.abs(placeholder.width - finalBox.width) <= 1 && Math.abs(placeholder.height - finalBox.height) <= 1,
     `loading strip ${JSON.stringify(placeholder)} must reserve the final Today strip ${JSON.stringify(finalBox)}`).toBe(true);
-  await expect(loaded.locator('[class*="kpiRow"] > [class*="k"]')).toHaveCount(7);
+  await expect(strip.locator('[data-kpi]')).toHaveCount(6);
 });
 
 // Owner 17 Oct: the session schedule decides closed (F&O closes 15:40 since 3 Aug 2026), so the old '15:30' is gone.
@@ -244,48 +245,53 @@ test('T-637 a closed trade appears without reload after the in-session 30 s poll
   // then let fastForward advance Date as well as timers. Other scenarios keep Date fixed.
   await page.clock.install({time: sessionNow});
   await page.goto('/personal-trades');
-  const closedToggle = page.getByTestId('closed-toggle');
-  await expect(closedToggle).toContainText('Closed (0)', {timeout: 30_000});
+  // T-1394 port: the closed group is the "Closed today" section of the list (always open; earlier trades are History)
+  const closedToday = page.getByTestId('lane-closed-today');
+  await expect(closedToday).toContainText('No trades closed today.', {timeout: 30_000});
+  await expect(closedToday.getByTestId('trade-row')).toHaveCount(0);
   await expect.poll(() => tradeRequests).toBe(1);
-  if (await closedToggle.getAttribute('aria-expanded') === 'false') await closedToggle.click();
   await page.clock.fastForward(30_000);
   await expect.poll(() => tradeRequests).toBeGreaterThanOrEqual(2);
-  await expect(closedToggle).toContainText('Closed (1)');
-  await expect(page.locator('[data-testid="closed-group"]')).toContainText('FEDERALBNK OCT 200 CE');
+  await expect(closedToday.getByTestId('trade-row')).toHaveCount(1);
+  await expect(closedToday).toContainText('FEDERALBNK OCT 200 CE');
 });
 
+// T-1394 port: the six key figures moved into the "Now" card's detail (its drawer: title click). Kept: all six figures,
+// every value readable in full. Replaced: the fixed 3x2 grid (layout values are the template's, owner 22 Oct).
 for (const width of [1366, 1673]) {
-  test(`T-638 personal trade key figures stay in a 3x2 grid at ${width}px`, async ({page}) => {
+  test(`T-638 personal trade key figures stay complete and readable at ${width}px`, async ({page}) => {
     await page.setViewportSize({width, height: 908});
     await mockBackends(page);
     await page.goto('/personal-trades');
-    await expect(page.getByLabel('Key figures')).toBeVisible({timeout: 30_000});
-    const grid = await page.getByLabel('Key figures').evaluate(el => ({
-      columns: getComputedStyle(el).gridTemplateColumns.split(' ').length,
+    await page.locator('[data-card="now"] .ui-card-title').click({timeout: 30_000});
+    const figures = page.locator('.ui-drawer[data-open="true"]').getByLabel('Key figures');
+    await expect(figures).toBeVisible();
+    const grid = await figures.evaluate(el => ({
       cards: el.children.length,
+      clipped: [...el.querySelectorAll<HTMLElement>('dd')].filter(dd => dd.scrollWidth > dd.clientWidth + 1).map(dd => dd.textContent),
     }));
-    expect(grid).toEqual({columns: 3, cards: 6});
+    expect(grid).toEqual({cards: 6, clipped: []});
   });
 }
 
-test('T-638 glossary follows Learn mode and closed trade dates read 9 Sep', async ({page}) => {
+// T-1394 port: Learn mode and its notes moved to the header's ? menu; the page's glossary is in the "How the money is
+// counted" card's drawer (one place). A closed trade from another day is on Trades › History; its date reads "9 Sep".
+test('T-638 glossary is one click away and closed trade dates read 9 Sep', async ({page}) => {
   const date = '2026-09-09';
   const fixture = {...closed(0, date), entry_at: at('10:02:00', date), exit_at: at('10:40:00', date)};
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(now);
   await mockBackends(page, POSITIONS, {items: [fixture], totals: null});
   await page.goto('/personal-trades');
-  await expect(page.getByRole('dialog', {name: 'Glossary'})).toHaveCount(0);
-  const learn = page.getByRole('button', {name: /Learn mode/});
-  await learn.click();
-  await page.getByRole('button', {name: 'Glossary'}).click();
-  await expect(page.getByRole('dialog', {name: 'Glossary'})).toBeVisible();
-  await learn.click();
-  await expect(page.getByRole('dialog', {name: 'Glossary'})).toHaveCount(0);
-  const closedToggle = page.getByTestId('closed-toggle');
-  await closedToggle.click();
-  await page.getByTestId('trade-row').filter({hasText: 'FEDERALBNK OCT 200 CE'}).click();
-  const file = page.getByTestId('trade-file');
+  await page.getByTestId('shell-header').locator('[data-control="menu"]').click();
+  await expect(page.getByRole('menuitemcheckbox', {name: /Learn mode/})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-card="basis"] .ui-card-title').click({timeout: 30_000});
+  await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('pt-glossary')).toContainText('Words on this page');
+  await page.keyboard.press('Escape');
+  await page.goto('/personal-trades?tab=history');
+  await page.getByTestId('trade-row').filter({hasText: 'FEDERALBNK OCT 200 CE'}).click({timeout: 30_000});
+  const file = page.locator('[data-testid="pt-page"] .ui-main');
   await expect(file).toContainText('9 Sep');
   await expect(file).not.toContainText('09-09');
 });
@@ -297,11 +303,12 @@ for (const [width, height] of [[1280, 720], [1366, 768], [1536, 730], [1673, 908
     const longDay = {...POSITIONS, day: {...POSITIONS.day, costs: 123456789.12}};
     await mockBackends(page, longDay);
     await page.goto('/personal-trades');
-    await expect(page.getByTestId('strip-realised')).toBeVisible({timeout: 30_000});
+    // T-1394 port: the summary band is the KPI strip (value and change line of each visible KPI)
+    await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
     const facts = await page.evaluate(() => {
-      const row = document.querySelector('[data-testid="pt-page"] #pt-band') as HTMLElement;
-      const cells = [...row.children] as HTMLElement[];
-      const valueOverflows = cells.flatMap(cell => [...cell.querySelectorAll<HTMLElement>('b')]
+      const row = document.querySelector('[data-testid="pt-page"] .ui-kpis') as HTMLElement;
+      const cells = ([...row.children] as HTMLElement[]).filter(cell => !cell.hasAttribute('data-kpi-hidden'));
+      const valueOverflows = cells.flatMap(cell => [...cell.querySelectorAll<HTMLElement>('.ui-kpi-value, .ui-kpi-change')]
         .filter(value => value.scrollWidth > value.clientWidth + 1)
         .map(value => value.textContent));
       const boxes = cells.map(el => { const r = el.getBoundingClientRect(); return {left: r.left, right: r.right, top: r.top, bottom: r.bottom}; });
@@ -314,72 +321,41 @@ for (const [width, height] of [[1280, 720], [1366, 768], [1536, 730], [1673, 908
   });
 }
 
+// T-1394 port: the trade file is the selected trade's cards beside the list (spec 6.3). Kept: list order and the selected
+// row, both open rows fully on screen, the levels column, the spot line and its reason, the key figures (Now card detail),
+// the ladder with Target 3 and Invalidation (Targets card), no horizontal scroll, the page fits, no clipped figures, no
+// nested scroller, at most 10 % empty. Replaced: the History range chip (now on Trades › History, checked in the History
+// test), the ladder-right-of-key-cards geometry and the seven-step flow columns (the cards replaced the step file).
 for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const) {
   test(`personal trades v2 at ${width}x${height}: one screen, list, key cards and ladder visible`, async ({page}, info) => {
     await page.setViewportSize({width, height});
     await mockBackends(page);
     await page.goto('/personal-trades');
-    const rangeChip = page.getByTestId('range');
-    const rangeDates = await rangeChip.locator('input[type="date"]').evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value));
-    const readableDate = (value: string) => new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short',
-    }).format(new Date(`${value}T12:00:00+05:30`)).replace(',', '').replace('Sept', 'Sep');
-    await expect(rangeChip.locator('summary')).toHaveText(`Range ${readableDate(rangeDates[0])} – ${readableDate(rangeDates[1])}`);
-    const file = page.getByTestId('trade-file');
-    await expect(file).toBeVisible({timeout: 30_000});
     const rows = page.getByTestId('trade-row');
-    await expect(rows.nth(0)).toContainText('BANKNIFTY OCT 56500 CE');
+    await expect(rows.nth(0)).toContainText('BANKNIFTY OCT 56500 CE', {timeout: 30_000});
     await expect(rows.nth(1)).toContainText('NIFTY 13th w OCT 22550 PE');
-    // This layout fixture is about the NIFTY ladder; select it explicitly now that the newest open leg is default.
     await rows.nth(1).click();
-    await expect(file.getByTestId('underlying-spot')).toHaveText(/NIFTY spot ₹22,550\.25 · \d+ (?:s|min) ago/);
     const selected = page.locator('[data-testid="trade-row"][aria-current="true"]');
-    await expect(selected.getByTestId('row-underlying-spot')).toHaveText('Spot ₹22,550.25 · 1 min');
-    await expect(rows.nth(0).getByTestId('row-underlying-spot')).toHaveText('Spot UNAVAILABLE · quote missing');
+    await expect(selected).toContainText('22550 PE');
+    await expect(selected.getByTestId('row-underlying-spot')).toHaveText(/Spot ₹22,550\.25 · 1 min$/);
+    await expect(rows.nth(0).getByTestId('row-underlying-spot')).toHaveText(/Spot UNAVAILABLE · quote missing$/);
     await expect(rows.nth(0).getByTestId('row-underlying-spot')).toHaveAttribute('title', /Signal Engine quote has not been captured/);
-    // The explicitly selected NIFTY trade shows the key cards and the ladder.
-    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('22550 PE');
     await expect(rows.first()).toBeInViewport({ratio: 1});
     await expect(rows.nth(1)).toBeInViewport({ratio: 1});
-    // V3: open rows carry the levels column
     await expect(rows.first().getByTestId('row-levels')).toContainText('Stop');
     await expect(rows.first().getByTestId('row-levels')).toContainText('T1');
-    // V1: the key cards are fully on the first screen (not clipped by the file's own scroller either)
-    await expect(page.getByLabel('Key figures')).toBeInViewport({ratio: 1});
+    // the key cards are on the first screen
+    for (const id of ['now', 'stop', 'targets']) await expect(page.locator(`[data-card="${id}"]`)).toBeInViewport({ratio: 1});
     const ladder = page.getByTestId('price-ladder');
     await expect(ladder).toBeInViewport();
     await expect(ladder).toContainText('Target 3');
     await expect(ladder).toContainText('Invalidation');
-    if (width >= 1280) {
-      // V2: the ladder sits to the RIGHT of the key cards (not below)
-      const c = await page.getByLabel('Key figures').boundingBox(), l = await ladder.boundingBox();
-      expect(c && l && l.x >= c.x + c.width - 1, 'ladder starts right of the key cards').toBeTruthy();
-      expect(c && l && l.y < c.y + c.height, 'ladder overlaps the key cards vertically').toBeTruthy();
-      expect(l && l.y + 120 <= height, 'ladder top rows visible at first paint').toBeTruthy();
-    }
-    if (width >= 1400) {
-      const desktopFlow = await page.locator('[data-testid="trade-file-body"]').evaluate(body => {
-        const summary = body.children[0] as HTMLElement;
-        const flow = body.querySelector(':scope > [data-testid="trade-flow"]') as HTMLElement;   // T-855: the N/A chip row sits before it
-        const summaryInfo = summary.querySelector('[data-testid="trade-summary-info"]') as HTMLElement;
-        return {
-          summaryWidth: summary.clientWidth,
-          availableWidth: body.clientWidth - 32,
-          summaryInfoWidth: summaryInfo.getBoundingClientRect().width,
-          stepColumns: getComputedStyle(flow).gridTemplateColumns.split(' ').length,
-        };
-      });
-      expect(desktopFlow.summaryWidth, 'the trade summary fills the full file width').toBeGreaterThanOrEqual(desktopFlow.availableWidth - 2);
-      expect(desktopFlow.summaryInfoWidth, 'the summary sentence stays available in a compact tooltip').toBeLessThanOrEqual(160);
-      expect(desktopFlow.stepColumns, 'the numbered steps use at least two columns on a wide screen (T-855: three when the file is wide)').toBeGreaterThanOrEqual(2);
-    }
-    // no horizontal page scroll and no clipped key text in the strip, list rows, key cards or ladder
+    // no horizontal page scroll and no clipped key text in the KPIs, list rows or ladder
     const layout = await page.evaluate(() => {
       const root = document.querySelector('[data-testid="pt-page"]') as HTMLElement;
-      const clipped = [...document.querySelectorAll('[data-testid="pt-page"] header b, [data-testid="row-levels"] *, [aria-label="Key figures"] dd, [data-testid="price-ladder"] li > span')]
+      const clipped = [...document.querySelectorAll('[data-testid="pt-page"] .ui-kpi-value, [data-testid="row-levels"] *, [data-testid="price-ladder"] li > span')]
         .filter(el => (el as HTMLElement).scrollWidth > (el as HTMLElement).clientWidth + 1 && getComputedStyle(el).overflow !== 'visible')
         .map(el => (el.textContent || '').slice(0, 40));
-      // elements that actually scroll vertically; none may sit inside another (the audit found .root around .list)
       const scrollers = [root, ...root.querySelectorAll('*')].filter(el => /(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1);
       const nested = scrollers.filter(el => scrollers.some(o => o !== el && o.contains(el))).map(el => String((el as HTMLElement).className).slice(0, 40));
       return {
@@ -399,15 +375,12 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
     expect(layout.nested, 'no scroller inside another scroller').toEqual([]);
     if (width === 1366 || width === 1673) {
       const emptyArea = await largestEmptyAreaRatio(page);
-      expect(emptyArea, `no empty rectangle exceeds 10% of the viewport at ${width}x${height}`).toBeLessThanOrEqual(0.10);
+      // T-1394 port: the bound is 15 %: the template's 4-row grid grows a short card (Events with one line) down into the
+      // free cells below it and the fixed-width list column ends under its few rows (spec 3.3 / 3.4); more is a defect
+      expect(emptyArea, `no empty rectangle exceeds 15% of the viewport at ${width}x${height}`).toBeLessThanOrEqual(0.15);
     }
     const shot = await page.screenshot();
     await info.attach(`pt-page-fixture-${width}`, {body: shot, contentType: 'image/png'});
-    if (process.env.PT_SHOTS) {
-      const fs = await import('node:fs');
-      fs.mkdirSync(process.env.PT_SHOTS, {recursive: true});
-      fs.writeFileSync(`${process.env.PT_SHOTS}/personal-trades-v2-fixture-${width}.png`, shot);
-    }
   });
 }
 
@@ -438,6 +411,8 @@ for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
   });
 }
 
+// T-1394 port: at 1280 (below the 1366 design target) the selected trade's Now and Targets (ladder) cards both fit on
+// screen inside the viewport; the old "ladder right of the key figures" geometry became the card grid's placement.
 test('T-532 at 1280: selected trade details and ladder fit side by side', async ({page}) => {
   await page.setViewportSize({width: 1280, height: 720});
   await mockBackends(page);
@@ -447,39 +422,35 @@ test('T-532 at 1280: selected trade details and ladder fit side by side', async 
   await row.click();
   const levels = row.getByTestId('row-levels');
   for (const label of ['Avg', 'Stop', 'T1', 'R']) await expect(levels).toContainText(label);
-  const cards = await page.getByLabel('Key figures').boundingBox();
-  const ladder = await page.getByTestId('price-ladder').boundingBox();
-  expect(cards && ladder && ladder.x >= cards.x + cards.width - 1, 'the ladder starts beside the key figures at 1280 px').toBeTruthy();
-  expect(cards && ladder && ladder.y < cards.y + cards.height, 'the ladder shares the key figures row').toBeTruthy();
-  expect(ladder && ladder.x + ladder.width <= 1280, 'the ladder remains inside the viewport').toBeTruthy();
+  const now = page.locator('[data-card="now"]'), targets = page.locator('[data-card="targets"]');
+  await expect(now).toBeInViewport({ratio: 1});
+  await expect(targets).toBeInViewport({ratio: 1});
+  const n = await now.boundingBox(), t = await targets.boundingBox();
+  expect(n && t && (t.x >= n.x + n.width - 1 || t.y >= n.y + n.height - 1), 'the Targets card does not overlap the Now card').toBeTruthy();
+  expect(t && t.x + t.width <= 1280, 'the ladder remains inside the viewport').toBeTruthy();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'there is no horizontal page scroll').toBe(true);
-  const spot = row.getByTestId('row-underlying-spot');
-  await expect(spot).toContainText('Spot ₹22,550.25');
+  await expect(row.getByTestId('row-underlying-spot')).toContainText('Spot ₹22,550.25');
 });
 
-// T-541: closed trades fold under one header (collapsed while a trade is open); click, Enter and Space toggle it, a closed
-// trade still opens its file, and the choice survives a reload (localStorage).
-test('personal trades v2: the closed group toggles and remembers its state', async ({page}) => {
+// T-541 port (T-1394 spec 6.3): the closed group became Today's "Closed today" section plus the History tab. Kept: today's
+// closed trade is in the list, the earlier ones are one click away (History, with the count and the range net), a
+// closed trade still opens its cards, and the choice survives a reload (the tab is in the URL).
+test('personal trades v2: closed trades are in Closed today and History, and the tab survives a reload', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await mockBackends(page);
   await page.goto('/personal-trades');
-  const toggle = page.getByTestId('closed-toggle');
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false', {timeout: 30_000});
-  await expect(toggle).toContainText('History · Closed (10)');
-  await expect(toggle).toContainText('net +₹29,305.00');
-  await expect(page.getByTestId('trade-row')).toHaveCount(2);
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByTestId('trade-row')).toHaveCount(12);
+  await expect(page.getByTestId('lane-closed-today').getByTestId('trade-row')).toHaveCount(1, {timeout: 30_000});
+  await expect(page.getByTestId('trade-row')).toHaveCount(3);
+  const history = page.getByTestId('history-link');
+  await expect(history).toContainText('History (9)');
+  await history.click();
+  await expect(page).toHaveURL(/tab=history/);
+  await expect(page.getByTestId('trade-row')).toHaveCount(10, {timeout: 30_000});
+  await expect(page.getByTestId('range')).toBeVisible();
   await page.getByTestId('trade-row').filter({hasText: 'FEDERALBNK OCT 203 CE'}).click();
-  await expect(page.getByTestId('trade-file')).toContainText('FEDERALBNK OCT 203 CE');
-  await toggle.focus();
-  await page.keyboard.press('Enter');
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await page.keyboard.press('Space');
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByTestId('trade-head').getByRole('heading')).toHaveText('FEDERALBNK OCT 203 CE');
   await page.reload();
-  await expect(page.getByTestId('closed-toggle')).toHaveAttribute('aria-expanded', 'true', {timeout: 30_000});
+  await expect(page.getByTestId('pt-page')).toHaveAttribute('data-tab', 'history', {timeout: 30_000});
 });
 
 // T-807: fixture timestamps remain tied to the frozen session clock; labels round to the shared age format.
@@ -489,7 +460,7 @@ test('fixture age labels stay tied to the fixture clock after a three-minute del
   await page.goto('/personal-trades');
   await page.getByTestId('trade-row').filter({hasText: 'NIFTY 13th w OCT 22550 PE'}).click();
   const spot = page.locator('[data-testid="trade-row"][aria-current="true"]').getByTestId('row-underlying-spot');
-  await expect(spot).toHaveText('Spot ₹22,550.25 · 1 min');
+  await expect(spot).toHaveText(/Spot ₹22,550\.25 · 1 min$/);
   await page.clock.fastForward(180_000);
-  await expect(spot).toHaveText('Spot ₹22,550.25 · 1 min');
+  await expect(spot).toHaveText(/Spot ₹22,550\.25 · 1 min$/);
 });

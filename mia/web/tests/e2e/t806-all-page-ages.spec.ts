@@ -55,7 +55,8 @@ for(const route of ['/dashboard','/market-insight','/chart','/personal-trades','
     const niftyAge=panel.locator('tr[data-index="NIFTY 50"] td').last();
     await expect(niftyAge).toHaveText('0 s');
     await expect(niftyAge).toHaveAttribute('title',TITLE);
-    if(route==='/dashboard') {await expect(page.locator('[data-region="idx"]')).toHaveAttribute('title',TITLE);}
+    // T-1394 port: the Dashboard's index cards carry the clamped age; the skew explanation is on the panel row (above)
+    if(route==='/dashboard') {await expect(page.locator('[data-card="n50"] .ui-card-head .ui-age')).toHaveText('0 s');}
     if(route==='/market-insight') {await expect(page.locator('[data-card="pcr"] [title]').filter({hasText:/0 s/}).first()).toHaveAttribute('title',TITLE);}
     if(route==='/chart') {await expect(page.getByTestId('live-chart-last-price')).toHaveAttribute('title',TITLE);await expect(page.getByTestId('live-chart-last-price')).toContainText('0 s');}
     if(route === '/personal-trades') {await expect(page.getByTestId('pt-status').locator('span').first()).toHaveAttribute('title',TITLE);await expect(page.getByTestId('row-underlying-spot')).toHaveAttribute('title',TITLE);}

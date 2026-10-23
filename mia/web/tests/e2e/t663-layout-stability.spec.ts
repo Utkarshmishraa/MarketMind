@@ -4,7 +4,7 @@ import {BASE_URL} from './support/env';
 test.use({channel: process.platform === 'win32' ? 'chrome' : undefined});
 
 const PAGES = [
-  {name: 'Dashboard', path: '/dashboard', selector: 'main[data-layout="one-screen"]'},
+  {name: 'Dashboard', path: '/dashboard', selector: 'main[data-page="dashboard"][data-phase]'},
   {name: 'Personal trades', path: '/personal-trades', selector: 'main[data-testid="pt-page"]'},
   {name: 'System', path: '/system', selector: 'main[data-system-page]'},
 ] as const;

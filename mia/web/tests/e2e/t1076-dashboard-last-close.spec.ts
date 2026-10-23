@@ -52,7 +52,7 @@ async function openDashboard(page: Page, time: Date, withFirstTick = false) {
   await page.clock.setFixedTime(time);
   await mockDashboard(page, withFirstTick);
   await page.goto('/dashboard');
-  await expect(page.getByTestId('dash-board')).toBeVisible({timeout: 30_000});
+  await expect(page.locator('main[data-page="dashboard"][data-phase]')).toBeVisible({timeout: 30_000});
 }
 
 test('T-1076 pre-open uses last close values and labels the session date', async ({page}) => {
@@ -63,9 +63,11 @@ test('T-1076 pre-open uses last close values and labels the session date', async
   await expect(page.getByTestId('heat-age')).toHaveText('last close · Fri 16 Oct');
   await expect(hdfc).toContainText('₹812.40');
   await expect(hdfc).not.toHaveAttribute('data-missing', 'true');
-  await expect(page.getByRole('region', {name: 'Sectors'}).getByTestId('card-freshness')).toHaveText('last close · Fri 16 Oct');
+  // T-1394 port: the Sectors and Biggest moves cards carry the template age chip, "close" for last-session values; the
+  // session date is on the heatmap's footer (heat-age above), one place
+  await expect(page.locator('[data-card="sectors"] .ui-card-head .ui-age')).toHaveText('close');
   await expect(page.getByTestId('sector-bars')).toContainText('Financials');
-  await expect(page.getByRole('region', {name: 'Movers'}).getByTestId('card-freshness')).toHaveText('last close · Fri 16 Oct');
+  await expect(page.locator('[data-card="moves"] .ui-card-head .ui-age')).toHaveText('close');
   await expect(page.getByTestId('movers-bars')).toContainText('HDFCBANK');
   await expect(heat).not.toContainText('no quote');
 });

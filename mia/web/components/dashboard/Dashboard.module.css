@@ -368,6 +368,6 @@ p.dim { line-height: 16px; }
 .gloss dd { margin: 0; color: var(--mu); }
 .heatCtl { display: inline-flex; gap: 6px; align-items: center; }
 .scope :global(.ui-card-body) .sectorBars li { min-height: 22px; }
-.scope :global(.ui-card-body) .heatScroll { columns: 220px; height: auto; }   /* sector blocks flow in balanced columns; the card body scrolls, never sideways */
+.scope :global(.ui-card-body) .heatScroll { columns: 220px; height: auto; container-type: normal; }   /* not a size container (the old one-screen rule gave the map 0 height); sector blocks flow in balanced columns; the card body scrolls, never sideways */
 .scope :global(.ui-card-body) .heatScroll[data-mode='move'] { columns: auto; }
 .scope :global(.ui-card-body) .sector[data-sector] .tile { height: 28px; }

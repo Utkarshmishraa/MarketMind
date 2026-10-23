@@ -90,7 +90,7 @@ test('T-1402 one fact, one place: no open risk, Kite cash, index price or sessio
   await openTrades(page);
   const text = await pageText(page);
   expect(text).not.toMatch(/Loss if every stop fills|16,394|Kite cash|87,119|22,687\.65|NIFTY 50|IN SESSION|SHADOW/);
-  await expect(page.getByTestId('market-panel').getByTestId('open-risk')).toHaveText('Open 3 · risk ₹16,394 at stops');
+  await expect(page.getByTestId('market-panel').getByTestId('market-open-risk')).toHaveText('Open 3 · risk ₹16,394 at stops');
   // the old 7-tile day band and its fold toggle are gone (the KPI strip replaces them)
   await expect(page.getByTestId('band-toggle')).toHaveCount(0);
   await expect(page.getByTestId('strip-risk')).toHaveCount(0);

@@ -24,7 +24,7 @@ test('a slow Dashboard index refresh does not overlap and the next poll recovers
   });
 
   await page.goto('/dashboard');
-  await expect(page.getByTestId('dash-board')).toBeVisible();
+  await expect(page.locator('main[data-page="dashboard"][data-phase]')).toBeVisible();
   await expect.poll(() => count).toBe(1);
 
   // Hold for 6 s, shorter than the 8 s request timeout: no second request while one is in flight. T-1399: the one app-wide

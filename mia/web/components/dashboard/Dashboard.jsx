@@ -195,7 +195,9 @@ export function dashboardCards({view, ui, set, universe, sparks = {}}) {
     {id: 'heat', title: `${universe.name || 'Index'} heatmap`, w: 2, h: 2,
       chip: <HeatControls mode={ui.heatMode} onMode={set.heatMode} choices={view.choices} more={view.more} selected={ui.selected} onSelect={set.selected} />,
       body: <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} />,
-      footer: <><span>{heatAge.asOf ? <><CardAge {...heatAge} /> · </> : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>},
+      // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
+      footer: <><span><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
+        ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>},
   );
   // a card that is empty for the whole session is not shown (spec 3.3): To approve only while ideas wait on the Desk
   if (view.desk?.top?.length) cards.push({id: 'approve', title: 'To approve on the Desk', ...(view.desk.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
