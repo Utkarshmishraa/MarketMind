@@ -1617,7 +1617,7 @@
     const ee = seen?.early_exit || {};
     const planExit = [...(ee.active || []), ...(ee.history || [])].map(e => e?.evidence?.last_exit_ist).find(t => HHMM_RE.test(String(t || ''))) || null;
     if (!closedAt) rule('plan exit', 'Exit before the plan exit', 'unavailable', 'no close time');
-    else if (!planExit) rule('plan exit', 'Exit before the plan exit', 'unavailable', 'the plan exit time (early_exit.yaml time_stop) is not in the data this page has');
+    else if (!planExit) rule('plan exit', 'Exit before the plan exit', 'unavailable', 'the plan exit time (exit-time settings) is not in the data this page has');
     else rule('plan exit', `Exit before ${planExit}`, hhmm(closedAt) <= planExit ? 'kept' : 'broken', `${hhmm(closedAt) <= planExit ? 'yes' : 'no'} · ${hhmm(closedAt)}`);
     // alert time vs the fill (linked trades only)
     if (!ideaId) lines.push(kv('Alert vs your entry', 'no MIA alert: personal trade'));

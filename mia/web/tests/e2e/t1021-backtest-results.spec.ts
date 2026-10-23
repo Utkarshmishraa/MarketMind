@@ -47,11 +47,11 @@ test('T-984 LIVE paper scores and REPLAY studies stay separate (Backtest › Pap
   await page.goto('/paper-ledger');
   await expect(page.getByTestId('paper-ledger-banner')).toContainText('PAPER / SIMULATED');
   await expect(page.getByTestId('paper-ledger-cells')).toContainText('25 of 40 hits');
-  await expect(page.getByTestId('paper-ledger-cells')).toContainText('STAGED_BREAKOUT');
+  await expect(page.getByTestId('paper-ledger-cells')).toContainText('Staged breakout');   // T-1473: the family id in words
   await expect(page.locator('[data-kpi="built"]')).toHaveAttribute('data-state', 'act');   // the LIVE scores are stale: last scores kept
   await page.getByRole('button', {name: 'Replay scores'}).click();
   await expect(page.getByTestId('paper-ledger-banner')).toContainText('REPLAY / SIMULATED');
-  await expect(page.getByTestId('paper-ledger-cells')).toContainText('REPLAY_BREAKOUT');
+  await expect(page.getByTestId('paper-ledger-cells')).toContainText('Breakout (replayed days)');   // T-1473
 });
 
 for (const [width, height] of [[1366, 768], [1673, 908]] as const) {

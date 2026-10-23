@@ -7,8 +7,11 @@ import {LAYOUT} from '/ui-layout.js';
 import {ageOf, ageChip} from '/ui-core/age.js';
 import {changeTone, kpiState} from '/ui-core/kpi-state.js';
 import {h} from '/ui-drawer.js';
+import {plainText} from '/ui-core/plain-words.js';
 
 const present = (v) => v !== null && v !== undefined && v !== '';
+// T-1473: the same words as the web (the shared /ui-core/plain-words.js)
+const words = (s) => plainText(s);
 const asOfFor = (kpi, now) => (kpi.asOf !== undefined && kpi.asOf !== null ? kpi.asOf
   : Number.isFinite(kpi.ageS) ? now - Number(kpi.ageS) * 1000 : null);
 
@@ -39,9 +42,9 @@ function basis(kpi, v) {
   return h('div', {'data-kpi-basis': kpi.id},
     h('div', {class: 'ui-kpi-value'}, v.value, kpi.unit && kpi.value ? h('span', {class: 'ui-kpi-unit'}, kpi.unit) : null),
     kpi.change ? h('p', {class: 'ui-tone', 'data-tone': v.tone}, kpi.change) : null,
-    kpi.reason ? h('p', {}, kpi.reason) : null,
-    kpi.help ? h('p', {}, kpi.help) : null,
-    h('p', {class: 'ui-state'}, `Source: ${kpi.source || 'not stated'} · ${v.exact || 'age not known'}${v.ageText ? ` · ${v.ageText}` : ''}`),
+    kpi.reason ? h('p', {}, words(kpi.reason)) : null,
+    kpi.help ? h('p', {}, words(kpi.help)) : null,
+    h('p', {class: 'ui-state', ...(kpi.source && words(kpi.source) !== kpi.source ? {title: kpi.source} : {})}, `Source: ${words(kpi.source) || 'not stated'} · ${v.exact || 'age not known'}${v.ageText ? ` · ${v.ageText}` : ''}`),
     kpi.detail || null);
 }
 

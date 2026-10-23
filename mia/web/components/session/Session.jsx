@@ -9,6 +9,8 @@ import {addSessionNote, addSessionScreenshot, confirmSessionStep, loadFnoBanList
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {istClock} from '@/lib/ist-format';
 import {plainWords} from '../settings/model';
+// T-1473: every check line in words (lib/plain-words via plainWords); the raw text stays in the row tooltip
+const W = s => (typeof s === 'string' ? plainWords(s).text : s);
 import {ALERT_CAP_PATH, alertCapBody} from '@/lib/session-controls';
 import {useNow} from '../dashboard/useDashboard';
 import {useSessionReads} from '@/hooks/useSystem';
@@ -215,12 +217,12 @@ function Check({c, learn, handlers, today}) {
     <span className={styles.tag} data-tone={TONE[c.state]}>{c.state}</span>
     <div className={styles.checkBody}>
       <b>{c.title}</b>
-      <small>{c.detail}</small>
-      {c.lines.length ? <ul className={styles.lines}>{c.lines.map((l, i) => <li key={i}>{l}</li>)}</ul> : null}
-      {bad && c.consequence ? <small className={c.state === 'WARN' ? styles.consWarn : styles.cons}>Today: {c.consequence}</small> : null}
-      {bad && c.fix ? <small>Fix: {c.fix}</small> : null}
+      <small>{W(c.detail)}</small>
+      {c.lines.length ? <ul className={styles.lines}>{c.lines.map((l, i) => <li key={i}>{W(l)}</li>)}</ul> : null}
+      {bad && c.consequence ? <small className={c.state === 'WARN' ? styles.consWarn : styles.cons}>Today: {W(c.consequence)}</small> : null}
+      {bad && c.fix ? <small>Fix: {W(c.fix)}</small> : null}
       {learn && LEARN[c.id] ? <p className={styles.learn} role="note"><b>Learn</b> {LEARN[c.id]}</p> : null}
-      {why ? <p className={styles.whyText}>{c.why}</p> : null}
+      {why ? <p className={styles.whyText}>{W(c.why)}</p> : null}
       {paste ? <form className={styles.paste} onSubmit={async e => { e.preventDefault(); const r = await handlers.pasteBan(text); setResult(r); if (r.ok) { setText(''); setPaste(false); } }}>
         <label htmlFor="ban-paste">Paste the text of NSE fo_secban.csv. It must name today&apos;s trade date ({nseDate(today)}); any other date is refused.</label>
         <textarea id="ban-paste" rows={3} value={text} onChange={e => setText(e.target.value)} placeholder={`Securities in Ban For Trade Date ${nseDate(today)}:`} />
@@ -290,11 +292,11 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
         <button type="button" className={styles.machineInfoButton} aria-label="Machine details" aria-expanded={machineInfo}
           aria-controls="machine-details" onClick={() => setMachineInfo(value => !value)}>ⓘ</button>
         {machineInfo && <span id="machine-details" className={styles.machineNote} role="note">
-          This machine role comes from the environment, not a browser setting{machine?.source ? ` · source: ${machine.source}` : ''}.
+          This machine role comes from the environment, not a browser setting{machine?.source ? ` · source: ${W(machine.source)}` : ''}.
           {machine?.role === 'dev' ? ' Do not log in to Kite here.' : ''}
         </span>}
       </span>
-      <span className={styles.pill} data-tone={live ? 'decide' : 'info'} data-testid="routine-line">{routine.text}</span>
+      <span className={styles.pill} data-tone={live ? 'decide' : 'info'} data-testid="routine-line" title={routine.text}>{W(routine.text)}</span>
       <a href="#readiness" className={styles.pill} data-tone={ready.state === 'PASS' ? 'ok' : ready.state === 'FAIL' ? 'critical' : 'info'}>{readinessText}</a>
       <span className={styles.grow} />
       <button type="button" className={styles.btn} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
@@ -348,8 +350,8 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
             ? <select aria-label={c.name} value={c.selected} onChange={e => handlers.saveCap(e.target.value)} title="Display only: nothing is approved, sent or ordered.">
                 {c.choices.map(v => <option key={v || 'none'} value={v}>{v ? `${v}/day` : 'No cap'}</option>)}
               </select>
-            : <span title={c.detail || ''}>{c.value}</span>}</td>
-          <td>{c.affects} <span className={styles.from}>Change: {c.change}</span></td>
+            : <span title={c.detail || ''}>{W(c.value)}</span>}</td>
+          <td>{W(c.affects)} <span className={styles.from} title={c.change}>Change: {W(c.change)}</span></td>
           <td><span className={styles.tag} data-tone={c.writable ? 'decide' : 'mute'}>{c.how}</span></td>
         </tr>)}</tbody>
       </table></div>

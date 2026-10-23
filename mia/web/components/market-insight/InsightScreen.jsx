@@ -4,6 +4,7 @@ import { PageLayout, Chip } from '@/components/ui';
 import { useSearchParams } from 'next/navigation';
 import { useMarketIndices } from '@/hooks/useMarketIndices';
 import s from './InsightScreen.module.css';
+import { plainText } from '@/lib/plain-words';
 import { GlyphCounts, OiTable, QUESTION_VIEWS } from './Questions';
 import { crowdingWords, nearMoneyLine, optionsKpis } from './options-model';
 import { DASH, fixed, isNum, lakhs, signed, strike as fmtStrike } from './lib/format';
@@ -48,7 +49,7 @@ export const DEFAULT_RENDERERS = {
 // the readings' "why" lines (were the context band's), now in the KPI drawers and the cards
 const EXPIRY_WHY = 'The contract date Kite lists (never inferred from a weekday). A holiday on the expiry day moves it to the previous trading day (NSE/FAOP/68747). No automatic switch to the next series.';
 const PCR_WHY = 'Two windows, two numbers; neither is a signal. A high PCR can mean put writing or put hedging.';
-const WALLS_WHY = 'The largest put and call OI strikes with their runner-up and margin. Not support or resistance (options.py WALLS_CAVEAT).';
+const WALLS_WHY = 'The largest put and call OI strikes with their runner-up and margin. Not support or resistance: open interest shows where contracts are open, not who holds them.';
 const BUILDUP_WHY = 'Counts per side over the ATM ±2 corridor since the first recorded snapshot of the same day (not vs the previous session), as the service classes them.';
 const MAXPAIN_WHY = 'The strike where the summed intrinsic value of all open options at expiry is smallest, over the recorded ATM ±20 window. Descriptive only: no evidence it attracts the index.';
 
@@ -167,7 +168,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const counts = buildupCounts(entry);
   const spot = frozen.frozen ? null : oi?.spot_price;
   const pts = v => (isNum(v) && isNum(spot) ? `${signed(Math.round(v - spot), 0)} pts from spot` : 'distance n/a');
-  const wallLine = w => (w ? `${fmtStrike(w.strike)}: ${lakhs(w.oi)} units (${lotsText(w.oi, lotSize)}), runner-up ${fmtStrike(w.runnerUp)}, margin ${w.margin ?? DASH}%${w.weak ? ' (WEAK: the service flag, UNCALIBRATED)' : ''} · ${frozen.frozen ? 'distance UNAVAILABLE (spot frozen)' : pts(w.strike)}` : 'not in the OI payload');
+  const wallLine = w => (w ? `${fmtStrike(w.strike)}: ${lakhs(w.oi)} units (${lotsText(w.oi, lotSize)}), runner-up ${fmtStrike(w.runnerUp)}, margin ${w.margin ?? DASH}%${w.weak ? ' (weak: the service flag, not yet tested on past data)' : ''} · ${frozen.frozen ? 'distance UNAVAILABLE (spot frozen)' : pts(w.strike)}` : 'not in the OI payload');
   const DETAIL = {
     atm: <div data-testid="expiry-detail">
       <p>Expiry {expiry.known ? expiry.label : `UNAVAILABLE (${expiry.reason})`}{expiry.isExpiryDay ? ` · EXPIRY DAY · settles ${cfg?.schedule?.expiry_instant || 'at the index close (time not in the schedule)'}` : ''}.</p>
@@ -234,7 +235,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
         <span className={s.cardLaunchers}>{Object.keys(DRAWERS).map(id => <DrawerLauncher key={id} id={id} onOpen={actions.openDrawer} />)}</span>
         <p className={s.cardNote}><Term id="kite" onOpen={actions.openTerm}>Kite-derived</Term> · {DECISION_SUPPORT}</p>
       </div>,
-      detail: <p>{PROVIDER_NOTE} OI is reported by Kite in units and shown in lots too; every PCR names its strike window. The Desk reads the same Insight data with the same stale limit ({cfg?.stale_source || 'market_context.yaml'}). Context, never confirmation: nothing on this page is counted by a gate or an approval. {DECISION_SUPPORT}</p> },
+      detail: <p>{PROVIDER_NOTE} OI is reported by Kite in units and shown in lots too; every PCR names its strike window. The Desk reads the same Insight data with the same stale limit ({plainText(cfg?.stale_source || 'market_context.yaml')}). Context, never confirmation: nothing on this page is counted by a gate or an approval. {DECISION_SUPPORT}</p> },
   ];
 
   return { ctx, kpis, cards, demoView };

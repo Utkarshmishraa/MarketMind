@@ -321,7 +321,7 @@ describe('context band and questions', () => {
     const t = text(html);
     for (const part of ['Where is open interest concentrated?', 'Put OI max 24900 95.00 L · -110 pts', 'Call OI max 25200 WEAK 81.00 L · +190 pts',
       'Max pain 24950 descriptive only', 'Between them 300 pts', 'ΔOI by strike', 'PCR (OI) by window', '±2', '1.13', '±5', '0.94', '±20', '1.12',
-      'band: UNCALIBRATED', 'Δ vs previous session (06 Oct)', 'no evidence', 'OI table', 'OI timeline']) expect(t).toContain(part);
+      'band: not yet tested on past data', 'Δ vs previous session (06 Oct)', 'no evidence', 'OI table', 'OI timeline']) expect(t).toContain(part);
     expect(html).toContain('title="Largest call OI 25200: 81.00 L units (1,08,000 lots), runner-up 25100, margin 6.1% (WEAK)"');
     expect(html).toContain('title="25100 · ΔOI CE +4.10 L · PE -0.60 L"');      // ΔOI per strike on hover
     expect(html.match(/data-viz="doi-bars"/g)).toHaveLength(1);   // Q1 once (the "What this means" card's more)
@@ -349,7 +349,7 @@ describe('context band and questions', () => {
     const t = T({ q: 'q3' });
     for (const part of ['Is it liquid, and what does it cost?', 'Liquidity and cost · 25000 CE', '25000 CE · ATM', '25100 PE', 'Quotes · ATM ±2', 'bid 120.4', 'ask 120.6', '₹0.20 · 0.17% of mid · ₹15.00/lot', 'limit ≤ 2%',
       '42,667 lots · 32.00 L units', 'limit ≥ 100 lots', 'limit ≥ 500 lots', '₹9,037.5 (premium × lot 75)', 'model IV (spot, no dividend) ⓘ', '◆ MODEL',
-      'risk.yaml option_quality (UNVALIDATED)', 'Contract 25000 CE', 'Premium 120.5', 'Spread 0.17% ₹0.20 · ₹15.00/lot', '1 lot ₹9,038 premium × 75',
+      'risk settings: option quality (not yet confirmed from an official source)', 'Contract 25000 CE', 'Premium 120.5', 'Spread 0.17% ₹0.20 · ₹15.00/lot', '1 lot ₹9,038 premium × 75',
       '11.8% at ATM 25000', 'Full chain', 'Price vs OI', 'Option chart']) expect(t).toContain(part);
     // T-895 (audit M37, M15, B.5): no IV percentile promise, no "largest OI beyond the strike" line, no UNAVAILABLE delta/theta row
     expect(t).not.toMatch(/percentile|in the way|above the strike|Delta \/ theta/);
@@ -362,11 +362,11 @@ describe('context band and questions', () => {
     expect(text(view({ q: 'q4' }))).toBe(t);                                      // old deep links land on Reference
     // T-898 (audit M25b): was 'Rule match (unvalidated): BUY CE 25000'
     for (const part of ['What do the rules read? Reference', 'CE long build-up pattern', 'No rule met', 'Agreement 25 / 100 not a probability',
-      'Rules met 2 / 3 UNVALIDATED', 'Confluence 62.5 UNCALIBRATED', 'score leans bullish · not measured', 'Direction ≥ 60 / ≤ 40', 'Window 09:15', 'Radar weights (uncalibrated)',
-      'No rule here has a measured edge', 'different number from the flow agreement index', 'MEDIUM · UNCALIBRATED',
-      'Cut-offs UNCALIBRATED: rule score ≥ 65 (≤ 35), or ≥ 55 for a short build-up pattern; band HIGH ≥ 85, MEDIUM ≥ 70; direction ≥ 60 / ≤ 40; PCR votes ≥ 1.20 / ≤ 0.80',
+      'Rules met 2 / 3 not yet confirmed from an official source', 'Confluence 62.5 not yet tested on past data', 'score leans bullish · not yet tested on past data', 'Direction ≥ 60 / ≤ 40', 'Window 09:15', 'Radar weights (uncalibrated)',
+      'No rule here has a measured edge', 'different number from the flow agreement index', 'MEDIUM · not yet tested on past data',
+      'Cut-offs not yet tested on past data: rule score ≥ 65 (≤ 35), or ≥ 55 for a short build-up pattern; band HIGH ≥ 85, MEDIUM ≥ 70; direction ≥ 60 / ≤ 40; PCR votes ≥ 1.20 / ≤ 0.80',
       'wall proximity not scored', 'Δ since 09:15 today', 'Flow agreement index 40 / 100: not a probability']) expect(t).toContain(part);
-    expect(html).toContain('title="Rule match (unvalidated): pattern: call-side confluence 72 (UNCALIBRATED) · 25000 CE long build-up · Strike score 72; Consistent with call buying; option above its OTT"');
+    expect(html).toContain('title="Rule match (unvalidated): pattern: call-side confluence 72 (not yet tested on past data) · 25000 CE long build-up · Strike score 72; Consistent with call buying; option above its OTT"');
     expect(t).not.toMatch(/\b(BUY|SELL)\b (CE|PE)/);
   });
 
@@ -385,8 +385,8 @@ describe('context band and questions', () => {
   it('Reference: radar breakdown collapsed, no strategy card (T-898), paper bot not applicable', () => {
     const html = view({ q: 'ref' });
     // T-898 (audit M25b): was the "Seller view" with the iron condor, targets, stops and a model POP
-    expect(html).toMatch(/<details[^>]*>\s*<summary[^>]*>Radar score breakdown \(reference, UNCALIBRATED\)/);
-    expect(html).toMatch(/<details[^>]*>\s*<summary[^>]*>OI-change premium flow \(UNCALIBRATED\)/);   // T-895: the flow moved here
+    expect(html).toMatch(/<details[^>]*>\s*<summary[^>]*>Radar score breakdown \(reference, not yet tested on past data\)/);
+    expect(html).toMatch(/<details[^>]*>\s*<summary[^>]*>OI-change premium flow \(not yet tested on past data\)/);   // T-895: the flow moved here
     expect(html).not.toMatch(/<details[^>]* open/);
     const t = text(html);
     expect(t).toContain('Its strategy cards are removed (T-898)');

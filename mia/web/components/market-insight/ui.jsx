@@ -9,6 +9,7 @@ import { buildupLabel, dataState, PROVIDER_NOTE } from './lib/labels';
  */
 export const StaleAfterContext = createContext(null);
 import { DASH, istTime } from './lib/format';
+import { plainCode } from '@/lib/plain-words';
 
 /** Toggle buttons; `options` = [[value, label, title?]]. */
 export function BtnGroup({ options, value, onChange, label }) {
@@ -90,7 +91,7 @@ export function SourceBadge({ data }) {
   const other = provider !== 'KITE';
   return (
     <Pill tone={other ? 'remote' : data.source === 'KITE_LIVE' ? 'live' : 'neutral'} title={other ? `${provider}: not Kite` : PROVIDER_NOTE}>
-      {other ? `NOT KITE · ${provider}` : `KITE · ${data.source || 'source not reported'}`}
+      {other ? `NOT KITE · ${provider}` : `KITE · ${data.source ? plainCode(data.source) : 'source not reported'}`}
     </Pill>
   );
 }

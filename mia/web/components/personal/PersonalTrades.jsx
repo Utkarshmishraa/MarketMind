@@ -30,6 +30,7 @@ import {useContractQuickView} from '@/components/chart/ContractQuickView';
 import Performance from './Performance';
 import JournalView from './JournalView';
 import styles from './PersonalTrades.module.css';
+import {plainText} from '@/lib/plain-words';   // T-1473: glossary sources and notes in words
 
 const rangeDay = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? istDateWeekday(`${d}T12:00:00+05:30`) : '—');
 // the two red chips of the list (T-1361: the filter row keeps only these); "all" is no chip pressed
@@ -197,7 +198,7 @@ export function PersonalTradesView(props) {
   const rows = [...lanes.open, ...lanes.carried, ...lanes.closedToday, ...lanes.earlier];
   const selected = rows.find(r => r.id === selectedId) || null;
   const cards = useMemo(() => tradeCards(selected, ctx), [selected, ctx]);
-  const glossary = <section data-testid="pt-glossary"><h3>Words on this page</h3><dl>{GLOSSARY.map(([term, what, why, src]) => <div key={term}><dt>{term}</dt><dd>{what} {why} <span className={styles.dim}>{src}</span></dd></div>)}</dl></section>;
+  const glossary = <section data-testid="pt-glossary"><h3>Words on this page</h3><dl>{GLOSSARY.map(([term, what, why, src]) => <div key={term}><dt>{term}</dt><dd>{plainText(what)} {plainText(why)} <span className={styles.dim} title={plainText(src) !== src ? src : undefined}>{plainText(src)}</span></dd></div>)}</dl></section>;
   const withGlossary = cards.map(c => (c.id === 'basis' ? {...c, full: <>{c.full}{glossary}</>} : c));
   const showTrade = tab === 'today' || view === 'trade';
   const top = <>

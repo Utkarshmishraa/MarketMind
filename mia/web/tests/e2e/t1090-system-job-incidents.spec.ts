@@ -40,5 +40,5 @@ test('T-1090 incident copy is plain and its job link selects the job', async ({p
   await expect(jobLink).toHaveAttribute('href', '#job-scheduler-market_events');
   await jobLink.click();
   await expect(page.locator('#job-scheduler-market_events')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('heading', {name: 'After-close: market_events'})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'After-close: market events'})).toBeVisible();   // T-1473: the job name in words
 });

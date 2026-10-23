@@ -12,6 +12,7 @@ import {
   contractLabel, fmtPrice, fmtQty, istHM, istHMS, lastCandlesRows, readoutText, timeframeButtons, timeframeLabel, TIMEFRAME_FOOTNOTE, MINE_STYLES, INTERVAL_SECONDS,
 } from './model';
 import { whyTexts } from './teaching';
+import { plain } from '@/lib/plain-words';
 import { SHOW_DEFAULT, SHOW_GROUPS } from './display';
 
 // T-1020: the keyboard / mouse hint is the readout's tooltip (it took a full line under the chart)
@@ -40,7 +41,7 @@ function Rail({ sections, ideasError, selectedKey, onSelect, stockValue, onStock
         <button type="button" className={styles.railItem} aria-current={selectedKey === it.key ? 'true' : undefined} onClick={() => onSelect(it)}>
           <span className={styles.railLabel}>{it.label}</span>
           {it.timeText && <small className={styles.ideaTime} data-testid="live-chart-idea-time">{it.timeText}</small>}
-          {it.sub && <small className={styles.dim}>{it.sub}</small>}
+          {it.sub && <small className={styles.dim} title={plain(it.sub).title}>{plain(it.sub).text}</small>}
           {it.pnl && <small className={`${styles.num} ${styles.dim}`}>{it.pnl}</small>}
         </button>
       </li>
@@ -287,7 +288,7 @@ function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice }) {
               Number.isFinite(Number(t.level_sources.yours.gtt_target)) ? `GTT target ${fmtPrice(t.level_sources.yours.gtt_target)}` : null,
               Number.isFinite(Number(t.level_sources.yours.own_stop)) ? `own stop ${fmtPrice(t.level_sources.yours.own_stop)}` : null].filter(Boolean).join(' · ')}</dd></div> : null}
             <div><dt>P&amp;L</dt><dd>{t.status === 'OPEN' ? fmtPrice(t.pnl) : fmtPrice(t.realised)} <small>gross, before charges</small></dd></div>
-            <div><dt>Basis</dt><dd>{t.avg_basis || t.pnl_basis || 'UNKNOWN'}</dd></div>
+            <div><dt>Basis</dt><dd title={plain(t.avg_basis || t.pnl_basis).title}>{plain(t.avg_basis || t.pnl_basis).text || 'UNKNOWN'}</dd></div>
           </dl>
           <h3 className={styles.h3}>Fills <small className={styles.dim}>{fillsAsOfText}</small></h3>
           {fills.length === 0 ? <p className={styles.dim}>No fills of this leg in the trade journal.</p> : (
@@ -398,7 +399,7 @@ export function LiveChartView(p) {
                 <TimeframeWhy range={p.range} />
                 <p className={styles.disclaimer} data-testid="live-chart-disclaimer">
                   Research and monitoring only; not a buy or sell signal. Kite candles via the MarketMind server (forming candle from
-                  WebSocket ticks); indicators and levels use closed candles; all lines are read-only. Your trades: Trade Tracker fills (FILLS_FIFO_V1), P&amp;L gross before charges.
+                  WebSocket ticks); indicators and levels use closed candles; all lines are read-only. Your trades: Trade Tracker fills, first in first out; P&amp;L before charges.
                 </p>
               </details>
             </div>

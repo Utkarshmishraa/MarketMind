@@ -2,6 +2,7 @@
 // (/api/orchestrator/settings-overview), the risk budget (/api/orchestrator/risk-budget, T-400), the server's Kite status
 // or the session schedule. A missing input is UNAVAILABLE with its reason, never a default figure.
 import {hm, hmText, istNow, phaseAt} from '../dashboard/schedule';
+import {plainText} from '@/lib/plain-words';
 
 export const UNAVAILABLE = 'UNAVAILABLE';
 
@@ -14,7 +15,7 @@ const MARK = '\u0000';
 export function plainWords(text) {
   const raw = text === null || text === undefined ? '' : String(text);
   const refs = raw.match(REF) || [];
-  if (!refs.length) return {text: raw, refs: []};
+  if (!refs.length) return {text: plainText(raw), refs: []};   // T-1473: config, field and code names in words too
   const t = raw.replace(REF, MARK)
     .replace(/\u0000(?:\s*(?:[,/;]|and|or)\s*\u0000)+/g, MARK)   // "T-362 / D-006", "T-362, B-004"
     .replace(/\(\s*\u0000\s*\)/g, '')                            // "(T-882)"
@@ -28,7 +29,7 @@ export function plainWords(text) {
     .replace(/\s{2,}/g, ' ')
     .replace(/\s*[,;:/]\s*$/, '')
     .trim();
-  return {text: t, refs};
+  return {text: plainText(t), refs};
 }
 /** The ids plainWords removed, for a tooltip ('' when none). */
 export const refsTitle = (refs) => (refs && refs.length ? `References: ${[...new Set(refs)].join(', ')}` : '');
