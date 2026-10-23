@@ -105,6 +105,15 @@ test('T-1534 OI ladder: the legend names only drawn marks, an off-ladder largest
   expect(style.keyLargest).toBe(style.barLargest);
   expect(style.keyRunner).toBe(style.barRunner);
   expect(style.barLargest).not.toBe('none');
+  // calls and puts are identities: their bars never wear the price-direction colours (up / down)
+  const colours = await ladder.evaluate(el => {
+    const probe = (v: string) => { const d = document.createElement('i'); d.style.color = `var(${v})`; el.append(d); const c = getComputedStyle(d).color; d.remove(); return c; };
+    const bar = (side: string) => getComputedStyle(el.querySelector(`[data-side="${side}"] i[data-bar]`)!).backgroundColor;
+    return {ce: bar('CE'), pe: bar('PE'), up: probe('--up'), down: probe('--down')};
+  });
+  expect([colours.up, colours.down]).not.toContain(colours.ce);
+  expect([colours.up, colours.down]).not.toContain(colours.pe);
+  expect(colours.ce).not.toBe(colours.pe);
   // every value label is whole and beside its bar (never on it)
   const labels = await ladder.evaluate(el => [...el.querySelectorAll<HTMLElement>('[data-bar]')].map(bar => {
     const track = bar.closest('[data-side]')!, em = track.querySelector('em')!;
