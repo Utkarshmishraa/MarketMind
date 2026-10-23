@@ -7,6 +7,12 @@ const AT = '2026-10-14T04:35:00Z';
 // T-900: desk-view.js is loaded as index.html loads it (between desk-model.js and desk-v2.js); without it desk-v2.js fell back
 // to the pre-T-886 step boxes at every width, so this fixture did not test the Desk that ships on a laptop.
 const assets = ['desk-format.js', 'desk-model.js', 'desk-view.js', 'desk-poll.js', 'desk-v2.js', 'desk-v2.css', 'dashboard.css'];
+// T-1398 / T-1401: the Desk template loads the one-layout modules as the Orchestrator serves them (api.py: /ui-layout.js and
+// /ui-core/* from mia/web/lib, ui-kpi / ui-drawer / ui-grid / ui-tokens.css from the dashboard folder). Without them the
+// fixture Desk had no KPI strip and no breakpoint ("Failed to fetch dynamically imported module ui-layout.js"), so it was
+// not the Desk that ships.
+const UI_LIB = process.env.DESK_DATA_UI_LIB || path.resolve(process.cwd(), 'lib');
+const templateAssets = ['ui-kpi.js', 'ui-drawer.js', 'ui-grid.js', 'ui-tokens.css'];
 
 for (const [width, height] of [[1920,1080],[1366,768],[390,844]]) {
   test(`current Desk watch and broker plan at ${width}`, async ({page}) => {
@@ -22,8 +28,14 @@ for (const [width, height] of [[1920,1080],[1366,768],[390,844]]) {
       status:'OPEN',quote_age_seconds:1,quote_stale:false,stop:null,current_stop:7.9,current_stop_source:'BROKER_GTT',
       targets:[],broker_gtt:broker,r_multiple_now:null,alerts:[],link:null};
     await page.route('**/desk-data-fixture', route => route.fulfill({contentType:'text/html',body:
-      `<html class="density-comfort"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/dashboard.css"></head><body><header class="topbar">SIMULATED data regression</header><section id="triggered-ideas"></section><script>window.readMarketJson=r=>r.json();window.MIA_DESK_V2_ON=true</script>${assets.filter(a=>a.endsWith('.js')).map(a=>`<script src="/${a}"></script>`).join('')}</body></html>`}));
+      `<html class="density-comfort"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/dashboard.css"><link rel="stylesheet" href="/ui-tokens.css"><link rel="stylesheet" href="/ui-core/ui.css"></head><body><header class="topbar">SIMULATED data regression</header><section id="triggered-ideas"></section><script>window.readMarketJson=r=>r.json();window.MIA_DESK_V2_ON=true</script>${assets.filter(a=>a.endsWith('.js')).map(a=>`<script src="/${a}"></script>`).join('')}</body></html>`}));
     for (const name of assets) await page.route(`**/${name}`, route => route.fulfill({contentType:name.endsWith('.css')?'text/css':'application/javascript',body:fs.readFileSync(path.join(DASH,name),'utf8')}));
+    for (const name of templateAssets) await page.route(`**/${name}`, route => route.fulfill({contentType:name.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(path.join(DASH,name),'utf8')}));
+    await page.route('**/ui-layout.js', route => route.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(UI_LIB,'ui-layout.js'),'utf8')}));
+    await page.route('**/ui-core/*', route => {
+      const name = new URL(route.request().url()).pathname.split('/').pop()!;
+      return route.fulfill({contentType:name.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(path.join(UI_LIB,'ui-core',name),'utf8')});
+    });
     await page.route('**/api/orchestrator/**', route => {
       const url = new URL(route.request().url());
       const endpoint = url.pathname.split('/').at(-1);
@@ -39,7 +51,11 @@ for (const [width, height] of [[1920,1080],[1366,768],[390,844]]) {
     await page.goto('/desk-data-fixture');
     const held = page.locator('.dv-row[data-key="pos:p1"]');
     await expect(held).toBeVisible();
-    await expect(page.locator('.dv-row[data-key="appr:today"]')).toBeAttached();
+    // T-1401 (T-1394 section 3.4): "Waiting for entry" shows only its head ("nearest … · all") at the design width; its
+    // rows open in place from that head, so the test opens them before checking the current-session idea is listed
+    const today = page.locator('.dv-row[data-key="appr:today"]');
+    if (!(await today.count())) await page.getByTestId('waiting-nearest').click();
+    await expect(today).toBeAttached();
     await expect(page.locator('.dv-row[data-key="appr:old"]')).toHaveCount(0);
     await expect(held).not.toContainText('NO STOP');
     await held.click();

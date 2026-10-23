@@ -1,6 +1,6 @@
 "use strict";
 // T-389 desk v2 (docs/designs/T-389-orchestrator-desk-redesign.md; trader review docs/reviews/2026-10/ux-T-389-trader-review.md):
-// one row per subject in five lanes, one seven-step case file, one status strip and one banner slot. The only Desk layout
+// one row per subject in the list sections, one case file, the KPI strip and one line of states. The only Desk layout
 // (owner 21 Oct cleanup: the ?desk=v1 layout and its switch are removed). Rows come from desk-model.js (pure); data from
 // the EXISTING same-origin endpoints through the shared poller (desk-poll.js: one poll per source, paused in hidden tabs).
 // Decision support only: no order is placed, modified or cancelled; Approve / Reject record a decision and are click-only;
@@ -28,10 +28,12 @@
     niftyCtx: `${API}/nifty-context`,
     // T-870 / T-872: each idea family's rule basis and latest measured edge (read-only; changes nightly at most)
     familyEvidence: `${API}/family-evidence`,
+    // T-1401: the NIFTY side KPI (the SAME source key desk-watch.js polls: no extra request)
+    watch: `${API}/desk/watch`,
   };
   const CADENCE = {monitor: 15000, picks: 10000, observed: 10000, plan: 60000, session: 30000, budget: 60000, ideas: 60000, config: 300000,
     history: 60000, testMode: 60000, testQueue: 15000, outcomes: 60000, alertHistory: 60000, riskDay: 30000, dayPolicy: 300000,
-    niftyCtx: 30000, familyEvidence: 600000};
+    niftyCtx: 30000, familyEvidence: 600000, watch: 15000};
   const LOADERS = {alertHistory: async () => {
     const r = await fetch(`${API}/alerts/history?date=${encodeURIComponent(F.todayIst())}`, {cache: 'no-store', headers: {Accept: 'application/json'}});
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -61,7 +63,7 @@
   // ── state ────────────────────────────────────────────────────────────────────────────────────────────────────────
   const data = {monitor: null, monitorError: null, picks: null, observed: null, plan: null, session: null, budget: null, ideas: null, riskDay: null,
     limits: null, history: null, testMode: null, testQueue: null, outcomes: null, alertHistory: null, dayPolicy: null,
-    niftyCtx: undefined, niftyCtxError: null, niftyCtxAt: null};
+    niftyCtx: undefined, niftyCtxError: null, niftyCtxAt: null, watch: undefined, at: {}, err: {}};
   // The last /monitor row of each position this page saw while it was open (memory only, never stored): the after-close
   // review reads its stop, link and early-exit evidence, which the closed-trade rows do not carry.
   const seen = new Map();
@@ -70,7 +72,7 @@
   const FOLD_PREF = 'mia-dv-folds';
   const savedFolds = (() => { try { const v = JSON.parse(localStorage.getItem(FOLD_PREF) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } })();
   const ui = {folds: Object.fromEntries(M.FOLDABLE_LANES.map(id => [id, typeof savedFolds[id] === 'boolean' ? savedFolds[id] : M.FOLDED_BY_DEFAULT.includes(id)])), selected: null, test: false,
-    hover: false, phoneTab: 'active', showAll: false, hdrPop: null, moreCards: false, openCards: new Set(),
+    hover: false, phoneTab: 'active', showAll: false, entryAll: false, moreCards: false, openCards: new Set(),
     keysOn: false, gPending: false, caseSig: null, chart: null, lastMonitorVersion: null, firstRender: true, view: 'desk', capOpen: false,
     ctxOpen: false, ctxSig: null};
   const alertCap = () => { const v = window.MIA_ALERT_CAP?.value; return Number.isInteger(v) && v > 0 ? v : null; };
@@ -184,38 +186,30 @@
     if (!phone) { bootDone('off'); return; }
     if (!bootRaf && [...bootWait].every(n => bootSeen.has(n))) bootRaf = requestAnimationFrame(() => { bootRaf = 0; if ([...bootWait].every(n => bootSeen.has(n))) bootDone('ready'); });
   }
-  // A strip
-  const strip = el('header', 'dv-strip'); strip.setAttribute('aria-label', 'Session status');
-  const phaseEl = el('span', 'dv-phase'), clockEl = el('small', 'num');
-  phaseEl.append(el('span'), clockEl);
-  const quote = (label, priceId, chgId) => { const q = el('span', 'dv-q'); q.append(el('b', null, label), el('span', 'num'), el('span', 'num')); q.dataset.src = `${priceId}|${chgId}`; return q; };
-  const qNifty = quote('NIFTY', 'nifty-price', 'nifty-change'), qBank = quote('BANKNIFTY', 'bn-price', 'bn-change');   // ids kept for the data-src hooks only
-  const qVix = el('span', 'dv-q dv-wide'); qVix.append(el('b', null, 'VIX'), el('span', 'num', '—'));
-  const pill = (cls) => { const p = el('span', `dv-pill ${cls || ''}`.trim()); p.append(el('span', 'dv-dot'), el('span')); return p; };
-  const pRO = el('span', 'dv-pill', 'READ-ONLY'), pKite = pill(), pInsight = pill('dv-wide'), pMode = el('span', 'dv-pill'), pRisk = el('span', 'dv-pill'), pDisc = el('span', 'dv-pill'), pLoad = pill('dv-wide dv-load');
+  // T-1401 (T-1394 sections 3 and 6.2; owner 23 Oct: "no standalone application opening"): the Desk lives only inside the
+  // web app's shell, whose header (pages, clock, Refresh, ? menu) and right rail (Market & status panel, Alert box) show the
+  // session, the index prices, Kite, SHADOW, the data age, the open risk and every alert once. The Desk itself is the
+  // template's KPI strip over its content: the list column (My trades, Decide now, Waiting for entry, folded Done today /
+  // Hard to exit / Held by backtest) and the case card over the card grid. Its own controls (Desk | Review, Live | TEST,
+  // the Desk ? sheet) sit on one tools line at the top of the list column.
+  const kpiHost = el('div', 'dv-kpis'); kpiHost.dataset.testid = 'desk-kpis';
+  const pLoad = el('span', 'dv-pill dv-load'); pLoad.dataset.testid = 'alert-load';
+  // READ-ONLY on a phone or a LAN screen (no acknowledge, snooze, approve or reject there); the Insight market-data check
+  // only when it is not OK (the Market panel's "Data" age is the web shell's)
+  const pRO = el('span', 'dv-pill', 'READ-ONLY'); pRO.dataset.testid = 'read-only'; pRO.hidden = true;
+  pRO.title = 'This screen is read-only (phone or LAN): no acknowledge, snooze, approve or reject here; the server also refuses remote writes. It does not sound.';
+  const pInsight = el('span', 'dv-pill'); pInsight.dataset.testid = 'insight-check'; pInsight.hidden = true;
+  const pDisc = el('span', 'dv-pill'); pDisc.dataset.testid = 'day-discipline';
   // T-978: shown only when the night backtest results are not current (GET /desk/day-policy backtest_results)
   const pBt = el('span', 'dv-pill dv-btfresh'); pBt.hidden = true; pBt.dataset.testid = 'backtest-freshness';
-  pMode.title = 'Trading mode (status, not a button). Nothing is ordered.';
-  // T-531 D5: the web frame's shell header already shows the session phase + clock, Kite and SHADOW and the refresh time;
-  // inside a frame (body.embedded-workspace) the desk hides its copies of those (desk-v2.css), so its strip is shorter
-  pInsight.classList.add('dv-insight'); pKite.classList.add('dv-kite'); pMode.classList.add('dv-modepill');
-  // T-1141 (owner 20 Oct: no status repeated on a page): framed, READ-ONLY (the shell's mode pill says 'no orders') and the
-  // Insight age (the Market context card below carries it) are hidden too
-  pRO.classList.add('dv-readonly');
-  // T-531 D8: the risk/budget pill is capped at 1600+ (its full text is in the title), so the strip stays one row at 1920
-  pRisk.classList.add('dv-budget');
   const liveSeg = el('span', 'dv-seg'); liveSeg.setAttribute('role', 'group'); liveSeg.setAttribute('aria-label', 'Live or TEST data');
   const bLive = el('button', null, 'Live'), bTest = el('button', null, 'TEST data');
   bLive.type = bTest.type = 'button';
   bTest.title = 'REPLAY / TEST DATA: recorded sessions only, never forwarded, never approvable. Not remembered across reloads.';
   bLive.addEventListener('click', () => setTest(false)); bTest.addEventListener('click', () => setTest(true));
   liveSeg.append(bLive, bTest);
-  const refreshBtn = btn('↻', 'dv-btn-small', () => { POLL.refreshNow(URLS.monitor); }, 'Refresh now');
-  refreshBtn.setAttribute('aria-label', 'Refresh now');
-  const refreshed = el('span', 'dv-pill num dv-refreshed', 'not refreshed yet');
-  const helpBtn = btn('?', 'dv-btn-small', () => togglePop(), 'Help, shortcuts, the tour, display and alert settings');
-  helpBtn.title = 'Keys (?) · Approve is click-only';
-  helpBtn.setAttribute('aria-haspopup', 'dialog');
+  const helpBtn = btn('?', 'dv-btn-small', () => togglePop(), 'Desk keys, the glossary, the tour, Learn mode and the alert settings');
+  helpBtn.setAttribute('aria-haspopup', 'dialog'); helpBtn.setAttribute('aria-label', 'Desk help: keys, glossary, tour, alert settings');
   helpBtn.classList.add('dv-help');
   // T-389.12: Desk | Review. Review holds outcomes, alert history, replay, TEST runs, diagnostics and operations
   // (desk-review.js, built on first open; its sources poll only while it is shown). A reload always opens the Desk.
@@ -226,77 +220,31 @@
   bDesk.addEventListener('click', () => showView('desk')); bReview.addEventListener('click', () => showView('review'));
   viewSeg.append(bDesk, bReview);
   const tourSlot = el('span', 'dv-tourslot');   // desk-tour.js: "Tour after the close" chip while the session runs
-  // T-612.7 (user Q3, 9 Oct ~20:05: no P&L or trade bookkeeping on the desk): the P&L pill is not in the strip; the
-  // risk pill keeps the day budget used and the open risk (inputs to approving), with no P&L figure
-  strip.append(phaseEl, qNifty, qBank, qVix, pRO, pKite, pInsight, pMode, pRisk, pDisc, pLoad, pBt, el('span', 'dv-grow'), viewSeg, liveSeg, refreshBtn, refreshed, tourSlot, helpBtn);
-  // 8 Oct (live): the alerts-fx sound control lives in #app, which v2 hides; it is moved into this group (same node,
-  // listeners intact, never duplicated). T-909 (owner 17 Oct): ONE sound on / off button. Framed by the app, it is the
-  // shell's top-bar button and the desk shows no sound group at all; stand-alone, alerts-fx's single button sits here.
-  const soundBar = el('div', 'dv-soundbar'); soundBar.setAttribute('aria-label', 'Alert sound');
-  const fxSlot = el('span', 'dv-fxslot'); fxSlot.id = 'dv-fxslot';
-  soundBar.append(el('span', 'dv-soundlabel', 'Alert sound'), fxSlot);
-  // T-409 / U1 (user 8 Oct 2026): the NIFTY market-context card, READ-ONLY. One collapsed line at the left of the same header
-  // row (fixed height, so it moves nothing); a click expands the details under it. Context, not a signal: the staged NIFTY
-  // ideas are the alert source. Data: GET /api/orchestrator/nifty-context through the shared poller (paused while hidden).
-  const hdrRow = el('div', 'dv-hdrrow dv-marketline');
+  const tools = el('div', 'dv-tools'); tools.setAttribute('aria-label', 'Desk view and tools');
+  tools.append(viewSeg, liveSeg, pRO, pLoad, pInsight, pBt, pDisc, el('span', 'dv-grow'), tourSlot, helpBtn);
+  // the drawer of the Desk (ui-drawer.js, one at a time, Esc closes): the KPIs' basis, the NIFTY side, the waiting list
+  let drawer = null, UI = null;
+  // T-409 / U1 (user 8 Oct 2026): the NIFTY market-context card, READ-ONLY. T-1401: it is the "NIFTY side" KPI (the bias
+  // from GET /desk/watch); its drawer holds the context line with its age, the details below and desk-watch.js's bias
+  // chip (rule's contract, truth checks). Context, not a signal: the staged NIFTY ideas are the alert source.
   const ctxLine = el('div', 'dv-ctxline'); ctxLine.setAttribute('aria-label', 'NIFTY market context (read-only)');
-  const ctxToggle = el('button', 'dv-ctxtoggle'); ctxToggle.type = 'button';
-  ctxToggle.setAttribute('aria-expanded', 'false'); ctxToggle.setAttribute('aria-controls', 'dv-ctxpanel');
-  ctxToggle.title = 'NIFTY market context: show the details (read-only; context, not a signal)';
-  const ctxCaret = el('span', 'dv-ctxcaret', '▸'), ctxText = el('span', 'dv-ctxtext', 'NIFTY context: loading…');
-  ctxToggle.append(ctxCaret, ctxText);
+  const ctxText = el('span', 'dv-ctxtext', 'NIFTY context: loading…');
   const ctxAge = el('span', 'dv-ctxage num', '');
-  const ctxWhyBtn = el('button', 'dv-ctxwhy', 'why?'); ctxWhyBtn.type = 'button';
-  ctxWhyBtn.setAttribute('aria-expanded', 'false'); ctxWhyBtn.title = 'What this card is and is not';
-  ctxLine.append(ctxToggle, ctxAge, ctxWhyBtn);
-  // 9 Oct 2026 (user): the mount point for desk-watch.js (the stable NIFTY bias chip in this fixed-height row). T-1348: the
-  // watchlist panel under it is gone (its rows are To decide and Waiting for entry rows).
+  ctxLine.append(ctxText, ctxAge);
+  // 9 Oct 2026 (user): the mount point for desk-watch.js (the stable NIFTY bias chip and its details)
   const watchSlot = el('span', 'dw-slot'); watchSlot.id = 'dv-watchslot';
-  // T-1348 (owner 22 Oct 15:16: "redesign the header of the panel too"): header line 2 is ONE chip row: the day line
-  // (open trades · ideas to decide · alerts today, why?), the NIFTY context + bias, the loss warning and the alerts on no
-  // row; each chip opens its details in one popover under the row, so the header never grows
-  const lossChip = el('button', 'dv-hchip dv-losschip'); lossChip.type = 'button'; lossChip.hidden = true; lossChip.dataset.testid = 'loss-warning';
-  const looseChip = el('button', 'dv-hchip dv-loosechip'); looseChip.type = 'button'; looseChip.hidden = true; looseChip.dataset.testid = 'loose-alerts';
-  const hdrPop = el('div', 'dv-hdrpop'); hdrPop.hidden = true; hdrPop.setAttribute('role', 'dialog'); hdrPop.dataset.testid = 'header-pop';
-  const toggleHdrPop = id => { ui.hdrPop = ui.hdrPop === id ? null : id; renderDayLine(); renderAlertLine(); renderLossChip(); };
-  lossChip.addEventListener('click', () => toggleHdrPop('loss'));
-  looseChip.addEventListener('click', () => toggleHdrPop('loose'));
-  document.addEventListener('click', ev => { if (ui.hdrPop && !hdrRow.contains(ev.target)) { ui.hdrPop = null; renderDayLine(); renderAlertLine(); renderLossChip(); } });
-  hdrRow.append(ctxLine, watchSlot, lossChip, looseChip, hdrPop);
-  // T-854 (owner 16 Oct: "move the sound to top bar"): the sound controls sit in the top strip, before Desk / Review
-  strip.insertBefore(soundBar, viewSeg);
-  const ctxWhy = el('p', 'dv-ctxwhytext'); ctxWhy.hidden = true;
-  const ctxPanel = el('section', 'dv-ctxpanel'); ctxPanel.id = 'dv-ctxpanel'; ctxPanel.hidden = true;
+  const ctxWhy = el('p', 'dv-ctxwhytext');
+  const ctxPanel = el('section', 'dv-ctxpanel'); ctxPanel.id = 'dv-ctxpanel';
   ctxPanel.setAttribute('aria-label', 'NIFTY market context details');
-  ctxToggle.addEventListener('click', () => { ui.ctxOpen = !ui.ctxOpen; ui.ctxSig = null; render(true); });
-  // T-1280 (live 22 Oct): the panel stayed over the case file until its own button was clicked again; Esc and a click
-  // outside the context line / panel close it, and focus returns to the toggle.
-  const closeCtx = () => { ui.ctxOpen = false; ui.ctxSig = null; render(true); ctxToggle.focus({preventScroll: true}); };
-  document.addEventListener('click', ev => {
-    if (ui.ctxOpen && !ctxLine.contains(ev.target) && !ctxPanel.contains(ev.target)) closeCtx();
-  });
-  ctxWhyBtn.addEventListener('click', () => { ctxWhy.hidden = !ctxWhy.hidden; setAttr(ctxWhyBtn, 'aria-expanded', String(!ctxWhy.hidden)); });
-  // B banners (the URGENT banner of alerts-fx.js and the entry-alarm banner of trade-alarm.js sit first, in fxBanners)
-  const fxBanners = el('div', 'dv-fxbanners'); fxBanners.id = 'dv-fxbanners';
-  const banners = el('div', 'dv-banners'); banners.setAttribute('role', 'status');
-  const alertBar = el('section', 'dv-alertbar'); alertBar.setAttribute('aria-label', 'Urgent alerts and data health'); alertBar.hidden = true;
-  // the phone stays read-only and silent (pRO): nothing is moved there; its CRITICAL lines are the desk's own banners
-  const adoptFx = () => {
-    if (isPhone()) { soundBar.hidden = true; return 0; }
-    soundBar.hidden = document.body.classList.contains('embedded-workspace');   // T-909: framed, the shell's top bar has the button
-    const n = M.adoptAlertControls(document, {controls: fxSlot, banners: fxBanners});
-    // T-888: alerts-fx writes the instrument and the message as separate short runs; a message still over 12 words is cut
-    // at a phrase boundary (never "Stop level reached: your plan"), the full line stays the title
-    for (const msg of fxBanners.querySelectorAll('.fx-banner-msg')) {
-      const full = msg.dataset.full || msg.textContent;
-      const want = innerWidth >= 1200 && V ? V.phraseCut(full, 12) : full;
-      if (msg.textContent !== want) msg.textContent = want;
-      if (want !== full) { msg.dataset.full = full; msg.title = full; } else { delete msg.dataset.full; msg.removeAttribute('title'); }
-    }
-    return n;
-  };
-  const FX_LINE_CAP = 3;
-  const FX_LAYOUT = {cap: FX_LINE_CAP, get windowMs() { return alertWindowMs(); }, critical: () => deskCriticalLines()};
+  const ctxBox = el('div', 'dv-ctxbox'); ctxBox.append(ctxLine, watchSlot, ctxPanel, ctxWhy);
+  // its home while the drawer shows something else: in the document (desk-watch.js finds its slot by id), never shown
+  const ctxStore = el('div', 'dv-ctxstore'); ctxStore.hidden = true; ctxStore.appendChild(ctxBox);
+  // The one-line states over the case card (template rule: an unavailable or stale state is one line, reason in words):
+  // TEST data, Orchestrator down, positions unknown, option quotes unavailable, prices stale, the quiet opening window and
+  // the alerts on no row. CRITICAL and URGENT alerts are the web shell's Alert box (T-1361 R1 "one alert place").
+  const banners = el('div', 'dv-banners'); banners.setAttribute('role', 'status'); banners.dataset.testid = 'desk-notes';
+  const looseBtn = el('button', 'dv-banner dv-loosebtn'); looseBtn.type = 'button'; looseBtn.hidden = true; looseBtn.dataset.testid = 'loose-alerts';
+  looseBtn.addEventListener('click', () => openLooseDrawer());
   const alertWindowMs = () => (Number(data.monitor?.alerts_policy?.group_window_seconds || data.monitor?.config?.dedupe_seconds) || 300) * 1000;
   // the desk's unacknowledged CRITICAL groups as event identities for alerts-fx's one-line merge (T-888)
   const deskCriticalLines = () => (deskModel && Array.isArray(deskModel.critical) ? deskModel.critical : []).map(c => {
@@ -340,32 +288,35 @@
     capLine.addEventListener('click', () => { ui.capOpen = !ui.capOpen; render(true); });
     rows.id = `dv-lanerows-${def.id}`; if (fold) fold.setAttribute('aria-controls', rows.id);
     // owner 19 Oct: Ended's counts are a results line under the head (the head stays one line and never covers a row)
-    const sumLine = def.id === 'ideas' ? el('p', 'dv-lanesum') : null;   // the ended ideas counted by how they ended
+    const sumLine = def.id === 'done' ? el('p', 'dv-lanesum') : null;   // the ended ideas counted by how they ended
+    // T-1401 (T-1394 section 3.4): Waiting for entry shows its head with the nearest idea and "all"; at 1366 that head is
+    // the whole section (the rows open in place or from its KPI's drawer), wider screens show the nearest few
+    if (def.id === 'entry') {
+      const near = el('button', 'dv-lanenear'); near.type = 'button'; near.dataset.testid = 'waiting-nearest';
+      near.addEventListener('click', () => { ui.entryAll = !ui.entryAll; render(true); });
+      head.appendChild(near);
+    }
     if (sumLine) { sumLine.hidden = true; sumLine.dataset.testid = 'ended-summary'; }
     lane.append(head, ...(sumLine ? [sumLine] : []), empty, rows, more, capLine); list.appendChild(lane);
     laneEls.set(def.id, {lane, head, ht, hn, fold, rows, empty, more, capLine, sumLine, nodes: new Map(), virtual: false, data: []});
   }
-  // Flood mode (alert_stats.flood) and alerts that belong to no row: one line above the lanes; CRITICAL is never grouped.
-  const alertLine = el('div', 'dv-alertline'); alertLine.hidden = true; alertLine.setAttribute('role', 'status');   // T-1348: the loose-alerts popover
-  // T-1348 (owner 22 Oct ~15:00: "one day strip"): open trades · to decide · alerts today, with why? for the details (ideas
-  // kept out of the inbox and INFO alerts are counted there, never invisible: 8 Oct live)
-  const dayLine = el('div', 'dv-dayline'); dayLine.setAttribute('role', 'status'); dayLine.dataset.testid = 'day-line';
-  hdrRow.insertBefore(dayLine, hdrRow.firstChild);
+  // Flood mode (alert_stats.flood) and alerts that belong to no row: their list opens in the drawer from the one-line state
+  const alertLine = el('div', 'dv-alertline'); alertLine.setAttribute('role', 'status');
   const listFoot = el('div', 'dv-listfoot');
   listFoot.append(...['j', 'k'].map(k => el('kbd', null, k)), document.createTextNode(' move · '), el('kbd', null, 'Enter'), document.createTextNode(' open · '),
     el('kbd', null, 'a'), document.createTextNode(' ack · '), el('kbd', null, 's'), document.createTextNode(' snooze · '), el('kbd', null, 'c'), document.createTextNode(' copy · '),
     el('kbd', null, 'f'), document.createTextNode(' chart · '), el('kbd', null, '?'), document.createTextNode(' keys · Approve is click-only'));
-  // T-886 step 12 (spec 5): before the first /monitor answer the list shows five fixed 64 px skeleton rows (CLS 0)
+  // T-886 step 12 (spec 5): before the first /monitor answer the list shows five fixed skeleton rows (CLS 0)
   const skeleton = el('div', 'dv-skeleton'); skeleton.setAttribute('aria-label', 'Loading desk'); skeleton.setAttribute('role', 'status');
   for (let i = 0; i < 5; i += 1) skeleton.appendChild(el('div', 'dv-skeleton-row'));
   // T-1261 (owner 22 Oct): "No active alerts" when the shell's Alerts button opened the Desk and nothing is waiting
   const focusNote = el('p', 'dv-focusnote', 'No active alerts'); focusNote.hidden = true; focusNote.setAttribute('role', 'status'); focusNote.dataset.testid = 'focus-note';
-  // T-1348 (owner 22 Oct ~15:15: "keep on left menu but folded at the footer bar"): Hard to exit and Held by backtest sit
-  // in a footer under the list, folded by default; each expands in place (the footer then scrolls inside, capped height)
-  const listFooter = el('div', 'dv-listfooter'); listFooter.setAttribute('aria-label', 'Hard to exit and held ideas');
+  // T-1348 / T-1401: Done today, Hard to exit and Held by backtest sit in a footer under the list, folded by default; each
+  // expands in place (the footer then scrolls inside, capped height)
+  const listFooter = el('div', 'dv-listfooter'); listFooter.setAttribute('aria-label', 'Done today, hard to exit and held ideas');
   listCol.append(tabs, focusNote, newPill, skeleton, list, listFooter, listFoot);
   // T-1348 (owner 22 Oct 15:13: "we can increase the width of left section"): a drag handle on the list's right edge sets
-  // the width (wide desk only; arrows step 20 px, double-click resets); remembered per viewer (localStorage, try/catch)
+  // the width (wide desk only; arrows step 20 px, double-click resets to the layout's list width); remembered per viewer
   const LISTW_PREF = 'mia-dv-listw';
   const grip = el('button', 'dv-listgrip'); grip.type = 'button'; grip.setAttribute('aria-label', 'Resize the list (drag, or arrow keys; double-click resets)'); grip.title = 'Drag to widen or narrow the list';
   const clampListW = w => { const lo = cssPx(root, '--dv-listw-min', 340); return Math.round(Math.max(lo, Math.min(w, Math.max(lo, window.innerWidth - cssPx(root, '--dv-case-min-w', 640))))); };
@@ -388,47 +339,70 @@
   });
   grip.addEventListener('dblclick', () => { setListW(null, true); schedule(); });
   listCol.appendChild(grip);
-  // D case file
+  // D the case: the one-line states (first child, kept by renderCase), the case card and the card grid
   const caseCol = el('section', 'dv-case'); caseCol.setAttribute('aria-label', 'Case file'); caseCol.tabIndex = -1;
+  // the case column's top line: the one-line states on the left, the Desk's tools on the right
+  const caseTop = el('div', 'dv-casetop'); caseTop.append(banners, tools);
+  caseCol.append(caseTop);
   desk.append(listCol, caseCol);
   // chart overlay (created on first open only)
   const overlay = el('div', 'dv-overlay'); overlay.hidden = true; overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-label', 'Chart (reference only)');
   overlay.addEventListener('mousedown', ev => { if (ev.target === overlay) closeChart(); });
   // ? popover
-  const criticalDialog = el('dialog', 'dv-critical-list'); criticalDialog.setAttribute('aria-label', 'All CRITICAL alerts');
   const pop = el('div', 'dv-pop'); pop.hidden = true; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Help and settings');
   const reviewHost = el('section', 'dv-review'); reviewHost.hidden = true; reviewHost.setAttribute('aria-label', 'Review');
-  // T-546 / T-1348: at 1200 px and wider the list on the left and, beside it, the header rows (day line, context, chips)
-  // and banners over the case file; .dv-right and .dv-top are display:contents below 1200 px (one stacked column).
-  const topBox = el('div', 'dv-top');
-  topBox.append(hdrRow, ctxWhy, ctxPanel, fxBanners, banners);
-  const rightCol = el('div', 'dv-right'); rightCol.setAttribute('aria-label', 'Day line, market context and alerts');
-  rightCol.append(topBox);
   const bootMask = el('div', 'dv-bootmask'); bootMask.setAttribute('role', 'status'); bootMask.setAttribute('aria-label', 'Loading desk');   // T-937
   bootMask.appendChild(el('p', 'dv-bootmask-text', 'Loading desk…'));
   for (let i = 0; i < 6; i += 1) bootMask.appendChild(el('div', 'dv-skeleton-row'));
-  root.append(strip, rightCol, desk, reviewHost, bootMask);
-  root.insertBefore(alertBar, rightCol);
-  document.body.append(root, overlay, pop, criticalDialog);
-  adoptFx(); setTimeout(adoptFx, 1500); window.addEventListener('load', adoptFx);
+  root.append(kpiHost, desk, reviewHost, bootMask, ctxStore);
+  document.body.append(root, overlay, pop);
+  // T-1401: the layout numbers of the one config (mia/config/ui/layout.json via /ui-layout.js), the KPI strip and the
+  // drawer components. The breakpoint is the SCREEN's (the web shell's window), never the frame's own width.
+  const screenW = () => { try { if (window.top !== window && window.top.innerWidth > 0) return window.top.innerWidth; } catch { /* another origin */ } return window.innerWidth; };
+  Promise.all([import('/ui-layout.js'), import('/ui-kpi.js'), import('/ui-drawer.js'), import('/ui-core/breakpoint.js')]).then(([lay, kpi, dr, bp]) => {
+    UI = {LAYOUT: lay.LAYOUT, h: dr.h, breakpointFor: bp.breakpointFor, gridCols: bp.gridCols, strip: null};
+    drawer = dr.createDrawer(root);
+    UI.strip = kpi.renderKpiStrip(kpiHost, [], {now: Date.now(), drawer, label: 'Desk key figures'});
+    kpiHost.classList.add('dv-kpis');
+    render(true);
+  }).catch(e => { kpiHost.textContent = `Key figures not available: ${e && e.message ? e.message : 'the layout components did not load'}`; kpiHost.dataset.state = 'na'; });
+  // T-1280 (live 22 Oct): a drawer never stays over the Desk once the trader works elsewhere: a click outside it closes it
+  // (Esc and "Close · Esc" too); the controls that open a drawer toggle it themselves
+  document.addEventListener('mousedown', ev => {
+    if (drawer && drawer.openId && !drawer.element.contains(ev.target) && !(ev.target.closest && ev.target.closest('.ui-kpi, .dv-loosebtn'))) drawer.close();
+  });
+  // the shell's header Refresh (web /orchestrator page): re-read every source now (the shell shows when it was done)
+  window.addEventListener('message', ev => {
+    if (ev.origin !== location.origin || !ev.data || ev.data.mm !== 'shell-refresh') return;
+    if (typeof POLL.refreshAll === 'function') POLL.refreshAll(); else POLL.refreshNow(URLS.monitor);
+  });
   function showView(v) {
     ui.view = v === 'review' ? 'review' : 'desk';
     desk.hidden = ui.view === 'review';
+    kpiHost.hidden = ui.view === 'review';
+    if (drawer) drawer.close();
     layout(isPhone());
     reviewHost.hidden = ui.view !== 'review';
     setAttr(bDesk, 'aria-pressed', String(ui.view === 'desk')); setAttr(bReview, 'aria-pressed', String(ui.view === 'review'));
-    if (ui.view === 'review') { document.body.classList.remove('dv-case-open'); window.MIA_DESK_REVIEW?.show?.(reviewHost, deskApi); }
+    // the tools line (Desk | Review first) stays on screen in Review, over the Review sections
+    if (ui.view === 'review') { document.body.classList.remove('dv-case-open'); root.insertBefore(tools, reviewHost); window.MIA_DESK_REVIEW?.show?.(reviewHost, deskApi); }
     else { window.MIA_DESK_REVIEW?.hide?.(); render(true); }
     if (!pop.hidden) togglePop(false);
   }
-  function layout(phone) {   // T-520 / T-546: three columns only on the wide desk view (>= 1200 px); the alert lines follow the layout
-    const three = !phone && ui.view !== 'review' && window.innerWidth >= 1200;
-    cls(root, 'dv-3col', three);
-    // T-886: desktop alerts occupy a full-width auto-height row, outside scrolling panes.
-    if (three && fxBanners.parentNode !== alertBar) alertBar.append(fxBanners, banners);
-    else if (!three && fxBanners.parentNode !== topBox) topBox.append(fxBanners, banners);
-    alertBar.hidden = !three;
-    listFoot.hidden = three;
+  function layout(phone) {   // T-1401: the template on every screen wider than a phone; the breakpoint is the screen's
+    const wide = !phone && ui.view !== 'review';
+    cls(root, 'dv-3col', wide);
+    if (UI) {
+      const key = UI.breakpointFor(screenW(), UI.LAYOUT), b = UI.LAYOUT.bp[key] || {};
+      setAttr(root, 'data-bp', key);
+      if (b.list) root.style.setProperty('--list-w', `${b.list}px`);
+      if (b.kpis) kpiHost.style.setProperty('--kpis', String(b.kpis));
+    }
+    listFoot.hidden = wide;
+    // the Desk's tools: on the case column's top line; on a phone (the case opens over the list) at the top of the list
+    if (ui.view !== 'desk') { /* Review: the tools line sits over the Review sections (showView) */ }
+    else if (phone && tools.parentNode !== listCol) listCol.prepend(tools);
+    else if (!phone && tools.parentNode !== caseTop && ui.view === 'desk') caseTop.appendChild(tools);
     placeLanes();
   }
   // T-1348: ONE list in LANES order on every layout; the folds work everywhere. Nodes move only when their place changes.
@@ -446,7 +420,6 @@
       setAttr(L.fold, 'title', `${folded ? 'Show' : 'Hide'} this section (remembered on this browser)`);
     }
   }
-  const threeCol = () => root.classList.contains('dv-3col');
   // the section display order for j / k and "g then 1-4" (desk-model.js laneOrder)
   const navOrder = () => M.laneOrder();
   function toggleFold(id, open) {
@@ -463,15 +436,12 @@
     const keys = el('div', 'dv-keys');
     [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['1 … 7', "bring that step's card into view (flash)"], ['Esc', 'clear the flash · back to the list · close the chart or a popover'],
       ['a', 'acknowledge the selected row\'s alert'], ['Shift+A', 'acknowledge all ACTION alerts (never CRITICAL)'], ['s', 'snooze the selected ACTION alert 15 min (never CRITICAL)'],
-      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['g then 1-4', 'jump to a section: 1 My trades, 2 Ideas, 3 Hard to exit, 4 Held by backtest'], ['?', 'this sheet']]
+      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['g then 1-6', 'jump to a section: 1 My trades, 2 Decide now, 3 Waiting for entry, 4 Done today, 5 Hard to exit, 6 Held by backtest'], ['?', 'this sheet']]
       .forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
     const settings = el('div');
-    const tools = document.querySelector('.topbar-tools');
-    adoptFx();   // the sound button stays in the strip (8 Oct); the rest of the old header tools move here
-    settings.appendChild(el('p', 'dv-note', document.body.classList.contains('embedded-workspace')
-      ? "Sound: one on / off button in the app's top bar (loudness = your system volume)."
-      : 'Sound: one on / off button in the strip (loudness = your system volume).'));
-    if (tools) settings.appendChild(tools);
+    const oldTools = document.querySelector('.topbar-tools');   // alerts/day, density and Learn from the hidden #app
+    settings.appendChild(el('p', 'dv-note', "Sound: one on / off button in the app's header (loudness = your system volume)."));
+    if (oldTools) settings.appendChild(oldTools);
     pop.replaceChildren(el('h3', null, 'Keys (no key approves or rejects)'), keys, el('h3', null, 'Sound, alerts/day, density, Learn'), settings,
       el('h3', null, 'Learn mode'), btn(learnOn() ? 'Learn mode: ON (switch off)' : 'Learn mode: OFF (switch on)', 'dv-btn-small', () => { window.MIA_COACH?.setLearn?.(!learnOn()); ui.caseSig = null; render(true); buildPop(); }, 'Adds one explanation line per case-file step; never opens anything by itself'),
       el('h3', null, 'Tour'), btn('Take the tour (5 steps, non-modal)', 'dv-btn-small', () => { togglePop(false); window.MIA_DESK_TOUR?.start?.(); }, 'Replays the first-run tour. Skip ends it at any step; it never blocks a click.'),
@@ -489,18 +459,23 @@
   function sub(name, onData) {
     if (unsub[name]) return;
     if (root.dataset.boot === 'hold') bootWait.add(name);   // T-937: a source subscribed at load is waited for once
-    unsub[name] = POLL.subscribe(URLS[name], CADENCE[name], d => { onData(d); bootMark(name); schedule(); }, err => {
+    unsub[name] = POLL.subscribe(URLS[name], CADENCE[name], d => { data.at[name] = Date.now(); delete data.err[name]; onData(d); bootMark(name); schedule(); }, err => {
       bootMark(name);
+      data.err[name] = err?.message || 'unavailable';
       if (name === 'monitor') { data.monitorError = err?.message || 'unavailable'; schedule(); }
-      if (name === 'riskDay') { data.riskDay = null; schedule(); }   // unknown is never the last good figure
+      if (name === 'riskDay') { data.riskDay = null; schedule(); }
+      if (name === 'watch') schedule();   // unknown is never the last good figure
       if (name === 'niftyCtx') { data.niftyCtxError = err || new Error('unavailable'); schedule(); }   // "context unavailable", never blank
       if (name === 'familyEvidence') { data.familyEvidence = {error: err?.message || 'unavailable'}; schedule(); }   // "Measured: unavailable", never the last good verdict
       if (name === 'testQueue' && !data.testQueue) { data.testQueueError = err?.message || 'unavailable'; schedule(); }   // not "loading" forever
     },LOADERS[name] ? {load: LOADERS[name]} : undefined);
   }
   const drop = name => { if (unsub[name]) { unsub[name](); delete unsub[name]; } };
-  sub('monitor', d => { data.monitor = d; data.monitorError = null; refreshedAt = Date.now(); (d?.active || []).forEach(r => { if (r && r.key != null && !r.closing) seen.set(String(r.key), r); }); });
+  // owner 23 Oct: the data refresh counter and the sticky Hard-to-exit verdict per card (desk-model stickyVerdict)
+  let monitorSeq = 0; const thinState = new Map();
+  sub('monitor', d => { data.monitor = d; data.monitorError = null; tellShell(); monitorSeq += 1; (d?.active || []).forEach(r => { if (r && r.key != null && !r.closing) seen.set(String(r.key), r); }); });
   sub('riskDay', d => { data.riskDay = d; });
+  sub('watch', d => { data.watch = d && typeof d === 'object' ? d : null; });
   sub('niftyCtx', d => { data.niftyCtx = d && typeof d === 'object' ? d : {}; data.niftyCtxError = null; data.niftyCtxAt = Date.now(); });
   sub('alertHistory', d => { data.alertHistory = Array.isArray(d?.items) ? d.items : []; });
   sub('familyEvidence', d => { data.familyEvidence = d && typeof d === 'object' ? d : {error: 'empty answer'}; });   // T-870 (10 min poll)
@@ -516,7 +491,8 @@
   sub('config', d => { data.limits = {...(d?.risk_limits || {}), backtest_gate: d?.backtest_gate || null, staged: d?.parameters?.staged || null}; });   // T-1357: allow_override for held cards; T-1348: the staged entry window
   sub('history', d => { const today = F.todayIst(); data.history = (d?.items || []).filter(i => i.status !== 'PENDING_APPROVAL' && !['PERSONAL_TRADE', 'TRADE'].includes(i.category) && F.istDay(i.decided_at || F.itemTimeIso(i)) === today && F.queueKind(i) === 'entry'); });
   sub('testMode', d => { data.testMode = d; if (!F.testGate(d).available && ui.test) setTest(false); });   // 8 Oct: off in market hours
-  let refreshedAt = null;
+  // T-1401: the web shell's header shows when the Desk's data was read (its one Refresh control re-reads it)
+  const tellShell = () => { try { if (window.parent !== window) window.parent.postMessage({mm: 'desk-refreshed', v: 1, at: Date.now()}, location.origin); } catch { /* the shell is another origin */ } };
   window.addEventListener('mia-alert-acks', () => schedule());
   window.addEventListener('mia-live-prices', () => schedule());   // 8 Oct: live position prices (desk-live-prices.js)
   // T-937: on the phone the boot hold also waits for the first answer of the sources the desk's neighbours draw into it
@@ -570,6 +546,8 @@
     cls(document.body, 'desk-v2-phone', phone);
     layout(phone);
     deskModel = M.buildDesk(srcBundle(), {now, test: ui.test, isAcked, isSnoozed, showAll: ui.showAll,
+      thinShown: (key, raw) => M.stickyVerdict(thinState, key, raw, monitorSeq),   // owner 23 Oct: sticky Hard to exit
+
       alertCap: alertCap(), capOpen: ui.capOpen, loading: !data.monitor && !data.monitorError,
       testLoading: Boolean(ui.test && !data.testQueue && !data.testQueueError), testError: ui.test ? data.testQueueError || null : null});
     if (!ui.selected || (!deskModel.byKey.has(ui.selected) && !lastRows.has(ui.selected))) {
@@ -577,7 +555,8 @@
       if (!phone && (data.monitor || data.monitorError)) ui.selected = M.defaultSelection(deskModel);
     }
     const t1 = performance.now();
-    renderStrip(now);
+    renderTools();
+    renderKpis(now);
     renderAlerts(now);
     renderContext(now);
     const t2 = performance.now();
@@ -598,79 +577,31 @@
   const lastRows = new Map();   // key -> last row model (a selected row that left keeps its case file, greyed)
   const rowOf = key => (key ? deskModel.byKey.get(key) || lastRows.get(key) || null : null);
 
-  // T-1026 (owner 18 Oct): desk v2 switched off the old dashboard poll, so copying its header fields left NIFTY / BANKNIFTY
-  // at '—' all day. The values come from today's plan (already loaded each cycle: one source, no second poll): spot vs the
-  // previous close; with the market closed the last session's value, labelled 'closed'; no value at all stays '—'.
-  function mirror(q, symbol) {
-    const row = data.plan?.backdrop?.indices?.[symbol] || null;
-    const spot = num(row?.spot) ? row.spot : null, pdc = num(row?.pdc) ? row.pdc : null;
-    const closed = !!row && (row.stale === true || /CLOSED/i.test(String(row.source || '')) || deskModel.phase?.id === 'closed');
-    setText(q.children[1], spot != null ? price(spot) : '—');
-    const chg = spot != null && pdc != null ? spot - pdc : null;
-    setText(q.children[2], chg != null ? `${chg >= 0 ? '+' : '−'}${Math.abs(chg).toFixed(2)}${closed ? ' closed' : ''}` : (spot != null && closed ? 'closed' : ''));
-    setAttr(q.children[2], 'data-dir', chg == null ? '' : chg >= 0 ? 'up' : 'down');
-    setAttr(q, 'data-closed', closed ? '1' : '0');
-    const frozen = deskModel.phase.indexFrozen;
-    setAttr(q, 'data-frozen', frozen ? '1' : '0');
-    const when = row?.as_of ? stamp(row.as_of) : null;
-    q.title = frozen ? `Index value frozen: closing auction from ${deskModel.phase.indexClose} (session schedule); F&O trades to ${deskModel.phase.foClose}.`
-      : spot == null ? `${symbol} unavailable: ${row ? 'no spot in the plan for today' : 'the plan for today is not loaded yet'}`
-      : `${symbol} ${closed ? 'last session value (market closed)' : 'spot'}${pdc != null ? ` · previous close ${price(pdc)}` : ''}${row?.source ? ` · ${row.source}` : ''}${when ? ` · as of ${when} IST` : ''}`;
-  }
-  function renderStrip(now) {
-    const ph = deskModel.phase;
-    if (pRO.hidden !== !readOnly()) pRO.hidden = !readOnly();
-    pRO.title = 'This screen is read-only (phone or LAN): no acknowledge, snooze, approve or reject here; the server also refuses remote writes. It does not sound.';
-    setText(phaseEl.firstChild, (ph.short || ph.label) + (ph.verified ? '' : ' · calendar NOT verified'));
-    setAttr(phaseEl, 'title', `${ph.label}${ph.verified ? '' : ' · calendar NOT verified'} (session phase from /session/mode)`);   // T-589: full label
-    const clock = F.hhmm(now);
-    setText(clockEl, innerWidth >= 1200 && innerWidth < 1600 ? clock.slice(0, 5) : `${clock} IST`);
-    clockEl.title = `${clock} IST`;
-    mirror(qNifty, 'NIFTY'); mirror(qBank, 'BANKNIFTY');
-    if (ph.indexFrozen) { setText(qNifty.children[2], 'frozen'); setText(qBank.children[2], 'frozen'); }   // why: in the title
-    const vix = data.plan?.backdrop?.india_vix?.value;
-    setText(qVix.children[1], num(vix) ? price(vix) : '—');
-    const sf = M.stripFacts(srcBundle(), now, ph);
-    // Kite (position quotes via the Tracker) and Insight ages are shown separately (trader review 7)
-    const staleLimit = sf.staleLimit;
-    const kiteTone = data.monitorError ? 'bad' : sf.anyStale ? 'warn' : sf.openCount && !sf.marketClosed ? 'ok' : '';
-    pKite.dataset.tone = kiteTone;
-    // T-589: after the close an old position quote is the closing price, not STALE (neutral 'market closed')
-    // T-886 spec 3 / 4: "Kite STALE 47 min" (a word + the pause cue, not colour only), "Kite 3 s" when fresh (T-959 age format); never raw seconds above 90
-    const kAge = num(sf.kiteAge) ? (V ? V.fmtAge(sf.kiteAge) : `${Math.round(sf.kiteAge)}s`) : 'age ?';
-    setText(pKite.lastChild, data.monitorError ? 'Orchestrator DOWN' : !sf.openCount ? 'Kite: no open position' : sf.marketClosed ? 'Kite closed'
-      : sf.anyStale ? `Kite STALE ${kAge}` : `Kite ${kAge}`);
-    pKite.title = `Oldest position quote age (Tracker sync of Kite LTP). Stale above ${staleLimit ?? '?'} s (monitoring.quote_stale_seconds): stop/target alerts pause.`;
-    const insDot = document.getElementById('dot-fyers'), insSt = document.getElementById('pstatus-fyers');
-    const insTone = insDot ? (/dot-green/.test(insDot.className) ? 'ok' : /dot-red/.test(insDot.className) ? 'bad' : 'warn') : '';
-    const ins = M.insightPill(insSt ? insSt.textContent : '', insTone, ph);   // T-589: amber after the close reads 'market closed'
-    pInsight.dataset.tone = ins.tone;
-    setText(pInsight.lastChild, ins.text);
-    pInsight.title = ins.title || document.getElementById('provider-fyers')?.title || 'Insight market-data status from the last decision cycle';
-    const mode = (document.getElementById('mode-badge')?.textContent || 'SHADOW').trim();
-    setText(pMode, `${mode} · no orders`);   // T-1183: nothing is forwarded, so the pill names no forwarding
-    pMode.title = `Trading mode (status, not a button): ${mode}. MarketMind places no orders; you place every order in Kite.`;
-    pMode.dataset.tone = /DEMO|SIMULATED/.test(mode) ? 'warn' : '';
-    // T-400 / T-612.7: day budget used · open risk, from GET /risk-day (no P&L figure, Q3); a missing stop makes it
-    // UNAVAILABLE with the position named, never a number
-    const rd = sf.riskDay;
-    setText(pRisk, rd.strip);
-    pRisk.title = `${rd.strip}. GET /api/orchestrator/risk-day: the open risk from each leg's average entry to its current stop, charges and slippage included (review M1); no daily budget and no P&L figure here (T-882, Q3). ${rd.text}. An input to approving; information only (D-006). Your P&L is on Personal trades.`;
-    pRisk.dataset.tone = rd.ok ? (num(rd.usedPct) && rd.usedPct >= 100 ? 'bad' : '') : 'warn';
+  // T-1401: the Desk's own tools line (Desk | Review, Live | TEST, the alert load, the backtest freshness, the advisory
+  // entry count) and the tab title. Session, clock, indices, Kite, SHADOW, data age and open risk are the web shell's.
+  function renderTools() {
+    const sf = M.stripFacts(srcBundle(), Date.now(), deskModel.phase);
     // user 8 Oct 2026 (second risk opinion): entries vs the advisory limit, a plain fact from the Tracker day block (D-006:
-    // nothing blocked). T-612.7 (Q3): the give-back from today's peak is a P&L figure, so it is not on the desk.
+    // nothing blocked); shown only when the advisory entry count is reached
     const disc = sf.discipline;
     setText(pDisc, disc.entries.text);
     pDisc.title = disc.entries.title;
     pDisc.dataset.tone = disc.entries.reached ? 'warn' : '';
-    pDisc.dataset.testid = 'day-discipline';
-    // shown only when it says something (profit given back, or the advisory entry count reached) so the strip stays
-    // one row; otherwise the same facts are in the day pill's tooltip
     pDisc.hidden = !disc.entries.reached;
+    // the alert load of the last window (alert_stats); green says nothing, amber / red name the load
     const s = data.monitor?.alert_stats;
     pLoad.dataset.tone = s ? (s.level === 'green' ? 'ok' : s.level === 'amber' ? 'warn' : 'bad') : '';
-    setText(pLoad.lastChild, s ? `Load ${String(s.level).toUpperCase()} ${s.current_window}/${s.window_minutes}m` : 'Load —');
-    pLoad.title = pLoad.lastChild.textContent;
+    setText(pLoad, s ? `Alerts ${String(s.level).toUpperCase()} ${s.current_window}/${s.window_minutes}m` : 'Alerts —');
+    pLoad.title = s ? `Alert load: ${s.current_window} alerts in the last ${s.window_minutes} minutes (${s.level}); flood mode groups ACTION alerts by type above ${s.flood_threshold ?? '?'}` : 'Alert load not known yet';
+    pLoad.hidden = !s || s.level === 'green';
+    hide(pRO, !readOnly());
+    const insDot = document.getElementById('dot-fyers'), insSt = document.getElementById('pstatus-fyers');
+    const insTone = insDot ? (/dot-green/.test(insDot.className) ? 'ok' : /dot-red/.test(insDot.className) ? 'bad' : 'warn') : '';
+    const ins = M.insightPill(insSt ? insSt.textContent : '', insTone, deskModel.phase);   // T-589: amber after the close reads 'market closed'
+    pInsight.dataset.tone = ins.tone;
+    setText(pInsight, ins.text);
+    pInsight.title = ins.title || document.getElementById('provider-fyers')?.title || 'Insight market-data status from the last decision cycle';
+    hide(pInsight, !insDot || ins.tone === 'ok' || ins.tone === '' || /NO DATA YET/i.test(ins.text));
     // T-978: the night backtest run did not finish (laptop asleep / failed): old results are never shown as current
     const bt = data.dayPolicy?.backtest_results;
     const btOld = Boolean(bt && bt.stale);
@@ -682,44 +613,144 @@
       setAttr(pBt, 'aria-label', pBt.title);
       pBt.dataset.tone = 'warn';
     }
-    qVix.title = qVix.textContent;
-    setText(bTest, innerWidth >= 1200 && innerWidth < 1600 ? 'TEST' : 'TEST data');
     bTest.hidden = !data.testMode?.enabled;
     { const g = F.testGate(data.testMode); bTest.disabled = !g.available; bTest.title = g.available ? F.TEST_TITLE : g.reason; }
     setAttr(bLive, 'aria-pressed', String(!ui.test)); setAttr(bTest, 'aria-pressed', String(ui.test));
     setAttr(bDesk, 'aria-pressed', String(ui.view === 'desk')); setAttr(bReview, 'aria-pressed', String(ui.view === 'review'));
-    setText(refreshed, refreshedAt ? `↻ ${F.hhmm(refreshedAt)}` : 'not refreshed yet');
-    refreshBtn.title = `Refresh now · last refreshed ${refreshed.textContent.replace('↻ ', '')}`;
-    adoptFx();
-    cls(fxBanners, 'is-ro', readOnly());   // phone / LAN: the moved banners show, their acknowledge buttons do not (read-only)
     // alerts-fx owns the "(!)" flash while a CRITICAL event flashes in a hidden tab; then only its base title is updated
     const t = M.composeTitle(deskModel.critical.length, window.MIA_ALERT_FX);   // T-612.3: every unacknowledged CRITICAL, any lane or none
     if (t.write && document.title !== t.title) document.title = t.title;
   }
 
-  // T-409 / U1: the NIFTY market-context line (always one fixed-height line) and its details (built only while expanded,
-  // and only when the content changed). Labels are shown as the server sends them; nothing here approves or sounds.
-  function renderContext(now) {
+  // T-1401 (T-1394 section 6.2): the KPI strip, six facts in priority order (the sixth one click away in the fifth's
+  // drawer at 1366). Each comes from one field the Desk already reads, carries the age of that read and opens its basis,
+  // and the list behind it, in the drawer. Open risk, index prices, session and Kite are the shell's Market panel.
+  const lane = id => (deskModel && deskModel.lanes ? deskModel.lanes.find(l => l.id === id) : null) || {rows: [], total: 0};
+  const readAt = name => data.at[name] || null;
+  const rowButtons = (rows, empty, extra) => {
+    if (!rows.length) return el('p', 'dv-note', empty);
+    const ul = el('ul', 'dv-drawlist');
+    rows.forEach(r => {
+      const b = btn(`${r.name}${extra ? ` · ${extra(r)}` : r.chip ? ` · ${r.chip.text}` : ''}`, 'dv-btn-small dv-drawrow', () => { if (drawer) drawer.close(); select(r.key, {scroll: true}); }, 'Select this row');
+      b.dataset.key = r.key;
+      const li = el('li'); li.appendChild(b); ul.appendChild(li);
+    });
+    return ul;
+  };
+  const pct = v => (num(v) ? `${Math.abs(v) < 1 ? v.toFixed(2) : v.toFixed(1)}%` : '');
+  function deskKpis(now) {
+    const mon = !data.monitorError && data.monitor ? readAt('monitor') : null;
+    const monReason = data.monitorError ? `Orchestrator not answering (${data.monitorError})` : '';
+    const loading = !data.monitor && !data.monitorError;
+    const act = lane('active'), dec = lane('decide'), ent = lane('entry'), done = lane('done');
+    const atStop = act.rows.filter(r => r.chip?.text === 'STOP REACHED' || r.pastSl).length;
+    const near = act.rows.filter(r => r.chip?.text === 'STOP NEAR').length;
+    const newest = Math.max(0, ...dec.rows.map(r => r.sortAt || 0));
+    const nearest = ent.rows[0] || null;
+    const k = [];
+    k.push({id: 'open', label: 'Open trades', loading, value: deskModel.trackerDown ? null : String(act.total), reason: deskModel.trackerDown ? 'Trade Tracker unavailable: positions UNKNOWN' : monReason,
+      change: atStop ? `${atStop} at its stop` : near ? `${near} near stop` : '', state: atStop ? 'crit' : near ? 'act' : 'info',
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor active (Tracker positions)', help: 'Your open trades; red when one is at its stop',
+      get detail() { return rowButtons(act.rows, 'No open trades.'); }});
+    k.push({id: 'decide', label: 'Decide now', loading, value: String(dec.total), unit: dec.total === 1 ? 'idea' : 'ideas', reason: monReason,
+      change: newest ? `newest ${hhmm(new Date(newest).toISOString())}` : '', state: dec.total ? 'dec' : 'info',
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue: entry reached, tracked ideas waiting for your buy', help: 'Ideas whose entry is reached and the ideas you track that wait for your buy',
+      get detail() { return dayDetail(dec.rows); }});
+    k.push({id: 'waiting', label: 'Waiting for entry', loading, value: String(ent.total), reason: monReason,
+      change: nearest && num(nearest.distPct) ? `nearest ${pct(nearest.distPct)}` : '', state: 'info',
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor watch: ideas waiting for their entry, nearest first', help: 'Ideas still waiting for their trigger or entry price',
+      get detail() { return rowButtons(ent.rows, 'No idea is waiting for its entry.', r => r.dist || r.chip?.text || ''); }});
+    const pat = data.riskDay?.pattern || null, streak = (Array.isArray(pat?.checks) ? pat.checks : []).find(c => c && c.name === 'loss_streak') || null;
+    const loss = M.lossPatternBanner(pat, now);
+    const lossN = num(pat?.facts?.losses_in_a_row) ? pat.facts.losses_in_a_row : num(streak?.value) ? streak.value : null;
+    k.push({id: 'losses', label: 'Losses in a row', loading: !readAt('riskDay') && !data.err.riskDay, value: lossN === null ? null : String(lossN),
+      reason: !data.riskDay ? 'risk-day not readable' : pat?.status === 'UNKNOWN' ? 'your trades today could not be read' : pat?.enabled === false ? 'loss warnings are off' : 'not in the risk-day answer',
+      change: num(streak?.limit) ? `warns at ${streak.limit}` : '', state: loss && loss.state === 'WARN' ? 'act' : 'info',
+      asOf: readAt('riskDay'), staleAfterS: 120, source: 'GET /risk-day pattern.facts.losses_in_a_row (your preference, advisory)', help: 'Losing trades in a row today; advisory only, nothing is blocked',
+      get detail() { return lossDetail(loss); }});
+    const b = data.watch?.bias || null;
+    const side = b && b.state !== 'UNAVAILABLE' && b.side ? ({CALLS: 'Calls', PUTS: 'Puts', NONE: 'None'}[b.side] || words(b.side)) : null;
+    const watchAt = readAt('watch');
+    k.push({id: 'nifty', label: 'NIFTY side', loading: !readAt('watch') && !data.err.watch, value: side, reason: b ? (b.reason || 'NIFTY bias unavailable') : 'GET /desk/watch not readable',
+      change: b && b.since_ist ? `since ${b.since_ist}` : '', state: b && b.state === 'STALE' ? 'act' : 'info',
+      asOf: watchAt && b && num(b.age_seconds) ? watchAt - b.age_seconds * 1000 : watchAt, staleAfterS: 600,
+      source: 'GET /desk/watch bias (NIFTY context, closed 5-minute bars): context, not a price and not a signal', help: 'Which side the NIFTY context favours; context only',
+      get detail() { ui.ctxOpen = true; ui.ctxSig = null; renderContext(Date.now(), true); return ctxBox; }});
+    const closed = deskModel.closedRows ? deskModel.closedRows.length : 0;
+    k.push({id: 'done', label: 'Done today', loading, value: String(closed + done.total), reason: monReason,
+      change: `${closed} exit${closed === 1 ? '' : 's'} · ${done.total} ended`, state: 'info',
+      asOf: mon, staleAfterS: 120, source: 'closed trades today (Tracker) + ideas that ended today', help: 'Your exits today and the ideas that ended',
+      get detail() { return doneDetail(done); }});
+    return k;
+  }
+  let kpiSig = '';
+  function renderKpis(now) {
+    if (!UI || !UI.strip || ui.view !== 'desk') return;
+    const list = deskKpis(now);
+    // the strip is redrawn only when a text or an age changes; a focused KPI keeps the focus
+    const sig = JSON.stringify(list.map(x => [x.id, x.value, x.unit, x.change, x.state, x.reason, x.loading, x.asOf ? Math.floor((now - x.asOf) / 1000) : null]));
+    if (sig === kpiSig) return;
+    kpiSig = sig;
+    const focused = document.activeElement && kpiHost.contains(document.activeElement) ? document.activeElement.dataset.kpi : null;
+    UI.strip.update(list, now);
+    if (focused) kpiHost.querySelector(`[data-kpi="${focused}"]`)?.focus({preventScroll: true});
+  }
+  // the Decide now drawer: the ideas, then what reached you today (alerted, failed a gate, duplicates, held back), the
+  // entries kept for review and the INFO alerts (desk-model.js dayLine; GET /monitor `silenced`)
+  function dayDetail(rows) {
+    const d = M.dayLine(deskModel, data.monitor);
+    const box = el('div', 'dv-daydetail');
+    const s = data.monitor?.alert_stats;
+    box.append(rowButtons(rows, 'Nothing to decide now.'), el('h3', null, 'Today'), el('p', 'dv-notice', d.text));
+    if (s) box.appendChild(el('p', 'dv-notice', `Alert load: ${s.current_window} alerts in the last ${s.window_minutes} min (${String(s.level).toUpperCase()})`));
+    d.details.forEach(l => box.appendChild(el('p', 'dv-notice', l.text)));
+    if (d.details.length) box.appendChild(el('p', 'dv-notice-why', d.details[0].why));
+    if (d.kept.rows.length) {
+      const kept = el('div', 'dv-kept');
+      kept.appendChild(el('div', 'dv-kept-head', `Kept for review (not sent to you): ${d.kept.rows.length}${d.kept.more ? ` newest of ${d.kept.rows.length + d.kept.more}` : ''}`));
+      d.kept.rows.forEach(r => kept.appendChild(el('div', 'dv-kept-row', r.text)));
+      box.appendChild(kept);
+    }
+    const info = el('p', 'dv-notice', d.info ? `${d.info} ` : 'No info alerts today. ');
+    info.appendChild(btn('Alert history', 'dv-btn-small', () => { if (drawer) drawer.close(); showView('review'); window.MIA_DESK_REVIEW?.open?.('alerts'); }, 'Review → Alert history: every alert today'));
+    box.append(info, el('p', 'dv-notice', "Today's plan, picks and observed signals: Review › Watching. Earlier days: Review › Results by day."));
+    return box;
+  }
+  // T-1320 / T-1321 (owner 22 Oct 2026): the advisory loss warning from the risk-day read; it never blocks (D-006)
+  function lossDetail(loss) {
+    const box = el('div', 'dv-lossdetail'); box.dataset.testid = 'loss-warning';
+    if (!loss) { box.append(el('p', 'dv-notice', 'No loss warning today.'), el('p', 'dv-advisory', M.ADVISORY_TEXT)); return box; }
+    box.dataset.state = loss.state;
+    box.append(el('p', 'dv-notice', `⚠ ${loss.head || (loss.state === 'WARN' ? 'Loss warning' : 'Loss check unknown')}: ${loss.text}`), el('p', 'dv-advisory', loss.advisory));
+    box.title = loss.tip;
+    return box;
+  }
+  function doneDetail(done) {
+    const box = el('div', 'dv-donedetail');
+    box.append(el('p', 'dv-notice', done.summary || 'No idea has ended today.'), rowButtons(done.rows, 'No idea has ended today.'),
+      btn('Your closed trades (Review)', 'dv-btn-small', () => { if (drawer) drawer.close(); showView('review'); window.MIA_DESK_REVIEW?.open?.('closed'); }, 'Review › Your closed trades: what happened and what to learn'));
+    return box;
+  }
+  function openLooseDrawer() {
+    if (!drawer) return;
+    renderAlertLine();
+    drawer.open({id: 'loose', title: looseBtn.textContent, body: alertLine});
+  }
+
+  // T-409 / U1: the NIFTY market-context line and its details (built only while the NIFTY side drawer is open, and only
+  // when the content changed). Labels are shown as the server sends them; nothing here approves or sounds.
+  function renderContext(now, opening) {
     const card = M.niftyContextCard(data.niftyCtx, {now, receivedAt: data.niftyCtxAt, error: data.niftyCtxError, phase: deskModel.phase});
     ui.ctxCard = card;
-    setText(ctxText, threeCol() ? card.line.replace('NIFTY context · ', 'NIFTY · ').replace(', next resistance ', ' · R ').replace(/ · staged NIFTY ideas:[^·]*/, '') : card.line);
-    setAttr(ctxToggle, 'title', `${card.line}${card.detail ? ` · ${card.detail}` : ''} · click for the details (read-only; context, not a signal)`);
+    if (!opening && ctxBox.parentNode !== ctxStore && !(drawer && drawer.element.contains(ctxBox))) ctxStore.appendChild(ctxBox);   // the drawer closed
+    if (ui.ctxOpen && !opening && ctxBox.parentNode === ctxStore) { ui.ctxOpen = false; ui.ctxSig = null; }
+    setText(ctxText, card.line);
+    setAttr(ctxLine, 'title', `${card.line}${card.detail ? ` · ${card.detail}` : ''} (read-only; context, not a signal)`);
     setAttr(ctxLine, 'data-state', card.state);
     setAttr(ctxLine, 'data-tone', card.notice ? 'warn' : card.tone);
     setText(ctxAge, card.age ? (card.age.closed ? card.age.text : `${card.age.text} old${card.age.stale ? ' · STALE' : ''}`) : '');   // T-589: 'closed · last 15:29'
     setAttr(ctxAge, 'data-tone', card.age && card.age.stale ? 'warn' : '');
     setText(ctxWhy, card.why);
-    setText(ctxCaret, ui.ctxOpen ? '▾' : '▸');
-    setAttr(ctxToggle, 'aria-expanded', String(ui.ctxOpen));
-    hide(ctxPanel, !ui.ctxOpen);
-    if (threeCol()) {
-      const r = ctxToggle.getBoundingClientRect(), top = r.bottom + 4;
-      for (const panel of [ctxPanel, ctxWhy]) {
-        panel.style.left = `${r.left}px`; panel.style.top = `${top}px`;
-        panel.style.width = `${Math.min(700, innerWidth - r.left - 12)}px`;
-        panel.style.maxHeight = `${Math.max(80, innerHeight - top - 12)}px`;
-      }
-    } else for (const panel of [ctxPanel, ctxWhy]) panel.removeAttribute('style');
     if (!ui.ctxOpen) return;
     const sig = JSON.stringify([card.state, card.detail, card.notice, card.sections]);
     if (sig === ui.ctxSig) return;
@@ -745,7 +776,7 @@
     ctxPanel.replaceChildren(...parts);
   }
 
-  // B banner slot: CRITICAL on a held trade (max 3, then "+N"), TEST data, data health. Show needs a click.
+  // B state lines: TEST data, data health, the quiet opening window (one line each, the full sentence as the title)
   const bannerNodes = new Map();
   function bannerLine(key, cls, build) {
     let n = bannerNodes.get(key);
@@ -754,59 +785,14 @@
     build(n);
     return n;
   }
-  // T-1348 / T-1360 prep (lead 22 Oct): EVERY alert surface of the Desk is drawn from this one function, so the coming
-  // right-side Alert box can take them over in one place: the CRITICAL / TEST / data-health banner lines, the alerts on
-  // no row (header chip + list) and the loss warning chip. (The URGENT and entry-alarm lines are alerts-fx.js /
-  // trade-alarm.js nodes adopted into the banner slot by adoptFx.)
+  // T-1401: the Desk's own state lines (TEST data, data health) and the alerts on no row; CRITICAL, URGENT and the entry
+  // alarm are the web shell's Alert box (T-1361 R1 "one alert place"); the loss warning is the Losses in a row KPI.
   function renderAlerts(now) {
     renderBanners(now);
     renderAlertLine();
-    renderLossChip();
   }
   function renderBanners(now) {
     const want = [];
-    // T-888: alerts-fx shows one line per event (a line for the same event as a desk CRITICAL line below is hidden there)
-    // and at most 3 non-CRITICAL lines with "+N more"; the CRITICAL lines below are never capped, merged away or snoozed
-    // (set on every desk render, so the merge follows this render's CRITICAL list in the same frame: no line shows then goes)
-    const FX = window.MIA_ALERT_FX;
-    if (FX && typeof FX.setDeskLayout === 'function' && !isPhone()) FX.setDeskLayout(FX_LAYOUT);
-    // T-612.3 SAFETY: the banners come from deskModel.critical (every unacknowledged CRITICAL group: on an Active row of
-    // either kind, or on no row because its position closed / is not tracked), never from a lane
-    const crit = deskModel.critical;
-    crit.slice(0, 3).forEach(c => {
-      const g = c.group, row = c.row;
-      const name = row ? row.name : (c.closed ? c.closed.name : g.latest.tradingsymbol || g.latest.symbol || 'a position');
-      const merged = mergedFx(g), blocked = merged.some(f => f.soundBlocked);
-      want.push(bannerLine(`crit:${g.id}`, 'is-crit', n => {
-        const sig = `${g.id}|${merged.map(f => f.id).join(',')}|${blocked}`;
-        if (n.dataset.sig === sig) return;
-        n.dataset.sig = sig;
-        n.dataset.merged = merged.map(f => f.id).join(' ');
-        const where = row ? '' : c.closed ? ' · CLOSED' : ' · NOT TRACKED';
-        n.title = `Your decision; MarketMind places no orders.${merged.length ? ' One line for this event: the URGENT alert of the same event is merged here; Acknowledge clears both.' : ''}`;
-        // T-886 (spec 3, U-4): the name and the event are two short text runs (a long contract name never makes one long line)
-        const what = el('span', 'dv-grow'); what.append(el('span', 'dv-critname', name), el('span', null, ` · ${words(g.latest.event_type).toLowerCase()} at ${stamp(g.latest.event_at)}${num(g.latest.price) ? ` · ${price(g.latest.price)}` : ''}${where}`));
-        const parts = [el('strong', null, '■ CRITICAL'), what];
-        if (blocked) parts.push(el('span', 'dv-critnote', 'Sound blocked: click Enable sound'));
-        if (row) parts.push(btn('Show', 'dv-btn-small', () => select(row.key, {focus: false, scroll: true}), 'Select this position (the only way an alert changes the selection)'));
-        if (!readOnly()) parts.push(btn('Acknowledge', 'dv-btn-small dv-btn-crit', () => ackCritical(g, row || {name, key: c.key})));
-        n.replaceChildren(...parts);
-      }));
-    });
-    if (crit.length > 3) want.push(bannerLine('crit:more', 'is-crit', n => {
-      n.replaceChildren(btn(`+${crit.length - 3} more CRITICAL`, 'dv-btn-small', () => {
-        criticalDialog.replaceChildren(el('h2', null, 'All CRITICAL alerts'), btn('Close', 'dv-btn-small', () => criticalDialog.close()));
-        const items = el('ul');
-        crit.forEach(c => {
-          const line = el('li'), g = c.group, row = c.row;
-          line.append(el('strong', null, 'CRITICAL'), el('span', null, `${row?.name || c.closed?.name || g.latest.tradingsymbol || 'UNKNOWN'} · ${words(g.latest.event_type)}`));
-          if (row) line.appendChild(btn('Show', 'dv-btn-small', () => { criticalDialog.close(); select(row.key, {focus: false, scroll: true}); }));
-          if (!readOnly()) line.appendChild(btn('Acknowledge', 'dv-btn-small', () => { ackCritical(g, row || {name: g.latest.tradingsymbol, key: c.key}); criticalDialog.close(); }));
-          items.appendChild(line);
-        });
-        criticalDialog.appendChild(items); criticalDialog.showModal();
-      }));
-    }));
     if (ui.test) want.push(bannerLine('test', 'is-test', n => setText(n, `TEST DATA · ${data.testMode?.label || 'replay'} (${(data.testMode?.replay?.default_sessions || []).join(', ')}) · never forwarded, never approvable · your live trades stay on top · press Live to return`)));
     // T-886 spec 3: "Orchestrator DOWN · rows as of 11:29 · retrying"; the full sentence (with the reason) is the title
     if (data.monitorError) want.push(bannerLine('mon', 'is-bad', n => { setText(n, `Orchestrator DOWN · rows as of ${data.monitor?.as_of ? hhmm(data.monitor.as_of) : 'UNKNOWN'} · retrying`); n.title = `Orchestrator not answering (${data.monitorError}); retrying. Rows are the last known${data.monitor?.as_of ? ` (${hhmm(data.monitor.as_of)})` : ''}; nothing is inferred.`; }));
@@ -819,16 +805,16 @@
     const ageTxt = s => (num(s) ? (V ? V.fmtAge(s) : `${Math.round(s)}s`) : '?');
     if (sf.anyStale && ['live', 'last', 'opening'].includes(deskModel.phase.id)) want.push(bannerLine('stale', 'is-warn', n => { setText(n, `⏸ Prices STALE ${ageTxt(sf.kiteAge)} (limit ${ageTxt(sf.staleLimit)}) · stop/target alerts paused`); n.title = `Prices ${Math.round(sf.kiteAge)} s old (limit ${sf.staleLimit ?? '?'} s): stops and targets are not watched; stop/target alerts are paused until quotes are fresh.`; }));
     if (deskModel.phase.id === 'opening') want.push(bannerLine('quiet', 'is-info', n => setText(n, `${deskModel.phase.label}: new ideas are collected silently; CRITICAL on your trades still interrupts.`)));
-    // T-1348: the loss warning is a header chip now (renderLossChip), not a banner line
     const keep = new Set(want);
     bannerNodes.forEach((n, k) => { if (!keep.has(n)) { n.remove(); bannerNodes.delete(k); } });
+    want.push(looseBtn);
     want.forEach((n, i) => { if (banners.children[i] !== n) banners.insertBefore(n, banners.children[i] || null); });
   }
 
   // C list: lanes, fixed 64 px rows (T-531: name, sub, levels) patched in place, hover freeze with an "N new" pill, virtualisation above 60 rows
   list.addEventListener('mouseenter', () => { ui.hover = true; });
   list.addEventListener('mouseleave', () => { ui.hover = false; schedule(); });
-  list.addEventListener('scroll', () => { if ([...laneEls.values()].some(l => l.virtual)) schedule(); }, {passive: true});
+  list.addEventListener('scroll', () => { if ([...laneEls.values()].some(l => l.virtual)) schedule(); else { for (const id of ['decide', 'entry', 'done']) { const L = laneEls.get(id); if (L && L.below) belowLine(L, L.data || []); } } }, {passive: true});
   // T-1359: the one glossary (day-policy `glossary`, else desk-model's local copy) and its '?' mark: the one-line meaning as
   // the title, and a click shows it in place (no new floating box)
   const plainGlossary = () => (data.dayPolicy && typeof data.dayPolicy.glossary === 'object' ? data.dayPolicy.glossary : null);
@@ -914,7 +900,19 @@
       setAttr(L.lane, 'data-phone-hidden', phone && phoneLaneTab(lane.id) !== ui.phoneTab ? '1' : '0');
       hide(L.lane, Boolean(lane.hideLane));   // T-1348: "Tracked · waiting for your buy" only while it has rows
       let rows = lane.rows;
-      setText(L.ht, lane.title || '');   // TEST: the replay day shown (rehearsal 9 Oct)
+      if (lane.id === 'entry') {   // T-1401: the head names the nearest; at 1366 the rows open on "all", wider the nearest few show
+        const shown = phone || ui.entryAll ? rows.length : Math.min(rows.length, root.dataset.bp === '1366' || !root.dataset.bp ? 0 : 3);
+        const first = rows[0];
+        const nearBtn = L.head.querySelector('.dv-lanenear');
+        setText(nearBtn, !rows.length ? '' : `${first && first.dist ? `nearest ${first.name.split(' ')[0]} ${first.dist}` : ''}${shown < rows.length ? ` · all (${rows.length}) ▸` : ui.entryAll ? ' · fewer ▴' : ''}`);
+        hide(nearBtn, !rows.length || (phone && !first?.dist));
+        setAttr(nearBtn, 'aria-expanded', String(shown === rows.length));
+        rows = rows.slice(0, shown);
+      }
+      // T-1401: a folded footer section is one short word group on the footer line; its full title (newest time) is the tooltip
+      const short = lane.footer && L.lane.dataset.folded === '1' ? {done: 'Done today', hardexit: 'Hard to exit', held: 'Held by backtest'}[lane.id] : null;
+      setText(L.ht, short || lane.title || '');   // TEST: the replay day shown (rehearsal 9 Oct)
+      setAttr(L.ht, 'title', lane.title || '');
       if (L.sumLine) { setText(L.sumLine, lane.summary || ''); hide(L.sumLine, !lane.summary); }
       // T-606: a folded right-column section still says how many of its rows carry an open CRITICAL / ACTION alert
       const foldedAlerts = L.lane.dataset.folded === '1' ? lane.rows.filter(r => (r.alerts || []).some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action'))).length : 0;
@@ -923,65 +921,18 @@
       hide(L.empty, lane.rows.length > 0);
       setText(L.empty, lane.empty);
       setAttr(L.empty, 'data-tone', lane.id === 'active' && deskModel.trackerDown ? 'bad' : '');
-      const moreText = lane.more ? `+${lane.more} more (older)` : lane.id === 'ideas' && ui.showAll ? 'Show fewer' : '';
+      const moreText = lane.more ? `+${lane.more} more (older)` : lane.id === 'decide' && ui.showAll ? 'Show fewer' : '';
       hide(L.more, !moreText); setText(L.more, moreText);
       const capText = lane.capped ? (ui.capOpen ? `Hide the ${lane.capped} capped idea${lane.capped === 1 ? '' : 's'} (cap ${alertCap()} reached)` : `+${lane.capped} more today (cap reached)`) : '';
       hide(L.capLine, !capText); setText(L.capLine, capText);
       if (capText) L.capLine.title = `Your daily cap of ${alertCap()} new-idea alerts (Alerts/day in the ? menu, saved for every device) is reached: later ideas fold here and stay in Review → Alert history. Alerts about your own trades are never capped.`;
       rows.forEach(r => lastRows.set(r.key, r));
       deferred += patchLane(L, rows, frozen);
+      if (['decide', 'entry', 'done'].includes(lane.id)) belowLine(L, rows);   // owner 23 Oct: "Showing N of M · K more below"
     }
     for (const [id, b] of Object.entries(phoneTabs)) { setText(b, `${{active: 'Trades', ideas: 'Ideas'}[id]} ${laneCount[id]}`); setAttr(b, 'aria-pressed', String(ui.phoneTab === id)); }
     stats.deferred = deferred;
     hide(newPill, !deferred); if (deferred) setText(newPill, `${deferred} new ▲`);
-    renderDayLine();
-  }
-  // T-1348: the one day line over the sections (desk-model.js dayLine); why? opens the per-segment counts (alerted, failed
-  // a gate, duplicates, held back), the entries kept for review and the INFO alert count with a link to Review › Alert history.
-  // Read-only: GET /monitor `silenced` and the alerts already polled.
-  function renderDayLine() {
-    const d = M.dayLine(deskModel, data.monitor), open = ui.hdrPop === 'day';
-    const sig = JSON.stringify([d.text, d.details.map(l => l.text), d.info, open, d.kept.rows.length]);
-    if (dayLine.dataset.sig !== sig) {
-      dayLine.dataset.sig = sig;
-      const why = btn(open ? 'hide why' : 'why?', 'dv-btn-small dv-daywhy', ev => { ev.stopPropagation(); toggleHdrPop('day'); }, 'What these counts are: alerted, failed a gate, duplicates, held back, info alerts');
-      why.setAttribute('aria-expanded', String(open));
-      dayLine.replaceChildren(el('span', 'dv-daytext', d.text), why);
-      dayLine.title = d.title;
-    }
-    if (!open) { if (hdrPop.dataset.pane === 'day') { hdrPop.hidden = true; hdrPop.dataset.pane = ''; } return; }
-    if (hdrPop.dataset.pane === 'day' && hdrPop.dataset.sig === sig && !hdrPop.hidden) return;
-    const box = el('div', 'dv-daydetail');
-    d.details.forEach(l => box.appendChild(el('p', 'dv-notice', l.text)));
-    if (d.details.length) box.appendChild(el('p', 'dv-notice-why', d.details[0].why));
-    if (d.kept.rows.length) {
-      const kept = el('div', 'dv-kept');
-      kept.appendChild(el('div', 'dv-kept-head', `Kept for review (not sent to you): ${d.kept.rows.length}${d.kept.more ? ` newest of ${d.kept.rows.length + d.kept.more}` : ''}`));
-      d.kept.rows.forEach(r => kept.appendChild(el('div', 'dv-kept-row', r.text)));
-      box.appendChild(kept);
-    }
-    const info = el('p', 'dv-notice', d.info ? `${d.info} ` : 'No info alerts today. ');
-    info.appendChild(btn('Alert history', 'dv-btn-small', () => { showView('review'); window.MIA_DESK_REVIEW?.open?.('alerts'); }, 'Review → Alert history: every alert today'));
-    box.append(info, el('p', 'dv-notice', "Today's plan, picks and observed signals: Review › Watching. Earlier days: Review › Results by day."));
-    hdrPop.replaceChildren(box); hdrPop.dataset.pane = 'day'; hdrPop.dataset.sig = sig; hdrPop.hidden = false;
-  }
-  // T-1320 / T-1321 (owner 22 Oct 2026) as one header chip (T-1348): the advisory loss warning from the risk-day read the
-  // Desk already polls; a click shows the full advisory text. WARN = amber; UNKNOWN = the trades could not be read; OK /
-  // OFF = no chip. It never blocks (D-006).
-  function renderLossChip() {
-    const loss = M.lossPatternBanner(data.riskDay?.pattern, Date.now()), open = ui.hdrPop === 'loss';
-    hide(lossChip, !loss);
-    if (!loss) { if (hdrPop.dataset.pane === 'loss') { hdrPop.hidden = true; hdrPop.dataset.pane = ''; ui.hdrPop = null; } return; }
-    const sig = JSON.stringify([loss, open]);
-    if (lossChip.dataset.sig === sig) return;
-    lossChip.dataset.sig = sig; lossChip.dataset.state = loss.state;
-    lossChip.className = `dv-hchip dv-losschip ${loss.state === 'WARN' ? 'is-warn' : 'is-info'}`;
-    lossChip.textContent = `⚠ ${loss.head || (loss.state === 'WARN' ? 'Loss warning' : 'Loss check unknown')}`;
-    lossChip.title = loss.tip; lossChip.setAttribute('aria-expanded', String(open));
-    if (open) {
-      hdrPop.replaceChildren(el('p', 'dv-notice', loss.text), el('p', 'dv-advisory', loss.advisory));
-      hdrPop.dataset.pane = 'loss'; hdrPop.hidden = false;
-    } else if (hdrPop.dataset.pane === 'loss') { hdrPop.hidden = true; hdrPop.dataset.pane = ''; }
   }
   // Flood mode: ACTION alerts grouped by type across the desk (a group click selects its first row; nothing moves by
   // itself). Alerts tied to no row (for example a daily-budget notice) are listed here too, so none is invisible.
@@ -998,7 +949,7 @@
   }
   function renderAlertLine() {
     const fl = deskModel.flood, lo = deskModel.looseOpen || [];
-    const sig = JSON.stringify([fl && [fl.threshold, fl.windowMinutes, fl.groups], lo.map(g => [g.id, g.count, g.tier]), ui.hdrPop]);
+    const sig = JSON.stringify([fl && [fl.threshold, fl.windowMinutes, fl.groups], lo.map(g => [g.id, g.count, g.tier])]);
     if (alertLine.dataset.sig === sig) return;
     alertLine.dataset.sig = sig;
     const kids = [];
@@ -1019,16 +970,12 @@
     alertLine.replaceChildren(...kids);
     alertLine.title = alertLine.textContent;   // T-854
     alertLine.hidden = !kids.length;
-    // T-1348: header line 2 shows a count chip; its click opens this list in the header popover
-    hide(looseChip, !kids.length);
-    setText(looseChip, fl ? `Flood mode · ${fl.groups.reduce((n, g) => n + g.events, 0)} grouped` : `${lo.length} alert${lo.length === 1 ? '' : 's'} not on a row`);
-    setAttr(looseChip, 'aria-expanded', String(ui.hdrPop === 'loose'));
-    // T-1348 audit (lead 22 Oct): an unacknowledged ACTION alert not on a row turns the chip amber and pulsing until it is
-    // acknowledged (looseOpen holds only unacknowledged groups); CRITICAL keeps its banner and dialog, unchanged
-    setAttr(looseChip, 'data-tone', lo.some(g => g.tier === 'action') ? 'action' : '');
-    if (!kids.length && ui.hdrPop === 'loose') ui.hdrPop = null;
-    if (ui.hdrPop === 'loose') { if (alertLine.parentNode !== hdrPop) hdrPop.replaceChildren(alertLine); hdrPop.dataset.pane = 'loose'; hdrPop.hidden = false; }
-    else if (hdrPop.dataset.pane === 'loose') { hdrPop.hidden = true; hdrPop.dataset.pane = ''; alertLine.remove(); }
+    // T-1401: one state line over the case card says how many; its click opens this list in the drawer
+    hide(looseBtn, !kids.length);
+    setText(looseBtn, fl ? `Flood mode · ${fl.groups.reduce((n, g) => n + g.events, 0)} alerts grouped · show` : `${lo.length} alert${lo.length === 1 ? '' : 's'} not on a row · show`);
+    // T-1348 audit (lead 22 Oct): an unacknowledged ACTION alert not on a row turns the line amber until it is acknowledged
+    setAttr(looseBtn, 'data-tone', lo.some(g => g.tier === 'action') ? 'action' : '');
+    if (!kids.length && drawer && drawer.openId === 'loose') drawer.close();
   }
   // R-101: tell the alert history which alerts were shown, grouped (flood) or capped (alert-acks.js records the marks)
   let displaySig = '';
@@ -1036,13 +983,32 @@
     if (ui.test) return;
     const shown = [], collapsed = [], capped = [];
     for (const lane of deskModel.lanes) {
-      if (lane.id === 'ideas') { capped.push(...lane.cappedEvents); lane.rows.filter(r => r.kind === 'idea' && !r.capped && r.src?.event_id).forEach(r => shown.push(String(r.src.event_id))); }
+      if (lane.id === 'decide') { capped.push(...lane.cappedEvents); lane.rows.filter(r => r.kind === 'idea' && !r.capped && r.src?.event_id).forEach(r => shown.push(String(r.src.event_id))); }
     }
     for (const r of deskModel.rows) r.alerts.forEach(g => { if (g.tier === 'critical' || (g.tier === 'action' && !deskModel.flood)) shown.push(...g.ids.map(String)); else if (g.tier === 'action') collapsed.push(...g.ids.map(String)); });
     const sig = [shown.join(), collapsed.join(), capped.join()].join('|');
     if (sig === displaySig) return;
     displaySig = sig;
     try { window.dispatchEvent(new CustomEvent('mia-alert-display', {detail: {shown, collapsed, capped: capped.map(String)}})); } catch { /* the history is a study aid */ }
+  }
+  // owner 23 Oct ("cards are disappearing"): the list draws only what is in view above 60 cards; one line under the lane
+  // says how many are shown and how many wait below, so a card scrolled out of view is never mistaken for a lost one
+  function belowLine(L, rows) {
+    L.data = rows;
+    if (!L.below) { L.below = el('p', 'dv-below'); L.below.dataset.testid = 'list-below'; L.rows.after(L.below); }
+    const scroller = listFooter.contains(L.lane) ? listFooter : list;
+    const bottom = scroller.getBoundingClientRect().bottom;
+    let below = 0;
+    if (L.virtual) {
+      const H = cssPx(root, '--dv-row', 92);
+      const inView = Math.min(rows.length, Math.max(0, Math.ceil((bottom - L.rows.getBoundingClientRect().top) / H)));
+      below = rows.length - inView;
+    } else {
+      L.nodes.forEach(entry => { if (entry.n.getBoundingClientRect().top >= bottom) below += 1; });
+    }
+    const shown = Math.max(0, rows.length - below);
+    hide(L.below, !below);
+    if (below) setText(L.below, `Showing ${shown} of ${rows.length} · ${below} more below ↓`);   // writes only on a change (T-883)
   }
   function patchLane(L, rows, frozen) {
     let deferred = 0;
@@ -1206,14 +1172,14 @@
         ui.caseSig = loading ? 'loading' : 'empty';
         const p = el('p', 'dv-case-empty', loading ? 'Loading desk…' : 'Select a row');
         if (!loading) { p.title = 'Select a row to open its case file. Selecting never reorders the list.'; p.append(document.createTextNode(' · '), el('kbd', null, 'j'), document.createTextNode(' / '), el('kbd', null, 'k')); }
-        caseCol.replaceChildren(p);
+        caseCol.replaceChildren(caseTop, p);
       }
       return;
     }
     const steps = M.caseSteps(row, srcBundle(), {now, isAcked, isSnoozed, readOnly: readOnly()});
     // T-886 step 8: the ticket (spec 2.5) on the desk; the phone keeps its layout (spec 2.2)
     const T = V && !isPhone() ? V.ticketOf(row, steps, srcBundle(), now) : null;
-    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T, row.familyEvidence?.text || null, M.weakEntryOf(row.src)?.text || null, M.guardWarnings(row.src)]);   // T-870: the measured chip; T-1322 the warnings
+    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T, row.familyEvidence?.text || null, M.weakEntryOf(row.src)?.text || null, M.guardWarnings(row.src), M.chaseOf(row.src)?.text || null]);   // T-870: the measured chip; T-1322 the warnings; T-1337 the chase
     if (!force && sig === ui.caseSig) return;
     if (typing && ui.caseSig && JSON.parse(ui.caseSig)[0] === row.key) return;   // never rebuild under a half-typed reason
     ui.caseSig = sig;
@@ -1230,6 +1196,9 @@
     const guards = row.kind === 'idea' ? M.guardWarnings(row.src) : [];
     if (weak) { const w = tag(weak.text, 'crit'); w.classList.add('dv-weakchip'); w.dataset.testid = 'weak-entry'; w.title = weak.tip; l1.appendChild(w); }
     for (const g of guards) { const w = tag(g.chip, 'act'); w.classList.add('dv-guardchip'); w.dataset.testid = `guard-${g.name}`; w.title = `${g.text}. ${M.ADVISORY_TEXT}.`; l1.appendChild(w); }
+    // T-1337: how far the price (entry card) or your fill (own trade) is past MIA's entry; a label, never a gate (D-006)
+    const chase = row.kind === 'idea' || row.kind === 'position' ? M.chaseOf(row.src) : null;
+    if (chase) { const w = tag(chase.short, chase.tone); w.classList.add('dv-guardchip'); w.dataset.testid = 'chase-warning'; w.dataset.state = chase.state; w.title = chase.tip; l1.appendChild(w); }
     const tags = el('span', 'dv-tags');
     const c = row.kind === 'idea' ? M.levelsOfItem(row.src, row.idea).c : row.kind === 'waiting' ? row.src.idea?.contract : null;
     // T-652: an idea's kind names its traded side first ("BUY PE · bearish idea"), never SELL for a long put; inside the kind
@@ -1268,6 +1237,11 @@
     if (guards.length) {
       const note = el('p', 'dv-guardnote'); note.dataset.testid = 'guard-note'; note.setAttribute('role', 'status');
       note.append(el('strong', null, '⚠ '), document.createTextNode(`${guards.map(g => g.text).join(' · ')} · `), el('span', 'dv-advisory', M.ADVISORY_TEXT));
+      head.appendChild(note);
+    }
+    if (chase) {
+      const note = el('p', 'dv-guardnote'); note.dataset.testid = 'chase-note'; note.dataset.tone = chase.tone; note.setAttribute('role', 'status');
+      note.append(el('strong', null, chase.tone === 'act' ? '⚠ ' : ''), document.createTextNode(`${chase.text} · `), el('span', 'dv-advisory', M.ADVISORY_TEXT));
       head.appendChild(note);
     }
     // 8 Oct 2026: a carried option idea (opened in an earlier session, still open): gap, weekend / holiday, trading days to expiry
@@ -1343,7 +1317,7 @@
     const kept = keepCaseView(row.key);   // captures the offsets first: moving the panel out of the old body would clamp them
     const aiPanel = caseCol.querySelector(':scope > .dv-casebody > .dv-side > .dai');
     if (aiPanel) side.prepend(aiPanel);
-    caseCol.replaceChildren(ticket || head, body);
+    caseCol.replaceChildren(caseTop, ticket || head, body);
     if (T) layoutFacts();   // before the scroll restore and before paint: the cards' columns are final in this frame (CLS 0)
     kept();
   }
@@ -1518,7 +1492,7 @@
   // --dv-card-rows, --dv-card-gap), read here, never repeated
   const CARD_ORDER = ['plain', 'money', 'decision', 'trade', 'evidence', 'ai', 'idea', 'alert', 'risk', 'outcome', 'context', 'events', 'score'];
   const cardKey = n => n.dataset.step || (n.classList.contains('dai') ? 'ai' : n.classList.contains('dv-eventscard') ? 'events' : n.classList.contains('dv-contextcard') ? 'context' : n.classList.contains('dv-score') ? 'score' : 'other');
-  const CARD_NAMES = {ai: 'AI note', events: "This row's events", context: 'Market context', score: 'Score'};
+  const CARD_NAMES = {ai: 'AI note', events: "This row's events", context: 'Market context', score: 'How it was ranked'};
   const cardTitle = n => (CARD_NAMES[cardKey(n)] || n.querySelector('h3')?.textContent || cardKey(n)).replace(/\s+/g, ' ').trim();
   function layoutFacts() {
     const ctx = factCtx;
@@ -1533,12 +1507,14 @@
     if (isPhone()) { body.style.removeProperty('--dv-ccols'); body.style.removeProperty('--dv-cardh'); return; }
     const cs = getComputedStyle(body);
     const FACT_GAP = cssPx(body, '--dv-card-gap', 8), CARD_MIN_W = cssPx(body, '--dv-card-min-w', 300);
-    const CARD_MAX_COLS = cssPx(body, '--dv-card-max-cols', 3), CARD_ROWS = cssPx(body, '--dv-card-rows', 2), SHARE = cssPx(body, '--dv-card-h-share', 0.25);
+    const CARD_MAX_COLS = cssPx(body, '--dv-card-max-cols', 3), CARD_ROWS = UI ? UI.LAYOUT.rows : cssPx(body, '--dv-card-rows', 2), SHARE = UI ? 1 / UI.LAYOUT.rows : cssPx(body, '--dv-card-h-share', 0.25);
     const w = body.clientWidth - parseFloat(cs.paddingLeft || '0') - parseFloat(cs.paddingRight || '0');
     const h = body.clientHeight - parseFloat(cs.paddingTop || '0') - parseFloat(cs.paddingBottom || '0');
+    // T-1401 (T-1394 section 3.3): the template's grid: LAYOUT.rows equal half-height rows, the columns of the screen's
+    // breakpoint for a page with a list (2 at 1366, 3 at 1920), at most LAYOUT.maxCards cards (the last slot "More (n)")
     const byWidth = Math.max(1, Math.floor((w + FACT_GAP) / (CARD_MIN_W + FACT_GAP)));
-    const cols = Math.max(1, Math.min(CARD_MAX_COLS, byWidth, Math.ceil(cards.length / CARD_ROWS)));
-    const room = cols * CARD_ROWS;
+    const cols = UI ? Math.max(1, Math.min(UI.gridCols(screenW(), true, UI.LAYOUT), byWidth)) : Math.max(1, Math.min(CARD_MAX_COLS, byWidth, Math.ceil(cards.length / CARD_ROWS)));
+    const room = UI ? Math.min(cols * CARD_ROWS, UI.LAYOUT.maxCards) : cols * CARD_ROWS;
     if (cards.length > room) {
       const hidden = cards.slice(room - 1);
       const more = el('button', 'dv-factcard dv-morecard'); more.type = 'button'; more.dataset.testid = 'more-cards';
@@ -1553,7 +1529,9 @@
       body.appendChild(more);
     }
     // T-1377 (owner 22 Oct: "half the previous card height and leave bottom space for fields that need to expand")
-    const cardH = Math.max(110, Math.floor(h * SHARE));
+    // T-1394 3.3 "no slot stays blank": fewer cards than the rows hold grow down to fill the grid (equal rows)
+    const usedRows = UI ? Math.max(1, Math.min(CARD_ROWS, Math.ceil(Math.min(cards.length, room) / cols))) : CARD_ROWS;
+    const cardH = UI ? Math.max(80, Math.floor((h - FACT_GAP * (usedRows - 1)) / usedRows)) : Math.max(110, Math.floor(h * SHARE));
     // each card opens its lower detail area in place (its own toggle; the others keep their size); remembered per card kind
     for (const n of cards) {
       const k = cardKey(n);
@@ -1573,14 +1551,14 @@
     // 22 Oct night (owner: "card of enough size to show up details properly"): a card never cuts its own facts at 1366
     // (the My trade card hid the Broker GTT line under Show details). The equal row height grows to the tallest closed
     // card's content, never past the pane's share for CARD_ROWS rows; past that the card scrolls inside as before.
-    const fitH = Math.floor((h - FACT_GAP * (CARD_ROWS - 1)) / CARD_ROWS);
+    const fitH = UI ? cardH : Math.floor((h - FACT_GAP * (CARD_ROWS - 1)) / CARD_ROWS);
     // measured CLOSED (an opened card is folded for the read), so opening one card never resizes the others
     const shown = cards.filter(n => !n.classList.contains('is-more')), opened = shown.filter(n => n.dataset.open);
     opened.forEach(n => { delete n.dataset.open; });
     const need = Math.max(0, ...shown.map(n => n.scrollHeight + n.offsetHeight - n.clientHeight));
     opened.forEach(n => { n.dataset.open = '1'; });
     if (need > cardH) body.style.setProperty('--dv-cardh', `${Math.min(need, Math.max(cardH, fitH))}px`);
-    body.dataset.cols = String(cols);
+    body.dataset.cols = String(cols); body.dataset.rows = String(usedRows);
     ctx.width = body.clientWidth; ctx.hostH = body.clientHeight;
     if (typeof ResizeObserver === 'function') {
       if (!factsRO) factsRO = new ResizeObserver(() => {
@@ -1981,7 +1959,9 @@
     const parts = s && Array.isArray(s.parts) ? s.parts : [];
     if (!parts.length) return null;
     const card = el('section', 'dv-card dv-score'); card.dataset.testid = 'score-card';
-    card.appendChild(el('h3', null, `Score ${num(s.total) ? s.total.toFixed(1) : '—'} / 100 · how it is made`));
+    // T-1401 (owner 23 Oct: keep it, in plain words; T-1394: no score / rating wording): how the engine ranked the idea
+    card.appendChild(el('h3', null, 'How the engine ranked this idea'));
+    card.appendChild(el('p', 'dv-note', `Ranking points ${num(s.total) ? s.total.toFixed(1) : '—'} of 100: an ordering aid, not a rating and not advice`));
     parts.forEach(p => {
       const line = el('div', 'dv-scorerow'); line.dataset.part = p.id;
       const bar = el('span', 'dv-scorebar'), fill = el('i');
@@ -2247,11 +2227,9 @@
   document.addEventListener('keydown', ev => {
     if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || typingIn(ev.target)) return;
     const k = ev.key;
-    if (criticalDialog.open) { if (k === 'Escape') { criticalDialog.close(); ev.preventDefault(); } return; }
     if (k === 'Escape') {
       if (!overlay.hidden) { closeChart(); ev.preventDefault(); return; }
       if (!pop.hidden) { togglePop(false); return; }
-      if (ui.ctxOpen) { closeCtx(); ev.preventDefault(); return; }   // T-1280: Esc closes the NIFTY context panel
       if (clearFlash()) { ev.preventDefault(); return; }   // T-886: Esc clears the flashed card first
       if (boxCtx && boxCtx.openId && caseCol.contains(boxCtx.grid)) { const id = boxCtx.openId; openBox(null); boxCtx.faces.get(id)?.head?.focus({preventScroll: true}); ev.preventDefault(); return; }   // T-611: Esc closes the open step first
       if (document.body.classList.contains('dv-case-open')) { document.body.classList.remove('dv-case-open'); return; }
@@ -2260,7 +2238,7 @@
     }
     if (!overlay.hidden) return;   // while the chart is open, only Esc acts
     if (ui.view === 'review') { if (k === '?') { togglePop(); ev.preventDefault(); } return; }   // desk keys act on the Desk only
-    if (ui.gPending && /^[1-4]$/.test(k)) {
+    if (ui.gPending && /^[1-6]$/.test(k)) {
       ui.gPending = false;
       const lane = M.lanesInOrder(deskModel, navOrder())[Number(k) - 1];   // T-606: numbered in display order
       if (lane && ui.folds[lane.id]) toggleFold(lane.id, true);
@@ -2292,12 +2270,12 @@
   });
 
   // age labels and the clock: text only, once a second
-  setInterval(() => { if (!document.hidden && deskModel) { renderStrip(Date.now()); } }, 1000);
+  setInterval(() => { if (!document.hidden && deskModel) renderKpis(Date.now()); }, 1000);   // the KPI ages
   window.addEventListener('resize', () => schedule());
   // The API desk-review.js and desk-tour.js use (read-only views of the state; every write stays a click on this page).
   const deskApi = {API, POLL, F, M, readOnly, copyText, symbolBits, setTest, showView, openChart, select: (key, o) => { showView('desk'); select(key, o || {scroll: true}); },
     data: () => data, src: () => srcBundle(), model: () => deskModel, alertCap, closedRows: () => (deskModel ? deskModel.closedRows || [] : []),   // T-612: closed legs are Review-only
-    tourSlot, strip, helpBtn, viewSeg, listCol, caseCol};
+    tourSlot, kpis: kpiHost, helpBtn, viewSeg, listCol, caseCol};
   window.MIA_DESK_V2 = {stats, state: ui, select, openChart, closeChart, render: (force = true) => render(force), focusAlert, model: () => deskModel, poller: () => POLL.stats(), push: () => ({...pushStats, stream: POLL.events ? POLL.events.stats() : null}), api: deskApi, showView, holdForCss};
   render(true);
 })();

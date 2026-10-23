@@ -1,3 +1,7 @@
+// T-1398: the generated layout tokens (mia/config/ui) and the shared layout components' one stylesheet, before the
+// legacy globals (which keep their own names until each page moves to the template)
+import './ui-tokens.css';
+import '@/lib/ui-core/ui.css';
 import './globals.css';
 import Shell from '@/components/shell/Shell';
 import QueryProvider from '@/components/QueryProvider';

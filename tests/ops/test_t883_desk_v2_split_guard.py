@@ -27,12 +27,15 @@ PRE_SPLIT = ["switch", "framed", "T-546", "T-611", "T-612", "T-652", "T-527", "T
 # tests/e2e/desk-left-column-ui.cjs. A retired name may never come back silently.
 RETIRED_BY_T1348 = ["T-603", "T-525", "T-1054"]
 # assert.<method>( calls: 417 in desk-v2-ui.cjs at ae2295c7; T-1348 removed the three cases above (370 remain on 22 Oct)
-PRE_SPLIT_ASSERTS = 370
+# T-1401 (owner 23 Oct: the Desk lives only inside the web shell): the stand-alone strip / alert bar assertions and the
+# T-1026 case were retired with that mode (their facts are the shell's Market panel and Alert box); 357 remain
+PRE_SPLIT_ASSERTS = 357
 # The cases registered since the split, in run order, each added deliberately (a new case is listed here when it is
 # registered, so a case that silently disappears fails too): T-883 the late-stylesheet boot, T-937 the phone boot CLS,
 # T-966 the Desk time-to-filled with live-like latencies, T-934 the Desk wording facts, T-833 the review link to the ledger,
 # and T-590 immediate feedback for safe actions.
-ADDED_SINCE_SPLIT = ["T-883", "T-937", "T-966", "T-934", "T-833", "T-590", "T-976", "T-911", "T-1026", "T-1059", "T-1060", "T-1061"]
+# T-1401 retired T-1026 (the stand-alone strip's NIFTY / BANKNIFTY quotes; the web shell's Market panel shows the indices).
+ADDED_SINCE_SPLIT = ["T-883", "T-937", "T-966", "T-934", "T-833", "T-590", "T-976", "T-911", "T-1059", "T-1060", "T-1061"]
 PARTS = sorted(E2E.glob("desk-v2-*-ui.cjs"))
 
 

@@ -18,7 +18,13 @@ from typing import Any
 CANONICAL_TRENDS = ("TREND_UP", "TREND_DOWN", "RANGE", "UNAVAILABLE")
 UNMAPPED = "UNMAPPED"
 
-_ORCHESTRATOR_LIVE = {"TRENDING_BULLISH": "TREND_UP", "TRENDING_BEARISH": "TREND_DOWN", "RANGE_BOUND": "RANGE"}
+_ORCHESTRATOR_LIVE = {"TRENDING_BULLISH": "TREND_UP", "TRENDING_BEARISH": "TREND_DOWN", "RANGE_BOUND": "RANGE",
+                      # T-1342 (c) / T-1354: regime.classify_regime gives BREAKDOWN_FORMING for trend score -2 and
+                      # TRENDING_BEARISH for <= -3 (BREAKOUT_FORMING / TRENDING_BULLISH the mirror): the same direction,
+                      # one point weaker. They map to that direction with qualifier FORMING (kept on the block), never
+                      # to a stronger label. HIGH/LOW_VOLATILITY, UNCERTAIN, BREAKOUT, BREAKDOWN, EVENT_RISK stay UNMAPPED.
+                      "BREAKDOWN_FORMING": "TREND_DOWN", "BREAKOUT_FORMING": "TREND_UP"}
+_QUALIFIER = {"BREAKDOWN_FORMING": "FORMING", "BREAKOUT_FORMING": "FORMING"}
 
 
 def to_canonical(label: str | None, source: str = "ORCHESTRATOR_LIVE", as_of: str | None = None) -> dict[str, Any]:
@@ -33,7 +39,10 @@ def to_canonical(label: str | None, source: str = "ORCHESTRATOR_LIVE", as_of: st
         mapped = UNMAPPED
     if not text:
         mapped = "UNAVAILABLE"
-    return {"canonical": mapped, "native": text, "source": source, "as_of": as_of, "vocabulary": "BACKTEST_GATE"}
+    out = {"canonical": mapped, "native": text, "source": source, "as_of": as_of, "vocabulary": "BACKTEST_GATE"}
+    if source == "ORCHESTRATOR_LIVE" and text in _QUALIFIER:
+        out["qualifier"] = _QUALIFIER[text]
+    return out
 
 
 def evidence_regime(snapshot: dict | None, captured_at: str | None) -> dict[str, Any] | None:

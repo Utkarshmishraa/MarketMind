@@ -42,25 +42,32 @@ test('FT-29 and FT-39 native Insight reads computed routes and labels Kite', asy
   expect(statuses.map(s => s.status)).toEqual([200, 200, 200, 200]);
 });
 
-test('FT-31 Chat lands on the in-app News & knowledge page on a phone (T-1225: no separate AIAD app)', async ({page}) => {
+test('FT-31 Chat lands on the in-app News › Knowledge page on a phone (T-1225: no separate AIAD app)', async ({page}) => {
   await setup(page);
   await page.setViewportSize({width: 390, height: 844});
   const response = await page.request.get('/chat', {maxRedirects: 0});
   expect(response.status()).toBe(307);
-  expect(new URL(response.headers()['location'], 'http://x').pathname).toBe('/ai/news');
+  const location = new URL(response.headers()['location'], 'http://x');
+  expect(location.pathname + location.search).toBe('/news?tab=knowledge');   // T-1403
 });
 
 test('FT-32 and FT-50 Batches uses IST and a working manual ban-list form', async ({page}) => {
   await setup(page);
-  await page.route('**/api/orchestrator/batch-health*', route => route.fulfill({json: {observed_at: '2026-10-05T12:20:35Z', jobs: [], alerts: [], ban_list: {trading_day: true, session: '2026-10-08', loaded: false}}}));
+  // T-1394 port: the jobs section is the "Nightly jobs" card (always open, no <details>); its IST time is each job's
+  // last run, so the fixture carries one job finished at the old read stamp (12:20:35 UTC = 17:50 IST)
+  await page.route('**/api/orchestrator/batch-health*', route => route.fulfill({json: {observed_at: '2026-10-05T12:20:35Z',
+    jobs: [{job: 'ban_list', session: '2026-10-05', status: 'SUCCESS', finished_at: '2026-10-05T12:20:35Z'}], alerts: [],
+    ban_list: {trading_day: true, session: '2026-10-08', loaded: false}}}));
   const posted = [];
   await page.route('**/api/orchestrator/ban-list', route => {
     if (route.request().method() === 'POST') posted.push(route.request().postDataJSON());
     return route.fulfill({json: {set: 2, as_of: '2026-10-08'}});
   });
   await page.goto('/system');
-  await expect(page.locator('[data-system-section="jobs"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
-  await expect(page.locator('[data-system-section="jobs"] > summary')).toContainText('Read 5 Oct 2026, 17:50 IST');
+  const jobs = page.locator('[data-card="jobs"]');
+  await expect(jobs, 'T-1022: open without a click (a card, not a folded section)').toBeVisible({timeout: 30_000});
+  await expect(jobs).toContainText('5 Oct 2026, 17:50 IST');
+  await expect(jobs).not.toContainText('12:20');
   const panel = page.locator('details[aria-label="Load F&O ban list"]');
   // T-1141: a missing list is flagged in the panel title; the panel no longer opens itself (that shifted the page)
   await expect(panel).toHaveAttribute('data-missing', 'true');
@@ -79,11 +86,16 @@ test('FT-33 System settings can display the human-readable database value', asyn
   await setup(page);
   await page.route('**/api/orchestrator/settings-overview*', route => route.fulfill({json: {settings: [{key: 'Database Size', group: 'System', value: '225.4 MB'}]}}));
   await page.goto('/system');
-  const settings = page.locator('[data-system-section="settings"]');
-  await expect(settings, 'T-1022: open without a click').toHaveAttribute('open', '');
+  // T-1394 port (T-1403): every setting is one click away: the "Every setting" card opens them, searchable, in the drawer
+  // (they are no longer a folded section read on load: the 56 KB read happens when opened)
+  await page.locator('[data-card="settings"] .ui-card-title').click({timeout: 30_000});
+  const settings = page.locator('.ui-drawer[data-open="true"]');
+  await expect(settings.getByTestId('system-settings')).toBeVisible();
   await settings.getByRole('searchbox', {name: 'Search settings'}).fill('Database Size');
   await expect(settings).toContainText('225.4 MB');
   await expect(page.locator('main')).not.toContainText('236318720');
+  // the shared fixture's batch-health route may still be waiting on a frame when the checks above are done
+  await page.unrouteAll({behavior: 'ignoreErrors'});
 });
 
 test('FT-34 chart displays a rejected parameter response without crashing', async ({page}) => {
@@ -120,6 +132,6 @@ test('FT-53 current chart displays the schedule-based entry close', async ({page
   await setup(page);
   await page.route('**/api/orchestrator/session/mode*', route => route.fulfill({json: {mode: 'LIVE', session: 'ACTIVE', trading_day: true, calendar_verified: true}}));
   await page.goto('/chart');
-  // T-1141: the session (with its entry cut-off) is shown once, in the app's top bar
-  await expect(page.getByTestId('shell-header-status').locator('[data-chip="phase"]')).toContainText('entries to 15:15');
+  // T-1399: the session (with its entry cut-off in its full words) is shown once, in the Market & status panel
+  await expect(page.getByTestId('market-panel').locator('[data-chip="phase"]')).toHaveAttribute('title', /entries to 15:15/);
 });

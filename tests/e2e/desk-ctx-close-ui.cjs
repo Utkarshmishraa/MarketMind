@@ -15,9 +15,10 @@ async function openDesk() {
   await ctx.clock.setFixedTime(new Date(T0));
   const page = await ctx.newPage();
   await page.goto(`${base}?desk=v2`);
-  await page.waitForSelector('.dv-ctxtoggle', {timeout: 15000});
-  await page.locator('.dv-ctxtoggle').click();
-  await page.waitForSelector('#dv-ctxpanel:not([hidden])', {timeout: 5000});
+  // T-1401: the NIFTY context is the NIFTY side KPI's drawer
+  await page.waitForSelector('.ui-kpis[data-kpi-ready="true"]', {timeout: 15000});
+  await page.locator('.ui-kpi[data-kpi="nifty"]').click();
+  await page.waitForSelector('.ui-drawer[data-open="true"] #dv-ctxpanel', {timeout: 5000});
   return {ctx, page};
 }
 (async () => {
@@ -29,21 +30,21 @@ async function openDesk() {
     await check('Esc closes the NIFTY context panel and returns focus to its toggle', async () => {
       const {ctx, page} = await openDesk();
       await page.keyboard.press('Escape');
-      await page.waitForSelector('#dv-ctxpanel[hidden]', {state: 'attached', timeout: 3000});
-      assert.equal(await page.locator('.dv-ctxtoggle').getAttribute('aria-expanded'), 'false');
-      assert.ok(await page.evaluate(() => document.activeElement?.classList.contains('dv-ctxtoggle')), 'focus on the toggle');
+      await page.waitForSelector('.ui-drawer[data-open="false"]', {state: 'attached', timeout: 3000});
+      assert.equal(await page.locator('.ui-drawer #dv-ctxpanel').count(), 0);
+      assert.ok(await page.evaluate(() => document.activeElement?.dataset?.kpi === 'nifty'), 'focus back on the NIFTY side KPI');
       await ctx.close();
     });
     await check('a click on a Desk row closes the panel', async () => {
       const {ctx, page} = await openDesk();
       await page.locator('.dv-row').first().click({force: true});
-      await page.waitForSelector('#dv-ctxpanel[hidden]', {state: 'attached', timeout: 3000});
+      await page.waitForSelector('.ui-drawer[data-open="false"]', {state: 'attached', timeout: 3000});
       await ctx.close();
     });
     await check('a click inside the panel keeps it open', async () => {
       const {ctx, page} = await openDesk();
-      await page.locator('#dv-ctxpanel').click({position: {x: 10, y: 10}});
-      assert.equal(await page.locator('#dv-ctxpanel:not([hidden])').count(), 1);
+      await page.locator('.ui-drawer .dv-ctxline').click();
+      assert.equal(await page.locator('.ui-drawer[data-open="true"] #dv-ctxpanel').count(), 1);
       await ctx.close();
     });
   } finally {

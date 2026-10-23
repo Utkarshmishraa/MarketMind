@@ -683,6 +683,42 @@ settings:
   decided_by: USER
   how_to_change: 'Owner decision after the replay study (docs/reviews/2026-10/t1342-staged-activation-results.md): ask your developer or assistant to make the change.'
   note: 'T-1342 (22 Oct 2026 HDFCBANK, TMPV, OBEROIRLTY). Candidate values are house hypotheses, not market rules; no exchange source applies. PROVISIONAL replay on four sessions only.'
+- id: rules.direction_arbiter
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: direction_arbiter.rule
+  default: 'off'
+  label: Opposite-direction ideas on one stock (rule off)
+  meaning: 'T-1353. Always on, a label: when an idea posts while an opposite-direction idea (CE vs PE, BUY vs SELL) on the same stock is live the same session, both ideas carry the conflict and the pair is recorded. The rule is off. withdraw_older: the older side is withdrawn (labelled) while it is still pending or approaching; an active one is never withdrawn. hold_newer: the newer side''s entries are shown as information, not approvable, while the older side is live.'
+  unit: choice
+  range: off | withdraw_older | hold_newer
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Owner decision after the replay comparison (docs/reviews/2026-10/t1353-direction-arbiter.md): ask your developer or assistant to make the change.'
+  note: 'House rule candidate, not a market rule; no exchange source applies. Replay covers the staged lane only.'
+- id: rules.intraday_regime
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: intraday_regime
+  default:
+    max_age_minutes: 15
+    hold_against: false
+  label: Current market regime on ideas (hold off)
+  meaning: 'T-1354. Always on, a label: every entry alert and backtest verdict carries the live NIFTY regime snapshot with its age; older than max_age_minutes it is called stale and the previous close is named instead. hold_against (off): an entry that runs against a fresh current regime is shown as information, not approvable.'
+  unit: block
+  range: 'max_age_minutes > 0; hold_against true | false'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Owner decision after the replay comparison (docs/reviews/2026-10/t1354-intraday-regime.md): ask your developer or assistant to make the change.'
+  note: 'max_age_minutes (15) is a house value with no primary source (the snapshot is rebuilt every 5-minute pass). Replay covers the staged lane only.'
 - id: rules.option_idea_levels
   group: rules
   source:
@@ -805,6 +841,8 @@ settings:
       within_atr: 0.25
       volume_window_minutes: 5
       volume_ratio: 1.5
+      away_atr: 1.0
+      away_minutes: 15
   label: Entry timing variants
   meaning: Replay experiments (retest entry, approaching notice). Retest is off. The APPROACHING notice is ON since 9 Oct
     2026 (user decision for the live demo) - a staged row nearing its previous-day level flashes on the desk and plays the

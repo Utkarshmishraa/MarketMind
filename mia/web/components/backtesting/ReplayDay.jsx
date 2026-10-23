@@ -5,7 +5,7 @@
 // StatusChip and the states. Test / historical replay only (temporary databases, recorded bars); nothing here approves,
 // sizes or orders a trade.
 import {useState} from 'react';
-import {Card, ErrorState, Loading, StatusChip} from '@/components/ui';
+import {ErrorState, Loading, StatusChip} from '@/components/ui';
 import {useReplayCheck, useStartReplay} from '@/hooks/useBacktest';
 import {replayView} from './model';
 import styles from './Backtest.module.css';
@@ -21,7 +21,8 @@ export default function ReplayDay() {
   const error = start.error?.message || (query.isError ? query.error?.message || 'Replay check unavailable' : '');
 
   return <section className={styles.region} aria-label="Replay a day" data-testid="replay-day">
-    <Card title="Replay a day" state={<StatusChip state="REPLAY" title={view?.label || 'TEST / HISTORICAL REPLAY'} />}>
+    {/* T-1403: the Run a test card is the frame; the REPLAY label stays on the body */}
+    <p className={styles.summary}><StatusChip state="REPLAY" title={view?.label || 'TEST / HISTORICAL REPLAY'} /></p>
       <div className={styles.body}>
         <p className={styles.note}>Runs a recorded day through the idea engine and the alert service, with the clock set to each
           event&apos;s own time, and checks every alert against the written rules. It runs as fast as the PC allows, about
@@ -74,6 +75,5 @@ export default function ReplayDay() {
           </div> : null}
         </div> : view && !running ? <p className={styles.note}>No day replayed yet. Pick a day and press Replay this day.</p> : null}
       </div>
-    </Card>
   </section>;
 }

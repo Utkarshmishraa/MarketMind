@@ -586,6 +586,7 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
         sectors = _sectors(root, gate_cache)
         nifty = store.daily_bars("NIFTY_50")
         own_cache: dict[str, list] = {}
+        intraday = _intraday_inputs(store)   # T-1354: the current regime snapshot, once per call
     except Exception as exc:
         log.warning("backtest_gate_inputs_failed error=%s", type(exc).__name__)
         return {e.event_id: error_verdict(_idea_dict(i), _event_dict(e), exc, mode) for i, e in wanted}
@@ -625,6 +626,7 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
                 bundle = {"status": status, "detail": detail, "run": None, "live_config_version": live_version}
             verdict = evaluate(idea_d, event_d, regime, bundle, config)
             verdict["evaluated_at"] = (now or clk.now()).isoformat()
+            label_intraday(verdict, intraday, now or clk.now())
             out[event.event_id] = verdict
         except Exception as exc:
             out[event.event_id] = error_verdict(idea_d, event_d, exc, mode)
@@ -632,6 +634,37 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
             "event_id": event.event_id, "family": idea_d.get("family"), "verdict": out[event.event_id]["verdict"],
             "code": out[event.event_id]["code"], "mode": mode}})
     return out
+
+
+def _intraday_inputs(store) -> tuple[dict | None, dict]:
+    """T-1354: (current regime snapshot block, intraday_regime settings); a missing source reads as no snapshot."""
+    from orchestrator.ideas import intraday_regime
+    try:
+        source = getattr(store, "regime_source", None)
+        snapshot = source() if source else None
+    except Exception:  # noqa: BLE001 - a label input: unreadable = no snapshot (said so on the verdict)
+        snapshot = None
+    return snapshot, intraday_regime.settings()
+
+
+def label_intraday(verdict: dict, intraday: tuple[dict | None, dict], now: datetime) -> dict:
+    """T-1354 (live 22 Oct: every verdict said RANGE|NORMAL_VOL as of 21 Oct close while the live snapshot said
+    BREAKDOWN_FORMING): the verdict names the regime its cells were read with (the previous close, ``basis``) and the
+    current intraday regime with its age (``intraday``: CURRENT_INTRADAY, or STALE with the previous close named), and
+    whether the two disagree. A label only: the cells, the verdict and its routing are unchanged (the cells were built
+    on the daily classification; re-keying them on an intraday label would read cells of another meaning)."""
+    from orchestrator.ideas import intraday_regime
+    regime = verdict.get("regime")
+    if not isinstance(regime, dict):
+        return verdict
+    snapshot, cfg = intraday
+    now_view = intraday_regime.current(snapshot, now, cfg, {"market_trend": regime.get("market_trend"),
+                                                            "session": regime.get("as_of_previous_close")})
+    regime["basis"] = intraday_regime.PREVIOUS_CLOSE
+    regime["intraday"] = now_view
+    regime["intraday_disagrees"] = (now_view.get("basis") == intraday_regime.CURRENT
+                                    and now_view.get("trend") != regime.get("market_trend"))
+    return verdict
 
 
 def _idea_dict(idea) -> dict:

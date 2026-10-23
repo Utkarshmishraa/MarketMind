@@ -26,7 +26,8 @@ export function insightScreenModel({ data = {}, symbol, testStatus = null }) {
   const expiry = expiryInfo({ expiry: expiryDate, today, holidays: cfg?.holidays, holidaysYear: cfg?.holidays_year,
     nextExpiry: nextListedExpiry(expiryDate, data.chain?.data?.expiries || [], oiData?.expiries || []) });
   const walls = wallsSummary(oiData, { spot: oiData?.spot_price, nearWallPct: cfg?.near_wall_pct, frozen: frozen.frozen });
-  const source = data.indices?.data?.source || oiData?.source || null;
+  // T-1402: this page's data is the option OI; the index feed is the shell's (Market panel), so its source is not this page's
+  const source = oiData?.source || data.atm?.data?.source || null;
   const demo = [source, oiData?.source, data.atm?.data?.source].some(isDemoSource);
   // 8 Oct (live-demo rule): demo-flagged data is withheld in market hours (no status = withheld), labelled otherwise
   const demoView = demoPolicy(demo, testStatus);

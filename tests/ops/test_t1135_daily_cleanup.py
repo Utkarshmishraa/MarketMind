@@ -10,7 +10,7 @@ def test_images_in_use_are_never_removed_and_only_marketmind_images_are_candidat
     block = SCRIPT[SCRIPT.index("# 1b."):SCRIPT.index("# 2. build contexts")]
     assert "docker ps -a --format '{{.Image}}'" in block and "if ($inUse -contains $ref" in block   # running or stopped
     assert "$imgRepo -like 'marketmind-local/*'" in block and "$tag -like 'gate-*'" in block
-    assert "($imgRepo -like 'marketmind/*' -and $old)" in block and "KeepImageDays" in SCRIPT
+    assert "($imgRepo -like 'marketmind/*' -and $old)" in block and "KeepImageHours" in SCRIPT and "AddHours(-$KeepImageHours)" in SCRIPT
     # 20 Oct bug: the image loop overwrote $repo (the checkout folder), so the log landed in .\python\local-data
     assert "$repo," not in block and "$repo =" not in block
     assert "python" not in block.replace("Base images (python:*)", "")   # base images are never named for removal
@@ -36,6 +36,20 @@ def test_one_off_containers_go_but_the_stack_containers_stay_and_a_running_gate_
 
 
 def test_owner_22_oct_limits_and_a_second_nightly_run():
-    assert "[int]$KeepImageDays = 1," in SCRIPT and "[int]$KeepCacheGB = 4," in SCRIPT
+    assert "[int]$KeepImageHours = 2," in SCRIPT and "KeepImageDays" not in SCRIPT and "[int]$KeepCacheGB = 4," in SCRIPT
     installer = (ROOT / "deploy" / "docker" / "Install-DailyCleanup.ps1").read_text(encoding="utf-8-sig")
     assert "[string]$AtNight = '23:30'" in installer and "-At $AtNight" in installer
+
+
+def test_running_image_ids_come_from_inspect_and_prod_tags_always_stay():
+    """Live 23 Oct dry run: {{.ImageID}} is not a 'docker ps' field (empty list), so the commit tag of the running
+    decisions image and ai:prod were listed for removal."""
+    assert "{{.ImageID}}" not in SCRIPT.replace("'docker ps --format {{.ImageID}}' is not", "")
+    assert "docker inspect --format '{{.Image}}' $ids" in SCRIPT
+    assert "if ($tag -eq 'prod') { continue }" in SCRIPT
+
+
+def test_build_cache_prune_uses_the_docker_29_flag_and_reports_failure():
+    """Docker 29 removed --keep-storage; the old call failed silently with its output discarded (cache stayed 17 GB)."""
+    assert '--max-used-space "${KeepCacheGB}gb"' in SCRIPT and "--keep-storage" not in SCRIPT
+    assert "WARN: build cache prune failed" in SCRIPT

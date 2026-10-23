@@ -1,0 +1,83 @@
+// T-1399 (T-1394 section 2, T-1361 section 1.3 / T-1360): the ONE Alert box model, pure (unit-tested in
+// tests/t1399-alert-box.test.js). Its only source is the compact view=alerts payload the shell already polls
+// (monitor-feed.js) run through the Desk's own alert rules (alerts-fx.js classify / plan via ./model evaluate): no copy of
+// a rule here. Items: CRITICAL (your money), ACTION, NEW IDEA (entry reached, to decide), DATA (alerts / positions /
+// checks unreadable); INFO is folded (count only); Seen = acknowledged (local or server), folded. Order: unacknowledged
+// CRITICAL pinned on top newest first, then everything else newest first. Plain words: no codes, no ids.
+import {evaluate} from './model';
+
+const WORD = {
+  STOP_HIT: 'YOUR STOP', PLAN_EXIT_REACHED: 'EXIT TIME', TIME_EXIT: 'EXIT TIME', EXPIRY_EXIT: 'EXIT TIME',
+  TARGET_HIT: 'TARGET', STOP_APPROACHING: 'NEAR STOP', TARGET_APPROACHING: 'NEAR TARGET', EARLY_EXIT_WARNING: 'WARNING',
+  PLAN_EXIT_NEAR: 'EXIT TIME NEAR', QUOTE_STALE: 'DATA', WATCH_LOST: 'DATA', MONITORING_FAILED: 'DATA', TRAIL_PROFIT: 'TRAIL',
+  APPROACHING: 'NEW IDEA',
+};
+const TIER = {critical: 'crit', warn: 'act', good: 'ok', info: 'info'};
+const str = (v) => (v === null || v === undefined ? '' : String(v));
+
+/** The contract of a queue item (the compact view keeps contract.tradingsymbol, payload.contract, tradingsymbol). */
+const ideaContract = (i) => str(i?.contract?.tradingsymbol || i?.payload?.contract?.tradingsymbol || i?.tradingsymbol || i?.symbol || i?.payload?.symbol);
+
+/**
+ * monitor: the view=alerts body (null before the first read); error: the feed's failure ('' when fine); feedAt: ms of the
+ * last good read; isAcked(id): local or server acknowledgement; now: ms; firstSeen: Map id -> ms (the caller keeps it,
+ * so an idea without an event time is aged from when this browser first saw it).
+ */
+export function alertBox({monitor, error = '', feedAt = null, isAcked = () => false, now, firstSeen = new Map()}) {
+  const live = [], seen = [], info = [];
+  const put = (item) => {
+    if (!firstSeen.has(item.id)) firstSeen.set(item.id, Number.isFinite(item.at) ? item.at : now);
+    const at = Number.isFinite(item.at) ? item.at : firstSeen.get(item.id);
+    const full = {...item, at};
+    if (item.tier === 'info') info.push(full);
+    else if (isAcked(item.id)) seen.push(full);
+    else live.push(full);
+  };
+  if (monitor) {
+    const {effects} = evaluate({monitor, now, fired: new Set(), acked: () => false});
+    for (const e of effects) {
+      if ((e.why || []).includes('too old')) continue;   // a transient event past its hold (alerts-fx rule)
+      put({id: e.id, tier: TIER[e.severity] || 'info', word: WORD[e.event] || str(e.label).toUpperCase().slice(0, 14),
+        event: e.event, severity: e.severity, source: e.source, symbol: e.symbol, contract: str(e.tradingsymbol || e.symbol),
+        line: str(e.parts?.message || e.label) + str(e.parts?.late), at: Number.isFinite(e.at) ? e.at : null, desk: true});
+    }
+    for (const i of Array.isArray(monitor.queue?.items) ? monitor.queue.items : []) {
+      if (!i || !i.event_id || i.test) continue;
+      put({id: `idea:${i.event_id}`, tier: 'dec', word: 'NEW IDEA', event: 'NEW_IDEA', severity: 'decide', source: 'idea',
+        symbol: str(i.symbol || i.payload?.underlying), contract: ideaContract(i), line: 'Entry reached: decide on the Desk. You buy in Kite if you choose.',
+        at: null, desk: true, focus: str(i.event_id)});
+    }
+    if (monitor.active === null) {
+      put({id: 'data:positions', tier: 'crit', word: 'DATA', event: 'POSITIONS_UNKNOWN', severity: 'critical', source: 'data',
+        contract: 'Your positions', line: 'Could not be read: stops and targets are not being watched.', at: null});
+    }
+    if (monitor.alerts_derived === null) {
+      put({id: 'data:checks', tier: 'act', word: 'DATA', event: 'CHECKS_UNKNOWN', severity: 'warn', source: 'data',
+        contract: 'Alert checks', line: 'The alert service is not readable: near-stop and stale-price checks are paused.', at: null});
+    }
+  }
+  if (error) {
+    put({id: 'data:feed', tier: 'act', word: 'DATA', event: 'ALERTS_UNREADABLE', severity: 'warn', source: 'data', contract: 'Alerts',
+      line: monitor ? 'Not readable: the list shows the last known alerts.' : 'Not readable yet: no alert can be shown.', at: null});
+  }
+  const newest = (a, b) => (b.at || 0) - (a.at || 0);
+  const crit = live.filter((i) => i.tier === 'crit').sort(newest);
+  const rest = live.filter((i) => i.tier !== 'crit').sort(newest);
+  const items = [...crit, ...rest];
+  return {
+    items, seen: seen.sort(newest), info: info.sort(newest),
+    needYou: items.length,   // every unacknowledged item in the list needs a look (INFO is folded, Seen is done)
+    critical: crit.length,
+    checkedAt: feedAt, state: error ? (monitor ? 'stale' : 'unreadable') : monitor ? 'ok' : 'loading',
+  };
+}
+
+/** The poll footer: "Checked 12:03:46 · 2 s", amber when more than two polls were missed. */
+export function checkedView(feedAt, now, pollMs) {
+  if (!Number.isFinite(feedAt) || !Number.isFinite(now)) return {text: 'Not checked yet', stale: false};
+  const s = Math.max(0, Math.round((now - feedAt) / 1000));
+  let clock = '';
+  try { clock = new Date(feedAt).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hourCycle: 'h23'}); } catch { clock = ''; }
+  const age = s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h`;
+  return {text: `Checked ${clock} · ${age}`, stale: now - feedAt > 2 * pollMs + 5000};
+}

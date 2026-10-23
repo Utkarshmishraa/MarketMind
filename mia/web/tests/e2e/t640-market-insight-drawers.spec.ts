@@ -39,22 +39,25 @@ for (const width of [1280, 1673]) {
     await page.goto('/market-insight');
     await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
 
-    await page.locator('[aria-label="Questions"] [data-q="q2"]').focus();
-    await page.keyboard.press('ArrowRight');
-    await expect(page.locator('[aria-label="Questions"] [data-q="q3"]')).toHaveAttribute('aria-selected', 'true');
-    const chain = page.locator('[data-drawer-launcher="chain"]');
+    // T-1394 port (spec 6.4): the question rail (arrow-key tabs) is gone, every question is a card; the drawer launchers
+    // sit on the "Charts, tables, other indices" card and stay keyboard-operable (focus + Enter, Esc back to the launcher)
+    const chain = page.locator('[data-card="tools"] [data-drawer-launcher="chain"]');
     await chain.getByRole('button').focus();
     await page.keyboard.press('Enter');
     const chainDialog = page.locator('[data-drawer="chain"]');
     await expect(chainDialog).toBeVisible();
+    // T-1394 spec 3.5: the drawer covers the content area only: below the header (page tabs) and left of the right rail
+    // (Market & status panel + Alert box stay visible); the footer is retired, so it reaches the content's bottom
     const drawerBounds = await chainDialog.evaluate((drawer) => {
       const shell = drawer.closest('[data-shell="app"]')!;
-      const content = shell.querySelector(':scope > .app-content')!.getBoundingClientRect();
+      const content = shell.querySelector('.app-content')!.getBoundingClientRect();
+      const rail = shell.querySelector('[data-testid="shell-rail"]')!.getBoundingClientRect();
       const bounds = drawer.getBoundingClientRect();
-      return {top: bounds.top, bottom: bounds.bottom, contentTop: content.top, contentBottom: content.bottom};
+      return {top: bounds.top, bottom: bounds.bottom, right: bounds.right, contentTop: content.top, contentBottom: content.bottom, railLeft: rail.left};
     });
-    expect(drawerBounds.top, 'drawer starts below the fixed page tabs').toBeCloseTo(drawerBounds.contentTop, 0);
-    expect(drawerBounds.bottom, 'drawer stops above the fixed status footer').toBeCloseTo(drawerBounds.contentBottom, 0);
+    expect(drawerBounds.top, 'drawer starts below the header').toBeCloseTo(drawerBounds.contentTop, 0);
+    expect(drawerBounds.bottom, 'drawer reaches the bottom of the content area').toBeCloseTo(drawerBounds.contentBottom, 0);
+    expect(drawerBounds.right, 'drawer stays left of the Market panel and Alert box').toBeLessThanOrEqual(drawerBounds.railLeft + 1);
     const closeChart = chainDialog.getByRole('button', {name: 'Close chart'});
     await expect(closeChart).toBeFocused();
     await expect(closeChart).toHaveCSS('outline-style', 'solid');
@@ -68,8 +71,7 @@ for (const width of [1280, 1673]) {
     await expect(chainDialog).toBeHidden();
     await expect(chain.getByRole('button')).toBeFocused();
 
-    await page.locator('[aria-label="Questions"] [data-q="ref"]').click();   // T-895: rule readings merged into Reference
-    await page.locator('[data-drawer-launcher="confluence"] button').click();
+    await page.locator('[data-card="tools"] [data-drawer-launcher="confluence"] button').click();
     const confluence = page.locator('[data-drawer="confluence"]');
     await expect(confluence).toBeVisible();
     await expect(confluence.getByRole('group', {name: 'Confluence columns'}).getByRole('button', {name: 'Key'})).toBeVisible();
@@ -82,9 +84,9 @@ for (const width of [1280, 1673]) {
     }
     await page.keyboard.press('Escape');
 
-    await page.locator('[aria-label="Questions"] [data-q="ref"]').click();
+    // T-895 / T-1402: the rule readings and reference folds are the "Rules · Reference" card
     for (const name of ['Radar score breakdown (reference', 'OI-change premium flow (UNCALIBRATED)']) {   // T-898: was 'Seller view'
-      const section = page.locator('details').filter({has: page.locator('summary').getByText(name, {exact: false})});
+      const section = page.locator('[data-card="ref"] details').filter({has: page.locator('summary').getByText(name, {exact: false})});
       await section.locator('summary').click();
       expect(await sideways(page, 'details[open]'), `${name} fits without sideways scroll`).toEqual([]);
     }

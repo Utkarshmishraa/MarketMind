@@ -1,7 +1,7 @@
 # Commands: the one list (Claude, Codex, owner)
 
 This is the only place commands live. Other docs link here instead of copying them (R-109, one source). Every command
-below was run successfully on the live PC (`utkarsh-1`, checkout `D:\MarketMind`). **Last verified: 20 Oct 2026.**
+below was run successfully on the live PC (`utkarsh-1`, checkout `D:\MarketMind`). **Last verified: 23 Oct 2026.**
 When a command stops working or a better one replaces it, edit or delete it here in the same commit, and bump the date.
 `tests/ops/test_commands_doc.py` fails when a script named here no longer exists or another doc grows its own copy.
 
@@ -106,6 +106,12 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
   `/dev/shm` without its Windows `node_modules` (`tar -C /mnt/d/MarketMind/mia/web --exclude=./node_modules
   --exclude=./.next -cf - . | tar -C /dev/shm/vt -xf -`), link `/opt/marketmind/mia/web/node_modules`
   into it, then `./node_modules/.bin/vitest run tests/<file>.test.js` and delete the copy.
+- **T-1434 Backtest sample wording (verified 23 Oct; WSL, isolated Linux source copy, `mia/web`):**
+  `./node_modules/.bin/vitest run tests/t1403-page-screens.test.js --maxWorkers=2 --minWorkers=1`.
+  The old `vitest run components/backtesting` filter selects no tests. For the mocked browser checks, from the
+  Linux copy's repository root run `CI=1 PW_WORKERS=2 TMPDIR=/var/tmp nice -n 10 bash scripts/collaboration-targeted-playwright.sh "$PWD/mia/web" tests/e2e/t1434-paper-sample-wording.spec.ts tests/e2e/t1394-backtest.spec.ts`.
+  Include `mia/orchestrator/dashboard` in the source copy: the web alert presentation imports its shared JavaScript.
+  The runner builds with dead backend ports and uses the browser test safety net; no live-service checks.
 - **One Desk browser suite:** `PLAYWRIGHT_MODULE=/opt/marketmind/mia/web/node_modules/@playwright/test
   timeout 420 node tests/e2e/desk-v2-c-ui.cjs` (from `/mnt/d/MarketMind`, PATH with `/opt/node/bin`).
 - **Cleanup check (part of done, owner 18 Oct):** `bash scripts/cleanup-check.sh` (Git Bash or WSL) fails on untracked files,
@@ -240,11 +246,36 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
 - Read: `GET /api/orchestrator/alert-review/board?weeks=1` (Desk Review > "Alert flaws & tuning"). Desk test:
   `node tests/e2e/desk-alert-review-ui.cjs` (WSL).
 
+## Test a day (T-1383 sandbox: the live idea lanes over one recorded session, SIMULATED, no Kite / network / orders)
+
+```powershell
+# One recorded day from its after-close volume backup (default --source local-data/volume-backup/<date>); refused
+# 08:15-15:45 IST on trading days (CPU-heavy, ~1 h for a full day, ~0.8 GB RAM); output on the WSL disk, never a live volume
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m replay_lab.sandbox.run_day --date 2026-10-22 --out /var/tmp/test-a-day/2026-10-22-a'
+# Tests (fixture day, two runs compared)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider replay_lab/tests -k run_day'
+# The report of a run (T-1391): REPORT.md + report.json in the run folder; light (seconds), writes only into the run folder.
+# Live side default = the store the run was copied from (read-only); or --live-db PATH / --snapshot <day_snapshot dir>;
+# --trades-file F (owner's trades, JSON list of Tracker items) for the chased-fill tag
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m replay_lab.sandbox.report --run /var/tmp/test-a-day/2026-10-22-a'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider replay_lab/tests -k sandbox_report'
+```
+- The report: per alert the card facts, backtest-gate verdict, shown / held (and why), the written-rule check
+  (alert_check R1-R10 vs the alert service), the paper outcome (T1 / stop / other exit, net after costs, MFE / MAE) and
+  the nightly flaw tags; trades / stops / targets per family, gate verdict and alert filter (one day is
+  INSUFFICIENT_SAMPLE), the held alerts' COUNTERFACTUAL; the diff vs live (SAME / TIMING / LEVELS / OUTCOME /
+  ALERT_DIFF / LIVE_DEFECT / SANDBOX_ONLY / LIVE_ONLY with DATA_GAP / CONFIG_DRIFT / UNEXPLAINED), live latency vs the
+  ideal (bar close + settle) and long live silences; the DATA_GAP list by kind. Every figure says SIMULATED or LIVE RECORD.
+- Options: `--start/--end HH:MM` (IST window, default 09:15-15:45), `--speed N` (simulated seconds per wall second, 0 =
+  flat out), `--orchestrator-db` / `--data-dir` (instead of `--source`), `--memory-cap-mb`. The run folder holds
+  `sandbox/orchestrator.sqlite3` (the copy, rewound to the start, after the run), `events.jsonl`, `passes.jsonl`,
+  `engine.log` and `manifest.json` (DATA_GAP list, sim vs live counts, duration, peak RAM, fingerprint).
+
 ## Cleanup
 
 ```powershell
 # Docker build cache down to 6 GB (keeps recent layers, so the next deploy stays quick)
-docker builder prune -f --keep-storage 6gb
+docker builder prune -f --max-used-space 6gb
 # Leftover gate folders in WSL
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'rm -rf /tmp/release-gate.* /dev/shm/gate-*.log'
 ```

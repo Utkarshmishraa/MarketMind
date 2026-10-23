@@ -42,9 +42,10 @@ for (const path of ['/', '/dashboard']) {
     expect(html, 'server renders no dashboard session phase').not.toMatch(/<main[^>]*data-phase=/);
 
     await page.goto(path);
-    await expect(page.getByTestId('dash-board')).toBeVisible();
+    // T-1394 port: the mounted board is the Dashboard template page (main[data-page="dashboard"] with its session phase)
+    await expect(page.locator('main[data-page="dashboard"][data-phase]')).toBeVisible();
     await expect(page.getByTestId('dash-placeholder')).toHaveCount(0);
-    await expect(page.locator('main[data-layout="one-screen"]')).toHaveAttribute('data-phase', /.+/);
+    await expect(page.locator('main[data-page="dashboard"]')).toHaveAttribute('data-phase', /.+/);
     await page.waitForLoadState('networkidle');
     expect(errors.filter(text => HYDRATION.test(text)), 'no hydration mismatch').toEqual([]);
   });

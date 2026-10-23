@@ -1,0 +1,42 @@
+'use client';
+// T-1398 (T-1394 section 3): the one page template below the header: KPI strip (this page's KPIs only), then the
+// content (an optional list column of var(--list-w) or the Charts picker, and the main column: an optional case card
+// over the card grid), and the one drawer over the content. Every page ticket (P1-P8) fills these zones; the zones
+// themselves are the same on every page. Presentation only.
+import type {ReactNode} from 'react';
+import {DrawerProvider} from './Drawer';
+import KpiStrip, {type Kpi} from './KpiStrip';
+import CardGrid, {type GridCard} from './CardGrid';
+
+export interface PageLayoutProps {
+  kpis?: Kpi[];
+  cards?: GridCard[];
+  /** the list column (Desk, Trades) or the Charts picker */
+  list?: ReactNode;
+  listKind?: 'list' | 'picker';
+  /** a fixed block over the grid (the Desk case card) */
+  top?: ReactNode;
+  /** a page whose main column is not a card grid passes it here instead of `cards` */
+  children?: ReactNode;
+  label: string;
+}
+
+export default function PageLayout({kpis, cards, list, listKind = 'list', top, children, label}: PageLayoutProps) {
+  const hasList = Boolean(list);
+  return (
+    <div className="ui-page" data-ui-page={label} data-kpis={kpis && kpis.length ? 'yes' : 'none'}>
+      <DrawerProvider>
+        {kpis && kpis.length ? <KpiStrip kpis={kpis} label={`${label}: key figures`} /> : null}
+        <div className="ui-content" data-list={hasList ? listKind : undefined}>
+          {hasList ? <div className="ui-list" role="region" aria-label={`${label}: list`}>{list}</div> : null}
+          <div className="ui-main">
+            {top || null}
+            {cards ? <CardGrid cards={cards} hasList={hasList} label={`${label}: cards`} /> : children}
+          </div>
+        </div>
+      </DrawerProvider>
+    </div>
+  );
+}
+
+export {PageLayout};

@@ -433,6 +433,11 @@ def find_approaching(prev: DailyContext, bars: list[Bar], side: str, rule: dict,
         earlier = bars[:i + 1 - window]
         average = sum(b.volume for b in earlier) / (len(earlier) / window)
         volume_ok = index or (average and recent >= rule["volume_ratio"] * average)
+        # T-1428: the detection itself is unchanged on purpose. A live pass re-derives every stored idea from the
+        # session's bars and event ids are positional (lifecycle.emit), so dropping a stored APPROACHING from an idea
+        # that went on to WATCHLIST / IDEA shifts its later event ids and the save fails "event_id already exists
+        # with different content" (live 23 Oct 13:27-14:05: the fast pass stopped). The rejected-level and
+        # moving-away rules need a stored-aware path (only for notices not yet stored) - T-1430.
         if distance <= rule["within_atr"] and volume_ok:
             ratio = round(recent / average, 2) if average else None
             return end, bar.close, round(distance, 2), ratio
@@ -623,7 +628,8 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
             approach = None
         if setup is None and at_signal is None:
             if approach is not None:
-                ideas += _approaching_only(root, side, prev, bars[0].session, approach, contracts, params, index)
+                ideas += _approaching_only(root, side, prev, bars[0].session, approach, contracts, params, index,
+                                           clock_at=now or bars[-1].ts + timedelta(minutes=1), bars=bars)
             continue
         watched = setup is not None
         if setup is None:
@@ -761,10 +767,57 @@ def _emit_approaching(idea: Idea, prev: DailyContext, side: str, approach: tuple
               distance_atr=distance, volume_ratio=ratio)
 
 
+APPROACHING_EXPIRED_REASON = "Expired: the entry was never reached"
+APPROACHING_AWAY_REASON = "Expired: price moved away from the level"
+
+
+def reversed_at(prev: DailyContext, bars: list[Bar], side: str, after: datetime) -> datetime | None:
+    """T-1428: the end of the first closed minute after the notice that closed beyond the OPPOSITE previous-day level
+    (a high-side notice and a close below the previous-day low, or the reverse): the move the notice watched for has
+    reversed through the other side. None when that never happened."""
+    for bar in bars:
+        end = bar.ts + timedelta(minutes=1)
+        if end > after and (bar.close < prev.low if side == "CE" else bar.close > prev.high):
+            return end
+    return None
+
+
+def reversed_reason(prev: DailyContext, side: str) -> str:
+    where = f"below the previous-day low {prev.low:,.2f}" if side == "CE" else f"above the previous-day high {prev.high:,.2f}"
+    return f"Reversed: price closed {where}, so this notice no longer applies"
+
+
+def moved_away_at(prev: DailyContext, bars: list[Bar], side: str, after: datetime, rule: dict) -> datetime | None:
+    """T-1428 (live 23 Oct NIFTY 22700 CE: APPROACHING at 09:30, price long gone, card on the Desk until 15:00): the
+    end of the first run of ``away_minutes`` consecutive closed minutes after the notice whose close is more than
+    ``away_atr`` x ATR short of the level. None when the rule is off (no away_atr) or price never moved that far."""
+    away_atr, minutes = rule.get("away_atr"), int(rule.get("away_minutes") or 0)
+    if not away_atr or minutes <= 0 or prev.atr is None or prev.atr <= 0:
+        return None
+    level = prev.high if side == "CE" else prev.low
+    run = 0
+    for bar in bars:
+        end = bar.ts + timedelta(minutes=1)
+        if end <= after:
+            continue
+        distance = ((level - bar.close) if side == "CE" else (bar.close - level)) / prev.atr
+        run = run + 1 if distance > away_atr else 0
+        if run >= minutes:
+            return end
+    return None
+
+
 def _approaching_only(root: str, side: str, prev: DailyContext, session: date, approach: tuple,
-                      contracts: list[Contract], params: dict, index: bool) -> list[Idea]:
+                      contracts: list[Contract], params: dict, index: bool, clock_at: datetime,
+                      bars: list[Bar] | None = None) -> list[Idea]:
     """An APPROACHING notice whose break has not (yet) come: same idea id as cycle 1, so a later live pass
-    that sees the break appends WATCHLIST / IDEA to it."""
+    that sees the break appends WATCHLIST / IDEA to it.
+
+    T-1424 (live 22 Oct DRREDDY 1250 CE: APPROACHING at 11:25, still APPROACHING at the close): the notice ends at the
+    lane's entry cut-off (``staged.idea_expiry``, the same cut-off an untriggered PENDING idea expires at) once the
+    clock (``clock_at``: the live pass's ``now`` or the last closed bar) has passed it: status EXPIRED with an
+    IDEA_EXPIRED that has no entry price. A terminal idea no longer holds its contract (T-1352) and is no longer live
+    for the direction arbiter (T-1353). Before the cut-off it stays APPROACHING."""
     contract = choose_staged_contract(contracts, approach[1], side, session, prev.atr, params, index)
     if contract is None:
         return []
@@ -774,6 +827,19 @@ def _approaching_only(root: str, side: str, prev: DailyContext, session: date, a
                 reasons=[] if index else [STOCK_OPTION_CARRY_NOTICE], opened_session=session,
                 contract=contract_payload(contract), underlying_invalidation=None, status="APPROACHING")
     _emit_approaching(idea, prev, side, approach)
+    expiry = datetime.combine(session, time.fromisoformat(params["idea_expiry"]), IST)
+    rule = (params.get("entry_timing") or {}).get("approaching") or {}
+    turned = reversed_at(prev, bars or [], side, approach[0])
+    away = moved_away_at(prev, bars or [], side, approach[0], rule)
+    ends = [(t, why) for t, why in ((turned, reversed_reason(prev, side)), (away, APPROACHING_AWAY_REASON))
+            if t is not None and t < expiry and clock_at >= t]
+    if ends:
+        at_, why = min(ends, key=lambda e: e[0])
+        idea.status = "EXPIRED"
+        idea.emit("IDEA_EXPIRED", at_, None, reason=why)
+    elif clock_at >= expiry:
+        idea.status = "EXPIRED"
+        idea.emit("IDEA_EXPIRED", expiry, None, reason=APPROACHING_EXPIRED_REASON)
     return [idea]
 
 

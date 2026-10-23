@@ -1,0 +1,108 @@
+'use client';
+// T-1399 (T-1360 web half, T-1361 section 1.3, T-1394 section 2): the ONE Alert box, in the right rail under the Market &
+// status panel on every page. It never hides and never floats. Header: count of what needs you + the app's one sound
+// on / off button (T-909, moved here from the top bar). Then unacknowledged CRITICAL pinned on top, everything else newest
+// first; Seen today and Information folded; the poll time and its age at the foot. "Seen" = acknowledge (POST /alerts/ack
+// through the shell hook; never offered on a read-only session). Nothing here approves, orders or changes a trade.
+// Phone (< 780 px, read-only): a bottom bar "ALERTS n · Open n · risk" that opens the list as a sheet.
+import Link from 'next/link';
+import {timestampAge} from '@/lib/ist-format';
+import {useMemo, useRef, useState} from 'react';
+import {alertBox, checkedView} from './alert-box';
+import {ACKED_KEY, ALERTS_POLL_MS, canAcknowledge, readDaySet} from './model';
+import {useMonitorFeed} from './monitor-feed';
+import {alertsHref, ALERT_FOCUS_EVENT} from './alert-count';
+import {useSoundToggle} from './sound-toggle';
+import fx from './fx';
+import Icon from '../ui/Icon';
+import {useNow} from '../ui/use-now';
+import styles from './AlertBox.module.css';
+
+const storage = () => { try { return window.localStorage; } catch { return null; } };
+const hm = (ms) => { try { return new Date(ms).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}); } catch { return ''; } };
+const ago = (ms, now) => { const s = Math.max(0, Math.round((now - ms) / 1000)); return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h`; };
+
+// T-909: the app's ONE sound control: on / off only. The three labels share one grid cell (no width change).
+const SOUND_STATES = [['on', {muted: false, ready: true}], ['off', {muted: true, ready: true}], ['blocked', {muted: false, ready: false}]]
+  .map(([k, st]) => [k, fx.soundButton(st).text]);
+export function SoundButton() {
+  const b = useSoundToggle();
+  return (
+    <button type="button" className={`${styles.sound} ui-plain`} data-control="sound" data-sound={b.state} data-sound-toggle=""
+      data-live={b.attached ? 'true' : 'false'} aria-pressed={b.pressed} aria-label={b.text} title={b.title} onClick={b.onClick}>
+      <Icon name="sound" size={13} />
+      <span className={styles.soundText} aria-hidden="true">
+        {SOUND_STATES.map(([k, text]) => <span key={k} data-now={k === b.state ? '' : undefined}>{text}</span>)}
+      </span>
+    </button>
+  );
+}
+
+function Item({item, now, readOnly, onSeen}) {
+  const focus = () => { try { window.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: item.focus || item.id}})); } catch { /* the link still opens the Desk */ } };
+  return (
+    <li className={styles.item} data-tier={item.tier} data-alert={item.id} data-event={item.event}>
+      <div className={styles.itemHead}><b>{item.word}</b><span title={item.at ? timestampAge(item.at, now).title || undefined : undefined}>{item.at ? `${hm(item.at)} · ${ago(item.at, now)}` : ''}</span></div>
+      {item.contract ? <div className={styles.contract}>{item.contract}</div> : null}
+      <div className={styles.line}>{item.line}</div>
+      <div className={styles.actions}>
+        {item.desk ? <Link href={alertsHref(item.focus || item.id)} prefetch={false} onClick={focus} className={styles.btn}>Open on Desk</Link> : <span />}
+        {onSeen && canAcknowledge(readOnly) && item.source !== 'data' ? (
+          <button type="button" className={`${styles.btn} ui-plain`} data-control="seen" onClick={() => onSeen(item)}
+            title="Seen: stops this alert's flash and sound (it stays in Seen today)">Seen</button>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+export default function AlertBox({readOnly, onAck, soundBlocked = false, announce = '', risk = null}) {
+  const feed = useMonitorFeed();
+  const now = useNow();
+  const [version, setVersion] = useState(0);
+  const [fold, setFold] = useState({seen: false, info: false});
+  const [sheet, setSheet] = useState(false);
+  const firstSeen = useRef(new Map());
+  const box = useMemo(() => {
+    if (now === null) return null;
+    const local = readDaySet(storage(), ACKED_KEY, fx.istDayOf(now));
+    const server = new Set((feed.acks?.acks || []).filter((a) => a && a.acked).map((a) => String(a.key)));
+    return alertBox({monitor: feed.data, error: feed.error, feedAt: feed.at, now, firstSeen: firstSeen.current,
+      isAcked: (id) => local.has(id) || server.has(id)});
+    // version: re-read the local acknowledgements after a Seen click
+  }, [feed, now, version]);
+  const seen = (item) => { onAck?.(item); setVersion((v) => v + 1); };
+  const checked = checkedView(feed.at, now, ALERTS_POLL_MS);
+  const n = box?.needYou ?? 0;
+  return (
+    <aside className={styles.box} aria-label="Alerts" data-testid="alert-box" data-state={box?.state || 'loading'} data-sheet={sheet ? 'open' : 'closed'}>
+      {/* the live region changes only when a NEW critical alert arrives (never on a route change) */}
+      <div className={styles.sr} data-testid="global-alert-announcer" role="alert" aria-live="assertive">{announce}</div>
+      <button type="button" className={`${styles.phoneBar} ui-plain`} aria-expanded={sheet} onClick={() => setSheet((x) => !x)} data-testid="alert-bar">
+        <b>ALERTS {n}</b>{risk?.text ? <span>{risk.text}</span> : null}<span aria-hidden="true">{sheet ? '▾' : '▴'}</span>
+      </button>
+      <div className={styles.head}>
+        <strong>ALERTS</strong>
+        {/* the count keeps its place when it is 0 (hidden), so the line never shifts when an alert arrives */}
+        <span className={styles.count} data-testid="alert-count" data-zero={n ? undefined : 'true'} aria-hidden={n ? undefined : true}
+          title={n ? `${n} need you` : undefined} aria-label={n ? `${n} need you` : undefined}>{n}</span>
+        <span className={styles.need}>{n ? '' : box?.state === 'loading' ? 'checking' : 'none'}</span>
+        <SoundButton />
+      </div>
+      {/* a blocked sound is shown by the sound button itself ("Enable sound", amber): no extra line that would move the list */}
+      <ol className={styles.list} data-testid="alert-list">
+        {(box?.items || []).map((item) => <Item key={item.id} item={item} now={now} readOnly={readOnly} onSeen={seen} />)}
+        {box && !box.items.length ? <li className={styles.empty}>{box.state === 'unreadable' ? 'Alerts not readable yet.' : 'No alert needs you now.'}</li> : null}
+      </ol>
+      <div className={styles.folds}>
+        <button type="button" className="ui-plain" aria-expanded={fold.seen} onClick={() => setFold((f) => ({...f, seen: !f.seen}))} data-fold="seen">
+          {fold.seen ? '▾' : '▸'} Seen today ({box?.seen.length ?? 0})</button>
+        {fold.seen ? <ol className={styles.list}>{box.seen.map((item) => <Item key={item.id} item={item} now={now} readOnly={readOnly} />)}</ol> : null}
+        <button type="button" className="ui-plain" aria-expanded={fold.info} onClick={() => setFold((f) => ({...f, info: !f.info}))} data-fold="info">
+          {fold.info ? '▾' : '▸'} Information ({box?.info.length ?? 0})</button>
+        {fold.info ? <ol className={styles.list}>{box.info.map((item) => <Item key={item.id} item={item} now={now} readOnly={readOnly} />)}</ol> : null}
+      </div>
+      <p className={styles.foot} data-stale={checked.stale ? 'true' : undefined} data-testid="alert-checked">{checked.text}</p>
+    </aside>
+  );
+}

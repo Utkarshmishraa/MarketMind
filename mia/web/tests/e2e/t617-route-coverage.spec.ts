@@ -31,12 +31,14 @@ async function mockBackends(page: Page, base: string) {
   const appOrigins = new Set([origin]);
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
-    // T-1225: /chat redirects to the same-origin /ai/news page (the separate AIAD web app is retired).
+    // T-1225: /chat redirects to the same-origin News › Knowledge page (T-1403: /news?tab=knowledge; the AIAD web app is retired).
     if (url.origin === origin && url.pathname === '/chat' && request.resourceType() === 'document') {
       const response = await route.fetch({maxRedirects: 0});
       expect(response.status(), 'MIA /chat should redirect').toBe(307);
-      expect(new URL(response.headers()['location'] || '', origin).pathname, 'MIA /chat should open News & knowledge').toBe('/ai/news');
-      return route.fulfill({response});   // the browser then follows the redirect to /ai/news
+      const location = new URL(response.headers()['location'] || '', origin);
+      expect(location.pathname, 'MIA /chat should open News › Knowledge').toBe('/news');
+      expect(location.searchParams.get('tab'), 'MIA /chat should open the Knowledge tab').toBe('knowledge');
+      return route.fulfill({response});   // the browser then follows the redirect to /news?tab=knowledge
     }
     // T-771: the Desk frame is the Orchestrator dashboard proxied at /orchestrator-ui on this origin (a backend page).
     if (url.origin === origin && url.pathname.startsWith('/orchestrator-ui')) {
@@ -61,7 +63,7 @@ test('legacy dashboard and Insight URLs resolve to their single canonical pages'
 
   await page.goto('/?index=NIFTY', {waitUntil: 'domcontentloaded'});
   await expect(page).toHaveURL(/\/dashboard\?index=NIFTY$/);
-  await expect(page.getByRole('navigation', {name: 'Page tabs'}).getByRole('link', {name: 'Dashboard', exact: true})).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('navigation', {name: 'Pages'}).getByRole('link', {name: 'Dashboard', exact: true})).toHaveAttribute('aria-current', 'page');
 
   await page.goto('/insight?index=NIFTY&q=q3&strike=25200CE', {waitUntil: 'domcontentloaded'});
   const target = new URL(page.url());
@@ -177,8 +179,11 @@ test('T-985 settings are searchable on the unified System page', async ({page}) 
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date('2026-10-08T10:00:00+05:30'));
   await page.goto('/system', {waitUntil: 'domcontentloaded'});
-  const settings = page.locator('[data-system-section="settings"]');
-  await expect(settings, 'T-1022: sections start open').toHaveAttribute('open', '');
+  // T-1394 port (T-1403): the folded settings section became the "Every setting" card; its title opens every setting,
+  // searchable, in the drawer (the read starts on open, not on page load)
+  await page.locator('[data-card="settings"] .ui-card-title').click({timeout: 30_000});
+  const settings = page.locator('.ui-drawer[data-open="true"]');
+  await expect(settings.getByTestId('system-settings')).toBeVisible();
   await settings.getByRole('searchbox', {name: 'Search settings'}).fill('SIMULATED');
   await expect(settings.getByText('SIMULATED', {exact: true})).toBeVisible();
   await expect(settings.getByText('MARKET_DATA_MODE', {exact: true})).toHaveCount(0);

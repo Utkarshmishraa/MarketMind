@@ -469,7 +469,8 @@ describe('text alternative', () => {
     expect(text(html)).toMatch(/NIFTY · underlying/);
     expect(text(html)).toMatch(/NIFTY 13th w OCT 25200 CE · suggested option/);
     expect(html).toMatch(/data-testid="primary-candles"/);
-    expect(html).not.toMatch(/role="dialog"|live-chart-compare-button|Idea chart comparison/);
+    // T-1403: the page's one detail drawer is a non-modal role="dialog" (closed here); no modal chart comparison
+    expect(html).not.toMatch(/aria-modal="true"|live-chart-compare-button|Idea chart comparison/);
   });
 });
 

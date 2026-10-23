@@ -22,9 +22,9 @@
   --decBg: #ece6fa; --decL: #8a74c9; --info: #4c5b70; --infoBg: #eef1f5; --ok: #1d6b4f; --okBg: #e0f3ea; --learn: #17543f;
   --learnBg: #e4f4ec; --learnL: #a8d8c2; --shadow2: 0 6px 18px rgba(0, 0, 0, 0.12); --shadow3: 0 16px 48px rgba(0, 0, 0, 0.2);
 }
-.root * { box-sizing: border-box; }
-.root button, .root a, .root select { font: inherit; color: inherit; }
-.root button:focus-visible, .root a:focus-visible, .root [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+:is(.root, .scope) * { box-sizing: border-box; }
+:is(.root, .scope) button, :is(.root, .scope) a, :is(.root, .scope) select { font: inherit; color: inherit; }
+:is(.root, .scope) button:focus-visible, :is(.root, .scope) a:focus-visible, :is(.root, .scope) [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* T-895 OI ladder: ATM ±10, calls left / puts right, markers on the strike axis, the spot line at its true place */
 .ladder { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ladderHead { display: flex; align-items: center; gap: 2px; min-height: 24px; }
@@ -186,7 +186,7 @@
 .timelinePlot { width: 100%; height: 100%; color: var(--up); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .timelinePlot > svg { display: block; width: 100%; height: 100%; }
 .timeline > .rangeAxis { grid-column: 2; }
-.root .tbl { font-size: var(--fs-body); }
+:is(.root, .scope) .tbl { font-size: var(--fs-body); }
 .fact { display: grid; grid-template-rows: 16px 26px 16px; border-left: 3px solid var(--decL); padding-left: 8px; min-width: 0; }
 .fact dt { font: 600 var(--fs-meta)/16px var(--sans); letter-spacing: 0.05em; text-transform: uppercase; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* the t895 spec fails on any cut label */
 .fact dd { margin: 0; min-width: 0; }
@@ -339,7 +339,7 @@
 
 
 .drawerScrim { position: fixed; inset: var(--shell-header-height, 0px) 0 var(--shell-footer-height, 0px); background: rgba(0, 0, 0, 0.45); z-index: var(--z-drawer); }
-.drawer { position: fixed; top: var(--shell-header-height, 0px); right: 0; bottom: var(--shell-footer-height, 0px); width: min(1100px, 96vw); z-index: calc(var(--z-drawer) + 1); background: var(--bg); border-left: 1px solid var(--line2); box-shadow: var(--shadow3); display: flex; flex-direction: column; }
+.drawer { position: fixed; top: var(--top-h, var(--shell-header-height, 0px)); right: var(--rail-w, 0px); bottom: 0; width: min(1100px, calc(100vw - var(--rail-w, 0px)));   /* T-1394 3.5: left of the right rail, never over the Market panel or the Alert box */ z-index: calc(var(--z-drawer) + 1); background: var(--bg); border-left: 1px solid var(--line2); box-shadow: var(--shadow3); display: flex; flex-direction: column; }
 .drawerHead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--s1); }
 .drawerHead h2 { margin: 0; font-size: 16px; font-weight: 700; flex: 1 1 auto; }
 .drawerBody { overflow: auto; padding: 12px 14px; flex: 1 1 auto; }
@@ -409,7 +409,7 @@
   .railHead { width: 100%; padding: 0; }
   .qBtn { width: auto; flex: 1 1 calc(50% - 6px); border: 1px solid var(--line); border-radius: var(--r-lg); min-height: 44px; }
   .qSub { display: none; }
-  .drawer { width: 100vw; }
+  .drawer { width: 100vw; right: 0; }
   .strip { gap: 6px; }
   .view { grid-template-columns: minmax(0, 1fr); }
   .ladderBody { grid-auto-rows: 20px; }
@@ -423,3 +423,51 @@
    rows never grow when the 5-minute line arrives (a 0 px placeholder made 'All indices' jump 204 -> 316 px) */
 span.indexSpark { height: 28px; }
 span.indexSpark[data-state="none"] { border-bottom: 1px dashed var(--line); }
+
+/* T-1402 (T-1394 spec 6.4): Options on the one-layout template. `.scope` carries this page's colour words (not its old
+   --gap: the template's zones use the layout token) into the cards; the zones size from the layout tokens. */
+.scope {
+  --bg: #0e1116; --s1: #151a21; --s2: #1b212a; --s3: #232a35; --plot: #12161c; --line: #2b3340; --line2: #6e7887;
+  --tx: #cdd5df; --mu: #a9b2bf; --dim: #8f99a8; --focus: #f6f0a0; --pri: #1f4f7a; --priL: #2f6da3; --onpri: #ffffff;
+  --up: #79b8ff; --down: #f0883e; --crit: #ff8a80; --critBg: #3b1c1e; --critL: #7a3236; --act: #f2b544; --actBg: #33290f;
+  --actL: #5f4a1e; --dec: #c9b3ff; --decBg: #241a3a; --decL: #8a74c9; --info: #9aa9bd; --infoBg: #1e2530; --ok: #7fd8b4;
+  --okBg: #13302a; --learn: #bfe9d8; --learnBg: #132620; --learnL: #23463b; --demo: #f2d16b; --onDemo: #1a1300;
+  --sans: 'IBM Plex Sans', system-ui, sans-serif; --mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --r-sm: 4px; --r-md: 6px; --r-lg: 8px; --z-drawer: 20; --z-popover: 30; --z-banner: 40;
+  --shadow2: 0 6px 18px rgba(0, 0, 0, 0.35); --shadow3: 0 16px 48px rgba(0, 0, 0, 0.55);
+  /* T-895 type scale: four sizes only (the Desk's --dv-fs-* numbers) */
+  --fs-meta: 12px; --fs-body: 14px; --fs-title: 16px; --fs-value: 20px;
+  font-family: var(--sans); font-size: 14px; line-height: 1.42; color: var(--tx);
+}
+:global(:root[data-theme='light']) .scope {
+  --bg: #f6f7f9; --s1: #ffffff; --s2: #f0f2f5; --s3: #e6e9ee; --plot: #fbfcfd; --line: #d5dae1; --line2: #7d8795;
+  --tx: #161b22; --mu: #4a5462; --dim: #5f6977; --focus: #161b22; --pri: #1f5f99; --priL: #174a78; --up: #1f5f99; --down: #944308;
+  --crit: #b3261e; --critBg: #fde8e6; --critL: #e6a29c; --act: #8a5a00; --actBg: #fdf1d8; --actL: #e3c27a; --dec: #5b34a3;
+  --decBg: #ece6fa; --decL: #8a74c9; --info: #4c5b70; --infoBg: #eef1f5; --ok: #1d6b4f; --okBg: #e0f3ea; --learn: #17543f;
+  --learnBg: #e4f4ec; --learnL: #a8d8c2; --shadow2: 0 6px 18px rgba(0, 0, 0, 0.12); --shadow3: 0 16px 48px rgba(0, 0, 0, 0.2);
+}
+.scope * { box-sizing: border-box; }
+.scope button, .scope a, .scope select { font: inherit; color: inherit; }
+.optionsPage { height: 100%; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.optionsPage > :global(.ui-page) { flex: 1; min-height: 0; }
+.scope :global(.ui-card-head) { min-height: 30px; }   /* CLS 0: a chip or age arriving never pushes a card body */
+.cardQ { min-width: 0; }
+.cardQ > * { min-width: 0; }
+.cardLead { margin: 0 0 4px; }
+.cardRows { margin: 0; display: grid; gap: 2px; }
+.cardRows > div { display: flex; justify-content: space-between; gap: 8px; }
+.cardRows dt { color: var(--mu); font-size: 12px; }
+.cardRows dd { margin: 0; font-variant-numeric: tabular-nums; }
+.cardTools { display: flex; flex-direction: column; gap: 6px; }
+.cardLaunchers { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* T-1394 port (gate 23 Oct): the question views were drawn for a wide panel; inside a one-column template card
+   (spec 3.3) they cut their labels and scrolled sideways. Root cause: fixed one-line rows (16 / 26 / 16 px, nowrap +
+   ellipsis) and a five-column nowrap quotes table in a ~300 px card. Inside a card the facts wrap, the quotes table
+   shares the card width, and the OI ladder fills its tall card even when it only says why it is empty (T-1145). */
+.cardQ .fact { grid-template-rows: auto auto auto; }
+.cardQ .fact dt, .cardQ .factSub { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.cardQ [data-viz="quotes"] { table-layout: fixed; }
+.cardQ [data-viz="quotes"] th, .cardQ [data-viz="quotes"] td { white-space: normal; overflow-wrap: anywhere; padding: 4px 4px; }
+.optionsPage :global(.ui-card-body) > .ladder { min-height: 100%; }
+.cardNote { margin: 0; font-size: 12px; line-height: 16px; color: var(--mu); white-space: normal; overflow-wrap: anywhere; }

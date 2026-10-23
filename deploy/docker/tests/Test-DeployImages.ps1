@@ -58,10 +58,11 @@ $smoke = Join-Path ([IO.Path]::GetTempPath()) "mm-deployimages-test-$PID"
 New-Item -ItemType Directory -Force -Path $smoke | Out-Null
 try {
     Set-Content -LiteralPath (Join-Path $smoke 'last-good.txt') -Value 'cccc3333' -Encoding ascii
-    foreach ($s in 'aaaa1111', 'bbbb2222', 'cccc3333dddd') { Add-MmGoodSha -SmokeDir $smoke -Sha $s }
+    # good-history.txt as post-deploy-smoke.sh writes it: newest first, one sha8 per line
+    Set-Content -LiteralPath (Join-Path $smoke 'good-history.txt') -Value @('cccc3333', 'bbbb2222', 'aaaa1111') -Encoding ascii
     $keep = @(Get-MmKeepShas -SmokeDir $smoke -Count 3)
     Check "keep set = last good + newest 3 good ($($keep -join ','))" (($keep -join ',') -eq 'cccc3333,bbbb2222,aaaa1111')
-    Add-MmGoodSha -SmokeDir $smoke -Sha 'eeee5555'
+    Set-Content -LiteralPath (Join-Path $smoke 'good-history.txt') -Value @('eeee5555', 'cccc3333', 'bbbb2222', 'aaaa1111') -Encoding ascii
     $keep = @(Get-MmKeepShas -SmokeDir $smoke -Count 3)
     Check 'an older good commit drops out of the keep set' ($keep -notcontains 'aaaa1111' -and $keep -contains 'eeee5555')
     $old = '2026-10-01 10:00:00 +0530 IST'

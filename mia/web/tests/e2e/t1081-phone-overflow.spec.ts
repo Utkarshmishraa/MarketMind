@@ -97,8 +97,14 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await mockBackends(page);
 
   await page.goto('/personal-trades?trade=phone-fill-overflow');
-  // Trade files fold their detail rows by default; open the disclosure containing this table.
-  await page.locator('details').filter({has: page.getByTestId('fills-table')}).locator('summary').click();
+  // T-1394 port: the fills table is in the "Fills and orders" card's detail; its title opens the drawer, where the table's
+  // detail rows still fold under their disclosure. On a phone the grid shows the first cards and a "More (n)" card whose
+  // drawer lists the rest (Fills and orders among them), so the table is reached through whichever is on the page.
+  await expect(page.locator('[data-card="now"]')).toBeVisible({timeout: 30_000});
+  const trade = page.locator('[data-card="trade"]');
+  if (await trade.count()) await trade.locator('.ui-card-title').click();
+  else await page.locator('[data-card="more"]').click();
+  await page.locator('.ui-drawer[data-open="true"] details').filter({has: page.getByTestId('fills-table')}).locator('summary').click();
   await expect(page.getByTestId('fills-table')).toBeVisible();
   await expectInViewport(page, '[data-testid="fills-table"]', 'Trades fills table');
   await expectScrollableBox(page, '[data-testid="fills-table"]', 'Trades fills table');
@@ -112,18 +118,25 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   const infoPopup = page.locator('[data-info][open] [role="note"]');
   await expect(infoPopup).toBeVisible();
   await expectInViewport(page, '[data-info][open] [role="note"]', 'Insight info popup');
-  const why = page.getByRole('button', {name: /^Why:/}).last();
-  await why.click();
-  await expectInViewport(page, '[role="dialog"][aria-label^="Why:"]', 'Insight context explanation popup');
+  // T-1394 port: the context band and its "Why:" popups were retired (T-1402); its facts are the Options KPIs, whose
+  // explanation opens in the drawer: that drawer must stay inside the phone width instead
+  await page.keyboard.press('Escape');
+  await page.locator('.ui-kpis [data-kpi]').first().click();
+  await expectInViewport(page, '.ui-drawer[data-open="true"]', 'Options KPI explanation drawer');
+  await page.keyboard.press('Escape');
   await expectNoDocumentOverflow(page, 'Insight');
 
   await page.goto('/backtesting');
   await expect(page.getByTestId('backtest-families')).toBeVisible();
-  await page.locator('.page-purpose').locator('xpath=..').locator('summary').click();
-  await expect(page.locator('.page-purpose')).toBeVisible();
-  await expectInViewport(page, '.page-purpose', 'Backtest purpose line');
-  await expectInViewport(page, '[data-testid="backtest-results-table-wrap"]', 'Backtest results table scroll box');
-  await expectScrollableBox(page, '[data-testid="backtest-results-table-wrap"]', 'Backtest results table');
+  // T-1394 port: the purpose line is the "How to read this" card, and the results table became one card per family (its
+  // long figures wrap inside the card; there is no table scroll box any more): both stay inside the phone width
+  const how = page.locator('[data-card="how"]');
+  await how.scrollIntoViewIfNeeded();
+  await expectInViewport(page, '[data-card="how"]', 'Backtest purpose card');
+  const family = page.getByTestId('backtest-family').first();
+  await family.scrollIntoViewIfNeeded();
+  await expectInViewport(page, '[data-testid="backtest-family"]', 'Backtest family card with long figures');
+  expect(await family.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'family figures fit their card').toBe(true);
   await expectNoDocumentOverflow(page, 'Backtest');
 
   await page.goto('/chart');

@@ -8,13 +8,13 @@ vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useRouter: 
 vi.mock('../components/CardGuide', () => ({ default: () => null }));
 
 import Shell from '../components/shell/Shell.jsx';
-import Strip, { HeaderStatus, istStripClock, stripView } from '../components/shell/Strip.jsx';
-import { allLinks, documentTitleFor, footerItems, HOME, isTypingTarget, namedInNav, NAV, navItems, OTHER_PAGES, pageMenuItems, pageNameFor, pageTabItems, SHORTCUTS } from '../components/shell/nav.js';
+import { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
+import { indicesView, openRiskView, sessionView, statusView } from '../components/shell/market-panel.js';
+import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageMenuItems, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
 import { countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase } from '../components/shell/model.js';
-import { createStatusPoller, kiteBooleans, needsSettingsOverview, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
+import { createStatusPoller, INDICES_CLOSED_MS, INDICES_SESSION_MS, kiteBooleans, needsSettingsOverview, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import {QUERY_KEYS} from '../hooks/query-core';
 import { parseYamlSubset } from '../components/dashboard/schedule.js';
-import { MARKETMIND_VERSION } from '../lib/version.js';
 
 function renderShell(props = {}, children = 'content') {
   const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
@@ -33,154 +33,128 @@ const config = {
 const ist = (date, hhmm) => Date.parse(`${date}T${hhmm}:00+05:30`);
 const server = (mode, session, extra = {}) => ({ mode, session, trading_day: true, calendar_verified: true, label: mode, ...extra });
 
-describe('T-931 shared IST clock formatting', () => {
-  it('keeps the shell strip clock in the shared 24-hour IST format', () => {
-    expect(istStripClock(Date.parse('2026-10-08T11:41:58+05:30'))).toEqual({time: '11:41:58', day: 'Thu 8 Oct'});
-    expect(istStripClock(NaN)).toEqual({time: '', day: ''});
+describe('T-931 / T-1399 shared IST clock formatting', () => {
+  it('keeps the header clock in the shared 24-hour IST format, HH:MM (layout.json header.clock)', () => {
+    expect(istHeaderClock(Date.parse('2026-10-08T11:41:58+05:30'))).toEqual({time: '11:41', day: 'Thu 8 Oct'});
+    expect(istHeaderClock(NaN)).toEqual({time: '', day: ''});
+    const now = Date.parse('2026-10-08T11:41:58+05:30');
+    const fresh = clockView(now, now - 12_000, now - 3_000, SHELL_POLL_MS);
+    expect(fresh.title).toBe('11:41 IST · Thu 8 Oct · refreshed 3 s ago');
+    expect(fresh.stale).toBe(false);
+    expect(clockView(now, null, now - 4 * SHELL_POLL_MS, SHELL_POLL_MS).stale).toBe(true);   // amber after 3 polls missed
   });
 });
 
-describe('T-1266 shared shell reads', () => {
-  it('loads settings overview only on System/Settings routes and shares endpoint keys', () => {
+describe('T-1266 / T-1399 shared shell reads', () => {
+  it('loads settings overview only on System/Settings routes; ONE indices poll at the session cadence; shared keys', () => {
     expect(needsSettingsOverview('/system')).toBe(true);
     expect(needsSettingsOverview('/settings')).toBe(true);
     expect(needsSettingsOverview('/system?view=accounts')).toBe(true);
     expect(needsSettingsOverview('/dashboard')).toBe(false);
-    expect(shellIndicesPollMs('/dashboard')).toBe(0);
-    expect(shellIndicesPollMs('/system')).toBe(0);
-    expect(shellIndicesPollMs('/market-insight')).toBe(SHELL_POLL_MS);
+    expect(shellIndicesPollMs(undefined)).toBe(INDICES_SESSION_MS);   // not known yet: the fast rate
+    expect(shellIndicesPollMs(server('LIVE', 'ACTIVE'))).toBe(SHELL_POLL_MS);
+    expect(shellIndicesPollMs(server('PRE_OPEN', 'PRE_MARKET'))).toBe(SHELL_POLL_MS);
+    expect(shellIndicesPollMs(server('CLOSED', 'POST_MARKET'))).toBe(INDICES_CLOSED_MS);
+    expect(shellIndicesPollMs({mode: 'HOLIDAY', trading_day: false})).toBe(INDICES_CLOSED_MS);
+    expect(INDICES_CLOSED_MS).toBe(60_000);
     expect(QUERY_KEYS.shellContext).toEqual(['next', '/api/shell/context']);
     expect(QUERY_KEYS.marketIndices).toEqual(['orchestrator', '/api/market/indices']);
     expect(QUERY_KEYS.settingsOverview).toEqual(['orchestrator', '/api/orchestrator/settings-overview']);
   });
 });
 
-describe('the one app shell (T-1198: the v1 shell and its ?shell= switch are retired)', () => {
+describe('the one app shell (T-1198; T-1399 one layout: header + right rail, no footer)', () => {
   it('the shell renders on the first render (no flash of an old shell)', () => {
     const html = renderShell();
     expect(html).toContain('data-shell="app"');
     expect(html).not.toContain('<header class="topbar"');
   });
 
-  it('the shell renders MarketMind, one flat bar, strip, skip link first', () => {
-    const html = renderShell();
-    expect(html).toContain('data-shell="app"');
-    expect(html).toContain('data-testid="marketmind-version"');
-    expect(html).toContain(`aria-label="Version ${MARKETMIND_VERSION}"`);
-    expect(html).not.toContain('class="topbar"');
-    // T-607 (user 9 Oct): no group labels (TRADE / MARKET) and no group wrappers
-    expect(html).not.toContain('aria-label="Trade"');
-    expect(html).not.toContain('aria-label="Market"');
-    expect(html).not.toMatch(/>(TRADE|MARKET|Trade|Market)</);
-    expect(html).toContain('data-testid="shell-strip"');
-    // "Skip to content" is the first focusable element
+  it('renders MarketMind, one header line, the rail (Market panel + Alert box), no footer, skip link first', () => {
+    const html = renderShell({pathname: '/backtesting', local: true});
+    expect(html).toContain('data-testid="shell-header"');
+    expect(html).toContain('data-testid="market-panel"');
+    expect(html).toContain('data-testid="alert-box"');
+    expect(html).not.toContain('<footer');
+    expect(html).not.toContain('data-testid="shell-strip"');
+    expect(html).not.toContain('aria-label="Other pages"');
+    expect(html).toContain('data-chip="clock"');
+    expect(html).toContain('data-control="refresh"');
+    expect(html).toContain('data-control="menu"');
     const firstFocusable = html.search(/<(a|button)\b/);
     expect(html.slice(firstFocusable, firstFocusable + 120)).toContain('Skip to content');
-    // T-983: only the selected page tabs sit in the top bar; all other links stay in the footer.
-    expect(html).not.toContain('data-shell-more');
-    expect(html).not.toContain('role="menu"');
-    expect(html).toContain('aria-label="Page tabs"');
-    expect(html).toContain('aria-label="Other pages"');
+    // the header holds no status: phase, Kite, WS, mode and data are in the Market panel only
+    const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+    expect(header).not.toMatch(/data-chip="(phase|kite|ws|mode|data|system|alerts)"/);
+    expect(header).toContain('>MarketMind</b>');
   });
 });
 
-describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
-  // Every route the retired v1 shell linked (its PRIMARY_GROUPS + MORE_ITEMS, removed by T-1198).
+describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4)', () => {
+  // Every route the old bar and footer linked.
   const todayRoutes = ['/system', '/personal-trades', '/dashboard', '/market-insight', '/orchestrator', '/portfolio',
-    '/backtesting', '/chart', '/development'];
+    '/backtesting', '/chart', '/development', '/paper-ledger', '/news'];   // T-1403: /ai and /ai/news redirect to System › AI and News
 
-  it('links every shell route, with News reached inside the AI pages (T-1278)', () => {
-    expect(todayRoutes.length).toBeGreaterThanOrEqual(9);
-    const hrefs = allLinks(true).map(i => i.href);
+  it('links every old route, as a page or a page tab', () => {
+    const hrefs = allLinks(true).map(i => i.href.split('?')[0]);
     for (const route of todayRoutes) expect(hrefs).toContain(route);
-    expect(hrefs).toContain('/ai');
-    expect(hrefs).not.toContain('/ai/news');
-    expect(hrefs.some(h => /^https?:/.test(h))).toBe(false);   // no external AIAD page any more
+    expect(allLinks(false).map(i => i.href)).not.toContain('/development');   // this PC only
+    expect(hrefs.some(h => /^https?:/.test(h))).toBe(false);
   });
 
-  it('keeps one AI entry in the shell and secondary pages in the footer', () => {
-    const html = renderShell({pathname: '/ai/news', local: false}, 'x');
-    expect(pageTabItems(true).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Backtest', 'System', 'Development board']);
-    expect(pageTabItems(false).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Backtest', 'System']);
-    // T-1096 adds Paper ledger to the footer; T-1278 drops the duplicate News and AI & Data footer entries.
-    expect(footerItems(false).map(i => i.label)).toEqual(['Portfolio', 'Paper ledger']);
-    for (const label of ['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Backtest', 'System', 'Paper ledger']) {
-      expect(html).toContain(`>${label}</a>`);
-    }
-    expect(html).not.toContain('href="/ai/news"');
-    expect(html).not.toContain('AI &amp; Data');
-    expect(NAV.map(i => i.label)).toEqual(['Desk', 'Trades', 'Insight', 'Charts', 'AI', 'Portfolio', 'Backtest',
-      'Paper ledger', 'System', 'Development board']);
-    expect(navItems(true).map(i => i.href)).not.toEqual(expect.arrayContaining(['/session', '/settings', '/batches']));
-    const offPc = navItems(false).map(i => i.label);
-    expect(offPc).not.toContain('Development board');
-    expect(navItems(null).some(i => i.localOnly)).toBe(false);
-    expect(NAV.some(i => i.external)).toBe(false);
-    expect(OTHER_PAGES).toHaveProperty('/ai/news', 'News');
-    for (const retired of ['/audit', '/ledger-maintenance', '/chat']) expect(OTHER_PAGES).not.toHaveProperty(retired);
+  it('eight pages in header order; each route belongs to one page', () => {
+    expect(PAGES.map(p => p.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'System']);
+    expect(pageFor('/portfolio').id).toBe('trades');
+    expect(pageFor('/paper-ledger').id).toBe('backtest');
+    expect(pageFor('/ai').id).toBe('system');
+    expect(pageFor('/ai/news').id).toBe('news');
+    expect(pageFor('/development').id).toBe('system');
+    expect(pageFor('/insight').id).toBe('options');
+    expect(pageFor('/').id).toBe('dashboard');
+    expect(pageFor('/ui-fixture')).toBe(null);
+    const html = renderShell({pathname: '/portfolio', local: true}, 'x');
+    expect(html).toMatch(/href="\/personal-trades"[^>]*aria-current="page"|aria-current="page"[^>]*href="\/personal-trades"/);
   });
 
-  it('T-983: Dashboard is a page tab; version sits in the footer and header links are unique', () => {
-    const html = renderShell({pathname: '/dashboard', local: true}, 'x');
-    const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
-    const nav = header.slice(header.indexOf('<nav'), header.indexOf('</nav>'));
-    const hrefs = [...nav.matchAll(/<a [^>]*href="([^"]+)"/g)].map(m => m[1]);
-    expect(new Set(hrefs).size).toBe(hrefs.length);
-    // T-1141: outside the tabs the top bar links only the status group (System) and Alerts (the Desk inbox)
-    const rest = header.slice(header.indexOf('</nav>'));
-    expect([...rest.matchAll(/<a [^>]*href="([^"]+)"/g)].map(m => m[1]).sort()).toEqual(['/orchestrator?focus=latest', '/system']);
-    expect(header).toContain('>MarketMind</b>');
-    expect(hrefs).toContain('/dashboard');
-    expect(header).not.toContain('data-testid="marketmind-version"');
-    expect(html.slice(html.indexOf('<footer'), html.indexOf('</footer>'))).toMatch(/data-testid="marketmind-version"/);
-    expect(HOME.href).toBe('/dashboard');
-    expect(NAV.some(i => i.href === '/dashboard' || i.href === '/')).toBe(false);
-    expect(namedInNav('/dashboard')).toBe(true);
-    expect(namedInNav('/portfolio')).toBe(false);
+  it('page tabs mark the active view, including query views; Dev board only on this PC', () => {
+    expect(pageTabs('/system', 'view=jobs', true).find(t => t.active).label).toBe('Jobs');
+    expect(pageTabs('/system', '', true).find(t => t.active).label).toBe('Health');
+    expect(pageTabs('/system', 'tab=ai', true).find(t => t.active).label).toBe('AI');
+    expect(pageTabs('/news', 'tab=knowledge', true).find(t => t.active).label).toBe('Knowledge');
+    expect(pageTabs('/system', '', false).map(t => t.label)).not.toContain('Dev board');
+    expect(pageTabs('/system', '', true).map(t => t.label)).toContain('Dev board');
+    expect(pageTabs('/portfolio').find(t => t.active).label).toBe('Holdings');
+    expect(pageTabs('/dashboard')).toEqual([]);
   });
 
-  it('T-983: every page tab is fixed and secondary pages remain in the footer and phone menu', () => {
-    expect(pageTabItems(true).map(i => i.href)).toEqual(['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/ai', '/backtesting', '/system', '/development']);
-    expect(pageMenuItems(false).map(i => i.href)).toContain('/portfolio');
-      expect(pageMenuItems(true).map(i => i.href)).toContain('/system');
-      expect(pageMenuItems(true).map(i => i.href)).not.toEqual(expect.arrayContaining(['/session', '/settings', '/batches']));
-    expect(pageMenuItems(true).map(i => i.href)).toContain('/ai');
-    expect(pageMenuItems(true).map(i => i.href)).not.toContain('/ai/news');
+  it('names pages once; document titles use the same names', () => {
+    expect(pageNameFor('/orchestrator')).toBe('Desk');
+    expect(pageNameFor('/market-insight')).toBe('Options');
+    expect(pageNameFor('/portfolio')).toBe('Trades · Holdings');
+    expect(pageNameFor('/paper-ledger')).toBe('Backtest · Paper');
+    expect(pageNameFor('/system', 'tab=ai')).toBe('System · AI');
+    expect(pageNameFor('/system', 'view=jobs')).toBe('System · Jobs');
+    expect(pageNameFor('/news', 'tab=knowledge')).toBe('News · Knowledge');
+    expect(pageNameFor('/')).toBe('Dashboard');
+    for (const gone of ['/fno', '/signals', '/analysis']) expect(pageNameFor(gone)).toBe('');
+    expect(documentTitleFor('/ai/news')).toBe('News');
+  });
+
+  it('phone menu lists the pages and their tabs once; shortcuts; ignored while typing', () => {
     const menu = pageMenuItems(true).map(i => i.href);
     expect(new Set(menu).size).toBe(menu.length);
-  });
-
-  it('names pages once, including pages outside the bar; /fno /signals /analysis are gone (redirected)', () => {
-    expect(pageNameFor('/orchestrator')).toBe('Desk');
-    expect(pageNameFor('/dashboard')).toBe('Dashboard');
-    expect(pageNameFor('/backtesting')).toBe('Backtest');
-    expect(pageNameFor('/paper-ledger')).toBe('Paper ledger');
-    const ledger = renderShell({pathname: '/paper-ledger', local: true}, 'x');
-    expect(ledger).toMatch(/aria-current="page"[^>]*href="\/paper-ledger"/);
-    for (const gone of ['/fno', '/signals', '/analysis']) expect(pageNameFor(gone)).not.toMatch(/F&O|Signals|Analysis/);
-    expect(pageNameFor('/')).toBe('Dashboard');
-  });
-
-  it('uses the same names for document titles and navigation', () => {
-    expect(['/personal-trades', '/market-insight', '/chart', '/ai', '/ai/news', '/backtesting', '/paper-ledger', '/system'].map(documentTitleFor))
-      .toEqual(['Trades', 'Insight', 'Charts', 'AI', 'News', 'Backtest', 'Paper ledger', 'System']);
-    expect(pageNameFor('/personal-trades')).toBe('Trades');
-    expect(pageNameFor('/market-insight')).toBe('Insight');
-  });
-
-  it('phone menu uses the page names; shortcuts g d/t/i/h/c/n; ignored while typing', () => {
-    expect(SHORTCUTS).toEqual({ d: '/orchestrator', t: '/personal-trades', i: '/market-insight', h: '/dashboard', c: '/chart', a: '/ai', n: '/ai/news' });
+    expect(menu).toEqual(expect.arrayContaining(['/portfolio', '/paper-ledger', '/system?tab=ai', '/development', '/news?tab=knowledge']));
+    expect(SHORTCUTS).toEqual({h: '/dashboard', d: '/orchestrator', t: '/personal-trades', i: '/market-insight', c: '/chart', n: '/news',
+      b: '/backtesting', s: '/system', a: '/system?tab=ai'});
     expect(isTypingTarget({ tagName: 'INPUT' })).toBe(true);
     expect(isTypingTarget({ tagName: 'textarea' })).toBe(true);
     expect(isTypingTarget({ tagName: 'DIV', isContentEditable: true })).toBe(true);
     expect(isTypingTarget({ tagName: 'BODY' })).toBe(false);
     const html = renderShell({pathname: '/dashboard', local: true}, 'x');
     expect(html).toContain('aria-label="Open page menu"');
-    expect(html).toContain('aria-controls="shell-pages"');
-    expect(SHORTCUTS.h).toBe('/dashboard');
   });
 
-  it('T-607: pills have a short form for the one-row header that keeps every warning word', () => {
+  it('T-607: Kite and mode keep every warning word in their short forms', () => {
     const now = Date.parse('2026-10-08T11:00:00+05:30');
     expect(kiteView({ kite: { connected: false, hasCredentials: true, tokenExpired: true }, phase: { id: 'SESSION' }, now }).short).toBe('Kite: log in (expired 06:00)');
     expect(kiteView({ kite: null, now }).short).toBe('Kite status unreadable');
@@ -188,17 +162,9 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(dataSourcePill({ indices: 'REPLAY' }).short).toBe('Data: not Kite');
     expect(phaseShort({ label: 'UNVERIFIED · no new alerts · the exchange calendar could not be read' })).toBe('UNVERIFIED');
     expect(modeView(null).short).toBe('Mode not reported');
-    // T-1141: the Kite pill lives in the top bar (HeaderStatus), once, on every page
-    const st = { session: null, kite: { connected: false, tokenExpired: true, hasCredentials: true }, overview: null, context: config };
-    const html = renderToStaticMarkup(<HeaderStatus status={st} now={now} />);
-    expect(html).toContain('title="Kite token expired');                 // full text in the tooltip
-    expect(html).toContain('>Kite: log in (expired 06:00)<');             // short form
-    expect(html).toContain('Kite token expired at 06:00 next day');       // full text kept for screen readers
-    const strip = renderToStaticMarkup(<Strip pageName="Market news" pageInNav status={st} now={now} density="comfort" onDensity={() => {}} />);
-    expect(strip).not.toMatch(/data-chip="(kite|phase|ws|clock)"/);       // the footer never repeats them
   });
 
-  it('page name rule only inside v2: in-page titles hidden except on the Kite callback page', () => {
+  it('page name rule: in-page titles hidden except on the Kite callback page', () => {
     expect(renderShell({pathname: '/dashboard'}, 'x')).toContain('data-page-title="strip"');
     expect(renderShell({pathname: '/kite-callback'}, 'x')).toContain('data-page-title="page"');
   });
@@ -352,53 +318,68 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
   });
 });
 
-describe('owner status strip', () => {
-  it('does not display a legacy Wi-Fi read-only indicator', () => {
-    const base = { session: server('LIVE', 'ACTIVE'), sessionAt: ist('2026-10-08', '11:00'), kite: undefined, overview: null };
-    const html = renderToStaticMarkup(<Strip pageName="Dashboard" status={{ ...base, context: { ...config, readOnly: true } }} now={ist('2026-10-08', '11:00')} density="comfort" onDensity={() => {}} />);
-    expect(html).not.toContain('Read-only (LAN)');
-    expect(html).toContain('>Dashboard<');
-    expect(html).toContain('data-control="learn"');
-    expect(html).toContain('data-control="tour"');
-    expect(html).toContain('data-control="refresh"');
-    expect(html).toContain('aria-label="Display density"');
+describe('T-1399 Market & status panel model (one place for session, mode, Kite, data, open risk, indices)', () => {
+  const now = ist('2026-10-08', '11:00');
+  it('before the first read the session says checking, not open and not UNVERIFIED; a failure is UNVERIFIED', () => {
+    expect(sessionView({ session: undefined }, now).text).toBe('Session …');
+    expect(sessionView({ session: null, context: config }, now).id).toBe('UNVERIFIED');
+    const live = sessionView({ session: server('LIVE', 'ACTIVE', {closes_in_seconds: 3 * 3600 + 19 * 60}), sessionAt: now, context: config }, now);
+    expect(live.text).toBe('IN SESSION · 3 h 19 min left');
+    expect(live.tone).toBe('ok');
   });
 
-  it('before the first read the phase says checking, not open and not UNVERIFIED', () => {
-    expect(stripView({ session: undefined }, ist('2026-10-08', '11:00')).loading).toBe(true);
-    expect(stripView({ session: null, context: config }, ist('2026-10-08', '11:00')).phase.id).toBe('UNVERIFIED');
+  it('T-1266 / T-1291 the mode comes from the readiness read on pages without the settings overview', () => {
+    expect(statusView({overviewNotRequested: true, today: null}, now, null).mode).toMatchObject({text: 'Mode —', full: 'mode UNAVAILABLE', tone: 'act'});
+    expect(statusView({overviewNotRequested: true}, now, null).mode.text).toBe('Mode …');
+    const today = {checks: [{name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'}]};
+    expect(statusView({overviewNotRequested: true, today}, now, null).mode).toMatchObject({text: 'SHADOW', tone: 'info'});
+    const paper = {checks: [{name: 'Trading mode SHADOW', status: 'FAIL', detail: 'Mode PAPER'}]};
+    expect(statusView({overviewNotRequested: true, today: paper}, now, null).mode).toMatchObject({text: 'PAPER', tone: 'act'});
   });
 
-  it('T-1266 marks the mode unavailable when settings overview is not requested and the readiness read has no mode', () => {
-    const now = ist('2026-10-08', '11:00');
-    expect(stripView({overviewNotRequested: true, today: null}, now).mode.text).toBe('mode UNAVAILABLE');
-    expect(stripView({overviewNotRequested: true, today: {checks: [{name: 'Trading mode SHADOW', status: 'UNKNOWN', detail: 'Mode unknown'}]}}, now).mode.text)
-      .toBe('mode UNAVAILABLE');
-    expect(stripView({overviewNotRequested: true}, now).mode.text).toBe('mode …');   // readiness not read yet
+  it('Kite in one word with its full text; logged out is red; WS folds into Data', () => {
+    const phase = {id: 'SESSION'};
+    expect(statusView({kite: {connected: true}, context: config, stamps: [new Date(now - 5000).toISOString()]}, now, phase).kite).toMatchObject({text: 'Kite OK', tone: 'ok'});
+    expect(statusView({kite: {connected: false, tokenExpired: true, hasCredentials: true}, context: config}, now, phase).kite)
+      .toMatchObject({text: 'Kite logged out', tone: 'crit', loggedOut: true});
+    expect(statusView({kite: undefined, context: {machine: 'dev'}}, now, phase).kite.text).toBe('dev PC: no Kite');
+    expect(statusView({at: now - 2000, stream: {connected: true, subscribed: 42, lastTickAgeS: 1}}, now, phase).data.text).toBe('Data 2 s');
+    expect(statusView({at: now - 2000, stream: {connected: false, state: 'down'}}, now, phase).data).toMatchObject({text: 'Data: stream down', tone: 'act'});
+    expect(statusView({at: now, stream: {state: 'unreadable', reason: 'timeout'}}, now, phase).data.full).toContain('Kite stream unreadable: timeout');
   });
 
-  it('T-1291 pages without the settings overview show the mode from the readiness read (GET /session/today)', () => {
-    const today = {checks: [{name: 'Services', status: 'PASS', detail: 'platform healthy'},
-      {name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'}]};
-    const mode = stripView({overviewNotRequested: true, today}, ist('2026-10-08', '11:00')).mode;
-    expect(mode).toMatchObject({text: 'SHADOW · no orders', short: 'SHADOW', tone: 'info', mode: 'SHADOW'});
-    // a non-SHADOW mode is shown as reported and flagged, never rewritten
-    const paper = stripView({overviewNotRequested: true, today: {checks: [{name: 'Trading mode SHADOW', status: 'FAIL', detail: 'Mode PAPER'}]}},
-      ist('2026-10-08', '11:00')).mode;
-    expect(paper).toMatchObject({short: 'PAPER', tone: 'action'});
+  it('open risk from /risk-day: count and rupees at the stops, never a P&L figure; honest when unknown', () => {
+    expect(openRiskView({open_risk: 16394, realised_net: -42264, legs: [{}, {}, {}]}).text).toBe('Open 3 · risk ₹16,394 at stops');
+    expect(openRiskView({open_risk: 0, legs: []}).text).toBe('No open trades');
+    expect(openRiskView({open_risk: null, legs: [{}], unavailable: {used: 'charges unknown on X'}})).toMatchObject({text: 'Open 1 · risk not known', title: 'charges unknown on X'});
+    expect(openRiskView(null, {loading: true}).text).toBe('Open risk …');
+    expect(openRiskView(null).text).toBe('Open risk not known');
+    expect(openRiskView({open_risk: 16394, realised_net: -42264, legs: [{}]}).text).not.toMatch(/42,264|P&L|realised/);
   });
 
-  it('T-1141: before anything is read the top bar keeps every slot (session, Kite, WS, clock placeholders), so it never shifts', () => {
-    const loading = renderToStaticMarkup(<HeaderStatus status={{}} now={null} />);
-    for (const chip of ['phase', 'kite', 'ws', 'alerts', 'clock']) expect(loading).toContain(`data-chip="${chip}"`);
-    expect(loading).toContain('Session …');
-    expect(loading).toContain('WS …');
-    expect(loading).toContain('--:--:--');
-    expect(loading).toContain('data-control="sound"');
-    const known = renderToStaticMarkup(<HeaderStatus status={{ session: null, context: config, stream: { connected: true, subscribed: 42, lastTickAgeS: 1 } }} now={ist('2026-10-08', '11:00')} />);
-    expect(known).toContain('Kite stream connected · 42 symbols · last tick 1 s ago');
-    expect(known).toContain('href="/orchestrator?focus=latest"');    // alerts open the Desk on the newest alert (T-1261)
-    expect(renderToStaticMarkup(<HeaderStatus status={{ stream: { state: 'unreadable', reason: 'timeout' } }} now={null} />)).toContain('Kite stream unreadable: timeout');
+  it('indices: four indices + India VIX with change cue and age; stale, closed and unreadable are said in words', () => {
+    const at = new Date(now - 7000).toISOString();
+    const body = {indices: [{symbol: 'NIFTY', last: 22687.65, percent_change: -0.54, timestamp: at}, {symbol: 'BANKNIFTY', last: 54925.7, percent_change: 0.09, timestamp: at}],
+      vix: {current: 15.76, percent_change: 0.51}, orchestrator: {observed_at: at}};
+    const v = indicesView({indices: body, context: {staleSeconds: 60}}, now, {id: 'SESSION'});
+    expect(v.rows.map(r => r.name)).toEqual(['NIFTY 50', 'BANK NIFTY', 'FIN NIFTY', 'MIDCAP', 'India VIX']);
+    expect(v.rows[0]).toMatchObject({last: '22,687.65', change: '▼ −0.54%', tone: 'down', age: '7 s'});
+    expect(v.rows[1]).toMatchObject({change: '▲ +0.09%', tone: 'up'});
+    expect(v.rows[2]).toMatchObject({last: '—', ageState: 'unavailable'});
+    expect(v.state).toBe('live');
+    const old = new Date(now - 180_000).toISOString();
+    const stale = indicesView({indices: {...body, indices: body.indices.map(r => ({...r, timestamp: old})), orchestrator: {observed_at: old}}, context: {staleSeconds: 60}}, now, {id: 'SESSION'});
+    expect(stale.state).toBe('stale');
+    expect(stale.warn).toBe('Prices 3 min old: stops still watched');
+    expect(stale.warnTitle).toBe('Index prices 3 min old: stops are still checked from the trade feed');
+    expect(indicesView({indices: body, context: {staleSeconds: 60}}, now, {id: 'CLOSED'}).rows[0].age).toBe('close');
+    expect(indicesView({indices: null, indicesError: 'Kite session expired'}, now, null)).toMatchObject({state: 'unreadable', warn: 'Prices not readable yet', warnTitle: 'Index prices not readable: Kite session expired'});
+    // pre-open: the last session's close and move, labelled, never today's 0.00 %
+    const pre = {indices: [{symbol: 'NIFTY', last: 22811.35, percent_change: 0, timestamp: at,
+      last_session: {date: '2026-10-07', close: 22811.35, previous_close: 22888.95, change: -77.6, change_pct: -0.34}}], orchestrator: {observed_at: at}};
+    expect(indicesView({indices: pre, context: {staleSeconds: 60}}, now, {id: 'PREOPEN'}).rows[0]).toMatchObject({change: '▼ −0.34%', age: 'close', title: '−77.60 pts · last session · 2026-10-07'});
+    expect(indicesView({indices: pre, context: {staleSeconds: 60}}, now, {id: 'SESSION'}).rows[0].change).toBe('• 0.00%');
+    expect(indicesView({indices: pre, context: {staleSeconds: 60}}, now, {id: 'UNVERIFIED'}).rows[0].change, 'session unknown, no move yet: last session').toBe('▼ −0.34%');
   });
 });
 

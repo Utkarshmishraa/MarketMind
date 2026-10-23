@@ -39,8 +39,9 @@ async function setup(page: Page, alerts: () => unknown[]) {
     body: '<!doctype html><html><body><div id="app"><div class="topbar"></div></div><script src="/t909-alerts-fx.js"></script></body></html>'}));
   await page.route('**/t909-alerts-fx.js', route => route.fulfill({status: 200, contentType: 'text/javascript', body: fs.readFileSync(FX, 'utf8')}));
 }
-// T-1141 (owner 20 Oct): the one sound button moved from the footer to the right of the top bar
-const soundButton = (page: Page) => page.getByTestId('shell-header-status').locator('[data-control="sound"]');
+// T-1141 (owner 20 Oct) moved the one sound button to the top bar; T-1399 (T-1361 section 1.3): it is in the header of the
+// one Alert box in the right rail, on every page
+const soundButton = (page: Page) => page.getByTestId('alert-box').locator('[data-control="sound"]');
 async function open(page: Page, route: string) {
   await page.goto(route, {waitUntil: 'domcontentloaded'});
   await expect(soundButton(page)).toHaveAttribute('data-live', 'true');   // hydrated: the click reaches the app's audio
@@ -53,7 +54,7 @@ async function deskFrame(page: Page) {
   return desk;
 }
 
-test('T-909 one sound button in the footer of every page, no other sound control, on / off persists across reload', async ({page}) => {
+test('T-909 one sound button in the Alert box on every page, no other sound control, on / off persists across reload', async ({page}) => {
   await setup(page, () => []);
   for (const route of ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight']) {
     await open(page, route);
@@ -61,7 +62,7 @@ test('T-909 one sound button in the footer of every page, no other sound control
     await expect(page.locator('[data-sound-toggle]'), `${route}: exactly one sound control`).toHaveCount(1);
     await expect(page.locator(REMOVED), `${route}: no volume or extra sound buttons`).toHaveCount(0);
   }
-  // the Desk frame (/orchestrator was opened above): no sound control of its own; the footer button is the one
+  // the Desk frame (/orchestrator was opened above): no sound control of its own; the Alert box button is the one
   await page.goto('/orchestrator', {waitUntil: 'domcontentloaded'});
   const desk = await deskFrame(page);
   expect(await desk.evaluate(sel => document.querySelectorAll(`${sel}, #fx-ctl, .fx-sound, [data-sound-toggle]`).length, REMOVED)).toBe(0);
@@ -105,7 +106,7 @@ test('T-909 an old saved mute is honoured and an old saved volume ignored', asyn
   await expect(soundButton(page)).toHaveAttribute('data-sound', 'blocked');   // volume 0 no longer means silent: sound is on
 });
 
-test('T-909 the footer button mutes the Desk and turns it back on; CRITICAL banners still show while muted', async ({page}) => {
+test('T-909 the Alert box sound button mutes the Desk and turns it back on; CRITICAL banners still show while muted', async ({page}) => {
   let alerts: unknown[] = [];
   await setup(page, () => alerts);
   await open(page, '/orchestrator');
@@ -151,7 +152,7 @@ test('T-909 the footer button mutes the Desk and turns it back on; CRITICAL bann
 });
 
 // T-1052 (owner 18 Oct: "Sound button does not work"): the click made no sound (nothing confirmed it), and a click inside
-// the Desk frame never unlocked the app's audio, so the footer kept saying Enable on the Desk page.
+// the Desk frame never unlocked the app's audio, so the sound button kept saying Enable on the Desk page.
 test('T-1052 Enable and On play one confirmation chime; Off plays nothing', async ({page}) => {
   await setup(page, () => []);
   await open(page, '/dashboard');
@@ -169,7 +170,7 @@ test('T-1052 Enable and On play one confirmation chime; Off plays nothing', asyn
   await expect.poll(() => page.evaluate(() => (window as any).__osc)).toBeGreaterThan(0);
 });
 
-test('T-1052 a click inside the Desk turns the footer button from Enable to On', async ({page}) => {
+test('T-1052 a click inside the Desk turns the sound button from Enable to On', async ({page}) => {
   await setup(page, () => []);
   await open(page, '/orchestrator');
   const desk = await deskFrame(page);

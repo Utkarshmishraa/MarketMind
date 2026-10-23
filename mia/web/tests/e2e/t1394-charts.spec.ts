@@ -1,0 +1,60 @@
+import {test, expect} from './support/test';
+import {LAYOUT} from '../../lib/ui-layout.js';
+import {AT, mockBackends} from './support/chart-fixtures';
+
+// T-1403 P8 (T-1394 section 6.5): Charts on the one-layout template - the page's KPI strip over the chart workspace
+// (picker rail, one toolbar, the chart, the context cards). SIMULATED trades, journal, ideas and candles
+// (support/chart-fixtures), fixed clock (Thu 8 Oct 2026 11:41 IST), layout numbers from the one config. Fails on the old
+// page: no KPI strip, a "Charts" page title row, the loading banner above the chart pushed it down when data arrived
+// (CLS 0.51 live). FUNCTIONAL: Premium now with its age, To your stop / To Target 1 in rupees for the open position,
+// Day range, Volume, Last candle; every tool the toolbar had (Range, Timeframe, Indicators, Levels, Show, Refresh).
+// UX: one screen at 1366 and 1920, controls first, nothing moves when the data arrives, every "?" has a size.
+for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.desktop, '1920']] as const) {
+  test(`T-1403 Charts at ${size.w}x${size.h}: KPI strip over the chart, levels in rupees, one screen, no shift`, async ({page}) => {
+    await page.setViewportSize({width: size.w, height: size.h});
+    await page.clock.setFixedTime(new Date(AT));
+    await page.addInitScript(() => {
+      (window as any).__cls = 0;
+      new PerformanceObserver(l => { for (const e of l.getEntries() as any[]) if (!e.hadRecentInput) (window as any).__cls += e.value; }).observe({type: 'layout-shift', buffered: true});
+    });
+    await mockBackends(page);
+    await page.goto('/chart');
+    await expect(page.getByTestId('live-chart-toolbar').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
+    await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
+    await expect(page.locator('.ui-kpi:not([data-kpi-hidden])')).toHaveCount(LAYOUT.bp[bp].kpis);
+    await expect(page.locator('[data-kpi="price"]')).toContainText('Premium now');
+    await expect(page.locator('[data-kpi="price"] .ui-kpi-value')).not.toHaveText('Not available');
+    // the open leg: BUY 130, stop now 112, Target 1 131.6 -> rupees for the 130 shown with a sign
+    await expect(page.locator('[data-kpi="stop"]')).toContainText('-₹');
+    await page.locator('[data-kpi="stop"]').click();
+    await expect(page.locator('.ui-drawer')).toContainText(/Stop now 112(\.00)?; rupees for 130/);
+    await page.keyboard.press('Escape');
+    await page.locator('[data-kpi="t1"]').click();
+    await expect(page.locator('.ui-drawer')).toContainText(/Target 1 131\.60?; rupees for 130/);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-kpi="range"] .ui-kpi-value')).not.toHaveText('Not available');
+    // the old page title row is gone (the header names the page); every toolbar tool is still there, controls first
+    await expect(page.getByRole('heading', {level: 1, name: 'Charts'})).toHaveClass(/ui-sr/);
+    const order = await page.getByTestId('live-chart-toolbar').evaluate(t => [...t.querySelectorAll('[data-testid]')].map(e => e.getAttribute('data-testid')));
+    expect(order.slice(0, 6)).toEqual(['live-chart-range', 'live-chart-timeframe', 'live-chart-indicators-menu', 'live-chart-levels-menu', 'live-chart-overlay-menu', 'live-chart-last-price']);
+    await expect(page.getByTestId('live-chart-toolbar').getByRole('button', {name: /Refresh|Loading/})).toBeVisible();
+    // the KPI drawer explains a figure
+    await page.locator('[data-kpi="range"]').click();
+    await expect(page.locator('.ui-drawer')).toHaveAttribute('data-open', 'true');
+    await expect(page.locator('.ui-drawer')).toContainText('Source: candles high / low');
+    await page.keyboard.press('Escape');
+    const f = await page.evaluate(() => ({
+      scroll: document.scrollingElement!.scrollHeight > innerHeight + 1,
+      wide: document.documentElement.scrollWidth > innerWidth + 1,
+      zero: [...document.querySelectorAll<HTMLElement>('button, [role="button"], .ui-q')].filter(e => /^\s*[?ⓘ]\s*$/.test(e.textContent || '') && e.offsetParent !== null)
+        .filter(e => { const r = e.getBoundingClientRect(); return r.width < 1 || r.height < 1; }).map(e => e.outerHTML.slice(0, 80)),
+      cls: (window as any).__cls as number,
+    }));
+    expect(f.scroll, 'nothing scrolls the page').toBe(false);
+    expect(f.wide, 'no sideways scroll').toBe(false);
+    expect(f.zero, 'no 0x0 "?" control').toEqual([]);
+    // measured 0.012 on this fixture (was 0.09 here, 0.51 live): the rest is the second (underlying) pane of an option
+    // trade drawing itself; the single-chart decision (spec 6.5 "one chart") removes it
+    expect(f.cls, 'layout shift on load').toBeLessThanOrEqual(0.02);
+  });
+}

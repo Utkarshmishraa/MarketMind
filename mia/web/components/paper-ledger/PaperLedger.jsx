@@ -1,6 +1,5 @@
 'use client';
 import {useEffect, useState} from 'react';
-import PageHeader from '@/components/ui/PageHeader';
 import {istStamp} from '@/lib/ist-format';
 import {usePaperLedger} from '@/hooks/usePaperLedger';
 import {cellTestId, cellView, fetchLedgerSession, simulationLabel} from './model';
@@ -103,8 +102,7 @@ export default function PaperLedger() {
   const cells = Array.isArray(scores.data?.cells) ? scores.data.cells : [];
   const latestRun = Array.isArray(scores.data?.runs) ? scores.data.runs[scores.data.runs.length - 1] : null;
   return (
-    <main className={s.root} data-testid="paper-ledger-page">
-      <PageHeader title="Paper ledger" />
+    <div className={s.root} data-testid="paper-ledger-page">
       <section className={s.banner} data-testid="paper-ledger-banner" aria-label={simulationLabel(kind)}>
         <strong>{simulationLabel(kind)}</strong>
         <span>Decision support only. No orders are placed, changed or cancelled.</span>
@@ -143,6 +141,6 @@ export default function PaperLedger() {
         {sessionResult?.status === 'UNAVAILABLE' ? <p className={s.state} role="status">{sessionResult.reason || 'No rows are available for this session.'}</p> : null}
         {sessionResult?.status === 'OK' ? <SessionCards items={sessionResult.items} kind={kind} /> : null}
       </section>
-    </main>
+    </div>
   );
 }

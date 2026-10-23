@@ -5,6 +5,9 @@ import * as F from '../market-insight-fixtures.js';
 // T-1139 (owner 20 Oct: "insight page has lot of flicker issues and index move is having the most flicker issues").
 // SIMULATED payloads whose prices change on every poll, clock fixed to a trading session. A refresh must update values
 // in place: no element of the Index move view may be torn down and rebuilt, and no card may change size, between polls.
+// T-1394 port (spec 6.4 / 2.1): the index prices are the shell's ONE /api/market/indices read (Market & status panel, 15 s
+// in session), not the page's own; Index move is the "<index> today" card and OI concentration is the OI ladder card (no
+// question tabs). The watched card and every template card keep their nodes and size across four completed refreshes.
 
 let tick = 0;
 let flaky = false;
@@ -23,7 +26,7 @@ async function mockInsight(page: Page) {
   });
   await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
   await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(F.OPEN)));
-  await page.route('**/api/market-insight/market/indices*', route => {
+  await page.route('**/mia-backend/orchestrator/api/market/indices*', route => {
     tick += 1;
     if (flaky && tick % 4 === 2) return route.fulfill(json({detail: 'quote timed out'}, 503));
     if (flaky && tick % 4 === 0) return route.fulfill(json({...F.INDICES, indices: []}));
@@ -45,42 +48,45 @@ async function mockInsight(page: Page) {
   await page.route('**/api/market-insight/confluence/NIFTY*', route => route.fulfill(json(F.CONFLUENCE)));
 }
 
-async function watchIndexMove(page: Page, tab: RegExp = /Index move/, card = 'indices') {
+const POLL_MS = 15_000;   // the shell's indices cadence in session (lib/use-shell-status.js SHELL_POLL_MS)
+
+async function watchIndexMove(page: Page, card = 'move') {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.install({time: new Date(F.NOW)});
   await page.clock.pauseAt(new Date(Number(new Date(F.NOW)) + 1000));
   await mockInsight(page);
   await page.goto('/market-insight');
   await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
-  await page.getByRole('tab', {name: tab}).click();
-  const view = page.locator(`[data-mi-card="${card}"]`).first();
-  await expect(view).toBeVisible();
+  const view = page.locator(`[data-card="${card}"]`).first();
+  await expect(view).toBeVisible({timeout: 30_000});
   await expect.poll(() => tick).toBeGreaterThan(0);
-  await page.clock.fastForward(5000);
+  await page.clock.fastForward(POLL_MS);
   await expect.poll(() => tick).toBeGreaterThan(1);   // first completed poll; then watch
   const settled = () => expect.poll(() => page.evaluate(() =>
     (window as any).__TANSTACK_QUERY_CLIENT__.isFetching())).toBe(0);
   await settled();
 
-  await page.evaluate(() => {
+  await page.evaluate(watched => {
     const root = document.querySelector('[data-testid="market-insight-screen"]') as HTMLElement;
     const w = window as unknown as {__t1139: {removed: string[]; sizes: Record<string, string>; resized: string[]}};
-    const size = () => Object.fromEntries([...root.querySelectorAll('[data-mi-card]')].map(c => [c.getAttribute('data-mi-card'), `${Math.round(c.getBoundingClientRect().height)}`]));
+    const size = () => Object.fromEntries([...root.querySelectorAll('[data-card], [data-mi-card]')].map(c => [
+      c.getAttribute('data-card') || `mi:${c.getAttribute('data-mi-card')}`, `${Math.round(c.getBoundingClientRect().height)}`]));
     w.__t1139 = {removed: [], sizes: size(), resized: []};
     new MutationObserver(list => {
       for (const m of list) m.removedNodes.forEach(n => {
         if (n.nodeType !== 1) return;
-        const el = n as HTMLElement, card = (m.target as HTMLElement).closest?.('[data-mi-card]');
-        w.__t1139.removed.push(`${el.tagName.toLowerCase()}.${String(el.className).split(/\s+/)[0]} in ${card?.getAttribute('data-mi-card') || 'page'}`);
+        const el = n as HTMLElement, at = (m.target as HTMLElement).closest?.('[data-card]');
+        if (at?.getAttribute('data-card') !== watched) return;
+        w.__t1139.removed.push(`${el.tagName.toLowerCase()}.${String(el.className).split(/\s+/)[0]} in ${watched}`);
       });
       const now = size();
       for (const [k, v] of Object.entries(now)) if (w.__t1139.sizes[k] && w.__t1139.sizes[k] !== v) w.__t1139.resized.push(`${k} ${w.__t1139.sizes[k]} -> ${v}`);
       w.__t1139.sizes = now;
     }).observe(root, {subtree: true, childList: true});
-  });
+  }, card);
   const start = tick;
   for (let refresh = 1; refresh <= 4; refresh++) {
-    await page.clock.fastForward(5000);
+    await page.clock.fastForward(POLL_MS);
     await expect.poll(() => tick).toBeGreaterThanOrEqual(start + refresh);
     await settled();
   }
@@ -102,13 +108,18 @@ test('T-1139 a failed or empty refresh keeps the last good values (no flash to U
   const seen = await watchIndexMove(page);
   expect(seen.removed, 'elements torn down by a failed / empty refresh').toEqual([]);
   expect(seen.resized, 'cards that changed height on a failed / empty refresh').toEqual([]);
-  await expect(page.locator('[data-mi-card="indices"]')).toContainText('NIFTY BANK');
+  // the index list moved to the Market & status panel: after failed and empty refreshes it still shows the last good row
+  const bank = page.getByTestId('market-panel').locator('tr[data-index="BANK NIFTY"]');
+  await expect(bank).toContainText('BANK NIFTY');
+  await expect(bank.locator('td').first()).not.toHaveText('—');
+  await expect(page.getByTestId('market-panel')).not.toContainText(/UNAVAILABLE/);
 });
 
 test('T-1139 OI concentration keeps its strikes when an OI refresh comes back empty', async ({page}) => {
   tick = 0; flaky = false; flakyOi = true; oiTick = 0;
-  const seen = await watchIndexMove(page, /OI concentration/, 'doi');
+  const seen = await watchIndexMove(page, 'ladder');   // OI concentration is the OI ladder card (spec 6.4)
   expect(seen.removed, 'elements torn down by an empty OI refresh').toEqual([]);
   expect(seen.resized, 'cards that changed height on an empty OI refresh').toEqual([]);
+  await expect(page.locator('[data-card="ladder"] [data-testid="mi-ladder"] [data-strike]').first()).toBeVisible();   // the strikes stay
   flakyOi = false;
 });

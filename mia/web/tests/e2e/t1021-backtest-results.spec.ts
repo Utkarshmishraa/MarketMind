@@ -1,6 +1,5 @@
 import {test, expect} from './support/test';
 import {BASE_URL} from './support/env';
-import {expectScreen, shellSettled} from './support/visual';
 
 // T-1021 (owner 18 Oct): "we are doing so much back testing and yet the back testing page looks dead empty". The page
 // now leads with the nightly run per idea family (fixture figures, replay-labelled; unknown never shown as 0).
@@ -38,22 +37,21 @@ async function mock(page: import('@playwright/test').Page, families: unknown) {
   });
 }
 
-test('T-984 Backtest keeps nightly, LIVE paper scores, and REPLAY studies separately', async ({page}) => {
+// T-1403 P6: Backtest is the one-layout template (tabs Idea families · Paper · Test a day · Run a test in the header);
+// the nightly results are one card per family and side, the paper scores are the Paper tab (t1394-backtest.spec.ts
+// checks the layout); the behaviours below stay.
+test('T-984 LIVE paper scores and REPLAY studies stay separate (Backtest › Paper)', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(FIXED_NOW);
   await mock(page, FAMILIES);
-  await page.goto('/backtesting');
-  const live = page.getByTestId('backtest-paper-live');
-  const replay = page.getByTestId('backtest-paper-replay');
-  await expect(page.getByRole('heading', {name: 'LIVE paper scores'})).toBeVisible();
-  await expect(page.getByRole('status', {name: 'STALE: PAPER / SIMULATED, last scores retained'})).toBeVisible();
-  await expect(live).toContainText('25 of 40 hits');
-  await expect(page.getByText(/as of 18 Oct 2026, 17:17 IST/)).toBeVisible();
-  await expect(page.getByRole('heading', {name: 'REPLAY studies'})).toBeVisible();
-  await expect(page.getByRole('status', {name: 'REPLAY: REPLAY / SIMULATED'})).toBeVisible();
-  await expect(replay).toContainText('REPLAY_BREAKOUT');
-  await expect(page.getByRole('heading', {name: 'Nightly backtest results'})).toBeVisible();
-  if (process.platform === 'linux') await expectScreen(page, 't984-backtest-paper-evidence-1366x768-linux');
+  await page.goto('/paper-ledger');
+  await expect(page.getByTestId('paper-ledger-banner')).toContainText('PAPER / SIMULATED');
+  await expect(page.getByTestId('paper-ledger-cells')).toContainText('25 of 40 hits');
+  await expect(page.getByTestId('paper-ledger-cells')).toContainText('STAGED_BREAKOUT');
+  await expect(page.locator('[data-kpi="built"]')).toHaveAttribute('data-state', 'act');   // the LIVE scores are stale: last scores kept
+  await page.getByRole('button', {name: 'Replay scores'}).click();
+  await expect(page.getByTestId('paper-ledger-banner')).toContainText('REPLAY / SIMULATED');
+  await expect(page.getByTestId('paper-ledger-cells')).toContainText('REPLAY_BREAKOUT');
 });
 
 for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
@@ -62,27 +60,18 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.clock.setFixedTime(FIXED_NOW);
     await mock(page, FAMILIES);
     await page.goto('/backtesting');
-    const card = page.getByTestId('backtest-families');
-    await expect(card.getByRole('heading', {name: 'Nightly backtest results'})).toBeVisible();
-    await expect(card.getByText('REPLAY', {exact: true})).toBeVisible();
-    const staged = card.locator('tr[data-family="STAGED_BREAKOUT"]');
+    const results = page.getByTestId('backtest-families');
+    await expect(results.locator('[data-card="how"]')).toContainText('REPLAY');
+    const staged = results.locator('[data-card="fam-STAGED_BREAKOUT-CE"]');
     await expect(staged).toContainText('Staged breakout');
     await expect(staged).toContainText('49,514');
     await expect(staged).toContainText('−₹439');
     await expect(staged).toContainText('56%');
-    await expect(staged).toContainText('Unproven');
-    await expect(card.locator('tr[data-family="INTRADAY_BREAKDOWN"]')).toContainText('unknown');   // never 0
-    const box = await card.boundingBox();
-    const viewport = page.viewportSize()!;
-    expect(box!.y + box!.height, 'the results card is visible without scrolling').toBeLessThanOrEqual(viewport.height);
-    expect(box!.width / viewport.width, 'the card is not a full-width band (R-108)').toBeLessThanOrEqual(0.67);
-    if (process.platform === 'linux') {
-      await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});
-      await page.mouse.move(0, 0);
-      await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      await shellSettled(page);
-      await expect(page).toHaveScreenshot(`t1278-backtest-columns-${width}x${height}.png`, {mask: [page.getByTestId('marketmind-version')]});
-    }
+    await expect(staged).toContainText('Lost money in testing');   // spec 6.7: never "Unproven" next to a loss
+    await expect(results.locator('[data-card="fam-INTRADAY_BREAKDOWN-PE"]')).toContainText('Not tested');   // never 0
+    const box = await staged.boundingBox();
+    expect(box!.y + box!.height, 'the family cards are visible without scrolling').toBeLessThanOrEqual(height);
+    expect(box!.width / width, 'a family card is not a full-width band (R-108)').toBeLessThanOrEqual(0.67);
   });
 }
 
@@ -99,10 +88,9 @@ test('T-1056 each family opens example wins and stops, each linked to the chart 
   await page.clock.setFixedTime(FIXED_NOW);
   await mock(page, FAMILIES);
   await page.goto('/backtesting');
-  const card = page.getByTestId('backtest-families');
-  const row = card.locator('tr[data-family="STAGED_BREAKOUT"]');
-  await row.getByRole('button', {name: '1 wins · 1 stops'}).click();
-  const ex = card.getByTestId('backtest-examples');
+  await expect(page.locator('[data-card="fam-STAGED_BREAKOUT-CE"]')).toContainText('1 wins · 1 stops');
+  await page.locator('[data-card="fam-STAGED_BREAKOUT-CE"] .ui-card-title').click();   // the examples open in the drawer
+  const ex = page.locator('.ui-drawer').getByTestId('backtest-examples');
   await expect(ex.locator('tr[data-kind="win"]')).toContainText('Target 1 before stop');
   await expect(ex.locator('tr[data-kind="loss"]')).toContainText('Stop first · stop');
   await expect(ex.locator('tr[data-kind="loss"]')).toContainText('−₹840');
@@ -110,8 +98,9 @@ test('T-1056 each family opens example wins and stops, each linked to the chart 
   expect([loss.get('symbol'), loss.get('entry'), loss.get('stop'), loss.get('t1')]).toEqual(['RELIANCE', '1400', '1388', '1424']);
   const win = new URL((await ex.locator('tr[data-kind="win"] a').getAttribute('href'))!, 'http://x').searchParams;
   expect([win.get('symbol'), win.get('entry')], 'option premiums are not drawn on the index chart').toEqual(['NIFTY', null]);
-  await card.locator('tr[data-family="INTRADAY_BREAKDOWN"]').getByRole('button', {name: 'Examples'}).click();
-  await expect(card).toContainText('No example trades stored yet');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-card="fam-INTRADAY_BREAKDOWN-PE"] .ui-card-title').click();
+  await expect(page.locator('.ui-drawer')).toContainText('No example trades stored yet');
 });
 
 test('T-1063 after a version change the last results show, labelled as an older version (never an empty card)', async ({page}) => {
@@ -120,7 +109,8 @@ test('T-1063 after a version change the last results show, labelled as an older 
   await mock(page, {...FAMILIES, state: 'OLDER_VERSION', shown_version: 'e19781d65813', config_version: 'f8383366eb58',
     older_note: 'These results were built for an older version of the rules or code; the rebuild for the current version runs right after a deploy outside market hours, else after the close.'});
   await page.goto('/backtesting');
-  const card = page.getByTestId('backtest-families');
-  await expect(card.getByTestId('backtest-older')).toContainText('OLDER VERSION · These results were built for an older version');
-  await expect(card.locator('tr[data-family="STAGED_BREAKOUT"]')).toContainText('49,514');
+  const results = page.getByTestId('backtest-families');
+  await expect(results.locator('[data-card="version"]')).toContainText('OLDER VERSION');
+  await expect(results.getByTestId('backtest-older')).toContainText('These results were built for an older version');
+  await expect(results.locator('[data-card="fam-STAGED_BREAKOUT-CE"]')).toContainText('49,514');
 });

@@ -505,3 +505,20 @@ capture shows System's 'Platform operations unavailable' box (its paused clock h
 skeleton) and the t757 phone capture shows the settled 'System UNAVAILABLE' pill (it raced 'System ...' before).
 t1057 portfolio-1673x908: the fixture now has no live-price stream (it raced the 503 REST read), so both sizes show the
 settled chip 'UNAVAILABLE · Kite WebSocket is disconnected ...' (the old 1673 capture had caught the bare word).
+
+23 Oct 2026, T-1398 / T-1399 / T-1403 (owner approved and froze the one layout of T-1394 on 22 Oct ~20:50, "freeze it and
+start building"): every page baseline changes because the shell changed on every page. The footer is gone (its items
+moved to the header's right end, its ? menu and the Market & status panel); the header is one top-h line (brand, the 8
+pages, this page's tabs, clock, Refresh, ?); a full-height right rail of rail-w (280 at 1366, 320 from 1600) holds the
+Market & status panel (session, SHADOW, Kite, data age, open risk, NIFTY 50 / BANK NIFTY / FIN NIFTY / MIDCAP / India VIX)
+and the one Alert box (the CRITICAL banner is retired). Page bodies are unchanged except the repeated displays removed by
+B4b: the Dashboard's index price / change, its India VIX tile and its "Index prices" age pill (all in the panel now). The
+AI board is System › AI and News › Knowledge on the one-layout template. Whole-page captures wait for the panel's and the
+Alert box's first reads to settle (support/visual shellSettled); the version is no longer masked (it sits in the closed
+? menu). Fixture data only, fixed clocks, no live P&L.
+
+T-1329 on System › AI (23 Oct 2026, ui/t1394-port): new baselines t1329-ai-{loaded,idle,unavailable} capture the
+`[data-page="system-ai"]` page (the old captures were of the retired /ai board). Reason: the AI screens moved onto the
+one-layout template. When the activity report does not answer, the AI KPI follows the model's own check, an "Activity
+figures not available" card says so, and when the model check does not answer either no "AI off" label or "Off" KPI is
+shown. Fixture data only, fixed clock.

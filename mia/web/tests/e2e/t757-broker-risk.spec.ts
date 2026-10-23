@@ -1,5 +1,15 @@
 import {test, expect} from './support/test';
-import {shellSettled} from './support/visual';
+
+// T-1394: on a phone the template grid has 1 column x LAYOUT.rows slots, so the later cards sit behind the "More (n)" card;
+// open it and read the card's section there (data-more-item), else the card itself.
+async function cardLocator(page: import('@playwright/test').Page, id: string) {
+  const card = page.locator(`[data-card="${id}"]`);
+  const more = page.locator('[data-card="more"]');
+  await expect(card.or(more).first()).toBeVisible({timeout: 30_000});
+  if (await card.count()) return card;
+  await more.click();
+  return page.locator(`.ui-drawer[data-open="true"] [data-more-item="${id}"]`);
+}
 
 const AT = '2026-10-14T04:35:00Z';
 const position = {id:'p1',status:'OPEN',tradingsymbol:'SYNTHETIC_CE',display_name:'SYNTHETIC CE',underlying:'SYNTHETIC',
@@ -30,23 +40,22 @@ for (const [width,height] of [[1920,1080],[1366,768],[390,844]]) {
       return route.fulfill({json:{items:[],settings:[]}});
     });
     await page.goto('/personal-trades');
-    const summary = page.getByTestId('trade-summary');
-    await expect(summary).toBeVisible();
-    await expect(summary).toContainText('Product reconciled: MIS → NRML');
-    await expect(summary).toContainText('broker GTT trigger · limit 7.9');
-    await expect(summary).toContainText('broker GTT trigger');
-    await expect(summary).toContainText('STOP TRIGGER 8');
-    await expect(summary).toContainText('no stop recorded at entry');
-    await expect(summary).not.toContainText('no stop set');
-    // T-788: at 390 px the sticky shell header (with the build version, a new value on every commit) overlaps the card;
-    // the version is not under test here (T-630 checks it), so it is masked at a fixed width across builds.
-    const version = page.getByTestId('marketmind-version');
-    await version.evaluate(el => {
-      for (const [property, value] of [['width', '70px'], ['min-width', '70px'], ['max-width', '70px'], ['box-sizing', 'border-box'], ['overflow', 'hidden']]) {
-        (el as HTMLElement).style.setProperty(property, value, 'important');
-      }
-    });
-    await shellSettled(page);   // the phone summary capture reaches the footer System pill (T-1330)
-    await expect(summary).toHaveScreenshot(`broker-risk-${width}-linux.png`, {mask: [version]});
+    // T-1394 port (spec 6.3): the trade file's summary became cards. The product reconciliation and the broker GTT line
+    // are on "Your plan and GTT"; the stop / target / trade R key figures are in the "Now" card's drawer.
+    const plan = await cardLocator(page, 'plan');
+    await expect(plan).toBeVisible();
+    await expect(plan.getByTestId('product-reconciliation')).toContainText('Product reconciled: MIS → NRML');
+    await expect(plan.getByTestId('broker-gtt')).toContainText('STOP TRIGGER 8');
+    if (await page.locator('.ui-drawer[data-open="true"]').count()) await page.keyboard.press('Escape');
+    await page.locator('[data-card="now"] .ui-card-title').click();
+    const figures = page.locator('.ui-drawer[data-open="true"] [aria-label="Key figures"]');
+    await expect(figures).toContainText('broker GTT trigger · limit 7.9');
+    await expect(figures).toContainText('broker GTT trigger');
+    await expect(figures).toContainText('no stop recorded at entry');
+    await expect(figures).not.toContainText('no stop set');
+    await page.keyboard.press('Escape');
+    const shotTarget = await cardLocator(page, 'plan');
+    // T-1399: the build version is no longer in the header (it is in the ? menu), so nothing in the shell overlaps the card
+    await expect(shotTarget).toHaveScreenshot(`broker-risk-${width}-linux.png`);
   });
 }

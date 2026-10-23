@@ -90,12 +90,13 @@ def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
 
     def batch2_version(block):
         digest = sha256()
-        from orchestrator.ideas.params import versioned_bytes
+        from orchestrator.ideas.params import ROUTING_ONLY_BLOCKS, UNVERSIONED_BLOCKS, versioned_bytes
         for name in ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml"):
             digest.update(f"{name}\n".encode())
             raw = (folder / name).read_bytes()
             # T-229: the ideas.yaml monitoring: block is left out, so the hash equals the pre-T-229 file's
-            digest.update(versioned_bytes(raw) if name == "ideas.yaml" else raw)
+            # T-1353 / T-1354: the routing-only direction_arbiter / intraday_regime blocks are left out as well
+            digest.update(versioned_bytes(raw, UNVERSIONED_BLOCKS + ROUTING_ONLY_BLOCKS) if name == "ideas.yaml" else raw)
         backtest = yaml.safe_load((folder / "backtest.yaml").read_bytes())
         digest.update(json.dumps({"risk.backtest_gate": block, "backtest.engine": backtest.get("engine"),
                                   "backtest.gate_cache": backtest.get("gate_cache")}, sort_keys=True).encode())
@@ -212,6 +213,20 @@ def test_shadow_index_plan_is_pending_exactly_as_before(tmp_path, stub_plan, mon
     item = store.inbox.get("INDEX_PLAN:NIFTY:2026-10-01")
     assert item["status"] == "PENDING_APPROVAL" and item["title"] == "INTRADAY LEVELS · NIFTY"
     assert item["payload"] == {**plan, "session": "2026-10-01"}
+
+
+def test_shadow_index_plan_recomputed_differently_later_never_fails_the_pass(tmp_path, stub_plan, monkeypatch):
+    """Live 23 Oct 13:27-14:10: after a restart the recomputed plan differed (ATR, opening bars from history), the inbox
+    rejected the same id with different content and that ValueError ended every fast pass. The 09:30 card stays."""
+    import asyncio
+    from orchestrator.ideas import service as service_module
+    plan, opening = stub_plan
+    set_mode(monkeypatch, "shadow")
+    store = live_store(tmp_path / "live.sqlite3")
+    asyncio.run(plan_service(store)._post_index_plan(None, opening, date(2026, 10, 1), {"staged": {}}, []))
+    monkeypatch.setattr(service_module, "index_levels", lambda *_a, **_k: {**plan, "bearish_below": 22700.2})
+    asyncio.run(plan_service(store)._post_index_plan(None, opening, date(2026, 10, 1), {"staged": {}}, []))  # old: ValueError
+    assert store.inbox.get("INDEX_PLAN:NIFTY:2026-10-01")["payload"]["bearish_below"] == 22659.8
 
 
 # ── Part 2: mode enforce (patched config, tests only) ─────────────────────────────────────────────────────────

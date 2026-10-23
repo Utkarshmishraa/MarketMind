@@ -33,9 +33,13 @@ test('T-1115 a STOP_HIT after a trail names the trailing stop and shows its hist
   await page.route('**/api/news**', route => route.fulfill(json({items: [], total: 0, page: {nextOffset: 0, hasMore: false}})));
 
   await page.goto('/ai/news');
-  const visible = page.locator('[data-global-alert] [data-testid="global-alert-visible-text"]');
-  await expect(visible).toBeVisible();
+  // T-1399: the alert is an item in the one Alert box (the CRITICAL banner is retired)
+  const visible = page.getByTestId('alert-box').locator('[data-alert="SIM-STOP-1"]');
+  await expect(visible).toBeVisible({timeout: 20000});
   await expect(visible).toContainText('Trailing stop reached: your plan says exit');
   await expect(visible).toContainText('Trail history: 18.35 → 47.15 at 10:30');
   await expect(visible).not.toContainText('Stop level reached: your plan says exit');
+  // the trader reads the whole line: the trail history is not cut off in the rail
+  const cut = await visible.evaluate(el => [...el.querySelectorAll<HTMLElement>('*')].some(n => n.scrollHeight > n.clientHeight + 1 && getComputedStyle(n).overflow === 'hidden'));
+  expect(cut, 'the trailing-stop line is shown in full').toBe(false);
 });

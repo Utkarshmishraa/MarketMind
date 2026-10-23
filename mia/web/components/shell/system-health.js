@@ -1,9 +1,15 @@
 import {overallChip} from '@/components/ai/model';
 import {ageLabel, timestampAge} from '@/lib/ist-format';
 
-// Every short form the footer pill can show. The pill stacks them in one grid cell so it keeps one width when the
-// board read settles (pending -> OK / UNAVAILABLE): the right-aligned footer must not shift (T-895 no layout shift).
-export const SYSTEM_SHORTS = Object.freeze(['System …', 'System OK', 'System DEGRADED', 'System FAULT', 'System UNAVAILABLE', 'System STALE']);
+// The Market panel's always-visible health pill (it left the footer, T-1399). The rail's top line also holds the
+// session ("IN SESSION · 3 h 19 min left", up to 201 px of 259), so the pill is one fixed 32 px width: OK or one mark.
+// The width never changes when the board read settles (no layout shift, T-452/T-1398) and the session never clips;
+// the full words (System DEGRADED · 4 incidents today ...) are its title and aria-label.
+const PILL_MARK = Object.freeze({'…': '…', OK: 'OK', FAULT: '✕', UNAVAILABLE: '—'});
+export function systemPillText(short) {
+  const word = String(short || '').replace(/^System /, '');
+  return PILL_MARK[word] || '!';
+}
 
 // The same server-owned overall verdict that System's operations header displays.
 export function systemHealthLine(status, now) {

@@ -58,7 +58,6 @@ function Smoke([string]$sha, [string]$stamp = '', [string]$pages = '') {
     $code = InWsl 'scripts/post-deploy-smoke.sh' $smokeArgs
     if ($code -eq 0 -and $sha) {
         New-Item -ItemType Directory -Force -Path (Split-Path $lastGood) | Out-Null; Set-Content -LiteralPath $lastGood -Value $sha -Encoding ascii
-        Add-MmGoodSha -SmokeDir (Split-Path $lastGood) -Sha $sha   # T-1416: the daily cleanup keeps these commits' images
     }
     return $code
 }

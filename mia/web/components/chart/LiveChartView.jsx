@@ -1,4 +1,5 @@
-import PageHeader from '@/components/ui/PageHeader';
+import {DrawerProvider, KpiStrip} from '@/components/ui';
+import {chartKpis} from './chart-kpis';
 // T-398 Live chart: the presentational layer (no effects, no network), so the server renderer and the tests can
 // render every state. The chart canvas itself is passed in as `chartSlot` by LiveChart.
 import { useState } from 'react';
@@ -206,7 +207,9 @@ function LevelGroups({ groupsOn, onToggle, why }) {
 
 function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, why, trendReason = '' }) {
   return (
-    <section className={styles.card} aria-labelledby="live-chart-lv">
+    // T-1394 (t617 axe "scrollable-region-focusable"): in the context column this card scrolls (overflow-y auto) and,
+    // with no level drawn, holds no button, so a keyboard user could not scroll it; the card itself takes focus
+    <section className={styles.card} aria-labelledby="live-chart-lv" tabIndex={0}>
       <h2 id="live-chart-lv" className={styles.cardHead}>Levels <span className={styles.dim}>read-only · groups in the Levels menu</span></h2>
       <ul className={styles.levelList} aria-label="Levels drawn">
         {lines.length === 0 && <li className={styles.dim}>No levels drawn. Switch a level group on in the Levels menu.</li>}
@@ -335,9 +338,15 @@ export function LiveChartView(p) {
   const show = p.show || SHOW_DEFAULT;
   const shownLines = p.shownLines || d.lines;   // T-521: the lists name only the lines the "Show:" toggles leave on the chart
   const panes = show.indicators ? PANE_IDS.filter(id => p.indOn[id] && d.rules.other.ok).length : 0;
+  // T-1403 P8 (T-1394 3.2, 6.5): the one template's KPI strip over the chart workspace; the KPIs open the one drawer
+  const kpis = chartKpis({ d, view, staleSeconds: p.staleSeconds, loading: p.loading });
   return (
+    <div className={`ui-page ${styles.page}`} data-ui-page="Charts" data-kpis="yes">
+    <DrawerProvider>
+    {/* the page name sits outside the chart's scroll box (t617: a hidden heading must not escape its scroller) */}
+    <h1 className="ui-sr">Charts</h1>
+    <KpiStrip kpis={kpis} label="Charts: key figures" />
     <div className={styles.root} data-testid="chart">
-      <PageHeader title="Charts" />
       {/* T-1141: session, Kite and read-only state live once in the app shell; T-1142: one compact toolbar row */}
       <Toolbar view={view} d={d} liveStatus={p.liveStatus} basis={p.basis} onBasis={p.onBasis} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
         onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow}
@@ -349,7 +358,7 @@ export function LiveChartView(p) {
           {/* T-610/T-641: controls live in one full-width row above the grid; only an honest empty state may precede
               the chart. Every other note sits below the chart. */}
           <div className={styles.stage} data-testid="live-chart-stage">
-            {d.empty && <div className={`${styles.banner} ${styles.slim}`} data-kind={d.empty.kind} data-testid="live-chart-empty" role={d.empty.kind === 'kite' || d.empty.kind === 'error' ? 'alert' : 'status'}>
+            {d.empty && <div className={`${styles.banner} ${styles.slim} ${styles.emptyOverlay}`} data-kind={d.empty.kind} data-testid="live-chart-empty" role={d.empty.kind === 'kite' || d.empty.kind === 'error' ? 'alert' : 'status'}>
               {d.empty.text}{d.empty.retry && <> <button type="button" className={styles.btn} onClick={p.onRefresh} disabled={p.loading}>Retry</button></>}{d.empty.reconnect && <> <a href="/system">Open System</a></>}
             </div>}
             <div className={`${styles.frame} ${p.comparisonPair || p.tradePair ? styles.pairedFrame : ''}`} data-panes={panes} data-focused-level={p.focusedLevel || undefined} data-live-candle={p.liveCandleTime || undefined} data-trend={p.trendState || undefined}
@@ -408,6 +417,8 @@ export function LiveChartView(p) {
             lastPrice={d.lastPrice} />
         </aside>
       </div>
+    </div>
+    </DrawerProvider>
     </div>
   );
 }

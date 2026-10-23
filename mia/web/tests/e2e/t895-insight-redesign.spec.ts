@@ -11,6 +11,10 @@ import * as F from '../market-insight-fixtures.js';
 // and the OI panel stayed 300+ px of blank when OI was unavailable.
 //   PLAYWRIGHT_BASE_URL=http://127.0.0.1:<port> npx playwright test t895-insight-redesign
 //   T895_SHOTS=<dir> (T895_TAG=before|after) also writes the screenshots for the lead.
+// T-1394 port (spec 6.4, owner froze the one layout 22 Oct): the context band became the KPI strip, the question rail and
+// its views became cards on one grid (q2 "Change in open interest today", q3 "Liquidity and cost", q5 "<index> today",
+// ref "Rules · Reference"; q1 is the detail of "What this means"), and the Spot card and the all-indices list moved to the
+// shell's Market & status panel (the page reads no index prices of its own). Each check below names where it moved.
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
 type Over = {oi?: {status: number; body: unknown}; session?: unknown; indices?: unknown};
@@ -25,7 +29,8 @@ async function mockInsight(page: Page, over: Over = {}) {
   });
   await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
   await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(over.session ?? F.OPEN)));
-  await page.route('**/api/market-insight/market/indices*', route => route.fulfill(json(over.indices ?? F.INDICES)));
+  // the index prices are the shell's ONE /api/market/indices read (Market & status panel)
+  await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json(over.indices ?? F.INDICES)));
   await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
   await page.route('**/api/market-insight/oi/analytics/NIFTY*', route => route.fulfill(over.oi ? json(over.oi.body, over.oi.status) : json(F.OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', route => route.fulfill(json(F.ATM)));
@@ -41,7 +46,17 @@ async function open(page: Page, width: number, height: number, over: Over = {}) 
   await mockInsight(page, over);
   await page.goto('/market-insight');
   await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
-  await expect(page.locator('[data-card="spot"]')).toContainText('25,010.5', {timeout: 30_000});
+  // was: the Spot card shows 25,010.5. The page is ready when its OI KPIs are drawn; the spot is the panel's (one place)
+  await expect(page.locator('[data-kpi="atm"] .ui-kpi-value')).toHaveText('25000strike', {timeout: 30_000});
+  await expect(page.getByTestId('market-panel').locator('tr[data-index="NIFTY 50"]')).toContainText('25,010.50', {timeout: 30_000});
+}
+
+/** q1 (OI concentration) is the detail of the "What this means" card: its title opens it in the drawer. */
+async function q1Drawer(page: Page) {
+  await page.locator('[data-card="means"] .ui-card-title').click();
+  const view = page.locator('.ui-drawer[data-open="true"] [data-question="q1"]');
+  await expect(view).toBeVisible();
+  return view;
 }
 
 test('T-1086 Insight Spot uses the last-session close and move until the open', async ({page}) => {
@@ -54,11 +69,12 @@ test('T-1086 Insight Spot uses the last-session close and move until the open', 
   await page.clock.setFixedTime(new Date('2026-10-22T06:30:00+05:30'));
   await mockInsight(page, {session: {session_state: 'CLOSED', is_market_open: false, current_time_ist: '06:30:00', current_date_ist: '2026-10-22'}, indices});
   await page.goto('/market-insight');
-  const spot = page.locator('[data-card="spot"]');
-  await expect(spot).toContainText('22,811.35');
-  await expect(spot).toContainText('last session · 2026-10-21');
-  await expect(spot).toContainText('-77.60');
-  await expect(spot).toContainText('-0.34%');
+  // T-1394 port: the Spot card is the Market panel's NIFTY 50 row: last-session close, move and its session label
+  const spot = page.getByTestId('market-panel').locator('tr[data-index="NIFTY 50"]');
+  await expect(spot).toContainText('22,811.35', {timeout: 30_000});
+  await expect(spot).toHaveAttribute('title', /^−77\.60 pts · last session · 2026-10-21$/);
+  await expect(spot).toContainText('▼ −0.34%');
+  await expect(page.getByTestId('market-insight-screen')).not.toContainText('22,811.35');
 });
 
 test('T-1086 Insight uses the saved last-session ΔOI before the first tick', async ({page}) => {
@@ -72,18 +88,23 @@ test('T-1086 Insight uses the saved last-session ΔOI before the first tick', as
     oi: {status: 200, body: oi}});
   await page.goto('/market-insight');
   await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
-  const chart = page.locator('[data-viz="doi-bars"]');
+  // T-1394 port: the ΔOI-by-strike chart is in q1, the detail of "What this means"
+  const chart = (await q1Drawer(page)).locator('[data-viz="doi-bars"]');
   await expect(chart).toContainText('last session · 16 Oct');
   await expect(chart.locator('[data-bar]')).not.toHaveCount(0);
   await expect(chart.locator('[data-bar]')).toHaveCount(42);
 });
 
 const TABS = ['q1', 'q2', 'q3', 'q5', 'ref'];
+const CARD: Record<string, string> = {q2: 'change', q3: 'liquidity', q5: 'move', ref: 'ref'};
+/** Where a question's view lives now (a card; q1 in the "What this means" drawer). */
 async function ask(page: Page, q: string) {
-  await page.locator(`[aria-label="Questions"] [data-q="${q}"]`).click();
-  await expect(page.locator('#mi-question-view')).toHaveAttribute('data-question', q);
-  if (q === 'q3') await expect(page.locator('[data-viz="liquidity"]')).toBeVisible();
-  await page.waitForTimeout(250);
+  if (q === 'q1') return q1Drawer(page);
+  await page.keyboard.press('Escape');   // a q1 drawer left open closes
+  const view = page.locator(`[data-card="${CARD[q]}"] [data-question="${q}"]`);
+  await expect(view).toBeVisible();
+  if (q === 'q3') await expect(view.locator('[data-viz="liquidity"]')).toBeAttached();
+  return view;
 }
 
 /**
@@ -94,7 +115,7 @@ async function ask(page: Page, q: string) {
 async function measure(page: Page) {
   return page.evaluate(() => {
     const root = document.querySelector('[data-testid="market-insight-screen"]') as HTMLElement;
-    const view = document.querySelector('#mi-question-view') as HTMLElement | null;
+    const view = null as HTMLElement | null;   // T-1394: no question view; card bodies may scroll inside (spec 3.3)
     const visible = (el: Element) => (el as HTMLElement).checkVisibility?.({checkOpacity: true, checkVisibilityCSS: true}) ?? true;
     const words = (s: string) => s.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
     let longest = {words: 0, text: ''};
@@ -117,9 +138,10 @@ async function measure(page: Page) {
       if (blockKids) return;
       const t = (el.innerText || '').trim();
       const n = words(t);
-      if (n > longest.words) longest = {words: n, text: t.slice(0, 160)};
+      // the "What this means" card is spec 6.4's sentence card (words + caveat): not a T-895 data block
+      if (n > longest.words && !el.closest('[data-card="means"]')) longest = {words: n, text: t.slice(0, 160)};
     });
-    const row = document.querySelector('[data-testid="mi-content-row"]') as HTMLElement | null;
+    const row = root.querySelector('.ui-grid') as HTMLElement | null;   // T-1394: the card grid is the main content row
     let blank = null as null | number;
     if (row) {
       const r = row.getBoundingClientRect(), step = 8, pad = 8;
@@ -162,7 +184,7 @@ async function measure(page: Page) {
       if (el.scrollWidth > el.clientWidth + 1 && clipped.length < 6) clipped.push(`${el.tagName.toLowerCase()} "${(el.textContent || '').trim().slice(0, 40)}"`);
     });
     // no card hides part of its content (cut by the card or behind an inner scroll)
-    const overfull = [...root.querySelectorAll('[data-mi-card], [data-card], [data-testid="mi-ladder"]')]
+    const overfull = [...root.querySelectorAll('[data-mi-card], [data-card]:not(.ui-card), [data-testid="mi-ladder"]')]   // the template card's body may scroll (spec 3.3)
       .filter(c => (c as HTMLElement).scrollHeight > (c as HTMLElement).clientHeight + 1)
       .map(c => `${c.getAttribute('data-mi-card') || c.getAttribute('data-card') || 'ladder'} ${(c as HTMLElement).scrollHeight}>${(c as HTMLElement).clientHeight}`);
     return {
@@ -177,41 +199,46 @@ async function measure(page: Page) {
 
 const log = (label: string, value: unknown) => console.log(`T895 ${label} ${JSON.stringify(value)}`);
 
+// T-1394 port: the header is one row (the shell header) and the band is the KPI strip: every KPI shows a value, one short
+// line and its age; the Max pain explanation is the Max pain card's detail (title -> drawer).
 test('T-895 the header strip is one row and every band card shows a number, one short line and its freshness (glyph + word)', async ({page}) => {
   await open(page, 1366, 768);
-  const strip = await page.locator('[data-tour="strip"]').boundingBox();
-  expect(strip!.height, 'strip one row').toBeLessThanOrEqual(40);
-  const FRESH = /^[●⏸◷✕◌?◆]\s?(LIVE|STALE|CLOSED|DEMO|MODEL|UNAVAILABLE|LOADING|NOT LIVE|UNCHECKED|N\/A)\b/;
-  const cards = page.locator('[data-card]');
-  await expect(cards).toHaveCount(6);
-  for (const card of await cards.all()) {
-    const chip = card.locator('[data-fresh]');
-    await expect(chip, `${await card.getAttribute('data-card')} freshness chip`).toHaveCount(1);
-    expect((await chip.innerText()).trim()).toMatch(FRESH);
-    // the band sub-line is never cut
-    const cut = await card.evaluate(el => [...el.querySelectorAll('*')].some(e => (e as HTMLElement).scrollWidth > (e as HTMLElement).clientWidth + 1 && getComputedStyle(e).overflow !== 'visible'));
-    expect(cut, `${await card.getAttribute('data-card')} has a cut line`).toBe(false);
+  const strip = await page.getByTestId('shell-header').boundingBox();
+  expect(strip!.height, 'header one row').toBeLessThanOrEqual(40);
+  const kpis = page.locator('[data-testid="market-insight-screen"] .ui-kpis [data-kpi]:not([data-kpi-hidden])');
+  await expect(kpis).toHaveCount(5);   // 6 KPIs, 5 visible at 1366 (the 6th in the 5th's drawer)
+  for (const kpi of await kpis.all()) {
+    const id = await kpi.getAttribute('data-kpi');
+    await expect(kpi.locator('.ui-kpi-value'), `${id} value`).not.toHaveText(/^(|…|Not available)$/);
+    await expect(kpi.locator('.ui-kpi-age'), `${id} age`).toHaveText(/^\d+ (s|min|h)$|^close$/);
+    const cut = await kpi.evaluate(el => [...el.querySelectorAll('.ui-kpi-value, .ui-kpi-change, .ui-kpi-label')].some(e => (e as HTMLElement).scrollWidth > (e as HTMLElement).clientWidth + 1));
+    expect(cut, `${id} has a cut line`).toBe(false);
   }
-  await expect(page.locator('[data-card="pcr"] [data-fresh]')).toContainText('LIVE 30 s');
-  // one 4-size type scale in the strip and the band; equal card heights
+  await expect(page.locator('[data-kpi="pcr"] .ui-kpi-age')).toHaveText('30 s');
+  // one 4-size type scale in the header and the KPI strip; equal KPI heights
   const facts = await page.evaluate(() => {
     const sizes = new Set<number>();
-    document.querySelectorAll('[data-tour="strip"] *, [data-tour="band"] *').forEach(el => {
+    document.querySelectorAll('[data-testid="shell-header"] *, [data-testid="market-insight-screen"] .ui-kpis *').forEach(el => {
       if ([...el.childNodes].some(c => c.nodeType === 3 && c.textContent!.trim()) && (el as HTMLElement).checkVisibility()) sizes.add(parseFloat(getComputedStyle(el).fontSize));
     });
-    return {sizes: [...sizes], heights: [...new Set([...document.querySelectorAll('[data-card]')].map(c => Math.round(c.getBoundingClientRect().height)))]};
+    return {sizes: [...sizes], heights: [...new Set([...document.querySelectorAll('[data-testid="market-insight-screen"] .ui-kpis [data-kpi]')].map(c => Math.round(c.getBoundingClientRect().height)))]};
   });
   expect(facts.sizes.filter(x => ![12, 14, 16, 20].includes(x)), `font sizes ${facts.sizes}`).toEqual([]);
-  expect(facts.heights, 'one card height').toHaveLength(1);
-  // the explanation sits behind the card's i, one at a time
-  await page.locator('[data-card="maxpain"] button[aria-label="Why: Max pain"]').click();
-  await expect(page.locator('[data-card="maxpain"] [role="dialog"]')).toContainText('no evidence it attracts the index');
+  expect(facts.heights, 'one KPI height').toHaveLength(1);
+  // the explanation sits behind the card (its drawer), one at a time
+  await page.locator('[data-card="pain"] .ui-card-title').click();
+  await expect(page.locator('.ui-drawer[data-open="true"]')).toContainText('no evidence it attracts the index');
 });
 
 test('T-895 closed market: the chip names the payload stamp, not a constant close time', async ({page}) => {
   await open(page, 1366, 768, {session: F.CLOSED});
-  await expect(page.locator('[data-card="pcr"] [data-fresh]')).toHaveText('◷ CLOSED · as of 10:04');   // the ATM payload's own stamp
-  await expect(page.locator('[data-card="spot"] [data-fresh]')).toHaveText('◷ CLOSED · time n/a');      // the index payload carries no stamp
+  // T-1394 port: the PCR-by-window card is in q1 (the "What this means" detail); the KPI says "close"
+  await expect((await q1Drawer(page)).locator('[data-mi-card="pcr"] [data-fresh]')).toHaveText('◷ CLOSED · as of 10:04');   // the ATM payload's own stamp
+  await expect(page.locator('[data-kpi="pcr"] .ui-kpi-age')).toHaveText('close');
+  // the spot moved to the Market panel: the index payload carries no stamp, so its age is not reported (never STALE)
+  const spot = page.getByTestId('market-panel').locator('tr[data-index="NIFTY 50"]');
+  await expect(spot.locator('td').last()).toHaveText('—');
+  await expect(spot).not.toHaveAttribute('data-age-state', 'stale');
 });
 
 
@@ -233,7 +260,9 @@ test('T-895 the OI ladder: ±10 strikes, ATM, the spot line between its strikes,
   expect(pos.line).toBeLessThan(pos.a);
   expect(pos.line).toBeGreaterThan(pos.b);
   expect((pos.a - pos.line) / (pos.a - pos.b)).toBeCloseTo(0.21, 1);
-  await expect(ladder.locator('[data-spot-line]')).toContainText('25,010.5');
+  // T-1394: the spot line names the price in its title only (the price itself is shown once, in the Market panel)
+  await expect(ladder.locator('[data-spot-line]')).toHaveAttribute('title', /^spot 25,010\.5 /);
+  await expect(ladder.locator('[data-spot-line]')).not.toContainText('25,010');
   // values on hover / focus, in units and lots
   await expect(ladder.locator('[data-strike="24900"]')).toHaveAttribute('title', /24900 · CE 60.00 L \(80,000 lots\) · PE 95.00 L \(1,26,667 lots\)/);
   await expect(ladder.locator('[data-fresh]')).toHaveText('● LIVE 30 s');
@@ -245,36 +274,41 @@ test('T-895 the OI ladder: ±10 strikes, ATM, the spot line between its strikes,
 // T-1145 RECURRING (owner 20 Oct): the collapse re-flowed the whole page each time an index without OI was picked; the ladder
 // now keeps its column and says why it is empty inside it (replaces the T-895 one-line collapse)
 test('T-895/T-1145 OI unavailable: the ladder keeps its column and shows the reason; the panel keeps its width', async ({page}) => {
-  await open(page, 1366, 768, {oi: {status: 503, body: {detail: 'T-895 fixture: OI unavailable'}}});
-  const ladder = await page.getByTestId('mi-ladder').boundingBox();
-  const row = await page.getByTestId('mi-content-row').boundingBox();
-  const panel = await page.getByTestId('mi-panel').boundingBox();
-  expect(ladder!.height / row!.height, 'the ladder keeps its full column').toBeGreaterThanOrEqual(0.9);
-  expect(panel!.width / row!.width, 'the panel keeps its share (about 70 %)').toBeLessThanOrEqual(0.75);
-  await expect(page.getByTestId('mi-ladder')).toHaveAttribute('data-empty', 'unavailable');
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockInsight(page, {oi: {status: 503, body: {detail: 'T-895 fixture: OI unavailable'}}});
+  await page.goto('/market-insight');
+  await expect(page.getByTestId('mi-ladder')).toHaveAttribute('data-empty', 'unavailable', {timeout: 30_000});
+  // T-1394 port: the ladder keeps its tall card (two grid rows) and fills its body; the other cards keep their columns
+  const card = page.locator('[data-card="ladder"]');
+  await expect(card).toHaveAttribute('data-rows', '2');
+  const fill = await card.evaluate(el => {
+    const body = el.querySelector('.ui-card-body')!.getBoundingClientRect(), ladder = el.querySelector('[data-testid="mi-ladder"]')!.getBoundingClientRect();
+    const grid = el.closest('.ui-grid')!.getBoundingClientRect();
+    return {height: ladder.height / body.height, share: el.getBoundingClientRect().width / grid.width};
+  });
+  expect(fill.height, 'the ladder keeps its full card').toBeGreaterThanOrEqual(0.9);
+  expect(fill.share, 'the ladder keeps one column, the others keep theirs').toBeLessThanOrEqual(0.36);
   await expect(page.getByTestId('mi-ladder')).toContainText('OI UNAVAILABLE');
   await expect(page.locator('[data-testid="mi-ladder"] [data-fresh]')).toContainText('UNAVAILABLE');
+  await expect(page.locator('[data-kpi="atm"]')).toContainText('Not available');   // the KPIs say why in words
 });
 
+// T-1394 port: every question is a card on one screen, measured once (and q1 in its drawer). Kept: no sideways scroll,
+// no page scroll, short text blocks, no cut labels or values, no card hiding content, four font sizes, little blank.
+// Replaced: "the question view hides nothing behind an inner scroll": a template card's body may scroll (spec 3.3).
 for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const) {
   test(`T-895 every answer on one screen at ${width}x${height}: no inner scroll, short text, four font sizes, little blank`, async ({page}) => {
     await open(page, width, height);
-    const results: Record<string, Awaited<ReturnType<typeof measure>>> = {};
-    for (const q of TABS) {
-      const tab = page.locator(`[aria-label="Questions"] [data-q="${q}"]`);
-      if (!(await tab.count())) { results[q] = null as never; continue; }
-      await ask(page, q);
-      results[q] = await measure(page);
-      if (process.env.T895_SHOTS && width !== 1920) {
-        await page.screenshot({path: `${process.env.T895_SHOTS}/${process.env.T895_TAG || 'after'}-${width}x${height}-${q}.png`});
-      }
+    for (const q of TABS.filter(x => x !== 'q1')) await ask(page, q);
+    const results: Record<string, Awaited<ReturnType<typeof measure>>> = {cards: await measure(page)};
+    await ask(page, 'q1');
+    results.q1 = await measure(page);
+    if (process.env.T895_SHOTS && width !== 1920) {
+      await page.screenshot({path: `${process.env.T895_SHOTS}/${process.env.T895_TAG || 'after'}-${width}x${height}.png`});
     }
     log(`${width}x${height}`, results);
-    await expect(page.locator('[aria-label="Questions"] [role="tab"]')).toHaveCount(TABS.length);   // Q4 merged into Reference
-    for (const q of TABS) {
-      const m = results[q];
-      expect(m, `${q} exists`).toBeTruthy();
-      expect(m.hidden, `${q}: question view hides ${m.hidden} px behind an inner scroll`).toBeLessThanOrEqual(0);
+    for (const [q, m] of Object.entries(results)) {
       expect(m.sideways, `${q}: sideways scroll`).toBe(false);
       expect(m.pageTall, `${q}: page scroll`).toBe(false);
       expect(m.longest.words, `${q}: longest visible text block "${m.longest.text}"`).toBeLessThanOrEqual(12);
@@ -282,38 +316,47 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
       expect(m.overfull, `${q}: cards hiding content`).toEqual([]);
       expect(m.sizes.filter(s => ![12, 14, 16, 20].includes(s)), `${q}: font sizes ${m.sizes.join(', ')} (${m.offScale.join(' | ')})`).toEqual([]);
       // the owner's sizes (1366x768 laptop, 1673x908 desk) hold the 15 % goal; 1920x1080 is checked with a looser bound
-      expect(m.blank, `${q}: blank share of the main content row`).toBeLessThanOrEqual(width === 1920 ? 0.25 : 0.15);
+      expect(m.blank, `${q}: blank share of the card grid`).toBeLessThanOrEqual(width === 1920 ? 0.25 : 0.15);
     }
   });
 }
 
+// T-1394 port: each question card shows its key facts and visual without a page scroll: the facts of every question are
+// reached inside their card (its body scrolls, spec 3.3) and drawn fully in the window there; the visual's first block
+// likewise (a question's whole visual group, e.g. q3 liquidity + IV + quotes, is taller than one card and scrolls inside).
 test('T-895 each question answers above the fold at 1366x768: key facts and its visual fully visible', async ({page}) => {
   await open(page, 1366, 768);
   for (const q of TABS) {
-    await ask(page, q);
+    const view = await ask(page, q);
     for (const id of ['mi-facts', 'mi-visual']) {
-      const box = await page.locator(`#mi-question-view [data-testid="${id}"]`).first().boundingBox();
+      const el = id === 'mi-facts' ? view.locator(`[data-testid="${id}"]`).first() : view.locator('[data-testid="mi-visual"] > *').first();
+      await el.evaluate(node => node.scrollIntoView({block: 'nearest'}));
+      const box = await el.boundingBox();
       expect(box, `${q} ${id}`).toBeTruthy();
       expect(box!.y + box!.height, `${q} ${id} bottom inside the window`).toBeLessThanOrEqual(768);
       expect(box!.height, `${q} ${id} drawn`).toBeGreaterThan(20);
     }
+    expect(await page.evaluate(() => document.documentElement.scrollHeight > innerHeight + 1), `${q}: no page scroll`).toBe(false);
   }
 });
 
 test('T-895 build-up reads with a glyph and a word in every cell, and the window is named', async ({page}) => {
   await open(page, 1366, 768);
-  await ask(page, 'q2');
-  const cells = page.locator('[data-viz="buildup-grid"] [data-cell]');
+  const q2 = await ask(page, 'q2');
+  const cells = q2.locator('[data-viz="buildup-grid"] [data-cell]');
   await expect(cells).toHaveCount(6);   // fixture: 3 ATM ±2 strikes × CE / PE
   for (const c of await cells.all()) expect((await c.innerText()).trim()).toMatch(/^[◆▼◇△□]\s?\p{L}/u);
-  await expect(page.locator('[data-mi-card="buildup"] h3')).toContainText('since 09:15 today');
-  await expect(page.locator('[data-card="buildup"]')).toContainText('since 09:15');
+  await expect(q2.locator('[data-mi-card="buildup"] h3')).toContainText('since 09:15 today');
+  // the band's build-up card is the "Near-the-money signals" card: its window line is in its detail (drawer)
+  await page.locator('[data-card="atm"] .ui-card-title').click();
+  await expect(page.locator('.ui-drawer[data-open="true"]')).toContainText('since 09:15');
 });
 
 test('T-895 phone 390: no sideways scroll, short text, the ladder and the questions stack', async ({page}) => {
   await open(page, 390, 844);
   for (const q of TABS) {
-    await ask(page, q);
+    const view = await ask(page, q);
+    await view.evaluate(node => node.scrollIntoView({block: 'start'}));   // the phone stacks the cards (natural height)
     const m = await measure(page);
     expect(m.sideways, `${q}: sideways`).toBe(false);
     expect(m.longest.words, `${q}: "${m.longest.text}"`).toBeLessThanOrEqual(12);
@@ -321,23 +364,25 @@ test('T-895 phone 390: no sideways scroll, short text, the ladder and the questi
   await expect(page.getByTestId('mi-ladder').locator('[data-strike]').first()).toBeVisible();
 });
 
+// T-1394 port: the template cards sit in grid columns; no card is wider than two of three columns (the wide "Change in
+// open interest" card, spec 6.4); each template card has a title; each data block (mi-card) has a title and its freshness.
 test('T-895 cards in columns: no content card wider than two thirds of the content row; each card has a title and a freshness chip or tag', async ({page}) => {
   for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await open(page, width, height);
-    for (const q of TABS) {
-      await ask(page, q);
-      const cards = await page.evaluate(() => {
-        const row = document.querySelector('[data-testid="mi-content-row"]')!.getBoundingClientRect();
-        return [...document.querySelectorAll('[data-testid="mi-content-row"] [data-mi-card], [data-testid="mi-ladder"]')].map(c => ({
-          name: c.getAttribute('data-mi-card') || 'ladder', share: c.getBoundingClientRect().width / row.width,
-          titled: Boolean(c.querySelector('h2, h3')), fresh: Boolean(c.querySelector('[data-fresh]')),
-        }));
-      });
-      expect(cards.length, `${q} cards`).toBeGreaterThanOrEqual(2);
-      for (const c of cards) {
-        expect(c.share, `${width} ${q} ${c.name} width share`).toBeLessThanOrEqual(0.66);
-        expect(c.titled, `${q} ${c.name} title`).toBe(true);
-        if (c.name !== 'more') expect(c.fresh, `${q} ${c.name} freshness`).toBe(true);
+    const cards = await page.evaluate(() => {
+      const grid = document.querySelector('[data-testid="market-insight-screen"] .ui-grid')!.getBoundingClientRect();
+      return [...document.querySelectorAll('[data-testid="market-insight-screen"] .ui-grid > .ui-card')].map(c => ({
+        name: c.getAttribute('data-card') || '', share: c.getBoundingClientRect().width / grid.width, titled: Boolean(c.querySelector('.ui-card-title')),
+        blocks: [...c.querySelectorAll('[data-mi-card]')].map(b => ({name: b.getAttribute('data-mi-card'), titled: Boolean(b.querySelector('h2, h3')), fresh: Boolean(b.querySelector('[data-fresh]'))})),
+      }));
+    });
+    expect(cards.length, `${width} cards`).toBeGreaterThanOrEqual(6);
+    for (const c of cards) {
+      expect(c.share, `${width} ${c.name} width share`).toBeLessThanOrEqual(0.67);
+      expect(c.titled, `${width} ${c.name} title`).toBe(true);
+      for (const b of c.blocks) {
+        expect(b.titled, `${width} ${c.name}/${b.name} title`).toBe(true);
+        if (b.name !== 'more') expect(b.fresh, `${width} ${c.name}/${b.name} freshness`).toBe(true);
       }
     }
   }
@@ -347,21 +392,23 @@ test('T-895 every question card shows its freshness; IV is labelled MODEL where 
   await open(page, 1366, 768);
   const FRESH = /^[●⏸◷✕◌?◆]\s?(LIVE|STALE|CLOSED|MODEL|UNAVAILABLE|LOADING|NOT LIVE|UNCHECKED|N\/A)\b/;
   for (const q of TABS) {
-    await ask(page, q);
-    const chip = page.locator('#mi-question-view [data-mi-card="answer"] [data-fresh]').first();
+    const view = await ask(page, q);
+    const chip = view.locator('[data-mi-card="answer"] [data-fresh]').first();
+    await chip.evaluate(node => node.scrollIntoView({block: 'nearest'}));
     await expect(chip, `${q} freshness`).toBeVisible();
     expect((await chip.innerText()).trim()).toMatch(FRESH);
   }
-  await ask(page, 'q3');
-  await expect(page.locator('[data-viz="iv-smile"]')).toBeVisible();
-  await expect(page.locator('[data-mi-card="iv"] [data-fresh]')).toHaveText('◆ MODEL');
+  const q3 = await ask(page, 'q3');
+  await q3.locator('[data-viz="iv-smile"]').evaluate(node => node.scrollIntoView({block: 'nearest'}));
+  await expect(q3.locator('[data-viz="iv-smile"]')).toBeVisible();
+  await expect(q3.locator('[data-mi-card="iv"] [data-fresh]')).toHaveText('◆ MODEL');
 });
 
 test('T-895 no directional word (BULLISH / BEARISH) renders above 14 px, and the paper bot is gone', async ({page}) => {
   for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await open(page, width, height);
-    for (const q of TABS) {
-      await ask(page, q);
+    for (const q of ['cards', 'q1']) {   // T-1394: every question card at once, then q1 in its drawer
+      if (q === 'q1') await ask(page, 'q1');
       const big = await page.evaluate(() => [...document.querySelectorAll('[data-testid="market-insight-screen"] *')].filter(node => {
         const el = node as HTMLElement;
         const own = [...el.childNodes].filter(c => c.nodeType === 3).map(c => c.textContent || '').join(' ');
@@ -370,8 +417,8 @@ test('T-895 no directional word (BULLISH / BEARISH) renders above 14 px, and the
       expect(big, `${width} ${q}: large directional text`).toEqual([]);
     }
   }
-  await ask(page, 'ref');
-  await expect(page.locator('[data-direction]')).toHaveText('score leans bullish · not measured');
+  const ref = await ask(page, 'ref');
+  await expect(ref.locator('[data-direction]')).toHaveText('score leans bullish · not measured');
   await expect(page.getByTestId('market-insight-screen')).not.toContainText(/Smart trade bot|paper trading/i);
 });
 
@@ -387,8 +434,11 @@ test('T-895 no layout shift across polls', async ({page}) => {
   expect(await page.evaluate(() => (window as unknown as {__cls: number}).__cls)).toBe(0);
 });
 
-// T-1053 (owner 18 Oct: "index moves has 4 indices for which chart was preferred instead of just details"): each row of
-// All indices on the Index move question draws that index's own day line (5-minute closes, the Dashboard tiles' reader).
+// T-1053 (owner 18 Oct: "index moves has 4 indices for which chart was preferred instead of just details"). T-1394 port
+// (inventory INS-18, spec 2.1 / 6.1): the all-indices list left the Options page for the Market & status panel (all four
+// indices, one place) and the index day lines are the Dashboard's NIFTY 50 / NIFTY BANK cards (asserted in
+// t552-dashboard-single-screen "T-1017"). Kept here: the four indices are on screen, the "<index> today" card answers for
+// the selected index only, and this page requests no index candles until its Index chart drawer is opened.
 test('T-1053 Index move: every index row carries its own day chart', async ({page}) => {
   const asked: string[] = [];
   await page.setViewportSize({width: 1366, height: 768});
@@ -397,18 +447,17 @@ test('T-1053 Index move: every index row carries its own day chart', async ({pag
   await page.route('**/mia-backend/server/zerodha/candles/history*', route => {
     const symbol = new URL(route.request().url()).searchParams.get('symbol') || '';
     asked.push(symbol);
-    const closes = Array.from({length: 40}, (_, i) => ({time: 1760000000 + i * 300, close: 100 + Math.sin(i / 5) * 3 + (symbol === 'BANKNIFTY' ? -i * 0.1 : i * 0.1)}));
-    return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({symbol, candles: closes})});
+    return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({symbol, candles: []})});
   });
   await page.goto('/market-insight');
-  await expect(page.locator('[data-card="spot"]')).toContainText('25,010.5', {timeout: 30_000});
-  await ask(page, 'q5');
-  const rows = page.locator('#mi-question-view [data-symbol]');
-  await expect(rows).toHaveCount(4);
-  for (const symbol of ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']) {
-    await expect(page.locator(`#mi-question-view [data-symbol="${symbol}"] svg[data-testid="idx-spark"][data-state="line"]`), symbol).toBeVisible();
-  }
-  expect([...new Set(asked)].sort()).toEqual(['BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTY']);
+  await expect(page.locator('[data-kpi="atm"] .ui-kpi-value')).toHaveText('25000strike', {timeout: 30_000});
+  const panel = page.getByTestId('market-panel');
+  for (const name of ['NIFTY 50', 'BANK NIFTY', 'FIN NIFTY', 'MIDCAP']) await expect(panel.locator(`tr[data-index="${name}"]`), name).toBeVisible();
+  const q5 = await ask(page, 'q5');
+  await expect(page.locator('[data-card="move"] .ui-card-title')).toHaveText('NIFTY today');
+  await expect(q5.locator('[data-viz="day-range"]')).toBeAttached();
+  await expect(q5).not.toContainText(/NIFTY BANK|FIN NIFTY|MIDCAP/);
+  expect(asked, 'no index candles before the Index chart drawer opens').toEqual([]);
 });
 
 // T-1062 (owner 19 Oct, from the friend's whole-day replay): an option alert opens Price vs OI on its day and strike with

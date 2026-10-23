@@ -27,25 +27,29 @@ test('T-1094 desk P&L values always show a sign and use result tones', async ({p
   await page.route('**/mia-backend/server/session/today*', route => route.fulfill(json({checks: []})));
 
   await page.goto('/dashboard');
-  const desk = page.getByRole('region', {name: 'From the desk'});
-  await expect(desk).toBeVisible({timeout: 30_000});
-  const realised = page.getByTestId('your-day-tiles').locator('b').nth(0);
-  const open = page.getByTestId('your-day-tiles').locator('b').nth(1);
-  const risk = page.getByTestId('open-risk');
-  await expect(realised).toHaveText('+₹1,234.00');
-  await expect(realised).toHaveAttribute('data-dir', 'up');
-  await expect(open).toHaveText('−₹50.00');
-  await expect(open).toHaveAttribute('data-dir', 'down');
-  await expect(risk).toContainText(/(^|[^+])₹0\.00/);   // T-1129: zero has no sign
-  await expect(risk).not.toContainText('+₹0.00');
-  await expect(risk).toHaveAttribute('data-dir', 'flat');
+  // T-1394 port: the desk money moved. Realised net -> the KPI "My day, net" (whole rupees, sign, result colour state);
+  // the open trades' gross -> that KPI's drawer; open risk -> the Market & status panel (one place, never a P&L figure).
+  const realised = page.locator('[data-kpi="day"]');
+  const value = realised.locator('.ui-kpi-value');
+  const risk = page.getByTestId('market-open-risk');
+  const openLine = () => page.locator('.ui-drawer[data-open="true"]').getByTestId('dashboard-pnl-contract').locator('p').first();
+  await expect(value).toHaveText('+₹1,234', {timeout: 30_000});
+  await expect(realised.locator('.ui-kpi-change')).toHaveAttribute('data-tone', 'ok');   // money in your favour
+  await realised.click();
+  await expect(openLine()).toHaveText('Open trades (gross, before exit charges): −₹50.00');
+  await page.keyboard.press('Escape');
+  await expect(risk).toContainText(/(^|[^+])₹0(\D|$)/);   // T-1129: zero has no sign
+  await expect(risk).not.toContainText('+₹0');
+  await expect(risk).not.toHaveAttribute('data-tone', 'crit');
 
   amounts = {realised: -12, open: 0, risk: 42};
   await page.reload();
-  await expect(realised).toHaveText('−₹12.00');
-  await expect(realised).toHaveAttribute('data-dir', 'down');
-  await expect(open).toHaveText('₹0.00');   // T-1129: zero has no sign
-  await expect(open).toHaveAttribute('data-dir', 'flat');
-  await expect(risk).toContainText('+₹42.00');
-  await expect(risk).toHaveAttribute('data-dir', 'up');
+  await expect(value).toHaveText('−₹12', {timeout: 30_000});
+  await expect(realised.locator('.ui-kpi-change')).toHaveAttribute('data-tone', 'crit');
+  await realised.click();
+  await expect(openLine()).toHaveText('Open trades (gross, before exit charges): ₹0.00');   // T-1129: zero has no sign
+  await page.keyboard.press('Escape');
+  await expect(risk).toContainText('₹42');
+  await expect(risk).not.toContainText('+₹42');   // a risk is an amount at stake, not a gain
+  await expect(risk).toHaveAttribute('data-tone', 'crit');
 });

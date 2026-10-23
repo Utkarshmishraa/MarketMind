@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {KiteHoldingsVisual} from '../components/portfolio/PortfolioPage.jsx';
+// T-1402: the Kite holdings card of Trades › Holdings (was the Portfolio aside KiteHoldingsVisual)
+import {KiteHoldingsBody as KiteHoldingsVisual} from '../components/portfolio/PortfolioPage.jsx';
 
 describe('T-595 Portfolio Kite visuals', () => {
   const rows = [
@@ -23,7 +24,7 @@ describe('T-595 Portfolio Kite visuals', () => {
     expect(html).toContain('T1 1');
     expect(html).toContain('pledged 1');
     expect(html).toContain('Bought today (CNC) and F&amp;O positions:');
-    expect(html).toContain('Personal trades (T-391)');
+    expect(html).toContain('Trades › Today');
     expect(html).not.toContain('₹');
   });
   it('keeps rupee values hidden on the LAN while preserving sourced quantities and percentages', () => {

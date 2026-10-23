@@ -41,6 +41,20 @@ export {default as KeyValueRows} from './KeyValueRows';
 export {default as PageHeader, Details, PageAbout} from './PageHeader';
 export {default as IconButton} from './IconButton';
 export {default as Icon} from './Icon';
-export {default as AiChip} from './AiChip';
+export {default as AiLabel, aiLabelText, NOT_ADVICE, AI_OFF} from './AiLabel';
 export {default as AfterMount} from './AfterMount';
 export {default as WarningTooltip} from './WarningTooltip';
+
+// T-1398 (T-1394 one layout): the page template and its zones on the shared core (lib/ui-core, styles lib/ui-core/ui.css)
+export {default as PageLayout} from './PageLayout';
+export type {PageLayoutProps} from './PageLayout';
+export {default as KpiStrip, KpiCard, kpiView} from './KpiStrip';
+export type {Kpi, KpiRule} from './KpiStrip';
+export {default as CardGrid, growOneRow, useGridCols} from './CardGrid';
+export type {GridCard} from './CardGrid';
+export {default as Drawer, DrawerProvider, useDrawer} from './Drawer';
+export type {DrawerContent} from './Drawer';
+export {default as PageBar} from './PageBar';
+export type {PageTab} from './PageBar';
+export {UnavailableState, StaleState, EmptyLine, AgeChip, Chip} from './StateLine';
+export {useNow} from './use-now';

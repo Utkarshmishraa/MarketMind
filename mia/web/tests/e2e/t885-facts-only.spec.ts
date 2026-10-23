@@ -85,31 +85,41 @@ async function open(page: Page, path: string) {
 
 const visibleText = (page: Page) => page.locator('body').innerText();
 
+// T-1394 port (spec 2 / 6.3): open risk at the stops is in the Market & status panel only (absent from the Trades page);
+// the per-trade loss to the stop is the "At the stop" card; Kite cash with its read age is in that card's risk details
+// (drawer) and on Trades › Holdings; legs opened today are in the Net today KPI's drawer. Still no 1R / daily budget.
 test('T-885 Trades shows facts only: open risk, Kite cash with its age, no 1R or daily budget', async ({page}) => {
   await open(page, '/personal-trades');
   const root = page.getByTestId('pt-page');
   await expect(root).toBeVisible();
-  await expect(page.getByTestId('strip-risk')).toContainText('₹1,653.89');
-  await expect(page.getByTestId('kite-cash')).toContainText('Kite cash ₹54,773.05 · read 1 min ago');
-  await expect(page.getByTestId('trade-summary')).toContainText('you lose about ₹1,653.89 including charges.');
-  await expect(page.getByTestId('strip-entries')).toContainText('legs opened today');
+  await expect(page.getByTestId('market-panel').getByTestId('market-open-risk')).toContainText('risk ₹1,654 at stops', {timeout: 30_000});
+  await expect(page.locator('[data-card="stop"]').getByTestId('risk-sentence')).toContainText('you lose about ₹1,653.89 including charges.');
+  expect(await page.evaluate(() => (document.querySelector('[data-ui-page]') as HTMLElement).innerText), 'open risk and Kite cash are not repeated on the page')
+    .not.toMatch(/Open risk|Kite cash/);
+  await page.locator('[data-kpi="net"]').click();
+  await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('net-today-detail')).toContainText('Trades opened today: 2 (count only, no limit)');
+  await page.keyboard.press('Escape');
   expect(await visibleText(page), 'Trades must show no personal-rule text').not.toMatch(PERSONAL_RULES);
-  // the trade file's risk step: rupees per lot and Kite cash, no 1R row
-  const details = page.locator('details', {hasText: 'Risk per lot'}).first();
+  // the trade's risk step (At the stop card's drawer): rupees per lot and Kite cash with its age, no 1R row
+  await page.locator('[data-card="stop"] .ui-card-title').click();
+  const drawer = page.locator('.ui-drawer[data-open="true"]');
+  const details = drawer.locator('details', {hasText: 'Risk per lot'}).first();
   await details.locator('summary').click();
   await expect(details).toContainText('Risk per lot (entry stop, gross)');
   await expect(details).toContainText('₹923.00');
-  await expect(details).toContainText('₹54,773.05');
+  await expect(details).toContainText('₹54,773.05 · read 1 min ago');
   await expect(page.getByTestId('daily-budget')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   const t = await visibleText(page);
   expect(t).toContain('decision support, not advice');
   expect(t, 'Trades must show no personal-rule text').not.toMatch(PERSONAL_RULES);
 });
 
+// T-1394 port: /session redirects to /system; the account facts block is on System › Checks (the Session component).
 test('T-885 Session shows account facts (Kite base, cash, open risk), no 1R / daily budget / capital cap rows', async ({page}) => {
-  await open(page, '/session');
-  const block = page.locator('[data-block="risk"]');
-  await expect(block).toBeVisible();
+  await open(page, '/system?view=checks');
+  const block = page.locator('[data-block="risk"]').first();
+  await expect(block).toBeAttached({timeout: 30_000});
   await expect(block).toContainText('Account facts today');
   await expect(block).toContainText('Capital base (Kite)');
   await expect(block).toContainText('₹49,407.80');
@@ -121,10 +131,12 @@ test('T-885 Session shows account facts (Kite base, cash, open risk), no 1R / da
   expect(t, 'Session must show no personal-rule text').not.toMatch(PERSONAL_RULES);
 });
 
+// T-1394 port (spec 6.8): every setting is read and shown on demand in the drawer of System › Health ("Search every
+// setting"); the always-open settings section (T-1022) was retired with the three-column overview.
 test('T-885 System settings stay grouped and show only the existing account mode facts', async ({page}) => {
   await open(page, '/system');
-  const settings = page.locator('[data-system-section="settings"]');
-  await expect(settings, 'T-1022: sections start open').toHaveAttribute('open', '');
+  await page.getByRole('button', {name: 'Search every setting'}).click({timeout: 30_000});
+  const settings = page.locator('.ui-drawer[data-open="true"]').getByTestId('system-settings');
   await settings.getByRole('searchbox', {name: 'Search settings'}).fill('rules.trading_mode');
   await expect(settings).toContainText('SHADOW');
   await settings.getByRole('searchbox', {name: 'Search settings'}).fill('engine.mode');

@@ -37,6 +37,9 @@ export function newsQuery<T = NewsPageBody>({windowHours = 72, offset = 0, limit
     queryFn: () => getMarketNews({windowHours, offset, limit}) as Promise<NewsPageBody>,
     refetchInterval: NEWS_POLL_MS,
     staleTime: 15_000,
+    // like the Dashboard's other reads: a failed read says so at once (the next poll retries), no hidden retry that leaves
+    // the KPI and the card "loading" (t1405 found it pending under a paused clock)
+    retry: false,
     ...POLL_DEFAULTS,
     select,
   };

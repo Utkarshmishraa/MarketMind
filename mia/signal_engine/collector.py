@@ -92,6 +92,7 @@ class Universe:
 
 
 _HEADER = {k: re.compile(rb'"%s"\s*:\s*("[^"]*"|\d+)' % k.encode()) for k in ("symbol", "kind", "instrument_token")}
+_HEADER_TO = re.compile(rb'"to"\s*:\s*"([^"]*)"')      # T-1442: last day in the file (optional; picks a renamed symbol)
 # T-896; T-905 / SSOT-02: spot tradingsymbol -> F&O root, from the one index-name home (market_contracts.kite_names)
 _INDEX_FUT_NAME = {spot: root for root, spot in INDEX_SPOT_NAMES.items()}
 
@@ -107,11 +108,14 @@ def _history_header(path: Path) -> Optional[dict]:
             if not m:
                 raise ValueError
             found[k] = m.group(1).decode().strip('"')
-        return {"symbol": found["symbol"], "kind": found["kind"], "instrument_token": int(found["instrument_token"])}
+        to = _HEADER_TO.search(head)
+        return {"symbol": found["symbol"], "kind": found["kind"], "instrument_token": int(found["instrument_token"]),
+                "to": to.group(1).decode() if to else ""}
     except (OSError, ValueError):
         try:
             meta = json.loads(Path(path).read_text(encoding="utf-8"))
-            return {"symbol": meta["symbol"], "kind": meta["kind"], "instrument_token": int(meta["instrument_token"])}
+            return {"symbol": meta["symbol"], "kind": meta["kind"], "instrument_token": int(meta["instrument_token"]),
+                    "to": str(meta.get("to") or "")}
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
@@ -146,13 +150,26 @@ def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, his
     tokens: Dict[str, int] = {}
     kinds: Dict[str, str] = {}
     paths: Dict[str, Path] = {}
+    # T-1442 (live 23 Oct): Kite renames a stock and keeps its instrument_token (ICICIPRULI -> ICICILIFE), so the history
+    # folder holds two files for one token. One token must map to one symbol (token_symbols() and stats() key on it):
+    # the file with the newest last day is the current name.
+    by_token: Dict[int, Tuple[str, str]] = {}                 # token -> (last day, symbol)
     for f in files:
         h = _history_header(f)
         if not h:
             continue
-        sym, kind = h["symbol"], h["kind"]
+        sym, kind, tok = h["symbol"], h["kind"], h["instrument_token"]
         if (kind == "STOCK" and want_stocks) or (kind == "INDEX" and sym in wanted_indices):
-            tokens[sym] = h["instrument_token"]
+            prev = by_token.get(tok)
+            if prev is not None:
+                if (prev[0], prev[1]) >= (h["to"], sym):
+                    _emit("universe_renamed", token=tok, kept=prev[1], dropped=sym)
+                    continue
+                _emit("universe_renamed", token=tok, kept=sym, dropped=prev[1])
+                for d in (tokens, kinds, paths):
+                    d.pop(prev[1], None)
+            by_token[tok] = (h["to"], sym)
+            tokens[sym] = tok
             kinds[sym] = kind
             paths[sym] = f
     if not tokens:

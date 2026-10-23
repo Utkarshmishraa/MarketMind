@@ -24,17 +24,17 @@ test(`T-773 ${delayed ? 'option chain loading is honest' : 'OI lots come from ca
   if (!delayed) {releaseProvider(); releaseChain();}
   await page.goto('/market-insight?q=q3');
   if (delayed) {
-  await expect(page.getByText('Loading option chain…', {exact: true})).toBeVisible();
+  await expect(page.locator('[data-card="liquidity"]').getByText('Loading option chain…', {exact: true})).toBeVisible();
   await expect(page.getByTestId('market-insight-screen')).not.toContainText('KITE LOGGED OUT');
   releaseProvider();
-  await expect(page.getByText('Loading option chain…', {exact: true})).toBeVisible();
+  await expect(page.locator('[data-card="liquidity"]').getByText('Loading option chain…', {exact: true})).toBeVisible();
   releaseChain();
   }
-  await expect(page.getByRole('group', {name: 'Contract', exact: true}).getByRole('button').first()).toBeVisible();
-  await page.locator('[data-q="q1"]').click();
-  // T-895: the ladder shows lots on hover; the strike table opens as a drawer
-  await expect(page.locator('[data-testid="mi-ladder"] [data-strike="25000"]')).toHaveAttribute('title', /CE 0\.0\d L \(100 lots\) · PE 0\.13 L \(200 lots\)/);
-  await page.locator('[data-drawer-launcher="oiTable"] button').click();
+  // T-1402: q3 (liquidity and cost) is the "Liquidity and cost" card; the ladder card is always on screen (no question tab)
+  await expect(page.locator('[data-card="liquidity"]').getByRole('group', {name: 'Contract', exact: true}).getByRole('button').first()).toBeVisible();
+  // T-895: the ladder shows lots on hover; the strike table opens as a drawer (launcher on the tools card)
+  await expect(page.locator('[data-card="ladder"] [data-testid="mi-ladder"] [data-strike="25000"]')).toHaveAttribute('title', /CE 0\.0\d L \(100 lots\) · PE 0\.13 L \(200 lots\)/);
+  await page.locator('[data-card="tools"] [data-drawer-launcher="oiTable"] button').click();
   const table = page.getByRole('table').filter({has: page.getByText('CE OI (L · lots)', {exact: true})});
   await expect(table).toContainText('100 lots');
   await expect(table).toContainText('200 lots');

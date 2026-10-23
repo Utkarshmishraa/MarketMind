@@ -162,11 +162,13 @@ describe('DataTable', () => {
 });
 
 describe('primitive rules', () => {
+  // T-1398: the one-layout components (KpiStrip, CardGrid, ...) stand on the shared pure core lib/ui-core and the
+  // generated layout numbers lib/ui-layout.js (no DOM, no fetch, no domain rule: T-1394 section 5); nothing else from lib/.
   it('primitives import no lib/ or domain code and never fetch', () => {
     const dir = fileURLToPath(new URL('../components/ui/', import.meta.url));
     for (const file of readdirSync(dir).filter((f) => f.endsWith('.tsx'))) {
       const src = readFileSync(dir + file, 'utf8');
-      expect(src, file).not.toMatch(/from ['"](@\/lib|\.\.\/|@\/components\/(?!ui))/);
+      expect(src, file).not.toMatch(/from ['"](@\/lib\/(?!ui-core\/|ui-layout\.js['"])|\.\.\/|@\/components\/(?!ui))/);
       expect(src, file).not.toMatch(/\bfetch\(|useQuery|backendFetch/);
     }
   });

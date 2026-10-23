@@ -28,8 +28,10 @@ it, the replay_lab.tools.replay_gate precedent) and carries ``replay = {session,
 REPLAY, and the sandbox labels every output TEST / HISTORICAL REPLAY. No Kite, no network, no order."""
 from __future__ import annotations
 
+import bisect
 import json
-from datetime import date, datetime, timezone
+import re
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from orchestrator import bar_source
@@ -53,8 +55,12 @@ class RecordedBars:
     """Reads one recorded session's bars per symbol name (each file once). ``minute(name)`` -> closed 1m candles of the
     session; ``day(name)`` -> the recorded day candles (every session in the file); [] when nothing is recorded."""
 
-    def __init__(self, data_dir: Path | str, session: date) -> None:
+    LOOKBACK_DAYS = 30   # T-1390: the live passes read 21 days of 15m and 7 days of 5m bars; sessions before this one
+    #                       closed before the clock, so serving them is no look-ahead (a LATER session never is)
+
+    def __init__(self, data_dir: Path | str, session: date, lookback_days: int | None = None) -> None:
         self.root, self.session = Path(data_dir), session
+        self.first = session - timedelta(days=self.LOOKBACK_DAYS if lookback_days is None else lookback_days)
         self._minute: dict[str, list[Candle]] = {}
         self._day: dict[str, list[list]] = {}
 
@@ -89,8 +95,17 @@ class RecordedBars:
 
             def of_session(rows: list[list]) -> list[Candle]:
                 return [c for c in parse_zerodha_candles(rows, "1m", 1, now=far)
-                        if c.open_time.astimezone(clk.IST).date() == self.session]
-            self._minute[name] = of_session(self._candles("minute", name)) or of_session(self._parquet(name))
+                        if self.first <= c.open_time.astimezone(clk.IST).date() <= self.session]
+
+            def has_session(candles: list[Candle]) -> bool:
+                return any(c.open_time.astimezone(clk.IST).date() == self.session for c in candles)
+            recorded = of_session(self._candles("minute", name))
+            if not has_session(recorded):   # the JSON file lacks the session: the engine's live Parquet bars
+                live = of_session(self._parquet(name))
+                if live:
+                    recorded = [c for c in recorded if c.open_time.astimezone(clk.IST).date() < self.session] + live
+            recorded.sort(key=lambda c: c.open_time)
+            self._minute[name] = recorded
         return self._minute[name]
 
     def day(self, name: str) -> list[list]:
@@ -108,14 +123,28 @@ class ReplayBars:
         self.recorded, self.names = recorded, {int(k): v for k, v in names.items()}
         self.tokens = {v: k for k, v in self.names.items()}
         self.gaps: dict[str, str] = {}
+        self._open_times: dict[str, list[datetime]] = {}
 
     def _gap(self, key: str, detail: str) -> DataGap:
         self.gaps.setdefault(key, detail)
         return DataGap(detail)
 
+    def _opens(self, name: str) -> list[datetime]:
+        if name not in self._open_times:
+            self._open_times[name] = [c.open_time for c in self.recorded.minute(name)]
+        return self._open_times[name]
+
+    def minute_window(self, name: str, start: datetime, now: datetime) -> list[Candle]:
+        """The recorded 1m candles opening at or after ``start`` that closed at or before ``now`` (bisected: a pass
+        asks only for the bars since its cached ones, so it never re-reads the whole lookback)."""
+        minute, opens = self.recorded.minute(name), self._opens(name)
+        lo = bisect.bisect_left(opens, start)
+        hi = bisect.bisect_right(opens, now)
+        return [c for c in minute[lo:hi] if c.close_time <= now]
+
     def minute_closed(self, name: str, now: datetime) -> list[Candle]:
-        """The recorded session's 1m candles that closed at or before ``now``."""
-        return [c for c in self.recorded.minute(name) if c.close_time <= now]
+        """The recorded 1m candles that closed at or before ``now``."""
+        return self.minute_window(name, datetime.min.replace(tzinfo=UTC), now)
 
     async def candles(self, token: int, interval: str, start: datetime, end: datetime) -> list[Candle]:
         now = clk.now()
@@ -131,7 +160,9 @@ class ReplayBars:
             minute = self.recorded.minute(name)
             if not minute:
                 raise self._gap(f"1m:{name}", f"no recorded 1-minute bars for {name} on {self.recorded.session}")
-            out = bar_source.resample(minute, interval, through=now)   # closed buckets only, none after the clock
+            # closed buckets only, none after the clock; from the bucket holding ``start`` (a whole bucket)
+            first = bar_source.bucket_open(start, MINUTES[interval]) if interval != "1m" else start
+            out = bar_source.resample(self.minute_window(name, first, now), interval, through=now)
         else:
             raise self._gap(f"{interval}:{name}", f"interval {interval!r} is not replayed")
         return [c for c in out if start <= c.open_time <= end and c.close_time <= now]
@@ -177,12 +208,124 @@ class ReplayQuotes:
         if self.bars is None:
             return []
         now, rows = clk.now(), []
+        session_open = datetime.combine(self.bars.recorded.session, datetime.min.time(), clk.IST)
         for kite_name in names:
             name = kite_name.split(":", 1)[-1]
-            closed = self.bars.minute_closed(name, now)
+            closed = self.bars.minute_window(name, session_open, now)   # the session's own bars, never yesterday's
             if closed:
                 rows.append({"symbol": name, "last_price": closed[-1].close, "source": LABEL,
                              "as_of": closed[-1].close_time.isoformat()})
             else:
                 self.gaps.setdefault(kite_name, f"no recorded 1-minute bar of {name} closed by {now.isoformat()}")
         return rows
+
+
+HEADER_BYTES = 4096
+_HEADER = re.compile(r'"(symbol|kind|instrument_token)"\s*:\s*("(?:[^"\\]|\\.)*"|\d+)')
+NFO_SNAPSHOTS = "catalogue/snapshots"
+NFO_LATEST = "catalogue/nfo_options.json"
+
+
+def _header(path: Path) -> dict:
+    """symbol / kind / instrument_token of a recorded Kite candle file, from its first bytes (the header comes before
+    the candles; the minute files hold weeks of bars, so they are never parsed whole for this)."""
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            head = handle.read(HEADER_BYTES)
+    except OSError:
+        return {}
+    out = {}
+    for key, raw in _HEADER.findall(head.split('"candles"', 1)[0]):
+        out.setdefault(key, json.loads(raw))
+    return out
+
+
+class ReplayCatalogue:
+    """CataloguePort (T-1390) on what the recorded day holds, never the Insight / Kite instrument endpoint.
+
+    * NSE: one row per recorded stock / index file (minute_history/minute, universe/day), with the instrument token
+      stamped in the file header (the token the bars were fetched with);
+    * NFO: the day's option master as the nightly catalogue snapshot recorded it (catalogue/snapshots/
+      nfo_options_<UTC stamp>.json, the newest fetched on the session's IST day, else the newest before it).
+    ``names()`` is the token -> recorded name map of the replay bars. What the record lacks is kept in ``gaps``
+    (no option master for the day; the snapshot carries no tick size, so the engine's own 0.05 fallback applies)."""
+    label = LABEL
+
+    def __init__(self, data_dir: Path | str, session: date) -> None:
+        self.root, self.session = Path(data_dir), session
+        self.gaps: dict[str, str] = {}
+        self.source: dict = {}
+        self._nse: list[dict] | None = None
+        self._nfo: list[dict] | None = None
+
+    def nse(self) -> list[dict]:
+        if self._nse is None:
+            rows: dict[int, dict] = {}
+            for folder in ("minute_history/minute", "universe/day"):
+                base = self.root / folder
+                for path in sorted(base.glob("*.json")) if base.is_dir() else []:
+                    head = _header(path)
+                    token, symbol = head.get("instrument_token"), head.get("symbol")
+                    if not isinstance(token, int) or token <= 0 or not symbol or token in rows:
+                        continue
+                    index = head.get("kind") == "INDEX" or str(symbol).startswith("NIFTY ") or symbol == "INDIA VIX"
+                    rows[token] = {"instrument_token": token, "tradingsymbol": symbol, "name": symbol,
+                                   "expiry": "", "strike": 0, "lot_size": 1, "instrument_type": "EQ",
+                                   "segment": "INDICES" if index else "NSE", "exchange": "NSE", "tick_size": ""}
+            self._nse = sorted(rows.values(), key=lambda r: (r["tradingsymbol"], r["instrument_token"]))
+            self.source["NSE"] = {"rows": len(self._nse), "from": "recorded bar file headers"}
+            if not self._nse:
+                self.gaps["catalogue:NSE"] = "no recorded stock or index bar file names an instrument token"
+        return self._nse
+
+    def _nfo_file(self) -> Path | None:
+        best = None
+        for path in sorted((self.root / NFO_SNAPSHOTS).glob("nfo_options_*.json")):
+            stamp = path.stem.rsplit("_", 1)[-1]
+            try:
+                fetched = datetime.strptime(stamp[:15], "%Y%m%dT%H%M%S").replace(tzinfo=UTC).astimezone(clk.IST)
+            except ValueError:
+                continue
+            if fetched.date() <= self.session:
+                best = path   # sorted by stamp: the newest on or before the session day wins
+        if best is None and (self.root / NFO_LATEST).is_file():
+            best = self.root / NFO_LATEST
+        return best
+
+    def nfo(self) -> list[dict]:
+        if self._nfo is None:
+            path, rows = self._nfo_file(), []
+            payload = {}
+            if path is not None:
+                try:
+                    payload = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    payload = {}
+            fetched = str(payload.get("fetched_at") or "")
+            for r in payload.get("rows") or []:
+                rows.append({"instrument_token": r.get("instrument_token"), "tradingsymbol": r.get("tradingsymbol"),
+                             "name": r.get("name"), "expiry": r.get("expiry"), "strike": r.get("strike"),
+                             "lot_size": r.get("lot_size"), "instrument_type": r.get("option_type"),
+                             "segment": "NFO-OPT", "exchange": "NFO", "tick_size": r.get("tick_size") or ""})
+            self._nfo = rows
+            self.source["NFO"] = {"rows": len(rows), "file": path.relative_to(self.root).as_posix() if path else None,
+                                  "fetched_at": fetched or None}
+            if not rows:
+                self.gaps["catalogue:NFO"] = f"no recorded NFO option master on or before {self.session}"
+            elif fetched[:10] and fetched[:10] != self.session.isoformat():
+                self.gaps["catalogue:NFO:date"] = f"NFO option master fetched {fetched}, not on {self.session}"
+            if rows and not any(r["tick_size"] for r in rows):
+                self.gaps["catalogue:NFO:tick_size"] = ("the recorded option master has no tick sizes: the engine's "
+                                                        "0.05 fallback applies (live read Kite's)")
+        return self._nfo
+
+    async def instruments(self, exchange: str) -> list[dict]:
+        return self.nse() if exchange == "NSE" else self.nfo() if exchange == "NFO" else []
+
+    def names(self) -> dict[int, str]:
+        """{instrument token: recorded name} for the replay bars (stocks / indices, then option contracts)."""
+        out = {r["instrument_token"]: r["tradingsymbol"] for r in self.nse()}
+        for r in self.nfo():
+            if isinstance(r["instrument_token"], int):
+                out.setdefault(r["instrument_token"], r["tradingsymbol"])
+        return out

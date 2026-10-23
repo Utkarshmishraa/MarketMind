@@ -23,7 +23,8 @@ export const QUERY_KEYS = {
   personalPrices: ['tracker-personal-prices'] as const,
   personalTrades: (range: {from?: string; to?: string}) => ['tracker-personal-trades', range] as const,
   personalAnalytics: (period: string) => ['tracker-personal-analytics', period] as const,
-  riskDay: ['orchestrator-risk-day'] as const,
+  // T-1399: one key for every reader of /risk-day (the shell's open-risk line, Trades, Dashboard, System) = one read per poll
+  riskDay: ['orchestrator', '/api/orchestrator/risk-day'] as const,
   kitePositions: ['broker-kite-positions'] as const,
   contractFacts: ['orchestrator-contract-facts'] as const,
   insight: (path: string, params: Record<string, string | number | boolean | null> = {}) => ['market-insight', path, params] as const,

@@ -1,0 +1,54 @@
+/* T-1399: the one Alert box (T-1361 section 1.3) on the generated layout tokens (app/ui-tokens.css). */
+.box { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); color: var(--text); font-family: var(--font-sans); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.phoneBar { display: none; }
+.head { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.head strong { font-size: var(--f14); letter-spacing: .04em; }
+.count[data-zero='true'] { visibility: hidden; }
+.count { background: var(--critBg); color: var(--crit); border: 1px solid var(--critL); border-radius: var(--r-pill); padding: 0 8px; font-size: var(--f12); font-weight: 700; }
+.need { font-size: var(--f12); color: var(--faint); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sound { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px; border: 1px solid var(--line);
+  border-radius: var(--r-control); background: var(--panel2); color: var(--muted); font: inherit; font-size: var(--f12); cursor: pointer; }
+.sound:hover { color: var(--text); border-color: var(--lineStrong); }
+.sound[data-sound='blocked'] { color: var(--act); border-color: var(--actL); }
+.soundText { display: inline-grid; }
+.soundText > span { grid-area: 1 / 1; visibility: hidden; white-space: nowrap; }
+.soundText > span[data-now] { visibility: visible; }
+.list { list-style: none; margin: 0; padding: 6px; display: flex; flex-direction: column; gap: 6px; }
+.box > .list { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.item { border: 1px solid var(--line); border-left: 4px solid var(--info); border-radius: var(--r-control); padding: 6px 8px; background: var(--panel2); }
+.item[data-tier='crit'] { border-left-color: var(--crit); border-color: var(--critL); background: var(--critBg); animation: flash .33s steps(2) 0s 15; }
+.item[data-tier='act'] { border-left-color: var(--act); }
+.item[data-tier='ok'] { border-left-color: var(--ok); }
+.item[data-tier='dec'] { border-left-color: var(--dec); }
+.itemHead { display: flex; gap: 6px; font-size: var(--f12); color: var(--muted); }
+.itemHead b { font-weight: 700; }
+.item[data-tier='crit'] .itemHead b { color: var(--crit); }
+.item[data-tier='act'] .itemHead b { color: var(--act); }
+.item[data-tier='ok'] .itemHead b { color: var(--ok); }
+.item[data-tier='dec'] .itemHead b { color: var(--dec); }
+.contract { font-weight: 600; font-size: var(--f14); overflow-wrap: anywhere; }
+.line { font-size: var(--f14); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* money at risk is never cut: a stop's line (with its trail history) wraps in full */
+.item[data-tier='crit'] .line { display: block; -webkit-line-clamp: none; overflow: visible; }
+.actions { display: flex; justify-content: space-between; gap: 6px; margin-top: 4px; }
+.btn { border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: var(--r-control); font: inherit; font-size: var(--f12);
+  line-height: 20px; padding: 0 8px; text-decoration: none; cursor: pointer; }
+.btn:hover { color: var(--text); border-color: var(--lineStrong); }
+.empty { font-size: var(--f12); color: var(--muted); padding: 4px 2px; }
+.folds { flex: none; border-top: 1px solid var(--line); padding: 4px 10px; display: flex; flex-direction: column; align-items: flex-start; max-height: 40%; overflow: auto; }
+.folds > button { border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--f12); padding: 2px 0; cursor: pointer; }
+.folds > button:hover { color: var(--text); }
+.foot { flex: none; margin: 0; padding: 4px 10px; border-top: 1px solid var(--line); font-size: var(--f12); color: var(--faint); }
+.foot[data-stale='true'] { color: var(--act); }
+/* a new CRITICAL flashes at most 5 s (15 steps of 0.33 s, under 3 flashes per second, WCAG 2.3.1), then a static outline */
+@keyframes flash { 50% { background: var(--panel2); } }
+@media (prefers-reduced-motion: reduce) { .item[data-tier='crit'] { animation: none; } }
+
+/* phone (layout.json bp.phone.maxWidth = 779): a bottom bar that opens the list as a sheet */
+@media (max-width: 779px) {
+  .phoneBar { display: flex; align-items: center; justify-content: center; gap: 10px; flex: none; height: 48px; border: 0; border-top: 1px solid var(--critL);
+    background: var(--critBg); color: var(--crit); font: inherit; font-weight: 700; width: 100%; cursor: pointer; }
+  .box[data-sheet='closed'] > :not(.phoneBar):not(.sr) { display: none; }
+  .box[data-sheet='open'] { position: fixed; inset: 20% 0 0 0; z-index: 90; border-top: 1px solid var(--lineStrong); }
+}

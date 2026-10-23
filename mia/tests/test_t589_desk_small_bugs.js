@@ -24,11 +24,9 @@ test('the strip phase is short (the full server label is the title), so the stri
   const quiet = M.phaseOf({mode: 'LIVE', closes_in_seconds: 6 * 3600, schedule}, {quiet_from: '2026-10-13T09:15:00+05:30', quiet_until: '2026-10-13T09:30:00+05:30'}, Date.parse('2026-10-13T03:50:00Z'));
   assert.equal(quiet.id, 'opening'); assert.equal(quiet.short, 'QUIET TO 09:30');
   assert.equal(live.short, 'IN SESSION'); assert.equal(closed.short, 'CLOSED');
+  // T-1401: the phase is shown by the web shell's Market panel; the Desk has no strip of its own
   const ui = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(ui, /setText\(phaseEl\.firstChild, \(ph\.short \|\| ph\.label\)/, 'the strip shows the short phase');
-  assert.match(ui, /setAttr\(phaseEl, 'title', `\$\{ph\.label\}/, 'the full label stays in the title');
-  const css = fs.readFileSync(path.join(dash, 'desk-v2.css'), 'utf8');
-  assert.match(css, /@media \(min-width: 1600px\) and \(max-width: 1799px\) \{ \.dv-strip > \.dv-tourslot, \.dv-strip > \.dv-q\.dv-wide \{ display: none; \} \}/);
+  assert.doesNotMatch(ui, /phaseEl|dv-strip/);
 });
 
 test('after the close the NIFTY context age reads "closed · last HH:MM" in the neutral tone, never STALE', () => {
@@ -67,6 +65,6 @@ test('Kite and Insight strip pills: neutral "closed" after the close, STALE / am
   assert.deepEqual(M.insightPill('ERROR', 'bad', closed), {text: 'Insight ERROR', tone: 'bad', title: null}, 'an error is never hidden');
   assert.deepEqual(M.insightPill('', 'ok', closed), {text: 'Insight OK', tone: 'ok', title: null});
   const ui = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(ui, /sf\.marketClosed \? 'Kite closed'/);
+  assert.match(ui, /M\.insightPill\(insSt \? insSt\.textContent : '', insTone, deskModel\.phase\)/);   // T-1401: Insight note on the tools line; Kite is the shell's
   assert.match(ui, /M\.niftyContextCard\(data\.niftyCtx, \{now, receivedAt: data\.niftyCtxAt, error: data\.niftyCtxError, phase: deskModel\.phase\}\)/);
 });

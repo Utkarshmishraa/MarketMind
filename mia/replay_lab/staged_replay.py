@@ -114,6 +114,53 @@ def run(sessions: list[date], symbols: list[str], params: dict, options: OptionM
     return ideas, levels
 
 
+def intraday_regimes(sessions: list[date], warmup: int = 260) -> dict[str, list[tuple[datetime, str]]]:
+    """T-1354 replay: the live regime classifier (orchestrator.regime.classify_regime on orchestrator.indicators
+    compute_snapshot of NIFTY 5-minute candles, as the live pass) at every completed 5-minute bar of ``sessions``,
+    from the cached NIFTY 1-minute bars. {session: [(bar close time, MarketRegime value)]}. Breadth is not recorded
+    in the cache, so it is INSUFFICIENT here (the live snapshot also used breadth): a REPLAY approximation."""
+    from orchestrator.candles import Candle
+    from orchestrator.indicators import compute_snapshot
+    from orchestrator.regime import classify_regime
+    buckets: dict[datetime, list[Bar]] = {}
+    for bar in underlying_minutes("NIFTY 50"):
+        local = bar.ts.astimezone(IST)
+        start = local.replace(minute=local.minute - local.minute % 5, second=0, microsecond=0)
+        buckets.setdefault(start, []).append(bar)
+    candles = []
+    for start in sorted(buckets):
+        group = sorted(buckets[start], key=lambda b: b.ts)
+        candles.append(Candle(start.astimezone(timezone.utc), (start + timedelta(minutes=5)).astimezone(timezone.utc),
+                              group[0].open, max(b.high for b in group), min(b.low for b in group), group[-1].close,
+                              int(sum(b.volume for b in group)), True, "5m"))
+    wanted = {d.isoformat() for d in sessions}
+    out: dict[str, list[tuple[datetime, str]]] = {d: [] for d in sorted(wanted)}
+    for index, candle in enumerate(candles):
+        day = candle.open_time.astimezone(IST).date().isoformat()
+        if day not in wanted:
+            continue
+        prefix = candles[max(0, index + 1 - warmup):index + 1]
+        session = [c for c in prefix if c.open_time.astimezone(IST).date().isoformat() == day]
+        tech = compute_snapshot(prefix, "NIFTY", session_candles=session)
+        if tech is None:
+            continue
+        regime = classify_regime(tech.close, tech.ema_20, tech.ema_50, tech.ema_200, tech.supertrend_direction,
+                                 tech.supertrend_crossover, tech.rsi, tech.vwap, tech.atr, tech.atr_pct,
+                                 timestamp=candle.close_time)
+        out[day].append((candle.close_time, regime.regime.value))
+    return out
+
+
+def regime_alignment(idea: dict, native: str | None) -> tuple[str | None, str]:
+    """T-1354 replay: (canonical trend, AGAINST / WITH / NEUTRAL / UNKNOWN) of an idea payload against a live regime
+    label, through the same functions the live store uses (regime_vocab, ideas.intraday_regime)."""
+    from orchestrator import regime_vocab
+    from orchestrator.ideas import intraday_regime
+    canonical = regime_vocab.to_canonical(native)["canonical"] if native else None
+    view = {"direction": intraday_regime.TREND_DIRECTION.get(canonical)}
+    return canonical, intraday_regime.alignment(idea.get("kind"), idea.get("side"), idea.get("contract"), view)
+
+
 def compare(ideas, levels, reference: list[dict]) -> list[dict]:
     rows = []
     for ref in reference:

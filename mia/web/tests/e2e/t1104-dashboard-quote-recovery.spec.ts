@@ -24,18 +24,19 @@ test('a slow Dashboard index refresh does not overlap and the next poll recovers
   });
 
   await page.goto('/dashboard');
-  await expect(page.getByTestId('dash-board')).toBeVisible();
+  await expect(page.locator('main[data-page="dashboard"][data-phase]')).toBeVisible();
   await expect.poll(() => count).toBe(1);
 
-  // Hold for 6 s: longer than the session's 5 s cadence, shorter than the 8 s request timeout.
-  // Old code launches a second request at 5 s; the guarded hook keeps this one in flight.
+  // Hold for 6 s, shorter than the 8 s request timeout: no second request while one is in flight. T-1399: the one app-wide
+  // poll is the shell's (15 s in session, T-1394 section 2.1); the Dashboard reads its copy and schedules no timer.
   await page.clock.runFor(6_000);
   expect(count, 'slow refresh must not create a concurrent quote backlog').toBe(1);
 
   releaseFirst();
-  await expect(page.getByTestId('kite-age')).toContainText('SIMULATED quote queue timeout');
-  await page.clock.runFor(4_000);
+  // T-1399: the index read state is shown once, in the Market & status panel
+  await expect(page.getByTestId('market-warn')).toHaveAttribute('title', /SIMULATED quote queue timeout/);
+  await page.clock.runFor(15_000);
   await expect.poll(() => count).toBe(2);
-  await expect(page.locator('[data-region="idx"]')).toContainText('25,184.30');
+  await expect(page.getByTestId('market-panel').locator('tr[data-index="NIFTY 50"]')).toContainText('25,184.30');
   expect(count).toBe(2);
 });

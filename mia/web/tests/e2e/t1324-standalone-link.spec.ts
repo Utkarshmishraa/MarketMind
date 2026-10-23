@@ -23,16 +23,19 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
     await expect(frame.getByRole('button', {name: 'Refreshed', exact: true})).toBeVisible();
     await frame.getByRole('button', {name: 'Live', exact: true}).click();
     await expect(frame.getByRole('button', {name: 'Live', exact: true})).toHaveAttribute('aria-pressed', 'true');
-    const link = page.getByRole('link', {name: 'Open Orchestrator standalone', exact: true});
-    const bounds = await link.boundingBox();
+    // T-1401 / T-1394 (owner 23 Oct: "no standalone application opening"): the "Open Orchestrator standalone" link and
+    // its row were retired with the stand-alone Desk. Replaced by: no such link, and the frame starts right under the
+    // header, so nothing of the shell covers the Desk's own controls (the clicks above prove they work).
+    await expect(page.getByRole('link', {name: 'Open Orchestrator standalone', exact: true})).toHaveCount(0);
+    const header = await page.getByTestId('shell-header').boundingBox();
     const iframe = await page.locator('iframe').boundingBox();
-    expect(bounds).not.toBeNull();
+    expect(header).not.toBeNull();
     expect(iframe).not.toBeNull();
-    expect(bounds!.y + bounds!.height, 'standalone link has its own row above the Desk').toBeLessThanOrEqual(iframe!.y);
-    await expect(link).toHaveAttribute('href', /\/orchestrator-ui$/);
+    expect(iframe!.y, 'the Desk frame starts below the shell header').toBeGreaterThanOrEqual(header!.y + header!.height - 1);
   });
 
-  test(`@visual Desk shell reserves a link row at ${width}`, async ({page}) => {
+  // T-1394: the link row is gone; the baseline shows the Desk frame directly under the header (re-taken, layout change T-1394)
+  test(`@visual Desk shell frames the Desk under the header at ${width}`, async ({page}) => {
     await page.setViewportSize({width, height});
     await page.clock.setFixedTime(new Date('2026-10-22T06:00:00Z'));
     await page.route('**/orchestrator-ui', route => route.fulfill({contentType: 'text/html', body: DESK}));

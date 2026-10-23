@@ -1,0 +1,130 @@
+import {describe, expect, it} from 'vitest';
+import {healthKpis, serviceCards, jobsCard, kiteUseRows} from '../components/system/system-screens';
+import {familyKpis, familyCards, paperKpi, resultWord, shortDay} from '../components/backtesting/backtest-screens';
+import {newsKpis} from '../components/ai/news/news-screens';
+import {chartKpis, sessionOf} from '../components/chart/chart-kpis';
+import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';
+
+// T-1403 P5-P8 (T-1394 sections 6.5-6.8): the pure KPI / card mappers of System › Health, Backtest, News and Charts.
+// SIMULATED bodies shaped like the real payloads; each KPI names its source field; unknown stays unknown (never 0).
+const byId = list => Object.fromEntries(list.map(k => [k.id, k]));
+const NOW = Date.parse('2026-10-23T12:03:00+05:30');
+
+describe('System › Health', () => {
+  const batch = {observed_at: '2026-10-23T06:30:00Z', jobs: [{job: 'a', status: 'SUCCESS'}, {job: 'b', status: 'FAILED'}],
+    minute_history_data: {state: 'PARTIAL', files_with_session: 200, files_total: 235}, backtest_results: {state: 'CURRENT'}};
+  it('six KPIs in the spec order from their fields', () => {
+    const k = healthKpis({board: BOARD_AI_ON, batch, kite: {connected: true}, now: NOW});
+    expect(k.map(x => x.label)).toEqual(['Overall', 'Kite login good until', 'Nightly jobs', 'Incidents today', 'Kite API use', 'Data']);
+    const v = byId(k);
+    expect(v.overall).toMatchObject({value: 'Slow', state: 'act'});
+    expect(v.kite).toMatchObject({value: '06:00', change: 'tomorrow', state: 'ok'});
+    expect(v.jobs).toMatchObject({value: '1 / 2', change: '1 failed', state: 'crit'});
+    expect(v.incidents).toMatchObject({value: '2', change: '1 needs you', state: 'crit'});
+    expect(v.kiteuse).toMatchObject({value: 'Near limit', state: 'act'});
+    expect(v.data).toMatchObject({value: 'Partial', change: '200 of 235 files'});
+    for (const x of k) expect(String(x.value ?? '').length, `${x.id} value`).toBeLessThanOrEqual(10);
+  });
+  it('a logged-out Kite is red; the development PC never reads it; reads not answered yet are loading, failed ones say why', () => {
+    expect(byId(healthKpis({board: BOARD_AI_ON, batch, kite: {connected: false}, now: NOW})).kite).toMatchObject({value: 'Logged out', state: 'crit'});
+    expect(byId(healthKpis({board: BOARD_AI_ON, batch, dev: true, now: NOW})).kite.reason).toMatch(/Development PC/);
+    const pending = healthKpis({now: NOW});
+    expect(pending.every(x => x.loading || x.reason)).toBe(true);
+    const failed = byId(healthKpis({board: null, batch: null, kite: null, errors: {board: true, batch: true, kite: true}, now: NOW}));
+    expect(failed.overall).toMatchObject({value: null, reason: 'the operations board did not answer'});
+    expect(failed.jobs.reason).toBe('nightly job status did not answer');
+  });
+  it('one card per platform service (not AI), the answer first; jobs and the Kite API rows', () => {
+    const cards = serviceCards(BOARD_AI_ON);
+    expect(cards.map(c => c.id)).not.toContain('svc-ai');
+    expect(cards.find(c => c.id === 'svc-market-data')).toMatchObject({degrading: true});
+    expect(cards.every(c => ['Running', 'Check', 'Fault', 'Unavailable'].includes(c.word))).toBe(true);
+    expect(jobsCard({alerts: [{kind: 'BACKTEST_RESULTS_STALE', summary: 'old'}], jobs: [{job: 'x_y', status: 'SUCCESS'}]}))
+      .toMatchObject({staleBacktest: {text: 'old'}, rows: [{name: 'x y'}]});
+    expect(kiteUseRows(BOARD_AI_ON).map(r => r.id)).toEqual(['quote', 'historical', 'other']);
+  });
+});
+
+describe('Backtest', () => {
+  const fam = (family, side, trades, rs) => ({family, side, trades, expectancy_rs: rs, t1_rate: 0.5, from_session: '2016-10-21', to_session: '2026-10-01', certification: 'NOT_CERTIFIED'});
+  const body = {state: 'OK', run: {finished_at: '2026-10-22T20:00:00Z'}, freshness: {state: 'CURRENT', stale: false, covered_through: '2026-10-21'},
+    families: [fam('A', 'CE', 10, -390), fam('B', 'PE', 5, 140), fam('C', 'CE', 0, null)]};
+  it('six KPIs: families, made / lost money, trades tested, results through, paper results', () => {
+    const v = byId(familyKpis({families: body, paper: {status: 'OK', min_n: 30, cells: [{n: 3, status: 'INSUFFICIENT_SAMPLE'}]}}));
+    expect(v.families.value).toBe('3');
+    expect(v.made).toMatchObject({value: '1', state: 'ok'});
+    expect(v.lost).toMatchObject({value: '1', state: 'crit'});
+    expect(v.trades).toMatchObject({value: '15', change: '2016-2026'});
+    expect(v.through).toMatchObject({value: '21 Oct', change: 'current', state: 'ok'});
+    expect(v.paper).toMatchObject({value: '3', unit: 'trades', change: 'minimum 30 to judge', state: 'act'});
+    expect(byId(familyKpis({families: {...body, state: 'OLDER_VERSION'}})).through).toMatchObject({change: 'older rules', state: 'act'});
+  });
+  it('an unreadable result says why; a paper ledger that did not answer says so', () => {
+    expect(byId(familyKpis({families: {state: 'UNAVAILABLE', reason: 'no cache'}})).families.reason).toBe('Backtest results unavailable: no cache');
+    expect(paperKpi(null, {paper: true}).reason).toBe('the paper ledger did not answer');
+  });
+  it('T-1434 separates scored trades from the minimum sample and names the family count', () => {
+    const cells = Array.from({length: 22}, (_, i) => ({n: i < 2 ? 40 : i < 6 ? 8 : 7, status: i < 2 ? 'OK' : 'INSUFFICIENT_SAMPLE'}));
+    const kpi = paperKpi({status: 'OK', min_n: 30, cells});
+    expect(kpi).toMatchObject({value: '224', unit: 'trades', change: 'minimum 30 to judge', state: 'info'});
+    expect(kpi.help).toContain('2 of 22 families have enough');
+    expect(paperKpi({status: 'OK', cells: [{n: 3, status: 'INSUFFICIENT_SAMPLE'}]}))
+      .toMatchObject({value: '3', change: 'minimum not reported', state: 'act'});
+    expect(paperKpi({status: 'OK', min_n: 30, cells: []}))
+      .toMatchObject({value: '0', change: 'minimum 30 to judge', state: 'act'});
+  });
+  it('one card per family and side: rupees after costs first, "Lost money in testing" (never "Unproven"), untested stays untested', () => {
+    const {cards} = familyCards(body, () => '22 Oct');
+    expect(cards.map(c => [c.id, c.value, c.tone])).toEqual([['fam-A-CE', '−₹390', 'crit'], ['fam-B-PE', '+₹140', 'ok'], ['fam-C-CE', 'Not tested', 'info']]);
+    expect(resultWord(-1)).toBe('Lost money in testing');
+    expect(shortDay('2026-10-21')).toBe('21 Oct');
+  });
+});
+
+describe('News', () => {
+  const iso = ms => new Date(NOW - ms).toISOString();
+  const pages = [{fetchedAt: iso(60_000), ingestion: {sourceCount: 4, errors: [{source: 'x'}]}, items: [
+    {id: 'a', title: 'A', region: 'IN', publishedAt: iso(20 * 60_000), tickers: ['SBIN'], indiaImpact: [{channel: 'rates'}], verification: {sourceCount: 3}},
+    {id: 'b', title: 'B', region: 'IN', publishedAt: iso(26 * 3600_000)},
+    {id: 'c', title: 'C', region: 'Global', publishedAt: iso(5 * 60_000)},
+  ]}];
+  it('India KPIs count only India stories; World only the rest', () => {
+    const v = byId(newsKpis(pages, {tab: 'india', now: NOW}));
+    expect(v.today).toMatchObject({value: '1', change: '+1 in 1 h'});
+    expect(v.stocks).toMatchObject({value: '1', change: 'SBIN'});
+    expect(v.newest).toMatchObject({value: '20', unit: 'min ago'});
+    expect(v.india.value).toBe('1');
+    expect(v.outlets).toMatchObject({value: '4', change: '3 on the top story'});
+    expect(v.feed).toMatchObject({value: 'Partial', change: '1 source failed', state: 'act'});
+    expect(byId(newsKpis(pages, {tab: 'world', now: NOW})).newest.value).toBe('5');
+  });
+  it('AI off: stored headlines; nothing read yet: loading; a failed read says so', () => {
+    expect(byId(newsKpis(pages, {tab: 'india', aiOff: true, now: NOW})).feed.value).toBe('Stored');
+    expect(newsKpis([undefined], {tab: 'india'}).every(k => k.loading)).toBe(true);
+    expect(newsKpis([undefined], {tab: 'india', failed: true}).every(k => k.reason === 'the news feed did not answer')).toBe(true);
+  });
+});
+
+describe('Charts', () => {
+  const t0 = Math.floor(Date.parse('2026-10-08T09:15:00+05:30') / 1000);
+  const closed = [0, 1, 2].map(i => ({time: t0 + i * 300, open: 100 + i, high: 103 + i, low: 99 + i, close: 101 + i, volume: 10}));
+  const trade = {status: 'OPEN', side: 'BUY', quantity: 130, levels: {status: 'AVAILABLE', current_stop: 98, targets: [110]}};
+  it('Premium now, rupees to the stop and to Target 1 for the quantity, day range, volume, last candle', () => {
+    const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {tone: 'LIVE', secs: 3}}, view: {option: true, trade}, staleSeconds: 60}));
+    expect(v.price).toMatchObject({label: 'Premium now', value: '103.00', state: 'ok', ageS: 3});
+    expect(v.stop).toMatchObject({value: '5.00', unit: 'away', change: '-₹650'});
+    expect(v.t1).toMatchObject({value: '7.00', unit: 'to go', change: '+₹910'});
+    expect(v.range.value).toBe('6.00');
+    expect(v.volume).toMatchObject({value: '30', unit: 'contracts'});
+    expect(v.candle).toMatchObject({value: '09:25', unit: 'IST'});
+    expect(sessionOf(closed)).toMatchObject({open: 100, high: 105, low: 99, volume: 30});
+  });
+  it('no trade: the levels say so; an index has no volume; a stop already passed is red', () => {
+    const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {}, indexSeries: true}, view: {option: false, trade: null}}));
+    expect(v.price.label).toBe('Price now');
+    expect(v.stop.reason).toBe('no trade of yours on this symbol today');
+    expect(v.volume.reason).toBe('indices have no traded volume');
+    expect(byId(chartKpis({d: {closed, lastPrice: 97, age: {}}, view: {option: true, trade}})).stop).toMatchObject({unit: 'past', state: 'crit'});
+    expect(chartKpis({d: {closed: [], lastPrice: null, age: {}}, view: {}, loading: true}).every(k => k.loading)).toBe(true);
+  });
+});

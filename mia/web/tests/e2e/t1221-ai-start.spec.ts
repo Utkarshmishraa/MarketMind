@@ -46,8 +46,8 @@ for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {
   test(`T-1221 Start AI loads the model on need and shows Idle, Loading, Loaded with the check time (${name})`, async ({page}) => {
     await page.setViewportSize(size);
     const seen = await mock(page, [IDLE, LOADING, LOADED]);
-    await page.goto('/ai');
-    const card = page.locator('#ai-start');
+    await page.goto('/system?tab=ai');   // T-1403: System › AI
+    const card = page.locator('[data-card="start"]');
     await expect(card.locator('[data-state="OFF"]')).toContainText('Idle');
     await expect(card).toContainText('checked 19:30 IST');
     const start = card.getByRole('button', {name: 'Start AI'});
@@ -68,8 +68,8 @@ for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {
 test('T-1221 AI service off: Unavailable, Start AI disabled, the reason in words, the board still works', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   const seen = await mock(page, [{state: 'unavailable', checked_at: '2026-10-22T14:00:00+00:00', detail: 'AI service unreachable (ConnectError): it may be off'}]);
-  await page.goto('/ai');
-  const card = page.locator('#ai-start');
+  await page.goto('/system?tab=ai');   // T-1403: System › AI
+  const card = page.locator('[data-card="start"]');
   await expect(card.locator('[data-state="UNAVAILABLE"]')).toContainText('Unavailable');
   await expect(card).toContainText('it may be off');
   await expect(card.getByRole('button', {name: 'Start AI'})).toBeDisabled();

@@ -41,34 +41,33 @@ async function mockBackends(page: Page) {
   await page.route('**/api/portfolio/insights*', route => route.fulfill(json({holdingDecisions: []})));
 }
 
+// T-1394 port (spec 6.3): the closed leg is in Today's "Closed today" section; its P&L contract (since entry and today)
+// is in the "How the money is counted" card's drawer (was the "P&L contract bases" fold of the trade file).
 test('T-646 Personal trades v2 consumes the same Tracker contract', async ({page}) => {
   await mockBackends(page);
   await page.goto('/personal-trades');
-  await page.getByTestId('closed-toggle').click();
-  await page.getByTestId('trade-row').filter({hasText: 'NIFTY OCT 25000 CE'}).click();
-  await page.getByText('P&L contract bases').click();
-  const contract = page.getByTestId('pnl-contract');
+  await page.getByTestId('lane-closed-today').getByTestId('trade-row').filter({hasText: 'NIFTY OCT 25000 CE'}).click({timeout: 30_000});
+  await page.locator('[data-card="basis"] .ui-card-title').click();
+  const drawer = page.locator('.ui-drawer[data-open="true"]');
+  const contract = drawer.getByTestId('pnl-contract');
   await expect(contract).toContainText('₹1,500.00');
   await expect(contract).toContainText('₹220.00');
   await expect(contract).toContainText('₹1,280.00');
-  await expect(page.getByTestId('pnl-contract-today')).toContainText('₹680.00');
+  await expect(drawer.getByTestId('pnl-contract-today')).toContainText('₹680.00');
 });
 
-test('T-646 Dashboard Your day and Portfolio use the same per-leg contract', async ({page}) => {
+// T-1394 port: the Dashboard's "Your day" fold is the drawer of the KPI "My day, net"; Portfolio is Trades › Holdings,
+// whose P&L contract block left (inventory PORT-02: one place, the Trades "How the money is counted" card, above).
+test('T-646 Dashboard My day uses the same per-leg contract; Holdings does not repeat it', async ({page}) => {
   await mockBackends(page);
   await page.goto('/dashboard');
-  await page.getByTestId('dashboard-pnl-contract').locator('summary').click();
-  const dashboardContract = page.getByTestId('dashboard-pnl-contract').getByTestId('pnl-contract');
+  await page.locator('[data-kpi="day"]').click({timeout: 30_000});
+  const dashboardContract = page.locator('.ui-drawer[data-open="true"]').getByTestId('dashboard-pnl-contract').getByTestId('pnl-contract');
   await expect(dashboardContract).toContainText('₹1,500.00');
   await expect(dashboardContract).toContainText('₹220.00');
   await expect(dashboardContract).toContainText('₹1,280.00');
 
   await page.goto('/portfolio');
-  const portfolio = page.getByTestId('portfolio-pnl-contract');
-  await portfolio.locator('summary').click();
-  const portfolioContract = portfolio.getByTestId('pnl-contract');
-  await expect(portfolioContract).toContainText('₹1,500.00');
-  await expect(portfolioContract).toContainText('₹220.00');
-  await expect(portfolioContract).toContainText('₹1,280.00');
-  await expect(portfolio.getByTestId('pnl-contract-today')).toContainText('₹680.00');
+  await expect(page.getByTestId('portfolio-page')).toBeVisible({timeout: 30_000});
+  await expect(page.getByTestId('portfolio-pnl-contract')).toHaveCount(0);
 });

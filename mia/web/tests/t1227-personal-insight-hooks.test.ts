@@ -82,7 +82,7 @@ describe('Market insight hooks', () => {
     answers['/oi/analytics/BANKNIFTY'] = [{strike_comparison: []}];
     const o = watch(INSIGHT_QUERIES.oi('NIFTY'));
     await vi.advanceTimersByTimeAsync(10);
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(15_000);   // T-1402: OPTIONS_POLL_MS (one read per 15 s, the shell's in-session cadence)
     expect(calls('/oi/analytics/NIFTY')).toBe(2);
     expect(o.getCurrentResult().data).toMatchObject({strike_comparison: [{strike: 25000}], refresh_gap: 'strike_comparison came back empty: last values kept'});
     const other = watch(INSIGHT_QUERIES.oi('BANKNIFTY'));
@@ -128,7 +128,8 @@ describe('page mappers', () => {
     expect(m.sess.current_date_ist).toBe('2026-10-07');
     expect(m.baselineText).toMatch(/previous session|last session/);
     expect(m.demoView.show).toBe(true);
-    const demo = insightScreenModel({data: {...SCREEN_DATA, indices: {data: {source: 'DEMO'}}}, symbol: 'NIFTY', testStatus: null});
+    // T-1402: the page's source is its own OI read (the index feed belongs to the shell's Market panel)
+    const demo = insightScreenModel({data: {...SCREEN_DATA, oi: {data: {...(SCREEN_DATA.oi?.data || {}), source: 'DEMO'}}}, symbol: 'NIFTY', testStatus: null});
     expect(demo.demoView.show).toBe(false);
   });
 });

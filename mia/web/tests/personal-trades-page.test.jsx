@@ -10,13 +10,20 @@ import {
   cashLine, marketSession,
 } from '../components/personal/model.js';
 import { LEARN_KEY, readLearn, writeLearn } from '../components/personal/teaching.js';
-import TradeFile from '../components/personal/TradeFile.jsx';
+import { TradeHead, tradeCards } from '../components/personal/TradeFile.jsx';
+// T-1402: the trade's detail is the template's cards now; this renders the head and every card (body, more, drawer) in one
+// piece so the content checks below read all of it, as the old seven-step file did.
+function TradeFile({ row, ctx }) {
+  return <section aria-label="Trade file" data-testid="trade-file"><TradeHead row={row} ctx={ctx} />
+    {tradeCards(row, ctx).map(c => <article key={c.id} data-card={c.id}><h3>{c.title}</h3>{c.chip || null}{c.body}{c.full || null}{c.detail || null}</article>)}</section>;
+}
 import { positionPriceStatus } from '../components/personal/live-prices.js';
 import { istEventTime } from '../lib/ist-format.js';
 import { closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor, underlyingLine } from '../components/personal/plain.js';
 import Performance from '../components/personal/Performance.jsx';
 import AfterMount from '../components/ui/AfterMount.jsx';
 import { PersonalTradesView, tickFlash } from '../components/personal/PersonalTrades.jsx';
+import { tradesKpis } from '../components/personal/trades-kpis.jsx';
 import { loadPositionsAll, loadRiskDay } from '../hooks/usePersonalTrades';
 
 // T-391 Personal trades. Config comes from MIA's REAL files (market_calendar.json, early_exit.yaml, broker_rules.yaml,
@@ -175,16 +182,16 @@ describe('partial exits', () => {
   it('T-1012: an empty today summary shows the no-trades reason once across realised, gross and charges', () => {
     const strip = stripFigures({day: DAY, positions: [], riskDay: null, sync: {}, phone: false, now: NOW});
     const lanes = buildLanes({positions: {items: []}, trades: {items: []}, now: NOW});
-    const html = renderToStaticMarkup(<PersonalTradesView lanes={lanes} range={{from: '2026-09-08', to: D}} selectedId={null} view="trades"
-      viewed={new Set()} errors={{}} strip={strip} phone={false} ctx={ctxFor({strip})} />);
-    const visible = text(html);
     expect(strip.realised.value).toBeNull();
     expect(strip.gross.value).toBeNull();
     expect(strip.charges.value).toBeNull();
-    expect(visible.match(/No trades closed today/g) || []).toHaveLength(1);
-    expect(html).toMatch(/data-testid="strip-realised"[\s\S]*?No trades closed today/);
-    expect(visible).toContain('Gross today —');
-    expect(visible).toContain('Charges today —');
+    expect(strip.realised.sub).toBe('No trades closed today');
+    // T-1402: the KPI says it once, in words (never ₹0, never "not available"); gross and charges sit in its drawer
+    const kpis = tradesKpis({day: {...DAY, trades: 0}, strip, lanes, ctx: ctxFor({strip})});
+    expect(kpis[0]).toMatchObject({id: 'net', value: 'No trades'});
+    const html = renderToStaticMarkup(<PersonalTradesView kpis={kpis} lanes={lanes} range={{from: '2026-09-08', to: D}} selectedId={null}
+      viewed={new Set()} errors={{}} strip={strip} ctx={ctxFor({strip})} />);
+    expect(text(html).match(/No trades closed today/g) || []).toHaveLength(1);   // the Closed today section, once
   });
 });
 
@@ -217,7 +224,7 @@ describe('stops, time and the closed-trade review', () => {
     const html = text(renderToStaticMarkup(<TradeFile row={{id: 'C1', kind: 'closed', p}} ctx={ctxFor({now})} />));
     expect(istEventTime(p.events[0].at, now)).toBe('7 Oct 06:20');
     expect(istEventTime(p.events[1].at, now)).toBe('06:25');
-    expect(html).toContain('Events of this trade');
+    expect(html).toContain('Events');
     expect(html).toContain('7 Oct 06:20 Position opened');
     expect(html).toContain('06:25 Stop hit');
     expect(html).not.toContain('8 Oct 06:25');
@@ -365,31 +372,30 @@ describe('the page: owner controls, strip, lanes', () => {
   });
   it('PC: strip UNAVAILABLE with the named position, Sync now and Set my stop render', () => {
     const strip = stripFigures({ day: DAY, positions: positions.items, riskDay: RISK_DAY_NO_STOP, sync: positions.sync, phone: false, now: NOW, staleSeconds: 30 });
-    const html = renderToStaticMarkup(<PersonalTradesView {...base} strip={strip} phone={false} ctx={ctxFor({ strip })} />);
+    const kpis = tradesKpis({day: DAY, strip, lanes: base.lanes, ctx: ctxFor({strip}), riskDay: RISK_DAY_NO_STOP});
+    const html = renderToStaticMarkup(<PersonalTradesView {...base} kpis={kpis} strip={strip} ctx={ctxFor({ strip })} />);
     const t = text(html);
-    expect(html).toMatch(/data-testid="strip-risk" data-state="unavailable"/);
-    expect(t).toMatch(/no stop set on NIFTY 13th w OCT 25100 PE · at least ₹1,695\.00 from entry/);
-    expect(t).not.toMatch(/Daily budget|1R|R \(acct\)/);
-    expect(t).toMatch(/Open P&L \+₹1,049\.75 2 open · gross · open trade rows · Kite 4 s/);
-    expect(t).toMatch(/Trades today 5 legs opened today/);
+    // T-1402: "loss if every stop fills" lives once, in the Market panel (risk-day open_risk); the model keeps the reason
+    expect(html).not.toMatch(/data-testid="strip-risk"/);
+    expect(strip.risk).toMatchObject({state: 'unavailable', floorText: 'at least ₹1,695.00 from entry on the legs with a stop'});
+    expect(t).not.toMatch(/Daily budget|1R|R \(acct\)|Loss if every stop fills/);
+    expect(kpis.find(k => k.id === 'open')).toMatchObject({value: '2', change: '+₹1,050'});
     expect(t).not.toMatch(/advisory limit/);
     expect(t).toMatch(/Reconcile: UNAVAILABLE/);
     expect(t).toMatch(/Sync now/);
-    expect(html).toMatch(/data-testid="set-stop"/);
-    expect(t).toMatch(/NO STOP/);
+    expect(t).toMatch(/NO STOP/);   // the row chip; Set my stop is on the At the stop card (TradeFile tests)
     expect(t).toMatch(/MIS/);
     expect(t).not.toMatch(/limit 5|Per-trade budget/);
   });
   it('former phone viewer flags do not hide controls or details from the authenticated owner', () => {
     const strip = stripFigures({ day: DAY, positions: [C1, C2], riskDay: null, sync: positions.sync, now: NOW });
-    const html = renderToStaticMarkup(<PersonalTradesView {...base} strip={strip} phone ctx={ctxFor({ strip })} />);
+    const html = renderToStaticMarkup(<PersonalTradesView {...base} kpis={tradesKpis({day: DAY, strip, lanes: base.lanes, ctx: ctxFor({strip})})} strip={strip} phone ctx={ctxFor({ strip })} />);
     const t = text(html);
     expect(html).not.toContain('data-phone');
     expect(t).not.toContain('Read-only (remote)');
     expect(t).toMatch(/Sync now/);
-    expect(html).toMatch(/aria-label="Copy Kite symbol NIFTY26O1325100PE"/);
     expect(t).not.toContain('PC only');
-    expect(t).toMatch(/Realised today −₹331\.96/);
+    expect(t).toMatch(/Net today.*−₹332/);   // C1 + C2 net today, the KPI (Copy Kite symbol is on the selected trade's head)
   });
   it('every backend gap is listed with a ticket', () => {
     expect(BACKEND_TICKETS.map(t => t.id)).toEqual(['T-391.3', 'T-391.BE1', 'T-391.BE2', 'T-391.BE3', 'T-391.BE4', 'T-391.BE5', 'T-391.BE6']);
@@ -412,8 +418,9 @@ describe('the page: owner controls, strip, lanes', () => {
     expect(market.title).toMatch(/^F&O closed at 15:40 today; next session Fri, 9 Oct/);
     const strip = stripFigures({day: DAY, positions: [], sync: {last_sync_at: at('15:39:56')}, phone: false, now: closed, staleSeconds: 30, market});
     expect(strip.stale).toBe(false);
-    const html = renderToStaticMarkup(<PersonalTradesView {...base} strip={strip} loading now={closed} phone={false} ctx={ctxFor({strip, now: closed})} />);
-    expect(html).toMatch(/data-testid="personal-kpi-skeleton"/);
+    const kpis = tradesKpis({day: DAY, strip, lanes: base.lanes, ctx: ctxFor({strip, now: closed}), loading: true});
+    const html = renderToStaticMarkup(<PersonalTradesView {...base} kpis={kpis} strip={strip} loading now={closed} ctx={ctxFor({strip, now: closed})} />);
+    expect(html).not.toMatch(/data-kpi-ready/);   // the KPI strip keeps its size, values say "…" until the read answers
     expect(html).toMatch(/data-testid="personal-list-skeleton"/);
     expect(text(html)).toMatch(/market closed · fills synced 15:39/);
     expect(text(html)).not.toMatch(/STALE|last 15:30/);
@@ -514,12 +521,10 @@ describe('trade file reads in one look (key figures, summary tooltip, Details cl
     expect(shortIstDay('2026-09-09T10:02:00+05:30')).toBe('9 Sep');
     expect(shortIstDay(null)).toBeNull();
   });
-  it('closed trade: summary tooltip keeps the full sentence; six labelled key figures; the ladder', () => {
+  it('closed trade: the full sentence leads the Result card; six labelled key figures; the ladder', () => {
     expect(closedSentence(C2)).toBe('You bought 1 lot (65 qty) of NIFTY 13th w OCT 25150 CE at ₹92.60 and sold at ₹71.80 — loss ₹1,410.87 after charges (₹58.87 charges (broker charges incl. square-off); −1.36 trade R).');
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'C2', kind: 'closed', p: C2 }} ctx={ctxFor()} />);
-    expect(html).toContain('data-testid="trade-summary-info"');
-    expect(html).toContain('title="You bought 1 lot (65 qty) of NIFTY 13th w OCT 25150 CE');
-    expect(html).not.toContain('data-testid="trade-sentence"');
+    expect(html).toMatch(/data-testid="trade-sentence">You bought 1 lot \(65 qty\) of NIFTY 13th w OCT 25150 CE/);
     expect(keyCards(C2, { open: false }).map((c) => c.label)).toEqual(['Entry premium ₹', 'Exit premium ₹', 'Stop at entry ₹', 'Target ₹', 'P&L', 'Trade R']);
     expect(keyCards(C2, { open: false }).find((c) => c.key === 'pnl')).toMatchObject({ value: '−₹1,410.87', sub: 'net after ₹58.87 charges', tone: 'down' });
     expect(priceLadder(C2, { open: false }).map((r) => r.label)).toEqual(['Target 3', 'Target 2', 'Target 1', 'Entry', 'Stop at entry', 'Exit', 'Invalidation']);
@@ -551,20 +556,21 @@ describe('trade file reads in one look (key figures, summary tooltip, Details cl
     expect(text(html)).toContain('Your stop at entry was ₹108.00 (your stop). A loss down to the stop is 1 trade R: the risk you planned.');
     expect(text(html)).not.toContain('a loss to there');
   });
-  it('every step leads with one sentence; the long material is inside a closed Details', () => {
+  it('every card leads with one sentence; the long material is inside a closed Details; NO STOP and Set my stop are never hidden', () => {
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);
-    // T-855: the N/A steps (1, 3, 5, and 7 while open) are one chip row; the boxes with figures lead with a sentence
-    expect((html.match(/data-testid="step-lead"/g) || []).length).toBeGreaterThanOrEqual(3);
+    expect(html).toMatch(/data-testid="step-lead"/);
+    expect(html).toMatch(/data-testid="levels-lead"/);
+    expect(html).toMatch(/data-testid="trade-lead"/);
     expect(html).not.toMatch(/<details[^>]* open/);   // closed by default
     const details = html.match(/<details[\s\S]*?<\/details>/g) || [];
-    expect(details.length).toBeGreaterThanOrEqual(3);
-    expect(html).toMatch(/title="No MIA alert link on this trade: UNAVAILABLE: [^"]*backend ticket T-391\.3/);   // the reason is kept, on the chip
+    expect(details.length).toBeGreaterThanOrEqual(2);
+    expect(html).toMatch(/Alert · none, you took it yourself \(UNAVAILABLE: [^)]*backend ticket T-391\.3/);   // the reason is kept
     expect(details.join(' ')).toMatch(/Kite fills table: UNAVAILABLE/);
-    // the NO STOP warning and the Set my stop form stay OUTSIDE Details (an action never hides)
     const t3 = renderToStaticMarkup(<TradeFile row={{ id: 'T3', kind: 'open', p: T3 }} ctx={ctxFor()} />);
     const outside = t3.replace(/<details[\s\S]*?<\/details>/g, '');
     expect(outside).toMatch(/data-testid="set-stop"/);
-    expect(text(outside)).toMatch(/NO STOP: risk and trade R cannot be measured/);
+    expect(text(outside)).toMatch(/NO STOP/);
+    expect(text(outside)).toMatch(/No stop is set, so the possible loss cannot be measured/);
   });
   it('words a beginner needs are explained in one line each; no advice wording', () => {
     const all = [...termsFor(C2, { open: false }), ...termsFor(T2, { open: true })];
@@ -633,15 +639,14 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     const strip = stripFigures({ day: DAY, riskDay: RISK_DAY_NO_STOP, sync: {}, phone: false, now: NOW });
     const html = renderToStaticMarkup(<PersonalTradesView lanes={lanes} range={{ from: '2026-09-08', to: D }} selectedId="E1" view="trades" viewed={new Set()} errors={{}} strip={strip} phone={false} ctx={ctxFor({ strip, priceQuote: {stream: {connected: true}} })} />);
     expect((html.match(/data-testid="row-levels"/g) || []).length).toBe(2);
-    expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(2);   // closed trades folded (T-541)
-    const row = (/data-testid="trade-row" data-levels="true"[\s\S]*?<\/button>/.exec(html) || [])[0];
-    expect(text(row)).toMatch(/NIFTY 13th w OCT 25200 CE BUY · 1 lot · Premium 131\.60 · last exchange update 10 s ago · stream live .*Avg 118\.20 Stop 104\.00 T1 — R \+1\.31/);
-    // the date range sits behind one chip; T-607: the page buttons share the toolbar row, the status pills head the list
-    expect(text(html)).toMatch(/Range Tue 8 Sep – Thu 8 Oct/);
+    expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(4);   // T-1402: Open now + Closed today sections
+    const row = html.split('</button>').find(r => r.includes('data-row-kind="open"') && r.includes('25200 CE')) || '';   // T-1402: rows are money-at-risk first
+    expect(text(row)).toMatch(/BUY · 1 lot · Premium 131\.60 · last exchange update 10 s ago · stream live .*Avg 118\.20 · Stop 104\.00 · T1 — · R \+1\.31/);
     expect(html).toMatch(/data-testid="row-underlying-spot" title="BANKNIFTY spot: underlying price, not the option premium · SIGNAL_ENGINE/);
-    expect(text(html)).toMatch(/BANKNIFTY spot ₹56,712\.40 · 55 s ago/);
-    expect(html).toMatch(/aria-label="Page controls"/);
-    expect(html).toMatch(/aria-label="Status" data-testid="pt-status"/);
+    // the full spot sentence is on the selected trade's Now card ("more"): the cards draw after mount, so render them here
+    const e1 = renderToStaticMarkup(<TradeFile row={lanes.open.find(r => r.id === 'E1')} ctx={ctxFor({ strip, priceQuote: {stream: {connected: true}} })} />);
+    expect(text(e1)).toMatch(/BANKNIFTY spot ₹56,712\.40 · 55 s ago/);
+    expect(html).toMatch(/aria-label="Status and filters" data-testid="pt-status"/);
   });
   it('default selection: the newest open trade, never a closed history row', () => {
     const lanes = buildLanes({ positions: { items: [T2] }, trades: { items: [C1, C2] }, now: NOW });
@@ -658,21 +663,20 @@ describe('T-541 closed trades fold into one group', () => {
     const strip = stripFigures({ day: DAY, riskDay: null, sync: {}, phone: false, now: NOW });
     return renderToStaticMarkup(<PersonalTradesView lanes={lanes} range={{ from: '2026-09-08', to: D }} selectedId="C1" view="trades" viewed={new Set()} errors={{}} strip={strip} phone={false} ctx={ctxFor({ strip })} />);
   };
-  it('with an open trade: collapsed, the header shows the count and the net; the selected closed trade keeps its file', () => {
+  it('T-1402: Today lists Open now and Closed today; earlier trades are one link to History with their count', () => {
     const html = view([T2]);
-    expect(html).toMatch(/aria-expanded="false"[^>]*data-testid="closed-toggle"/);
-    expect(text(html)).toMatch(/Closed \(2\) net −₹331\.96/);   // 1,078.91 − 1,410.87
-    expect(html).not.toMatch(/data-testid="closed-group"/);
-    expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(1);
-    expect(html).toMatch(/data-testid="trade-file"/);
-    expect(text(html)).toMatch(/NIFTY 13th w OCT 25050 PE/);
+    expect(html).toMatch(/data-testid="lane-open"/);
+    expect(html).toMatch(/data-testid="lane-closed-today"/);
+    expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(3);
+    expect(html).toMatch(/href="\/personal-trades\?tab=history" data-testid="history-link"/);
   });
-  it('with nothing open: history stays folded until the user opens it', () => {
-    const html = view([]);
-    expect(html).toMatch(/aria-expanded="false"[^>]*data-testid="closed-toggle"/);
-    expect(html).toMatch(/History · Closed \(2\)/);
-    expect(html).not.toMatch(/data-testid="closed-group"/);
-    expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(0);
+  it('T-1402 History: the range, Closed today and Earlier with the range net (closed trades are never added as zero)', () => {
+    const lanes = buildLanes({ positions: { items: [] }, trades: { items: [C1, C2] }, now: NOW });
+    const strip = stripFigures({ day: DAY, riskDay: null, sync: {}, now: NOW });
+    const html = renderToStaticMarkup(<PersonalTradesView tab="history" lanes={lanes} range={{ from: '2026-09-08', to: D }} selectedId="C1" viewed={new Set()} errors={{}} strip={strip} ctx={ctxFor({ strip })} />);
+    expect(html).toMatch(/data-testid="range"/);
+    expect(text(html)).toMatch(/Range Tue 8 Sep – Thu 8 Oct/);
+    expect(html).toMatch(/data-testid="history-views"/);
   });
   it('a trade without a net is counted and named, never added as zero', () => {
     const rows = [{ p: C1 }, { p: { ...C2, net_since_entry: null, net_since_entry_reason: 'charges unknown' } }];
@@ -723,21 +727,20 @@ describe('T-607 collapsible summary band', () => {
     expect(calm.parts.some(p => p.key === 'budget')).toBe(false);
     expect(bandLine(null).parts).toEqual([]);
   });
-  it('the page renders the band open with its fold toggle, one toolbar (views + filters + page buttons) and the status over the list', () => {
+  it('T-1402: the template replaces the band: the KPI strip, the list column (status, Sync now, two red chips) and the trade head', () => {
     const positions = { as_of: at('11:44:58'), sync: { last_sync_at: at('11:44:56') }, day: DAY, items: [T2, T3] };
     const lanes = buildLanes({ positions, trades: { items: [C1, C2] }, now: NOW });
     const strip = stripFigures({ day: DAY, positions: positions.items, riskDay: RISK_DAY_NO_STOP, sync: positions.sync, phone: false, now: NOW, staleSeconds: 30 });
-    const html = renderToStaticMarkup(<PersonalTradesView lanes={lanes} range={{ from: '2026-09-08', to: D }} selectedId="T3" view="trades" viewed={new Set()} errors={{}}
-      strip={strip} phone={false} ctx={ctxFor({ strip })} />);
-    expect(html).toMatch(/<button[^>]*aria-expanded="true"[^>]*data-testid="band-toggle"/);
-    expect(html).toContain('aria-label="Fold the day figures"');
-    const toolbar = html.slice(html.indexOf('aria-label="View"'), html.indexOf('</nav>', html.indexOf('aria-label="View"')));
-    expect(toolbar).toContain('aria-label="Filter"');
-    expect(toolbar).toContain('Sync now');
-    expect(toolbar).toContain('aria-label="Journal, import and reconcile"');
-    const list = html.slice(html.indexOf('aria-label="Your trades"'));
-    expect(list.indexOf('data-testid="pt-status"')).toBeLessThan(list.indexOf('data-testid="pt-list"'));
-    expect(html).toContain('data-testid="trade-file-body"');
+    const kpis = tradesKpis({day: DAY, strip, lanes, ctx: ctxFor({strip})});
+    const html = renderToStaticMarkup(<PersonalTradesView kpis={kpis} lanes={lanes} range={{ from: '2026-09-08', to: D }} selectedId="T3" viewed={new Set()} errors={{}}
+      strip={strip} ctx={ctxFor({ strip })} />);
+    expect(html).not.toMatch(/data-testid="band-toggle"/);
+    expect(html).toMatch(/data-kpi="net"[\s\S]*data-kpi="streak"/);
+    const head = html.slice(html.indexOf('data-testid="pt-status"'), html.indexOf('data-testid="lane-open"'));
+    expect(head).toContain('Sync now');
+    expect(head).toMatch(/data-filter="broken"[\s\S]*data-filter="nostop"/);
+    expect(head).toContain('data-testid="reconcile-state"');
+    expect(html).toContain('data-testid="trade-head"');
   });
 });
 
@@ -794,10 +797,10 @@ describe('T-837 Kite cash on Trades', () => {
 
 // T-855 (owner 16 Oct: the trade file wasted space on N/A boxes and a near-empty side column).
 describe('T-855 trade file layout', () => {
-  it('an open personal trade: N/A steps are chips, no dashed N/A box, events are a box in the same grid', () => {
+  it('an open personal trade: the steps that do not apply are one line each in the money card, never a box', () => {
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);
     const chips = (html.match(/data-testid="na-steps"[\s\S]*?<\/ul>/) || [''])[0];
-    expect(text(chips)).toMatch(/1 Alert · none, you took it yourself.*3 Evidence · not an MIA idea.*5 Approval · your own trade.*7 Outcome · written when it closes/s);
+    expect(text(chips)).toMatch(/Alert · none, you took it yourself.*Evidence · not an MIA idea.*Approval · your own trade.*Outcome · written when it closes/s);
     expect(html).not.toMatch(/data-state="na"/);
     expect(html).toMatch(/data-testid="trade-events"/);
     expect(html).not.toMatch(/<aside/);

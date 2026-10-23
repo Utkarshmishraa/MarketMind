@@ -42,8 +42,11 @@ export const DRAWERS = {
 export const CHART_ENDPOINTS = ['smart-oi/trend', 'smart-oi/dates', 'option-chart/candles', 'option-chart/active-strikes',
   'buildup-lab/strikes', 'buildup-lab/timeline', 'buildup-lab/dates', 'price-vs-oi/data', 'price-vs-oi/dates'];
 
-const BAND = ['market/session', 'market/indices', 'fyers/status', 'oi/analytics', 'signals/atm-signals', 'signals/smart-money', 'context-config'];
-const BY_QUESTION = { q1: [], q2: [], q3: ['market/option-chain'], q5: [], ref: ['signals/decision'] };
+// T-1394 (spec 6.4): every question is a card on the one screen (Liquidity and cost, Rules · Reference included), so the
+// data those cards draw is read with the band; before, it was read only while its question tab was open and the cards
+// stayed on "Loading option chain…" / without decision data
+const BAND = ['market/session', 'oi/analytics', 'signals/atm-signals', 'signals/smart-money', 'context-config', 'market/option-chain', 'signals/decision'];
+const BY_QUESTION = { q1: [], q2: [], q3: [], q5: [], ref: [] };
 const BY_DRAWER = {
   oi: [], oiTable: [], matrix: [],
   lab: ['buildup-lab/dates', 'buildup-lab/strikes', 'buildup-lab/timeline'],
@@ -401,26 +404,6 @@ export function answerQ5(symbol, row, walls, vix, frozen) {
   const between = walls?.put && walls?.call ? `, between the largest OI strikes ${fmtStrike(walls.put.strike)} and ${fmtStrike(walls.call.strike)}` : '';
   const v = isNum(vix?.current) ? `; India VIX ${vix.current.toFixed(2)} (${signed(vix.percent_change, 2, '%')}), context only` : '';
   return `${head}${between}${v}.`;
-}
-
-/**
- * T-1139 (owner 20 Oct: Index move flickered most): a refresh in which an index comes back without a price (a Kite quote
- * missed this round) or an empty list must not blank rows and collapse the cards until the next good refresh. Each index
- * keeps its last good row, with its old timestamp so the freshness chip shows its true age, and a vanished index keeps
- * its place. Breadth and VIX keep their last good values the same way. `refresh_gap` says that values were kept.
- */
-export function keepLastIndices(prev, next) {
-  if (!next || typeof next !== 'object' || !prev || !Array.isArray(prev.indices) || !prev.indices.length) return next;
-  const fresh = Array.isArray(next.indices) ? next.indices : [];
-  const bySymbol = new Map(fresh.filter(r => r?.symbol).map(r => [r.symbol, r]));
-  let kept = 0;
-  const pick = (old, row) => (row && isNum(row.last) ? row : (kept += 1, { ...old, kept: true }));
-  const rows = prev.indices.map(old => pick(old, bySymbol.get(old?.symbol)));
-  for (const r of fresh) if (r?.symbol && !prev.indices.some(o => o?.symbol === r.symbol)) rows.push(r);
-  const vix = isNum(next.vix?.current) ? next.vix : prev.vix ?? next.vix;
-  const breadth = isNum(next.breadth?.constituents_quoted) && next.breadth.constituents_quoted > 0 ? next.breadth : prev.breadth ?? next.breadth;
-  if (vix !== next.vix || breadth !== next.breadth) kept += 1;
-  return kept ? { ...next, indices: rows, vix, breadth, refresh_gap: `${kept} value(s) kept from the last refresh` } : { ...next, indices: rows };
 }
 
 /**

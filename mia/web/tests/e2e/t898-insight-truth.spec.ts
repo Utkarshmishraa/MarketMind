@@ -38,9 +38,20 @@ async function mockInsight(page: Page) {
 }
 
 const screenText = (page: Page) => page.getByTestId('market-insight-screen').innerText();
+// T-1394 port (spec 6.4): the question rail is gone; every question is a card on the one screen. q2 = "Change in open
+// interest today", q3 = "Liquidity and cost", q5 = "<index> today", ref = "Rules · Reference"; q1 (OI concentration) is
+// the detail of "What this means" (its drawer). `ask` returns the question's view where it lives now.
+const CARD: Record<string, string> = {q2: 'change', q3: 'liquidity', q5: 'move', ref: 'ref'};
 const ask = async (page: Page, q: string) => {
-  await page.locator(`[aria-label="Questions"] [data-q="${q}"]`).click();
-  await expect(page.locator('#mi-question-view')).toHaveAttribute('data-question', q);
+  if (q === 'q1') {
+    await page.locator('[data-card="means"] .ui-card-title').click();
+    const drawer = page.locator('.ui-drawer[data-open="true"]');
+    await expect(drawer.locator('[data-question="q1"]')).toBeVisible();
+    return drawer.locator('[data-question="q1"]');
+  }
+  const view = page.locator(`[data-card="${CARD[q]}"] [data-question="${q}"]`);
+  await expect(view).toBeVisible();
+  return view;
 };
 
 for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
@@ -51,14 +62,18 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.goto('/market-insight');
     await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
 
-    // M18: the band's build-up card names the same-day window, never "previous session"
-    const band = page.locator('[data-card="buildup"]');
-    await expect(band).toContainText('since 09:15 today');
+    // M18: the near-the-money card (was the band's build-up card) names the same-day window, never "previous session";
+    // its window line is in the card's detail (title click opens the drawer)
+    const band = page.locator('[data-card="atm"]');
     await expect(band).not.toContainText('previous session');
+    await band.locator('.ui-card-title').click();
+    await expect(page.locator('.ui-drawer[data-open="true"]')).toContainText('since 09:15 today');
+    // "(not vs the previous session)" is the window's own disclaimer; a claim "vs (the) previous session" is the defect
+    await expect(page.locator('.ui-drawer[data-open="true"]')).not.toContainText(/(?<!not )vs (the )?previous session/);
+    await page.keyboard.press('Escape');
 
     // M18: Q2 card title, facts and window line read the same-day window (T-895: facts replace the answer sentence)
-    await ask(page, 'q2');
-    const q2 = page.locator('#mi-question-view');
+    const q2 = await ask(page, 'q2');
     await expect(q2.getByText('Build-up near the money · ATM ±2 · since 09:15 today')).toBeVisible();
     await expect(q2.locator('[data-testid="mi-facts"]')).toContainText('since 09:15 today');
     await expect(q2).toContainText('Δ since 09:15 today');
@@ -75,8 +90,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(q2.locator('[data-cell="CE"][data-strike="25050"] [data-tone]')).toHaveAttribute('data-tone', 'bear');   // CE class
 
     // M25b + M25a / M27 / M4: the rule readings (T-895: in Reference) read patterns, and the cut-offs sit beside UNCALIBRATED
-    await ask(page, 'ref');
-    const q4 = page.locator('#mi-question-view');
+    const q4 = await ask(page, 'ref');
     await expect(q4.locator('[data-viz="rules"] tr', {hasText: 'CE long build-up pattern'})).toHaveAttribute('title', /pattern: call-side confluence 72 \(UNCALIBRATED\) · 25000 CE long build-up/);
     const cut = q4.getByTestId('mi-rule-cutoffs');
     await expect(cut).toBeVisible();
@@ -90,7 +104,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.keyboard.press('Escape');
 
     // the full matrix drawer: patterns, never BUY / SELL; the corridor PCR words carry UNCALIBRATED
-    await page.locator('[data-drawer-launcher="matrix"] button').click();
+    await page.locator('[data-card="atm"] [data-drawer-launcher="matrix"] button').click();   // the card's footer launcher
     const matrix = page.locator('[data-drawer="matrix"]');
     await expect(matrix).toBeVisible();
     await expect(matrix.getByText('CE long build-up pattern').first()).toBeVisible();
@@ -101,26 +115,25 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(matrix).toBeHidden();
 
     // Reference: open every fold; no iron condor, no POP / target / stop, no advice verbs
-    await ask(page, 'ref');
-    for (const summary of await page.locator('#mi-question-view details:not([data-info]) > summary').all()) await summary.click();   // the folds, not the ⓘ
-    const ref = page.locator('#mi-question-view');
+    const ref = await ask(page, 'ref');
+    for (const summary of await ref.locator('details:not([data-info]) > summary').all()) await summary.click();   // the folds, not the ⓘ
     await expect(ref.getByText('Its strategy cards are removed (T-898)', {exact: false})).toBeVisible();
     await expect(ref).toContainText('Flow agreement index 40 / 100: not a probability');   // T-895: the flow index moved here from the band
     expect(await ref.innerText()).not.toMatch(/iron condor|Model POP|Target 1|Stop loss|\b(Sell|Buy) \d/i);
 
     // M31: Q3 IV is a labelled model value with the rate note in its tooltip
-    await ask(page, 'q3');
-    const iv = page.locator('#mi-question-view [data-mi-card="iv"] h3 span', {hasText: 'model IV (spot, no dividend)'});
+    const q3 = await ask(page, 'q3');
+    const iv = q3.locator('[data-mi-card="iv"] h3 span', {hasText: 'model IV (spot, no dividend)'});
     await expect(iv).toBeVisible();
     await expect(iv).toHaveAttribute('title', /NSE's option-chain IV uses a different rate and will differ/);
     await expect(page.locator('[data-mi-card="iv"] [data-fresh]')).toHaveText('◆ MODEL');
 
-    // the whole visible page, every question: no BUY / SELL CE / PE rule text, no iron condor
-    for (const q of ['q1', 'q2', 'q3', 'q5', 'ref']) {
-      await ask(page, q);
-      const t = await screenText(page);
-      expect(t, q).not.toMatch(ADVICE);
-      expect(t, q).not.toMatch(/iron condor/i);
-    }
+    // the whole visible page (every question is a card now) and the q1 detail: no BUY / SELL CE / PE rule text, no iron condor
+    const t = await screenText(page);
+    expect(t).not.toMatch(ADVICE);
+    expect(t).not.toMatch(/iron condor/i);
+    const q1 = await ask(page, 'q1');
+    expect(await q1.innerText()).not.toMatch(ADVICE);
+    expect(await q1.innerText()).not.toMatch(/iron condor/i);
   });
 }

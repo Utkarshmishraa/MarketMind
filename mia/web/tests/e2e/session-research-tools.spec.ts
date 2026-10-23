@@ -49,22 +49,27 @@ async function expectWhole(card: Locator) {
   expect(box.y + box.height, 'card bottom visible').toBeLessThanOrEqual(clip.bottom + 0.5);
 }
 
+// T-1403 P5: on System › Health the research scans open from the Nightly jobs card into the drawer (room for Service
+// health); the drawer body is their scroll owner
+// T-1394 port: the clock is paused 1 s after NOW (the scan poll is driven by runFor); System places its card grid once
+// the board and the Kite status have answered, which can be later than that second, so the paused clock is stepped until
+// the Nightly jobs card is placed (the page's own timers run only when the test advances them).
+async function openScans(page: import('@playwright/test').Page) {
+  const jobs = page.locator('[data-card="jobs"]');
+  await expect.poll(async () => { if (!await jobs.count()) await page.clock.runFor(250); return jobs.count(); }, {timeout: 30_000}).toBe(1);
+  await jobs.getByRole('button', {name: 'Research scans', exact: true}).click();
+  await expect(page.locator('.ui-drawer')).toHaveAttribute('data-open', 'true');
+}
+
 for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
   test(`System keeps research tools in vertical cards at ${width}`, async ({page}) => {
     await page.setViewportSize({width, height});
     const calls = await mockTools(page);
     await page.goto('/system');
-    await page.locator('[data-system-section="jobs"] details > summary').filter({hasText: 'Research scans'}).click();   // T-1072: folded (less text)
-    await expect(page.locator('[data-system-section="jobs"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
+    await openScans(page);
     const research = page.getByTestId('session-research');
-    const broken = await page.locator('[data-readiness] [class*="checkBody"] > b').evaluateAll(labels => labels.flatMap(label => {
-      const text = label.firstChild!;
-      return [...label.textContent!.matchAll(/\S+/g)].filter(match => {
-        const range = document.createRange(); range.setStart(text, match.index!); range.setEnd(text, match.index! + match[0].length);
-        return range.getClientRects().length !== 1;
-      }).map(match => match[0]);
-    }));
-    expect(broken, 'readiness titles stay readable next to research cards').toEqual([]);
+    // T-1394 port: the readiness titles no longer sit beside the research cards (readiness is System › Checks, the scans
+    // open in the drawer); the "titles never break mid-word" check moved with them to t617's /system?view=checks sweep.
 
     await expect(research.getByRole('button', {name: 'Run research scan', exact: true})).toBeInViewport({ratio: 1});
     await expect(research.getByTestId('replay-mode')).toContainText('Test mode');
@@ -81,8 +86,10 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
       await expect(card.getByTestId('card-freshness')).toContainText('read 0 s ago');
       await expect(card.getByLabel('About this card')).toHaveAttribute('title', /.+/);
     }
-    const cards = await page.locator('[data-system-section]').evaluateAll(nodes => nodes.map(el =>
-      el.getBoundingClientRect().width / el.closest('[data-system-page]')!.clientWidth));
+    // T-1394 port: the System sections are template cards; none is wider than two thirds of the card grid (vertical cards)
+    const cards = await page.locator('main[data-system-page] .ui-grid > .ui-card').evaluateAll(nodes => nodes.map(el =>
+      el.getBoundingClientRect().width / el.closest('.ui-grid')!.clientWidth));
+    expect(cards.length).toBeGreaterThan(0);
     for (const ratio of cards) expect(ratio).toBeLessThanOrEqual(.68);
     await research.getByRole('button', {name: 'Run research scan', exact: true}).click();
     await expect(research.getByRole('progressbar', {name: 'Scan progress'})).toHaveAttribute('aria-valuenow', '50');
@@ -101,8 +108,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
 test('an enabled replay is not labelled active while its active flag is false', async ({page}) => {
   await mockTools(page, false);
   await page.goto('/system');
-  await page.locator('[data-system-section="jobs"] details > summary').filter({hasText: 'Research scans'}).click();   // T-1072: folded (less text)
-  await expect(page.locator('[data-system-section="jobs"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
+  await openScans(page);
   await expect(page.getByTestId('session-research')).toBeVisible();
   await expect(page.getByTestId('replay-mode')).toHaveCount(0);
 });
@@ -112,7 +118,7 @@ for (const query of ['?dash=v1', '']) {
     await mockTools(page);
     await page.addInitScript(() => localStorage.setItem('mia.dash', 'v1'));
     await page.goto(`/dashboard${query}`);
-    await expect(page.locator('main[data-layout="one-screen"]')).toBeVisible();
+    await expect(page.locator('main[data-page="dashboard"]')).toBeVisible();   // T-1394: the one-layout Dashboard
     await expect(page.locator('a[href="?dash=v1"]')).toHaveCount(0);
     await expect(page.getByRole('button', {name: 'Run research scan', exact: true})).toHaveCount(0);
   });
@@ -125,8 +131,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.setViewportSize({width, height});
     await mockTools(page);
     await page.goto('/system');
-    await page.locator('[data-system-section="jobs"] details > summary').filter({hasText: 'Research scans'}).click();   // T-1072: folded (less text)
-    await expect(page.locator('[data-system-section="jobs"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
+    await openScans(page);
     const research = page.getByTestId('session-research');
     await expect(research.getByTestId('replay-mode')).toContainText('SIMULATED replay');
     await expect(page.getByTestId('session-services').getByText('healthy', {exact: true})).toHaveCount(4);

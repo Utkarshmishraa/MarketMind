@@ -52,9 +52,9 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     const posts: string[] = [];
     await mock(page, [idle, {...idle, running: {session: '2026-10-16', started_at: '2026-10-19T11:30:00Z', expected_s: 211, elapsed_s: 42}},
       {...idle, last: LAST}], posts);
-    await page.goto('/backtesting');
+    await page.goto('/backtesting?tab=run');   // T-1403 P6: Replay a day is a card of Backtest › Run a test
     const card = page.getByTestId('replay-day');
-    await expect(card.getByRole('heading', {name: 'Replay a day'})).toBeVisible();
+    await expect(page.locator('[data-card="replay"] .ui-card-title')).toHaveText('Replay a day');
     await expect(card.getByText('REPLAY', {exact: true})).toBeVisible();
     await expect(card).toContainText('about 3.5 minutes per day, not in real time');
     await expect(card).toContainText('No day replayed yet');
@@ -99,7 +99,7 @@ test('T-1049 a failing day lists the problem and market hours block a new run', 
   const failing = {...LAST, result: 'FAIL', failing: 1, rows: [...LAST.rows,
     {time: '2026-10-16 14:00:00 IST', symbol: 'INFY', event: 'STOP_HIT', verdict: 'MISSING', expected: 'FIRED', expected_tier: 'critical', raised: 'NOT_ALERT', raised_tier: null, rule: 'R3', differences: ['expected FIRED; service did not raise']}]};
   await mock(page, [{...idle, freeze: true, last: failing}], []);
-  await page.goto('/backtesting');
+  await page.goto('/backtesting?tab=run');   // T-1403 P6: Replay a day is a card of Backtest › Run a test
   const card = page.getByTestId('replay-day');
   await expect(card.getByTestId('replay-result')).toHaveAttribute('data-result', 'FAIL');
   await expect(card).toContainText('1 problem found');

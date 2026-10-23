@@ -34,7 +34,7 @@ def make_cfg(**ws):
 UNI = Universe({"AAA": 11, "BBB": 22, "NIFTY 50": 99}, {"NIFTY 50": 77}, {"AAA": "STOCK", "BBB": "STOCK", "NIFTY 50": "INDEX"})
 
 
-def make(tmp_path, port=None, cfg=None, **kw):
+def make(tmp_path, port=None, cfg=None, universe=None, **kw):
     port = port or FakeTicker()
     kw.setdefault("credentials", lambda: ("key", TOKEN_VALUE))
     kw.setdefault("in_session", lambda now: True)
@@ -42,7 +42,7 @@ def make(tmp_path, port=None, cfg=None, **kw):
     kw.setdefault("session_retry_s", 0.1)
     kw.setdefault("backoff_max_s", 0.2)
     spool = SpoolWriter(tmp_path, fsync_every_s=0)
-    return Collector(cfg or make_cfg(), port, spool, UNI, **kw), port, spool
+    return Collector(cfg or make_cfg(), port, spool, universe or UNI, **kw), port, spool
 
 
 async def run_with(c, sink, driver):
@@ -422,6 +422,25 @@ def test_load_universe_from_history_headers_and_fut_csv(tmp_path):
     assert load_universe(cfg, tmp_path, None, history_dir=hist).volume_token == {}   # no cache: volume unknown
     with pytest.raises(NoUniverse):
         load_universe(cfg, tmp_path, None, history_dir=tmp_path / "nothing")
+
+
+def test_renamed_stock_keeps_one_symbol_per_token_and_health_does_not_crash(tmp_path):
+    """T-1442 (live 23 Oct 18:57): Kite renamed ICICIPRULI to ICICILIFE (same instrument_token 4774913). The history
+    folder held both files, the universe listed both names on one token, token_symbols() kept only one, and
+    Collector.stats() raised KeyError 'ICICILIFE' on every /health and /scanner call. The newest file wins."""
+    hist = tmp_path / "minute_history" / "minute"
+    hist.mkdir(parents=True)
+    for sym, frm, to in (("ICICIPRULI", "2026-08-31", "2026-10-22"), ("ICICILIFE", "2026-10-23", "2026-10-23")):
+        (hist / f"{sym}.json").write_text(json.dumps({"symbol": sym, "kind": "STOCK", "instrument_token": 4774913,
+                                                      "interval": "minute", "from": frm, "to": to, "candles": []}))
+    (hist / "NIFTY_50.json").write_text(json.dumps({"symbol": "NIFTY 50", "kind": "INDEX", "instrument_token": 256265,
+                                                    "interval": "minute", "to": "2026-10-23", "candles": []}))
+    cfg = SimpleNamespace(universe=SimpleNamespace(indices=("NIFTY 50",), stocks="fno_all", max_symbols=300))
+    u = load_universe(cfg, tmp_path, None, history_dir=hist)
+    assert u.tokens == {"NIFTY 50": 256265, "ICICILIFE": 4774913}
+    assert set(u.token_symbols().values()) == set(u.tokens)
+    c, _fake, _ = make(tmp_path, universe=u)
+    assert c.stats()["symbols"] == {"subscribed": 2, "ticking": 0, "seen": 0, "gap_open": 0}
 
 
 # ------------------------------------------------------------------ package rules

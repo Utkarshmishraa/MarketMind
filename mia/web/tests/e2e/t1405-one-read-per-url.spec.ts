@@ -16,11 +16,15 @@ const shellOwned = (url: string) => {
   return SHELL_PATHS.has(u.pathname) || (u.pathname.endsWith('/api/orchestrator/monitor') && u.searchParams.get('view') === 'alerts');
 };
 
+// Same condition as client.isFetching() === 0, but a failure names the queries still fetching (T-1394: under the paused
+// clock a read that waits on a timer, e.g. a retry back-off or an abort timeout, never settles; the key says which).
 async function settled(page: Page) {
   await expect.poll(() => page.evaluate(() => {
     const client = (window as any).__TANSTACK_QUERY_CLIENT__;
-    return client ? client.isFetching() : -1;
-  })).toBe(0);
+    if (!client) return -1;
+    const busy = client.getQueryCache().getAll().filter((q: any) => q.state.fetchStatus === 'fetching').map((q: any) => JSON.stringify(q.queryKey));
+    return busy.length ? `still fetching: ${busy.join(' ')}` : 0;
+  }), {message: 'every query settles'}).toBe(0);
 }
 
 // /trades is /personal-trades in this checkout; /insight redirects to /market-insight.
@@ -52,6 +56,9 @@ for (const [label, path] of [['/', '/'], ['/dashboard', '/dashboard'], ['/trades
     await page.route('**/api/orchestrator/paper-ledger*', route => route.fulfill({json: {items: [], day: {}, status: 'SIMULATED'}}));
     await page.route('**/api/orchestrator/backtest/families*', route => route.fulfill({json: {items: [], families: []}}));
     await page.route('**/api/orchestrator/replay/alert-check*', route => route.fulfill({json: {running: false, days: []}}));
+    // T-1394: the Dashboard reads the news feed now (KPI "News on your stocks", the Market news card); the fixture serves
+    // it like every other read of the page (a 503 left the app's single default retry pending under the paused clock)
+    await page.route('**/api/news*', route => route.fulfill({json: {fetchedAt: AT, items: [], total: 0, page: {hasMore: false}}}));
     let reads: string[] = [];
     page.on('request', req => {
       const u = new URL(req.url());
@@ -70,7 +77,13 @@ for (const [label, path] of [['/', '/'], ['/dashboard', '/dashboard'], ['/trades
     if (path === '/' || path === '/dashboard') {
       await expect(page.getByTestId('heatmap').getByRole('button', {name: /^HDFCBANK/})).toBeVisible();
     }
-    if (path === '/system') await page.locator('[data-system-page]').getByText('Research scans', {exact: true}).click();
+    if (path === '/system') {
+      // T-1394 port (T-1403): the research scans open from the Nightly jobs card into the drawer; the card grid is placed
+      // once the board and the Kite status answered, so the paused clock is stepped until the card is there
+      const jobs = page.locator('[data-card="jobs"]');
+      await expect.poll(async () => { if (!await jobs.count()) await page.clock.runFor(250); return jobs.count(); }, {timeout: 20_000}).toBe(1);
+      await jobs.getByRole('button', {name: 'Research scans', exact: true}).click();
+    }
     await settled(page);
     await page.clock.fastForward(2000);   // settle fixture failures with the app's existing single retry
     await settled(page);

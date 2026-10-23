@@ -204,6 +204,7 @@ domains:
       - fact: sqlite_store
         exceptions:
           - {path: mia/replay_lab/alert_check.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
+          - {path: mia/replay_lab/sandbox/run_day.py, store: orchestrator.sqlite3, reason: "Test a day: copies an after-close backup of the decisions store into the run folder (read-only source) and runs the live store on that copy", ticket: T-1390}
           - {path: mia/replay_lab/tools/fetch_session_options.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: mia/replay_lab/tools/opening_block_study.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: mia/replay_lab/tools/scoreboard.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
@@ -505,6 +506,8 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/replay_ideas.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/replay_ideas.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/sandbox/ports.py, imports: orchestrator, reason: "Test a day: the replay bars / quotes ports implement orchestrator.ideas.ports on the clock seam so the sandbox runs the live engine on a recorded day", ticket: T-1389}
+    - {path: mia/replay_lab/sandbox/run_day.py, imports: orchestrator, reason: "Test a day: the driver runs the live IdeasService passes, idea store, inbox and alert service on a sandbox copy of the day on the simulated clock", ticket: T-1390}
+    - {path: mia/replay_lab/sandbox/report.py, imports: orchestrator, reason: "Test a day: the report measures the sandbox copy and a read-only copy of the live day with the live outcome, paper-ledger, alert-review and score code (one engine per job)", ticket: T-1391}
     - {path: mia/replay_lab/selection/dataset.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/selection/features.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/selection/regime.py, imports: orchestrator, reason: *JO, ticket: T-1250}

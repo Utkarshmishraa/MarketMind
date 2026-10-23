@@ -42,7 +42,10 @@ const SUMMARY = {cut_s: 30, cut_basis: 'more than 30 s from placement to fill (a
 const POSITIONS = {as_of: at('16:05:00'), items: [], day: {realised: -1131, closed_gross: -1131, costs: 49, unrealised: 0, open_legs: 0, entries_today: 1},
   sync: {last_ok_sync_at: at('16:05:00'), last_sync_at: at('16:05:00'), last_sync_status: 'OK', market: 'OUTSIDE_SESSION_HOURS'}};
 
-async function open(page: Page, trades: unknown) {
+// T-1394 port (spec 6.3): the leg closed today is in Today's "Closed today" section; its review (execution facts, lessons,
+// orders) is the "Outcome and what to learn" card, opened in the drawer from its title; the range pattern line is on
+// Trades › History (the range lives there).
+async function open(page: Page, trades: unknown, path = '/personal-trades') {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(NOW);
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
@@ -56,16 +59,23 @@ async function open(page: Page, trades: unknown) {
   await page.route('**/mia-backend/tracker/api/tracker/personal/trades*', route => route.fulfill(json(trades)));
   await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'MARKET_CLOSED', label: 'market closed (simulated)'}})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, realised_net: -1180, open_risk: 0, used: 0, legs: []})));
-  await page.goto('/personal-trades');
-  await page.getByTestId('closed-toggle').click();
-  await page.getByTestId('trade-row').filter({hasText: 'IEX OCT 107 PE'}).click();
+  await page.goto(path);
+  await page.getByTestId('trade-row').filter({hasText: 'IEX OCT 107 PE'}).click({timeout: 30_000});
+}
+
+const review = (page: Page) => page.locator('.ui-drawer[data-open="true"]');
+async function openReview(page: Page) {
+  await page.locator('[data-card="outcome"] .ui-card-title').click({timeout: 30_000});
+  await expect(review(page).locator('.ui-drawer-title')).toHaveText('Outcome and what to learn');
 }
 
 test('T-977 the trade review shows the exit lesson, the entry lesson and the orders against the book', async ({page}) => {
   await open(page, {items: [LEG], totals: null, execution_summary: SUMMARY});
-  const facts = page.getByTestId('execution-facts');
+  await openReview(page);
+  const facts = review(page).getByTestId('execution-facts');
   await expect(facts).toBeVisible({timeout: 30_000});
   // FUNCTIONAL: the Tracker's facts, unchanged; UX: the lesson is the first thing in the review, not behind Details
+  await expect(review(page).locator('[data-testid="execution-facts"] > *').first()).toHaveAttribute('data-testid', 'execution-lesson');
   await expect(page.getByTestId('execution-lesson')).toHaveText(`Exit: ${LESSON}`);
   await expect(page.getByTestId('execution-entry-lesson')).toHaveText(`Entry: ${ENTRY_LESSON}`);
   await facts.getByText('Details: orders and the book at placement').click();
@@ -80,12 +90,12 @@ test('T-977 the trade review shows the exit lesson, the entry lesson and the ord
   await expect(rows.nth(1)).toContainText('cancelled ₹2.08 placed 12:04:10');
   await expect(rows.nth(1)).toContainText('13 lots all day · thin');
   await expect(rows.nth(0)).toContainText('3 min 37 s');
-  const text = await page.getByTestId('trade-file').innerText();
+  const text = await review(page).innerText();
   expect(text).not.toMatch(/\b(you should|we recommend|buy this|sell this)\b/i);
 });
 
 test('T-977 the closed list shows the range pattern of exit waits by contract liquidity', async ({page}) => {
-  await open(page, {items: [LEG], totals: null, execution_summary: SUMMARY});
+  await open(page, {items: [LEG], totals: null, execution_summary: SUMMARY}, '/personal-trades?tab=history');
   const line = page.getByTestId('exec-patterns');
   await expect(line).toHaveText(`Range · ${SUMMARY.text}`, {timeout: 30_000});
   await expect(line).toHaveAttribute('title', /display count, not a rule/);
@@ -94,6 +104,7 @@ test('T-977 the closed list shows the range pattern of exit waits by contract li
 test('T-977 a trade without order records says why instead of inventing facts', async ({page}) => {
   const bare = {...LEG, execution: {status: 'UNAVAILABLE', reason: 'no order record for this leg\'s fills', entries: [], exits: [], lesson: null}};
   await open(page, {items: [bare], totals: null, execution_summary: {...SUMMARY, text: 'No exit in this period has an order record yet.'}});
+  await openReview(page);
   await expect(page.getByTestId('execution-unavailable')).toHaveText('Execution facts: UNAVAILABLE (no order record for this leg\'s fills).', {timeout: 30_000});
   await expect(page.getByTestId('execution-lesson')).toHaveCount(0);
 });

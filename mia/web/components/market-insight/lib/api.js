@@ -35,8 +35,6 @@ const sym = s => encodeURIComponent(String(s || 'NIFTY').toUpperCase());
 // One function per original ApiClient endpoint (same names where the original had them).
 export const insightApi = {
   session: o => insightGet('market/session', null, o),
-  indices: o => insightGet('market/indices', null, o),
-  providerStatus: o => insightGet('fyers/status', null, o),          // the service answers in the original shape, provider KITE
   oiAnalytics: (s, o) => insightGet(`oi/analytics/${sym(s)}`, null, o),
   decision: (s, o) => insightGet(`signals/decision/${sym(s)}`, null, o),
   atmSignals: o => insightGet('signals/atm-signals', null, o),

@@ -226,9 +226,9 @@
    overflowed. Now the chart takes the height left after the notes (no column scroll); one compact toolbar row from
    1181 px; narrower side panels; compact indicator chips; the 'why?' buttons are a small (i) with the same name. */
 @media (min-width: 1181px) {
-  .grid { grid-template-columns: minmax(190px, 15%) minmax(0, 1fr) minmax(220px, 18%); }
+  .grid { grid-template-columns: minmax(180px, 15%) minmax(0, 1fr) minmax(210px, 18%); }   /* T-1403: floors = the T-1020 minimums (rail 180, context 210), so the 280 px Alert box rail still leaves the chart 60 % */
   .toolbar { flex-wrap: nowrap; }
-  .symbol { flex: 0 1 220px; min-width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
+  .symbol { flex: 0 0 180px; width: 180px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }   /* fixed: the title arriving with the data never moves Range ... Show (t610) */
   .segWrap { flex: none; gap: 4px; }
   .seg button { min-height: 26px; padding: 2px 6px; font-size: 12px; }
   .main { display: flex; flex-direction: column; overflow: hidden; }
@@ -256,7 +256,12 @@
    names stay for screen readers (role=group aria-label), only the visible words go, and the title is shorter */
 @media (min-width: 1181px) and (max-width: 1535px) {
   .segLabel { display: none; }
-  .symbol { flex: 0 1 150px; }
+  /* T-1394 (t610 "the chart toolbar does not move when the data arrives", 49-58 px at 1366): root cause: the option's
+     Price switch (Premium / Underlying) appears only once the data says the chart is an option; the one-row toolbar then
+     overflowed and the only shrinkable item before Show was the title, so the title shrank and Range ... Show slid left.
+     The title keeps its width now; the late status at the END of the row (the last-price pill) gives up the room. */
+  .symbol { flex: 0 0 150px; }
+  .toolbar > [data-testid='live-chart-last-price'] { flex: 0 1 auto; min-width: 0; }
   .toolbar { gap: 4px; }
 }
 @media (min-width: 1181px) and (max-width: 1365px) { .toolbar { flex-wrap: wrap; } }   /* below 1366 px a second toolbar row beats a sideways page scroll */
@@ -264,3 +269,17 @@
 .about { font-size: 12px; color: var(--mu); }
 .about > summary { cursor: pointer; }
 .about[open] { max-height: 40vh; overflow: auto; }
+
+/* T-1403 P8 (T-1394 3.2, 6.5): the chart workspace is row 2 of the one page template (KPI strip on top). CLS 0: the
+   empty / loading / retry state lies over the chart frame instead of above it, and the context cards share the side
+   panel in equal parts (each scrolls inside), so a card that fills in never moves the cards under it. */
+.page { background: var(--bg, transparent); overflow: clip; }   /* the closed drawer sits off to the right: clip it, never a sideways scroller */
+.page > .root { min-height: 0; max-width: none; width: 100%; padding: 0; }
+.stage { position: relative; }
+.emptyOverlay { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 6; }
+@media (min-width: 1181px) {
+  .context > .card { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+}
+/* the app's content area makes its direct div children scroll (globals.css: .content-wrap > div { overflow: auto }); the
+   chart page clips instead (its panes scroll inside), so the closed drawer never makes it a sideways scroller */
+:global(.viewport-layout .content-wrap) > .page { overflow: clip; }

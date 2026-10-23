@@ -49,11 +49,20 @@ async function mock(page:Page) {
 for(const route of ['/dashboard','/market-insight','/chart','/personal-trades','/system?view=checks','/ai/news','/portfolio']) {
   test(`T-806 ${route} clamps future source ages and explains the skew`,async({page})=>{
     await mock(page); await page.goto(route);
-    const shell=page.locator('[data-chip="kite"]');
-    await expect(shell).toHaveAttribute('title',TITLE);
-    await expect(shell).toContainText('0 s');
-    if(route==='/dashboard') {await expect(page.locator('[data-region="idx"]')).toHaveAttribute('title',TITLE);}
-    if(route==='/market-insight') {await expect(page.locator('[data-card="pcr"] [title]').filter({hasText:/0 s/}).first()).toHaveAttribute('title',TITLE);}
+    // T-1399: Kite and the index ages are shown once, in the shell's Market & status panel
+    const panel=page.getByTestId('market-panel');
+    await expect(panel.locator('[data-chip="kite"]')).toHaveAttribute('title',TITLE);
+    const niftyAge=panel.locator('tr[data-index="NIFTY 50"] td').last();
+    await expect(niftyAge).toHaveText('0 s');
+    await expect(niftyAge).toHaveAttribute('title',TITLE);
+    // T-1394 port: the Dashboard's index cards carry the clamped age; the skew explanation is on the panel row (above)
+    if(route==='/dashboard') {await expect(page.locator('[data-card="n50"] .ui-card-head .ui-age')).toHaveText('0 s');}
+    // T-1394 port: the PCR card became the "Puts vs calls" KPI (its age clamps, no title); the page's own source ages are
+    // the freshness chips of its cards (OI ladder, change in OI), which keep the clamped "0 s" and the skew explanation
+    if(route==='/market-insight') {
+      await expect(page.locator('[data-kpi="pcr"] .ui-kpi-age')).not.toContainText('-');
+      await expect(page.locator('.ui-grid [data-fresh][title]').filter({hasText:/0 s/}).first()).toHaveAttribute('title',new RegExp(TITLE),{timeout:30_000});   // the cards are placed once the OI / ATM / session reads answer (CLS 0)
+    }
     if(route==='/chart') {await expect(page.getByTestId('live-chart-last-price')).toHaveAttribute('title',TITLE);await expect(page.getByTestId('live-chart-last-price')).toContainText('0 s');}
     if(route === '/personal-trades') {await expect(page.getByTestId('pt-status').locator('span').first()).toHaveAttribute('title',TITLE);await expect(page.getByTestId('row-underlying-spot')).toHaveAttribute('title',TITLE);}
     if(route==='/system?view=checks') {   // T-1072: the full checks tab
@@ -61,31 +70,33 @@ for(const route of ['/dashboard','/market-insight','/chart','/personal-trades','
       await expect(dataCheck).toHaveAttribute('title',TITLE);
       await expect(dataCheck).toContainText('Kite quote age 0 s');
     }
-    if(route==='/ai/news') {await page.getByLabel('Region').selectOption('All');   // T-1097: the default is India + NSE-linked
+    // T-1394 port (T-1403): /ai/news redirects to News › India; the Region select became the India · World header tabs.
+    // The fixture story has no region (Global), so it is on World
+    if(route==='/ai/news') {await page.getByTestId('page-tabs').getByRole('link',{name:'World',exact:true}).click();
       await expect(page.locator('article time[title]').filter({hasText:/0 s ago/})).toHaveAttribute('title',TITLE);}
     await expect(page.locator('body')).not.toContainText(/(?:^|[·\s])-[0-9]+(?:\.[0-9]+)? s(?: ago| old)?/);
   });
 }
-for(const shell of ['v1','v2']) {
- test(`T-806 ${shell} refresh header explains a future refresh stamp`,async({page})=>{
-   await mock(page);await page.goto(`/news?shell=${shell}`);
-   await expect(page.locator('[data-chip="clock"]')).toBeVisible();
-   await page.evaluate(future=>window.dispatchEvent(new CustomEvent('mia-refreshed',{detail:{at:Date.parse(future)}})),FUTURE);
-   const refresh=page.getByRole('button',{name:"Refresh this page's data (read-only)",exact:true});
-   await expect(refresh).toHaveAttribute('title',TITLE);
-   if(shell==='v1') await expect(refresh).toContainText('0 s');
- });
-}
+test('T-806 the header clock and Refresh explain a future refresh stamp',async({page})=>{
+  await mock(page);await page.goto('/ai/news');
+  await expect(page.locator('[data-chip="clock"]')).toBeVisible();
+  await page.evaluate(future=>window.dispatchEvent(new CustomEvent('mia-refreshed',{detail:{at:Date.parse(future)}})),FUTURE);
+  const refresh=page.getByRole('button',{name:"Refresh this page's data (read-only)",exact:true});
+  await expect(refresh).toHaveAttribute('title',new RegExp(TITLE));
+  await expect(page.locator('[data-chip="clock"]')).toHaveAttribute('title',new RegExp(TITLE));
+});
 
 
-test('T-806 the shared critical banner explains a future event stamp',async({page})=>{
+test('T-806 the Alert box explains a future event stamp',async({page})=>{
   await mock(page);
   await page.route('**/api/orchestrator/monitor**',route=>route.fulfill({json:{view:'alerts',
     alerts:[{event_id:'future-stop-fixture',event_type:'STOP_HIT',category:'PERSONAL_TRADE',position_id:'fixture',tradingsymbol:'NIFTY26O1922900CE',event_at:FUTURE}],
     active:[{position_id:'fixture',tradingsymbol:'NIFTY26O1922900CE',side:'BUY',avg_price:100,current_stop:99,ltp:98}],queue:{items:[]}}}));
   await page.route('**/api/orchestrator/alerts/acks**',route=>route.fulfill({json:{acks:[]}}));
   await page.goto('/ai/news');
-  const banner=page.getByTestId('global-alert-visible-text');
-  await expect(banner).toHaveAttribute('title',TITLE);
-  await expect(banner).toContainText('0 s');
+  // T-1399: the alert is an item in the one Alert box; its time line clamps to 0 s and says why
+  const item=page.getByTestId('alert-box').locator('[data-alert="future-stop-fixture"]');
+  const when=item.locator('[title]').filter({hasText:/0 s/}).first();
+  await expect(when).toContainText('· 0 s');
+  await expect(when).toHaveAttribute('title',TITLE);
 });

@@ -214,8 +214,8 @@ def gate_config_version(config_dir: Path | None = None, source_root: Path | None
         digest.update(f"{name}\n".encode())
         raw = path.read_bytes() if path.is_file() else b"<missing>"
         if name == "ideas.yaml" and path.is_file():   # T-229: monitoring timings change no cell or verdict
-            from orchestrator.ideas.params import versioned_bytes
-            raw = versioned_bytes(raw)
+            from orchestrator.ideas.params import ROUTING_ONLY_BLOCKS, UNVERSIONED_BLOCKS, versioned_bytes
+            raw = versioned_bytes(raw, UNVERSIONED_BLOCKS + ROUTING_ONLY_BLOCKS)   # T-1353 / T-1354: routing only
         digest.update(raw)
     risk_path, backtest_path = folder / "risk.yaml", folder / "backtest.yaml"
     risk = (yaml.safe_load(risk_path.read_bytes()) or {}) if risk_path.is_file() else {}
