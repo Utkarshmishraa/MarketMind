@@ -351,7 +351,10 @@ test('T-837 Trades › Holdings shows the Kite cash balance', async ({page}) => 
   await page.goto('/portfolio');
   const cash = page.locator('[data-kpi="cash"]');
   await expect(cash.locator('.ui-kpi-value')).toHaveText('₹1.52 L', {timeout: 30_000});   // the KPI money format (lib/ui-core/money.js)
-  await expect(cash.locator('.ui-kpi-age')).toHaveText('1 min');
+  // T-1445: the cash read is 1 min old (fresh): no age chip, its exact read time 11:40:58 is the tooltip
+  await expect(cash).toHaveAttribute('data-age', 'fresh');
+  await expect(cash.locator('.ui-kpi-age')).toHaveText('');
+  await expect(cash).toHaveAttribute('title', /updated 11:40:58/);
   await expect(page.locator('[data-card="cash"]')).toContainText('1,52,340.50');
 });
 

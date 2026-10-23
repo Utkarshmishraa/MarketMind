@@ -216,11 +216,18 @@ test('T-895 the header strip is one row and every band card shows a number, one 
   for (const kpi of await kpis.all()) {
     const id = await kpi.getAttribute('data-kpi');
     await expect(kpi.locator('.ui-kpi-value'), `${id} value`).not.toHaveText(/^(|…|Not available)$/);
-    await expect(kpi.locator('.ui-kpi-age'), `${id} age`).toHaveText(/^\d+ (s|min|h)$|^close$/);
+    // T-1445: a fresh KPI shows no age chip, its exact time is the tooltip; stale / closed show a coarse chip
+    if (await kpi.getAttribute('data-age') === 'fresh') {
+      await expect(kpi.locator('.ui-kpi-age'), `${id} age`).toHaveText('');
+      await expect(kpi, `${id} exact time`).toHaveAttribute('title', /updated \d\d:\d\d:\d\d/);
+    } else await expect(kpi.locator('.ui-kpi-age'), `${id} age`).toHaveText(/^STALE · \d+ (min|h|d)$|^Closed · \d\d:\d\d$/);
     const cut = await kpi.evaluate(el => [...el.querySelectorAll('.ui-kpi-value, .ui-kpi-change, .ui-kpi-label')].some(e => (e as HTMLElement).scrollWidth > (e as HTMLElement).clientWidth + 1));
     expect(cut, `${id} has a cut line`).toBe(false);
   }
-  await expect(page.locator('[data-kpi="pcr"] .ui-kpi-age')).toHaveText('30 s');
+  // the PCR read is 30 s old (fresh): no chip, the exact read time 10:04:30 is the tooltip (T-1445)
+  await expect(page.locator('[data-kpi="pcr"]')).toHaveAttribute('data-age', 'fresh');
+  await expect(page.locator('[data-kpi="pcr"] .ui-kpi-age')).toHaveText('');
+  await expect(page.locator('[data-kpi="pcr"]')).toHaveAttribute('title', /updated 10:04:30/);
   // one 4-size type scale in the header and the KPI strip; equal KPI heights
   const facts = await page.evaluate(() => {
     const sizes = new Set<number>();
@@ -238,9 +245,9 @@ test('T-895 the header strip is one row and every band card shows a number, one 
 
 test('T-895 closed market: the chip names the payload stamp, not a constant close time', async ({page}) => {
   await open(page, 1366, 768, {session: F.CLOSED});
-  // T-1394 port: the PCR-by-window card is in q1 (the "What this means" detail); the KPI says "close"
+  // T-1394 port: the PCR-by-window card is in q1 (the "What this means" detail); the KPI says "Closed · 10:04" (T-1445)
   await expect((await q1Drawer(page)).locator('[data-mi-card="pcr"] [data-fresh]')).toHaveText('◷ CLOSED · as of 10:04');   // the ATM payload's own stamp
-  await expect(page.locator('[data-kpi="pcr"] .ui-kpi-age')).toHaveText('close');
+  await expect(page.locator('[data-kpi="pcr"] .ui-kpi-age')).toHaveText('Closed · 10:04');
   // the spot moved to the Market panel: the index payload carries no stamp, so its age is not reported (never STALE)
   const spot = page.getByTestId('market-panel').locator('tr[data-index="NIFTY 50"]');
   await expect(spot.locator('td').last()).toHaveText('—');

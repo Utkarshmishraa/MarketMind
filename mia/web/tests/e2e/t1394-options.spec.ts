@@ -47,7 +47,12 @@ for (const [w, h, bp] of SIZES) {
     await expect(page.locator('[data-kpi="atm"] .ui-kpi-value')).toHaveText('25000strike');
     await expect(page.locator('[data-kpi="puts"] .ui-kpi-value')).toHaveText('24900');
     await expect(page.locator('[data-kpi="pcr"] .ui-kpi-change')).toHaveText('more puts');
-    for (const age of await page.locator('.ui-kpis [data-kpi]:not([data-kpi-hidden]) .ui-kpi-age').allTextContents()) expect(age).toMatch(/\d+ (s|min)|close/);
+    // T-1445: a fresh figure shows no age chip (its exact time "updated HH:MM:SS" is the tooltip); stale / closed show a coarse chip
+    for (const k of await page.locator('.ui-kpis [data-kpi]:not([data-kpi-hidden])').evaluateAll(els => els.map(e => ({id: e.getAttribute('data-kpi'),
+      age: e.querySelector('.ui-kpi-age')!.textContent, state: e.getAttribute('data-age'), title: e.getAttribute('title') || ''})))) {
+      if (k.state === 'fresh') { expect(k.age, `${k.id} age`).toBe(''); expect(k.title, `${k.id} exact time`).toMatch(/updated \d\d:\d\d:\d\d/); }
+      else expect(k.age, `${k.id} age`).toMatch(/^STALE · \d+ (min|h|d)$|^Closed · \d\d:\d\d$/);
+    }
     await expect(page.locator('.ui-grid')).toHaveAttribute('data-grid-rows', String(LAYOUT.rows));
     const cards = await page.locator('.ui-grid > .ui-card').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
     expect(cards.length).toBeLessThanOrEqual(LAYOUT.maxCards);

@@ -574,3 +574,17 @@ Linux Chromium, fixture data only, fixed clock; each PNG was opened and only the
 - `session-research-tools` 1366x768 and 1673x908: System › Health with the research-scans drawer; the spec now steps its paused clock until the shell's refused first reads settle (it used to time out waiting for the Market panel and the Alert box).
 
 - `t629-one-screen-pages` market-news-one-screen (re-taken again, 23 Oct 20:40): News story cards became compact rows, many per card, with a `+n more` line to the drawer.
+
+## 23 Oct 2026 night: Trades trade file (T-1472) and Dashboard index cards, baselines re-taken
+
+Linux Chromium, fixture data only, fixed clock; each PNG was opened. One line per spec:
+
+- `t607-personal-trades-fit` personal-trades-v2-1366x768 / 1673x908: T-1472 - Targets & stop and the result card share the first row, the ladder is one line per level with position and per-lot rupees and fills its card, "How the money is counted" is three short facts (the rest in its drawer); T-1445 ages.
+- `t757-broker-risk` broker-risk-390: same "Your plan and GTT" card, its text moved by a sub-pixel because the Targets & stop card above it changed height (T-1472).
+- `t552-dashboard-single-screen` dashboard-v2-1366x768 / 1673x908, `t1087-main-text-token` dashboard-1366x768, `t1100-light-theme` t1100-light-dashboard-1366x768: the NIFTY 50 / NIFTY BANK today cards declare two rows (no 141 -> 290 px jump while reading) and their day line fills the card; T-1445 ages (fresh = no chip).
+- `t1057-shared-palette` portfolio-1366x768 / 1673x908, `t595-portfolio-single-screen` portfolio-1366x768 / 1673x908: Holdings after T-1445 (no "0 s" chips) and the measured card heights (the Kite holdings card overflowing its two rows by a few px takes a third row at 1673, Insights below it).
+- `t1087-main-text-token` insight-1366x768, `t1100-light-theme` t1100-light-insight-1366x768, `t608-market-insight-layout` market-insight-v2-1366x768 / 1673x908: Options after T-1445 (fresh = no age chip) and the measured card heights.
+- `t610-live-chart-layout` live-chart-1366x768 / 1673x908 and live-chart-option-pair-1366x768: Charts after T-1445 (the KPI "0 s" chips are gone).
+- `t757-broker-risk` broker-risk-1920: same "Your plan and GTT" content; at 1920 the grid grows the card into the free rows below it (T-1394 grow-to-fill), so the element is taller.
+- Re-taken again on the merged build with T-1473 plain words and the Desk risk facts (text changes on purpose: e.g. "name match" -> "mentions NIFTY", file names -> what they hold, the stop's rupees per lot in the Desk header and Levels card): `t607` personal-trades-v2-1366x768 / 1673x908, `t608` market-insight-v2-1366x768 / 1673x908, `t1087` insight-1366x768, `t1100` t1100-light-insight-1366x768, `t640-market-insight-drawers` chain and confluence 1280 / 1673, `t757` broker-risk-390 / 1920, `t758` broker-desk-1366 / 1920 / 390, `t1085-system-service-labels` t1085-service-labels-and-reasons, `t629-one-screen-pages` market-news-one-screen-1366x768.
+- `t758-desk-data` broker-desk-1366 / 1920 / 390: the Desk case after the owner's 23 Oct order (Levels card first: AVG, current stop, your GTT apart; T-1311 MIA levels, T1 no longer taken from the GTT), T-1445 (no age chip) and the header with page tabs and "Updated".

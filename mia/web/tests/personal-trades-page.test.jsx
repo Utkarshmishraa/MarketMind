@@ -612,7 +612,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect(html).toMatch(/data-missing="true" data-testid="ladder-t3"/);
     const t = text(html);
     expect(t).toMatch(/Premium now ₹/);
-    expect(t).toMatch(/Premium ₹ Position ₹/);
+    expect(t).toMatch(/Level · premium ₹ Price Position Per lot/);   // T-1472: one header line, rupees per lot added
     expect(t).toMatch(/LTP \(premium\)/);
     expect(underlyingLine(E1, NOW)).toEqual({ text: 'BANKNIFTY spot UNAVAILABLE · Tracker did not return an underlying quote for this leg', listText: 'Spot UNAVAILABLE · quote missing', title: 'BANKNIFTY spot UNAVAILABLE: Tracker did not return an underlying quote for this leg' });
     const spotE1 = {...E1, underlying_ltp: 56712.4, underlying_as_of: at('11:44:05'), underlying_source: 'SIGNAL_ENGINE'};
