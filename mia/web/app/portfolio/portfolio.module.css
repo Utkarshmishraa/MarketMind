@@ -109,12 +109,16 @@
 .imported { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .imported .toolbar { margin: 0; gap: 6px; }
 .kiteBody { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* T-1604: the allocation chart sits beside its legend (it was stacked above it, which cut the 2 x 2 Kite card at 1366) */
+.kiteBody > .allocation { grid-template-columns: auto auto; grid-template-rows: auto; justify-content: center; align-items: center;
+  gap: 16px; padding-left: 0; border-left: 0; }
 /* T-1576: the Kite card spanning the grid's height (nothing imported, 4 columns): the state line on top, a larger allocation
-   chart (sized to the screen height) beside its legend, centred in the free height, then the table and the Trades link */
+   chart beside its legend, centred in the free height, then the table and the Trades link. T-1604: the chart grows with
+   the screen (a 300 px cap left a 160 px band empty across the page at 1920; 26vw keeps it beside its legend) */
 .kiteBody[data-tall] { min-height: 100%; }
-.kiteBody[data-tall] > .allocation { flex: 1; grid-template-columns: auto auto; grid-template-rows: auto; justify-content: center;
-  align-items: center; gap: 24px; padding-left: 0; border-left: 0; }
-.kiteBody[data-tall] .donut { width: clamp(150px, 28vh, 300px); }
+.kiteBody[data-tall] > .allocation { flex: 1; gap: 24px; }
+.kiteBody[data-tall] .donut { width: clamp(150px, min(55vh, 26vw), 520px); }
+.kiteBody[data-tall='short'] .donut { width: clamp(120px, 36vh, 400px); }
 .kiteBody[data-tall] .donut::before { inset: 22%; }
 .kiteBody[data-tall] .allocationLegend { font-size: 13px; }
 .facts { margin: 0; display: grid; gap: 2px; }
