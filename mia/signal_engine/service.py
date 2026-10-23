@@ -19,7 +19,7 @@ import signal as os_signal
 import statistics
 import time
 from collections import deque
-from datetime import date, datetime, time as dtime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -36,7 +36,6 @@ INSIGHT_DATA_BASE_DEFAULT = "http://127.0.0.1:8004"
 INSIGHT_CACHE_ENV = "INSIGHT_DATA_CACHE"
 INDEX_JOIN_WAIT_S = 5.0                      # an index minute waits this long for its FUT volume, then goes without
 TICK_LOOP_S = 1.0
-CONTINUOUS_OPEN = dtime(9, 15)      # T-1299: was datetime.strptime("09:15") on every tick (35% of on_tick CPU)
 SKEW_SAMPLES = 500
 SESSIONS_MARGIN = 2
 log = logging.getLogger("signal_engine.service")
@@ -726,8 +725,12 @@ class Engine:
         rt = self.runtimes.get(t.symbol)
         if rt is None or not rt.warm:
             return
-        tick_time = t.ts_exchange or t.ts_recv
-        tick_before_open = tick_time.astimezone(IST).time() < CONTINUOUS_OPEN
+        tick_local = (t.ts_exchange or t.ts_recv).astimezone(IST)
+        # T-1299: no time-string parse per tick; T-492: the open is the schedule's (session_window is cached per day),
+        # the bars bucket anchor only when no schedule era covers the day.
+        bars_mod = self._mods["bars"]
+        window = bars_mod.session_window(tick_local.date())
+        tick_before_open = tick_local.time() < (window[0] if window else bars_mod.SESSION_OPEN)
         if not tick_before_open and not rt.pdc_from_tick and t.prev_close and t.prev_close > 0:
             # The pre-open Kite snapshot can carry a stale close; only latch a tick close from the continuous session.
             rt.pdc_from_tick = True
