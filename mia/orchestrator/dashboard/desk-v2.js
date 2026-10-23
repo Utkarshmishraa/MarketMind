@@ -1516,6 +1516,7 @@
     list.forEach(c => {
       const st = byId.get(c.id), node = stepNode(st, row); node.id = `dv-step-${st.id}`;
       const card = el('section', 'dv-factcard'); card.dataset.step = c.id; card.dataset.state = st.state || '';
+      if (c.actionable) card.dataset.actionable = 'true';   // T-1048: a card with a button of its own is never behind More
       const h = el('div', 'dv-fchead');
       h.append(el('span', 'dv-stn', String(c.n)), el('h3', null, c.title));
       if (st.chip?.text) h.appendChild(tag(st.chip.text, st.chip.tone));
@@ -1586,7 +1587,9 @@
     body.querySelector(':scope > .dv-morecard')?.remove();
     const cards = [...body.querySelectorAll(':scope > .dv-flow > .dv-factcard, :scope > .dv-flow > .dv-fcols > .dv-factcard, :scope > .dv-side > *')].filter(n => !n.hidden);
     // T-1361 spec 2.1: the cards in the order a trader reads them; the ones that do not fit in two rows sit behind "More (n)"
-    const rank = n => { const k = cardKey(n), i = CARD_ORDER.indexOf(k); return i < 0 ? CARD_ORDER.length : i; };
+    // T-1048: a card that carries its own action (a personal trade's idea card: "Track with this plan") ranks right after
+    // Levels, so the action is never hidden behind "More (n)"
+    const rank = n => { const k = cardKey(n), i = CARD_ORDER.indexOf(k); return n.dataset.actionable === 'true' && k !== 'levels' ? 0.5 : i < 0 ? CARD_ORDER.length : i; };
     cards.sort((x, y) => rank(x) - rank(y)).forEach((n, i) => { n.style.order = String(i); n.classList.remove('is-more'); });
     if (isPhone()) { body.style.removeProperty('--dv-ccols'); body.style.removeProperty('--dv-cardh'); return; }
     const cs = getComputedStyle(body);
