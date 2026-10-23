@@ -10,7 +10,7 @@ from typing import Annotated, Any
 import httpx
 from market_observability.service_token import service_headers   # T-1190
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from orchestrator.candles import CandleManager, fetch_zerodha_candles
 from orchestrator.instruments import contract_facts_worker, get_contract_facts, get_registry, insight_contract_fetch
@@ -32,7 +32,20 @@ _CHART_INTERVALS = {'1m', '3m', '5m', '15m', '60m', 'day', 'minute', '3minute', 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _UI_LIB_DIR = _PROJECT_ROOT / "web" / "lib"   # T-1398: shared one-layout core (copied into every python image with mia/)
 _UI_CORE_NAME = re.compile(r"[a-z][a-z0-9-]*\.(js|css)")
-_UI_SCRIPTS = frozenset({"ui-kpi", "ui-grid", "ui-drawer", "ui-market"})
+_UI_SCRIPTS = frozenset({"ui-kpi", "ui-grid", "ui-drawer"})
+
+
+def web_desk_url(request: Request) -> str:
+    """T-1401: where a top-level visit to the Desk page goes: the web app's Desk page. Behind the web app's proxy (it sets
+    x-forwarded-host) that is the same origin's /orchestrator; a direct visit to this service goes to MARKETMIND_WEB_URL
+    (the web app's origin; default the same host on the live web port 3300)."""
+    if request.headers.get("x-forwarded-host"):
+        return "/orchestrator"
+    base = os.environ.get("MARKETMIND_WEB_URL", "").strip().rstrip("/")
+    if not base:
+        host = request.url.hostname or "127.0.0.1"
+        base = f"{request.url.scheme}://{'[' + host + ']' if ':' in host else host}:3300"
+    return f"{base}/orchestrator"
 _CANONICAL_PROVIDERS = {"ZERODHA", "FYERS"}
 _INSTRUMENT_PATTERN = re.compile(
     r"^(NSE|BSE):([A-Z0-9][A-Z0-9&_-]*(?: [A-Z0-9&_-]+)*)$"
@@ -671,8 +684,6 @@ def create_app(
         if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'context-panel', 'alert-acks', 'alerts-fx', 'coach',
                         'desk-live-prices', 'desk-poll', 'desk-format', 'desk-model', 'desk-v2', 'desk-review', 'desk-tour', 'desk-ai', 'desk-watch', 'desk-view'} and name not in _UI_SCRIPTS:   # T-389 shared poller + desk v2 (+ Review view, tour); T-886 desk-view
             raise HTTPException(404, 'Script unavailable')
-        if not (_DASHBOARD_DIR / f'{name}.js').is_file():   # T-1398: ui-market.js arrives with B4
-            raise HTTPException(404, 'Script unavailable')
         return FileResponse(_DASHBOARD_DIR / f'{name}.js', media_type='text/javascript')
 
     def require_sample_session():
@@ -788,7 +799,12 @@ def create_app(
 
     @app.get("/", include_in_schema=False)
     @app.get("/dashboard", include_in_schema=False)
-    async def dashboard() -> FileResponse:
+    async def dashboard(request: Request):
+        # T-1401 (owner 23 Oct: "no standalone application opening"): the Desk lives only inside the web app's shell
+        # (/orchestrator frames this page). A browser's top-level visit (Sec-Fetch-Dest: document) is sent to the web
+        # app's Desk page; the frame (Sec-Fetch-Dest: iframe) and non-browser reads get the page as before.
+        if request.headers.get("sec-fetch-dest", "").lower() == "document":
+            return RedirectResponse(web_desk_url(request), status_code=302)
         return FileResponse(_DASHBOARD_DIR / "index.html")
 
     @app.get("/dashboard.css", include_in_schema=False)

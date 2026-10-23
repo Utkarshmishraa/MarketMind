@@ -2,6 +2,7 @@
 // SIMULATED fixture only (desk-fixture.cjs, page clock fixed at 11:30 IST); the new server fields are mocked with
 // page.route (risk-day `pattern`, a card's `guardrails` rows, levels.risk.checks on an own position, GET
 // /personal/day-review). Fails on the old Desk: no banner, no chips, no review section. Nothing here blocks (D-006).
+// T-1401: the Desk-wide warning is the KPI "Losses in a row" and its drawer (the header chip row is gone).
 // Run (WSL): node tests/e2e/desk-loss-warnings-ui.cjs
 const assert = require('node:assert/strict');
 const {createServer, T0, iso} = require('./desk-fixture.cjs');
@@ -72,46 +73,50 @@ const offScale = (page, sel) => page.evaluate(([s, scale]) => [...document.query
   base = `http://127.0.0.1:${f.server.address().port}/`;
   browser = await chromium.launch({headless: true});
   try {
-    await check('WARN: one amber Desk-wide chip; a click shows the plain facts and "Advisory — nothing is blocked"', async () => {
+    // T-1401 (T-1394 6.2): the Desk-wide warning is the KPI "Losses in a row"; its drawer holds the plain facts
+    const lossKpi = async page => { await page.waitForSelector('.ui-kpis[data-kpi-ready="true"]', {timeout: 15000}); return page.locator('.ui-kpi[data-kpi="losses"]'); };
+    const lossDrawer = async (page, kpi) => { await kpi.click(); const d = page.locator('.ui-drawer[data-open="true"] [data-testid="loss-warning"]'); await expect(d).toBeVisible({timeout: 5000}); return d; };
+    await check('WARN: the Losses in a row KPI is amber with your preference; its drawer shows the plain facts and "Advisory — nothing is blocked"', async () => {
       const {ctx, page} = await openDesk('WARN');
-      const b = page.locator('[data-testid="loss-warning"]');
-      await expect(b).toBeVisible({timeout: 10000});
-      assert.equal(await b.getAttribute('data-state'), 'WARN');
-      assert.ok(await b.evaluate(n => n.classList.contains('is-warn')), 'amber (is-warn)');
-      assert.equal((await b.textContent()).match(/⚠/g).length, 1, 'one warning icon');
-      await b.click();
-      const pop = page.locator('[data-testid="header-pop"]');
-      await expect(pop).toBeVisible();
-      const t = await pop.textContent();
+      const k = await lossKpi(page);
+      await expect(k).toBeVisible();
+      assert.equal(await k.getAttribute('data-state'), 'act', 'amber');
+      assert.equal((await k.locator('.ui-kpi-value').textContent()).trim(), '3');
+      assert.match(await k.locator('.ui-kpi-change').textContent(), /warns at 3/);
+      // the KPI strip keeps the count only: the realised net is inside the drawer, never in the strip (Q3 / T-612.7)
+      assert.doesNotMatch(await page.locator('.ui-kpis').textContent(), /14,200/);
+      const r = await k.boundingBox();
+      assert.ok(r.y >= 0 && r.y + r.height <= 768, `KPI on screen: ${JSON.stringify(r)}`);
+      const d = await lossDrawer(page, k);
+      assert.equal(await d.getAttribute('data-state'), 'WARN');
+      const t = await d.textContent();
+      assert.equal(t.match(/⚠/g).length, 1, 'one warning icon');
       for (const want of ['3 losing trades in a row today', 'net −₹14,200', 'last loss 12 min ago', 'cool-down preference 30 min (18 min left)', 'Advisory — nothing is blocked'])
         assert.ok(t.includes(want), `"${want}" in "${t}"`);
-      assert.match(await b.getAttribute('title'), /nothing is blocked, gated or changed/);
-      // the strip keeps OPEN RISK only (Q3 / T-612.7): the realised net is inside this warning, not on the strip
-      assert.doesNotMatch(await page.locator('.dv-strip').textContent(), /14,200/);
-      const r = await b.boundingBox();
-      assert.ok(r.y >= 0 && r.y + r.height <= 768, `banner on screen: ${JSON.stringify(r)}`);
-      assert.deepEqual(await offScale(page, '[data-testid="loss-warning"]'), []);
+      assert.match(await d.getAttribute('title'), /nothing is blocked, gated or changed/);
+      assert.deepEqual(await offScale(page, '.ui-drawer [data-testid="loss-warning"]'), []);
       await ctx.close();
     });
-    await check('OK: no loss line (a quiet day says nothing); no pattern at all: nothing', async () => {
+    await check('OK: no warning (a quiet day says nothing amber); no pattern at all: the KPI says why it has no number', async () => {
       for (const mode of ['OK', null]) {
         const {ctx, page} = await openDesk(mode);
-        await page.waitForFunction(() => window.MIA_DESK_V2.state && document.querySelector('.dv-strip .dv-budget')?.textContent.trim(), null, {timeout: 10000});
-        await page.evaluate(() => window.MIA_DESK_V2.render(true));
-        assert.equal(await page.locator('[data-testid="loss-warning"]:visible').count(), 0, `mode ${mode}`);
+        const k = await lossKpi(page);
+        assert.notEqual(await k.getAttribute('data-state'), 'act', `mode ${mode}: not amber`);
+        if (mode === null) assert.equal((await k.locator('.ui-kpi-value').textContent()).trim(), 'Not available');
+        const d = await lossDrawer(page, k);
+        assert.equal(await d.getAttribute('data-state'), null, `mode ${mode}: no warning state`);
+        await expect(d).toContainText('No loss warning today.');
         await ctx.close();
       }
     });
     await check('UNKNOWN: says your trades could not be read, with the reason (not amber)', async () => {
       const {ctx, page} = await openDesk('UNKNOWN');
-      const b = page.locator('[data-testid="loss-warning"]');
-      await expect(b).toBeVisible({timeout: 10000});
-      assert.equal(await b.getAttribute('data-state'), 'UNKNOWN');
-      assert.ok(await b.evaluate(n => n.classList.contains('is-info') && !n.classList.contains('is-warn')));
-      await b.click();
-      const pop = page.locator('[data-testid="header-pop"]');
-      await expect(pop).toContainText('your trades today could not be read (the Trade Tracker did not answer (SIMULATED))');
-      await expect(pop).toContainText('Advisory — nothing is blocked');
+      const k = await lossKpi(page);
+      assert.notEqual(await k.getAttribute('data-state'), 'act', 'not amber');
+      const d = await lossDrawer(page, k);
+      assert.equal(await d.getAttribute('data-state'), 'UNKNOWN');
+      await expect(d).toContainText('your trades today could not be read (the Trade Tracker did not answer (SIMULATED))');
+      await expect(d).toContainText('Advisory — nothing is blocked');
       await ctx.close();
     });
     await check('entry card: red weak-entry chip next to the contract, amber flip chip and note; Approve still offered', async () => {

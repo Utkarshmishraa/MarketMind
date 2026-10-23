@@ -28,7 +28,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || '/opt/marketmind/mia
         assert.ok(heads.length >= 3, 'lane titles rendered');
         for (const h of heads) {
           assert.ok(h.ratio >= 9, `${scheme}: "${h.text}" contrast ${h.ratio.toFixed(2)}:1 < 9:1`);
-          assert.ok(h.size >= 14, `${scheme}: "${h.text}" is ${h.size}px`);
+          assert.ok(h.size >= 12, `${scheme}: "${h.text}" is ${h.size}px`);   // T-1401: section heads are the template's 12 px line (layout budget), on the type scale
         }
         console.log(`[PASS] ${scheme}: ${heads.length} lane titles readable (min ${Math.min(...heads.map(h => h.ratio)).toFixed(1)}:1)`);
       } catch (e) { failed += 1; console.log(`[FAIL] ${e.message}`); }

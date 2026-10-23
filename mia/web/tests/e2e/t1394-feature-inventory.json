@@ -65,32 +65,51 @@
     ]},
     {"page": "Desk web page", "path": "/orchestrator", "mock": "board", "items": [
       {"id": "DESKW-01", "sel": "data-testid=orchestrator-frame-page"},
-      {"id": "DESKW-02", "sel": "role=link[name=\"Open Orchestrator standalone\"]"},
       {"id": "DESKW-03", "sel": "iframe[title=\"Market Orchestrator dashboard\"]"}
+    ]},
+    {"page": "Desk in the shell", "path": "/orchestrator", "mock": "board", "items": [
+      {"id": "DESK-02", "sel": "[data-chip=\"phase\"]"},
+      {"id": "DESK-02b", "sel": "[data-chip=\"clock\"]"},
+      {"id": "DESK-03", "sel": "[data-index=\"NIFTY 50\"]"},
+      {"id": "DESK-04", "sel": "[data-index=\"BANK NIFTY\"]"},
+      {"id": "DESK-05", "sel": "[data-index=\"India VIX\"]"},
+      {"id": "DESK-07", "sel": "[data-chip=\"kite\"]"},
+      {"id": "DESK-08", "sel": "[data-chip=\"mode\"]"},
+      {"id": "DESK-11", "sel": "data-testid=open-risk"},
+      {"id": "DESK-15", "sel": "[data-control=\"refresh\"]"}
     ]},
     {"page": "Desk", "desk": true, "path": "?desk=v2", "items": [
       {"id": "DESK-01", "sel": "#desk-v2"},
-      {"id": "DESK-02", "sel": ".dv-phase"},
-      {"id": "DESK-03", "sel": ".dv-q[data-src^=\"nifty\"]"},
-      {"id": "DESK-07", "sel": ".dv-kite"},
-      {"id": "DESK-08", "sel": ".dv-modepill"},
-      {"id": "DESK-11", "sel": ".dv-budget"},
       {"id": "DESK-14", "sel": "role=group[name=\"Live or TEST data\"]"},
-      {"id": "DESK-15", "sel": "role=button[name=\"Refresh now\"]"},
       {"id": "DESK-18", "sel": ".dv-help"},
       {"id": "DESK-20", "sel": "role=group[name=\"Desk or Review\"]"},
-      {"id": "DESK-22", "sel": "data-testid=day-line"},
-      {"id": "DESK-24", "sel": ".dv-ctxline"},
+      {"id": "DESK-22", "sel": ".ui-kpi[data-kpi=\"decide\"]"},
+      {"id": "DESK-24", "sel": ".ui-kpi[data-kpi=\"nifty\"]"},
+      {"id": "DESK-26", "sel": ".ui-kpi[data-kpi=\"losses\"]"},
+      {"id": "DESK-57", "sel": ".ui-kpi[data-kpi=\"waiting\"]"},
       {"id": "DESK-38", "sel": "[data-lane=\"active\"]"},
-      {"id": "DESK-38b", "sel": "[data-lane=\"ideas\"]"},
+      {"id": "DESK-38b", "sel": "[data-lane=\"decide\"]"},
+      {"id": "DESK-38e", "sel": "[data-lane=\"entry\"]"},
+      {"id": "DESK-58", "sel": "[data-lane=\"done\"]"},
       {"id": "DESK-38c", "sel": "[data-lane=\"hardexit\"]"},
       {"id": "DESK-38d", "sel": "[data-lane=\"held\"]"},
       {"id": "DESK-40", "sel": "button.dv-row"},
-      {"id": "DESK-43", "sel": "section.dv-case"}
+      {"id": "DESK-43", "sel": "section.dv-case"},
+      {"id": "DESK-06", "sel": "data-testid=insight-check"},
+      {"id": "DESK-09", "sel": "data-testid=day-discipline"},
+      {"id": "DESK-10", "sel": "data-testid=alert-load"},
+      {"id": "DESK-13", "sel": "data-testid=backtest-freshness"},
+      {"id": "DESK-17", "sel": ".dv-tourslot"},
+      {"id": "DESK-21", "sel": "data-testid=read-only"},
+      {"id": "DESK-28", "sel": "data-testid=loose-alerts"},
+      {"id": "DESK-31", "sel": "data-testid=desk-notes"},
+      {"id": "DESK-41", "sel": ".dv-listgrip"},
+      {"id": "DESK-42", "sel": ".dv-listfoot"}
     ]},
     {"page": "Desk help", "desk": true, "path": "?desk=v2", "steps": [{"click": ".dv-help"}], "items": [
       {"id": "DESK-18b", "sel": "role=dialog[name=\"Help and settings\"]"},
-      {"id": "DESK-19", "sel": "#alert-cap"}
+      {"id": "DESK-19", "sel": "#alert-cap"},
+      {"id": "DESK-42b", "sel": ".dv-keys"}
     ]},
     {"page": "Desk review", "desk": true, "path": "?desk=v2", "steps": [{"click": "role=group[name=\"Desk or Review\"] >> role=button[name=\"Review\"]"}], "items": [
       {"id": "DESK-53", "sel": "role=navigation[name=\"Review sections\"] >> role=button[name=\"Day replay\"]"},

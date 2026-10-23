@@ -518,21 +518,8 @@ body,button,input,select { font-family:'IBM Plex Sans',system-ui,sans-serif; }
 @media (max-width: 1250px) { .compact-topbar { flex-wrap:wrap; row-gap:6px; } .topbar-quote { order:5; flex-basis:100%; margin-left:0; } }
 
 /* Server already supplies the page title; the embedded workspace supplies one compact control bar. */
-.embedded-workspace #app { max-width:none; padding:0 12px 24px; }
-.embedded-workspace .compact-topbar .brand,
-.embedded-workspace .topbar-quote,
-.embedded-workspace .compact-topbar .clock,
-.embedded-workspace .compact-topbar .countdown { display:none; }
 /* T-1399 B4b: framed, the web shell's Market & status panel owns the session, Kite / data providers, SHADOW and the refresh time */
-.embedded-workspace .compact-topbar :is(#session-slot, #mode-badge, .provider-badges, #refreshed-ago) { display:none; }
-.embedded-workspace .compact-topbar { flex-wrap:nowrap; gap:8px; min-height:42px; }
-.embedded-workspace .topbar-tabs { flex:1; min-width:0; overflow-x:auto; }
-.embedded-workspace .topbar-tabs .workspace-tabs { width:max-content; }
 .contract-chart-grid > * { min-width:0; }
-@media(max-width:640px) {
-  .embedded-workspace .topbar-tabs { order:0; flex-basis:auto; }
-  .embedded-workspace .compact-topbar .provider-badges { display:none; }
-}
 
 /* The mode badge is a status, not a control (users tried clicking it). */
 .mode-badge { cursor: help; user-select: none; }
@@ -1734,9 +1721,9 @@ html.density-comfort .lm-tour .lm-title { font-size:15.5px; }
    Everything above is the COMPACT baseline (T-338, html.density-compact). Comfort (the default) is layered on top by
    `html.density-comfort`-scoped rules only, keyed to --fs / --row-h / --pad. The root class is set before first paint by the
    inline script in index.html and toggled by the Comfort | Compact control in the top bar (localStorage `mia.density`). */
-:root { --fs:15px; --row-h:40px; --pad:15px; --gap:14px; --topbar-h:56px; }
-html.density-compact { --fs:13.5px; --row-h:26px; --pad:10px; --gap:8px; }
-html.density-comfort { --fs:15px; --row-h:40px; --pad:15px; --gap:14px; --fs-chip:13px; --target:34px; --muted:#a9b2bf; }
+:root { --fs:15px; --row-h:40px; --legacy-pad:15px; --legacy-gap:14px; --topbar-h:56px; }
+html.density-compact { --fs:13.5px; --row-h:26px; --legacy-pad:10px; --legacy-gap:8px; }
+html.density-comfort { --fs:15px; --row-h:40px; --legacy-pad:15px; --legacy-gap:14px; --fs-chip:13px; --target:34px; --muted:#a9b2bf; }
 
 /* ---- grid: 2 columns from 900 px, 3 from 1280 px, 4 from 1700 px; below 900 px the single phone column (rules above) ---- */
 @media (min-width: 900px) {
@@ -1748,14 +1735,14 @@ html.density-comfort { --fs:15px; --row-h:40px; --pad:15px; --gap:14px; --fs-chi
   /* left = TWO independent columns (CSS multi-column, so a tall Active trades table never leaves a gap beside Today's picks):
      col 1 = waiting, game plan, Active trades; col 2 = Today's picks, Observed signals, watch, scanner. Right = decide + chart. */
   .monitor.desk { grid-template-columns:repeat(3,minmax(0,1fr)); }
-  .desk-left { grid-column:span 2; display:block; column-count:2; column-gap:var(--gap); }
-  .desk-left > * { break-inside:avoid; margin:0 0 var(--gap); }
+  .desk-left { grid-column:span 2; display:block; column-count:2; column-gap:var(--legacy-gap); }
+  .desk-left > * { break-inside:avoid; margin:0 0 var(--legacy-gap); }
   .desk-left > #picks-panel { break-before:column; }
 }
 @media (min-width: 1700px) {
   /* col 3 = approval queue + alerts, col 4 = chart dock (sticky for the whole page height) */
   .monitor.desk { grid-template-columns:repeat(4,minmax(0,1fr)); }
-  .desk-right { grid-column:span 2; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:auto auto 1fr; column-gap:var(--gap); row-gap:var(--gap); align-items:start; }
+  .desk-right { grid-column:span 2; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:auto auto 1fr; column-gap:var(--legacy-gap); row-gap:var(--legacy-gap); align-items:start; }
   .desk-right > .mon-queue { grid-column:1; grid-row:1; max-height:none; }
   .desk-right > .mon-alerts { grid-column:1; grid-row:2; }
   .desk-right > .mon-dock { grid-column:2; grid-row:1 / span 3; }
@@ -1807,11 +1794,11 @@ html.density-comfort { --fs:15px; --row-h:40px; --pad:15px; --gap:14px; --fs-chi
 
 /* ---- Comfort density ---- */
 html.density-comfort, html.density-comfort body { font-size:var(--fs); }
-html.density-comfort .monitor.desk { gap:var(--gap); }
-html.density-comfort .monitor { gap:var(--gap); }
-html.density-comfort .desk-left { gap:var(--gap); }
-html.density-comfort .desk-right { gap:var(--gap); }
-html.density-comfort .mon-section, html.density-comfort .panel { padding:var(--pad); }
+html.density-comfort .monitor.desk { gap:var(--legacy-gap); }
+html.density-comfort .monitor { gap:var(--legacy-gap); }
+html.density-comfort .desk-left { gap:var(--legacy-gap); }
+html.density-comfort .desk-right { gap:var(--legacy-gap); }
+html.density-comfort .mon-section, html.density-comfort .panel { padding:var(--legacy-pad); }
 html.density-comfort .mon-section { border-radius:10px; }
 html.density-comfort .mon-head { margin:0 0 8px; gap:4px 12px; }
 html.density-comfort .mon-head h3 { font-size:15.5px; letter-spacing:.03em; }
@@ -1871,16 +1858,6 @@ html.density-comfort .lm-menu button { font-size:14.5px; padding:9px 12px; }
    row 1 = identity + market (brand, views, NIFTY, session, clock, refresh); row 2 = risk meter, data providers, mode, Learn, sound, density.
    .topbar-right dissolves (display:contents) so its children can be ordered individually. Not applied inside the web iframe. ---- */
 @media (min-width: 701px) {
-  html.density-comfort body:not(.embedded-workspace) .compact-topbar { flex-wrap:wrap; row-gap:6px; column-gap:12px; min-height:52px; padding:6px 0; align-items:center; }
-  html.density-comfort body:not(.embedded-workspace) .compact-topbar::after { content:''; order:1; flex:0 0 100%; height:0; }
-  html.density-comfort body:not(.embedded-workspace) .compact-topbar .topbar-right { display:contents; }
-  html.density-comfort body:not(.embedded-workspace) .compact-topbar .risk-meter { order:2; }
-  html.density-comfort body:not(.embedded-workspace) .compact-topbar .provider-badges { order:3; }
-  html.density-comfort body:not(.embedded-workspace) .compact-topbar #mode-badge { order:4; }
-  html.density-comfort body:not(.embedded-workspace) .compact-topbar .coach-toggle:not(.lm-caret) { order:5; margin-left:auto; margin-right:0; }
-  html.density-comfort body:not(.embedded-workspace) .compact-topbar .lm-caret { order:6; }
-  html.density-comfort body:not(.embedded-workspace) .compact-topbar .fx-ctl { order:7; }
-  html.density-comfort body:not(.embedded-workspace) .compact-topbar .density-ctl { order:8; }
   html.density-comfort .compact-topbar .brand-name { display:block; font-size:15px; }
   html.density-comfort .compact-topbar .brand-icon { width:30px; height:30px; font-size:15px; }
   html.density-comfort .topbar-tabs .workspace-tabs button, html.density-comfort .compact-topbar .topbar-tabs .workspace-tabs button { font-size:14px; padding:6px 12px; min-height:var(--target); }
@@ -2053,35 +2030,7 @@ html.density-comfort .card-big { font-size:24px; }
 @media (min-width: 1700px) { .intel-grid, #option-alert-workspace { grid-template-columns:repeat(4,minmax(0,1fr)); } }
 #option-alert-workspace details[open] { grid-column:1 / -1; }   /* an open contract keeps its full-width chart grid; closed ones tile */
 /* R-101: the explicit two-row header replaces the T-345 display:contents emulation (higher specificity, Comfort and Compact) */
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar { flex-direction:column; flex-wrap:nowrap; align-items:stretch; row-gap:4px; min-height:0; padding:4px 0; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar::after { display:none; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-row2 .topbar-tools { display:flex; margin-left:auto; gap:8px; align-items:center; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-row > * { order:0; margin-right:0; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-tools > * { order:0; margin-left:0; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-row1 .brand { margin:0; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-quote { margin-left:0; gap:6px; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-quote:not(.topbar-quote-bn) { margin-left:auto; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-quote .price-label { font-size:12px; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-quote .price-value { font-size:17px; font-weight:800; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-quote .price-change { font-size:14px; font-weight:700; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-tabs .workspace-tabs button { font-size:14px; padding:4px 9px; min-height:30px; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .clock { font-size:14px; font-weight:700; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .refreshed-ago { min-width:8.6em; font-size:13px; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .session-mode { font-size:13px; padding:3px 8px; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .icon-btn { width:30px; height:30px; min-width:30px; }
-@media (max-width: 1500px) { html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .brand-name { display:none; } }
-@media (max-width: 1250px) { html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-row { flex-wrap:wrap; } }
-@media (max-width: 700px) {
-  html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-row { flex-wrap:wrap; row-gap:4px; column-gap:8px; white-space:normal; }
-  html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-quote:not(.topbar-quote-bn) { margin-left:0; }
-  html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-row2 .topbar-tools { margin-left:0; flex-wrap:wrap; min-width:0; max-width:100%; }
-  html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-tabs { max-width:100%; min-width:0; }
-  html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .refreshed-ago { min-width:0; }
-}
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar #mode-badge, html body:not(.embedded-workspace) .compact-topbar.two-row-topbar #ist-clock { order:0; }
 /* R-101: one alert per line where it fits; the chip and the icon cluster stay together at the row's end */
 .alerts-feed .alert-row .alert-name { flex:1 1 90px; min-width:0; }
 .alerts-feed .alert-row .mon-chip { margin-left:auto; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-tools > .coach-toggle:not(.lm-caret) { order:9; }
-html body:not(.embedded-workspace) .compact-topbar.two-row-topbar .topbar-tools > .lm-caret { order:10; }
 .alerts-feed .alert-row { flex-wrap:nowrap; } .alerts-feed .alert-row .alert-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

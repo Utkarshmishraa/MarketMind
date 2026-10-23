@@ -10,8 +10,8 @@ const API_PREFIXES = ['/api/orchestrator', '/api/operations', '/api/market', '/a
 // Orchestrator serves (T-1398); every other entry is a file in mia/orchestrator/dashboard/.
 const ROOT_FILES = ['dashboard.css', 'dashboard.js', 'chart-library.js', 'trade-alarm.js', 'related-charts.js',
   'option-alerts.js', 'operations.js', 'release-ui.js', 'workspace.js', 'replay-view.js', 'context-panel.js', 'alert-acks.js', 'alerts-fx.js', 'alerts-fx.css', 'desk-poll.js', 'desk-format.js', 'desk-model.js', 'desk-view.js', 'desk-v2.js', 'desk-v2.css', 'desk-review.js', 'desk-tour.js', 'desk-ai.js', 'desk-watch.js', 'desk-watch.css', 'desk-live-prices.js', 'coach.js', 'coach.css', 'coach-content.json',
-  // T-1398: the Desk's one-layout components, the generated tokens and the layout numbers (ui-market.js arrives with B4)
-  'ui-tokens.css', 'ui-layout.js', 'ui-kpi.js', 'ui-grid.js', 'ui-drawer.js', 'ui-market.js'];
+  // T-1398: the Desk's one-layout components, the generated tokens and the layout numbers
+  'ui-tokens.css', 'ui-layout.js', 'ui-kpi.js', 'ui-grid.js', 'ui-drawer.js'];
 // T-1398: the shared layout core (mia/web/lib/ui-core, ONE copy) as the Desk loads it: /ui-core/<file>
 const UI_CORE_PREFIX = '/ui-core';
 

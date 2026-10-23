@@ -30,7 +30,7 @@ async function check(label, fn) {
   try { await fn(); console.log(`[PASS] ${label}`); } catch (e) { console.log(`[FAIL] ${label}: ${e.message}`); failures.push(`${label}: ${e.message}`); }
 }
 const stripRows = page => page.evaluate(() => {
-  const strip = document.querySelector('.dv-strip');
+  const strip = document.querySelector('.dv-tools');
   // items of one row overlap vertically; a wrapped item starts below the bottom of the first row's items
   const boxes = [...strip.children].filter(n => n.offsetWidth && n.offsetHeight).map(n => n.getBoundingClientRect());
   const firstBottom = Math.min(...boxes.map(r => r.bottom));
@@ -57,7 +57,7 @@ const stripRows = page => page.evaluate(() => {
           assert.equal(await pill.getAttribute('data-tone'), 'warn');
         } finally { await ctx.close(); }
       });
-      await check(`${w}x${h} UX: the warning sits in the status strip and the strip stays one row`, async () => {
+      await check(`${w}x${h} UX: the warning sits on the Desk tools line and the line stays one row`, async () => {
         const {ctx, page} = await open(w, h, 'CURRENT');
         try {
           const pill = page.locator('[data-testid="backtest-freshness"]');
@@ -71,7 +71,7 @@ const stripRows = page => page.evaluate(() => {
           assert.equal(after.rows, 1, JSON.stringify(after));
           assert.equal(after.height, before.height, `strip height ${before.height} -> ${after.height}`);
           const fit = await page.evaluate(() => {
-            const s = document.querySelector('.dv-strip').getBoundingClientRect(), n = document.querySelector('.dv-strip [data-testid="backtest-freshness"]');
+            const s = document.querySelector('.dv-tools').getBoundingClientRect(), n = document.querySelector('.dv-tools [data-testid="backtest-freshness"]');
             const r = n.getBoundingClientRect();
             return {inside: r.left >= s.left - 1 && r.right <= s.right + 1 && r.right <= innerWidth, clipped: n.scrollWidth > n.clientWidth + 1, r: [r.left, r.right], s: [s.left, s.right]};
           });

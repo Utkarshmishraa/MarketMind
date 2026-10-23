@@ -33,14 +33,14 @@ async function page(width = 1366, height = 768) {
   });
   await p.goto(`${base}?desk=v2`);
   await openLoose(p);
-  await p.waitForSelector('.dv-alertline:not([hidden]) [data-kind]', {timeout: 15000});
+  await p.waitForSelector('.ui-drawer[data-open="true"] .dv-alertline [data-kind]', {timeout: 15000});
   return {ctx, p};
 }
-// T-1348 (owner 22 Oct 15:16: "redesign the header of the panel too"): the alerts on no row are one header chip; its click
-// opens their line in the header popover
+// T-1348 / T-1401: the alerts on no row are one state line over the case card; its click opens their list in the drawer
 async function openLoose(p) {
-  await p.waitForSelector('.dv-loosechip:not([hidden])', {timeout: 15000});
-  if (await p.locator('.dv-loosechip').getAttribute('aria-expanded') !== 'true') await p.locator('.dv-loosechip').click();
+  await p.waitForSelector('[data-testid="loose-alerts"]:not([hidden])', {timeout: 15000});
+  await p.waitForSelector('.ui-kpis', {state: 'attached', timeout: 15000});
+  if (!(await p.locator('.ui-drawer[data-open="true"] .dv-alertline').count())) await p.locator('[data-testid="loose-alerts"]').click();
 }
 async function check(label, fn) {
   try { await fn(); console.log(`[PASS] ${label}`); } catch (e) { console.log(`[FAIL] ${label}: ${e.message}`); failures.push(label); }
@@ -68,7 +68,7 @@ async function check(label, fn) {
       assert.match(await tag.textContent(), /monitoring failed: your open positions could not be read/);
       assert.match(await tag.textContent(), /×2/);   // the service's report count
       assert.ok(await tag.evaluate(n => n.classList.contains('t-act') && n.classList.contains('k-monitoring-failed')));
-      await p.waitForSelector('.fx-banner-item', {timeout: 10000});
+      await p.waitForSelector('.fx-banner-item', {state: 'attached', timeout: 10000});   // alerts-fx's line (the web shell's Alert box shows it)
       const banners = await p.locator('.fx-banner-item').allTextContents();
       assert.ok(banners.some(t => /MONITORING FAILED: approved trades are not being watched/.test(t)), JSON.stringify(banners));
       await ctx.close();
@@ -134,7 +134,7 @@ async function check(label, fn) {
     // last: its acknowledgement is stored by the fixture server for every later page
     await check('T-1348 audit UX: the loose-alerts chip is amber and pulsing while it holds an unacknowledged ACTION alert; acknowledged, it stops', async () => {
       const {ctx, p} = await page();
-      const chip = p.locator('.dv-loosechip');
+      const chip = p.locator('[data-testid="loose-alerts"]');
       const look = () => chip.evaluate(n => ({tone: n.dataset.tone || '', anim: getComputedStyle(n).animationName, color: getComputedStyle(n).color,
         act: getComputedStyle(document.body).getPropertyValue('--dv-act').trim()}));
       const on = await look();
@@ -142,8 +142,8 @@ async function check(label, fn) {
       assert.equal(on.anim, 'dv-pulse', JSON.stringify(on));
       // its Acknowledge button (also Shift+A) acknowledges the ACTION alerts (CRITICAL one by one): the chip stops pulsing
       // (or leaves with its alerts)
-      await p.locator('.dv-hdrpop .dv-looseack').click();
-      await p.waitForFunction(() => { const n = document.querySelector('.dv-loosechip'); return n.hidden || n.dataset.tone !== 'action'; }, null, {timeout: 10000});
+      await p.locator('.ui-drawer .dv-looseack').click();
+      await p.waitForFunction(() => { const n = document.querySelector('[data-testid="loose-alerts"]'); return n.hidden || n.dataset.tone !== 'action'; }, null, {timeout: 10000});
       if (!(await chip.evaluate(n => n.hidden))) assert.equal((await look()).anim, 'none');
       await ctx.close();
     });
