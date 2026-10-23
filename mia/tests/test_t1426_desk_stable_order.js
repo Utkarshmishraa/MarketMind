@@ -1,6 +1,6 @@
 // Owner 23 Oct 09:55 ("Desk cards are still shuffling and disappearing"): the Ideas list was sorted by the LIVE distance
 // to the entry, so every quote re-ordered it. Cards now sit in distance bands (within 1 %, within 3 %, further), newest
-// first inside a band: a price move inside a band never changes the order.
+// first inside a band... revised the same day: OLDEST first inside a band, so a new card lands below the ones you read.
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
@@ -15,7 +15,7 @@ const keys = rows => M.orderLane('ideas', rows).map(r => r.key);
 test('a price move inside a band keeps the order (old code re-sorted on every quote)', () => {
   const before = keys([row('A', 2.9, 100), row('B', 1.2, 300), row('C', 2.0, 200)]);
   const after = keys([row('A', 1.3, 100), row('B', 2.8, 300), row('C', 2.1, 200)]);   // the same three, new quotes
-  assert.deepEqual(before, ['B', 'C', 'A']);   // all within 3 %: newest first
+  assert.deepEqual(before, ['A', 'C', 'B']);   // all within 3 %: oldest first, so a new card lands below
   assert.deepEqual(after, before);
 });
 
@@ -26,4 +26,21 @@ test('crossing a band edge moves the card; nearer bands lead; unknown distance l
 
 test('lane rank still leads: waiting-for-your-buy before decide before waiting-for-entry', () => {
   assert.deepEqual(keys([row('e', 0.1, 1, 'entrywait'), row('a', 4, 1, 'approve'), row('w', 9, 1, 'waiting')]), ['w', 'a', 'e']);
+});
+
+test('a newly arrived card lands below the cards already in its band', () => {
+  const before = keys([row('A', 2.0, 100), row('B', 2.5, 200)]);
+  const after = keys([row('A', 2.0, 100), row('B', 2.5, 200), row('NEW', 2.2, 300)]);
+  assert.deepEqual(after.slice(0, before.length), before);
+  assert.equal(after.at(-1), 'NEW');
+});
+
+test('Hard to exit placement is sticky: the opposite verdict must hold for 2 refreshes', () => {
+  const st = new Map(), k = 'q:1';
+  assert.equal(M.stickyVerdict(st, k, true, 1), true);    // first seen: shown as it is
+  assert.equal(M.stickyVerdict(st, k, false, 2), true);   // one flip: no move
+  assert.equal(M.stickyVerdict(st, k, true, 3), true);    // flipped back: still no move
+  assert.equal(M.stickyVerdict(st, k, false, 4), true);   // flip 1 of 2
+  assert.equal(M.stickyVerdict(st, k, false, 4), true);   // same refresh rendered again: no new evidence
+  assert.equal(M.stickyVerdict(st, k, false, 5), false);  // held for 2 refreshes: moves
 });

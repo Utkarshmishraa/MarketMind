@@ -584,7 +584,11 @@
     const hardFail = failed.filter(n => nonOverridable.has(n));
     const test = Boolean(ctx.test || item.test);
     const thinQuote = Boolean(item.hard_to_exit);   // the server's T-976 warning (router: liquidity.hard_to_exit)
-    const entryAlert = !test && item.hard_to_exit?.entry_alert === true;   // T-1334: monitor stamps thin-only cards
+    const entryAlertRaw = !test && item.hard_to_exit?.entry_alert === true;   // T-1334: monitor stamps thin-only cards
+    // owner 23 Oct ("cards are disappearing"): a spread hovering at the threshold flipped the card between Hard to exit
+    // and Ideas on alternate refreshes. The section is sticky (ctx.thinShown: the new verdict must hold for 2 refreshes);
+    // display only - the sound decision below still uses the raw verdict, alert rules are unchanged
+    const entryAlert = ctx.thinShown ? ctx.thinShown(`q:${item.event_id}`, entryAlertRaw) : entryAlertRaw;
     let chip, approval;
     if (test) { chip = {text: 'TEST', tone: 'test'}; approval = {mode: 'none', reason: 'TEST data: never approvable.', short: 'TEST data, never approvable'}; }
     else if (noticeOnly(item, ctx)) {   // audit 9 Oct: an APPROACHING notice is never approvable (risk.yaml not_approvable_events; server 409)
@@ -633,7 +637,7 @@
     // 8 Oct 2026 (user decision): why a new idea did or did not chime ("no sound: not top-ranked", "no sound after 14:45").
     // ctx.soundNote = alerts-fx.js ideaSoundNote with the day policy (desk-v2 passes it); the idea is listed either way.
     const soundBase = !test && kind === 'pending' && typeof ctx.soundNote === 'function' ? String(ctx.soundNote(item) || '') : '';
-    const soundNote = entryAlert ? 'hard to exit: skipped, no sound' : soundBase;   // T-1348 (owner 22 Oct ~15:15): thin-only cards never chime
+    const soundNote = entryAlertRaw ? 'hard to exit: skipped, no sound' : soundBase;   // T-1348 (owner 22 Oct ~15:15): thin-only cards never chime
     // T-520 (user 9 Oct, live): a notice (APPROACHING) is never approvable, so it leaves "To decide" for "Watching"
     // (group 'approaching'): still listed, never hidden (alert-flow audit), and its alerts still attach to it.
     const notice = !test && approval.mode === 'none' && /^(APPROACHING|NOTICE)$/.test(chip.text);
@@ -921,10 +925,10 @@
       const rank = r => (r.lane === 'waiting' ? 0 : r.lane === 'approve' ? (r.pastSl ? 3 : 1) : r.lane === 'entrywait' ? 2 : 4);
       // owner 23 Oct ("Desk cards are still shuffling"): sorting by the LIVE distance re-ordered the list on every quote.
       // Distance bands instead (within 1 %, within 3 %, further, unknown), newest first inside a band: a card moves only
-      // when its price crosses a band edge, never on every tick
+      // when its price crosses a band edge, never on every tick; oldest first inside a band (owner 23 Oct: keep cards in place)
       const band = r => { const d = num(r.distPct) ? Math.abs(r.distPct) : null; return d === null ? 3 : d <= 1 ? 0 : d <= 3 ? 1 : 2; };
       return rows.slice().sort((a, b) => rank(a) - rank(b) || (rank(a) === 4 ? (a.sortAt - b.sortAt) || String(a.key).localeCompare(String(b.key))
-        : band(a) - band(b) || byNewest(a, b)));
+        : band(a) - band(b) || (a.sortAt - b.sortAt) || String(a.key).localeCompare(String(b.key))));   // oldest first in a band: a new card lands below, the cards you read stay put
     }
     return rows.slice().sort(byNewest);
   }
@@ -1133,7 +1137,7 @@
     const m = src.monitor || {};
     const phase = phaseOf(src.session, m.alerts_policy, now);
     const ideasById = new Map((src.ideas || []).map(i => [i.idea_id, i]));
-    const ctx = {now, phase, ideasById, limits: src.limits || {}, test: false, soundNote: typeof src.soundNote === 'function' ? src.soundNote : null,
+    const ctx = {now, phase, ideasById, limits: src.limits || {}, test: false, thinShown: typeof o.thinShown === 'function' ? o.thinShown : null, soundNote: typeof src.soundNote === 'function' ? src.soundNote : null,
       quoteFeed: m.quote_feed || null};   // T-826: Insight's quote feed state (one shared cause for "no quote")
     const rows = [];
     const trackerDown = m.active == null && Boolean(src.monitor);
@@ -2525,7 +2529,19 @@
       facts: (Array.isArray(body.facts) ? body.facts : []).filter(Boolean).map(String), unavailable};
   }
 
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, SECTION_OF, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
+  // owner 23 Oct: one sticky verdict per card. state: Map key -> {shown, cand, n, seq}; seq = the data refresh counter.
+  // The shown verdict changes only after the opposite raw verdict is seen on 2 consecutive refreshes.
+  function stickyVerdict(state, key, raw, seq) {
+    const st = state.get(key);
+    if (!st) { state.set(key, {shown: raw, cand: raw, n: 0, seq}); return raw; }
+    if (st.seq === seq) return st.shown;   // same refresh, rendered again: no new evidence
+    st.seq = seq;
+    if (raw === st.shown) { st.cand = raw; st.n = 0; return st.shown; }
+    if (st.cand === raw) st.n += 1; else { st.cand = raw; st.n = 1; }
+    if (st.n >= 2) { st.shown = raw; st.n = 0; }
+    return st.shown;
+  }
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, SECTION_OF, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
     unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,

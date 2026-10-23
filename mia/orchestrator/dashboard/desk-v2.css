@@ -1021,3 +1021,7 @@ body.desk-v2-phone #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { grid-template-c
 #desk-v2 ::-webkit-scrollbar-track, #desk-v2 ::-webkit-scrollbar-corner { background: var(--dv-s1); }
 #desk-v2 ::-webkit-scrollbar-thumb { background: var(--dv-line-strong); border: 2px solid var(--dv-s1); border-radius: 8px; }
 #desk-v2 ::-webkit-scrollbar-thumb:hover { background: var(--dv-mu); }
+
+/* owner 23 Oct: how many cards are shown and how many wait below (never mistaken for lost cards) */
+.dv-below { position: sticky; bottom: 0; margin: 0; padding: 6px 10px; font-size: 12px; color: var(--dv-mu); background: var(--dv-s1); border-top: 1px solid var(--dv-line2); text-align: center; }
+.dv-below[hidden] { display: none; }

@@ -499,7 +499,9 @@
     },LOADERS[name] ? {load: LOADERS[name]} : undefined);
   }
   const drop = name => { if (unsub[name]) { unsub[name](); delete unsub[name]; } };
-  sub('monitor', d => { data.monitor = d; data.monitorError = null; refreshedAt = Date.now(); (d?.active || []).forEach(r => { if (r && r.key != null && !r.closing) seen.set(String(r.key), r); }); });
+  // owner 23 Oct: the data refresh counter and the sticky Hard-to-exit verdict per card (desk-model stickyVerdict)
+  let monitorSeq = 0; const thinState = new Map();
+  sub('monitor', d => { data.monitor = d; data.monitorError = null; refreshedAt = Date.now(); monitorSeq += 1; (d?.active || []).forEach(r => { if (r && r.key != null && !r.closing) seen.set(String(r.key), r); }); });
   sub('riskDay', d => { data.riskDay = d; });
   sub('niftyCtx', d => { data.niftyCtx = d && typeof d === 'object' ? d : {}; data.niftyCtxError = null; data.niftyCtxAt = Date.now(); });
   sub('alertHistory', d => { data.alertHistory = Array.isArray(d?.items) ? d.items : []; });
@@ -570,6 +572,8 @@
     cls(document.body, 'desk-v2-phone', phone);
     layout(phone);
     deskModel = M.buildDesk(srcBundle(), {now, test: ui.test, isAcked, isSnoozed, showAll: ui.showAll,
+      thinShown: (key, raw) => M.stickyVerdict(thinState, key, raw, monitorSeq),   // owner 23 Oct: sticky Hard to exit
+
       alertCap: alertCap(), capOpen: ui.capOpen, loading: !data.monitor && !data.monitorError,
       testLoading: Boolean(ui.test && !data.testQueue && !data.testQueueError), testError: ui.test ? data.testQueueError || null : null});
     if (!ui.selected || (!deskModel.byKey.has(ui.selected) && !lastRows.has(ui.selected))) {
@@ -828,7 +832,7 @@
   // C list: lanes, fixed 64 px rows (T-531: name, sub, levels) patched in place, hover freeze with an "N new" pill, virtualisation above 60 rows
   list.addEventListener('mouseenter', () => { ui.hover = true; });
   list.addEventListener('mouseleave', () => { ui.hover = false; schedule(); });
-  list.addEventListener('scroll', () => { if ([...laneEls.values()].some(l => l.virtual)) schedule(); }, {passive: true});
+  list.addEventListener('scroll', () => { if ([...laneEls.values()].some(l => l.virtual)) schedule(); else { const L = laneEls.get('ideas'); if (L && L.below) belowLine(L, L.data || []); } }, {passive: true});
   // T-1359: the one glossary (day-policy `glossary`, else desk-model's local copy) and its '?' mark: the one-line meaning as
   // the title, and a click shows it in place (no new floating box)
   const plainGlossary = () => (data.dayPolicy && typeof data.dayPolicy.glossary === 'object' ? data.dayPolicy.glossary : null);
@@ -930,6 +934,7 @@
       if (capText) L.capLine.title = `Your daily cap of ${alertCap()} new-idea alerts (Alerts/day in the ? menu, saved for every device) is reached: later ideas fold here and stay in Review → Alert history. Alerts about your own trades are never capped.`;
       rows.forEach(r => lastRows.set(r.key, r));
       deferred += patchLane(L, rows, frozen);
+      if (lane.id === 'ideas') belowLine(L, rows);   // owner 23 Oct: "Showing N of M · K more below"
     }
     for (const [id, b] of Object.entries(phoneTabs)) { setText(b, `${{active: 'Trades', ideas: 'Ideas'}[id]} ${laneCount[id]}`); setAttr(b, 'aria-pressed', String(ui.phoneTab === id)); }
     stats.deferred = deferred;
@@ -1043,6 +1048,25 @@
     if (sig === displaySig) return;
     displaySig = sig;
     try { window.dispatchEvent(new CustomEvent('mia-alert-display', {detail: {shown, collapsed, capped: capped.map(String)}})); } catch { /* the history is a study aid */ }
+  }
+  // owner 23 Oct ("cards are disappearing"): the list draws only what is in view above 60 cards; one line under the lane
+  // says how many are shown and how many wait below, so a card scrolled out of view is never mistaken for a lost one
+  function belowLine(L, rows) {
+    L.data = rows;
+    if (!L.below) { L.below = el('p', 'dv-below'); L.below.dataset.testid = 'list-below'; L.rows.after(L.below); }
+    const scroller = listFooter.contains(L.lane) ? listFooter : list;
+    const bottom = scroller.getBoundingClientRect().bottom;
+    let below = 0;
+    if (L.virtual) {
+      const H = cssPx(root, '--dv-row', 92);
+      const inView = Math.min(rows.length, Math.max(0, Math.ceil((bottom - L.rows.getBoundingClientRect().top) / H)));
+      below = rows.length - inView;
+    } else {
+      L.nodes.forEach(entry => { if (entry.n.getBoundingClientRect().top >= bottom) below += 1; });
+    }
+    const shown = Math.max(0, rows.length - below);
+    hide(L.below, !below);
+    if (below) setText(L.below, `Showing ${shown} of ${rows.length} · ${below} more below ↓`);   // writes only on a change (T-883)
   }
   function patchLane(L, rows, frozen) {
     let deferred = 0;
