@@ -90,7 +90,7 @@ def test_committed_dump_loads_into_sqlite_and_dumps_back_byte_for_byte(tmp_path)
     elements = tasks.Board(root).read()
     assert tasks.dump_json(elements) == (ROOT / "docs" / "board.json").read_text(encoding="utf-8")
     with sqlite3.connect(root / ".collaboration" / "tasks.sqlite3") as conn:
-        assert conn.execute("SELECT value FROM board_meta WHERE key='schema_version'").fetchone()[0] == "1"
+        assert conn.execute("SELECT value FROM board_meta WHERE key='schema_version'").fetchone()[0] == str(tasks.SCHEMA_VERSION)
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
         assert conn.execute("SELECT count(*) FROM board_items").fetchone()[0] > 100
 
@@ -124,7 +124,7 @@ def test_import_is_lossless_and_keeps_irregular_rows_verbatim(tmp_path):
     assert items["T-005"]["reviewer"] == "—" and items["R-002"]["details"] == "T-001"
     assert sum(1 for e in elements if e.get("line", "").startswith("| T-001 | A duplicate")) == 1
     js = (root / "docs" / "board.json").read_text(encoding="utf-8")
-    assert json.loads(js)["schema"] == 1 and tasks.dump_json(tasks.load_json(js)) == js
+    assert json.loads(js)["schema"] == tasks.SCHEMA_VERSION and tasks.dump_json(tasks.load_json(js)) == js
     # one board element per line: a ticket change is a one-line diff
     assert sum(1 for line in js.splitlines() if line.startswith('{"item"')) == len(items)
 

@@ -276,6 +276,22 @@ jobs:
     require_output: true
 
 
+  - name: budget_report
+    # T-491: the evening budget report. Weighted p95 of each service's GET reads during the IST session day against
+    # mia/config/ui/perf-budget.json apiP95Ms (the release gate's T-1515 numbers), from the Operations collector's
+    # request rows, into <trading db folder>/budget_reports/budget-<session>.json. Replaces the budget report the
+    # retired WSL session bundle was to carry (P19). Local data only, no Kite call, never an order.
+    module: orchestrator.budget_report
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 75}      # 16:45 IST, with the other local evening jobs
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300                      # one indexed scan of a day's request rows
+    max_retries: 0                            # a transient failure is retried by later passes (T-930 back-off)
+    kite_heavy: false
+    config_error_exit_codes: [2]              # observability database or budget file missing: not retried
+
+
   - name: kite_archive
     # T-1066 (owner 19 Oct): the session's Kite market data and account data as one Parquet file per dataset with a
     # manifest of row counts and SHA-256 checksums, in the archive outbox; deploy/docker/Mirror-Archive.ps1 copies it to

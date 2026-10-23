@@ -80,7 +80,7 @@ def test_levels_are_reused_and_only_one_target_means_t2_t3_null():
     src = source("AAA")
     assert src["levels"] == {"entry": 100.0, "stop": 96.0, "targets": [108.0, None, None]}
     assert src["trigger"] == {"kind": "20D_HIGH", "level": 100.0}
-    assert picks.reward_risk(src["levels"]) == 2.0
+    assert picks.with_rr(src["levels"], "t2")["rr"] == 2.0   # T-1522: one target, so t2 falls back to it
     assert source("BBB", family="PULLBACK")["trigger"]["kind"] == "PDH"
     assert source("CCC", "SELL")["trigger"]["kind"] == "20D_LOW"
 
@@ -92,7 +92,7 @@ def test_wrong_side_levels_are_rejected():
 # ------------------------------------------------------------------------------------------------ components
 def row_for(src, cfg=None, live=None, index=None):
     cfg = cfg or make_cfg()
-    row = picks.new_row(src, at(10, 0))
+    row = picks.new_row(src, at(10, 0), cfg["rr_basis"])
     picks.refresh_row(row, live if live is not None else lv(99.0), index, cfg)
     return row
 
@@ -441,7 +441,7 @@ def test_contract_shape_with_live_engine_enrichment_and_ban_exclusion(tmp_path):
         assert key in pick, key
     assert set(pick["score_parts"]) == set(picks.COMPONENTS)
     assert pick["ltp"] == 99.4 and pick["rel_volume"] == 2.3 and pick["tags"] == ["GAP_UP"] and pick["instrument_token"] == 11
-    assert pick["levels"] == {"entry": 100.0, "stop": 96.0, "targets": [108.0, None, None], "rr_t1": 2.0}
+    assert pick["levels"] == {"entry": 100.0, "stop": 96.0, "targets": [108.0, None, None], "rr": 2.0, "rr_used": "T1"}
     assert pick["status"] in ("WATCHING", "NEAR") and pick["distance_atr"] == pytest.approx(0.22, abs=0.01)
     assert pick["ack"] == {"state": "NONE", "at": None, "by": None}
     assert pick["backtest"]["status"] == "MISSING" and "NO_BACKTEST_EVIDENCE" in pick["blocked_by"]
@@ -716,7 +716,7 @@ def test_a_quote_with_unknown_or_old_tick_age_never_triggers_a_pick(tick_age):
     cfg = make_cfg(confirm_on_close=False)
     src = source("ABC", entry=1000.0, stop=980.0, target=1030.0)
     state = picks.new_state("2026-10-06")
-    row = picks.new_row(src, at(10, 30))
+    row = picks.new_row(src, at(10, 30), cfg["rr_basis"])
     state["rows"][row["key"]] = row
     live = {"ltp": 1003.0, "tick_age_s": tick_age, "closed5": 1002.5}   # beyond the trigger on a frozen quote
     picks.refresh_row(row, live, None, cfg)
@@ -728,7 +728,7 @@ def test_a_fresh_tick_of_known_age_still_triggers():   # control
     cfg = make_cfg(confirm_on_close=False)
     src = source("ABC", entry=1000.0, stop=980.0, target=1030.0)
     state = picks.new_state("2026-10-06")
-    row = picks.new_row(src, at(10, 30))
+    row = picks.new_row(src, at(10, 30), cfg["rr_basis"])
     state["rows"][row["key"]] = row
     live = {"ltp": 1003.0, "tick_age_s": 2.0, "closed5": 1002.5}
     picks.refresh_row(row, live, None, cfg)

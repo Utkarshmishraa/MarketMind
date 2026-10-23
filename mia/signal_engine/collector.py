@@ -23,7 +23,7 @@ from typing import Callable, Dict, List, Optional, Protocol, Sequence, Set, Tupl
 from market_contracts.kite_names import INDEX_SPOT_NAMES
 
 from .bars import IST, current_schedule, in_session, minute_floor
-from .spool import SpoolWriter, read_ack, replay_spool_seq
+from .spool import SpoolWriter, read_ack, replay_spool_seq, tape_open
 from .tiers import RANK as RANK_OF, eviction_victim, normalise, report as tier_report   # DF-4 / T-808
 from .types import Tick
 
@@ -486,7 +486,8 @@ class Collector:
                  max_queue: int = 50_000, poll_s: float = 0.05,
                  session_retry_s: float = 60.0, backoff_max_s: float = 60.0,
                  idle_retry_s: Optional[float] = None,
-                 retry_window: Optional[Callable[[float], bool]] = None):
+                 retry_window: Optional[Callable[[float], bool]] = None,
+                 tape_open: Callable[[float], bool] = tape_open):
         if int(cfg.ws.connections) > 1:
             raise ValueError("signal engine uses exactly one WebSocket connection (ws.connections <= 1)")
         self.cfg, self.port, self.spool, self.universe = cfg, port, spool, universe
@@ -498,6 +499,9 @@ class Collector:
         # `retry_window` (pre-open .. just after close on a trading day) retry every `idle_retry_s` instead of
         # hammering all night / on holidays. None keeps the single fixed interval.
         self._idle_retry, self._retry_window = idle_retry_s, retry_window
+        # T-1606: only ticks received inside the day's tick-tape window (session calendar + schedule era) are spooled
+        self._tape_open = tape_open
+        self.off_tape_ticks = 0
         self._base_backoff = float(cfg.ws.reconnect_interval_s)
         self._stale_after = float(cfg.ws.stale_after_s)
         self._symbol_live_after = float(cfg.ws.symbol_live_after_s)
@@ -1038,11 +1042,17 @@ class Collector:
                 ev.set()
         if not ticks:
             return 0
+        # T-1606: a tick outside the day's tape window (weekend, holiday, night) is not market evidence: never spooled.
+        # It still reaches the sink as before (display price, live-tick reads); bars keep their own session rule.
+        tape = [t for t in ticks if self._tape_open(t.ts_recv.timestamp())]
+        self.off_tape_ticks += len(ticks) - len(tape)
+        seq = None
         try:
-            seq = self.spool.append_many(ticks)                  # durable BEFORE anything else sees them
+            if tape:
+                seq = self.spool.append_many(tape)               # durable BEFORE anything else sees them
         except Exception as exc:                                 # spec 16: logged once, then the run stops as before
             log.warning("tick_persist_failed", extra={"log_event": "tick_persist_failed",
-                                                      "log_fields": {"error": type(exc).__name__, "ticks": len(ticks)}})
+                                                      "log_fields": {"error": type(exc).__name__, "ticks": len(tape)}})
             raise
         self.ticks_in += len(ticks)
         for t in ticks:
@@ -1055,7 +1065,8 @@ class Collector:
             received = t.ts_recv.timestamp()
             self._last_tick_at = max(self._last_tick_at or received, received)
             sink(t)
-        self.spool.ack(seq)                                      # only now: processed
+        if seq is not None:
+            self.spool.ack(seq)                                  # only now: processed
         self._backoff = self._base_backoff                       # data flows: reset the back-off
         return len(ticks)
 
@@ -1124,7 +1135,7 @@ class Collector:
                 "instruments": instruments,
                 "queue": {"depth": self._depth, "dropped": self.dropped, "overflow_gaps": self.overflow_gaps},
                 "gaps": len(self.gaps), "unknown_tokens": self.unknown_tokens, "bad_ticks": self.bad_ticks,
-                "ticks_in": self.ticks_in,
+                "off_tape_ticks": self.off_tape_ticks, "ticks_in": self.ticks_in,
                 "watch": {"subscribed": len(self._watch_on), "cap": self.watch_max, "refused": self.watch_refused},
                 "bar_leases": {"leased": len(self._bar_lease), "cap": self.bar_lease_max, "enabled": self.bar_lease_enabled,
                                "refused": dict(self.bar_lease_refused), "expired": self.bar_lease_expired},

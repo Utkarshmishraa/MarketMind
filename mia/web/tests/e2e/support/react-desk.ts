@@ -40,14 +40,17 @@ export async function openOld(page: Page, fx: DeskFixture) {
 /** The React Desk inside the app shell. `override(url)` may answer a read itself (a JSON body), else the fixture does. */
 export async function openNew(page: Page, fx: DeskFixture, {query = '?desk=new', override}: {query?: string; override?: Override} = {}) {
   await mockShell(page);
-  await page.route('**/api/orchestrator/**', async route => {
+  // the app reads the Orchestrator same-origin (/api/orchestrator/...) or through its proxy prefix (/mia-backend/orchestrator/...);
+  // T-1607: Review › Operations reads /api/operations/... through the proxy prefix too
+  const toFixture = (prefix: string) => async (route: import('@playwright/test').Route) => {
     const u = new URL(route.request().url());
     const own = override ? await override(u) : undefined;
     if (own !== undefined) return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(own)});
     if (isDeskMonitor(u)) return route.fulfill(frozen(fx));
-    // the app reads the Orchestrator same-origin (/api/orchestrator/...) or through its proxy prefix (/mia-backend/orchestrator/...)
-    return route.fulfill({response: await route.fetch({url: `${fx.base}${u.pathname.slice(u.pathname.indexOf('/api/orchestrator'))}${u.search}`})});
-  });
+    return route.fulfill({response: await route.fetch({url: `${fx.base}${u.pathname.slice(u.pathname.indexOf(prefix))}${u.search}`})});
+  };
+  await page.route('**/api/orchestrator/**', toFixture('/api/orchestrator'));
+  await page.route('**/mia-backend/orchestrator/api/operations/**', toFixture('/api/operations'));
   await page.clock.setFixedTime(new Date(T0));
   await page.goto(`/orchestrator${query}`);
 }

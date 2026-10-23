@@ -81,6 +81,11 @@
 .cName { width: 32%; } .cLast { width: 29%; } .cChg { width: 25%; } .cAge { width: 14%; }
 .num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); }
 .age { text-align: right; color: var(--faint); }
+/* T-1616: a right-aligned number that gains a digit (9.98 -> 10.02, "—" -> 22,687.65, 7 s -> 1 min) moved its text start,
+   a layout shift on every poll. The cell runs right-to-left, so its text starts at the fixed right edge; the inner span takes
+   its order from its own characters (unicode-bidi: plaintext), so "▼ −0.54%" still reads left to right */
+.num, .age { direction: rtl; }
+.cell { unicode-bidi: plaintext; }
 .mkt[data-state='stale'] .num, .mkt[data-state='unreadable'] .num, .mktTable tr[data-age-state='stale'] .num { color: var(--faint); }
 .mktTable tr[data-age-state='stale'] .age { color: var(--act); }
 .mktTable td[data-tick='up'] { color: var(--up); text-decoration: underline; }

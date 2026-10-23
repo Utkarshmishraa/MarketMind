@@ -1,8 +1,8 @@
 // T-1223: the News page's mapper (News moved under AI). Turns GET /api/news pages (hooks/useNews) into story views for
-// the primitives. Wording and ordering only: attribution, outlet counts, keyword-match labels and India context come
+// the primitives. Wording and ordering only: attribution, outlets, outlet counts and India context come
 // from lib/market-display, the same helpers the old page used, so labels stay identical.
 import {
-  feedResponseText, indiaImpactLabel, mergeStories, newsAttribution, reportedOutletsText, sortStoriesByPublication, storyKey, tickerMatchText,
+  feedResponseText, indiaImpactLabel, mergeStories, newsAttribution, newsOutlet, reportedOutletsText, sortStoriesByPublication, storyKey,
 } from '@/lib/market-display';
 import {istDateTime, timestampAge} from '@/lib/ist-format';
 import type {NewsPageBody, NewsStory} from '@/hooks/useNews';
@@ -36,12 +36,13 @@ export interface StoryView {
   title: string;
   url: string | null;
   attribution: string;
+  /** T-1485: the outlet alone (publisher), shown after the time on the story row */
+  outlet: string;
   region: string;
   publishedAt: string | null;
   published: string;
   publishedTitle: string;
   outlets: string;
-  tickers: string | null;
   /** T-1475: the NSE symbols the story is matched to (each chip opens the Contract quick view) */
   symbols: string[];
   summary: string;
@@ -59,12 +60,12 @@ export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
     title: item.title || 'Untitled story',
     url: safeExternalUrl(item.url),
     attribution: newsAttribution(item),
+    outlet: newsOutlet(item),
     region: item.region || 'Global',
     publishedAt: item.publishedAt || null,
     published: formatPublishedAt(item.publishedAt, now),
     publishedTitle: timestampAge(item.publishedAt, now).title || 'Publication time, not time fetched. Older context is not a live update.',
     outlets: reportedOutletsText(item),
-    tickers: Array.isArray(item.tickers) && item.tickers.length ? item.tickers.map(tickerMatchText).join(' · ') : null,
     symbols: [...new Set((Array.isArray(item.tickers) ? item.tickers : [])
       .map((t) => String(typeof t === 'string' ? t : (t as {symbol?: string})?.symbol || '').trim().toUpperCase())
       .filter((s) => /^[A-Z0-9&_.-]{1,30}$/.test(s)))].slice(0, 4),

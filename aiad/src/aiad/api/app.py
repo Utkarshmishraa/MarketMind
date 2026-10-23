@@ -596,28 +596,42 @@ def create_app(
         if not started:
             raise HTTPException(status_code=429, detail="a model start is already running or ran under a minute ago")
         return {**state, "started": True}
+    from aiad.api import operations_summary
+    from aiad.hardware import admission
+    from aiad.knowledge.intake import recent_runs
+
+    def _models_for(snap):
+        return build_registry(discover(include_gguf=should_probe_gguf(snap),
+                                       max_model_weight_bytes=max_model_weight_for_gguf_probe(snap)))
+
+    def _runtime_now() -> dict:
+        conn = open_db()   # the background refresh thread opens its own connection
+        try:
+            return operations_summary.runtime_view(snapshot, _models_for,
+                                                   lambda snap, models: admission.status(snap, models, conn))
+        finally:
+            conn.close()
+
+    def _indexed_since(start_iso: str) -> int:
+        with knowledge._connect_db(timeout=2.0) as kconn:
+            return int(kconn.execute(knowledge.INDEXED_SINCE_SQL, (start_iso,)).fetchone()[0])
+
+    # T-1296: the slow facts (GPU probe, Ollama, knowledge store) are served from the last read, refreshed in the background
+    runtime_cache = operations_summary.CachedView(_runtime_now)
+    knowledge_cache = operations_summary.CachedView(
+        lambda: operations_summary.knowledge_view(knowledge.get_metrics, _indexed_since, datetime.now(UTC)))
+
     @app.get("/v1/operations/summary")
     def operations_summary_client(client: str = Depends(client_guard)) -> dict:
         """T-1215: one read-only summary for a host's AI admin board (runtime, queue, requests, latency, errors,
-        validation, knowledge, jobs). Built only from AIAD's existing stores; no path, prompt, answer or token."""
-        from aiad.api import operations_summary
-        from aiad.hardware import admission
-        from aiad.knowledge.intake import recent_runs
-
-        def models_for(snap):
-            return build_registry(discover(include_gguf=should_probe_gguf(snap),
-                                           max_model_weight_bytes=max_model_weight_for_gguf_probe(snap)))
-
-        def indexed_since(start_iso: str) -> int:
-            with knowledge._connect_db(timeout=2.0) as kconn:
-                return int(kconn.execute(knowledge.INDEXED_SINCE_SQL, (start_iso,)).fetchone()[0])
-
+        validation, knowledge, jobs). Built only from AIAD's existing stores; no path, prompt, answer or token.
+        T-1296: runtime and knowledge come from the last background read (`checked_at`, `age_seconds`), so a busy
+        model never makes this read slow."""
         now = datetime.now(UTC)
+        runtime = runtime_cache.get()
+        know = knowledge_cache.get()
         conn = open_db()
         try:
-            runtime = operations_summary.runtime_view(snapshot, models_for,
-                                                      lambda snap, models: admission.status(snap, models, conn))
-            know = operations_summary.knowledge_view(knowledge.get_metrics, indexed_since, now)
             try:
                 runs = recent_runs(20)
             except Exception:  # noqa: BLE001 - a locked knowledge store leaves the intake job without history

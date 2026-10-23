@@ -9,14 +9,15 @@ root=$(git rev-parse --show-toplevel)
 gitdir=$(git rev-parse --git-dir)
 status=0
 
-gate() {   # script, args...
+gate() {   # script, args...   T-1521: through scripts/wsl-run.sh (known problem 9: CRLF), like every WSL script;
+  # release-gate.sh refuses the change freeze itself (scripts/market_hours_guard.py), so a main push in the session stops
   script="$1"; shift
   if [ -n "${WSL_DISTRO_NAME:-}" ] || ! command -v wsl.exe >/dev/null 2>&1; then
-    bash "$root/scripts/$script" "$@"
+    bash "$root/scripts/wsl-run.sh" "$root/scripts/$script" "$@"
   else
     # git gives C:/... here; MSYS_NO_PATHCONV stops Git Bash rewriting /mnt/c/... before wsl.exe sees it.
     wroot=$(MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-22.04 wslpath -a "$root" | tr -d '\r')
-    MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-22.04 -- bash "$wroot/scripts/$script" "$@"
+    MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-22.04 -- bash "$wroot/scripts/wsl-run.sh" "$wroot/scripts/$script" "$@"
   fi
 }
 

@@ -13,6 +13,7 @@ import logging
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
+from orchestrator import reward_risk
 from orchestrator.ideas import risk_gate
 from orchestrator.ideas.equity import DailyContext, daily_contexts, flash_levels
 from orchestrator.ideas.lifecycle import Idea, manage_exits
@@ -144,7 +145,8 @@ def risk_block(entry: float, stop: float, targets: list[float], quantity: int, l
     guard = guardrails.load()
     trading = {"max_trades_per_day": guard.get("trades_per_day") if guard.get("enabled") is True else None}
     rupees = round(abs(entry - stop) * quantity, 2)
-    rr = round(abs(targets[0] - entry) / abs(entry - stop), 2) if targets and entry != stop else None
+    # T-1522: the one helper on the gate's basis (risk.yaml entry.rr_basis), the same figure the check above judged
+    rr = reward_risk.card_fields(entry, stop, targets, reward_risk.basis_of(risk.get("entry")))
     # R-083 (user, 5 Oct: "it should be all market standard"): sizing is information only and never produces a stop
     # or an exit (docs/reviews/2026-10/05-trading-domain.md decision 3). T-887: facts only, no 1R to measure against.
     one_lot = abs(entry - stop) * lot_size
@@ -152,7 +154,8 @@ def risk_block(entry: float, stop: float, targets: list[float], quantity: int, l
             "max_trades_per_day": _num(trading.get("max_trades_per_day")),
             "rupees_to_stop": rupees, "rupees_to_stop_per_lot": round(abs(entry - stop) * lot_size, 2),
             "lots": round(lots, 4),
-            "reward_risk_t1": rr, "min_reward_risk": _num((risk.get("entry") or {}).get("min_risk_reward")),
+            "reward_risk": rr["reward_risk"], "rr_used": rr["rr_used"], "rr_basis": rr["rr_basis"],
+            "min_reward_risk": _num((risk.get("entry") or {}).get("min_risk_reward")),
             "checks": checks, "config": {"file": "config/risk.yaml", "version": version},
             "note": "Whole-position rupees (quantity x points) to the rule stop, gross; the day facts (realised "
                     "net + open risk from your tracked trades) are computed by the Tracker and the Orchestrator."}

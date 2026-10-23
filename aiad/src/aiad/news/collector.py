@@ -71,10 +71,21 @@ def _infer_market_cap_bucket(region: str, tickers: list[str], body: str) -> str:
 
 
 def _infer_tickers(body: str, keyword_map: list[tuple[str, str]]) -> list[str]:
+    """NSE symbols named in a story, in the order they appear.
+
+    Aliases such as "LT" and asset names such as "gold" must be whole tokens or phrases. T-1485 (design review 23 Oct:
+    "Tech Mahindra" also tagged M&M, "Bank Nifty" also NIFTY50): the longest name wins its words, so a shorter keyword
+    inside an already matched name ("mahindra" in "tech mahindra") tags nothing more."""
     n = _normalize(body)
-    # Aliases such as "LT" and asset names such as "gold" must be whole tokens or phrases.
-    out = [ticker for needle, ticker in keyword_map if re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", n)]
-    return list(dict.fromkeys(out))[:8]
+    taken: list[tuple[int, int]] = []
+    found: list[tuple[int, str]] = []
+    for needle, ticker in sorted(keyword_map, key=lambda kv: len(kv[0]), reverse=True):
+        for m in re.finditer(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", n):
+            if any(m.start() < end and start < m.end() for start, end in taken):
+                continue
+            taken.append((m.start(), m.end()))
+            found.append((m.start(), ticker))
+    return list(dict.fromkeys(t for _, t in sorted(found)))[:8]
 
 
 def _infer_factors(body: str) -> list[str]:

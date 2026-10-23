@@ -99,3 +99,52 @@ def test_the_default_comparison_catches_a_wrong_default(registry):
     entry = next(e for e in broken["settings"] if e["id"] == "ops.batch_recovery")
     entry["default"] = 99
     assert any(m.startswith("ops.batch_recovery") for m in _yaml_default_mismatches(broken))
+
+
+# ── T-1193: trading-relevant code constants cannot escape the registry ─────────────────────────────────────────
+
+def test_every_code_constant_in_scope_is_classified(registry):
+    problems = so.code_constant_problems(registry)
+    assert not problems, "code constants not covered by settings_registry.yaml code_constants:\n" + "\n".join(problems)
+
+
+def test_the_named_trading_constants_are_trading_values(registry):
+    by_key = {(e["file"], e.get("name")): e for e in registry["code_constants"]["constants"] if e.get("name")}
+    for key in [("mia/signal_engine/rules.py", "NARROW_RISK_ATR"), ("mia/signal_engine/rules.py", "WIDE_RISK_ATR"),
+                ("mia/orchestrator/ideas/evidence.py", "COST_BAND_R"), ("mia/orchestrator/ideas/vix_context.py", "MIN_SESSIONS"),
+                ("mia/signal_engine/variants.py", "MIN_VERDICT_N"), ("mia/orchestrator/regime.py", "ATR_PCT_HIGH"),
+                ("mia/signal_engine/validation.py", "CI_LEVEL")]:
+        assert by_key[key]["class"] == "TRADING_VALUE", key
+
+
+def _guard_fixture(tmp_path, source: str) -> tuple:
+    root = tmp_path / "repo"
+    (root / "mia" / "pkg" / "tests").mkdir(parents=True)
+    (root / "mia" / "pkg" / "rules.py").write_text(source, encoding="utf-8")
+    (root / "mia" / "pkg" / "tests" / "test_x.py").write_text("IGNORED_IN_TESTS = 5\n", encoding="utf-8")
+    registry = {"code_constants": {"scope": ["mia/pkg"], "constants": [
+        {"file": "mia/pkg/rules.py", "name": "STOP_ATR", "class": "TRADING_VALUE", "value": 1.5, "status": "UNCALIBRATED",
+         "meaning": "stop distance"},
+        {"file": "mia/pkg/rules.py", "class": "OPERATIONS", "names": ["TIMEOUT_S"], "reason": "plumbing"}]}}
+    return root, registry
+
+
+def test_the_code_guard_catches_an_unclassified_trading_constant(tmp_path):
+    root, registry = _guard_fixture(tmp_path, "STOP_ATR = 1.5\nTIMEOUT_S = 2.0\nlower = 3\nNAME = 'x'\n")
+    assert so.code_constant_problems(registry, root) == []
+    (root / "mia" / "pkg" / "rules.py").write_text("STOP_ATR = 1.5\nTIMEOUT_S = 2.0\nTARGETS_R = (1.0, 2.0)\n", encoding="utf-8")
+    problems = so.code_constant_problems(registry, root)
+    assert len(problems) == 1 and "TARGETS_R" in problems[0] and "unclassified" in problems[0]
+
+
+def test_the_code_guard_catches_a_silently_changed_trading_value(tmp_path):
+    root, registry = _guard_fixture(tmp_path, "STOP_ATR = 2.0\nTIMEOUT_S = 2.0\n")
+    assert any("differs from the code" in p for p in so.code_constant_problems(registry, root))
+
+
+def test_the_code_guard_reports_stale_entries_and_unsourced_validated_values(tmp_path):
+    root, registry = _guard_fixture(tmp_path, "STOP_ATR = 1.5\n")
+    assert any("TIMEOUT_S" in p and "stale" in p for p in so.code_constant_problems(registry, root))
+    root, registry = _guard_fixture(tmp_path / "b", "STOP_ATR = 1.5\nTIMEOUT_S = 2.0\n")
+    registry["code_constants"]["constants"][0]["status"] = "VALIDATED"
+    assert any("evidence" in p for p in so.code_constant_problems(registry, root))
