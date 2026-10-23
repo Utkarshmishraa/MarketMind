@@ -182,7 +182,17 @@ def q_gain_vs_loss(item: dict, f: dict, rupees: dict, lim: dict) -> dict:
     used = str(item.get("rr_used") or "")
     why = (c or {}).get("reason") or ""
     if value is None:
-        m = reward_risk.measure(f["entry"], f["stop"], f["targets"], reward_risk.basis_of({"rr_basis": lim.get("rr_basis")}))
+        # code review 23 Oct #6: per_target measures distances only; this fallback runs when the gate never checked
+        # the levels, so a stop or target on the wrong side of the entry for the card's side is UNKNOWN, never green
+        sign = 1 if f["side"] == "BUY" else -1
+        entry, stop = f["entry"], f["stop"]
+        wrong = entry is not None and stop is not None and (
+            sign * (entry - stop) <= 0 or any(t is not None and sign * (t - entry) <= 0 for t in f["targets"]))
+        if wrong:
+            return _unknown("gain_vs_loss", "levels inconsistent",
+                            f"the stop or a target is on the wrong side of the entry {entry:g} for a {f['side']} "
+                            f"(stop {stop:g}, targets {', '.join(f'{t:g}' for t in f['targets'] if t is not None) or '-'})")
+        m = reward_risk.measure(entry, stop, f["targets"], reward_risk.basis_of({"rr_basis": lim.get("rr_basis")}))
         if m["status"] == "OK":
             value, used = _num(m["value"]), str(m["used"] or "")
         else:
