@@ -3,7 +3,7 @@
 # places, modifies or cancels an order: MarketMind only states the time.
 schema_version: 1
 zerodha:
-  verified_on: "2026-10-08"
+  verified_on: "2026-10-24"   # T-1548: both pages re-read 24 Oct 2026, every value below unchanged
   sources:
     - "https://support.zerodha.com/category/trading-and-markets/trading-faqs/market-sessions/articles/intraday-auto-square-off-timings"
     - "https://support.zerodha.com/category/account-opening/resident-individual/ri-charges/articles/auto-square-off"

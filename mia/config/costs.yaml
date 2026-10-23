@@ -35,7 +35,8 @@ stt:
   # Source: zerodha.com/charges ("0.15% on sell side (on premium)"); ICICI Direct / Outlook Money budget notes.
   sell_side_pct_of_premium: 0.15
   # Paid by the buyer on intrinsic value if a long option is EXERCISED (held to expiry ITM). MIA exits
-  # `options.exit_days_before_expiry` sessions before expiry, so the labeller does not apply it.
+  # before expiry (an intraday option idea exits at the F&O close from E-4, T-1610 options.same_day_exit_due), so
+  # the labeller does not apply it.
   exercised_pct_of_intrinsic: 0.15
 
 exchange:
@@ -66,6 +67,11 @@ slippage:
   # measured median half-spread from archived chain snapshots (T-164 / T-183) once >= 20 sessions exist.
   fallback_pct_of_premium_per_side: 0.5
   # Never less than one tick per side (NSE option tick 0.05) — a fill cannot improve on the quote by less.
+  # T-1548 (24 Oct 2026): 0.05 is the tick of index options (NSE/FAOP/73928 consolidated circular, 28 Apr 2026,
+  # contract specifications; https://nsearchives.nseindia.com/content/circulars/FAOP73928.zip) and of stock options
+  # on underlyings at Rs 250 or above; stock options on underlyings below Rs 250 tick at 0.01 since 3 Nov 2025
+  # (NSE/FAOP/70382, https://nsearchives.nseindia.com/content/circulars/FAOP70382.pdf), both retrieved 2026-10-24.
+  # For those the 0.05 floor overstates the cost (conservative); a per-contract tick floor is a follow-up.
   min_rupees_per_unit_per_side: 0.05
 
 rounding:
