@@ -22,10 +22,7 @@
 		"vitest": "^2.0.5"
 	},
 	"scripts": {
-		"predev": "node scripts/ensure-single-dev-server.mjs",
-		"dev": "next dev",
 		"build": "next build",
-		"start": "next start",
 		"test": "vitest run",
 		"test:e2e": "playwright test"
 	},

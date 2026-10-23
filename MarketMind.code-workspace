@@ -1,6 +1,7 @@
 {
   // One VS Code window with both projects. The services run in Docker Desktop (deploy/docker, scripts/mm.ps1);
-  // the WSL watch/health/restart tasks were retired with the systemd tier (T-1204).
+  // the WSL watch/health/restart tasks were retired with the systemd tier (T-1204), and the :3017 'preview UI changes'
+  // task with T-1575 (one local copy: scripts/mm.ps1 dev up, docs/OWNER-GUIDE.md).
   "folders": [
     { "path": "mia", "name": "MIA" },
     { "path": "aiad", "name": "AIAD" },
@@ -10,21 +11,5 @@
     "terminal.integrated.defaultProfile.linux": "bash",
     "files.exclude": { "mia": true, "aiad": true },
     "git.detectSubmodules": true
-  },
-  "tasks": {
-    "version": "2.0.0",
-    "tasks": [
-      {
-        // Change preview: the web pages from THIS checkout (uncommitted UI work included) on http://localhost:3017,
-        // using the live servers' data. The live app on :3000 is untouched. Stop it with Ctrl+C or "Terminate Task".
-        // Orchestrator desk changes (mia/orchestrator/dashboard) show only after a Docker deploy (try ?desk=v2).
-        "label": "MarketMind: Preview UI changes (localhost:3017)",
-        "type": "shell",
-        "command": "cd \"${workspaceFolder:MarketMind (suite)}/mia/web\" && ( [ -d node_modules ] || npm ci ) && npx next dev -p 3017",
-        "isBackground": true,
-        "presentation": { "reveal": "always", "panel": "dedicated" },
-        "problemMatcher": []
-      }
-    ]
   }
 }

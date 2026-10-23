@@ -419,9 +419,12 @@ def load(store, idea_ids: list[str], event_ids: list[str] | None = None) -> dict
             "override": override, "override_reason": note if override else None})
         out[card["idea_id"]]["override"] = out[card["idea_id"]]["override"] or override
     for link in links:   # the latest link of the idea is its take
+        # T-1587: + the Tracker position id and the link basis (AUTO_ALERT = bought in Kite without approving), the
+        # join keys the paper ledger and the alert review need; without them a recorded link could not reach a trade
         out[link["idea_id"]]["link"] = {"state": link["state"], "approved_at": link["approved_at"],
                                         "entered_at": link["entered_at"], "closed_at": link["closed_at"],
-                                        "state_reason": link["state_reason"]}
+                                        "state_reason": link["state_reason"], "position_id": link.get("position_id"),
+                                        "link_basis": link.get("link_basis")}
     for mark in marks:
         out[mark["idea_id"]]["marks"][mark["kind"]] = {"session": mark["session"], "at": mark["at"],
                                                        "price": mark["price"], "bar_minutes": mark["bar_minutes"]}

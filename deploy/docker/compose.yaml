@@ -69,6 +69,12 @@ services:
         COPY orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
         # T-960: alerts-fx.js requires desk-format.js (one IST formatter); every module it requires is copied (tests/ops guard)
         COPY orchestrator/dashboard/desk-format.js /opt/mia/orchestrator/dashboard/desk-format.js
+        # T-1510 / T-1574: the Charts Desk list and the React Desk import the Desk's pure modules (tests/ops guard walks the imports)
+        COPY orchestrator/dashboard/desk-model.js /opt/mia/orchestrator/dashboard/desk-model.js
+        COPY orchestrator/dashboard/desk-view.js /opt/mia/orchestrator/dashboard/desk-view.js
+        COPY orchestrator/dashboard/desk-quick-view.js /opt/mia/orchestrator/dashboard/desk-quick-view.js
+        COPY orchestrator/dashboard/desk-ai.js /opt/mia/orchestrator/dashboard/desk-ai.js
+        COPY orchestrator/dashboard/desk-review.js /opt/mia/orchestrator/dashboard/desk-review.js
         ARG MARKETMIND_BUILD_SHA
         ARG SERVER_INTERNAL_URL=http://server:8000
         ARG ORCHESTRATOR_INTERNAL_URL=http://decisions:8001
@@ -95,6 +101,11 @@ services:
         COPY --from=build --chown=node:node /opt/mia/docs /opt/mia/docs
         COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
         COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-format.js /opt/mia/orchestrator/dashboard/desk-format.js
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-model.js /opt/mia/orchestrator/dashboard/desk-model.js
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-view.js /opt/mia/orchestrator/dashboard/desk-view.js
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-quick-view.js /opt/mia/orchestrator/dashboard/desk-quick-view.js
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-ai.js /opt/mia/orchestrator/dashboard/desk-ai.js
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-review.js /opt/mia/orchestrator/dashboard/desk-review.js
         RUN mkdir -p /opt/mia/web/.next/cache && chown -R node:node /opt/mia/web/.next
         USER node
         CMD ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0", "--port", "3000"]

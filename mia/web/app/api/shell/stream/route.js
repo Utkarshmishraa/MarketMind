@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { serverBackend } from '@/lib/server-backends';
+import { serverBackend } from '@/lib/front-door.cjs';
 
 // T-1141 (owner 20 Oct: the top bar shows WS beside Kite): the ONE Kite WebSocket is the signal engine's (the server's
 // own tick stream is not in this build: it polls quotes over REST). Its /health says whether the stream is connected,

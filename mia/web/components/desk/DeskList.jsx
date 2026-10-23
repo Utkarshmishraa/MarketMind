@@ -1,0 +1,69 @@
+'use client';
+// T-1574: the Desk's list column in React: My trades, Decide now, Waiting for entry, then the footer sections (Done
+// today, Hard to exit, Held by backtest; folded by default). Rows, lanes, their order and every word come from the
+// Desk's model (desk-model.js buildDesk lanes, rowView, entryLaneView); this file only draws them. Selecting a row never
+// reorders the list.
+import {useState} from 'react';
+import {M} from './desk-core';
+import styles from './Desk.module.css';
+
+export function Chip({text, tone, title, testid, ...rest}) {
+  return <span className="ui-chip" data-tone={tone || 'mute'} title={title || undefined} data-testid={testid} {...rest}>{text}</span>;
+}
+
+export function DeskRow({row, selected, glossary, onSelect}) {
+  const v = M.rowView(row, glossary, selected);
+  return (
+    <button type="button" className={styles.row} role="option" data-key={row.key} data-pos={row.kind === 'position' ? row.positionId : undefined}
+      aria-selected={selected} aria-label={v.ariaLabel} data-dim={v.dim || undefined} data-test={v.test || undefined} data-pastsl={v.pastSl || undefined}
+      data-testid="desk-row" onClick={() => onSelect(row.key)}>
+      <span className={styles.glyph} data-tier={v.glyph} title={v.glyphTitle} />
+      <span className={styles.rname} title={row.name} data-field="name">{row.name}</span>
+      <span className={styles.rmetric} data-tone={v.metricTone || undefined} data-field="metric">{v.metric}</span>
+      <span className={styles.rsub}>
+        <span title={v.subTitle} data-field="line2">{v.line2}</span>
+        {v.dist ? <span className={styles.rdist} data-tone={v.distTone || undefined} data-testid="row-dist">{v.dist}</span> : null}
+      </span>
+      <span className={styles.rlvl} title={v.line3Title} data-field="line3">{v.line3}</span>
+      <span className={styles.rchips}>
+        {v.dots.length ? <span className={styles.dots} data-testid="plain-dots" title={v.dotsTitle} aria-label={v.dotsLabel}>
+          {v.dots.map(d => <i key={d.id} className={styles.dot} data-tone={d.tone} data-q={d.id} />)}</span> : null}
+        {v.side ? <span className={styles.side} data-field="side">{v.side}</span> : null}
+        {v.weak ? <Chip text={v.weak.short} tone="crit" title={v.weak.tip} testid="weak-entry" /> : null}
+        {v.chips.map(c => <Chip key={c.text} text={c.text} tone={c.tone} data-field="chip" />)}
+      </span>
+    </button>
+  );
+}
+
+export default function DeskList({desk, selected, glossary, onSelect, bp, phone, isAcked}) {
+  const [folds, setFolds] = useState(() => Object.fromEntries((M.FOLDED_BY_DEFAULT || []).map(id => [id, true])));
+  const [entryAll, setEntryAll] = useState(false);
+  return (
+    <div className={styles.lists} role="listbox" aria-label="Desk list" data-testid="desk-list">
+      {desk.lanes.filter(l => !l.hideLane).map(lane => {
+        const folded = Boolean(lane.footer && folds[lane.id]);
+        let rows = lane.rows;
+        const ev = lane.id === 'entry' ? M.entryLaneView(rows, {bp, phone, all: entryAll}) : null;
+        if (ev) rows = rows.slice(0, ev.shown);
+        const foldedAlerts = folded ? lane.rows.filter(r => (r.alerts || []).some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action'))).length : 0;
+        const title = folded ? M.FOOTER_SHORT[lane.id] || lane.title : lane.title;
+        const count = `${lane.total}${lane.historyCapped ? ' · newest 200 shown' : ''}${foldedAlerts ? ` · ${foldedAlerts} alert${foldedAlerts === 1 ? '' : 's'}` : ''}`;
+        const head = <><span title={lane.title}>{title}</span> <span className={styles.count} data-field="count">{count}</span></>;
+        return (
+          <section key={lane.id} className={styles.lane} data-lane={lane.id} data-folded={folded || undefined} aria-label={lane.title}>
+            {lane.footer ? <button type="button" className={styles.lanehead} aria-expanded={!folded} onClick={() => setFolds(f => ({...f, [lane.id]: !folded}))}>{head}</button>
+              : <div className={styles.lanehead}>{head}</div>}
+            {folded ? null : <>
+              {lane.summary ? <p className={styles.lanesum}>{lane.summary}</p> : null}
+              {ev && !ev.hidden ? <button type="button" className="ui-btn" aria-expanded={ev.expanded} data-testid="entry-near" onClick={() => setEntryAll(a => !a)}>{ev.head}</button> : null}
+              {!lane.rows.length ? <p className={styles.laneempty} data-tone={lane.id === 'active' && desk.trackerDown ? 'bad' : undefined}>{lane.empty}</p> : null}
+              {rows.map(r => <DeskRow key={r.key} row={r} selected={selected === r.key} glossary={glossary} onSelect={onSelect} />)}
+              {lane.more ? <p className={styles.lanebelow}>+{lane.more} more (older)</p> : null}
+            </>}
+          </section>
+        );
+      })}
+    </div>
+  );
+}

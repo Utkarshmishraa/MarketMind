@@ -18,6 +18,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SMOKE_SH = ROOT / "scripts" / "post-deploy-smoke.sh"
 MM = ROOT / "scripts" / "mm.ps1"
+ENV_FILE = ROOT / "deploy" / "docker" / "environments.json"   # T-1575: the one list of environments
+ENVS = json.loads(ENV_FILE.read_text(encoding="utf-8"))["environments"]
 NODE = next((p for p in ("/opt/node/bin/node", "/usr/local/bin/node", "/usr/bin/node") if os.path.exists(p)), None)
 FAKE_CJS = """const fs = require('fs'), path = require('path');
 const a = process.argv, out = a[a.indexOf('--out') + 1];
@@ -33,11 +35,13 @@ pytestmark = pytest.mark.skipif(shutil.which("bash") is None or NODE is None, re
 def repo(tmp_path):
     (tmp_path / "scripts").mkdir()
     shutil.copy(SMOKE_SH, tmp_path / "scripts" / "post-deploy-smoke.sh")
+    (tmp_path / "deploy" / "docker").mkdir(parents=True)
+    shutil.copy(ENV_FILE, tmp_path / "deploy" / "docker" / "environments.json")
     (tmp_path / "scripts" / "post-deploy-smoke.cjs").write_text(FAKE_CJS, encoding="utf-8")
     return tmp_path
 
 
-def smoke(repo, sha, exit_code, base="http://127.0.0.1:3300"):
+def smoke(repo, sha, exit_code, base=ENVS["prod"]["url"]):
     env = dict(os.environ, FAKE_SMOKE_EXIT=str(exit_code))
     return subprocess.run(["bash", str(repo / "scripts" / "post-deploy-smoke.sh"), sha, base, sha], env=env,
                           capture_output=True, text=True, timeout=60).returncode
@@ -61,7 +65,7 @@ def test_a_second_smoke_of_the_same_sha_keeps_the_first_attempt(repo):
     assert first.name.split("-")[1] == second.name.split("-")[1] == sha[:8]
     assert json.loads((first / "result.json").read_text())["exit"] == 1     # not overwritten
     assert attempt_info(first)["exit"] == "1" and attempt_info(second)["exit"] == "0"
-    assert attempt_info(first)["sha"] == sha and attempt_info(first)["base"] == "http://127.0.0.1:3300"
+    assert attempt_info(first)["sha"] == sha and attempt_info(first)["base"] == ENVS["prod"]["url"]
     latest = (repo / "local-data" / "deploy-smoke" / "latest.txt").read_text().strip()
     assert latest == str(second)
 
@@ -72,7 +76,7 @@ def test_good_history_still_records_passed_live_smokes_only(repo):
     hist.write_text("aaaa1111\r\nbbbb2222\n", encoding="utf-8")
     assert smoke(repo, "cccc3333dddd", 1) == 1
     assert hist.read_text().split() == ["aaaa1111", "bbbb2222"]               # a failed smoke is not good
-    assert smoke(repo, "eeee5555", 0, base="http://127.0.0.1:3400") == 0
+    assert smoke(repo, "eeee5555", 0, base=ENVS["dev"]["url"]) == 0
     assert hist.read_text().split() == ["aaaa1111", "bbbb2222"]               # the dev stack is not the live stack
     assert smoke(repo, "bbbb2222", 0) == 0
     assert hist.read_text().split() == ["bbbb2222", "aaaa1111"]               # newest first, no duplicate

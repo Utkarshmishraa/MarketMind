@@ -8,10 +8,12 @@
   Install-SessionLatency.ps1. Targets read back afterwards: Desk monitor p95 < 1 s, market context p95 < 1.5 s,
   quotes without 503.
 #>
-param([switch]$Force, [string]$Base = 'http://127.0.0.1:3300')
+param([switch]$Force, [string]$Base = '')   # T-1575: default = production's URL (deploy/docker/environments.json)
 $ErrorActionPreference = 'Continue'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
+. (Join-Path $PSScriptRoot 'Environments.ps1')
+if (-not $Base) { $Base = (Get-MmEnvironment prod).url }
 $hold = Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')
 $ist = [DateTime]::UtcNow.AddMinutes(330)
 # the one holiday-aware window (MarketHoursHold.ps1, trading days 08:45-15:45 IST): no session times copied here

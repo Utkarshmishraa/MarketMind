@@ -97,3 +97,33 @@ not the limiter, is what has to fall (T-1429).
 
 The large lever is not in stage 2: ~25,000 of the 41,000 daily history calls are 1-minute reads of today's bars of
 option contracts the engine does not stream. Leasing those contracts into the stream (stage 3) removes them.
+
+## Account reads on order updates (T-1556, owner 24 Oct 2026)
+
+`mia/config/tracker.yaml` `tracker.account_reads`: **poll** (default, today: positions, GTTs and the trade journal on
+every 3 s Tracker pass) or **events** (`mia/trade_tracker/account_reads.py`): a Kite order update (WebSocket order
+postback, https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-10-24) passed through by live-signals
+(`GET :8005/orders/stream`, contract: [market-data-owner.md](market-data-owner.md) section 7) reads positions + GTTs at once (+ the trade journal on a
+fill, + the order book) and keeps the 3 s cadence for 15 s; between updates positions every 20 s, GTTs every 60 s, the
+journal every 5 min (all UNCALIBRATED). Today's 3 s cadence comes back by itself while the update stream is unhealthy
+(down, Kite socket down, or 15 s without a message), after a failed positions read, while any open position has no fresh
+live tick, and after a positions change no update announced. Stop / target / trail / plan-exit checks still run every
+3 s pass on the live tick (with a fresh underlying quote), so no check uses an older price than before (T-1514).
+
+Simulated session (09:15-15:30, fake Kite + fake order updates, server caches modelled; `simulate()` of `mia/trade_tracker/tests/test_t1556_account_reads.py` run over 22,500 s; passes exactly 3 s apart, so
+"poll" is ~12 % above the measured ~6,680 positions reads). Kite calls per session:
+
+| Scenario | poll (today) | events | saved | worst stop-alert delay poll / events | fill seen after poll / events |
+|---|---:|---:|---:|---|---|
+| no trades | 18,004 | 1,658 | -91 % | - | - |
+| 6 round trips, contracts ticking | 19,683 | 1,967 | -90 % | 0 / 0 s (on the tick) | 0-3 s / 0.5-2 s (update) |
+| 6 round trips, stream silently drops ticks (45 s) | 19,683 | 2,591 | -87 % | 31 / 30 s (see below) | same |
+| 6 round trips, tick stream down | 19,683 | 3,991 | -80 % | 2 / 2 s (REST every 3 s) | same |
+| 6 round trips, order-update stream down 10 min | 19,680 | 2,447 | -88 % | 0 / 0 s | same |
+
+Applied to the 23 Oct session estimates (tracker share; Desk reads unchanged): positions ~6,680 -> ~1,050, GTTs
+~6,340 -> ~360, trade journal 3,000-4,500 -> ~230-350; margins (<= 2,250) and orders (~250) unchanged. Worst-case age
+of the positions snapshot: 3 s -> 21 s, only while every open position is priced by a fresh live tick (the snapshot's
+price is then not the price). A GTT the owner moves shows up to 60 s later (display and money at risk only, no alert).
+Found on the way, unchanged here: when the stream silently stops delivering a contract's ticks, today's rule "a fresh
+tick (<= 30 s) wins over a differing REST price" delays a stop alert up to ~30 s in both modes.

@@ -22,6 +22,15 @@ Engine contract (the engine owner adds the route; until it exists every read fal
         covers_from      the first minute from which the engine's 1m series has no gap (WebSocket outages move it on)
         complete_through every 1m bar that opens before this instant is CLOSED and final
     404 {"error": "UNKNOWN_TOKEN"}  the engine does not hold that token
+
+Option contracts (T-1552 stage 3, docs/architecture/market-data-owner.md section 2): the switch
+``ideas.option_bars_source`` (config/ideas.yaml) decides where an option contract's intraday bars come from.
+``kite_history`` (the default, the behaviour before stage 3): the history endpoint only, the engine is never asked.
+``stream``: the engine's bars of the LEASED contract first (``GET /bars/{token}?leased=true``), under exactly the rules
+above; any window the engine cannot prove complete and current (lease not started, back-fill pending, a gap, a missing
+or stale bar) falls through to the history endpoint for the whole window. The switch to ``stream`` is made only after a
+replay of a recorded day with option tick tapes gives identical ideas / entries / exits
+(replay_lab/tools/stage3_compare.py; owner rule).
 """
 from __future__ import annotations
 
@@ -42,6 +51,18 @@ ENDPOINT_BACKOFF_S = 300.0      # engine down, route missing or unreadable: ask 
 UNKNOWN_TOKEN_BACKOFF_S = 900.0  # the engine does not hold this token: do not ask per pass
 ENGINE_MAX_LAG = timedelta(seconds=30)   # UNCALIBRATED: engine flush grace (2 s) plus loop jitter, with margin
 RESAMPLE_MINUTES = {"1m": 1, "5m": 5, "15m": 15}
+LEASED_UNKNOWN_BACKOFF_S = 60.0  # a contract not (yet) leased: ask again soon (a lease starts within a pass)
+KITE_HISTORY, STREAM = "kite_history", "stream"
+OPTION_BARS_SOURCES = (KITE_HISTORY, STREAM)
+
+
+def option_bars_source(params: dict | None) -> str:
+    """``ideas.option_bars_source`` from the ideas params; anything unknown is the safe default (kite_history)."""
+    value = str((params or {}).get("option_bars_source") or KITE_HISTORY).strip().lower()
+    if value not in OPTION_BARS_SOURCES:
+        _log.warning("option_bars_source_invalid value=%s using=%s", value[:40], KITE_HISTORY)
+        return KITE_HISTORY
+    return value
 
 History = Callable[[int, str, datetime, datetime], Awaitable[list[Candle]]]
 
@@ -135,7 +156,8 @@ class EngineBars:
         self._clock = clock
         self._down_until = 0.0
         self._unknown: dict[int, float] = {}
-        self.counters = {"engine_reads": 0, "engine_served": 0, "engine_unavailable": 0, "history_reads": 0}
+        self.counters = {"engine_reads": 0, "engine_served": 0, "engine_unavailable": 0, "history_reads": 0,
+                         "option_engine_reads": 0, "option_engine_served": 0, "option_history_reads": 0}
 
     def base(self) -> str:
         if self._base:
@@ -148,15 +170,18 @@ class EngineBars:
         self.counters["engine_unavailable"] += 1
         _log.info("engine_bars_unavailable reason=%s retry_s=%.0f", why, seconds)
 
-    async def minute_bars(self, client, token: int, since: datetime):
-        """(1m candles from ``since``, covers_from, complete_through) or None when the engine cannot answer."""
+    async def minute_bars(self, client, token: int, since: datetime, leased: bool = False):
+        """(1m candles from ``since``, covers_from, complete_through) or None when the engine cannot answer.
+        ``leased`` (T-1552): also a leased option contract's series (``?leased=true``)."""
         now = self._clock()
         if client is None or now < self._down_until or self._unknown.get(token, 0.0) > now:
             return None
         self.counters["engine_reads"] += 1
+        params = {"since": since.astimezone(UTC).isoformat()}
+        if leased:
+            params["leased"] = "true"
         try:
-            response = await client.get(f"{self.base()}/bars/{int(token)}",
-                                        params={"since": since.astimezone(UTC).isoformat()}, timeout=ENGINE_TIMEOUT_S)
+            response = await client.get(f"{self.base()}/bars/{int(token)}", params=params, timeout=ENGINE_TIMEOUT_S)
         except Exception as exc:   # noqa: BLE001 - any transport failure means "ask the history endpoint"
             self._back_off(ENDPOINT_BACKOFF_S, type(exc).__name__)
             return None
@@ -167,7 +192,7 @@ class EngineBars:
         except Exception:   # noqa: BLE001 - an unreadable body is not an answer
             body = None
         if status == 404 and isinstance(body, dict) and body.get("error") == "UNKNOWN_TOKEN":
-            self._unknown[token] = now + UNKNOWN_TOKEN_BACKOFF_S
+            self._unknown[token] = now + (LEASED_UNKNOWN_BACKOFF_S if leased else UNKNOWN_TOKEN_BACKOFF_S)
             return None
         if status != 200:
             self._back_off(ENDPOINT_BACKOFF_S, f"HTTP {status}")   # incl. a 404 for a route the engine lacks
@@ -194,10 +219,11 @@ def default_engine() -> EngineBars | None:
 # ----------------------------------------------------------------------------- the one read
 
 async def _from_engine(engine: EngineBars, client, token: int, interval: str, start: datetime,
-                       end: datetime) -> list[Candle] | None:
+                       end: datetime, leased: bool = False) -> list[Candle] | None:
     minutes = RESAMPLE_MINUTES[interval]
     since = bucket_open(start, minutes)
-    answer = await engine.minute_bars(client, token, since)
+    answer = await engine.minute_bars(client, token, since, leased=leased) if leased else \
+        await engine.minute_bars(client, token, since)
     if answer is None:
         return None
     bars, covers_from, through = answer
@@ -213,10 +239,23 @@ async def _from_engine(engine: EngineBars, client, token: int, interval: str, st
 
 
 async def read_candles(token: int, interval: str, start: datetime, end: datetime, *, history: History,
-                       engine: EngineBars | None = None, client=None) -> list[Candle]:
+                       engine: EngineBars | None = None, client=None, option_contract: bool = False,
+                       option_source: str = KITE_HISTORY) -> list[Candle]:
     """Candles of ``token`` for [start, end]: engine 1m bars (resampled) when the engine can answer the whole window,
     else ``history`` (the insight_data endpoint; its typed failures propagate unchanged). Engine candles are always
-    closed; history candles keep their ``is_closed`` flag (the trailing one can still be forming)."""
+    closed; history candles keep their ``is_closed`` flag (the trailing one can still be forming).
+    T-1552: an ``option_contract`` reads the engine only with ``option_source`` = stream (its leased series);
+    with kite_history (the default) it is the history endpoint alone, exactly the behaviour before stage 3."""
+    if option_contract:
+        if engine is not None and option_source == STREAM and interval in RESAMPLE_MINUTES:
+            engine.counters["option_engine_reads"] += 1
+            served = await _from_engine(engine, client, token, interval, start, end, leased=True)
+            if served is not None:
+                engine.counters["option_engine_served"] += 1
+                return served
+        if engine is not None:
+            engine.counters["option_history_reads"] += 1
+        return await history(token, interval, start, end)
     if engine is not None and interval in RESAMPLE_MINUTES:
         served = await _from_engine(engine, client, token, interval, start, end)
         if served is not None:

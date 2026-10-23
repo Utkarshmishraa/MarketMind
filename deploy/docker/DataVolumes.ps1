@@ -15,7 +15,7 @@
 #>
 
 function Get-MmDataVolumes {
-    param([string]$Prefix = 'marketmind-prod', [string]$ListFile = (Join-Path $PSScriptRoot 'data-volumes.json'))
+    param([Parameter(Mandatory)] [string]$Prefix, [string]$ListFile = (Join-Path $PSScriptRoot 'data-volumes.json'))
     $spec = Get-Content -LiteralPath $ListFile -Raw | ConvertFrom-Json
     foreach ($v in $spec.volumes) {
         $copy = $true

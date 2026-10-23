@@ -12,7 +12,7 @@ in the repository root, not here:
 | Rules and read order | `../CLAUDE.md` |
 | Every command (gate, deploy, tests, dev stack) | `../docs/COMMANDS.md` |
 | What runs today, open problems | `../docs/CURRENT_STATE.md` |
-| Operator guide, ports, symptom → fix | `../docs/OPERATIONS.md`, `../docs/RUN-AND-DEBUG.md` |
+| Operator guide, ports, symptom → fix | `../docs/OWNER-GUIDE.md`, `../docs/OPERATIONS.md`, `../docs/architecture/routes-and-environments.md` |
 | Services and boundaries | `../docs/ARCHITECTURE.md`, `SERVICE_RESPONSIBILITIES.md` |
 | Tickets | `python scripts/tasks.py list` (repository root), the Development page |
 

@@ -135,8 +135,9 @@ engine:
     universe: total_market               # total_market (fetch.total_market_catalogue) or fo
     min_daily_sessions: 60               # fewer cached daily bars -> symbol skipped
     notional_rupees: 100000              # quantity = floor(notional / entry), at least 1 (UNCALIBRATED sizing)
-    horizon_sessions: null               # null = validation.yaml labelling.horizon_sessions (one source of truth)
-    short_intraday_only: true            # cash shorts cannot be carried overnight: SELL trades exit at the close
+    # Labelling horizon (T-1581): each idea's own holding period, the live time limit (ideas.yaml equity.flash /
+    # equity.short_term max_sessions; an intraday cash short closes its entry session), via
+    # orchestrator.ideas.lifecycle.time_limit_sessions. Never validation.yaml labelling.horizon_sessions (options).
 
 stats:
   # Statistics are computed per (symbol, family, side), per (family, side) across the universe and per

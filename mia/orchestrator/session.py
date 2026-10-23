@@ -102,7 +102,10 @@ class MarketSessionEngine:
             self.calendar = {}
         # T-360: session timings from the shared effective-dated schedule (the same file every service reads).
         # T-956: the trading-day / holiday answer is market_schedule's too (no calendar rule of this engine's own).
-        self.schedule = market_schedule.load(schedule_path, calendar_path=path)
+        # T-1568: the default calendar is passed as None, so this and every plain market_schedule.load() share one
+        # cache entry (an explicit path was another key: the two evicted each other and the schedule YAML was parsed
+        # again on the event loop at every engine construction, 'session.py:107 __init__' in the 23 Oct stalls).
+        self.schedule = market_schedule.load(schedule_path, calendar_path=calendar_path)
         # T-928: the OPENING phase length (CONVENTION) from risk.yaml; None makes every session UNKNOWN (fail closed).
         self.opening_minutes = opening_phase_minutes(risk_config_path)
 

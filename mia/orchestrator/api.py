@@ -50,9 +50,6 @@ _CANONICAL_PROVIDERS = {"ZERODHA", "FYERS"}
 _INSTRUMENT_PATTERN = re.compile(
     r"^(NSE|BSE):([A-Z0-9][A-Z0-9&_-]*(?: [A-Z0-9&_-]+)*)$"
 )
-_DOCUMENTATION = {
-    "readme": _PROJECT_ROOT / "README.md",   # case matters on the Linux deploy
-}
 
 
 import logging as _logging
@@ -851,13 +848,6 @@ def create_app(
             media_type="text/javascript",
         )
 
-    @app.get("/documentation/{document_id}", include_in_schema=False)
-    async def documentation(document_id: str) -> FileResponse:
-        document = _DOCUMENTATION.get(document_id)
-        if document is None:
-            raise HTTPException(status_code=404, detail="Documentation not found")
-        return FileResponse(document, media_type="text/markdown")
-
     health_probe_cache: dict[str, Any] = {}   # T-374 (M-008): outbound probe results shared for a few seconds
 
     @app.get("/health/live")
@@ -1089,6 +1079,7 @@ def create_app(
                 row["interpretation"] = "Market closed: no fresh quotes are expected (not an outage)"
             else:
                 row["interpretation"] = "Provider failing during market hours: check the last error"
+        from orchestrator import loop_watchdog
         return {
             "service": "market-orchestrator",
             "status": "ready",
@@ -1098,6 +1089,7 @@ def create_app(
             "latest_decision": await asyncio.to_thread(repo.latest_decision),
             "scheduler": decision_scheduler.status(),   # T-250: last_run_at / next_run_at / last_error
             "risk_today": risk_engine.risk_today(),     # T-340 polish: top-bar daily loss / trades meter (read-only)
+            "event_loop": loop_watchdog.stats(),        # T-1568: how often the loop woke late since the start
         }
 
     @app.get("/api/orchestrator/contract-facts")
