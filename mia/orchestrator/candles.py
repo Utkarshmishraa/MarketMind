@@ -11,6 +11,11 @@ import market_schedule
 from market_contracts.kite_session import response_session_expired
 from orchestrator.kite_messages import KITE_LOGIN_MESSAGE
 from orchestrator import clock as clk
+from orchestrator.loopback_url import caller_headers
+
+# T-1620: the client is handed in (each reader's own), so every market-data request of this module names its caller
+# itself; a per-request header wins over a client's default one.
+CALLER_HEADERS = caller_headers("orchestrator-candles")
 
 _log = logging.getLogger(__name__)
 
@@ -210,7 +215,8 @@ async def fetch_zerodha_batch_quotes(
     for offset in range(0, len(symbols), 50):
         params = [("symbols", sym) for sym in symbols[offset:offset + 50]]
         try:
-            response = await client.get(f"{_insight_data_base()}/api/market/quotes", params=params)
+            response = await client.get(f"{_insight_data_base()}/api/market/quotes", params=params,
+                                        headers=CALLER_HEADERS)
             response.raise_for_status()
             payload = response.json()
             if payload.get("provider") != "KITE" or not isinstance(payload.get("quotes"), dict):
@@ -265,7 +271,7 @@ async def fetch_zerodha_candles(
 
     try:
         response = await client.get(f"{_insight_data_base()}/api/market/historical/{instrument_token}/{zerodha_interval}",
-                                    params=params)
+                                    params=params, headers=CALLER_HEADERS)
         if response_session_expired(response):          # Kite 401/403 or the gateway's TOKEN_EXPIRED (T-763)
             raise PermissionError(
                 f"{KITE_LOGIN_MESSAGE} (Kite rejected the token, HTTP {response.status_code})"

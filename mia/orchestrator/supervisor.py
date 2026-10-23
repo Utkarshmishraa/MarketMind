@@ -9,8 +9,11 @@ Before this, the Orchestrator's lifespan created tasks and never looked at them 
   * the state of each worker (running / restarting / failed / stale / stopped, last error, restarts, last
     heartbeat) is available to `/health` through `states()` / `ready()`.
 
-The class has no Orchestrator imports so other modules (for example `mia/signal_engine`) can reuse it:
-`Supervisor(record=callable_or_None)`; `record(event_name: str, data: dict)` receives incidents.
+The class imports only `orchestrator.clock` (standard library only) so other services (the batch scheduler, the
+tracker) can reuse it: `Supervisor(record=callable_or_None)`; `record(event_name: str, data: dict)` receives incidents.
+
+T-1619: every time read (heartbeats, back-off waits, streak timers, incident stamps) goes through `orchestrator.clock`,
+the engine clock seam: live that is the real clock; a sandbox or a test installs a ManualClock.
 
 Environment (all optional, documented defaults):
   WORKER_BACKOFF_INITIAL_SECONDS (1), WORKER_BACKOFF_MAX_SECONDS (60),
@@ -41,11 +44,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import time
 import traceback
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
+
+from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)
 
@@ -108,16 +111,14 @@ class Worker:
 
 
 def _iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return clk.now().isoformat()
 
 
 class Supervisor:
     def __init__(self, record: Callable[[str, dict], None] | None = None, config: SupervisorConfig | None = None,
-                 sleep: Callable[[float], Awaitable[None]] | None = None,
-                 clock: Callable[[], float] | None = None):
+                 sleep: Callable[[float], Awaitable[None]] | None = None):
         self.record, self.config = record, config or SupervisorConfig.from_env()
-        self._sleep = sleep or asyncio.sleep
-        self._clock = clock or time.monotonic
+        self._sleep = sleep or clk.sleep   # the restart back-off wait
         self.workers: dict[str, Worker] = {}
         self._stopping = False
         self._announced = False
@@ -151,7 +152,7 @@ class Supervisor:
         self._stopping = False   # a spawn after stop() starts a new lifecycle (an app served twice, tests)
         self.announce()
         worker = Worker(name, factory, required, max_silence, restart_on_exit)
-        worker.last_beat = time.monotonic()
+        worker.last_beat = clk.monotonic()
         self.workers[name] = worker
         worker.task = asyncio.get_running_loop().create_task(self._run(worker), name=f"worker:{name}")
         return worker.task
@@ -173,10 +174,10 @@ class Supervisor:
         """Heartbeat from inside a worker that declared `max_silence`."""
         worker = self.workers.get(name)
         if worker:
-            worker.last_beat = time.monotonic()
+            worker.last_beat = clk.monotonic()
             crash = self._crash_streaks.get(name)
             if crash and crash.failures and worker.state == RUNNING and worker.started_at is not None \
-                    and time.monotonic() - worker.started_at >= self.config.healthy_after:
+                    and clk.monotonic() - worker.started_at >= self.config.healthy_after:
                 self._ok(name, crash)   # T-1002: a crashing worker that now stays up has recovered
 
     # -- T-1002: failure streaks -> one incident ---------------------------------------------------------------
@@ -198,7 +199,7 @@ class Supervisor:
         return lambda error=None: self.report(name, error)
 
     def _fail(self, name: str, streak: Streak, error: BaseException, *, source: str = "pass") -> None:
-        now = self._clock()
+        now = clk.monotonic()
         streak.failures += 1
         if streak.first_at is None:
             streak.first_at, streak.first_at_iso = now, _iso()
@@ -221,7 +222,7 @@ class Supervisor:
             _log.warning("worker_recovered", extra={"worker": name, "failures": streak.failures})
             self._record("worker_recovered", {"level": "INFO", "severity": "CLEARED", "worker": name,
                                               "failures": streak.failures, "failing_since": streak.first_at_iso,
-                                              "failing_for_seconds": round(self._clock() - (streak.first_at or 0), 1),
+                                              "failing_for_seconds": round(clk.monotonic() - (streak.first_at or 0), 1),
                                               "last_error_class": streak.error_class})
         streak.failures, streak.first_at, streak.first_at_iso, streak.raised = 0, None, None, False
         streak.error_class = streak.error = None
@@ -249,13 +250,13 @@ class Supervisor:
             self.beat(name)
 
     async def _nap_sleep(self, seconds: float) -> None:
-        await asyncio.sleep(seconds)
+        await clk.sleep(seconds)
 
     # -- the wrapper ------------------------------------------------------------------------------------------
     async def _run(self, worker: Worker) -> None:
         backoff = self.config.backoff_initial
         while not self._stopping:
-            worker.state, worker.started_at = RUNNING, time.monotonic()
+            worker.state, worker.started_at = RUNNING, clk.monotonic()
             worker.last_beat = worker.started_at
             error: BaseException | None = None
             try:
@@ -274,7 +275,7 @@ class Supervisor:
             if self._stopping:
                 worker.state = STOPPED
                 return
-            ran_for = time.monotonic() - (worker.started_at or 0)
+            ran_for = clk.monotonic() - (worker.started_at or 0)
             crash = self._crash_streaks.setdefault(worker.name, Streak())
             if ran_for >= self.config.healthy_after:
                 worker.consecutive_failures, backoff = 0, self.config.backoff_initial
@@ -312,7 +313,7 @@ class Supervisor:
 
     # -- readout ----------------------------------------------------------------------------------------------
     def states(self) -> dict[str, dict[str, Any]]:
-        now = time.monotonic()
+        now = clk.monotonic()
         out: dict[str, dict[str, Any]] = {}
         for name, w in self.workers.items():
             state = w.state
