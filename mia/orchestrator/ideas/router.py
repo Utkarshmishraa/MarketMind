@@ -987,7 +987,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             body, why = await personal_positions_today()
             legs, reason = rbr.legs_from_tracker(body) if body is not None else (None, why)
             return cfg, budget, rbr.day_block(budget, legs, reason)
-        except Exception:  # noqa: BLE001 - the cards load without it
+        except Exception as exc:  # noqa: BLE001 - the cards load without it (logged, T-1120)
+            import logging
+            logging.getLogger(__name__).warning("idea_sizing_budget_failed error=%s", type(exc).__name__)
             return None
 
     def _attach_rr(item: dict, subject: dict, risk: dict) -> None:
@@ -1402,12 +1404,18 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     _lap("annotate.row.risk_gate", t)
                     _attach_rr(item, subject, risk)
                     _flag_invalid_levels(item, subject, idea)
-                    if pending and subject.get("event_type") in set(gate.get("entry_events") or []):
+                    entry_card = subject.get("event_type") in set(gate.get("entry_events") or [])
+                    sizing_budget = None
+                    # T-1120 (root cause): a HELD_BACKTEST entry card (the 22 Oct negative-expectancy hold) is an entry
+                    # card the desk shows and can approve with a reason, but the sizing block was built for
+                    # PENDING_APPROVAL rows only, so its Risk and size said "no server sizing". Facts only (D-006).
+                    if entry_card and item.get("status") in FULL_STATUSES:
+                        from orchestrator import risk_budget as _rb
+                        from replay_lab.backtest.engine import equity_costs   # the one cash-equity charges formula
                         t = time.monotonic()
                         sizing_budget = await once("sizing", sizing)   # T-323: display only, never decides
                         _lap("annotate.row.sizing", t)
                         if sizing_budget:
-                            from orchestrator import risk_budget as _rb
                             q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else {}
                             bid, ask = q.get("bid"), q.get("ask")
                             spread = (ask - bid) if all(isinstance(v, (int, float)) and not isinstance(v, bool)
@@ -1416,8 +1424,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                              item.get("backtest"), daily=sizing_budget[2],
                                                              rr_basis=str((risk.get("entry") or {}).get("rr_basis")
                                                                           or "t1").lower(), spread=spread,
-                                                             costs=per_call["costs"])
+                                                             costs=per_call["costs"], equity_charges=equity_costs)
                             item["risk_day"] = sizing_budget[2]
+                    if pending and entry_card:
+                        if sizing_budget:
                             t = time.monotonic()
                             await _attach_card_facts(item, subject, idea, sizing_budget, now, use_cache, card_shared)
                             _lap("annotate.row.card_facts", t)
