@@ -22,6 +22,18 @@ def test_after_a_good_deploy_only_one_rollback_commit_is_kept():
     assert "-KeepRollbackShas 2" in _success_branch() and "-KeepImageHours 0" in _success_branch()
 
 
+def test_a_gate_cleans_up_after_itself():
+    # root cause 23 Oct: the cleanup skips while a gate runs and gates ran back to back, so builds piled up
+    gate = MM[MM.index("'gate' {"):MM.index("'precheck'")]
+    assert "run-gate.sh" in gate and "Daily-Cleanup.ps1" in gate
+    assert gate.index("run-gate.sh") < gate.index("Daily-Cleanup.ps1")  # after the gate, never during it
+
+
+def test_dev_down_removes_only_dev_images():
+    dev = MM[MM.index("'dev' {"):MM.index("'ai' {")]
+    assert "docker rmi" in dev and ":dev$" in dev and "-Action', $act" in dev
+
+
 def test_a_failed_deploy_does_not_clean_up():
     failed = MM[MM.index('"SMOKE FAILED'):MM.index("ROLLBACK after")]
     assert "Daily-Cleanup" not in failed
