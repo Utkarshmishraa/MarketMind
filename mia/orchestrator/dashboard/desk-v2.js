@@ -566,12 +566,12 @@
     pLoad.title = s ? `Alert load: ${s.current_window} alerts in the last ${s.window_minutes} minutes (${s.level}); flood mode groups ACTION alerts by type above ${s.flood_threshold ?? '?'}` : 'Alert load not known yet';
     pLoad.hidden = !s || s.level === 'green';
     hide(pRO, !readOnly());
-    const insDot = document.getElementById('dot-fyers'), insSt = document.getElementById('pstatus-fyers');
+    const insDot = document.getElementById('dot-insight'), insSt = document.getElementById('pstatus-insight');
     const insTone = insDot ? (/dot-green/.test(insDot.className) ? 'ok' : /dot-red/.test(insDot.className) ? 'bad' : 'warn') : '';
     const ins = M.insightPill(insSt ? insSt.textContent : '', insTone, deskModel.phase);   // T-589: amber after the close reads 'market closed'
     pInsight.dataset.tone = ins.tone;
     setText(pInsight, ins.text);
-    pInsight.title = ins.title || document.getElementById('provider-fyers')?.title || 'Insight market-data status from the last decision cycle';
+    pInsight.title = ins.title || document.getElementById('provider-insight')?.title || 'Insight market-data status from the last decision cycle';
     hide(pInsight, !insDot || ins.tone === 'ok' || ins.tone === '' || /NO DATA YET/i.test(ins.text));
     // T-978: the night backtest run did not finish (laptop asleep / failed): old results are never shown as current
     const bt = data.dayPolicy?.backtest_results;

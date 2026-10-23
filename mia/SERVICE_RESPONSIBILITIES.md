@@ -41,7 +41,7 @@
 
 ```
 Orchestrator ← HTTP GET ← Server (/zerodha/live-prices, /broker/kite/status)
-Orchestrator ← HTTP GET ← Insight (/api/fyers/status, /api/market/indices)
+Orchestrator ← HTTP GET ← Insight (/api/provider/status, /api/market/indices)
 Orchestrator → HTTP GET → Zerodha Kite API (candles, direct, own adapter)
 Dashboard  ← HTTP poll (30s) ← Orchestrator API
 Trade Tracker ← HTTP POST ← Orchestrator (future, when ALERT tokens fire)

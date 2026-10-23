@@ -284,7 +284,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         return await sources.option_candles(symbol, strike, option_type, interval)
 
     async def provider_status() -> dict:
-        """Kite session state in the shape the UI and Orchestrator read from /api/fyers/status."""
+        """Kite session state: /api/provider/status (the Orchestrator) and the older /api/fyers/status alias the web
+        client's Insight relay still allows (T-1165: the alias goes with that relay entry)."""
         api_key, token = credentials()
         valid = None
         if api_key and token:
@@ -295,7 +296,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 valid = False if exc.status == "TOKEN_EXPIRED" else None
         return {"provider": "KITE", "is_configured": bool(api_key), "has_token": bool(token),
                 "token_valid": valid, "has_secret": None, "last_error": data.kite.last_error,
-                "note": "Kite replaces Fyers as this Insight's data source (T-143); log in from MIA Settings",
+                "note": "Kite is this Insight's data source (T-143); log in from MIA Settings",
                 "selected_sources": sources.selection()}
 
     @app.get("/api/fyers/status")
@@ -320,7 +321,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             while True:
                 api_key, token = credentials()
                 await ws.send_json({"type": "heartbeat", "session": market_session(), "provider": "KITE",
-                                    "fyers_active": bool(api_key and token and not data.kite.last_error)})
+                                    "kite_active": bool(api_key and token and not data.kite.last_error)})
                 await asyncio.sleep(5)
         except (WebSocketDisconnect, RuntimeError):
             return
