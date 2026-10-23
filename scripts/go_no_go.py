@@ -296,7 +296,8 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
             add("Today's F&O ban list", WARN, "NOT LOADED - stock F&O ideas stay blocked (index ideas unaffected)",
                 "LOAD IT on MIA -> System (it tries NSE, otherwise you paste the list)")
         local = now.astimezone(ist)
-        closed_today = mm_policy.is_trading_day(today, conf, root) and local.time() >= mm_policy.hm(conf["FREEZE_END"])
+        freeze_end = mm_policy.hm(mm_policy.freeze_window(conf)[1])
+        closed_today = mm_policy.is_trading_day(today, conf, root) and local.time() >= freeze_end
         prev = (today if closed_today else mm_policy.previous_trading_day(today, conf, root)).isoformat()   # last COMPLETED session
         bad, missing, advisory = [], [], []
         advisory_jobs = set(str(conf.get("ADVISORY_BATCH_JOBS", "")).replace(",", " ").split())

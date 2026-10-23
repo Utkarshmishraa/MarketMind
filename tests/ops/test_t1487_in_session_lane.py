@@ -28,13 +28,13 @@ def _hold_block() -> str:
 
 def test_the_hold_is_the_change_freeze_and_runs_the_one_lane_rule():
     block = _hold_block()
-    assert "-Start '08:15' -End '15:45'" in block          # not the nightly scripts' 08:45 default
+    assert "$hold = Get-ChangeFreezeHold -Now $Now" in block   # T-1521: the ops.conf freeze, not the 08:45 default
     assert "Get-MmInSessionDecision" in block and "if (-not $decision.Allowed) { throw $decision.Message }" in block
     # the old path: a one-service up in session only printed a notice and went on
     assert "hotfix of $($Service -join ', ') only; capture services keep running" not in block
     # the override no longer skips the hold: it is decided inside it (needs a reason)
     assert "-AllowInSession:$AllowInSession -Reason $Reason" in block
-    assert block.index("Get-MarketHoursHold") < block.index("Get-MmInSessionDecision")
+    assert block.index("Get-ChangeFreezeHold") < block.index("Get-MmInSessionDecision")
 
 
 def test_mm_hotfix_passes_its_evidence_and_the_rule_reads_the_passed_line():

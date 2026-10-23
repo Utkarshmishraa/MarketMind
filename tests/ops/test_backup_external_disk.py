@@ -123,7 +123,9 @@ def test_script_never_mirrors_deletes_or_stops_the_stack_in_market_hours():
     text = SCRIPT.read_text(encoding="utf-8")
     for forbidden in ("/MIR", "/PURGE", "Remove-Item", "docker rm", "docker compose down", "--volumes"):
         assert forbidden not in text, forbidden
-    assert "Test-MarketHours" in text and "'08:15'" in text and "'15:45'" in text
+    # T-1521: the one holiday-aware change-freeze hold (deploy/ops.conf window), not a weekday-only copy of it
+    assert "$freeze = Get-ChangeFreezeHold" in text and "if ($freeze.Held) { Fail" in text
+    assert "'08:15'" not in text and "Test-MarketHours" not in text
     assert text.index("Set-Content -LiteralPath (Join-Path $backupDir 'COMPLETE')") > text.index("Test-Backup $backupDir")
     assert "docker start @stopped" in text.split("} finally {", 1)[1]
 

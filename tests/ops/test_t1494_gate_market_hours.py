@@ -25,10 +25,12 @@ def _repo(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
     (root / "scripts").mkdir(parents=True)
     (root / "mia" / "config").mkdir(parents=True)
-    for name in ("run-gate.sh", "precheck.sh", "market_hours_guard.py"):
+    for name in ("run-gate.sh", "precheck.sh", "market_hours_guard.py", "mm_policy.py"):
         if (ROOT / "scripts" / name).exists():
             shutil.copy(ROOT / "scripts" / name, root / "scripts" / name)
     shutil.copy(CALENDAR, root / "mia" / "config" / "market_calendar.json")
+    (root / "deploy").mkdir()
+    shutil.copy(ROOT / "deploy" / "ops.conf", root / "deploy" / "ops.conf")   # T-1521: the window's one source
     (root / "scripts" / "release-gate.sh").write_text("#!/bin/bash\necho STUB-GATE-RAN\ntouch \"$(dirname \"$0\")/../ran\"\n"
                                                       "echo 'RELEASE GATE PASSED for stub'\n", encoding="utf-8")
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "safe.directory=*"]
@@ -99,7 +101,7 @@ def test_gate_market_hours_unreadable_or_other_year_calendar_holds_every_weekday
     assert guard.hold(datetime.fromisoformat("2026-10-20T12:00:00+05:30"), bad)[0] is True
 
 
-def test_gate_market_hours_mm_gate_uses_the_same_window():
-    mm = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8")
-    assert "-Start '08:15' -End '15:45'" in mm
-    assert (guard.START, guard.END) == ("08:15", "15:45")
+def test_gate_market_hours_window_is_the_ops_conf_window():
+    # T-1521: the guard has no copy of the window; mm.ps1 reads the same file (deploy/docker/tests/Test-ChangeFreezeHold.ps1)
+    assert guard.window() == (guard.policy.load_conf()["FREEZE_START"], guard.policy.load_conf()["FREEZE_END"])
+    assert not hasattr(guard, "START") and "Get-ChangeFreezeHold" in (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8")

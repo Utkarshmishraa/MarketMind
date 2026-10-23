@@ -53,7 +53,7 @@ def ask(root, at, service="trades", **over):
 
 
 def step(root, at, *, docker=None, rows_=None, actions=(), blocked="", dry_run=False, conf=None, schedule=True):
-    return wd.owner_restart_step(rows_ if rows_ is not None else rows(), list(actions), conf or {}, at.timestamp(),
+    return wd.owner_restart_step(rows_ if rows_ is not None else rows(), list(actions), conf or wd.ops_conf(), at.timestamp(),
                                  dry_run=dry_run, blocked=blocked, data_root=root, docker=docker or FakeDocker(),
                                  schedule_fn=lambda: Schedule(schedule), sleep=lambda s: None)
 

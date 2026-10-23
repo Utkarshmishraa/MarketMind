@@ -81,6 +81,19 @@ MAINTENANCE_MAX_S = 7200
 HOUR = 3600.0
 GIB = 1024 ** 3
 REDACT_MODULE = ROOT / "mia" / "market_observability" / "redact.py"
+POLICY_MODULE = ROOT / "scripts" / "mm_policy.py"
+
+
+def _load_policy(path: Path = POLICY_MODULE):
+    """T-1521: scripts/mm_policy.py (standard library only) by file: the one ops.conf parser and the one reading of the
+    change-freeze window, shared with scripts/market_hours_guard.py and the morning go/no-go."""
+    spec = importlib.util.spec_from_file_location("mm_policy_watchdog", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+POLICY = _load_policy()
 WITHHELD = "[log capture withheld: the shared redaction (mia/market_observability/redact.py) could not be loaded]\n"
 
 
@@ -577,7 +590,6 @@ REQUEST_MAX_BYTES = 4096
 REQUEST_MAX_AGE_S = 600            # a request the watchdog did not see within 10 minutes is refused, never run late
 OWNER_RESTART_BUDGET = 2           # deploy/ops.conf OWNER_RESTART_BUDGET: per service per rolling hour
 RESULTS_KEPT = 20
-FREEZE = ("08:15", "15:45")        # deploy/ops.conf FREEZE_START / FREEZE_END (the change freeze, CLAUDE.md)
 SESSION_GUARDED_EXTRA = {"decisions"}   # besides the capture services: in session its cold caches delay ideas and alerts
 OWNER_RESTART_ACTION = "owner-restart"
 
@@ -634,7 +646,7 @@ def parse_request(raw: bytes | None) -> tuple[dict | None, str]:
 
 
 def owner_restart_decision(req: dict, now: datetime, *, in_session: bool, recent: list[datetime],
-                           budget: int, present: set[str], blocked: str = "", freeze: tuple[str, str] = FREEZE) -> dict:
+                           budget: int, present: set[str], freeze: tuple[str, str], blocked: str = "") -> dict:
     """Pure. {"outcome": "restart" | "refused", "reason"}. ``in_session``: inside the freeze window on a day that is or
     may be a session (in_freeze: an unreadable calendar counts as one, so a guarded restart then needs the
     confirmation). ``recent``: this service's owner restarts (done or failed)
@@ -684,7 +696,7 @@ def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: f
     state_dir = data_root / "watchdog"
     previous = _read_json(state_dir / RESTARTS_FILE)
     results = [r for r in previous.get("results") or [] if isinstance(r, dict)][-RESULTS_KEPT:]
-    freeze = (conf.get("FREEZE_START", FREEZE[0]), conf.get("FREEZE_END", FREEZE[1]))
+    freeze = POLICY.freeze_window(conf)   # T-1521: deploy/ops.conf, the one window
     budget = max(1, _int(conf, "OWNER_RESTART_BUDGET", OWNER_RESTART_BUDGET))
     session_now = in_freeze(at, conf, schedule_fn or _load_schedule)   # the change freeze, one rule (T-1516)
     pending = data_root / REQUESTS_DIRNAME / PENDING_FILE
@@ -846,11 +858,11 @@ def _load_survey(path: Path = SURVEY_MODULE):
 
 
 def in_freeze(now: datetime, conf: dict, schedule_fn=_load_schedule) -> bool:
-    """Inside FREEZE_START-FREEZE_END IST on a weekday that may be a session (an unreadable calendar counts as one)."""
+    """Inside the ops.conf freeze window IST (scripts/mm_policy.py freeze_window: no valid window = the whole day) on a
+    weekday that may be a session (an unreadable calendar counts as one)."""
     local = now.astimezone(timezone(timedelta(hours=5, minutes=30)))
-    start = _hhmm(conf.get("FREEZE_START", "08:15")) or (8, 15)
-    end = _hhmm(conf.get("FREEZE_END", "15:45")) or (15, 45)
-    if local.weekday() >= 5 or not start <= (local.hour, local.minute) < end:
+    start, end = POLICY.freeze_window(conf)
+    if local.weekday() >= 5 or not start <= local.strftime("%H:%M") < end:
         return False
     schedule = schedule_fn()
     try:
