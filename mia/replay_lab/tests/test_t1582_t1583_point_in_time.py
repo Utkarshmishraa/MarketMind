@@ -199,7 +199,7 @@ def test_the_rule_never_gets_a_substitute_strike_or_expiry():
     step = engine.captured_step(captured)
     assert step == 5
     chain = engine.complete_chain(captured, step, "T", D1, 101.0, {})
-    params = {"options": {"min_days_to_expiry": 2}}
+    params = {"options": {"min_sessions_to_expiry": 2}}
     pick = choose_contract(chain, 101.0, "CE", D1, params)
     assert (pick.strike, pick.tradingsymbol.endswith(engine.UNCAPTURED)) == (105, True)
     assert choose_contract(captured, 101.0, "CE", D1, params).strike == 110   # what substitution would have done
