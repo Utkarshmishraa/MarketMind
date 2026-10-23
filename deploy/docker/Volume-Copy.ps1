@@ -78,7 +78,8 @@ try {
     # ── the running image and its commit ──
     $decisions = "$Prefix-decisions"
     $image = (& docker inspect --format '{{.Config.Image}}' $decisions 2>$null)
-    $buildSha = (& docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' $decisions 2>$null | Where-Object { $_ -like 'MARKETMIND_BUILD_SHA=*' } | Select-Object -First 1)
+    # T-1468: filter the finished output; "| Select-Object -First 1" on a native command leaves $LASTEXITCODE = -1
+    $buildSha = @(@(& docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' $decisions 2>$null) | Where-Object { $_ -like 'MARKETMIND_BUILD_SHA=*' })[0]
     if (-not $image) { Finish $false "container $decisions is not there: no image to copy with" }
     $buildSha = "$buildSha".Replace('MARKETMIND_BUILD_SHA=', '').Trim()
     $volumes = @(Get-MmDataVolumes -Prefix $Prefix | Where-Object { $_.Copy })

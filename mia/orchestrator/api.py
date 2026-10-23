@@ -305,6 +305,8 @@ def create_app(
             # symbols at 2 requests/s) plus one fast pass, so only a hung loop turns stale.
             sv.spawn("ideas_worker", lambda: ideas_service.worker(beat=lambda: sv.beat("ideas_worker")),
                      max_silence=900)
+            # P4: a worker that beats while every fast pass fails is alive but DEGRADED (/health/ready degraded)
+            sv.add_degraded_check("ideas_fast_pass", ideas_service.fast_pass_degraded)
             sv.spawn("picks_board", lambda: app.state.picks_service.worker(sleep=lambda s: sv.nap("picks_board", s)),
                      required=False, max_silence=600)   # R-093 (same switch as the ideas worker)
             from orchestrator.ideas import early_exit as early_exit_module   # M-002: early-exit warnings are evaluated here, not by a browser GET
@@ -877,6 +879,7 @@ def create_app(
                 "failed_checks": [name for name, ok in checks.items() if not ok], "config_error": config_error,
                 "failing_workers": [w["name"] for w in detail["failing"]],
                 "failing": detail["failing"], "required_workers": detail["required"],
+                "degraded": detail["degraded"], "degraded_detail": detail["degraded_detail"],   # P4: not a gate
                 "workers_without_heartbeat": detail["without_heartbeat"],
                 "database_readable": db_ok, "database_error": db_error,
                 "scheduler_gap_faults": decision_scheduler.gap_faults,
@@ -1013,7 +1016,8 @@ def create_app(
         return {
             "ready": ready,
             "ready_detail": {"failed_workers": bad_workers, "database_writable": db_ok, "database_error": db_error,
-                             "scheduler_gap_faults": decision_scheduler.gap_faults},   # T-260: counted, not a gate
+                             "scheduler_gap_faults": decision_scheduler.gap_faults,   # T-260: counted, not a gate
+                             "degraded": [d["name"] for d in supervisor.degraded()]},   # P4: not a gate
             "workers": supervisor.states(),
             "scheduler": decision_scheduler.status(),
             # T-360: today's exchange session schedule (UNVERIFIED -> no new alerts; reasons and sources shown).

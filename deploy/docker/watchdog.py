@@ -413,6 +413,44 @@ def port_actions(rows: list[dict], probe=port_open) -> list[dict]:
     return out
 
 
+# P4: the decisions service's own readiness body, read inside its container (no published port): "degraded" names a loop
+# that is alive but not doing its work (e.g. ideas_fast_pass). Reported as an incident, never a restart.
+READY_SERVICE, READY_URL = "decisions", "http://127.0.0.1:8001/health/ready"
+_READY_READ = ("import sys, urllib.request as u, urllib.error as e\n"
+               "try:\n b = u.urlopen(sys.argv[1], timeout=5).read()\n"
+               "except e.HTTPError as x:\n b = x.read()\n"
+               "sys.stdout.write(b.decode('utf-8', 'replace'))")
+
+
+def degraded_actions(service: str, body: dict | None) -> list[dict]:
+    """P4 (pure): one ``report`` action naming every degraded loop in a /health/ready body; none when it is absent."""
+    detail = [d for d in (body or {}).get("degraded_detail") or [] if isinstance(d, dict) and d.get("name")]
+    names = [d["name"] for d in detail] or [str(n) for n in (body or {}).get("degraded") or []]
+    if not names:
+        return []
+    why = {d["name"]: str(d.get("reason") or "") for d in detail}
+    text = "; ".join(f"{n} ({why[n]})" if why.get(n) else n for n in names)
+    return [{"service": service, "action": "report", "degraded": names, "reason": f"degraded: {text}"[:300]}]
+
+
+def read_ready(name: str) -> dict | None:
+    """The decisions /health/ready JSON, read with the container's own python; None when it cannot be read."""
+    try:
+        out = _docker("exec", name, "python", "-c", _READY_READ, READY_URL, timeout=20)
+        return json.loads(out.stdout) if out.returncode == 0 and out.stdout.strip() else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def ready_actions(rows: list[dict], reader=read_ready) -> list[dict]:
+    """P4: a running, healthy decisions container whose readiness body says degraded -> one report action."""
+    for row in rows:
+        if row.get("service") == READY_SERVICE and row.get("status") == "running" and row.get("health") == "healthy":
+            body = reader(row["name"])
+            return [{**a, "name": row["name"]} for a in degraded_actions(READY_SERVICE, body)]
+    return []
+
+
 def maintenance_active(flag: Path, now: float) -> bool:
     try:
         return now - flag.stat().st_mtime < MAINTENANCE_MAX_S
@@ -478,7 +516,7 @@ def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: f
     return decision
 
 
-def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
+def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -> dict:
     conf = ops_conf()
     now = time.time()
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -496,6 +534,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
     if os.name == "nt":   # the forwarded ports are only seen from the Windows side
         already = {a.get("name") for a in actions}
         actions += [a for a in port_actions(rows) if a["name"] not in already]
+    actions += ready_actions(rows, ready_reader or read_ready)   # P4: degraded loops become an incident row
     paged, handles, _ = windows_kernel()
     kernel = kernel_state(paged, handles)
     if kernel["level"] == "warn":   # only then look for the holder (it opens every process)

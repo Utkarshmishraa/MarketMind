@@ -483,6 +483,23 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
   through `/api/service-write/...`, which adds the header server-side. No token file = every write is refused (fail
   closed) and the service logs `service_token_unconfigured` once. To rotate: delete the file, run the deploy again
   (it writes a new one), and restart all seven services together. Never print or paste the token.
+- **The AI container's internet access is NOT limited to the news sites (T-1457, 23 Oct 2026).** Plain Docker networks
+  filter by network, not by domain: there is no per-site allow-list without an extra egress proxy, and none is
+  installed. What the setup in `deploy/docker/compose.yaml` and `compose.ai-always.yaml` enforces, and what it does not:
+  - *Enforced:* no published port, so nothing outside Docker can open a connection to ai; MIA reaches it only on the
+    `backend` network (`internal: true`, no internet) with its client token, and only its bearer-token service routes
+    accept the Host name `ai`. The container runs as user 10001 with a read-only root file system, `cap_drop: ALL`,
+    `no-new-privileges` and a `noexec` `/tmp`. It gets no MIA service token (T-1190), so every MIA write route refuses
+    it, and it mounts no Kite file or other secret. `AIAD_ANALYSIS_PROVIDERS=local`: only local Qwen, no cloud model.
+  - *Not enforced:* which hosts it may reach. On this PC (ai-mode `always`, T-1258) `ai-egress` is full outbound
+    internet, to any domain, IP or port. `ollama-egress` is also a normal bridge network (not `internal`), so even on
+    an on-demand host the container has outbound internet, not only Ollama. Through `host.docker.internal` it can
+    reach any port the Windows host exposes to Docker, not only Ollama's 11434. On `backend` it can still READ the
+    other services' GET routes (server, decisions, trades, market-data, live-signals), as MIA itself does.
+  - *What would close the gap (not done; an owner decision, analyse cost and overlap first):* an allow-list egress
+    proxy as ai's only route out with `ai-egress` / `ollama-egress` made `internal`, or Windows firewall rules for the
+    Docker subnet. Until then the protection is what the container holds (no secrets, no write token, no broker
+    access) rather than where it can connect. Turning ai on or off: `docs/COMMANDS.md` (`mm ai`).
 
 ## T-323 risk budget (display only)
 
