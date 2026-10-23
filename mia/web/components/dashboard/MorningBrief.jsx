@@ -2,9 +2,16 @@
 import styles from './MorningBrief.module.css';
 import {morningBriefView} from './morningBriefModel';
 import {InfoNote} from './parts';
+import {machineText} from '@/lib/ui-core/fact-format.js';
+
+/** T-1536: a service time stamp reads as IST HH:MM ("22 Oct 15:14 IST" on another day) through the shared fact
+ * formatter (lib/ui-core/fact-format machineText); the full stamp stays in the tooltip. Words ("09:30 IST") stay. */
+export function stampText(asOf) {
+  return asOf ? machineText(String(asOf)) : 'UNAVAILABLE (source timestamp not held)';
+}
 
 export function FactSource({source, asOf, stale}) {
-  return <small className={styles.source}>{source || 'Source unavailable'} · as of {asOf || 'UNAVAILABLE (source timestamp not held)'}{stale ? ' · STALE' : ''}</small>;
+  return <small className={styles.source} title={asOf ? String(asOf) : undefined}>{source || 'Source unavailable'} · as of {stampText(asOf)}{stale ? ' · STALE' : ''}</small>;
 }
 
 /** The bias block (T-1448: the Dashboard's NIFTY plan card shows the same block all session). */

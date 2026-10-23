@@ -164,7 +164,7 @@ def test_p06_a_price_between_the_entry_and_the_buffered_level_does_not_trigger()
     cfg = make_cfg(confirm_on_close=False)
     src = picks.build_source(scan_row("AAA"), "BUY", None, [], cfg)
     state = picks.new_state("2026-10-06")
-    row = picks.new_row(src, at(10, 0))
+    row = picks.new_row(src, at(10, 0), cfg["rr_basis"])
     state["rows"][row["key"]] = row
     live = lv(100.05, closed5=100.05)                  # above the entry 100 but below 100.1
     picks.refresh_row(row, live, None, cfg)

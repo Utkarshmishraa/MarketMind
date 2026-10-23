@@ -8,6 +8,7 @@ import {ageLabel, ageReading, istClock, istDateKey} from '@/lib/ist-format';
 // Read-only research display: nothing here places, changes or suggests an order.
 import { RANGE_TIMEFRAMES, TIMEFRAMES, RANGES, aggregateWeeks, ideaLevelsFor, serverInterval } from '@/lib/chart-history';
 import { eraFor, sessionTimes, hmText, dayLabel } from '@/components/dashboard/schedule';
+import { chartColor } from '@/lib/chart-palette';
 
 export const INDEX_SYMBOLS = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'];
 // The rail's indices (Fin NIFTY kept from today's page, review should-fix).
@@ -245,8 +246,8 @@ export function closeMarks(closed, zones, timeframe) {
     const day = (closed || []).filter(c => istDate(c.time) === z.date);
     const cont = day.filter(c => c.time + step <= z.start).at(-1);
     const after = day.filter(c => c.time >= z.start).at(-1);
-    if (cont) out.push({ id: `close:cont:${z.date}`, group: 'prev', title: `LAST CONTINUOUS ${z.startText} ${fmtPrice(cont.close)}`, price: cont.close, color: '#a9b2bf', lineStyle: 2, lineWidth: 1 });
-    if (after) out.push({ id: `close:off:${z.date}`, group: 'prev', title: `OFFICIAL CLOSE ${z.endText} ${fmtPrice(after.close)}`, price: after.close, color: '#f2b544', lineStyle: 0, lineWidth: 1 });
+    if (cont) out.push({ id: `close:cont:${z.date}`, group: 'prev', title: `LAST CONTINUOUS ${z.startText} ${fmtPrice(cont.close)}`, price: cont.close, color: chartColor('muted'), lineStyle: 2, lineWidth: 1 });
+    if (after) out.push({ id: `close:off:${z.date}`, group: 'prev', title: `OFFICIAL CLOSE ${z.endText} ${fmtPrice(after.close)}`, price: after.close, color: chartColor('info'), lineStyle: 0, lineWidth: 1 });
   }
   return out;
 }
@@ -268,11 +269,12 @@ export function indicatorRules({ indexSeries, timeframe }) {
 
 // ── my trade lines and fills (must-fix 1) ─────────────────────────────────────────────────────────────────────
 
+// T-1486: tones are token names (lib/chart-palette.chartColor), resolved per theme when a line is built
 const MINE = {
-  avg: { color: '#cdd5df', lineStyle: 0, lineWidth: 2 }, first: { color: '#cdd5df', lineStyle: 1, lineWidth: 1 },
-  exit: { color: '#a9b2bf', lineStyle: 2, lineWidth: 1 }, stopEntry: { color: '#ff8a80', lineStyle: 0, lineWidth: 2 },
-  stopNow: { color: '#ff8a80', lineStyle: 2, lineWidth: 2 }, ownStop: { color: '#ff8a80', lineStyle: 4, lineWidth: 1 },
-  target: { color: '#7fd8b4', lineStyle: 0, lineWidth: 1 }, inv: { color: '#ff8a80', lineStyle: 3, lineWidth: 2 },
+  avg: { tone: 'text', lineStyle: 0, lineWidth: 2 }, first: { tone: 'text', lineStyle: 1, lineWidth: 1 },
+  exit: { tone: 'muted', lineStyle: 2, lineWidth: 1 }, stopEntry: { tone: 'crit', lineStyle: 0, lineWidth: 2 },
+  stopNow: { tone: 'crit', lineStyle: 2, lineWidth: 2 }, ownStop: { tone: 'crit', lineStyle: 4, lineWidth: 1 },
+  target: { tone: 'ok', lineStyle: 0, lineWidth: 1 }, inv: { tone: 'crit', lineStyle: 3, lineWidth: 2 },
 };
 export const MINE_STYLES = MINE;
 
@@ -316,9 +318,10 @@ export function fillMarkers(fills, candles, trade, { priced = true } = {}) {
     const text = `${opening ? '' : 'exit '}${side} ${fmtQty(qty)} @ ${n > 1 ? 'avg ' : ''}${fmtPrice(price)}${n > 1 ? ` (${n} fills)` : ''} ${when}`;
     const buy = side === 'BUY';
     const f = { price };
+    const color = chartColor(buy ? 'up' : 'down');
     out.push(priced
-      ? { time: bar.time, position: 'atPriceMiddle', price: Number(f.price), shape: buy ? 'arrowUp' : 'arrowDown', color: buy ? '#79b8ff' : '#f0883e', text }
-      : { time: bar.time, position: buy ? 'belowBar' : 'aboveBar', shape: buy ? 'arrowUp' : 'arrowDown', color: buy ? '#79b8ff' : '#f0883e', text: `${text} (premium)` });
+      ? { time: bar.time, position: 'atPriceMiddle', price: Number(f.price), shape: buy ? 'arrowUp' : 'arrowDown', color, text }
+      : { time: bar.time, position: buy ? 'belowBar' : 'aboveBar', shape: buy ? 'arrowUp' : 'arrowDown', color, text: `${text} (premium)` });
   }
   return out.sort((a, b) => a.time - b.time);
 }
@@ -335,7 +338,7 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   // T-1510 (live f314c097: "MY T1 229.25 / MY STOP AT ENTRY 145.85" where Trades says "MIA's rule stop"): the Tracker's
   // rule levels (stop, targets, underlying invalidation) are MIA's in every payload; only your fills, your own stop and
   // your broker GTT are YOUR. Each line says whose it is (owner 'mia' | 'yours'), so the Show menu can switch them apart.
-  const add = (key, title, price, style) => { const p = num(price); if (p !== null) lines.push({ id: `mine:${key}:${p}`, group: 'mine', owner: /^YOUR\b/.test(title) ? 'yours' : 'mia', title, price: p, ...style }); };
+  const add = (key, title, price, { tone, ...style }) => { const p = num(price); if (p !== null) lines.push({ id: `mine:${key}:${p}`, group: 'mine', owner: /^YOUR\b/.test(title) ? 'yours' : 'mia', title, price: p, color: chartColor(tone), ...style }); };
   if (basis === 'underlying') {
     const inv = num(lv.underlying_invalidation ?? atEntry.underlying_invalidation);
     if (inv !== null) add('inv', `MIA INVALIDATION ${fmtPrice(inv)} (underlying points)`, inv, MINE.inv);

@@ -28,13 +28,39 @@ export function useIndexSparks(symbols, live) {
   return read.data || {};
 }
 
+const endText = v => v.toLocaleString('en-IN', {minimumFractionDigits: 1, maximumFractionDigits: 1});
+
+/** T-1536: the day line with an end dot and its value (the last five-minute close), so where the index is now reads off
+ * the line itself; the dashed previous close stays the reference. The value is the line's own last point, not the live
+ * price (that lives once, in the Market panel). */
+export function IndexDayLine({symbol, closes, previous, className}) {
+  const line = <IndexSpark symbol={symbol} closes={closes} previous={previous} className={styles.sparkSvg} />;
+  if (!Array.isArray(closes) || closes.length < 2) return <span className={className}>{line}</span>;
+  const ref = Number.isFinite(Number(previous)) && previous !== null ? Number(previous) : null;
+  const last = closes[closes.length - 1];
+  const top = `${(sparkScale(closes, ref)(last) / H) * 100}%`;
+  const up = ref == null ? last >= closes[0] : last >= ref;
+  return (
+    <span className={`${className} ${styles.sparkBox}`} data-testid="idx-day-line">
+      <span className={styles.sparkPlot}>{line}<i className={styles.sparkDot} data-dir={up ? 'up' : 'down'} style={{top}} /></span>
+      <span className={styles.sparkEnd}><b className={styles.num} style={{top: `clamp(8px, ${top}, calc(100% - 8px))`}} data-testid="idx-spark-end"
+        title="Last five-minute close on the line">{endText(last)}</b></span>
+    </span>
+  );
+}
+
+/** The line's one vertical scale (closes and the previous close), shared by the line and its end dot. */
+function sparkScale(closes, ref) {
+  const lo = Math.min(...closes, ref ?? Infinity), hi = Math.max(...closes, ref ?? -Infinity);
+  return v => (hi === lo ? H / 2 : H - 1 - ((v - lo) / (hi - lo)) * (H - 2));
+}
+
 export default function IndexSpark({symbol, closes, previous, className = styles.idxSpark}) {
   // T-1053: the Insight page's index rows reuse this line (one component) with their own placement class.
   if (closes == null) return <span className={className} aria-hidden="true" data-testid="idx-spark" data-state="loading" />;
   if (closes.length < 2) return <span className={className} data-testid="idx-spark" data-state="none" title="No intraday candles for this index yet" />;
   const ref = Number.isFinite(Number(previous)) && previous !== null ? Number(previous) : null;
-  const lo = Math.min(...closes, ref ?? Infinity), hi = Math.max(...closes, ref ?? -Infinity);
-  const y = v => (hi === lo ? H / 2 : H - 1 - ((v - lo) / (hi - lo)) * (H - 2));
+  const y = sparkScale(closes, ref);
   const x = i => (i / (closes.length - 1)) * W;
   const points = closes.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
   const up = ref == null ? closes[closes.length - 1] >= closes[0] : closes[closes.length - 1] >= ref;

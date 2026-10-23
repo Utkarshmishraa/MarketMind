@@ -92,7 +92,8 @@ export async function mockBackends(page: Page, requestedHistory: Array<{symbol: 
           this.onopen?.(new Event('open'));
           const fixture = browser.__miaPriceStreamFixture;
           if (fixture && this.url.includes('/api/zerodha/prices/stream')) {
-            this.onmessage?.({data: JSON.stringify(fixture.packet)} as MessageEvent);
+            // T-1452: `packets` replays a recorded tape in order; `packet` is one packet
+            for (const packet of fixture.packets || [fixture.packet]) this.onmessage?.({data: JSON.stringify(packet)} as MessageEvent);
           }
         });
       }

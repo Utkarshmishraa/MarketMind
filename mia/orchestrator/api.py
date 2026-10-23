@@ -48,7 +48,7 @@ def web_desk_url(request: Request) -> str:
         port = os.environ.get("MARKETMIND_WEB_PORT", "").strip() or "4000"
         base = f"{request.url.scheme}://{'[' + host + ']' if ':' in host else host}:{port}"
     return f"{base}/orchestrator"
-_CANONICAL_PROVIDERS = {"ZERODHA", "FYERS"}
+_CANONICAL_PROVIDERS = {"ZERODHA", "INSIGHT"}
 _INSTRUMENT_PATTERN = re.compile(
     r"^(NSE|BSE):([A-Z0-9][A-Z0-9&_-]*(?: [A-Z0-9&_-]+)*)$"
 )
@@ -1099,22 +1099,22 @@ def create_app(
     async def provider_health() -> list[dict[str, Any]]:
         return (await status())["providers"]
 
-    @app.get("/api/providers/fyers/status")
-    async def fyers_status() -> dict[str, Any]:
+    @app.get("/api/providers/insight/status")
+    async def insight_status() -> dict[str, Any]:
         try:
-            return await manager.fetch_fyers_status()
+            return await manager.fetch_insight_status()
         except ProviderError as exc:
             status_code = (
                 503 if exc.status.value in {"UNCONFIGURED", "DELAYED"} else 502
             )
             raise HTTPException(status_code=status_code, detail=str(exc)) from exc
 
-    @app.get("/api/providers/fyers/market/indices")
-    async def fyers_indices() -> dict[str, Any]:
-        """Pass-through of the remote reference feed (the FYERS cross-check). The dashboard strip reads
+    @app.get("/api/providers/insight/market/indices")
+    async def insight_indices() -> dict[str, Any]:
+        """Pass-through of the Insight data service's index feed (the INSIGHT cross-check). The dashboard strip reads
         /api/market/indices (Kite) instead (T-213)."""
         try:
-            body = dict(await manager.fetch_fyers_indices())
+            body = dict(await manager.fetch_insight_indices())
         except ProviderError as exc:
             status_code = (
                 503 if exc.status.value in {"UNCONFIGURED", "DELAYED"} else 502

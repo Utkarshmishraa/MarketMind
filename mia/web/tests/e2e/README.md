@@ -710,15 +710,30 @@ spec passed at 1366x768 and 1673x908. Each new PNG and its diff against the old 
   sits directly below it, so "Waiting for entry price" moves further down the left rail. Only the left rail's lane
   headings and rows changed; the chart panes, toolbar, side panel and header are pixel-identical. Linux Chromium on a
   disposable copy of the fix commit, fixture data only, fixed clock; the old/new diff was checked to touch only the rail.
-### 24 Oct 2026: the selected trade's name is whole in the Trades head (T-1624)
+### 24 Oct 2026: Dashboard visuals finished (T-1536), two Dashboard baselines re-taken
 
-- `t607-personal-trades-fit` personal-trades-v2-1366x768 and -1673x908: the old 1366 baseline showed the live defect
-  itself, the trade's name cut to "BANK…" while "Open now", the "Why am I seeing this?" pill and "BANKNIFTY chart (F)"
-  kept their width. Now the head reads "BANKNIFTY OCT 56500 CE" whole: "Why?" and "Chart (F)" are the short words (the
-  full words are the button's name and the tooltip), "where it is" gives way first and the state chip second. Only the
-  head line above the cards changed (1599 px differ, all in that line); the KPI strip, list, cards and rail are
-  unchanged. Both old images pass on the base 404ecbcc and fail on the fix; Linux Chromium on a disposable copy, fixture
-  data only, fixed clock.
+- `t552-dashboard-single-screen` dashboard-v2-1366x768 and -1673x908: the index day lines end in a dot with the line's
+  last five-minute close (25,179.3 / 56,407.2; not the live price, which stays in the Market panel); the range bar under
+  them has a one-line key (low · prev close · open · now · high); the heatmap has a one-line colour key (−2 % … 0 … +2 %,
+  full colour at ±2 % or more), so its tiles start one key line lower; the breadth bar has a 2 px gap between its
+  segments. Linux Chromium on a disposable copy of the worktree, fixture data only, fixed clock; the new and old images
+  were opened side by side and only these regions changed.
+- Re-taken again after merging develop (24 Oct): develop's own T-1562 card-head rule moved the panel footer's
+  "About this page" button at 1366x768 (develop alone fails this baseline by that region only); nothing else changed.
+
+### 24 Oct 2026: chart colours from the UI tokens (T-1486), six chart baselines re-taken
+
+Linux Chromium in a disposable copy of the change, fixture data only, fixed clock. Old and new images were opened side by
+side; only line colours on the chart canvases changed, no layout moved:
+
+- `t610-live-chart-layout` live-chart-1366x768, -1673x908, live-chart-option-pair-1366x768 and -1673x908,
+  `t1309-sparse-pair-sync` t1309-sparse-pair-1366 and -1568: market levels (PDH/PDL, OR, swing, 20D/52W) are one
+  neutral grey (`lineStrong`) told apart by dash pattern and name instead of six hues; the default indicators use the
+  `act` / `dec` / `muted` / `lineStrong` tones at 1 px (VWAP was a 2 px yellow line); idea entry is `dec`; the session
+  divider marker is `faint`, not the up-candle blue. Candles, your trade lines, labels and every panel are unchanged.
+
+### 24 Oct 2026: the rail's data word fits its slot (T-1624) and System health tiles agree with the cards (T-1623)
+
 - `t452-layout-audit` chart-phone-status (T-1624): the status row's data word read "Data: stre" (cut) for a stopped Kite
   stream; it now reads "No feed", whole (full words in its tooltip). Nothing else moved.
 - `t629-one-screen-pages` system-page-one-screen-1366x768 (T-1623 + T-1624): the rail's "Data: st…" is now "No feed";

@@ -153,6 +153,10 @@ class Repository:
                 connection.execute(
                     "ALTER TABLE observations ADD COLUMN provider_instrument TEXT"
                 )
+            # T-1165: the Kite-built Insight data service was stored as source 'FYERS' (the retired remote server's
+            # name). One-time, idempotent rename of its health row; observations stay as recorded (evidence).
+            connection.execute("UPDATE OR IGNORE provider_health SET source = 'INSIGHT' WHERE source = 'FYERS'")
+            connection.execute("DELETE FROM provider_health WHERE source = 'FYERS'")
 
     def set_provider_health(
         self,

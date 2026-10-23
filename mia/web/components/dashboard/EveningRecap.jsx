@@ -1,9 +1,6 @@
 'use client';
 import styles from './MorningBrief.module.css';
-
-function FactSource({source, asOf, stale}) {
-  return <small className={styles.source}>{source || 'Source unavailable'} · as of {asOf || 'UNAVAILABLE (source timestamp not held)'}{stale ? ' · STALE' : ''}</small>;
-}
+import {FactSource} from './MorningBrief';   // T-1536: one source line (IST HH:MM), not a second copy
 
 export default function EveningRecap({plan}) {
   const recap = plan?.evening_recap;

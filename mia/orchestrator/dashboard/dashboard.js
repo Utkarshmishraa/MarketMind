@@ -342,7 +342,7 @@ window.MIA_POLISH = (function () {
 
   // 3) provider badge titles (the Scanner / Observed panel help went with those panels, 21 Oct)
   function mountPanelHelp() {
-    const names = {'provider-zerodha': 'Zerodha (Kite): live market data', 'provider-fyers': 'Insight: reference data service'};
+    const names = {'provider-zerodha': 'Zerodha (Kite): live market data', 'provider-insight': 'Insight: reference data service'};
     for (const [id, text] of Object.entries(names)) { const n = doc.getElementById(id); if (n && !n.title) n.title = text; }
   }
 

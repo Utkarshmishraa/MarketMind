@@ -30,8 +30,8 @@ import {plainText} from '@/lib/plain-words';   // T-1473: rule-check sources in 
 const IN = v => Number(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
 
-export function Tag({tier, title, children}) {
-  return <span className={styles.tag} data-tier={tier} title={title}>{children}</span>;
+export function Tag({tier, children}) {
+  return <span className={styles.tag} data-tier={tier}>{children}</span>;
 }
 
 function KV({items}) {
@@ -229,7 +229,9 @@ const NA_STEPS = (open, learn) => [
   ...(open ? [`Outcome · written when it closes. ${learn.outcome || ''}`] : []),
 ];
 
-/** The one-line head of the selected trade: name, where it is, its state chip, why, the chart link (F) and Copy Kite symbol. */
+/** The one-line head of the selected trade: name, where it is, its state chip, why, the chart link (F) and Copy Kite symbol.
+ *  T-1479: the name is never cut, so the controls say less ("Why?", "Chart (F)"; their full names are their labels) and
+ *  the state words shrink first; a name too long for one line wraps the head to a second line. */
 export function TradeHead({row, ctx}) {
   if (!row) return <p className={styles.headEmpty} data-testid="trade-head">Select a trade on the left to see its cards.</p>;
   const p = row.p, open = row.kind === 'open';
@@ -242,13 +244,11 @@ export function TradeHead({row, ctx}) {
     <h2 className={styles.headName} title={name}><ContractLink contract={{...p, positionId: p.id, label: name}} data-testid="trade-head-quick-view">{name}</ContractLink></h2>
     <span className={styles.headKind} title={`${where}${product ? ` · ${product}` : ''}${expiry ? ` · expiry ${expiry}` : ''} · not linked to an MIA idea`}>
       {where}{product ? <> · <Tag tier="info">{product}</Tag></> : ` · product ${UNKNOWN}`}{expiry ? ` · expiry ${expiry}` : ''}</span>
-    <Tag tier={chip.tier} title={chip.word}>{chip.word}</Tag>
-    {/* T-1624: the head's short words ("Why?", "Chart (F)") leave the trade's name whole; the full words are the button's name */}
-    <Popover wrapClassName={styles.whyWrap} triggerClassName={styles.why} panelClassName={styles.whyText} trigger="Why?" label="Why am I seeing this?"
-      title="Why am I seeing this?" width={520}>{WHY[chip.why] || ''}</Popover>
+    <Tag tier={chip.tier}>{chip.word}</Tag>
+    <Popover wrapClassName={styles.whyWrap} triggerClassName={styles.why} panelClassName={styles.whyText} trigger="Why?" label="Why am I seeing this?" width={520}>{WHY[chip.why] || ''}</Popover>
     <span className={styles.headActs}>
       {p.underlying ? <a className={styles.btn} href={`/chart?symbol=${encodeURIComponent(p.underlying)}`} target="_blank" rel="noreferrer"
-        aria-keyshortcuts="F" data-chart-link="true" title={`Opens the ${p.underlying} Live chart page in a new tab; nothing is loaded here until you ask`}>Chart (F)</a> : null}
+        aria-keyshortcuts="F" data-chart-link="true" aria-label={`${p.underlying} chart (F)`} title={`Opens the ${p.underlying} Live chart page in a new tab; nothing is loaded here until you ask`}>Chart (F)</a> : null}
       <CopyKiteSymbol symbol={p.tradingsymbol} exchange={p.exchange} compact />
     </span>
   </div>;
@@ -281,20 +281,26 @@ function Ladder({p, open}) {
   const ladder = priceLadder(p, {open});
   if (!ladder) return <p className={styles.note}>Price ladder: fewer than three prices of this trade are known.</p>;
   // T-1472 (owner 23 Oct: "no scroll in targets card"): one line per level (its note is the tooltip), with the rupees
-  // from your entry for the whole position and for one lot
+  // from your entry for the whole position and for one lot. T-1537: one unit per column; the invalidation is an
+  // underlying level (index points or a share price), so it sits in its own section under its own unit, never under
+  // the premium header
+  const rung = r => <li key={r.key} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined} data-testid={`ladder-${r.key}`} title={`${r.label}: ${r.note}`}>
+    <span className={styles.rung} aria-hidden="true" />
+    <span className={styles.rLabel}>{r.label}</span>
+    {r.kind === 'invalid' ? <span className={`${styles.num} ${styles.spanNums}`}>{r.value}</span> : <>
+      <span className={styles.num}>{r.value}</span>
+      <span className={styles.num} data-tone={r.tone}>{wholeRupees(r.rupeesN)}</span>
+      <span className={styles.num} data-tone={r.tone} data-testid={`ladder-${r.key}-lot`}>{wholeRupees(r.perLotN)}</span>
+    </>}
+  </li>;
+  const invalid = ladder.find(r => r.kind === 'invalid');
   return <div className={styles.ladder} aria-label="Price ladder, highest first" data-testid="price-ladder">
     <div className={styles.ladderHead}><span>{isOption(p) ? 'Level · premium ₹' : 'Level · ₹'}</span><span title={isOption(p) ? 'The option premium, per unit' : 'Price per unit'}>Price</span><span title="The whole position, from your entry, before charges">Position</span><span title="Rupees per lot (one exchange lot), from your entry, before charges">Per lot</span></div>
-    <ol>{ladder.map(r => <li key={r.key} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined} data-testid={`ladder-${r.key}`} title={`${r.label}: ${r.note}`}>
-      <span className={styles.rung} aria-hidden="true" />
-      <span className={styles.rLabel}>{r.label}</span>
-      {/* the invalidation is an underlying spot level, not a premium: it spans the three number columns, so a 5-digit
-          index level never widens the premium column */}
-      {r.kind === 'invalid' ? <span className={`${styles.num} ${styles.spanNums}`}>{r.missing ? r.value : `spot ${r.value}`}</span> : <>
-        <span className={styles.num}>{r.value}</span>
-        <span className={styles.num} data-tone={r.tone}>{wholeRupees(r.rupeesN)}</span>
-        <span className={styles.num} data-tone={r.tone} data-testid={`ladder-${r.key}-lot`}>{wholeRupees(r.perLotN)}</span>
-      </>}
-    </li>)}</ol>
+    <ol data-testid="ladder-premium">{ladder.filter(r => r.kind !== 'invalid').map(rung)}</ol>
+    {invalid ? <>
+      <div className={`${styles.ladderHead} ${styles.ladderUnder}`} data-testid="ladder-underlying-head"><span title={invalid.note}>{`${invalid.underlying} level · ${invalid.unit}`}</span></div>
+      <ol data-testid="ladder-underlying">{rung(invalid)}</ol>
+    </> : null}
   </div>;
 }
 

@@ -70,7 +70,7 @@ describe('T-537 Kite holdings', () => {
     const html = renderToStaticMarkup(<KiteHoldingsTable rows={KITE_ROWS} showRupees />);
     expect(html).toContain('aria-label="Kite holdings from Kite"');
     expect(html).toContain('RELIANCE');
-    expect(html).toMatch(/>\s*1(?: shares)?\s*</);
+    expect(html).toMatch(/>\s*1 share\s*</);   // T-1604: one share is singular
     expect(html).toContain('₹1,200.00');
     expect(html).toContain('₹1,250.00');
     expect(html).toContain('+₹50.00');
@@ -80,6 +80,6 @@ describe('T-537 Kite holdings', () => {
     const html = renderToStaticMarkup(<KiteHoldingsTable rows={KITE_ROWS} showRupees={false} />);
     expect(html).not.toContain('₹');
     expect(html).toContain('RELIANCE');
-    expect(html).toMatch(/>\s*1(?: shares)?\s*</);
+    expect(html).toMatch(/>\s*1 share\s*</);   // T-1604: one share is singular
   });
 });

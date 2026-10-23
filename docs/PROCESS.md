@@ -66,8 +66,8 @@ T-1204 (22 Oct 2026): the WSL launcher (**Morning Check**, `marketmind go-no-go`
 (`deploy/docker/Install-MorningCheck.ps1`; holidays skip). It reads Docker and the services through 127.0.0.1:4000
 only, fails closed, prints GO or NO-GO with reasons and changes nothing: every tier-1 container running and healthy;
 every service runs one commit (a commit other than origin/main is a warning); services healthy **and ready**; Kite
-session connected; contract facts fresh; today's F&O ban list loaded; last night's batch chain succeeded; yesterday's
-session bundled; disk space; clock sane; Orchestrator in live mode (not test/replay); this machine is the live
+session connected; contract facts fresh; today's F&O ban list loaded; last night's batch chain succeeded; disk
+space; clock sane; Orchestrator in live mode (not test/replay); this machine is the live
 machine. The on-demand AI service never blocks.
 **Any red: run the session on the deployed release; do not hot-fix.** The result is logged
 (`local-data/docker/orchestrator-state/morning-check/go-no-go-*.md` and `go-no-go-latest.json`; the Desk pre-market
