@@ -25,6 +25,7 @@ import {executionOf} from './execution';
 import {istEventTime} from '@/lib/ist-format';
 import {ContractLink} from '@/components/chart/ContractQuickView';
 import styles from './PersonalTrades.module.css';
+import {plainText} from '@/lib/plain-words';   // T-1473: rule-check sources in words (the raw file name is the tooltip)
 
 const IN = v => Number(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
@@ -189,7 +190,7 @@ function Review({p, ctx}) {
     {after ? <p className={styles.note}>{after}</p> : null}
     <table className={styles.table} aria-label="Rule checks">
       <thead><tr><th scope="col">Rule</th><th scope="col">Result</th><th scope="col">From</th></tr></thead>
-      <tbody>{review.checks.map(ch => <tr key={ch.id} data-status={ch.status}><td>{ch.label}</td><td><Tag tier={ch.status === 'KEPT' ? 'ok' : ch.status === 'BROKEN' ? 'decide' : 'info'}>{ch.status}</Tag></td><td>{ch.detail}</td></tr>)}</tbody>
+      <tbody>{review.checks.map(ch => <tr key={ch.id} data-status={ch.status}><td>{ch.label}</td><td><Tag tier={ch.status === 'KEPT' ? 'ok' : ch.status === 'BROKEN' ? 'decide' : 'info'}>{ch.status}</Tag></td><td title={plainText(ch.detail) !== ch.detail ? ch.detail : undefined}>{plainText(ch.detail)}</td></tr>)}</tbody>
     </table>
     <p className={styles.dim}>MAE / MFE: how far the trade went against you at its worst and in your favour at its best, while it was open.</p>
     </Details>
