@@ -186,12 +186,13 @@ async function mockServerApi(page) {
 test('news feed is unfiltered and supports pagination', async ({ page }) => {
   await mockServerApi(page);
   await page.goto('/ai/news');
-
-  await expect(page.getByRole('heading', { name: 'News', level: 1, exact: true })).toBeVisible();
-  await page.getByLabel('Region').selectOption('All');   // T-1097: the default view is India + NSE-linked; 'All' is the unfiltered feed
-  await expect(page.getByRole('heading', { name: 'Markets open higher on broad buying' })).toBeVisible();
+  // T-1403 P7: News › India (the old /ai/news lands here); stories are cards, the filters sit in the Find stories card
+  await expect(page).toHaveURL(/\/news$/);
+  await expect(page).toHaveTitle('News · MarketMind');
+  await page.getByLabel('NSE-linked stories').uncheck();   // T-1097: the default view is NSE-linked; unticked is the unfiltered India feed
+  await expect(page.getByText('Markets open higher on broad buying', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Load more stories' }).click();
-  await expect(page.getByRole('heading', { name: 'Banking stocks lead the afternoon session' })).toBeVisible();
+  await expect(page.locator('[data-testid="news-story"]').getByText('Banking stocks lead the afternoon session', { exact: true })).toBeAttached();
 
   const request = page.waitForRequest((candidate) => candidate.url().includes('/mia-backend/server/news?'));
   await page.getByRole('button', { name: 'Refresh news' }).click();
@@ -204,10 +205,9 @@ test('news feed is unfiltered and supports pagination', async ({ page }) => {
 
 test('backtesting flow can run a strategy and show results', async ({ page }) => {
   await mockServerApi(page);
-  await page.goto('/backtesting');
-
-  await expect(page.getByRole('heading', { name: 'Backtest', level: 1, exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Backtesting' })).toBeVisible();
+  await page.goto('/backtesting?tab=run');   // T-1403 P6: the run form is Backtest › Run a test
+  await expect(page).toHaveTitle('Backtest · Run a test · MarketMind');
+  await expect(page.getByRole('form', { name: 'Run a backtest' })).toBeVisible();
   await page.getByLabel('Backtest symbol').fill('RELIANCE');
   await page.getByLabel('Start date').fill('2026-01-01');
   await page.getByLabel('End date').fill('2026-10-01');

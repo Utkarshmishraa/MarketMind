@@ -38,7 +38,7 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     await expect(page.locator('[data-kpi="p95"]')).toContainText('6.4');
     await expect(page.locator('[data-kpi="pass"]')).toContainText('88');
     // the AI surface carries its provider and "not advice"; nothing approves, sizes or places a trade
-    await expect(page.locator('[data-ai-label="on"]').first()).toHaveText('AI · qwen2.5 7b · local · not advice');
+    await expect(page.locator('[data-ai-label="on"]').first()).toHaveText('AI · qwen2.5:7b-instruct · local · not advice');   // spec 6.9: the label names the model
     await expect(page.locator('[data-card="start"]').getByRole('button', {name: 'Start AI'})).toBeDisabled();   // already loaded
     await expect(page.locator('[data-card="model"]')).toContainText('qwen2.5:7b-instruct');
     await expect(page.locator('[data-card="tasks"]')).toContainText('alert explain');
@@ -52,13 +52,15 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
 }
 
 test('T-1403 System › AI with the AI off: the page works and says so; no number is invented', async ({page}) => {
-  await open(page, '/system?tab=ai', BOARD_AI_OFF, LAYOUT.viewports.laptop, 'unavailable');
+  // AI off = AIAD answers its model check with "idle" (no model loaded) and the activity report is not there (T-1329:
+  // the AI KPI follows the model's own check; an unreadable report alone never says "off")
+  await open(page, '/system?tab=ai', BOARD_AI_OFF, LAYOUT.viewports.laptop, 'idle');
   await expect(page.locator('main[data-page="system-ai"]')).toHaveAttribute('data-ai', 'off');
-  await expect(page.locator('[data-kpi="ai"]')).toContainText('Off');
+  await expect(page.locator('[data-kpi="ai"]')).toContainText('Idle');
   await expect(page.locator('[data-kpi="p50"] .ui-kpi-value')).toHaveText('Not available');
-  await expect(page.locator('[data-kpi="p50"]')).toHaveAttribute('title', /AI is off \(on demand; trading never waits on it\)/);
-  await expect(page.locator('[data-ai-label="off"]')).toHaveText('AI is off (on demand)');
-  await expect(page.locator('[data-card="off"]')).toContainText('The pages work without it');
+  await expect(page.locator('[data-card="start"]')).toContainText('The model is not loaded.');
+  await expect(page.locator('[data-card="start"]').getByRole('button', {name: 'Start AI'})).toBeEnabled();
+  await expect(page.locator('[data-card="activity"]')).toContainText('Activity figures not available');
 });
 
 test('T-1403 News › Knowledge: what the AI knows, with ages; the drawer explains a KPI', async ({page}) => {
