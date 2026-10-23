@@ -23,6 +23,8 @@ from typing import Any, Iterator
 
 import yaml
 
+from config_cache import parse_yaml
+
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 # T-1358 (found 22 Oct: daytime deploys of live plumbing left 119 of 222 entry checks without a backtest figure, so
 # enforce_negative held nothing): the implementation fingerprint is EXACTLY the code the backtest build and the
@@ -218,8 +220,9 @@ def gate_config_version(config_dir: Path | None = None, source_root: Path | None
             raw = versioned_bytes(raw, UNVERSIONED_BLOCKS + ROUTING_ONLY_BLOCKS)   # T-1353 / T-1354: routing only
         digest.update(raw)
     risk_path, backtest_path = folder / "risk.yaml", folder / "backtest.yaml"
-    risk = (yaml.safe_load(risk_path.read_bytes()) or {}) if risk_path.is_file() else {}
-    backtest = (yaml.safe_load(backtest_path.read_bytes()) or {}) if backtest_path.is_file() else {}
+    # T-1515: each parsed once per file content (this version is taken on every gate check)
+    risk = (parse_yaml(risk_path.read_bytes(), str(risk_path)) or {}) if risk_path.is_file() else {}
+    backtest = (parse_yaml(backtest_path.read_bytes(), str(backtest_path)) or {}) if backtest_path.is_file() else {}
     blocks = {"risk.backtest_gate": _verdict_inputs(risk.get("backtest_gate")), "backtest.engine": backtest.get("engine"),
               "backtest.gate_cache": backtest.get("gate_cache")}
     digest.update(json.dumps(blocks, sort_keys=True, default=str).encode())

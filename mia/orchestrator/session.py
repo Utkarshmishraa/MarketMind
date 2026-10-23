@@ -58,8 +58,8 @@ def opening_phase_minutes(path: Path | None = None) -> int | None:
     """risk.yaml session_rules.opening_phase_minutes (CONVENTION, T-928) as a whole number in 0..60; None when the file,
     the key or the value is missing or invalid (the caller fails closed)."""
     try:
-        import yaml
-        cfg = yaml.safe_load(Path(path or _RISK_CONFIG).read_text(encoding="utf-8")) or {}
+        from config_cache import load_yaml   # T-1515: parsed once per file content
+        cfg = load_yaml(path or _RISK_CONFIG) or {}
         value = (cfg.get("session_rules") or {}).get(OPENING_PHASE_KEY)
     except Exception:  # noqa: BLE001 - OSError, yaml.YAMLError, a non-mapping file: "unknown", never a default
         return None

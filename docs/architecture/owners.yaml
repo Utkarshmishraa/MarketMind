@@ -56,6 +56,7 @@ shared:   # importable by every service; a shared module imports no service pack
   - {path: mia/index_constituents.py, package: index_constituents, reason: "one dated, sourced NIFTY 50 list (T-377)"}
   - {path: mia/file_integrity.py, package: file_integrity, reason: "streaming file verification helpers"}
   - {path: mia/signal_mode.py, package: signal_mode, reason: "machine-local signal engine mode override"}
+  - {path: mia/config_cache.py, package: config_cache, reason: "one parsed copy per config file content, read every call (T-1515)"}
 
 families:   # function-name patterns (names are snake_cased first: sessionVwap -> session_vwap); T-1180
   indicator: '^(session_|wilder_|cont_)?(ema|atr|rsi|vwap|wilder|rma)(_(series|bands|ref|core|nb|wilder|line|value|win))*$'

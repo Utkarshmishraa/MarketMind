@@ -21,6 +21,8 @@ from typing import Any
 
 import yaml
 
+from config_cache import load_yaml
+
 import option_charges
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "risk_budget.yaml"
@@ -36,7 +38,7 @@ def _num(v: Any) -> float | None:
 
 def _load(path: Path) -> dict:
     try:
-        data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+        data = load_yaml(path) or {}   # T-1515: parsed once per file content
         return data if isinstance(data, dict) else {}
     except (OSError, yaml.YAMLError):
         return {}
