@@ -23,7 +23,8 @@ Tests: `mia/orchestrator/tests/test_t586_change_events.py`.
 ## Endpoint
 
 `GET /api/orchestrator/events` on the Orchestrator (:8001), `Content-Type: text/event-stream`, never gzipped
-(`http_perf.SelectiveGZip` bypasses it). CORS allows `http://127.0.0.1:3000` and `http://localhost:3000`.
+(`http_perf.SelectiveGZip` bypasses it). Browsers reach it only through the web app's
+`/mia-backend/orchestrator` proxy (same origin; no CORS, T-1599).
 
 - Resume: the browser's `EventSource` sends `Last-Event-ID` on reconnect by itself. For a first connect that should
   resume (for example after a page reload), pass `?last_event_id=<id>`. The header wins when both are present.
