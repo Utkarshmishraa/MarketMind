@@ -59,7 +59,9 @@ export async function fetchOverview() {
  * unavailable" -> "Kite STALE" for the whole visit. A throw keeps the last good context and lets the query retry.
  */
 export async function fetchShellContext() {
-  const body = await getJson('/api/shell/context', {timeoutMs: 15000, maxAgeMs: 10_000});
+  // a kept answer at most 0.8 of the 10 s re-read period old (the SHARE_OF_PERIOD rule): the re-read of a failed read
+  // is a request, never the failure kept 10 s ago
+  const body = await getJson('/api/shell/context', {timeoutMs: 15000, maxAgeMs: 8_000});
   if (!body || typeof body !== 'object') throw new Error('shell context unreadable');
   return body;
 }

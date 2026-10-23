@@ -19,7 +19,7 @@
 // event-driven re-read (a change event) is not a poll and reaches a hidden tab through the leader's stream.
 // Read-only GETs only. Nothing secret is stored: answers live in memory, never in storage.
 import deskPoll from '../../orchestrator/dashboard/desk-poll.js';
-import {backendFetch} from './api-client';
+import {backendFetch, BACKEND_WRITE_EVENT} from './api-client';
 import {MIA_REFRESH_EVENT} from './mia-refresh';
 
 export const HUB_CHANNEL = 'mm-data-hub-v1';
@@ -288,6 +288,18 @@ export function createDataHub(env) {
   return {read, onData, onEvent, dropAll, streamOpen: () => streamOpen, isLeader, stats, close, serveFrames, id};
 }
 
+/**
+ * The hub's clock: epoch milliseconds that only move forward (the page's time origin plus its monotonic clock), shared by
+ * every tab within clock precision. Root cause of the 24 Oct client precheck (T-1431 / T-1594 specs): ages were measured
+ * with Date.now(), so a wall clock that stands still (a fixed test clock) or steps back (an NTP correction, a resumed
+ * laptop) made every kept answer, a failed read too, look fresh for ever: a re-read never reached the backend.
+ */
+export function hubClock(win = typeof window === 'undefined' ? null : window) {
+  const perf = win && win.performance;
+  return perf && Number.isFinite(perf.timeOrigin) && typeof perf.now === 'function'
+    ? () => perf.timeOrigin + perf.now() : () => Date.now();
+}
+
 let browserHub = null;
 /** Tests: forget this tab's hub (the next getDataHub() makes a fresh one). */
 export function resetDataHub() { if (browserHub) browserHub.close(); browserHub = null; }
@@ -296,13 +308,16 @@ export function getDataHub() {
   if (typeof window === 'undefined') return null;
   if (!browserHub) {
     browserHub = createDataHub({fetch: backendFetch, BroadcastChannel: window.BroadcastChannel,
-      EventSource: window.EventSource, document, window, origin: window.location.origin,
+      EventSource: window.EventSource, document, window, origin: window.location.origin, now: hubClock(window),
       setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
       setInterval: window.setInterval.bind(window), clearInterval: window.clearInterval.bind(window)});
     browserHub.serveFrames(window);
     // the header's Refresh (lib/mia-refresh.js) reads fresh: registered first, so the kept answers are gone before any
     // page's own refresh listener re-reads
     window.addEventListener(MIA_REFRESH_EVENT, () => browserHub && browserHub.dropAll());
+    // a write this tab made (api-client's BACKEND_WRITE_EVENT) can change any read: the next read of each is a request,
+    // so the re-read after a write never gets the answer from before it (T-1594: a Day review mark vanished again)
+    window.addEventListener(BACKEND_WRITE_EVENT, () => browserHub && browserHub.dropAll());
     window.__MM_HUB_STATS__ = () => browserHub.stats();   // diagnostics (tests and the console)
   }
   return browserHub;
