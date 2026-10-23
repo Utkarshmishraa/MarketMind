@@ -2764,6 +2764,8 @@
     watch: {url: `${API_BASE}/desk/watch`, ms: 15000},
     // alert-acks.js's source: which alert groups are acknowledged / snoozed
     acks: {url: `${API_BASE}/alerts/acks`, ms: 60000},
+    // R-101 (T-1601: the React Desk reads it too): the daily new-idea alert cap (alert-acks.js polls the same url)
+    alertCap: {url: `${API_BASE}/ui-prefs/alert-cap`, ms: 60000},
   });
   const CASE_DETAIL_KEYS = Object.freeze(['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest']);
   function caseDetailNeeded(row, monitorView) {

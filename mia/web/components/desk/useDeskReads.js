@@ -11,7 +11,7 @@ import {riskDayQuery} from '@/hooks/usePersonalTrades';
 import {useShellSession} from '@/lib/shell-session';
 import {M, F} from './desk-core';
 
-// the sources this Desk reads (testMode / testQueue: the TEST replay is not ported yet)
+// the sources this Desk reads (TEST replay and the alert cap: useDeskTest.js; /test-mode: the app's hooks/useTestMode)
 const NAMES = ['monitor', 'picks', 'observed', 'plan', 'budget', 'ideas', 'config', 'history', 'alertHistory', 'dayPolicy', 'niftyCtx', 'familyEvidence', 'watch', 'acks', 'outcomes'];
 export const DESK_KEY = 'react-desk';
 const urlOf = name => (name === 'alertHistory' ? `${M.SOURCES.alertHistory.url}?date=${encodeURIComponent(F.todayIst())}` : M.SOURCES[name].url);
