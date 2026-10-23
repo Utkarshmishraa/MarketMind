@@ -7,6 +7,7 @@
 // below is free, else opens the drawer; the title opens the drawer. The grid renders after mount, once the width is
 // known (the area is reserved, so nothing shifts). Presentation only.
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {flushSync} from 'react-dom';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {layoutCards} from '@/lib/ui-core/layout-cards.js';
 import {gridCols} from '@/lib/ui-core/breakpoint.js';
@@ -51,14 +52,15 @@ export function useGridCols(hasList: boolean): number | null {
   return width === null ? null : gridCols(width, hasList, LAYOUT);
 }
 
-function CardView({p, now, grown, onMore}: {p: {card: GridCard; r0: number; c0: number; w: number; h: number}; now: number | null; grown: boolean; onMore: (id: string) => void}) {
+function CardView({p, now, grown, onMore, plainH}: {p: {card: GridCard; r0: number; c0: number; w: number; h: number}; now: number | null; grown: boolean; onMore: (id: string) => void; plainH: number}) {
   const drawer = useDrawer();
   const c = p.card;
   const style = {gridColumn: `${p.c0 + 1} / span ${p.w}`, gridRow: `${p.r0 + 1} / span ${p.h}`};
   // T-1445: a fresh card shows no age (its exact time is the title tooltip); stale / closed / no data show one coarse chip
   const age = c.asOf !== undefined && now !== null ? (ageChip as (o: object) => {chip: string; exact: string; state: string; tone: string})({asOf: c.asOf, now, staleAfterS: c.staleAfterS, closed: c.closed}) : null;
   const state = c.state === 'na' ? 'na' : c.state === 'stale' || age?.state === 'stale' ? 'stale' : 'ok';
-  const tall = p.h >= 2 || grown;
+  // the card's extra detail (`full`) follows the plain layout's height, never a height won by measuring its content
+  const tall = plainH >= 2 || grown;
   const open = () => drawer.open({id: `card:${c.id}`, title: c.title, state: c.chip || null,
     body: c.detail || <>{c.body}{c.full || null}{c.footer ? <p className="ui-state">{c.footer}</p> : null}</>});
   return (
@@ -117,7 +119,7 @@ export function growOneRow<T extends Placed>(placed: T[], id: string, rows: numb
 function useCardNeeds(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null) {
   const [needs, setNeeds] = useState<Record<string, number>>({});
   const colsRef = useRef(cols);
-  const measure = () => {
+  const measure = (flush = false) => {
     const grid = gridRef.current;
     if (!grid || !cols || cols === 1) return;
     const els = Array.from(grid.querySelectorAll<HTMLElement>('article.ui-card[data-card]'));
@@ -135,11 +137,14 @@ function useCardNeeds(gridRef: React.RefObject<HTMLDivElement | null>, cols: num
       if (extra <= 1) continue;
       found[el.dataset.card as string] = Math.ceil((el.offsetHeight + extra + gap) / (rowH + gap) - 0.02);
     }
-    setNeeds((prev) => {
+    const apply = () => setNeeds((prev) => {
       let next: Record<string, number> | null = null;
       for (const [id, n] of Object.entries(found)) if (n > (prev[id] || 0)) { next = next || {...prev}; next[id] = n; }
       return next || prev;
     });
+    // data that arrives after the first paint is measured and re-laid-out BEFORE the next paint (observers run ahead of it),
+    // so a card never visibly jumps from its small slot to its final one (CLS)
+    if (flush) flushSync(apply); else apply();
   };
   useLayoutEffect(() => {
     if (colsRef.current !== cols) { colsRef.current = cols; setNeeds({}); }
@@ -148,13 +153,12 @@ function useCardNeeds(gridRef: React.RefObject<HTMLDivElement | null>, cols: num
   useEffect(() => {
     const grid = gridRef.current;
     if (!grid) return undefined;
-    let raf = 0;
-    const later = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(measure); };
+    const later = () => measure(true);
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(later) : null;
     ro?.observe(grid);
     const mo = new MutationObserver(later);
     mo.observe(grid, {childList: true, subtree: true, characterData: true});
-    return () => { cancelAnimationFrame(raf); ro?.disconnect(); mo.disconnect(); };
+    return () => { ro?.disconnect(); mo.disconnect(); };
   }, [cols]);
   return needs;
 }
@@ -171,6 +175,8 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
   // are the desktop grid's (they hid every Trades card after the third behind More on a phone)
   const base = useMemo(() => (cols === 1 ? cards.map((c, i) => ({card: {...c, w: 1, h: 1}, r0: i, c0: 0, w: 1, h: 1})) as unknown as Placed[]
     : cols ? layoutCards(cards.map((c) => ({...c, w: c.w || 1, h: c.h || 1, need: needs[c.id]})), cols, LAYOUT) as unknown as Placed[] : []), [cards, cols, needs]);
+  // the plain layout (no measured needs): decides which cards show their extra detail
+  const plain = useMemo(() => new Map<string, number>((cols && cols > 1 ? layoutCards(cards.map((c) => ({...c, w: c.w || 1, h: c.h || 1})), cols, LAYOUT) as unknown as Placed[] : []).map((q) => [q.card.id, q.h])), [cards, cols]);
   const placed = useMemo(() => (grown ? growOneRow(base, grown, LAYOUT.rows) || base : base), [base, grown]);
   const onMore = (id: string) => {
     if (grown === id) { setGrown(null); return; }
@@ -181,7 +187,7 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
   return (
     <div ref={gridRef} className="ui-grid" role="region" aria-label={label} data-grid-cols={cols ?? ''} data-grid-rows={LAYOUT.rows}
       style={cols ? {'--cols': String(cols)} as React.CSSProperties : undefined}>
-      {placed.map((p: any) => (p.card.more ? <MoreCard key="more" p={p} /> : <CardView key={p.card.id} p={p} now={now} grown={grown === p.card.id} onMore={onMore} />))}
+      {placed.map((p: any) => (p.card.more ? <MoreCard key="more" p={p} /> : <CardView key={p.card.id} p={p} now={now} grown={grown === p.card.id} onMore={onMore} plainH={plain.get(p.card.id) ?? p.h} />))}
     </div>
   );
 }

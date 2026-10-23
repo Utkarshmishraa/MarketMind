@@ -74,7 +74,11 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
   // has none: it is left out before paint (never a second row, never a shift), and the same time stays in the clock's tooltip.
   const barRef = useRef(null);
   const [room, setRoom] = useState(true);
-  useLayoutEffect(() => { setRoom(true); }, [tabs, control, pages]);
+  // shown only after mount: the server-rendered header has no "Updated", so hydration never removes it again (CLS)
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  const shape = `${pages.map((x) => x.href).join(',')}|${(tabs || []).map((x) => x.href).join(',')}|${control ? 1 : 0}`;
+  useLayoutEffect(() => { setRoom(true); }, [shape]);
   useLayoutEffect(() => {
     const el = barRef.current;
     if (room && el && el.scrollWidth > el.clientWidth + 1) setRoom(false);
@@ -92,7 +96,7 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
           <Link key={p.href} href={p.href} prefetch={false} className={styles.link} aria-current={p.active ? 'page' : undefined}>{p.label}</Link>
         ))}
       </nav>
-      <PageBar tabs={tabs} control={control} label="This page's tabs" updated={room ? clock.updated : ''} />
+      <PageBar tabs={tabs} control={control} label="This page's tabs" updated={mounted && room ? clock.updated : ''} />
       <span className={styles.end} data-testid="shell-header-end" data-order={LAYOUT.header.end.join(' ')}>
         {/* a fixed-width placeholder until the clock starts, so the header never shifts on load */}
         <time className={styles.clock} data-chip="clock" data-stale={clock.stale ? 'true' : undefined}

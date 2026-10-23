@@ -43,9 +43,6 @@ for (const [label, path] of [['/', '/'], ['/dashboard', '/dashboard'], ['/trades
       Object.defineProperty(window, 'EventSource', {configurable: true, value: FixtureEventSource});
     });
     await mockBackends(page);
-    // T-1431: an unreadable shell context is now retried (back-off timers never fire under the paused clock), so this guard
-    // serves it like every other shell read; its failure path is t1431-context-read-failure.spec.ts
-    await page.route('**/api/shell/context', route => route.fulfill({json: {readOnly: false, machine: 'live', staleSeconds: 120}}));
     await page.route('**/api/operations/board', route => route.fulfill({json: BOARD_AI_ON}));
     const insight: Record<string, unknown> = {'context': F.CONTEXT_CONFIG, 'market/session': F.OPEN,
       'market/indices': F.INDICES, 'fyers/status': F.PROVIDER, 'oi/analytics/NIFTY': F.OI,

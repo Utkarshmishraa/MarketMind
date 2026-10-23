@@ -4,8 +4,8 @@ import {SHELL_NOW, indicesBody, mockShell} from './support/shell-fixtures';
 // T-1431 root cause (23 Oct 14:14, live): the header chip read "Kite STALE ... stale limit unavailable" on Options and
 // Charts while Dashboard read OK. The limit comes from GET /api/shell/context. That read used to resolve to null when it
 // was slow (> 6 s on a heavy page) or failed, the null replaced the last good context and nothing re-read it, so the chip
-// stayed on "limit unavailable" for the whole visit. Now a failed read throws (the last good context is kept), is retried,
-// and is re-read until it carries the limit. SIMULATED backends, fixed clock; quotes 22 s old are fresh under a 120 s limit.
+// stayed on "limit unavailable" for the whole visit. Now a failed read throws (the last good context is kept)
+// and is re-read every 10 s until it carries the limit. SIMULATED backends, fixed clock; quotes 22 s old are fresh under a 120 s limit.
 const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
 const CONTEXT = {readOnly: false, machine: 'live', staleSeconds: 120};
 
@@ -17,16 +17,16 @@ async function open(page: Page, path: string) {
 }
 const chip = (page: Page) => page.getByTestId('market-panel').locator('[data-chip="kite"]');
 
-test('T-1431 a context read that fails twice is retried; the chip ends on Kite OK, never stays on the unavailable limit', async ({page}) => {
+test('T-1431 a context read that fails is read again within 10 s; the chip ends on Kite OK, never stays on the unavailable limit', async ({page}) => {
   let calls = 0;
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page, {context: CONTEXT, indices: indicesBody({ageMs: 22_000})});
-  await page.route('**/api/shell/context', (route) => (++calls <= 2 ? route.fulfill({status: 503, body: 'busy'}) : route.fulfill(json(CONTEXT))));
+  await page.route('**/api/shell/context', (route) => (++calls <= 1 ? route.fulfill({status: 503, body: 'busy'}) : route.fulfill(json(CONTEXT))));
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/market-insight');
-  await expect(chip(page)).toHaveText('Kite OK', {timeout: 20_000});
+  await expect(chip(page)).toHaveText('Kite OK', {timeout: 25_000});
   await expect(chip(page)).not.toHaveAttribute('title', /limit unavailable/);
-  expect(calls).toBeGreaterThanOrEqual(3);
+  expect(calls).toBeGreaterThanOrEqual(2);
 });
 
 test('T-1431 a context read slower than the old 6 s limit still lands (Options under load)', async ({page}) => {

@@ -132,8 +132,7 @@ export function useShellStatus(fetchers = null, path = '') {
   const includeOverview = needsSettingsOverview(path);
   const contextQuery = useQuery({queryKey: QUERY_KEYS.shellContext,
     queryFn: () => fetchers?.fetchShellContext ? fetchers.fetchShellContext() : fetchShellContext(),
-    staleTime: 15_000, refetchOnWindowFocus: false, retry: 3, retryDelay: (n) => Math.min(1000 * 2 ** n, 6000),
-    refetchInterval: shellContextRefetch});
+    staleTime: 15_000, refetchOnWindowFocus: false, retry: false, refetchInterval: shellContextRefetch});
   const overviewQuery = useQuery({queryKey: QUERY_KEYS.settingsOverview,
     queryFn: () => fetchers?.fetchOverview ? fetchers.fetchOverview() : fetchOverview(),
     enabled: includeOverview, staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
