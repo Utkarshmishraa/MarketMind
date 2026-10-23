@@ -521,38 +521,7 @@
   const PLAIN_TONE = Object.freeze({GREEN: 'good', AMBER: 'care', RED: 'bad', GREY: 'unk'});
   const PLAIN_QUESTIONS = Object.freeze({made_money: 'Has this kind of setup made money before?', gain_vs_loss: 'Is the possible gain bigger than the possible loss?',
     exit_easily: 'Can you get out easily?', on_time: 'Is it still on time?'});
-  // T-1477: reward:risk of one entry card from its own levels, on the gate's basis (risk.yaml entry.rr_basis: t1 | t2 |
-  // blended; GET /ideas/config risk_limits) and coloured by its minimum (entry.min_risk_reward): at or above it green, 1 up
-  // to it amber, under 1 red (the server's plain_facts rule). Without a minimum: 1 or more amber, under 1 red. The rupees
-  // are the Money card's own (rs). null when the entry, the stop or the basis target is missing.
-  const RR_TARGET_WORDS = ['first target', 'second target', 'third target'];
-  function rewardRiskOf(src, rs, limits) {
-    const lv = levelsOfItem(src);
-    const entry = lv.entry, stop = lv.stop;
-    if (!num(entry) || !num(stop) || entry === stop) return null;
-    const risk = Math.abs(entry - stop);
-    const per = (lv.targets || []).map(t => (num(t) && t > 0 ? Math.abs(t - entry) / risk : null));
-    const avail = per.map((v, i) => [i, v]).filter(([, v]) => num(v));
-    if (!avail.length) return null;
-    const basis = String(limits?.rr_basis || 't1').toLowerCase();
-    let value, at;
-    if (basis === 't2' && num(per[1])) [at, value] = [1, per[1]];
-    else if (basis === 't2') [at, value] = avail.reduce((a, b) => (b[1] > a[1] ? b : a));
-    else if (basis === 'blended') [at, value] = [null, avail.reduce((s, [, v]) => s + v, 0) / avail.length];
-    else if (num(per[0])) [at, value] = [0, per[0]];
-    else return null;
-    const where = at === null ? 'the targets on average' : RR_TARGET_WORDS[at] || `target ${at + 1}`;
-    const min = num(limits?.min_risk_reward) ? limits.min_risk_reward : null;
-    const colour = num(min) && value >= min ? 'GREEN' : value >= 1 ? 'AMBER' : 'RED';
-    const loss = rs && num(rs.at_stop) ? Math.abs(rs.at_stop) : null;
-    const gain = at === 0 ? rs?.at_t1 : at === 1 ? rs?.at_t2 : null;
-    const money = v => `₹${Math.abs(Math.round(v)).toLocaleString('en-IN')}`;
-    const core = num(loss) && num(gain) ? `risk ${money(loss)} to make ${money(gain)} (${where})` : `the gain is ${value.toFixed(2)} times the loss (${where})`;
-    const text = colour === 'AMBER' ? core[0].toUpperCase() + core.slice(1) : `${colour === 'GREEN' ? 'Yes' : 'No'}: ${core}`;
-    return {value, colour, text, short: `gain ${value.toFixed(2)}× the loss`, where,
-      basis: `Reward:risk ${value.toFixed(2)} to the ${where}, from this card's entry, stop and targets${num(min) ? `; minimum ${min} green, 1.0 to ${min} amber, below 1.0 red` : '; under 1.0 red'}`};
-  }
-  function plainOf(src, glossary, opts) {
+  function plainOf(src, glossary) {
     const p = src && typeof src === 'object' ? (src.plain || src.payload?.plain || null) : null;
     if (!p || typeof p !== 'object') return null;
     // list reads carry the compact form {q: [[colour, answer] x4 in PLAIN_QUESTIONS order], next, rs: [at_stop, at_t1,
@@ -573,12 +542,7 @@
     // the Money card (T-1361 spec 2.1 card 2): one line per level, a loss in red, a gain in green
     const rupeeLines = [[`Lose at the stop`, r.at_stop, 'bad'], ['Make at T1', r.at_t1, 'good'], ['Make at T2', r.at_t2, 'good']]
       .filter(([, v]) => num(v)).map(([k, v]) => [k, `${rs(v)} per lot`, v < 0 ? 'bad' : 'good']);
-    // T-1477: the gain-vs-loss answer from the card's own levels (the ones the Money card's rupees come from) when the server
-    // could not word it; "Unknown" stays only while the entry, the stop or a target is missing
-    const rr = rewardRiskOf(src, r, opts && opts.limits);
-    const gi = answers.findIndex(a => a.id === 'gain_vs_loss');
-    if (rr && gi >= 0 && answers[gi].colour === 'GREY') answers[gi] = {...answers[gi], colour: rr.colour, tone: PLAIN_TONE[rr.colour], text: rr.text, basis: rr.basis};
-    return {answers, rr, next: String(p.next_text || p.next || ''), rupeeLines, per: r.per ? `Per ${r.per}` : '', rupees: rupees.length ? `${rupees.join(' · ')}${r.per ? ` (${r.per})` : ' per lot'}` : '',
+    return {answers, next: String(p.next_text || p.next || ''), rupeeLines, per: r.per ? `Per ${r.per}` : '', rupees: rupees.length ? `${rupees.join(' · ')}${r.per ? ` (${r.per})` : ' per lot'}` : '',
       lots: Number.isInteger(r.lots_cash_allows) ? `your cash allows ${r.lots_cash_allows} lot${r.lots_cash_allows === 1 ? '' : 's'}` : '',
       label: String(p.label || 'Facts in plain words - not advice')};
   }
@@ -2603,7 +2567,7 @@
     return st.shown;
   }
   const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, SECTION_OF, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
-    unitOf, instrumentOf, plainOf, rewardRiskOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
+    unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,
     carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
