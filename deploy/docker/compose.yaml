@@ -14,10 +14,10 @@ x-python-defaults: &python-defaults
       WORKDIR /opt/mia
       COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
       # T-1421: the base image's setuptools carries an old vendored wheel / jaraco.context (Scout HIGH); one current version
-      RUN --mount=type=cache,target=/root/.cache/pip python -m pip install -r /tmp/runtime.lock.txt \
-          && python -m pip install setuptools==84.2.1 \
+      RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore -r /tmp/runtime.lock.txt \
+          && python -m pip install --root-user-action=ignore setuptools==84.2.1 \
           && groupadd --gid 10001 mia \
-          && useradd --system --uid 10001 --gid 10001 --create-home mia \
+          && useradd --no-log-init --uid 10001 --gid 10001 --create-home mia \
           && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
              /opt/mia/server/data/zerodha \
           && chown -R 10001:10001 /var/lib/mia /opt/mia/server/data
@@ -494,12 +494,12 @@ services:
         COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
         COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt
         # T-1418: requirements before the source, pip downloads in a BuildKit cache mount (see x-python-defaults)
-        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install -r /tmp/runtime.lock.txt \
-            && python -m pip install -c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt \
-            && python -m pip install setuptools==84.2.1 \
+        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore -r /tmp/runtime.lock.txt \
+            && python -m pip install --root-user-action=ignore -c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt \
+            && python -m pip install --root-user-action=ignore setuptools==84.2.1 \
             && python -c "import pyarrow, polars, duckdb, numba" \
             && groupadd --gid 10001 mia \
-            && useradd --system --uid 10001 --gid 10001 --create-home mia \
+            && useradd --no-log-init --uid 10001 --gid 10001 --create-home mia \
             && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
                /opt/mia/server/data/zerodha \
             && chown -R 10001:10001 /var/lib/mia /opt/mia/server/data
@@ -690,10 +690,10 @@ services:
         # then the source and the package itself without re-resolving them: the same packages as the one `pip install`
         COPY pyproject.toml /tmp/aiad-pyproject.toml
         RUN --mount=type=cache,target=/root/.cache/pip python -c "import tomllib; print(chr(10).join(tomllib.load(open('/tmp/aiad-pyproject.toml', 'rb'))['project']['dependencies']))" > /tmp/aiad-requirements.txt \
-            && python -m pip install -r /tmp/aiad-requirements.txt
+            && python -m pip install --root-user-action=ignore -r /tmp/aiad-requirements.txt
         COPY . /opt/aiad
-        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --no-deps /opt/aiad \
-            && groupadd --gid 10001 aiad && useradd --system --uid 10001 --gid 10001 --create-home aiad \
+        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore --no-deps /opt/aiad \
+            && groupadd --gid 10001 aiad && useradd --no-log-init --uid 10001 --gid 10001 --create-home aiad \
             && mkdir -p /var/lib/aiad && chown 10001:10001 /var/lib/aiad
         USER 10001:10001
         CMD ["ai-router", "serve", "--port", "8766"]

@@ -19,6 +19,7 @@ import {useQuery} from '@tanstack/react-query';
 import {QUERY_KEYS} from '@/hooks/query-core';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
+import {publishShellSession} from './shell-session';
 
 export const SHELL_POLL_MS = 15000;
 export const MODE_EVERY = 4;   // the mode is re-read every 4th poll (once a minute)
@@ -152,6 +153,7 @@ export function useShellStatus(fetchers = null, path = '') {
       withMode ? f.fetchToday() : Promise.resolve(undefined),   // readiness changes slowly: once a minute
     ]);
     const at = Date.now();
+    publishShellSession(session);   // T-1510: the Charts Desk list uses this answer (no second session read)
     setState((prev) => ({
       session, sessionAt: at, kite, selection,
       stream: stream ?? prev.stream ?? null,

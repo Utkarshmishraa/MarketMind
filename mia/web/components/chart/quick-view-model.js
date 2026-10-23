@@ -97,10 +97,11 @@ export function findIdea(ideas, c, position, monitorRow) {
  * Desk and Trades show), a Kite stream tick for this contract, the opener's own snapshot (the option chain), the close
  * of the last 5-minute candle. {value, source, at (ms) | null}.
  */
-export function quickLtp({position, tick, facts, lastCandle, historySource}) {
+export function quickLtp({position, tick, facts, lastCandle, historySource, closed = false}) {
   const block = position?.status === 'OPEN' && position?.price && num(position.price.ltp) !== null ? position.price : null;
   if (block) return {value: num(block.ltp), source: `Your trade · ${block.label || 'Trade Tracker price'}`, at: toMs(block.price_at)};
-  if (tick && num(tick.ltp) !== null) return {value: num(tick.ltp), source: 'live · Kite stream', at: Number.isFinite(tick.at) ? tick.at * 1000 : null};
+  // T-1510 (live: "9.30 live · Kite stream · Closed · 17:07"): a stream price after the close is the last price, never "live"
+  if (tick && num(tick.ltp) !== null) return {value: num(tick.ltp), source: closed ? 'last price · Kite stream' : 'live · Kite stream', at: Number.isFinite(tick.at) ? tick.at * 1000 : null};
   if (facts && facts.ltp !== null && facts.ltp !== undefined) return {value: facts.ltp, source: facts.ltpSource || 'snapshot', at: facts.ltpAt ?? null};
   if (lastCandle && num(lastCandle.close) !== null) {
     return {value: num(lastCandle.close), source: `last 5-minute candle close · ${historySource || 'candle history'}`, at: (lastCandle.time + 300) * 1000};
@@ -169,7 +170,7 @@ export function quickLinks({position, idea}) {
 export function quickViewModel({contract, position = null, idea = null, queue = null, tick = null, candles = [], historySource = '', nowMs, staleSeconds = null, closed = false}) {
   const c = contract;
   const title = position ? contractLabel(position) : c.label;
-  const ltp = quickLtp({position, tick, facts: c.facts, lastCandle: Array.isArray(candles) ? candles.at(-1) : null, historySource});
+  const ltp = quickLtp({position, tick, facts: c.facts, lastCandle: Array.isArray(candles) ? candles.at(-1) : null, historySource, closed});
   return {
     title, symbol: c.symbol, exchange: c.exchange,
     ltp: {...ltp, text: ltp.value === null ? '—' : fmtPrice(ltp.value), ...ltpFreshness(ltp, {nowMs, staleSeconds, closed})},

@@ -1,12 +1,13 @@
 // T-398: everything the chart draws, derived in one pure function from the payloads, the clock and the schedule, so
 // the component only paints it and tests can check it without a canvas.
-import { aggregateWeeks, buildLevelLines, trendLines } from '@/lib/chart-history';
+import { buildLevelLines, trendLines } from '@/lib/chart-history';
 import { phaseAt, sessionTimes, eraFor, hmText } from '@/components/dashboard/schedule';
 import { computeIndicators } from './indicators';
 import {
-  ageState, closedDayNote, closeMarks, dataAsOf, emptyState, fillMarkers, fillsAsOf, fillsForTrade, freezeWindow, freezeZones,
-  indicatorRules, isIndexSymbol, isIntraday, istDate, legendLine, splitForming, tradeLines, UNDERLYING_FROZEN_NOTE,
+  ageState, closedCandles, closedDayNote, closeKnownMinFor, closeMarks, dataAsOf, emptyState, fillMarkers, fillsAsOf, fillsForTrade, freezeWindow, freezeZones,
+  indicatorRules, isIndexSymbol, isIntraday, istDate, legendLine, UNDERLYING_FROZEN_NOTE,
 } from './model';
+import { paneLevels } from './pairing';
 
 const SPOT_CLOSED = new Set(['EARLY', 'PREOPEN', 'POSTAUCTION', 'CLOSED', 'HOLIDAY', 'WEEKEND']);
 const FO_CLOSED = new Set(['EARLY', 'PREOPEN', 'CLOSED', 'HOLIDAY', 'WEEKEND']);
@@ -32,9 +33,9 @@ export function deriveChart({
   const today = istDate(nowSec);
   const times = phase.times || sessionTimes(eraFor(schedule, today));
   const weekly = timeframe === 'week';
-  const closeKnownMin = view.freezeKind === 'index' ? times.indexCloseKnown : view.freezeKind === 'cas' ? times.cmCloseKnown : times.foCloseKnown;
-  const split = splitForming(raw, weekly ? 'day' : timeframe, nowSec, { closeKnownMin: closeKnownMin ?? null });
-  const closed = weekly ? aggregateWeeks(split.closed) : split.closed;
+  // T-1510: the same closed-candle rule as the other pane of a pair (model.closedCandles)
+  const split = closedCandles(raw, timeframe, nowSec, { closeKnownMin: closeKnownMinFor(view.freezeKind, times) });
+  const closed = split.closed;
   const forming = split.forming;
   const intraday = isIntraday(timeframe);
   const zones = intraday ? freezeZones(forming ? [...closed, forming] : closed, schedule, view.freezeKind, nowSec) : [];
@@ -45,14 +46,17 @@ export function deriveChart({
 
   // Legacy groupsOn.idea represented the old Levels-card checkbox. Ideas now have their own toolbar menu toggle,
   // so derive them regardless of that retired preference; LiveChart's display filter is the single source of visibility.
-  const levelLines = buildLevelLines(payload?.levels, { candles: closed, visible, ideas, symbol: view.ideasSymbol || '' })
-    .filter(l => l.group === 'idea' || groupsOn[l.group]);
+  const levelLines = buildLevelLines(payload?.levels, { candles: closed, visible })
+    .filter(l => groupsOn[l.group]);
   const closeLines = groupsOn.prev === false ? [] : closeMarks(closed, zones, timeframe);
   const trend = groupsOn.trend === false ? {lines: [], reason: ''} : trendLines(payload?.levels?.swings, closed, visible);   // T-1029
   const fills = fillsForTrade(journal?.items, view.trade);
   const journalOk = journal?.status === 'AVAILABLE';
-  const mine = tradeLines(view.trade, fills, { basis: view.basis === 'underlying' ? 'underlying' : 'premium', journalOk });
-  const markers = view.trade && groupsOn.mine !== false ? fillMarkers(fills, closed, view.trade, { priced: view.basis !== 'underlying' }) : [];
+  // T-1510: idea and trade lines from the one pane rule (pairing.paneLevels), as on the other pane of a pair
+  const own = paneLevels({ role: 'contract', symbol: view.ideasSymbol || view.chartSymbol || '', trade: view.trade, fills, journalOk, ideas });
+  const ideaLines = own.lines.filter(l => l.group === 'idea');
+  const mine = { lines: own.lines.filter(l => l.group === 'mine'), notes: own.notes };
+  const markers = view.trade && groupsOn.mine !== false ? fillMarkers(fills, closed, view.trade, { priced: true }) : [];
   const mineLines = groupsOn.mine === false ? [] : mine.lines;
 
   let underlyingNote = '';
@@ -70,7 +74,7 @@ export function deriveChart({
   return {
     phase, times, closed, forming, formingEnd: split.formingEnd, zones, frozenNow, indexSeries, indicators, rules, weekly, intraday,
     trend,
-    lines: [...levelLines, ...closeLines, ...mineLines], mineNotes: mine.notes, fills, markers, fillsAsOf: fillsAsOf(journal),
+    lines: [...levelLines, ...ideaLines, ...closeLines, ...mineLines], mineNotes: mine.notes, fills, markers, fillsAsOf: fillsAsOf(journal),
     underlyingNote, age, lastPrice: lastBar ? lastBar.close : null,
     legend: legendLine({ closed, forming, formingEnd: split.formingEnd, timeframe, weekly }),
     empty: emptyState({ error, count: raw.length, phase, symbol: view.chartSymbol }),

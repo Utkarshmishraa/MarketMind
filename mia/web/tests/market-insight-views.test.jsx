@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderToStaticMarkup } from 'react-dom/server';
+import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import { SOURCE_PANELS } from '../components/market-insight/source-panels.js';
 import AtmSignalsTable, { filterMatrix } from '../components/market-insight/AtmSignalsTable.jsx';
 import { OiSymbolBlock, sessionPoints, timelineSeries, visibleStrikes } from '../components/market-insight/OiAnalyticsTab.jsx';
@@ -181,6 +181,12 @@ describe('index and option charts', () => {
       'OTT line: not available', 'Option ADX', 'Not available: MIA', 'Contract NIFTY26O1325000CE']) expect(t).toContain(part);
     expect(ottFor(F.ATM, 'NIFTY', 25000, 'PE').opt_above_ott).toBe(false);
     expect(optionCandles(F.CANDLES)).toHaveLength(2);
+    // T-1510: the option is never shown alone: its index sits on top in the one paired chart
+    const html = renderToStaticMarkup(<OptionChartView symbol="NIFTY" setSymbol={noop} optionType="CE" setOptionType={noop} strike={25000} setStrike={noop}
+      active={F.q(F.ACTIVE)} candles={F.q(F.CANDLES)} atm={atm} {...base} />);
+    expect(html).toMatch(/data-testid="paired-chart"[^>]*data-mode="pair"/);
+    expect(html).toMatch(/data-testid="paired-chart-underlying"[^>]*data-symbol="NIFTY"/);
+    expect(html).toMatch(/data-testid="paired-chart-contract"[^>]*data-symbol="NIFTY26O1325000CE"/);
   });
 });
 

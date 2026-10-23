@@ -498,7 +498,7 @@
   sub('budget', d => { data.budget = d; });
   sub('ideas', d => { data.ideas = d?.items || []; });
   sub('config', d => { data.limits = {...(d?.risk_limits || {}), backtest_gate: d?.backtest_gate || null, staged: d?.parameters?.staged || null}; });   // T-1357: allow_override for held cards; T-1348: the staged entry window
-  sub('history', d => { const today = F.todayIst(); data.history = (d?.items || []).filter(i => i.status !== 'PENDING_APPROVAL' && !['PERSONAL_TRADE', 'TRADE'].includes(i.category) && F.istDay(i.decided_at || F.itemTimeIso(i)) === today && F.queueKind(i) === 'entry'); });
+  sub('history', d => { data.history = M.decidedEntriesToday(d?.items); });   // T-1510: the one rule, shared with the Charts list
   sub('testMode', d => { data.testMode = d; if (!F.testGate(d).available && ui.test) setTest(false); });   // 8 Oct: off in market hours
   // T-1401: the web shell's header shows when the Desk's data was read (its one Refresh control re-reads it)
   const tellShell = () => { try { if (window.parent !== window) window.parent.postMessage({mm: 'desk-refreshed', v: 1, at: Date.now()}, location.origin); } catch { /* the shell is another origin */ } };

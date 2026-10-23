@@ -726,15 +726,15 @@
     },
     {
      "id": "CHART-05",
-     "sel": "data-testid=live-chart-indicators-menu"
+     "sel": "data-testid=live-chart-quick"
     },
     {
      "id": "CHART-06",
-     "sel": "data-testid=live-chart-levels-menu"
+     "sel": "data-testid=live-chart-more-menu"
     },
     {
      "id": "CHART-07",
-     "sel": "data-testid=live-chart-overlay-menu"
+     "sel": "[data-quick=\"ideas\"]"
     },
     {
      "id": "CHART-08",
@@ -746,11 +746,11 @@
     },
     {
      "id": "CHART-11",
-     "sel": "[data-rail=\"ideas\"]"
+     "sel": "[data-rail=\"desk-decide\"]"
     },
     {
      "id": "CHART-11b",
-     "sel": "[data-rail=\"trades\"]"
+     "sel": "[data-rail=\"desk-active\"]"
     },
     {
      "id": "CHART-12",
