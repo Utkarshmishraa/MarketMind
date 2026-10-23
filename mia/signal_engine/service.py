@@ -1210,7 +1210,7 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
                 if fresh or beat:
                     sent.update({k: v["recv_epoch"] for k, v in fresh.items()})
                     last_beat = time.monotonic()
-                    yield f"data: {json.dumps({'ws': view['ws'], 'ticks': fresh, 'refused': refused, 'as_of': datetime.now(timezone.utc).isoformat()})}\n\n"
+                    yield f"data: {json.dumps({'ws': view['ws'], 'ticks': fresh, 'refused': refused, 'subscribed': view.get('subscribed'), 'as_of': datetime.now(timezone.utc).isoformat()})}\n\n"
                     if once:
                         return
 

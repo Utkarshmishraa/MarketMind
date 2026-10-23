@@ -763,7 +763,14 @@ class Collector:
             row = self.latest.get(int(t))
             if row is not None:
                 out[str(int(t))] = {**row, "age_s": round(now - row["recv_epoch"], 3)}
-        return {"ws": self.watch_state(), "ticks": out}
+        # Review 23 Oct: which of these tokens the connected socket holds, so a reader can tell "no trade since" from
+        # "subscription gone silent" (None: the port cannot say).
+        held = getattr(self.port, "subscribed", None)
+        subscribed = None
+        if callable(held) and self._state == "connected":
+            have = set(held())
+            subscribed = sorted(int(t) for t in tokens if int(t) in have)
+        return {"ws": self.watch_state(), "ticks": out, "subscribed": subscribed}
 
     async def wait_watch(self, after_seq: int, timeout: float) -> int:
         """Wait until a watched tick arrives after `after_seq` (or `timeout`); returns the current sequence."""
