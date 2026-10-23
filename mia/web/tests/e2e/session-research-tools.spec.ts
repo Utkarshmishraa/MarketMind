@@ -137,6 +137,12 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(page.getByTestId('session-services').getByText('healthy', {exact: true})).toHaveCount(4);
     await research.getByRole('button', {name: 'Run research scan', exact: true}).click();
     await expect(research.getByRole('progressbar', {name: 'Scan progress'})).toHaveAttribute('aria-valuenow', '50');
+    // the clock is paused, so the shell's first reads (Market panel, Alert box) settle only when it is stepped: step it in
+    // 250 ms slices (the scan's 10 s poll is not reached) until both have answered, as openScans does for the System grid
+    await expect.poll(async () => {
+      await page.clock.runFor(250);
+      return page.locator('[data-testid="market-panel"]:not([data-state="loading"]), [data-testid="alert-box"]:not([data-state="loading"])').count();
+    }, {timeout: 15_000}).toBe(2);
     await expectScreen(page, `session-research-tools-${width}x${height}`);
   });
 }

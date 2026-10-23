@@ -400,6 +400,16 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
     expect(notes).toEqual([]);
     expect(lines.every(l => l.color !== '#f59e0b')).toBe(true);   // never the PDH/PDL amber
   });
+  it('T-1311: with level_sources the rule stop and targets are labelled MIA and the broker GTT and your own stop YOUR', () => {
+    const sources = { mia: { source: 'MIA_RULE', initial_stop: 108, stop: 112, trailed: true, targets: [131.6, 140] },
+      yours: { source: 'BROKER_GTT', gtt_stop: 105, gtt_target: 150, own_stop: 110 } };
+    const { lines } = tradeLines({ ...OPT, level_sources: sources, user_plan: { stop: 99 } }, []);
+    const titles = lines.map(l => l.title);
+    expect(titles).toEqual(expect.arrayContaining(['MIA STOP AT ENTRY 108.00', 'MIA STOP NOW 112.00 (trailed)', 'MIA T1 131.60', 'MIA T2 140.00',
+      'YOUR OWN STOP 110.00 (your plan)', 'YOUR GTT STOP 105.00', 'YOUR GTT TARGET 150.00']));
+    expect(titles.some(t => t.startsWith('MY STOP') || /^MY T\d/.test(t))).toBe(false);   // nothing of MIA's is called "MY"
+    expect(titles.some(t => t.startsWith('MY OPEN AVG'))).toBe(true);   // the fills are still mine
+  });
   it('says what is missing instead of inventing it; carried legs say "carried · price derived"', () => {
     const bare = { ...OPT, levels: { status: 'UNAVAILABLE' }, avg_price: null, opened_at_basis: 'CARRIED_FROM_EARLIER_SESSION' };
     const { lines, notes } = tradeLines(bare, [], { journalOk: true });

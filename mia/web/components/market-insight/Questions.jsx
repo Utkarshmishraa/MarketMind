@@ -52,6 +52,29 @@ function AnswerCard({ id, ctx, facts, chips = null, drawers = [], extra = null, 
   const st = cardState(query, ctx);
   const teach = TEACH[id] || TEACH.ref;
   const delta = id === 'q5' || noDelta ? null : SAME_DAY.has(id) ? (ctx.windowText || 'since the first snapshot of the session') : ctx.baselineText;
+  // Card fit (23 Oct): inside a grid card the answer is its facts as rows plus the age / window line; the whole view
+  // (visuals, tables, drawer buttons) is the card's drawer (click its title). Nothing hides behind a 4,000 px scroll.
+  if (ctx.compact) {
+    return (
+      <div className={s.cardQ} data-question-compact={id}>
+        <dl className={s.cardRows} data-testid="mi-facts-compact">
+          {facts.filter(Boolean).map(f => (
+            <div key={f.label} title={f.title || (typeof f.sub === 'string' ? f.sub : undefined)} data-fact={f.id || undefined}>
+              <dt>{f.label}</dt>
+              <dd title={f.title || (typeof f.sub === 'string' ? f.sub : undefined)}>{f.value}</dd>
+              {typeof f.sub === 'string' && f.sub ? <dd className={s.dim} title={f.sub}>{f.sub}</dd> : null}
+            </div>
+          ))}
+        </dl>
+        {/* the age chip last: its width changes ("30 s" -> "1 min") and nothing follows it to be moved */}
+        <p className={s.delta} data-compact-line>
+          <Fresh st={st} data={query?.data} staleAfter={ctx.staleAfter} />
+          {chips || delta ? <span className={s.deltaText} title={delta ? `Δ ${delta}` : 'Readings are context, never a recommendation'}>{chips}{chips && delta ? ' ' : ''}{delta ? `Δ ${delta}` : ''}</span> : null}
+        </p>
+        {extra}
+      </div>
+    );
+  }
   return (
     <MiCard name="answer" title={qTitle(id)} st={st} data={query?.data} staleAfter={ctx.staleAfter} className={s.answerCard}
       info={<>{id === 'ref' ? `${TEACH.q4.why} ` : ''}{teach.why} {teach.learn} <span className={s.terms}>Terms: {teach.terms.map(t => <Term key={t} id={t} onOpen={ctx.actions.openTerm} />)}</span> Readings are context, never a recommendation.</>}>
@@ -67,7 +90,8 @@ function AnswerCard({ id, ctx, facts, chips = null, drawers = [], extra = null, 
 }
 
 /** Two columns of cards: the answer card with one side card under it | the main detail card(s). */
-function View({ answer, side, children }) {
+function View({ ctx, answer, glance = null, side, children }) {
+  if (ctx.compact) return <>{answer}{glance}</>;
   return <><div className={s.colA}>{answer}{side}</div><div className={s.detail} data-testid="mi-visual">{children}</div></>;
 }
 
@@ -88,7 +112,7 @@ export function Q1View({ ctx }) {
     { label: 'Between them', value: isNum(walls?.rangePts) ? `${walls.rangePts} pts` : DASH, sub: 'largest put ↔ call' },
   ];
   return (
-    <View answer={<AnswerCard id="q1" ctx={ctx} facts={facts} drawers={['oiTable', 'oi']} query={ctx.data.oi} />} side={
+    <View ctx={ctx} answer={<AnswerCard id="q1" ctx={ctx} facts={facts} drawers={['oiTable', 'oi']} query={ctx.data.oi} />} side={
       <MiCard name="pcr" title="PCR (OI) by window" st={cardState(ctx.data.atm, ctx)} data={entry || ctx.data.atm?.data} staleAfter={ctx.staleAfter} className={s.grow1}
         info={`Puts per call over a named strike window; ±20 is the recorded ATM ±20 window. 1.00 = parity, arithmetic, not a signal. The ${fixed(PCR_BAND.bearishBelow, 2)} / ${fixed(PCR_BAND.bullishAbove, 2)} ticks are the page's PCR band: ${UNCALIBRATED}, no primary source; a high PCR can mean put writing or put hedging.`}>
         <PcrGauge entry={entry} oi={oi} />
@@ -216,7 +240,7 @@ export function Q2View({ ctx }) {
     </td>
   );
   return (
-    <View answer={<AnswerCard id="q2" ctx={ctx} facts={facts} drawers={['lab', 'smartOi']} query={data.atm} />} side={
+    <View ctx={ctx} glance={<MirrorBars rows={rows.map(r => ({ strike: r.strike, atm: r.strike === entry?.atm_strike, ce: r.call?.oi_chg, pe: r.put?.oi_chg }))} />} answer={<AnswerCard id="q2" ctx={ctx} facts={facts} drawers={['lab', 'smartOi']} query={data.atm} />} side={
       <MiCard name="share" className={s.grow1} title="Share of open OI" st={cardState(data.oi, ctx)} data={data.oi?.data} staleAfter={ctx.staleAfter}
         info="Share of open OI over the recorded ATM ±20 window; OI does not show who wrote or holds a contract. Strike PCR = put OI ÷ call OI at one strike, on a 0.5 to 1.5 scale; 1.00 = parity, not a signal.">
         <div className={s.share} data-viz="share">
@@ -319,7 +343,7 @@ export function Q3View({ ctx }) {
     { label: '1 lot', value: liq?.costLot === null || !liq ? DASH : `₹${Math.round(liq.costLot).toLocaleString('en-IN')}`, sub: isNum(lotSize) ? `premium × ${lotSize}` : 'lot size n/a' },
   ];
   return (
-    <View answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['chain', 'pvo', 'optionChart']} query={data.chain} />} side={
+    <View ctx={ctx} glance={<IvSmile chain={chain} frozen={frozen.frozen} contract={contract} />} answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['chain', 'pvo', 'optionChart']} query={data.chain} />} side={
       <MiCard name="iv" className={s.grow1} title={<span title={modelIvNote(chain?.iv_basis)}>{MODEL_IV_LABEL} ⓘ</span>} infoLabel="Model IV" tag={<Tag kind="MODEL" title={modelIvNote(chain?.iv_basis)} />}
         info={`${modelIvNote(chain?.iv_basis)} Per strike, calls and puts, from the loaded chain.`}>
         <IvSmile chain={chain} frozen={frozen.frozen} contract={contract} />
@@ -496,7 +520,7 @@ export function Q5View({ ctx }) {
     { label: 'Breadth', value: b ? `${b.advances ?? DASH} / ${b.declines ?? DASH}` : DASH, sub: b ? `up / down${isNum(b.constituents_quoted) ? ` of ${b.constituents_quoted}` : ''}` : DASH, title: 'NIFTY 50 advances / declines' },
   ];
   return (
-    <View answer={<AnswerCard id="q5" ctx={ctx} facts={facts} drawers={['indexChart']} query={data.indices}
+    <View ctx={ctx} glance={<><RangeBar row={row} frozen={frozen.frozen} /><BreadthBar breadth={b} /></>} answer={<AnswerCard id="q5" ctx={ctx} facts={facts} drawers={['indexChart']} query={data.indices}
       extra={<Link className={s.toolBtn} href="/chart">↗ Open in Live chart</Link>} />} side={
       <MiCard name="range" className={s.grow1} title={`${symbol} today`} st={st} data={idx} staleAfter={ctx.staleAfter}
         info={<>Open / high / low: {row ? `${price(row.open)} / ${price(row.high)} / ${price(row.low)}` : DASH}. Previous session H / L / C: {row ? `UNAVAILABLE / UNAVAILABLE / ${price(row.previous_close)} (the index feed carries the close only)` : DASH}. Not in this feed: {symbol} FUT and basis UNAVAILABLE (not in the Insight feed); Index VWAP UNAVAILABLE (an index has no volume, D-002) · futures VWAP later; event today: not on this page (event_calendar.yaml is read by the desk).{walls?.put && walls?.call ? ` Largest OI strikes ${fmtStrike(walls.put.strike)} and ${fmtStrike(walls.call.strike)}.` : ''}</>}>
@@ -556,6 +580,9 @@ export function BreadthBar({ breadth }) {
   );
 }
 
+// T-1432: the band label of one rule row ("NEUTRAL", "HIGH · UNCALIBRATED"); the table keeps it on one line (ellipsis + title).
+const bandText = r => (r.signal?.score_band ? `${r.signal.score_band}${r.signal.score_band === 'NEUTRAL' ? '' : ` · ${UNCALIBRATED}`}` : DASH);
+
 // ── Reference (T-895: "What do the rules read?" merged here) ────────────────────────────────────────────────────────────
 export function RefView({ ctx }) {
   const { entry, data } = ctx;
@@ -577,7 +604,7 @@ export function RefView({ ctx }) {
   );
   const weights = d.factor_notes?.weights_pct || {};
   return (
-    <View answer={<AnswerCard id="ref" ctx={ctx} facts={facts} chips={leanChip} noDelta drawers={['matrix', 'confluence']} query={data.atm} />} side={
+    <View ctx={ctx} glance={<ScaleRows rows={[['score', isNum(d.confluence_score) ? d.confluence_score : null, [dcut.direction_bullish_at_least ?? 60, dcut.direction_bearish_at_most ?? 40]]]} lo={0} hi={100} format={v => fixed(v, 1)} />} answer={<AnswerCard id="ref" ctx={ctx} facts={facts} chips={leanChip} noDelta drawers={['matrix', 'confluence']} query={data.atm} />} side={
       <MiCard name="cutoffs" testid="mi-rule-cutoffs" className={s.grow1} title="Cut-offs" st={cardState(data.atm, ctx)} data={entry || data.atm?.data} staleAfter={ctx.staleAfter}
         info={<>Cut-offs {UNCALIBRATED}: rule score ≥ {cut.rule_score_min ?? 65} (≤ {100 - (cut.rule_score_min ?? 65)}), or ≥ {cut.short_buildup_score_min ?? 55} for a short build-up pattern; band HIGH ≥ {cut.band_high_at_least ?? 85}, MEDIUM ≥ {cut.band_medium_at_least ?? 70}; direction ≥ {dcut.direction_bullish_at_least ?? 60} / ≤ {dcut.direction_bearish_at_most ?? 40}; PCR votes ≥ {fixed(dcut.pcr_bullish_above ?? PCR_BAND.bullishAbove, 2)} / ≤ {fixed(dcut.pcr_bearish_below ?? PCR_BAND.bearishBelow, 2)}. No primary source; nothing fitted to outcomes.</>}>
         <div className={s.cutList} data-viz="cutoffs">
@@ -595,16 +622,17 @@ export function RefView({ ctx }) {
         info={`${SCORE_NOTE} No rule here has a measured edge. A rule match is a condition, not a forecast.${entry?.top_recommendation?.label ? ` Top rule match: ${entry.top_recommendation.strike || ''} (${entry.top_recommendation.label}).` : ''}`}>
         <div className={`${s.tblWrap} ${s.fillTable} ${s.ruleTable}`}>
           <table className={s.tbl} data-viz="rules">
+            <colgroup><col style={{ width: '24%' }} /><col style={{ width: '32%' }} /><col style={{ width: '18%' }} /><col style={{ width: '26%' }} /></colgroup>
             <thead><tr><th>Strike</th><th>Reading</th><th className={s.n}>Score</th><th>Band</th></tr></thead>
             <tbody>
               {rows.length ? rows.map(r => {
                 const hit = r.signal?.action && r.signal.action !== 'NEUTRAL';
                 return (
                   <tr key={r.strike} title={`${hit ? `${RULE_MATCH}: ${patternText(r.signal, fmtStrike(r.strike))}` : 'No rule met'} · ${r.signal?.reason || DASH}`}>
-                    <td>{fmtStrike(r.strike)}{r.step_tag ? <span className={s.dim}> {r.step_tag}</span> : null}</td>
-                    <td>{hit ? patternName(r.signal.action) : 'No rule met'}</td>
-                    <td className={s.n}>{isNum(r.signal?.tqs_score) ? `${r.signal.tqs_score} /100` : DASH}</td>
-                    <td>{r.signal?.score_band ? `${r.signal.score_band}${r.signal.score_band === 'NEUTRAL' ? '' : ` · ${UNCALIBRATED}`}` : DASH}</td>
+                    <td title={`${fmtStrike(r.strike)}${r.step_tag ? ` ${r.step_tag}` : ''}`}>{fmtStrike(r.strike)}{r.step_tag ? <span className={s.dim}> {r.step_tag}</span> : null}</td>
+                    <td title={hit ? patternName(r.signal.action) : 'No rule met'}>{hit ? patternName(r.signal.action) : 'No rule met'}</td>
+                    <td className={s.n} title={isNum(r.signal?.tqs_score) ? `score ${r.signal.tqs_score} of 100` : undefined}>{isNum(r.signal?.tqs_score) ? `${r.signal.tqs_score} /100` : DASH}</td>
+                    <td title={bandText(r)}>{bandText(r)}</td>
                   </tr>
                 );
               }) : <tr><td colSpan={4} className={s.mu}>No rule readings yet.</td></tr>}

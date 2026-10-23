@@ -428,15 +428,27 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   }
   if (first !== null && first !== avg) add('first', `MY FIRST ENTRY ${fmtPrice(first)}${carriedTag}`, first, MINE.first);
   else if (first === null) notes.push('First entry price not in the Tracker data: anchor not drawn.');
-  const stopEntry = num(atEntry.stop ?? (lv.status === 'AVAILABLE' ? lv.stop : null));
-  if (stopEntry !== null) add('stopEntry', `MY STOP AT ENTRY ${fmtPrice(stopEntry)}`, stopEntry, MINE.stopEntry);
+  // T-1311 (owner 22 Oct: "system should keep its own sl and mine for reference"): when the Tracker sends level_sources, the
+  // rule's stop and targets are MIA's and are labelled MIA; the broker GTT triggers and your own stop are labelled YOUR.
+  // Without that block (older payloads) the lines keep their MY labels.
+  const src = trade.level_sources && typeof trade.level_sources === 'object' ? trade.level_sources : null;
+  const mia = src?.mia || null, yours = src?.yours || null;
+  const owner = src ? 'MIA' : 'MY';
+  const stopEntry = num(atEntry.stop ?? (mia ? mia.initial_stop : null) ?? (lv.status === 'AVAILABLE' ? lv.stop : null));
+  if (stopEntry !== null) add('stopEntry', `${owner} STOP AT ENTRY ${fmtPrice(stopEntry)}`, stopEntry, MINE.stopEntry);
   else notes.push('No stop recorded at entry in the Tracker data: not drawn.');
-  const stopNow = num(lv.current_stop);
-  if (stopNow !== null && stopNow !== stopEntry) add('stopNow', `MY STOP NOW ${fmtPrice(stopNow)}`, stopNow, MINE.stopNow);
+  const stopNow = num(mia ? mia.stop : lv.current_stop);
+  if (stopNow !== null && stopNow !== stopEntry) add('stopNow', `${owner} STOP NOW ${fmtPrice(stopNow)}${mia?.trailed ? ' (trailed)' : ''}`, stopNow, MINE.stopNow);
   else if (stopNow === null && trade.status === 'OPEN') notes.push('No current stop in the Tracker data: not drawn.');
-  const own = num(trade.user_plan?.stop);
-  if (own !== null) add('own', `MY OWN STOP ${fmtPrice(own)} (your plan)`, own, MINE.ownStop);
-  (Array.isArray(lv.targets) ? lv.targets : []).slice(0, 3).forEach((t, i) => add(`t${i}`, `MY T${i + 1} ${fmtPrice(t)}`, t, MINE.target));
+  const own = num(yours ? yours.own_stop : trade.user_plan?.stop);
+  if (own !== null) add('own', `${src ? 'YOUR' : 'MY'} OWN STOP ${fmtPrice(own)} (your plan)`, own, MINE.ownStop);
+  const targets = mia ? mia.targets : lv.targets;
+  (Array.isArray(targets) ? targets : []).slice(0, 3).forEach((t, i) => add(`t${i}`, `${owner} T${i + 1} ${fmtPrice(t)}`, t, MINE.target));
+  if (yours) {
+    const gs = num(yours.gtt_stop), gt = num(yours.gtt_target);
+    if (gs !== null) add('gttStop', `YOUR GTT STOP ${fmtPrice(gs)}`, gs, MINE.ownStop);
+    if (gt !== null) add('gttTarget', `YOUR GTT TARGET ${fmtPrice(gt)}`, gt, { ...MINE.target, lineStyle: 4 });
+  }
   return { lines, notes };
 }
 

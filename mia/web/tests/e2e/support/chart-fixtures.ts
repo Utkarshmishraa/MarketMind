@@ -1,7 +1,7 @@
 // T-610 / T-1403 P8: the SIMULATED Charts fixtures (trades, journal, ideas, candles, price stream) shared by the chart
 // specs (t610-live-chart-layout, t1394-charts). Every backend request is answered here; anything unmocked fails closed.
 import type {Page} from '@playwright/test';
-import {BASE_URL} from './env';
+import {mockShell} from './shell-fixtures';
 
 export const AT = '2026-10-08T11:41:58+05:30';   // Thursday 8 Oct 2026, a CAS-era trading day, mid-session
 export const D = '2026-10-08';
@@ -69,13 +69,9 @@ export async function mockBackends(page: Page, requestedHistory: Array<{symbol: 
     }
     Object.defineProperty(window, 'EventSource', {configurable: true, writable: true, value: FixtureEventSource});
   });
-  await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
-    const u = new URL(route.request().url());
-    const base = new URL(BASE_URL);
-    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && !u.pathname.startsWith('/api/')) return route.continue();
-    if (route.request().method() !== 'GET') return route.abort();
-    return route.fulfill(json({detail: 'T-610 fixture: not mocked'}, 503));
-  });
+  // the shell's reads (Market & status panel, Alert box) are answered by the shell fixtures so the page and its baselines show
+  // fixture data, not "not readable yet"; everything else not mocked below is refused (registered first, specific routes win)
+  await mockShell(page, {});
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json({items: POSITIONS})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => {
     const session = new URL(route.request().url()).searchParams.get('session');

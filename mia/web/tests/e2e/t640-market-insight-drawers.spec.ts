@@ -85,8 +85,10 @@ for (const width of [1280, 1673]) {
     await page.keyboard.press('Escape');
 
     // T-895 / T-1402: the rule readings and reference folds are the "Rules · Reference" card
+    // card fit (23 Oct): the folds are in the card's drawer (the card shows the facts), opened from the card title
+    await page.locator('[data-card="ref"] .ui-card-title').click();
     for (const name of ['Radar score breakdown (reference', 'OI-change premium flow (UNCALIBRATED)']) {   // T-898: was 'Seller view'
-      const section = page.locator('[data-card="ref"] details').filter({has: page.locator('summary').getByText(name, {exact: false})});
+      const section = page.locator('.ui-drawer[data-open="true"] details').filter({has: page.locator('summary').getByText(name, {exact: false})});
       await section.locator('summary').click();
       expect(await sideways(page, 'details[open]'), `${name} fits without sideways scroll`).toEqual([]);
     }

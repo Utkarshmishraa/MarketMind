@@ -43,13 +43,17 @@ const screenText = (page: Page) => page.getByTestId('market-insight-screen').inn
 // the detail of "What this means" (its drawer). `ask` returns the question's view where it lives now.
 const CARD: Record<string, string> = {q2: 'change', q3: 'liquidity', q5: 'move', ref: 'ref'};
 const ask = async (page: Page, q: string) => {
+  await page.keyboard.press('Escape');   // a drawer left open closes (it would cover the card titles)
   if (q === 'q1') {
     await page.locator('[data-card="means"] .ui-card-title').click();
     const drawer = page.locator('.ui-drawer[data-open="true"]');
     await expect(drawer.locator('[data-question="q1"]')).toBeVisible();
     return drawer.locator('[data-question="q1"]');
   }
-  const view = page.locator(`[data-card="${CARD[q]}"] [data-question="${q}"]`);
+  // card fit (23 Oct): a card shows the answer's facts; the whole view is the card's drawer (opened from the card title)
+  await page.keyboard.press('Escape');
+  await page.locator(`[data-card="${CARD[q]}"] .ui-card-title`).click();
+  const view = page.locator(`.ui-drawer[data-open="true"] [data-question="${q}"]`);
   await expect(view).toBeVisible();
   return view;
 };
