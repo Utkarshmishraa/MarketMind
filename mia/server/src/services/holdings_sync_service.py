@@ -122,6 +122,12 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
                                             ("pnl", pnl)) if value is None]
         # T-463 (T-401 MF2): a day change Kite did not send is unknown (None), never 0 %.
         day_change_pct = _known(_first(item, "day_change_percentage", "dayChangePct"))
+        # T-1438: some Kite reads carry no day_change_percentage but do carry close_price (the previous close; 0 = unknown):
+        # the day change is then (last price - close) / close, from the same row. Still unknown when neither is usable.
+        if day_change_pct is None:
+            close = _known(item.get("close_price"))
+            if close is not None and close > 0 and ltp is not None:
+                day_change_pct = round((ltp - close) / close * 100, 4)
         out.append({
             "symbol": symbol,
             "quantity": quantity,

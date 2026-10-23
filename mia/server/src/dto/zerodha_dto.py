@@ -56,7 +56,7 @@ class HoldingDTO(BaseModel):
     avgPrice: float
     ltp: float
     pnl: float
-    dayChangePct: float
+    dayChangePct: float | None = None   # T-1438: None = the broker sent no day change (never 0)
     sector: str
     exchange: str = ""
     instrumentToken: int | None = None

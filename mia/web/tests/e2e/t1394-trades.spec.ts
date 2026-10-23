@@ -135,6 +135,9 @@ test('T-1402 every Trades feature of the old page is reachable (inventory TRD-xx
   await expect(page.locator('[data-card="plan"]')).toContainText('Broker GTT');
   await expect(page.locator('[data-card="targets"]').getByTestId('price-ladder')).toBeVisible();
   await page.locator('[data-card="basis"] .ui-card-title').click();
+  // T-1433: the contract figures sit behind "More" (the card's short sentences come first)
+  await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('pnl-contract')).toBeHidden();
+  await page.locator('.ui-drawer[data-open="true"] summary', {hasText: 'More'}).click();
   await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('pnl-contract')).toBeVisible();
   await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('pt-glossary')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -186,7 +189,8 @@ test('T-1402 Trades › Holdings: six KPIs (value, P&L, today, count, cash, impo
   await expect(imported.getByRole('button', {name: /Upload CSV/})).toHaveCount(1);
   await expect(imported.getByRole('button', {name: /Add Stock/})).toHaveCount(1);
   await expect(imported.getByTestId('portfolio-empty-import')).toBeVisible();
-  await expect(page.locator('[data-card="insights"]')).toContainText('Add or upload holdings');
+  // at 1366 the grid has 12 cells: Insights is listed in the "More" card (the shell's rule, at most the cells that fit)
+  await expect(page.locator('[data-card="more"]')).toContainText('Insights');
   await expect(page.locator('[data-card="summary"]')).toBeVisible();
   // PORT-02 the P&L contract block left Holdings (one place: Trades "How the money is counted")
   await expect(page.getByTestId('portfolio-pnl-contract')).toHaveCount(0);
@@ -195,6 +199,7 @@ test('T-1402 Trades › Holdings: six KPIs (value, P&L, today, count, cash, impo
   expect(se, 'the page never scrolls').toBe(false);
   await page.screenshot({path: 'test-results/t1394/holdings-1366.png'});
   await page.setViewportSize({width: 1920, height: 1080});
+  await expect(page.locator('[data-card="insights"]')).toContainText('Add or upload holdings');
   await page.screenshot({path: 'test-results/t1394/holdings-1920.png'});
 });
 

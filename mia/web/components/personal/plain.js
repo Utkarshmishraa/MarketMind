@@ -3,6 +3,7 @@
 // a small set of key figures (label · value · short basis), a price ladder and one-line meanings of the words used.
 // Nothing new is computed that the file did not already show; unknown stays UNKNOWN with its reason, never zero.
 import {DASH, displayNameOf, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum} from '@/lib/personal-trades';
+import {plainText} from './plain-basis';
 import {entryStopOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNKNOWN} from './model';
 
 const n = v => (isNum(v) ? Number(v) : null);
@@ -27,10 +28,10 @@ export function closedSentence(p = {}) {
   const sell = sideOf(p) === 'SELL';
   const name = displayNameOf(p);
   const did = `You ${sell ? 'sold' : 'bought'} ${sizeWords(p)} of ${name} at ${isNum(p.entry_price) ? rs(p.entry_price) : `a price ${UNKNOWN}`} and ${sell ? 'bought back' : 'sold'} at ${isNum(p.exit_price) ? rs(p.exit_price) : `a price ${UNKNOWN}`}`;
-  const money = isNum(p.net_since_entry) ? pnlWords(p.net_since_entry, 'after charges') : pnlWords(p.gross_since_entry, `before charges · ${p.gross_since_entry_basis || 'basis unavailable'}`);
+  const money = isNum(p.net_since_entry) ? pnlWords(p.net_since_entry, 'after charges') : pnlWords(p.gross_since_entry, `before charges · ${plainText(p.gross_since_entry_basis) || 'basis unavailable'}`);
   const r = isNum(p.r_net) ? fmtTradeR(p.r_net) : isNum(p.r_gross) ? `${fmtTradeR(p.r_gross)} before charges` : `trade R ${UNKNOWN}: no stop recorded at entry`;
-  const charges = isNum(p.charges_since_entry) ? `${fmtRupees(p.charges_since_entry, {signed: false})} charges (${p.charges_since_entry_basis || 'basis unavailable'})`
-    : `charges UNAVAILABLE: ${p.charges_since_entry_reason || 'Trade Tracker did not provide a charges reason'}`;
+  const charges = isNum(p.charges_since_entry) ? `${fmtRupees(p.charges_since_entry, {signed: false})} charges (${plainText(p.charges_since_entry_basis) || 'basis unavailable'})`
+    : `charges UNAVAILABLE: ${plainText(p.charges_since_entry_reason) || 'Trade Tracker did not provide a charges reason'}`;
   return `${did} — ${money} (${charges}; ${r}).`;
 }
 
@@ -94,7 +95,7 @@ export function keyCards(p = {}, {open, stale, lastSync, now = Date.now()} = {})
     card('exit', opt ? 'Exit premium ₹' : 'Exit ₹', isNum(p.exit_price) ? fmtPrice(p.exit_price) : UNKNOWN, `${sideOf(p) === 'SELL' ? 'bought back' : 'sold'}${istHM(p.exit_at) ? ` at ${istHM(p.exit_at)}` : ''}`, undefined, !isNum(p.exit_price)),
     card('stop', 'Stop at entry ₹', entryStop.stop != null ? fmtPrice(entryStop.stop) : UNKNOWN, entryStop.stop != null ? stopSourceWord(entryStop.source) : 'none recorded', entryStop.stop != null ? undefined : 'act', entryStop.stop == null),
     card('target', 'Target ₹', t[0] != null ? fmtPrice(t[0]) : DASH, t[0] != null ? `T1 (MIA rule)${t[1] != null ? ` · T2 ${fmtPrice(t[1])}` : ''}` : 'no MIA rule target recorded'),
-    card('pnl', 'P&L', net ? fmtRupees(p.net_since_entry) : isNum(p.gross_since_entry) ? fmtRupees(p.gross_since_entry) : `UNAVAILABLE${p.gross_since_entry_reason ? ` · ${p.gross_since_entry_reason}` : ''}`, net ? `net after ${fmtRupees(p.charges_since_entry, {signed: false})} charges` : `gross · ${p.gross_since_entry_basis || p.gross_since_entry_reason || 'basis unavailable'} · charges ${p.charges_since_entry_reason || UNKNOWN}`, tone(net ? p.net_since_entry : p.gross_since_entry), !net && !isNum(p.gross_since_entry)),
+    card('pnl', 'P&L', net ? fmtRupees(p.net_since_entry) : isNum(p.gross_since_entry) ? fmtRupees(p.gross_since_entry) : `UNAVAILABLE${p.gross_since_entry_reason ? ` · ${plainText(p.gross_since_entry_reason)}` : ''}`, net ? `net after ${fmtRupees(p.charges_since_entry, {signed: false})} charges` : `gross · ${plainText(p.gross_since_entry_basis || p.gross_since_entry_reason) || 'basis unavailable'} · charges ${plainText(p.charges_since_entry_reason) || UNKNOWN}`, tone(net ? p.net_since_entry : p.gross_since_entry), !net && !isNum(p.gross_since_entry)),
     card('r', 'Trade R', isNum(p.r_net) ? fmtTradeR(p.r_net).replace(' trade R', '') : UNKNOWN, isNum(p.r_net) ? 'after charges' : 'no stop recorded at entry', tone(p.r_net), !isNum(p.r_net)),
   ];
 }

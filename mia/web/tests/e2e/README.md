@@ -522,3 +522,25 @@ T-1329 on System › AI (23 Oct 2026, ui/t1394-port): new baselines t1329-ai-{lo
 one-layout template. When the activity report does not answer, the AI KPI follows the model's own check, an "Activity
 figures not available" card says so, and when the model check does not answer either no "AI off" label or "Off" KPI is
 shown. Fixture data only, fixed clock.
+
+One-layout port of Dashboard, Trades and Holdings (23 Oct 2026, ui/area-dash-trades-hold): baselines re-taken on Linux
+Chromium (fixture data only, SIMULATED names, fixed clock) because these pages moved to the one layout. One line per spec:
+
+- `phone-data-first` dashboard-phone-data-first: the phone Dashboard is the one-layout KPI row and card stack.
+- `t552-dashboard-single-screen` dashboard-v2-1366x768 and 1673x908: the Dashboard is the KPI strip plus the card grid.
+- `t595-portfolio-single-screen` portfolio-1366x768 and 1673x908, `t1057-shared-palette` portfolio-1366x768 and 1673x908:
+  Holdings is the KPI strip plus one card per Kite holding. `t1057` stock-analysis-1366x768 was re-taken in the same run
+  (the shell around the popup changed).
+- `t607-personal-trades-fit` personal-trades-v2-1366x768 and 1673x908: Trades is the KPI strip, the list column and the
+  trade's cards; T-1441 puts "Targets & stop" first in the first column, T-1433 shortens "How the money is counted".
+- `t1018-trades-tab` performance-tab-* and `t1019-ui` performance-columns-* (390, 1366, 1673): History > Performance
+  sits inside the one layout.
+- `t1087-main-text-token` dashboard-1366x768 and `t1100-light-theme` dashboard and trades: same move, dark and light palette.
+- `t757-broker-risk` broker-risk-390, 1366, 1920: "Your plan and GTT" is now a half-height card, not a full-width box.
+- `personal-trades-v2-layout` t529-open-row-*: deleted. The one-line list row (T-1348) ends its sub line with an ellipsis
+  by design and keeps the whole freshness line in its tooltip; the test checks that tooltip and the unclipped LTP line in
+  the trade file instead of a screenshot.
+
+Not re-taken (other areas, still on the old layout): `t1087` insight-1366x768 and `t1100` insight and system. Card heights
+are being changed centrally by the shell work: re-take these baselines again once that lands. Inventory PORT-15 (Insights)
+is "the Insights card, or listed in the More card" because at 1366 the Holdings grid has no free cell for it.

@@ -362,6 +362,8 @@ test('T-837 Trades › Holdings shows the Kite cash balance', async ({page}) => 
 test('T-855 trade file: N/A steps are chips, the boxes use the full width', async ({page}) => {
   await open(page, 1366, 768);
   await page.locator('[data-card="basis"] .ui-card-title').click({timeout: 30_000});
+  // T-1433: the N/A chips sit behind "More" in that drawer
+  await page.locator('.ui-drawer[data-open="true"] summary', {hasText: 'More'}).click();
   const chips = page.locator('.ui-drawer[data-open="true"]').getByTestId('na-steps');
   await expect(chips).toBeVisible();
   await expect(chips).toContainText('Approval · your own trade');
