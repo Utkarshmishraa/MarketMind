@@ -5,11 +5,9 @@
   const watch=sections.find(section=>section.querySelector('#market-picker'));
   const replay=sections.find(section=>section.querySelector('#replay-date'));
   const triggered=document.getElementById('triggered-ideas');
-  const evidence=[app.querySelector('.intel-grid'),app.querySelector('.setup-panel')].filter(Boolean);
-  const operations=[document.getElementById('release-readiness'),app.querySelector('.health-bar'),app.querySelector('.operations-report'),app.querySelector('.audit-section')].filter(Boolean);
   const nav=document.createElement('nav');nav.className='workspace-tabs';nav.setAttribute('aria-label','Market workspace');
   app.querySelector('.topbar-tabs').appendChild(nav);
-  const views={Triggered:[triggered],Markets:[watch],Replay:[replay],Evidence:evidence,Operations:operations};
+  const views={Triggered:[triggered],Markets:[watch],Replay:[replay]};   // T-1607: Evidence / Operations are Review views
   for(const [name,nodes] of Object.entries(views)) {
     const button=document.createElement('button');button.type='button';button.textContent=name;
     button.addEventListener('click',()=>select(name));nav.appendChild(button);
