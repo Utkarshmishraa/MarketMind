@@ -41,6 +41,11 @@ class Collector:
     def watch_state(self):
         return {"connected": self.connected, "last_tick_age_s": self.age}
 
+    own_live = True
+
+    def symbol_live(self, symbol):
+        return self.own_live
+
     def clear_gap(self, symbols):
         self.gap_open_symbols -= set(symbols)
 
@@ -183,6 +188,12 @@ def test_idle_minutes_are_final_only_while_the_socket_ticks(tmp_path):
     assert body(eng)[1]["complete_through"] == close.astimezone(UTC).isoformat()
 
 
+def test_t1317_symbol_that_stopped_ticking_is_not_final_while_the_socket_ticks(tmp_path):
+    eng, rt, _ = make(tmp_path, at(10, 35, 30))
+    eng.collector.own_live = False                          # socket fine for others, this symbol evicted / silent
+    assert body(eng)[1]["complete_through"] == at(10, 30).astimezone(UTC).isoformat()
+
+
 def test_index_minute_waiting_for_its_future_volume_is_not_final(tmp_path):
     eng, rt, _ = make(tmp_path, at(10, 30, 20))
     rt.pending_idx = {at(10, 29): (None, 0.0)}
@@ -217,3 +228,17 @@ def test_bar_source_serves_a_5m_window_from_the_engine_without_history(tmp_path)
 
     candles = asyncio.run(run())
     assert [c.open_time for c in candles] == [at(10, m).astimezone(UTC) for m in range(0, 30, 5)]
+
+
+def test_t1299_tick_path_does_not_parse_a_time_string_per_tick(tmp_path, monkeypatch):
+    """Profile of a replayed Oct-22 hour (1.3 M ticks): strptime('09:15') per tick was 12.4 s of 36.8 s in on_tick."""
+    import _strptime
+    eng, rt, clock = make(tmp_path, at(10, 35, 30))
+    calls = []
+    real = _strptime._strptime_datetime
+    monkeypatch.setattr(_strptime, "_strptime_datetime", lambda *a, **k: calls.append(1) or real(*a, **k))
+    for i in range(3):
+        t = at(10, 35, 31 + i).astimezone(UTC)
+        eng.on_tick(Tick(token=11, symbol="AAA", ts_exchange=t, ts_recv=t, ltp=101.0, volume_cum=None, ltq=None,
+                         prev_close=100.0))
+    assert calls == []
