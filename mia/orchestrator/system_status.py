@@ -80,10 +80,14 @@ class Source:
     ``observed_at`` (ISO time of the evidence, or None). ``blocking=True`` runs it in a worker thread; an async
     ``fn`` (or ``blocking=False``) runs on the loop and must not block."""
 
-    def __init__(self, name: str, fn: SourceFn, *, blocking: bool = True, timeout: float | None = None):
+    def __init__(self, name: str, fn: SourceFn, *, blocking: bool = True, timeout: float | None = None,
+                 monotonic: Callable[[], float] = time.monotonic):
         self.name, self.fn, self.blocking = name, fn, blocking
         self.timeout = timeout
         self._busy = threading.Event()      # a worker thread from an earlier refresh is still inside fn
+        self._monotonic = monotonic
+        self._late: float | None = None     # T-1466: the budget a timed-out read missed (its thread is still running)
+        self._started: float | None = None
 
     async def read(self, default_timeout: float) -> dict[str, Any]:
         timeout = self.timeout or default_timeout
@@ -96,7 +100,15 @@ class Source:
                 value = self.fn()
                 result = await asyncio.wait_for(value, timeout) if inspect.isawaitable(value) else value
         except (TimeoutError, asyncio.TimeoutError):
-            _log.warning("system_status_source_timeout source=%s timeout_s=%s", self.name, timeout)
+            # T-1466: say which source, its budget, how long it has run, and that it is shown UNAVAILABLE until a later
+            # refresh; a blocking read keeps running and logs its measured duration when it ends (system_status_source_late)
+            running = self.blocking and self._busy.is_set()
+            if running:
+                self._late = timeout
+            ran = (self._monotonic() - self._started) if running and self._started is not None else timeout
+            _log.warning("system_status_source_timeout source=%s timeout_s=%g ran_s=%.1f state=%s", self.name, timeout,
+                         ran, "UNAVAILABLE until a later refresh; the read is still running and its duration is logged "
+                         "when it ends" if running else "UNAVAILABLE until a later refresh")
             return unavailable(f"did not answer within {timeout:g} s")
         except asyncio.CancelledError:
             raise
@@ -108,10 +120,15 @@ class Source:
         return result
 
     def _run_blocking(self) -> Any:
+        self._started = self._monotonic()
         self._busy.set()
         try:
             return self.fn()
         finally:
+            late, self._late = self._late, None
+            if late is not None:   # T-1466: the measured latency of the read that missed its budget
+                _log.warning("system_status_source_late source=%s took_s=%.1f timeout_s=%g", self.name,
+                             self._monotonic() - self._started, late)
             self._busy.clear()
 
 
@@ -471,7 +488,7 @@ def wire(*, supervisor: Any, repo: Any, manager: Any, operations: Any, config: A
                                    session_engine.is_trading_active, clock)),
         Source("incidents", incidents_source(state_dir / "incidents.jsonl", clock)),
         Source("watchdog", watchdog_source(state_dir / "status.json", clock)),
-        Source("http_5xx", http_errors_source(operations.summary, clock)),
+        Source("http_5xx", http_errors_source(lambda: operations.summary(flush=False), clock)),   # T-1466: no write
     ]
 
     def context(at: datetime) -> dict[str, Any]:

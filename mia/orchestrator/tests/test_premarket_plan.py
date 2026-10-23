@@ -241,3 +241,70 @@ def test_t1218_evening_recap_is_hidden_before_close_and_sourced_after_close():
     assert (recap["ideas"], recap["hits"], recap["stops"], recap["total_r"]) == (3, 1, 1, 0.5)
     assert recap["biggest_mover"] == {"symbol": "NIFTY", "r": 1.5, "source": "Orchestrator session outcomes",
                                       "as_of": outcomes["as_of"]}
+
+
+# -- T-1448: the day's NIFTY plan stays readable all session (by its event id, not the paged feed) -----------------------
+def _index_plan(inbox, day: date) -> None:
+    payload = {"symbol": "NIFTY", "bullish_above": 25210.5, "bearish_below": 25080.0, "upside": [25260, 25300, 25380],
+               "downside": [25030, 24990, 24910], "atr": 190.0, "previous_close": 25150.0, "session": day.isoformat(),
+               "contracts": {"CE": {"label": "NIFTY 28 OCT 25200 CE", "lot_size": 75}}, "contract_reasons": {"PE": "no PE contract"}}
+    inbox.accept(event_id=pp.index_plan_event_id(day), source="IDEAS", category="INDEX_PLAN", title="INTRADAY LEVELS · NIFTY",
+                 message="Bias: bullish above 25,210; bearish below 25,080.", payload=payload, symbol="NIFTY",
+                 event_at=f"{day.isoformat()}T09:30:00+05:30")
+
+
+def test_t1448_lapsed_plan_with_600_newer_rows_is_still_today_s_plan(tmp_path: Path):
+    from orchestrator.inbox import Inbox
+    inbox = Inbox(tmp_path / "live.db")
+    inbox.initialize()
+    today = date(2026, 10, 23)
+    for back in (1, 2, 3, 4, 7, 8):   # Thu 22 .. Thu 15 Oct (no weekend rows): the newest five are history
+        _index_plan(inbox, date.fromordinal(today.toordinal() - back))
+    _index_plan(inbox, today)
+    assert inbox.lapse(pp.index_plan_event_id(today), "end of session")   # the 15:40 sweep
+    with inbox.connect() as conn:   # 600 newer rows page the plan out of the /inbox?limit=500 feed
+        for n in range(600):
+            inbox.accept_in(conn, event_id=f"noise-{n}", source="IDEAS", category="STOCK_IDEA", title="t", message="m",
+                            payload={"n": n}, event_at=f"{today.isoformat()}T15:{n % 60:02d}:00+05:30")
+    assert pp.index_plan_event_id(today) not in {r["event_id"] for r in inbox.items(limit=500)}
+
+    after_close = datetime(2026, 10, 23, 10, 20, tzinfo=timezone.utc)   # 15:50 IST
+    plans = pp.read_index_plans(inbox, today)
+    plan = pp.build_plan({"index_plans": plans, "regime": {"regime": "TRENDING_BULLISH"},
+                          "regime_at": "2026-10-23T09:20:00+05:30"}, after_close)
+    sp = plan["session_plan"]
+    assert sp["status"] == "LAPSED" and sp["reason"] is None
+    t = sp["today"]
+    assert t["set_at_ist"] == "09:30" and t["set_at"] == "2026-10-23T09:30:00+05:30"
+    assert t["window_closes_ist"] == "15:40" and t["lapsed_at"] is not None   # the approval_lapse rule's close (FO.close)
+    assert t["levels"]["bullish_above"] == 25210.5 and t["levels"]["bearish_below"] == 25080.0
+    assert t["levels"]["upside"] == [25260, 25300, 25380] and t["contracts"]["CE"]["label"] == "NIFTY 28 OCT 25200 CE"
+    assert t["text"] == "Bias: bullish above 25,210.5; bearish below 25,080."
+    assert [h["session"] for h in sp["history"]] == ["2026-10-22", "2026-10-21", "2026-10-20", "2026-10-19", "2026-10-16"]
+    assert all(h["status"] == "LAPSED" for h in sp["history"])   # earlier days: their window passed
+    assert sp["bias"]["value"] == "TREND_UP" and sp["bias"]["as_of"] == "2026-10-23T09:20:00+05:30" and sp["bias"]["stale"] is False
+
+
+def test_t1448_plan_is_pending_inside_its_window_and_unavailable_when_missing(tmp_path: Path):
+    from orchestrator.inbox import Inbox
+    inbox = Inbox(tmp_path / "live.db")
+    inbox.initialize()
+    today = date(2026, 10, 23)
+    morning = datetime(2026, 10, 23, 5, 30, tzinfo=timezone.utc)   # 11:00 IST
+    missing = pp.build_plan({"index_plans": pp.read_index_plans(inbox, today),
+                             "regime": {"regime": "RANGE"}, "regime_at": "2026-10-22T15:20:00+05:30"}, morning)["session_plan"]
+    assert missing["status"] == "UNAVAILABLE" and missing["today"] is None and "09:30" in missing["reason"]
+    assert missing["bias"]["stale"] is True and "2026-10-22" in missing["bias"]["stale_reason"]   # yesterday's regime
+    unreadable = pp.build_plan({}, morning)["session_plan"]
+    assert unreadable["status"] == "UNAVAILABLE" and "inbox" in unreadable["reason"]
+    _index_plan(inbox, today)
+    sp = pp.build_plan({"index_plans": pp.read_index_plans(inbox, today)}, morning)["session_plan"]
+    assert sp["status"] == "PENDING" and sp["today"]["lapsed_at"] is None and sp["today"]["window_closes_ist"] == "15:40"
+
+
+def test_t1448_service_reads_the_index_plan_source():
+    async def plans():
+        return {"today": None, "history": []}
+    svc = pp.PremarketPlanService({"index_plans": plans}, clock=lambda: NOW)
+    sp = asyncio.run(svc.plan())["session_plan"]
+    assert sp["status"] == "UNAVAILABLE" and "no NIFTY plan recorded today" in sp["reason"]

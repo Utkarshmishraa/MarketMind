@@ -27,6 +27,7 @@ import PnlContractFigures from '../personal/PnlContractFigures';
 import ResearchDrawer from './ResearchDrawer';
 import MorningBrief from './MorningBrief';
 import EveningRecap from './EveningRecap';
+import NiftyPlanCard from './NiftyPlanCard';
 
 const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
 const INDEX_KEY = 'mia.dash.index';
@@ -178,6 +179,12 @@ export function dashboardCards({view, ui, set, universe, sparks = {}}) {
         source={view.dashboardSource} asOf={view.dashboardAsOf} stale={view.dashboardStale} loading={view.dashboardLoading} error={view.planError} />});
   } else if (view.showPre) {
     cards.push({id: 'pre', title: phase.id === 'OPENING' ? 'The open' : 'Before you trade', body: <PreOpenBody phaseId={phase.id} gaps={view.gaps} />});
+  }
+  // T-1448: the day's NIFTY plan in every phase (the brief leaves at the open, the 09:30 plan row lapses at 15:40). Its
+  // own UNAVAILABLE states come from the service; a failed plan read is already the Levels to watch card's state line.
+  if (view.plan?.session_plan) {
+    cards.push({id: 'niftyplan', title: 'NIFTY plan · today', body: <NiftyPlanCard sessionPlan={view.plan.session_plan} />,
+      detail: <NiftyPlanCard sessionPlan={view.plan.session_plan} full />});
   }
   if (view.plan?.evening_recap?.visible) cards.push({id: 'recap', title: 'Evening recap', w: 2, body: <EveningRecap plan={view.plan} />});
   cards.push(

@@ -71,7 +71,7 @@ class MutualFundDTO(BaseModel):
     navPrice: float
     currentValue: float
     pnl: float
-    dayChangePct: float
+    dayChangePct: float | None = None   # review 23 Oct: None = no day change sent (never 0)
     category: str = "Unknown"   # Equity / Debt / Hybrid / etc.
     broker: str = "zerodha"
 

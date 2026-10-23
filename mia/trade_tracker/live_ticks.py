@@ -95,6 +95,8 @@ class TickFeed:
         self.latest: dict[int, LiveTick] = {}
         self.state: dict[str, Any] = {"stream": "idle", "ws": None, "connected": False, "since": None,
                                       "error": None, "refused": []}
+        # Review 23 Oct: the leased tokens the engine's socket confirms it holds (None = not reported by the engine).
+        self.subscribed: frozenset[int] | None = None
         self._changed = asyncio.Event()
         self._stopping = False
 
@@ -122,6 +124,11 @@ class TickFeed:
         """One SSE payload -> updated ticks (only the leased tokens)."""
         self._mark("open", payload.get("ws") or {})
         self.state["refused"] = list(payload.get("refused") or [])
+        held = payload.get("subscribed")
+        try:
+            self.subscribed = None if held is None else frozenset(int(t) for t in held)
+        except (TypeError, ValueError):
+            self.subscribed = None
         fresh = {t: k for t, k in parse_ticks(payload).items() if t in self.tokens}
         self.latest.update(fresh)
         return fresh
@@ -199,20 +206,26 @@ class LivePriceMixin:
             return None
         return tick
 
-    def last_tick(self, token, now: datetime) -> LiveTick | None:
-        """T-1327: the stream's last tick of `token` this IST session, however old, while the stream is connected. A
-        contract that has not traded for longer than the quote age keeps its last traded price from the stream: that IS
-        its price (with its age), not the REST positions snapshot, whose last_price is Kite's own delayed copy."""
+    def last_tick(self, token, now: datetime, rest_ltp=None) -> LiveTick | None:
+        """T-1327: the stream's last tick of `token` this IST session, older than the quote age, while the stream is
+        connected. A contract that has not traded since keeps its last traded price from the stream: that IS its price
+        (with its age), not the REST positions snapshot, whose last_price is Kite's own delayed copy.
+        Review 23 Oct: an old tick is only proof of "no trade since" when the REST last_price agrees with it, or the
+        engine confirms the token is still subscribed. Otherwise the subscription may have gone silent
+        (`pinned_subscription_missing`) and a frozen tick would hide a stop: REST wins."""
         feed = self.feed
         if feed is None or token is None or not feed.connected():
             return None
         try:
-            tick = feed.latest.get(int(token))
+            tok = int(token)
         except (TypeError, ValueError):
             return None
+        tick = feed.latest.get(tok)
         if tick is None or tick.at.astimezone(IST).date() != now.astimezone(IST).date():
             return None
-        return tick
+        same = rest_ltp is not None and abs(float(rest_ltp) - tick.ltp) < 1e-9
+        held = feed.subscribed is not None and tok in feed.subscribed
+        return tick if same or held else None
 
     def _live_overlay(self, fresh: dict, now: datetime, rest_at: datetime | None) -> None:
         """REST row -> its price source: the stream's tick when there is one today (fresh, or the last one of a contract
@@ -220,7 +233,7 @@ class LivePriceMixin:
         the quote age lost to the REST last_price, so the stored price flipped between the tick and Kite's snapshot
         (22 Oct RELIANCE NOV 1190 PE: Desk 33.90 'delayed (Kite snapshot)', the stream's last trade 33.45)."""
         token = fresh.get("instrument_token")
-        tick = self.live_tick(token, now) or self.last_tick(token, now)
+        tick = self.live_tick(token, now) or self.last_tick(token, now, fresh.get("ltp"))
         if tick is not None:
             fresh.update(ltp=tick.ltp, price_source=WS_SOURCE, price_at=tick.at.isoformat())
         else:

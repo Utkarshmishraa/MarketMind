@@ -18,6 +18,7 @@ Built by `mia/orchestrator/premarket_plan.py` (pure `build_plan` + `PremarketPla
 | `watch` | picks board state (entry / stop / targets as already computed), scanner top rising / falling with tags |
 | `yesterday` | `session_outcomes.build` for the previous trading day; LIVE rows only; total R over rows with a computable R |
 | `checklist` | Kite token state (Insight `/health`), latest `/var/log/marketmind/verify/go-no-go-*.md` verdict, engine mode, exchange session mode, alert quiet window (alerts.yaml / risk.yaml) |
+| `session_plan` (T-1448) | the brief's bias (`as_of`, `stale`, `stale_reason` when the snapshot is not today's) + today's `INDEX_PLAN:NIFTY:<date>` inbox row read by its event id (`Inbox.get`, never the paged feed): `set_at`, `status` PENDING / LAPSED (stored or window passed) / APPROVED / REJECTED, `window_closes_at` from the approval_lapse rule (`monitor.cutoff_for`), `lapsed_at`, levels, contracts; `history` = the last 5 sessions' plans; `status: UNAVAILABLE` + `reason` when no row or the inbox is unreadable. Shown by the Dashboard's NIFTY plan card in every phase and the Desk's NIFTY side drawer |
 
 ## Null rule
 

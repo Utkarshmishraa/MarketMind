@@ -11,6 +11,7 @@ import csv
 import io
 import json
 import logging
+import re
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, fields
@@ -195,6 +196,7 @@ class PassTuning:
 
 # T-939: what one live option quote says about an ACTIVE staged idea's stop (work order only, never an exit by itself)
 STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE = "CROSSED", "CLEAR", "STALE", "UNAVAILABLE"
+STOP_WATCH_REPORT_S = 900.0   # T-1464: an open stop-watch incident is summarised (info) at most this often
 _LIVE_QUOTE_SOURCES = liquidity._LIVE   # the option gate's own live-feed list (one source)
 
 
@@ -1454,14 +1456,47 @@ class IdeasService:
                                   "crossed_at": self._stop_crossed.get(item["idea_id"])})
         stale_ids = tuple(sorted(x["idea_id"] for x in view["ideas"] if x["state"] == STOP_STALE))
         unavailable_ids = tuple(sorted(x["idea_id"] for x in view["ideas"] if x["state"] == STOP_UNAVAILABLE))
-        degraded = (stale_ids, unavailable_ids)
-        if any(degraded) and degraded != getattr(self, "_stop_watch_degraded", None):   # once per change, not per pass
-            _log.warning("idea_stop_watch_degraded active=%d stale=%d unavailable=%d stale_ids=%s unavailable_ids=%s",
-                         len(active), len(stale_ids), len(unavailable_ids), ",".join(stale_ids) or "-",
-                         ",".join(unavailable_ids) or "-")
-        self._stop_watch_degraded = degraded
+        self._report_stop_watch(view, stale_ids, unavailable_ids, now)
         return frozenset(i.get("symbol") for i in active
                          if i["idea_id"] in self._stop_crossed and i.get("family") in STAGED_FAMILIES)
+
+    def _report_stop_watch(self, view: dict, stale_ids: tuple, unavailable_ids: tuple, now: datetime) -> None:
+        """T-1464 (live 23 Oct 14:08-15:14 IST: 'Idea stop watch degraded' 29 times in 66 min). The old line fired on
+        every change of the STALE / UNAVAILABLE id set, and that set changes on nearly every pass: an ACTIVE stock
+        option's Kite quote timestamp moves only when the exchange sends a new packet (desk quote tape, 23 Oct
+        14:20-15:15: Kite REST quotes arrived p50 28 s / p90 52 s old, a contract's next new timestamp p90 95 s
+        later), so ideas cross the 60 s limit and back all day. That is real (fail closed, kept in
+        ``state.timeliness.stop_watch``), but one incident, not 29 warnings. Now: ONE warning when the watch becomes
+        degraded (counts, the ids, the commonest reasons and what still decides exits), one more only when quotes go
+        missing (UNAVAILABLE appears) inside it, an info summary at most every STOP_WATCH_REPORT_S while it lasts, and
+        an info line with its length when every watched idea is fresh again."""
+        incident = getattr(self, "_stop_watch_incident", None)
+        if not stale_ids and not unavailable_ids:
+            if incident is not None:
+                _log.info("idea_stop_watch_recovered passes=%d over_s=%.0f", incident["passes"],
+                          (now - incident["since"]).total_seconds())
+                self._stop_watch_incident = None
+            return
+        reasons: dict[str, int] = defaultdict(int)
+        for row in view["ideas"]:
+            if row["state"] in (STOP_STALE, STOP_UNAVAILABLE):
+                reasons[re.sub(r"\d+s old", "Ns old", str(row.get("reason") or "-"))] += 1
+        top = "; ".join(f"{n} x {r}" for r, n in sorted(reasons.items(), key=lambda kv: -kv[1])[:3])
+        line = (f"active={view['active']} stale={len(stale_ids)} unavailable={len(unavailable_ids)} "
+                f"limit_s={view['max_age_s']:.0f} reasons={top} stale_ids={','.join(stale_ids) or '-'} "
+                f"unavailable_ids={','.join(unavailable_ids) or '-'}")
+        if incident is None or (unavailable_ids and not incident["unavailable"]):
+            _log.warning("idea_stop_watch_degraded %s (stops of these ideas are still decided by the closed 1-minute "
+                         "bar rule; repeats are summarised every %.0f s until it recovers)", line, STOP_WATCH_REPORT_S)
+            self._stop_watch_incident = {"since": incident["since"] if incident else now, "passes": 1,
+                                         "reported": now, "unavailable": bool(unavailable_ids)}
+            return
+        incident["passes"] += 1
+        incident["unavailable"] = bool(unavailable_ids)
+        if (now - incident["reported"]).total_seconds() >= STOP_WATCH_REPORT_S:
+            _log.info("idea_stop_watch_still_degraded passes=%d over_s=%.0f %s", incident["passes"],
+                      (now - incident["since"]).total_seconds(), line)
+            incident["reported"] = now
 
     def _fast_lanes(self, targets: list[tuple[str, int, str]], ideas_today: list[dict],
                     distance: dict[str, float | None], screened: bool,

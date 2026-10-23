@@ -41,6 +41,7 @@ from orchestrator.ideas import ports
 from orchestrator.numeric import finite_number as _num
 from quote_tape import DESK_TAPE_FILE, QuoteTape
 from orchestrator import clock as clk
+from market_observability.incidents import IncidentLog
 from orchestrator.inbox import HELD_BACKTEST
 
 _TAPE = QuoteTape.from_env("ORCH_QUOTE_TAPE_DIR", DESK_TAPE_FILE)   # T-827: off unless the variable is set
@@ -71,32 +72,9 @@ def _ttl() -> float:
     return _env_float("IDEAS_QUOTE_TTL_SECONDS", 10.0)
 
 
-class IncidentLog:
-    """T-1290 (live 22 Oct: 'Idea ws quote failed: ReadTimeout' 5 times in 10 min, one WARN per read): ONE warning per
-    incident per key, the repeats of that incident only counted (debug), and one info line with the count when the
-    key answers again."""
-
-    def __init__(self, logger: logging.Logger, event: str):
-        self.logger, self.event, self.open = logger, event, {}
-
-    def failed(self, key: str, error: str) -> None:
-        state = self.open.get(key)
-        if state is None:
-            self.open[key] = {"since": clk.monotonic(), "count": 1}
-            self.logger.warning("%s %serror=%s (repeats are counted until it recovers)", self.event,
-                                f"symbol={key} " if key else "", error)
-            return
-        state["count"] += 1
-        self.logger.debug("%s %serror=%s repeat=%d", self.event, f"symbol={key} " if key else "", error, state["count"])
-
-    def recovered(self, key: str) -> None:
-        state = self.open.pop(key, None)
-        if state is not None:
-            self.logger.info("%s_recovered %sfailures=%d over_s=%.0f", self.event, f"symbol={key} " if key else "",
-                             state["count"], clk.monotonic() - state["since"])
-
-
-_CHAIN_INCIDENTS = IncidentLog(_log, "idea_quote_chain_failed")
+# T-1290 / T-1467: one WARN per incident (market_observability.incidents, shared with the Tracker and Insight data);
+# the engine clock decides its age, so a sandbox replay reads its own time
+_CHAIN_INCIDENTS = IncidentLog(_log, "idea_quote_chain_failed", monotonic=lambda: clk.monotonic())
 
 
 def _base() -> str:

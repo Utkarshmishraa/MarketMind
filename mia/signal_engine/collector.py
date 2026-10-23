@@ -451,6 +451,7 @@ class Collector:
         self._idle_retry, self._retry_window = idle_retry_s, retry_window
         self._base_backoff = float(cfg.ws.reconnect_interval_s)
         self._stale_after = float(cfg.ws.stale_after_s)
+        self._symbol_live_after = float(cfg.ws.symbol_live_after_s)
         self._token_symbol = universe.token_symbols()
         self._q: "queue.SimpleQueue" = queue.SimpleQueue()
         self._depth = 0
@@ -751,10 +752,12 @@ class Collector:
                 "watched": len(self._watch_on), "cap": self.watch_max, "seq": self.watch_seq}
 
     def symbol_live(self, symbol: str) -> bool:
-        """T-1317: this symbol itself ticked within the stale window (the socket ticking for other symbols proves nothing
-        about one whose subscription was evicted or went silent)."""
+        """T-1317: this symbol itself ticked within its liveness window (the socket ticking for other symbols proves
+        nothing about one whose subscription was evicted or went silent). Review 23 Oct: the window is
+        ws.symbol_live_after_s (minutes), not the 10 s socket stale limit: a minute with no trade is >10 s quiet, so the
+        idle-minute completion in bars_read never applied."""
         tick = self._live_ticks.get(symbol)
-        return tick is not None and self._clock() - tick.ts_recv.timestamp() <= self._stale_after
+        return tick is not None and self._clock() - tick.ts_recv.timestamp() <= self._symbol_live_after
 
     def watch_view(self, tokens) -> dict:
         now = self._clock()
@@ -763,7 +766,14 @@ class Collector:
             row = self.latest.get(int(t))
             if row is not None:
                 out[str(int(t))] = {**row, "age_s": round(now - row["recv_epoch"], 3)}
-        return {"ws": self.watch_state(), "ticks": out}
+        # Review 23 Oct: which of these tokens the connected socket holds, so a reader can tell "no trade since" from
+        # "subscription gone silent" (None: the port cannot say).
+        held = getattr(self.port, "subscribed", None)
+        subscribed = None
+        if callable(held) and self._state == "connected":
+            have = set(held())
+            subscribed = sorted(int(t) for t in tokens if int(t) in have)
+        return {"ws": self.watch_state(), "ticks": out, "subscribed": subscribed}
 
     async def wait_watch(self, after_seq: int, timeout: float) -> int:
         """Wait until a watched tick arrives after `after_seq` (or `timeout`); returns the current sequence."""

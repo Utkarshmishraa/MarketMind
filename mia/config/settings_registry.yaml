@@ -3044,6 +3044,19 @@ settings:
     max_retries: 1
     kite_heavy: true
     require_output: true
+  - name: traded_contracts
+    module: replay_lab.tools.fetch_traded_contracts
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 52
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true
+    require_output: true
   - name: replay_universe
     module: replay_lab.tools.fetch_universe
     args:
@@ -4610,6 +4623,7 @@ settings:
     reconnect_interval_s: 5
     reconnect_tries: 50
     stale_after_s: 10
+    symbol_live_after_s: 180
     watch_max: 1000
   label: Engine feed connection
   meaning: 'One Kite websocket connection (hard limit), reconnect and staleness settings. watch_max (T-1314) is how many extra instruments (open positions, Desk contracts, chart prices) may be leased on that connection on top of the engine universe, which is always subscribed and never counted or dropped.'
@@ -4620,7 +4634,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-1314 (22 Oct 2026): watch_max was a hard-coded 50 and refused 82 017 option/futures leases in one session (T-1305), sending option quotes to Kite REST. Kite allows 3000 instruments per WebSocket connection and 3 connections per API key; 1000 leases plus the universe (at most 300 symbols plus 3 index futures) stays under half of one connection. A load control, not a market value.'
+  note: 'T-1314 (22 Oct 2026): watch_max was a hard-coded 50 and refused 82 017 option/futures leases in one session (T-1305), sending option quotes to Kite REST. Kite allows 3000 instruments per WebSocket connection and 3 connections per API key; 1000 leases plus the universe (at most 300 symbols plus 3 index futures) stays under half of one connection. A load control, not a market value. symbol_live_after_s (review 23 Oct 2026): a symbol whose own last tick is younger than this still counts as subscribed and ticking, so a minute with no trade in it is complete (T-1317); stale_after_s (10 s) was used before and made every idle minute look like a dead subscription. UNCALIBRATED first guess (3 minutes), an engine bookkeeping value, not a market rule.'
   evidence:
   - url: https://kite.trade/docs/connect/v3/websocket/
     title: 'Kite Connect v3 WebSocket streaming: "You can subscribe for up to 3000 instruments on a single WebSocket connection"; "Single API key can have upto 3 websocket connections"'

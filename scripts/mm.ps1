@@ -50,6 +50,19 @@ function MarketHours {
     return (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held
 }
 $lastGood = Join-Path $repo 'local-data\deploy-smoke\last-good.txt'
+function LatestSmoke {
+    # T-1459: post-deploy-smoke.sh keeps one folder per attempt (<UTC stamp>-<sha8>) and names the newest in latest.txt
+    $f = Join-Path (Split-Path $lastGood) 'latest.txt'
+    if (Test-Path -LiteralPath $f) { return ((Get-Content -LiteralPath $f -TotalCount 1).Trim() -replace '^/mnt/([a-z])/', '$1:/') }
+    return ''
+}
+function Record([string]$sha, [string]$service, [string]$outcome, [string]$folder = '') {
+    # T-1459: one append-only row per deploy attempt, so a self-rollback is always explainable afterwards
+    $dir = Split-Path $lastGood
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $svc = if ($service) { $service } else { 'all' }
+    Add-Content -LiteralPath (Join-Path $dir 'deploy-log.tsv') -Value "$(Get-Date -Format o)`t$sha`t$svc`t$outcome`t$folder" -Encoding ascii
+}
 . (Join-Path $repo 'deploy\docker\DeployImages.ps1')   # T-1416: commit-tagged images and the good-commit history
 function Smoke([string]$sha, [string]$stamp = '', [string]$pages = '') {
     if (-not $stamp) { $stamp = $sha }   # 'none': the web app was not part of this deploy, its stamp is not checked
@@ -69,6 +82,7 @@ function Deploy([string]$sha, [string]$service, [switch]$Reuse) {
     $env:MM_SMOKE_BY_CALLER = '1'   # Run-Docker skips its own smoke; ours below adds the rollback
     Say "deploy $sha $service"
     & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception|T-1416' } | ForEach-Object { Write-Host "  $_" }
+    $script:RunDockerExit = $LASTEXITCODE   # T-1459: goes into deploy-log.tsv
     # T-1272 (22 Oct): Run-Docker stopped on a bad folder name before building anything, and this said nothing; the
     # smoke then failed on the old build and the "rollback" stopped the same way. Say it plainly.
     if ($LASTEXITCODE -ne 0) { Say "Run-Docker FAILED (exit $LASTEXITCODE) for $sha before or during start: the running containers may be unchanged" }
@@ -133,10 +147,18 @@ function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [s
     for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' marketmind-prod-web 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }   # T-972 name
     $stamp = if (-not $service -or $service -eq 'web') { $sha } else { 'none' }
     $mismatch = @(RunningShaMismatch $sha $service)
-    if ($mismatch) { Say "NOT DEPLOYED: $($mismatch -join '; ')" }
-    elseif ((Smoke $sha $stamp $pages) -eq 0) { Say "DEPLOYED $sha and smoke PASSED"; return 0 }
-    if ($prev -and $prev -ne $sha) { Say "deploy or smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service -Reuse; [void](Smoke $prev); return 1 }
-    Say "smoke FAILED on $sha and no earlier good SHA is recorded: check local-data\deploy-smoke\$sha"; return 1
+    $deployExit = $script:RunDockerExit
+    if ($mismatch) { Say "NOT DEPLOYED: $($mismatch -join '; ')"; Record $sha $service "NOT DEPLOYED (Run-Docker exit $deployExit): $($mismatch -join '; ')" }
+    else {
+        $code = Smoke $sha $stamp $pages
+        if ($code -eq 0) { Record $sha $service "DEPLOYED, smoke passed (Run-Docker exit $deployExit)" (LatestSmoke); Say "DEPLOYED $sha and smoke PASSED"; return 0 }
+        Record $sha $service "SMOKE FAILED (smoke exit $code, Run-Docker exit $deployExit)" (LatestSmoke)
+    }
+    if ($prev -and $prev -ne $sha) {
+        Say "deploy or smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service -Reuse
+        $rb = Smoke $prev; Record $prev $service "ROLLBACK after $sha (smoke exit $rb, Run-Docker exit $($script:RunDockerExit))" (LatestSmoke); return 1
+    }
+    Say "smoke FAILED on $sha and no earlier good SHA is recorded: check $(LatestSmoke) and local-data\deploy-smoke\deploy-log.tsv"; return 1
 }
 
 switch ($Command) {

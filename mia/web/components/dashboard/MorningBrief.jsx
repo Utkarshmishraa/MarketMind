@@ -3,11 +3,20 @@ import styles from './MorningBrief.module.css';
 import {morningBriefView} from './morningBriefModel';
 import {InfoNote} from './parts';
 
-function FactSource({source, asOf, stale}) {
+export function FactSource({source, asOf, stale}) {
   return <small className={styles.source}>{source || 'Source unavailable'} · as of {asOf || 'UNAVAILABLE (source timestamp not held)'}{stale ? ' · STALE' : ''}</small>;
 }
 
-function Level({value}) {
+/** The bias block (T-1448: the Dashboard's NIFTY plan card shows the same block all session). */
+export function Bias({bias, testid = 'brief-bias', children = null}) {
+  return <div className={styles.bias}><span>Bias</span><strong data-testid={testid}>{bias?.value || 'UNAVAILABLE'}</strong>
+    {bias?.reason && <small>{bias.reason}</small>}
+    {children}
+    <FactSource source={bias?.source} asOf={bias?.as_of} stale={bias?.stale} />
+  </div>;
+}
+
+export function Level({value}) {
   if (!value) return null;
   return <span className={styles.level} data-stale={value.stale || undefined}>
     <strong>{value.text || `UNAVAILABLE (${value.reason || 'level not held'})`}</strong>
@@ -40,10 +49,7 @@ export default function MorningBrief({plan, leaders, laggards, movers, source, a
       <header className={styles.header}><div><p className={styles.eyebrow}>Market overview</p><h1 id="morning-brief-title">Morning brief</h1></div>
         <span className={styles.badge}>{view.planStale ? 'STALE plan' : 'Decision support'}</span></header>
       <div className={styles.lead}>
-        <div className={styles.bias}><span>Bias</span><strong data-testid="brief-bias">{brief?.bias?.value || 'UNAVAILABLE'}</strong>
-          {brief?.bias?.reason && <small>{brief.bias.reason}</small>}
-          <FactSource source={brief?.bias?.source} asOf={brief?.bias?.as_of} stale={brief?.bias?.stale} />
-        </div>
+        <Bias bias={brief?.bias} />
         <div className={styles.levels}>
           <h2>Key levels · NIFTY</h2>
           {brief?.levels ? <>
