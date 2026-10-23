@@ -48,7 +48,8 @@ test('T-1096 / T-1399 paper results and the header (Backtest › Paper tab) iden
   await mockLedger(page);
   await page.goto(`${BASE_URL}/paper-ledger`);
 
-  await expect(page.getByRole('heading', {name: 'Paper ledger'})).toBeVisible();
+  await expect(page).toHaveTitle('Backtest · Paper · MarketMind');   // T-1403: the page title row is the header tab
+  await expect(page.getByTestId('paper-ledger-page')).toBeVisible();
   await expect(page.getByTestId('shell-header').getByRole('link', {name: 'Backtest'})).toHaveAttribute('aria-current', 'page');
   const navLedger = page.getByTestId('page-tabs').getByRole('link', {name: 'Paper'});
   await expect(navLedger).toBeVisible();
@@ -81,7 +82,8 @@ test('Market Insight Reference links to the separate paper ledger page', async (
   await page.goto(`${BASE_URL}/market-insight?q=ref`);
   await expect(page.getByTestId('market-insight-screen')).toBeVisible();
   await page.getByRole('link', {name: 'Open paper ledger'}).click();
-  await expect(page.getByRole('heading', {name: 'Paper ledger'})).toBeVisible();
+  await expect(page.getByTestId('paper-ledger-page')).toBeVisible();
+  await expect(page).toHaveTitle('Backtest · Paper · MarketMind');
 });
 
 // T-1070 (owner 19 Oct: the Dashboard's blue / orange card shade on every page, no plain white result text): a family
