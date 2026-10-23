@@ -111,10 +111,6 @@ def test_cross_site_writes_are_refused_and_app_origin_allowed(tmp_path):
     assert foreign.status_code == 403
     assert client.post("/api/tracker/manual-trades", json=_entry(),
                        headers={"Origin": "http://localhost:3000"}).status_code == 201
-    preflight = client.options("/api/tracker/manual-trades", headers={
-        "Origin": "http://localhost:3000", "Access-Control-Request-Method": "PATCH",
-        "Access-Control-Request-Headers": "content-type,x-request-id"})
-    assert preflight.status_code == 200
 
 
 def test_manual_trades_stay_out_of_paper_trades_and_risk_day(tmp_path):

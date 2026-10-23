@@ -8,7 +8,6 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
 from src.events import EventBus, MarketIngestedEvent
 
@@ -230,22 +229,8 @@ def create_app() -> FastAPI:
 
     install_request_logging(app)
 
-    allowed_origins = [
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:8001",
-        "http://127.0.0.1:8001",
-    ]
-
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=allowed_origins,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
     from market_observability.web_guard import install_cross_site_guard
-    install_cross_site_guard(app, allowed_origins)  # T-089
+    install_cross_site_guard(app)  # T-089 (its loopback origins include :3000 and :8001)
     from market_observability.service_token import install_service_token_guard
     install_service_token_guard(app, 'server')  # T-1190: every write needs the machine's service token
     from market_observability.version import install_version_route
