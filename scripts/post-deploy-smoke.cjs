@@ -5,7 +5,7 @@
 // approve or order. T-1275: plus ONE write that changes nothing (scripts/smoke-write-probe.cjs: POST along the browser's
 // path through the web write proxy, refused by decisions at body validation); it fails the smoke when browser writes do
 // not reach the backend with the service token (the T-1273 defect: every write answered the proxy's own 404).
-// Usage: node scripts/post-deploy-smoke.cjs [--base http://127.0.0.1:3300] [--sha <deployed sha>] [--out <dir>]
+// Usage: node scripts/post-deploy-smoke.cjs [--base <url, default production's>] [--sha <deployed sha>] [--out <dir>]
 // Exit 0 = PASS, 1 = FAIL (the caller rolls back). Console errors are recorded as warnings (Kite-off days log them).
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,7 +16,9 @@ const {trackQuiet, firstContentMs} = require('./page-timing.cjs');
 const BUDGET = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'mia', 'config', 'ui', 'perf-budget.json'), 'utf8'));
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : dflt; };
-const BASE = arg('base', 'http://127.0.0.1:3300');
+// T-1575: production's URL from the one list of environments (deploy/docker/environments.json)
+const PROD_URL = require(path.join(__dirname, '..', 'deploy', 'docker', 'environments.json')).environments.prod.url;
+const BASE = arg('base', PROD_URL);
 const SHA = (arg('sha', '') || '').slice(0, 8);
 // 20 Oct: a one-service hotfix (e.g. the Desk service) leaves the web app's build stamp as it was; the caller passes
 // --stamp none so the stamp is checked only when the web app itself was deployed

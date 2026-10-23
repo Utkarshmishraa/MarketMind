@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildRows, unavailableReason,
 } from '../lib/data-sources.js';
-import { GET, POST } from '../app/api/data-sources/route.js';
+import * as route from '../app/api/data-sources/route.js';
+const { GET } = route;
 
 const payload = {
   data_types: {
@@ -64,28 +65,17 @@ describe('T-192 /api/data-sources route', () => {
     expect(fetchMock.mock.calls[0][0]).toMatch(/^http:\/\/127\.0\.0\.1:8004\/api\/sources$/);
   });
 
-  it('validates POST bodies and forwards only the two fields', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ selected: 'REPLAY' }) });
-    vi.stubGlobal('fetch', fetchMock);
-    const bad = await POST(new Request('http://localhost/api/data-sources', { method: 'POST', body: JSON.stringify({ data_type: 1 }) }));
-    expect(bad.status).toBe(400);
-    expect(fetchMock).not.toHaveBeenCalled();
-    const ok = await POST(new Request('http://localhost/api/data-sources', {
-      method: 'POST', body: JSON.stringify({ data_type: 'indices', provider: 'REPLAY', extra: 'drop-me' }),
-    }));
-    expect(ok.status).toBe(200);
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ data_type: 'indices', provider: 'REPLAY' });
+  it('T-1575: exposes no write (the selector is retired; a POST gets 405)', () => {
+    expect(Object.keys(route)).toEqual(['GET']);
   });
 
   it('passes the service error through and reports an unreachable service as 502', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: false, status: 409, json: async () => ({ detail: 'REPLAY is not configured', status: 'UNCONFIGURED', provider: 'REPLAY' }),
+      ok: false, status: 503, json: async () => ({ detail: 'Kite session expired', status: 'UNHEALTHY', provider: 'KITE' }),
     }));
-    const refused = await POST(new Request('http://localhost/api/data-sources', {
-      method: 'POST', body: JSON.stringify({ data_type: 'indices', provider: 'REPLAY' }),
-    }));
-    expect(refused.status).toBe(409);
-    expect((await refused.json()).detail).toMatch(/not configured/);
+    const refused = await GET();
+    expect(refused.status).toBe(503);
+    expect((await refused.json()).detail).toMatch(/expired/);
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
     expect((await GET()).status).toBe(502);
   });

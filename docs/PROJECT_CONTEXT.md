@@ -32,7 +32,7 @@ Everything runs inside WSL Ubuntu-22.04 on a Windows PC, as systemd services fro
 - **Insight data** (`:8004`) builds option-chain and OI analytics from Kite; the app's Market insights page shows them (the old `:4173` UI was retired 17 Oct, T-899).
 - **The signal engine** (`mia-collector :8005`) is a 44/200-EMA pullback collector in observe-only mode.
 - **Batch jobs** (16:00–20:00 IST) build history, the backtest, the scoreboard and the session bundle.
-- **AIAD** (`:8766` API, `:3100` web) is the AI app, with local Qwen via Ollama. It explains, and never decides.
+- **AIAD** (`:8766` API, inside the stack; its screens are the MIA app's AI tab) is the AI app, with local Qwen via Ollama. It explains, and never decides.
 - **A watchdog** heals services. The Windows launcher, Update, Repair and Tools `.cmd` scripts are the only
   interface on the live machine.
 

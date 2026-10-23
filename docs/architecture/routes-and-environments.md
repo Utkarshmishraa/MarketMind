@@ -1,0 +1,82 @@
+# Routes and environments (T-1575, 24 Oct 2026)
+
+Owner, 24 Oct: "remove proxies if not needed ... simplify the app so even I can run and test the application ... one
+localhost and one prod env". This page lists every way a browser request reaches a service and every place the app
+runs, with what was kept and why. Two files hold the lists; everything else reads them:
+
+| List | File | Read by |
+|---|---|---|
+| Routes (browser -> service) | [`mia/web/lib/front-door-routes.json`](../../mia/web/lib/front-door-routes.json) | `mia/web/lib/front-door.cjs` (next.config.js, middleware.js, the write routes, every route handler), `mia/web/lib/orchestrator-routes.cjs` |
+| Environments (prod, local) | [`deploy/docker/environments.json`](../../deploy/docker/environments.json) | `deploy/docker/Environments.ps1` (Run-Docker.ps1, scripts/mm.ps1, the volume, backup, cleanup and latency scripts), `deploy/docker/run-docker.sh`, `deploy/docker/watchdog.py`, `scripts/go_no_go.py`, the post-deploy smoke, the Playwright live-audit config |
+
+Guards: `mia/web/tests/t1575-front-door.test.js` (every route handler, rewrite and proxied path is in the route table;
+removed routes stay removed) and `tests/ops/test_t1575_routes_and_environments.py` (two environments only, no other
+app port or stack in code or live docs, compose defaults equal production, this page names every route).
+Commands to start, stop and test: [COMMANDS.md](../COMMANDS.md); the owner's one page: [OWNER-GUIDE.md](../OWNER-GUIDE.md).
+
+## Why the web app is the only front door
+
+The services (server, decisions, trades, market-data, live-signals, ai) sit on Docker's internal network
+(`backend`, `internal: true`) and publish no port. A browser can reach them only through the web app, and that is on
+purpose: (1) nothing but the web app is reachable from the PC or the tailnet; (2) every write needs the machine's
+service token, which the web server adds and the browser never sees (T-1190); (3) the browser calls one origin, so no
+CORS and no service address ever appears in a page. The web server also checks the Host and Origin of every request
+(`lib/host-guard.mjs`, `lib/cross-site.js`) before anything is forwarded.
+
+## Environments: exactly two
+
+| Environment | Address | Start / stop | Data | Kite login | Status |
+|---|---|---|---|---|---|
+| **prod** (the owner's live app), project `marketmind-prod` | http://127.0.0.1:3300 (tailnet: Tailscale Serve to it) | `scripts\mm.ps1 deploy <sha>` (rollback: `mm rollback`) | Docker volumes `marketmind-prod-*`, binds in `local-data/docker` | yes, the only one | NEEDED |
+| **local** (try a change), project `marketmind-dev` | http://localhost:3400 | `scripts\mm.ps1 dev up` / `dev down` | replay copy of production's recordings, or `-Mirror` = production's market data read-only; own volumes `marketmind-dev-*`, binds in `local-data/docker-dev` | refused (role dev) | NEEDED |
+| prod overlay `compose.ai-always.yaml` | - | added by Run-Docker on an ai-mode always host | - | - | NEEDED (part of prod) |
+| local overlay `compose.dev-mirror.yaml` | - | `mm dev up -Mirror` | - | - | NEEDED (part of local) |
+| Linux runner `deploy/docker/run-docker.sh` | prod's address | Linux host (cloud move paused until 15 Nov) | - | - | NEEDED (prod on another host; reads the same list) |
+| Test builds (`scripts/client-e2e.sh`, `scripts/precheck.sh`, the gate, `scripts/collaboration-targeted-playwright.sh`) | a free port, dead backend ports | the scripts start and stop them | mocked | no | NEEDED (not an environment: nobody opens it) |
+| `next dev` on :3000 (`npm run dev`, its single-server guard, Playwright's fallback web server) | - | - | - | - | LEGACY, **removed** |
+| VS Code task "Preview UI changes" on :3017 (live data through unpublished ports: never worked on Docker) | - | - | - | - | LEGACY, **removed** |
+| Old project `marketmind-local` (20 Oct switchover code in Run-Docker, its image cleanup) | - | - | - | - | LEGACY, **removed** |
+| Retired earlier: AIAD web :3100 (T-1225), Insight UI :4173 (T-1144), direct Desk :8001 (T-771), WSL/systemd stack (T-1204) | - | - | - | - | gone; live-doc mentions removed |
+
+## Ports
+
+| Service (compose) | Port | Published? |
+|---|---|---|
+| web | 3000 inside the container | **yes, the only one**: `127.0.0.1:3300` (prod) / `127.0.0.1:3400` (local), from `environments.json` through `MARKETMIND_WEB_PORT` |
+| server | 8000 | no (internal network) |
+| decisions | 8001 | no |
+| trades | 8002 | no |
+| market-data | 8004 | no |
+| live-signals | 8005 | no |
+| ai | 8766 | no (reaches Ollama on the PC, :11434, through its own egress network) |
+| jobs | none | no |
+
+## Routes: every way a browser request reaches a service
+
+| Route | Goes to | Status and why |
+|---|---|---|
+| `/mia-backend/server/*` | server :8000 | NEEDED: every page's server reads (rewrite) |
+| `/mia-backend/orchestrator/*` | decisions :8001 | NEEDED: every page's decisions reads (rewrite) |
+| `/mia-backend/tracker/*` | trades :8002 | NEEDED: every page's trades reads (rewrite) |
+| `/api/service-write/[backend]/[...path]` | server, decisions, trades | NEEDED: every browser write; middleware.js sends it here and the web server adds the service token |
+| `/api/broker/kite/credentials` | server | NEEDED: saves the Kite key/secret with the token; the reply is filtered |
+| `/api/broker/kite/login` | server | NEEDED: redirect to Kite with a login URL the server builds |
+| `/api/data-sources` (GET) | market-data :8004 | NEEDED: the status bar's data source (T-1166 retires the whole selector) |
+| `/api/data-sources` (POST) | market-data | DEAD (no caller since T-1198), **removed** |
+| `/api/market-insight/[...path]` | market-data | NEEDED: an allow-list of read paths only |
+| `/api/market-insight/context` | none (mia/config) | NEEDED: the Market insight page's config |
+| `/api/shell/context` | none (mia/config) | NEEDED: the status bar's schedule and machine role |
+| `/api/shell/stream` | live-signals :8005 | NEEDED: the status bar's WS state (live-signals has no proxy prefix) |
+| `/api/zerodha/prices/stream` | server | NEEDED: the live-price event stream, passed through unbuffered |
+| Framed Desk: `/orchestrator-ui/*`, `/api/orchestrator/*`, `/api/operations/*`, `/api/market/*`, `/api/providers/*`, 35 root files (`/desk-v2.js` ...), `/ui-core/:file` | decisions | LEGACY: the Desk is the Orchestrator's own page with absolute paths; **retires with T-1574** (Desk merge). The morning check moved off these paths to `/mia-backend/orchestrator` |
+| `/documentation/:id` | decisions | DEAD (no page or Desk file linked it), **removed** with the Orchestrator's README endpoint |
+| Redirects `/fno`, `/signals`, `/analysis`, `/settings`, `/session`, `/batches`, `/audit`, `/ledger-maintenance`, `/ai`, `/ai/news`, `/chat` | pages | LEGACY bookmarks, kept (cheap; in the route table) |
+| Server-side service lookup `lib/server-backends.js` (with the unused `aiad` backend and the `AI_SERVICE_URL`, `NEXT_PUBLIC_AI_BASE_URL`, `COLLECTOR_URL` aliases) | - | DUPLICATE of next.config.js's own lookup, **removed**: both now use `lib/front-door.cjs` |
+
+Left for other owners (their files are being changed by other work tonight):
+- `mia/web/lib/backend-transport.js` keeps its own copy of the three prefixes, its `DOMAINS` list, the
+  `AI_BASE_URL` / `ORCHESTRATOR_URL` / `TRACKER_URL` fallbacks and the browser opt-ins `NEXT_PUBLIC_AI_BASE_URL`,
+  `NEXT_PUBLIC_ORCHESTRATOR_URL`, `NEXT_PUBLIC_TRACKER_URL` (a browser call straight to a service, set nowhere) plus a
+  `http://127.0.0.1:8001` fallback: it should read `lib/front-door.cjs`; then compose's alias variables can go.
+- The services' CORS middleware for `http://127.0.0.1:3000` (orchestrator, insight_data, server, trade_tracker): no
+  browser calls a service cross-origin any more; one change across the four services.

@@ -79,6 +79,7 @@ def test_build_refuses_committed_credential_or_database_paths(tmp_path):
     (repo / "deploy" / "docker").mkdir(parents=True)
     shutil.copy(RUNNER, repo / "deploy" / "docker" / "run-docker.sh")
     shutil.copy(COMPOSE, repo / "deploy" / "docker" / "compose.yaml")
+    shutil.copy(RUNNER.parent / "environments.json", repo / "deploy" / "docker" / "environments.json")   # T-1575
     (repo / "mia").mkdir()
     (repo / "mia" / "app.py").write_text("print('x')\n")
     (repo / "mia" / "state.sqlite3").write_text("not really a database\n")

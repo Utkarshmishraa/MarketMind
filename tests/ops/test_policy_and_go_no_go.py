@@ -145,6 +145,8 @@ class FakeEnv(go_no_go.Env):
     def http(self, url, timeout=8):
         self.urls.append(url)
         assert url.startswith(WEB), f"probed outside the web origin: {url}"
+        # T-1575: through the web app's front door (/mia-backend/<service>), never the framed Desk's /api/* paths
+        assert not url[len(WEB):].startswith("/api/"), f"probed a Desk-frame path: {url}"
         for key, value in sorted(self.routes.items(), key=lambda kv: -len(kv[0])):
             if key in url:
                 return value

@@ -1,10 +1,11 @@
-import { serverBackend } from '@/lib/server-backends.js';
+import { PROXIES, serverBackend } from '@/lib/front-door.cjs';
 import { SERVICE_TOKEN_HEADER, serviceTokenHeaders } from '@/lib/server/service-token.server.js';
 
 // T-1190: the browser's writes to decisions, trades and server, forwarded by the Next.js server with the service
 // token attached server-side. middleware.js routes every proxied write here; reads keep the plain next.config.js
 // rewrites. Nothing here decides anything: method, path, query, body and the reply pass through unchanged.
-export const WRITE_BACKENDS = Object.freeze({ server: 'server', orchestrator: 'orchestrator', tracker: 'tracker' });
+// T-1575: the services behind the three proxy prefixes of the one route table (lib/front-door-routes.json)
+export const WRITE_BACKENDS = Object.freeze(Object.fromEntries(PROXIES.map(({service}) => [service, service])));
 const DROP_REQUEST = new Set(['host', 'connection', 'content-length', 'transfer-encoding', 'keep-alive', 'upgrade',
   'expect', SERVICE_TOKEN_HEADER.toLowerCase()]);
 const DROP_RESPONSE = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive']);
