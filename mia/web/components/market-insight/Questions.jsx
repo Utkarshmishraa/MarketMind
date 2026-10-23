@@ -16,6 +16,8 @@ import { sessionPoints, visibleStrikes } from './OiAnalyticsTab';
 import { BuildupPill } from './ui';
 import { DASH, clamp, fixed, isNum, lakhs, price, rupees, signed, strike as fmtStrike } from './lib/format';
 import { formatOiLakh } from './oi-format';
+import { addCutWords, doiBar, ivSmileModel } from './lib/charts';
+import { axisPct } from '@/lib/chart-scale';
 import { AGREEMENT_NOTE, MODEL_IV_LABEL, PCR_BAND, RULE_MATCH, SCORE_NOTE, UNCALIBRATED, modelIvNote, patternName, patternText } from './lib/labels';
 import { CODES } from '@/lib/plain-words';
 
@@ -228,8 +230,9 @@ export function Q2View({ ctx }) {
   const atmRow = rows.find(r => r.strike === entry?.atm_strike);
   const since = /\d\d:\d\d/.exec(windowText || '')?.[0];
   const facts = [
-    { label: 'Calls', value: counts.strikes ? <span className={s.glyphRow}><GlyphCounts side={counts.ce} /></span> : DASH, sub: 'ATM ±2 build-up', title: `Calls: ${countsWords(counts.ce)}` },
-    { label: 'Puts', value: counts.strikes ? <span className={s.glyphRow}><GlyphCounts side={counts.pe} /></span> : DASH, sub: 'ATM ±2 build-up', title: `Puts: ${countsWords(counts.pe)}` },
+    // T-1534: build-up in words; no sub-line, so the words arriving after the first paint move nothing beside them
+    { label: 'Calls · ATM ±2', value: counts.strikes ? <span className={s.glyphRow}><AddCutCounts side={counts.ce} /></span> : DASH, title: `Calls, ATM ±2 build-up: ${countsWords(counts.ce)}` },
+    { label: 'Puts · ATM ±2', value: counts.strikes ? <span className={s.glyphRow}><AddCutCounts side={counts.pe} /></span> : DASH, title: `Puts, ATM ±2 build-up: ${countsWords(counts.pe)}` },
     { label: 'ATM strike PCR', value: isNum(atmRow?.strike_pcr) ? fixed(atmRow.strike_pcr, 2) : DASH, sub: 'put OI ÷ call OI' },
     { label: 'Window', value: since || DASH, sub: windowText },
   ];
@@ -302,24 +305,29 @@ export function ScaleRows({ title, rows, lo, hi, marks = [], format }) {
   );
 }
 
-/** Mirrored horizontal bars per strike (CE left, PE right) from a centre line: added to the outside, closed hatched. */
+/** T-1534: change in OI per strike as two-way bars. Each side's track has its zero line in the middle: OI added grows
+ * away from the strike column, OI cut grows toward it (a lighter, hatched step), and the value carries its sign. */
 export function MirrorBars({ rows }) {
   if (!rows.length) return <p className={s.dim}>no ATM ±2 rows</p>;
   const max = Math.max(1, ...rows.flatMap(r => [Math.abs(r.ce || 0), Math.abs(r.pe || 0)]));
-  const w = v => `${(Math.abs(v || 0) / max) * 100}%`;
+  const value = v => formatOiLakh(v, { sign: true }).replace(/^-/, '−');
+  const track = (v, side) => {
+    const b = doiBar(v, max, side);
+    return <span className={s.mirrorTrack} data-side={side}>{b ? <i data-bar data-dir={b.dir} style={b.style} /> : null}</span>;
+  };
   return (
     <div className={s.mirror} data-viz="doi-mirror">
       {rows.map(r => (
         <div key={r.strike} className={s.mirrorRow} data-strike={r.strike} data-atm={r.atm || undefined}
-          title={`${fmtStrike(r.strike)} · ΔOI CE ${formatOiLakh(r.ce, { sign: true })} L · PE ${formatOiLakh(r.pe, { sign: true })} L`}>
-          <span className={s.num}>{formatOiLakh(r.ce, { sign: true })}</span>
-          <span className={s.mirrorTrack} data-side="CE"><i data-bar data-neg={isNum(r.ce) && r.ce < 0 || undefined} style={{ width: w(r.ce) }} /></span>
+          title={`${fmtStrike(r.strike)} · change in OI: calls ${value(r.ce)} L · puts ${value(r.pe)} L`}>
+          <span className={s.num}>{value(r.ce)}</span>
+          {track(r.ce, 'CE')}
           <b>{fmtStrike(r.strike)}</b>
-          <span className={s.mirrorTrack} data-side="PE"><i data-bar data-neg={isNum(r.pe) && r.pe < 0 || undefined} style={{ width: w(r.pe) }} /></span>
-          <span className={s.num}>{formatOiLakh(r.pe, { sign: true })}</span>
+          {track(r.pe, 'PE')}
+          <span className={s.num}>{value(r.pe)}</span>
         </div>
       ))}
-      <div className={s.legend}><span className={s.keyCe}>■ CE</span><span className={s.keyPe}>■ PE</span><span>▨ OI closed · lakh units</span></div>
+      <div className={s.legend}><span className={s.keyCe}>■ calls</span><span className={s.keyPe}>■ puts</span><span>outward = OI added · ▨ toward the strike = OI cut · lakh units</span></div>
     </div>
   );
 }
@@ -392,30 +400,35 @@ export function QuoteRows({ chain, picked }) {
   );
 }
 
-/** Model IV per strike (CE and PE dots) with the ATM strike marked; MODEL, not NSE's chain IV. */
+/** Model IV per strike (CE and PE dots) over ATM ±10 with the ATM strike marked; MODEL, not NSE's chain IV. T-1534: the
+ * y-axis is the window's smile (outliers sit on the edge as a caret), three round y ticks, three strike labels. */
 export function IvSmile({ chain, frozen, contract }) {
   if (frozen) return <p className={s.act} data-viz="iv-smile">UNAVAILABLE after the index freeze (spot frozen)</p>;
-  const rows = (chain?.strikes || []).filter(r => isNum(r?.strikePrice));
-  const vals = rows.flatMap(r => [r.CE?.impliedVolatility, r.PE?.impliedVolatility]).filter(isNum);
-  if (!vals.length) return <p className={s.dim} data-viz="iv-smile">model IV not in the loaded chain</p>;
-  const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
-  const y = v => (hi === lo ? 50 : ((v - lo) / span) * 100);
-  const atm = rows.find(r => r.strikePrice === chain.atm_strike);
-  const atmIv = atm?.CE?.impliedVolatility ?? atm?.PE?.impliedVolatility;
+  const m = ivSmileModel(chain);
+  if (m.empty) return <p className={s.dim} data-viz="iv-smile">model IV not in the loaded chain</p>;
+  const pct = v => `${fixed(v, 1)}%`;
+  const at = t => `${axisPct(t, m.axis.lo, m.axis.hi)}%`;
+  const dot = (p, side) => (p ? <i data-side={side} data-clip={p.clip || undefined} style={{ bottom: `${p.y}%` }}>{p.clip === 'top' ? '▲' : p.clip === 'bottom' ? '▼' : null}</i> : null);
+  const far = m.outsideMax && m.outsideMax.v > m.axis.hi ? ` · ${pct(m.outsideMax.v)} at ${fmtStrike(m.outsideMax.strike)} not drawn` : '';
   return (
-    <div className={s.smile} data-viz="iv-smile">
-      <div className={s.smileHead}><span className={s.factValue}>{isNum(atmIv) ? `${fixed(atmIv, 1)}%` : DASH}</span><span className={s.dim}>at ATM {fmtStrike(chain?.atm_strike)} · range {fixed(lo, 1)}–{fixed(hi, 1)}%</span></div>
-      <div className={s.smilePlot} role="img" aria-label={`Model IV by strike from ${fixed(lo, 1)} to ${fixed(hi, 1)} percent`}>
-        {rows.map(r => (
-          <div key={r.strikePrice} className={s.smileCol} data-atm={r.strikePrice === chain.atm_strike || undefined} data-picked={contract?.strike === r.strikePrice || undefined}
-            title={`${fmtStrike(r.strikePrice)} · CE ${fixed(r.CE?.impliedVolatility, 1)}% · PE ${fixed(r.PE?.impliedVolatility, 1)}% (model)`}>
-            {isNum(r.CE?.impliedVolatility) ? <i data-side="CE" style={{ bottom: `${y(r.CE.impliedVolatility)}%` }} /> : null}
-            {isNum(r.PE?.impliedVolatility) ? <i data-side="PE" style={{ bottom: `${y(r.PE.impliedVolatility)}%` }} /> : null}
-          </div>
-        ))}
+    <div className={s.smile} data-viz="iv-smile" data-clipped={m.clipped || undefined}>
+      <div className={s.smileHead}><span className={s.factValue}>{isNum(m.atmIv) ? pct(m.atmIv) : DASH}</span>
+        <span className={s.dim}>at ATM {fmtStrike(chain?.atm_strike)} · ATM ±10 strikes{m.clipped ? ` · ${m.clipped} outlier${m.clipped === 1 ? '' : 's'} on the edge` : ''}{far}</span></div>
+      <div className={s.smileFrame}>
+        <div className={s.smileY} aria-hidden="true">{m.axis.ticks.map(t => <span key={t} data-tick={t} style={{ bottom: at(t) }}>{fixed(t, m.axis.step < 1 ? 1 : 0)}%</span>)}</div>
+        <div className={s.smilePlot} role="img" aria-label={`Model IV by strike, ATM ±10, from ${pct(m.lo)} to ${pct(m.hi)}`}>
+          {m.axis.ticks.map(t => <b key={t} className={s.smileGrid} style={{ bottom: at(t) }} />)}
+          {m.points.map(r => (
+            <div key={r.strike} className={s.smileCol} data-strike={r.strike} data-atm={r.atm || undefined} data-picked={contract?.strike === r.strike || undefined}
+              title={`${fmtStrike(r.strike)} · calls ${r.ce ? pct(r.ce.v) : DASH} · puts ${r.pe ? pct(r.pe.v) : DASH} (model)`}>
+              {dot(r.ce, 'CE')}{dot(r.pe, 'PE')}
+            </div>
+          ))}
+        </div>
+        <span />
+        <div className={s.smileX} aria-hidden="true">{m.xLabels.map(l => <span key={l.strike} data-atm={l.atm || undefined} style={{ left: `${l.x}%` }}>{fmtStrike(l.strike)}</span>)}</div>
       </div>
-      <div className={s.doiAxis} aria-hidden="true">{rows.map(r => <span key={r.strikePrice}>{r.strikePrice === chain.atm_strike ? fmtStrike(r.strikePrice) : ''}</span>)}</div>
-      <div className={s.legend}><span className={s.keyCe}>● CE</span><span className={s.keyPe}>● PE</span><span>model IV by strike</span></div>
+      <div className={s.legend}><span className={s.keyCe}>● calls</span><span className={s.keyPe}>● puts</span><span>model IV by strike</span></div>
     </div>
   );
 }
@@ -669,9 +682,10 @@ export function RefView({ ctx }) {
 
 export const QUESTION_VIEWS = { q1: Q1View, q2: Q2View, q3: Q3View, q4: RefView, q5: Q5View, ref: RefView };
 
-/** The build-up classes of one side as glyph + count ("▲3 ▼1"), the strikes in the title (moved from the retired context band). */
-export function GlyphCounts({ side }) {
-  const keys = BUILDUP_ORDER.filter(k => side[k].length);
-  if (!keys.length) return <span className={s.dim}>none</span>;
-  return keys.map(k => <span key={k} className={s.glyphCount} title={`${BUILDUP_WORD[k]}: ${side[k].length} (${side[k].map(fmtStrike).join(', ')})`}>{BUILDUP_GLYPH[k]}{side[k].length}</span>);
+/** T-1534: one side's build-up in plain words ("4 adding, 1 cutting"); the classes and strikes are in the title. */
+export function AddCutCounts({ side }) {
+  const words = addCutWords(side);
+  if (words === 'none') return <span className={s.dim}>none</span>;
+  const title = BUILDUP_ORDER.filter(k => side[k].length).map(k => `${BUILDUP_WORD[k]}: ${side[k].length} (${side[k].map(fmtStrike).join(', ')})`).join('; ');
+  return <span className={s.glyphCount} title={title} data-addcut>{words}</span>;
 }
