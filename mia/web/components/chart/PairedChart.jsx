@@ -20,7 +20,7 @@ import {subscribeLivePricesStream} from '@/lib/api-client';
 import {mergeCandles} from '@/lib/chart-history';
 import {useQuery} from '@tanstack/react-query';
 import {liveQueryOptions} from '@/lib/use-live-query';
-import {liveIntervalSeconds, nextLiveCandle} from './live-candle';
+import {liveBar, liveIntervalSeconds, liveOhlcText, nextLiveCandle} from './live-candle';
 import {HISTORY_TIMEOUT_MS, INTERVAL_SECONDS, closeKnownMinFor, closedCandles, historyRequest, historyRetryDelay} from './model';
 import {SHOW_DEFAULT} from './display';
 import {alignedTimes, levelKeys, timesSignature, withWhitespace} from './pairing';
@@ -55,7 +55,7 @@ function usePaneHistory({identity, range, timeframe, historyStart, enabled}) {
 }
 
 /** T-1107: the forming bar of this pane from the same Kite stream as the main chart (day and week take none). */
-function useLiveBar({identity, timeframe, staleSeconds, closedRef}) {
+function useLiveBar({identity, timeframe, staleSeconds, historyRef}) {
   const {symbol, exchange} = identity || {};
   const [live, setLive] = useState({candle: null, tick: null});
   const liveSeconds = liveIntervalSeconds(timeframe);
@@ -68,22 +68,22 @@ function useLiveBar({identity, timeframe, staleSeconds, closedRef}) {
       if (!active) return;
       const tick = tickFor(packet, symbol, market, staleSeconds ?? 0);
       if (!tick) return;
-      setLive(prev => ({candle: nextLiveCandle(prev.candle, tick, liveSeconds, closedRef.current), tick}));
+      setLive(prev => ({candle: nextLiveCandle(prev.candle, tick, liveSeconds, historyRef.current), tick}));
     }, [`${market}:${symbol}`]);
     return () => { active = false; subscription.close(); };
-  }, [symbol, exchange, liveSeconds, staleSeconds, closedRef]);
+  }, [symbol, exchange, liveSeconds, staleSeconds, historyRef]);
   return live;
 }
 
 const ORDER = {underlying: 0, contract: 1, single: 0};
 
-function PaneFrame({role, identity, word, title, timeframe, range, closed, lines, live, bars, overlays, meta, children, compact}) {
+function PaneFrame({role, identity, word, title, timeframe, range, closed, lines, live, liveOhlc, bars, overlays, meta, children, compact}) {
   return (
     <section className={styles.pane} style={{order: ORDER[role]}} aria-label={role === 'underlying' ? 'Underlying chart' : role === 'single' ? 'Price chart' : 'Contract chart'}
       data-testid={`paired-chart-${role}`} data-pane={role} data-symbol={identity?.symbol} data-timeframe={timeframe} data-range={range}
       data-candle-count={closed.length} data-first-candle={closed[0]?.time ?? undefined} data-last-candle={closed.at(-1)?.time ?? undefined}
       data-bars={bars.length} data-last-bar={bars.at(-1)?.time ?? undefined} data-levels={lines.length} data-level-keys={levelKeys(lines)} data-overlays={overlays}
-      data-live-candle={live || undefined} data-compact={compact ? 'true' : undefined}>
+      data-live-candle={live || undefined} data-live-ohlc={liveOhlc} data-compact={compact ? 'true' : undefined}>
       {/* the unit of the price axis is named (dataviz review 23 Oct: premium in ₹, an index in points, a stock in ₹) */}
       {role !== 'single' || title ? <h2 className={styles.head}>{title || identity?.label}{word ? <span className={styles.word}> · {word}</span> : null}
         <span className={styles.word} data-testid="paired-chart-unit"> · {identity?.index ? 'index points' : '₹'}</span></h2> : null}
@@ -102,15 +102,17 @@ function LoadedPane({role, identity, word, title, range, timeframe, historyStart
   const closed = useMemo(() => (hist.data ? closedCandles(hist.data.candles, timeframe, nowSec, {closeKnownMin}).closed : []),
     // the minute clock only matters when a bar closes; nowSec / 60 keeps this from re-running every second
     [hist.data, timeframe, Math.floor(nowSec / 60), closeKnownMin]); // eslint-disable-line react-hooks/exhaustive-deps
-  const closedRef = useRef(closed);
-  closedRef.current = closed;
-  const live = useLiveBar({identity, timeframe, staleSeconds, closedRef});
+  // T-1452: the live bar starts from the read's forming bar (its open / high / low), so the stream gets the whole history
+  const historyRef = useRef([]);
+  historyRef.current = hist.data?.candles || [];
+  const live = useLiveBar({identity, timeframe, staleSeconds, historyRef});
   const sig = timesSignature(closed.map(c => c.time));
   useEffect(() => { onTimes(role, closed.map(c => c.time)); }, [sig, role]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onTimes(role, null), [role]); // eslint-disable-line react-hooks/exhaustive-deps
   const drawn = useMemo(() => paneDrawing(closed, hist.data?.levels, {indOn: indOn || {}, groupsOn: groupsOn || {}, show: show || SHOW_DEFAULT,
     index: Boolean(hist.data?.index || identity?.index), own}), [closed, hist.data, indOn, groupsOn, show, own, identity]);
-  const shown = useMemo(() => withWhitespace(withLiveCandle(closed, live.candle), align), [closed, live.candle, align]);
+  const drawnLive = useMemo(() => liveBar(live.candle, hist.data?.candles), [live.candle, hist.data]);   // T-1452
+  const shown = useMemo(() => withWhitespace(withLiveCandle(closed, drawnLive), align), [closed, drawnLive, align]);
   const price = panePrice({tick: live.tick, lastCandle: closed.at(-1) || null, intervalS: INTERVAL_SECONDS[timeframe] || 300,
     source: hist.data?.source, nowMs: nowMs ?? Date.now(), staleSeconds, closed: marketClosed});
   const meta = (
@@ -126,7 +128,7 @@ function LoadedPane({role, identity, word, title, range, timeframe, historyStart
   );
   return (
     <PaneFrame role={role} identity={identity} word={word} title={title} timeframe={timeframe} range={range} closed={closed} lines={drawn.lines}
-      live={live.candle?.time} bars={withWhitespace(closed, align)} overlays={drawn.overlays.length} meta={meta} compact={compact}>
+      live={live.candle?.time} liveOhlc={liveOhlcText(drawnLive)} bars={withWhitespace(closed, align)} overlays={drawn.overlays.length} meta={meta} compact={compact}>
       {shown.length ? <CandlesChart candles={shown} contractKey={`paired:${role}:${identity.symbol}|${identity.exchange || ''}|${range}|${timeframe}`}
         height={paneHeight === 'fill' ? '100%' : paneHeight} volume={!compact} label={`${identity.label} candles`} overlays={drawn.overlays} lines={drawn.lines} timeSync={timeSync} />
         : !hist.loading && !hist.error ? <p className={styles.state} role="status">No candles in this range.</p> : null}

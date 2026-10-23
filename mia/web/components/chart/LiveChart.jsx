@@ -23,7 +23,7 @@ import { liveResult } from '@/lib/use-live-query';
 import { coarseDuration } from '@/lib/ui-core/age.js';
 import { createVisibilityPoller } from './poller';
 import { PRICE_AXIS_PX, RIGHT_OFFSET, createTimeSync } from './time-sync';
-import { nextLiveCandle, liveIntervalSeconds } from './live-candle';
+import { liveBar, nextLiveCandle, liveIntervalSeconds, liveOhlcText } from './live-candle';
 import { LiveChartView } from './LiveChartView';
 import { SHOW_DEFAULT, drawnLines, drawnMarkers, sessionDividers, loadShow, paintPriceLines, parseChartLink, parseReplayLink, replayLines, replayNote, saveShow } from './display';
 import { CHART_INDICATORS as INDICATORS, CHART_INDICATORS_DEFAULT as INDICATORS_DEFAULT, SUPERTREND_UP, SUPERTREND_DOWN } from './catalogue';
@@ -271,6 +271,8 @@ export default function LiveChart({ config }) {
   const pairAlign = pair && alignTimes?.key === `${key}|${pairKey}` ? alignTimes.times : null;
   const rawCandlesRef = useRef([]);
   rawCandlesRef.current = payload?.__key === key ? payload.candles || [] : [];
+  // T-1452: the forming candle drawn is the ticks' bar on the read's bar of the same time
+  const drawnLive = useMemo(() => liveBar(liveCandle, rawCandlesRef.current), [liveCandle, payload, key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setLiveTick(null);
     setLiveCandle(null);
@@ -467,14 +469,14 @@ export default function LiveChart({ config }) {
 
   // Live ticks update the forming intraday candle. Indicators and levels stay based on closed candles.
   useEffect(() => {
-    const candle = liveCandle;
+    const candle = drawnLive;
     const series = seriesRef.current.candle;
     const lastClosed = d.closed.at(-1);
     if (!series || !candle || (lastClosed && candle.time <= lastClosed.time)) return;
     if (![candle.open, candle.high, candle.low, candle.close].every(v => Number.isFinite(Number(v)) && v !== null)) return;   // T-1124
     try { series.update({ time: candle.time, open: candle.open, high: candle.high, low: candle.low, close: candle.close }); }
     catch { /* history refresh will restore a consistent series if ticks arrive out of order */ }
-  }, [liveCandle, paintSig]);
+  }, [drawnLive, paintSig]);
 
   // T-1146 root cause (owner 20 Oct: "for nifty it will show levels of 180 so we have to do unlimited scroll"): a level
   // click turns the price scale's auto-scale OFF and pins it around that price. The pin outlived the selection, so after
@@ -537,7 +539,7 @@ export default function LiveChart({ config }) {
   return (
     <LiveChartView
       d={d} view={view} sections={sections} listError={listError} listLoading={!deskMonitor.data && !deskMonitor.error} selectedKey={selectedKey} range={range} timeframe={timeframe}
-      liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time} staleSeconds={config?.staleSeconds ?? null}
+      liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time} liveOhlc={liveOhlcText(drawnLive)} staleSeconds={config?.staleSeconds ?? null}
       sessionDividerDate={(() => { const dates = [...new Set(d.closed.map(c => istDate(c.time)))]; return dates.length > 1 ? dates[0] : undefined; })()}
       trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
