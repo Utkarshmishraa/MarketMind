@@ -47,6 +47,7 @@ function label(ai: OpsBoard['ai'] | undefined, model: ModelCheck | null = null) 
   if (aiIsOn(ai)) return <AiLabel model={shortModel(loadedModel(ai))} local />;
   if (model?.state === 'loaded') return <AiLabel model={shortModel(model.models?.[0]?.name || null)} local />;   // T-1329: its own check
   if (!ai || modelKnown(model)) return null;   // not read yet, or idle / loading: no label rather than a guess
+  if (model?.state === 'unavailable') return null;   // T-1329: neither check answered, so "off" would be a guess
   return aiIsOn(ai) ? <AiLabel model={shortModel(loadedModel(ai))} local /> : <AiLabel off reason={ai?.message || ''} />;
 }
 

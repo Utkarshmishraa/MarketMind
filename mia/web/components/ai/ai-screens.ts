@@ -69,8 +69,11 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
       ? {id: 'ai', label: 'AI', value: MODEL_WORD[m.state!] || m.state!, change: m.state === 'loaded' ? shortModel(m.models?.[0]?.name || null) || 'model loaded'
         : m.state === 'idle' ? 'start on need' : undefined, state: m.state === 'loaded' ? 'ok' : 'info',
         help: 'Is the local AI ready (its own model check). Trading never waits on it.', source: 'GET /ai/model state', asOf: null}
-      : {id: 'ai', label: 'AI', value: ai ? 'Off' : null, change: ai ? 'on demand' : undefined, state: 'info', loading: !ai,
-        help: 'Is the local AI ready. Trading never waits on it.', source: 'ai.runtime.state', asOf: null};
+      : model?.state === 'unavailable'   // T-1329: neither the activity report nor the model check answered: not "Off"
+        ? {id: 'ai', label: 'AI', value: null, reason: 'the AI status check did not answer', state: 'info',
+          help: 'Is the local AI ready. Trading never waits on it.', source: 'GET /ai/model state', asOf: null}
+        : {id: 'ai', label: 'AI', value: ai ? 'Off' : null, change: ai ? 'on demand' : undefined, state: 'info', loading: !ai,
+          help: 'Is the local AI ready. Trading never waits on it.', source: 'ai.runtime.state', asOf: null};
     const off = (id: string, label: string, help: string, source: string): AiKpi =>
       ({...offKpi(id, label, help, source, ai), ...(activityWhy ? {reason: activityWhy, loading: false} : {})});
     return [
@@ -120,10 +123,12 @@ export const plainTask = (task: string) => TASK_WORDS[task] || task.replace(/[-_
 
 /** System › AI cards: Start AI is drawn by the page (it has an action); these carry the facts. */
 export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelCheck | null = null): AiCardSpec[] {
-  if (!aiIsOn(ai) && ai && modelKnown(model)) {
-    // T-1329: the model answers its own check, only the activity report is missing: say that, never "AI is off"
+  if (!aiIsOn(ai) && ai && (modelKnown(model) || model?.state === 'unavailable')) {
+    // T-1329: the activity report is missing: say that, never "AI is off" (the model status above is its own check)
     return [
-      {id: 'activity', title: 'Activity figures not available', text: 'The activity report did not answer. The model status above comes from its own check.', w: 2},
+      {id: 'activity', title: 'Activity figures not available', text: modelKnown(model)
+        ? 'The activity report did not answer. The model status above comes from its own check.'
+        : 'The activity report did not answer, and neither did the model check. Nothing here is guessed.', w: 2},
       {id: 'tasks', title: 'What it does', state: 'na', reason: 'the activity report is not available'},
     ];
   }
