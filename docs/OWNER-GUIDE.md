@@ -8,10 +8,12 @@ to use and what the answer means. Every command starts with `.\scripts\mm.ps1`.
 
 | Copy | Open it at | What it is for |
 |---|---|---|
-| **Live app** | http://127.0.0.1:3300 (on your phone: the Tailscale address) | your real trading day: Kite login, live prices, alerts |
-| **Local copy** | http://localhost:3400 | trying a change safely: recorded market days (or a read-only copy of today's live data), no Kite login |
+| **Live app** | http://127.0.0.1:4000 (on your phone: the Tailscale address) | your real trading day: Kite login, live prices, alerts |
+| **Local copy** | http://localhost:3000 | trying a change safely: recorded market days (or a read-only copy of today's live data), no Kite login |
 
-There is no third copy. Old addresses (3000, 3017, 3100, 4173, 8001) are gone. Why the app is the only door to the
+There is no third copy. The addresses changed on 24 Oct 2026 (live 4000, local copy 3000): update your browser
+bookmarks and run `tailscale serve --bg http://127.0.0.1:4000` once after the first deploy on the new port, so your
+phone's Tailscale address reaches the app again. Older addresses (3017, 3100, 4173, 8001) are gone. Why the app is the only door to the
 services, and the full list of routes: [routes and environments](architecture/routes-and-environments.md).
 
 ## Start and stop
@@ -44,7 +46,7 @@ It runs every test the project has, in about 5 to 10 minutes, and ends with one 
 
 ## Something is red: where to look
 
-1. **System page** of the live app (http://127.0.0.1:3300/system): Health first, then **Checks** (each check says why
+1. **System page** of the live app (http://127.0.0.1:4000/system): Health first, then **Checks** (each check says why
    and how to fix it).
 2. **Storage** tab (`/system?view=storage`): how full each data store and the disk are.
 3. **Jobs** tab (`/system?view=jobs`): the nightly jobs, their errors and history.

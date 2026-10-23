@@ -796,7 +796,8 @@ def board(tag_rows: list[dict], ledger_by_id: dict[str, dict], cfg: dict | None 
     return out
 
 
-def board_view(ledger: PaperLedger, weeks: int = 1, cuts: dict | None = None, cfg: dict | None = None) -> dict:
+def board_view(ledger: PaperLedger, weeks: int = 1, cuts: dict | None = None, cfg: dict | None = None,
+               feedback=None) -> dict:
     """GET body: the flaw board of the current tag version over the last ``weeks`` weeks of tagged sessions (anchored
     on the newest tagged session). Read only: never creates the ledger file or a table."""
     cuts = cuts or load_cuts()
@@ -828,6 +829,7 @@ def board_view(ledger: PaperLedger, weeks: int = 1, cuts: dict | None = None, cf
     cfg = cfg or _settings()
     tags = board(tag_rows, ledger_by_id, cfg)
     return _envelope(status="OK", tag_version=version, weeks=int(weeks), sessions=window,
+                     owner_feedback=owner_feedback(feedback, window),
                      ideas=len({r["idea_id"] for r in tag_rows}), chains=len({r["chain_id"] for r in tag_rows}),
                      min_n=int(cfg["min_n"]), min_n_source="config/validation.yaml reporting.min_n",
                      multiple_comparisons=MULTIPLE.format(m=len(tags)), cuts=cuts, tags=tags,
@@ -855,6 +857,17 @@ def takes_block(rows: list[dict]) -> dict:
             "by_basis": dict(sorted(Counter(r.get("take_basis") for r in taken).items(), key=lambda kv: str(kv[0]))),
             "taken_paper_net_rupees_1_lot": round(sum(float(r["net_rupees_1_lot"]) for r in priced), 2) if priced else None,
             "note": "Paper net at the card's entry, not your fills; your fills are in the Trade Tracker."}
+
+
+def owner_feedback(feedback, sessions: list[str]) -> dict:
+    """T-1594: the owner's own Day review marks over the board's sessions, per idea family (counts only). Evidence for
+    the review beside the tags; it never changes a tag, an outcome or a rule."""
+    if feedback is None or not sessions:
+        return {"status": "UNAVAILABLE", "reason": "no Day review marks read", "reviewed": 0, "families": {}}
+    from orchestrator import day_review
+    rows = feedback.between(sessions[0], sessions[-1])
+    return {"status": "OK", "reviewed": len(rows), "families": day_review.family_counts(rows),
+            "basis": "your Day review marks (worked / did not work / right to skip, fixed tags), counts only"}
 
 
 # -- the batch job ---------------------------------------------------------------------------------------------------

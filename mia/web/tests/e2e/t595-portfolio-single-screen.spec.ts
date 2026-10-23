@@ -113,6 +113,17 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     expect(facts.root && facts.root.bottom).toBeLessThanOrEqual(height + 1);
     const emptyArea = await emptyAreaRatio(page);
     expect(emptyArea.ratio, `no empty rectangle exceeds 10% of the viewport; largest is ${JSON.stringify(emptyArea.box)}`).toBeLessThanOrEqual(0.10);
+    // T-1576: every card has a slot of its own (no "More" card hiding one) and the Portfolio summary is not cut.
+    // T-1577: the summary's empty state is one sentence under the card's own title (it was "Portfolio summary" three times),
+    // and the import note says where imported holdings are kept (the MIA server since T-503, not this browser).
+    await expect(root.locator('[data-card="more"]')).toHaveCount(0);
+    const summary = root.locator('[data-card="summary"]');
+    await expect(summary).not.toHaveAttribute('data-clipped', /.*/);
+    await expect(summary.getByTestId('portfolio-summary-empty')).toHaveText('Totals appear after you add or upload holdings.');
+    await expect(summary.getByText('Portfolio summary')).toHaveCount(1);
+    await page.getByTestId('portfolio-empty-import').locator('summary').click();
+    await expect(page.getByTestId('portfolio-empty-import')).toContainText('Imported holdings are saved by MIA on this machine, not in this browser.');
+    await expect(page.getByText(/stored in this browser/)).toHaveCount(0);
   });
 }
 

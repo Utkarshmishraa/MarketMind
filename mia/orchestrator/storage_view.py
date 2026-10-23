@@ -11,7 +11,8 @@ Where the facts come from (read-only, nothing here writes):
 
 This module turns them into rows with growth per day (last 7 days), days of disk headroom at that growth and one
 urgency per row, ``act`` (act now: a failed or old backup, low disk headroom), ``check`` (a store that could not be
-measured or holds more days than its rule, a stale survey, the external drive waiting) or ``ok``, most urgent first.
+measured or holds more days than its rule, a store whose recorded clean-up failed, never ran or is older than a day
+and a half (T-1551), a stale survey, the external drive waiting) or ``ok``, most urgent first.
 Ages are computed at serve time, so an old copy turns ``act`` without a new survey. The file read and the build run in
 a worker thread; the answer is cached for ``ttl`` seconds and concurrent requests share one build. A part that cannot
 be read is that part's row with a reason, never a failed page.
@@ -100,8 +101,37 @@ def store_growth(store_id: str, history: list[dict], recent: dict | None, today:
     return None, "needs two days of measurements"
 
 
-def _store_row(raw: dict, history: list[dict], today: str) -> dict:
+def _cleanup(raw: dict | None, now: datetime) -> tuple[dict | None, str | None]:
+    """T-1551: the store's last clean-up in words, and the reason it needs a check (never run, failed, or older than
+    its expected hours), from the survey's ``cleanup`` record. (None, None) for a store that declares none."""
+    if not isinstance(raw, dict):
+        return None, None
+    at = _parse(raw.get("at"))
+    when = _ist_text(at)
+    state = raw.get("state")
+    out = {"at": raw.get("at"), "state": state, "by": raw.get("by"), "removed": raw.get("removed"),
+           "compacted_late": raw.get("compacted_late"), "failed": raw.get("failed") or [],
+           "kept_uncompacted": raw.get("kept_uncompacted") or []}
+    if state == "none" or at is None:
+        if state == "unreadable":
+            return {**out, "text": f"record unreadable ({raw.get('error') or 'no reason'})"}, "its clean-up record could not be read"
+        return {**out, "text": "never recorded"}, "no clean-up has been recorded"
+    text = f"{when}: {raw.get('removed') or 0} day(s) removed"
+    if raw.get("compacted_late"):
+        text += f", {raw['compacted_late']} late day(s) turned into bars first"
+    if state == "failed":
+        days = ", ".join(f.get("day", "?") for f in out["failed"]) or "some days"
+        return {**out, "text": f"{text}; failed for {days}"}, f"the last clean-up ({when}) failed for {days}"
+    limit = raw.get("expected_hours")
+    age = _hours(now, at)
+    if isinstance(limit, (int, float)) and age is not None and age > limit:
+        return {**out, "text": text}, f"the last clean-up was {age:.0f} h ago ({when}); it runs once a day"
+    return {**out, "text": text}, None
+
+
+def _store_row(raw: dict, history: list[dict], today: str, now: datetime) -> dict:
     ret = raw.get("retention") or {}
+    cleanup, cleanup_why = _cleanup(raw.get("cleanup"), now)
     row = {"id": raw.get("id"), "name": raw.get("name") or raw.get("id"), "holds": raw.get("holds", ""),
            "where": raw.get("volumes") or [], "paths": raw.get("paths") or [], "state": raw.get("state"),
            "bytes": raw.get("bytes"), "files": raw.get("files"), "first_day": raw.get("first_day"),
@@ -110,7 +140,8 @@ def _store_row(raw: dict, history: list[dict], today: str) -> dict:
            "retention": ret.get("text") or "no rule recorded", "retention_setting": ret.get("setting"),
            "kept_forever": bool(ret.get("forever")),
            "kept_days": ret.get("value") if isinstance(ret.get("value"), int) and not isinstance(ret.get("value"), bool)
-           and ret.get("value", 0) > 0 and not ret.get("forever") else None}
+           and ret.get("value", 0) > 0 and not ret.get("forever") else None,
+           "last_cleanup": cleanup}
     growth, basis = store_growth(row["id"], history, raw.get("recent_bytes_by_day"), today) \
         if raw.get("state") == "ok" else (None, "unknown: the store was not read")
     row["growth_bytes_per_day"], row["growth_basis"] = (round(growth) if growth is not None else None), basis
@@ -122,7 +153,10 @@ def _store_row(raw: dict, history: list[dict], today: str) -> dict:
     if isinstance(keep, int) and not isinstance(keep, bool) and keep > 0 and not ret.get("forever") \
             and isinstance(row["span_days"], int) and row["span_days"] > keep + 1:
         return {**row, "level": "check",
-                "why": f"holds {row['span_days']} days but its rule keeps {keep}: the clean-up may not be running"}
+                "why": f"holds {row['span_days']} days but its rule keeps {keep}: the clean-up may not be running"
+                + (f"; {cleanup_why}" if cleanup_why else "")}
+    if cleanup_why:
+        return {**row, "level": "check", "why": cleanup_why}
     return {**row, "level": "ok", "why": raw.get("reason")}
 
 
@@ -196,7 +230,7 @@ def build_view(body: dict | None, now: datetime, *, th: dict | None = None,
     measured = _parse(survey.get("measured_at"))
     today = now.astimezone(IST).date().isoformat()
     history = [h for h in body.get("history") or [] if isinstance(h, dict)]
-    stores = [_store_row(s, history, today) for s in survey.get("stores") or [] if isinstance(s, dict)]
+    stores = [_store_row(s, history, today, now) for s in survey.get("stores") or [] if isinstance(s, dict)]
     problems = []
     if not body:
         problems.append({"level": "check", "text": f"the storage survey file is not there: {body_error or 'not written yet'}"})

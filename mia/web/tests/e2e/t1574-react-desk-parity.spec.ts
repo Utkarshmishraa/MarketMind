@@ -86,11 +86,11 @@ async function kpis(page: Page, scope: string) {
   }), scope);
 }
 async function listOld(page: Page) {
-  return page.evaluate(() => Array.from(document.querySelectorAll('.dv-lane')).filter(l => !(l as HTMLElement).hidden && (l as HTMLElement).dataset.lane && ['active', 'decide', 'entry'].includes((l as HTMLElement).dataset.lane as string))
+  return page.evaluate(() => Array.from(document.querySelectorAll('.dv-lane')).filter(l => !(l as HTMLElement).hidden && (l as HTMLElement).dataset.lane && ['active', 'decide', 'care', 'entry', 'watch'].includes((l as HTMLElement).dataset.lane as string))
     .map(l => `${(l as HTMLElement).dataset.lane}: ${Array.from(l.querySelectorAll('.dv-row')).map(r => [r.querySelector('.dv-rname'), r.querySelector('.dv-rsub'), r.querySelector('.dv-rlvl')].map(x => (x?.textContent || '').replace(/\s+/g, ' ').trim()).join(' / ')).join(' ; ')}`));
 }
 async function listNew(page: Page) {
-  return page.evaluate(() => Array.from(document.querySelectorAll('[data-testid="desk-list"] section[data-lane]')).filter(l => ['active', 'decide', 'entry'].includes((l as HTMLElement).dataset.lane as string))
+  return page.evaluate(() => Array.from(document.querySelectorAll('[data-testid="desk-list"] section[data-lane]')).filter(l => ['active', 'decide', 'care', 'entry', 'watch'].includes((l as HTMLElement).dataset.lane as string))
     .map(l => `${(l as HTMLElement).dataset.lane}: ${Array.from(l.querySelectorAll('[data-testid="desk-row"]')).map(r => [r.querySelector('[data-field="name"]'), r.querySelector('[data-field="line2"]'), r.querySelector('[data-field="line3"]')].map(x => (x?.textContent || '').replace(/\s+/g, ' ').trim()).join(' / ')).join(' ; ')}`));
 }
 

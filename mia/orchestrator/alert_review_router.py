@@ -12,7 +12,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
 
-from orchestrator import alert_review
+from orchestrator import alert_review, day_review
 from orchestrator.paper_ledger import PaperLedger, ledger_path
 
 _log = logging.getLogger(__name__)
@@ -21,11 +21,12 @@ _log = logging.getLogger(__name__)
 def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) -> APIRouter:
     router = APIRouter()
     store = ledger or PaperLedger(ledger_path(trading_db))
+    marks = day_review.FeedbackStore(day_review.feedback_path(trading_db))   # T-1594 owner marks beside the tags
 
     @router.get("/api/orchestrator/alert-review/board")
     async def alert_review_board(weeks: int = Query(1, ge=1, le=12)):
         try:
-            return await asyncio.to_thread(alert_review.board_view, store, weeks)
+            return await asyncio.to_thread(alert_review.board_view, store, weeks, feedback=marks)
         except Exception as exc:
             _log.warning("alert_review_board_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Alert review unavailable; check Operations.") from exc

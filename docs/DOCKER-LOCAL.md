@@ -1,6 +1,6 @@
 # Windows Docker app
 
-The Windows Docker build (main) is available at `http://localhost:3300`; the WSL/systemd runtime is retired and deleted. Docker publishes only the web app on loopback (every screen, the AI tab included, is in it; T-1225 retired the 3100 AI page). Every service has one role name, used for the compose service, its image `marketmind/<role>:<tag>`, its container `marketmind-prod-<role>` and its address on Docker's private network (T-1201): `web`, `server` (:8000), `decisions` (:8001), `trades` (:8002), `market-data` (:8004), `live-signals` (:8005), `jobs` and `ai` (:8766). Tailscale Serve is the only remote entry point and the tailnet identity and access policy control who can reach the app. Data ownership, migration inventory and the collector cutover plan are documented in [the Windows data and market streaming plan](architecture/windows-market-data.md).
+The Windows Docker build (main) is available at `http://127.0.0.1:4000`; the WSL/systemd runtime is retired and deleted. Docker publishes only the web app on loopback (every screen, the AI tab included, is in it; T-1225 retired the 3100 AI page). Every service has one role name, used for the compose service, its image `marketmind/<role>:<tag>`, its container `marketmind-prod-<role>` and its address on Docker's private network (T-1201): `web`, `server` (:8000), `decisions` (:8001), `trades` (:8002), `market-data` (:8004), `live-signals` (:8005), `jobs` and `ai` (:8766). Tailscale Serve is the only remote entry point and the tailnet identity and access policy control who can reach the app. Data ownership, migration inventory and the collector cutover plan are documented in [the Windows data and market streaming plan](architecture/windows-market-data.md).
 
 Install and start Docker Desktop for Windows with its WSL 2 backend and Compose v2.17 or later. From PowerShell at the repository root, run:
 
@@ -9,14 +9,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\docker\Run-Dock
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\docker\Run-Docker.ps1 -Action ps
 ```
 
-Open `http://localhost:3300`. The runner archives only committed `mia/` source and builds the isolated Docker images from that revision. It does not copy ignored local databases, environment files, or build output into the image. Persistent Docker state is bind-mounted from `C:\DONOTDELETE\MarketMind\local-data\docker`; the folder is Git-ignored, so container recreation does not erase it and it is not part of the image.
+Open `http://127.0.0.1:4000`. The runner archives only committed `mia/` source and builds the isolated Docker images from that revision. It does not copy ignored local databases, environment files, or build output into the image. Persistent Docker state is bind-mounted from `C:\DONOTDELETE\MarketMind\local-data\docker`; the folder is Git-ignored, so container recreation does not erase it and it is not part of the image.
 
 ## Remote access
 
 For access away from home, use Tailscale Serve. This publishes the same local app through the owner's tailnet over HTTPS; it does not open a LAN address or make MarketMind public to the whole internet. Install and sign in to Tailscale on the Windows PC and each device that should access MarketMind, then run:
 
 ```powershell
-tailscale serve --bg http://127.0.0.1:3300
+tailscale serve --bg http://127.0.0.1:4000
 tailscale serve status
 ```
 
@@ -54,7 +54,7 @@ web app) with mode 0750; without it Docker would create root-owned directories t
 `up` refuses to start while a directory is missing or has the wrong owner. Images are tagged with the commit, so
 `rollback` restarts the previous deployment's images without rebuilding (T-1201: not across the service rename, whose
 images had other names; the first `up` after the rename removes the containers with the old service names, data stays). Nothing deletes volumes or images; prune old
-image tags by hand when disk space needs it. Remote access stays Tailscale Serve to `http://127.0.0.1:3300`.
+image tags by hand when disk space needs it. Remote access stays Tailscale Serve to `http://127.0.0.1:4000`.
 
 ## Backup to an external disk (T-769)
 
