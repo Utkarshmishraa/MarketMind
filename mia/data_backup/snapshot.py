@@ -12,6 +12,9 @@ are in WAL mode and a reader from Windows across Docker Desktop's file sharing c
   per-table row counts are recorded. ``-wal`` / ``-shm`` files are never copied (their content is in the snapshot).
 * Every other file is copied as is. Every output file gets a SHA-256 in ``manifest.json``; ``COMPLETE`` is written
   last, only when every step succeeded.
+* Refetchable caches (``SKIPPED_FILES``, T-1558) are left out: the stores of mia/config/storage_stores.json marked
+  ``"snapshot": {"excluded": true}`` (the market-data day-piece history cache, up to 256 MB, which the service refills
+  from Kite after a restore). They are named in the manifest's ``excluded_files``.
 * Secrets (Kite key/secret/session, the AIAD client token) are left out unless ``--include-secrets``, like
   scripts/Backup-MarketMindData.ps1: after a restore, enter them again in Settings / rerun -Action aiad-token.
 * Nothing is ever deleted or overwritten: an existing destination is refused. ``drill`` restores into a scratch root
@@ -37,6 +40,33 @@ from pathlib import Path
 
 SECRET_PATTERNS = (".env", ".env.*", "*.env", "session.env", "*.key", "*.pem", "client-token", "session_token")
 SKIPPED_DIRS = {"client-cache", "watchdog"}            # disposable build cache; the watchdog's own state
+CATALOGUE = Path(__file__).resolve().parents[1] / "config" / "storage_stores.json"   # /opt/mia/config in the image
+
+
+def cache_exclusions(catalogue: Path = CATALOGUE) -> dict[str, str]:
+    """T-1558 (lead decision 25 Oct 2026): {path below the data root: why} of the refetchable caches the snapshot leaves
+    out: the stores of the storage registry marked ``"snapshot": {"excluded": true}``, one exact file per path, as
+    <volume>/<path> (the snapshot mounts each volume at /data/<its folder>; tests/ops pins folder == volume key for
+    them). Their -wal/-shm/-journal files are skipped like every other database's. An unreadable registry leaves
+    nothing out: a bigger snapshot is safe, a missing store is not."""
+    try:
+        stores = json.loads(catalogue.read_text(encoding="utf-8"))["stores"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    out = {}
+    for store in stores:
+        snap = store.get("snapshot") or {}
+        if snap.get("excluded") is not True:
+            continue
+        vols = store["volume"] if isinstance(store["volume"], list) else [store["volume"]]
+        for vol in vols:
+            for path in store.get("paths") or []:
+                if not set("*?[") & set(path):
+                    out[f"{vol}/{path}"] = str(snap.get("why", ""))
+    return out
+
+
+SKIPPED_FILES = cache_exclusions()
 SQLITE_HEADER = b"SQLite format 3\x00"
 BUSY_MS = 30_000
 
@@ -70,6 +100,8 @@ def source_files(source: Path, include_secrets: bool = False) -> list[Path]:
             if name.endswith(("-wal", "-shm", "-journal")):
                 continue
             if not include_secrets and is_secret(name):
+                continue
+            if (rel_root / name).as_posix() in SKIPPED_FILES:
                 continue
             out.append(Path(root) / name)
     return out
@@ -139,7 +171,8 @@ def snapshot(source: Path, dest: Path, include_secrets: bool = False, clock=time
             out.unlink(missing_ok=True)
             vanished.append(rel.as_posix())
     manifest = {"schema": 1, "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "source": str(source),
-                "includes_secrets": include_secrets, "excluded_dirs": sorted(SKIPPED_DIRS), "files": entries, "vanished": vanished,
+                "includes_secrets": include_secrets, "excluded_dirs": sorted(SKIPPED_DIRS),
+                "excluded_files": sorted(SKIPPED_FILES),"files": entries, "vanished": vanished,
                 "databases": sum(1 for e in entries if e["kind"] == "sqlite"), "bytes": sum(e["bytes"] for e in entries),
                 "seconds": round(clock() - started, 1)}
     (dest / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
