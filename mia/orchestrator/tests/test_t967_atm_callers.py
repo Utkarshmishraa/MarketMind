@@ -1,5 +1,6 @@
-"""T-967: the remaining ATM-strike copies call the one rule (insight_data.options.atm_strike: an exact midpoint goes
-to the higher strike). They used Python round() (half-to-even), so 22525 on a 50 grid gave 22500 (450.5 -> 450)."""
+"""T-967: the remaining ATM-strike copies call the one rule (market_contracts.strikes.atm_strike since T-1250: an
+exact midpoint goes to the higher strike). They used Python round() (half-to-even), so 22525 on a 50 grid gave 22500
+(450.5 -> 450)."""
 from __future__ import annotations
 
 import inspect
@@ -48,12 +49,16 @@ def test_signal_engine_validation_strike_ties_to_the_higher_strike(monkeypatch):
     assert seen and set(seen) == {1015.0}                          # old: 1010.0
 
 
-def test_signal_engine_mirror_matches_the_one_rule_everywhere():
-    from insight_data.options import atm_strike
-    for step in (0.5, 2.5, 5.0, 10.0, 50.0, 100.0):
-        for i in range(400):
-            spot = 100.0 + i * step / 4          # grid points, quarter points and exact midpoints
-            assert v.atm_strike(spot, step) == atm_strike(spot, step), (spot, step)
+def test_one_atm_rule_definition_and_every_caller_uses_it():
+    """T-1250: the rule lives in market_contracts.strikes; the signal engine's mirror copy and the insight_data copy
+    are gone, so no service imports market-data for it and no second definition can drift."""
+    import re
+
+    from market_contracts import strikes
+    assert v.atm_strike is strikes.atm_strike and engine.atm_strike is strikes.atm_strike
+    defs = [p for p in MIA.rglob("*.py") if "node_modules" not in p.parts and "tests" not in p.parts
+            and re.search(r"^def (atm_strike|atm_from_strikes)\(", p.read_text(encoding="utf-8", errors="ignore"), re.M)]
+    assert [p.relative_to(MIA).as_posix() for p in defs] == ["market_contracts/strikes.py"]
 
 
 def test_nifty_pipeline_uses_the_one_rule():

@@ -21,7 +21,8 @@ from fastapi import FastAPI, Query
 
 from insight_data import signals as sg
 from insight_data.chain import market_session
-from insight_data.options import IST, atm_from_strikes, buildup
+from insight_data.options import IST, buildup
+from market_contracts.strikes import atm_from_strikes
 
 DOC = "docs/OPERATIONS.md#insight-computed-analytics"
 
@@ -65,7 +66,7 @@ def _step(rows: dict):
 def _atm(head, rows):
     if head["atm"] is not None:
         return head["atm"]
-    # T-964: the one ATM tie rule (options.atm_from_strikes: equidistant -> higher strike), not dict order.
+    # T-964: the one ATM tie rule (market_contracts.strikes.atm_from_strikes: equidistant -> higher strike), not dict order.
     return atm_from_strikes(head["spot"], rows) if rows else None
 
 
