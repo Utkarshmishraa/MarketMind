@@ -40,12 +40,12 @@
     // your buy); Take with care, directly below and never folded = every card whose approval needs a written reason (its
     // chip says why: HARD TO EXIT, BACKTEST SAYS THIS LOSES or GATE BLOCK); Waiting for entry price = notices before the
     // break, contracts waiting for their trigger and the index plan levels; Watch only = entry cards you cannot approve
-    // (blocked, TEST aside, or an update of an idea you already approved); Expired = the ideas that ended today. Thin and held cards still never chime (T-1348, T-1357).
+    // (blocked, TEST aside, or an update of an idea you already approved); Finished = the ideas that ended today (expired, target or stop). Thin and held cards still never chime (T-1348, T-1357).
     {id: 'decide', title: 'Ready to take', empty: 'Nothing is ready to take now.'},
     {id: 'care', title: 'Take with care', empty: 'No card needs a written reason now.'},
     {id: 'entry', title: 'Waiting for entry price', empty: 'No idea is waiting for its entry price.'},
     {id: 'watch', title: 'Watch only', empty: 'Nothing to watch only.'},
-    {id: 'done', title: 'Expired', empty: 'No idea has ended today.', footer: true},
+    {id: 'done', title: 'Finished', empty: 'No idea has ended today.', footer: true},
   ]);
   // T-1348: each row's phase (row.lane: active, waiting, approve, entrywait, ended, hardexit, held) and the section it is
   // listed in. T-1580: an approve row's section follows its approval (sectionOf).
@@ -61,6 +61,8 @@
   // T-1348 (owner 22 Oct ~15:00: "redo the entire desk left section"): ONE list, in LANES order, on every layout; the footer
   // section folds (folded by default). T-1580: Take with care is never folded.
   const FOLDABLE_LANES = Object.freeze(['done']);
+  // T-1601: a section's empty line, one text for its list and its KPI drawer on both Desks
+  const laneEmpty = id => (LANES.find(l => l.id === id) || {}).empty || '';
   const FOLDED_BY_DEFAULT = Object.freeze(['done']);
   // The display order of the sections, which is also the j / k order and the "g then 1-4" numbering
   const laneOrder = () => LANES.map(l => l.id);
@@ -2731,7 +2733,7 @@
     return {shown, head, hidden: !list.length || Boolean(phone && !first?.dist), expanded: shown === list.length};
   }
   // T-1401: a folded footer section's short title (its full title, with the newest time, is the tooltip)
-  const FOOTER_SHORT = Object.freeze({done: 'Expired'});   // T-1580: Expired is the one folded section
+  const FOOTER_SHORT = Object.freeze({done: 'Finished'});   // T-1580 / T-1601: Finished is the one folded section
   // The read bundle buildDesk / caseSteps / ticketOf take, from the Desk's reads (one shape for both Desks)
   function srcBundle(d) {
     const r = d || {};
@@ -2825,12 +2827,12 @@
       asOf: watchAt && b && num(b.age_seconds) ? watchAt - b.age_seconds * 1000 : watchAt, staleAfterS: 600,
       source: 'GET /desk/watch bias (NIFTY context, closed 5-minute bars): context, not a price and not a signal', help: 'Which side the NIFTY context favours; context only'});
     const closed = desk.closedRows ? desk.closedRows.length : 0;
-    k.push({id: 'done', label: 'Expired', loading, value: String(closed + done.total), reason: monReason,
+    k.push({id: 'done', label: 'Finished', loading, value: String(closed + done.total), reason: monReason,
       change: `${closed} exit${closed === 1 ? '' : 's'} · ${done.total} ended`, state: 'info',
       asOf: mon, staleAfterS: 120, source: 'closed trades today (Tracker) + ideas that ended today', help: 'Your exits today and the ideas that ended'});
     return k;
   }
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, SECTION_OF, sectionOf, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, laneEmpty, SECTION_OF, sectionOf, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
     unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,

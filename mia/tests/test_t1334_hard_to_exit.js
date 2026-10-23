@@ -64,11 +64,11 @@ test('a hard-to-exit card sits in Take with care (never folded) with the HARD TO
   assert.equal(M.dayLine(d, src({}).monitor).decide, 1, 'the day line counts only the Ideas to decide');
 });
 
-test('T-1580 lanes: Ready to take, Take with care right below it (never folded), Waiting for entry price, Watch only, folded Expired', () => {
+test('T-1580 lanes: Ready to take, Take with care right below it (never folded), Waiting for entry price, Watch only, folded Finished', () => {
   assert.deepEqual([...M.FOLDABLE_LANES], ['done']);
   assert.deepEqual([...M.FOLDED_BY_DEFAULT], ['done']);
   assert.deepEqual(M.LANES.map(l => [l.id, l.title]), [['active', 'My trades'], ['decide', 'Ready to take'], ['care', 'Take with care'],
-    ['entry', 'Waiting for entry price'], ['watch', 'Watch only'], ['done', 'Expired']]);
+    ['entry', 'Waiting for entry price'], ['watch', 'Watch only'], ['done', 'Finished']]);
   assert.deepEqual(M.LANES.filter(l => l.footer).map(l => l.id), ['done']);
 });
 

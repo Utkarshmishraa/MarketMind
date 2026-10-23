@@ -34,11 +34,11 @@ function RowButtons({rows, empty, extra, onSelect}) {
 
 function kpiDetail(k, desk, reads, now, onSelect) {
   const lane = id => desk.lanes.find(l => l.id === id) || {rows: [], total: 0};
-  if (k.id === 'open') return <RowButtons rows={lane('active').rows} empty="No open trades." onSelect={onSelect} />;
-  if (k.id === 'waiting') return <RowButtons rows={lane('entry').rows} empty="No idea is waiting for its entry." extra={r => r.dist || r.chip?.text || ''} onSelect={onSelect} />;
+  if (k.id === 'open') return <RowButtons rows={lane('active').rows} empty={M.laneEmpty('active')} onSelect={onSelect} />;
+  if (k.id === 'waiting') return <RowButtons rows={lane('entry').rows} empty={M.laneEmpty('entry')} extra={r => r.dist || r.chip?.text || ''} onSelect={onSelect} />;
   if (k.id === 'decide') {
     const d = M.dayLine(desk, reads.monitor), s = reads.monitor?.alert_stats;
-    return <div><RowButtons rows={lane('decide').rows} empty="Nothing to decide now." onSelect={onSelect} /><h3>Today</h3><p className={styles.notice}>{d.text}</p>
+    return <div><RowButtons rows={lane('decide').rows} empty={M.laneEmpty('decide')} onSelect={onSelect} /><h3>Today</h3><p className={styles.notice}>{d.text}</p>
       {s ? <p className={styles.notice}>{`Alert load: ${s.current_window} alerts in the last ${s.window_minutes} min (${String(s.level).toUpperCase()})`}</p> : null}
       {d.details.map((l, i) => <p key={i} className={styles.notice}>{l.text}</p>)}
       {d.details.length ? <p className={styles.state}>{d.details[0].why}</p> : null}
@@ -55,7 +55,7 @@ function kpiDetail(k, desk, reads, now, onSelect) {
   if (k.id === 'nifty') return <NiftyDrawer />;   // T-1601: bias, session plan and context (reads the live Desk)
   if (k.id === 'done') {
     const done = lane('done');
-    return <div><p className={styles.notice}>{done.summary || 'No idea has ended today.'}</p><RowButtons rows={done.rows} empty="No idea has ended today." onSelect={onSelect} /></div>;
+    return <div><p className={styles.notice}>{done.summary || 'No idea has ended today.'}</p><RowButtons rows={done.rows} empty={M.laneEmpty('done')} onSelect={onSelect} /></div>;
   }
   return null;
 }

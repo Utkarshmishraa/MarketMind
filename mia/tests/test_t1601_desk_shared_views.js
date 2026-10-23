@@ -112,6 +112,19 @@ test('Review views: results by day, why no alert, flaws, alert history, watching
   assert.equal(R.summaryView({available: false, text: 'available from 15:45 IST'}, '2026-10-16').status, 'available from 15:45 IST');
 });
 
+test('lead decision 24 Oct: the done section is "Finished" (it holds expired, target and stop ideas); KPI drawers say the section\'s own empty line', () => {
+  assert.equal(M.LANES.find(l => l.id === 'done').title, 'Finished');
+  assert.equal(M.FOOTER_SHORT.done, 'Finished');
+  assert.equal(M.laneEmpty('decide'), 'Nothing is ready to take now.');
+  assert.equal(M.laneEmpty('nope'), '');
+  const web = path.join(__dirname, '../web/components/desk/DeskApp.jsx');
+  for (const f of [path.join(dash, 'desk-v2.js'), web]) {
+    const s = fs.readFileSync(f, 'utf8');
+    assert.doesNotMatch(s, /Nothing to decide now|No idea is waiting for its entry\.|'Expired'/, f);
+    assert.match(s, /laneEmpty\('decide'\)/, f);
+  }
+});
+
 test('the old Desk draws every ported section from these views (no inline copy)', () => {
   const src = fs.readFileSync(path.join(dash, 'desk-review.js'), 'utf8');
   for (const v of ['summaryView', 'outcomesView', 'quietView', 'flawsView', 'alertsView', 'watchingView', 'paperView', 'scannerView', 'indicatorsView', 'engineView', 'mapView']) {

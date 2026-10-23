@@ -58,7 +58,7 @@
   // The last /monitor row of each position this page saw while it was open (memory only, never stored): the after-close
   // review reads its stop, link and early-exit evidence, which the closed-trade rows do not carry.
   const seen = new Map();
-  // T-1348 / T-1580: the footer section Expired folds on every layout (Take with care never folds); the choice is remembered
+  // T-1348 / T-1580: the footer section Finished folds on every layout (Take with care never folds); the choice is remembered
   // on this browser only ({lane id: true when folded}); without storage it renders folded (M.FOLDED_BY_DEFAULT)
   const FOLD_PREF = 'mia-dv-folds';
   const savedFolds = (() => { try { const v = JSON.parse(localStorage.getItem(FOLD_PREF) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } })();
@@ -311,7 +311,7 @@
   for (let i = 0; i < 5; i += 1) skeleton.appendChild(el('div', 'dv-skeleton-row'));
   // T-1261 (owner 22 Oct): "No active alerts" when the shell's Alerts button opened the Desk and nothing is waiting
   const focusNote = el('p', 'dv-focusnote', 'No active alerts'); focusNote.hidden = true; focusNote.setAttribute('role', 'status'); focusNote.dataset.testid = 'focus-note';
-  // T-1348 / T-1401 / T-1580: Expired (the ideas that ended today) sits in a footer under the list, folded by default; it
+  // T-1348 / T-1401 / T-1580: Finished (the ideas that ended today) sits in a footer under the list, folded by default; it
   // expands in place (the footer then scrolls inside, capped height)
   const listFooter = el('div', 'dv-listfooter'); listFooter.setAttribute('aria-label', 'Ideas that ended today');
   listCol.append(tabs, focusNote, newPill, skeleton, list, listFooter, listFoot);
@@ -436,7 +436,7 @@
     const keys = el('div', 'dv-keys');
     [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['1 … 7', "bring that step's card into view (flash)"], ['Esc', 'clear the flash · back to the list · close the chart or a popover'],
       ['a', 'acknowledge the selected row\'s alert'], ['Shift+A', 'acknowledge all ACTION alerts (never CRITICAL)'], ['s', 'snooze the selected ACTION alert 15 min (never CRITICAL)'],
-      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['g then 1-6', 'jump to a section: 1 My trades, 2 Ready to take, 3 Take with care, 4 Waiting for entry price, 5 Watch only, 6 Expired'], ['?', 'this sheet']]
+      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['g then 1-6', 'jump to a section: 1 My trades, 2 Ready to take, 3 Take with care, 4 Waiting for entry price, 5 Watch only, 6 Finished'], ['?', 'this sheet']]
       .forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
     const settings = el('div');
     const oldTools = document.querySelector('.topbar-tools');   // alerts/day, density and Learn from the hidden #app
@@ -641,9 +641,9 @@
   // T-1574: the six facts are desk-model.js deskKpiFacts (shared with the React Desk); the drawer bodies are this page's
   function deskKpis(now) {
     const DETAIL = {
-      open: () => rowButtons(lane('active').rows, 'No open trades.'),
+      open: () => rowButtons(lane('active').rows, M.laneEmpty('active')),
       decide: () => dayDetail(lane('decide').rows),
-      waiting: () => rowButtons(lane('entry').rows, 'No idea is waiting for its entry.', r => r.dist || r.chip?.text || ''),
+      waiting: () => rowButtons(lane('entry').rows, M.laneEmpty('entry'), r => r.dist || r.chip?.text || ''),
       losses: k => lossDetail(k.loss),
       nifty: () => { ui.ctxOpen = true; ui.ctxSig = null; renderContext(Date.now(), true); return ctxBox; },
       done: () => doneDetail(lane('done')),
@@ -669,7 +669,7 @@
     const d = M.dayLine(deskModel, data.monitor);
     const box = el('div', 'dv-daydetail');
     const s = data.monitor?.alert_stats;
-    box.append(rowButtons(rows, 'Nothing to decide now.'), el('h3', null, 'Today'), el('p', 'dv-notice', d.text));
+    box.append(rowButtons(rows, M.laneEmpty('decide')), el('h3', null, 'Today'), el('p', 'dv-notice', d.text));
     if (s) box.appendChild(el('p', 'dv-notice', `Alert load: ${s.current_window} alerts in the last ${s.window_minutes} min (${String(s.level).toUpperCase()})`));
     d.details.forEach(l => box.appendChild(el('p', 'dv-notice', l.text)));
     if (d.details.length) box.appendChild(el('p', 'dv-notice-why', d.details[0].why));
@@ -695,7 +695,7 @@
   }
   function doneDetail(done) {
     const box = el('div', 'dv-donedetail');
-    box.append(el('p', 'dv-notice', done.summary || 'No idea has ended today.'), rowButtons(done.rows, 'No idea has ended today.'),
+    box.append(el('p', 'dv-notice', done.summary || 'No idea has ended today.'), rowButtons(done.rows, M.laneEmpty('done')),
       btn('Your closed trades (Review)', 'dv-btn-small', () => { if (drawer) drawer.close(); showView('review'); window.MIA_DESK_REVIEW?.open?.('closed'); }, 'Review › Your closed trades: what happened and what to learn'));
     return box;
   }

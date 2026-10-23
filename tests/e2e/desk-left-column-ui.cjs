@@ -14,7 +14,7 @@
 // the folded footer (Done today, Hard to exit, Held by backtest); the header row became the KPI strip (Decide now, Losses
 // in a row, NIFTY side) whose drawers hold the details.
 // T-1580 (lead decision 24 Oct): the sections are My trades, Ready to take, Take with care (never folded: thin and held
-// cards, approve needs a written reason), Waiting for entry price, Watch only and the folded Expired.
+// cards, approve needs a written reason), Waiting for entry price, Watch only and the folded Finished.
 // Run (WSL): node tests/e2e/desk-left-column-ui.cjs   env: PLAYWRIGHT_MODULE, SHOTS (screenshots dir). Exit 0 = passed.
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -111,14 +111,14 @@ async function scrollToIdea(page, key) {
   base = `http://127.0.0.1:${f.server.address().port}/`;
   browser = await chromium.launch({headless: true});
   try {
-    await check('sections: My trades, Ready to take, Take with care (never folded), Waiting for entry price, Watch only, a folded Expired; no stage / segment / tier chips, Watchlist or date tabs', async () => {
+    await check('sections: My trades, Ready to take, Take with care (never folded), Waiting for entry price, Watch only, a folded Finished; no stage / segment / tier chips, Watchlist or date tabs', async () => {
       const {ctx, page} = await open(1366, 768);
       const order = await page.locator('.dv-lane').evaluateAll(ns => ns.filter(n => !n.hidden).map(n => n.dataset.lane));
       assert.deepEqual(order, ['active', 'decide', 'care', 'entry', 'watch', 'done']);
-      assert.equal(await page.locator('.dv-lane[data-lane="done"]').getAttribute('data-folded'), '1', 'Expired folded by default');
+      assert.equal(await page.locator('.dv-lane[data-lane="done"]').getAttribute('data-folded'), '1', 'Finished folded by default');
       assert.equal(await page.locator('.dv-lane[data-lane="care"] .dv-lanefold').count(), 0, 'Take with care has no fold');
       assert.deepEqual(await page.locator('.dv-lane .dv-lanetitle').evaluateAll(ns => ns.map(n => n.textContent)),
-        ['My trades', 'Ready to take', 'Take with care', 'Waiting for entry price', 'Watch only', 'Expired']);
+        ['My trades', 'Ready to take', 'Take with care', 'Waiting for entry price', 'Watch only', 'Finished']);
       assert.equal(await page.locator('.dv-stagestrip, .dv-desktabs, .dv-filtermenu, .dv-listhead, #dv-watchpanel, #dv-wcards-toggle, .dv-endday, .dw-otw, .dv-lane[data-lane="watching"], .dv-lane[data-lane="approve"]').count(), 0,
         'old Desk: stage chips, desk tabs, the tier filter, the Watchlist and Options to watch, the Ended date picker, separate lanes');
       assert.equal((await page.locator('.dv-lane[data-lane="care"] .dv-lanehead .num').textContent()).trim(),
@@ -304,7 +304,7 @@ async function scrollToIdea(page, key) {
       assert.ok(Math.abs((await page.locator('.dv-listcol').boundingBox()).width - after) <= 2, 'remembered');
       await ctx.close();
     });
-    await check('phone: two tabs (Trades, Ideas); Expired folds there too, Take with care never', async () => {
+    await check('phone: two tabs (Trades, Ideas); Finished folds there too, Take with care never', async () => {
       const {ctx, page} = await open(390, 844);
       assert.deepEqual(await page.locator('.dv-tabs button').evaluateAll(ns => ns.map(n => n.textContent.replace(/\s*\d+$/, ''))), ['Trades', 'Ideas']);
       await page.locator('.dv-tabs button', {hasText: /^Ideas/}).click();

@@ -1,6 +1,6 @@
 'use client';
-// T-1574: the Desk's list column in React: My trades, Decide now, Waiting for entry, then the footer sections (Done
-// today, Hard to exit, Held by backtest; folded by default). Rows, lanes, their order and every word come from the
+// T-1574: the Desk's list column in React: My trades, Ready to take, Take with care, Waiting for entry price, Watch
+// only, then the footer section Finished (folded by default; T-1580 / T-1601 names). Rows, lanes, their order and every word come from the
 // Desk's model (desk-model.js buildDesk lanes, rowView, entryLaneView); this file only draws them. Selecting a row never
 // reorders the list.
 import {useState} from 'react';

@@ -56,7 +56,7 @@
     ['Approval queue rows, chips, Blocked, Held, show more', 'desk', 'Ready to take (chips; "+N more (older)"), Take with care (hard to exit, backtest says this loses: approve with a written reason), Watch only (T-1580)'],
     ['Approval card (quote, sizing, gate, backtest, Insight, reasons, invalidation, notification text, override)', 'desk', 'case header and steps 2-5; side card market context'],
     ['TEST backlog in the queue', 'desk', 'TEST data mode (hatched rows, never approvable)'],
-    ['Queue history (decided today)', 'desk', 'Expired (was Done today), folded under the list (label, time and reason; T-612.4) and its KPI'],
+    ['Queue history (decided today)', 'desk', 'Finished (was Done today), folded under the list (label, time and reason; T-612.4) and its KPI'],
     ['Early-exit warning text', 'desk', 'steps 1 and 6'],
     ['Alerts feed rows, info summary, Ack, snooze menu', 'desk', 'row marks, "this row\'s events", Info filter; Acknowledge / Snooze in step 1; a, s keys'],
     ['Acknowledge all', 'desk', 'Shift+A (ACTION only; CRITICAL one by one)'],
