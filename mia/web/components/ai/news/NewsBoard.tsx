@@ -18,6 +18,7 @@ import {QUERY_KEYS} from '@/hooks/query-core';
 import {mapFeed, NEWS_PAGE_SIZE, WINDOWS} from './model';
 import type {StoryView} from './model';
 import {newsKpis} from './news-screens';
+import {aiStatus} from '../model';
 import styles from '../AiBoard.module.css';
 import own from './News.module.css';
 import {plain, plainText} from '@/lib/plain-words';
@@ -118,7 +119,12 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
   const ai = useOpsBoard(selectAi);
   const bodies = pages.map((p) => p.data as NewsPageBody | undefined);
   const feed = mapFeed(bodies, {region: tab === 'india' ? 'IN' : 'WORLD', linkedOnly, search});
-  const aiOff = ai.data ? ai.data.state !== 'OK' : false;
+  // T-1296: a slow AI status read is 'AI busy' with the age of the last good read, never 'AI is off'
+  const lastOk = useRef<string | null>(null);
+  if (ai.data?.state === 'OK') lastOk.current = ai.data.fetched_at || new Date().toISOString();
+  const aiState = aiStatus(ai.data, lastOk.current);
+  const aiOff = aiState.kind === 'off';
+  const aiBusy = aiState.kind === 'busy' ? aiState.text : '';
   const first = pages[0];
   const loadingMore = pages.some((p) => p.isFetching);
 
@@ -135,12 +141,13 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
     }
   };
 
-  const kpis = newsKpis(bodies, {tab, aiOff, failed: first.isError});
+  const kpis = newsKpis(bodies, {tab, aiOff, aiBusy, failed: first.isError});
   const feedKpi = kpis.find((k) => k.id === 'feed');
   if (feedKpi) {
-    (feedKpi as {detail?: ReactNode}).detail = <div data-testid="news-feed-state" data-ai={aiOff ? 'off' : ai.data ? 'on' : 'unknown'}>
+    (feedKpi as {detail?: ReactNode}).detail = <div data-testid="news-feed-state" data-ai={aiState.kind}>
       <p className={own.text}>{feed.status}</p>
-      {aiOff ? <p className={own.text}>AI is off (on demand; trading never waits on it). These are the stored headlines; nothing new is analysed until AI starts.</p> : null}
+      {aiOff ? <p className={own.text}>{aiState.text}. These are the stored headlines; nothing new is analysed until AI starts.</p> : null}
+      {aiBusy ? <p className={own.text}>{aiBusy}: AI is running and busy answering, so its status read was slow. Stories keep coming in; trading never waits on it.</p> : null}
       {feed.errors.length ? <><p className={own.text}>{feed.errors.length} source{feed.errors.length === 1 ? '' : 's'} failed in the last read:</p>
         <ul data-testid="news-failed-sources">{feed.errors.map((e, i) => <li key={`${e.source}-${i}`} data-failed-source={e.source}><strong>{e.source}</strong>: <span title={plain(e.error).title}>{plainText(e.error)}</span>{e.at ? <> · <span>{istDateTime(e.at)}</span></> : null}</li>)}</ul></> : <p className={own.text}>No source failed.</p>}
     </div>;
