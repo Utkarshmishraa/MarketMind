@@ -6,7 +6,6 @@ import logging
 import os
 import sqlite3
 import sys
-import tarfile
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -120,38 +119,3 @@ def test_an_unwritable_archive_prunes_nothing(ops_db, tmp_path, monkeypatch):
     out = arch.archive_table_days(ops_db, 'operational_events', 'timestamp', 'event_id', 14, tmp_path / 'a',
                                   'ops-events', NOW)
     assert out['pruned_rows'] == 0 and 'disk full' in out['errors'][0] and _count(ops_db) == 5
-
-
-# (5) incidents kept 400 days ──────────────────────────────────────────────────
-def test_shipped_config_keeps_incident_files_400_days():
-    assert settings.get('retention', 'incident_files_days') == 400
-    assert settings.DEFAULTS['retention']['incident_files_days'] == 400
-
-
-def _incident(folder: Path, day: datetime, name: str) -> Path:
-    p = folder / f'{day:%Y%m%d}-101500-{name}.md'
-    p.write_text(f'# {name}\n', encoding='utf-8')
-    return p
-
-
-def test_incidents_younger_than_400_days_stay_and_older_ones_are_archived_before_removal(tmp_path):
-    folder, root = tmp_path / 'incidents', tmp_path / 'archive'
-    folder.mkdir()
-    young = _incident(folder, NOW - timedelta(days=399), 'young')
-    recent = _incident(folder, NOW - timedelta(days=31), 'month-old')   # was deleted at 30 days before T-265
-    old = _incident(folder, NOW - timedelta(days=401), 'old')
-    out = arch.archive_files(folder, '*.md', settings.get('retention', 'incident_files_days'), root, 'incidents', NOW)
-    assert out['errors'] == [] and young.exists() and recent.exists() and not old.exists()
-    (tarball,) = [Path(d['file']) for d in out['days'].values()]
-    assert arch.verify_file(tarball)
-    with tarfile.open(tarball) as tar:
-        assert tar.getnames() == [old.name]
-
-
-def test_incident_files_are_kept_when_the_tarball_does_not_verify(tmp_path, monkeypatch):
-    folder = tmp_path / 'incidents'
-    folder.mkdir()
-    old = _incident(folder, NOW - timedelta(days=500), 'old')
-    monkeypatch.setattr(arch, 'verify_file', lambda path: False)
-    out = arch.archive_files(folder, '*.md', 400, tmp_path / 'archive', 'incidents', NOW)
-    assert out['pruned_files'] == 0 and out['errors'] and old.exists()

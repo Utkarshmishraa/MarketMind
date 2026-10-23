@@ -20,8 +20,8 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | `gate` | full release gate on HEAD (refused 08:15-15:45 IST on trading days) |
 | `precheck <client\|python\|ops\|all>` | `scripts/precheck.sh` in WSL |
 | `test-js` | Desk/dashboard node tests (`scripts/test-js.sh`) |
-| `deploy <sha> [service]` | Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA from its commit-tagged images (T-1416: no rebuild when every `marketmind/<service>:<sha8>` exists) (refused in market hours) |
-| `rollback [sha] [service] [-DryRun]` | T-1416: start the last good SHA (`local-data\deploy-smoke\last-good.txt`, or the SHA given) from its commit-tagged images `marketmind/<service>:<sha8>`: retag `:prod`, `up --no-build`, then the smoke; rebuilds only when a tag is missing. Every production build tags its images `:<sha8>` too; the daily cleanup keeps the images of last-good and the newest 3 smoke-passed commits (`local-data\deploy-smoke\good-history.txt`). `-DryRun` prints REUSE or BUILD and changes nothing (`Run-Docker.ps1 -Action up -Ref <sha> -ReuseImages -DryRun`). A full rollback is refused in market hours; one service any time. Example: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\mm.ps1 rollback -DryRun`. Stubbed test: `deploy/docker/tests/Test-DeployImages.ps1` |
+| `deploy <sha> [service]` | Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA from its commit-tagged images (T-1416: no rebuild when every `marketmind/<service>:<sha8>` exists) (refused in market hours). T-1488: refused unless `local-data\gate-logs\<sha8>\gate-<sha8>.log` says `RELEASE GATE PASSED` with `EXIT=0` (one service: or a passed `hotfix` check of that SHA and service); `-NoGate '<reason>'` (off-market, targeted tests only) deploys anyway and the record keeps the reason. Every deploy path (deploy, rollback, hotfix, and `Run-Docker.ps1` run directly) adds a `local-data\deploy-smoke\deploy-log.tsv` row: time, sha, services, outcome, smoke folder, lane, evidence. Stubbed test: `deploy/docker/tests/Test-DeployEvidence.ps1` |
+| `rollback [sha] [service] [-DryRun]` | T-1416: start the last good SHA (`local-data\deploy-smoke\last-good.txt`, or the SHA given) from its commit-tagged images `marketmind/<service>:<sha8>`: retag `:prod`, `up --no-build`, then the smoke; rebuilds only when a tag is missing. Every production build tags its images `:<sha8>` too; the daily cleanup keeps the images of last-good and the newest 3 smoke-passed commits (`local-data\deploy-smoke\good-history.txt`). `-DryRun` prints REUSE or BUILD and changes nothing (`Run-Docker.ps1 -Action up -Ref <sha> -ReuseImages -DryRun`). A full rollback is refused in market hours; one service any time. T-1488: only to a smoke-passed commit (`last-good.txt` or `good-history.txt`); any other commit is a `deploy`. Example: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\mm.ps1 rollback -DryRun`. Stubbed test: `deploy/docker/tests/Test-DeployImages.ps1` |
 | `smoke [sha]` | Playwright smoke of the live stack (`scripts/post-deploy-smoke.sh`, T-1133): the pages read-only, plus ONE write that changes nothing (T-1275, `scripts/smoke-write-probe.cjs`: POST `[]` to `/mia-backend/orchestrator/api/orchestrator/alerts/ack` through the web write proxy; only decisions' own 422 passes, the proxy's own 404 "Not found" (T-1273), 401 (no service token) or 502 fail); records the last good SHA. Evidence (T-1459): one folder per attempt, `local-data\deploy-smoke\<UTC stamp>-<sha8>\` (`attempt.txt`, `result.json`, screenshots), never overwritten, `latest.txt` names the newest; `deploy`/`hotfix`/`rollback` add one `deploy-log.tsv` row per attempt (outcome, Run-Docker exit, folder) |
 | `cleanup [-DryRun]` | daily cleanup (`deploy/docker/Daily-Cleanup.ps1`, T-1135); skips market hours |
 | `dev up\|down [-Mirror]` | the local copy on http://localhost:3000 (T-1137; T-1575: the one local environment, `deploy/docker/environments.json`): own containers, data and images; Kite login refused; replay data, or `-Mirror` = production's live market data read-only. Never touches production. Prints its one URL; exit 1 when the stack did not come up. |
@@ -52,6 +52,7 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | 16 | `scripts/collaboration-targeted-playwright.sh` exits "no targeted Playwright specs supplied" | it needs the spec paths after the client dir | pass them: `bash scripts/collaboration-targeted-playwright.sh "$PWD/mia/web" tests/e2e/<spec>.spec.ts ...` (all: `$(cd mia/web && ls tests/e2e/*.spec.ts)`) |
 | 17 | A gate "passed" while suites failed (d37fdbf2, 23 Oct) | its work folder in shared `/tmp` was deleted mid-run by another gate / an old shared-tmp cleanup | fixed (T-1561): one gate at a time, own folder under `/var/tmp/marketmind-gate-runs`, missing result = FAIL. Clean up only with `bash scripts/run-gate.sh --cleanup` |
 | 18 | `docker run -v marketmind-dev-...:/v ... ls /v` from Git Bash: `cannot access 'V:/'` (24 Oct, T-1595) | Git Bash (MSYS) rewrites container paths that start with `/` into Windows paths | run `docker run` / `docker exec` with container paths from PowerShell (or `MSYS_NO_PATHCONV=1`); `scripts\dev-replay-day.ps1` is PowerShell |
+| 19 | Every git command on Windows fails "fatal: Invalid path '/mnt'" (25 Oct, twice) | a git command run from WSL inside a Windows worktree (`/mnt/d/MarketMind/.claude/worktrees/...`, e.g. `precheck.sh` run in place or `git worktree repair`) wrote `core.worktree = /mnt/...` into the SHARED `.git/config` | remove that line from `D:\MarketMind\.git\config`; never run git, precheck or the gate from WSL inside a worktree folder: use `scripts/collaboration-wsl-check.sh <objects> <sha> precheck.sh ...` (its own disposable repo) or a `git archive` Linux copy. T-1628: never export `GIT_DIR` / `GIT_WORK_TREE` to make WSL git work there either: test fixtures then re-init the real repo (core.worktree) and write its `[user]`. Ops tests and fixture scripts strip every `GIT_*` (`scripts/git_env.py`), and every gate/precheck ends `[FAIL] shared git config` when the shared config has a core.worktree or another user |
 | 12 | An agent says "No python on Windows" and edits by hand instead of running `scripts/tasks.py` or a test | `python3` on Windows is the Microsoft Store alias stub (`WindowsApps\python3.exe`), which runs nothing | on Windows always call `python` (Python 3.10, `C:\Users\utkar\AppData\Local\Programs\Python\Python310`) or `.venv-win\Scripts\python.exe`; never `python3`. Tests still run in WSL (`/opt/marketmind/mia/.venv/bin/python`) |
 | 11 | A good deploy reports exit code 127 in Git Bash (255 / -1 in PowerShell) when Run-Docker.ps1 is called as `powershell.exe -Command "& ...; exit $LASTEXITCODE"` | not a missing command: `& docker ... \| Select-Object -First 1` cuts the pipe, so PowerShell 5.1 sets `$LASTEXITCODE = -1`, and the wrapper exits with it | Run-Docker.ps1 takes `@(& docker ...)[0]` and ends with `exit 0`; `mm.ps1` runs it with `-File` and was never affected; guard `tests/ops/test_t1468_native_exit_code.py` |
 
@@ -101,13 +102,24 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && for f in
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/architecture'
 # Regenerate docs/ARCHITECTURE.md section 2 after editing docs/architecture/owners.yaml (Git Bash; --check to compare)
 python scripts/owners_table.py --write
+# T-1611 current-architecture drawings (SVG + architecture.json in mia/web/public/architecture/current and
+# docs/architecture/diagrams), generated from compose / environments / services / data-volumes, storage_stores.json,
+# batches.yaml, kite_limits.yaml, front-door-routes.json, owners.yaml: regenerate after editing any of them (Windows
+# `python` or the WSL venv; --check to compare). Guard: tests/ops/test_t1611_architecture_diagrams.py; view test:
+# mia/web/tests/t1611-architecture-view.test.jsx ("One client unit-test file" bullet below)
+python scripts/architecture_diagrams.py
 # UI tokens / layout / perf budgets (T-1394, FROZEN): regenerate both ui-tokens.css + mia/web/lib/ui-layout.js after an
 # owner-approved edit of mia/config/ui/*.json (--check to compare; --freeze rewrites FROZEN.sha256, commit message needs
 # "UI-CHANGE approved by owner (T-xxxx)"); guards: tests/ops/test_ui_tokens.py, tests/ops/test_ui_freeze.py
 python scripts/ui_tokens.py --check
 # Desk / dashboard JS unit tests
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && /opt/node/bin/node tests/test_t911_alert_ids.js'
-# Precheck before any push (client | python | ops | all); push only on PRECHECK PASSED
+# Precheck before any push (client | python | ops | all); push only on PRECHECK PASSED. T-1531: it is
+# `release-gate.sh --area <area> HEAD`, the gate's own suites of that area (area_of in the gate; all = the full gate):
+# client = vitest, next build, client e2e + visual, dashboard JS, node --test (mia/tests, tests/e2e/*.test.cjs),
+# browser smoke, desk panels;
+# python = every mia/ and aiad/ pytest suite incl. replay_lab; ops = tests/ops, shell tests, Windows deploy-script tests
+# (powershell.exe through WSL interop), docker images; ops/all also run cleanup-check.sh
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm bash scripts/precheck.sh all'
 # Full release gate on HEAD (about 5 min; evidence in local-data/gate-logs/<sha>). Speed knobs (T-1253): GATE_JOBS, GATE_ORCH_SHARDS,
 # GATE_TIMING_JOBS (4), GATE_TIMING_LANES (2; 1 = old serial lanes), GATE_DOCKER_REBUILD=1 (build images even when the
@@ -119,6 +131,9 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
 # T-1494: run-gate.sh and `precheck.sh client|all` refuse 08:15-15:45 IST on trading days themselves (exit 2,
 # scripts/market_hours_guard.py, the same calendar rule as `mm gate`); override only with GATE_IN_SESSION=1
 # GATE_IN_SESSION_REASON="why" (logged in local-data/gate-logs/in-session.tsv). Single test files are never refused.
+# T-1521: the window is deploy/ops.conf FREEZE_START/FREEZE_END only (edit it there; every checker moves with it), and
+# release-gate.sh asks the guard at its top, so the pre-push hook, the collaboration release and a direct call refuse too;
+# deploy/docker/run-docker.sh build/up/rollback/down as well. MM_NOW=<ISO time> fixes the clock for a test.
 # T-1561: fails CLOSED (a missing result, a [FAIL] line or a job that never reported fails it; "Jobs reported: N of N");
 # work dir in /var/tmp/marketmind-gate-runs/run.* (never /tmp), one gate at a time (exit 3 when another runs).
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
@@ -165,10 +180,14 @@ python scripts/tasks.py export --check
 ## Deploy (PowerShell; only a SHA that passed the full gate)
 
 ```powershell
+# Deploy only through scripts\mm.ps1 (deploy / hotfix / rollback): they check the evidence, smoke and roll back.
 # All services from new images, at the exact gated commit
-powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action up -Ref <sha>"
-# Only some services (e.g. keep the jobs service running a backtest)
-powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action up -Ref <sha> -Service web,decisions"
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\mm.ps1 deploy <sha>
+# Only one service (e.g. keep the jobs service running a backtest)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\mm.ps1 deploy <sha> decisions
+# T-1487: in the change freeze (08:15-15:45 IST, trading days) Run-Docker.ps1 refuses any -Service up unless
+# scripts\mm.ps1 hotfix passes its PASSED evidence for that SHA and service, or it is a -ReuseImages rollback to a
+# smoke-passed commit; -AllowInSession (owner emergency) needs -Reason '<why>', which deploy-log.tsv keeps.
 # Stop production (keeps its data; start it again with a deploy). Only outside 08:15-15:45 IST on trading days
 powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action down"
 # State of the stack
@@ -270,6 +289,15 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler
 ```
 - About 20 minutes with 3 workers. Editing the ideas / strategies / costs / validation / risk / backtest config or
   `mia/replay_lab/backtest/gate_store.py` makes the results stale until this rebuild.
+
+## Budget report (T-491: evening p95 per service vs mia/config/ui/perf-budget.json apiP95Ms, read-only, no Kite call)
+
+```powershell
+# The evening job (batches.yaml budget_report, 16:45); re-run one session. Report: local-data\docker\orchestrator-stateudget_reportsudget-<date>.json
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.cli run --job budget_report --force-session <YYYY-MM-DD>"
+# Tests (WSL)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests/test_t491_budget_report.py'
+```
 
 ## Alert review (T-1343: nightly flaw tags, read-only inputs, no Kite call)
 

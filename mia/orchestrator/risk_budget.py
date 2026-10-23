@@ -24,6 +24,7 @@ import yaml
 from config_cache import load_yaml
 
 import option_charges
+from orchestrator import reward_risk
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "risk_budget.yaml"
 COSTS_PATH = Path(__file__).resolve().parents[1] / "config" / "costs.yaml"
@@ -204,22 +205,6 @@ def kelly(p_lb: float | None, reward_risk: float | None, fraction: float = 1.0) 
     return round(max(0.0, p_lb - (1 - p_lb) / reward_risk) * fraction, 4)
 
 
-def basis_target(entry: float, targets: list[float], basis: str) -> tuple[float | None, str | None, str]:
-    """(target price, label, note) on the R:R basis (risk.yaml entry.rr_basis, T-349): t1, t2 (falls back to the
-    highest available target) or blended (None: the break-even uses the mean of the per-target results)."""
-    targets = [t for t in targets if _num(t) is not None]
-    if not targets:
-        return None, None, "no target"
-    if basis == "t1":
-        return targets[0], "T1", ""
-    if basis == "t2":
-        if len(targets) > 1:
-            return targets[1], "T2", ""
-        far = max(range(len(targets)), key=lambda i: abs(targets[i] - entry))
-        return targets[far], f"T{far + 1}", f" (no T2: the highest available target, T{far + 1})"
-    return None, "blended", ""
-
-
 ALTERNATIVES_SOURCE = ("docs/reviews/2026-10/12-option-selection-research.md sections 2.5, 2.7, 3.1 step 5 and 3.5 "
                        "(decision order when one lot exceeds the budget); R-083")
 NEVER_TIGHTEN = "never: the stop is the technical (rule) stop and is not moved closer to make a lot fit (R-083)"
@@ -292,7 +277,7 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
                            "worst_case_per_lot": None, "fit": None,
                            "break_even_hit_rate_after_costs": None, "break_even_hit_rate_before_costs": None,
                            "break_even_target": None, "win_net_per_lot": None, "required_reward_risk": None,
-                           "reward_risk_t1": None, "hit_rate_lb": None, "kelly_full": None, "kelly_fractional": None,
+                           "reward_risk": None, "rr_used": None, "reward_risk_t1": None, "hit_rate_lb": None, "kelly_full": None, "kelly_fractional": None,
                            "kelly_basis": "b = win net / loss all-in (after costs)", "alternatives": None,
                            "unavailable": unavailable,
                            "text": None, "notes": notes}
@@ -392,9 +377,13 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
             notes.append(f"Planned {lots:g} lots exceed the {low} that fit.")
     if out["binding"] is not None:
         out["binding_text"] = " and ".join(out["binding"])
+    # T-1522: the R:R and its target from the one helper on the gate's basis (risk.yaml entry.rr_basis, T-349): t1, t2
+    # (falls back to the highest available target) or blended (the mean of the per-target results)
+    m = reward_risk.measure(entry, stop, targets, rr_basis)
+    rr, label = m["value"], m["used"]
+    out["reward_risk"], out["rr_used"] = rr, label
     # break-even hit rate after costs at the R:R basis target (design 5.4, should-fix 2)
     if kind == "OPTION" and all_in is not None and targets:
-        tgt, label, note = basis_target(entry, targets, rr_basis)
         def win(t: float) -> float | None:
             ct = round_trip_costs(entry, t, lot, costs, exchange, symbol) if allow.get("include_costs", True) else 0.0
             st = slippage(entry, t, lot, costs, spread) if allow.get("include_slippage", True) else 0.0
@@ -402,11 +391,9 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
         if label == "blended":
             wins = [win(t) for t in targets]
             wn = None if any(w is None for w in wins) else round(sum(wins) / len(wins), 2)
-            rr = sum(abs(t - entry) for t in targets) / len(targets) / abs(entry - stop)
         else:
-            wn = win(tgt) if tgt is not None else None
-            rr = abs(tgt - entry) / abs(entry - stop) if tgt is not None else None
-        out["break_even_target"] = (label or "") + note
+            wn = win(targets[int(label[1:]) - 1]) if label else None
+        out["break_even_target"] = (label or "") + m["note"] if label else m["reason"]
         out["win_net_per_lot"] = wn
         if wn is not None and wn + all_in > 0:
             out["break_even_hit_rate_after_costs"] = round(all_in / (wn + all_in), 4)
@@ -415,8 +402,8 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
     p_lb = _num(hit_rate_lb)
     if p_lb is None and _num(t1_rate) is not None and n:
         p_lb = wilson_lower(float(t1_rate), int(n), _num((cfg.get("expectancy") or {}).get("wilson_z")) or 1.96)
-    rr_t1 = abs(targets[0] - entry) / abs(entry - stop) if targets else None
-    out["reward_risk_t1"] = None if rr_t1 is None else round(rr_t1, 2)
+    # T1 by definition: paired with the T1 hit rate below (required reward:risk, Kelly); the one helper, basis "t1"
+    out["reward_risk_t1"] = reward_risk.value(entry, stop, targets, "t1")
     if p_lb is None:
         notes.append("No validated hit rate: required reward:risk and Kelly are not computed (no fixed number invented).")
     else:

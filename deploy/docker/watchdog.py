@@ -81,6 +81,19 @@ MAINTENANCE_MAX_S = 7200
 HOUR = 3600.0
 GIB = 1024 ** 3
 REDACT_MODULE = ROOT / "mia" / "market_observability" / "redact.py"
+POLICY_MODULE = ROOT / "scripts" / "mm_policy.py"
+
+
+def _load_policy(path: Path = POLICY_MODULE):
+    """T-1521: scripts/mm_policy.py (standard library only) by file: the one ops.conf parser and the one reading of the
+    change-freeze window, shared with scripts/market_hours_guard.py and the morning go/no-go."""
+    spec = importlib.util.spec_from_file_location("mm_policy_watchdog", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+POLICY = _load_policy()
 WITHHELD = "[log capture withheld: the shared redaction (mia/market_observability/redact.py) could not be loaded]\n"
 
 
@@ -96,23 +109,16 @@ def _load_redactor(path: Path = REDACT_MODULE):
         return None
 
 
+_REDACTOR: list = []   # T-1532: [redact_text or None] after the first load; loaded once per process, not per call
+
+
 def redact(text: str, redactor=None) -> str:
     """Credential redaction for anything this watchdog writes to disk (incident rows, diagnostics logs)."""
-    redactor = redactor or _load_redactor()
+    if redactor is None:
+        if not _REDACTOR:
+            _REDACTOR.append(_load_redactor())
+        redactor = _REDACTOR[0]
     return WITHHELD if redactor is None else redactor(text)
-
-
-def ops_conf(path: Path = ROOT / "deploy" / "ops.conf") -> dict[str, str]:
-    out: dict[str, str] = {}
-    try:
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, _, value = line.partition("=")
-                out[key.strip()] = value.split("#", 1)[0].strip().strip('"')
-    except OSError:
-        pass
-    return out
 
 
 def _int(conf: dict, key: str, default: int) -> int:
@@ -510,7 +516,12 @@ def port_actions(rows: list[dict], probe=port_open) -> list[dict]:
 
 # P4: the decisions service's own readiness body, read inside its container (no published port): "degraded" names a loop
 # that is alive but not doing its work (e.g. ideas_fast_pass). Reported as an incident, never a restart.
-READY_SERVICE, READY_URL = "decisions", "http://127.0.0.1:8001/health/ready"
+# T-1532: its port from the services.json row (compose.yaml's --port is checked against it).
+READY_SERVICE = "decisions"
+READY_URL = f"http://127.0.0.1:{next(s['port'] for s in SERVICES if s['name'] == READY_SERVICE)}/health/ready"
+# T-1532: a body with no degraded loop is trusted for this long for the same container, so a healthy minute costs no
+# `docker exec` (one every 5 runs); a degraded body is read again every run, so its recovery shows within a minute.
+READY_PROBE_EVERY_S = 300
 _READY_READ = ("import sys, urllib.request as u, urllib.error as e\n"
                "try:\n b = u.urlopen(sys.argv[1], timeout=5).read()\n"
                "except e.HTTPError as x:\n b = x.read()\n"
@@ -535,6 +546,29 @@ def read_ready(name: str) -> dict | None:
         return json.loads(out.stdout) if out.returncode == 0 and out.stdout.strip() else None
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
+
+
+def cached_ready_reader(state: dict, new_state: dict, ids: dict, now: float, reader=read_ready):
+    """T-1532: ``reader`` behind a cache in state.json (``ready_probe``: container id + time of the last body that named
+    no degraded loop). The same container within READY_PROBE_EVERY_S -> no probe; a new container (deploy, restart),
+    an older entry, a degraded or unreadable body -> probe now."""
+    def read(name: str) -> dict | None:
+        cid = (ids.get(READY_SERVICE) or {}).get("id", "")
+        last = state.get("ready_probe") or {}
+        try:
+            fresh = bool(cid) and last.get("id") == cid and 0 <= now - float(last.get("at") or 0) < READY_PROBE_EVERY_S
+        except (TypeError, ValueError):
+            fresh = False
+        if fresh:
+            new_state["ready_probe"] = last
+            return {"ready": True, "degraded": []}
+        body = reader(name)
+        if body is not None and not degraded_actions(READY_SERVICE, body) and cid:
+            new_state["ready_probe"] = {"id": cid, "at": now}
+        else:
+            new_state.pop("ready_probe", None)
+        return body
+    return read
 
 
 def ready_actions(rows: list[dict], reader=read_ready) -> list[dict]:
@@ -577,7 +611,6 @@ REQUEST_MAX_BYTES = 4096
 REQUEST_MAX_AGE_S = 600            # a request the watchdog did not see within 10 minutes is refused, never run late
 OWNER_RESTART_BUDGET = 2           # deploy/ops.conf OWNER_RESTART_BUDGET: per service per rolling hour
 RESULTS_KEPT = 20
-FREEZE = ("08:15", "15:45")        # deploy/ops.conf FREEZE_START / FREEZE_END (the change freeze, CLAUDE.md)
 SESSION_GUARDED_EXTRA = {"decisions"}   # besides the capture services: in session its cold caches delay ideas and alerts
 OWNER_RESTART_ACTION = "owner-restart"
 
@@ -634,7 +667,7 @@ def parse_request(raw: bytes | None) -> tuple[dict | None, str]:
 
 
 def owner_restart_decision(req: dict, now: datetime, *, in_session: bool, recent: list[datetime],
-                           budget: int, present: set[str], blocked: str = "", freeze: tuple[str, str] = FREEZE) -> dict:
+                           budget: int, present: set[str], freeze: tuple[str, str], blocked: str = "") -> dict:
     """Pure. {"outcome": "restart" | "refused", "reason"}. ``in_session``: inside the freeze window on a day that is or
     may be a session (in_freeze: an unreadable calendar counts as one, so a guarded restart then needs the
     confirmation). ``recent``: this service's owner restarts (done or failed)
@@ -684,7 +717,7 @@ def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: f
     state_dir = data_root / "watchdog"
     previous = _read_json(state_dir / RESTARTS_FILE)
     results = [r for r in previous.get("results") or [] if isinstance(r, dict)][-RESULTS_KEPT:]
-    freeze = (conf.get("FREEZE_START", FREEZE[0]), conf.get("FREEZE_END", FREEZE[1]))
+    freeze = POLICY.freeze_window(conf)   # T-1521: deploy/ops.conf, the one window
     budget = max(1, _int(conf, "OWNER_RESTART_BUDGET", OWNER_RESTART_BUDGET))
     session_now = in_freeze(at, conf, schedule_fn or _load_schedule)   # the change freeze, one rule (T-1516)
     pending = data_root / REQUESTS_DIRNAME / PENDING_FILE
@@ -846,11 +879,11 @@ def _load_survey(path: Path = SURVEY_MODULE):
 
 
 def in_freeze(now: datetime, conf: dict, schedule_fn=_load_schedule) -> bool:
-    """Inside FREEZE_START-FREEZE_END IST on a weekday that may be a session (an unreadable calendar counts as one)."""
+    """Inside the ops.conf freeze window IST (scripts/mm_policy.py freeze_window: no valid window = the whole day) on a
+    weekday that may be a session (an unreadable calendar counts as one)."""
     local = now.astimezone(timezone(timedelta(hours=5, minutes=30)))
-    start = _hhmm(conf.get("FREEZE_START", "08:15")) or (8, 15)
-    end = _hhmm(conf.get("FREEZE_END", "15:45")) or (15, 45)
-    if local.weekday() >= 5 or not start <= (local.hour, local.minute) < end:
+    start, end = POLICY.freeze_window(conf)
+    if local.weekday() >= 5 or not start <= local.strftime("%H:%M") < end:
         return False
     schedule = schedule_fn()
     try:
@@ -934,7 +967,7 @@ def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, a
 
 
 def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -> dict:
-    conf = ops_conf()
+    conf = POLICY.load_conf()   # T-1532: the one ops.conf parser (scripts/mm_policy.py)
     now = time.time()
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     state_dir = data_root / "watchdog"
@@ -962,8 +995,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
         if os.name == "nt":   # the forwarded ports are only seen from the Windows side
             already = {a.get("name") for a in actions}
             actions += [a for a in port_actions(rows) if a["name"] not in already]
-        actions += ready_actions(rows, ready_reader or read_ready)   # P4: degraded loops become an incident row
         ids = container_ids(raw)
+        # P4: degraded loops become an incident row; T-1532: probed at most every READY_PROBE_EVERY_S while healthy
+        actions += ready_actions(rows, cached_ready_reader(state, new_state, ids, now, ready_reader or read_ready))
         actions += lifecycle_actions(ids, prev_ids, _flag_text(state_dir / "maintenance") if paused else "")
         # a container a deploy has removed but not yet replaced keeps its last identity, so its recreation is still seen
         known = {s["name"] for s in SERVICES}

@@ -271,7 +271,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
     else:
         add("Contract facts (NIFTY)", FAIL, f"state {state or f'HTTP {code}'}", "log in to Kite; facts reload within 2 minutes, then run this again")
 
-    # 5/6/7. batch health: ban list, last night's chain, yesterday's label and bundle
+    # 5/6. batch health: ban list, last night's chain (the scoreboard job labels the session)
     code, bh = env.http(f"{ORCH}/api/orchestrator/batch-health", 15)
     if code != 200 or not isinstance(bh, dict):
         for n in ("Today's F&O ban list", "Last night's batch chain"):
@@ -296,7 +296,8 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
             add("Today's F&O ban list", WARN, "NOT LOADED - stock F&O ideas stay blocked (index ideas unaffected)",
                 "LOAD IT on MIA -> System (it tries NSE, otherwise you paste the list)")
         local = now.astimezone(ist)
-        closed_today = mm_policy.is_trading_day(today, conf, root) and local.time() >= mm_policy.hm(conf["FREEZE_END"])
+        freeze_end = mm_policy.hm(mm_policy.freeze_window(conf)[1])
+        closed_today = mm_policy.is_trading_day(today, conf, root) and local.time() >= freeze_end
         prev = (today if closed_today else mm_policy.previous_trading_day(today, conf, root)).isoformat()   # last COMPLETED session
         bad, missing, advisory = [], [], []
         advisory_jobs = set(str(conf.get("ADVISORY_BATCH_JOBS", "")).replace(",", " ").split())
@@ -318,16 +319,6 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
             add("Last night's batch chain", WARN, f"not yet done for {prev}: " + ", ".join(missing), "check MIA -> System -> Batch jobs")
         else:
             add("Last night's batch chain", PASS, f"all {len(bh.get('jobs') or [])} jobs succeeded for {prev}")
-        bundle = next((bh[k] for k in ("session_bundle", "bundle") if k in bh), None)
-        labels = next((bh[k] for k in ("outcome_labels", "label_coverage", "labels") if k in bh), None)
-        if bundle is None and labels is None:
-            add("Yesterday labelled and bundled", WARN, "not available in this build", "")
-        else:
-            ok_bundle = bool(_get(bundle, "ok", default=_get(bundle, "complete", default=bool(bundle)))) if bundle is not None else None
-            if ok_bundle is False or labels in (False, 0):
-                add("Yesterday labelled and bundled", FAIL, f"bundle={bundle} labels={labels}", "evidence loop incomplete for the last session")
-            else:
-                add("Yesterday labelled and bundled", PASS, f"bundle={'ok' if ok_bundle else 'n/a'} labels={labels if labels is not None else 'n/a'}")
 
     # 8. disk: the drive that holds the Docker data (same limits as the watchdog)
     free = env.disk_free_gb(DATA_ROOT)

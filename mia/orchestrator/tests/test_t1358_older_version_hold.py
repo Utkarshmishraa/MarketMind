@@ -3,7 +3,7 @@ backtest was negative, labelled with the old version; never release on an old fi
 
 Pinned here (mode enforce_negative): while the gate cache's newest complete run is built for another config version
 (a deploy changed the code before the rebuild), an entry whose cell was negative in that run is HELD_BACKTEST with the
-older run's figures and 'built for older version <v> (as of <date>)'; an older positive or unknown figure keeps the
+older run's figures and 'previous build <v> (as of <date>)'; an older positive or unknown figure keeps the
 shadow routing; the verdict itself stays HOLD CONFIG_VERSION_MISMATCH without a figure (never ELIGIBLE), and in mode
 enforce an older positive figure releases nothing. Old code: every mismatch verdict had no figure, so nothing was held.
 
@@ -24,7 +24,7 @@ from orchestrator.tests.test_runtime import make_settings
 from orchestrator.tests.test_t1357_negative_expectancy_hold import NEGATIVE, POSITIVE_UNPROVEN, by_key, negative_store, scenario
 
 OLD = "old000000001"
-LABEL = f"built for older version {OLD} (as of 2026-09-30)"
+LABEL = f"previous build {OLD} (as of 2026-09-30)"
 
 
 @pytest.fixture

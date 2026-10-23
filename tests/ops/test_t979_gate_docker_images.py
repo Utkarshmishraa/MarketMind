@@ -20,7 +20,8 @@ GATE_PATH = ROOT / "scripts" / "release-gate.sh"
 GATE = GATE_PATH.read_text(encoding="utf-8")
 RUNNER = ROOT / "deploy" / "docker" / "run-docker.sh"
 BASH = shutil.which("bash")
-pytestmark = pytest.mark.skipif(BASH is None or os.name == "nt", reason="needs bash on Linux (the gate runs in WSL)")
+pytestmark = [pytest.mark.skipif(BASH is None or os.name == "nt", reason="needs bash on Linux (the gate runs in WSL)"),
+              pytest.mark.usefixtures("git_sandbox")]   # T-1628: git runs only in a sandboxed environment
 
 FAKE_DOCKER = r"""#!/usr/bin/env bash
 # records argv and the compose variables; `build` fails when the context lacks mia/needed.js (a COPY source)

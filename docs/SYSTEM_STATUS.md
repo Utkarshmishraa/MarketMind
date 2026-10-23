@@ -101,4 +101,5 @@ Alarm codes: `WORKER_NOT_READY`, `WORKER_DEGRADED`, `SERVICE_DOWN`, `KITE_EXPIRE
 - Disk-low and clock-off checks (ADR-13).
 - Publishing `status` changes on the SSE stream (ADR step 3).
 - The watchdog reading this endpoint.
-- The middleware error items of the T-491 row (zero unhandled exceptions, budget report, MemoryHigh, logger names).
+- The middleware error items of the T-491 row (zero unhandled exceptions, MemoryHigh, logger names). The budget report
+  is the `budget_report` evening jobs batch (`mia/orchestrator/budget_report.py`).

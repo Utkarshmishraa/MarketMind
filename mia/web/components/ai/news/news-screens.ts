@@ -20,8 +20,9 @@ export interface NewsKpi {
 export const NEWS_STALE_AFTER_S = 900;
 const inTab = (it: Item, tab: 'india' | 'world') => ((it.region || 'Global') === 'IN') === (tab === 'india');
 
-export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {tab, aiOff = false, failed = false, now = Date.now()}:
-  {tab: 'india' | 'world'; aiOff?: boolean; failed?: boolean; now?: number}): NewsKpi[] {
+export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {tab, aiOff = false, aiBusy = '', failed = false, now = Date.now()}:
+  {tab: 'india' | 'world'; aiOff?: boolean; /** T-1296: 'AI busy · status N s old' when the AI status read was slow (never 'off') */
+    aiBusy?: string; failed?: boolean; now?: number}): NewsKpi[] {
   const bodies = pages.filter(Boolean) as Body[];
   const first = bodies[0];
   const ids = [['today', 'Stories today', 'Stories published today (IST) in this tab', 'news items · publishedAt'],
@@ -51,7 +52,8 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {tab, a
   const failures = failedSources(ing, first.fetchedAt);
   const errors = failures.length;
   const feed = aiOff ? ['Stored', 'AI is off: not analysed', 'act'] : ing.refreshing ? ['Refreshing', 'reading sources', 'info']
-    : errors ? ['Partial', `${errors} source${errors === 1 ? '' : 's'} failed`, 'act'] : ['OK', 'all sources read', 'ok'];
+    : errors ? ['Partial', `${errors} source${errors === 1 ? '' : 's'} failed`, 'act']
+      : aiBusy ? ['OK', aiBusy, 'info'] : ['OK', 'all sources read', 'ok'];
   const [[, l0, h0, s0], [, l1, h1, s1], [, l2, h2, s2], [, l3, h3, s3], [, l4, h4, s4], [, l5, h5, s5]] = ids;
   return [
     {id: 'today', label: l0, value: String(todays.length), change: lastHour ? `+${lastHour} in 1 h` : 'none in 1 h', state: 'info', help: h0, source: s0, ...base},

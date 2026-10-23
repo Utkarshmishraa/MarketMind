@@ -710,3 +710,13 @@ spec passed at 1366x768 and 1673x908. Each new PNG and its diff against the old 
   sits directly below it, so "Waiting for entry price" moves further down the left rail. Only the left rail's lane
   headings and rows changed; the chart panes, toolbar, side panel and header are pixel-identical. Linux Chromium on a
   disposable copy of the fix commit, fixture data only, fixed clock; the old/new diff was checked to touch only the rail.
+### 24 Oct 2026: Dashboard visuals finished (T-1536), two Dashboard baselines re-taken
+
+- `t552-dashboard-single-screen` dashboard-v2-1366x768 and -1673x908: the index day lines end in a dot with the line's
+  last five-minute close (25,179.3 / 56,407.2; not the live price, which stays in the Market panel); the range bar under
+  them has a one-line key (low · prev close · open · now · high); the heatmap has a one-line colour key (−2 % … 0 … +2 %,
+  full colour at ±2 % or more), so its tiles start one key line lower; the breadth bar has a 2 px gap between its
+  segments. Linux Chromium on a disposable copy of the worktree, fixture data only, fixed clock; the new and old images
+  were opened side by side and only these regions changed.
+- Re-taken again after merging develop (24 Oct): develop's own T-1562 card-head rule moved the panel footer's
+  "About this page" button at 1366x768 (develop alone fails this baseline by that region only); nothing else changed.

@@ -172,3 +172,41 @@ latest bar it has, so in the live re-simulation a near-month idea opened on E-4 
 same `choose_contract` also serves the backtest engine, the watchlist scan and the signal router. A fix needs the
 chooser and the exit cut-off changed together (for example: the stock session floor, and an expiry-week exit at the
 entry day's F&O close instead of at once), with a replay of that family's outcomes. Recommended as its own ticket.
+
+## 9. T-1610: the intraday option family, changed (24 Oct 2026)
+
+**Rule.** `options.min_days_to_expiry` 7 calendar days is replaced by `options.min_sessions_to_expiry` **3 NSE trading
+sessions** (UNCALIBRATED, registry row `rules.intraday_option_min_sessions_to_expiry`), through the one floor helper
+`options.session_eligible` that the staged cards now also use (no second session count). `options.exit_days_before_expiry`
+7 is retired: inside the expiry week (E-4 on, `EXPIRY_WEEK_SESSIONS`, the staged expiry-week window) an idea exits at that
+session's **F&O close** (15:40, the last 5-minute bar ending by it), never at the latest bar of a live pass; a thin
+contract with no trade in the last slot exits at its last bar before the close once the session is over. The card carries
+the expiry-week line. An E-5 idea may be carried one night and exits at the E-4 close (E-4 margin is 10 % of VaR+ELM; an
+E-5 same-day exit was tried first and lowered the 10 E-5 ideas of 19 Oct from Rs +2,631 to Rs -5,885 paper net, so it was
+dropped). The same chooser serves the watchlist scan, the signal router (its rule set now declares the key) and the
+backtest; the backtest labels an expiry-week intraday trade over one session to the F&O close (`engine.expiry_week_cut`).
+
+**Replay** (scratch, read-only Linux copy of the 23 Oct after-close backup: recorded Kite 1-minute option bars,
+backtest 5-minute and 1-minute underlying bars, the dated NFO catalogue snapshots, the quote tape; the live lane's
+`simulate_options` over 12-23 Oct, once on develop 706a1556 and once on this change; costs from `config/costs.yaml`, 1 lot).
+SIMULATED. The replay reproduces 6 of 18, 8 of 20 and 19 of 38 live cards of 21-23 Oct; the rest had no recorded bars for
+their contract.
+
+| Day | Signals | Old pick | New pick | Ideas old / new | Lots traded by entry (median) old / new | 100+ lots by entry |
+|---|---|---|---|---|---|---|
+| 21 Oct (E-4) | 81 | November | **October (80)** | 11 / 11 | 12 / 834 | 2 of 11 / 11 of 11 |
+| 22 Oct (E-3) | 30 | November | **October (30)** | 16 / 1 | 31.5 / - | not scorable |
+| 23 Oct (E-2) | 84 | November | November | 43 / 48 | 57 / 58.5 | 12 / 14 |
+
+- **THIN.** No October contract the new rule names was on the tape at its card time, so THIN cannot be judged card by
+  card for 21-22 Oct (sent cards: 52 of 54 quoted THIN, section 6). By volume the October picks clear the 100-lot floor by
+  the entry time in 11 of 11 cases against 2 of 11. 23 Oct is unchanged by design: taped THIN 19 of 23 (old) and 21 of 25
+  (new; the 5 extra ideas exist only because the 22 Oct October ideas could not be replayed, so those symbols were free).
+- **Paper outcomes, 21 Oct.** New: all 11 closed the same day (7 trailing stop, 3 F&O-close exit, 1 final target), net
+  Rs +5,046, 5 winners. Old: 6 closed for Rs +9,888, 5 still carried in November. On the 5 closed in both: Rs +2,847 (new)
+  against Rs +10,481 (old). One day, 11 ideas: not evidence of edge either way; the change is made for exit liquidity and
+  the delivery-margin carry, not for paper P&L.
+- **22 Oct** cannot be scored: October bars were recorded for 5 of 30 picks (the recorder followed the cards' November
+  contracts). **19 Oct (E-5)** is unchanged (October in both; all 10 closed the same day).
+
+**Re-score in the 17-20 Nov roll week** with both months taped for every carded underlying (section 7).

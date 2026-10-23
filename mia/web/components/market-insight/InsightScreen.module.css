@@ -64,7 +64,9 @@
 .ladder[data-stale] .ladderTrack > span > i { opacity: 0.35; }
 .ladderSwitching { flex: none; font-size: var(--fs-meta); color: var(--act); white-space: nowrap; }
 .spotLine { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--tx); pointer-events: none; }
-.spotLine > span { position: absolute; left: 0; top: -8px; font: 600 var(--fs-meta)/16px var(--mono); color: var(--tx); background: var(--s1); padding: 0 4px; border-radius: 3px; }
+/* T-1609: the label sits in the CE bar area beside the strike column (64 px wide, centred, 4 px gaps), never over the CE
+   value column at the left edge (1366: 'spot' covered '79.0') nor over a strike */
+.spotLine > span { position: absolute; right: calc(50% + 36px); top: -8px; font: 600 var(--fs-meta)/16px var(--mono); color: var(--tx); background: var(--s1); padding: 0 4px; border-radius: 3px; }
 /* T-1534: the legend wraps rather than cutting its last key (1673 px: "┄ spo"); each key stays whole */
 .ladderLegend { display: flex; flex-wrap: wrap; white-space: nowrap; justify-content: center; gap: 0 8px; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); }
 .ladderKey { display: inline-block; width: 12px; height: 8px; margin-right: 3px; border-radius: 2px; vertical-align: middle; background: var(--line2); }
@@ -505,6 +507,14 @@ span.indexSpark[data-state="none"] { border-bottom: 1px dashed var(--line); }
 /* an age chip keeps its width from "30 s" to "1 min", so the chips left of it do not move when the clock rolls over */
 .scope :global(.ui-card-right) :global(.ui-age), .scope :global(.ui-kpi-age) { display: inline-block; min-width: 5ch; text-align: right; font-variant-numeric: tabular-nums; }
 .cardTools { display: flex; flex-direction: column; gap: 6px; }
+/* T-1609: the change-in-OI card at 1366 x 768 is one grid row (a 124 px body): facts left, the ATM +-2 ΔOI rows right, so
+   five strike rows (16 px each) and the one-line key fit without being cut; a narrow card stacks them as before */
+.cardSplit { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 4px 16px; align-items: start; }
+.cardSplit .cardRows { grid-template-columns: 1fr; }
+.cardSplit .mirror { gap: 2px; justify-content: flex-start; }
+.cardSplit .mirrorRow { flex: none; min-height: 16px; }
+.cardSplit .mirrorTrack { height: 12px; min-height: 12px; }
+.cardSplit .legend { flex-wrap: nowrap; gap: 0 8px; white-space: nowrap; }
 .cardLaunchers { display: flex; flex-wrap: wrap; gap: 4px; }
 
 /* T-1394 port (gate 23 Oct): the question views were drawn for a wide panel; inside a one-column template card

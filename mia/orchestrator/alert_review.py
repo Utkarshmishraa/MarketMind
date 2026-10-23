@@ -46,7 +46,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from orchestrator.paper_ledger import LIVE, PaperLedger, ledger_path
-from orchestrator import clock as clk
+from orchestrator import clock as clk, reward_risk
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
 
@@ -435,10 +435,11 @@ def tag_chased(ev, ctx, cuts) -> dict:
         return _missing(tag, match["reason"])
     if fill is None or not entry:
         return _missing(tag, "matched trade has no entry price, or the idea no entry")
-    sign = 1 if str(row.get("side") or "BUY").upper() == "BUY" else -1
+    side = str(row.get("side") or "BUY").upper()
+    sign = 1 if side == "BUY" else -1
     pct = round(sign * (fill - entry) / entry * 100, 2)
-    t1, stop = _num(row.get("target_1")), _num(row.get("stop"))
-    rr = round(sign * (t1 - fill) / (sign * (fill - stop)), 2) if None not in (t1, stop) and fill != stop else None
+    # T-1522: the one helper from the fill; T1 by name (the journal row keeps the first target only)
+    rr = reward_risk.value(fill, _num(row.get("stop")), [_num(row.get("target_1"))], "t1", side=side)
     value = {"fill": fill, "card_entry": entry, "pct_past_entry": pct, "reward_risk_from_fill": rr,
              "basis": match.get("basis"), "position_id": match.get("position_id")}
     return _row(tag, TAGGED if pct > float(cuts["chase_pct"]) else CLEAR, value)
