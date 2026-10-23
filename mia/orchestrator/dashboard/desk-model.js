@@ -434,37 +434,69 @@
 
   // T-1311 rule (owner 22 Oct ~14:50: "system should keep its own sl and mine for reference"): on the row SL and T1 are
   // MIA's own levels; the owner's GTT triggers ride along as "your GTT", never as SL / T1
-  function gttText(r) {
-    const g = r && r.broker_gtt && r.broker_gtt.status === 'AVAILABLE' ? r.broker_gtt.triggers || [] : [];
-    const at = label => g.find(t => t.label === label && t.covers_position);
-    const st = at('STOP_TRIGGER'), tg = at('TARGET_TRIGGER');
-    if (!st && !tg) return '';
-    return `your GTT ${st ? `SL ${price(st.trigger)}` : ''}${st && tg ? ' / ' : ''}${tg ? `T ${price(tg.trigger)}` : ''}`;
+  // T-1311 follow-up: THE levels of an open position, from the monitor's one level block. mia = MIA's own SL and targets
+  // (level_sources.mia; the row's current_stop is MIA's stop too); yours = your GTT stop / target and your own stop
+  // (level_sources.yours), for reference only, never SL or T1. A row without level_sources (an older answer) reads
+  // current_stop / targets (MIA's) and the covering GTT triggers.
+  function positionLevels(r) {
+    const ls = r && r.level_sources && typeof r.level_sources === 'object' ? r.level_sources : null;
+    const mia = ls && ls.mia && typeof ls.mia === 'object' ? ls.mia : null;
+    const yours = ls && ls.yours && typeof ls.yours === 'object' ? ls.yours : null;
+    const stop = mia ? (num(mia.stop) ? mia.stop : null) : num(r?.current_stop) ? r.current_stop : num(r?.stop) ? r.stop : null;
+    const targets = (mia ? mia.targets || [] : r?.targets || []).filter(num);
+    let gtt;
+    if (yours) gtt = {stop: num(yours.gtt_stop) ? yours.gtt_stop : null, target: num(yours.gtt_target) ? yours.gtt_target : null, ownStop: num(yours.own_stop) ? yours.own_stop : null};
+    else {
+      const g = r && r.broker_gtt && r.broker_gtt.status === 'AVAILABLE' ? r.broker_gtt.triggers || [] : [];
+      const at = label => g.find(t => t.label === label && t.covers_position);
+      gtt = {stop: at('STOP_TRIGGER')?.trigger ?? null, target: at('TARGET_TRIGGER')?.trigger ?? null, ownStop: null};
+    }
+    const gttParts = [num(gtt.stop) ? `SL ${price(gtt.stop)}` : '', num(gtt.target) ? `T ${price(gtt.target)}` : ''].filter(Boolean);
+    const yoursText = [gttParts.length ? `your GTT ${gttParts.join(' / ')}` : '', num(gtt.ownStop) ? `your stop ${price(gtt.ownStop)}` : ''].filter(Boolean).join(' · ');
+    return {stop, targets, yours: gtt, yoursText};
   }
+  // T-1327 follow-up: the price word of a position from its source. KITE_WS_TICK = live; KITE_WS_TICK_LAST = the stream's
+  // last trade (no trade since; the Tracker's own label); KITE_REST_POSITIONS = the positions snapshot (delayed). Before,
+  // everything not live said "delayed (Kite snapshot)", so the stream's last trade read as a snapshot.
+  const LAST_TRADE_WORDS = 'last trade · Kite stream (no trade since)';
+  // the stream's last trade is its own state (keyed on the source, never the age): not delayed, not stale / alerts paused
+  const isLastStreamTrade = r => (r?.price_source || r?.price?.source) === 'KITE_WS_TICK_LAST';
+  function positionPriceWord(r) {
+    const block = r && r.price && typeof r.price === 'object' ? r.price : {};
+    const source = r?.price_source || block.source || null;
+    if (source === 'KITE_WS_TICK') return 'live';
+    if (source === 'KITE_WS_TICK_LAST') return r.price_label || (block.source === source && block.label) || LAST_TRADE_WORDS;
+    if (source === 'KITE_REST_POSITIONS') return 'delayed (Kite snapshot)';
+    return r?.price_delayed ? 'delayed' : r?.price_live ? 'live' : '';
+  }
+  // T-1445: a position's age shows only once it is stale, as STALE · N min (whole minutes, never seconds)
+  const staleWord = ageS => (num(ageS) ? `STALE · ${Math.max(1, Math.round(ageS / 60))} min` : 'STALE');
   function positionRow(r, cfg, now, phase, linkedIdea) {
     linkedIdea = linkedIdea || r.idea || null;
     if (root && root.MIA_LIVE_PRICES) r = root.MIA_LIVE_PRICES.overlay(r, now);   // 8 Oct: live LTP from the Kite stream (desk-live-prices.js)
     const closed = Boolean((phase && phase.id === 'closed') || r.quote_state === 'MARKET_CLOSED');   // 8 Oct: after the close an old quote is the closing price, not STALE
-    const stale = Boolean(r.quote_stale) && !closed;
+    const stale = Boolean(r.quote_stale) && !closed && !isLastStreamTrade(r);
     const asOf = num(r.quote_age_seconds) ? new Date(now - r.quote_age_seconds * 1000).toISOString() : null;
     const carried = r.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || !r.opened_at;
-    const stopNow = r.current_stop ?? r.stop;
+    const levels = positionLevels(r), stopNow = levels.stop;
+    const priceWord = positionPriceWord(r);
+    const priceTail = `${closed ? ' · market closed' : stale ? ` · ${staleWord(r.quote_age_seconds)}` : ''}${priceWord ? ` · ${priceWord}` : ''}`;
     const rNow = num(r.r_multiple_now) ? r.r_multiple_now : null;
     return baseRow({key: `pos:${r.key}`, lane: 'active', kind: 'position', src: r, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
       exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
       adoptableIdeaId: !r.link && Array.isArray(r.hint?.idea_ids) && r.hint.idea_ids.length === 1 ? r.hint.idea_ids[0] : null,
       sortAt: tsOf(r.opened_at || r.first_seen), carried, group: carried ? 'carried' : null, name: r.name || r.tradingsymbol || '—',
-      sub: `${r.link ? `MIA idea · ${r.link.adopted_after_entry ? 'adopted after entry · ' : ''}${ideaTimeLabel(linkedIdea, 'ACTIVE')}` : 'personal'} · ${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? hhmm(asOf) : '?'}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''}`,
+      sub: `${r.link ? `MIA idea · ${r.link.adopted_after_entry ? 'adopted after entry · ' : ''}${ideaTimeLabel(linkedIdea, 'ACTIVE')}` : 'personal'} · ${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${priceTail}`,
       // T-1348: the price line of the one row format: LTP, its age (or STALE / market closed), live or delayed; and who it is
-      line2: `LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? hhmm(asOf) : '?'}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''} · ${r.link ? 'MIA idea' : 'personal'}${num(r.lots) ? ` · ${r.lots} lot` : ''}`,
+      line2: `LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${priceTail} · ${r.link ? 'MIA idea' : 'personal'}${num(r.lots) ? ` · ${r.lots} lot` : ''}`,
       side: [r.side, r.option_type].filter(Boolean).join(' ') || '',
       // T-1311 rule (owner 22 Oct ~14:50: "sl should stay unfined across"): SL is MIA's own stop; a stop read from the
       // broker GTT is the owner's, so the row shows it only as "your GTT"
-      lvl: levelsLine([`avg ${price(r.avg_price)}`, r.current_stop_source === 'BROKER_GTT' ? (num(r.stop) ? `SL ${price(r.stop)}` : 'SL —')
-        : num(stopNow) ? `SL ${price(stopNow)}` : (num(r.idea_stop?.stop) ? `NO STOP · idea SL ${price(r.idea_stop.stop)} (not yours)` : 'NO STOP'), `T1 ${num((r.targets || [])[0]) ? price(r.targets[0]) : '—'}`, gttText(r)]),
+      lvl: levelsLine([`avg ${price(r.avg_price)}`, num(stopNow) ? `SL ${price(stopNow)}` : (num(r.idea_stop?.stop) ? `NO STOP · idea SL ${price(r.idea_stop.stop)} (not yours)` : 'NO STOP'),
+        `T1 ${num(levels.targets[0]) ? price(levels.targets[0]) : '—'}`, levels.yoursText]),
       // T-612 (Q3): no P&L figure on the desk; the row shows the Tracker's trade R now (how far towards target or stop)
       metric: num(rNow) ? rText(rNow) : 'R —', metricTone: stale ? 'stale' : num(rNow) ? (rNow > 0 ? 'up' : rNow < 0 ? 'down' : '') : '',
-      stale, marketClosed: closed, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow, product: productTag(r, now),
+      stale, marketClosed: closed, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow, priceWord, product: productTag(r, now),
       noStop: !num(stopNow)});
   }
   function waitingRow(w, ideasById) {
@@ -671,11 +703,8 @@
       lvl: lvl || 'levels —', metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
       chip, approval, approvable: approval.mode !== 'none', test, tier: approval.mode !== 'none' ? 'decide' : 'info', flags, premium: prem, expiry: exp});
   }
-  function positionTargets(r) {
-    const broker = (r.broker_gtt?.status === 'AVAILABLE' ? r.broker_gtt.triggers || [] : [])
-      .filter(t => t.label === 'TARGET_TRIGGER' && t.covers_position).map(t => t.trigger);
-    return broker.length ? broker : r.targets || [];
-  }
+  // T-1311 follow-up: MIA's targets only (level_sources.mia.targets); the GTT target is "your GTT", never T1
+  function positionTargets(r) { return positionLevels(r).targets; }
   // T-1348 (owner 22 Oct ~15:00): Today's plan, picks and observed signals left the desk (their list moved to Review ›
   // Watching); built here so Review lists the same rows and the CONFLICT check still sees them. lane 'review' = no desk lane.
   function watchingRows(src, ctx) {
@@ -1347,7 +1376,7 @@
     return {realised: num(day.realised) ? day.realised : null, unrealised: num(day.unrealised) ? day.unrealised : null,
       basis: day.basis || m.closed_today?.basis || null, riskDay: rd, oneR,
       kiteAge: ages.length ? Math.max(...ages) : null, staleLimit: m.config?.quote_stale_seconds ?? null, marketClosed: closed,
-      anyStale: !closed && open.some(r => r.quote_stale && r.quote_state !== 'MARKET_CLOSED'),
+      anyStale: !closed && open.some(r => r.quote_stale && r.quote_state !== 'MARKET_CLOSED' && !isLastStreamTrade(r)),
       entriesToday: num(day.entries_today) ? day.entries_today : null, openCount: open.length,
       discipline: dayStripFacts(m.closed_today?.day || null)};
   }
@@ -1824,14 +1853,14 @@
     else steps.push(NA(5, 'decision', 'Decision', 'Nothing to approve.', 'nothing to approve'));
     // 6 My trade
     if (kind === 'position') {
-      const r = row.src, t = positionTargets(r), stop = r.current_stop ?? r.stop;
+      const r = row.src, t = positionTargets(r), stop = positionLevels(r).stop;
       const stale = row.stale;
       const asOfText = row.asOf ? hhmm(row.asOf) : '?';
       const exits = row.alerts.filter(g => /TIME_EXIT|EXPIRY_EXIT/.test(String(g.latest.event_type)));
       steps.push({n: 6, id: 'trade', title: 'My trade', state: stale ? 'warn' : row.chip.tone === 'crit' ? 'now' : 'done', chip: {text: row.chip.text, tone: row.chip.tone},
         lines: [kv('Fills', `${r.side || ''} ${r.quantity ?? '—'}${num(r.lots) ? ` (${r.lots} lot × ${lotOf(r.lot_size) ?? '?'})` : ''} @ ${price(r.avg_price)}${r.opened_at ? ` · ${stamp(r.opened_at)}` : ' · carried'}`),
           kv('LTP', `${price(r.ltp)}${row.marketClosed ? ' · market closed (last price at the close)' : stale ? ` · STALE as of ${asOfText}` : ''}`, stale ? 'stale' : ''),
-          kv('Current stop', `${price(stop)}${r.stop_trailed && num(r.initial_stop) ? ` (initial ${price(r.initial_stop)}, trailed)` : ''}`),
+          kv('Current stop', num(stop) ? `${price(stop)}${r.stop_trailed && num(r.initial_stop) ? ` (initial ${price(r.initial_stop)}, trailed)` : ''}` : ideaStopText(r), num(stop) ? '' : 'act'),
           kv('Targets', t.map(price).join(' / ') || '—'),
           // T-758: the broker's own GTT exit plan as a visible line beside MIA's stop (the full wording stays in the note)
           ...(r.broker_gtt?.status === 'AVAILABLE' && (r.broker_gtt.triggers || []).length ? [kv('Broker GTT', [...(r.broker_gtt.triggers || []).map(g =>
@@ -2537,7 +2566,7 @@
     if (st.n >= 2) { st.shown = raw; st.n = 0; }
     return st.shown;
   }
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, SECTION_OF, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, SECTION_OF, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
     unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,

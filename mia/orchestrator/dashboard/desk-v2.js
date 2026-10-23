@@ -1385,6 +1385,7 @@
     line('entry', T.entry.label, T.entry.value, '');
     line('stop', T.stop.label, T.stop.value, T.stop.sub === 'current stop' ? '' : T.stop.sub, 'act');
     (T.allTargets || []).forEach(t => line(t.label, t.label, t.value, t.sub));
+    if (T.yours && T.yours.text) line('yours', T.yours.label || 'Your GTT', T.yours.text, 'yours, for reference', 'mute');   // T-1311: never SL / T1
     c.appendChild(ul);
     c.appendChild(el('p', 'dv-plainlabel', `${lad.unit === 'premium' ? 'option premium' : 'price'} in ₹, per lot where known`));
     return c;
