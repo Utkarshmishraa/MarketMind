@@ -165,10 +165,14 @@ python scripts/tasks.py export --check
 ## Deploy (PowerShell; only a SHA that passed the full gate)
 
 ```powershell
+# Deploy only through scripts\mm.ps1 (deploy / hotfix / rollback): they check the evidence, smoke and roll back.
 # All services from new images, at the exact gated commit
-powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action up -Ref <sha>"
-# Only some services (e.g. keep the jobs service running a backtest)
-powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action up -Ref <sha> -Service web,decisions"
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\mm.ps1 deploy <sha>
+# Only one service (e.g. keep the jobs service running a backtest)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\mm.ps1 deploy <sha> decisions
+# T-1487: in the change freeze (08:15-15:45 IST, trading days) Run-Docker.ps1 refuses any -Service up unless
+# scripts\mm.ps1 hotfix passes its PASSED evidence for that SHA and service, or it is a -ReuseImages rollback to a
+# smoke-passed commit; -AllowInSession (owner emergency) needs -Reason '<why>', which deploy-log.tsv keeps.
 # Stop production (keeps its data; start it again with a deploy). Only outside 08:15-15:45 IST on trading days
 powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action down"
 # State of the stack

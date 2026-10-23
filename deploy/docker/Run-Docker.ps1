@@ -19,9 +19,14 @@ param(
     # HEAD is now. Default: HEAD.
     [string]$Ref = '',
     # T-1130 (owner 20 Oct: "keeping other systems running so we don't lose market data at any cost"): on a trading day
-    # 08:45-15:45 IST a full up/build/down and any rebuild of the capture services are refused; one named service may be
-    # hotfixed. -AllowInSession overrides for an emergency the owner asked for. -Now tests the rule at a given time.
+    # in the change freeze (08:15-15:45 IST, T-1487) a full up/build/down and any rebuild of the capture services are
+    # refused. T-1487: one other service only with -HotfixEvidence (the folder scripts/mm.ps1 hotfix passes after
+    # hotfix-check.sh PASSED for this SHA and service) or as a -ReuseImages rollback to a smoke-passed commit
+    # (DeployEvidence.ps1). -AllowInSession overrides for an emergency the owner asked for and needs -Reason (kept in
+    # deploy-log.tsv). -Now tests the rule at a given time.
     [switch]$AllowInSession,
+    [string]$Reason = '',
+    [string]$HotfixEvidence = '',
     [string]$Now = '',
     # T-1137 (owner 20 Oct: "localhost for you and production docker build for me to debug"): 'dev' is a second, separate
     # stack (T-1575: its project, port, data folder and image tag come from deploy/docker/environments.json; never
@@ -59,6 +64,9 @@ $Project = $StackEnv.name
 $ErrorActionPreference = 'Stop'
 # T-1416: commit-tagged images (marketmind/<service>:<sha8>) for a rollback without a build
 . (Join-Path $PSScriptRoot 'DeployImages.ps1')
+. (Join-Path $PSScriptRoot 'DeployEvidence.ps1')   # T-1487/T-1488: the in-session lane rule and the deploy record
+$LocalData = Join-Path $PSScriptRoot '..\..\local-data'
+$DeployLane = 'run-docker'; $DeployEvidence = ''
 if ($DryRun) {
     if ($Action -ne 'up' -or $Stack -ne 'prod') { throw 'T-1416: -DryRun is for a production up' }
     $dryRef = if ($Ref) { "$Ref^{commit}" } else { 'HEAD' }
@@ -71,16 +79,26 @@ if ($DryRun) {
 }
 # ── T-1130: market data capture keeps running through any deploy during the session (one hold rule, MarketHoursHold.ps1) ──
 $CaptureServices = Get-MmServices -Kind capture   # live ticks/bars/gap refill; the scheduled Kite archive jobs
-if ($Action -in @('up', 'build', 'down') -and -not $AllowInSession -and $Stack -eq 'prod') {
+if ($Action -in @('up', 'build', 'down') -and $Stack -eq 'prod') {
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
-    $hold = Get-MarketHoursHold -Now $Now -CalendarFile (Join-Path $PSScriptRoot '..\..\mia\config\market_calendar.json')
+    # T-1487: the change freeze 08:15-15:45 (CLAUDE.md, scripts/mm.ps1), not the nightly scripts' 08:45 default
+    $hold = Get-MarketHoursHold -Now $Now -CalendarFile (Join-Path $PSScriptRoot '..\..\mia\config\market_calendar.json') -Start '08:15' -End '15:45'
     if ($hold.Held) {
         $when = "$($hold.Clock) IST on trading day $($hold.Day) ($($hold.Calendar))"
-        if ($Action -eq 'down') { throw "T-1130: 'down' refused at ${when}: it would stop market-data capture. Wait for 15:45 IST." }
-        if ($Service.Count -eq 0) { throw "T-1130: a full '$Action' refused at ${when}: it would rebuild/restart market-data capture. Hotfix one service: -Service <name> (scripts/mm.ps1 hotfix), or wait for 15:45 IST." }
-        $hit = @($Service | Where-Object { $_ -in $CaptureServices })
-        if ($hit) { throw "T-1130: $($hit -join ', ') capture market data and are not rebuilt or restarted at $when. Wait for 15:45 IST." }
-        Write-Host "Market hours ($when): hotfix of $($Service -join ', ') only; capture services keep running." -ForegroundColor Yellow
+        if (-not $AllowInSession) {
+            if ($Action -eq 'down') { throw "T-1130: 'down' refused at ${when}: it would stop market-data capture. Wait for 15:45 IST." }
+            if ($Service.Count -eq 0) { throw "T-1130: a full '$Action' refused at ${when}: it would rebuild/restart market-data capture. Hotfix one service: scripts\mm.ps1 hotfix <sha> <service>, or wait for 15:45 IST." }
+            $hit = @($Service | Where-Object { $_ -in $CaptureServices })
+            if ($hit) { throw "T-1130: $($hit -join ', ') capture market data and are not rebuilt or restarted at $when. Wait for 15:45 IST." }
+        }
+        # T-1487: one in-session lane. Root cause of 23 Oct: fee655e6 was refused by mm hotfix at 10:56 and went live at
+        # 11:06 through this -Service path, which in session only printed a notice.
+        $holdSha = Resolve-MmFullSha -Repo (Join-Path $PSScriptRoot '..\..') -Ref $(if ($Ref) { $Ref } else { 'HEAD' })
+        $decision = Get-MmInSessionDecision -Service $Service -FullSha $holdSha -HotfixEvidence $HotfixEvidence -ReuseImages:$ReuseImages `
+            -AllowInSession:$AllowInSession -Reason $Reason -LocalData $LocalData -When "at $when"
+        if (-not $decision.Allowed) { throw $decision.Message }
+        $DeployLane = $decision.Lane; $DeployEvidence = $decision.Evidence
+        Write-Host "Market hours ($when): $($decision.Lane) of $(if ($Service.Count) { $Service -join ', ' } else { 'the whole stack' }) ($($decision.Evidence)); capture services keep running." -ForegroundColor Yellow
     }
 }
 $smokeFailed = $false   # T-1133: set by the post-deploy smoke

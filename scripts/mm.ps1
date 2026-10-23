@@ -80,11 +80,13 @@ function Smoke([string]$sha, [string]$stamp = '', [string]$pages = '') {
     }
     return $code
 }
-function Deploy([string]$sha, [string]$service, [switch]$Reuse) {
+function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixEvidence = '') {
     # Known problem 3: Run-Docker inside this PowerShell turns docker's stderr progress into errors; run it as a child process.
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', 'up', '-Ref', $sha)
     if ($service) { $a += @('-Service', $service) }
     if ($Reuse) { $a += '-ReuseImages' }   # T-1416: a rollback starts the commit-tagged images, no build
+    # T-1487: in the change freeze Run-Docker starts one service only with the hotfix check's PASSED evidence for this SHA
+    if ($HotfixEvidence) { $a += @('-HotfixEvidence', $HotfixEvidence) }
     $env:MM_SMOKE_BY_CALLER = '1'   # Run-Docker skips its own smoke; ours below adds the rollback
     Say "deploy $sha $service"
     & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL|Illegal|Exception|T-1416' } | ForEach-Object { Write-Host "  $_" }
@@ -141,10 +143,10 @@ function RunningShaMismatch([string]$sha, [string]$service, [bool]$aiWasRunning)
     $covered = Get-MmDeployServices -AllServices $KnownServices -Service @($service | Where-Object { $_ }) -AiAlways ($aiHost -and $aiHost.Mode -eq 'always') -AiRunning $aiWasRunning
     return @(Get-MmShaMismatch -Sha8 (Get-MmSha8 $sha) -Services $covered -Prefix $ProdEnv.name)
 }
-function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [switch]$Reuse) {
+function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [switch]$Reuse, [string]$HotfixEvidence = '') {
     $prev = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
     $aiWasRunning = Test-MmAiRunning -Project $ProdEnv.name   # T-1550: read before the up, as Run-Docker reads it
-    Deploy $sha $service -Reuse:$Reuse
+    Deploy $sha $service -Reuse:$Reuse -HotfixEvidence $HotfixEvidence
     for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' "$($ProdEnv.name)-web" 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }   # T-972 name
     $stamp = if (-not $service -or $service -eq 'web') { $sha } else { 'none' }
     $mismatch = @(RunningShaMismatch $sha $service $aiWasRunning)
@@ -223,7 +225,7 @@ switch ($Command) {
             $line = Get-Content -LiteralPath (Join-Path $evidence 'plan.txt') | Where-Object { $_ -like "PAGES`t*" } | Select-Object -First 1
             if ($line) { $pages = (($line -split "`t", 2)[1].Trim() -split ' ' | Where-Object { $_ }) -join ',' }
         }
-        $rc = DeployWithSmoke $sha $service $pages
+        $rc = DeployWithSmoke $sha $service $pages -HotfixEvidence $evidence
         if ($evidence) { Set-Content -LiteralPath (Join-Path $evidence 'deploy.txt') -Value "deploy+smoke exit $rc at $(Get-Date -Format o) pages=$(if ($pages) { $pages } else { 'all' })" -Encoding ascii }
         Say "REMINDER: reduced gate only. After 15:45 IST run the FULL gate on $sha (mm gate) before it reaches main."
         exit $rc
