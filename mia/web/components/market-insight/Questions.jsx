@@ -511,26 +511,29 @@ export function Q5View({ ctx }) {
   // panel only; this answer reads the shell's one copy of /api/market/indices for the day's range, open and breadth.
   const idx = data.indices?.data || {};
   const row = (idx.indices || []).find(r => r?.symbol === symbol) || null;
-  const b = idx.breadth;
+  // Live 23 Oct: the "BANKNIFTY today" card drew NIFTY 50 breadth. The index feed has ONE breadth, counted over the NIFTY 50
+  // constituents (insight_data/chain.py _build_indices), so it belongs to NIFTY only; another index says it is not served.
+  const b = breadthFor(symbol, idx.breadth);
+  const noBreadth = symbol === BREADTH_INDEX ? 'breadth not reported' : `${symbol} breadth: not in the index feed (its breadth counts NIFTY 50 stocks only)`;
   const st = cardState(data.indices, ctx);
   const gap = row && isNum(row.open) && isNum(row.previous_close) ? row.open - row.previous_close : null;
   const facts = [
     { label: 'Day range', value: row && isNum(row.low) && isNum(row.high) ? `${Math.round(row.high - row.low)} pts` : DASH, sub: row ? `${price(row.low)} – ${price(row.high)}` : DASH,
       title: frozen.frozen ? `index frozen since ${frozen.since || '15:15'}` : 'Low – high today; the price itself is in the Market panel' },
     { label: 'Gap at the open', value: isNum(gap) ? `${signed(Math.round(gap), 0)} pts` : DASH, sub: row && isNum(row.previous_close) ? `open vs previous close ${price(row.previous_close)}` : DASH },
-    { label: 'Breadth', value: b ? `${b.advances ?? DASH} / ${b.declines ?? DASH}` : DASH, sub: b ? `up / down${isNum(b.constituents_quoted) ? ` of ${b.constituents_quoted}` : ''}` : DASH, title: 'NIFTY 50 advances / declines' },
+    { label: 'Breadth', value: b ? `${b.advances ?? DASH} / ${b.declines ?? DASH}` : DASH, sub: b ? `up / down${isNum(b.constituents_quoted) ? ` of ${b.constituents_quoted}` : ''}` : symbol === BREADTH_INDEX ? DASH : noBreadth, title: b || symbol === BREADTH_INDEX ? 'NIFTY 50 advances / declines' : noBreadth },
   ];
   return (
-    <View ctx={ctx} glance={<><RangeBar row={row} frozen={frozen.frozen} /><BreadthBar breadth={b} /></>} answer={<AnswerCard id="q5" ctx={ctx} facts={facts} drawers={['indexChart']} query={data.indices}
+    <View ctx={ctx} glance={<><RangeBar row={row} frozen={frozen.frozen} /><BreadthBar breadth={b} empty={noBreadth} /></>} answer={<AnswerCard id="q5" ctx={ctx} facts={facts} drawers={['indexChart']} query={data.indices}
       extra={<Link className={s.toolBtn} href="/chart">↗ Open in Live chart</Link>} />} side={
       <MiCard name="range" className={s.grow1} title={`${symbol} today`} st={st} data={idx} staleAfter={ctx.staleAfter}
         info={<>Open / high / low: {row ? `${price(row.open)} / ${price(row.high)} / ${price(row.low)}` : DASH}. Previous session H / L / C: {row ? `UNAVAILABLE / UNAVAILABLE / ${price(row.previous_close)} (the index feed carries the close only)` : DASH}. Not in this feed: {symbol} FUT and basis UNAVAILABLE (not in the Insight feed); Index VWAP UNAVAILABLE (an index has no volume, D-002) · futures VWAP later; event today: not on this page (event_calendar.yaml is read by the desk).{walls?.put && walls?.call ? ` Largest OI strikes ${fmtStrike(walls.put.strike)} and ${fmtStrike(walls.call.strike)}.` : ''}</>}>
         <RangeBar row={row} frozen={frozen.frozen} />
-        <BreadthBar breadth={b} />
+        <BreadthBar breadth={b} empty={noBreadth} />
       </MiCard>}>
       <MiCard name="session" title={`${symbol} spot through the day`} st={cardState(data.oi, ctx)} data={data.oi?.data} staleAfter={ctx.staleAfter} className={s.grow1}
         info="Spot at each recorded OI snapshot of today's session, from the OI payload already loaded. The candle chart opens from the Index chart button.">
-        <SpotTimeline points={sessionPoints(data.oi?.data?.timeline)} />
+        <SpotTimeline points={sessionPoints(data.oi?.data?.timeline, data.oi?.data?.expiry || null)} />
       </MiCard>
     </View>
   );
@@ -570,9 +573,13 @@ export function RangeBar({ row, frozen }) {
   );
 }
 
-export function BreadthBar({ breadth }) {
+/** The index whose constituents the feed's one breadth counts (insight_data/chain.py: NIFTY 50). */
+export const BREADTH_INDEX = 'NIFTY';
+export const breadthFor = (symbol, breadth) => (symbol === BREADTH_INDEX ? breadth || null : null);
+
+export function BreadthBar({ breadth, empty = 'breadth not reported' }) {
   const a = breadth?.advances, d = breadth?.declines;
-  if (!isNum(a) || !isNum(d) || a + d === 0) return <p className={s.dim}>breadth not reported</p>;
+  if (!isNum(a) || !isNum(d) || a + d === 0) return <p className={s.dim} data-viz="breadth-none">{empty}</p>;
   return (
     <div className={s.range} data-viz="breadth">
       <span className={s.shareBar} role="img" aria-label={`${a} up, ${d} down`}><i data-side="PE" style={{ width: `${(a / (a + d)) * 100}%` }} /><i data-side="CE" style={{ width: `${(d / (a + d)) * 100}%` }} /></span>

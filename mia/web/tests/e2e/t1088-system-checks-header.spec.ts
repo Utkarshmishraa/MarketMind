@@ -32,7 +32,7 @@ for (const [clock, instant, width, height] of FIXED_TIMES) {
     const machine = page.getByTestId('machine-status');
     const routine = page.getByTestId('routine-line');
     await expect(machine).toBeVisible();
-    await expect(machine.locator(':scope > span')).toHaveText(/^(Live machine|Development PC|Machine role not set)$/);
+    await expect(machine.locator(':scope > span:not([data-popover])')).toHaveText(/^(Live machine|Development PC|Machine role not set)$/);
     await expect(routine).toHaveCount(1);
     await expect(routine).toBeVisible();
     const routineText = (await routine.innerText()).trim();

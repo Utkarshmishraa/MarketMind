@@ -124,14 +124,12 @@
 .fresh[data-state='MODEL'] { color: var(--dec); background: var(--decBg); padding: 0 4px; }
 .fresh[data-state='TEST'] { color: var(--onDemo); background: var(--demo); padding: 0 4px; }
 
-/* T-895 info: a native disclosure; the text floats over the content and closes on Esc or a click outside */
+/* T-895 info: the shared popover (components/ui/Popover); the text floats above the cards, Esc or a click outside closes it */
 .info { position: relative; display: inline-flex; flex: 0 0 auto; text-transform: none; letter-spacing: 0; font-weight: 400; }
-.info > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; border-radius: 999px; color: var(--dim); font-size: var(--fs-meta); }
-.info > summary::-webkit-details-marker { display: none; }
-.info > summary:hover, .info[open] > summary { color: var(--learn); background: var(--learnBg); }
-.infoPop { position: absolute; top: 100%; left: 0; z-index: var(--z-popover); width: min(320px, 80vw, var(--info-pop-width, 80vw)); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg);
+.info > .infoBtn { border: 0; padding: 0; background: none; font: inherit; text-align: start; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; border-radius: 999px; color: var(--dim); font-size: var(--fs-meta); }
+.info > .infoBtn:hover, .info > .infoBtn[aria-expanded='true'] { color: var(--learn); background: var(--learnBg); }
+.infoPop { position: absolute; top: 100%; left: 0; z-index: var(--z-popover); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg);
   padding: 8px 12px; box-shadow: var(--shadow2); font: 400 var(--fs-meta)/16px var(--sans); color: var(--tx); white-space: normal; text-align: left; }
-.info[data-align='right'] > .infoPop { left: auto; right: 0; }
 .provenance { display: inline-flex; align-items: center; font-size: var(--fs-meta); white-space: nowrap; }
 .tickUp, .tickDown, .tickChange { display: inline-block; border-radius: 2px; }
 .tickUp { animation: tick-up 400ms ease-out; }

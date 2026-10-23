@@ -588,3 +588,16 @@ Linux Chromium, fixture data only, fixed clock; each PNG was opened. One line pe
 - `t757-broker-risk` broker-risk-1920: same "Your plan and GTT" content; at 1920 the grid grows the card into the free rows below it (T-1394 grow-to-fill), so the element is taller.
 - Re-taken again on the merged build with T-1473 plain words and the Desk risk facts (text changes on purpose: e.g. "name match" -> "mentions NIFTY", file names -> what they hold, the stop's rupees per lot in the Desk header and Levels card): `t607` personal-trades-v2-1366x768 / 1673x908, `t608` market-insight-v2-1366x768 / 1673x908, `t1087` insight-1366x768, `t1100` t1100-light-insight-1366x768, `t640-market-insight-drawers` chain and confluence 1280 / 1673, `t757` broker-risk-390 / 1920, `t758` broker-desk-1366 / 1920 / 390, `t1085-system-service-labels` t1085-service-labels-and-reasons, `t629-one-screen-pages` market-news-one-screen-1366x768.
 - `t758-desk-data` broker-desk-1366 / 1920 / 390: the Desk case after the owner's 23 Oct order (Levels card first: AVG, current stop, your GTT apart; T-1311 MIA levels, T1 no longer taken from the GTT), T-1445 (no age chip) and the header with page tabs and "Updated".
+
+## 23 Oct 2026 late: live findings on f314c097 (popovers, page shift, clipped text), baselines re-taken
+
+Linux Chromium, fixture data only, fixed clock; each diff and new PNG was opened and only the intended region changed.
+The findings' own specs: `live-23oct-popovers`, `live-23oct-page-shift`, `live-23oct-data-fixes`, `live-23oct-clipped-text`.
+
+- `t607-personal-trades-fit` personal-trades-v2-1366x768 / 1673x908, `t1018-trades-tab` performance-tab-1366x768 / 1673x908,
+  `t1019-ui` performance-columns-1366x768 / 1673x908, `t1100-light-theme` t1100-light-trades-1366x768: the Reconcile pill is
+  no longer cut in its 160 px slot ("Reconcile: UNAVAIL…" -> "Reconcile: UNAVAILABLE"); the fills-synced pill after it moves right.
+- `t629-one-screen-pages` market-news-one-screen-1366x768: a pinned story row has no "Pinned" chip of its own (its card is
+  titled "Pinned · 2"), so the date is never pushed off the row.
+- `t1329-ai-status` t1329-ai-loaded: the AI KPI value "Ready" is whole; its change words ("SIMULATED local model") give way
+  with an ellipsis instead (a KPI value is never cut, lib/ui-core/ui.css .ui-kpi-value).

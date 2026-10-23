@@ -15,12 +15,28 @@ import own from './BacktestScreens.module.css';
 
 // T-1056 (owner 18 Oct: "back testing has results but no evidence attached"): each family opens its newest example wins
 // and stops, each with a link to the chart at the entry.
+/** A contract may break after its symbol (BAJAJ-AUTO / 26OCT9000PE), never inside either part. */
+function Traded({symbol, traded}) {
+  const s = String(symbol || ''), t = String(traded || '');
+  return s && t.startsWith(s) && t !== s ? <>{s}<wbr />{t.slice(s.length)}</> : t;
+}
+
+/** Entry · stop · T1 one per line ("premium" on its own line for an option), each figure whole. */
+function Levels({text}) {
+  const premium = String(text).endsWith(' (premium)');
+  const values = String(text).replace(/ \(premium\)$/, '').split(' · ');
+  return <>{values.map((v, i) => <span key={i} className={own.level}>{v}</span>)}{premium ? <span className={own.level}>premium</span> : null}</>;
+}
+
 export function Examples({rows}) {
   if (!rows.length) return <p className={styles.note}>No example trades stored yet: they appear after the next nightly backtest run.</p>;
-  return <div className={styles.tableWrap}><table className={styles.table} data-testid="backtest-examples">
-    <thead><tr><th scope="col">Entry (IST)</th><th scope="col">Symbol</th><th scope="col">Traded</th><th scope="col">Entry · stop · T1</th><th scope="col">Result</th><th scope="col">Net</th><th scope="col"><span className={styles.srOnly}>Chart</span></th></tr></thead>
+  // live 23 Oct: in the drawer the one-line table ran past its right edge (Net and Chart cut off); its cells wrap at the
+  // spaces between words and figures, so every column is in view and no figure is split
+  return <div className={`${styles.tableWrap} ${own.examplesWrap}`}><table className={`${styles.table} ${own.examples}`} data-testid="backtest-examples">
+    <thead><tr><th scope="col">Entry (IST)</th><th scope="col">Traded</th><th scope="col">Entry · stop · T1</th><th scope="col">Result</th><th scope="col">Net</th><th scope="col"><span className={styles.srOnly}>Chart</span></th></tr></thead>
     <tbody>{rows.map(t => <tr key={t.key} data-kind={t.kind}>
-      <td>{t.entry}</td><th scope="row">{t.symbol}</th><td>{t.traded}</td><td>{t.levels}</td>
+      {/* the contract names its symbol, so one Traded column (the symbol alone for a stock); the three levels stack */}
+      <td>{t.entry}</td><th scope="row" title={t.symbol}><Traded symbol={t.symbol} traded={t.traded} /></th><td><Levels text={t.levels} /></td>
       <td className={styles[t.resultTone]}>{t.result}</td><td className={styles[t.netTone]}>{t.net}</td>
       <td><a className={styles.jump} href={t.chart}>Chart ↗</a></td>
     </tr>)}</tbody>

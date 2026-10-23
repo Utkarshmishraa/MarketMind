@@ -1,22 +1,19 @@
 'use client';
-import {useState} from 'react';
 // T-395 / T-1402 (T-1394 section 6.1) Dashboard card bodies. Props in, markup out: no fetching, no clock (tested with
 // static rendering). The template (components/ui PageLayout) draws the card frame, title, age chip and drawer; these
 // draw what is inside. Every visual is drawn from data already on the page; none is invented. No index price, India
 // VIX, session, Kite or open risk here: the Market & status panel shows them once.
 import IndexSpark from './IndexSpark';
+import Popover from '../ui/Popover';
 import styles from './Dashboard.module.css';
 import LiveValue from './LiveValue';
 import {UNAVAILABLE, dir, fromOpen, indexName, isNum, price, rupees, signedPct, signedPts} from './model';
 import {GLOSSARY} from './teaching';
 
 export function InfoNote({id, label, text}) {
-  const [open, setOpen] = useState(false);
-  return <span className={styles.whyWrap}>
-    <button type="button" className={styles.why} aria-label={label} aria-expanded={open} aria-controls={`pre-info-${id}`}
-      onClick={() => setOpen(value => !value)}>ⓘ</button>
-    {open && <span id={`pre-info-${id}`} role="note" className={styles.whyText}>{text}</span>}
-  </span>;
+  // the shared popover: Esc / a click outside close it, focus returns to the (i); it floats above the cards (never cut off)
+  return <Popover wrapClassName={styles.whyWrap} triggerClassName={styles.why} panelClassName={styles.whyText} label={label}
+    id={`pre-info-${id}`} trigger="ⓘ" width={300}>{text}</Popover>;
 }
 
 /** The page's terms, shown in the drawer from the heatmap card's footer (one place, not a page bar). */
