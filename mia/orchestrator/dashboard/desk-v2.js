@@ -759,7 +759,8 @@
     const want = [];
     if (ui.test) want.push(bannerLine('test', 'is-test', n => setText(n, V.testBanner(data.testMode))));
     // T-886 spec 3: "Orchestrator DOWN · rows as of 11:29 · retrying"; the full sentence (with the reason) is the title
-    if (data.monitorError) want.push(bannerLine('mon', 'is-bad', n => { setText(n, `Orchestrator DOWN · rows as of ${data.monitor?.as_of ? hhmm(data.monitor.as_of) : 'UNKNOWN'} · retrying`); n.title = `Orchestrator not answering (${data.monitorError}); retrying. Rows are the last known${data.monitor?.as_of ? ` (${hhmm(data.monitor.as_of)})` : ''}; nothing is inferred.`; }));
+    const down = V.monitorDownLine(data.monitor, data.monitorError);   // T-1607: one builder, both Desks
+    if (down) want.push(bannerLine('mon', 'is-bad', n => { setText(n, down.text); n.title = down.title; }));
     else if (deskModel.trackerDown) want.push(bannerLine('tracker', 'is-warn', n => setText(n, `Positions UNKNOWN since ${hhmm(data.monitor?.as_of)}: Trade Tracker unavailable (${data.monitor?.active_reason || 'no reason given'}).`)));
     // T-826: one banner for the shared cause instead of a BLOCKED chip on every option idea
     const qf = data.monitor?.quote_feed;

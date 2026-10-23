@@ -1,24 +1,31 @@
 'use client';
-// T-1574: the React Desk's reads. A THIN adapter over the app's query layer (React Query over lib/get-json: the browser's
-// one reader, ETag 304s and list deltas; T-586 follow-up: shared by every tab, re-read on its change event, push-first
-// cadence): the Desk's own sources and periods (desk-model.js SOURCES, the same URLs the framed Desk reads), the shell's
-// one session/mode answer (lib/shell-session) and the riskDay dataset (hooks/query-core), so no URL is read twice. Each source keeps its last good answer
-// through a failed refresh, its read time (`at`) and its failure in words (`err`), as the old Desk's data object does.
+// T-1574: the React Desk's reads. A THIN adapter over the app's ONE client data layer (T-586: lib/get-json -> the tab's
+// data hub: one leader tab per browser, ETag 304s, list deltas; push first: a change event of the Orchestrator stream
+// re-reads what it names at once, useDataHubBridge). T-1607: the sources the shell and the Charts list also read are the
+// shared datasets (hooks/query-core DATASETS: monitorDesk, deskIdeas, deskInbox, riskDay; one cache entry for every
+// reader); the Desk's other sources keep their desk-model.js SOURCES periods with the same hub keys. The shell's one
+// session/mode answer comes from lib/shell-session, so no URL is read twice. Like the old Desk's data object
+// (desk-v2.js sub), each source keeps its LAST answer through a failed refresh with its read time (`at`) and the failure
+// in words (`err`): /monitor's rows stay with "Orchestrator DOWN · rows as of" (monitorError), the NIFTY watch says
+// "last answer (refresh failed)" (desk-watch.js afterFailure); /risk-day and the family evidence never show a last
+// good figure after a failure (unknown, as the old Desk).
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {canonicalKey, pollPeriod} from '@/lib/data-hub';
-import {datasetQuery} from '@/hooks/query-core';
+import {datasetKey, datasetQuery} from '@/hooks/query-core';
 import {useShellSession} from '@/lib/shell-session';
 import {M, F} from './desk-core';
 
 // the sources this Desk reads (TEST replay and the alert cap: useDeskTest.js; /test-mode: the app's hooks/useTestMode)
 const NAMES = ['monitor', 'picks', 'observed', 'plan', 'budget', 'ideas', 'config', 'history', 'alertHistory', 'dayPolicy', 'niftyCtx', 'familyEvidence', 'watch', 'acks', 'outcomes'];
+// T-1607: the Desk sources that are shared datasets (the same URL as desk-model.js SOURCES; tests/e2e checks it)
+export const DESK_DATASETS = Object.freeze({monitor: 'monitorDesk', ideas: 'deskIdeas', history: 'deskInbox'});
 export const DESK_KEY = 'react-desk';
 const urlOf = name => (name === 'alertHistory' ? `${M.SOURCES.alertHistory.url}?date=${encodeURIComponent(F.todayIst())}` : M.SOURCES[name].url);
 
 export function useDeskReads({outcomes = false} = {}) {
-  const queries = useQueries({queries: NAMES.map(name => ({
+  const queries = useQueries({queries: NAMES.map(name => (DESK_DATASETS[name] ? datasetQuery(DESK_DATASETS[name]) : {
     queryKey: [DESK_KEY, name], queryFn: () => getJson(urlOf(name), {maxAgeMs: Math.floor(M.SOURCES[name].ms * 0.8)}),
     meta: {hub: canonicalKey(urlOf(name))}, enabled: name !== 'outcomes' || outcomes,
     refetchInterval: () => pollPeriod(urlOf(name), M.SOURCES[name].ms), refetchIntervalInBackground: false, refetchOnWindowFocus: false, retry: false,
@@ -39,7 +46,7 @@ export function useDeskReads({outcomes = false} = {}) {
     const cfg = by.config.data;
     const ideas = by.ideas.data;
     return {
-      monitor, monitorError: monitor ? null : err.monitor || null,
+      monitor, monitorError: err.monitor || null,   // T-1607: the last rows stay, marked (V.monitorDownLine)
       picks: by.picks.data ?? null, observed: by.observed.data ?? null, plan: by.plan.data ?? null, budget: by.budget.data ?? null,
       session: session || null, riskDay: risk.error ? null : risk.data ?? null,
       ideas: ideas ? ideas.items || [] : null,
@@ -48,8 +55,8 @@ export function useDeskReads({outcomes = false} = {}) {
       alertHistory: by.alertHistory.data ? (Array.isArray(by.alertHistory.data.items) ? by.alertHistory.data.items : []) : null,
       dayPolicy: by.dayPolicy.data ?? null,
       niftyCtx: by.niftyCtx.data ?? null, niftyCtxError: by.niftyCtx.error || null,
-      familyEvidence: by.familyEvidence.error && !by.familyEvidence.data ? {error: err.familyEvidence} : by.familyEvidence.data ?? null,
-      watch: by.watch.error ? null : by.watch.data ?? undefined,
+      familyEvidence: by.familyEvidence.error ? {error: err.familyEvidence} : by.familyEvidence.data ?? null,   // "Measured: unavailable", never the last verdict
+      watch: by.watch.data ?? (by.watch.error ? null : undefined),   // the last answer; NiftyDrawer marks it (afterFailure)
       acks: by.acks.data ?? null, outcomes: by.outcomes.data ?? null,
       seen: seen.current, at, err,
     };
@@ -60,7 +67,11 @@ export function useDeskReads({outcomes = false} = {}) {
 /** Re-read every Desk source now (the header's Refresh, and after a recorded decision). */
 export function useDeskRefresh() {
   const client = useQueryClient();
-  return (name) => client.invalidateQueries({queryKey: name ? [DESK_KEY, name] : [DESK_KEY]});
+  return (name) => {
+    if (name) return client.invalidateQueries({queryKey: DESK_DATASETS[name] ? datasetKey(DESK_DATASETS[name]) : [DESK_KEY, name]});
+    return Promise.all([client.invalidateQueries({queryKey: [DESK_KEY]}),
+      ...Object.values(DESK_DATASETS).map(d => client.invalidateQueries({queryKey: datasetKey(d)}))]);
+  };
 }
 
 /**

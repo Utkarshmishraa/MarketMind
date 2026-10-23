@@ -440,6 +440,13 @@
     const t=testMode||{};
     return `TEST DATA · ${t.label||'replay'} (${((t.replay&&t.replay.default_sessions)||[]).join(', ')}) · never forwarded, never approvable · your live trades stay on top · press Live to return`;
   }
+  // T-1607: the Orchestrator-down line over the case (both Desks): the rows stay the last known, never blanked or inferred
+  function monitorDownLine(monitor,error){
+    if(!error)return null;
+    const at=monitor&&monitor.as_of?F.hhmm(monitor.as_of):'';
+    return {text:`Orchestrator DOWN · rows as of ${at||'UNKNOWN'} · retrying`,
+      title:`Orchestrator not answering (${error}); retrying. Rows are the last known${at?` (${at})`:''}; nothing is inferred.`};
+  }
   // R-101: the daily cap line under To decide ("+N more today (cap reached)"; open: "Hide the N capped ideas")
   function capLineOf(lane,cap,open){
     const n=lane&&lane.capped;
@@ -489,5 +496,5 @@
     return PHONE_TABS.map(([id,label])=>({id,label,count:n[id],text:`${label} ${n[id]}`}));
   }
   return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount,phraseCut,caseHead,kindLabel,WARN_RANK,levelsCardOf,CARD_ORDER,CARD_NAMES,
-    chartSourceOf,chartLevelsOf,chartLevelList,chartStatus,CHART_TFS,chartDefaultTf,chartRequest,testBanner,capLineOf,looseTagOf,looseAckRow,alertLineOf,displayMarks,PHONE_TABS,phoneTabOf,phoneTabCounts});
+    chartSourceOf,chartLevelsOf,chartLevelList,chartStatus,CHART_TFS,chartDefaultTf,chartRequest,testBanner,monitorDownLine,capLineOf,looseTagOf,looseAckRow,alertLineOf,displayMarks,PHONE_TABS,phoneTabOf,phoneTabCounts});
 });
