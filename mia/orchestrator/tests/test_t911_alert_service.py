@@ -67,10 +67,10 @@ def _alerts(store, conn=None) -> list[dict]:
 
 def test_alert_tables_are_numbered_migrations_of_the_orchestrator_list(store):
     from orchestrator.ideas.persistence_migrations import _MIGRATIONS
-    assert [m.version for m in _MIGRATIONS] == [1, 2, 3, 4]   # T-1338: 4 = links AUTO_ALERT basis
+    assert [m.version for m in _MIGRATIONS] == [1, 2, 3, 4, 5]   # T-1338: 4 = links AUTO_ALERT basis; T-1579: 5 = card verdicts
     assert "T-911" in _MIGRATIONS[1].name and _MIGRATIONS[2].apply is not None
     with store.connect() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"alerts", "alert_events", "alert_refs"} <= names
         conn.execute("INSERT INTO alert_events (alert_id, at, action) VALUES ('x', 'now', 'FIRED')")
@@ -102,7 +102,7 @@ def test_backfill_reports_recent_inbox_rows_and_keeps_old_acks(tmp_path):
                       json.dumps(payload), "ALERT_ONLY"))
         conn.execute("INSERT INTO alert_acks (alert_key, action, acked_at) VALUES ('old-1', 'ACK', ?)",
                      ((now + timedelta(seconds=5)).isoformat(),))
-    assert migrate(path, _MIGRATIONS).applied == [2, 3, 4]
+    assert migrate(path, _MIGRATIONS).applied == [2, 3, 4, 5]   # T-1579: 5 = card verdicts
     with sqlite3.connect(path) as conn:
         conn.row_factory = sqlite3.Row
         row = dict(conn.execute("SELECT * FROM alerts").fetchone())

@@ -116,8 +116,9 @@ test('desk-held-families + T-1572: a held card shows its backtest numbers from b
   await readyNew(page);
   await unfoldAll(page);
   const line3 = page.locator(`[data-testid="desk-row"][data-key="q:${held.event_id}"] [data-field="line3"]`);
-  await expect(line3).toContainText('STAGED_BREAKDOWN · n 29279 · T1 55% vs break-even 60%');
-  await expect(line3).not.toContainText('not in this answer');
+  // T-1580: a held card (Take with care) shows its levels like every card to take; the backtest figures are its tooltip
+  await expect(line3).toHaveAttribute('title', /STAGED_BREAKDOWN · n 29279 · T1 55% vs break-even 60%/);
+  await expect(line3).not.toHaveAttribute('title', /not in this answer/);
   await selectNew(page, `q:${held.event_id}`);
   await expect(await caseCard(page, 'levels')).toBeVisible();
 });

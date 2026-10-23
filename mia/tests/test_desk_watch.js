@@ -162,7 +162,7 @@ test('T-531 D6 / T-1348 cards carry a levels line: avg / SL / T1 for a trade, E 
   assert.equal(d.byKey.get('wait:w1').lvl, 'E 90.00 · SL 70.00 · T1 110.00');
   // T-1574: the card's line 3 is desk-model.js rowView (a held card's backtest numbers first, else the levels)
   assert.equal(M.rowView(d.byKey.get('pos:p1')).line3, 'avg 150.40 · SL 98.00 · T1 191.00');
-  assert.equal(M.rowView({kind: 'idea', name: 'SIM', src: {}, holdLine: 'HELD figures', lvl: 'E 1'}).line3, 'HELD figures');
+  assert.equal(M.rowView({kind: 'idea', name: 'SIM', src: {}, holdLine: 'HELD figures', lvl: 'E 1'}).line3, 'E 1');   // T-1580: a held card shows its levels; its figures are the tooltip
   const v2 = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
   assert.match(v2, /setText\(entry\.lvl, v\.line3\)/);
 });
