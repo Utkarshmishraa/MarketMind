@@ -115,7 +115,6 @@ domains:
         exceptions:
           - {path: mia/orchestrator/strategy_register.py, store: engine.sqlite3, reason: "strategy register reads the engine's signal store (in progress 22 Oct)", ticket: T-1251}
           - {path: scripts/session_bundle.py, store: engine.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_report.py, store: engine.sqlite3, reason: *OPS_READER, ticket: T-1251}
           - {path: scripts/session_transfer.py, store: engine.sqlite3, reason: *OPS_READER, ticket: T-1251}
 
   - id: kite_market_rest
@@ -214,8 +213,6 @@ domains:
           - {path: mia/replay_lab/tools/stop_slippage_study.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: scripts/runtime_state.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
           - {path: scripts/session_bundle.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_report.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_report.py, store: orchestrator-observability.sqlite3, reason: *OPS_READER, ticket: T-1251}
           - {path: scripts/session_transfer.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
           - {path: scripts/session_transfer.py, store: orchestrator-evidence.sqlite3, reason: *OPS_READER, ticket: T-1251}
           - {path: scripts/session_transfer.py, store: orchestrator-observability.sqlite3, reason: *OPS_READER, ticket: T-1251}
@@ -246,7 +243,6 @@ domains:
           - {path: mia/replay_lab/tools/kite_archive.py, store: tracker.sqlite3, reason: "nightly archive copies the tracker store", ticket: T-1251}
           - {path: scripts/repair_carried_legs.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
           - {path: scripts/runtime_state.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_report.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
           - {path: scripts/session_transfer.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
 
   - id: desk_trade_link

@@ -20,8 +20,8 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | `gate` | full release gate on HEAD (refused 08:15-15:45 IST on trading days) |
 | `precheck <client\|python\|ops\|all>` | `scripts/precheck.sh` in WSL |
 | `test-js` | Desk/dashboard node tests (`scripts/test-js.sh`) |
-| `deploy <sha> [service]` | Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA from its commit-tagged images (T-1416: no rebuild when every `marketmind/<service>:<sha8>` exists) (refused in market hours) |
-| `rollback [sha] [service] [-DryRun]` | T-1416: start the last good SHA (`local-data\deploy-smoke\last-good.txt`, or the SHA given) from its commit-tagged images `marketmind/<service>:<sha8>`: retag `:prod`, `up --no-build`, then the smoke; rebuilds only when a tag is missing. Every production build tags its images `:<sha8>` too; the daily cleanup keeps the images of last-good and the newest 3 smoke-passed commits (`local-data\deploy-smoke\good-history.txt`). `-DryRun` prints REUSE or BUILD and changes nothing (`Run-Docker.ps1 -Action up -Ref <sha> -ReuseImages -DryRun`). A full rollback is refused in market hours; one service any time. Example: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\mm.ps1 rollback -DryRun`. Stubbed test: `deploy/docker/tests/Test-DeployImages.ps1` |
+| `deploy <sha> [service]` | Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA from its commit-tagged images (T-1416: no rebuild when every `marketmind/<service>:<sha8>` exists) (refused in market hours). T-1488: refused unless `local-data\gate-logs\<sha8>\gate-<sha8>.log` says `RELEASE GATE PASSED` with `EXIT=0` (one service: or a passed `hotfix` check of that SHA and service); `-NoGate '<reason>'` (off-market, targeted tests only) deploys anyway and the record keeps the reason. Every deploy path (deploy, rollback, hotfix, and `Run-Docker.ps1` run directly) adds a `local-data\deploy-smoke\deploy-log.tsv` row: time, sha, services, outcome, smoke folder, lane, evidence. Stubbed test: `deploy/docker/tests/Test-DeployEvidence.ps1` |
+| `rollback [sha] [service] [-DryRun]` | T-1416: start the last good SHA (`local-data\deploy-smoke\last-good.txt`, or the SHA given) from its commit-tagged images `marketmind/<service>:<sha8>`: retag `:prod`, `up --no-build`, then the smoke; rebuilds only when a tag is missing. Every production build tags its images `:<sha8>` too; the daily cleanup keeps the images of last-good and the newest 3 smoke-passed commits (`local-data\deploy-smoke\good-history.txt`). `-DryRun` prints REUSE or BUILD and changes nothing (`Run-Docker.ps1 -Action up -Ref <sha> -ReuseImages -DryRun`). A full rollback is refused in market hours; one service any time. T-1488: only to a smoke-passed commit (`last-good.txt` or `good-history.txt`); any other commit is a `deploy`. Example: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\mm.ps1 rollback -DryRun`. Stubbed test: `deploy/docker/tests/Test-DeployImages.ps1` |
 | `smoke [sha]` | Playwright smoke of the live stack (`scripts/post-deploy-smoke.sh`, T-1133): the pages read-only, plus ONE write that changes nothing (T-1275, `scripts/smoke-write-probe.cjs`: POST `[]` to `/mia-backend/orchestrator/api/orchestrator/alerts/ack` through the web write proxy; only decisions' own 422 passes, the proxy's own 404 "Not found" (T-1273), 401 (no service token) or 502 fail); records the last good SHA. Evidence (T-1459): one folder per attempt, `local-data\deploy-smoke\<UTC stamp>-<sha8>\` (`attempt.txt`, `result.json`, screenshots), never overwritten, `latest.txt` names the newest; `deploy`/`hotfix`/`rollback` add one `deploy-log.tsv` row per attempt (outcome, Run-Docker exit, folder) |
 | `cleanup [-DryRun]` | daily cleanup (`deploy/docker/Daily-Cleanup.ps1`, T-1135); skips market hours |
 | `dev up\|down [-Mirror]` | the local copy on http://localhost:3000 (T-1137; T-1575: the one local environment, `deploy/docker/environments.json`): own containers, data and images; Kite login refused; replay data, or `-Mirror` = production's live market data read-only. Never touches production. Prints its one URL; exit 1 when the stack did not come up. |
@@ -114,7 +114,12 @@ python scripts/architecture_diagrams.py
 python scripts/ui_tokens.py --check
 # Desk / dashboard JS unit tests
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && /opt/node/bin/node tests/test_t911_alert_ids.js'
-# Precheck before any push (client | python | ops | all); push only on PRECHECK PASSED
+# Precheck before any push (client | python | ops | all); push only on PRECHECK PASSED. T-1531: it is
+# `release-gate.sh --area <area> HEAD`, the gate's own suites of that area (area_of in the gate; all = the full gate):
+# client = vitest, next build, client e2e + visual, dashboard JS, node --test (mia/tests, tests/e2e/*.test.cjs),
+# browser smoke, desk panels;
+# python = every mia/ and aiad/ pytest suite incl. replay_lab; ops = tests/ops, shell tests, Windows deploy-script tests
+# (powershell.exe through WSL interop), docker images; ops/all also run cleanup-check.sh
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm bash scripts/precheck.sh all'
 # Full release gate on HEAD (about 5 min; evidence in local-data/gate-logs/<sha>). Speed knobs (T-1253): GATE_JOBS, GATE_ORCH_SHARDS,
 # GATE_TIMING_JOBS (4), GATE_TIMING_LANES (2; 1 = old serial lanes), GATE_DOCKER_REBUILD=1 (build images even when the
@@ -172,10 +177,14 @@ python scripts/tasks.py export --check
 ## Deploy (PowerShell; only a SHA that passed the full gate)
 
 ```powershell
+# Deploy only through scripts\mm.ps1 (deploy / hotfix / rollback): they check the evidence, smoke and roll back.
 # All services from new images, at the exact gated commit
-powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action up -Ref <sha>"
-# Only some services (e.g. keep the jobs service running a backtest)
-powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action up -Ref <sha> -Service web,decisions"
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\mm.ps1 deploy <sha>
+# Only one service (e.g. keep the jobs service running a backtest)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\mm.ps1 deploy <sha> decisions
+# T-1487: in the change freeze (08:15-15:45 IST, trading days) Run-Docker.ps1 refuses any -Service up unless
+# scripts\mm.ps1 hotfix passes its PASSED evidence for that SHA and service, or it is a -ReuseImages rollback to a
+# smoke-passed commit; -AllowInSession (owner emergency) needs -Reason '<why>', which deploy-log.tsv keeps.
 # Stop production (keeps its data; start it again with a deploy). Only outside 08:15-15:45 IST on trading days
 powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action down"
 # State of the stack

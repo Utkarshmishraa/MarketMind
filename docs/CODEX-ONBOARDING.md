@@ -38,7 +38,7 @@ rule/threshold edits (`risk.yaml`, `ideas.yaml`, `costs.yaml`, …): those need 
 - **T-261/T-262:** `/health/live` + `/health/ready` with heartbeats, Restart=always; `/monitor` off the event loop with single-flight + 2 s reuse.
 - **T-267** fast pass after each 1-minute close; **T-406** exit source from the order book (YOUR_ORDER / BROKER_SQUARE_OFF); **T-410** signal-engine readiness on `/health` + 30-session history bootstrap; **T-412** conditional link UPDATE keeps a user skip.
 - **Local AI:** `qwen3.5:9b-q8_0` (fallback `qwen3.5:9b`), CPUWeight=20 + Nice=10, `AIAD_NUM_THREAD=6`, num_ctx 8192, one model / one request at a time, no model pulls in the freeze (`aiad/src/aiad/core/warm.py`, `scripts/install-suite.sh`).
-- **Freeze now starts 08:15** (`OUTSIDE_FREEZE_WARN=false`, no night warning). `Update MarketMind` refuses commits not on GitHub; one update at a time (flock).
+- **Freeze now starts 08:15** (no night warning). `Update MarketMind` refuses commits not on GitHub; one update at a time (flock).
 - Designs: tokens **v1.1** (`docs/designs/design-system/tokens.json`); UX review revisions on canvases; code follow-ups wait in T-414.
 
 ## 3. Where things live

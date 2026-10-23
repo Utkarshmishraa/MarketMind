@@ -170,6 +170,25 @@ entries:
     approval_ref: lead decision (T-1592, owner 24 Oct asked to fix thin contracts); owner confirmation wanted before the 17-20 Nov roll week
   - {<<: *expiryweek, family: STAGED_BREAKDOWN}
 
+  # ---- 24 Oct 2026: intraday option cards keep the current month until 3 sessions before expiry, exit at the F&O close
+  # in expiry week (T-1610)
+  - &intradayexpiry
+    family: INTRADAY_BREAKOUT
+    from_version: intraday-v1@fd7827bad276
+    to_version: intraday-v1@edc9526daae4
+    date: "2026-10-24"
+    what: ideas.yaml options.min_days_to_expiry 7 calendar days -> options.min_sessions_to_expiry 3 NSE trading sessions (UNCALIBRATED; the staged cards' floor and the one helper options.session_eligible) - the card keeps the current month on 4 and 3 sessions before expiry and takes the next month from 2 sessions before. options.exit_days_before_expiry 7 (closed a current-month idea at the latest bar, at once in a live pass) is retired - in the expiry week (E-4 on) the idea exits at that session's F&O close (15:40, the last 5-minute bar ending by it) and the card carries the expiry-week line. The backtest labels these trades the same way (one session, to the F&O close).
+    why: 21-23 Oct all 55 cards of this family named the November contract and 52 of 54 quoted were THIN; the October contract at the same strike traded about 23x the volume. Replay of 21 Oct (recorded Kite bars, Linux copy) - the 11 ideas moved to October; lots traded by the entry time median 834 against 12, at least 100 lots by entry in 11 of 11 against 2 of 11; all 11 closed the same day, paper net Rs +5,046 (5 winners), where November closed 6 for Rs +9,888 and carried 5 (on the 5 pairs closed in both, Rs +2,847 against Rs +10,481). 22 Oct could not be scored (October bars recorded for 5 of 30 picks); 23 Oct (E-2) picks are unchanged.
+    evidence: T-1610; docs/reviews/2026-10/t1592-expiry-week-contract.md section 9; orchestrator/tests/test_t1610_intraday_expiry_week.py; replay_lab/tests/test_t1610_backtest_expiry_week.py; settings_registry rules.intraday_option_min_sessions_to_expiry (Zerodha physical-settlement pages, NSE Clearing 109/2018)
+    approval_ref: lead decision (T-1610, owner 24 Oct asked to fix thin contracts); owner confirmation wanted before the 17-20 Nov roll week
+  - {<<: *intradayexpiry, family: INTRADAY_BREAKDOWN}
+  - <<: *intradayexpiry
+    family: INTRADAY_44EMA_PULLBACK
+    from_version: ema44-v1@e94188affe51
+    to_version: ema44-v1@744e9b76bd7a
+    what: The signal router's contract floor is now declared as this family's rule (rule_sets.yaml adds ideas.yaml options.min_sessions_to_expiry) and changes from options.min_days_to_expiry 7 calendar days to 3 NSE trading sessions (options.choose_contract) - in the expiry week the router prices the current month on E-4 and E-3. Its signals, gates and exits are unchanged.
+    why: The router names its contract with the intraday family's chooser, so the T-1610 floor applies to it; the value was read but not declared, so a change to it never started a new sample. The family is observe-only (SHADOW) and was not replayed here.
+
   # ---- research strategies (config/research_strategies.yaml), 15 Oct 2026 (T-776)
   - &research
     family: S01_ORB

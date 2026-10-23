@@ -203,7 +203,7 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
       {row && row.src?._detail === 'error' ? <p className={styles.note} title={`GET /inbox/${row.src.event_id}: ${row.src._detail_reason || 'network'}`}>Evidence read failed · retrying</p> : null}
     </>
   );
-  const live = useMemo(() => ({desk, reads, src, now, select: setSelected}), [desk, reads, src, now]);   // T-1601: what drawers read
+  const live = useMemo(() => ({desk, reads, src, now, select: setSelected, readOnly: env.readOnly, setTest: test.set}), [desk, reads, src, now, env.readOnly, test.set]);   // T-1601: what drawers read
   const boot = useBootHold(env.phone, reads, test.capAnswered);   // T-937: the phone shows the Desk once, settled
   const cards = row && T ? caseCards(row, {T, steps, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, test: test.on}) : undefined;
   return (

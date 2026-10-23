@@ -1,12 +1,17 @@
 'use client';
 // T-1601: the Review sections of the old Desk (desk-review.js BUILDERS) in the React Desk, on the SAME views
 // (desk-review.js summaryView, outcomesView, quietView, flawsView, alertsView, watchingView, paperView, scannerView,
-// indicatorsView, engineView, mapView) and the same reads and periods: a section reads only while it is shown (React
+// indicatorsView, engineView, mapView; T-1607: testRunsView, replay*, entryAlertsView, releaseView, serviceHealthView,
+// batchHealthView, servicePerfView, auditView) and the same reads and periods: a section reads only while it is shown (React
 // Query; a source the Desk already reads shares its query, so no URL is read twice). Read-only: nothing here approves,
 // orders or hides anything.
-import {useState} from 'react';
+import {useMemo, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
+import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import PairedChart from '@/components/chart/PairedChart';
+import {useContractQuickView} from '@/components/chart/ContractQuickView';
+import {useTestMode} from '@/hooks/useTestMode';
 import {ALERT_CAP_PATH} from '@/lib/session-controls';
 import {useDrawer} from '@/components/ui/Drawer';
 import alertFx from '@/components/alerts-global/fx';
@@ -141,13 +146,139 @@ function Scanner() {
 function Diagnostics() {
   const eng = useQuery(poll('engine', `${API}/signal-engine`, 30000));
   const obs = useQuery(poll('observed', `${API}/observed-signals`, 30000));
+  const audit = useQuery(poll('audit', `${API}/history?limit=20`, 30000));   // T-1607: the decision audit trail, its own read
   const engine = eng.data ?? (eng.error ? REVIEW.ENGINE_DOWN : null);
   return <>
     <h3>Signal engine</h3>
     {engine ? <ReviewBlocks blocks={REVIEW.engineView(engine)} /> : null}
     {obs.data || obs.error ? <ReviewBlocks blocks={[{t: 'kv', rows: obs.data ? REVIEW.observedHitRateLines(obs.data) : REVIEW.OBSERVED_FAIL}]} /> : null}
-    <h3>Decision engine evidence and audit trail</h3>
-    <p className={styles.note}>Not in the new Desk yet: <a href="/orchestrator?desk=old">open the current Desk</a> › Review › Diagnostics.</p>
+    {audit.data || audit.error ? <ReviewBlocks blocks={REVIEW.auditView(audit.data ?? null)} /> : null}
+  </>;
+}
+
+// T-1607: TEST runs (the old Desk's BUILDERS.test): run the replay of the recorded sessions, its last report, and
+// "Show TEST data on the desk" (the Desk's own TEST switch; never in the live session: the one gate)
+function TestRuns() {
+  const live = useDeskLive();
+  const {status} = useTestMode();
+  const [state, setState] = useState('');
+  const [busy, setBusy] = useState(false);
+  const rep = useQuery({queryKey: [DESK_KEY, 'review', 'test-report'], retry: false, refetchOnWindowFocus: false,
+    queryFn: () => getJson(`${API}/replay/ideas/report`).catch(e => (e && e.status === 404 ? {missing: true} : {error: e.message || 'unavailable'}))});
+  const v = REVIEW.testRunsView(status ?? null, live.readOnly);
+  const run = async () => {
+    if (busy || v.run.disabled) return;
+    setBusy(true); setState(REVIEW.TEST_RUN_TEXT.running);
+    try {
+      const r = await fetch(`${API}/replay/ideas`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({sessions: v.sessions})});
+      let d = {}; try { d = await r.json(); } catch { /* empty */ }
+      if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${r.status}`);
+      setState(REVIEW.TEST_RUN_TEXT.done);
+      rep.refetch();
+    } catch (e) { setState(REVIEW.TEST_RUN_TEXT.failed(e.message)); } finally { setBusy(false); }
+  };
+  return <>
+    <ReviewBlocks blocks={v.blocks} />
+    <div className={styles.tools}>
+      <button type="button" className="ui-btn" data-testid="test-run" disabled={busy || v.run.disabled} title={v.run.title} onClick={run}>▶ Run test replay</button>
+      <button type="button" className="ui-btn" data-testid="test-show" disabled={v.show.disabled} title={v.show.title || undefined} onClick={() => live.setTest(true)}>Show TEST data on the desk</button>
+    </div>
+    <Status text={state} />
+    <ReviewBlocks blocks={REVIEW.testReportView(rep.data ?? null)} />
+  </>;
+}
+
+// T-1607: Day replay (the old Desk's replay panel): a recorded NIFTY session from Kite candles against the recorded
+// decisions, on the app's one paired chart (one pane), the replay time slider and the timeframe; nothing loads by itself
+function DayReplay({now}) {
+  const [day, setDay] = useState(() => REVIEW.replayDefaultDate(now));
+  const [tf, setTf] = useState(5);
+  const [pos, setPos] = useState(0);
+  const [st, setSt] = useState({text: REVIEW.REPLAY_TEXT.start, box: '', report: null, busy: false});
+  const load = async () => {
+    if (!day || st.busy) return;
+    setSt({text: REVIEW.REPLAY_TEXT.loading, box: '', report: null, busy: true});
+    try {
+      const r = await fetch(`${API}/replay/kite`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({session_date: day})});
+      let d = {}; try { d = await r.json(); } catch { /* empty */ }
+      if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${r.status}`);
+      if (!Array.isArray(d.timeline)) throw new Error(REVIEW.REPLAY_TEXT.noTimeline);
+      if (!d.timeline.length) { setSt({text: REVIEW.REPLAY_TEXT.empty(day), box: REVIEW.REPLAY_TEXT.emptyBox(day), report: null, busy: false}); return; }
+      setPos(d.timeline.length - 1);
+      setSt({text: REVIEW.replaySummary(d, day), box: '', report: d, busy: false});
+    } catch (e) { setSt({text: REVIEW.REPLAY_TEXT.fail(e.message), box: REVIEW.REPLAY_TEXT.failBox(e.message), report: null, busy: false}); }
+  };
+  const report = st.report;
+  const bars = useMemo(() => (report ? REVIEW.replayBars(report.timeline, pos, tf) : []), [report, pos, tf]);
+  const download = () => {
+    if (!report) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], {type: 'application/json'}));
+    const a = document.createElement('a'); a.href = url; a.download = `nifty-replay-${report.session_date}.json`; a.click(); URL.revokeObjectURL(url);
+  };
+  return <>
+    <p className={styles.note}>NIFTY day replay: closed 5-minute candles against the recorded decisions. Underlying diagnostics only; option trade eligibility requires historical evidence.</p>
+    <div className={styles.tools}>
+      <label>Session date <input type="date" aria-label="Session date" value={day} onChange={e => setDay(e.target.value)} /></label>
+      <button type="button" className="ui-btn" data-testid="replay-load" disabled={st.busy} onClick={load}>Load session from Kite</button>
+      <label>Chart timeframe <select aria-label="Chart timeframe" value={tf} onChange={e => setTf(Number(e.target.value))}>
+        {REVIEW.REPLAY_TFS.map(([m, label]) => <option key={m} value={m}>{label}</option>)}</select></label>
+      <button type="button" className="ui-btn" disabled={!report} onClick={download}>Download report</button>
+    </div>
+    <p className={styles.note} role="status" data-testid="replay-summary">{st.text}</p>
+    {st.box ? <p className={styles.empty} data-testid="replay-empty">{st.box}</p> : null}
+    {report ? <>
+      <label className={styles.tools}>Replay time <input type="range" aria-label="Replay time" min={0} max={Math.max(report.timeline.length - 1, 0)} value={pos} onChange={e => setPos(Number(e.target.value))} /></label>
+      <PairedChart pair={{mode: 'single', single: {symbol: 'NIFTY 50', exchange: 'NSE', label: 'NIFTY', index: true}}} range="1D" timeframe={tf === 5 ? '5minute' : tf === 15 ? '15minute' : '60minute'}
+        compact paneHeight={300} testId="replay-chart" panes={{single: {key: `replay:${report.session_date}:${tf}`, closed: bars, candles: bars, lines: [], title: '', label: `NIFTY ${report.session_date}`, emptyText: 'No candles.'}}} />
+      <p className={styles.note} style={{whiteSpace: 'pre-wrap'}} data-testid="replay-detail">{REVIEW.replayDetail(report.timeline[pos])}</p>
+    </> : null}
+  </>;
+}
+
+// T-1607: Markets › the option-alert workspace (the old Desk's entry panels): today's entry alerts with their contract
+// and levels; each opens the app's one Contract quick view (reference chart). The manual watch charts are the Charts page.
+function Markets() {
+  const qv = useContractQuickView();
+  const q = useQuery(poll('entries', `${API}/history/latest?limit=50`, 30000));
+  const v = q.data ? REVIEW.entryAlertsView(q.data) : q.error ? REVIEW.entryAlertsView(null) : null;
+  return <>
+    <p className={styles.note}>WATCH ONLY: a watched chart is never a trade approval. Manual watch charts for an index, a stock or a listed contract: <a className={styles.link} href="/chart">open Charts</a>.</p>
+    <h3>Option-alert workspace</h3>
+    <Status text={v ? v.status : 'Checking entry alerts…'} />
+    {v ? v.rows.map(r => <section key={r.id} className={styles.item} data-testid="entry-alert" data-id={r.id}>
+      <h4>{r.title}</h4><p className={styles.note}>{r.line}</p>
+      {r.contract ? <button type="button" className="ui-btn" title="Contract quick view: chart, price and the levels (reference only)"
+        onClick={() => qv.open(r.contract)}>Quick view</button>
+        : <p className={styles.note}>This alert has no immutable selected-contract evidence. Option charts are blocked.</p>}
+    </section>) : null}
+  </>;
+}
+
+// T-1607: Operations (the old Desk's copies of release-ui.js, the health bar and operations.js, now one view each)
+function Operations() {
+  const live = useDeskLive();
+  const OPS = `${orchestratorBaseUrl()}/api/operations`;
+  const rel = useQuery(poll('release', `${API}/release`, 60000));
+  const health = useQuery(poll('health', `${API}/health`, 30000));
+  const batch = useQuery(poll('batch-health', `${API}/batch-health`, 60000));
+  const summary = useQuery(poll('ops-summary', `${OPS}/summary`, 15000));
+  const events = useQuery(poll('ops-events', `${OPS}/events`, 15000));
+  const [state, setState] = useState('');
+  const [busy, setBusy] = useState(false);
+  const runBatch = async () => {
+    if (busy || live.readOnly) return;
+    setBusy(true); setState(REVIEW.OPS_BATCH.running);
+    try { await fetch(`${OPS}/batch`, {method: 'POST'}); setState(''); summary.refetch(); events.refetch(); }
+    catch (e) { setState(`${REVIEW.OPS_BATCH.label} failed: ${e.message}`); } finally { setBusy(false); }
+  };
+  return <>
+    {rel.data || rel.error ? <ReviewBlocks blocks={REVIEW.releaseView(rel.data ?? null)} /> : null}
+    {health.data || health.error ? <ReviewBlocks blocks={REVIEW.serviceHealthView(health.data ?? null)} /> : null}
+    {batch.data || batch.error ? <ReviewBlocks blocks={REVIEW.batchHealthView(batch.data ?? null, batch.error ? failText(batch.error) : null)} /> : null}
+    {summary.data || summary.error ? <ReviewBlocks blocks={REVIEW.servicePerfView(summary.data ?? null, events.data ?? null, summary.error ? failText(summary.error) : null)} /> : null}
+    <div className={styles.tools}><button type="button" className="ui-btn" data-testid="ops-batch" disabled={busy || live.readOnly}
+      title={live.readOnly ? REVIEW.OPS_BATCH.readOnly : 'Measures every service once (probes, RAM, CPU, request timings)'} onClick={runBatch}>{REVIEW.OPS_BATCH.label}</button></div>
+    <Status text={state} />
   </>;
 }
 
@@ -155,5 +286,6 @@ function MapSection({onOpen}) {
   return <ReviewBlocks blocks={REVIEW.mapView().blocks} ctx={{open: onOpen}} />;
 }
 
-/** The ported sections by id (the others say where they still are). */
-export const PORTED = {summary: Summary, outcomes: Outcomes, quiet: Quiet, flaws: Flaws, alerts: Alerts, watching: Watching, paper: Paper, scanner: Scanner, diagnostics: Diagnostics, map: MapSection};
+/** The Review sections by id (closed trades and the day review are ReviewDrawer's own). */
+export const PORTED = {summary: Summary, outcomes: Outcomes, quiet: Quiet, flaws: Flaws, alerts: Alerts, watching: Watching, paper: Paper, scanner: Scanner, diagnostics: Diagnostics, map: MapSection,
+  test: TestRuns, replay: DayReplay, markets: Markets, operations: Operations};   // T-1607: every Review section

@@ -36,4 +36,5 @@ families:
     keys: ["ideas.yaml:equity.short_term", "ideas.yaml:equity.positional_followup_on_flash_stop"]
   INTRADAY_44EMA_PULLBACK:
     label: ema44-v1
-    keys: ["signal_engine.yaml:rules", "signal_engine.yaml:candidate_filters"]
+    # T-1610: the signal router names its contract with options.choose_contract (ideas.yaml options.min_sessions_to_expiry)
+    keys: ["signal_engine.yaml:rules", "signal_engine.yaml:candidate_filters", "ideas.yaml:options.min_sessions_to_expiry"]
