@@ -41,6 +41,7 @@ from orchestrator.ideas import ports
 from orchestrator.numeric import finite_number as _num
 from quote_tape import DESK_TAPE_FILE, QuoteTape
 from orchestrator import clock as clk
+from orchestrator.inbox import HELD_BACKTEST
 
 _TAPE = QuoteTape.from_env("ORCH_QUOTE_TAPE_DIR", DESK_TAPE_FILE)   # T-827: off unless the variable is set
 
@@ -791,6 +792,9 @@ def exit_value(position: dict, answer, now: datetime, max_age_s: float | None = 
 # 16 / bid 15.5 KITE_LIVE). Rows the desk shows but the gate never judges (an APPROACHING notice: risk.yaml
 # not_approvable_events; a WATCHLIST row: a watch on /monitor) get the premium for DISPLAY only.
 DISPLAY_QUOTE_EVENTS = frozenset({"APPROACHING", "WATCHLIST"})
+# T-1437: a card the backtest gate held (status HELD_BACKTEST, event NEW_IDEA / ACTIVATED / IDEA) is shown on the desk
+# but never reaches the gate's quote read either, so it said "no live quote". It gets the same display-only premium.
+DISPLAY_QUOTE_STATUSES = frozenset({HELD_BACKTEST})
 
 
 def display_quote(answer, now: datetime, max_age_s: float | None = None) -> dict:
@@ -833,16 +837,17 @@ def _display_contract(item: dict) -> dict | None:
     pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
     option = item.get("category") == "OPTION_IDEA" or pay.get("kind") == "OPTION"
     contract = pay.get("contract")
-    if (not option or pay.get("event_type") not in DISPLAY_QUOTE_EVENTS or isinstance(item.get("liquidity"), dict)
+    shown = pay.get("event_type") in DISPLAY_QUOTE_EVENTS or item.get("status") in DISPLAY_QUOTE_STATUSES
+    if (not option or not shown or isinstance(item.get("liquidity"), dict)
             or not isinstance(contract, dict) or not isinstance(contract.get("tradingsymbol"), str)):
         return None
     return contract
 
 
 async def attach_display_quotes(items: list[dict], statuses, now: datetime | None = None) -> int:
-    """T-1288: item["quote_display"] (display_quote) on every APPROACHING / WATCHLIST option row in ``statuses`` that has
-    no gate quote, from ONE no-wait read for all of them (prefetch_contract_quotes wait=False: WebSocket, the TTL cache,
-    a labelled stale cache copy; misses start the one shared background batch). Never waits for Kite and never touches
+    """T-1288: item["quote_display"] (display_quote) on every APPROACHING / WATCHLIST (T-1437: or HELD_BACKTEST) option
+    row in ``statuses`` that has no gate quote, from ONE no-wait read for all of them (prefetch_contract_quotes
+    wait=False: WebSocket, the TTL cache, a labelled stale cache copy; misses start the one shared background batch). Never waits for Kite and never touches
     item["liquidity"], blocked_by, hard_to_exit or any field a gate, approval, alert or journal reads. Returns the number
     of rows annotated. Never raises."""
     wanted = [(item, c) for item in items or [] if item.get("status") in statuses
