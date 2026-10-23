@@ -417,24 +417,22 @@ class MarketContext:
         try:
             expired: list = []
             wait = float(self.cfg["timeout_seconds"])
-            # T-1566: an underlying market-data builds no chain for is not asked (that read was always a 400, i.e. None)
+            # T-1566 / T-1573: market-data builds the chain, the OI analytics and the confluence of the underlyings in
+            # its served list only (each is read from the symbol's chain); any other symbol is a 400 "Unknown symbol" on
+            # all three (23 Oct: ~1,500 analytics + confluence 400s a session). An unserved symbol is not asked at all:
+            # the answer is the one the three 400s gave (no option data), without the requests.
             from orchestrator import chain_symbols
-            ask_chain = chain_symbols.may_ask(symbol, base, self._client)
+            if not chain_symbols.may_ask(symbol, base, self._client):
+                return {"symbol": symbol, "available": False, "reason": "NO_OPTION_DATA"}
             refused: list = []
-
-            async def chain_read(client):
-                if not ask_chain:
-                    return None
-                body = await self._get(client, f"{base}/api/market/option-chain/{symbol}", expired, wait, refused)
-                for detail in refused:
-                    chain_symbols.note_answer(symbol, base, 400, detail)
-                return body
             async with self._client(wait) as client:
                 analytics, chain, indices, conf = await asyncio.gather(
-                    self._get(client, f"{base}/api/oi/analytics/{symbol}", expired, wait),
-                    chain_read(client),
+                    self._get(client, f"{base}/api/oi/analytics/{symbol}", expired, wait, refused),
+                    self._get(client, f"{base}/api/market/option-chain/{symbol}", expired, wait, refused),
                     self._get(client, f"{base}/api/market/indices", expired, wait),
-                    self._get(client, f"{base}/api/confluence/{symbol}?range=2", expired, wait))
+                    self._get(client, f"{base}/api/confluence/{symbol}?range=2", expired, wait, refused))
+            for detail in refused:   # while the served list is unknown: a refusal is remembered for the IST day
+                chain_symbols.note_answer(symbol, base, 400, detail)
             if not isinstance(analytics, dict) or not _real(analytics.get("spot_price")):
                 reason = ("KITE_SESSION_EXPIRED" if expired else
                           "INSIGHT_UNREACHABLE" if analytics is None and chain is None and indices is None else "NO_OPTION_DATA")

@@ -45,7 +45,7 @@ from orchestrator import chain_symbols, clock as clk
 from market_observability.incidents import IncidentLog
 from orchestrator.inbox import HELD_BACKTEST
 
-_TAPE = QuoteTape.from_env("ORCH_QUOTE_TAPE_DIR", DESK_TAPE_FILE)   # T-827: off unless the variable is set
+_TAPE = QuoteTape.from_env(DESK_TAPE_FILE)   # T-827: off unless MIA_QUOTE_TAPE_DIR is set
 
 _log = logging.getLogger(__name__)
 CACHE: dict[str, tuple[float, dict | None]] = {}
@@ -194,10 +194,17 @@ def _fresh_quote(tradingsymbol: str):
     return answer if answer is not None and age < _ttl() else None
 
 
+def stream_quiet(quote) -> bool:
+    """T-1148: a display answer of a contract the stream holds with no update since (stream_quote QUIET)."""
+    return isinstance(quote, dict) and isinstance(quote.get("stream"), dict) and quote["stream"].get("state") == "QUIET"
+
+
 async def _stream_answers(symbols: list[str], contracts: dict[str, dict], ws_factory=None,
-                          timeout: float | None = None) -> tuple[dict[str, dict], str | None]:
+                          timeout: float | None = None, quiet: bool = False) -> tuple[dict[str, dict], str | None]:
     """T-1501: THE engine-stream read of every quote path (waiting and no-wait): the contracts the signal engine's
     WebSocket answers with a fresh complete book (ws_quotes, tier C lease), each stored in the cache as a live answer.
+    T-1148 ``quiet`` (display reads only): also the contracts the stream holds with no update since (QUIET, labelled
+    "last trade HH:MM"); those are NEVER stored in the cache, so no gate, card verdict or approval reads them.
     Returns ({tradingsymbol: quote}, why the engine read failed or None). Never raises."""
     if not symbols or not contracts:
         return {}, None
@@ -205,12 +212,14 @@ async def _stream_answers(symbols: list[str], contracts: dict[str, dict], ws_fac
     ws_quotes.LAST_FAILURE.set(None)
     wanted = {s: contracts[s] for s in symbols if s in contracts}
     # the waiting read keeps ws_quotes' own deadline; the no-wait read passes its shorter one
-    streamed = await (ws_quotes.fetch(wanted, ws_factory) if timeout is None
-                      else ws_quotes.fetch(wanted, ws_factory, timeout=timeout))
+    extra = {"quiet": True} if quiet else {}   # the waiting read's call is exactly as before
+    streamed = await (ws_quotes.fetch(wanted, ws_factory, **extra) if timeout is None
+                      else ws_quotes.fetch(wanted, ws_factory, timeout=timeout, **extra))
     failed = ws_quotes.LAST_FAILURE.get()
     now = clk.monotonic()
     for s, quote in streamed.items():
-        _store(s, now, (quote, None))
+        if not stream_quiet(quote):
+            _store(s, now, (quote, None))
     return streamed, failed
 
 
@@ -308,8 +317,8 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
     port = ports.quotes()
     if port is not None:
         return await _from_port(port, symbols, contracts)
-    if not wait:
-        return await read_without_waiting(symbols, contracts, client_factory, ws_factory)
+    if not wait:   # display reads (exit values, display quotes): a QUIET stream contract is answered, no REST (T-1148)
+        return await read_without_waiting(symbols, contracts, client_factory, ws_factory, display=True)
     if _BUILD_READ.get():   # T-1501 / T-1148: a Desk build, see build_read
         return await read_without_waiting(symbols, contracts, client_factory, ws_factory, tape=True)
     streamed, ws_failed = await _stream_answers(symbols, contracts, ws_factory)
@@ -380,17 +389,25 @@ def build_read():
 
 
 async def read_without_waiting(symbols: list[str], contracts: dict[str, dict], client_factory=None,
-                               ws_factory=None, tape: bool = False) -> dict:
+                               ws_factory=None, tape: bool = False, display: bool = False) -> dict:
     """T-1267 (21 Oct session: the /monitor GET waited up to Insight's 2 s OPTION_QUOTE_WAIT on every rebuild with an
     open option leg, build p50 2.56 s). Answers at once: (1) the engine WebSocket's fresh complete books (a loopback
     in-memory read, WS_NOWAIT_TIMEOUT), (2) the TTL cache, (3) an expired cached quote up to _ttl_stale() s old, marked
     STALE_CACHE with its cache age. Every symbol not fresh in the cache starts ONE background Insight batch (the shared
     single flight, backoff respected) that fills the cache for the next read and the worker pass; nothing waits for it.
     A symbol with nothing cached is (None, reason). Each quote carries ``cache_read`` (how and how old); its own
-    exchange ``timestamp`` is unchanged, so exit_value still judges fresh vs stale from it. Never raises."""
-    streamed, _failed = await _stream_answers(symbols, contracts, ws_factory, WS_NOWAIT_TIMEOUT)
+    exchange ``timestamp`` is unchanged, so exit_value still judges fresh vs stale from it. Never raises.
+
+    T-1148 ``display`` (prefetch wait=False: exit values and display quotes, never a card verdict): a contract the
+    stream holds with no update since (QUIET) is answered from the stream, read STREAM_QUIET, and is NOT sent to
+    Insight's REST batch (owner 24 Oct: quotes come from the stream first). A fresh cached REST answer still wins."""
+    streamed, _failed = await _stream_answers(symbols, contracts, ws_factory, WS_NOWAIT_TIMEOUT, quiet=display)
     got: dict[str, tuple[dict | None, str | None]] = {}
+    quiet: dict[str, dict] = {}
     for s, quote in streamed.items():
+        if stream_quiet(quote):
+            quiet[s] = quote
+            continue
         got[s] = (_with_read(quote, "WEBSOCKET", 0.0), None)
         if tape:   # T-1501: a Desk build tapes what its cards use, as the waiting read did (T-827)
             _TAPE.record(quote)
@@ -401,6 +418,9 @@ async def read_without_waiting(symbols: list[str], contracts: dict[str, dict], c
         answer, age = _cached(s)
         if answer is not None and age < _ttl():
             got[s] = (_with_read(answer[0], "CACHE", age), None) if isinstance(answer[0], dict) else answer
+            continue
+        if s in quiet:
+            got[s] = (_with_read(quiet[s], "STREAM_QUIET", 0.0), None)
             continue
         misses.append(s)
         if answer is not None and isinstance(answer[0], dict) and age < _ttl_stale():
@@ -759,7 +779,9 @@ def thin_only(item: dict | None) -> bool:
     return all(str(r).startswith(("Liquidity THIN:", "Risk gate BLOCK:")) for r in approval.get("override") or [])
 
 
-NOT_FRESH_READS = frozenset({"STALE_CACHE", "LAST_LIVE"})   # T-1335: a copy of an older answer, never a fresh read
+# T-1335: a copy of an older answer, never a fresh read. T-1148: STREAM_QUIET (the stream's last book of a contract with
+# no update since) is a display answer only: never a fresh read for the liquidity watch, a card verdict or approval.
+NOT_FRESH_READS = frozenset({"STALE_CACHE", "LAST_LIVE", "STREAM_QUIET"})
 
 
 def quote_freshness(quote: dict, now: datetime, max_age_s: float | None = None) -> tuple[str | None, float | None,
@@ -768,7 +790,10 @@ def quote_freshness(quote: dict, now: datetime, max_age_s: float | None = None) 
     option quote (read_state for the liquidity watch, exit_value for an open leg, display_quote for a watch row): a live
     feed, a valid exchange timestamp and an age (seconds from that timestamp, never below 0) within
     IDEAS_QUOTE_MAX_AGE_SECONDS. Returns (why it is not fresh or None, age, exchange time). Pure. How the quote was
-    read (cache_read: a STALE_CACHE / LAST_LIVE copy) is each reader's own label on top of this answer."""
+    read (cache_read: a STALE_CACHE / LAST_LIVE copy) is each reader's own label on top of this answer.
+    T-1148 (display rule, owner 24 Oct): a QUIET stream answer (connected, held, no update since: stream_quote) is NOT
+    stale whatever its age: nothing traded and the book did not change, so its last price stands, labelled "last trade
+    HH:MM". read_state still refuses it (STREAM_QUIET is a NOT_FRESH_READS read), so no gate or approval uses it."""
     stamp = _stamp(quote.get("timestamp"))
     age = round(max(0.0, (now - stamp).total_seconds()), 1) if stamp is not None else None
     limit = _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0) if max_age_s is None else max_age_s
@@ -776,7 +801,7 @@ def quote_freshness(quote: dict, now: datetime, max_age_s: float | None = None) 
         return f"not a live feed (source {quote.get('source')})", age, stamp
     if age is None:
         return "the quote has no valid timestamp", None, None
-    if age > limit:
+    if age > limit and not stream_quiet(quote):
         return f"the quote is {age:.0f}s old (limit {limit:.0f}s)", age, stamp
     return None, age, stamp
 
@@ -827,6 +852,8 @@ def exit_value(position: dict, answer, now: datetime, max_age_s: float | None = 
         out.update(basis=basis, price=best, quote_ltp=_num(leg.get("lastPrice")))
     if stamp is not None:
         out.update(as_of=stamp.isoformat(), age_s=round((now - stamp).total_seconds(), 1), source=quote.get("source"))
+    if stream_quiet(quote):   # T-1148: the stream's last book, no update since: its time is the last update's
+        out["label"] = quote["stream"].get("label")
     if out["price"] is not None and qty is not None:
         out["value"] = round(out["price"] * abs(qty), 2)
     if out["price"] is not None and ltp:
@@ -869,6 +896,15 @@ def display_quote(answer, now: datetime, max_age_s: float | None = None) -> dict
         out["reason"] = "the quote has no bid, ask or last price"
     elif stale:
         out.update(state="STALE", reason=stale)
+    elif stream_quiet(quote):
+        # T-1148 (owner 24 Oct; T-1327 rule): connected, held, no trade or book update since: the last price stands,
+        # labelled "last trade HH:MM", never STALE. as_of = when the stream vouched for it (this read), so a reader's age
+        # rule does not call it stale; the last update / trade times are carried as they are.
+        block = quote["stream"]
+        checked = _stamp(block.get("checked_at")) or now
+        out.update(state="LAST_TRADE", as_of=checked.isoformat(), age_s=round(max(0.0, (now - checked).total_seconds()), 1),
+                   last_trade_at=block.get("last_trade_at"), last_update_at=block.get("last_update_at"),
+                   label=block.get("label"), reason=block.get("label"))
     elif out["read"] == "STALE_CACHE":
         out.update(state="STALE", reason=f"cached copy {out['cache_age_s']}s old (a fresh read is being fetched)")
     else:
@@ -895,7 +931,7 @@ def _display_contract(item: dict, closed: bool = False) -> dict | None:
 # the close every card fell to UNAVAILABLE (and a card with a gate quote got no display quote at all). Outside the F&O
 # continuous session (market_schedule, the answer the monitor and the Tracker use) every option idea card now gets state
 # MARKET_CLOSED with the contract's LAST stored premium and its own time: the newest live quote this process kept (in
-# memory), else the newest line of the recorded quote tape (ORCH_QUOTE_TAPE_DIR: desk_quotes.ndjson and Insight's
+# memory), else the newest line of the recorded quote tape (MIA_QUOTE_TAPE_DIR: desk_quotes.ndjson and Insight's
 # option_quotes.ndjson in the latest session folders). Nothing is fetched (no Kite, no Insight) while closed. Display
 # only, never a gate input.
 MARKET_CLOSED = "MARKET_CLOSED"

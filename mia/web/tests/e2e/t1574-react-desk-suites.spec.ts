@@ -101,8 +101,17 @@ test('desk-plain-words: no internal code in the list, every case file and the Re
   for (const key of keys.slice(0, 20)) { await selectNew(page, key); await scan(`case ${key}`); }
   await page.getByTestId('desk-review-open').click();
   await expect(page.getByTestId('desk-review')).toBeVisible();
-  await expect(page.getByTestId('review-closed-leg').first()).toBeVisible();
-  await scan('review');
+  // T-1601: one Review section at a time; every section is scanned (the ported ones with their answers drawn)
+  const ids = await page.locator('[data-testid="desk-review"] nav button[data-section]').evaluateAll(ns => ns.map(n => (n as HTMLElement).dataset.section as string));
+  expect(ids.length).toBeGreaterThan(10);
+  for (const id of ids) {
+    await page.locator(`[data-testid="desk-review"] nav button[data-section="${id}"]`).click();
+    const sec = page.locator(`[data-testid="desk-review"] section[data-review="${id}"]`);
+    await expect(sec).toBeVisible();
+    if (id === 'closed') await expect(page.getByTestId('review-closed-leg').first()).toBeVisible();
+    await expect(sec).not.toContainText(/Loading…|Reading the/);
+    await scan(`review ${id}`);
+  }
   expect([...found]).toEqual([]);
 });
 
@@ -116,8 +125,9 @@ test('desk-held-families + T-1572: a held card shows its backtest numbers from b
   await readyNew(page);
   await unfoldAll(page);
   const line3 = page.locator(`[data-testid="desk-row"][data-key="q:${held.event_id}"] [data-field="line3"]`);
-  await expect(line3).toContainText('STAGED_BREAKDOWN · n 29279 · T1 55% vs break-even 60%');
-  await expect(line3).not.toContainText('not in this answer');
+  // T-1580: a held card (Take with care) shows its levels like every card to take; the backtest figures are its tooltip
+  await expect(line3).toHaveAttribute('title', /STAGED_BREAKDOWN · n 29279 · T1 55% vs break-even 60%/);
+  await expect(line3).not.toHaveAttribute('title', /not in this answer/);
   await selectNew(page, `q:${held.event_id}`);
   await expect(await caseCard(page, 'levels')).toBeVisible();
 });

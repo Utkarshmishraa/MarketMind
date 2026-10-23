@@ -50,11 +50,20 @@ def group_key(trade: dict) -> str:
     return f"{trade['family']}|{trade['side']}"
 
 
+def horizon_closed(trade: dict) -> bool:
+    """T-1596: the trade's whole labelling horizon (its real holding period, T-1581) lies inside the data. A trade
+    cut short by the end of the data is only marked at the last close: it is still open and never counts towards a
+    verdict figure. The one rule for the summaries (:func:`summarise`) and the gate cells (:func:`known_as_of`)."""
+    return bool(trade.get("horizon_complete", True))
+
+
 def summarise(rows: Iterable[dict]) -> dict:
+    """Verdict figures over the labelled trades whose horizon closed; ``still_open`` counts labelled trades whose
+    holding window has not closed yet (shown separately, never in n, rates, rupees or drawdown)."""
     rows = sorted(rows, key=lambda r: r["entry_at"])
-    labelled = [r for r in rows if r.get("outcome") in {"T1_BEFORE_STOP", "STOP_FIRST", "NEITHER"}
-                and r.get("net_rupees") is not None]
-    out = {"n": len(labelled), "no_data": len(rows) - len(labelled)}
+    scored = [r for r in rows if r.get("outcome") in LABELLED and r.get("net_rupees") is not None]
+    labelled = [r for r in scored if horizon_closed(r)]
+    out = {"n": len(labelled), "still_open": len(scored) - len(labelled), "no_data": len(rows) - len(scored)}
     if not labelled:
         return out
     nets = [float(r["net_rupees"]) for r in labelled]
@@ -167,7 +176,7 @@ def write(stats: dict, path: Path) -> None:
 def known_as_of(trade: dict, as_of: date | str | None) -> bool:
     """A trade counts for a decision on ``as_of`` only when its whole labelling horizon closed strictly before that
     session (and the horizon was not cut short by the end of the data)."""
-    if not trade.get("horizon_complete", True):
+    if not horizon_closed(trade):
         return False
     if as_of is None:
         return True

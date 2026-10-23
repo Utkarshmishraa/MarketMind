@@ -15,7 +15,8 @@ import yaml
 
 import index_constituents
 import market_schedule
-from insight_data.kite import KiteClient, KiteError
+import stream_quote
+from insight_data.kite import QUOTE_CACHE_TTL, KiteClient, KiteError
 from insight_data.options import IST, IV_BASIS, analytics, atm_strike, option_side
 from quote_tape import QuoteTape
 
@@ -163,6 +164,33 @@ def tick_quote(tick) -> dict | None:
     return q
 
 
+def equity_quote(tick: dict, kind: str, now: datetime) -> dict:
+    """T-1148 (pure): one engine watch packet of a stock or index as a Kite /quote body (the fields /quotes readers use:
+    last_price, timestamp, last_trade_time, volume, oi, ohlc, net_change, top of depth), plus ``feed`` KITE_WEBSOCKET
+    and the ``stream`` block (stream_quote: LIVE, or QUIET labelled "last trade HH:MM"). ``timestamp`` is the packet's own
+    exchange time, so a reader's own age rule still sees how old the price is. A field the packet lacks is left out,
+    never invented; ``net_change`` is Kite's definition (last price minus the previous close) from the packet's own two."""
+    ltp = _tick_num(tick.get("ltp"))
+    stamp, traded = kite_time(tick.get("exchange_ts")), kite_time(tick.get("last_trade_ts"))
+    q: dict = {"last_price": ltp, "timestamp": stamp.astimezone(IST).isoformat() if stamp else None}
+    if traded is not None:
+        q["last_trade_time"] = traded.astimezone(IST).isoformat()
+    for key in ("volume", "oi"):
+        if (v := _tick_num(tick.get(key))) is not None:
+            q[key] = int(v) if v == int(v) else v
+    ohlc = {k: v for k, src in (("open", "day_open"), ("high", "day_high"), ("low", "day_low"), ("close", "prev_close"))
+            if (v := _tick_num(tick.get(src))) is not None and v > 0}
+    if ohlc:
+        q["ohlc"] = ohlc
+    if ltp is not None and ohlc.get("close"):
+        q["net_change"] = round(ltp - ohlc["close"], 2)
+    bid, ask = _tick_num(tick.get("bid")), _tick_num(tick.get("ask"))
+    if bid is not None or ask is not None:
+        q["depth"] = {"buy": [{"price": bid}] if bid is not None else [], "sell": [{"price": ask}] if ask is not None else []}
+    q["feed"], q["stream"] = FEED_WS, stream_quote.block(kind, tick, now)
+    return q
+
+
 def _age(stamp, now: datetime) -> float | None:
     ts = kite_time(stamp)
     return round((now - ts).total_seconds(), 1) if ts else None
@@ -302,6 +330,13 @@ class InsightData:
         # T-1314: tokens -> {token: tick} from the signal engine; None (REST only) when no acceptable engine URL is set
         self.engine_ticks = self._engine_ticks if engine_base() else None
         self.tape = QuoteTape.from_env()   # T-827: live option quotes recorded for the off-hours replay (off by default)
+        # T-1148: /quotes for instruments the stream does not answer: the last Kite REST body per name (served, with its
+        # own timestamp, while ONE background refresh runs) and the refreshes in flight
+        self._rest_bodies: dict[str, tuple[float, dict]] = {}
+        self._rest_flight: tuple[frozenset, asyncio.Future] | None = None
+        self._nse_index_src: object = None
+        self._nse_index: dict[str, int] = {}
+        self.quote_counts = {"stream_live": 0, "stream_quiet": 0, "rest": 0, "pending": 0}   # /health: who answered
         self._last_session_day: str | None = None            # T-1086: IST day the cache below belongs to
         self._last_session_rows: dict[str, dict] = {}        # symbol -> last completed session's move (that day)
         self._last_session_failed: dict[str, tuple[float, str]] = {}   # symbol -> (monotonic, reason)
@@ -706,40 +741,58 @@ class InsightData:
         return {"source": self._source(stamps) if quotes else None, "provider": "KITE", "quotes": quotes,
                 "invalid": invalid, "missing": missing, "pending": pending}
 
-    async def _engine_ticks(self, tokens: list[int]) -> dict:
-        """The engine's latest watch ticks for ``tokens`` ({str(token): tick}); raises on any trouble (caller backs off).
-        Read-only loopback GET: it never calls Kite and carries no credential."""
+    async def _engine_ticks(self, tokens: list[int], tier: str = "C") -> dict:
+        """The engine's ``/ticks/latest`` body for ``tokens`` (ws state, ticks, which tokens the socket holds); raises on
+        any trouble (caller backs off). The read leases the tokens at ``tier`` (C contracts, V page prices). Read-only
+        loopback GET: it never calls Kite and carries no credential."""
         base = engine_base()
         if base is None:
             raise OSError("no acceptable SIGNAL_ENGINE_URL")
         async with httpx.AsyncClient(timeout=ENGINE_TICK_TIMEOUT) as client:
             response = await client.get(f"{base}/ticks/latest",
-                                        params={"tokens": ",".join(str(t) for t in tokens), "tier": "C"})
+                                        params={"tokens": ",".join(str(t) for t in tokens), "tier": tier})
         response.raise_for_status()
         body = response.json()
-        ticks = body.get("ticks") if isinstance(body, dict) else None
-        return ticks if isinstance(ticks, dict) else {}
+        return body if isinstance(body, dict) else {}
+
+    async def _stream_view(self, tokens: list[int], tier: str = "C") -> dict | None:
+        """T-1148: THE engine read of both quote routes (/option-quotes and /quotes): one ``/ticks/latest`` call, as a
+        view stream_quote.state judges ({"ws", "ticks", "subscribed"}); None when the engine is off, backing off, slow or
+        failed (the caller's REST path answers; a failure skips the engine for ENGINE_RETRY s). Never raises."""
+        if not tokens or self.engine_ticks is None or time.monotonic() < self._engine_down_until:
+            return None
+        try:
+            asked = sorted(set(tokens))[:ENGINE_TICKS_MAX]
+            body = await asyncio.wait_for(self.engine_ticks(asked) if tier == "C" else self.engine_ticks(asked, tier),
+                                          ENGINE_TICK_TIMEOUT)
+        except Exception:   # noqa: BLE001 - the engine is optional: REST answers, and the engine is skipped a while
+            self._engine_down_until = time.monotonic() + ENGINE_RETRY
+            return None
+        body = body if isinstance(body, dict) else {}
+        if not isinstance(body.get("ticks"), dict):   # a bare {token: tick} map (older engine): fresh ticks only
+            body = {"ticks": body, "ws": {}, "subscribed": None}
+        return body
 
     async def _ws_option_quotes(self, valid: dict[str, dict]) -> dict[str, dict]:
-        """T-1314: {symbol: option-quote body} for every contract with a fresh, complete engine tick; {} when the market
-        is closed (no live tick to serve), the engine is off, backing off, or slow. Never raises."""
-        if (not valid or self.engine_ticks is None or time.monotonic() < self._engine_down_until
-                or not market_session()["is_market_open"]):
+        """T-1314: {symbol: option-quote body} for every contract with a fresh, complete engine tick (stream_quote LIVE
+        and a two-sided book); {} when the market is closed (no live tick to serve), the engine is off, backing off, or
+        slow. Never raises. This route feeds the decisions gate, so a QUIET contract still goes to Kite REST here:
+        approving needs a recent full book or a fresh REST read (T-1148 item 2, fail closed)."""
+        if not valid or not market_session()["is_market_open"]:
             return {}
         by_token: dict[int, str] = {}
         for symbol, inst in valid.items():
             tok = str(inst.get("instrument_token") or "")
             if tok.isdigit() and len(by_token) < ENGINE_TICKS_MAX:
                 by_token.setdefault(int(tok), symbol)
-        if not by_token:
+        view = await self._stream_view(sorted(by_token)) if by_token else None
+        if view is None:
             return {}
-        try:
-            ticks = await asyncio.wait_for(self.engine_ticks(sorted(by_token)), ENGINE_TICK_TIMEOUT)
-        except Exception:   # noqa: BLE001 - the engine is optional: REST answers, and the engine is skipped a while
-            self._engine_down_until = time.monotonic() + ENGINE_RETRY
-            return {}
+        ticks, now = view["ticks"], datetime.now(IST)
         out = {}
         for tok, symbol in by_token.items():
+            if stream_quote.state(view, tok, now, ENGINE_TICK_MAX_AGE)[0] != stream_quote.LIVE:
+                continue
             q = tick_quote(ticks.get(str(tok)))
             if q is None:
                 continue
@@ -750,6 +803,93 @@ class InsightData:
             if tape is not None:
                 tape.record(body)   # deduplicated by the tape: an unchanged tick writes nothing
         return out
+
+    # ── /quotes: stocks and indices, stream first (T-1148) ─────────────────
+    async def _nse_tokens(self, names: list[str]) -> dict[str, int]:
+        """"NSE:<tradingsymbol>" -> Kite instrument token from the day's NSE instrument dump (indices included), rebuilt
+        only when the cached dump changes; {} when the dump cannot be read (every name then goes to REST)."""
+        try:
+            rows = await self.kite.instruments("NSE")
+        except Exception:   # noqa: BLE001 - no token map: the REST path answers as before
+            return {}
+        if self._nse_index_src is not rows:
+            index: dict[str, int] = {}
+            for r in rows:
+                tok, sym = str(r.get("instrument_token") or ""), r.get("tradingsymbol")
+                if sym and tok.isdigit():
+                    index.setdefault(f"NSE:{sym}", int(tok))
+            self._nse_index, self._nse_index_src = index, rows
+        return {n: self._nse_index[n] for n in names if n in self._nse_index}
+
+    async def quotes(self, names: list[str], wait: float | None = None) -> dict:
+        """T-1148 (owner 24 Oct: "lets get data from stream as that's more reliable and fast"): the /quotes batch for NSE
+        stocks and indices. Every instrument the engine stream answers (stream_quote LIVE, or QUIET: connected, held, no
+        update since, labelled "last trade HH:MM") is answered from its packet with NO Kite call; the read also leases
+        it on the stream (tier V), so the next read of an instrument outside the universe is answered by the stream too.
+        Only the rest go to Kite REST, as ONE background refresh (_rest_quotes): a reader is answered at once from the
+        last REST body (its own timestamp; readers judge its age) and waits (at most ``wait`` / OPTION_QUOTE_WAIT
+        seconds) only for an instrument it has nothing for yet. Returns {"quotes", "feeds", "pending"}."""
+        wanted = list(dict.fromkeys(names))
+        tokens = await self._nse_tokens(wanted)
+        view = await self._stream_view(sorted(set(tokens.values())), "V") if tokens else None
+        now = datetime.now(IST)
+        quotes: dict[str, dict] = {}
+        for name in wanted:
+            tok = tokens.get(name)
+            kind = stream_quote.state(view, tok, now, ENGINE_TICK_MAX_AGE)[0] if view and tok else None
+            if kind is not None:
+                quotes[name] = equity_quote(view["ticks"][str(tok)], kind, now)
+                self.quote_counts["stream_live" if kind == stream_quote.LIVE else "stream_quiet"] += 1
+        rest = [n for n in wanted if n not in quotes]
+        pending: list[str] = []
+        if rest:
+            got = await self._rest_quotes(rest, OPTION_QUOTE_WAIT if wait is None else max(0.0, wait))
+            quotes.update(got)
+            pending = [n for n in rest if n not in got]
+            self.quote_counts["rest"] += len(got)
+            self.quote_counts["pending"] += len(pending)
+        feeds = {n: q.get("feed") for n, q in quotes.items()}
+        return {"quotes": quotes, "feeds": feeds, "pending": pending}
+
+    async def _rest_quotes(self, names: list[str], wait: float) -> dict[str, dict]:
+        """T-1148: the Kite REST bodies of instruments the stream does not answer, never queued behind Kite: the last body
+        of each (within OPTION_QUOTE_SERVE_STALE s, its own Kite timestamp) is answered at once while ONE background
+        refresh (kite.quote: shared limiter, its own coalescing) fetches those older than the client's QUOTE_CACHE_TTL.
+        The reader waits for that refresh only when it has nothing at all for some name, and at most ``wait`` s. A failed
+        refresh with nothing to serve raises its KiteError (the route's 503, as before)."""
+        loop, now = asyncio.get_running_loop(), time.monotonic()
+        held = {n: hit for n in names if (hit := self._rest_bodies.get(n)) and now - hit[0] < OPTION_QUOTE_SERVE_STALE}
+        due = [n for n in names if n not in held or now - held[n][0] >= QUOTE_CACHE_TTL]
+        task = None
+        if due:
+            flight = self._rest_flight
+            if (flight is not None and not flight[1].done() and flight[1].get_loop() is loop
+                    and set(due) <= flight[0]):
+                task = flight[1]
+            else:
+                task = asyncio.ensure_future(self._fetch_rest(due))
+                task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved exception
+                self._rest_flight = (frozenset(due), task)
+        if task is not None and any(n not in held for n in names) and wait > 0:
+            await asyncio.wait({task}, timeout=wait)
+            if task.done() and not task.cancelled() and task.exception() is not None and not held:
+                raise task.exception()
+        out = {}
+        for n in names:
+            hit = self._rest_bodies.get(n)
+            if hit and time.monotonic() - hit[0] < OPTION_QUOTE_SERVE_STALE:
+                out[n] = {**hit[1], "feed": FEED_REST}
+        return out
+
+    async def _fetch_rest(self, names: list[str]) -> None:
+        raw = await self.kite.quote(names)
+        stored = time.monotonic()
+        for n in names:
+            if isinstance(raw.get(n), dict):
+                self._rest_bodies[n] = (stored, raw[n])
+        if len(self._rest_bodies) > 2_000:   # bounded: callers asking for a changing set of instruments
+            self._rest_bodies = {n: hit for n, hit in self._rest_bodies.items()
+                                 if stored - hit[0] < OPTION_QUOTE_SERVE_STALE}
 
     def _optquote_batch(self, first: list[str]) -> list[str]:
         """T-1295: what one fetch refreshes: the starter's misses first, then every other contract asked for within

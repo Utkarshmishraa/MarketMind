@@ -64,7 +64,7 @@ test('focusTarget: latest = the newest CRITICAL; an alert id opens the row that 
 test('rowView: at most two chips, the row\'s status chip always among them; line 3 is the held numbers first', () => {
   const v = M.rowView({kind: 'pick', name: 'SIM', flags: ['CHASE', 'EXPIRES TODAY'], chip: {text: 'BLOCKED', tone: 'crit'}});
   assert.deepEqual(v.chips.map(c => c.text), ['CHASE', 'BLOCKED']);
-  assert.equal(M.rowView({kind: 'pick', name: 'SIM', holdLine: 'H', lvl: 'L'}).line3, 'H');
+  assert.equal(M.rowView({kind: 'pick', name: 'SIM', holdLine: 'H', lvl: 'L'}).line3, 'L');   // T-1580: levels first, the hold line only without levels
   assert.equal(M.rowView(desk.byKey.get('pos:p3')).glyph, 'critical');
 });
 

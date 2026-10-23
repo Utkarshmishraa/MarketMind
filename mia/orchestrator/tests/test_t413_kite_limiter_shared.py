@@ -5,7 +5,6 @@ candle 3 req/s, all other endpoints 10 req/s) and fixed clocks, not from the pro
 from __future__ import annotations
 
 import multiprocessing
-import time
 from pathlib import Path
 
 import pytest
@@ -23,25 +22,34 @@ def _claim(queue, family, count):
     queue.put([CLOCK + kite_limiter.reserve(family, lambda: CLOCK) for _ in range(count)])
 
 
-def _claim_real(queue, family, count):
-    """Child process: really wait for each slot and report when each call was allowed to go."""
-    # T-994 RECURRING root cause (19 Oct gate: gaps [..., 0.0918, 0.0083]): time.time() read AFTER acquire_sync returned
-    # let the OS pause this process between the grant and the read, so a late read made the next gap look 8 ms. The
-    # limiter grants under its lock and spaces from the actual grant; the grant time it returns is what is measured.
-    queue.put([kite_limiter.acquire_sync(family) for _ in range(count)])
+def _claim_waiting(queue, family, count, shared_clock):
+    """Child process: wait for each slot through acquire_sync on the clock both processes share, and report the grants
+    and every wait the limiter asked for."""
+    # T-994 RECURRING (19 Oct gate: gaps [..., 0.0918, 0.0083]) and T-1541: on the wall clock the OS can pause a process
+    # anywhere, so the measured spacing depended on gate load. The clock is injected instead: one shared fake time that
+    # moves only when the limiter sleeps (under the family lock, so only the lock holder moves it).
+    waits = []
+
+    def now():
+        return shared_clock.value
+
+    def sleep(seconds):
+        waits.append(seconds)
+        shared_clock.value += seconds
+    queue.put(([kite_limiter.acquire_sync(family, now=now, sleep=sleep) for _ in range(count)], waits))
 
 
-def _run(target, family, count, processes=2):
+def _run(target, family, count, *extra, processes=2):
     ctx = multiprocessing.get_context("fork")
     queue = ctx.Queue()
-    workers = [ctx.Process(target=target, args=(queue, family, count)) for _ in range(processes)]
+    workers = [ctx.Process(target=target, args=(queue, family, count, *extra)) for _ in range(processes)]
     for w in workers:
         w.start()
     results = [queue.get(timeout=30) for _ in workers]
     for w in workers:
         w.join(timeout=30)
         assert w.exitcode == 0
-    return sorted(t for r in results for t in r)
+    return results
 
 
 @pytest.fixture
@@ -55,7 +63,7 @@ def clean_env(monkeypatch):
 @pytest.mark.parametrize("family,limit", [("quote", 1.0), ("historical", 3.0), ("other", 10.0)])
 def test_two_processes_sharing_the_dir_get_one_combined_budget(tmp_path, clean_env, family, limit):
     clean_env.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path))
-    slots = _run(_claim, family, PER_PROCESS)
+    slots = sorted(t for r in _run(_claim, family, PER_PROCESS) for t in r)
     assert len(slots) == 2 * PER_PROCESS
     gaps = [b - a for a, b in zip(slots, slots[1:])]
     # Every pair of calls, whichever process made them, is at least 1/limit apart: the combined rate <= the Kite limit.
@@ -65,10 +73,17 @@ def test_two_processes_sharing_the_dir_get_one_combined_budget(tmp_path, clean_e
 
 def test_two_processes_really_wait_for_the_shared_quote_budget(tmp_path, clean_env):
     clean_env.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path))
-    clean_env.setenv("KITE_LIMIT_QUOTE_PER_SECOND", "20")      # short real timing: 50 ms spacing
-    went = _run(_claim_real, "quote", 3)
+    clean_env.setenv("KITE_LIMIT_QUOTE_PER_SECOND", "20")      # 50 ms spacing
+    shared_clock = multiprocessing.get_context("fork").Value("d", CLOCK)
+    results = _run(_claim_waiting, "quote", 3, shared_clock)
+    went = sorted(t for grants, _ in results for t in grants)
+    waits = [w for _, process_waits in results for w in process_waits]
+    assert len(went) == 6 and went[0] == CLOCK                  # the first call goes at once
     gaps = [b - a for a, b in zip(went, went[1:])]
-    assert min(gaps) >= 0.05 - 1e-3                             # grants a full interval apart (clock resolution only)
+    assert gaps == pytest.approx([0.05] * 5, abs=1e-9)          # each later grant exactly one interval after the last
+    # the limiter waited for every slot (no grant without its wait): 5 waits, one interval each
+    assert sorted(waits) == pytest.approx([0.05] * 5, abs=1e-9)
+    assert shared_clock.value == pytest.approx(CLOCK + 0.25, abs=1e-9)
 
 
 def test_separate_dirs_are_separate_budgets_which_was_the_bug(tmp_path, clean_env):

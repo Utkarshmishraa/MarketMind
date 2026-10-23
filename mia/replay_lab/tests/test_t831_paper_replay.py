@@ -188,11 +188,9 @@ def dicts_in(node):
 
 
 # -- 23 Oct: why the live check failed (all 198 rows FALLBACK, 0 REPLAY rows) ------------------------------------------
-def test_t831_jobs_container_can_find_the_recorded_tape_and_the_replay_is_scheduled():
+def test_t831_the_nightly_replay_is_scheduled_for_every_candidate():
     import yaml
-    compose = yaml.safe_load((MIA.parent / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))
-    # the nightly paper_ledger runs in the jobs container; without this variable session_tape() says UNAVAILABLE
-    assert compose["services"]["jobs"]["environment"].get("ORCH_QUOTE_TAPE_DIR") == "/opt/mia/replay_lab/data/live_sessions"
+    # the jobs container's tape variable and volume: tests/ops/test_docker_compose_contract.py (T-1602, one contract)
     for name in ("batches.yaml", "settings_registry.yaml"):
         data = yaml.safe_load((MIA / "config" / name).read_text(encoding="utf-8"))
         job = next(j for j in dicts_in(data) if j.get("name") == "paper_replay")

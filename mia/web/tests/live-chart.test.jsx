@@ -6,7 +6,6 @@ import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import { parseYamlSubset } from '../components/dashboard/schedule.js';
 import { sectionValue } from '../components/dashboard/server-config.js';
 import ChartSwitch from '../components/chart/ChartSwitch.jsx';
-import { startIdeasPoll } from '../components/chart/LiveChart.jsx';
 import { liveBucketTime, liveIntervalSeconds, nextLiveCandle } from '../components/chart/live-candle.js';
 import { LiveChartView } from '../components/chart/LiveChartView.jsx';
 import { deriveChart } from '../components/chart/derive.js';
@@ -285,58 +284,15 @@ describe("the Premium view asks the server for the contract on its own exchange 
   });
 });
 
-describe('the ideas stream: change hints refresh immediately, with a hidden-aware recovery poll', () => {
-  it('refreshes on idea changes/resync only, pauses hidden fetches, and closes the stream', async () => {
-    const listeners = {};
-    const doc = { hidden: false, addEventListener: (n, f) => { listeners[n] = f; }, removeEventListener: vi.fn() };
-    let tick = null, cleared = 0, streamUrl = '', streamClosed = false;
-    const streamListeners = {};
-    class FakeEventSource {
-      constructor(url) { streamUrl = url; }
-      addEventListener(name, fn) { streamListeners[name] = fn; }
-      close() { streamClosed = true; }
-    }
-    const setTimer = (fn, ms) => { expect(ms).toBe(60_000); tick = fn; return 1; };
-    const clearTimer = () => { cleared += 1; tick = null; };
-    const fetcher = vi.fn(async () => ({ ideas: [{ id: 'I1' }] }));
-    const got = [];
-    const stop = startIdeasPoll(v => got.push(v), { doc, fetcher, base: '/o', setTimer, clearTimer,
-      EventSourceClass: FakeEventSource, sessionDate: () => '2026-10-13' });
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(fetcher.mock.calls[0][0]).toBe('/o/api/orchestrator/ideas?mode=live&limit=400&notified_only=true');
-    expect(streamUrl).toBe('/api/orchestrator/events');
-    streamListeners.change({data: JSON.stringify({type: 'decision_recorded'})});
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    streamListeners.change({data: JSON.stringify({type: 'new_idea'})});
-    expect(fetcher).toHaveBeenCalledTimes(2);
-    streamListeners.resync({data: JSON.stringify({type: 'resync'})});
-    expect(fetcher).toHaveBeenCalledTimes(3);
-    tick();
-    expect(fetcher).toHaveBeenCalledTimes(4);
-    doc.hidden = true; listeners.visibilitychange();
-    expect(cleared).toBe(1);
-    expect(tick).toBeNull();
-    streamListeners.change({data: JSON.stringify({type: 'new_idea'})});
-    expect(fetcher).toHaveBeenCalledTimes(4);
-    doc.hidden = false; listeners.visibilitychange();
-    expect(fetcher).toHaveBeenCalledTimes(5);
-    expect(typeof tick).toBe('function');
-    stop();
-    expect(streamClosed).toBe(true);
-    await Promise.resolve();
-    expect(got[0]).toEqual([{ id: 'I1' }]);
-  });
-
-  it('reports a failed current-session refresh instead of silently retaining old-session ideas', async () => {
-    const doc = { hidden: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
-    const onError = vi.fn();
-    const fetcher = vi.fn(async () => { throw new Error('unavailable'); });
-    const stop = startIdeasPoll(vi.fn(), { doc, fetcher, base: '/o', setTimer: () => 1, clearTimer: vi.fn(),
-      EventSourceClass: null, sessionDate: () => '2026-10-13', onError });
-    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(expect.any(Error)));
-    stop();
+describe('the Charts ideas, legs and Desk list are the shared datasets (T-586 follow-up: one read per browser)', () => {
+  it('reads deskIdeas / personalPositions / monitorDesk / deskInbox and opens no event stream or poll of its own', () => {
+    const src = readFileSync(new URL('../components/chart/LiveChart.jsx', import.meta.url), 'utf8');
+    for (const name of ['deskIdeas', 'personalPositions', 'monitorDesk', 'deskInbox']) expect(src).toContain(`useDataset('${name}'`);
+    // the change events reach these reads through the tab's data hub (hooks/query-core useDataHubBridge), not a second stream
+    expect(src).not.toMatch(/new\s+EventSource|EventSourceClass|startIdeasPoll|\/api\/tracker\/personal\/positions/);
   });
 });
+
 
 describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
   it('marks every fill (partial fills and the exit) with side, quantity and Kite time; labels open average and first entry', () => {

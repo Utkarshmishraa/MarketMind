@@ -64,10 +64,12 @@ def not_evaluated_line(summary: dict) -> str:
 
 
 def _fmt(s: dict | None) -> str:
+    # T-1596: trades whose holding window has not closed are counted beside n, never inside it
+    still_open = f"  (+{s['still_open']} still open)" if s and s.get("still_open") else ""
     if not s or not s.get("n"):
-        return "n=0"
+        return "n=0" + still_open
     t = s.get("avg_time_to_t1_minutes")
-    return (f"n={s['n']:<5} T1 {s['t1_rate'] * 100:5.1f}%  exp Rs {s['expectancy_rupees']:>9,.0f}  "
+    return (f"n={s['n']:<5}{still_open} T1 {s['t1_rate'] * 100:5.1f}%  exp Rs {s['expectancy_rupees']:>9,.0f}  "
             f"total Rs {s['total_rupees']:>11,.0f}  worst Rs {s['worst_trade_rupees']:>9,.0f}  "
             f"worst day Rs {s['worst_day_rupees']:>9,.0f}  maxDD Rs {s['max_drawdown_rupees']:>10,.0f}  "
             f"T1 in {t if t is not None else '-'} min  {s['from']}..{s['to']} ({s['sessions']} sessions)")

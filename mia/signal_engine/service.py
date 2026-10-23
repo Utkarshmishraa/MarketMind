@@ -170,6 +170,7 @@ class Engine:
         self.delivery_tasks: set = set()
         self.session_day: date | None = None
         self.eod_done: date | None = None
+        self.spool_cleaned: date | None = None   # T-1551: the day clean_spool last ran
         self.last_flush = 0.0
         self.disk = {"free_mb": None, "low": False, "spool_mb": None}
         self.indicator_backend: str | None = None
@@ -314,6 +315,13 @@ class Engine:
             await self.start_session(today)
         if self.session_day == today and self.eod_done != today and hm >= _hhmm(self.cfg.sessions.idle_after):
             await self.end_session(today)
+        # T-1551: the spool keep rule runs once a day on EVERY day (weekends and days without a session too), outside the
+        # session and after this day's end of day. It used to run only inside end_session, so a day that never had one
+        # (weekend ticks, engine down at the close) was never compacted and therefore never pruned.
+        if getattr(self, "spool_cleaned", None) != today and getattr(self, "_mods", None) \
+                and (not is_trading_day(today, self.calendar) or hm >= _hhmm(self.cfg.sessions.idle_after)) \
+                and not (self.session_day == today and self.eod_done != today):
+            await self.clean_spool(today)
         if getattr(self, "_warm_cred_missing", False):
             await self._maybe_rewarm(today, hm)
         if self.session_day == today and time.monotonic() - self.last_flush >= self.cfg.data.bars_flush_minutes * 60:
@@ -564,12 +572,21 @@ class Engine:
         try:
             counts = await asyncio.to_thread(self.parquet.compact_ticks, day)
             self._mods["spool"].mark_compacted(self.cfg.data_root, day)
-            await asyncio.to_thread(self._mods["spool"].prune_spool, self.cfg.data_root, day, self.cfg.data.spool_keep_days)
-            await asyncio.to_thread(self.parquet.prune, day)
+            await asyncio.to_thread(self.parquet.prune, day)   # the spool's own clean-up: clean_spool (T-1551)
             emit("session_ended", day=day.isoformat(), tick_symbols=len(counts or {}))
         except Exception as exc:
             self.store_error = type(exc).__name__
             emit("eod_failed", error=type(exc).__name__)
+
+    async def clean_spool(self, today: date) -> dict | None:
+        """T-1551: the one owner of the spool keep rule (``data.spool_keep_days``): late-compact, prune, record."""
+        self.spool_cleaned = today
+        try:
+            return await asyncio.to_thread(self._mods["spool"].clean_spool, self.cfg.data_root, today,
+                                           self.cfg.data.spool_keep_days, self.parquet.compact_ticks)
+        except Exception as exc:
+            emit("spool_clean_failed", error=type(exc).__name__)
+            return None
 
     async def flush_bars(self, day: date) -> None:
         def write() -> None:

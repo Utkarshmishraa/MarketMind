@@ -5,15 +5,15 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useRouter: () => ({ push: () => {} }) }));
-vi.mock('../components/CardGuide', () => ({ default: () => null }));
+vi.mock('../components/CardGuide', () => ({ default: () => null, PageHelp: () => null }));
 
 import Shell from '../components/shell/Shell.jsx';
 import { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, openRiskView, sessionView, statusView } from '../components/shell/market-panel.js';
 import { allLinks, documentTitleFor, isTypingTarget, PAGES, pageFor, pageMenuItems, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
 import { countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase } from '../components/shell/model.js';
-import { createStatusPoller, INDICES_CLOSED_MS, INDICES_SESSION_MS, kiteBooleans, needsSettingsOverview, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
-import {QUERY_KEYS} from '../hooks/query-core';
+import { INDICES_CLOSED_MS, INDICES_SESSION_MS, kiteBooleans, needsSettingsOverview, shellIndicesPollMs, SHELL_POLL_MS } from '../lib/use-shell-status.js';
+import {datasetQuery, QUERY_KEYS} from '../hooks/query-core';
 import { parseYamlSubset } from '../components/dashboard/schedule.js';
 
 function renderShell(props = {}, children = 'content') {
@@ -384,41 +384,19 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
 });
 
 describe('one shared poll every 15 s, paused while hidden', () => {
-  function fakeDoc() {
-    const listeners = new Map();
-    return {
-      hidden: false,
-      addEventListener: (t, fn) => listeners.set(t, fn),
-      removeEventListener: (t) => listeners.delete(t),
-      fire: (t) => listeners.get(t)?.(),
-      listeners,
-    };
-  }
-  function fakeTimers() {
-    const t = { fn: null, ms: null, cleared: false };
-    return { t, setInterval: (fn, ms) => { t.fn = fn; t.ms = ms; return 1; }, clearInterval: () => { t.cleared = true; } };
-  }
-
-  it('loads on start, polls while visible, skips while hidden, re-reads on becoming visible, stops cleanly', () => {
-    const calls = [];
-    const doc = fakeDoc();
-    const timers = fakeTimers();
-    const poller = createStatusPoller({ load: (why) => calls.push(why), doc, timers });
-    poller.start();
+  // the shell's status reads are the query-core datasets (one leader tab per browser reads them; React Query's focus
+  // manager pauses each poll while the tab is hidden and re-reads it when the tab is visible again). The old private
+  // poll loop (createStatusPoller) is gone.
+  it('reads session, Kite, data source, WS line and readiness as datasets at the strip cadence, never in the background', () => {
     expect(SHELL_POLL_MS).toBe(15000);
-    expect(timers.t.ms).toBe(15000);
-    expect(calls).toEqual(['start']);
-    timers.t.fn();
-    expect(calls).toEqual(['start', 'poll']);
-    doc.hidden = true;
-    timers.t.fn(); timers.t.fn();
-    doc.fire('visibilitychange');
-    expect(calls).toEqual(['start', 'poll']);   // nothing while hidden
-    doc.hidden = false;
-    doc.fire('visibilitychange');
-    expect(calls).toEqual(['start', 'poll', 'visible']);
-    poller.stop();
-    expect(timers.t.cleared).toBe(true);
-    expect(doc.listeners.has('visibilitychange')).toBe(false);
+    for (const name of ['sessionMode', 'kiteStatus', 'dataSources', 'shellStream']) {
+      const q = datasetQuery(name);
+      expect(q.refetchInterval({state: {}})).toBe(SHELL_POLL_MS);
+      expect(q.refetchIntervalInBackground).toBe(false);
+      expect(q.refetchOnWindowFocus).toBe(true);
+    }
+    expect(datasetQuery('sessionToday').refetchInterval({state: {}})).toBe(60_000);   // readiness changes slowly: once a minute
+    const src = readFileSync(new URL('../lib/use-shell-status.js', import.meta.url), 'utf8');
+    expect(src).not.toMatch(/setInterval|createStatusPoller|\bfetch\(/);
   });
 });

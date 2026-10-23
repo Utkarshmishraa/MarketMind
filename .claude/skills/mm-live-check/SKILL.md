@@ -1,6 +1,6 @@
 ---
 name: mm-live-check
-description: Verify a MarketMind change on the live app (http://127.0.0.1:3300) and record the evidence that lets a ticket move to DONE. Use after every deploy, before closing any ticket, and when the owner reports something on screen.
+description: Verify a MarketMind change on the live app (http://127.0.0.1:4000) and record the evidence that lets a ticket move to DONE. Use after every deploy, before closing any ticket, and when the owner reports something on screen.
 ---
 
 # Live check with evidence

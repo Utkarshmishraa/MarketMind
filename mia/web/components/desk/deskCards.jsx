@@ -11,18 +11,20 @@ import {M, V, F} from './desk-core';
 import {Chip} from './DeskList';
 import StepActions from './StepActions';
 import AiNote from './AiNote';
+import MarketContextCard, {CONTEXT_TITLE} from './MarketContextCard';
+import {CardChartButton} from './DeskChart';
 import styles from './Desk.module.css';
 
 const text = s => (typeof s === 'string' ? factValue(s) : s);
 const rows = list => list.map(r => ({key: r.key, label: r.label, value: r.value, tone: r.tone || 'calm', hint: r.tip && r.tip !== r.value ? r.tip : undefined}));
 
-function levelsBody(L) {
+function levelsBody(L, row, test) {
   return <><ul className={styles.moneylist} data-testid="levels-card">
     {L.rows.map(r => <li key={r.key} className={styles.money} data-tone={r.tone || undefined} data-level={r.key}>
       <span className={styles.moneyk}>{r.label}</span>
       <span className={styles.moneyv}>{r.value}{r.sub ? <> <span className={styles.moneysub}>{text(r.sub)}</span></> : null}</span>
     </li>)}
-  </ul><p className={styles.label}>{L.label}</p></>;
+  </ul><p className={styles.label}>{L.label}</p><CardChartButton row={row} test={test} /></>;
 }
 
 function plainBody(p) {
@@ -77,7 +79,7 @@ export function caseCards(row, ctx) {
   const {T, steps} = ctx;
   const out = [];
   const L = T ? V.levelsCardOf(T) : null;
-  if (L) out.push({key: 'levels', card: {id: 'levels', title: 'Levels', body: levelsBody(L)}});
+  if (L) out.push({key: 'levels', card: {id: 'levels', title: 'Levels', body: levelsBody(L, row, ctx.test)}});
   const plain = row.kind === 'idea' ? M.plainOf(row.src, ctx.glossary) : null;
   if (T && plain) {
     out.push({key: 'plain', card: {id: 'plain', title: 'Four questions', body: plainBody(plain)}});
@@ -90,6 +92,7 @@ export function caseCards(row, ctx) {
       body: stepBody(c, st, row, ctx), full: stepFull(c)}});
   }
   out.push({key: 'ai', card: {id: 'ai', title: V.CARD_NAMES.ai, body: <AiNote core={ctx.aiCore} row={row} />}});
+  out.push({key: 'context', card: {id: 'context', title: CONTEXT_TITLE, body: <MarketContextCard key={row.key} row={row} />}});   // T-1601
   out.push({key: 'events', card: {id: 'events', title: V.CARD_NAMES.events, body: eventsBody(M.caseEvents(row, ctx.isAcked))}});
   const sp = row.idea && row.idea.score_parts;
   if (sp && Array.isArray(sp.parts) && sp.parts.length) out.push({key: 'score', card: {id: 'score', title: V.CARD_NAMES.score, body: scoreBody(sp)}});

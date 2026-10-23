@@ -59,7 +59,7 @@ REGISTRATIONS = [
     'job "$id" 1 "" "$label" run_part "$label" p1 "$dir" "${prefix[@]}" -m pytest "$target" "${args[@]}" "${ign[@]}"',
 ]
 
-TIMING = """mia/orchestrator/tests/test_t413_kite_limiter_shared.py mia/orchestrator/tests/test_shutdown.py
+TIMING = """mia/orchestrator/tests/test_shutdown.py
 mia/orchestrator/tests/test_t262_monitor_load.py mia/orchestrator/tests/test_t374_reliability.py
 mia/orchestrator/tests/test_t412_t262_followup.py mia/orchestrator/tests/test_t530_loop_stall.py
 mia/orchestrator/tests/test_t566_inbox_diet.py mia/orchestrator/tests/test_ws_a_http.py

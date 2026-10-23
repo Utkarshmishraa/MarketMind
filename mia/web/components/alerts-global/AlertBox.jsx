@@ -2,7 +2,7 @@
 // T-1399 (T-1360 web half, T-1361 section 1.3, T-1394 section 2): the ONE Alert box, in the right rail under the Market &
 // status panel on every page. It never hides and never floats. Header: count of what needs you + the app's one sound
 // on / off button (T-909, moved here from the top bar). Then unacknowledged CRITICAL pinned on top, everything else newest
-// first; Seen today and Information folded; the poll time and its age at the foot. "Seen" = acknowledge (POST /alerts/ack
+// first; Seen today and Information folded; the poll time and its age at the foot, beside the page's "About this page". "Seen" = acknowledge (POST /alerts/ack
 // through the shell hook; never offered on a read-only session). Nothing here approves, orders or changes a trade.
 // Phone (< 780 px, read-only): a bottom bar "ALERTS n · Open n · risk" that opens the list as a sheet.
 import Link from 'next/link';
@@ -57,7 +57,7 @@ function Item({item, now, readOnly, onSeen}) {
   );
 }
 
-export default function AlertBox({readOnly, onAck, soundBlocked = false, announce = '', risk = null}) {
+export default function AlertBox({readOnly, onAck, soundBlocked = false, announce = '', risk = null, help = null}) {
   const feed = useMonitorFeed();
   const now = useNow();
   const [version, setVersion] = useState(0);
@@ -103,7 +103,11 @@ export default function AlertBox({readOnly, onAck, soundBlocked = false, announc
           {fold.info ? '▾' : '▸'} Information ({box?.info.length ?? 0})</button>
         {fold.info ? <ol className={styles.list}>{box.info.map((item) => <Item key={item.id} item={item} now={now} readOnly={readOnly} />)}</ol> : null}
       </div>
-      <p className={styles.foot} data-stale={checked.stale ? 'true' : undefined} data-testid="alert-checked">{checked.text}</p>
+      {/* the rail's foot: the poll time, and the page's "About this page" explanation (help(className): the shell's PageHelp) */}
+      <div className={styles.foot}>
+        <p className={styles.checked} data-stale={checked.stale ? 'true' : undefined} data-testid="alert-checked">{checked.text}</p>
+        {help ? help(`${styles.help} ui-plain`) : null}
+      </div>
     </aside>
   );
 }

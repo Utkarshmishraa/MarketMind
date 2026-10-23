@@ -11,9 +11,9 @@ describe('Orchestrator frame fallback', () => {
 
   it('probe: 2xx is up; an HTTP error, a network error or a timeout is down (never throws)', async () => {
     const seen = [];
-    expect(await probeOrchestrator(async (u) => { seen.push(u); return { ok: true }; })).toBe(true);
-    expect(await probeOrchestrator(async () => ({ ok: false, status: 502 }))).toBe(false);
-    expect(await probeOrchestrator(async () => { throw new TypeError('fetch failed'); })).toBe(false);
+    expect(await probeOrchestrator(async (u) => { seen.push(u); return { status: 'ok' }; })).toBe(true);
+    expect(await probeOrchestrator(async () => { throw new Error('HTTP 502'); })).toBe(false);   // the one getJson's error
+    expect(await probeOrchestrator(async () => { throw new Error('unreachable'); })).toBe(false);
     expect(seen).toEqual([ORCH_HEALTH_PATH]);
   });
 

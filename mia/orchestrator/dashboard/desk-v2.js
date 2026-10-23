@@ -17,39 +17,11 @@
   const URLS = Object.fromEntries(Object.entries(M.SOURCES).map(([k, s]) => [k, s.url]));
   const CADENCE = Object.fromEntries(Object.entries(M.SOURCES).map(([k, s]) => [k, s.ms]));
   // T-1564: through the poller's conditional GET (If-None-Match with the last ETag; a 304 reuses the last body)
-  const LOADERS = {alertHistory: () => POLL.getJson(`${API}/alerts/history?date=${encodeURIComponent(F.todayIst())}`)};
+  const LOADERS = {alertHistory: (_url, opts) => POLL.getJson(`${API}/alerts/history?date=${encodeURIComponent(F.todayIst())}`, opts)};
 
-  // ── poller: the shared desk-poll.js when present, else a small adapter with the same subscribe() shape ─────────────
-  const POLL = window.MIA_DESK_POLL || (() => {
-    const subs = new Map(), tags = new Map();
-    // T-1564: the same conditional GET as desk-poll.js (last ETag + body per url; a 304 reuses the body)
-    const getJson = async (url) => {
-      const memo = tags.get(url), headers = {Accept: 'application/json'};
-      if (memo) headers['If-None-Match'] = memo.etag;
-      const r = await fetch(url, {cache: 'no-store', headers});
-      if (r.status === 304 && memo) return memo.data;
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const d = await r.json(), etag = r.headers.get('ETag');
-      if (etag) tags.set(url, {etag, data: d}); else tags.delete(url);
-      return d;
-    };
-    const tick = async (url) => {
-      const s = subs.get(url); if (!s || s.busy || document.hidden) return;
-      s.busy = true;
-      try { const d = await getJson(url); s.fns.forEach(f => f.onData(d)); }
-      catch (e) { s.fns.forEach(f => f.onError && f.onError(e)); } finally { s.busy = false; }
-    };
-    return {
-      getJson,
-      subscribe(url, ms, onData, onError) {
-        let s = subs.get(url);
-        if (!s) { s = {fns: new Set(), busy: false, timer: setInterval(() => tick(url), Math.max(1000, ms))}; subs.set(url, s); }
-        const f = {onData, onError}; s.fns.add(f); tick(url);
-        return () => { s.fns.delete(f); if (!s.fns.size) { clearInterval(s.timer); subs.delete(url); } };
-      },
-      refreshNow: url => tick(url), stats: () => ({}),
-    };
-  })();
+  // the shared poller (desk-poll.js, loaded by index.html before this file): the one conditional GET and the one stream
+  const POLL = window.MIA_DESK_POLL;
+  if (!POLL) return;
 
   // ── state ────────────────────────────────────────────────────────────────────────────────────────────────────────
   const data = {monitor: null, monitorError: null, picks: null, observed: null, plan: null, session: null, budget: null, ideas: null, riskDay: null,
@@ -58,8 +30,8 @@
   // The last /monitor row of each position this page saw while it was open (memory only, never stored): the after-close
   // review reads its stop, link and early-exit evidence, which the closed-trade rows do not carry.
   const seen = new Map();
-  // T-1348: the footer sections Hard to exit · skipped and Held by backtest fold on every layout; the choice is remembered on
-  // this browser only ({lane id: true when folded}); without storage they render folded (M.FOLDED_BY_DEFAULT)
+  // T-1348 / T-1580: the footer section Finished folds on every layout (Take with care never folds); the choice is remembered
+  // on this browser only ({lane id: true when folded}); without storage it renders folded (M.FOLDED_BY_DEFAULT)
   const FOLD_PREF = 'mia-dv-folds';
   const savedFolds = (() => { try { const v = JSON.parse(localStorage.getItem(FOLD_PREF) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } })();
   const ui = {folds: Object.fromEntries(M.FOLDABLE_LANES.map(id => [id, typeof savedFolds[id] === 'boolean' ? savedFolds[id] : M.FOLDED_BY_DEFAULT.includes(id)])), selected: null, test: false,
@@ -265,7 +237,7 @@
   const tabs = el('div', 'dv-tabs'); tabs.setAttribute('role', 'tablist');
   const phoneTabs = {};
   // T-1348: two phone tabs: your trades, and every idea section (To decide, waiting, Hard to exit, Held, Ended)
-  for (const [id, label] of [['active', 'Trades'], ['ideas', 'Ideas']]) {
+  for (const [id, label] of V.PHONE_TABS) {
     const b = el('button', null, label); b.type = 'button'; b.addEventListener('click', () => { ui.phoneTab = id; render(true); }); phoneTabs[id] = b; tabs.appendChild(b);
   }
   const newPill = el('button', 'dv-newpill'); newPill.type = 'button'; newPill.hidden = true;
@@ -311,9 +283,9 @@
   for (let i = 0; i < 5; i += 1) skeleton.appendChild(el('div', 'dv-skeleton-row'));
   // T-1261 (owner 22 Oct): "No active alerts" when the shell's Alerts button opened the Desk and nothing is waiting
   const focusNote = el('p', 'dv-focusnote', 'No active alerts'); focusNote.hidden = true; focusNote.setAttribute('role', 'status'); focusNote.dataset.testid = 'focus-note';
-  // T-1348 / T-1401: Done today, Hard to exit and Held by backtest sit in a footer under the list, folded by default; each
+  // T-1348 / T-1401 / T-1580: Finished (the ideas that ended today) sits in a footer under the list, folded by default; it
   // expands in place (the footer then scrolls inside, capped height)
-  const listFooter = el('div', 'dv-listfooter'); listFooter.setAttribute('aria-label', 'Done today, hard to exit and held ideas');
+  const listFooter = el('div', 'dv-listfooter'); listFooter.setAttribute('aria-label', 'Ideas that ended today');
   listCol.append(tabs, focusNote, newPill, skeleton, list, listFooter, listFoot);
   // T-1348 (owner 22 Oct 15:13: "we can increase the width of left section"): a drag handle on the list's right edge sets
   // the width (wide desk only; arrows step 20 px, double-click resets to the layout's list width); remembered per viewer
@@ -436,7 +408,7 @@
     const keys = el('div', 'dv-keys');
     [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['1 … 7', "bring that step's card into view (flash)"], ['Esc', 'clear the flash · back to the list · close the chart or a popover'],
       ['a', 'acknowledge the selected row\'s alert'], ['Shift+A', 'acknowledge all ACTION alerts (never CRITICAL)'], ['s', 'snooze the selected ACTION alert 15 min (never CRITICAL)'],
-      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['g then 1-6', 'jump to a section: 1 My trades, 2 Decide now, 3 Waiting for entry, 4 Done today, 5 Hard to exit, 6 Held by backtest'], ['?', 'this sheet']]
+      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['g then 1-6', 'jump to a section: 1 My trades, 2 Ready to take, 3 Take with care, 4 Waiting for entry price, 5 Watch only, 6 Finished'], ['?', 'this sheet']]
       .forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
     const settings = el('div');
     const oldTools = document.querySelector('.topbar-tools');   // alerts/day, density and Learn from the hidden #app
@@ -510,12 +482,12 @@
   // source once. The polls keep their cadence whatever the stream does, so a closed or failing stream only loses the speed-up.
   const PUSH_COALESCE_MS = 250;
   const pushStats = {changes: 0, resyncs: 0, refreshes: 0};
+  // The URLs an event names come from desk-poll.js CHANGE_PATHS (the one map; alert-acks.js's /alerts/acks included).
   if (POLL.events && typeof POLL.coalescer === 'function') {
-    const extraUrls = {acks: `${API}/alerts/acks`};   // alert-acks.js's source (same key, so its poll is the one refreshed)
-    const stale = POLL.coalescer(names => {
-      for (const name of names) { const url = URLS[name] || extraUrls[name]; if (url) { pushStats.refreshes += 1; POLL.refreshNow(url, {unlessPaused: true}); } }
+    const stale = POLL.coalescer(urls => {
+      for (const url of urls) { pushStats.refreshes += 1; POLL.refreshNow(url, {unlessPaused: true}); }
     }, PUSH_COALESCE_MS);
-    POLL.events.on('change', e => { pushStats.changes += 1; stale.add(M.changeSources(e && e.data)); });
+    POLL.events.on('change', e => { pushStats.changes += 1; stale.add(POLL.changedUrls(e && e.data)); });
     POLL.events.on('resync', () => { pushStats.resyncs += 1; stale.cancel(); pushStats.refreshes += 1; POLL.refreshAll(); });
   }
   function setTest(on) {
@@ -641,9 +613,9 @@
   // T-1574: the six facts are desk-model.js deskKpiFacts (shared with the React Desk); the drawer bodies are this page's
   function deskKpis(now) {
     const DETAIL = {
-      open: () => rowButtons(lane('active').rows, 'No open trades.'),
+      open: () => rowButtons(lane('active').rows, M.laneEmpty('active')),
       decide: () => dayDetail(lane('decide').rows),
-      waiting: () => rowButtons(lane('entry').rows, 'No idea is waiting for its entry.', r => r.dist || r.chip?.text || ''),
+      waiting: () => rowButtons(lane('entry').rows, M.laneEmpty('entry'), r => r.dist || r.chip?.text || ''),
       losses: k => lossDetail(k.loss),
       nifty: () => { ui.ctxOpen = true; ui.ctxSig = null; renderContext(Date.now(), true); return ctxBox; },
       done: () => doneDetail(lane('done')),
@@ -669,7 +641,7 @@
     const d = M.dayLine(deskModel, data.monitor);
     const box = el('div', 'dv-daydetail');
     const s = data.monitor?.alert_stats;
-    box.append(rowButtons(rows, 'Nothing to decide now.'), el('h3', null, 'Today'), el('p', 'dv-notice', d.text));
+    box.append(rowButtons(rows, M.laneEmpty('decide')), el('h3', null, 'Today'), el('p', 'dv-notice', d.text));
     if (s) box.appendChild(el('p', 'dv-notice', `Alert load: ${s.current_window} alerts in the last ${s.window_minutes} min (${String(s.level).toUpperCase()})`));
     d.details.forEach(l => box.appendChild(el('p', 'dv-notice', l.text)));
     if (d.details.length) box.appendChild(el('p', 'dv-notice-why', d.details[0].why));
@@ -695,7 +667,7 @@
   }
   function doneDetail(done) {
     const box = el('div', 'dv-donedetail');
-    box.append(el('p', 'dv-notice', done.summary || 'No idea has ended today.'), rowButtons(done.rows, 'No idea has ended today.'),
+    box.append(el('p', 'dv-notice', done.summary || 'No idea has ended today.'), rowButtons(done.rows, M.laneEmpty('done')),
       btn('Your closed trades (Review)', 'dv-btn-small', () => { if (drawer) drawer.close(); showView('review'); window.MIA_DESK_REVIEW?.open?.('closed'); }, 'Review › Your closed trades: what happened and what to learn'));
     return box;
   }
@@ -745,34 +717,13 @@
     ctxPanel.replaceChildren(...parts);
   }
 
-  // T-1448: the session plan in the NIFTY side drawer. Words only from the service (status, close time); the bias age is
-  // shown in minute steps and only when the service marks the bias stale (T-1445: no ticking timer).
-  function sessionPlanRows(sp, now) {
-    const lv = n => (num(n) ? Number(n).toLocaleString('en-IN', {maximumFractionDigits: 2}) : null);
-    const b = sp && sp.bias || null;
-    const mins = b && b.stale && b.as_of && Number.isFinite(Date.parse(b.as_of)) ? Math.max(0, Math.floor((now - Date.parse(b.as_of)) / 60000)) : null;
-    const staleText = b && b.stale ? (mins === null ? 'STALE' : `STALE · ${mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h`}`) : '';
-    const rows = [['Bias', b ? `${b.value || 'UNAVAILABLE'}${b.as_of ? ` · as of ${hhmm(b.as_of)}` : ''}${staleText ? ` · ${staleText}` : ''}` : 'UNAVAILABLE', b && b.stale ? 'warn' : '']];
-    const t = sp && sp.today;
-    if (!t) return {rows: [...rows, ['Plan', `UNAVAILABLE (${(sp && sp.reason) || 'the premarket plan has no session plan'})`, 'mute']], status: 'UNAVAILABLE'};
-    const status = t.status === 'LAPSED' ? `window closed ${t.window_closes_ist || t.lapsed_at_ist || 'UNAVAILABLE'}`
-      : t.status === 'PENDING' ? (t.window_closes_ist ? `window open until ${t.window_closes_ist}` : 'window open') : words(String(t.status || ''));
-    const l = t.levels || {};
-    rows.push(['Set', t.set_at_ist ? `${t.set_at_ist} IST` : 'UNAVAILABLE (set time not recorded)', ''],
-      ['Status', status, t.status === 'LAPSED' ? 'mute' : 'info'],
-      ['Bullish above', `${lv(l.bullish_above) || 'UNAVAILABLE'}${(l.upside || []).length ? ` → ${l.upside.map(lv).join(' → ')}` : ''}`, ''],
-      ['Bearish below', `${lv(l.bearish_below) || 'UNAVAILABLE'}${(l.downside || []).length ? ` → ${l.downside.map(lv).join(' → ')}` : ''}`, '']);
-    for (const side of ['CE', 'PE']) {
-      const c = t.contracts && t.contracts[side], why = t.contract_reasons && t.contract_reasons[side];
-      if (c || why) rows.push([`${side} to watch`, c ? `${c.label}${c.lot_size ? ` (lot ${c.lot_size})` : ''}` : why, c ? '' : 'mute']);
-    }
-    return {rows, status};
-  }
+  // T-1448 / T-1601: the session plan in the NIFTY side drawer (desk-watch.js sessionPlanView, shared with the React Desk)
   function renderSessionPlan(now) {
     const sp = data.plan && data.plan.session_plan || null;
-    const view = sessionPlanRows(sp, now);
-    const hist = (sp && sp.history) || [];
-    const sig = JSON.stringify([view.rows, hist.map(h => [h.session, h.status, h.levels])]);
+    const W = window.MIA_DESK_WATCH;
+    if (!W) return;
+    const view = W.sessionPlanView(sp, now);
+    const sig = JSON.stringify([view.rows, view.history]);
     if (sig === ui.planSig) return;
     ui.planSig = sig;
     const dl = el('dl', 'dv-ctxkv');
@@ -784,14 +735,8 @@
     }
     const parts = [el('h4', null, "Today's NIFTY plan"), dl];
     const list = el('ul', 'dv-ctxnote dv-planhist'); list.dataset.testid = 'desk-nifty-plan-history';
-    for (const h of hist) {
-      const l = h.levels || {};
-      list.appendChild(el('li', null, `${h.session} · set ${h.set_at_ist || '?'} · above ${num(l.bullish_above) ? Number(l.bullish_above).toLocaleString('en-IN', {maximumFractionDigits: 2}) : 'UNAVAILABLE'}`
-        + ` · below ${num(l.bearish_below) ? Number(l.bearish_below).toLocaleString('en-IN', {maximumFractionDigits: 2}) : 'UNAVAILABLE'}`
-        + ` · ${h.status === 'LAPSED' ? `closed ${h.window_closes_ist || h.lapsed_at_ist || ''}`.trim() : words(String(h.status || ''))}`));
-    }
-    parts.push(el('h4', null, 'Last sessions'), hist.length ? list : el('p', 'dv-ctxnote', 'No earlier NIFTY plans recorded.'),
-      el('p', 'dv-ctxnote', 'The 09:30 plan from the opening range; context, not a signal. Nothing here places an order.'));
+    for (const h of view.history) list.appendChild(el('li', null, h));
+    parts.push(el('h4', null, 'Last sessions'), view.history.length ? list : el('p', 'dv-ctxnote', view.empty), el('p', 'dv-ctxnote', view.note));
     planBox.replaceChildren(...parts);
   }
 
@@ -812,7 +757,7 @@
   }
   function renderBanners(now) {
     const want = [];
-    if (ui.test) want.push(bannerLine('test', 'is-test', n => setText(n, `TEST DATA · ${data.testMode?.label || 'replay'} (${(data.testMode?.replay?.default_sessions || []).join(', ')}) · never forwarded, never approvable · your live trades stay on top · press Live to return`)));
+    if (ui.test) want.push(bannerLine('test', 'is-test', n => setText(n, V.testBanner(data.testMode))));
     // T-886 spec 3: "Orchestrator DOWN · rows as of 11:29 · retrying"; the full sentence (with the reason) is the title
     if (data.monitorError) want.push(bannerLine('mon', 'is-bad', n => { setText(n, `Orchestrator DOWN · rows as of ${data.monitor?.as_of ? hhmm(data.monitor.as_of) : 'UNKNOWN'} · retrying`); n.title = `Orchestrator not answering (${data.monitorError}); retrying. Rows are the last known${data.monitor?.as_of ? ` (${hhmm(data.monitor.as_of)})` : ''}; nothing is inferred.`; }));
     else if (deskModel.trackerDown) want.push(bannerLine('tracker', 'is-warn', n => setText(n, `Positions UNKNOWN since ${hhmm(data.monitor?.as_of)}: Trade Tracker unavailable (${data.monitor?.active_reason || 'no reason given'}).`)));
@@ -833,7 +778,7 @@
   // C list: lanes, fixed 64 px rows (T-531: name, sub, levels) patched in place, hover freeze with an "N new" pill, virtualisation above 60 rows
   list.addEventListener('mouseenter', () => { ui.hover = true; });
   list.addEventListener('mouseleave', () => { ui.hover = false; schedule(); });
-  list.addEventListener('scroll', () => { if ([...laneEls.values()].some(l => l.virtual)) schedule(); else { for (const id of ['decide', 'entry', 'done']) { const L = laneEls.get(id); if (L && L.below) belowLine(L, L.data || []); } } }, {passive: true});
+  list.addEventListener('scroll', () => { if ([...laneEls.values()].some(l => l.virtual)) schedule(); else { for (const id of ['decide', 'care', 'entry', 'watch', 'done']) { const L = laneEls.get(id); if (L && L.below) belowLine(L, L.data || []); } } }, {passive: true});
   // T-1359: the one glossary (day-policy `glossary`, else desk-model's local copy) and its '?' mark: the one-line meaning as
   // the title, and a click shows it in place (no new floating box)
   const plainGlossary = () => (data.dayPolicy && typeof data.dayPolicy.glossary === 'object' ? data.dayPolicy.glossary : null);
@@ -899,16 +844,14 @@
     setAttr(entry.n, 'aria-selected', String(ui.selected === row.key));
     setAttr(entry.n, 'aria-label', v.ariaLabel);
   }
-  const phoneLaneTab = id => (id === 'active' ? 'active' : 'ideas');
+  const phoneLaneTab = id => V.phoneTabOf(id);   // T-1601: shared with the React Desk
   function renderList(phone, force) {
     hide(skeleton, Boolean(data.monitor || data.monitorError));
     cls(root, 'is-down', Boolean(data.monitorError));   // T-886 spec 5: Orchestrator down: rows greyed (the alert bar says why)
-    const laneCount = {active: 0, ideas: 0};
     let deferred = 0;
     const frozen = ui.hover && !force && !ui.firstRender;
     for (const lane of deskModel.lanes) {
       const L = laneEls.get(lane.id);
-      laneCount[phoneLaneTab(lane.id)] += lane.total;
       setAttr(L.lane, 'data-phone-hidden', phone && phoneLaneTab(lane.id) !== ui.phoneTab ? '1' : '0');
       hide(L.lane, Boolean(lane.hideLane));   // T-1348: "Tracked · waiting for your buy" only while it has rows
       let rows = lane.rows;
@@ -934,28 +877,26 @@
       setAttr(L.empty, 'data-tone', lane.id === 'active' && deskModel.trackerDown ? 'bad' : '');
       const moreText = lane.more ? `+${lane.more} more (older)` : lane.id === 'decide' && ui.showAll ? 'Show fewer' : '';
       hide(L.more, !moreText); setText(L.more, moreText);
-      const capText = lane.capped ? (ui.capOpen ? `Hide the ${lane.capped} capped idea${lane.capped === 1 ? '' : 's'} (cap ${alertCap()} reached)` : `+${lane.capped} more today (cap reached)`) : '';
-      hide(L.capLine, !capText); setText(L.capLine, capText);
-      if (capText) L.capLine.title = `Your daily cap of ${alertCap()} new-idea alerts (Alerts/day in the ? menu, saved for every device) is reached: later ideas fold here and stay in Review → Alert history. Alerts about your own trades are never capped.`;
+      const capView = V.capLineOf(lane, alertCap(), ui.capOpen);   // T-1601: shared with the React Desk
+      hide(L.capLine, !capView); setText(L.capLine, capView ? capView.text : '');
+      if (capView) L.capLine.title = capView.title;
       rows.forEach(r => lastRows.set(r.key, r));
       deferred += patchLane(L, rows, frozen);
-      if (['decide', 'entry', 'done'].includes(lane.id)) belowLine(L, rows);   // owner 23 Oct: "Showing N of M · K more below"
+      if (['decide', 'care', 'entry', 'watch', 'done'].includes(lane.id)) belowLine(L, rows);   // owner 23 Oct: "Showing N of M · K more below"
     }
-    for (const [id, b] of Object.entries(phoneTabs)) { setText(b, `${{active: 'Trades', ideas: 'Ideas'}[id]} ${laneCount[id]}`); setAttr(b, 'aria-pressed', String(ui.phoneTab === id)); }
+    for (const t of V.phoneTabCounts(deskModel.lanes)) { setText(phoneTabs[t.id], t.text); setAttr(phoneTabs[t.id], 'aria-pressed', String(ui.phoneTab === t.id)); }
     stats.deferred = deferred;
     hide(newPill, !deferred); if (deferred) setText(newPill, `${deferred} new ▲`);
   }
   // Flood mode: ACTION alerts grouped by type across the desk (a group click selects its first row; nothing moves by
   // itself). Alerts tied to no row (for example a daily-budget notice) are listed here too, so none is invisible.
-  // T-1270: an alert on no row. A service kind (SIGNAL_INVALIDATED, MONITORING_FAILED) gets its own label, its plain line
-  // and the colour of its severity; every other kind keeps the event-type words it had.
+  // T-1270 / T-1601: an alert on no row (desk-view.js looseTagOf: a service kind gets its own label and plain line)
   function looseAlertTag(g) {
-    const a = g.latest, kind = M.alertKindOf(a), def = M.SERVICE_ALERT_KINDS[kind], line = M.serviceAlertText(a);
-    const tail = `${hhmm(a.event_at)}${g.count > 1 ? ` ×${g.count}` : ''}`;
-    if (!def || !line) return el('span', `dv-tag t-${g.tier === 'critical' ? 'crit' : 'act'}`, `${words(a.event_type).toLowerCase()} ${tail}`);
-    const tag = el('span', `dv-tag ${M.severityTone(g.tier)} ${def.css}`);
-    tag.dataset.kind = kind;
-    tag.append(el('b', 'dv-kindlabel', def.label), document.createTextNode(` ${line} ${tail}`));
+    const t = V.looseTagOf(g);
+    if (!t.kind) return el('span', `dv-tag ${t.css}`, t.text);
+    const tag = el('span', `dv-tag ${t.css}`);
+    tag.dataset.kind = t.kind;
+    tag.append(el('b', 'dv-kindlabel', t.label), document.createTextNode(t.text));
     return tag;
   }
   function renderAlertLine() {
@@ -963,44 +904,38 @@
     const sig = JSON.stringify([fl && [fl.threshold, fl.windowMinutes, fl.groups], lo.map(g => [g.id, g.count, g.tier])]);
     if (alertLine.dataset.sig === sig) return;
     alertLine.dataset.sig = sig;
+    const view = V.alertLineOf(deskModel);   // T-1601: the words are desk-view.js alertLineOf, shared with the React Desk
     const kids = [];
-    if (fl) {
-      kids.push(el('strong', null, 'Flood mode'), document.createTextNode(` more than ${fl.threshold ?? '?'} alerts in ${fl.windowMinutes ?? '?'} min: ACTION grouped by type, CRITICAL unchanged, nothing dropped. `));
-      fl.groups.forEach(g => {
-        const b = btn(`${words(g.type).toLowerCase()} ×${g.events}${g.rows ? ` on ${g.rows} row${g.rows === 1 ? '' : 's'}` : ''}`, 'dv-btn-small', g.firstKey ? () => select(g.firstKey, {scroll: true}) : null, g.firstKey ? 'Select the first row with this alert' : 'Not tied to a row: see Review → Alert history');
-        kids.push(b);
-      });
+    if (view && view.flood) {
+      kids.push(el('strong', null, view.flood.head), document.createTextNode(view.flood.text));
+      view.flood.groups.forEach(g => kids.push(btn(g.text, 'dv-btn-small', g.firstKey ? () => select(g.firstKey, {scroll: true}) : null, g.title)));
     }
-    if (lo.length) {
-      kids.push(el('strong', null, `${lo.length} alert${lo.length === 1 ? '' : 's'} not on a row:`));
-      lo.slice(0, 4).forEach(g => kids.push(looseAlertTag(g)));
-      if (lo.length > 4) kids.push(document.createTextNode(` +${lo.length - 4} more (Review → Alert history)`));
+    if (view && view.loose) {
+      kids.push(el('strong', null, view.loose.head));
+      view.loose.tags.forEach((t, i) => kids.push(looseAlertTag(lo[i])));
+      if (view.loose.more) kids.push(document.createTextNode(view.loose.more));
       // T-1348 audit: the ACTION alerts on no row can be acknowledged here (or Shift+A); CRITICAL ones keep their dialog
-      if (lo.some(g => g.tier === 'action')) kids.push(btn('Acknowledge', 'dv-btn-small dv-looseack', () => ackLoose(), 'Acknowledge the ACTION alerts not on a row (Shift+A); CRITICAL alerts one by one'));
+      if (view.loose.canAck) kids.push(btn('Acknowledge', 'dv-btn-small dv-looseack', () => ackLoose(), view.loose.ackTitle));
     }
     alertLine.replaceChildren(...kids);
     alertLine.title = alertLine.textContent;   // T-854
     alertLine.hidden = !kids.length;
     // T-1401: one state line over the case card says how many; its click opens this list in the drawer
-    hide(looseBtn, !kids.length);
-    setText(looseBtn, fl ? `Flood mode · ${fl.groups.reduce((n, g) => n + g.events, 0)} alerts grouped · show` : `${lo.length} alert${lo.length === 1 ? '' : 's'} not on a row · show`);
+    hide(looseBtn, !view);
+    setText(looseBtn, view ? view.button : '');
     // T-1348 audit (lead 22 Oct): an unacknowledged ACTION alert not on a row turns the line amber until it is acknowledged
-    setAttr(looseBtn, 'data-tone', lo.some(g => g.tier === 'action') ? 'action' : '');
+    setAttr(looseBtn, 'data-tone', view ? view.tone : '');
     if (!kids.length && drawer && drawer.openId === 'loose') drawer.close();
   }
   // R-101: tell the alert history which alerts were shown, grouped (flood) or capped (alert-acks.js records the marks)
   let displaySig = '';
   function reportDisplay() {
     if (ui.test) return;
-    const shown = [], collapsed = [], capped = [];
-    for (const lane of deskModel.lanes) {
-      if (lane.id === 'decide') { capped.push(...lane.cappedEvents); lane.rows.filter(r => r.kind === 'idea' && !r.capped && r.src?.event_id).forEach(r => shown.push(String(r.src.event_id))); }
-    }
-    for (const r of deskModel.rows) r.alerts.forEach(g => { if (g.tier === 'critical' || (g.tier === 'action' && !deskModel.flood)) shown.push(...g.ids.map(String)); else if (g.tier === 'action') collapsed.push(...g.ids.map(String)); });
+    const {shown, collapsed, capped} = V.displayMarks(deskModel);   // T-1601: shared with the React Desk
     const sig = [shown.join(), collapsed.join(), capped.join()].join('|');
     if (sig === displaySig) return;
     displaySig = sig;
-    try { window.dispatchEvent(new CustomEvent('mia-alert-display', {detail: {shown, collapsed, capped: capped.map(String)}})); } catch { /* the history is a study aid */ }
+    try { window.dispatchEvent(new CustomEvent('mia-alert-display', {detail: {shown, collapsed, capped}})); } catch { /* the history is a study aid */ }
   }
   // owner 23 Oct ("cards are disappearing"): the list draws only what is in view above 60 cards; one line under the lane
   // says how many are shown and how many wait below, so a card scrolled out of view is never mistaken for a lost one
@@ -1076,7 +1011,7 @@
     if (!key) return;
     // T-606 / T-1348: a row inside a folded section (banner Show, flood group, j / k) unfolds that section
     const target = deskModel && deskModel.byKey.get(key);
-    const lane = target && M.SECTION_OF[target.lane];
+    const lane = target && M.sectionOf(target);   // T-1580: the section follows the row's approval
     if (lane && ui.folds[lane]) toggleFold(lane, true);
     const changed = ui.selected !== key;
     ui.selected = key;
@@ -1121,7 +1056,6 @@
     if (window.parent !== window && ev.source === window.parent && ev.origin === window.location.origin && ev.data && ev.data.mm === 'shell-focus' && ev.data.v === 1) focusAlert(ev.data.id);
   });
   let contextSpec = null;
-  const CONTEXT_WAIT_MS = 6000;   // Insight usually answers in < 1 s; after this the card says unavailable
   // T-602: the open idea card's evidence (server ideas/router.py DESK_DETAIL_KEYS) from GET /inbox/{event_id}, read
   // only while its case file is open and refreshed every DETAIL_REFRESH_MS (the server caches it and drops the cache
   // on a change hint). Only these keys are merged: list fields (status, gate verdict, liquidity, approval) stay the
@@ -1132,9 +1066,8 @@
     const had = detail.get(id);
     detail.set(id, {...(had || {}), state: had?.body ? 'ok' : 'loading', busy: true, at: Date.now()});
     try {
-      const r = await fetch(`${API}/inbox/${encodeURIComponent(id)}?mode=live`, {cache: 'no-store', headers: {Accept: 'application/json'}});
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const response = await r.json();
+      // the shared conditional GET (ETag 304; in the web shell's frame another tab's answer within 80 % of the period is reused)
+      const response = await POLL.getJson(`${API}/inbox/${encodeURIComponent(id)}?mode=live`, {maxAgeMs: DETAIL_REFRESH_MS * 0.8});
       // The endpoint wraps the row in {item, mode, view, ...}; merge its item, not the envelope, into /monitor.
       const body = response?.item && typeof response.item === 'object' ? response.item : response;
       detail.set(id, {state: 'ok', body, at: Date.now()});
@@ -2061,8 +1994,10 @@
   }
   function contextCard(row) {   // R-089 market context from Insight (context-panel.js reads it, memoised); loaded on selection
     const card = el('section', 'dv-card dv-contextcard'); card.appendChild(el('h3', null, 'Market context (Insight)'));
-    const c = row.kind === 'idea' ? M.levelsOfItem(row.src, row.idea).c : null;
-    const symbol = c?.underlying || row.src.underlying || (row.kind === 'plan' || row.kind === 'watch' ? 'NIFTY' : row.kind === 'pick' ? row.symbol : null);
+    // T-1601: what to ask for and how long to wait are context-panel.js's (shared with the React Desk)
+    const CTX = window.MIA_CONTEXT || null;
+    const spec = CTX ? CTX.rowSpec(row, M) : null;
+    const symbol = spec ? spec.symbol : null;
     // 9 Oct 2026 (user: "Market context (Insight)" with nothing under it): the card always says something. context-panel
     // keeps its block hidden until Insight answers, so the line below stays until the block is VISIBLE, and says
     // "unavailable: reason" when no answer came within CONTEXT_WAIT_MS of the card being on screen.
@@ -2070,15 +2005,15 @@
     // T-886 spec 3: one short line ("Context: loading…" / "Context: not available", T-1512 sentence case); the full sentence is its tooltip
     const say = state => { const t = F.contextText(state, symbol); setText(msg, state === 'loading' ? 'Context: loading…' : 'Context: not available'); msg.title = t; msg.dataset.state = state === 'loading' ? 'loading' : 'unavailable'; };
     const msg = el('p', 'dv-empty'); msg.dataset.testid = 'ctx-msg';
-    say(!symbol ? 'nosymbol' : !panel ? 'nopanel' : 'loading');
+    say(!CTX ? 'nopanel' : !symbol ? 'nosymbol' : !panel ? 'nopanel' : 'loading');
     card.appendChild(msg);
-    const block = symbol && panel ? panel({symbol, side: c?.option_type, strike: Number(c?.strike), action: 'BUY'}) : null;
+    const block = spec && panel ? panel(spec) : null;
     if (!block) { if (symbol && panel) say('none'); return card; }
     card.appendChild(block);
     const shown = () => { const v = block.querySelector('.ctx-block'); return Boolean(v && !v.hidden); };
     const sync = () => { msg.hidden = shown(); };
     new MutationObserver(sync).observe(block, {subtree: true, attributes: true, attributeFilter: ['hidden']});
-    const giveUp = () => setTimeout(() => { if (!shown()) say('none'); sync(); }, CONTEXT_WAIT_MS);
+    const giveUp = () => setTimeout(() => { if (!shown()) say('none'); sync(); }, CTX.CONTEXT_WAIT_MS);
     if (typeof IntersectionObserver === 'function') {
       const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); giveUp(); } });
       io.observe(card);
@@ -2095,7 +2030,7 @@
   }
   // T-1348 audit: an ACTION alert on no row is acknowledged like a row's (alert-acks); never a CRITICAL one
   const ackLoose = () => (deskModel.looseOpen || []).filter(g => g.tier === 'action' && !isAcked(g))
-    .forEach(g => doAck(g, {name: g.latest?.tradingsymbol || g.latest?.symbol || g.latest?.title || 'alert not on a row'}));
+    .forEach(g => doAck(g, V.looseAckRow(g)));
   async function doAck(g, row, state) {
     if (!g || readOnly()) return false;
     const pendingKey = `ack:${g.id}`;
@@ -2209,23 +2144,10 @@
   }
 
   // ── chart overlay: reference only, created on the first open, ONE instance, setData on selection ─────────────────
-  const TFS = [['1m', '1m', null], ['5m', '5m', '5m'], ['15m', '15m', '15m'], ['1h', '60m', '60m'], ['1D', 'day', 'day']];
-  function chartSource(row) {
-    if (!row) return null;
-    const token = Number(row.token);
-    if (token > 0 && !row.test) return {kind: 'watch', token};
-    if (row.ideaId) return {kind: 'idea', ideaId: row.ideaId, instrument: row.symbol && row.exchange === 'NFO' ? 'contract' : 'underlying'};
-    return null;
-  }
-  function levelsOf(row) {
-    const s = row.src || {};
-    if (row.kind === 'position') return {entry: s.avg_price, stop: s.current_stop ?? s.stop, targets: s.targets || []};
-    if (row.kind === 'idea') { const l = M.levelsOfItem(s, row.idea); return {entry: l.entry, stop: l.stop, targets: l.targets || []}; }
-    if (row.kind === 'waiting') return {entry: s.idea?.entry, stop: s.idea?.stop, targets: s.idea?.targets || []};
-    if (row.kind === 'pick') return {entry: s.levels?.entry, stop: s.levels?.stop, targets: s.levels?.targets || []};
-    if (row.kind === 'paper') return {entry: s.entry, stop: s.stop, targets: s.targets || []};
-    return {};
-  }
+  const TFS = V.CHART_TFS;
+  // T-1601: which chart a row has and its levels are desk-view.js rules, shared with the React Desk
+  const chartSource = row => V.chartSourceOf(row);
+  const levelsOf = row => V.chartLevelsOf(row);
   function ensureChart() {
     if (ui.chart) return ui.chart;
     const box = el('div', 'dv-chartbox');
@@ -2247,11 +2169,10 @@
     if (!srcSpec) return;
     const ch = ensureChart();
     overlay.hidden = false;
-    if (ch.key !== row.key && !ch.picked) ch.tf = srcSpec.kind === 'watch' && row.exchange === 'NSE' ? '15m' : '5m';
+    if (ch.key !== row.key && !ch.picked) ch.tf = V.chartDefaultTf(row, srcSpec);
     ch.key = row.key; ch.row = row; ch.spec = srcSpec;
     ch.title.textContent = `${row.name} · chart (reference only)`;
-    ch.lv.replaceChildren(...Object.entries(levelsOf(row)).flatMap(([k, v]) => (k === 'targets' ? (v || []).slice(0, 3).map((t, i) => [`T${i + 1}`, t]) : [[k === 'entry' ? 'Entry' : 'SL', v]]))
-      .filter(([, v]) => num(v)).map(([k, v]) => tag(`${k} ${price(v)}`, k === 'SL' ? 'crit' : k === 'Entry' ? 'info' : 'dec')));
+    ch.lv.replaceChildren(...V.chartLevelList(row).map(l => tag(`${l.key} ${price(l.price)}`, l.tone)));
     loadChart();
     clearInterval(ch.timer);
     ch.timer = setInterval(() => { if (!document.hidden && !overlay.hidden) loadChart(); }, 30000);
@@ -2260,10 +2181,7 @@
   async function loadChart() {
     const ch = ui.chart; if (!ch || overlay.hidden || ch.busy) return;
     Object.entries(ch.tfb).forEach(([k, b]) => b.setAttribute('aria-pressed', String(k === ch.tf)));
-    const spec = TFS.find(t => t[0] === ch.tf) || TFS[1];
-    let url, note = '';
-    if (ch.spec.kind === 'watch') url = `${API}/watch/chart?instrument_token=${ch.spec.token}&timeframe=${spec[1]}`;
-    else { let tf = spec[2]; if (!tf) { tf = '5m'; note = ' · 1m is not stored for this idea, showing 5m'; } url = `${API}/ideas/${encodeURIComponent(ch.spec.ideaId)}/chart?mode=${ui.test ? 'replay' : 'live'}&instrument=${ch.spec.instrument}&timeframe=${tf}`; }
+    const {url, note} = V.chartRequest(API, ch.spec, ch.tf, ui.test);   // T-1601: shared with the React Desk
     const want = `${ch.key}|${ch.tf}`;
     ch.busy = true; stats.candleRequests += 1;
     try {
@@ -2289,7 +2207,7 @@
       add('Entry', lv.entry, '#38bdf8', 2); add('SL', lv.stop, '#ef4444'); (lv.targets || []).slice(0, 3).forEach((t, i) => add(`T${i + 1}`, t, '#22c55e', 2));
       if (ch.loadedKey !== want) { ch.chart.timeScale().fitContent(); ch.loadedKey = want; }
       const last = candles.at(-1)?.time;
-      ch.status.textContent = `Reference only · ${ch.tf} closed candles${last ? ` · last ${hhmm(new Date(last * 1000).toISOString())} IST` : ' · none yet'}${ch.row.stale ? ' · LTP stale' : ''}${ch.row.test ? ' · TEST DATA' : ''}${note}`;
+      ch.status.textContent = V.chartStatus(ch.row, ch.tf, last, note);
     } catch (e) { ch.status.textContent = `Chart unavailable: ${e.message}`; }
     finally { ch.busy = false; }
   }

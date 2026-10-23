@@ -12,7 +12,7 @@ import {plainWords} from '../settings/model';
 // T-1473: every check line in words (lib/plain-words via plainWords); the raw text stays in the row tooltip
 const W = s => (typeof s === 'string' ? plainWords(s).text : s);
 import {ALERT_CAP_PATH, alertCapBody} from '@/lib/session-controls';
-import {useNow} from '../dashboard/useDashboard';
+import {useNow} from '../ui/use-now';
 import {useSessionReads} from '@/hooks/useSystem';
 import {
   buildChecks, CHECK_SLOTS, controlRows, nseDate, READ_STEPS, readiness, readMark, riskRows, routineAt,
@@ -88,7 +88,7 @@ export function noteView(n) {
 }
 
 export default function Session({config, compact = false}) {
-  const now = useNow(1000);
+  const now = useNow() ?? Date.now();
   const routine = routineAt(config, now);
   const [mounted, setMounted] = useState(false);
   const [learn, setLearn] = useState(false);

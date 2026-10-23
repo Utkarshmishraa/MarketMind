@@ -351,7 +351,7 @@ def main(argv=None) -> int:
                                                    "orchestrator/data/orchestrator.sqlite3)")
     parser.add_argument("--ledger", default=None, help="default: <db stem>-paper-ledger.sqlite3 next to --db")
     parser.add_argument("--tapes", nargs="*", default=None,
-                        help="quote tape roots (<root>/<session>/...); default ORCH_QUOTE_TAPE_DIR / INSIGHT_QUOTE_TAPE_DIR")
+                        help="quote tape roots (<root>/<session>/...); default MIA_QUOTE_TAPE_DIR")
     parser.add_argument("--no-refresh-open", action="store_true", help="do not re-settle earlier OPEN sessions")
     args = parser.parse_args(argv)
     import os

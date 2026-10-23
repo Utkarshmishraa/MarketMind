@@ -1,5 +1,5 @@
 'use client';
-import {useNow} from '@/hooks/useNow';
+import {useNow} from '@/components/ui/use-now';
 import {ageLabel, timestampAge} from '@/lib/ist-format';
 
 // Lives with the portfolio, not in components/ui: it reads the clock and formats IST ages (lib), so it is not a

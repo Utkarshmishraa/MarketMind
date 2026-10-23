@@ -56,12 +56,14 @@ def test_packages_are_installed_before_the_source_is_copied_and_use_a_cache_moun
 
 def test_same_requirement_files_and_pins():
     py = recipes()["python (server, decisions, trades, market-data)"]
+    # T-1570: installs may carry --root-user-action=ignore (silences pip's root warning); the pins stay the same
+    py = py.replace(" --root-user-action=ignore", "")
     assert "COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt" in py and "pip install -r /tmp/runtime.lock.txt" in py
-    ls = recipes()["live-signals"]
+    ls = recipes()["live-signals"].replace(" --root-user-action=ignore", "")
     assert "pip install -r /tmp/runtime.lock.txt" in ls and "-c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt" in ls
     web = recipes()["web"]
     assert "COPY web/package.json web/package-lock.json ./" in web and "npm ci" in web and "npm install" not in web
-    ai = recipes()["ai"]   # the pyproject dependencies first, then the package itself without re-resolving them
+    ai = recipes()["ai"].replace(" --root-user-action=ignore", "")   # the pyproject dependencies first, then the package itself without re-resolving them
     assert "COPY pyproject.toml /tmp/aiad-pyproject.toml" in ai and "['project']['dependencies']" in ai
     assert "pip install --no-deps /opt/aiad" in ai
     assert COMPOSE["services"]["jobs"]["build"] == COMPOSE["services"]["live-signals"]["build"]   # one recipe

@@ -138,6 +138,14 @@ engine:
     # Labelling horizon (T-1581): each idea's own holding period, the live time limit (ideas.yaml equity.flash /
     # equity.short_term max_sessions; an intraday cash short closes its entry session), via
     # orchestrator.ideas.lifecycle.time_limit_sessions. Never validation.yaml labelling.horizon_sessions (options).
+    # T-1582: sessions before the first NIFTY Total Market snapshot use the point-in-time liquidity universe built by
+    # `python -m replay_lab.tools.cm_bhavcopy` from NSE CM bhavcopy files in <data root>/<bhavcopy_dir> (house rule
+    # ideas.yaml universe.min_price / min_avg_turnover_cr as of each open; trades say universe_basis). Members without
+    # replay bars count NOT_EVALUATED (NO_REPLAY_BARS). No file built = those sessions stay NO_POINT_IN_TIME_UNIVERSE.
+    point_in_time_universe:
+      file: catalogue/cm_liquidity_universe.json.gz
+      bhavcopy_dir: cm_bhavcopy
+      series: [EQ]                       # NSE series counted (EQ = rolling settlement equity)
 
 stats:
   # Statistics are computed per (symbol, family, side), per (family, side) across the universe and per

@@ -1,10 +1,10 @@
 'use client';
 import {useRef} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {useLiveQuery} from '@/lib/use-live-query';
+import {liveResult, useLiveQuery} from '@/lib/use-live-query';
 import {getDashboardMarket} from '@/lib/api-client';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
-import {QUERY_KEYS} from '@/hooks/query-core';
+import {QUERY_KEYS, useDataset} from '@/hooks/query-core';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
 
 // T-129: same-origin proxy in the browser (no direct :8001 call); internal URL on the server.
@@ -18,8 +18,7 @@ export function dashboardPollIntervals(phaseId) {
 }
 
 export function useOrchestratorIdeas() {
-  const read = useLiveQuery({key: ['orchestrator', '/api/orchestrator/ideas/top?n=10'],
-    url: `${ORCHESTRATOR_URL}/api/orchestrator/ideas/top?n=10`, intervalMs: 60_000});
+  const read = liveResult(useDataset('topIdeas'));
   return {...read, error: read.error ? 'Research service unavailable — retained results may be old.' : '', reload: read.refetch};
 }
 

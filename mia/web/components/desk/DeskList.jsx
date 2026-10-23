@@ -1,6 +1,6 @@
 'use client';
-// T-1574: the Desk's list column in React: My trades, Decide now, Waiting for entry, then the footer sections (Done
-// today, Hard to exit, Held by backtest; folded by default). Rows, lanes, their order and every word come from the
+// T-1574: the Desk's list column in React: My trades, Ready to take, Take with care, Waiting for entry price, Watch
+// only, then the footer section Finished (folded by default; T-1580 / T-1601 names). Rows, lanes, their order and every word come from the
 // Desk's model (desk-model.js buildDesk lanes, rowView, entryLaneView); this file only draws them. Selecting a row never
 // reorders the list.
 import {useState} from 'react';
@@ -16,7 +16,7 @@ export function DeskRow({row, selected, glossary, onSelect}) {
   return (
     <button type="button" className={styles.row} role="option" data-key={row.key} data-pos={row.kind === 'position' ? row.positionId : undefined}
       aria-selected={selected} aria-label={v.ariaLabel} data-dim={v.dim || undefined} data-test={v.test || undefined} data-pastsl={v.pastSl || undefined}
-      data-testid="desk-row" onClick={() => onSelect(row.key)}>
+      data-capped={row.capped || undefined} data-testid="desk-row" onClick={() => onSelect(row.key)}>
       <span className={styles.glyph} data-tier={v.glyph} title={v.glyphTitle} />
       <span className={styles.rname} title={row.name} data-field="name">{row.name}</span>
       <span className={styles.rmetric} data-tone={v.metricTone || undefined} data-field="metric">{v.metric}</span>
@@ -36,7 +36,7 @@ export function DeskRow({row, selected, glossary, onSelect}) {
   );
 }
 
-export default function DeskList({desk, selected, glossary, onSelect, bp, phone, isAcked}) {
+export default function DeskList({desk, selected, glossary, onSelect, bp, phone, isAcked, laneFoot = null}) {
   const [folds, setFolds] = useState(() => Object.fromEntries((M.FOLDED_BY_DEFAULT || []).map(id => [id, true])));
   const [entryAll, setEntryAll] = useState(false);
   return (
@@ -60,6 +60,7 @@ export default function DeskList({desk, selected, glossary, onSelect, bp, phone,
               {!lane.rows.length ? <p className={styles.laneempty} data-tone={lane.id === 'active' && desk.trackerDown ? 'bad' : undefined}>{lane.empty}</p> : null}
               {rows.map(r => <DeskRow key={r.key} row={r} selected={selected === r.key} glossary={glossary} onSelect={onSelect} />)}
               {lane.more ? <p className={styles.lanebelow}>+{lane.more} more (older)</p> : null}
+              {laneFoot ? laneFoot(lane) : null}
             </>}
           </section>
         );

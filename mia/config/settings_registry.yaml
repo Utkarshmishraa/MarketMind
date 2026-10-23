@@ -3980,6 +3980,10 @@ settings:
     universe: total_market
     min_daily_sessions: 60
     notional_rupees: 100000
+    point_in_time_universe:
+      file: catalogue/cm_liquidity_universe.json.gz
+      bhavcopy_dir: cm_bhavcopy
+      series: [EQ]
   label: Backtest equity
   meaning: Equity backtest bar size, notional and universe.
   unit: block

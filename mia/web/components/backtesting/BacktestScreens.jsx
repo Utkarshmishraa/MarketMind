@@ -139,7 +139,11 @@ export function BacktestPaper() {
   return <main className={own.screen} data-page="backtest-paper">
     <h1 className="ui-sr">Backtest · Paper</h1>
     <PageLayout label="Backtest · Paper" kpis={kpis}>
-      <div className={own.body} role="region" aria-label="Paper ledger" tabIndex={0}><PaperLedger /></div>
+      <div className={own.body} role="region" aria-label="Paper ledger" tabIndex={0}>
+        {/* T-1594: the last session's cards one by one, with what happened and your marks (kept until the next 09:00) */}
+        <p className={own.line}><a href="/paper-ledger?view=day-review" data-testid="day-review-link">Day review: each card of the last session, mark which worked ▸</a></p>
+        <PaperLedger />
+      </div>
     </PageLayout>
   </main>;
 }

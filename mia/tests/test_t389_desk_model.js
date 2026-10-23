@@ -39,17 +39,19 @@ const src = (over = {}) => ({monitor: monitor(), budget, session: session(), lim
   plan: {session: '2026-10-13', as_of: iso(180), backdrop: {indices: {NIFTY: {spot: 25184}}, regime: {canonical: 'TREND_UP'}}, checklist: []}, ...over});
 const laneKeys = desk => Object.fromEntries(desk.lanes.map(l => [l.id, l.rows.map(r => r.key)]));
 
-test('sections: My trades, Decide now, Waiting for entry, then the Done today, Hard to exit and Held footer (T-1401 / T-1357)', () => {
+test('sections: My trades, Ready to take, Take with care, Waiting for entry price, Watch only, then the folded Finished (T-1580)', () => {
   const desk = M.buildDesk(src(), {now: NOW});
-  assert.deepEqual(desk.lanes.map(l => l.id), ['active', 'decide', 'entry', 'done', 'hardexit', 'held']);   // T-1401 (T-1394 6.2): the sections, footer folded
+  assert.deepEqual(desk.lanes.map(l => l.id), ['active', 'decide', 'care', 'entry', 'watch', 'done']);   // T-1580: the sections, Finished folded
   const k = laneKeys(desk);
   assert.deepEqual(k.active, ['pos:25200', 'pos:25100']);   // newest entry first; T-612 (Q4): no closed fold, no closed row on the desk
   // tracked-waiting first, then the cards to decide (nearest to entry, then newest; BLOCKED is a card too), then the
   // contracts waiting for their trigger; HELD has its own footer section
   // owner 23 Oct (cards must stay in place): oldest first inside a distance band, so a new card lands below
-  assert.deepEqual([...k.decide, ...k.entry], ['wait:w1', 'q:B', 'q:C', 'q:A', 'watch:W1']);   // T-1401: Decide now, then Waiting for entry
-  assert.deepEqual(k.held, ['q:H']);
-  assert.deepEqual(k.hardexit, []);
+  // T-1580: a BLOCKED card (no approval) is Watch only; the held card is Take with care; the plan waits for its levels
+  assert.deepEqual(k.decide, ['wait:w1', 'q:B', 'q:A']);
+  assert.deepEqual(k.care, ['q:H']);
+  assert.deepEqual(k.entry, ['watch:W1']);
+  assert.deepEqual(k.watch, ['q:C']);
   assert.deepEqual(desk.reviewRows.map(r => r.key), ['plan:today', 'pick:1', 'pick:2', 'obs:o1'], 'plan, picks, observed: Review › Watching');
   assert.deepEqual(desk.closedRows.map(r => r.key), ['closed:x1|' + iso(7)], 'the closed leg is kept for Review only');
   assert.equal(new Set(desk.rows.map(r => r.key)).size, desk.rows.length, 'one row per subject');
@@ -60,15 +62,22 @@ test('sections: My trades, Decide now, Waiting for entry, then the Done today, H
   assert.equal(M.defaultSelection(desk), 'pos:25100');                // first unacknowledged CRITICAL row
 });
 
-test('ordering is stable across polls: P&L, verdict, alerts and gate changes never reorder', () => {
+test('ordering is stable across polls: P&L, verdict, alerts and server order never reorder; a gate BLOCK moves the card to Take with care', () => {
   const first = laneKeys(M.buildDesk(src(), {now: NOW}));
   const m = monitor();
   m.active.reverse().forEach(r => { r.pnl = -r.pnl * 3; r.verdict = {action: 'EXIT'}; r.ltp = 81; });
-  m.queue.items.reverse(); m.queue.items[0].risk_gate = {verdict: 'BLOCK', checks: [{name: 'risk_reward', status: 'FAIL'}], reasons: ['x']};
+  m.queue.items.reverse();
   m.alerts.push({event_id: 'al3', event_at: iso(0), event_type: 'STOP_NEAR', tier: 'action', position_id: '25200'});
   m.version = 'v2';
   const second = laneKeys(M.buildDesk(src({monitor: m}), {now: NOW + 15000}));
   assert.deepEqual(second, first);
+  // T-1580: approving a BLOCK card needs a written reason, so it is listed under Take with care (the others keep their order)
+  const blocked = monitor(); const moved = blocked.queue.items[0];
+  moved.risk_gate = {verdict: 'BLOCK', checks: [{name: 'risk_reward', status: 'FAIL'}], reasons: ['x']};
+  const third = laneKeys(M.buildDesk(src({monitor: blocked}), {now: NOW + 15000}));
+  const key = `q:${moved.event_id}`;
+  assert.ok(third.care.includes(key), JSON.stringify(third));
+  assert.deepEqual(third.decide, first.decide.filter(k => k !== key));
   // acknowledging recolours in place, it does not move a row
   const acked = M.buildDesk(src(), {now: NOW, isAcked: g => g.id === 'al1'});
   assert.deepEqual(laneKeys(acked), first);
@@ -94,15 +103,43 @@ test('no Approve on watch, pick, observed, plan, TEST, BLOCKED or HELD rows', ()
   assert.deepEqual(ro, []);
 });
 
-test('review 8: a backtest-HELD idea is never offered "Approve anyway"; a risk-gate BLOCK needs a written reason', () => {
+test('T-1578: a backtest-HELD idea is approvable with a written reason; the Desk never says the false "allow_override is off"', () => {
+  const NEG = {code: 'NEGATIVE_EXPECTANCY_AFTER_COSTS', reason: 'backtest expectancy after costs -211 rupees per lot is negative (n 406)',
+    family: 'STAGED_BREAKDOWN', n: 406, t1_rate: 0.59, break_even_rate: 0.71, expectancy_after_costs: -211, stressed: -391, as_of: '2026-10-22'};
+  const heldDesk = (over, limits) => {
+    const m = monitor(); m.queue.held = [qItem('H', 12, {...over, payload: {...qItem('H', 12).payload, backtest_hold: NEG}})];
+    const s = src({monitor: m, limits: {...src().limits, ...limits}});
+    return {s, row: M.buildDesk(s, {now: NOW}).byKey.get('q:H')};
+  };
+  const allText = (row, s) => [row.approval.reason, ...M.caseSteps(row, s, {now: NOW}).flatMap(st => st.lines.map(l => l.v))].join(' | ');
+  // the /monitor list has no approval state for held cards: the rule is risk.yaml backtest_gate.allow_override (old code: none)
+  for (const [over, limits] of [[{}, {backtest_gate: {allow_override: true}}], [{approval: {state: 'OVERRIDE', never: []}}, {}],
+    [{approval: {state: 'OK', never: []}}, {backtest_gate: {allow_override: true}}]]) {
+    const {s, row} = heldDesk(over, limits);
+    assert.equal(row.chip.text, 'BACKTEST SAYS THIS LOSES');
+    assert.equal(row.approval.mode, 'override', JSON.stringify(over));
+    assert.equal(row.approvable, true);
+    assert.match(row.approval.reason, /^Approve needs a reason: the backtest says this setup loses money after costs \(STAGED_BREAKDOWN · n 406 · T1 59% vs break-even 71% · expectancy −₹211\/lot after costs/);
+    assert.equal(M.sectionOf(row), 'care');
+    const steps = M.caseSteps(row, s, {now: NOW});
+    assert.ok(steps.flatMap(st => st.actions).some(a => a.id === 'override' && a.minChars === 10), 'the reason box');
+    assert.ok(steps[2].lines.some(l => /HELD: approve needs a written reason/.test(l.v)));
+    assert.doesNotMatch(allText(row, s), /allow_override is off|HELD: not approvable/);
+  }
+  // REFUSED by the server: its own reasons, no reason box
+  const refused = heldDesk({approval: {state: 'REFUSED', never: ['INVALID_LEVELS: stop above entry']}}, {backtest_gate: {allow_override: true}});
+  assert.equal(refused.row.approval.mode, 'none');
+  assert.equal(refused.row.approval.reason, 'Not approvable: INVALID_LEVELS: stop above entry.');
+  // switched off in risk.yaml: says exactly that
+  const off = heldDesk({}, {backtest_gate: {allow_override: false}});
+  assert.equal(off.row.approval.mode, 'none');
+  assert.match(off.row.approval.reason, /allow_override is false/);
+  // the rule not loaded yet: not approvable YET, never the false "is off"
   const s = src();
-  const desk = M.buildDesk(s, {now: NOW});
-  const held = desk.byKey.get('q:H');
-  assert.equal(held.chip.text, 'HELD'); assert.equal(held.approval.mode, 'none');
-  assert.match(held.approval.reason, /Not approvable/);
-  const steps = M.caseSteps(held, s, {now: NOW});
-  assert.ok(!steps.flatMap(st => st.actions).some(a => /anyway/i.test(a.label)));
-  assert.ok(steps[2].lines.some(l => /HELD: not approvable/.test(l.v)));
+  const held = M.buildDesk(s, {now: NOW}).byKey.get('q:H');
+  assert.equal(held.approval.mode, 'none');
+  assert.match(held.approval.reason, /^Not approvable yet: .*not in this answer/);
+  assert.ok(M.caseSteps(held, s, {now: NOW})[2].lines.some(l => /HELD: not approvable/.test(l.v)));
   const m = monitor(); m.queue.blocked = [qItem('G', 3, {risk_gate: {verdict: 'BLOCK', checks: [{name: 'risk_reward', status: 'FAIL', label: 'R:R'}], reasons: ['R:R below min']}})];
   const g = M.buildDesk(src({monitor: m}), {now: NOW}).byKey.get('q:G');
   assert.equal(g.approval.mode, 'override');

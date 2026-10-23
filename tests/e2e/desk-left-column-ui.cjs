@@ -13,6 +13,8 @@
 // T-1401 (T-1394 6.2, owner-approved space-optimised List): the sections are My trades, Decide now, Waiting for entry and
 // the folded footer (Done today, Hard to exit, Held by backtest); the header row became the KPI strip (Decide now, Losses
 // in a row, NIFTY side) whose drawers hold the details.
+// T-1580 (lead decision 24 Oct): the sections are My trades, Ready to take, Take with care (never folded: thin and held
+// cards, approve needs a written reason), Waiting for entry price, Watch only and the folded Finished.
 // Run (WSL): node tests/e2e/desk-left-column-ui.cjs   env: PLAYWRIGHT_MODULE, SHOTS (screenshots dir). Exit 0 = passed.
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -45,9 +47,10 @@ async function withCards(page) {
       liquidity: {verdict: 'THIN', bid: 99.5, ask: 100.5, as_of: iso(0.05), lot_size: 65, spread_pct: 1, volume_lots: 2, oi_lots: 900, reasons: ['volume 2 lots below minimum 100']}};
     const held = {...b, event_id: 'held1348', title: 'SIMULATED HELD', event_at: iso(6), status: 'HELD_BACKTEST',
       payload: {...b.payload, idea_id: 'i-held1348', contract: {...b.payload.contract, tradingsymbol: 'NIFTY26OCT24800CE', display_name: 'NIFTY OCT 24800 CE'},
-        backtest_hold: {code: 'NEGATIVE_EXPECTANCY', reason: 'expectancy below the minimum', family: 'STAGED_BREAKOUT', n: 406, t1_rate: 0.41, break_even_rate: 0.49,
-          expectancy_after_costs: -211, stressed: -298, sessions: 120, as_of: '2026-10-21'}},
-      approval: {state: 'OVERRIDE', never: [], min_override_chars: 10}};
+        backtest_hold: {code: 'NEGATIVE_EXPECTANCY_AFTER_COSTS', reason: 'expectancy below the minimum', family: 'STAGED_BREAKOUT', n: 406, t1_rate: 0.41, break_even_rate: 0.49,
+          expectancy_after_costs: -211, stressed: -298, sessions: 120, as_of: '2026-10-21'}}};
+    // T-1578: as the live /monitor sends it, the held card carries NO approval state (monitor annotates pending rows only);
+    // the Desk then applies the approve route's rule, risk.yaml backtest_gate.allow_override (set below)
     const past = {...b, event_id: 'pastsl1348', title: 'SIMULATED PAST SL', event_at: iso(2),
       payload: {...b.payload, idea_id: 'i-past1348', contract: {...b.payload.contract, tradingsymbol: 'NIFTY26OCT25350CE', display_name: 'NIFTY OCT 25350 CE'}},
       liquidity: {verdict: 'OK', bid: 77, ask: 78, as_of: iso(0.05), lot_size: 65, spread_pct: 1.2, volume_lots: 400, oi_lots: 5200}};
@@ -66,6 +69,7 @@ async function withCards(page) {
   await page.route('**/api/orchestrator/ideas/config', async route => {
     const resp = await route.fetch(); const body = await resp.json();
     body.parameters = {staged: {earliest: '09:45', latest_watch: '14:30', idea_expiry: '15:00'}};
+    body.backtest_gate = {mode: 'enforce_negative', allow_override: true};   // T-1578: risk.yaml as on the live machine
     await route.fulfill({response: resp, json: body});
   });
   await page.route('**/api/orchestrator/risk-day', async route => {
@@ -84,7 +88,7 @@ async function open(width, height, storage) {
   await withCards(page);
   await page.goto(`${base}?desk=v2`);
   await page.waitForSelector('.dv-lane[data-lane="decide"] .dv-row', {state: 'attached', timeout: 30000});
-  await page.waitForFunction(() => /newest/.test(document.querySelector('.dv-lane[data-lane="hardexit"] .dv-lanetitle')?.title || ''), null, {timeout: 15000});
+  await page.waitForSelector('.dv-lane[data-lane="care"] .dv-row', {state: 'attached', timeout: 15000});
   page.errors = errors;
   return {ctx, page};
 }
@@ -107,20 +111,20 @@ async function scrollToIdea(page, key) {
   base = `http://127.0.0.1:${f.server.address().port}/`;
   browser = await chromium.launch({headless: true});
   try {
-    await check('sections: My trades, Decide now, Waiting for entry, a folded footer (Done today, Hard to exit, Held); no stage / segment / tier chips, Watchlist or date tabs', async () => {
+    await check('sections: My trades, Ready to take, Take with care (never folded), Waiting for entry price, Watch only, a folded Finished; no stage / segment / tier chips, Watchlist or date tabs', async () => {
       const {ctx, page} = await open(1366, 768);
-      // My trades, then Decide now, then Waiting for entry; Done today, Hard to exit and Held at the foot, folded by default
       const order = await page.locator('.dv-lane').evaluateAll(ns => ns.filter(n => !n.hidden).map(n => n.dataset.lane));
-      assert.deepEqual(order, ['active', 'decide', 'entry', 'done', 'hardexit', 'held']);
-      for (const id of ['done', 'hardexit', 'held']) assert.equal(await page.locator(`.dv-lane[data-lane="${id}"]`).getAttribute('data-folded'), '1', `${id} folded by default`);
+      assert.deepEqual(order, ['active', 'decide', 'care', 'entry', 'watch', 'done']);
+      assert.equal(await page.locator('.dv-lane[data-lane="done"]').getAttribute('data-folded'), '1', 'Finished folded by default');
+      assert.equal(await page.locator('.dv-lane[data-lane="care"] .dv-lanefold').count(), 0, 'Take with care has no fold');
+      assert.deepEqual(await page.locator('.dv-lane .dv-lanetitle').evaluateAll(ns => ns.map(n => n.textContent)),
+        ['My trades', 'Ready to take', 'Take with care', 'Waiting for entry price', 'Watch only', 'Finished']);
       assert.equal(await page.locator('.dv-stagestrip, .dv-desktabs, .dv-filtermenu, .dv-listhead, #dv-watchpanel, #dv-wcards-toggle, .dv-endday, .dw-otw, .dv-lane[data-lane="watching"], .dv-lane[data-lane="approve"]').count(), 0,
         'old Desk: stage chips, desk tabs, the tier filter, the Watchlist and Options to watch, the Ended date picker, separate lanes');
-      // folded, the footer line names each section in short; the full title (with the newest time) is its tooltip
-      assert.equal(await page.locator('.dv-lane[data-lane="hardexit"] .dv-lanetitle').textContent(), 'Hard to exit');
-      assert.match(await page.locator('.dv-lane[data-lane="hardexit"] .dv-lanetitle').getAttribute('title'), /^Hard to exit · skipped · newest 11:26$/);
-      assert.equal((await page.locator('.dv-lane[data-lane="hardexit"] .dv-lanehead .num').textContent()).trim(), '1');
-      assert.match(await page.locator('.dv-lane[data-lane="held"] .dv-lanetitle').getAttribute('title'), /^Held by backtest · newest 11:24$/);
-      assert.equal(await page.locator(':is(.dv-lane[data-lane="decide"], .dv-lane[data-lane="entry"]) :is(.dv-row[data-key="q:thin1348"], .dv-row[data-key="q:held1348"])').count(), 0, 'skipped and held cards are not ideas to decide');
+      assert.equal((await page.locator('.dv-lane[data-lane="care"] .dv-lanehead .num').textContent()).trim(),
+        String(await page.evaluate(() => window.MIA_DESK_V2.model().lanes.find(l => l.id === 'care').total)));
+      assert.equal(await page.locator('.dv-lane[data-lane="care"] :is(.dv-row[data-key="q:thin1348"], .dv-row[data-key="q:held1348"])').count(), 2, 'thin and held cards: Take with care, visible');
+      assert.equal(await page.locator(':is(.dv-lane[data-lane="decide"], .dv-lane[data-lane="entry"]) :is(.dv-row[data-key="q:thin1348"], .dv-row[data-key="q:held1348"])').count(), 0, 'thin and held cards are not Ready to take');
       assert.deepEqual(page.errors, []);
       await ctx.close();
     });
@@ -271,17 +275,20 @@ async function scrollToIdea(page, key) {
       assert.equal(await card.locator('[data-testid="card-open"]').getAttribute('aria-expanded'), 'true');
       await ctx.close();
     });
-    await check('Hard to exit (skipped) and Held by backtest open in place; approving either needs the written reason', async () => {
+    await check('Take with care: the hard-to-exit and held cards show their chip; approving either needs the written reason, said in plain words', async () => {
       const {ctx, page} = await open(1366, 768);
-      for (const [lane, key, chip] of [['hardexit', 'q:thin1348', /HARD TO EXIT/], ['held', 'q:held1348', /HELD/]]) {
-        await page.locator(`.dv-lane[data-lane="${lane}"] .dv-lanefold`).click();
-        const row = page.locator(`.dv-row[data-key="${key}"]`);
+      for (const [key, chip, why] of [['q:thin1348', /HARD TO EXIT/, /Approve needs a reason: hard to exit/], ['q:held1348', /BACKTEST SAYS THIS LOSES/, /Approve needs a reason: the backtest says this setup loses money after costs/]]) {
+        const row = page.locator(`.dv-lane[data-lane="care"] .dv-row[data-key="${key}"]`);
         await row.waitFor({state: 'visible', timeout: 5000});
         assert.match(await row.innerText(), chip);
-        if (lane === 'held') assert.match(await row.innerText(), /STAGED_BREAKOUT · n 406 · T1 41% vs break-even 49% · expectancy −₹211\/lot after costs \(stressed −₹298\)/);
+        // the held card's figures: its tooltip and the case file (the card line shows its levels like every card to take)
+        if (key === 'q:held1348') assert.match(await row.locator('.dv-rlvl').getAttribute('title'), /STAGED_BREAKOUT · n 406 · T1 41% vs break-even 49% · expectancy −₹211\/lot after costs \(stressed −₹298\)/);
         await row.click();
         await page.waitForFunction(k => document.querySelector('.dv-case')?.dataset.case === k, key);
-        assert.ok(await page.locator('.dv-case button', {hasText: /write a reason/}).count() > 0, `${lane}: approve asks for the written reason`);
+        assert.ok(await page.locator('.dv-case button', {hasText: /write a reason/}).count() > 0, `${key}: approve asks for the written reason`);
+        const text = await page.locator('.dv-case').textContent();
+        assert.match(text, why);
+        assert.doesNotMatch(text, /allow_override is off|HELD: not approvable|not approvable/i, 'old Desk: a held card always said not approvable');
       }
       await ctx.close();
     });
@@ -297,11 +304,12 @@ async function scrollToIdea(page, key) {
       assert.ok(Math.abs((await page.locator('.dv-listcol').boundingBox()).width - after) <= 2, 'remembered');
       await ctx.close();
     });
-    await check('phone: two tabs (Trades, Ideas); the footer folds there too', async () => {
+    await check('phone: two tabs (Trades, Ideas); Finished folds there too, Take with care never', async () => {
       const {ctx, page} = await open(390, 844);
       assert.deepEqual(await page.locator('.dv-tabs button').evaluateAll(ns => ns.map(n => n.textContent.replace(/\s*\d+$/, ''))), ['Trades', 'Ideas']);
       await page.locator('.dv-tabs button', {hasText: /^Ideas/}).click();
-      assert.equal(await page.locator('.dv-lane[data-lane="hardexit"]').getAttribute('data-folded'), '1');
+      assert.equal(await page.locator('.dv-lane[data-lane="done"]').getAttribute('data-folded'), '1');
+      assert.equal(await page.locator('.dv-lane[data-lane="care"] .dv-lanefold').count(), 0);
       assert.ok(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth + 1), 'no sideways scroll');
       await ctx.close();
     });

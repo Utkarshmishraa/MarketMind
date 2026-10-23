@@ -32,6 +32,7 @@ from orchestrator.ideas.lifecycle import Idea, IdeaEvent
 from orchestrator.ideas.options import Contract, option_bias
 from orchestrator.ideas.messages import LATE_DETAIL_KEY, MISSED_DETAIL_KEY, render_index_levels
 from orchestrator.ideas.params import load_params
+from orchestrator.ideas.picks import OPEN_STATUSES
 from orchestrator.ideas.stream_leases import StreamLeases, lease_targets
 from orchestrator.ideas.stream_leases import enabled as stream_leases_enabled
 from orchestrator.ideas.policy import (STAGED_FAMILIES, apply_notification_budget, apply_staged_budget,
@@ -1379,13 +1380,15 @@ class IdeasService:
                 or self.manager.client is None):
             return
         try:
-            active = await asyncio.to_thread(self.store.ideas, "ACTIVE", 5000, None, False, 0, "none")
+            # T-1148: every open status (picks.OPEN_STATUSES), so a carried idea past its first target stays leased
+            active = [row for status in OPEN_STATUSES
+                      for row in await asyncio.to_thread(self.store.ideas, status, 5000, None, False, 0, "none")]
             waiting = await asyncio.to_thread(self.store.ideas, None, 5000, today.isoformat(), False, 0, "none")
             links = await asyncio.to_thread(self.store.links, ("ENTERED",))
         except Exception as exc:  # noqa: BLE001 - leasing is an optimisation
             _log.warning("stream_lease_targets_failed error=%s", type(exc).__name__)
             return
-        targets = lease_targets(active, waiting, links)
+        targets = lease_targets(active, waiting, links, ENTRY_PENDING_STATUSES)
         if targets["D"] or targets["C"]:
             await self.stream_leases.renew(self.manager.client, targets)
 

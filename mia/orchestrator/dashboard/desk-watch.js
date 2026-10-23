@@ -69,8 +69,44 @@
   }
   // T-531 D7: the chip shows the checks without the failed names (they stay in the title and the details popover)
   const chipChecksText = s => str(s).replace(/ failed \([^)]*\)/, ' failed');
-  const api = {view, biasView, contractView, insightView, checksLine, chipChecksText, indexNoneView};
+  // T-1448: the day's NIFTY plan in the NIFTY side drawer (GET /premarket-plan session_plan). Words only from the service
+  // (status, close time); the bias age is shown in minute steps and only when the service marks the bias stale (T-1445:
+  // no ticking timer). T-1601: one builder for both Desks (desk-v2.js renderSessionPlan, the React Desk's NIFTY drawer).
+  // {rows: [[label, value, tone]], status, history: [line], empty, note}
+  const PLAN_NOTE = 'The 09:30 plan from the opening range; context, not a signal. Nothing here places an order.';
+  function sessionPlanView(sp, now) {
+    const lv = n => (fin(n) ? Number(n).toLocaleString('en-IN', {maximumFractionDigits: 2}) : null);
+    const b = sp && sp.bias || null;
+    const mins = b && b.stale && b.as_of && Number.isFinite(Date.parse(b.as_of)) ? Math.max(0, Math.floor((now - Date.parse(b.as_of)) / 60000)) : null;
+    const staleText = b && b.stale ? (mins === null ? 'STALE' : `STALE · ${mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h`}`) : '';
+    const rows = [['Bias', b ? `${b.value || 'UNAVAILABLE'}${b.as_of ? ` · as of ${F.hhmm(b.as_of)}` : ''}${staleText ? ` · ${staleText}` : ''}` : 'UNAVAILABLE', b && b.stale ? 'warn' : '']];
+    const history = ((sp && sp.history) || []).map(h => {
+      const l = h.levels || {};
+      return `${h.session} · set ${h.set_at_ist || '?'} · above ${lv(l.bullish_above) || 'UNAVAILABLE'} · below ${lv(l.bearish_below) || 'UNAVAILABLE'}`
+        + ` · ${h.status === 'LAPSED' ? `closed ${h.window_closes_ist || h.lapsed_at_ist || ''}`.trim() : F.words(str(h.status))}`;
+    });
+    const out = {history, empty: 'No earlier NIFTY plans recorded.', note: PLAN_NOTE};
+    const t = sp && sp.today;
+    if (!t) return {...out, rows: [...rows, ['Plan', `UNAVAILABLE (${(sp && sp.reason) || 'the premarket plan has no session plan'})`, 'mute']], status: 'UNAVAILABLE'};
+    const status = t.status === 'LAPSED' ? `window closed ${t.window_closes_ist || t.lapsed_at_ist || 'UNAVAILABLE'}`
+      : t.status === 'PENDING' ? (t.window_closes_ist ? `window open until ${t.window_closes_ist}` : 'window open') : F.words(str(t.status));
+    const l = t.levels || {};
+    rows.push(['Set', t.set_at_ist ? `${t.set_at_ist} IST` : 'UNAVAILABLE (set time not recorded)', ''],
+      ['Status', status, t.status === 'LAPSED' ? 'mute' : 'info'],
+      ['Bullish above', `${lv(l.bullish_above) || 'UNAVAILABLE'}${(l.upside || []).length ? ` → ${l.upside.map(lv).join(' → ')}` : ''}`, ''],
+      ['Bearish below', `${lv(l.bearish_below) || 'UNAVAILABLE'}${(l.downside || []).length ? ` → ${l.downside.map(lv).join(' → ')}` : ''}`, '']);
+    for (const side of ['CE', 'PE']) {
+      const c = t.contracts && t.contracts[side], why = t.contract_reasons && t.contract_reasons[side];
+      if (c || why) rows.push([`${side} to watch`, c ? `${c.label}${c.lot_size ? ` (lot ${c.lot_size})` : ''}` : why, c ? '' : 'mute']);
+    }
+    return {...out, rows, status};
+  }
+  // T-1601: the bias block of the NIFTY drawer for a failed read with no earlier answer (both Desks say the same)
+  const errorView = error => ({bias: {text: `NIFTY bias unavailable (${error})`, tone: 'mute', state: 'ERROR', why: 'The Desk watch could not be read; nothing is inferred.', sub: ''}, contract: null, checks: ''});
+  const WATCH_NOTE = 'Read-only: the NIFTY bias from the Desk watch. Nothing here places an order, raises an alert or changes an idea.';
+  const api = {view, errorView, biasView, contractView, insightView, checksLine, chipChecksText, indexNoneView, sessionPlanView, WATCH_NOTE};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
+  if (root) root.MIA_DESK_WATCH = api;
   if (typeof document === 'undefined') return;
 
   // ── browser layer ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -116,12 +152,11 @@
       }
       pop.append(box);
     }
-    pop.append(el('p', 'dw-whytext', b.why), el('p', 'dw-label', 'Read-only: GET /api/orchestrator/desk/watch. Nothing here places an order, raises an alert or changes an idea.'));
+    pop.append(el('p', 'dw-whytext', b.why), el('p', 'dw-label', WATCH_NOTE));
   }
   function paint() {
     if (!mount()) return;
-    const v = error && !payload ? {bias: {text: `NIFTY bias unavailable (${error})`, tone: 'mute', state: 'ERROR', why: 'GET /api/orchestrator/desk/watch failed; nothing is inferred.', sub: ''}, contract: null, checks: ''}
-      : view(payload);
+    const v = error && !payload ? errorView(error) : view(payload);
     const s = JSON.stringify([v, openPop]);
     if (s === sig) return;
     sig = s;

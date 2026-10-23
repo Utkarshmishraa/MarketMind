@@ -1,28 +1,30 @@
 'use client';
-// T-1574: the React Desk's reads. A THIN adapter over the app's query layer (React Query; hooks/query-core getJson with
-// the ETag validators, T-1564), in this folder until the shared Desk hooks land: the Desk's own sources and periods
-// (desk-model.js SOURCES), the shell's one session/mode answer (lib/shell-session) and the shell's one /risk-day query
-// (hooks/usePersonalTrades riskDayQuery), so no URL is read twice on this page. Each source keeps its last good answer
+// T-1574: the React Desk's reads. A THIN adapter over the app's query layer (React Query over lib/get-json: the browser's
+// one reader, ETag 304s and list deltas; T-586 follow-up: shared by every tab, re-read on its change event, push-first
+// cadence): the Desk's own sources and periods (desk-model.js SOURCES, the same URLs the framed Desk reads), the shell's
+// one session/mode answer (lib/shell-session) and the riskDay dataset (hooks/query-core), so no URL is read twice. Each source keeps its last good answer
 // through a failed refresh, its read time (`at`) and its failure in words (`err`), as the old Desk's data object does.
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
-import {getJson} from '@/hooks/query-core';
-import {riskDayQuery} from '@/hooks/usePersonalTrades';
+import {getJson} from '@/lib/get-json';
+import {canonicalKey, pollPeriod} from '@/lib/data-hub';
+import {datasetQuery} from '@/hooks/query-core';
 import {useShellSession} from '@/lib/shell-session';
 import {M, F} from './desk-core';
 
-// the sources this Desk reads (testMode / testQueue: the TEST replay is not ported yet)
+// the sources this Desk reads (TEST replay and the alert cap: useDeskTest.js; /test-mode: the app's hooks/useTestMode)
 const NAMES = ['monitor', 'picks', 'observed', 'plan', 'budget', 'ideas', 'config', 'history', 'alertHistory', 'dayPolicy', 'niftyCtx', 'familyEvidence', 'watch', 'acks', 'outcomes'];
 export const DESK_KEY = 'react-desk';
 const urlOf = name => (name === 'alertHistory' ? `${M.SOURCES.alertHistory.url}?date=${encodeURIComponent(F.todayIst())}` : M.SOURCES[name].url);
 
 export function useDeskReads({outcomes = false} = {}) {
   const queries = useQueries({queries: NAMES.map(name => ({
-    queryKey: [DESK_KEY, name], queryFn: () => getJson(urlOf(name)), enabled: name !== 'outcomes' || outcomes,
-    refetchInterval: M.SOURCES[name].ms, refetchIntervalInBackground: false, refetchOnWindowFocus: false, retry: false,
+    queryKey: [DESK_KEY, name], queryFn: () => getJson(urlOf(name), {maxAgeMs: Math.floor(M.SOURCES[name].ms * 0.8)}),
+    meta: {hub: canonicalKey(urlOf(name))}, enabled: name !== 'outcomes' || outcomes,
+    refetchInterval: () => pollPeriod(urlOf(name), M.SOURCES[name].ms), refetchIntervalInBackground: false, refetchOnWindowFocus: false, retry: false,
     staleTime: Math.min(M.SOURCES[name].ms, 15_000),
   }))});
-  const risk = useQuery(riskDayQuery(true));
+  const risk = useQuery(datasetQuery('riskDay'));
   const session = useShellSession();
   const seen = useRef(new Map());   // the last /monitor row of each position seen while open (the after-close review)
   const by = Object.fromEntries(NAMES.map((n, i) => [n, queries[i]]));
@@ -67,7 +69,7 @@ export function useDeskRefresh() {
  */
 export function useCaseDetail(eventId) {
   const q = useQuery({queryKey: [DESK_KEY, 'detail', eventId], enabled: Boolean(eventId),
-    queryFn: async () => { const r = await getJson(`${M.API_BASE}/inbox/${encodeURIComponent(eventId)}?mode=live`); return r?.item && typeof r.item === 'object' ? r.item : r; },
+    queryFn: async () => { const r = await getJson(`${M.API_BASE}/inbox/${encodeURIComponent(eventId)}?mode=live`, {maxAgeMs: 12_000}); return r?.item && typeof r.item === 'object' ? r.item : r; },
     refetchInterval: query => (query.state.error ? 5000 : 15000), retry: false, refetchOnWindowFocus: false});
   return eventId ? {state: q.data ? 'ok' : q.error ? 'error' : 'loading', body: q.data, reason: q.error?.message || null} : null;
 }

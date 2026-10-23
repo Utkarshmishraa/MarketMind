@@ -7,7 +7,7 @@
 // The index answer is the shell's one /api/market/indices read (hooks/useMarketIndices, no timer of this page).
 // Decides nothing: no Approve/Reject, no buy/sell words; the research drawer opens on demand only.
 import {useCallback, useEffect, useMemo, useState} from 'react';
-import {PageLayout, Chip, useDrawer, AgeChip, useNow as useUiNow} from '@/components/ui';
+import {PageLayout, Chip, useDrawer, AgeChip, useAgeNow, useNow} from '@/components/ui';
 import {ageOf} from '@/components/ui/KpiStrip';
 import {useNews} from '@/hooks/useNews';
 import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices} from './useDashboardData';
@@ -18,7 +18,7 @@ import {
   sectorStats, signedPct, isLoading, LOADING, yourDayView, toApprove,
 } from './model';
 import {dayLabel, istNow, isAfterClose, phaseAt} from './schedule';
-import {useMonitor, useNow, usePremarketPlan} from './useDashboard';
+import {useMonitor, usePremarketPlan} from './useDashboard';
 import {dashboardKpis, newsView} from './template';
 import {
   BreadthBody, GlossaryBody, HeatBody, HeatControls, IndexToday, LevelsBody, MoversBody, NewsBody, PreOpenBody, SectorBars, sectorLabel, ToApproveBody,
@@ -144,7 +144,7 @@ function MyDayDetail({yourDay}) {
 
 /** An age chip for a card footer (the shared clock and age rules of the template). */
 function CardAge({asOf, staleAfterS, closed}) {
-  const now = useUiNow();
+  const now = useAgeNow();
   if (now === null) return null;
   return <AgeChip age={ageOf({asOf, now, staleAfterS, closed})} />;
 }
@@ -253,7 +253,7 @@ export default function Dashboard({config}) {
 }
 
 function DashboardLive({config}) {
-  const now = useNow(1000);
+  const now = useNow() ?? Date.now();
   const [selected, setSelected] = useState('NSE:NIFTY 50');
   const [heatMode, setHeatMode] = useState('sector');
   const [moversBasis, setMoversBasis] = useState('prev');

@@ -75,6 +75,35 @@ Proposed (one engine, no second bar builder):
   first, under bar_source's rules; any window the engine cannot prove complete and current goes to history whole).
   Without `?leased=true` the engine answers UNKNOWN_TOKEN for a contract, so no other reader picks its bars up.
 
+### 2b. Quotes from the stream first (T-1148, owner 24 Oct 2026: "lets get data from stream as that's more reliable and fast")
+
+- **One rule** (`mia/stream_quote.py`, shared by market-data and decisions): a token in the engine's `/ticks/latest`
+  view is `LIVE` (a packet <= 10 s old), `QUIET` (no packet since, but the socket is connected, holds the token, and the
+  last packet is from today within the engine's `ws.symbol_live_after_s`, 180 s, which `watch_state` now carries) or off
+  the stream. Kite full mode sends a packet on every trade / book / OI change
+  (https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-10-22), so QUIET = nothing changed: its last price
+  stands, labelled "last trade HH:MM · Kite stream (no update since)", never STALE (the T-1327 rule of the Tracker).
+- **market-data `/api/market/quotes`** (stocks, indices; `InsightData.quotes`): names -> tokens from the day's NSE
+  dump, ONE engine read (`_stream_view`, tier V, so an off-universe stock is leased by the read), LIVE / QUIET answered
+  from the packet (`equity_quote`: Kite /quote shape, `feed: KITE_WEBSOCKET`, `stream` block, its own exchange
+  `timestamp`). Only the rest go to Kite REST (`_rest_quotes`): the last REST body is answered at once while ONE
+  background refresh runs; a reader waits (<= 2 s) only for a name it has nothing for, else it is `pending`. The engine
+  keeps a universe token's latest packet without a read lease, so the first read is a stream answer too. `/health` ->
+  `quotes_answered_by` (stream_live / stream_quiet / rest / pending).
+- **market-data `/api/market/option-quotes`** is the decisions gate's input and stays gate-grade: the stream answers a
+  LIVE two-sided book only; a QUIET contract still gets a Kite REST read (approving needs a recent full book or a fresh
+  REST read, fail closed). Same engine read (`_stream_view`).
+- **decisions** (`orchestrator/ideas/liquidity.py`, the T-1501 quote pick): the DISPLAY read (`prefetch(wait=False)`:
+  exit values, display quotes) takes QUIET contracts from the stream (`ws_quotes.quiet_quote`, read `STREAM_QUIET`) and
+  sends them to no REST batch; `display_quote` says `LAST_TRADE` with the label (as_of = the stream's check, the last
+  update / trade times carried). The waiting read (worker pass, approval) and the Desk card build are unchanged: a QUIET
+  book is never stored in the gate cache and `STREAM_QUIET` is a NOT_FRESH read. `providers.fetch_zerodha_quotes` and
+  the server's dashboard quotes keep a QUIET stock VALID with `price_label`.
+- **Leases** (item 3): tier D now covers every open idea status (`picks.OPEN_STATUSES`: TRIGGERED / ACTIVE / T1..T3),
+  tier C every entry-pending status (`ENTRY_PENDING_STATUSES`, incl. WATCH_ONLY). Desk cards and the quick view show these
+  rows; the Desk's own reads also lease what they quote (tier C, 30 s), the Tracker leases its positions (tier D).
+- Not switched here: `/api/market/indices` and the recorder still build from Kite REST (follow-up).
+
 ## 3. What changes in the data: stream-built vs Kite history bars
 
 | Property | Kite history bar | Engine stream-built bar |

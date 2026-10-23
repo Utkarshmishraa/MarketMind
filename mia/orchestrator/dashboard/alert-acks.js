@@ -23,7 +23,8 @@
 
   // ── state read from the server ───────────────────────────────────────────────────────────────────────────────────
   // T-389.1: polled through the shared desk poller (one timer, paused while the tab is hidden); refresh() loads at once.
-  const DESK_POLL = window.MIA_DESK_POLL || null;
+  const DESK_POLL = window.MIA_DESK_POLL;
+  if (!DESK_POLL) return;
   const ACKS_URL = BASE + '/alerts/acks', MODE_URL = BASE + '/session/mode';
   let acks = new Map(), snoozeChoices = [5, 15], serverOk = false;
   function takeAcks(body) {
@@ -36,16 +37,8 @@
     decorate();
     notify();
   }
-  async function refresh() {
-    if (DESK_POLL) return DESK_POLL.refreshNow(ACKS_URL);
-    let body = null;
-    try {
-      const r = await fetch(ACKS_URL, {cache: 'no-store'});
-      if (!r.ok) throw new Error(String(r.status));
-      body = await r.json();
-    } catch { body = null; }
-    takeAcks(body);
-  }
+  // the shared poller (desk-poll.js, loaded by index.html before this file) reads every source of this file
+  const refresh = () => DESK_POLL.refreshNow(ACKS_URL);
 
   // Tell ideas-view.js when the acknowledged / snoozed set changed (it repaints its badges and the tab title).
   let lastSig = '';
@@ -178,16 +171,6 @@
   modeBadge.id = 'session-mode'; modeBadge.setAttribute('role', 'status'); modeBadge.dataset.mode = 'UNKNOWN';
   (document.getElementById('session-slot') || document.querySelector('.topbar-right') || document.querySelector('.topbar'))?.prepend(modeBadge);   // R-101: header row 1
   const mins = s => (s >= 3600 ? Math.floor(s / 3600) + 'h ' + Math.round((s % 3600) / 60) + 'm' : Math.max(1, Math.round(s / 60)) + 'm');
-  async function loadMode() {
-    if (DESK_POLL) return DESK_POLL.refreshNow(MODE_URL);
-    let b = null;
-    try {
-      const r = await fetch(MODE_URL, {cache: 'no-store'});
-      if (!r.ok) throw new Error(String(r.status));
-      b = await r.json();
-    } catch { b = null; }
-    paintMode(b);
-  }
   function paintMode(b) {   // b = the /session/mode body, or null when it could not be read
     let label = 'Session unknown', mode = 'UNKNOWN', title = 'Session mode unavailable';
     try {
@@ -215,13 +198,8 @@
       return post('/alerts/ack', {key, symbol: meta.symbol || '', kind: meta.kind || '', tier: meta.tier}).then(refresh);
     },
   };
-  if (DESK_POLL) {
-    DESK_POLL.subscribe(ACKS_URL, POLL_MS, takeAcks, () => takeAcks(null));
-    DESK_POLL.subscribe(MODE_URL, MODE_MS, paintMode, () => paintMode(null));
-  } else {
-    refresh(); loadMode();
-    setInterval(refresh, POLL_MS); setInterval(loadMode, MODE_MS);
-  }
+  DESK_POLL.subscribe(ACKS_URL, POLL_MS, takeAcks, () => takeAcks(null));
+  DESK_POLL.subscribe(MODE_URL, MODE_MS, paintMode, () => paintMode(null));
   setInterval(decorate, DECORATE_MS);   // DOM only, no request
 })();
 
@@ -258,12 +236,10 @@
     window.MIA_ALERT_CAP = {value: body?.value ?? null, ready: true};
     if (prev !== window.MIA_ALERT_CAP.value) { try { window.dispatchEvent(new CustomEvent('mia-alert-cap')); } catch { /* optional */ } }
   }
-  const DESK_POLL = window.MIA_DESK_POLL || null;   // T-389.1: one shared timer per source, paused while the tab is hidden
+  const DESK_POLL = window.MIA_DESK_POLL;   // T-389.1: one shared timer per source, paused while the tab is hidden
+  if (!DESK_POLL) return;
   const CAP_URL = BASE + '/ui-prefs/alert-cap', HISTORY_KEY = BASE + '/alerts/history';
-  async function loadCap() {
-    if (DESK_POLL) return DESK_POLL.refreshNow(CAP_URL);
-    try { const r = await fetch(BASE + '/ui-prefs/alert-cap', {cache: 'no-store'}); if (r.ok) paintCap(await r.json()); } catch { /* no cap shown as no cap */ }
-  }
+  const loadCap = () => DESK_POLL.refreshNow(CAP_URL);
   capSel.addEventListener('change', async () => {
     const value = capSel.value ? Number(capSel.value) : null;
     try {
@@ -342,26 +318,17 @@
     rowsById.forEach((entry, id) => { if (!keep.has(id)) { entry.tr.remove(); rowsById.delete(id); } });
   }
   // the query carries today's IST date, so the source is keyed without it and the loader builds the URL on every load
-  async function fetchHistory() {
+  // through the shared conditional GET (ETag 304; in the web shell's frame another tab's answer is reused, opts.maxAgeMs)
+  async function fetchHistory(_url, opts) {
     const day = istDay();
     csv.href = BASE + '/alerts/history.csv?date=' + encodeURIComponent(day);
-    const r = await fetch(BASE + '/alerts/history?date=' + encodeURIComponent(day), {cache: 'no-store'});
-    if (!r.ok) throw new Error(String(r.status));
-    return r.json();
+    return DESK_POLL.getJson(BASE + '/alerts/history?date=' + encodeURIComponent(day), opts);
   }
   const historyFailed = () => { if (/…/.test(head.textContent)) head.textContent = 'Alert history (unavailable)'; };
   const takeHistory = body => { try { paint(body); } catch { historyFailed(); } };
-  async function loadHistory() {
-    if (DESK_POLL) return DESK_POLL.refreshNow(HISTORY_KEY);
-    try { takeHistory(await fetchHistory()); } catch { historyFailed(); }
-  }
+  const loadHistory = () => DESK_POLL.refreshNow(HISTORY_KEY);
   panel.addEventListener('toggle', () => { if (panel.open) loadHistory(); });
   window.MIA_ALERT_HISTORY = {reload: loadHistory};
-  if (DESK_POLL) {
-    DESK_POLL.subscribe(CAP_URL, HISTORY_MS, paintCap, () => { /* no cap shown as no cap */ });
-    DESK_POLL.subscribe(HISTORY_KEY, HISTORY_MS, takeHistory, historyFailed, {load: fetchHistory});
-  } else {
-    loadCap(); loadHistory();
-    setInterval(loadHistory, HISTORY_MS); setInterval(loadCap, HISTORY_MS);
-  }
+  DESK_POLL.subscribe(CAP_URL, HISTORY_MS, paintCap, () => { /* no cap shown as no cap */ });
+  DESK_POLL.subscribe(HISTORY_KEY, HISTORY_MS, takeHistory, historyFailed, {load: fetchHistory});
 })();

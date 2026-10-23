@@ -253,7 +253,7 @@ def mark_compacted(root: Path, day: date) -> None:
     (d / COMPACTED_MARKER).write_text("ok", encoding="ascii")
 
 
-def prune_spool(root: Path, today: date, keep_days: int = 3, max_mb: Optional[float] = None) -> dict:
+def prune_spool(root: Path, today: date, keep_days: int, max_mb: Optional[float] = None) -> dict:
     """Age and size caps. Only days that are verified-compacted (marker) and older than ``keep_days`` are
     deleted; if the spool is still above ``max_mb`` the oldest compacted days go next. A day that was never
     compacted is evidence and is NEVER deleted (``over_cap`` / ``kept_uncompacted`` report it instead)."""
@@ -287,3 +287,55 @@ def prune_spool(root: Path, today: date, keep_days: int = 3, max_mb: Optional[fl
     if removed:
         _emit("spool_pruned", days=removed)
     return {"removed": removed, "kept_uncompacted": kept_uncompacted, "over_cap": over}
+
+
+# --- the one daily clean-up (T-1551) -----------------------------------------------------------------------------------
+CLEANUP_NAME = "cleanup.json"
+CLEANUP_SCHEMA = "mm.spool_cleanup.v1"
+
+
+def cleanup_path(root: Path) -> Path:
+    """The record of the last clean-up: ``spool/cleanup.json`` (not a day folder, so pruning never touches it). The
+    storage survey reads it read-only for System > Storage (mia/config/storage_stores.json ``cleanup``)."""
+    return Path(root) / "spool" / CLEANUP_NAME
+
+
+def clean_spool(root: Path, today: date, keep_days: int, compact: Callable[[date], object],
+                now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> dict:
+    """T-1551: enforce ``data.spool_keep_days`` (the one setting) on every past day, not only on the day a session ended.
+
+    A past day older than the rule without a ``.compacted`` marker (ticks spooled on a weekend, a day the engine was not
+    running at the close, a failed end of day) is first compacted to Parquet through ``compact`` (the store's verified
+    compaction); only then may ``prune_spool`` delete it. A day whose compaction fails stays, with its error in the
+    record. A compaction that verified no valid tick marks the day. Today is never touched. The result is written
+    atomically to ``cleanup.json`` and returned."""
+    base = Path(root) / "spool"
+    compacted: List[str] = []
+    failed: List[dict] = []
+    if base.is_dir():
+        for d in sorted(base.iterdir()):
+            try:
+                day = date.fromisoformat(d.name)
+            except ValueError:
+                continue
+            if not d.is_dir() or (today - day).days <= keep_days or (d / COMPACTED_MARKER).exists():
+                continue
+            try:
+                compact(day)
+                if not (d / COMPACTED_MARKER).exists():
+                    mark_compacted(root, day)        # the verified compaction found no valid tick to keep
+                compacted.append(d.name)
+            except Exception as exc:                 # one day's failure never stops the others
+                failed.append({"day": d.name, "error": f"{type(exc).__name__}: {str(exc)[:160]}"})
+    pruned = prune_spool(root, today, keep_days)
+    record = {"schema": CLEANUP_SCHEMA, "at": now().astimezone(timezone.utc).isoformat(), "day": today.isoformat(),
+              "keep_days": int(keep_days), "removed": pruned["removed"], "compacted_late": compacted,
+              "kept_uncompacted": pruned["kept_uncompacted"], "failed": failed, "ok": not failed,
+              "spool_mb": round(spool_size_mb(root), 1)}
+    base.mkdir(parents=True, exist_ok=True)
+    tmp = base / (CLEANUP_NAME + ".tmp")
+    tmp.write_text(json.dumps(record, separators=(",", ":")), encoding="utf-8")
+    os.replace(tmp, cleanup_path(root))
+    _emit("spool_cleaned", day=today.isoformat(), removed=len(pruned["removed"]), compacted_late=len(compacted),
+          failed=len(failed))
+    return record

@@ -10,7 +10,7 @@ that stay fixed, proven by automated tests that run in the release gate. It is N
 ## 2. Our actual system (do not assume a generic stack)
 | Surface | Tech | URL | Owner of fixes |
 |---|---|---|---|
-| web client (Dashboard, Personal trades, Market insight, Live chart, News, Portfolio, Session, Settings, System, Batches, Development, UX designs, Insight original, Chat, Audit, Backtesting, Ledger maintenance, Login/Kite callback, Orchestrator frame) | Next.js 14 (React), CSS modules + `app/globals.css` tokens, dark default + `data-theme='light'` | http://127.0.0.1:3300 (live), http://localhost:3400 (local copy) | Claude (layout/logic), Codex (small CSS/text fixes) |
+| web client (Dashboard, Personal trades, Market insight, Live chart, News, Portfolio, Session, Settings, System, Batches, Development, UX designs, Insight original, Chat, Audit, Backtesting, Ledger maintenance, Login/Kite callback, Orchestrator frame) | Next.js 14 (React), CSS modules + `app/globals.css` tokens, dark default + `data-theme='light'` | http://127.0.0.1:4000 (live), http://localhost:3000 (local copy) | Claude (layout/logic), Codex (small CSS/text fixes) |
 | Desk v2 (the trading desk) | Plain JS served by the Orchestrator (`mia/orchestrator/dashboard/desk-*.js|css`), no React | inside the web app (`/orchestrator`, framed; merges into the web app with T-1574) | Claude only (one owner, many shared files) |
 Back ends the UI reads (only through the web app, `docs/architecture/routes-and-environments.md`): Orchestrator :8001, Server :8000, Tracker :8002, Insight data :8004, signal engine :8005.
 

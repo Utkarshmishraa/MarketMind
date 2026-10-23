@@ -6,22 +6,21 @@
 // timeouts and error words are unchanged); the hooks only cache, share and poll them. Read-only: no hook here writes.
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {
-  getBatchHealth, getBatchOverview, getBrokerAccounts, getDailyDecisionReports, getSessionNotes, getSessionToday,
-  getSettingsView,
+  getBatchHealth, getBatchOverview, getBrokerAccounts, getDailyDecisionReports, getSessionNotes, getSettingsView,
 } from '@/lib/api-client';
-import {orchestratorBaseUrl, serverBaseUrl} from '@/lib/backend-transport';
-import {fetchDataSources} from '@/lib/data-sources';
+import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {loadSettingsOverview} from '@/lib/settings-overview';
 import {ALERT_CAP_PATH} from '@/lib/session-controls';
 import {REGISTER_PATH} from '@/lib/strategy-register';
-import {fetchStaged} from '@/components/dashboard/useDashboard';
-import {QUERY_KEYS} from './query-core';
+import {fetchStaged, STAGED_MS} from '@/components/dashboard/useDashboard';
+import {datasetKey, datasetQuery, QUERY_KEYS, readDataset, type DatasetName} from './query-core';
 import {useMarketIndices} from './useMarketIndices';
 
 type Json = any;   // the bodies are mapped by components/system/model.js and the settings/session models
 
-/** One key per endpoint: the key is the endpoint path, so two pages reading it can never hold two copies. */
+/** One key per endpoint: the key is the endpoint path, so two pages reading it can never hold two copies. The reads the
+ * shell and other pages share are query-core datasets (Kite status, data sources, risk-day, premarket plan, readiness). */
 export const SYSTEM_KEYS = {
   serviceHealth: ['orchestrator', '/health'],
   batchHealth: ['orchestrator', '/api/orchestrator/batch-health'],
@@ -29,20 +28,15 @@ export const SYSTEM_KEYS = {
   dailyReports: ['orchestrator', '/api/orchestrator/batch/daily?limit=20'],
   settingsOverview: QUERY_KEYS.settingsOverview,
   operationsSummary: ['orchestrator', '/api/operations/summary'],
-  kiteStatus: ['server', '/broker/kite/status'],
   riskBudget: ['orchestrator', '/api/orchestrator/risk-budget'],
-  riskDay: ['orchestrator', '/api/orchestrator/risk-day'],
   strategyRegister: ['orchestrator', REGISTER_PATH],
   brokerAccounts: ['next', '/api/broker/accounts'],
   settingsView: ['next', '/api/settings'],
-  dataSources: ['next', '/api/data-sources'],
   banList: ['orchestrator', '/api/orchestrator/ban-list'],
   banState: ['orchestrator', '/api/orchestrator/ban-list/state'],
   contractFacts: ['orchestrator', '/api/orchestrator/contract-facts'],
-  premarketPlan: ['orchestrator', '/api/orchestrator/premarket-plan'],
   indices: QUERY_KEYS.marketIndices,
   chainSnapshots: (date: string) => ['next', '/api/market-insight/snapshots/status', date],
-  sessionToday: ['server', '/session/today'],
   sessionNotes: ['server', '/session/notes'],
   testMode: ['orchestrator', '/api/orchestrator/test-mode'],
   signalEngine: ['orchestrator', '/api/orchestrator/signal-engine'],
@@ -78,12 +72,9 @@ export const useKiteUsage = (o?: ReadOptions) => useQuery<Json>({
   queryKey: SYSTEM_KEYS.operationsSummary, queryFn: () => orch('/api/operations/summary'), select: kiteUsageOf, ...opts(o),
 });
 
-/** The one Kite status read (T-1561): the shell's 15 s status poll (lib/use-shell-status) fetches this same cache entry,
- *  so System reads GET /broker/kite/status once on load instead of once for the shell and once (or twice) for the page. */
-export const kiteStatusQuery = {queryKey: SYSTEM_KEYS.kiteStatus, queryFn: () => getJson(`${serverBaseUrl()}/broker/kite/status`, 10_000)};
-/** Kite session status from the MarketMind server. Never read on the dev PC (enabled: false there). A failed read is not
- *  re-read by each card that mounts after it (retryOnMount: false); the shell's poll reads it again every 15 s. */
-export const useKiteStatus = (o?: ReadOptions) => useQuery<Json>({...kiteStatusQuery, ...opts(o), retryOnMount: false});
+/** Kite session status from the MarketMind server (the shell's kiteStatus dataset). Never read on the dev PC (enabled: false there). */
+// T-1561: a failed read is not re-read by each card that mounts after it (retryOnMount: false); the poll reads it again
+export const useKiteStatus = (o: ReadOptions = {}) => useQuery<Json>({...datasetQuery('kiteStatus', {enabled: o.enabled ?? true}), retryOnMount: false} as any);
 export const useRiskBudget = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.riskBudget, queryFn: () => orch('/api/orchestrator/risk-budget', 10_000), ...opts(o)});
 /** Owner 22 Oct: every rule and strategy with its results (GET /api/orchestrator/strategy-register). */
 export const useStrategyRegister = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.strategyRegister, queryFn: () => orch(REGISTER_PATH, 15_000), ...opts(o)});
@@ -92,7 +83,7 @@ export const useSettingsView = (o?: ReadOptions) => useQuery<Json>({queryKey: SY
 /** T-1516 System › Storage: every data store's size, days held, growth, retention, the copies and disk headroom
  *  (GET /api/operations/storage; the service caches it for 60 s, the sizes are measured by the host every 6 h). */
 export const useStorage = (o: ReadOptions = {pollMs: 60_000}) => useQuery<Json>({queryKey: SYSTEM_KEYS.storage, queryFn: () => orch('/api/operations/storage', 10_000), ...opts(o)});
-export const useDataSources = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.dataSources, queryFn: () => fetchDataSources(), ...opts(o)});
+export const useDataSources = (o: ReadOptions = {}) => useQuery<Json>(datasetQuery('dataSources', {enabled: o.enabled ?? true}) as any);
 
 /** {data, error, at, loading, reload}: the read shape the session and settings models take (null data, '' error). */
 export interface Read<T = Json> { data: T | null; error: string; at: number | null; loading: boolean; reload: () => Promise<unknown> }
@@ -109,21 +100,28 @@ function useSessionRead(key: readonly unknown[], load: () => Promise<Json>, poll
   const queryFn = () => fetchStaged(load, {hasData: client.getQueryData(key) !== undefined});
   return asRead(useQuery<Json>({queryKey: key, queryFn, ...opts({pollMs, enabled})}));
 }
+/** The same staged first read for a shared dataset (its cadence and key are the dataset's). */
+function useSessionDataset(name: DatasetName, enabled = true): Read {
+  const client = useQueryClient();
+  const load = () => fetchStaged((attempt: number) => readDataset(name, {timeoutMs: STAGED_MS[attempt]}),
+    {hasData: client.getQueryData(datasetKey(name)) !== undefined});
+  return asRead(useQuery<Json>(datasetQuery(name, {enabled, load}) as any));
+}
 
 export function useSessionReads({date, kite = true, full = true}: {date: string; kite?: boolean; full?: boolean}) {
   return {
-    kite: useSessionRead(SYSTEM_KEYS.kiteStatus, () => getJson(`${serverBaseUrl()}/broker/kite/status`, 10_000), 60_000, kite),
+    kite: useSessionDataset('kiteStatus', kite),
     health: useSessionRead(SYSTEM_KEYS.batchHealth, getBatchHealth, 60_000, full),
     serviceHealth: useSessionRead(SYSTEM_KEYS.serviceHealth, () => orch('/health'), 60_000),
     banList: useSessionRead(SYSTEM_KEYS.banList, () => orch('/api/orchestrator/ban-list'), 60_000),
     banState: useSessionRead(SYSTEM_KEYS.banState, () => orch('/api/orchestrator/ban-list/state'), 60_000),
     facts: useSessionRead(SYSTEM_KEYS.contractFacts, () => orch('/api/orchestrator/contract-facts'), 300_000),
-    plan: useSessionRead(SYSTEM_KEYS.premarketPlan, () => orch('/api/orchestrator/premarket-plan', 12_000), 300_000),
+    plan: useSessionDataset('premarketPlan'),
     indices: asRead(useMarketIndices(60_000)),
     chainSnapshots: useSessionRead(SYSTEM_KEYS.chainSnapshots(date), () => getJson(`/api/market-insight/snapshots/status?date=${date}`), 60_000),
     risk: useSessionRead(SYSTEM_KEYS.riskBudget, () => orch('/api/orchestrator/risk-budget', 10_000), 60_000),
-    riskDay: useSessionRead(SYSTEM_KEYS.riskDay, () => orch('/api/orchestrator/risk-day'), 60_000),
-    today: useSessionRead(SYSTEM_KEYS.sessionToday, getSessionToday, 60_000),
+    riskDay: useSessionDataset('riskDay'),
+    today: useSessionDataset('sessionToday'),
     notes: useSessionRead(SYSTEM_KEYS.sessionNotes, getSessionNotes, 60_000, full),
     settings: useSessionRead(SYSTEM_KEYS.settingsOverview, () => loadSettingsOverview(), 300_000, full),
     testMode: useSessionRead(SYSTEM_KEYS.testMode, () => orch('/api/orchestrator/test-mode'), 300_000, full),

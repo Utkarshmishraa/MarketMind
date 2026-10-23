@@ -24,7 +24,7 @@ import Performance from '../components/personal/Performance.jsx';
 import AfterMount from '../components/ui/AfterMount.jsx';
 import { PersonalTradesView, tickFlash } from '../components/personal/PersonalTrades.jsx';
 import { tradesKpis } from '../components/personal/trades-kpis.jsx';
-import { loadPositionsAll, loadRiskDay } from '../hooks/usePersonalTrades';
+import { readDataset } from '../hooks/query-core';
 
 // T-391 Personal trades. Config comes from MIA's REAL files (market_calendar.json, early_exit.yaml, broker_rules.yaml,
 // risk.yaml). Every Tracker and risk-day body below is SIMULATED (the trader review's DEMO trades, in the API shape).
@@ -314,8 +314,8 @@ describe('charts open on demand only', () => {
   it('the loaders fetch only the Tracker positions and risk-day', async () => {
     const urls = [];
     vi.stubGlobal('fetch', vi.fn(async url => { urls.push(String(url)); return { ok: true, status: 200, json: async () => ({ items: [] }) }; }));
-    await loadPositionsAll();
-    await loadRiskDay();
+    await readDataset('personalPositions');
+    await readDataset('riskDay');
     expect(urls).toHaveLength(2);
     expect(urls[0]).toMatch(/\/api\/tracker\/personal\/positions\?status=all$/);
     expect(urls[1]).toMatch(/\/api\/orchestrator\/risk-day$/);

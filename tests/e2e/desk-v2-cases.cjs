@@ -328,8 +328,9 @@ C('T-612', async () => {
           closed: document.querySelectorAll('#desk-v2 .dv-row[data-key^="closed:"], #desk-v2 .dv-closedgrp').length,
           stripText: document.querySelector('.dv-kpis').textContent, metrics: [...document.querySelectorAll('.dv-lane[data-lane="active"] .dv-rmetric')].map(n => n.textContent),
           docH: document.documentElement.scrollHeight, ih: innerHeight, ov: document.documentElement.scrollWidth - innerWidth}));
-        const order = ['active', 'decide', 'entry', 'done', 'hardexit', 'held'].map(id => w.lanes.indexOf(id));
-        assert.ok(order.every((v, i) => v >= 0 && (!i || v > order[i - 1])), `${tag}: My trades, Decide now, Waiting for entry, then the footer ${w.lanes.join(' ')}`);
+        // T-1580: My trades, Ready to take, Take with care, Waiting for entry price, Watch only, then the folded Finished
+        const order = ['active', 'decide', 'care', 'entry', 'watch', 'done'].map(id => w.lanes.indexOf(id));
+        assert.ok(order.every((v, i) => v >= 0 && (!i || v > order[i - 1])), `${tag}: My trades, Ready to take, Take with care, Waiting for entry price, Watch only, then Finished ${w.lanes.join(' ')}`);
         assert.equal(w.right, 0, `${tag}: no section outside the left column`);
         assert.equal(w.closed, 0, `${tag}: no closed trade and no closed fold on the desk`);
         assert.doesNotMatch(w.stripText, /P&L|Net [−+-]?₹|Back ₹/, `${tag}: no P&L figure in the KPI strip`);
@@ -358,7 +359,8 @@ C('T-612', async () => {
         const paper = ended.find(r => r.k === 'end:i-paper');
         assert.ok(paper && paper.flags.includes('PAPER') && /paper: T1 ✓/.test(paper.sub), `${tag}: the unapproved idea's result is a labelled paper outcome ${JSON.stringify(paper)}`);
         assert.equal(active.some(k => /paper/.test(k)), false, `${tag}: a paper idea is never Active (Q8)`);
-        // j / k walk the sections in order; g then n jumps to one (1 My trades, 2 Decide now, 3 Waiting for entry, 4 Done today)
+        // j / k walk the sections in order; g then n jumps to one (T-1580: 1 My trades, 2 Ready to take, 3 Take with care,
+        // 4 Waiting for entry price, 5 Watch only, 6 Finished)
         const decideNow = await lane('decide');
         await page.locator(`.dv-row[data-key="${active[active.length - 1]}"]`).click();
         await page.keyboard.press('j');
@@ -367,8 +369,8 @@ C('T-612', async () => {
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), active[0], `${tag}: g then 1 = My trades`);
         await page.keyboard.press('g'); await page.keyboard.press('2');
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), decideNow[0].k, `${tag}: g then 2 = Decide now`);
-        await page.keyboard.press('g'); await page.keyboard.press('4');
-        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), ideasNow[0].k, `${tag}: g then 4 = Done today (it opens)`);
+        await page.keyboard.press('g'); await page.keyboard.press('6');
+        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), ideasNow[0].k, `${tag}: g then 6 = Finished (it opens)`);
         await page.evaluate(k => window.MIA_DESK_V2.select(k), ended[0].k);
         await page.waitForSelector('.dv-case .dv-factcard[data-step="alert"]', {state: 'attached'});   // T-886: a fact card (was the step box)
         assert.match(await page.locator('.dv-case .dv-kind').textContent(), /Ended today · read-only/);
@@ -426,9 +428,9 @@ C('T-612', async () => {
         await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
         await page.waitForFunction(() => window.MIA_DESK_V2?.model?.()?.byKey?.has('q:25100') && document.querySelector('#desk-v2 .dv-row'));
         const stacked = await page.locator('.dv-listcol .dv-lane').evaluateAll(ns => ns.filter(n => !n.hidden).map(n => n.dataset.lane));
-        assert.ok(stacked.indexOf('active') < stacked.indexOf('decide') && stacked.indexOf('decide') < stacked.indexOf('entry') && stacked.indexOf('entry') < stacked.indexOf('hardexit'), `T-612 1180: section order ${stacked}`);
+        assert.ok(stacked.indexOf('active') < stacked.indexOf('decide') && stacked.indexOf('decide') < stacked.indexOf('entry') && stacked.indexOf('entry') < stacked.indexOf('done') && stacked.indexOf('decide') < stacked.indexOf('care') && stacked.indexOf('care') < stacked.indexOf('entry'), `T-612 1180: section order ${stacked}`);
         // T-1348 / T-1401: only the footer sections fold (folded by default on every layout)
-        assert.deepEqual(await page.locator('.dv-lanefold:visible').evaluateAll(ns => ns.map(n => n.closest('.dv-lane').dataset.lane)), ['done', 'hardexit', 'held'], 'T-612 1180: only the footer folds');
+        assert.deepEqual(await page.locator('.dv-lanefold:visible').evaluateAll(ns => ns.map(n => n.closest('.dv-lane').dataset.lane)), ['done'], 'T-612 1180 / T-1580: only Finished folds');
         await ctx.close();
       }
       await fetchFixture('/__fixture/t603?on=0');
@@ -901,7 +903,8 @@ C('T-863', async () => {
       // T-612: the wide desk's left list = the idea lifecycle; the right column holds Watching
       // T-1348: My trades, the one Ideas list, then the footer (Hard to exit, Held), all in the left column on every layout
       // T-1401: My trades, Decide now, Waiting for entry, then the folded footer (Done today, Hard to exit, Held)
-      const want = ['active', 'decide', 'entry', 'done', 'hardexit', 'held'];
+      // T-1580: My trades, Ready to take, Take with care (never folded), Waiting for entry price, Watch only, Finished (folded)
+      const want = ['active', 'decide', 'care', 'entry', 'watch', 'done'];
       assert.deepEqual(lanes.filter(l => want.includes(l)), want, `${tag}: sections in order ${lanes}`);
       if (!phone) assert.deepEqual(await page.locator('.dv-case .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), [], `${tag}: T-846 no lane outside the list`);
       const keys = await page.locator('.dv-row').evaluateAll(ns => ns.map(n => n.dataset.key));
@@ -1202,10 +1205,10 @@ C('T-863', async () => {
         await page.evaluate(async () => { await fetch('/__fixture/cap?v=1'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/ui-prefs/alert-cap'); });
         await page.waitForFunction(() => /more today \(cap reached\)/.test(document.querySelector('.dv-lane[data-lane="decide"] .dv-capline')?.textContent || ''));
         const capLine = await page.locator('.dv-lane[data-lane="decide"] .dv-capline').textContent();
-        // 3 ideas to decide today (2 pending, blocked), cap 1; T-1357: the held idea has its own footer section, never capped
-        assert.match(capLine, /^\+2 more today \(cap reached\)$/);
+        // 2 ideas ready to take today, cap 1; T-1580: the blocked card is Watch only and the held one Take with care, never capped
+        assert.match(capLine, /^\+1 more today \(cap reached\)$/);
         await page.locator('.dv-lane[data-lane="decide"] .dv-capline').click();
-        assert.ok(await page.locator('.dv-row.is-capped').count() >= 2, 'capped rows shown on click');
+        assert.ok(await page.locator('.dv-row.is-capped').count() >= 1, 'capped rows shown on click');
         await page.screenshot({path: path.join(SHOTS, `v2-${tag}-capline.png`)});
         await page.locator('.dv-lane[data-lane="decide"] .dv-capline').click();
         await page.evaluate(async () => { await fetch('/__fixture/cap'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/ui-prefs/alert-cap'); });
@@ -1559,13 +1562,13 @@ C('T-976', async () => {
   try {
     await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
     const thin = page.locator('.dv-row[data-key="q:thin976"]');
-    const hardLane = page.locator('.dv-lane[data-lane="hardexit"]');
+    // T-1580 (lead decision 24 Oct): a thin-only card is in Take with care, never folded, with its HARD TO EXIT chip
+    const hardLane = page.locator('.dv-lane[data-lane="care"]');
     await page.waitForSelector('#desk-v2 .dv-row[data-key^="pos:"]');
-    await page.waitForFunction(() => /newest/.test(document.querySelector('.dv-lane[data-lane="hardexit"] .dv-lanetitle')?.title || ''));
-    assert.equal(await hardLane.getAttribute('data-folded'), '1', 'T-1341: Hard to exit starts folded');
-    await hardLane.locator('.dv-lanefold').click();
-    await thin.waitFor({timeout: 10000});
-    assert.equal(await hardLane.locator('.dv-row[data-key="q:thin976"]').count(), 1, 'T-1341: a thin-only card is in Hard to exit');
+    await thin.waitFor({timeout: 30000});
+    assert.equal(await hardLane.locator('.dv-lanefold').count(), 0, 'T-1580: Take with care has no fold');
+    assert.equal(await hardLane.locator('.dv-row[data-key="q:thin976"]').count(), 1, 'T-1580: a thin-only card is in Take with care');
+    assert.match(await thin.textContent(), /HARD TO EXIT/);
     assert.equal(await page.locator(':is(.dv-lane[data-lane="decide"], .dv-lane[data-lane="entry"]) .dv-row[data-key="q:thin976"]').count(), 0, 'T-1348: a skipped hard-to-exit card is never an idea to decide');
     assert.doesNotMatch(await thin.textContent(), /WATCH ONLY/);
     assert.doesNotMatch(await thin.textContent(), /GATE BLOCK/, 'T-1334: the chip says HARD TO EXIT, not GATE BLOCK');
@@ -1781,15 +1784,16 @@ C('T-1061', async () => {
   try {
     await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
     await page.waitForSelector('#desk-v2 .dv-row', {timeout: 60000});
-    const keys = await page.$$eval('#desk-v2 :is(.dv-lane[data-lane="decide"], .dv-lane[data-lane="entry"]) .dv-row', rs => rs.map(r => r.dataset.key || ''));
+    // T-1580: the idea sections are Ready to take, Take with care, Waiting for entry price and Watch only
+    const keys = await page.$$eval('#desk-v2 :is(.dv-lane[data-lane="decide"], .dv-lane[data-lane="care"], .dv-lane[data-lane="entry"], .dv-lane[data-lane="watch"]) .dv-row', rs => rs.map(r => r.dataset.key || ''));
     let shown = false;
-    for (const key of keys.slice(0, 8)) {
+    for (const key of keys.slice(0, 12)) {
       await page.locator(`#desk-v2 .dv-row[data-key="${key}"]`).first().click();
       // T-1348: the score card may wait behind "More (n)"; open it like a trader would
       if (await page.locator('[data-testid="score-card"]').count() && await page.locator('[data-testid="more-cards"][aria-expanded="false"]').count()) await page.locator('[data-testid="more-cards"]').click();
       if (await page.locator('[data-testid="score-card"]').first().isVisible().catch(() => false)) { shown = true; break; }
     }
-    assert.ok(shown, `T-1061 an idea's case file shows the score card (rows: ${keys.slice(0, 8)})`);
+    assert.ok(shown, `T-1061 an idea's case file shows the score card (rows: ${keys.slice(0, 12)})`);
     const card = page.locator('[data-testid="score-card"]').first();
     assert.match(await card.textContent(), /How the engine ranked this idea.*Ranking points 72\.3 of 100: an ordering aid, not a rating.*Volume pace.*20\.0 \/ 30.*UNCALIBRATED/s, 'T-1061 the parts and the basis are named');
     assert.equal(await card.locator('.dv-scorerow').count(), 5, 'T-1061 one bar per part');
