@@ -45,7 +45,7 @@ function StartAi() {
 
 function label(ai: OpsBoard['ai'] | undefined) {
   if (!ai) return null;   // not read yet: no label rather than a guess
-  return aiIsOn(ai) ? <AiLabel model={shortModel(loadedModel(ai))} local /> : <AiLabel off reason={ai?.message || ''} />;
+  return aiIsOn(ai) ? <AiLabel model={loadedModel(ai)} local /> : <AiLabel off reason={ai?.message || ''} />;
 }
 
 /** System › AI (spec 6.9): is the local AI ready and how fast it answers. */

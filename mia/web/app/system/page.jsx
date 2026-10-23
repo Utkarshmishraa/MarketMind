@@ -1,4 +1,4 @@
-import SystemWorkspace from '@/components/system/SystemWorkspace';
+import SystemHealth from '@/components/system/SystemHealth';
 import {SystemAi} from '@/components/ai/AiScreens';
 import SystemView from '@/components/system/SystemViews';
 import {viewOf} from '@/components/system/system-tabs';
@@ -13,5 +13,5 @@ export default async function SystemPage({searchParams}) {
   const view = viewOf(params.view);
   const [config, kiteConfig] = await Promise.all([loadSessionConfig(), loadSettingsConfig()]);   // T-1068: Kite redirect URL + machine role
   if (view !== 'overview') return <SystemView view={view} config={config} kiteConfig={kiteConfig} />;   // T-1071
-  return <SystemWorkspace config={config} kiteConfig={kiteConfig} />;
+  return <SystemHealth config={config} kiteConfig={kiteConfig} />;   // T-1403 P5: System › Health on the template
 }
