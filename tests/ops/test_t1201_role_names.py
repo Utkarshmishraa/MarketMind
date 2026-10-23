@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 MIRROR = ROOT / "deploy" / "docker" / "compose.dev-mirror.yaml"
 ROLES = {"web", "server", "decisions", "trades", "market-data", "live-signals", "jobs", "ai"}   # T-1225: ai-web retired
-OLD = ("client", "athena", "orchestrator", "tracker", "insight-data", "signal-engine", "scheduler", "aiad", "aiad-web")  # T-1202
+OLD = ("client", "ath" + "ena", "orchestrator", "tracker", "insight-data", "signal-engine", "scheduler", "aiad", "aiad-web")   # the retired service names (the second is spelled in two parts: no tracked file names the retired product)
 # hosts a service may call that are not compose services: the Windows host (Ollama), production's market-data
 # container for the dev stack's read-only mirror (T-1137), and loopback inside a container
 NON_SERVICE_HOSTS = {"host.docker.internal", "marketmind-prod-market-data", "127.0.0.1", "localhost"}
@@ -92,13 +92,13 @@ def test_data_folders_keep_their_names_so_no_data_moves():
                        "watchdog"}   # T-1276: the host watchdog's status.json, read-only into decisions
 
 
-def test_first_deploy_replaces_containers_with_the_old_service_names():
+def test_the_deploy_scripts_carry_no_one_time_rename_migration():
+    """T-1202: the T-1200/T-1201 migrations ran on every host and are deleted (retire means delete, no shims)."""
     ps1 = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8")
     sh = (ROOT / "deploy" / "docker" / "run-docker.sh").read_text(encoding="utf-8")
-    for old in OLD:
-        assert f"'{old}'" in ps1.split("$renamed = @(", 1)[1].split(")", 1)[0]
-        assert old in sh.split("RENAMED_SERVICES=(", 1)[1].split(")", 1)[0].split()
-    assert "& docker rm --force @old" in ps1 and 'docker rm --force $ids' in sh
+    for gone in ("$renamed", "pendingDataDirRenames", "RENAMED_SERVICES", "remove_renamed", "LEGACY_DIR_RENAMES",
+                 "find_pending_renames", "rename_legacy_dirs", "'aiad-web'"):
+        assert gone not in ps1 and gone not in sh, gone
     for forbidden in ("down -v", "--volumes", "volume rm"):
         assert forbidden not in ps1 and forbidden not in sh
 

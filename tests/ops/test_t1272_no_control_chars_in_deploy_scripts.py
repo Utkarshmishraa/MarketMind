@@ -25,4 +25,4 @@ def test_deploy_and_ops_scripts_hold_no_tab_or_control_character_inside_a_line()
 
 def test_run_docker_lists_the_server_tickers_folder_with_a_backslash():
     text = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
-    assert "'server-candles\\tickers'" in text and "StartsWith($_[1] + '\\')" in text
+    assert "'server-candles\\tickers'" in text
