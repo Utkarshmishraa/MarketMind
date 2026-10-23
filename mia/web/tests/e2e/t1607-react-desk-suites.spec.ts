@@ -1,0 +1,135 @@
+import {test, expect, type Page} from './support/test';
+import {type DeskFixture, caseCard, openNew, readyNew, selectNew, startDeskFixture} from './support/react-desk';
+
+// T-1607 (10): more of the old Desk's browser suites (tests/e2e/desk-*-ui.cjs) ported check by check to the React Desk
+// on the SAME SIMULATED fixture (tests/e2e/desk-fixture.cjs) and fixed clock (11:30 IST). Each test names its source.
+// The old suites stay until the switch-over (t1574-react-desk-suites.spec.ts has the first ones).
+
+let fx: DeskFixture;
+test.beforeAll(async () => { fx = await startDeskFixture(); });
+test.afterAll(async () => { await fx.close(); });
+test.use({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+
+// ── desk-chase-warning-ui (T-1337) ─────────────────────────────────────────────────────────────────────────────────
+// [state, price, entry, moved, per_lot, pct, share_of_t1, rr_t1, rr_t2, tone, basis, age_s] (ideas/chase.py compact)
+const CH: Record<string, unknown[]> = {
+  PAST: ['PAST_ENTRY', 134, 121.15, 12.85, 642.5, 10.6, 60, 0.25, 0.76, 'act', 'live buy price', 3],
+  STALE: ['STALE', null, 121.15, null, null, null, null, null, null, 'info', 'live buy price', 40],
+};
+const MINE = {state: 'PAST_ENTRY', price: 10.6, entry: 10, moved: 0.6, per_lot: 60, pct: 6, share_of_t1: 60, rr_t1: 0.15, rr_t2: null,
+  tone: 'act', basis: 'your average fill', age_s: null, advisory: 'Advisory - nothing is blocked', idea_id: 'i-sim'};
+async function withChase(page: Page, mode: string | null) {
+  const s = JSON.parse(JSON.stringify(fx.snapshot)) as {queue: {items: Record<string, unknown>[]}; active: Record<string, unknown>[]};
+  if (mode) {
+    s.queue.items = s.queue.items.map(i => (i.event_id === '25100' ? {...i, plain: {...((i.plain as object) || {}), ch: CH[mode]}} : i));
+    s.active = s.active.map(p => (p.key === 'p2' ? {...p, chase: MINE} : p));
+  }
+  await openNew(page, fx, {override: u => (u.pathname.endsWith('/monitor') && u.searchParams.get('view') === 'desk' ? s : undefined)});
+  await readyNew(page);
+}
+const chip = (page: Page) => page.locator('[data-testid="desk-case"] [data-testid="chase-warning"]');
+const note = (page: Page) => page.locator('[data-testid="desk-case"] [data-testid="chase-note"]');
+
+test('desk-chase-warning: an entry card shows the chase in rupees per lot, the share of the way to T1 and reward:risk from here', async ({page}) => {
+  await withChase(page, 'PAST');
+  await selectNew(page, 'q:25100');
+  await expect(chip(page)).toHaveText('Chased ₹643/lot');
+  await expect(chip(page)).toHaveAttribute('data-tone', 'act');
+  for (const want of ['Live buy price ₹134.00 is ₹12.85 past MIA\'s entry ₹121.15', '₹643 per lot', '60% of the way to T1',
+    'reward:risk from here 0.25 to T1, 0.76 to T2 (MIA\'s stop)', 'Advisory — nothing is blocked']) await expect(note(page)).toContainText(want);
+  expect(await note(page).textContent()).not.toMatch(/points?\b/i);   // rupees, not points
+  // a label only: the decision is still offered (never a gate, D-006)
+  await expect(page.locator('[data-testid="case-decision"] button', {hasText: /^(Track this trade|Approve)$/})).toHaveCount(1);
+  const r = await note(page).boundingBox();
+  expect(r && r.y >= 0 && r.y + r.height <= 768, `note on screen: ${JSON.stringify(r)}`).toBe(true);
+});
+
+test('desk-chase-warning: a stale quote says "Price 1 min old", never a fresh-looking chase figure; not amber', async ({page}) => {
+  await withChase(page, 'STALE');
+  await selectNew(page, 'q:25100');
+  await expect(chip(page)).toHaveText('Price 1 min old');
+  await expect(chip(page)).not.toHaveAttribute('data-tone', 'act');
+  await expect(note(page)).toContainText('Price 1 min old: how far it is past MIA\'s entry ₹121.15 is not worked out from an old price');
+  expect(await note(page).textContent()).not.toMatch(/per lot|reward:risk/);
+  await expect(note(page)).toHaveAttribute('data-tone', 'info');
+});
+
+test('desk-chase-warning: your own trade says how far your fill is past MIA\'s entry; a position without the fact shows none', async ({page}) => {
+  await withChase(page, 'PAST');
+  await selectNew(page, 'pos:p2');
+  await expect(chip(page)).toHaveText('Chased ₹60/lot');
+  await expect(note(page)).toContainText('Your average fill ₹10.60 is ₹0.60 past MIA\'s entry ₹10.00 · ₹60 per lot · 60% of the way to T1 · reward:risk from your fill 0.15 to T1');
+  await selectNew(page, 'pos:p1');
+  await expect(chip(page)).toHaveCount(0);
+});
+
+test('desk-chase-warning: no chase fact from the server, no chip and no note', async ({page}) => {
+  await withChase(page, null);
+  await selectNew(page, 'q:25100');
+  await expect(page.locator('[data-testid="desk-case"] [data-testid="chase-warning"], [data-testid="desk-case"] [data-testid="chase-note"]')).toHaveCount(0);
+});
+
+// ── desk-sizing-facts-ui (T-1120) ──────────────────────────────────────────────────────────────────────────────────
+const LINE = '1 lot costs ₹6,500 (premium ₹100.00 × lot size 65) · loss at stop ₹1,300 per lot · your Kite cash ₹2,85,000 covers 43 lots · charges per lot ₹62.70 · worst case per lot ₹6,512';
+const FACTS = {unit: 'lot', lot_size: 65, one_lot_cost: 6500, loss_at_stop_per_lot: 1300, kite_cash: 285000, lots_cash_covers: 43,
+  charges_per_lot: 62.7, worst_case_per_lot: 6512.4, unknown: {}, information_only: true, text: LINE};
+async function openHeld(page: Page, detail: (item: Record<string, unknown>) => Record<string, unknown>) {
+  const s = JSON.parse(JSON.stringify(fx.snapshot)) as {queue: {held?: Record<string, unknown>[]}};
+  for (const i of s.queue.held || []) i.status = 'HELD_BACKTEST';
+  const item = await (await fetch(`${fx.base}/api/orchestrator/inbox/25250?mode=live`)).json();
+  const full = detail({...(item.item || item), status: 'HELD_BACKTEST'});
+  await openNew(page, fx, {override: u => (u.pathname.endsWith('/monitor') && u.searchParams.get('view') === 'desk' ? s
+    : /\/inbox\/25250$/.test(u.pathname) ? {mode: 'LIVE', view: 'full', item: full} : undefined)});
+  await readyNew(page);
+  await selectNew(page, 'q:25250');
+  const card = await caseCard(page, 'risk');
+  // the old suite read every sizing row, the ones behind "Show details" too: open the whole card in the drawer
+  const details = card.locator('[data-card-details], [data-card-more]');
+  if (await details.count()) {
+    await details.first().click();
+    const drawer = page.locator('.ui-drawer[data-open="true"]');
+    if (await drawer.count()) return drawer;
+  }
+  return card;
+}
+const factRows = (card: import('@playwright/test').Locator) => card.locator('.ui-fact').evaluateAll(ns => ns.map(n => ({
+  k: n.querySelector('dt')?.textContent || '', v: n.querySelector('dd')?.textContent || '', tone: (n.querySelector('dd') as HTMLElement | null)?.dataset.tone || '', title: n.querySelector('dd')?.getAttribute('title') || ''})));
+
+test('desk-sizing-facts: a held option card shows the server facts, one row each (cost, loss at stop, cash covers N lots, charges, worst case)', async ({page}) => {
+  const card = await openHeld(page, item => ({...item, sizing: {...((item.sizing as object) || {}), entry_facts: FACTS}}));
+  await expect(card.locator('.ui-fact').first()).toBeAttached();
+  // the sizing facts rows carry the server's whole line as their hint (the old suite's title check); one row per fact
+  const rows = (await factRows(card)).filter(r => r.title === LINE);
+  expect(rows.map(r => `${r.k} | ${r.v}`), JSON.stringify(rows)).toEqual(['Cost of 1 lot | ₹6,500 (premium ₹100.00 × lot size 65)', 'Loss at stop | ₹1,300 per lot',
+    'Kite cash | ₹2,85,000 covers 43 lots', 'Charges per lot | ₹62.70', 'Worst case per lot | ₹6,512']);
+  expect(rows.every(r => r.tone === 'calm')).toBe(true);   // every fact known: no warning tone
+  expect(await card.textContent()).not.toMatch(/no server sizing|suggest|recommend|you should/i);   // facts, never a size to take
+});
+
+test('desk-sizing-facts: no sizing block from the server is one "unknown: <reason>" fact in the warning tone, no invented figures', async ({page}) => {
+  const card = await openHeld(page, item => { const out = {...item}; delete out.sizing; return out; });
+  await expect(card.locator('.ui-fact').first()).toBeAttached();
+  const rows = await factRows(card);
+  const unknown = rows.find(r => /^unknown: the server sent no sizing facts/i.test(r.title || r.v) || /no sizing facts/i.test(r.v));
+  expect(unknown, JSON.stringify(rows)).toBeTruthy();
+  expect(unknown!.tone).toBe('act');
+  expect(rows.some(r => /covers \d+ lots/.test(r.v))).toBe(false);
+});
+
+// ── desk-ctx-close-ui (T-1280): the NIFTY context closes on Esc and on a click on a Desk row ─────────────────────────
+test('desk-ctx-close: Esc closes the NIFTY context and gives focus back to its KPI; a row click closes it; a click inside keeps it', async ({page}) => {
+  await openNew(page, fx);
+  await readyNew(page);
+  const kpi = page.locator('[data-testid="react-desk"] [data-kpi="nifty"]');
+  const drawer = page.locator('.ui-drawer[data-open="true"] [data-testid="nifty-context"]');
+  await kpi.click();
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.closest('[data-kpi]')?.getAttribute('data-kpi'))).toBe('nifty');
+  await kpi.click();
+  await page.getByTestId('nifty-context-line').click();   // a click inside keeps it open
+  await expect(drawer).toBeVisible();
+  await page.locator('[data-testid="react-desk"] [data-testid="desk-row"]').first().click();
+  await expect(drawer).toHaveCount(0);
+});

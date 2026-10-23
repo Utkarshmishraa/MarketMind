@@ -4,6 +4,7 @@
 // Desk's model (desk-model.js buildDesk lanes, rowView, entryLaneView); this file only draws them. Selecting a row never
 // reorders the list.
 import {useState} from 'react';
+import {useDrawer} from '@/components/ui/Drawer';
 import {M} from './desk-core';
 import styles from './Desk.module.css';
 
@@ -44,6 +45,10 @@ export function useDeskFolds() {
 }
 
 export default function DeskList({desk, selected, glossary, onSelect, bp, phone, isAcked, folds, setFolds, laneFoot = null}) {
+  // T-1607 (desk-ctx-close, T-1280): a click on a row closes an open KPI drawer (the NIFTY context, a KPI's basis), as the
+  // old Desk's panel did; the chart drawer stays (it follows the selection)
+  const drawer = useDrawer();
+  const pick = key => { if (String(drawer.openId || '').startsWith('kpi:')) drawer.close(); onSelect(key); };
   const [entryAll, setEntryAll] = useState(false);
   return (
     <div className={styles.lists} role="listbox" aria-label="Desk list" data-testid="desk-list">
@@ -64,7 +69,7 @@ export default function DeskList({desk, selected, glossary, onSelect, bp, phone,
               {lane.summary ? <p className={styles.lanesum}>{lane.summary}</p> : null}
               {ev && !ev.hidden ? <button type="button" className="ui-btn" aria-expanded={ev.expanded} data-testid="entry-near" onClick={() => setEntryAll(a => !a)}>{ev.head}</button> : null}
               {!lane.rows.length ? <p className={styles.laneempty} data-tone={lane.id === 'active' && desk.trackerDown ? 'bad' : undefined}>{lane.empty}</p> : null}
-              {rows.map(r => <DeskRow key={r.key} row={r} selected={selected === r.key} glossary={glossary} onSelect={onSelect} />)}
+              {rows.map(r => <DeskRow key={r.key} row={r} selected={selected === r.key} glossary={glossary} onSelect={pick} />)}
               {lane.more ? <p className={styles.lanebelow}>+{lane.more} more (older)</p> : null}
               {laneFoot ? laneFoot(lane) : null}
             </>}

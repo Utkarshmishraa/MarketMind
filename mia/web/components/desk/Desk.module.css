@@ -100,5 +100,10 @@ button.lanehead { cursor: pointer; }
 .tour p { margin: 6px 0; }
 .touracts { display: flex; gap: var(--space); }
 /* T-937 / T-1607: the phone boot hold: the Desk is laid out hidden under its mask until every load-time source answered */
-.root { position: relative; }
+/* T-1607 (desk-chase-warning port: the chase note sat 1,091 px above the screen): the React Desk is the page's main
+   column's flex child; without a height of its own it grew to its whole list, the page column (overflow hidden) was
+   scrolled by the browser when a lower row was selected, and the case header left the screen with no way back. It now
+   fills the column, so the page template's list scrolls on its own and the case stays in view (the old Desk's columns). */
+.root { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.root > :global(.ui-page) { flex: 1 1 0; min-height: 0; }
 .root[data-boot="hold"] > :global(*:not([data-testid="desk-bootmask"])) { visibility: hidden; }
