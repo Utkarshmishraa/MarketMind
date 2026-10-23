@@ -702,3 +702,11 @@ spec passed at 1366x768 and 1673x908. Each new PNG and its diff against the old 
   1673); the change-in-OI bars grow from a zero line in each side's track; the build-up rows read "Calls 3 adding" /
   "Puts 1 adding, 1 cutting, 1 other" (no glyph code, no "ATM ±2 build-up" sub-line); the IV smile (1673 only) has
   y ticks and three strike labels. Nothing else moved.
+### 24 Oct 2026: Charts list lanes follow the Desk's new lanes (T-1580)
+
+- `t610-live-chart-layout` live-chart-1366x768, -1673x908, live-chart-option-pair-1366x768 and -1673x908: the Charts
+  list mirrors the Desk's lanes (T-1510), and T-1580 (lead decision 24 Oct, merge 94e06a5b, commit 4bd00f8e) renamed
+  them: "Decide now" is now "Ready to take", and "Take with care" (never folded, every card that needs a written reason)
+  sits directly below it, so "Waiting for entry price" moves further down the left rail. Only the left rail's lane
+  headings and rows changed; the chart panes, toolbar, side panel and header are pixel-identical. Linux Chromium on a
+  disposable copy of the fix commit, fixture data only, fixed clock; the old/new diff was checked to touch only the rail.
