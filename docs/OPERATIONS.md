@@ -189,7 +189,9 @@ traceback) hot for 14 days; the batch scheduler's outcome per job and session is
 The old journald layer, the `marketmind logs ...` / `marketmind session ...` commands and the 19:20 systemd session-bundle
 timer are retired with the WSL runtime, and their scripts (`mm_logs.py`, `session_bundle.py`, `session_transfer.py`) are
 deleted (P19). Raw Operations events leave the hot store only after their verified daily `ops-events` archive file holds
-them (the session-bundle prune gate went with the bundle).
+them (the session-bundle prune gate went with the bundle). The evening budget report (T-491) is the `budget_report`
+jobs batch: `orchestrator-state/budget_reports/budget-<date>.json`, weighted p95 per service against
+`mia/config/ui/perf-budget.json` `apiP95Ms`.
 
 **Telemetry and decision evidence have their own files (T-567).** Next to `orchestrator.sqlite3` (trading data only):
 
