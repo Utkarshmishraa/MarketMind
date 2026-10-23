@@ -32,8 +32,9 @@ test('T-1077 pre-open band uses short copy with details in info popups', async (
   const preopen = page.locator('[data-card="pre"]');
   await expect(preopen).toBeVisible({timeout: 30_000});
   await expect(preopen.locator('.ui-card-title')).toHaveText('Before you trade');
-  await expect(preopen).toContainText('Pre-open prices from about 09:08');
-  await expect(preopen).not.toContainText('UNAVAILABLE · pre-open prices from about 09:08');
+  // T-1543: F&O order entry ends at the latest random close, 09:10, since 7 Sep 2026 (session_schedule.yaml)
+  await expect(preopen).toContainText('Pre-open prices from about 09:10');
+  await expect(preopen).not.toContainText('UNAVAILABLE · pre-open prices from about 09:10');
   const levels = page.locator('[data-card="plan"]');
   await expect(levels).toContainText('No market events listed for today');
   await expect(levels).not.toContainText('config/event_calendar.yaml');

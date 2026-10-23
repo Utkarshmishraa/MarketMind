@@ -186,10 +186,10 @@ describe('shell phase (review must-fix 1)', () => {
     expect(shellPhase({ server: server('CLOSED', 'CLOSED'), config, now: ist('2026-10-08', '05:30') }).id).toBe('CLOSED');
   });
 
-  it('09:05 is PRE-OPEN with the F&O pre-open 09:00–09:08 from session_schedule.yaml', () => {
+  it('09:05 is PRE-OPEN with the F&O pre-open 09:00–09:10 from session_schedule.yaml (T-1543, era from 7 Sep 2026)', () => {
     const p = shellPhase({ server: server('PRE_OPEN', 'PRE_MARKET'), config, now: ist('2026-10-08', '09:05') });
     expect(p.id).toBe('PREOPEN');
-    expect(p.label).toBe('PRE-OPEN · F&O pre-open 09:00–09:08 · opens 09:15');
+    expect(p.label).toBe('PRE-OPEN · F&O pre-open 09:00–09:10 · opens 09:15');
   });
 
   it('09:16 is OPENING (quiet) until 09:30', () => {
