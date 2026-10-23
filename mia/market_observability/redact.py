@@ -1,6 +1,4 @@
 """Credential redaction for free text (log messages, tracebacks, journal lines).
-
-REDACT is the same expression as scripts/session_transfer.py (the session export); a unit test keeps them equal.
 """
 import re
 
