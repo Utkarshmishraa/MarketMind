@@ -830,6 +830,17 @@ body.desk-v2-phone #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { grid-template-c
 .dv-money { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; line-height: 18px; }
 .dv-moneyk { color: var(--dv-mu); font-size: 12px; }
 .dv-money[data-tone="bad"] .dv-moneyv { color: var(--dv-bad); } .dv-money[data-tone="good"] .dv-moneyv { color: var(--dv-good); }
+/* T-1480: the act-now facts (stop, loss at the stop, distance) are never cut: in the ticket the cell wraps as a whole; on the
+   phone header one line that wraps between facts */
+#desk-v2 .dv-ticket [data-act] { overflow: visible; text-overflow: clip; }
+#desk-v2 .dv-ticket .dv-lvl[data-kind="dist"] .dv-lvlk { color: var(--dv-mu); }
+.dv-actnow { margin: 0; flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 14px; line-height: 18px; }
+.dv-actfact { display: inline-flex; flex-wrap: wrap; gap: 0 4px; align-items: baseline; min-width: 0; max-width: 100%; }
+.dv-actk { font-size: 12px; color: var(--dv-mu); }
+.dv-actfact [data-act="stop"], .dv-actfact [data-act="loss"] { color: var(--dv-bad); }
+/* T-1477: the gain-vs-loss answer beside the Money title, one line, coloured like its question */
+.dv-moneyrr { margin-left: auto; font-size: 12px; line-height: 16px; color: var(--dv-tx); }
+.dv-moneyrr[data-tone="good"] { color: var(--dv-good); } .dv-moneyrr[data-tone="care"] { color: var(--dv-care); } .dv-moneyrr[data-tone="bad"] { color: var(--dv-bad); }
 .dv-qmark { flex: none; border: 1px solid var(--dv-line2); background: transparent; color: var(--dv-mu); border-radius: 999px; font: inherit; font-size: 12px; line-height: 14px; padding: 0 5px; cursor: help; margin-left: 2px; }
 .dv-qmark[data-open="1"] { white-space: normal; text-align: left; max-width: 320px; color: var(--dv-tx); }
 

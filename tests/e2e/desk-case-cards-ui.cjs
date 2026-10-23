@@ -95,12 +95,18 @@ async function run() {
           age: n.querySelector('.ui-kpi-age')?.textContent || '', ageState: n.dataset.age, title: n.getAttribute('title') || '', state: n.dataset.state, box: n.getBoundingClientRect().width})));
         assert.deepEqual(k.map(x => x.id), KPIS);
         assert.equal(k.filter(x => !x.hidden).length, bp.kpis);
+        // T-1445 (owner 23 Oct: no timers running on cards): a fresh figure shows NO age chip and carries its exact time in the
+        // tooltip; a stale one says STALE in whole minutes; a closed one says Closed with its time. Never a seconds counter.
         for (const x of k.filter(y => !y.hidden)) {
           assert.ok(x.value, `${x.id} has a value or a reason`);
-          // T-1445: a fresh figure shows no age chip (its exact time "updated HH:MM:SS" is the tooltip); stale / closed a coarse chip
+          assert.doesNotMatch(x.age, /\d+ s\b/, `${x.id}: no ticking seconds "${x.age}"`);
           if (x.value === 'Not available') continue;
-          if (x.ageState === 'fresh') { assert.equal(x.age, '', `${x.id} fresh: no age chip`); assert.match(x.title, /updated \d\d:\d\d:\d\d/, `${x.id} exact time in the tooltip`); }
-          else assert.match(x.age, /^STALE · \d+ (min|h|d)$|^Closed · \d\d:\d\d$/, `${x.id} age "${x.age}"`);
+          if (x.ageState === 'fresh') {
+            assert.equal(x.age, '', `${x.id}: a fresh KPI has no age chip`);
+            assert.match(x.title, /updated \d{1,2}:\d{2}/, `${x.id}: the exact time is its tooltip "${x.title}"`);
+          } else if (x.ageState === 'stale') assert.match(x.age, /^STALE · \d+ (min|h)/, `${x.id} age "${x.age}"`);
+          else if (x.ageState === 'closed') assert.match(x.age, /^Closed · /, `${x.id} age "${x.age}"`);
+          else assert.fail(`${x.id}: a value without a known age (${x.ageState}, "${x.age}")`);
         }
         const by = Object.fromEntries(k.map(x => [x.id, x]));
         assert.equal(by.open.value, '3'); assert.equal(by.losses.value, '3'); assert.equal(by.losses.state, 'act');

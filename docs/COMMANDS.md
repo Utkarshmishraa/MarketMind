@@ -91,6 +91,9 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
 # shards, Playwright workers (PW_WORKERS) and mutation workers follow GATE_JOBS. Start order = longest chain first from the
 # last gate's job seconds (~/.cache/marketmind-gate/job-secs.txt), free slots are backfilled; the "Sizing:" line and the
 # per-suite table (secs, start, end, cpu, slots) show what a run used.
+# T-1494: run-gate.sh and `precheck.sh client|all` refuse 08:15-15:45 IST on trading days themselves (exit 2,
+# scripts/market_hours_guard.py, the same calendar rule as `mm gate`); override only with GATE_IN_SESSION=1
+# GATE_IN_SESSION_REASON="why" (logged in local-data/gate-logs/in-session.tsv). Single test files are never refused.
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
 ```
 - **Screenshots changed on purpose?** Put this in a script file and run it with `wsl.exe -d Ubuntu-22.04 -u root -- bash <script>`:

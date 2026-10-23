@@ -1,4 +1,5 @@
 """Docker Compose exposes one local web port and keeps internal APIs private."""
+import json
 import re
 from pathlib import Path
 
@@ -8,7 +9,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 DOCKER_RUNNER = ROOT / "deploy" / "docker" / "Run-Docker.ps1"
-EXPECTED_SERVICES = {"web", "server", "decisions", "trades", "market-data", "live-signals", "jobs", "ai"}   # T-1225: ai-web retired
+SERVICES = json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]   # T-1495
+EXPECTED_SERVICES = {s["name"] for s in SERVICES}   # T-1225: ai-web retired
 # T-795: AIAD is a separate application (its own logging and runtime); the MIA Python-service rules do not apply to it.
 NOT_MIA_PYTHON = {"web", "ai"}
 
@@ -58,8 +60,8 @@ def test_windows_runner_can_recreate_named_services_only():
     assert "[string[]]$Service = @()" in runner
     assert "& docker @dockerArgs @buildProfile build @Service" in runner   # T-1172: + the ai profile on a full build
     assert "@('up', '--detach', '--no-build', '--no-deps') + $Service" in runner
-    names = runner.split("[ValidateSet('web', 'server'", 1)[1].split(")]", 1)[0]
-    assert set(re.findall(r"'([a-z-]+)'", "'web', 'server'" + names)) == EXPECTED_SERVICES
+    # T-1495: the names are checked against services.json (no copy in a ValidateSet)
+    assert "$AllServices = Get-MmServices" in runner and "not a service" in runner
 
 
 def test_retired_wifi_gateway_implementation_and_launchers_are_absent():
@@ -171,7 +173,7 @@ def test_state_uses_project_local_windows_bind_mounts_and_api_urls_use_service_d
 # three write services install the guard, and the runners create the token file once.
 DEAD_FLAG = "MARKETMIND_API_TOKEN_REQUIRED"
 TOKEN_ENV = "MARKETMIND_SERVICE_TOKEN_FILE"
-TOKEN_HOLDERS = {"web", "server", "decisions", "trades", "market-data", "live-signals", "jobs"}
+TOKEN_HOLDERS = {s["name"] for s in SERVICES if s["tier"] == 1}   # every always-on service; never on-demand ai
 GUARDED_APPS = {"decisions": "mia/orchestrator/api.py", "trades": "mia/trade_tracker/api.py", "server": "mia/server/src/app_factory.py"}
 CODE_SUFFIXES = {".py", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".sh", ".ps1", ".yaml", ".yml"}
 CODE_SKIP = {"node_modules", ".venv", "venv", "__pycache__", ".next", "local-data"}

@@ -10,8 +10,8 @@ param(
     [string]$KiteRedirectUrl = '',
     # T-791: rebuild and recreate only these Compose services (e.g. -Service decisions). The others keep running,
     # so a market-hours fix does not restart the signal engine (minutes of warm-up without stock prices).
-    # T-1201 (owner 21 Oct): role names, the same as the container names (T-972)
-    [ValidateSet('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals', 'jobs', 'ai')]
+    # T-1201 (owner 21 Oct): role names, the same as the container names (T-972); T-1495: checked against
+    # services.json below (a param block cannot read a file)
     [string[]]$Service = @(),
     # T-814: -Action snapshot without rebuilding the Orchestrator image (the nightly task snapshots with the running image)
     [switch]$NoBuild,
@@ -45,13 +45,16 @@ param(
     [switch]$ReuseImages,
     [switch]$DryRun
 )
-$DevServices = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals')
+. (Join-Path $PSScriptRoot 'Services.ps1')   # T-1495: the one service list, services.json
+$AllServices = Get-MmServices
+$DevServices = Get-MmServices -Kind dev
+$unknownServices = @($Service | Where-Object { $_ -notin $AllServices })
+if ($unknownServices) { throw "-Service $($unknownServices -join ', '): not a service ($($AllServices -join ', '); deploy/docker/services.json)" }
 $Project = if ($Stack -eq 'dev') { 'marketmind-dev' } else { 'marketmind-prod' }   # owner 20 Oct: stacks are prod and dev
 
 $ErrorActionPreference = 'Stop'
 # T-1416: commit-tagged images (marketmind/<service>:<sha8>) for a rollback without a build
 . (Join-Path $PSScriptRoot 'DeployImages.ps1')
-$AllServices = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals', 'jobs', 'ai')
 if ($DryRun) {
     if ($Action -ne 'up' -or $Stack -ne 'prod') { throw 'T-1416: -DryRun is for a production up' }
     $dryRef = if ($Ref) { "$Ref^{commit}" } else { 'HEAD' }
@@ -63,7 +66,7 @@ if ($DryRun) {
     return
 }
 # ── T-1130: market data capture keeps running through any deploy during the session (one hold rule, MarketHoursHold.ps1) ──
-$CaptureServices = @('live-signals', 'jobs')   # live ticks/bars/gap refill; the scheduled Kite archive jobs
+$CaptureServices = Get-MmServices -Kind capture   # live ticks/bars/gap refill; the scheduled Kite archive jobs
 if ($Action -in @('up', 'build', 'down') -and -not $AllowInSession -and $Stack -eq 'prod') {
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
     $hold = Get-MarketHoursHold -Now $Now -CalendarFile (Join-Path $PSScriptRoot '..\..\mia\config\market_calendar.json')

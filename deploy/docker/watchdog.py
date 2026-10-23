@@ -11,6 +11,8 @@ container gets the Docker socket. Each run:
 2. Before restarting the Orchestrator it sends SIGUSR1 (all-thread stack dump, T-793) and saves the last minutes of
    its log to diagnostics/, so a hang's cause survives the restart that ends it.
 3. Checks free space on the drive that holds the Docker data root (DISK_WARN_GB / DISK_FAIL_GB, deploy/ops.conf).
+4. T-1497: records a recreated container (new id: a deploy) as "recreated" with its image, a Docker that does not
+   answer as one "docker" row, and an ongoing condition as one incidents.jsonl row whose count rises each run.
 
 Never deletes data, never touches Kite, orders, credentials or trading rules. A maintenance flag
 (<state>/maintenance, written by a deploy, expires after 2 hours) pauses healing.
@@ -40,7 +42,8 @@ STATE_DIR = DATA_ROOT / "watchdog"
 DIAG_SERVICES = {"decisions"}          # services that get a stack dump + log capture before a restart
 # T-1172 (owner 21 Oct, tier 3 on demand): the AI service sits behind the compose profile 'ai' (T-1225: its ai-web page is retired). Absent or stopped is a
 # normal state ("AI off"): never an action, incident or warning. Running and unhealthy is healed like any other service.
-ON_DEMAND = {"ai"}
+SERVICES = json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]   # T-1495
+ON_DEMAND = {s["name"] for s in SERVICES if s["tier"] != 1}
 AI_MODES = ("always", "on-demand")
 NEWS_WRITERS = ("aiad", "server")
 
@@ -165,6 +168,92 @@ def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, bu
         actions.append({"service": svc, "name": row["name"], "action": "restart", "diagnose": svc in DIAG_SERVICES,
                         "reason": f"unhealthy for {fail_limit} runs"})
     return actions, {"fails": fails, "restarts": restarts}
+
+
+# ── T-1497: recreations, Docker stalls and repeated rows ─────────────────────────────────────────────────────────────
+# A deploy recreates containers (a new container id, RestartCount 0); Docker's restart policy keeps the id and raises
+# RestartCount. Before, the watchdog saw only status snapshots, so a deploy read as "container exited (Docker restarts
+# it)" for every service, a dead Docker as "ai container missing" (tier 1 was never named), and an ongoing condition
+# wrote the same row every run (3 694 rows by 23 Oct, most of them repeats).
+def container_ids(inspect: list[dict] | None) -> dict[str, dict]:
+    """service -> {id, started_at, restart_count, image} from `docker inspect` rows (one-off runs skipped, like containers)."""
+    out = {}
+    for c in inspect or []:
+        config = c.get("Config") or {}
+        labels = config.get("Labels") or {}
+        svc = labels.get("com.docker.compose.service", "")
+        if not svc or str(labels.get("com.docker.compose.oneoff", "")).lower() == "true":
+            continue
+        out[svc] = {"id": str(c.get("Id", ""))[:12], "started_at": (c.get("State") or {}).get("StartedAt", ""),
+                    "restart_count": int(c.get("RestartCount") or 0), "image": config.get("Image", "")}
+    return out
+
+
+def lifecycle_actions(now_ids: dict, prev_ids: dict, deploy_note: str = "") -> list[dict]:
+    """A new container id = recreated (by a deploy or a compose up), recorded as such; the same id with a higher
+    RestartCount = it crashed and Docker restarted it between two runs."""
+    actions = []
+    for svc, cur in sorted(now_ids.items()):
+        old = prev_ids.get(svc)
+        if not old or not cur.get("id"):
+            continue
+        if cur["id"] != old.get("id"):
+            by = f"by a deploy ({deploy_note})" if deploy_note else "by a deploy or compose up"
+            actions.append({"service": svc, "action": "recreated", "image": cur["image"],
+                            "reason": f"container recreated {by}: image {cur['image']}, new container {cur['id']}, "
+                                      f"started {cur['started_at']}, restart count {cur['restart_count']}"})
+        elif cur["restart_count"] > int(old.get("restart_count") or 0):
+            actions.append({"service": svc, "action": "report",
+                            "reason": f"container crashed and Docker restarted it (restart count {cur['restart_count']}, "
+                                      f"started {cur['started_at']})"})
+    return actions
+
+
+def stall_reason(inspect: list[dict] | None, prev_ids: dict) -> str:
+    """'' unless Docker is not answering: `docker ps` failed, or it lists no container of the stack that ran last time."""
+    if inspect is None:
+        return "docker not answering: `docker ps` failed or timed out"
+    if not containers(inspect) and prev_ids:
+        return f"docker not answering: 0 containers of {PROJECT} (the last run saw {len(prev_ids)})"
+    return ""
+
+
+INCIDENT_ACTIONS = ("handover", "report", "recreated")
+
+
+def incident_key(report: dict) -> str:
+    """What makes two incident rows the same condition: the actions and the levels, never times or byte counts."""
+    acts = sorted((a.get("service", ""), a.get("action", ""), a.get("reason", "")) for a in report.get("actions") or []
+                  if a.get("action") in INCIDENT_ACTIONS + ("restart",))
+    load_failed = str((report.get("ai_warm") or {}).get("result", "")).startswith("load failed")
+    return json.dumps([acts, (report.get("disk") or {}).get("level"), (report.get("storage") or {}).get("state"),
+                       (report.get("kernel") or {}).get("level"), load_failed])
+
+
+def write_incident(path: Path, report: dict) -> None:
+    """Append the run's incident row, or, when the last row is the same condition (incident_key), rewrite that row with
+    count + 1 and last_at: 60 identical minutes give one row with count 60."""
+    key = incident_key(report)
+    row = {**report, "repeat_key": key, "count": 1, "last_at": report["at"]}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as fh:
+        fh.seek(0, os.SEEK_END)
+        end = fh.tell()
+        start = max(0, end - 262144)
+        fh.seek(start)
+        tail = fh.read()
+        body = tail.rstrip(b"\n")
+        cut = body.rfind(b"\n") + 1
+        last_start = start + cut
+        try:
+            last = json.loads(body[cut:].decode("utf-8")) if body else None
+        except ValueError:
+            last = None
+        if isinstance(last, dict) and last.get("repeat_key") == key and (cut > 0 or start == 0):
+            row = {**row, "at": last.get("at", report["at"]), "count": int(last.get("count") or 1) + 1}
+            fh.truncate(last_start)
+        fh.seek(0, os.SEEK_END)
+        fh.write((json.dumps(row) + "\n").encode("utf-8"))
 
 
 def ai_state(rows: list[dict]) -> str:
@@ -451,6 +540,14 @@ def ready_actions(rows: list[dict], reader=read_ready) -> list[dict]:
     return []
 
 
+def _flag_text(flag: Path) -> str:
+    """The maintenance flag's text ('deploy <sha>', written by Run-Docker.ps1), one line, for a recreation row."""
+    try:
+        return " ".join(flag.read_text(encoding="utf-8-sig").split())[:80]
+    except OSError:
+        return ""
+
+
 def maintenance_active(flag: Path, now: float) -> bool:
     try:
         return now - flag.stat().st_mtime < MAINTENANCE_MAX_S
@@ -466,12 +563,23 @@ def _docker(*args: str, timeout: float = 60) -> subprocess.CompletedProcess:
                           timeout=timeout, check=False, creationflags=flags)
 
 
-def inspect_project() -> list[dict]:
-    ids = _docker("ps", "-aq", "--filter", f"label=com.docker.compose.project={PROJECT}").stdout.split()
-    if not ids:
-        return []
-    out = _docker("inspect", *ids)
-    return json.loads(out.stdout) if out.returncode == 0 and out.stdout.strip() else []
+def inspect_project() -> list[dict] | None:
+    """`docker inspect` of every container of the project; None when Docker does not answer (T-1497: a failed or hung
+    `docker ps` is a stall, not an empty stack)."""
+    try:
+        ps = _docker("ps", "-aq", "--filter", f"label=com.docker.compose.project={PROJECT}")
+        if ps.returncode != 0:
+            return None
+        ids = ps.stdout.split()
+        if not ids:
+            return []
+        out = _docker("inspect", *ids)   # a container removed meanwhile (a deploy) fails the call but prints the others
+    except (OSError, subprocess.SubprocessError):
+        return None
+    try:
+        return json.loads(out.stdout) if out.stdout.strip() else ([] if out.returncode == 0 else None)
+    except ValueError:
+        return None
 
 
 def diagnose(name: str, diag_dir: Path, stamp: str) -> Path:
@@ -527,14 +635,30 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
     except (OSError, ValueError):
         state = {}
     paused = maintenance_active(state_dir / "maintenance", now)
-    rows = containers(inspect_project())
+    raw = inspect_project()
+    rows = containers(raw)
     ai_host = ai_host_mode(data_root)
-    actions, new_state = decide(rows, state, now, fail_limit=_int(conf, "READY_FAIL_LIMIT", 3),
-                                budget=_int(conf, "RESTART_BUDGET", 3), on_demand=on_demand_services(data_root))
-    if os.name == "nt":   # the forwarded ports are only seen from the Windows side
-        already = {a.get("name") for a in actions}
-        actions += [a for a in port_actions(rows) if a["name"] not in already]
-    actions += ready_actions(rows, ready_reader or read_ready)   # P4: degraded loops become an incident row
+    prev_ids = state.get("containers") or {}
+    stalled = stall_reason(raw, prev_ids)
+    if stalled:   # T-1497: one Docker problem, not a missing/exited row per service; the last seen stack is kept
+        actions = [{"service": "docker", "action": "report", "reason": stalled}]
+        new_state = dict(state)
+    else:
+        actions, new_state = decide(rows, state, now, fail_limit=_int(conf, "READY_FAIL_LIMIT", 3),
+                                    budget=_int(conf, "RESTART_BUDGET", 3), on_demand=on_demand_services(data_root))
+        if paused:   # a deploy is recreating containers: a stopped or created one is that deploy, not a crash
+            for a in actions:
+                if a["action"] == "report" and a["reason"].startswith("container "):
+                    a.update(action="deploying", reason=a["reason"].split(" (", 1)[0] + " during a deploy (maintenance flag)")
+        if os.name == "nt":   # the forwarded ports are only seen from the Windows side
+            already = {a.get("name") for a in actions}
+            actions += [a for a in port_actions(rows) if a["name"] not in already]
+        actions += ready_actions(rows, ready_reader or read_ready)   # P4: degraded loops become an incident row
+        ids = container_ids(raw)
+        actions += lifecycle_actions(ids, prev_ids, _flag_text(state_dir / "maintenance") if paused else "")
+        # a container a deploy has removed but not yet replaced keeps its last identity, so its recreation is still seen
+        known = {s["name"] for s in SERVICES}
+        new_state["containers"] = {k: v for k, v in {**prev_ids, **ids}.items() if k in known}
     paged, handles, _ = windows_kernel()
     kernel = kernel_state(paged, handles)
     if kernel["level"] == "warn":   # only then look for the holder (it opens every process)
@@ -582,9 +706,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
         tmp = state_dir / "status.json.tmp"   # whole file or none: the reader never sees half a write
         tmp.write_text(json.dumps(status_body(report, interval_seconds=interval)), encoding="utf-8")
         os.replace(tmp, state_dir / "status.json")
-        if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or any(a["action"] in ("handover", "report") for a in actions):
-            with (state_dir / "incidents.jsonl").open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(report) + "\n")
+        if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or any(a["action"] in INCIDENT_ACTIONS for a in actions):
+            write_incident(state_dir / "incidents.jsonl", report)   # T-1497: a repeat raises the last row's count
     return report
 
 

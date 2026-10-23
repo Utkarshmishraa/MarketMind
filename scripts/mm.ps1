@@ -47,7 +47,9 @@ function InWsl([string]$script, [string[]]$scriptArgs = @()) {
 function MarketHours {
     # Known problem 8: a plain weekday check treated NSE holidays as trading days; use the one holiday-aware rule
     . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')
-    return (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held
+    # T-1494: the change freeze 08:15-15:45 (the refusals below say so; the hold's own default is 08:45), the same window
+    # scripts/market_hours_guard.py holds inside run-gate.sh and precheck.sh
+    return (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json') -Start '08:15' -End '15:45').Held
 }
 $lastGood = Join-Path $repo 'local-data\deploy-smoke\last-good.txt'
 function LatestSmoke {
@@ -123,7 +125,8 @@ function AiStatus {
     if (@($rows | Where-Object { $_ -notmatch '\(healthy\)' -and $_ -notmatch 'health: starting' }).Count) { Say 'AI is NOT healthy (see above)'; return 1 }
     Say 'AI is on'; return 0
 }
-$KnownServices = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals', 'jobs', 'ai')
+. (Join-Path $repo 'deploy\docker\Services.ps1')   # T-1495: the one service list, deploy/docker/services.json
+$KnownServices = Get-MmServices
 function RunningShaMismatch([string]$sha, [string]$service) {
     # 23 Oct 00:15 (T-1422): 'mm deploy <sha> -DryRun' took -DryRun as a service, deployed nothing and said DEPLOYED (the
     # smoke of a non-web deploy does not read the build stamp). Every running container of the deploy must run the image
@@ -192,9 +195,8 @@ switch ($Command) {
     'hotfix' {
         # T-1253: `hotfix <sha> <service>` (the old order <service> <sha> still works). The rules (one service, no compose,
         # migrations, dependency locks or shared config, every changed file reached by a test) live in scripts/hotfix_plan.py.
-        $services = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals', 'jobs', 'ai')
-        if ($Rest.Count -lt 2) { Say 'usage: hotfix <sha> <service>   (web, server, decisions, trades, market-data)'; exit 2 }
-        if ($Rest[0] -in $services) { $service, $sha = $Rest[0], $Rest[1] } else { $sha, $service = $Rest[0], $Rest[1] }
+        if ($Rest.Count -lt 2) { Say "usage: hotfix <sha> <service>   ($((Get-MmServices -Kind hotfixable) -join ', '))"; exit 2 }
+        if ($Rest[0] -in $KnownServices) { $service, $sha = $Rest[0], $Rest[1] } else { $sha, $service = $Rest[0], $Rest[1] }
         $code = InWsl 'scripts/hotfix-check.sh' @($sha, $service)
         $evidenceFile = Join-Path $repo 'local-data\deploy-smoke\hotfix\latest.txt'
         $evidence = if (Test-Path -LiteralPath $evidenceFile) { (Get-Content -LiteralPath $evidenceFile -TotalCount 1).Trim() -replace '^/mnt/([a-z])/', '$1:/' } else { '' }
