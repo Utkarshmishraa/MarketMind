@@ -12,6 +12,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+pytestmark = pytest.mark.usefixtures("git_sandbox")   # T-1628: git runs only in a sandboxed environment
+
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "deploy" / "docker" / "run-docker.sh"
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"

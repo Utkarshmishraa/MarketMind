@@ -98,6 +98,9 @@ trap cleanup EXIT
 trap 'echo "Release gate interrupted"; exit 130' INT TERM
 
 sha="$(git -c safe.directory='*' -C "$REPO" rev-parse --short "$COMMIT")" || { echo "Unknown commit $COMMIT"; exit 2; }
+# T-1628 (25 Oct: test git runs rewrote the SHARED .git/config): read-only snapshot of its core.worktree and [user];
+# the verdict fails when a core.worktree is there or the user changed during the run (scripts/git_env.py).
+SHARED_GITCFG_SNAPSHOT="$(python3 "$REPO/scripts/git_env.py" snapshot "$REPO")" || { echo "cannot read the shared git config"; exit 2; }
 # T-1253: one git archive (5 s on /mnt/d), extracted into both trees at once (was two archives, ~10 s)
 git -c safe.directory='*' -C "$REPO" archive "$COMMIT" >"$ROOT/commit.tar" || { echo "git archive failed"; exit 2; }
 tar -x -C "$WORK" -f "$ROOT/commit.tar" & _x1=$!
@@ -830,6 +833,10 @@ for id in "${FAIL_ORDER[@]}" "${ORDER[@]}"; do
   while IFS= read -r n; do [ -n "$n" ] && failed+=("$n"); done <<<"${RFAIL[$id]:-}"
 done
 if [ ! -d "$RES" ]; then echo "[FAIL] gate work dir $ROOT vanished during the run"; failed+=("work-dir-vanished"); fi
+# (the snapshot is mandatory above: no snapshot = exit 2; only the tests' tail harness runs this verdict without one)
+if [ -n "${SHARED_GITCFG_SNAPSHOT:-}" ] && ! _gitcfg="$(python3 "$REPO/scripts/git_env.py" verify "$REPO" "$SHARED_GITCFG_SNAPSHOT")"; then
+  echo "[FAIL] shared git config — $_gitcfg"; failed+=("shared-git-config")
+fi
 echo "Jobs reported: $_reported of ${#ORDER[@]} registered ($_suites suites)"
 # T-1531: a run that registered no suite at all is a failure too (an area whose jobs all went missing)
 if [ "$_suites" = 0 ]; then echo "[FAIL] no suite was registered"; failed+=("no-suites"); fi
