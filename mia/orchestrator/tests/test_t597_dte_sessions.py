@@ -3,7 +3,8 @@
 Convention (expert panel, docs/reviews/2026-10/postsession-2026-10-09/expert-D19-D22.md): entry day not counted,
 expiry day counted, weekends and config/market_calendar.json holidays excluded. Index default 3 sessions
 (config/ideas.yaml staged.index_min_sessions_to_expiry), overridable per run through the params dict. T-598 now applies
-the same exchange-session counter to stock staged options with a five-session E-5 floor.
+the same exchange-session counter to stock staged options; T-1592 (24 Oct 2026) set that floor to 3 sessions
+(test_t1592_expiry_week_contract.py).
 
 Expiry dates used below are the live Kite list of 9 Oct 2026 (T-591-banknifty.md §1): NIFTY 13 Oct, 19 Oct (Mon; 20 Oct
 is an NSE holiday), 27 Oct; BANKNIFTY 27 Oct, 23 Nov (Mon; 24 Nov is a holiday).
@@ -65,7 +66,7 @@ def test_config_default_is_three_sessions_and_the_calendar_key_is_gone():
     assert block["index_min_sessions_to_expiry"] == 3
     assert "index_min_days_to_expiry" not in block
     assert block["min_days_to_expiry"] == 6                    # compatibility field for saved runs
-    assert block["stock_min_sessions_to_expiry"] == 5
+    assert block["stock_min_sessions_to_expiry"] == 3          # T-1592 (was 5)
 
 
 def test_friday_entry_on_a_tuesday_weekly_moves_to_the_next_weekly_at_floor_3():
@@ -102,9 +103,9 @@ def test_the_per_run_override_changes_the_floor():
     assert minimum == 7
 
 
-def test_stock_options_refuse_inside_e4_even_when_calendar_days_pass():
-    contracts = chain("RELIANCE", (date(2026, 10, 15), date(2026, 10, 27)), 500, centre=1400, width=100)
-    # Fri 9 Oct -> Thu 15 Oct: 6 calendar days, but only 4 sessions; E-4 is refused.
+def test_stock_options_count_sessions_not_calendar_days():
+    contracts = chain("RELIANCE", (date(2026, 10, 13), date(2026, 10, 27)), 500, centre=1400, width=100)
+    # Fri 9 Oct -> Tue 13 Oct: 4 calendar days (above a 3-day floor) but only 2 sessions (Mon, Tue): refused (T-1592).
     pick = choose_staged_contract(contracts, 1405.0, "CE", FRI_9_OCT, 20.0, staged(), False)
     assert pick.expiry == date(2026, 10, 27)
 
