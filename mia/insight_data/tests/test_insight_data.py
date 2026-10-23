@@ -235,6 +235,20 @@ def test_snapshot_status_route(tmp_path):
     assert body["recording"] is False and body["symbols"] == {} and body["keep_days"] == 0   # T-1066: 0 = keep every day
 
 
+def test_t1566_option_chain_symbols_route_lists_exactly_what_the_chain_route_serves(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from insight_data.api import create_app
+    from insight_data.snapshots import SnapshotStore
+    data = InsightData(FakeKite(), ttl=0)
+    client = TestClient(create_app(data=data, store=SnapshotStore(tmp_path / "s.db"), record=False))
+    body = client.get("/api/market/option-chain-symbols").json()
+    assert body == {"symbols": sorted(data.symbols), "provider": "KITE"}
+    assert "NIFTY" in body["symbols"] and "BANKNIFTY" in body["symbols"] and "RELIANCE" not in body["symbols"]
+    refused = client.get("/api/market/option-chain/RELIANCE")
+    assert refused.status_code == 400 and refused.json()["detail"].startswith("Unknown symbol")   # chain_symbols reads this
+
+
 def test_per_strike_timestamp_carries_the_ist_offset():
     """F12 (committee 5 Oct): naive exchange stamps are labelled +05:30, empty and odd values are not invented."""
     from insight_data.options import _ist_stamp

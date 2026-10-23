@@ -391,13 +391,17 @@ class MarketContext:
         return self._factory(timeout) if self._factory else service_client(timeout)
 
     @staticmethod
-    async def _get(client, url: str, expired: list | None = None, timeout: float | None = None) -> Any:
+    async def _get(client, url: str, expired: list | None = None, timeout: float | None = None,
+                   answered: list | None = None) -> Any:
         from orchestrator.loopback_url import within
         try:
             # T-1381: a total deadline per read (httpx's timeout is per phase); a timeout is a missing block as before
             response = await (within(client.get(url), timeout) if timeout is not None else client.get(url))
             if response.status_code == 200:
                 return response.json()
+            if answered is not None and response.status_code == 400:   # T-1566: an "Unknown symbol" is remembered
+                from orchestrator import chain_symbols
+                answered.append(chain_symbols.detail_of(response))
             # T-774: keep WHY an answer is missing; an expired Kite session is not 'Insight not answering'
             from market_contracts.kite_session import response_session_expired
             if expired is not None and response_session_expired(response):
@@ -413,10 +417,22 @@ class MarketContext:
         try:
             expired: list = []
             wait = float(self.cfg["timeout_seconds"])
+            # T-1566: an underlying market-data builds no chain for is not asked (that read was always a 400, i.e. None)
+            from orchestrator import chain_symbols
+            ask_chain = chain_symbols.may_ask(symbol, base, self._client)
+            refused: list = []
+
+            async def chain_read(client):
+                if not ask_chain:
+                    return None
+                body = await self._get(client, f"{base}/api/market/option-chain/{symbol}", expired, wait, refused)
+                for detail in refused:
+                    chain_symbols.note_answer(symbol, base, 400, detail)
+                return body
             async with self._client(wait) as client:
                 analytics, chain, indices, conf = await asyncio.gather(
                     self._get(client, f"{base}/api/oi/analytics/{symbol}", expired, wait),
-                    self._get(client, f"{base}/api/market/option-chain/{symbol}", expired, wait),
+                    chain_read(client),
                     self._get(client, f"{base}/api/market/indices", expired, wait),
                     self._get(client, f"{base}/api/confluence/{symbol}?range=2", expired, wait))
             if not isinstance(analytics, dict) or not _real(analytics.get("spot_price")):

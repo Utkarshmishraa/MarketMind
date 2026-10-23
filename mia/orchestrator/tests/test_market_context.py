@@ -259,6 +259,46 @@ def test_symbol_without_options_and_invalid_symbol_answer_available_false():
     assert c.get("/api/orchestrator/market-context?symbol=NIFTY&side=XX").status_code == 422
 
 
+def served_insight(requests, served=("BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTY")):
+    """T-1566: Insight as it answers live: the served list route, and a 400 "Unknown symbol" chain for a stock."""
+    base = insight(requests)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/api/market/option-chain-symbols":
+            requests.append(str(request.url))
+            return httpx.Response(200, json={"symbols": list(served)}) if served else httpx.Response(404)
+        if path.startswith("/api/market/option-chain/") and path.rsplit("/", 1)[1] not in served:
+            requests.append(str(request.url))
+            sym = path.rsplit("/", 1)[1]
+            return httpx.Response(400, json={"detail": f"Unknown symbol {sym}", "status": "INVALID"})
+        return base(request)
+    return handler
+
+
+def test_t1566_a_stock_chain_is_never_requested_over_n_loads_and_the_answer_is_unchanged(monkeypatch):
+    import asyncio
+
+    from orchestrator import chain_symbols
+    old_requests, new_requests = [], []
+    old_svc = service(served_insight(old_requests))
+    with monkeypatch.context() as m:                                    # the old code: the chain is always asked
+        m.setattr(chain_symbols, "may_ask", lambda *a: True)
+        old = client(old_svc).get("/api/orchestrator/market-context?symbol=RELIANCE").json()
+    assert sum("/option-chain/RELIANCE" in u for u in old_requests) == 1 and old["reason"] == "NO_OPTION_DATA"
+    monkeypatch.setenv("CHAIN_SYMBOLS_READ_ENABLED", "true")
+    svc = service(served_insight(new_requests))
+    asyncio.run(chain_symbols.refresh("http://127.0.0.1:8004", svc._client))
+    c = client(svc)
+    for _ in range(20):
+        svc._cache.clear()                                               # every load past cache_seconds
+        assert c.get("/api/orchestrator/market-context?symbol=RELIANCE").json() == old
+    assert [u for u in new_requests if "/option-chain/" in u] == []
+    svc._cache.clear()
+    assert c.get("/api/orchestrator/market-context?symbol=NIFTY").json()["available"] is True   # served: unchanged
+    assert sum("/option-chain/NIFTY" in u for u in new_requests) == 1
+
+
 def test_insight_down_never_raises():
     def down(request):
         raise httpx.ConnectError("refused")

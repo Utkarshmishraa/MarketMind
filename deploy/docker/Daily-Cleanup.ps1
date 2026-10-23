@@ -125,6 +125,12 @@ $wslCmd = "find /tmp /dev/shm -maxdepth 1 -mindepth 1 -mmin +720 \( -name 'relea
 if (-not $DryRun) { $wslCmd += ' -print -exec rm -rf {} +' } else { $wslCmd += ' -print' }
 $wslOut = & wsl.exe -d Ubuntu-22.04 -u root -- bash -c $wslCmd 2>$null
 foreach ($line in @($wslOut)) { if ($line) { $removed.Add("wsl:$line") } }
+# 5. T-1571 (owner 24 Oct: "my C drive is getting full ... why we keep piling up things"): Claude / Codex agent
+#    scratch folders, WSL test copies in /var/tmp and /dev/shm, and the collaboration test archives (36.5 GB on 23 Oct)
+if (-not $DryRun) {
+    $agentOut = & wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/agent-scratch-cleanup.sh 2>$null
+    $removed.Add("agents: $(@($agentOut) | Select-Object -Last 1)")
+}
 
 $after = @{C = FreeGB 'C'; D = FreeGB 'D'}
 $record = [ordered]@{at = $ist.ToString('yyyy-MM-ddTHH:mm:ss+05:30'); dry_run = [bool]$DryRun; removed = $removed.Count;

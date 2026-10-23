@@ -418,6 +418,33 @@ def test_endpoint_answers_unavailable_when_insight_is_down_and_validates_input()
     assert client.get("/api/orchestrator/option-guide", params={"side": "BUY", "stop": 1, "symbol": "bad symbol!"}).status_code == 422
 
 
+def test_t1566_a_stock_guide_asks_no_chain_and_says_so(monkeypatch):
+    """Old code: every guide read for a stock sent a chain request answered 400 "Unknown symbol"."""
+    import asyncio
+
+    from orchestrator import chain_symbols
+    monkeypatch.setenv("CHAIN_SYMBOLS_READ_ENABLED", "true")
+    seen = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        if request.url.path == "/api/market/option-chain-symbols":
+            return httpx.Response(200, json={"symbols": ["BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTY"]})
+        if request.url.path != "/api/market/option-chain/NIFTY":
+            return httpx.Response(400, json={"detail": "Unknown symbol RELIANCE", "status": "INVALID"})
+        return httpx.Response(200, json=chain_fixture())
+
+    asyncio.run(chain_symbols.refresh("http://insight.test",
+                                      lambda timeout: httpx.AsyncClient(transport=httpx.MockTransport(handler))))
+    client = _client(handler)
+    for _ in range(10):
+        body = client.get("/api/orchestrator/option-guide", params={"symbol": "RELIANCE", "side": "BUY", "stop": 1390}).json()
+        assert body["available"] is False and body["reason"] == "CHAIN_NOT_SERVED" and "RELIANCE" in body["detail"]
+    assert [u for u in seen if "/option-chain/" in u] == []
+    ok = client.get("/api/orchestrator/option-guide", params={"side": "BUY", "entry": 22550, "stop": 22450}).json()
+    assert ok["available"] and [u for u in seen if "/option-chain/" in u] == ["http://insight.test/api/market/option-chain/NIFTY"]
+
+
 def test_the_guide_modules_never_touch_orders_credentials_or_kite():
     root = Path(og.__file__).parent
     for name in ("option_guide.py", "option_guide_router.py"):
