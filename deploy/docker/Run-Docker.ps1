@@ -206,7 +206,7 @@ if ($Stack -eq 'dev') {
 # the named volumes of deploy/docker/data-volumes.json, prepared by Initialize-MmDataVolumes before 'up'.
 $requiredDataDirs = @(
     'server-state', 'server-candles\config', 'server-candles\tickers', 'insight-session', 'orchestrator-state\morning-check',
-    'aiad-client', 'archive-outbox', 'secrets', 'watchdog'
+    'aiad-client', 'archive-outbox', 'secrets', 'watchdog', 'restart-requests'
 )
 . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
 foreach ($name in $requiredDataDirs) {

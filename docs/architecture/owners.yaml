@@ -434,6 +434,15 @@ domains:
     gap: "-"
     checks: []
 
+  - id: service_restart
+    table: false
+    domain: "Owner restart requests from System > Health (T-1519): decisions records ONE request file; only the host watchdog runs the allow-listed `docker restart`"
+    owner: {service: decisions, modules: [mia/orchestrator/service_restart.py]}
+    store: "data root restart-requests/pending.json (decisions writes) -> watchdog/restarts.json + incidents.jsonl (host watchdog writes, read-only in decisions)"
+    writers: [mia/orchestrator/service_restart.py, deploy/docker/watchdog.py]
+    readers: "web System > Health (hooks/useServiceRestart.ts)"
+    checks: []
+
   - id: http_routes
     table: false
     domain: "HTTP routes: a route prefix is served by its owning service only (services.*.routes)"

@@ -588,3 +588,9 @@ Linux Chromium, fixture data only, fixed clock; each PNG was opened. One line pe
 - `t757-broker-risk` broker-risk-1920: same "Your plan and GTT" content; at 1920 the grid grows the card into the free rows below it (T-1394 grow-to-fill), so the element is taller.
 - Re-taken again on the merged build with T-1473 plain words and the Desk risk facts (text changes on purpose: e.g. "name match" -> "mentions NIFTY", file names -> what they hold, the stop's rupees per lot in the Desk header and Levels card): `t607` personal-trades-v2-1366x768 / 1673x908, `t608` market-insight-v2-1366x768 / 1673x908, `t1087` insight-1366x768, `t1100` t1100-light-insight-1366x768, `t640-market-insight-drawers` chain and confluence 1280 / 1673, `t757` broker-risk-390 / 1920, `t758` broker-desk-1366 / 1920 / 390, `t1085-system-service-labels` t1085-service-labels-and-reasons, `t629-one-screen-pages` market-news-one-screen-1366x768.
 - `t758-desk-data` broker-desk-1366 / 1920 / 390: the Desk case after the owner's 23 Oct order (Levels card first: AVG, current stop, your GTT apart; T-1311 MIA levels, T1 no longer taken from the GTT), T-1445 (no age chip) and the header with page tabs and "Updated".
+
+## 23 Oct 2026 night: System › Health Restart… (T-1519), baseline re-taken
+
+Linux Chromium, fixture data only, fixed clock; the PNG was opened and the diff checked (only three buttons changed):
+
+- `t629-one-screen-pages` system-page-one-screen-1366x768: the failing service cards of the fixture (Market data WARN, Jobs WARN, Web FAULT) carry a red `Restart…` button beside their state chip (T-1519, owner 23 Oct: a failing service gets restart details or a button). Card bodies, sizes and every other pixel are unchanged.

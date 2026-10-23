@@ -6,7 +6,8 @@
 // checks link), the F&O ban-list load, one card per service, the nightly jobs with the stale-backtest warning and the
 // research scans, Kite API use per family, and every setting with its search (read only when opened: the 56 KB
 // settings read no longer runs on load). Session, SHADOW, Kite OK and open risk live in the Market & status panel.
-// Read-only except the Kite login and the ban-list load. Places, modifies or cancels no order.
+// Read-only except the Kite login, the ban-list load and (T-1519) asking the host watchdog to restart a failing service.
+// Places, modifies or cancels no order.
 import {useMemo, useState} from 'react';
 import {PageLayout, Chip, Sparkline, useDrawer} from '@/components/ui';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
@@ -17,6 +18,9 @@ import ResearchOperations from '@/components/session/ResearchOperations';
 import BanListPanel from '@/components/BanListPanel';
 import KiteLoginSection from './KiteLoginSection';
 import {settingsGroups} from './model';
+import {useRestartState} from '@/hooks/useServiceRestart';
+import {RestartOpener} from './ServiceRestart';
+import {restartPanel} from './restart-model';
 import {healthKpis, jobsCard, kiteUseRows, serviceCards} from './system-screens';
 import {kiteUsageSummary} from './kite-usage';
 import styles from './SystemScreens.module.css';
@@ -78,6 +82,10 @@ function ServiceBody({svc}) {
   </div>;
 }
 
+// T-1519: a failing service's header carries Restart… beside its state chip: the drawer has why, the cost, the command
+// and the confirmed Restart (ServiceRestart.jsx); the card's own body and size are unchanged
+const chipOf = (svc, panel) => <>{panel ? <RestartOpener title={svc.title} panel={panel} /> : null}<Chip tone={HEALTH_TONE[svc.health] || 'act'}>{svc.health}</Chip></>;
+
 const serviceFull = svc => <>
   <dl className={styles.rows}>{svc.stats.map(s => <div key={s.key} className={styles.row}><dt>{s.label}{s.unit ? ` (${s.unit})` : ''}</dt><dd>{s.value ?? '—'}</dd></div>)}</dl>
   <p className={styles.line}>Latency, 24 h</p>
@@ -98,6 +106,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
   const jobs = jobsCard(batch.data);
   const usage = board.data?.header?.kite_usage || null;
   const services = serviceCards(board.data);
+  const restarts = useRestartState();
   // the watchdog (it checks every service and restarts a stuck one) and the slow parts are the drawer of Overall
   const overallKpi = kpis.find(k => k.id === 'overall');
   if (overallKpi && board.data) {
@@ -130,7 +139,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
       </>,
       // the research scans (run a scan, its progress, service health) need room: they open in the drawer
       footer: <OpenScans />},
-    ...(board.data ? services.map(svc => ({id: svc.id, title: svc.title, chip: <Chip tone={HEALTH_TONE[svc.health] || 'act'}>{svc.health}</Chip>,
+    ...(board.data ? services.map(svc => ({id: svc.id, title: svc.title, chip: chipOf(svc, restartPanel(svc, restarts.data, {now: Date.now(), stateError: restarts.isError && !restarts.data})),
       // T-1284: a service whose data is over its own budget greys as STALE (the board's freshness state, not a guess)
       ...(String(svc.freshness?.state || '').toUpperCase() === 'STALE' ? {state: 'stale'} : {}),
       asOf: boardAt, staleAfterS: 120, body: <ServiceBody svc={svc} />, full: serviceFull(svc), footer: svc.footer}))
@@ -146,7 +155,9 @@ export default function SystemHealth({config, kiteConfig = null}) {
   // status have answered or failed; the cards then never move. A slow nightly-jobs read only fills its own card.
   // isFetched stays true once a read has answered or failed: with `status` a failed Kite read that a mounting card retried
   // went back to pending, unplaced the grid, unmounted the card, and looped (about 120 reads a second, found by t1284)
-  const placed = (board.isFetched || board.status !== 'pending') && (dev || kite.isFetched || kite.status !== 'pending');
+  // T-1519: and the restart rules (one small read), so a failing card's Restart… never appears after placing
+  const placed = (board.isFetched || board.status !== 'pending') && (dev || kite.isFetched || kite.status !== 'pending')
+    && (restarts.isFetched || restarts.status !== 'pending');
   return (
     <main className={styles.screen} data-page="system-health" data-system-page>
       <h1 className="ui-sr">System · Health</h1>

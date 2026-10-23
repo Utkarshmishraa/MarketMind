@@ -90,7 +90,8 @@ def test_data_folders_keep_their_names_so_no_data_moves():
                        "orchestrator-state",   # T-946: only its host-written morning-check
                        "archive-outbox",
                        "secrets",   # T-1190: the service token folder
-                       "watchdog"}   # T-1276: the host watchdog's status.json, read-only into decisions
+                       "watchdog",   # T-1276: the host watchdog's status.json, read-only into decisions
+                       "restart-requests"}   # T-1519: decisions' owner restart request file for the host watchdog
 
 
 def test_the_deploy_scripts_carry_no_one_time_rename_migration():
