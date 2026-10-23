@@ -6,6 +6,11 @@
 set -uo pipefail
 WHAT="${1:-all}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+# T-1494: the client checks (next build + Playwright) are refused in the change freeze, like the gate; python and ops
+# stay allowed (GATE_IN_SESSION=1 + GATE_IN_SESSION_REASON overrides, logged)
+if [ "$WHAT" = client ] || [ "$WHAT" = all ]; then
+  python3 "$REPO/scripts/market_hours_guard.py" "precheck $WHAT" || exit 2
+fi
 W="$(mktemp -d /tmp/precheck.XXXXXX)"
 trap 'rm -rf "$W"' EXIT
 # T-657: logs live in a per-run folder that survives the run (fixed /tmp names left by a root run made every later

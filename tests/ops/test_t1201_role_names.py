@@ -6,6 +6,7 @@ schedule is config/batches.yaml only (the loop has no clock literals).
 """
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -14,7 +15,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 MIRROR = ROOT / "deploy" / "docker" / "compose.dev-mirror.yaml"
-ROLES = {"web", "server", "decisions", "trades", "market-data", "live-signals", "jobs", "ai"}   # T-1225: ai-web retired
+ROLES = {s["name"] for s in json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]}   # T-1495
 OLD = ("client", "ath" + "ena", "orchestrator", "tracker", "insight-data", "signal-engine", "scheduler", "aiad", "aiad-web")   # the retired service names (the second is spelled in two parts: no tracked file names the retired product)
 # hosts a service may call that are not compose services: the Windows host (Ollama), production's market-data
 # container for the dev stack's read-only mirror (T-1137), and loopback inside a container

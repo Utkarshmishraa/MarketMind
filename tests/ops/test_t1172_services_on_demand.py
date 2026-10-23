@@ -128,7 +128,7 @@ def row(service, status="running", health="healthy"):
 
 
 def test_watchdog_reads_absent_or_stopped_ai_as_off_with_no_action():
-    tier1 = [row(s) for s in ("web", "server", "decisions", "trades", "market-data", "live-signals", "jobs")]
+    tier1 = [row(s["name"]) for s in wd.SERVICES if s["tier"] == 1]   # T-1495: services.json
     rows = wd.containers(tier1)
     actions, _ = wd.decide(rows, {}, 1.0)
     assert actions == [] and wd.ai_state(rows) == "off"

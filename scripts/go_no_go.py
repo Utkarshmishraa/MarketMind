@@ -43,9 +43,10 @@ import mm_policy  # noqa: E402
 PASS, WARN, FAIL = "PASS", "WARN", "FAIL"
 WEB = os.environ.get("MARKETMIND_WEB_ORIGIN", "http://127.0.0.1:3300").rstrip("/")
 ORCH, SERVER, TRACKER = (f"{WEB}/mia-backend/{s}" for s in ("orchestrator", "server", "tracker"))   # next.config.js rewrites
-# Tier 1 (T-1172): every compose service except the on-demand AI ones. tests/ops checks this equals compose.yaml's
-# services minus watchdog.ON_DEMAND, so a new or retired service cannot silently drop out of the morning check.
-TIER1 = ("web", "server", "decisions", "trades", "market-data", "live-signals", "jobs")
+# Tier 1 (T-1172): every compose service except the on-demand AI ones. T-1495: read from the one service list,
+# deploy/docker/services.json, which tests/ops checks against compose.yaml.
+TIER1 = tuple(s["name"] for s in json.loads((mm_policy.ROOT / "deploy" / "docker" / "services.json")
+                                            .read_text(encoding="utf-8"))["services"] if s["tier"] == 1)
 DATA_ROOT = mm_policy.ROOT / "local-data" / "docker"
 VERIFY_DIR = Path(os.environ.get("MARKETMIND_VERIFY_DIR", str(DATA_ROOT / "orchestrator-state" / "morning-check")))
 WATCHDOG = mm_policy.ROOT / "deploy" / "docker" / "watchdog.py"

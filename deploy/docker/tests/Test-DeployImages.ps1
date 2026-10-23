@@ -17,7 +17,8 @@ function docker {
 function wsl.exe { $global:LASTEXITCODE = 0 }
 $bad = 0
 function Check([string]$name, [bool]$ok) { if (-not $ok) { $script:bad++ }; Write-Output ("{0} {1}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $name) }
-$all = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals', 'jobs', 'ai')
+. (Join-Path $dockerDir 'Services.ps1')   # T-1495: the one service list
+$all = Get-MmServices
 
 # 1. a rollback with every commit-tagged image present: retag only, never a build
 $global:Images = @{}; foreach ($s in $all) { $global:Images["marketmind/${s}:aaaa1111"] = "id-$s-a"; $global:Images["marketmind/${s}:prod"] = "id-$s-b" }

@@ -7,6 +7,8 @@
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO" || exit 9
+# T-1494: the change freeze is refused here too, not only by `mm gate` (GATE_IN_SESSION=1 + a reason overrides, logged)
+python3 "$REPO/scripts/market_hours_guard.py" "release gate" || exit 2
 export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/dev/shm GATE_KEEP=1
 # 23 Oct: the commit argument was ignored (always HEAD of this checkout); now passed through to release-gate.sh
 ref="${1:-HEAD}"
