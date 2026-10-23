@@ -37,7 +37,7 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 |---|---|---|---|---|
 | Kite session, login, account (holdings, positions, orders, fills) | server | server env + Kite | decisions, trades, web | - |
 | Kite live ticks (one WebSocket) | live-signals (`signal_engine/collector.py`) | Parquet bars/ticks, `engine.sqlite3` | server price stream, decisions option quotes | dropped ticks leave no gap: T-1174 |
-| Kite market REST (quote, instruments, history) | market-data (`insight_data/kite.py`) via the shared limiter (`mia/kite_limiter.py`) | instrument master, snapshots.db | decisions, server charts, live-signals warm-up, jobs | server probe goes direct (P3); history uncached: T-1173 |
+| Kite market REST (quote, instruments, history) | market-data (`insight_data/kite.py`) via the shared limiter (`mia/kite_limiter.py`) | instrument master, snapshots.db | decisions, server charts, live-signals warm-up, jobs | server probe goes direct (P3); history held by day piece (T-1520); direct callers: owners.yaml kite_gateway |
 | Candles | target: live-signals bars + one market-data history endpoint | Parquet `bars_1m`, `minute_history` | all | GAP: 4 builders (decisions ideas/pipeline, server chart cache): T-1176 (owner) |
 | Indicators | target: one module per language (T-958) | - | all | GAP: about 9 copies incl. the browser: T-958, guard T-1180 |
 | Option chain, OI, PCR, walls, max pain | market-data | snapshots.db | decisions, web | per-row freshness: T-1175 |
