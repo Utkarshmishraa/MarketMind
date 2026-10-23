@@ -8,7 +8,7 @@
 // is the app's one shared read (hooks/useTestMode).
 import {useCallback, useEffect, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
-import {getJson} from '@/hooks/query-core';
+import {getJson} from '@/lib/get-json';
 import {useTestMode} from '@/hooks/useTestMode';
 import {M, F} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
