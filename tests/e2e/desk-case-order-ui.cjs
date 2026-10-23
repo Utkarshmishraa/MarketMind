@@ -126,7 +126,9 @@ const fourTargets = body => { for (const lane of ['items', 'blocked', 'held']) f
         const caseText = await page.evaluate(() => document.querySelector('#desk-v2')?.innerText || '');
         assert.doesNotMatch(caseText, /distance to entry unknown|NOW UNKNOWN/, 'no unknown distance after the close');
         const ev = await page.locator('.dv-casebody [data-step="evidence"]').first().evaluate(n => n.textContent);
-        assert.match(ev, /last premium ₹104\.00 at 15:29 \(market closed\)/, `Evidence: ${ev}`);
+        // T-1561: the fact formatter says it as a sentence (capital L) but keeps the paise, "(market closed)" and the distance
+        assert.match(ev, /Last premium ₹104\.00 at 15:29 \(market closed\), 4\.0% above entry/, `Evidence: ${ev}`);
+        assert.doesNotMatch(ev, /premium ₹104 at|at 15:29, 4\.0%/, `no copy of the line without its paise or "(market closed)": ${ev}`);
         assert.doesNotMatch(ev, /no live quote/, `Evidence: ${ev}`);
         await ctx.close();
       } finally {

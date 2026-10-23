@@ -88,8 +88,8 @@ describe('T-898 M4: one PCR band, UNCALIBRATED', () => {
     const num = key => Number(new RegExp(`^\\s+${key}:\\s*([\\d.]+)`, 'm').exec(yaml)[1]);
     expect([PCR_BAND.bullishAbove, PCR_BAND.bearishBelow]).toEqual([num('pcr_bullish_above'), num('pcr_bearish_below')]);
     expect(PCR_BAND.status).toBe('UNCALIBRATED');
-    expect(pcrBand(1.25).text).toBe('Put OI heavier (UNCALIBRATED ≥ 1.20 / ≤ 0.80)');
-    expect(pcrBand(1.13).text).toBe('Balanced range (UNCALIBRATED ≥ 1.20 / ≤ 0.80)');   // 1.13 was "Put OI heavier" in the ATM table (1.15) …
+    expect(pcrBand(1.25).text).toBe('Put OI heavier (cut-offs ≥ 1.20 / ≤ 0.80, not yet tested on past data)');
+    expect(pcrBand(1.13).text).toBe('Balanced range (cut-offs ≥ 1.20 / ≤ 0.80, not yet tested on past data)');   // 1.13 was "Put OI heavier" in the ATM table (1.15) …
     expect(pcrBand(1.12).text).toMatch(/^Balanced/);                                    // … and in OI analytics (1.10)
     expect(pcrBand(0.8).text).toMatch(/^Call OI heavier/);
   });
@@ -103,8 +103,8 @@ describe('T-898 M4: one PCR band, UNCALIBRATED', () => {
   });
 
   it('the OI KPI and the ATM corridor say UNCALIBRATED beside the cut-off', () => {
-    expect(text(renderToStaticMarkup(<OiSymbolBlock symbol="NIFTY" data={F.OI} loading={false} {...base} />))).toContain('(UNCALIBRATED ≥ 1.20 / ≤ 0.80)');
-    expect(text(renderToStaticMarkup(<AtmSignalsTable data={F.ATM} loading={false} {...base} />))).toContain('Balanced range (UNCALIBRATED ≥ 1.20 / ≤ 0.80)');
+    expect(text(renderToStaticMarkup(<OiSymbolBlock symbol="NIFTY" data={F.OI} loading={false} {...base} />))).toContain('(cut-offs ≥ 1.20 / ≤ 0.80, not yet tested on past data)');
+    expect(text(renderToStaticMarkup(<AtmSignalsTable data={F.ATM} loading={false} {...base} />))).toContain('Balanced range (cut-offs ≥ 1.20 / ≤ 0.80, not yet tested on past data)');
   });
 });
 
@@ -145,8 +145,8 @@ describe('T-898 M6a / M7a / M15: factual OI wording', () => {
 
 describe('T-898 M25b: no advice verbs, no strategy suggestion', () => {
   it('a rule outcome reads as a pattern', () => {
-    expect(patternText({ action: 'BUY_CE', tqs_score: 68 }, '25,000')).toBe('pattern: call-side confluence 68 (UNCALIBRATED) · 25,000 CE long build-up');
-    expect(patternText({ action: 'SELL_PE', tqs_score: 61 }, '24,900')).toBe('pattern: put-side confluence 61 (UNCALIBRATED) · 24,900 PE short build-up');
+    expect(patternText({ action: 'BUY_CE', tqs_score: 68 }, '25,000')).toBe('pattern: call-side confluence 68 (not yet tested on past data) · 25,000 CE long build-up');
+    expect(patternText({ action: 'SELL_PE', tqs_score: 61 }, '24,900')).toBe('pattern: put-side confluence 61 (not yet tested on past data) · 24,900 PE short build-up');
     // a stale service label with a verb is never shown: the pill uses the pattern name, the cell the service pattern label
     const old = { ...F.ATM, data: [{ ...F.ATM.data[0], strikes_matrix: F.ATM.data[0].strikes_matrix.map(r => ({ ...r, signal: { ...r.signal, action_label: 'BUY CE 25000' } })) }] };
     expect(text(renderToStaticMarkup(<AtmSignalsTable data={old} loading={false} {...base} />))).not.toMatch(ADVICE);
@@ -159,7 +159,9 @@ describe('T-898 M25b: no advice verbs, no strategy suggestion', () => {
       expect(t, q).not.toMatch(/iron condor|Model POP|Target 1|Stop loss|T1:|SL:/i);
     }
     const q4 = text(page('q4'));
-    expect(q4).toContain('Cut-offs UNCALIBRATED: rule score ≥ 65');
+    // T-1473: the honesty label is said in plain words on screen (the register value UNCALIBRATED stays in data / tooltips)
+    expect(q4).toContain('Cut-offs not yet tested on past data: rule score ≥ 65');
+    expect(q4).not.toMatch(/\bUNCALIBRATED\b/);
     expect(q4).toContain('band HIGH ≥ 85, MEDIUM ≥ 70');
     expect(q4).toContain('direction ≥ 60 / ≤ 40');
     expect(q4).toContain('PCR votes ≥ 1.20 / ≤ 0.80');

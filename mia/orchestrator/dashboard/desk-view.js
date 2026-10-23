@@ -86,6 +86,9 @@
       const tail=lim?`; chase limit ${Number(lim[1])}%`:noLim?'; chase limit not sent':'';
       if((m=/^now ([\d,.]+)(?: \(([+−-])([\d.]+)%\))?/.exec(raw)))return `Now ${m[1]}${m[2]?`, ${m[3]}% ${m[2]==='+'?'above':'below'} the entry`:''}${/STALE/.test(raw)?' (stale)':''}${tail}`;
       if((m=/^no live quote(?: \((.*?)\))?/.exec(raw)))return `No live quote${m[1]?` (${m[1]})`:''}${tail}`;
+      // T-1561: after the close the last premium keeps its paise and "(market closed)", the key fact (the generic fit
+      // dropped the parentheses and compact() rounded ₹104.35 to ₹104)
+      if((m=/^last premium ₹([\d,.]+) at (.+?) \(market closed\)(?: · (.+?))?(?: · chase limit .*)?$/.exec(raw)))return `Last premium ₹${m[1]} at ${m[2]} (market closed)${m[3]?`, ${m[3]}`:''}${tail}`;
     }
     if(key==='Measured'&&(m=/^(below chance|no edge shown|above chance) \(([\d.]+%) vs ([\d.]+%), (?:(\d+) )?(held-out|development|unknown split) sessions, ([A-Za-z_ ]+)\)$/.exec(raw))){
       return `${m[1]==='no edge shown'?'no edge':m[1]}: ${m[2]} vs ${m[3]} by chance, ${m[4]?`${m[4]} `:''}${m[5]} sessions (${m[6].toLowerCase()})`;
