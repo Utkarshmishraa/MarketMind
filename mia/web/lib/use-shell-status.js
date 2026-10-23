@@ -14,6 +14,7 @@ import {serverBaseUrl, orchestratorBaseUrl} from './backend-transport';
 import {fetchDataSources} from './data-sources';
 import {loadSettingsOverview} from './settings-overview';
 import {useMiaRefresh} from './mia-refresh';
+import {quoteStaleLimit} from './ui-core/age.js';
 import {useQuery} from '@tanstack/react-query';
 import {QUERY_KEYS} from '@/hooks/query-core';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
@@ -86,9 +87,20 @@ export async function fetchToday(fetcher) {
   return getJson(`${serverBaseUrl()}/session/today`, 6000, fetcher);
 }
 
+/**
+ * T-1431: /api/shell/context carries the quote stale limit the Kite chip needs. It THROWS when it cannot be read (slow past
+ * the timeout under load, a 5xx, a malformed body) instead of returning null: a null "success" replaced the last good
+ * context, and nothing re-read it, so a single slow read on a heavy page (Options, Charts) left the chip on "limit
+ * unavailable" -> "Kite STALE" for the whole visit. A throw keeps the last good context and lets the query retry.
+ */
 export async function fetchShellContext(fetcher) {
-  return getJson('/api/shell/context', 6000, fetcher);
+  const body = await getJson('/api/shell/context', 15000, fetcher);
+  if (!body || typeof body !== 'object') throw new Error('shell context unreadable');
+  return body;
 }
+
+/** Re-read the context every 10 s until it carries the limit, then stop (it only changes with a config deploy). */
+export const shellContextRefetch = (query) => (quoteStaleLimit(query?.state?.data) === null ? 10_000 : false);
 
 /**
  * The polling rule, without React (unit-tested): load once on start; then every `intervalMs` but only while
@@ -120,7 +132,7 @@ export function useShellStatus(fetchers = null, path = '') {
   const includeOverview = needsSettingsOverview(path);
   const contextQuery = useQuery({queryKey: QUERY_KEYS.shellContext,
     queryFn: () => fetchers?.fetchShellContext ? fetchers.fetchShellContext() : fetchShellContext(),
-    staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
+    staleTime: 15_000, refetchOnWindowFocus: false, retry: false, refetchInterval: shellContextRefetch});
   const overviewQuery = useQuery({queryKey: QUERY_KEYS.settingsOverview,
     queryFn: () => fetchers?.fetchOverview ? fetchers.fetchOverview() : fetchOverview(),
     enabled: includeOverview, staleTime: 15_000, refetchOnWindowFocus: false, retry: false});

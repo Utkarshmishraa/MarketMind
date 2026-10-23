@@ -559,3 +559,18 @@ Fixture data only, re-taken on Linux Chromium after the one-layout UI; one line 
 T-1432 (Options Rules · Reference labels): the rule table's labels are one line each (ellipsis plus the full text in the title), asserted in `t1432-rules-table-labels`.
 T-1439 (Options first paint): KPI strip and OI ladder come from the OI read alone; the chain, decision and smart-money reads start once OI has answered. Mocked slow relay (OI 0.5 s, ATM 1.8 s): ladder 1,967 ms before, 956 ms after (`t1439-options-first-paint`).
 Options cards (card fit): the Change in OI, Liquidity and cost, "<index> today" and Rules · Reference cards show the answer's facts and one small visual; each question's whole view is the card's drawer (click the title). Replaced check: "the full view is visible inside the card" is now "the card shows the facts, the drawer shows the view" in t895 / t898 / t608 / t773 / t832 / t640 / t1394-options.
+
+## 23 Oct 2026 evening: baselines re-taken on the one-layout UI (cards grow before they scroll, T-1445 no ticking ages)
+
+Linux Chromium, fixture data only, fixed clock; each PNG was opened and only the intended regions differ. One line per spec:
+
+- `phone-data-first` dashboard-phone-data-first: the one-layout phone page (header with "Updated 11:41", KPI row, bottom alert bar); card ages read "STALE · 4 h" (coarse words, no seconds).
+- `t1085-system-service-labels` t1085-service-labels-and-reasons: the services are System › Health cards in the one layout (the old services block is gone).
+- `t1100-light-theme` light dashboard / insight / system / trades at 1366x768: the light palette on the one-layout pages (header with page tabs, KPI strip, Market panel and Alert box rail).
+- `t1324-standalone-link` t1324-desk-shell-1366 and -1920: the Desk framed under the one header (page tabs, "Updated" stamp, rail).
+- `t1329-ai-status` t1329-ai-loaded, -idle, -unavailable: System › AI cards after T-1445 (a fresh KPI shows no ticking age) and grow-to-fill.
+- `t452-layout-audit` chart-phone-status: Charts on the phone in the one layout (KPI row, header "Updated").
+- `t629-one-screen-pages` system-page, market-news and development-board one-screen: the three screens on the one layout; short cards take the rows their content needs instead of scrolling.
+- `session-research-tools` 1366x768 and 1673x908: System › Health with the research-scans drawer; the spec now steps its paused clock until the shell's refused first reads settle (it used to time out waiting for the Market panel and the Alert box).
+
+- `t629-one-screen-pages` market-news-one-screen (re-taken again, 23 Oct 20:40): News story cards became compact rows, many per card, with a `+n more` line to the drawer.

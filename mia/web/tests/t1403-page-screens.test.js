@@ -128,3 +128,22 @@ describe('Charts', () => {
     expect(chartKpis({d: {closed: [], lastPrice: null, age: {}}, view: {}, loading: true}).every(k => k.loading)).toBe(true);
   });
 });
+
+// T-1435: the Feed KPI carries every failed source by name (reason, when), not only a count.
+describe('News failed sources (T-1435)', () => {
+  const at = new Date(NOW - 60_000).toISOString();
+  const body = {fetchedAt: at, ingestion: {sourceCount: 4, errors: [{source: 'Reuters RSS', error: 'timeout'}, {name: 'ET RSS', message: 'HTTP 503'}, 'plain', {}]}, items: []};
+  it('names each source, reads other key names, and falls back to the feed read time', () => {
+    const feed = byId(newsKpis([body], {tab: 'india', now: NOW})).feed;
+    expect(feed).toMatchObject({value: 'Partial', change: '4 sources failed'});
+    expect(feed.failures).toEqual([
+      {source: 'Reuters RSS', error: 'timeout', at},
+      {source: 'ET RSS', error: 'HTTP 503', at},
+      {source: 'News source', error: 'plain', at},
+      {source: 'News source', error: 'Request failed', at}]);
+  });
+  it('no failures: an empty list and "all sources read"', () => {
+    const feed = byId(newsKpis([{fetchedAt: at, ingestion: {sourceCount: 4}, items: []}], {tab: 'india', now: NOW})).feed;
+    expect(feed).toMatchObject({value: 'OK', failures: []});
+  });
+});
