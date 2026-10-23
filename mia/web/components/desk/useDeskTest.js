@@ -34,6 +34,7 @@ export function useDeskTest() {
   const loading = Boolean(on && !tq.data && !tq.error);
   const set = useCallback(next => setWant(Boolean(next)), []);
   const toggleCap = useCallback(() => setCapOpen(o => !o), []);
-  return {on, set, gate, mode: status ?? null, queue, loading, error, cap, capOpen, toggleCap,
+  const capAnswered = Boolean(capQ.dataUpdatedAt || capQ.errorUpdatedAt);   // T-1607: the phone boot hold waits for it
+  return {on, set, gate, mode: status ?? null, queue, loading, error, cap, capOpen, toggleCap, capAnswered,
     opts: {test: on, alertCap: cap, capOpen, testLoading: loading, testError: error}};
 }

@@ -27,7 +27,7 @@ import styles from './Desk.module.css';
 import {useDeskTest} from './useDeskTest';
 import {AlertLine, CapLine, TestBanner, TestSwitch, useAlertMarks} from './DeskTools';
 import {DeskChartKeys} from './DeskChart';
-import {PhoneTabs, usePhoneBack, usePhoneTab} from './DeskPhone';
+import {BootMask, PhoneTabs, useBootHold, usePhoneBack, usePhoneTab} from './DeskPhone';
 import {useDeskInPage} from '@/components/alerts-global/desk-presence';
 // T-1607 (part C): keys, the help sheet, the first-run tour and the tab title's CRITICAL count
 import {DeskHelp, DeskTour, TourChip, useDeskKeys, useDeskTour} from './DeskKeys';
@@ -103,9 +103,11 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
   const test = useDeskTest();
   const phoneTab = usePhoneTab();
   useDeskInPage();
-  const [env, setEnv] = useState({readOnly: true, bp: '1366', phone: false});
+  // the page renders only in the browser (app/orchestrator/page.jsx picks the Desk in an effect), so the first render knows the screen
+  const readEnv = () => { const bp = breakpointFor(window.innerWidth, LAYOUT); return {readOnly: deskReadOnly(window), bp, phone: bp === 'phone'}; };
+  const [env, setEnv] = useState(readEnv);
   useEffect(() => {
-    const read = () => { const bp = breakpointFor(window.innerWidth, LAYOUT); setEnv({readOnly: deskReadOnly(window), bp, phone: bp === 'phone'}); };
+    const read = () => setEnv(readEnv());
     read();
     window.addEventListener('resize', read);
     return () => window.removeEventListener('resize', read);
@@ -202,9 +204,11 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
     </>
   );
   const live = useMemo(() => ({desk, reads, src, now, select: setSelected}), [desk, reads, src, now]);   // T-1601: what drawers read
+  const boot = useBootHold(env.phone, reads, test.capAnswered);   // T-937: the phone shows the Desk once, settled
   const cards = row && T ? caseCards(row, {T, steps, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, test: test.on}) : undefined;
   return (
-    <div className={styles.root} data-testid="react-desk" data-case={row ? row.key : ''} data-test={test.on ? 'true' : undefined} data-phone={env.phone ? 'true' : undefined} data-pending={row?.src?._detail === 'loading' ? 'detail' : ''}>
+    <div className={styles.root} data-testid="react-desk" data-boot={boot} data-case={row ? row.key : ''} data-test={test.on ? 'true' : undefined} data-phone={env.phone ? 'true' : undefined} data-pending={row?.src?._detail === 'loading' ? 'detail' : ''}>
+      <BootMask state={boot} />
       <DeskLiveProvider value={live}>
       <PageLayout label="Desk" kpis={kpis} list={env.phone ? null : list}
         top={top} cards={cards}>{cards ? null : <span />}</PageLayout>

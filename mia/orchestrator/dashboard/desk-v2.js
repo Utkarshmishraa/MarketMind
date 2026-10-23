@@ -133,7 +133,7 @@
   // then shown in one frame at its settled geometry: data-boot hold -> ready. BOOT_HOLD_MAX_MS bounds a source that never
   // answers (data-boot="timeout": shown as it is). Wider screens never hold (data-boot="off"): their rows are fixed-height
   // and their late regions have reserved boxes (T-546 / T-612.5 / T-886).
-  const BOOT_HOLD_MAX_MS = 8000;
+  const BOOT_HOLD_MAX_MS = V.BOOT_HOLD_MAX_MS;   // T-1607: one bound for both Desks (desk-view.js bootPhase)
   root.dataset.boot = 'hold';
   const bootWait = new Set(), bootSeen = new Set(), bootUnsub = [];
   let bootRaf = 0;

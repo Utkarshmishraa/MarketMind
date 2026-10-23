@@ -99,3 +99,6 @@ button.lanehead { cursor: pointer; }
   color: var(--text); border: 1px solid var(--focus); border-radius: var(--radius); font-size: var(--f12); box-shadow: 0 4px 16px rgb(0 0 0 / .35); }
 .tour p { margin: 6px 0; }
 .touracts { display: flex; gap: var(--space); }
+/* T-937 / T-1607: the phone boot hold: the Desk is laid out hidden under its mask until every load-time source answered */
+.root { position: relative; }
+.root[data-boot="hold"] > :global(*:not([data-testid="desk-bootmask"])) { visibility: hidden; }

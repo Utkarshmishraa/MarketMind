@@ -529,7 +529,16 @@
   }
   /** The section (lane) of key g then n: numbered in display order (T-606). */
   const laneOfKey=(d,n)=>M.lanesInOrder(d,M.laneOrder())[n-1]||null;
+  // T-937 / T-1607: the phone boot hold, both Desks. On a phone the Desk is drawn hidden under a loading mask until every
+  // source it reads at load answered once (data or error), then shown in one frame at its settled geometry; wider screens
+  // never hold ('off'); BOOT_HOLD_MAX_MS bounds a source that never answers ('timeout': shown as it is).
+  const BOOT_HOLD_MAX_MS=8000;
+  function bootPhase({phone,waiting,answered,timedOut}){
+    if(!phone)return 'off';
+    if((waiting||[]).every(n=>answered.has(n)))return 'ready';
+    return timedOut?'timeout':'hold';
+  }
   return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount,phraseCut,caseHead,kindLabel,WARN_RANK,levelsCardOf,CARD_ORDER,CARD_NAMES,
     chartSourceOf,chartLevelsOf,chartLevelList,chartStatus,CHART_TFS,chartDefaultTf,chartRequest,testBanner,monitorDownLine,capLineOf,looseTagOf,looseAckRow,alertLineOf,displayMarks,PHONE_TABS,phoneTabOf,phoneTabCounts,
-    STEP_IDS,KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey});
+    STEP_IDS,KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase});
 });
