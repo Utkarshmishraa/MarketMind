@@ -45,8 +45,11 @@ async function openHeld(detail) {
     await check('a held option card shows the server facts line (cost, loss at stop, cash covers N lots, charges, worst case)', async () => {
       const {ctx, page, row} = await openHeld(item => ({...item, sizing: {...item.sizing, entry_facts: FACTS}}));
       assert.equal(await row.getAttribute('title'), LINE, 'the full facts line, as the server sent it');
-      assert.match(await row.textContent(), /^1 lot costs ₹6,500/, 'the line starts with the cost of one lot');
-      assert.equal(await row.getAttribute('data-tone'), '', 'every fact known: no warning tone');
+      // T-1512: one fact row per fact, each whole (no 12-word cut), the cost of one lot first
+      const rows = await page.locator('.dv-factcard[data-step="risk"] .dv-frow[data-key^="Sizing facts"]').evaluateAll(ns => ns.map(n => [n.querySelector('dt').textContent, n.querySelector('dd').textContent, n.querySelector('dd').dataset.tone]));
+      assert.deepEqual(rows.map(([k, v]) => `${k} | ${v}`), ['Cost of 1 lot | ₹6,500 (premium ₹100.00 × lot size 65)', 'Loss at stop | ₹1,300 per lot',
+        'Kite cash | ₹2,85,000 covers 43 lots', 'Charges per lot | ₹62.70', 'Worst case per lot | ₹6,512'], JSON.stringify(rows));
+      assert.ok(rows.every(([, , t]) => t === 'calm'), 'every fact known: no warning tone');
       const card = await page.locator('.dv-factcard[data-step="risk"]').textContent();
       assert.doesNotMatch(card, /no server sizing/, card);
       assert.doesNotMatch(LINE, /suggest|recommend|you should/i);   // facts, never a size to take (D-006)

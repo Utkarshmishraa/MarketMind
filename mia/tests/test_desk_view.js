@@ -159,3 +159,13 @@ test('T-1512: the owner-reported dumps read as sentences, and the card face is 2
  assert.deepEqual(t.rows.map(r=>r.value),['Bought 65 (1 lot) at 100.00, 10:00','Target 1 before the stop','Not available: no server sizing']);
  assert.equal(t.rows[0].tone,'calm');
 });
+// T-1512 + T-1120: the server's sizing facts line is one whole fact row per fact (never cut at 12 words)
+test('T-1512: the sizing facts line becomes whole fact rows, the first keeping its key and the line as tooltip',()=>{
+ const LINE='1 lot costs ₹6,500 (premium ₹100.00 × lot size 65) · loss at stop ₹1,300 per lot · your Kite cash ₹2,85,000 covers 43 lots · charges per lot ₹62.70 · worst case per lot ₹6,512';
+ const [card]=V.factCards([{n:4,id:'risk',title:'Risk and size',lines:[{k:'Sizing facts',v:LINE,tone:''},{k:'Open risk',v:'Open risk at the stops ₹1,724.28 (your tracked trades)'}],notes:[]}]);
+ const sz=card.rows.filter(r=>/^Sizing facts/.test(r.key));
+ assert.deepEqual(sz.map(r=>`${r.label} | ${r.value}`),['Cost of 1 lot | ₹6,500 (premium ₹100.00 × lot size 65)','Loss at stop | ₹1,300 per lot','Kite cash | ₹2,85,000 covers 43 lots','Charges per lot | ₹62.70','Worst case per lot | ₹6,512']);
+ assert.equal(sz[0].key,'Sizing facts');assert.ok(sz.every(r=>r.tip===LINE));
+ const unk=V.factCards([{n:4,id:'risk',title:'Risk',lines:[{k:'Sizing facts',v:'unknown: the server sent no sizing facts (its Kite cash read failed)',tone:'act'}],notes:[]}])[0].rows[0];
+ assert.equal(unk.key,'Sizing facts');assert.equal(unk.tone,'act');assert.match(unk.value,/^Unknown: the server sent no sizing facts/);
+});

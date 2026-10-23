@@ -95,15 +95,27 @@
     }
     return null;
   }
+  // T-1512 + T-1120: the server's one plain line of sizing facts ("1 lot costs ₹6,500 (premium … × lot size …) · loss at
+  // stop ₹… per lot · your Kite cash ₹… covers N lots · charges per lot ₹… · worst case per lot ₹…") is shown as one fact
+  // row per fact, whole (never cut at 12 words); the first row keeps the line's key and every row the full line as tooltip
+  const SIZING_PARTS=[[/^1 (lot|share) costs (.*)$/,m=>`Cost of 1 ${m[1]}`,m=>m[2]],[/^loss at stop (.*)$/,()=>'Loss at stop',m=>m[1]],
+    [/^your Kite cash (.*)$/,()=>'Kite cash',m=>m[1]],[/^charges per (lot|share) (.*)$/,m=>`Charges per ${m[1]}`,m=>m[2]],[/^worst case per (lot|share) (.*)$/,m=>`Worst case per ${m[1]}`,m=>m[2]]];
+  function expandLine(l){
+    if(l.k!=='Sizing facts'||!/ · /.test(String(l.v||'')))return [l];
+    return String(l.v).split(' · ').map((part,i)=>{
+      for(const [rx,lab,val] of SIZING_PARTS){const m=rx.exec(part);if(m)return {k:i?`Sizing facts: ${lab(m)}`:'Sizing facts',label:lab(m),v:val(m),tone:/unknown/.test(part)?'act':l.tone,tip:l.v,whole:true};}
+      return {k:i?`Sizing facts ${i+1}`:'Sizing facts',label:'Sizing fact',v:part,tone:l.tone,tip:l.v,whole:true};
+    });
+  }
   // T-1512: the small headings a card's "Show details" groups its other facts under
   const GROUPS=[[/^(Quality checks|Checks|Backtest gate|Historical expectancy|Risk reward|.*ban list.*|F&O ban)$/i,'Checks'],[/^(Backtest|Rule basis|Measured)$/,'Backtest and study'],
     [/^(Quote|Spread|Volume \/ OI|Premium now|Premium|Hard to exit|Bid|Ask|Last trade|Spread % of premium|.*lots.*|Exit value|Exit total)$/i,'Price and liquidity'],
     [/^(Events|India VIX|Conflict)$/,'Context'],[/^(1 lot|1 lot loses|Worst case|Break-even|Open risk|At current stop|Trade R now|Sized on)$/,'Money at risk'],
-    [/^(Lots that fit|Kite cash|Capital)$/,'Size'],[/^(Time|Theta|Stop vs vol|Related|Horizon)$/,'Time and volatility']];
+    [/^(Lots that fit|Kite cash|Capital|Sizing facts.*)$/,'Size'],[/^(Time|Theta|Stop vs vol|Related|Horizon)$/,'Time and volatility']];
   const groupOf=r=>{for(const [rx,t] of GROUPS)if(rx.test(r.key))return t;return 'More facts';};
   function factRow(line){
     const raw=String(line.v??'—'),key=String(line.k||'Fact');
-    let value=compact(raw),label=labels[key]||key;
+    let value=line.whole?raw:compact(raw),label=labels[key]||key;   // a split server fact keeps its own figures
     if(key==='Volume / OI'){
       const m=/^([\d,—]+) lots \(limit ≥ ([\d,—]+) lots\) · OI ([\d,—]+) lots \(limit ≥ ([\d,—]+) lots\)/.exec(raw);
       if(m)value=`${m[1]} / ${m[3]} lots (≥ ${m[2]} / ${m[4]})`;
@@ -128,17 +140,18 @@
     if(/^loading\b/i.test(raw))value='loading…';
     if(/P&L|profit/i.test(key)&&/₹/.test(raw)){label='Review';value='See Review';}
     if(forbidden.test(label))label='Account facts';
+    if(line.label)label=line.label;   // a fact split out of a longer line (expandLine) brings its own label
     label=short(label,4);
-    value=fit(value,LINE_WORDS-wordCount(label));
+    if(!line.whole)value=fit(value,LINE_WORDS-wordCount(label));
     const said=/^loading\b/i.test(raw)||forbidden.test(raw)?null:deskSentence(key,raw);
     if(said)value=said;
     const X=FX&&FX();
     if(X){value=X.factValue(value);label=X.factLabel(label);}
     // T-891 (c) after the words: a code said in words can be longer than the code, so the row is fitted again, at its
-    // last phrase boundary ('; ' then ', '), never mid-phrase; the full text stays the tooltip
+    // last phrase boundary ('; ' then ', '), never mid-phrase; the full text stays the tooltip. A split fact is shown whole.
     const budget=LINE_WORDS-wordCount(label);
-    while(wordCount(value)>budget){const i=Math.max(value.lastIndexOf('; '),value.lastIndexOf(', '));if(i<=0){value=short(value,Math.max(2,budget));break;}value=value.slice(0,i);}
-    const tip=safeTip(raw);
+    while(!line.whole&&wordCount(value)>budget){const i=Math.max(value.lastIndexOf('; '),value.lastIndexOf(', '));if(i<=0){value=short(value,Math.max(2,budget));break;}value=value.slice(0,i);}
+    const tip=safeTip(line.tip||raw);
     return {key,label,value,tone:line.tone||'calm',tip,more:Boolean(tip)&&value!==tip&&value!==compact(raw)};
   }
   // T-891 (b): with the ticket on screen, the Idea card keeps only what the ticket lacks. A level line (SL, T1-T3, or a
@@ -193,7 +206,7 @@
   function factCards(steps,ticket){
     // T-1048: a not-applicable step still gets a card when it carries an action (personal trade: "Track with this plan")
     return (steps||[]).filter(s=>(s.actions||[]).length||(!s.na&&(s.lines||[]).length)).map(s=>{
-      const split=ticket&&s.id==='idea'?ideaRows(s.lines||[],ticket):{rows:(s.lines||[]).map(factRow),inTicket:[]};
+      const split=ticket&&s.id==='idea'?ideaRows(s.lines||[],ticket):{rows:(s.lines||[]).flatMap(expandLine).map(factRow),inTicket:[]};
       const {face,groups}=faceAndGroups(s,split.rows,Boolean(ticket&&s.id==='idea'));
       return {id:s.id,n:s.n,title:s.id==='risk'?'Risk for 1 lot':short(s.title),rows:split.rows,face,groups,inTicket:split.inTicket,
         tip:(s.notes||[]).map(safeTip).filter(Boolean).join('\n'),state:s.state,actionable:Boolean(s.actions?.length)};
