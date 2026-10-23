@@ -444,7 +444,10 @@ def test_no_market_data_or_broker_client():
 
 
 def test_tagger_is_never_imported_by_gates_policy_or_risk():
-    allowed = {"orchestrator/alert_review.py", "orchestrator/alert_review_router.py", "orchestrator/api.py"}
+    allowed = {"orchestrator/alert_review.py", "orchestrator/alert_review_router.py", "orchestrator/api.py",
+               # T-1391: the Test-a-day report reads the flaw tags of a SIMULATED run offline (sandbox guard on, never
+               # a gate, policy or risk path)
+               "replay_lab/sandbox/report.py"}
     pattern = re.compile(r"\balert_review\b")
     users = []
     for path in MIA.rglob("*.py"):
