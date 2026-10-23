@@ -62,7 +62,8 @@ def test_stock_staged_contracts_use_e5_trading_session_floor():
 def test_stock_option_approaching_notice_explains_physical_settlement_carry_risk():
     contract = Contract("X26OCT102CE", 1, "X", date(2026, 10, 26), 102.0, "CE", 1)
     approach = (datetime(2026, 10, 16, 10, 0, tzinfo=IST), 101.0, 0.2, 1.4)
-    ideas = _approaching_only("X", "CE", ctx(), date(2026, 10, 16), approach, [contract], PARAMS["staged"], False)
+    ideas = _approaching_only("X", "CE", ctx(), date(2026, 10, 16), approach, [contract], PARAMS["staged"], False,
+                              clock_at=approach[0])
 
     assert len(ideas) == 1
     assert STOCK_OPTION_CARRY_NOTICE in ideas[0].reasons

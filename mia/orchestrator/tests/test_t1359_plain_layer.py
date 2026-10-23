@@ -197,7 +197,9 @@ def test_list_form_is_compact_and_detail_form_keeps_question_and_basis():
                            ["AMBER", "Risk Rs 3,375 to make Rs 4,500 (second target)"],
                            ["GREEN", "Yes: 1,850 lots traded today"],
                            ["GREEN", "Yes: price is within 10% of the entry"]],
-                     "next": "The option price is now above the entry level Rs 30.", "rs": [-3375, 2340, 4500, 3]}
+                     "next": "The option price is now above the entry level Rs 30.", "rs": [-3375, 2340, 4500, 3],
+                     # T-1337: the chase fact (ideas/chase.py compact): Rs 1.20 past the entry = Rs 450 per lot
+                     "ch": ["PAST_ENTRY", 31.2, 30.0, 1.2, 450.0, 4.0, 19, 0.49, 1.06, "act", "live buy price", 10.0]}
     assert all({"question", "basis"} <= set(q) for q in full["questions"])
     assert len(json.dumps(small)) < 450          # the T-566 desk budget leaves ~0.5 KB per card
     assert [q for q, _ in plain_facts.QUESTIONS] == [q["id"] for q in full["questions"]]   # q order = glossary order

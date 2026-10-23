@@ -46,7 +46,8 @@ test('sections: My trades, ONE Ideas list, then the Hard to exit and Held footer
   assert.deepEqual(k.active, ['pos:25200', 'pos:25100']);   // newest entry first; T-612 (Q4): no closed fold, no closed row on the desk
   // tracked-waiting first, then the cards to decide (nearest to entry, then newest; BLOCKED is a card too), then the
   // contracts waiting for their trigger; HELD has its own footer section
-  assert.deepEqual(k.ideas, ['wait:w1', 'q:A', 'q:C', 'q:B', 'watch:W1']);
+  // owner 23 Oct (cards must stay in place): oldest first inside a distance band, so a new card lands below
+  assert.deepEqual(k.ideas, ['wait:w1', 'q:B', 'q:C', 'q:A', 'watch:W1']);
   assert.deepEqual(k.held, ['q:H']);
   assert.deepEqual(k.hardexit, []);
   assert.deepEqual(desk.reviewRows.map(r => r.key), ['plan:today', 'pick:1', 'pick:2', 'obs:o1'], 'plan, picks, observed: Review › Watching');
