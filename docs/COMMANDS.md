@@ -1,7 +1,7 @@
 # Commands: the one list (Claude, Codex, owner)
 
 This is the only place commands live. Other docs link here instead of copying them (R-109, one source). Every command
-below was run successfully on the live PC (`utkarsh-1`, checkout `D:\MarketMind`). **Last verified: 20 Oct 2026.**
+below was run successfully on the live PC (`utkarsh-1`, checkout `D:\MarketMind`). **Last verified: 23 Oct 2026.**
 When a command stops working or a better one replaces it, edit or delete it here in the same commit, and bump the date.
 `tests/ops/test_commands_doc.py` fails when a script named here no longer exists or another doc grows its own copy.
 
@@ -106,6 +106,12 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
   `/dev/shm` without its Windows `node_modules` (`tar -C /mnt/d/MarketMind/mia/web --exclude=./node_modules
   --exclude=./.next -cf - . | tar -C /dev/shm/vt -xf -`), link `/opt/marketmind/mia/web/node_modules`
   into it, then `./node_modules/.bin/vitest run tests/<file>.test.js` and delete the copy.
+- **T-1434 Backtest sample wording (verified 23 Oct; WSL, isolated Linux source copy, `mia/web`):**
+  `./node_modules/.bin/vitest run tests/t1403-page-screens.test.js --maxWorkers=2 --minWorkers=1`.
+  The old `vitest run components/backtesting` filter selects no tests. For the mocked browser checks, from the
+  Linux copy's repository root run `CI=1 PW_WORKERS=2 TMPDIR=/var/tmp nice -n 10 bash scripts/collaboration-targeted-playwright.sh "$PWD/mia/web" tests/e2e/t1434-paper-sample-wording.spec.ts tests/e2e/t1394-backtest.spec.ts`.
+  Include `mia/orchestrator/dashboard` in the source copy: the web alert presentation imports its shared JavaScript.
+  The runner builds with dead backend ports and uses the browser test safety net; no live-service checks.
 - **One Desk browser suite:** `PLAYWRIGHT_MODULE=/opt/marketmind/mia/web/node_modules/@playwright/test
   timeout 420 node tests/e2e/desk-v2-c-ui.cjs` (from `/mnt/d/MarketMind`, PATH with `/opt/node/bin`).
 - **Cleanup check (part of done, owner 18 Oct):** `bash scripts/cleanup-check.sh` (Git Bash or WSL) fails on untracked files,

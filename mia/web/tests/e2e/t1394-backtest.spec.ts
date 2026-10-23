@@ -59,7 +59,7 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     await expect(page.locator('[data-kpi="lost"]')).toContainText('3');
     await expect(page.locator('[data-kpi="trades"]')).toContainText('55,320');
     await expect(page.locator('[data-kpi="through"]')).toContainText('21 Oct');
-    await expect(page.locator('[data-kpi="paper"]')).toHaveAttribute('aria-label', /3 of 30/);
+    await expect(page.locator('[data-kpi="paper"]')).toHaveAttribute('aria-label', /Paper results · 3 · minimum 30 to judge/);
     const card = page.locator('[data-card="fam-INTRADAY_BREAKDOWN-PE"]');
     await expect(card).toContainText('−₹390');
     await expect(card).toContainText('Lost money in testing');

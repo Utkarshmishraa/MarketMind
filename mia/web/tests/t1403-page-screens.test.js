@@ -56,12 +56,22 @@ describe('Backtest', () => {
     expect(v.lost).toMatchObject({value: '1', state: 'crit'});
     expect(v.trades).toMatchObject({value: '15', change: '2016-2026'});
     expect(v.through).toMatchObject({value: '21 Oct', change: 'current', state: 'ok'});
-    expect(v.paper).toMatchObject({value: '3 of 30', change: 'too few to judge', state: 'act'});
+    expect(v.paper).toMatchObject({value: '3', unit: 'trades', change: 'minimum 30 to judge', state: 'act'});
     expect(byId(familyKpis({families: {...body, state: 'OLDER_VERSION'}})).through).toMatchObject({change: 'older rules', state: 'act'});
   });
   it('an unreadable result says why; a paper ledger that did not answer says so', () => {
     expect(byId(familyKpis({families: {state: 'UNAVAILABLE', reason: 'no cache'}})).families.reason).toBe('Backtest results unavailable: no cache');
     expect(paperKpi(null, {paper: true}).reason).toBe('the paper ledger did not answer');
+  });
+  it('T-1434 separates scored trades from the minimum sample and names the family count', () => {
+    const cells = Array.from({length: 22}, (_, i) => ({n: i < 2 ? 40 : i < 6 ? 8 : 7, status: i < 2 ? 'OK' : 'INSUFFICIENT_SAMPLE'}));
+    const kpi = paperKpi({status: 'OK', min_n: 30, cells});
+    expect(kpi).toMatchObject({value: '224', unit: 'trades', change: 'minimum 30 to judge', state: 'info'});
+    expect(kpi.help).toContain('2 of 22 families have enough');
+    expect(paperKpi({status: 'OK', cells: [{n: 3, status: 'INSUFFICIENT_SAMPLE'}]}))
+      .toMatchObject({value: '3', change: 'minimum not reported', state: 'act'});
+    expect(paperKpi({status: 'OK', min_n: 30, cells: []}))
+      .toMatchObject({value: '0', change: 'minimum 30 to judge', state: 'act'});
   });
   it('one card per family and side: rupees after costs first, "Lost money in testing" (never "Unproven"), untested stays untested', () => {
     const {cards} = familyCards(body, () => '22 Oct');
