@@ -405,3 +405,98 @@ test('desk-left-column: Take with care cards show their chip; approving either n
     expect(text).not.toMatch(/allow_override is off|HELD: not approvable|not approvable/i);
   }
 });
+
+// ── desk-reramp-ui (T-886 §8), the checks about what the trader reads: key facts on screen, state lines, formats, safety ─
+async function monitorWith(flag: string | null, edit?: (m: Record<string, any>) => void) {
+  if (flag) await fetch(`${fx.base}/__fixture/${flag}?on=1`);
+  try {
+    const m = await (await fetch(`${fx.base}/api/orchestrator/monitor?mode=live&view=desk`)).json();
+    if (edit) edit(m);
+    return m;
+  } finally { if (flag) await fetch(`${fx.base}/__fixture/${flag}?on=0`); }
+}
+async function openWithMonitor(page: Page, m: unknown) {
+  await openNew(page, fx, {override: u => (u.pathname.endsWith('/monitor') && u.searchParams.get('view') === 'desk' ? m : undefined)});
+  await readyNew(page);
+}
+
+for (const [w, h] of [[1280, 720], [1366, 768], [1920, 1080]] as const) {
+  test(`desk-reramp R1: at ${w}x${h} the case header shows the contract, side, status and levels inside the screen, never scrolled away`, async ({page}) => {
+    await page.setViewportSize({width: w, height: h});
+    await openNew(page, fx);
+    await readyNew(page);
+    for (const key of ['q:25100', 'pos:p3', 'wait:w1']) {
+      await selectNew(page, key);
+      const bad = await page.evaluate(names => names.map(name => {
+        const n = document.querySelector(`[data-testid="desk-case"] [data-field="${name}"]`);
+        if (!n) return `${name} missing`;
+        const r = n.getBoundingClientRect();
+        if (!(n.textContent || '').trim() || r.width <= 0 || r.height <= 0) return `${name} empty`;
+        if (r.left < 0 || r.right > innerWidth + 1 || r.top < 0 || r.bottom > innerHeight) return `${name} outside the screen`;
+        return null;
+      }).filter(Boolean), ['instrument', 'direction', 'status', 'entry', 'stop', 'target']);
+      expect(bad, key).toEqual([]);
+    }
+    await selectNew(page, 'q:25100');
+    const levels = page.getByTestId('case-levels');
+    await expect(levels.locator('[data-field="entry"]')).toContainText('100.00');
+    await expect(levels.locator('[data-field="stop"]')).toContainText('80.00');
+    await expect(levels.locator('[data-field="target"]').first()).toContainText('130.00');
+    await expect(levels).toContainText('150.00');
+    await expect(page.getByTestId('desk-case')).toContainText('−₹1,300');
+  });
+}
+
+test('desk-reramp R7: money and percent formats; stale prices say "⏸ Prices STALE 47 min" over the case and on the open trade', async ({page}) => {
+  await openNew(page, fx);
+  await readyNew(page);
+  await selectNew(page, 'q:25100');
+  await expect(await caseCard(page, 'risk')).toContainText('₹1,433');
+  // the old suite read the Evidence card's whole text (its details too): open them
+  const ev = await caseCard(page, 'evidence');
+  if (await ev.locator('[data-card-more]').count()) await ev.locator('[data-card-more]').first().click();
+  await expect.poll(async () => `${await ev.textContent()} ${(await page.locator('.ui-drawer[data-open="true"]').allTextContents()).join(' ')}`).toContain('0.5%');
+  await page.close();
+  const stale = await page.context().newPage();
+  await openWithMonitor(stale, await monitorWith('t589'));
+  await expect(stale.getByTestId('desk-state-stale')).toContainText(/^⏸ Prices STALE 47 min \(limit [^)]+\) · stop\/target alerts paused$/);
+  await expect(stale.getByTestId('desk-state-stale')).toHaveAttribute('title', /stops and targets are not watched/);
+  await selectNew(stale, 'pos:p3');
+  await expect(stale.locator('[data-testid="desk-case"] [data-field="age"]')).toContainText('STALE · 47 min');
+});
+
+test('desk-reramp: option quotes unavailable and positions unknown are one line each, urgent first, never read as "no positions"', async ({page}) => {
+  const m = await monitorWith(null, x => { x.quote_feed = {state: 'UNAVAILABLE', detail: 'SIMULATED Kite quotes down'}; x.active = null; x.active_reason = 'SIMULATED tracker down'; });
+  await openNew(page, fx, {override: u => (u.pathname.endsWith('/monitor') && u.searchParams.get('view') === 'desk' ? m : undefined)});
+  await page.waitForSelector('[data-testid="react-desk"] [data-testid="desk-row"]', {timeout: 30_000});
+  const tracker = page.getByTestId('desk-state-tracker'), quotes = page.getByTestId('desk-state-quotes');
+  await expect(tracker).toContainText(/^Positions UNKNOWN since \d\d:\d\d: Trade Tracker unavailable \(SIMULATED tracker down\)\.$/);
+  await expect(quotes).toContainText('Option quotes unavailable: SIMULATED Kite quotes down.');
+  await expect(quotes).toContainText('nothing is approved or ordered');
+  const lines = await page.locator('[data-testid^="desk-state-"], [data-testid="desk-monitor-down"]').evaluateAll(ns => ns.map(n => n.getAttribute('data-testid')));
+  expect(lines).toEqual(['desk-state-tracker', 'desk-state-quotes']);
+  await expect(page.locator('[data-testid="desk-list"] section[data-lane="active"]')).toContainText('Never read this as "no positions"');
+});
+
+test('desk-reramp R11: a decision is recorded only (Track this trade posts once); no P&L, R or budget; no order button; a acknowledges', async ({page}) => {
+  await openNew(page, fx);
+  await readyNew(page);
+  await selectNew(page, 'q:25100');
+  const before = fx.posts.filter(x => x.path.endsWith('/25100/approve')).length;
+  await page.locator('[data-testid="case-decision"] button', {hasText: /^Track this trade$/}).click();
+  await expect.poll(() => fx.posts.filter(x => x.path.endsWith('/25100/approve')).length).toBe(before + 1);
+  for (const key of ['q:25200', 'pick:1', 'obs:o1']) {
+    const row = page.locator(`[data-testid="desk-row"][data-key="${key}"]`);
+    if (!(await row.count())) continue;   // Watching rows live in Review › Watching (T-1348)
+    await selectNew(page, key);
+    await expect(page.locator('[data-testid="desk-case"] button', {hasText: /^Track this trade$|^Reject$/})).toHaveCount(0);
+  }
+  await selectNew(page, 'pos:p3');
+  const text = await page.getByTestId('react-desk').innerText();
+  expect(text).not.toMatch(/\b1R\b|1 R =|daily budget|risk percent/i);
+  expect(text).not.toMatch(/P&L[^\n]*₹/i);
+  const buttons = await page.locator('[data-testid="react-desk"] button').allTextContents();
+  expect(buttons.some(t => /^(buy|sell|exit|place|order)\b/i.test(t.trim()))).toBe(false);
+  await page.locator('body').press('a');
+  await expect.poll(() => fx.posts.some(x => x.path.endsWith('/alerts/ack') && x.key === 'al-crit')).toBe(true);
+});

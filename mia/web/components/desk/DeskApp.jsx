@@ -174,7 +174,7 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
   const head = row && T ? V.caseHead(row, steps, T, src, {now, phase: desk.phase}) : null;
   const kpis = M.deskKpiFacts(desk, reads, now).map(k => ({...k, detail: kpiDetail(k, desk, reads, now, setSelected)}));
   const loading = !reads.monitor && !reads.monitorError;
-  const down = V.monitorDownLine(reads.monitor, reads.monitorError);   // T-1607: the old Desk's line; the rows stay the last known
+  const lines = V.stateLines({desk, monitor: reads.monitor, monitorError: reads.monitorError, src, now});   // T-1607: the old Desk's state lines
   const back = useCallback(() => setSelected(null), []);
   usePhoneBack(env.phone && Boolean(row), back);
   useAlertMarks(desk, {test: test.on, readOnly: env.readOnly});
@@ -201,9 +201,12 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
         <TestSwitch test={test} onChange={offQueueRow} />
         <TourChip tour={tour} />
         <HelpButton tour={tour} src={src} now={now} />
-        {down ? <span className={styles.note} role="alert" data-testid="desk-monitor-down" title={down.title}>{down.text}</span> : null}
+
       </div>
       <TestBanner test={test} />
+      {/* T-1607: the Desk's state lines, urgent first (desk-view.js stateLines, as the old Desk) */}
+      {lines.map(ln => <p key={ln.key} className={styles.stateline} data-tone={ln.tone} role={ln.tone === 'bad' ? 'alert' : 'status'} title={ln.title}
+        data-testid={ln.key === 'mon' ? 'desk-monitor-down' : `desk-state-${ln.key}`}>{ln.text}</p>)}
       <DeskTour tour={tour} />
       <DeskKeys ctx={keyCtx} tour={tour} src={src} now={now} />
       <AlertLine desk={desk} isAcked={isAcked} actions={actions} readOnly={env.readOnly} onSelect={setSelected} />

@@ -755,18 +755,11 @@
   function renderBanners(now) {
     const want = [];
     if (ui.test) want.push(bannerLine('test', 'is-test', n => setText(n, V.testBanner(data.testMode))));
-    // T-886 spec 3: "Orchestrator DOWN · rows as of 11:29 · retrying"; the full sentence (with the reason) is the title
-    const down = V.monitorDownLine(data.monitor, data.monitorError);   // T-1607: one builder, both Desks
-    if (down) want.push(bannerLine('mon', 'is-bad', n => { setText(n, down.text); n.title = down.title; }));
-    else if (deskModel.trackerDown) want.push(bannerLine('tracker', 'is-warn', n => setText(n, `Positions UNKNOWN since ${hhmm(data.monitor?.as_of)}: Trade Tracker unavailable (${data.monitor?.active_reason || 'no reason given'}).`)));
-    // T-826: one banner for the shared cause instead of a BLOCKED chip on every option idea
-    const qf = data.monitor?.quote_feed;
-    if (!data.monitorError && qf && qf.state === 'UNAVAILABLE') want.push(bannerLine('quotes', 'is-bad', n => setText(n, `Option quotes unavailable: ${qf.detail}. Option ideas cannot pass the liquidity checks (shown NO QUOTE) until Kite answers again; nothing is approved or ordered.`)));
-    const sf = M.stripFacts(srcBundle(), now);
-    // T-886 spec 3: "⏸ Prices STALE 47 min (limit 2 min) · stop/target alerts paused"; the full sentence is the title
-    const ageTxt = s => (num(s) ? (V ? V.fmtAge(s) : `${Math.round(s)}s`) : '?');
-    if (sf.anyStale && ['live', 'last', 'opening'].includes(deskModel.phase.id)) want.push(bannerLine('stale', 'is-warn', n => { setText(n, `⏸ Prices STALE ${ageTxt(sf.kiteAge)} (limit ${ageTxt(sf.staleLimit)}) · stop/target alerts paused`); n.title = `Prices ${Math.round(sf.kiteAge)} s old (limit ${sf.staleLimit ?? '?'} s): stops and targets are not watched; stop/target alerts are paused until quotes are fresh.`; }));
-    if (deskModel.phase.id === 'opening') want.push(bannerLine('quiet', 'is-info', n => setText(n, `${deskModel.phase.label}: new ideas are collected silently; CRITICAL on your trades still interrupts.`)));
+    // T-1607: the state lines are desk-view.js stateLines (one builder with the React Desk): DOWN, positions unknown, option
+    // quotes unavailable, prices STALE, the quiet opening window; the full sentence is the title
+    const CLS = {bad: 'is-bad', warn: 'is-warn', info: 'is-info'};
+    for (const ln of V.stateLines({desk: deskModel, monitor: data.monitor, monitorError: data.monitorError, src: srcBundle(), now}))
+      want.push(bannerLine(ln.key, CLS[ln.tone] || 'is-info', n => { setText(n, ln.text); n.title = ln.title; }));
     const keep = new Set(want);
     bannerNodes.forEach((n, k) => { if (!keep.has(n)) { n.remove(); bannerNodes.delete(k); } });
     want.push(looseBtn);

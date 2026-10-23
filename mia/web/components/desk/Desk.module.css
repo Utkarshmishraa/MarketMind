@@ -107,3 +107,8 @@ button.lanehead { cursor: pointer; }
 .root { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .root > :global(.ui-page) { flex: 1 1 0; min-height: 0; }
 .root[data-boot="hold"] > :global(*:not([data-testid="desk-bootmask"])) { visibility: hidden; }
+/* T-1607: the Desk's state lines over the case (desk-view.js stateLines): one line each, the full sentence as the title */
+.stateline { margin: 0 0 4px; padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--radius); font-size: var(--f12); color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stateline[data-tone="bad"] { border-color: var(--crit); color: var(--crit); }
+.stateline[data-tone="warn"] { border-color: var(--act); color: var(--act); }
