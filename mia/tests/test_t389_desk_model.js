@@ -351,7 +351,9 @@ test('8 Oct (live, NRML leg NIFTY26O1322200CE carried after the close): product,
   assert.equal(M.productTag({product: 'MIS'}, now), 'MIS · INTRADAY');
   assert.equal(M.productTag({}, now), null);
   const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /tag\(row\.product/); assert.match(v2, /M\.legEvents\(row\.src\)/);
+  assert.match(v2, /tag\(row\.product/); assert.match(v2, /M\.caseEvents\(row, isAcked\)/);
+  // T-1574: this row's events (both Desks) carry the leg events, newest first
+  assert.deepEqual(M.caseEvents({kind: 'position', src: leg, alerts: []}).map(e => e.text), ev.map(e => e.text));
 });
 test('8 Oct: v1 paper ideas: "Current stop (trailed)" with the stop at entry beside it, newest first', () => {
   assert.deepEqual(F.paperStop({stop: 105, initial_stop: 80, stop_trailed: true}), {label: 'Current stop (trailed)', value: 105, sub: 'stop at entry 80.00'});

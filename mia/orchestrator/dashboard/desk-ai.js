@@ -209,21 +209,24 @@
 .dai-out, .dai-ask { max-width: 78ch; }
 .dai-out { font-size: 13.5px; line-height: 20px; }`;
 
+  // The AI routes' reader (both Desks): a non-2xx answer is {available: false, reason}; a hung request ends after TIMEOUT_MS
+  async function aiFetchJson(url, init) {
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const t = ctl ? setTimeout(() => ctl.abort(), TIMEOUT_MS) : null;
+    try {
+      const r = await fetch(url, {cache: 'no-store', headers: {Accept: 'application/json'}, ...(init || {}), ...(ctl ? {signal: ctl.signal} : {})});
+      let body = null; try { body = await r.json(); } catch { /* not JSON */ }
+      if (!r.ok) return {available: false, reason: (body && (body.reason || body.detail)) || `HTTP ${r.status}`};
+      return body;
+    } catch (e) {
+      throw new Error(e && e.name === 'AbortError' ? 'AIAD took too long; try again' : 'Orchestrator not reachable');
+    } finally { if (t) clearTimeout(t); }
+  }
+
   function boot(win) {
     const doc = win.document;
     if (!doc || win.MIA_DESK_AI) return;
-    const fetchJson = async (url, init) => {
-      const ctl = typeof AbortController === 'function' ? new AbortController() : null;
-      const t = ctl ? setTimeout(() => ctl.abort(), TIMEOUT_MS) : null;
-      try {
-        const r = await fetch(url, {cache: 'no-store', headers: {Accept: 'application/json'}, ...(init || {}), ...(ctl ? {signal: ctl.signal} : {})});
-        let body = null; try { body = await r.json(); } catch { /* not JSON */ }
-        if (!r.ok) return {available: false, reason: (body && (body.reason || body.detail)) || `HTTP ${r.status}`};
-        return body;
-      } catch (e) {
-        throw new Error(e && e.name === 'AbortError' ? 'AIAD took too long; try again' : 'Orchestrator not reachable');
-      } finally { if (t) clearTimeout(t); }
-    };
+    const fetchJson = aiFetchJson;
     // a sound-critical MOMENT: the urgent banner is flashing (a fresh CRITICAL event, alerts-fx.js) or the entry alarm is
     // ringing (trade-alarm.js). A held, already-seen CRITICAL line does not stop the assistant for the rest of the day.
     const isCritical = () => Boolean(doc.querySelector('#fx-banner.fx-flash:not([hidden]), .alarm-active'));
@@ -374,5 +377,5 @@
     wait();
   }
 
-  return {createCore, subjectOf, rowExplain, isAlertRow, guardHit, answerFailedCheck, afterClose, boot, API, WITHHELD_VALIDATION};
+  return {createCore, subjectOf, rowExplain, isAlertRow, guardHit, answerFailedCheck, afterClose, aiFetchJson, boot, API, WITHHELD_VALIDATION};
 });
