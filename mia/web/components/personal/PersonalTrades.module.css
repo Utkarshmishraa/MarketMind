@@ -453,3 +453,4 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .breakdown th, .breakdown td { border-top: 1px solid var(--line); padding: 3px 4px; text-align: left; vertical-align: top; }
 .lline > .reconcileButton { flex: 0 0 160px; } /* fixed: its words change once Kite answers; the pills after it never move */
 .lline > .pill, .lline > .chip, .lline > .demo { height: 22px; min-height: 0; padding: 0 8px; font-size: 12px; line-height: 20px; box-sizing: border-box; }
+.scope :global(.ui-card-head) { min-height: 30px; }   /* CLS 0: a chip or age arriving never pushes a card body */
