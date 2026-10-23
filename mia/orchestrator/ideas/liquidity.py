@@ -45,6 +45,7 @@ from orchestrator import chain_symbols, clock as clk
 from market_observability.incidents import IncidentLog
 from orchestrator.inbox import HELD_BACKTEST
 from orchestrator.supervisor import report_process
+from orchestrator.loopback_url import caller_headers
 
 _TAPE = QuoteTape.from_env(DESK_TAPE_FILE)   # T-827: off unless MIA_QUOTE_TAPE_DIR is set
 
@@ -90,7 +91,7 @@ def _base() -> str:
 # T-1557 (23 Oct: ~3,560 of this module's Kite quote reads reached market-data untagged, caller "unknown"): every
 # market-data request of this module (option-quotes batch, option chain, /health) names its caller, so the System
 # "Kite API use" table counts them exactly. Header and tag rule: insight_data.kite CALLER_HEADER / caller_tag (T-1313).
-CALLER_HEADERS = {"X-MarketMind-Caller": "orchestrator-liquidity"}
+CALLER_HEADERS = caller_headers("orchestrator-liquidity")
 
 
 def _client(timeout: float):
