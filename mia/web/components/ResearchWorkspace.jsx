@@ -81,7 +81,8 @@ export default function ResearchWorkspace() {
               </details>
               <div className={styles.actions}><button className={styles.primary} type="submit">{running ? 'Running…' : 'Run backtest'}</button></div>
             </fieldset>
-            <p className={styles.hint}>Inspect sample coverage and costs before interpreting results. This run does not approve a trade.</p>
+            <p className={styles.hint}>Inspect sample coverage and costs before interpreting results. This run does not approve a trade.
+              What the AI knows is <a href="/news?tab=knowledge">News › Knowledge</a>.</p>
           </form>
           {runError && <p role="alert" className={styles.error}>{runError}</p>}
           {shown && <section className={styles.block} aria-label="Backtest result">

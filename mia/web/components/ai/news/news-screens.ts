@@ -1,5 +1,5 @@
 // T-1403 P7 (T-1394 section 6.6): the News › India / World KPI strip from the loaded GET /api/news pages. Pure
-// (unit-tested in tests/t1403-news-screens.test.ts). Counting and wording only: every story, its outlets, tickers and
+// (unit-tested in tests/t1403-page-screens.test.js). Counting and wording only: every story, its outlets, tickers and
 // India effect come from the server. /api/news carries no sentiment field, so the spec's "Negative tone" KPI is
 // "India effect" (stories with an India transmission channel) until the feed sends a tone (owner decision).
 import type {NewsPageBody, NewsStory} from '@/hooks/useNews';

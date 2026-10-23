@@ -1,6 +1,6 @@
 // T-1403 P8 (T-1394 section 6.5): the Charts KPI strip, from what the chart already derived (deriveChart: last price and
 // its age, closed candles) and the trade on this symbol (Tracker positions: side, quantity, stop now, Target 1). Pure
-// (unit-tested in tests/t1403-chart-kpis.test.js). Levels in rupees for the position's quantity; never an index price
+// (unit-tested in tests/t1403-page-screens.test.js). Levels in rupees for the position's quantity; never an index price
 // beyond the chart's own series (index prices are in the Market & status panel). Read-only: nothing here is a signal.
 import {fmtPrice, fmtQty} from './model';
 

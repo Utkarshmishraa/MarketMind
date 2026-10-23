@@ -1,5 +1,5 @@
 // T-1403 P5 (T-1394 section 6.8): the System › Health KPI strip and cards on the one-layout template. Pure (unit-tested
-// in tests/t1403-system-screens.test.js). Inputs are the read bodies as they arrive: the operations board
+// in tests/t1403-page-screens.test.js). Inputs are the read bodies as they arrive: the operations board
 // (GET /api/operations/board: header + one card per service; its header.kite_usage is the same limiter count the old
 // "Kite API use" block read from /api/operations/summary, so that second read is gone), the nightly jobs
 // (GET /api/orchestrator/batch-health) and the Kite session (GET /broker/kite/status: only `connected` and
