@@ -41,3 +41,14 @@ test('no reward:risk calculation remains in the Desk', () => {
   assert.doesNotMatch(model, /rewardRiskOf|RR_TARGET_WORDS/);
   assert.doesNotMatch(v2, /money-rr|plainOf\([^)]*limits/);
 });
+
+// T-1522: the card's reward:risk is the server's figure (router reward_risk, the gate's basis); without it the Desk shows
+// none and never measures one to T1 itself. Old code: levelsOfItem fell back to |T1 - entry| / |entry - stop| (0.69).
+test('levelsOfItem shows the server reward:risk only', () => {
+  const src = card(['GREY', 'x']);
+  assert.equal(M.levelsOfItem(src, null).rr, null);
+  assert.equal(M.levelsOfItem(src, null).rrUsed, null);
+  const served = {...src, reward_risk: 1.31, rr_used: 'T2'};
+  assert.equal(M.levelsOfItem(served, null).rr, 1.31);
+  assert.equal(M.levelsOfItem(served, null).rrUsed, 'T2');
+});

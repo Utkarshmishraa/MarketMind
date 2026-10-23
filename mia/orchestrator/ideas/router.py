@@ -1114,21 +1114,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             return None
 
     def _attach_rr(item: dict, subject: dict, risk: dict) -> None:
-        """T-349: the card shows reward:risk on the SAME basis the gate used (risk.yaml entry.rr_basis), additively."""
+        """T-349: the card shows reward:risk on the SAME basis the gate used (risk.yaml entry.rr_basis), additively.
+        T-1522: the one helper's card fields (reward_risk.card_fields); also called on the gate-error path, so every
+        reader (plain_facts, the Desk) only reads it."""
         from orchestrator import reward_risk
         from orchestrator.ideas import risk_gate
         try:
-            entry_cfg = risk.get("entry") or {}
             levels = risk_gate._levels(subject, "risk_reward")
             if isinstance(levels, dict):
                 return
-            basis = reward_risk.basis_of(entry_cfg)
-            m = reward_risk.measure(levels[0], levels[1], subject.get("targets"), basis)
-            rs = m["rs"] + [None] * (3 - len(m["rs"]))
-            item["rr_basis"] = basis
-            item["reward_risk"] = m["value"]
-            item["rr_used"] = m["used"]
-            item["rr_t1"], item["rr_t2"], item["rr_t3"] = rs[0], rs[1], rs[2]
+            item.update(reward_risk.card_fields(levels[0], levels[1], subject.get("targets"),
+                                                reward_risk.basis_of(risk.get("entry"))))
         except Exception:  # noqa: BLE001 - display only; the gate verdict is unaffected
             pass
 
@@ -1579,6 +1575,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     item["blocked_by"] = [*(item.get("blocked_by") or []), "GATE_ERROR"]
                     item.setdefault("backtest", {"status": "UNAVAILABLE", "layers": {}, "primary": None,
                                                  "reason": "backtest lookup skipped (inbox annotation failed)"})
+                    if "reward_risk" not in item:   # T-1522 (T-1503 root): the card's own levels, the gate's basis
+                        try:
+                            _attach_rr(item, risk_gate.subject_from_item(item, None), risk)
+                        except Exception:  # noqa: BLE001 - display only; a malformed payload has no figure
+                            pass
                 item["approval"] = approval_decision(item, gate, mode, version is not None,
                                                       risk.get("backtest_gate"), live_gate_version)
 

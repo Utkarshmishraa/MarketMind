@@ -12,17 +12,16 @@ caller), never a second copy. A quote older than the gate's quote age limit is n
 is STALE ("price n s old") and no chase figure is worked out from it. No read, no network, no clock of its own."""
 from __future__ import annotations
 
+from orchestrator import reward_risk
 from orchestrator.numeric import finite_number as _num
 
 ADVISORY = "Advisory - nothing is blocked"
 PAST, NOT_PAST, STALE = "PAST_ENTRY", "NOT_PAST_ENTRY", "STALE"
 
 
-def _rr(target, price: float, stop: float, sign: int) -> float | None:
-    risk = (price - stop) * sign
-    if target is None or risk <= 0:
-        return None
-    return round((target - price) * sign / risk, 2)
+def _rr(target, price: float, stop: float, side: str) -> float | None:
+    """R from the price now to one target (negative once it is past it); T-1522: the one helper, directional."""
+    return (reward_risk.per_target(price, stop, [target], side) or [None])[0]
 
 
 def chase_fact(*, entry, stop, targets, price, lot, side: str = "BUY", basis: str, age_s=None,
@@ -53,8 +52,8 @@ def chase_fact(*, entry, stop, targets, price, lot, side: str = "BUY", basis: st
            "per_lot": round(moved * lot, 2) if lot else None, "lot": lot,
            "pct": round(moved / entry * 100, 1),
            "share_of_t1": round(moved / span * 100) if span and span > 0 else None, "t1": t1,
-           "rr_t1": _rr(t1, price, stop, sign) if stop is not None else None,
-           "rr_t2": _rr(t2, price, stop, sign) if stop is not None else None,
+           "rr_t1": _rr(t1, price, stop, side or "BUY") if stop is not None else None,
+           "rr_t2": _rr(t2, price, stop, side or "BUY") if stop is not None else None,
            "stop": stop, "basis": basis, "age_s": age, "advisory": ADVISORY}
     limit, floor = _num(chase_limit_pct), _num(min_rr)
     warn = moved > 0 and ((limit is not None and out["pct"] > limit)

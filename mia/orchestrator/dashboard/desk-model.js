@@ -374,10 +374,10 @@
     const entry = approaching ? null : set(idea?.entry ?? pay.price);
     const stop = approaching ? null : set(d.stop ?? idea?.stop);
     const targets = d.targets ?? idea?.targets ?? [];
-    // T-349: the server's reward_risk on the gate's basis; without it, to T1 (labelled so), as ideas-view.js does
-    const rrT1 = num(entry) && num(stop) && num(targets[0]) && entry !== stop ? Math.abs(targets[0] - entry) / Math.abs(entry - stop) : null;
-    const rr = num(item?.reward_risk) ? item.reward_risk : rrT1;
-    return {pay, c, d, entry, stop, targets, rr, approaching, trigger: set(d.level), spot: set(d.spot ?? (approaching ? pay.price : null)), rrUsed: num(item?.reward_risk) ? (item?.rr_used || 'gate basis') : rrT1 !== null ? 'T1' : null};
+    // T-349 / T-1522: the server's reward_risk on the gate's basis, as served (the router attaches it on every path);
+    // no reward:risk is worked out in the browser
+    const rr = num(item?.reward_risk) ? item.reward_risk : null;
+    return {pay, c, d, entry, stop, targets, rr, approaching, trigger: set(d.level), spot: set(d.spot ?? (approaching ? pay.price : null)), rrUsed: rr !== null ? (item?.rr_used || 'gate basis') : null};
   }
   // Kite name; a monthly contract carries its expiry date (weekly Kite names already say "13th w").
   function displayName(c, fallback) {

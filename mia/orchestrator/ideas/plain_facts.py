@@ -21,7 +21,6 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from orchestrator import reward_risk
 from orchestrator.guardrails import _rs
 from orchestrator.ideas import chase as chase_facts
 from orchestrator.ideas.risk_gate import approval_quote_config, event_time, load_config
@@ -53,7 +52,7 @@ def limits(risk: dict | None = None, quote_cfg: dict | None = None) -> dict:
         quote_cfg = approval_quote_config()
     entry = risk.get("entry") if isinstance(risk.get("entry"), dict) else {}
     gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
-    return {"min_rr": _num(entry.get("min_risk_reward")), "rr_basis": reward_risk.basis_of(entry),
+    return {"min_rr": _num(entry.get("min_risk_reward")),
             "chase_pct": _num(entry.get("max_premium_chase_percent")),
             "quote_age_s": _num((quote_cfg or {}).get("max_quote_age_seconds")),
             "min_bt_trades": _num(gate.get("min_backtest_trades")),
@@ -174,30 +173,24 @@ def q_gain_vs_loss(item: dict, f: dict, rupees: dict, lim: dict) -> dict:
     """Q2 from the card's own reward:risk check (risk.yaml entry.rr_basis, the gate's basis): >= minimum GREEN,
     1.0 up to the minimum AMBER, below 1 RED; the answer in rupees per lot.
 
-    T-1503: a row without the gate's check or item["reward_risk"] (the gate-error path skips the router's _attach_rr) is
-    measured here with the same reward_risk.measure on the card's own entry / stop / targets and the configured basis
-    (lim["rr_basis"], risk.yaml entry.rr_basis), so "levels missing" is said only when a level really is missing."""
+    T-1503 / T-1522: a reader only. Without the gate's check it reads item["reward_risk"], which the router attaches on
+    every path (the gate-error path included) from the one helper on the gate's basis; nothing is measured here."""
     c = _check(item, "risk_reward")
-    value = _num(c.get("value")) if c and c.get("status") in ("PASS", "FAIL") else _num(item.get("reward_risk"))
+    gate_ran = bool(c and c.get("status") in ("PASS", "FAIL"))
+    value = _num(c.get("value")) if gate_ran else _num(item.get("reward_risk"))
     used = str(item.get("rr_used") or "")
     why = (c or {}).get("reason") or ""
-    if value is None:
-        # code review 23 Oct #6: per_target measures distances only; this fallback runs when the gate never checked
-        # the levels, so a stop or target on the wrong side of the entry for the card's side is UNKNOWN, never green
+    entry, stop = f["entry"], f["stop"]
+    if not gate_ran and entry is not None and stop is not None:
+        # code review 23 Oct #6: the card's figure measures distances only; when the gate never checked the levels, a
+        # stop or target on the wrong side of the entry for the card's side is UNKNOWN, never green
         sign = 1 if f["side"] == "BUY" else -1
-        entry, stop = f["entry"], f["stop"]
-        wrong = entry is not None and stop is not None and (
-            sign * (entry - stop) <= 0 or any(t is not None and sign * (t - entry) <= 0 for t in f["targets"]))
-        if wrong:
+        if sign * (entry - stop) <= 0 or any(t is not None and sign * (t - entry) <= 0 for t in f["targets"]):
             return _unknown("gain_vs_loss", "levels inconsistent",
                             f"the stop or a target is on the wrong side of the entry {entry:g} for a {f['side']} "
                             f"(stop {stop:g}, targets {', '.join(f'{t:g}' for t in f['targets'] if t is not None) or '-'})")
-        m = reward_risk.measure(entry, stop, f["targets"], reward_risk.basis_of({"rr_basis": lim.get("rr_basis")}))
-        if m["status"] == "OK":
-            value, used = _num(m["value"]), str(m["used"] or "")
-        else:
-            why = why or ("entry or stop missing on this card" if f["entry"] is None or f["stop"] is None
-                          else m["reason"])
+    if value is None and not why:
+        why = "entry or stop missing on this card" if entry is None or stop is None else "no target on this card"
     limit = _num(c.get("limit")) if c and _num(c.get("limit")) is not None else lim.get("min_rr")
     if value is None:
         return _unknown("gain_vs_loss", "no entry, stop or target yet" if f["event"] in WATCH_EVENTS
