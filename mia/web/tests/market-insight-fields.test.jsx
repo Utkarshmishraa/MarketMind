@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
-import InsightHeader from '../components/market-insight/InsightHeader.jsx';
 import AtmSignalsTable from '../components/market-insight/AtmSignalsTable.jsx';
 import { ConfluenceView } from '../components/market-insight/OptionConfluenceTab.jsx';
 import { IndexChartView } from '../components/market-insight/IndexChartTab.jsx';
@@ -13,8 +12,7 @@ import { SmartOiView } from '../components/market-insight/SmartOiTab.jsx';
 import { ChainView } from '../components/market-insight/OptionChainTab.jsx';
 import { SmartMoneyBlock } from '../components/market-insight/SmartMoneyTab.jsx';
 import * as F from './market-insight-fixtures.js';
-import { InsightScreenView } from '../components/market-insight/InsightScreen.jsx';
-import { FIXTURE_RENDERERS, SCREEN_DATA } from './market-insight-screen-fixtures.jsx';
+import { FIXTURE_RENDERERS, OptionsPrint, SCREEN_DATA } from './market-insight-screen-fixtures.jsx';
 
 // T-387 field checklist. Every field the ORIGINAL Insight UI shows (the original Insight UI, removed 17 Oct 2026 by T-901, see git history: index.html, header.js,
 // ticker_bar.js and components/*.js), mapped to the label the native page shows it under. [original, native].
@@ -29,7 +27,8 @@ const labCols = [{ live: F.q(F.LAB_STRIKES), timeline: F.q(F.LAB_TIMELINE) }, { 
 
 const SCREENS = {
   shell: () => ALL_Q.map(q => renderScreen({ q })).join(' '),
-  header: () => R(<InsightHeader pair="NIFTY_BANKNIFTY" onPair={noop} session={F.OPEN} provider={F.PROVIDER} dataSource="KITE_LIVE" onRefresh={noop} />),
+  // T-1402: the Insight header is retired: the pair is a card control, the source a chip; Refresh is the app header's (t1394-shell)
+  header: () => renderScreen({ q: 'q1' }),
   ticker: () => renderScreen({ q: 'q5' }),   // the standalone ticker bar is retired; its fields live on Q5 (LOCATIONS.ticker)
   atm: () => R(<AtmSignalsTable data={F.ATM} loading={false} {...base} />),
   confluence: () => R(<ConfluenceView symbol="NIFTY" range={2} filter="ALL" data={F.CONFLUENCE} loading={false} setSymbol={noop} setRange={noop} setFilter={noop} {...base} />),
@@ -60,8 +59,9 @@ export const CHECKLIST = {
   // T-1141 (owner 20 Oct): the session state, its IST time and the Kite status are shown once, in the app shell's top bar
   // (tests/shell.test.jsx, e2e t1141-shell-header); the Insight header keeps the pair, its data source and refresh
   header: [['Pair: NIFTY & BANKNIFTY', 'NIFTY & BANKNIFTY'], ['Pair: FINNIFTY & MIDCAP', 'FINNIFTY & MIDCAP'],
-    ['Data source', 'LIVE DATA'], ['Manual refresh', 'Refresh']],
-  ticker: [['Index name', 'NIFTY 50'], ['% change badge', '▲ +0.24%'], ['Last price', '25,010.5'], ['Change', '+60.25'], ['Range bar Low / High', 'L 24940.0 · H 25040.0']],
+    ['Data source', 'KITE LIVE']],   // T-1402: "Manual refresh" is the app header's Refresh (one place; t1394-shell checks it)
+  // T-1402 (T-1394 2.1): the index name, last price, change and % badge live once, in the Market & status panel (t1394-shell)
+  ticker: [['Range bar Low / High', 'L 24,940.0']],   // the day range bar of the index card (Q5)
   atm: [['Title CONTINUOUS LIVE ATM ± 2 SIGNALS & STRIKE MATRIX', 'Live ATM ± 2 signals & strike matrix'], ['LIVE UPDATING (N INDICES)', '2 indices'],
     ['INDEX pills', 'MIDCPNIFTY'], ['STRIKE MATRIX (5)', 'Strike matrix (5)'], ['BUY SIGNALS ONLY', 'Long build-up patterns'], ['SELL SIGNALS ONLY', 'Short build-up patterns'],
     ['AI TOP PICKS (4 INDICES)', 'Top rule matches (4 indices)'], ['SPOT & ATM', 'spot & ATM'], ['ATM ± 2 CORRIDOR TOTAL OI', 'ATM ± 2 corridor total OI'],
@@ -184,7 +184,7 @@ const actions = new Proxy({}, { get: () => noop });
 // reachable when it is in the visible text or in a title attribute of its location.
 const titles = html => [...html.matchAll(/title="([^"]*)"/g)].map(m => m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')).join(' | ');
 export function renderScreen({ q, drawer = null, ui = {} }) {
-  const html = renderToStaticMarkup(<InsightScreenView symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY" q={q} strike={null} drawer={drawer}
+  const html = renderToStaticMarkup(<OptionsPrint symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY" q={q} strike={null} drawer={drawer}
     ui={{ bandWhy: '', aWhy: false, term: '', tour: 0, learn: false, ...ui }} now={F.NOW} actions={actions} renderers={FIXTURE_RENDERERS}
     data={SCREEN_DATA} staleAfter={F.CONTEXT_CONFIG.stale_after_seconds} />);
   return `${text(html)} | ${titles(html)}`;

@@ -1,16 +1,16 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageLayout, Chip } from '@/components/ui';
-import { useRouter } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useMarketIndices } from '@/hooks/useMarketIndices';
 import s from './InsightScreen.module.css';
-import { OiTable, QUESTION_VIEWS } from './Questions';
+import { GlyphCounts, OiTable, QUESTION_VIEWS } from './Questions';
 import { crowdingWords, nearMoneyLine, optionsKpis } from './options-model';
-import { isNum, strike as fmtStrike } from './lib/format';
+import { DASH, fixed, isNum, lakhs, signed, strike as fmtStrike } from './lib/format';
 import OiLadder from './OiLadder';
 import { ChartDrawer, DrawerLauncher, GlossaryCard, Seg, Term, TourBanner } from './parts';
 import { TOUR } from './teach';
-import { DRAWERS, requestPlan, shortDate } from './model';
+import { DRAWERS, buildupCounts, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
 import { insightScreenModel } from './screen-model';
 import AtmSignalsTable from './AtmSignalsTable';
 import { OiSymbolBlock } from './OiAnalyticsTab';
@@ -45,6 +45,13 @@ export const DEFAULT_RENDERERS = {
   confluence: ({ symbol, session, now, onOpenChart, compact = false }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} compact={compact} />,
 };
 
+// the readings' "why" lines (were the context band's), now in the KPI drawers and the cards
+const EXPIRY_WHY = 'The contract date Kite lists (never inferred from a weekday). A holiday on the expiry day moves it to the previous trading day (NSE/FAOP/68747). No automatic switch to the next series.';
+const PCR_WHY = 'Two windows, two numbers; neither is a signal. A high PCR can mean put writing or put hedging.';
+const WALLS_WHY = 'The largest put and call OI strikes with their runner-up and margin. Not support or resistance (options.py WALLS_CAVEAT).';
+const BUILDUP_WHY = 'Counts per side over the ATM ±2 corridor since the first recorded snapshot of the same day (not vs the previous session), as the service classes them.';
+const MAXPAIN_WHY = 'The strike where the summed intrinsic value of all open options at expiry is smallest, over the recorded ATM ±20 window. Descriptive only: no evidence it attracts the index.';
+
 const LEARN_KEY = 'marketmind.mi.v2.learn';
 const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY, {enabledValue: '1', disabledValue: '0'});
 
@@ -73,10 +80,15 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   const indices = useMemo(() => ({ data: shellIndices.data ?? null, error: shellIndices.error ? shellIndices.error.message : '', loading: shellIndices.isPending,
     reload: () => shellIndices.refetch() }), [shellIndices.data, shellIndices.error, shellIndices.isPending]);   // eslint-disable-line react-hooks/exhaustive-deps
   // the header tabs (NIFTY · BANKNIFTY) and the other-index buttons both set ?index=; the page follows the URL
-  const router = useRouter();
-  useEffect(() => { const want = initial.index || 'NIFTY'; if (want !== symbol) { setSymbol(want); setStrike(null); setChartRequest(null); } }, [initial.index]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const urlIndex = useSearchParams()?.get('index')?.toUpperCase() || null;
+  const firstUrl = useRef(true);
+  useEffect(() => {
+    if (firstUrl.current) { firstUrl.current = false; return; }   // the first render already used `initial`
+    const want = urlIndex || 'NIFTY';
+    if (want !== symbol) { setSymbol(want); setStrike(null); setChartRequest(null); }
+  }, [urlIndex]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pickSymbol = useCallback(v => { setSymbol(v); setStrike(null); setChartRequest(null); setUi(u => ({ ...u, bandWhy: '' })); router.replace(v === 'NIFTY' ? '/market-insight' : `/market-insight?index=${v}`, {scroll: false}); }, [router]);
+  const pickSymbol = useCallback(v => { setSymbol(v); setStrike(null); setChartRequest(null); setUi(u => ({ ...u, bandWhy: '' })); window.history.replaceState(null, '', v === 'NIFTY' ? '/market-insight' : `/market-insight?index=${v}`); }, []);
   const actions = useMemo(() => ({
     setQ: id => { setQ(id); setUi(u => ({ ...u, aWhy: false })); },
     setSymbol: pickSymbol,
@@ -114,19 +126,39 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   );
 }
 
-/** Pure render of the page from the polled queries (the tests render this with fixtures). */
-export function InsightScreenView({ symbol, symbols, pair, q, strike, drawer, chartRequest = null, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null, layoutToggle = null, pvoLink = null }) {
+/**
+ * Everything the page shows, from the polled queries (pure; the tests render the cards' contents with fixtures): the
+ * shared ctx of the question views, the six KPIs and the cards in reading order.
+ */
+export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null, pvoLink = null }) {
   const { sess, cfg, entry, lotSize, frozen, baselineText, useLastSessionOi, windowText, expiry, walls, source, demoView, optionDated } =
     insightScreenModel({ data, symbol, testStatus });
   const tourTarget = ui.tour ? TOUR[ui.tour - 1].target : null;
   const mainQuery = id => ({ q1: data.oi, q2: data.atm, q3: data.chain, q4: data.atm, q5: data.indices, ref: data.decision }[id]);
   const ctx = { symbol, symbols, pair, session: sess, now, staleAfter, config: cfg, data, entry, lotSize, walls, pvoLink,
     frozen, expiry, baselineText, useLastSessionOi, windowText, strike, learn: ui.learn, aWhy: ui.aWhy, tourTarget, actions, renderers, mainQuery };
-  const rootRef = useInfoDismiss();
   const oi = data.oi?.data || null;
   const closed = Boolean(sess && sess.is_market_open === false);
   const withheld = demoView.show ? '' : demoView.empty || 'demo data is withheld in market hours';
-  const kpis = optionsKpis({ symbol, oiQuery: data.oi, staleAfter, closed, expiryDay: expiry.isExpiryDay, withheld });
+  const pcrW = pcrWindows(entry, oi);
+  const counts = buildupCounts(entry);
+  const spot = frozen.frozen ? null : oi?.spot_price;
+  const pts = v => (isNum(v) && isNum(spot) ? `${signed(Math.round(v - spot), 0)} pts from spot` : 'distance n/a');
+  const wallLine = w => (w ? `${fmtStrike(w.strike)}: ${lakhs(w.oi)} units (${lotsText(w.oi, lotSize)}), runner-up ${fmtStrike(w.runnerUp)}, margin ${w.margin ?? DASH}%${w.weak ? ' (WEAK: the service flag, UNCALIBRATED)' : ''} · ${frozen.frozen ? 'distance UNAVAILABLE (spot frozen)' : pts(w.strike)}` : 'not in the OI payload');
+  const DETAIL = {
+    atm: <div data-testid="expiry-detail">
+      <p>Expiry {expiry.known ? expiry.label : `UNAVAILABLE (${expiry.reason})`}{expiry.isExpiryDay ? ` · EXPIRY DAY · settles ${cfg?.schedule?.expiry_instant || 'at the index close (time not in the schedule)'}` : ''}.</p>
+      {expiry.known ? <p>{expiry.sessionsLeft !== null ? `${expiry.sessionsLeft} trading sessions incl. today.` : `Sessions left n/a (${expiry.holidaysReason}).`}</p> : null}
+      {expiry.shift ? <p>Holiday shift: {expiry.shift.label} is an exchange holiday; this series expires on {expiry.label} because {expiry.shift.label} is an exchange holiday ({cfg?.holiday_source || 'market_calendar.json'}).</p> : null}
+      {expiry.next ? <p>Next series {expiry.next.label}.</p> : null}
+      <p>{EXPIRY_WHY}</p>
+    </div>,
+    puts: <p>Put {wallLine(walls?.put)}. {WALLS_WHY}</p>,
+    calls: <p>Call {wallLine(walls?.call)}. {WALLS_WHY}</p>,
+    pcr: <p>{fixed(pcrW.corridor, 2)} puts per call over the {pcrW.corridorWindow}; {fixed(pcrW.recorded, 2)} over the {pcrW.recordedWindow}. {PCR_WHY}</p>,
+  };
+  const kpis = optionsKpis({ symbol, oiQuery: data.oi, staleAfter, closed, expiryDay: expiry.isExpiryDay, withheld })
+    .map(k => (DETAIL[k.id] ? { ...k, detail: DETAIL[k.id] } : k));
   const age = oi?.timestamp ? { asOf: oi.timestamp, staleAfterS: staleAfter ?? undefined, closed } : {};
   const atmStamp = data.atm?.data?.timestamp || data.atm?.data?.as_of || null;
   const atmAge = atmStamp ? { asOf: atmStamp, staleAfterS: staleAfter ?? undefined, closed } : {};
@@ -142,7 +174,7 @@ export function InsightScreenView({ symbol, symbols, pair, q, strike, drawer, ch
     {cfg === null && data.config && !data.config.loading ? <p className="ui-state" data-kind="stale">STALE LIMIT NOT LOADED: {data.config.error || 'the config route answered nothing'}; ages are shown, nothing is called LIVE.</p> : null}
     {cfg?.problems?.length ? <p className="ui-state" data-kind="stale" title={cfg.problems.join('; ')}>CONFIG: {cfg.problems.length} problem{cfg.problems.length === 1 ? '' : 's'}: {cfg.problems.join('; ')}</p> : null}
     {frozen.frozen ? <p className="ui-state" data-kind="stale">SPOT FROZEN {frozen.since ? `from ${frozen.since}` : '(closing auction)'}: {frozen.text} {symbol} FUT as a live proxy: UNAVAILABLE (not in the Insight feed).</p> : null}
-    {expiry.isExpiryDay ? <p className="ui-state">EXPIRY DAY: settles {cfg?.schedule?.expiry_instant || 'at the close'} · {expiry.next ? `next series ${expiry.next.label}` : 'next series not loaded'}. IV and theta are unstable; no automatic switch to the next series.</p> : null}
+    {expiry.isExpiryDay ? <p className="ui-state">EXPIRY DAY: settles {cfg?.schedule?.expiry_instant || 'at the close'} · {expiry.next ? `next series ${expiry.next.label}` : 'next series not loaded'}. IV and theta are unstable (under 1 day to the {cfg?.schedule?.expiry_instant || 'settlement'} instant). No automatic switch to the next series.</p> : null}
     {optionDated ? <p className="ui-state">DATED: option data from {shortDate(optionDated)}, not today.</p> : null}
   </>;
   const view = id => { const V = QUESTION_VIEWS[id]; return <div className={s.cardQ} data-question={id}><V ctx={ctx} /></div>; };
@@ -153,20 +185,22 @@ export function InsightScreenView({ symbol, symbols, pair, q, strike, drawer, ch
   ] : [
     { id: 'ladder', title: 'Open interest by strike', h: 2, ...age, chip: chips.length ? <>{chips}</> : null,
       body: <OiLadder ctx={ctx} />, detail: <>{notices}<OiTable ctx={ctx} /></> },
-    { id: 'change', title: 'Change in open interest today', w: 2, ...atmAge, body: view('q2'), detail: view('q2') },
+    { id: 'change', title: 'Change in open interest today', w: 2, ...atmAge, body: view('q2') },
     { id: 'means', title: 'What this means', ...age,
       body: words ? <><p className={s.cardLead}>{words.lead}</p><p className="ui-state" title={words.caveat}>{words.caveat}</p></> : <p className="ui-state">Needs the OI read: largest put and call open interest.</p>,
-      full: view('q1'), detail: <>{words ? <p>{words.lead} {words.caveat}</p> : null}{view('q1')}</> },
+      full: view('q1') },
     { id: 'pain', title: 'Max pain', ...age,
-      body: <><p className="ui-kpi-value">{isNum(oi?.max_pain) ? fmtStrike(oi.max_pain) : '—'}</p><p className="ui-state" title="The strike where option buyers as a group would lose most at expiry. Descriptive only; not a forecast.">Descriptive only; not a forecast.</p></> },
+      body: <><p className="ui-kpi-value">{isNum(oi?.max_pain) ? fmtStrike(oi.max_pain) : '—'}</p><p className="ui-state">{isNum(oi?.max_pain) ? (frozen.frozen ? 'distance n/a' : pts(oi.max_pain)) : 'not in the OI payload'} · descriptive only; not a forecast.</p></>,
+      full: <p className="ui-state">{MAXPAIN_WHY}</p> },
     { id: 'atm', title: 'Near-the-money signals', ...atmAge,
-      body: near ? <dl className={s.cardRows}><div><dt>Strikes read</dt><dd>{near.strikes}</dd></div><div><dt>Puts vs calls (ATM ±2)</dt><dd>{near.pcr ?? '—'}</dd></div>
-        <div><dt>Calls</dt><dd>{near.calls}</dd></div><div><dt>Puts</dt><dd>{near.puts}</dd></div></dl> : <p className="ui-state">Not available: no ATM ±2 row for {symbol} yet.</p>,
+      body: near ? <dl className={s.cardRows} data-testid="near-money"><div><dt>Strikes read</dt><dd>{near.strikes}</dd></div><div><dt>Puts vs calls (ATM ±2)</dt><dd>{near.pcr ?? '—'}</dd></div>
+        <div><dt>Calls</dt><dd><GlyphCounts side={counts.ce} /></dd></div><div><dt>Puts</dt><dd><GlyphCounts side={counts.pe} /></dd></div></dl> : <p className="ui-state">Not available: no ATM ±2 row for {symbol} yet.</p>,
+      full: near ? <p className="ui-state">{windowText}. {BUILDUP_WHY} Calls: {countsWords(counts.ce)}. Puts: {countsWords(counts.pe)}. ◆ long build-up · ▼ short build-up · ◇ short covering · △ long unwinding · □ unclassified.</p> : null,
       footer: <DrawerLauncher id="matrix" onOpen={actions.openDrawer} /> },
-    { id: 'liquidity', title: 'Liquidity and cost', body: view('q3'), detail: view('q3') },
-    { id: 'move', title: `${symbol} today`, body: view('q5'), detail: view('q5') },
+    { id: 'liquidity', title: 'Liquidity and cost', body: view('q3') },
+    { id: 'move', title: `${symbol} today`, body: view('q5') },
     { id: 'ref', title: 'Rules · Reference', chip: cfg?.problems?.length || (cfg === null && data.config && !data.config.loading) ? <Chip tone="act">CONFIG</Chip> : null,
-      body: <>{notices}{view('ref')}</>, detail: <>{notices}{view('ref')}</> },
+      body: <>{notices}{view('ref')}</> },
     { id: 'tools', title: 'Charts, tables, other indices',
       body: <div className={s.cardTools} data-testid="mi-tools">
         <Seg label="Index pair" value={pair} onChange={actions.setPair} options={Object.entries(PAIRS).map(([k, v]) => [k, v.label])} />
@@ -177,6 +211,14 @@ export function InsightScreenView({ symbol, symbols, pair, q, strike, drawer, ch
       detail: <p>{PROVIDER_NOTE} OI is reported by Kite in units and shown in lots too; every PCR names its strike window. The Desk reads the same Insight data with the same stale limit ({cfg?.stale_source || 'market_context.yaml'}). Context, never confirmation: nothing on this page is counted by a gate or an approval. {DECISION_SUPPORT}</p> },
   ];
 
+  return { ctx, kpis, cards, demoView };
+}
+
+/** Pure render of the page from the polled queries. */
+export function InsightScreenView(props) {
+  const { symbol, drawer, chartRequest = null, ui, actions, layoutToggle = null } = props;
+  const { ctx, kpis, cards, demoView } = optionsScreen(props);
+  const rootRef = useInfoDismiss();
   return (
     <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol} ref={rootRef}>
       <h1 className="ui-sr">Options · {symbol}</h1>
@@ -208,20 +250,6 @@ function useInfoDismiss() {
     return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('click', onClick); };
   }, []);
   return ref;
-}
-
-/** T-608 tablist keys (WAI-ARIA tabs, automatic activation): Left/Up and Right/Down wrap, Home and End jump. */
-export function onTabKey(e, select) {
-  const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1, Home: 'first', End: 'last' };
-  if (!(e.key in keys)) return;
-  const tabs = [...e.currentTarget.querySelectorAll('[role="tab"]')];
-  const at = tabs.indexOf(e.target);
-  if (at < 0 || !tabs.length) return;
-  const k = keys[e.key];
-  const next = k === 'first' ? 0 : k === 'last' ? tabs.length - 1 : (at + k + tabs.length) % tabs.length;
-  e.preventDefault();
-  tabs[next].focus();
-  select(tabs[next].getAttribute('data-q'));
 }
 
 /** Drawer contents; called only while that drawer is open. */

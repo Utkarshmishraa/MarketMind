@@ -1327,9 +1327,7 @@ export default function PortfolioPage() {
     {id: 'kite', title: 'Kite holdings', asOf: kite ? kiteAt : undefined, staleAfterS: 300, w: 1, h: 2,
       ...(kite ? {} : {state: kiteReason ? 'na' : undefined, reason: kiteReason || undefined}),
       chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{kite ? 'read-only' : 'not read'}</span>,
-      body: <><p className="ui-state" title={broker.detail}>{broker.title}</p><KiteAllocation kite={kite} rows={kiteRows} />
-        <KiteHoldingsTable rows={kite?.valued || []} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} /></>,
-      footer: <span>Bought today (CNC) and F&amp;O: <a href="/personal-trades">Trades › Today</a></span>},
+      body: <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} />},
     {id: 'cash', title: 'Cash and margin', asOf: account?.live_cash_as_of || undefined, staleAfterS: 900,
       body: <dl className={styles.facts}>
         <div><dt>Cash in Kite</dt><dd>{showRupees && isFinite(Number(account?.live_cash)) ? fmtCur(account.live_cash) : showRupees ? cashReason || 'reading…' : HIDDEN}</dd></div>
@@ -1348,8 +1346,21 @@ export default function PortfolioPage() {
   );
 }
 
+/** The Kite holdings card: the broker state in words, the allocation and the holdings table (read-only, from Kite). */
+export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, checkedAt = null}) {
+  const kite = kiteFigures(rows);
+  return <section aria-label="Kite holdings overview" className={styles.kiteBody}>
+    {broker ? <p className="ui-state" role="status" data-state={broker.state} title={broker.detail}>{broker.title}{showRupees ? '' : ' · P&L values hidden on this host'}</p> : null}
+    {kite.valued.length ? <>
+      <KiteAllocation kite={kite} rows={rows} />
+      <KiteHoldingsTable rows={kite.valued} showRupees={showRupees} checkedAt={checkedAt} />
+    </> : <p className="ui-state">Kite holdings are unavailable or empty. No substitute values are shown.</p>}
+    <p className="ui-state">Bought today (CNC) and F&amp;O positions: <a href="/personal-trades">Trades › Today</a></p>
+  </section>;
+}
+
 /** The allocation of the Kite holdings by value (a donut and the top six), from the same snapshot. */
-function KiteAllocation({kite, rows}) {
+export function KiteAllocation({kite, rows}) {
   if (!kite) return null;
   const {allocation, slices, gradient, total} = kite;
   return <div className={styles.allocation} data-testid="kite-allocation">

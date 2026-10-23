@@ -3,7 +3,6 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
-import { InsightScreenView } from '../components/market-insight/InsightScreen.jsx';
 import { BuildupPill } from '../components/market-insight/ui.jsx';
 import AtmSignalsTable from '../components/market-insight/AtmSignalsTable.jsx';
 import { SignalBlock } from '../components/market-insight/SignalRadarTab.jsx';
@@ -12,7 +11,7 @@ import { OiSymbolBlock } from '../components/market-insight/OiAnalyticsTab.jsx';
 import {
   BUILDUP_KEYS, MODEL_IV_LABEL, PCR_BAND, buildupLabel, changeWindowText, modelIvNote, patternText, pcrBand,
 } from '../components/market-insight/lib/labels.js';
-import { FIXTURE_RENDERERS, SCREEN_DATA } from './market-insight-screen-fixtures.jsx';
+import { FIXTURE_RENDERERS, OptionsPrint, SCREEN_DATA } from './market-insight-screen-fixtures.jsx';
 import * as F from './market-insight-fixtures.js';
 
 // T-898 (Market Insight correctness; audit docs/reviews/2026-10/insight-audit-and-redesign-2026-10-17.md Part A). SIMULATED
@@ -26,7 +25,7 @@ const noop = () => {};
 const actions = new Proxy({}, { get: () => noop });
 const UI = { bandWhy: '', aWhy: false, term: '', tour: 0, learn: false };
 const base = { session: F.OPEN, now: F.NOW };
-const page = (q, over = {}) => renderToStaticMarkup(<InsightScreenView symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY" q={q}
+const page = (q, over = {}) => renderToStaticMarkup(<OptionsPrint symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY" q={q}
   strike={null} drawer={over.drawer || null} now={F.NOW} actions={actions} renderers={FIXTURE_RENDERERS} staleAfter={F.CONTEXT_CONFIG.stale_after_seconds}
   ui={UI} data={over.data || SCREEN_DATA} />);
 const ADVICE = /\b(BUY|SELL)\b (CE|PE)/;
@@ -38,11 +37,11 @@ describe('T-1086 Insight last-session index move', () => {
       last_session: {date: '2026-10-06', close: 22811.35, change: -77.6, change_pct: -0.34},
     }))};
     const data = {...SCREEN_DATA, session: F.q({...F.CLOSED, current_date_ist: '2026-10-07'}), indices: F.q(indices)};
+    // T-1402 (T-1394 2.1): the index level and its last-session move are the Market panel's (one place); the Options page
+    // shows the option facts only, so the prior session's close never appears here as a price
     const html = page('q1', {data});
-    expect(html).toContain('22,811.35');
-    expect(html).toContain('last session · 2026-10-06');
-    expect(html).toContain('-77.60');
-    expect(html).toContain('-0.34%');
+    expect(html).not.toContain('last session · 2026-10-06');
+    expect(text(html)).not.toMatch(/22,811\.35 ▼|-77\.60 -0\.34%/);
   });
 });
 
@@ -76,7 +75,7 @@ describe('T-898 M20: one meaning per build-up colour', () => {
 
   it('the Q2 build-up table paints the PE short build-up like the service reads it', () => {
     const atm = { ...F.ATM, data: [{ ...F.ATM.data[0], strikes_matrix: [{ ...F.ATM.data[0].strikes_matrix[1], put: { ...F.ATM.data[0].strikes_matrix[1].put, buildup: 'SHORT_BUILDUP' } }] }] };
-    const html = renderToStaticMarkup(<InsightScreenView symbol="NIFTY" symbols={['NIFTY']} pair="NIFTY_BANKNIFTY" q="q2" strike={null} drawer={null} now={F.NOW}
+    const html = renderToStaticMarkup(<OptionsPrint symbol="NIFTY" symbols={['NIFTY']} pair="NIFTY_BANKNIFTY" q="q2" strike={null} drawer={null} now={F.NOW}
       actions={actions} renderers={FIXTURE_RENDERERS} staleAfter={180} ui={UI} data={{ ...SCREEN_DATA, atm: F.q(atm) }} />);
     const pills = [...html.matchAll(/data-tone="(\w+)"[^>]*title="Short buildup \(backend class\)"/g)].map(m => m[1]);
     expect(pills.sort()).toEqual(['bear', 'bull']);                       // CE short build-up bearish, PE short build-up bullish
@@ -119,12 +118,12 @@ describe('T-898 M18: the build-up window is named', () => {
   it('band, Q2 title, Q2 answer and Q2 / Q4 meta read the same-day window', () => {
     const q1 = text(page('q1'));
     const html = page('q1');
-    // T-895: the band's build-up card names the window under its glyph counts
-    const band = text(html.slice(html.indexOf('data-card="buildup"'), html.indexOf('</section>', html.indexOf('data-card="buildup"'))));
+    // T-1402: the band's build-up counts are the Near-the-money card, which names the window
+    const band = text(html.slice(html.indexOf('data-card="atm"'), html.indexOf('</article>', html.indexOf('data-card="atm"'))));
     expect(band).toContain('since 09:15 today');
-    expect(band).not.toContain('previous session');
+    expect(band).not.toContain('vs previous session');
     const whole = text(page('q2'));
-    const q2 = whole.slice(whole.indexOf('Who is building positions?'));   // the question view; the OI butterfly beside it is chain ΔOI
+    const q2 = whole.slice(whole.indexOf('Who is building positions?'), whole.indexOf('What this means'));   // the Q2 card
     for (const part of ['Window 09:15 since 09:15 today', 'Build-up near the money · ATM ±2 · since 09:15 today', 'Δ since 09:15 today']) expect(q2).toContain(part);
     expect(q2).not.toContain('vs previous session');
     expect(text(page('q4'))).toContain('Δ since 09:15 today');

@@ -108,6 +108,7 @@
 .holdingsPage { height: 100%; min-height: 0; }
 .imported { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .imported .toolbar { margin: 0; gap: 6px; }
+.kiteBody { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .facts { margin: 0; display: grid; gap: 2px; }
 .facts > div { display: flex; justify-content: space-between; gap: 8px; }
 .facts dt { color: var(--muted); font-size: 12px; }

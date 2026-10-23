@@ -318,8 +318,8 @@ export function tradeCards(row, ctx) {
       full: <KeyFigures p={p} ctx={ctx} open={open} />},
     {id: 'stop', title: 'At the stop', chip: open && !isNum(p.risk_now?.stop) ? <Tag tier="act">NO STOP</Tag> : null,
       body: <>
-        {risk ? <p className={styles.riskLine} data-unknown={risk.unknown ? 'true' : undefined} data-testid="risk-sentence">{risk.text}</p>
-          : <p className={styles.lead}>{entryStop.stop != null ? `Your stop at entry was ₹${fmtPrice(entryStop.stop)} (${stopSourceWord(entryStop.source)}). A loss down to the stop is 1 trade R.` : `No stop was recorded at entry, so trade R is ${UNKNOWN}.`}</p>}
+        {risk ? <p className={styles.riskLine} data-unknown={risk.unknown ? 'true' : undefined} data-testid="risk-sentence">{risk.text}</p> : null}
+        <p className={styles.lead} data-testid="step-lead">{entryStop.stop != null ? `Your stop at entry was ₹${fmtPrice(entryStop.stop)} (${stopSourceWord(entryStop.source)}). A loss down to the stop is 1 trade R: the risk you planned.` : `No stop was recorded at entry, so trade R is ${UNKNOWN}.`}</p>
         {open && !isNum(p.risk_now?.stop) ? <SetStopForm position={p} onSave={ctx.onSetStop} /> : null}
         {learn.risk ? <p className={styles.learnLine}>{learn.risk}</p> : null}
       </>,

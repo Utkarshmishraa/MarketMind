@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SOURCE_PANELS } from '../components/market-insight/source-panels.js';
-import InsightHeader from '../components/market-insight/InsightHeader.jsx';
 import AtmSignalsTable, { filterMatrix } from '../components/market-insight/AtmSignalsTable.jsx';
 import { OiSymbolBlock, sessionPoints, timelineSeries, visibleStrikes } from '../components/market-insight/OiAnalyticsTab.jsx';
 import { SignalBlock } from '../components/market-insight/SignalRadarTab.jsx';
@@ -29,13 +28,7 @@ describe('source panel catalog', () => {
       'oi-analytics', 'strike-lab', 'price-vs-oi', 'smart-oi', 'chain', 'smart-money']);
   });
 
-  it('header: pair selector, source badge and refresh; session and Kite are in the app top bar (T-1141), no credential form', () => {
-    const html = renderToStaticMarkup(<InsightHeader pair="NIFTY_BANKNIFTY" onPair={noop} session={F.OPEN} dataSource="KITE_LIVE" onRefresh={noop} />);
-    const t = text(html);
-    for (const part of ['NIFTY & BANKNIFTY', 'FINNIFTY & MIDCAP', 'LIVE DATA', 'Refresh']) expect(t).toContain(part);
-    expect(t).not.toMatch(/OPEN · 10:05:00 IST|KITE ACTIVE/);
-    expect(html).not.toMatch(/<input|password|api_secret|access_token/i);
-  });
+  // T-1402: the Insight header is retired (pair: the Options tools card; source: a card chip; Refresh: the app header).
 });
 
 describe('ATM ± 2 signals', () => {

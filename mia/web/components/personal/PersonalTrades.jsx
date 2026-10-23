@@ -111,7 +111,7 @@ function StatusPills({strip, demo, positionsError, reconcile, breakdown}) {
   }, [expanded]);
   const afterClose = Boolean(strip.marketClosed);
   const syncLabel = strip.lastSync
-    ? (afterClose ? `fills synced ${istHM(strip.lastSync)}` : `${strip.stale ? 'STALE · ' : ''}fills ${ageText(strip.age)}`)
+    ? (afterClose ? `market closed · fills synced ${istHM(strip.lastSync)}` : `${strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)} (${ageText(strip.age)})`)
     : `Kite fills: ${positionsError ? UNAVAILABLE : 'not synced yet'}`;
   const syncTitle = [afterClose ? strip.marketTitle : '', strip.ageTitle || (strip.lastSync ? `Last successful Kite read ${istHMS(strip.lastSync)} IST.` : syncLabel)].filter(Boolean).join(' ');
   return <>
@@ -200,7 +200,7 @@ export function PersonalTradesView(props) {
   </>;
   return <main className={styles.scope} data-testid="pt-page" data-tab={tab} data-view={showTrade ? 'trades' : view}>
     <h1 className="ui-sr">Trades · {tab === 'today' ? 'Today' : 'History'}</h1>
-    <PageLayout label={`Trades · ${tab === 'today' ? 'Today' : 'History'}`} kpis={props.kpis} list={<TradesList {...props} />} top={top}
+    <PageLayout label={`Trades · ${tab === 'today' ? 'Today' : 'History'}`} kpis={props.kpis} list={<TradesList {...props} tab={tab} />} top={top}
       cards={showTrade ? withGlossary : undefined}>
       {showTrade ? null : <div className={styles.viewBody} data-testid={`history-${view}`}>
         {view === 'performance' ? <Performance {...performance} ctx={ctx} /> : <JournalView onImport={onImport} onImported={onImported} schedule={ctx?.config?.schedule} />}

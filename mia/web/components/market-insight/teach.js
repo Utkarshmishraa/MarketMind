@@ -54,14 +54,3 @@ export const TEACH = {
     learn: 'Numbers answer the question; the chart is reference, on request.', terms: ['vol', 'wall', 'frozen'] },
   ref: { why: 'Material kept for comparison, not used in session.', learn: 'MarketMind ideas are long options only.', terms: ['kite'] },
 };
-
-/** Band card "why?" text, keyed by card id. */
-export const BAND_WHY = {
-  spot: 'Spot from Kite via the Insight data service; ATM is the strike nearest spot. From 15:15 spot is frozen by the closing auction and spot-based values read UNAVAILABLE.',
-  expiry: 'The contract date Kite lists (never inferred from a weekday). A holiday on the expiry day moves it to the previous trading day (NSE/FAOP/68747). No automatic switch to the next series.',
-  pcr: 'Two windows, two numbers; neither is a signal. A high PCR can mean put writing or put hedging.',
-  walls: 'The largest put and call OI strikes with their runner-up and margin. Not support or resistance (options.py WALLS_CAVEAT).',
-  buildup: 'Counts per side over the ATM ±2 corridor since the first recorded snapshot of the same day (not vs the previous session), as the service classes them.',
-  maxpain: 'The strike where the summed intrinsic value of all open options at expiry is smallest, over the recorded ATM ±20 window. Descriptive only: no evidence it attracts the index.',
-  data: 'The flow agreement index measures how one-sided the OI-change premium flow is; the rule agreement index (in "What do the rules read?") is a different number.',
-};

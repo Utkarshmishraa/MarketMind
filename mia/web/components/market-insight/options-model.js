@@ -13,8 +13,9 @@ const round = v => (isNum(v) ? Math.round(v) : null);
 /** "more puts" / "more calls" / "even": the ratio in words (arithmetic, not a signal). */
 export function pcrWords(pcr) {
   if (!isNum(pcr)) return '';
-  if (Math.abs(pcr - 1) < 0.005) return 'even';
-  return pcr > 1 ? 'more puts' : 'more calls';
+  const lean = pcr - 1;   // puts per call minus one: arithmetic, not a band (T-898 M4: no PCR cut-off in a component)
+  if (Math.abs(lean) < 0.005) return 'even';
+  return lean > 0 ? 'more puts' : 'more calls';
 }
 
 /**

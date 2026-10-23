@@ -4,10 +4,9 @@ import Link from 'next/link';
 import s from './InsightScreen.module.css';
 import { DrawerLauncher, Facts, Fresh, Info, Pill, Seg, Tag, Term } from './parts';
 import { TEACH } from './teach';
-import { GlyphCounts } from './ContextBand';
 import { ladderRows } from './OiLadder';
 import {
-  BUILDUP_GLYPH, BUILDUP_WORD, QUESTIONS, ageText, buildupCounts, cardState, chainLeg, countsWords, liquidity, liquidityChecks, lotsText, pcrWindows,
+  BUILDUP_GLYPH, BUILDUP_ORDER, BUILDUP_WORD, QUESTIONS, ageText, buildupCounts, cardState, chainLeg, countsWords, liquidity, liquidityChecks, lotsText, pcrWindows,
   pickerContracts,
 } from './model';
 import { SOURCE_PANELS } from './source-panels';
@@ -633,3 +632,10 @@ export function RefView({ ctx }) {
 }
 
 export const QUESTION_VIEWS = { q1: Q1View, q2: Q2View, q3: Q3View, q4: RefView, q5: Q5View, ref: RefView };
+
+/** The build-up classes of one side as glyph + count ("▲3 ▼1"), the strikes in the title (moved from the retired context band). */
+export function GlyphCounts({ side }) {
+  const keys = BUILDUP_ORDER.filter(k => side[k].length);
+  if (!keys.length) return <span className={s.dim}>none</span>;
+  return keys.map(k => <span key={k} className={s.glyphCount} title={`${BUILDUP_WORD[k]}: ${side[k].length} (${side[k].map(fmtStrike).join(', ')})`}>{BUILDUP_GLYPH[k]}{side[k].length}</span>);
+}
