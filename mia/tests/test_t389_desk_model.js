@@ -751,3 +751,19 @@ test('T-1311: position SL and T1 come from level_sources.mia; your GTT from leve
   // the dead BROKER_GTT stop-source branch is gone from the model
   assert.doesNotMatch(fs.readFileSync(path.join(dash, 'desk-model.js'), 'utf8'), /current_stop_source === 'BROKER_GTT'/);
 });
+
+// T-1572: a held card's numbers arrive in payload.backtest_hold.figures (orchestrator/ideas/backtest_gate.py hold_record /
+// hold_figures, the shape /monitor?view=desk sends); the line used to read them at the top level and said "backtest numbers
+// not in this answer" on every live held card. SIMULATED figures.
+test('T-1572 backtestHoldLine reads backtest_hold.figures (the server shape)', () => {
+  const item = {payload: {backtest_hold: {gate: 'BACKTEST', status: 'HELD_BACKTEST', mode: 'enforce_negative', code: 'NEGATIVE_EXPECTANCY_AFTER_COSTS',
+    reason: 'backtest expectancy after costs -355 rupees per lot is negative (n 29279)',
+    figures: {family: 'STAGED_BREAKDOWN', n: 29279, t1_rate: 0.55, break_even_t1_rate: 0.6, expectancy: -355, stressed_expectancy: -420, as_of: '2026-10-22'}}}};
+  const line = M.backtestHoldLine(item);
+  assert.doesNotMatch(line, /not in this answer/);
+  assert.match(line, /^STAGED_BREAKDOWN · n 29279 · T1 55% vs break-even 60% · expectancy −₹355\/lot after costs \(stressed −₹420\) · as of 2026-10-22$/);
+  // the old top-level keys still read (older stored events)
+  assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'X', n: 12, t1_rate: 0.5, break_even_rate: 0.4, expectancy_after_costs: 10, stressed: 5, as_of: '2026-10-01'}}}), /^X · n 12 · T1 50% vs break-even 40%/);
+  // no figures anywhere: says so with the reason
+  assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'Y', code: 'NO_CELL', figures: {}}}}), /^Y · backtest numbers not in this answer \(NO_CELL\)$/);
+});

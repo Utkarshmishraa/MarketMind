@@ -618,12 +618,17 @@
     const p = (item && item.payload) || {};
     const h = p.backtest_hold && typeof p.backtest_hold === 'object' ? p.backtest_hold : {};
     const cell = p.backtest_gate?.cell?.own || {};
-    const fam = h.family || p.backtest_gate?.family || p.family || null;
-    const n = num(h.n) ? h.n : num(cell.n) ? cell.n : null;
-    const t1 = num(h.t1_rate) ? h.t1_rate : cell.t1_rate, be = num(h.break_even_rate) ? h.break_even_rate : cell.break_even_t1_rate;
-    const ex = num(h.expectancy_after_costs) ? h.expectancy_after_costs : cell.expectancy;
-    const st = num(h.stressed) ? h.stressed : cell.stressed_expectancy;
-    const asOf = h.as_of || cell.to_session || null;
+    // T-1572: the server sends the held card's numbers in backtest_hold.figures (backtest_gate.py hold_figures: n,
+    // t1_rate, break_even_t1_rate, expectancy, stressed_expectancy, as_of); the top-level keys and the gate cell stay
+    // fallbacks. The first figure that is a number wins; a missing one is said, never invented.
+    const g = h.figures && typeof h.figures === 'object' ? h.figures : {};
+    const pick = (...vs) => vs.find(num);
+    const fam = g.family || h.family || p.backtest_gate?.family || p.family || null;
+    const n = pick(g.n, h.n, cell.n) ?? null;
+    const t1 = pick(g.t1_rate, h.t1_rate, cell.t1_rate), be = pick(g.break_even_t1_rate, h.break_even_rate, cell.break_even_t1_rate);
+    const ex = pick(g.expectancy, h.expectancy_after_costs, cell.expectancy);
+    const st = pick(g.stressed_expectancy, h.stressed, cell.stressed_expectancy);
+    const asOf = g.as_of || h.as_of || cell.to_session || null;
     if (n === null && !num(t1) && !num(ex)) return `${fam || 'family not stated'} · backtest numbers not in this answer (${h.reason || h.code || p.backtest_gate?.code || 'no reason recorded'})`;
     return `${fam || 'family not stated'} · n ${n ?? '—'} · T1 ${pctOf(t1)} vs break-even ${pctOf(be)} · expectancy ${rupeesLot(ex)}/lot after costs (stressed ${rupeesLot(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}`;
   }
