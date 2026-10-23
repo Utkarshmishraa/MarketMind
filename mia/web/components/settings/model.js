@@ -88,7 +88,9 @@ export function sessionValidUntil(now) {
 
 /**
  * The connection state shown first on the page.
- * {code, tag, tone, line, banner, attention, login, step2}
+ * {code, tag, tone, line, banner, attention, login, primary, step2}
+ *   primary: the login is the page's main action (false while connected: T-1483, a healthy session looks calm and the
+ *     page never invites a login that could log the live machine out)
  *   code: UNREADABLE | DEV_PC | NOT_CONFIGURED | CONNECTED | UNVERIFIED | ENDED_IN_SESSION | BEFORE_OPEN | EXPIRED
  */
 export function kiteState({status, statusError = '', phase = null, machineRole = null, now = Date.now(), frozenAt = null, loading = false}) {
@@ -97,7 +99,7 @@ export function kiteState({status, statusError = '', phase = null, machineRole =
   const before = preopen ? `before ${preopen}` : 'before the pre-open (time UNAVAILABLE: session schedule unreadable)';
   const noticed = istNow(now) ? hmText(istNow(now).minutes) : '';
   const dev = machineRole === 'dev';
-  const base = {step2: !dev, login: 'Open Kite login'};
+  const base = {step2: !dev, login: 'Open Kite login', primary: true};
   if (dev) {
     return {...base, code: 'DEV_PC', tag: 'DO NOT LOG IN', tone: 'act', attention: false,
       line: 'Development PC: never log in here. Kite allows one session per API key, so a login here logs the live machine out.',
@@ -117,7 +119,7 @@ export function kiteState({status, statusError = '', phase = null, machineRole =
       line: 'No API key saved on this machine yet: start with step 1.', banner: null};
   }
   if (status.connected) {
-    return {...base, code: 'CONNECTED', tag: 'CONNECTED', tone: 'ok', attention: false, login: 'Log in again',
+    return {...base, code: 'CONNECTED', tag: 'CONNECTED', tone: 'ok', attention: false, login: 'Log in again', primary: false,
       line: `Connected (checked ${noticed} by a live call) · valid until ${sessionValidUntil(now)} (${docs}) · login time not reported by the MarketMind server`,
       banner: null};
   }

@@ -16,6 +16,7 @@ function fixture() {
     getBoundingClientRect(){return {width:this.width};}}; }
   const document = {hidden:false, createElement:node, getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);}};
   const window = {readMarketJson:async response=>response.json(), addEventListener:(name,fn)=>events.set(name,fn),
+    MIA_DESK_REVIEW:require('../orchestrator/dashboard/desk-review.js'),   // T-1607: replay-view.js reads its rules there
     MIA_IST:{tick(){return '';},time(){return '';}}, MIA_OVERLAYS:{add(){return {};},update(){},markers(){return [];}}};   // dashboard.js globals (SIMULATED stubs)
   const context = {document,window,console,URLSearchParams,Date,Map,Number,JSON,setInterval(){}, requestAnimationFrame:fn=>fn(),
     LightweightCharts:{createChart(container,options){const chart={options,fits:0,data:[],remove(){},timeScale(){return {fitContent:()=>chart.fits++};},addCandlestickSeries(){return {setData:data=>chart.data.push(data),createPriceLine(){}};}};charts.push(chart);return chart;}}};

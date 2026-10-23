@@ -35,7 +35,8 @@ stt:
   # Source: zerodha.com/charges ("0.15% on sell side (on premium)"); ICICI Direct / Outlook Money budget notes.
   sell_side_pct_of_premium: 0.15
   # Paid by the buyer on intrinsic value if a long option is EXERCISED (held to expiry ITM). MIA exits
-  # `options.exit_days_before_expiry` sessions before expiry, so the labeller does not apply it.
+  # before expiry (an intraday option idea exits at the F&O close from E-4, T-1610 options.same_day_exit_due), so
+  # the labeller does not apply it.
   exercised_pct_of_intrinsic: 0.15
 
 exchange:

@@ -825,16 +825,15 @@ settings:
     opening_range_minutes: 30
     last_signal_ist: INDEX.close
     min_bar_volume_ratio: 3.0
-    min_days_to_expiry: 7
+    min_sessions_to_expiry: 3
     min_risk_pct: 17.5
     targets_r:
     - 1.0
     - 1.5
     - 2.33
     risk_free_rate: 0.0552
-    exit_days_before_expiry: 7
   label: Intraday option idea levels
-  meaning: Opening-range minutes, volume ratio, minimum risk, targets in R and expiry exit for intraday option ideas. T-876 min_bar_volume_ratio is time-of-day relative volume (relative_volume); unknown = no signal.
+  meaning: 'Opening-range minutes, volume ratio, contract month, minimum risk and targets in R for intraday option ideas. T-876 min_bar_volume_ratio is time-of-day relative volume (relative_volume); unknown = no signal. Contract month: min_sessions_to_expiry NSE trading sessions (own row rules.intraday_option_min_sessions_to_expiry). Expiry exit (T-1610): from E-4 (the expiry week) an idea exits at that session''s F&O close (a market rule from the E-4 delivery margin, not a setting; was exit_days_before_expiry 7 calendar days).'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -842,7 +841,34 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'min_days_to_expiry (7) is a house CONVENTION (T-878): no primary source and not calibrated; changed only through a recorded replay study.'
+  note: 'T-1610 (24 Oct 2026): min_days_to_expiry (7 calendar days, a house CONVENTION, T-878) and exit_days_before_expiry (7) are retired; see rules.intraday_option_min_sessions_to_expiry.'
+- id: rules.intraday_option_min_sessions_to_expiry
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: options.min_sessions_to_expiry
+  default: 3
+  label: Intraday option contract month in expiry week
+  meaning: 'An intraday option card (opening-range break) names the nearest expiry that still has at least this many NSE trading sessions to go (entry day not counted, expiry day counted, holidays excluded), otherwise the next one: 3 = the current month on E-4 and E-3, the next month from E-2, the same floor and helper as the staged cards (rules.staged_stock_min_sessions_to_expiry). In the expiry week (E-4 on) the idea is not carried: it exits at that session''s F&O close and the card says so (expiry-week line). Also the contract the watchlist scan names and the one the signal router prices.'
+  unit: trading sessions
+  range: 2-5 (below 2 the broker blocks fresh OTM buys)
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Re-score after the next roll week (17-20 Nov 2026) with both months taped; ask your developer or assistant to make the change.'
+  evidence:
+  - url: https://support.zerodha.com/category/trading-and-markets/margin-leverage-and-product-and-order-types/articles/policy-on-physical-settlement
+    title: 'Zerodha, policy on physical settlement of equity derivatives: delivery margin on ITM longs charged at the start of each day from E-4 (10/25/45 % of VaR+ELM+adhoc on E-4/E-3/E-2, 25 % of contract value on E-1, 50 % on expiry); fresh long OTM current-month stock options blocked on E-1 and expiry day'
+    retrieved: '2026-10-24'
+  - url: https://support.zerodha.com/category/trading-and-markets/trading-faqs/f-otrading/articles/why-am-i-unable-to-buy-stock-options-close-to-the-expiry
+    title: 'Zerodha, why am I unable to buy stock options close to expiry: no fresh long OTM stock option positions in the last two days before expiry'
+    retrieved: '2026-10-24'
+  - url: https://nsearchives.nseindia.com/content/circulars/CMPT38807.pdf
+    title: 'NSE Clearing circular 109/2018 (4 Sep 2018), delivery margins for physical settlement of equity derivatives: from four trading days before expiry (as cited in staged.py, T-598)'
+    retrieved: '2026-10-09'
+  note: 'T-1610 (24 Oct 2026), was options.min_days_to_expiry 7 calendar days (a house CONVENTION, T-878). Evidence (docs/reviews/2026-10/t1592-expiry-week-contract.md sections 3 and 9, recorded data only): 21-23 Oct every one of the 55 cards of this family named the November contract and 52 of 54 quoted were THIN; the October contract at the same strike traded a median 1,417 lots a day against 62 for November on E-4 (239 pairs) and 943 against 61 on E-3. The replay of section 9 gives the before/after picks, THIN counts and paper outcomes. UNCALIBRATED: one roll week.'
 - id: rules.stock_idea_levels
   group: rules
   source:
@@ -5841,6 +5867,7 @@ settings:
       keys:
       - signal_engine.yaml:rules
       - signal_engine.yaml:candidate_filters
+      - ideas.yaml:options.min_sessions_to_expiry
   label: Rule set of each strategy family (paper ledger)
   meaning: Which config values are each family's rules; their hash is the family's rule_version on every idea event, so a
     sample is never pooled across rule versions (T-828).

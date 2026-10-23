@@ -98,6 +98,9 @@ async function open(form) {
   // T-1580: held cards are listed under Take with care (lane id care), never folded
   await page.waitForSelector('.dv-lane[data-lane="care"]', {state: 'attached', timeout: 30000});
   await page.waitForFunction(() => window.MIA_DESK_V2?.model().lanes.find(l => l.id === 'care')?.rows.length === 6, null, {timeout: 15000});
+  // T-1607 root cause of the gate's flake: the first-run tour's "Tour" chip lands in the tools strip (part of the case
+  // column's text) a few polls after the first paint, so one load read it and the other did not; read once it settled
+  await page.waitForFunction(() => window.MIA_DESK_TOUR && window.MIA_DESK_TOUR.offer !== 'pending', null, {timeout: 15000});
   const rows = [], cases = [];
   for (let i = 0; i < 6; i++) {
     const row = page.locator(`.dv-row[data-key="q:heldfam${i}"]`);
