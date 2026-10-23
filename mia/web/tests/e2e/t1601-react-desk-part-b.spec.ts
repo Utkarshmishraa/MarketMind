@@ -75,12 +75,13 @@ test('R-101 alert cap: today\'s later ideas fold into "+N more today (cap reache
   await openNew(page, fx, {override: u => (u.pathname.endsWith('/ui-prefs/alert-cap') ? {value: 1, choices: [1, 5, 10, 20]} : u.pathname.endsWith('/alerts/history/marks') ? {ok: true} : undefined)});
   await readyNew(page);
   const cap = page.getByTestId('cap-line');
-  await expect(cap).toHaveText('+2 more today (cap reached)');
+  // 2 ideas ready to take today, cap 1 (T-1580: the blocked card is Watch only, the held one Take with care: never capped)
+  await expect(cap).toHaveText('+1 more today (cap reached)');
   await expect(cap).toHaveAttribute('title', /never capped/);
   await expect(page.locator('[data-testid="desk-row"][data-capped="true"]')).toHaveCount(0);
   await cap.click();
-  await expect(page.locator('[data-testid="desk-row"][data-capped="true"]')).toHaveCount(2);
-  await expect(cap).toHaveText('Hide the 2 capped ideas (cap 1 reached)');
+  await expect(page.locator('[data-testid="desk-row"][data-capped="true"]')).toHaveCount(1);
+  await expect(cap).toHaveText('Hide the 1 capped idea (cap 1 reached)');
   await expect.poll(() => marks.map(i => i.state), {timeout: 10_000}).toEqual(expect.arrayContaining(['SHOWN', 'CAPPED']));
 });
 
