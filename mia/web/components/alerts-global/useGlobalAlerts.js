@@ -1,8 +1,10 @@
 'use client';
 // T-394.3 global critical alerts (a safety feature). One hook per MIA tab:
-//   - reads the Orchestrator's compact view=alerts payload (every 15 s with ETag; through this origin's proxy). It does NOT
-//     read it while this tab shows the desk frame (the frame polls it and shows its own banner), and while the tab is hidden
-//     only the tab that owns sound keeps reading (review must-fix 3); every other hidden tab pauses;
+//   - reads the Orchestrator's compact view=alerts payload: the monitorAlerts dataset (hooks/query-core: one leader tab of
+//     the browser fetches it, ETag 304s; every 15 s, at the safety interval while the event stream is open). It does NOT
+//     read it while this tab shows the desk frame (the frame polls it and shows its own banner). A hidden tab never polls
+//     while push works: the stream's monitor_changed event wakes the tab that owns sound (review must-fix 3); only while the
+//     stream is down does that hidden owner tab keep polling;
 //   - applies the desk's own rules (alerts-fx.js classify / plan: CRITICAL, quiet window, flood mode, mute, the new-idea
 //     chime policy) to decide the banner and the sounds;
 //   - plays the siren / coins / chime ONLY when this tab owns sound and no desk frame plays for it (coordinator.js);
@@ -12,12 +14,15 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {publishMonitor, publishMonitorAcks, publishMonitorUnchanged, setMonitorRequester} from './monitor-feed';
 import {orchestratorBaseUrl, orchestratorDashboardUrl} from '@/lib/backend-transport';
+import {getJson} from '@/lib/get-json';
+import {canonicalKey, getDataHub, PUSH_SAFETY_MS} from '@/lib/data-hub';
+import {datasetUrl, readDataset} from '@/hooks/query-core';
 import fx from './fx';
 import {createShellSound} from './coordinator';
 import {deskAudioRequest} from './desk-audio';
 import {deskInPage, onDeskInPage} from './desk-presence';
-import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, DAY_POLICY_PATH, FIRED_KEY, MONITOR_PATH, PREFS_KEY, ackBody, bannerItems,
-  bannerLine, criticalAlertKeys, evaluate, readAlertsView, readDaySet, readPrefs, soundsToPlay, writeDaySet, writePrefs} from './model';
+import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, DAY_POLICY_PATH, FIRED_KEY, PREFS_KEY, ackBody, bannerItems,
+  bannerLine, criticalAlertKeys, evaluate, readDaySet, readPrefs, soundsToPlay, writeDaySet, writePrefs} from './model';
 import {isSoundToggleEvent, soundToggle} from './sound-toggle';
 
 const POLICY_MS = 300000;
@@ -25,14 +30,14 @@ const storage = () => { try { return window.localStorage; } catch { return null;
 const today = () => fx.istDayOf(Date.now());
 const coalesceMs = () => (Number.isFinite(Number(fx.CONFIG.sound.coalesce_ms)) ? Number(fx.CONFIG.sound.coalesce_ms) : fx.COALESCE_MS);
 
-async function getJson(url, ms = 8000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  try {
-    const r = await fetch(url, {cache: 'no-store', headers: {Accept: 'application/json'}, signal: controller.signal});
-    if (!r.ok) return null;
-    return await r.json().catch(() => null);
-  } catch { return null; } finally { clearTimeout(timer); }
+// shared with the other tabs inside a poll period (an acknowledgement event drops the kept acks at once)
+const readOrNull = (url, periodMs) => getJson(url, {maxAgeMs: Math.floor(periodMs * 0.8)}).catch(() => null);
+const pushWorks = () => Boolean(getDataHub()?.streamOpen());
+/** The compact alerts view (the monitorAlerts dataset); a 304 is the kept body itself, so `unchanged` is its identity. */
+export async function readAlerts(last) {
+  const data = await readDataset('monitorAlerts');
+  if (!data || data.view !== 'alerts') throw new Error('Monitor answered an unknown alerts view');
+  return {unchanged: data === last, data};
 }
 
 function dashboardOrigin() {
@@ -45,7 +50,7 @@ export function useGlobalAlerts(pathname, readOnly) {
   const [announce, setAnnounce] = useState('');
   const r = useRef(null);
   if (r.current === null) {
-    r.current = {coord: null, monitor: null, etag: null, policy: null, policyAt: 0, audio: null, budget: {}, coal: {}, ideaState: {},
+    r.current = {coord: null, monitor: null, policy: null, policyAt: 0, audio: null, budget: {}, coal: {}, ideaState: {},
       repeats: new Map(), pending: new Map(), serverAcked: new Set(), lastPoll: 0, polling: false, announced: new Set(),
       savedTitle: null, items: []};
   }
@@ -114,10 +119,9 @@ export function useGlobalAlerts(pathname, readOnly) {
     try {
       const base = orchestratorBaseUrl();
       let answer;
-      try { answer = await readAlertsView(fetch, `${base}${MONITOR_PATH}`, s.etag); }
+      try { answer = await readAlerts(s.monitor); }
       catch { publishMonitor({error: 'unavailable'}); return; }   // keep the last payload: nothing is inferred
-      if (answer.unchanged && !s.monitor) { publishMonitor({error: 'unavailable'}); return; }
-      if (!answer.unchanged) { s.monitor = answer.data; s.etag = answer.etag; }
+      if (!answer.unchanged) s.monitor = answer.data;
       const monitor = s.monitor;
       // Server acknowledgements of the alerts that would show or sound (the desk may have acknowledged them), plus the
       // CRITICAL alert ids the Dashboard counts from its separate full monitor query.
@@ -126,7 +130,7 @@ export function useGlobalAlerts(pathname, readOnly) {
         ...criticalAlertKeys(monitor)])].filter((id) => !s.serverAcked.has(id)).slice(0, 50);
       let acksError = '';
       if (ids.length) {
-        const body = await getJson(`${base}${ACKS_PATH}?keys=${encodeURIComponent(ids.join(','))}`);
+        const body = await readOrNull(`${base}${ACKS_PATH}?keys=${encodeURIComponent(ids.join(','))}`, ALERTS_POLL_MS);
         if (!body) acksError = 'unavailable';
         (body?.acks || []).forEach((a) => { if (a && a.acked) s.serverAcked.add(String(a.key)); });
       }
@@ -135,7 +139,7 @@ export function useGlobalAlerts(pathname, readOnly) {
       else publishMonitor({data: monitor, at: Date.now(), acks, acksError});
       if (s.coord?.shellPlays() && Date.now() - s.policyAt > POLICY_MS) {
         s.policyAt = Date.now();
-        const p = await getJson(`${base}${DAY_POLICY_PATH}`);
+        const p = await readOrNull(`${base}${DAY_POLICY_PATH}`, POLICY_MS);
         if (p && typeof p === 'object') s.policy = p;
       }
       if (s.coord?.deskConnected()) return;   // the desk frame took over while this was loading
@@ -225,6 +229,12 @@ export function useGlobalAlerts(pathname, readOnly) {
       coord.focus();
       if (coord.shouldPoll(false)) poll();
     };
+    // T-586 follow-up: the stream's monitor_changed (or a resync) re-reads the alerts at once, also in a hidden owner tab
+    const alertsKey = canonicalKey(datasetUrl('monitorAlerts'), window.location.origin);
+    const offEvents = getDataHub()?.onEvent((type, ev) => {
+      if (type !== 'resync' && !(type === 'change' && (ev?.stale || []).includes(alertsKey))) return;
+      if (coord.shouldPoll(document.hidden) || (coord.deskConnected() && !document.hidden)) poll();
+    });
     const onStorage = (ev) => {
       coord.onStorage(ev);
       if (ev && ev.key === PREFS_KEY) { publish(); tellFrames(); }   // T-909: the button was pressed in another tab
@@ -255,7 +265,10 @@ export function useGlobalAlerts(pathname, readOnly) {
       if (coord.deskConnected() && s.items.length) show([]);
       // T-1399: the shell's Alert box is the one alert list on every page, the Desk too: while the Desk frame is connected
       // (it plays the sounds) the compact alerts view is still read for the box while this tab is visible (ETag, cheap)
-      if ((coord.shouldPoll(document.hidden) || (coord.deskConnected() && !document.hidden)) && now - s.lastPoll >= ALERTS_POLL_MS) poll();
+      // the timer poll; a hidden tab polls only while the event stream is down (with push, the event above wakes it)
+      const hidden = document.hidden;
+      const due = (coord.shouldPoll(hidden) && (!hidden || !pushWorks())) || (coord.deskConnected() && !hidden);
+      if (due && now - s.lastPoll >= (pushWorks() ? PUSH_SAFETY_MS : ALERTS_POLL_MS)) poll();
       for (const [id, rep] of s.repeats) {   // the bounded repeats of a CRITICAL event (alerts-fx repeat rule)
         if (!coord.shellPlays() || readDaySet(storage(), ACKED_KEY, today()).has(id) || s.serverAcked.has(id)) { s.repeats.delete(id); continue; }
         if (now >= rep.next && rep.plays < rep.eff.repeat.times) {
@@ -271,7 +284,7 @@ export function useGlobalAlerts(pathname, readOnly) {
       } else if (s.savedTitle !== null) { document.title = s.savedTitle; s.savedTitle = null; }
     }, 1000);
     return () => {
-      clearTimeout(first); clearInterval(tick);
+      clearTimeout(first); clearInterval(tick); offEvents?.();
       window.removeEventListener('message', onMessage);
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('storage', onStorage);

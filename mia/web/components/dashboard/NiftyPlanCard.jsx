@@ -8,7 +8,7 @@
 import styles from './NiftyPlanCard.module.css';
 import {Bias, Level} from './MorningBrief';
 import {ageOf, durationText} from '@/lib/ui-core/age.js';
-import {useNow} from '@/components/ui';
+import {useAgeNow} from '@/components/ui';
 
 const SOURCE = 'NIFTY plan (Orchestrator inbox)';
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -53,7 +53,7 @@ export function PlanHistory({history}) {
 }
 
 export default function NiftyPlanCard({sessionPlan, full = false}) {
-  const now = useNow();
+  const now = useAgeNow();
   const v = niftyPlanView(sessionPlan, now);
   return (
     <section className={styles.card} data-testid="nifty-plan" data-closed={v.closed || undefined} aria-label="NIFTY plan today">

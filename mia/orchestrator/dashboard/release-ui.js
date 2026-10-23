@@ -12,9 +12,8 @@
   document.getElementById('app').prepend(panel);
   async function refresh() {
     try {
-      const response = await fetch('/api/orchestrator/release');
-      if (!response.ok) throw new Error('Release status unavailable');
-      const data = await response.json();
+      // the shared conditional GET (desk-poll.js; in the web shell's frame one read per browser per minute)
+      const data = await window.MIA_DESK_POLL.getJson('/api/orchestrator/release', {maxAgeMs: 48000});
       observation.textContent = `${data.mode} observation: ${data.observation?.status || 'UNVERIFIED'} · ${data.observation?.detail || 'Check market data before session testing.'}`;
       status.textContent = `Alert release: ${data.status} · ${data.sample.market_session}`;
       gates.replaceChildren(...data.gates.map(gate => {

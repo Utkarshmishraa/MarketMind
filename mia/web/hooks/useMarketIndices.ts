@@ -2,11 +2,13 @@
 
 import {useQuery} from '@tanstack/react-query';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
-import {getJson, QUERY_KEYS} from './query-core';
+import {getJson} from '@/lib/get-json';
+import {QUERY_KEYS} from './query-core';
 
-/** One read model for every page that consumes the Orchestrator's Kite-derived index snapshot. */
-export async function fetchMarketIndices() {
-  const body = await getJson<any>(`${orchestratorBaseUrl()}/api/market/indices`);
+/** One read model for every page that consumes the Orchestrator's Kite-derived index snapshot. A poll reuses an answer
+ * any tab of this browser fetched within 80 % of its period (one request per period for the browser). */
+export async function fetchMarketIndices(pollMs = 0) {
+  const body = await getJson<any>(`${orchestratorBaseUrl()}/api/market/indices`, {maxAgeMs: Math.floor(pollMs * 0.8)});
   if (body?.status === 'UNAVAILABLE') throw new Error(body.detail || 'Index feed unavailable');
   return body;
 }
@@ -21,7 +23,7 @@ export const READER_STALE_MS = 90_000;
 export function useMarketIndices(pollMs = 60_000, enabled = true, {poll = false}: {poll?: boolean} = {}) {
   return useQuery({
     queryKey: QUERY_KEYS.marketIndices,
-    queryFn: fetchMarketIndices,
+    queryFn: () => fetchMarketIndices(poll ? pollMs : 0),
     enabled,
     retry: false,
     staleTime: poll ? Math.min(pollMs || 15_000, 15_000) : READER_STALE_MS,

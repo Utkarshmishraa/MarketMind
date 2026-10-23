@@ -17,39 +17,11 @@
   const URLS = Object.fromEntries(Object.entries(M.SOURCES).map(([k, s]) => [k, s.url]));
   const CADENCE = Object.fromEntries(Object.entries(M.SOURCES).map(([k, s]) => [k, s.ms]));
   // T-1564: through the poller's conditional GET (If-None-Match with the last ETag; a 304 reuses the last body)
-  const LOADERS = {alertHistory: () => POLL.getJson(`${API}/alerts/history?date=${encodeURIComponent(F.todayIst())}`)};
+  const LOADERS = {alertHistory: (_url, opts) => POLL.getJson(`${API}/alerts/history?date=${encodeURIComponent(F.todayIst())}`, opts)};
 
-  // ── poller: the shared desk-poll.js when present, else a small adapter with the same subscribe() shape ─────────────
-  const POLL = window.MIA_DESK_POLL || (() => {
-    const subs = new Map(), tags = new Map();
-    // T-1564: the same conditional GET as desk-poll.js (last ETag + body per url; a 304 reuses the body)
-    const getJson = async (url) => {
-      const memo = tags.get(url), headers = {Accept: 'application/json'};
-      if (memo) headers['If-None-Match'] = memo.etag;
-      const r = await fetch(url, {cache: 'no-store', headers});
-      if (r.status === 304 && memo) return memo.data;
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const d = await r.json(), etag = r.headers.get('ETag');
-      if (etag) tags.set(url, {etag, data: d}); else tags.delete(url);
-      return d;
-    };
-    const tick = async (url) => {
-      const s = subs.get(url); if (!s || s.busy || document.hidden) return;
-      s.busy = true;
-      try { const d = await getJson(url); s.fns.forEach(f => f.onData(d)); }
-      catch (e) { s.fns.forEach(f => f.onError && f.onError(e)); } finally { s.busy = false; }
-    };
-    return {
-      getJson,
-      subscribe(url, ms, onData, onError) {
-        let s = subs.get(url);
-        if (!s) { s = {fns: new Set(), busy: false, timer: setInterval(() => tick(url), Math.max(1000, ms))}; subs.set(url, s); }
-        const f = {onData, onError}; s.fns.add(f); tick(url);
-        return () => { s.fns.delete(f); if (!s.fns.size) { clearInterval(s.timer); subs.delete(url); } };
-      },
-      refreshNow: url => tick(url), stats: () => ({}),
-    };
-  })();
+  // the shared poller (desk-poll.js, loaded by index.html before this file): the one conditional GET and the one stream
+  const POLL = window.MIA_DESK_POLL;
+  if (!POLL) return;
 
   // ── state ────────────────────────────────────────────────────────────────────────────────────────────────────────
   const data = {monitor: null, monitorError: null, picks: null, observed: null, plan: null, session: null, budget: null, ideas: null, riskDay: null,
@@ -510,12 +482,12 @@
   // source once. The polls keep their cadence whatever the stream does, so a closed or failing stream only loses the speed-up.
   const PUSH_COALESCE_MS = 250;
   const pushStats = {changes: 0, resyncs: 0, refreshes: 0};
+  // The URLs an event names come from desk-poll.js CHANGE_PATHS (the one map; alert-acks.js's /alerts/acks included).
   if (POLL.events && typeof POLL.coalescer === 'function') {
-    const extraUrls = {acks: `${API}/alerts/acks`};   // alert-acks.js's source (same key, so its poll is the one refreshed)
-    const stale = POLL.coalescer(names => {
-      for (const name of names) { const url = URLS[name] || extraUrls[name]; if (url) { pushStats.refreshes += 1; POLL.refreshNow(url, {unlessPaused: true}); } }
+    const stale = POLL.coalescer(urls => {
+      for (const url of urls) { pushStats.refreshes += 1; POLL.refreshNow(url, {unlessPaused: true}); }
     }, PUSH_COALESCE_MS);
-    POLL.events.on('change', e => { pushStats.changes += 1; stale.add(M.changeSources(e && e.data)); });
+    POLL.events.on('change', e => { pushStats.changes += 1; stale.add(POLL.changedUrls(e && e.data)); });
     POLL.events.on('resync', () => { pushStats.resyncs += 1; stale.cancel(); pushStats.refreshes += 1; POLL.refreshAll(); });
   }
   function setTest(on) {
@@ -1094,9 +1066,8 @@
     const had = detail.get(id);
     detail.set(id, {...(had || {}), state: had?.body ? 'ok' : 'loading', busy: true, at: Date.now()});
     try {
-      const r = await fetch(`${API}/inbox/${encodeURIComponent(id)}?mode=live`, {cache: 'no-store', headers: {Accept: 'application/json'}});
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const response = await r.json();
+      // the shared conditional GET (ETag 304; in the web shell's frame another tab's answer within 80 % of the period is reused)
+      const response = await POLL.getJson(`${API}/inbox/${encodeURIComponent(id)}?mode=live`, {maxAgeMs: DETAIL_REFRESH_MS * 0.8});
       // The endpoint wraps the row in {item, mode, view, ...}; merge its item, not the envelope, into /monitor.
       const body = response?.item && typeof response.item === 'object' ? response.item : response;
       detail.set(id, {state: 'ok', body, at: Date.now()});

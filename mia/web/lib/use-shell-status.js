@@ -1,29 +1,27 @@
 'use client';
-// T-394.2: ONE shared status hook for the App shell strip. It reads, every 15 s while the tab is
-// visible (paused while hidden, re-read at once when the tab becomes visible again):
-//   - the Orchestrator session mode (exchange calendar)        GET /api/orchestrator/session/mode
-//   - the Kite connection (booleans only)                      GET /broker/kite/status (query cache entry shared with System)
-//   - the market data source selection                         GET /api/data-sources
+// T-394.2: ONE shared status hook for the App shell strip. Its reads are the query-core datasets (one leader tab per
+// browser reads each and every tab shares the answer; paused while the tab is hidden, re-read when it comes back):
+//   - the Orchestrator session mode (exchange calendar)        dataset sessionMode  GET /api/orchestrator/session/mode
+//   - the Kite connection (booleans only)                      dataset kiteStatus   GET /broker/kite/status (server)
+//   - the market data source selection                         dataset dataSources  GET /api/data-sources
+//   - the Kite stream (WS) as the signal engine reports it     dataset shellStream  GET /api/shell/stream
+//   - today's readiness checks, once a minute                  dataset sessionToday GET /session/today (server)
 //   - the index prices for the Market panel, the ONE poll of the app GET /api/market/indices (Orchestrator relay)
-//   - the mode (SHADOW, forwarding) every 4th poll             GET /api/orchestrator/settings-overview
+//   - the mode (SHADOW, forwarding) on System / Settings       GET /api/orchestrator/settings-overview
 //   - this server's read-only flag and mia/config              GET /api/shell/context (on start and on visibility)
 // Read-only: every call is a GET. Nothing secret is kept: the Kite body is reduced to four booleans.
-import {useCallback, useEffect, useRef, useState} from 'react';
-import {backendFetch} from './api-client';
-import {serverBaseUrl, orchestratorBaseUrl} from './backend-transport';
-import {fetchDataSources} from './data-sources';
+import {useEffect, useState} from 'react';
+import {getJson} from './get-json';
 import {loadSettingsOverview} from './settings-overview';
 import {useMiaRefresh} from './mia-refresh';
 import {quoteStaleLimit} from './ui-core/age.js';
-import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {kiteStatusQuery} from '@/hooks/useSystem';
-import {QUERY_KEYS} from '@/hooks/query-core';
+import {useQuery} from '@tanstack/react-query';
+import {QUERY_KEYS, useDataset} from '@/hooks/query-core';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import {publishShellSession} from './shell-session';
 
 export const SHELL_POLL_MS = 15000;
-export const MODE_EVERY = 4;   // the mode is re-read every 4th poll (once a minute)
 const routePath = (path = '') => String(path).split('?')[0];
 export const needsSettingsOverview = (path = '') => {
   const route = routePath(path);
@@ -41,22 +39,6 @@ export const shellIndicesPollMs = (session) => {
   return SESSION_PARTS.has(String(session.session || '')) ? INDICES_SESSION_MS : INDICES_CLOSED_MS;
 };
 
-async function getJson(url, ms = 6000, fetcher = backendFetch) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  try {
-    const response = await fetcher(url, {cache: 'no-store', signal: controller.signal});
-    if (!response.ok) return null;
-    return await response.json().catch(() => null);
-  } catch { return null; } finally { clearTimeout(timer); }
-}
-
-/** The session-mode body, or null (unreachable / malformed: the strip then reads UNVERIFIED). */
-export async function fetchSessionMode(fetcher) {
-  const body = await getJson(`${orchestratorBaseUrl()}/api/orchestrator/session/mode`, 4000, fetcher);
-  return body && typeof body.mode === 'string' ? body : null;
-}
-
 /** Only the four booleans the strip needs; the rest of the body (key hint etc.) is dropped. null when unreadable. */
 export function kiteBooleans(body) {
   if (!body || typeof body.connected !== 'boolean') return null;
@@ -66,23 +48,8 @@ export function kiteBooleans(body) {
     connectedSince: typeof body.connectedSince === 'string' && Number.isFinite(Date.parse(body.connectedSince)) ? body.connectedSince : null};
 }
 
-export async function fetchSelection() {
-  try { const body = await fetchDataSources(); return body && typeof body === 'object' ? body.selection || null : null; }
-  catch { return null; }
-}
-
 export async function fetchOverview() {
   try { return await loadSettingsOverview(); } catch { return null; }
-}
-
-/** T-1141: the Kite stream (WS) as the signal engine reports it, via this server's /api/shell/stream. */
-export async function fetchStream(fetcher) {
-  return getJson('/api/shell/stream', 4000, fetcher);
-}
-
-/** T-1141: today's readiness checks (one 'System n/m' line in the footer; the Dashboard no longer repeats it). */
-export async function fetchToday(fetcher) {
-  return getJson(`${serverBaseUrl()}/session/today`, 6000, fetcher);
 }
 
 /**
@@ -91,8 +58,8 @@ export async function fetchToday(fetcher) {
  * context, and nothing re-read it, so a single slow read on a heavy page (Options, Charts) left the chip on "limit
  * unavailable" -> "Kite STALE" for the whole visit. A throw keeps the last good context and lets the query retry.
  */
-export async function fetchShellContext(fetcher) {
-  const body = await getJson('/api/shell/context', 15000, fetcher);
+export async function fetchShellContext() {
+  const body = await getJson('/api/shell/context', {timeoutMs: 15000, maxAgeMs: 10_000});
   if (!body || typeof body !== 'object') throw new Error('shell context unreadable');
   return body;
 }
@@ -100,98 +67,64 @@ export async function fetchShellContext(fetcher) {
 /** Re-read the context every 10 s until it carries the limit, then stop (it only changes with a config deploy). */
 export const shellContextRefetch = (query) => (quoteStaleLimit(query?.state?.data) === null ? 10_000 : false);
 
-/**
- * The polling rule, without React (unit-tested): load once on start; then every `intervalMs` but only while
- * `doc.hidden` is false; and once at once when the tab becomes visible again. stop() removes everything.
- */
-export function createStatusPoller({load, intervalMs = SHELL_POLL_MS, doc, timers = globalThis}) {
-  let timer = null;
-  const tick = () => { if (!doc?.hidden) load('poll'); };
-  const onVisibility = () => { if (!doc?.hidden) load('visible'); };
-  return {
-    start() {
-      load('start');
-      timer = timers.setInterval(tick, intervalMs);
-      doc?.addEventListener?.('visibilitychange', onVisibility);
-    },
-    stop() {
-      if (timer !== null) timers.clearInterval(timer);
-      timer = null;
-      doc?.removeEventListener?.('visibilitychange', onVisibility);
-    },
-  };
-}
+// The strip's selections of its datasets (stable functions: React Query runs each once per new body)
+const sessionOf = (body) => (body && typeof body.mode === 'string' ? body : null);
+const selectionOf = (body) => (body && typeof body === 'object' ? body.selection || null : null);
+// a failed read is "not known" at once (the strip says UNVERIFIED), never the last good answer
+const known = (q, select) => (q.isError ? null : q.data === undefined ? undefined : select(q.data));
 
-const EMPTY = {session: undefined, sessionAt: null, kite: undefined, selection: null, stamps: null, overview: undefined,
-  context: undefined, stream: undefined, today: undefined, at: null};
-
-/** The strip's one status source. `fetchers` is for tests. */
-export function useShellStatus(fetchers = null, path = '') {
+/** The strip's one status source. */
+export function useShellStatus(path = '') {
   const includeOverview = needsSettingsOverview(path);
-  const contextQuery = useQuery({queryKey: QUERY_KEYS.shellContext,
-    queryFn: () => fetchers?.fetchShellContext ? fetchers.fetchShellContext() : fetchShellContext(),
+  const contextQuery = useQuery({queryKey: QUERY_KEYS.shellContext, queryFn: fetchShellContext,
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false, refetchInterval: shellContextRefetch});
-  const overviewQuery = useQuery({queryKey: QUERY_KEYS.settingsOverview,
-    queryFn: () => fetchers?.fetchOverview ? fetchers.fetchOverview() : fetchOverview(),
+  const overviewQuery = useQuery({queryKey: QUERY_KEYS.settingsOverview, queryFn: fetchOverview,
     enabled: includeOverview, staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
   const operationsQuery = useOpsBoard();
-  const [state, setState] = useState(EMPTY);
-  const indicesQuery = useMarketIndices(shellIndicesPollMs(state.session), true, {poll: true});
+  const sessionQ = useDataset('sessionMode');
+  const kiteQ = useDataset('kiteStatus');
+  const selectionQ = useDataset('dataSources');
+  const streamQ = useDataset('shellStream');
+  const todayQ = useDataset('sessionToday');
+  const session = known(sessionQ, sessionOf);
+  const indicesQuery = useMarketIndices(shellIndicesPollMs(session), true, {poll: true});
   const [busy, setBusy] = useState(false);
-  const count = useRef(0);
-  // T-1561: the Kite read goes through the query cache entry System's cards read (hooks/useSystem kiteStatusQuery), so a
-  // page that shows the Kite status shares this request instead of sending its own; the strip still keeps four booleans
-  const client = useQueryClient();
-  const fetchKiteShared = () => client.fetchQuery({...kiteStatusQuery, staleTime: SHELL_POLL_MS - 1000, retry: false}).then(kiteBooleans, () => null);
-  const f = {fetchStream, fetchToday, ...(fetchers || {fetchSessionMode, fetchKite: fetchKiteShared, fetchSelection})};
 
-  const load = useCallback(async (why = 'poll') => {
-    const n = count.current++;
-    const withMode = n % MODE_EVERY === 0 || why === 'refresh';
-    if (why === 'visible') contextQuery.refetch();
-    const [session, kite, selection, stream, today] = await Promise.all([
-      f.fetchSessionMode(), f.fetchKite(), f.fetchSelection(), f.fetchStream(),
-      withMode ? f.fetchToday() : Promise.resolve(undefined),   // readiness changes slowly: once a minute
-    ]);
-    const at = Date.now();
-    publishShellSession(session);   // T-1510: the Charts Desk list uses this answer (no second session read)
-    setState((prev) => ({
-      session, sessionAt: at, kite, selection,
-      stream: stream ?? prev.stream ?? null,
-      today: today === undefined ? prev.today : today,
-      at,
-    }));
-  }, []);
-
+  useEffect(() => { if (session !== undefined) publishShellSession(session); }, [session]);   // T-1510: the Charts Desk list
+  // the context is re-read when the tab comes back (it may have missed a deploy)
   useEffect(() => {
-    const poller = createStatusPoller({load, doc: document, timers: window});
-    poller.start();
-    return () => poller.stop();
-  }, [load]);
-
+    const onVisible = () => { if (!document.hidden) contextQuery.refetch(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [contextQuery.refetch]);
   // Re-read right after the server's next boundary (opens_in / closes_in), so the phase does not lag a poll.
   useEffect(() => {
-    const s = state.session;
-    const secs = [s?.opens_in_seconds, s?.closes_in_seconds].filter((v) => Number.isFinite(v) && v >= 0);
+    const secs = [session?.opens_in_seconds, session?.closes_in_seconds].filter((v) => Number.isFinite(v) && v >= 0);
     if (!secs.length) return undefined;
     const ms = (Math.min(...secs) + 1) * 1000;
     if (ms > SHELL_POLL_MS) return undefined;   // the regular poll arrives first
-    const timer = setTimeout(() => { if (!document.hidden) load('boundary'); }, ms);
+    const timer = setTimeout(() => { if (!document.hidden) sessionQ.refetch(); }, ms);
     return () => clearTimeout(timer);
-  }, [state.session, load]);
+  }, [session, sessionQ.refetch]);
 
+  const reload = () => Promise.all([sessionQ.refetch(), kiteQ.refetch(), selectionQ.refetch(), streamQ.refetch(), todayQ.refetch()]);
   useMiaRefresh(async () => {
     setBusy(true);
     // the Refresh button re-reads the status and the index prices (the one indices poll is the shell's, T-1399)
-    try { await Promise.all([load('refresh'), indicesQuery.refetch()]); } finally { setBusy(false); }
+    try { await Promise.all([reload(), indicesQuery.refetch()]); } finally { setBusy(false); }
   });
 
   const indices = indicesQuery.data;
   const stamps = indices && indices.status !== 'UNAVAILABLE' && Array.isArray(indices.indices)
     ? indices.indices.map((row) => row?.timestamp).filter(Boolean) : null;
-  return {...state, stamps, indices: indicesQuery.data ?? null, indicesAt: indicesQuery.dataUpdatedAt || null,
+  // when the strip last heard from the server (an answer or a failure): the clock turns amber when polls stop
+  const sessionAt = Math.max(sessionQ.dataUpdatedAt || 0, sessionQ.errorUpdatedAt || 0);
+  return {session, sessionAt: sessionAt || null, kite: known(kiteQ, kiteBooleans), selection: known(selectionQ, selectionOf),
+    // the WS line keeps its last answer through a failed read; the readiness checks too (they change slowly)
+    stream: streamQ.data ?? (streamQ.isError ? null : undefined), today: todayQ.isError ? null : todayQ.data,
+    at: sessionAt || null, stamps, indices: indicesQuery.data ?? null, indicesAt: indicesQuery.dataUpdatedAt || null,
     indicesError: indicesQuery.error ? (indicesQuery.error.message || 'unreadable') : '', indicesErrorAt: indicesQuery.errorUpdatedAt || null,
     context: contextQuery.data, overview: overviewQuery.data,
     operations: operationsQuery.data, operationsPending: operationsQuery.isPending, operationsError: operationsQuery.isError,
-    overviewNotRequested: !includeOverview, busy, reload: () => load('refresh')};
+    overviewNotRequested: !includeOverview, busy, reload};
 }

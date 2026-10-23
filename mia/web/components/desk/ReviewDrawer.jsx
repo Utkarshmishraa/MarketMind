@@ -8,7 +8,7 @@
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import FactRows from '@/components/ui/FactRows';
-import {getJson} from '@/hooks/query-core';
+import {getJson} from '@/lib/get-json';
 import {M, F, REVIEW} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 import {useDeskLive} from './DeskLive';
@@ -23,7 +23,7 @@ const readPref = () => { try { return window.localStorage.getItem(REVIEW_KEY); }
 const writePref = v => { try { window.localStorage.setItem(REVIEW_KEY, v); } catch { /* preference only */ } };
 
 function ClosedTrades({src, now}) {
-  const q = useQuery({queryKey: [DESK_KEY, 'review-closed'], queryFn: () => getJson(`${M.API_BASE}/personal/closed`), refetchInterval: 30000, retry: false});
+  const q = useQuery({queryKey: [DESK_KEY, 'review-closed'], queryFn: () => getJson(`${M.API_BASE}/personal/closed`, {maxAgeMs: 24_000}), refetchInterval: 30000, retry: false});
   if (q.error) return <p className={styles.state}>Tracker closed legs UNAVAILABLE: {q.error.message}</p>;
   if (!q.data) return <p className={styles.state}>Reading the Tracker closed legs…</p>;
   const recs = q.data.items || [];

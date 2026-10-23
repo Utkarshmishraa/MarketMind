@@ -5,7 +5,8 @@
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {backendFetch} from '@/lib/api-client';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
-import {getJson, POLL_DEFAULTS} from './query-core';
+import {getJson} from '@/lib/get-json';
+import {POLL_DEFAULTS} from './query-core';
 
 export const DAY_REVIEW_PATH = '/api/orchestrator/day-review';
 export const dayReviewKey = (session: string | null) => ['orchestrator', DAY_REVIEW_PATH, session || 'latest'] as const;
@@ -29,7 +30,7 @@ export interface FeedbackBody { session: string; idea_id: string; verdict: strin
 const sessionQuery = (session: string | null) => (session ? `?session=${encodeURIComponent(session)}` : '');
 
 export function useDayReview(session: string | null) {
-  return useQuery({queryKey: dayReviewKey(session), queryFn: () => getJson<DayReviewBody>(`${orchestratorBaseUrl()}${DAY_REVIEW_PATH}${sessionQuery(session)}`),
+  return useQuery({queryKey: dayReviewKey(session), queryFn: () => getJson<DayReviewBody>(`${orchestratorBaseUrl()}${DAY_REVIEW_PATH}${sessionQuery(session)}`, {maxAgeMs: 4 * 60_000}),
     staleTime: 60_000, refetchInterval: 5 * 60_000, ...POLL_DEFAULTS});
 }
 

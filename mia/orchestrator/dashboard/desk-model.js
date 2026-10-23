@@ -2524,20 +2524,6 @@
       detail: none ? 'No NIFTY context recorded yet.' : ''};
   }
 
-  // T-586 (docs/ORCHESTRATOR_EVENTS.md): which desk sources an Orchestrator 'change' event makes stale. The hint only says
-  // WHAT changed; the desk re-reads those sources through its polls and never renders from the hint. Unknown types: none.
-  // 'acks' is the alert-acks.js source; decision_recorded is trade-alarm.js's own 'decision' frame (nothing on the desk).
-  // T-1380: /monitor is re-read on monitor_changed only (the server rebuilt its one snapshot after the raw hint), so every
-  // open screen reads the new build in ms instead of each raw hint making every screen ask for a rebuild
-  const CHANGE_SOURCES = Object.freeze({new_idea: ['ideas'], idea_state_changed: ['ideas'], inbox_changed: ['history'],
-    alert_raised: ['alertHistory'], alert_acked: ['acks'], position_changed: [], decision_recorded: [], monitor_changed: ['monitor']});
-  function changeSources(raw) {
-    let c = raw;
-    if (typeof raw === 'string') { try { c = JSON.parse(raw); } catch { return []; } }
-    const type = c && typeof c === 'object' ? c.type : null;
-    return Object.prototype.hasOwnProperty.call(CHANGE_SOURCES, type) ? [...CHANGE_SOURCES[type]] : [];
-  }
-
   // T-1320 / T-1321 / T-1322 / T-1323 (owner 22 Oct 2026, after 14 of 15 trades lost): ADVISORY loss warnings. Display
   // only: nothing here blocks, gates, sizes or changes an approval (D-006). Server shapes: GET /risk-day `pattern` and an
   // entry card's `guardrails` block (orchestrator/guardrails.py rows {name, label, status, value, limit, text}).
@@ -2839,7 +2825,7 @@
     levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,
     carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
-    niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText, familyEvidence, VERDICT_WORDS, CHANGE_SOURCES, changeSources,
+    niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText, familyEvidence, VERDICT_WORDS,
     ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf, joinBacktestFamilies,
     focusTarget, srcBundle, caseEvents, rowView, entryLaneView, FOOTER_SHORT, API_BASE, SOURCES, CASE_DETAIL_KEYS, caseDetailNeeded, withCaseDetail, deskKpiFacts});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

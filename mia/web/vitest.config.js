@@ -7,5 +7,6 @@ export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('.', import.meta.url)) } },
   test: {
     include: ['tests/**/*.test.{js,jsx,ts,tsx}'],
+    setupFiles: ['tests/setup-data-hub.js'],
   },
 });
