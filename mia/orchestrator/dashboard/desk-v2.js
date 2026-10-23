@@ -895,7 +895,10 @@
         setAttr(nearBtn, 'aria-expanded', String(shown === rows.length));
         rows = rows.slice(0, shown);
       }
-      setText(L.ht, lane.title || '');   // TEST: the replay day shown (rehearsal 9 Oct)
+      // T-1401: a folded footer section is one short word group on the footer line; its full title (newest time) is the tooltip
+      const short = lane.footer && L.lane.dataset.folded === '1' ? {done: 'Done today', hardexit: 'Hard to exit', held: 'Held by backtest'}[lane.id] : null;
+      setText(L.ht, short || lane.title || '');   // TEST: the replay day shown (rehearsal 9 Oct)
+      setAttr(L.ht, 'title', lane.title || '');
       if (L.sumLine) { setText(L.sumLine, lane.summary || ''); hide(L.sumLine, !lane.summary); }
       // T-606: a folded right-column section still says how many of its rows carry an open CRITICAL / ACTION alert
       const foldedAlerts = L.lane.dataset.folded === '1' ? lane.rows.filter(r => (r.alerts || []).some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action'))).length : 0;
@@ -1447,7 +1450,7 @@
   // --dv-card-rows, --dv-card-gap), read here, never repeated
   const CARD_ORDER = ['plain', 'money', 'decision', 'trade', 'evidence', 'ai', 'idea', 'alert', 'risk', 'outcome', 'context', 'events', 'score'];
   const cardKey = n => n.dataset.step || (n.classList.contains('dai') ? 'ai' : n.classList.contains('dv-eventscard') ? 'events' : n.classList.contains('dv-contextcard') ? 'context' : n.classList.contains('dv-score') ? 'score' : 'other');
-  const CARD_NAMES = {ai: 'AI note', events: "This row's events", context: 'Market context', score: 'Score'};
+  const CARD_NAMES = {ai: 'AI note', events: "This row's events", context: 'Market context', score: 'How it was ranked'};
   const cardTitle = n => (CARD_NAMES[cardKey(n)] || n.querySelector('h3')?.textContent || cardKey(n)).replace(/\s+/g, ' ').trim();
   function layoutFacts() {
     const ctx = factCtx;
@@ -1914,7 +1917,9 @@
     const parts = s && Array.isArray(s.parts) ? s.parts : [];
     if (!parts.length) return null;
     const card = el('section', 'dv-card dv-score'); card.dataset.testid = 'score-card';
-    card.appendChild(el('h3', null, `Score ${num(s.total) ? s.total.toFixed(1) : '—'} / 100 · how it is made`));
+    // T-1401 (owner 23 Oct: keep it, in plain words; T-1394: no score / rating wording): how the engine ranked the idea
+    card.appendChild(el('h3', null, 'How the engine ranked this idea'));
+    card.appendChild(el('p', 'dv-note', `Ranking points ${num(s.total) ? s.total.toFixed(1) : '—'} of 100: an ordering aid, not a rating and not advice`));
     parts.forEach(p => {
       const line = el('div', 'dv-scorerow'); line.dataset.part = p.id;
       const bar = el('span', 'dv-scorebar'), fill = el('i');

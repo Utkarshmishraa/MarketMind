@@ -1862,7 +1862,7 @@ C('T-1061', async () => {
     }
     assert.ok(shown, `T-1061 an idea's case file shows the score card (rows: ${keys.slice(0, 8)})`);
     const card = page.locator('[data-testid="score-card"]').first();
-    assert.match(await card.textContent(), /Score 72\.3 \/ 100 · how it is made.*Volume pace.*20\.0 \/ 30.*UNCALIBRATED/s, 'T-1061 the parts and the basis are named');
+    assert.match(await card.textContent(), /How the engine ranked this idea.*Ranking points 72\.3 of 100: an ordering aid, not a rating.*Volume pace.*20\.0 \/ 30.*UNCALIBRATED/s, 'T-1061 the parts and the basis are named');
     assert.equal(await card.locator('.dv-scorerow').count(), 5, 'T-1061 one bar per part');
   } finally { await ctx.close(); }
 });

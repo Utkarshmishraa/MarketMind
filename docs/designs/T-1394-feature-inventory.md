@@ -303,12 +303,12 @@ Endpoints: `market/indices`, `broker/kite/dashboard/{indices,members,quotes}`, `
 | ID | Feature | Today where | After where | Status |
 |---|---|---|---|---|
 | DESKW-01 | Page root + sr-only title "Desk" | page | Desk page in the shell | KEPT |
-| DESKW-02 | "Open Orchestrator standalone" link | page top | ? menu or Desk header (not named) | KEPT (place to confirm) |
+| DESKW-02 | "Open Orchestrator standalone" link | page top | deleted: owner 23 Oct "no standalone application opening"; a direct visit to the Desk page redirects to /orchestrator | REMOVED (owner decision 23 Oct, T-1401) |
 | DESKW-03 | Desk iframe (`/orchestrator-ui`), postMessage gesture and alert focus | page | Desk inside the web app, own header and rail hidden (2) | KEPT |
 | DESKW-04 | `?focus=<id>` alert focus → card flash / "No active alerts" | iframe | Alert box → Desk | MERGED (Alert box) |
-| DESKW-05 | "Orchestrator unreachable since HH:MM · positions UNKNOWN" | page | not in the 2.1 honest states | MISSING IN SPEC |
+| DESKW-05 | "Orchestrator unreachable since HH:MM · positions UNKNOWN" | page | kept on the Desk page (one line instead of the frame) | KEPT (T-1401) |
 
-## 4. Stand-alone Desk (`mia/orchestrator/dashboard/index.html` + `desk-*.js`; also inside the iframe)
+## 4. Desk (`mia/orchestrator/dashboard/index.html` + `desk-*.js`; T-1401: only inside the web shell, the stand-alone mode is retired, owner 23 Oct)
 
 Endpoints: `monitor?view=desk`, `picks`, `observed-signals`, `premarket-plan`, `session/mode`, `risk-budget`, `risk-day`,
 `ideas`, `ideas/config`, `inbox`, `test-mode`, `alerts/history`, `desk/day-policy`, `nifty-context`, `family-evidence`,
@@ -317,63 +317,63 @@ Endpoints: `monitor?view=desk`, `picks`, `observed-signals`, `premarket-plan`, `
 | ID | Feature | Today where | After where | Status |
 |---|---|---|---|---|
 | DESK-01 | Desk root, boot mask, "desk could not start" | page | page | KEPT |
-| DESK-02 | Phase + clock "HH:MM:SS IST" | strip | Market panel session + header clock | MERGED (Market panel / header) |
+| DESK-02 | Phase + clock "HH:MM:SS IST" | strip | Market panel session chip + header clock | MERGED (Market panel / header; T-1401 guard "Desk in the shell") |
 | DESK-03 | NIFTY quote | strip | Market panel | MERGED (Market panel) |
 | DESK-04 | BANKNIFTY quote | strip | Market panel | MERGED (Market panel) |
 | DESK-05 | VIX | strip | Market panel | MERGED (Market panel) |
-| DESK-06 | Insight pill | strip | not placed | MISSING IN SPEC |
+| DESK-06 | Insight pill | strip | Desk tools line (case column top right), shown only when the Insight check is not OK | KEPT (T-1401) |
 | DESK-07 | Kite pill (quote age, STALE, closed) | strip | Market panel | MERGED (Market panel) |
 | DESK-08 | Mode pill "SHADOW · no orders" | strip | Market panel | MERGED (Market panel) |
-| DESK-09 | Advisory entries pill "Entries n/limit !" | strip | not placed | MISSING IN SPEC |
-| DESK-10 | Alert load pill "Load GREEN n/m" | strip | not placed | MISSING IN SPEC |
+| DESK-09 | Advisory entries pill "Entries n/limit !" | strip | Desk tools line, shown when the advisory entry count is reached | KEPT (T-1401) |
+| DESK-10 | Alert load pill "Load GREEN n/m" | strip | Desk tools line when AMBER / RED; the full figure in the "Decide now" KPI drawer | KEPT (T-1401) |
 | DESK-11 | Open-risk pill | strip | Market panel risk line | MERGED (Market panel) |
-| DESK-12 | Alert sound control | strip | not placed | MISSING IN SPEC |
-| DESK-13 | Backtest freshness pill "Backtest results from … not current" | strip | Backtest KPI "Results through" | MOVED |
-| DESK-14 | Live / TEST data switch | strip | not placed | MISSING IN SPEC |
+| DESK-12 | Alert sound control | strip | the shell header sound control (the one control; the Desk has none of its own) | MERGED (header, T-1401) |
+| DESK-13 | Backtest freshness pill "Backtest results from … not current" | strip | Desk tools line while results are not current (Backtest KPI "Results through" is the Backtest page's) | KEPT (T-1401) |
+| DESK-14 | Live / TEST data switch | strip | Desk tools line Live | TEST data | KEPT (T-1401) |
 | DESK-15 | Refresh now ↻ | strip | header Refresh | MERGED (header) |
 | DESK-16 | Refreshed time "↻ HH:MM:SS" | strip | header clock hover | MERGED (header) |
-| DESK-17 | Tour (6 steps) | strip / ? | not placed | MISSING IN SPEC |
-| DESK-18 | ? popover: keys, Learn, density, glossary | strip | header ? menu | MERGED (? menu) |
-| DESK-19 | Alerts-per-day cap select | ? popover | not placed | MISSING IN SPEC |
-| DESK-20 | Desk / Review switch | strip | header tabs List · Board · Review | KEPT |
-| DESK-21 | READ-ONLY pill (phone, remote host) | strip | honest label (not named) | KEPT |
-| DESK-22 | Day line "n open · n to decide · n alerts today" + why | under strip | KPIs "Open trades", "Decide now" + Alert box count | MERGED (KPI strip / Alert box) |
-| DESK-23 | "Kept for review (not sent to you): N" + Alert history | header popover | not placed | MISSING IN SPEC |
-| DESK-24 | NIFTY context line + details panel (direction, levels, option-chain levels, staged ideas) | under strip | KPI "NIFTY side" + Market card; detail in the drawer | MOVED |
-| DESK-25 | NIFTY bias chip + truth checks | under strip | KPI "NIFTY side" (source) | MERGED (KPI NIFTY side) |
-| DESK-26 | Loss warning chip | under strip | KPI "Losses in a row" | MOVED |
-| DESK-27 | Discipline facts in loss popover | under strip | KPI "Losses in a row" drawer | MOVED |
-| DESK-28 | Loose-alerts / flood chip + Acknowledge | under strip | Alert box | MERGED (Alert box) |
+| DESK-17 | Tour (6 steps) | strip / ? | Desk tools line "Tour after the close" chip + Desk ? sheet "Take the tour" | KEPT (T-1401) |
+| DESK-18 | ? popover: keys, Learn, density, glossary | strip | Desk ? sheet (keys, glossary, Learn, alert settings); density in the header ? menu | KEPT (T-1401) |
+| DESK-19 | Alerts-per-day cap select | ? popover | Desk ? sheet | KEPT (T-1401) |
+| DESK-20 | Desk / Review switch | strip | Desk tools line Desk | Review (header page tabs need the shell, a follow-up) | KEPT (T-1401) |
+| DESK-21 | READ-ONLY pill (phone, remote host) | strip | Desk tools line READ-ONLY (phone, remote host) | KEPT (T-1401) |
+| DESK-22 | Day line "n open · n to decide · n alerts today" + why | under strip | KPIs "Open trades", "Decide now"; the alert counts in the Decide now drawer | MERGED (KPI strip, T-1401) |
+| DESK-23 | "Kept for review (not sent to you): N" + Alert history | header popover | "Decide now" KPI drawer: Today, kept for review, info alerts + Alert history | KEPT (T-1401) |
+| DESK-24 | NIFTY context line + details panel (direction, levels, option-chain levels, staged ideas) | under strip | KPI "NIFTY side"; its drawer holds the context line, age and the details | MOVED (T-1401) |
+| DESK-25 | NIFTY bias chip + truth checks | under strip | KPI "NIFTY side" value; the bias chip with contract and truth checks in its drawer | MERGED (KPI NIFTY side, T-1401) |
+| DESK-26 | Loss warning chip | under strip | KPI "Losses in a row" (advisory, amber at your preference) | MOVED (T-1401) |
+| DESK-27 | Discipline facts in loss popover | under strip | KPI "Losses in a row" drawer | MOVED (T-1401) |
+| DESK-28 | Loose-alerts / flood chip + Acknowledge | under strip | one state line over the case card ("n alerts not on a row · show"); the list + Acknowledge in the drawer | KEPT (T-1401; CRITICAL stays in the Alert box) |
 | DESK-29 | CRITICAL banners (max 3) Show / Acknowledge | alert bar | Alert box, CRITICAL pinned | MERGED (Alert box) |
 | DESK-30 | "+N more CRITICAL" dialog | alert bar | Alert box | MERGED (Alert box) |
-| DESK-31 | TEST DATA banner | alert bar | not placed (with DESK-14) | MISSING IN SPEC |
-| DESK-32 | Orchestrator DOWN banner | alert bar | Market panel / card unavailable states | MOVED |
-| DESK-33 | Tracker down "Positions UNKNOWN" | alert bar | list / KPI unavailable state | MOVED |
-| DESK-34 | Option quotes unavailable / prices STALE, stop alerts paused | alert bar | Market panel stale line | MOVED |
-| DESK-35 | Opening quiet rule line | alert bar | not placed | MISSING IN SPEC |
+| DESK-31 | TEST DATA banner | alert bar | one state line over the case card (hatched) | KEPT (T-1401) |
+| DESK-32 | Orchestrator DOWN banner | alert bar | one state line over the case card; KPI values say "Not available" with the reason | MOVED (T-1401) |
+| DESK-33 | Tracker down "Positions UNKNOWN" | alert bar | one state line + the Open trades KPI reason + the My trades empty line | MOVED (T-1401) |
+| DESK-34 | Option quotes unavailable / prices STALE, stop alerts paused | alert bar | one state line over the case card | MOVED (T-1401) |
+| DESK-35 | Opening quiet rule line | alert bar | one state line over the case card | KEPT (T-1401) |
 | DESK-36 | URGENT / STALE PRICE / WARNING / NOTE fx-banner, Acknowledge all | alert bar | Alert box | MERGED (Alert box) |
 | DESK-37 | Entry alarm "Acknowledge / stop sound" | overlay | Alert box | MERGED (Alert box) |
-| DESK-38 | List lanes: My trades, Ideas (Decide now / Waiting), Hard to exit, Held by backtest | list column | list column (My trades → Decide now → Waiting → folded) | KEPT |
+| DESK-38 | List lanes: My trades, Ideas (Decide now / Waiting), Hard to exit, Held by backtest | list column | list column: My trades, Decide now, Waiting for entry (head + nearest, rows on "all" at 1366), folded Done today · Hard to exit · Held by backtest | KEPT (T-1401) |
 | DESK-39 | Lane folds, More / Show fewer, cap line, ended summary, new-rows pill | list column | list column | KEPT |
 | DESK-40 | Row card (glyph, distance, weak entry, chips, PAST SL) | list column | list column 4-line card | KEPT |
-| DESK-41 | List width grip | list column | not placed (list width is a layout token) | MISSING IN SPEC |
-| DESK-42 | Key hint footer + Desk keyboard (j/k, Enter, 1-7, a, Shift+A, s, c, f, g 1-4, ?, Esc) | list foot / keys | not placed | MISSING IN SPEC |
+| DESK-41 | List width grip | list column | kept on the list edge; the default width is the layout token (400 / 480), double-click resets to it | KEPT (T-1401) |
+| DESK-42 | Key hint footer + Desk keyboard (j/k, Enter, 1-7, a, Shift+A, s, c, f, g 1-4, ?, Esc) | list foot / keys | Desk ? sheet "Keys" (g then 1-6 now); the key hint line under the list on narrow screens | KEPT (T-1401) |
 | DESK-43 | Case ticket (name, direction, status, horizon, age, measured / UNPROVEN) | case column | 3-line case card | KEPT |
 | DESK-44 | Levels E / SL / T1-T3 / NOW | case column | case card / "Premium today" card | KEPT |
-| DESK-45 | Copy Kite symbol, Open Kite, Chart, why? | case header | not placed | MISSING IN SPEC |
+| DESK-45 | Copy Kite symbol, Open Kite, Chart, why? | case header | case card line 3 (Copy, Open Kite, Chart, why?) | KEPT (T-1401) |
 | DESK-46 | Decision bar (Track / Track anyway with reason / Reject; recorded only) | case column | case card decision buttons | KEPT |
-| DESK-47 | Fact cards "My trade" (I took this, Link position, Skip, Track with this plan) and "Outcome" | case column | not among the 8 cards | MISSING IN SPEC |
-| DESK-48 | Fact cards Alert, Idea, Evidence, Risk and size, Decision; plain "Four questions", "Money" | case column | cards Four questions, Money, Idea, Past results; Evidence → drawer; Alert → Events; Decision card removed (buttons in the case card) | MOVED |
-| DESK-49 | Score card "Score X / 100" | case column | not placed (spec: no score wording) | MISSING IN SPEC |
+| DESK-47 | Fact cards "My trade" (I took this, Link position, Skip, Track with this plan) and "Outcome" | case column | card grid cards "My trade" and "Outcome" (with their buttons) | KEPT (T-1401) |
+| DESK-48 | Fact cards Alert, Idea, Evidence, Risk and size, Decision; plain "Four questions", "Money" | case column | card grid: Four questions, Money, Decision, Trade, Evidence, AI note, Idea, Alert, Risk, Outcome, Market context, Events, ranking (at most 10, the rest behind More (n)) | KEPT (T-1401) |
+| DESK-49 | Score card "Score X / 100" | case column | card "How the engine ranked this idea" ("Ranking points x of 100: an ordering aid, not a rating and not advice") | KEPT (T-1401, plain wording) |
 | DESK-50 | Row events + "Market context (Insight)" cards | case column | cards Events, Market | KEPT |
-| DESK-51 | AI assistant: Debrief my day, Ask the AI | case column | the AI note card covers the explanation only | MISSING IN SPEC |
-| DESK-52 | Chart overlay (1m-1D, reference only) | overlay | not placed (Charts page exists) | MISSING IN SPEC |
-| DESK-53 | Review: Day replay, TEST runs, Markets (watch), Scanner, Diagnostics, Operations, Paper ideas, Where things moved | Review | Review tab (content not specified) | MISSING IN SPEC |
+| DESK-51 | AI assistant: Debrief my day, Ask the AI | case column | card grid "AI assistant" (Debrief my day, Ask the AI), labelled AI | KEPT (T-1401) |
+| DESK-52 | Chart overlay (1m-1D, reference only) | overlay | chart overlay on demand (F / Chart), reference only | KEPT (T-1401) |
+| DESK-53 | Review: Day replay, TEST runs, Markets (watch), Scanner, Diagnostics, Operations, Paper ideas, Where things moved | Review | Review (Desk | Review on the tools line), every section kept | KEPT (T-1401) |
 | DESK-54 | Review: Today's summary, Results by day, Why no alert, Your closed trades, Your day vs MIA, Alert flaws & tuning, Alert history (CSV) | Review | Review tab; "Your closed trades" → Trades › History; Alert history → Alert box drawer | KEPT |
-| DESK-55 | Tab title "(n) Orchestrator desk" + "(!)" flash | browser tab | not placed | MISSING IN SPEC |
+| DESK-55 | Tab title "(n) Orchestrator desk" + "(!)" flash | browser tab | kept (the Desk sets its document title; framed, the web page names the tab) | KEPT (T-1401) |
 | DESK-56 | Phone list tabs Trades / Ideas, phone back | phone | phone (3.6) | KEPT |
-| DESK-57 | Waiting count / nearest distance | list column | KPI "Waiting for entry (nearest %)" | KEPT |
-| DESK-58 | Done today folded | list column | KPI "Done today" (6th) + folded line | KEPT |
+| DESK-57 | Waiting count / nearest distance | list column | KPI "Waiting for entry" (nearest %) + the Waiting head "nearest … · all (n)" | KEPT (T-1401) |
+| DESK-58 | Done today folded | list column | KPI "Done today" (6th; in the 5th KPI's drawer at 1366) + folded Done today section | KEPT (T-1401) |
 
 ## 5. Trades `/personal-trades`
 

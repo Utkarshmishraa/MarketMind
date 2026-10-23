@@ -123,7 +123,7 @@ async function run() {
           });
           assert.equal(v.open, 3); assert.equal(v.openIn, 3, 'open trades in view');
           assert.ok(v.dec >= 1 && v.decIn === v.dec, `ideas to decide in view ${v.decIn}/${v.dec} ${JSON.stringify(v)}`);
-          assert.ok(v.wait, 'the Waiting head in view'); assert.match(v.waitHead, /WAITING FOR ENTRY/i);
+          assert.ok(v.wait, `the Waiting head in view ${JSON.stringify(v)}`); assert.match(v.waitHead, /WAITING FOR ENTRY/i);
         });
         await check('1366: KPI click opens its basis in the drawer, Esc closes it; the hidden sixth is in the fifth KPI drawer', async () => {
           await frame.click('.ui-kpi[data-kpi="losses"]');
@@ -157,8 +157,11 @@ async function run() {
           await page.evaluate(() => document.getElementById('f').contentWindow.postMessage({mm: 'shell-refresh', v: 1}, location.origin));
           await page.waitForFunction(() => window.__deskRefreshed.length > 0, null, {timeout: 5000});
           assert.ok(f.requests.filter(r => r.startsWith('/api/orchestrator/monitor')).length > n0, 'monitor re-read');
+          // the drawer opened and closed above never leaves the page scrolled sideways (focus into a sliding drawer)
+          assert.deepEqual(await frame.evaluate(() => [document.getElementById('desk-v2').scrollLeft, document.scrollingElement.scrollLeft]), [0, 0]);
         });
       }
+      await frame.waitForFunction(() => { const d = document.querySelector('.ui-drawer'); return !d || getComputedStyle(d).visibility === 'hidden'; }, null, {timeout: 5000});
       await page.screenshot({path: path.join(SHOTS, `desk-p1-${w}.png`)});
       await check(`${w}x${h}: no page error`, async () => assert.deepEqual(errors, []));
       await ctx.close();
