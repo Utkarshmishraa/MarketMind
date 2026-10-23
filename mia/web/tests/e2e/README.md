@@ -588,3 +588,21 @@ Linux Chromium, fixture data only, fixed clock; each PNG was opened. One line pe
 - `t757-broker-risk` broker-risk-1920: same "Your plan and GTT" content; at 1920 the grid grows the card into the free rows below it (T-1394 grow-to-fill), so the element is taller.
 - Re-taken again on the merged build with T-1473 plain words and the Desk risk facts (text changes on purpose: e.g. "name match" -> "mentions NIFTY", file names -> what they hold, the stop's rupees per lot in the Desk header and Levels card): `t607` personal-trades-v2-1366x768 / 1673x908, `t608` market-insight-v2-1366x768 / 1673x908, `t1087` insight-1366x768, `t1100` t1100-light-insight-1366x768, `t640-market-insight-drawers` chain and confluence 1280 / 1673, `t757` broker-risk-390 / 1920, `t758` broker-desk-1366 / 1920 / 390, `t1085-system-service-labels` t1085-service-labels-and-reasons, `t629-one-screen-pages` market-news-one-screen-1366x768.
 - `t758-desk-data` broker-desk-1366 / 1920 / 390: the Desk case after the owner's 23 Oct order (Levels card first: AVG, current stop, your GTT apart; T-1311 MIA levels, T1 no longer taken from the GTT), T-1445 (no age chip) and the header with page tabs and "Updated".
+
+## 23 Oct 2026 night: no inner scrollbar in a collapsed card (T-1513), baselines re-taken
+
+The rule (lib/ui-core/card-scroll.js, web CardGrid, Desk case cards, ui-grid.js twin): a collapsed card never scrolls inside;
+a card that cuts content fades its last line and shows "more" (Show details: the whole card in the drawer). Headless
+Chromium hides scrollbars, so the old captures never showed the inner scrollbars the owner saw; the new ones differ only in
+the faded last line and the "more" word on the cards that cut content. Linux Chromium, fixture data only, fixed clock;
+each PNG was opened and compared with its old one:
+
+- `t552-dashboard-single-screen` dashboard-v2-1366x768 / 1673x908, `t1087-main-text-token` dashboard-1366x768: Sectors,
+  Biggest moves, the heatmap and To approve fade at the cut and show "more" (they scrolled inside).
+- `t608-market-insight-layout` market-insight-v2-1366x768 / 1673x908, `t1087-main-text-token` insight-1366x768,
+  `t1100-light-theme` t1100-light-insight-1366x768: the Options cards that cut content (Change in OI, Liquidity and cost,
+  "<index> today", Rules · Reference, Charts, tables, other indices) fade and show "more".
+- `t595-portfolio-single-screen` portfolio-1366x768, `t1057-shared-palette` portfolio-1366x768 / 1673x908: Holdings'
+  Kite holdings / Portfolio summary cards fade and show "more".
+- `t629-one-screen-pages` system-page-one-screen-1366x768: System › Health's Jobs card fades and shows "more".
+- `t757-broker-risk` broker-risk-1366: "Your plan and GTT" shows "more" beside its GTT ON chip; its time facts are in the drawer.

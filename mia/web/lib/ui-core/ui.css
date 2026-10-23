@@ -67,12 +67,11 @@
    (marked data-noscroll by clipCard) is clipped here; !important so no component stylesheet can opt out */
 .ui-card[data-scroll="list"] .ui-card-body { overflow: auto; }
 [data-scroll="clip"][data-noscroll], [data-scroll="clip"] [data-noscroll] { overflow-y: hidden !important; }
-/* "Show details" may appear after the first paint (data arrives later): never taller than the title line, so the card's
-   header keeps its height and nothing below it moves (CLS 0) */
+/* a card that cuts content fades its last line (absolute: appears after the first paint without moving anything) and
+   shows "more" (Show details: the drawer) in its header, never taller than the title line, so nothing below moves (CLS 0) */
+.ui-card[data-clipped] .ui-card-body::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 20px;
+  background: linear-gradient(to bottom, transparent, var(--panel)); pointer-events: none; }
 .ui-card-right .ui-btn[data-card-details] { line-height: 16px; }
-/* a card that cuts content fades its last line, so the cut reads as "more behind Show details", not as a broken row */
-.ui-card[data-clipped] .ui-card-body { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent); }
 .ui-card-foot { padding: 0 10px 6px; font-size: var(--f12); color: var(--faint); display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; flex: none; }
 .ui-card[data-state="stale"] .ui-card-title { color: var(--muted); }
 .ui-card[data-state="stale"] .ui-card-body { color: var(--faint); }

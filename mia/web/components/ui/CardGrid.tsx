@@ -78,7 +78,9 @@ function CardView({p, now, grown, onMore, plainH, tight, clipped}: {p: {card: Gr
           {age?.chip ? <span className="ui-age" data-state={age.state} data-tone={age.tone}>{age.chip}</span> : null}
           {c.full && !tall ? <button type="button" className="ui-btn" data-card-more="" onClick={() => onMore(c.id)}>more</button> : null}
           {c.full && grown ? <button type="button" className="ui-btn" data-card-more="" onClick={() => onMore(c.id)}>less</button> : null}
-          {details ? <button type="button" className="ui-btn" data-card-details="" onClick={open}>Show details</button> : null}
+          {/* T-1513: the content this card cuts is in its drawer; the grid's short word, so the title keeps its width */}
+          {details ? <button type="button" className="ui-btn" data-card-details="" title="Show details: the whole card in the drawer"
+            aria-label={`Show details of ${typeof c.title === 'string' ? c.title : 'this card'}`} onClick={open}>more</button> : null}
         </span> : null}
       </header>
       {/* only a declared list card's body scrolls (T-1513); it takes keyboard focus so it can be scrolled from the keyboard

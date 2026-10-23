@@ -106,7 +106,8 @@ export function renderCardGrid(el, cards, {hasList = false, now = Date.now(), dr
       let right = node.querySelector('.ui-card-right');
       if (!right) { right = h('span', {class: 'ui-card-right'}); node.querySelector('.ui-card-head').appendChild(right); }
       const title = node.querySelector('.ui-card-title');
-      right.appendChild(h('button', {type: 'button', class: 'ui-btn', 'data-card-details': '', onClick: () => title.click()}, 'Show details'));
+      right.appendChild(h('button', {type: 'button', class: 'ui-btn', 'data-card-details': '', title: 'Show details: the whole card in the drawer',
+        'aria-label': `Show details of ${c.title}`, onClick: () => title.click()}, 'more'));
     }
   };
   win.addEventListener('resize', () => paint(true));
