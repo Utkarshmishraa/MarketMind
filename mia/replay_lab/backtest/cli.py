@@ -288,6 +288,7 @@ def main(argv: list[str] | None = None) -> int:
         return _report_fetch(summary, config, args)
 
     if args.command == "run":
+        from orchestrator.ideas.lifecycle import time_limit_sessions
         from orchestrator.ideas.params import load_params
         from replay_lab.backtest import engine, stats
         from replay_lab.outcomes import load_costs
@@ -311,8 +312,12 @@ def main(argv: list[str] | None = None) -> int:
         print(compute_line(summary), flush=True)
         engine.write_trades(trades, root / data.get("trades_file", "backtest/trades.jsonl"))
         validation = load_validation()
-        meta = {"costs_version": load_costs()["config_version"], "ideas_version": load_params()["config_version"],
+        params = load_params()
+        meta = {"costs_version": load_costs()["config_version"], "ideas_version": params["config_version"],
                 "horizon_sessions": (validation.get("labelling") or {}).get("horizon_sessions"),
+                # T-1581: the stock layer labels each idea over its own holding period (option layers: the line above)
+                "equity_horizon_sessions": {h: time_limit_sessions(h, params) for h in ("FLASH", "SHORT_TERM",
+                                                                                        "INTRADAY")},
                 "ambiguous_bar_rule": (validation.get("labelling") or {}).get("ambiguous_bar_rule"),
                 "lots": (config.get("engine") or {}).get("lots", 1), "symbols": args.symbols or "ALL",
                 "elapsed_seconds": round(clock.monotonic() - started, 1),
