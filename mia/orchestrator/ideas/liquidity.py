@@ -87,10 +87,17 @@ def _base() -> str:
     return require_loopback(os.getenv("INSIGHT_DATA_BASE_URL"), "http://127.0.0.1:8004", "INSIGHT_DATA_BASE_URL")
 
 
+# T-1557 (23 Oct: ~3,560 of this module's Kite quote reads reached market-data untagged, caller "unknown"): every
+# market-data request of this module (option-quotes batch, option chain, /health) names its caller, so the System
+# "Kite API use" table counts them exactly. Header and tag rule: insight_data.kite CALLER_HEADER / caller_tag (T-1313).
+CALLER_HEADERS = {"X-MarketMind-Caller": "orchestrator-liquidity"}
+
+
 def _client(timeout: float):
-    """T-1349: the default Insight client, with the process's shared TLS context (no CA-bundle load on the loop)."""
+    """T-1349: the default Insight client, with the process's shared TLS context (no CA-bundle load on the loop).
+    T-1557: tagged with this module's caller (CALLER_HEADERS)."""
     from orchestrator.loopback_url import service_client
-    return service_client(timeout)
+    return service_client(timeout, headers=CALLER_HEADERS)
 
 
 async def _get_json(factory, timeout: float, url: str, lenient: bool = False,
