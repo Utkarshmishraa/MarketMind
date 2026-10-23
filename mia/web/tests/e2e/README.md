@@ -642,8 +642,8 @@ inspected; only fixture data is shown.
 - `t1309-sparse-pair-sync` t1309-sparse-pair-1366 and -1568: the underlying pane is on top and the option below
   (was the reverse), each title names its price unit, the sparse option carries the same bar times as the index.
 
-## 23 Oct 2026 night: System › Health Restart… (T-1519), baseline re-taken
+## 24 Oct 2026: System › Health Restart… (T-1519), baseline re-taken
 
-Linux Chromium, fixture data only, fixed clock; the PNG was opened and the diff checked (only three buttons changed):
+Linux Chromium, fixture data only, fixed clock; the new PNG and the diff against develop's were opened:
 
-- `t629-one-screen-pages` system-page-one-screen-1366x768: the failing service cards of the fixture (Market data WARN, Jobs WARN, Web FAULT) carry a red `Restart…` button beside their state chip (T-1519, owner 23 Oct: a failing service gets restart details or a button). Card bodies, sizes and every other pixel are unchanged.
+- `t629-one-screen-pages` system-page-one-screen-1366x768: the failing service cards of the fixture (Market data WARN, Jobs WARN, Web FAULT) carry a red `Restart…` button beside their state chip (T-1519, owner 23 Oct: a failing service gets restart details or a button). Card bodies and sizes are unchanged. The capture also takes in develop's top bar with the Storage tab (T-1516), whose baseline had not been re-taken; that part is not this change. `t1100-light-theme` t1100-light-system and `t629` development-board fail on develop for the same Storage-tab top bar and are left to that ticket (no service card in either, nothing of T-1519).
