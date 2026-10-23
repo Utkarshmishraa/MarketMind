@@ -244,7 +244,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         result = await sources.oi_analytics(symbol)
         day = (result.get("timestamp") or datetime.now(IST).isoformat())[:10]
         if result.get("provider") == KITE:   # recorded snapshots are Kite's; never attach them to another source
-            result["timeline"] = await asyncio.to_thread(store.timeline, symbol, day)
+            # one expiry: the chain this payload shows (the recorder keeps the two nearest; mixing them zigzagged)
+            result["timeline"] = await asyncio.to_thread(store.timeline, symbol, day, result.get("expiry"))
             previous = await asyncio.to_thread(store.previous_chain_oi, symbol, datetime.now(IST).date().isoformat(),
                                                 result.get("expiry"))
             if previous:
