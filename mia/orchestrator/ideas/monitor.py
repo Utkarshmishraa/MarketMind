@@ -672,8 +672,9 @@ async def tracker_positions(url: str | None, timeout: float) -> tuple[dict | Non
     import httpx
     if not url:
         return None, "Trade Tracker URL not configured"
+    from orchestrator.loopback_url import service_client   # T-1568: shared TLS context (no CA-bundle load per read)
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with service_client(timeout) as client:
             response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions", params={"status": "all"})
         response.raise_for_status()
         body = response.json()

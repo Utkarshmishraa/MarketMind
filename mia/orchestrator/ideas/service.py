@@ -32,6 +32,8 @@ from orchestrator.ideas.lifecycle import Idea, IdeaEvent
 from orchestrator.ideas.options import Contract, option_bias
 from orchestrator.ideas.messages import LATE_DETAIL_KEY, MISSED_DETAIL_KEY, render_index_levels
 from orchestrator.ideas.params import load_params
+from orchestrator.ideas.stream_leases import StreamLeases, lease_targets
+from orchestrator.ideas.stream_leases import enabled as stream_leases_enabled
 from orchestrator.ideas.policy import (STAGED_FAMILIES, apply_notification_budget, apply_staged_budget,
                                        silence_duplicate_options)
 from orchestrator.ideas.scan import rank_universe
@@ -421,6 +423,11 @@ class IdeasService:
         self._restore_lock = asyncio.Lock()
         self.history_calls: dict[str, int] = defaultdict(int)   # T-1429: history (Kite) reads per pass lane
         self.engine_bars = bar_source.default_engine()   # T-1176: engine 1m bars first, insight_data history second
+        # T-1552 stage 3: where option contracts' intraday bars come from (ideas.option_bars_source, read per pass;
+        # default kite_history = the behaviour before stage 3) and the leases that record their stream
+        self.option_bars = bar_source.KITE_HISTORY
+        self._option_tokens: set[int] = set()
+        self.stream_leases = StreamLeases()
         self.cache_day: date | None = None
         self.save_lock = asyncio.Lock()          # policy + save of one pass at a time (fetches overlap freely)
         self.lock = asyncio.Lock()
@@ -450,7 +457,20 @@ class IdeasService:
         self._watch_since: datetime | None = None
 
     def params(self) -> dict:
-        return load_params()
+        """config/ideas.yaml (load_params). T-1568: called on the event loop by every pass and signal; the YAML
+        (22 KB, ~8 ms) is parsed only when the file's bytes change (an edit applies on the next call, no restart)
+        and each caller gets its own deep copy."""
+        import copy
+        from orchestrator.ideas import params as params_module
+        try:
+            raw = params_module.DEFAULT_PATH.read_bytes()
+        except OSError:
+            return load_params()   # the same error / answer as before
+        memo = getattr(self, "_params_memo", None)
+        if memo is None or memo[0] != raw or memo[1] is not load_params:
+            memo = (raw, load_params, load_params())
+            self._params_memo = memo
+        return copy.deepcopy(memo[2])
 
     def last_completed_session(self, now: datetime | None = None) -> date:
         now_ist = (now or clk.now()).astimezone(IST)
@@ -483,13 +503,26 @@ class IdeasService:
         return members
 
     async def catalogue(self) -> tuple[dict[str, int], dict[str, list[Contract]]]:
+        """Tokens and option contracts of the Kite catalogue. T-1568 (23 Oct: 'ideas/service.py:471 catalogue' blocked
+        the decisions loop for 3.2 s): this was rebuilt from all ~90k catalogue rows on the event loop for every signal
+        and every pass, although WatchMarket keeps the same row list for an hour. It is now built once per row list,
+        in a worker thread, and reused while WatchMarket returns that same list."""
         rows = await self.watch_market.catalogue()
+        memo = getattr(self, "_catalogue_memo", None)
+        if memo is not None and memo[0] is rows:
+            return memo[1]
+        built = await asyncio.to_thread(self._build_catalogue, rows)
+        self._catalogue_memo = (rows, built)
+        return built
+
+    def _build_catalogue(self, rows: list[dict]) -> tuple[dict[str, int], dict[str, list[Contract]]]:
         tokens = {r["symbol"]: r["instrument_token"] for r in rows if r["exchange"] == "NSE" and r["segment"] == "NSE"}
         self.token_names = {r["instrument_token"]: r["symbol"] for r in rows}   # E-008: warnings name the symbol
         # T-876: each stock's own price tick from the same Kite catalogue (no extra request); unknown = 0.05 fallback
         set_instrument_ticks({r["symbol"]: r.get("tick_size") for r in rows
                               if r["exchange"] == "NSE" and r["segment"] == "NSE" and r.get("tick_size")})
         contracts: dict[str, list[Contract]] = defaultdict(list)
+        self._option_tokens = {r["instrument_token"] for r in rows if r["exchange"] in OPTION_EXCHANGES}   # T-1552
         for r in rows:
             if r["exchange"] in OPTION_EXCHANGES:   # T-1256: the contract keeps its master exchange (NFO / BFO)
                 contracts[r["underlying"]].append(Contract(r["symbol"], r["instrument_token"], r["underlying"],
@@ -558,8 +591,11 @@ class IdeasService:
             return await fetch_zerodha_candles(client=self.manager.client, instrument_token=token_, interval=interval_,
                                                from_dt=start_, to_dt=end_, strict=True)
 
+        # T-1552: an option contract's read carries the switch; an underlying's call is exactly as before
+        option = ({"option_contract": True, "option_source": getattr(self, "option_bars", bar_source.KITE_HISTORY)}
+                  if token in getattr(self, "_option_tokens", ()) else {})
         candles = await bar_source.read_candles(token, interval, start, end, history=history,
-                                                engine=self.engine_bars, client=self.manager.client)
+                                                engine=self.engine_bars, client=self.manager.client, **option)
         return to_bars(candles)
 
     async def _bars(self, token: int, interval: str, start: datetime, now: datetime, urgent: bool = True,
@@ -1025,6 +1061,7 @@ class IdeasService:
         # T-1249: the urgent equity sweep may not start requests in the option lane's reserved slice of the budget
         equity_deadline = began + self.tuning.slow_budget_s * (1.0 - self.tuning.option_budget_share)
         params = self.params()
+        self.option_bars = bar_source.option_bars_source(params)   # T-1552
         tokens, contracts = await self.catalogue()
         start = datetime.combine(today - timedelta(days=21), datetime.strptime("09:15", "%H:%M").time(), IST)
         five_start = self._five_start(today)
@@ -1312,7 +1349,9 @@ class IdeasService:
         history_before = self.history_calls["fast"]
         began = clk.monotonic()
         params = self.params()
+        self.option_bars = bar_source.option_bars_source(params)   # T-1552
         tokens, contracts = await self.catalogue()
+        await self._renew_stream_leases(today, params)            # T-1552 / T-1553: before the pass reads them
         sectors = {s: m.get("industry", s) for s, m in (scan.get("members") or {}).items()}
         created = 0
 
@@ -1328,8 +1367,27 @@ class IdeasService:
             fast_history_calls=self.history_calls["fast"] - history_before,
             last_fast_pass_seconds=round(clk.monotonic() - began, 1), requests_granted=self.limiter.granted,
             cache=self.cache.stats(),
-            bar_source=dict(self.engine_bars.counters) if self.engine_bars is not None else None)   # T-1176
+            bar_source=dict(self.engine_bars.counters) if self.engine_bars is not None else None,   # T-1176
+            option_bars_source=self.option_bars, stream_leases=dict(self.stream_leases.counters))   # T-1552
         return created
+
+    async def _renew_stream_leases(self, today: date, params: dict) -> None:
+        """T-1552 / T-1553: lease the option contracts of open positions and active / waiting option ideas into the
+        engine's stream (bars + tick tape). Not in a sandbox run (its bars are recorded), not with the engine's bars
+        switched off (ORCHESTRATOR_ENGINE_BARS=false: an engine incident, unit tests); never fails the pass."""
+        if (not stream_leases_enabled(params) or ports.bars() is not None or self.engine_bars is None
+                or self.manager.client is None):
+            return
+        try:
+            active = await asyncio.to_thread(self.store.ideas, "ACTIVE", 5000, None, False, 0, "none")
+            waiting = await asyncio.to_thread(self.store.ideas, None, 5000, today.isoformat(), False, 0, "none")
+            links = await asyncio.to_thread(self.store.links, ("ENTERED",))
+        except Exception as exc:  # noqa: BLE001 - leasing is an optimisation
+            _log.warning("stream_lease_targets_failed error=%s", type(exc).__name__)
+            return
+        targets = lease_targets(active, waiting, links)
+        if targets["D"] or targets["C"]:
+            await self.stream_leases.renew(self.manager.client, targets)
 
     def _equity_setup_levels(self, symbol: str, today: date) -> list[tuple] | None:
         """(side, trigger, ATR, family) of the equity setups the previous session defined for ``symbol`` (the same

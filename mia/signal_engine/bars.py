@@ -176,8 +176,9 @@ class _Open:
 class BarBuilder:
     """Builds closed 1-minute bars for one symbol from its ticks (arrival order)."""
 
-    def __init__(self, symbol: str, grace_s: float = 2):
+    def __init__(self, symbol: str, grace_s: float = 2, segment: str = SEGMENT):
         self.symbol = symbol
+        self.segment = segment                           # T-1552: a leased option contract builds on the FO session
         self.grace = timedelta(seconds=grace_s)
         self.late_ticks = 0
         self.no_exchange_ts = 0
@@ -232,7 +233,7 @@ class BarBuilder:
 
     def on_tick(self, t: Tick) -> List[Bar]:
         ts = self._tick_time(t)
-        if not in_session(ts):
+        if not in_session(ts, self.segment):
             self.out_of_session += 1
             self._volume_delta(t.volume_cum, ts.date())  # pre-open volume is the baseline of the 09:15 bar
             return []

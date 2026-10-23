@@ -1,7 +1,10 @@
 # One market-data owner: design for stage 3 and the migration of every direct Kite call (T-1520)
 
-Status: DESIGN. Nothing here is switched on. Stage 2 (one queue per endpoint class, single flight, day-piece history
-cache, counters) is built; the measurements are in [market-data-calls.md](market-data-calls.md).
+Status (24 Oct 2026): stage 2 (one queue per endpoint class, single flight, day-piece history cache, counters) is
+built; the measurements are in [market-data-calls.md](market-data-calls.md). Stage 3 is BUILT BUT NOT SWITCHED
+(T-1552 / T-1553, owner approval 24 Oct): leases, contract bars, option tick tapes, the read switch (default
+`kite_history`), the comparison harness and the order-update passthrough are in place; decisions keep reading option
+bars from Kite history until a recorded day passes the harness (section 4, section 7).
 
 Owner, 23 Oct 2026, 23:30: "optimise our data layer so it keeps fetching and data is passed to other services, no
 direct Kite call". Target: ONE data-layer gateway owns every Kite call - history, quotes / LTP / OHLC, instruments,
@@ -47,6 +50,31 @@ Proposed (one engine, no second bar builder):
    (D before C, least recently read first) already exist; stage 3 raises `ws.watch_max` only with a measured
    subscription count.
 
+### 2a. As built (T-1552 / T-1553, 24 Oct 2026)
+
+- **Lease API** (live-signals, private network): `POST /leases` `{"contracts": [{"token", "symbol"}], "tier": "C"|"D",
+  "ttl_s"}` starts or renews (renewal = the same call), `GET /leases` lists them. Refusals are named per token:
+  `DISABLED`, `UNIVERSE` (a pinned universe token already has bars), `BAD_SYMBOL`, `SYMBOL_TAKEN`, `CAP`, `WATCH_CAP`.
+  Config `config/signal_engine.yaml` `leases`: `max_contracts` 400 (inside `ws.watch_max` 1000; Kite allows 3000
+  instruments per connection, https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-10-22), `ttl_s` 300,
+  `max_ttl_s` 900, `backfill`, `backfill_sessions` 1. A bar lease is also a watch lease (one socket, one room); a 30 s
+  price read never shortens it; a position (tier D) evicting it ends it (`EVICTED`).
+- **Who leases:** decisions' fast pass (`orchestrator/ideas/stream_leases.py`), every minute: tier D = contracts of
+  ENTERED position links and ACTIVE option ideas, tier C = today's option ideas still PENDING / APPROACHING / WATCH.
+  Off with `ideas.option_bars_lease: false` or `ORCHESTRATOR_ENGINE_BARS=false`; never in a sandbox run.
+- **Bars** (`signal_engine/leases.py`): the engine's `BarBuilder` on the FO session (09:15-15:30, also after the cash
+  close in the closing-auction era). `stream_from` = the minute after the first tick was received (the minute the
+  subscription began may be partial and is dropped). One back-fill per lease once that minute closed:
+  `[open, stream_from)` from market-data (`/historical/{t}/minute`, segment FO, day cache); failure keeps the hole
+  (fail closed). A WebSocket gap or queue overflow is a hole (`covers_from` moves past it), never a refill. Bars are
+  written with the engine's bars (`bars_1m/symbol=<tradingsymbol>/date=`) at every flush and when the lease ends.
+- **Tick tape** (T-1553): leased ticks go through the same spool as the universe's and are compacted per symbol at the
+  close (`ticks/symbol=<tradingsymbol>/date=<day>/part.parquet`), so a replay can prove stage 3.
+- **Read switch:** `ideas.option_bars_source` (config/ideas.yaml, registry `data.option_bars_source`, UNCALIBRATED):
+  `kite_history` (default; the engine is never asked for an option contract) | `stream` (`GET /bars/{t}?leased=true`
+  first, under bar_source's rules; any window the engine cannot prove complete and current goes to history whole).
+  Without `?leased=true` the engine answers UNKNOWN_TOKEN for a contract, so no other reader picks its bars up.
+
 ## 3. What changes in the data: stream-built vs Kite history bars
 
 | Property | Kite history bar | Engine stream-built bar |
@@ -77,6 +105,15 @@ stream-built option bars (D-004: no assumption about equality).
   `count_run.py` counter plus the stage-2 cache replay `t1520/cache_replay.py`).
 - **Pass rule (proposal, owner decides):** identical idea / entry / exit sets, or every difference explained by a
   recorded data difference (section 3) and none that turns a missed stop into a held position.
+
+**Built (T-1552):** `python -m replay_lab.tools.stage3_compare --date <day> --out <dir>` (docs/COMMANDS.md "Test a
+day"). Arm B is `run_day --option-bars stream`: `replay_lab.sandbox.ports.TapeOptionBars` rebuilds each taped
+contract's session bars with the engine's own lease code (`signal_engine.leases.ContractRuntime`, the FO-session
+builder), Kite history before the tape starts (what the lease back-fill reads), no Kite bar after it. B is strict: a
+minute the stream did not build stays missing, as it would live (live falls through to history only for a window the
+engine cannot prove complete, i.e. a recorded gap). `compare.json` holds the per-contract bar diff (equal / different /
+only_history / only_stream, largest differences) and the ideas / entries / exits diff; the verdict is IDENTICAL,
+DIFFERENT or NO_OPTION_TAPES.
 
 **First result: not possible on 23 Oct.** The backup has engine `bars_1m` and tick tapes for the 216 / 219 universe
 symbols only and none for option contracts (they were never leased into bar building), so B has no input. The first
@@ -112,3 +149,48 @@ because they drive the stop alerts.
   above) costs only the days not yet held.
 - Counters to measure each step: market-data `/health` -> `historical_cache` (requests, hits, misses, coalesced,
   upstream_calls, day_piece_hits, per caller) and `kite_calls_by_family`; server `/health/ready` -> `kite_reads`.
+
+## 7. Order updates from the WebSocket (T-1552 item 5): contract for the trade tracker
+
+The Kite WebSocket also carries the logged-in user's order updates: a text message `{"type": "order", "data": {...}}`
+that KiteTicker hands to `on_order_update(ws, data)` (Kite Connect v3 WebSocket, "Postbacks and non-binary updates",
+https://kite.trade/docs/connect/v3/websocket/; pykiteconnect `ticker.py` `_parse_text_message`, read 24 Oct 2026). The
+collector passes them through READ-ONLY; nothing in the engine sends, changes or cancels an order.
+
+- `GET {SIGNAL_ENGINE_URL}/orders/updates?after=<seq>&limit=<1..500>` ->
+  `{"seq": int, "first_seq": int, "missed": bool, "updates": [{"seq", "received_at", "order": {...}}], "ws": {...},
+  "kept": 500, "source": "KITE_WEBSOCKET_ORDER_UPDATE"}`. `seq` grows by one per update (per engine process, from 1);
+  a reader keeps the last `seq` it handled and asks `after=` it. `missed: true` means the 500-update ring dropped
+  updates the reader had not read (re-read the order book once). An engine restart starts again at 1 (`seq` lower
+  than the reader's: reset the cursor).
+- `GET {SIGNAL_ENGINE_URL}/orders/stream?after=<seq>&heartbeat_s=15` (server-sent events): one `data:` line with the
+  same body per batch of new updates, and a heartbeat with the socket state; `once=true` ends after one event.
+- `order` keeps only: order_id, exchange_order_id, parent_order_id, status, status_message, status_message_raw,
+  order_timestamp, exchange_timestamp, exchange_update_timestamp, variety, exchange, tradingsymbol, instrument_token,
+  order_type, transaction_type, validity, product, quantity, disclosed_quantity, price, trigger_price, average_price,
+  filled_quantity, pending_quantity, cancelled_quantity, market_protection, tag, tags. User id, placed_by, app id,
+  checksum and guid are dropped; updates live in memory only and are never logged.
+- Not a positions source of truth: an update can be missed while the socket is down (`ws.connected` false). The
+  tracker keeps its positions read as the authority and uses the feed to react sooner (step 10 of section 5).
+
+## 8. Expected Kite-call saving and what Monday must prove (24 Oct 2026)
+
+From the 23 Oct call table ([market-data-calls.md](market-data-calls.md)): 41,271 history calls, of which decisions'
+1-minute reads ~25,400; in the replayed window 6,904 of 8,826 Kite-reaching reads (78 %) were 1-minute reads of option
+contracts, the rest (1,922) underlyings and multi-day windows. So the option-contract 1-minute reads are between
+~19,900 (78 % of 25,400) and 25,400 a day. With `stream` they are served by the engine for every leased contract whose
+window it can prove complete; the cost is one back-fill read per new lease (161 distinct contracts in 94 minutes on
+23 Oct: at most ~650 a session, mostly answered by the day cache). Expected: **about 19,000-25,000 fewer Kite history
+calls a day (46-60 % of 41,271)**, plus the option 5m / 15m windows resampled from the same bars (not counted). An
+illiquid contract whose own last tick is older than `ws.symbol_live_after_s` keeps reading history (fail closed), so
+the measured saving will be below the upper end.
+
+Monday 26 Oct (first session with T-1552 / T-1553 live; nothing is switched):
+1. In session: `GET :8005/leases` shows leased contracts with `backfill: done`; `/health` -> `bar_leases` counts; no
+   `bar_lease_refused` CAP / WATCH_CAP in the logs; decisions' `timeliness.stream_leases` renewals growing.
+2. After the close (15:40 compaction): `ticks/symbol=<option>/date=2026-10-26/part.parquet` exist for the leased
+   contracts, and the after-close volume backup holds them.
+3. After hours: `python -m replay_lab.tools.stage3_compare --date 2026-10-26 --out /var/tmp/stage3/2026-10-26`.
+   IDENTICAL -> propose the switch (`ideas.option_bars_source: stream`) to the owner; DIFFERENT -> every difference
+   explained by a recorded data difference (section 3) and none turning a missed stop into a held position, else fix
+   first. Then a live check: history class below 50 % of its target in session.

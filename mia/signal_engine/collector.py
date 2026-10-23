@@ -14,6 +14,7 @@ import queue
 import re
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -38,6 +39,37 @@ KITE_INSTRUMENTS_PER_CONNECTION = 3000
 # collector to 3000 - |universe| so the connection is never asked for more than Kite documents.
 WATCH_LEASE_S = 30.0                      # a watched token is dropped this long after its last reader renewed it
 _SECRET = re.compile(r"(?i)((?:access_token|api_key|enctoken|token)=)[^&\s'\"]+")
+# T-1552 / T-1553 (stage 3): a BAR lease puts an option contract on the same connection AND into the spool (tick tape) and
+# the engine's 1m builder. Defaults for a config without a ``leases`` block (unit-test configs); the engine's yaml sets
+# them (config/signal_engine.yaml ``leases``).
+BAR_LEASE_MAX_DEFAULT = 400
+BAR_LEASE_TTL_S = 300.0                   # design: a lease expires 5 minutes after its last renewal
+BAR_LEASE_MAX_TTL_S = 900.0
+_CONTRACT_SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,39}$")   # a Kite tradingsymbol (no spaces, no path characters)
+# T-1552 item 5: order updates from the WebSocket (KiteTicker ``on_order_update(ws, data)``: pykiteconnect ticker.py
+# ``_parse_text_message``, a text message ``{"type": "order", "data": {...}}``; Kite Connect v3 WebSocket "Postbacks and
+# non-binary updates", https://kite.trade/docs/connect/v3/websocket/). Passed through read-only for the trade tracker,
+# kept in memory only, never logged. Only these fields are kept (no user id, app id, checksum or guid).
+ORDER_UPDATE_FIELDS = ("order_id", "exchange_order_id", "parent_order_id", "status", "status_message",
+                       "status_message_raw", "order_timestamp", "exchange_timestamp", "exchange_update_timestamp",
+                       "variety", "exchange", "tradingsymbol", "instrument_token", "order_type", "transaction_type",
+                       "validity", "product", "quantity", "disclosed_quantity", "price", "trigger_price",
+                       "average_price", "filled_quantity", "pending_quantity", "cancelled_quantity", "market_protection",
+                       "tag", "tags")
+ORDER_UPDATES_KEPT = 500
+
+
+def order_update_view(data) -> Optional[dict]:
+    """The kept fields of one order update (None for anything that is not an object with an order id)."""
+    if not isinstance(data, dict) or not data.get("order_id"):
+        return None
+    out = {k: data[k] for k in ORDER_UPDATE_FIELDS if k in data}
+    for k, v in list(out.items()):
+        if isinstance(v, datetime):
+            out[k] = v.isoformat()
+        elif not isinstance(v, (str, int, float, bool, list, type(None))):
+            out[k] = str(v)
+    return out
 
 
 class NoUniverse(RuntimeError):
@@ -225,6 +257,11 @@ class KiteTickerAdapter:
         self._extra: Set[int] = set()
         self._core: Set[int] = set()     # T-1314: the universe passed to start(); the watch never unsubscribes it
         self._connected = False
+        self._on_order: Optional[Callable[[dict], None]] = None   # T-1552: order updates of the connected user
+
+    def set_order_listener(self, listener: Optional[Callable[[dict], None]]) -> None:
+        """Receive KiteTicker order updates (read-only; this port never sends anything about orders)."""
+        self._on_order = listener
 
     def start(self, tokens, on_tick, on_state) -> None:
         self._on_state = on_state
@@ -266,7 +303,13 @@ class KiteTickerAdapter:
             else:
                 on_state("error", f"{code} {text}")
 
+        def on_order_update(_ws, data):
+            listener = self._on_order
+            if listener is not None:
+                listener(data)
+
         kt.on_ticks, kt.on_connect, kt.on_close, kt.on_error = on_ticks, on_connect, on_close, on_error
+        kt.on_order_update = on_order_update
         kt.on_reconnect = lambda _ws, attempts: on_state("reconnecting", str(attempts))
         kt.on_noreconnect = lambda _ws: on_state("noreconnect", "reconnect attempts exhausted")
         self._kt = kt
@@ -503,6 +546,28 @@ class Collector:
         self.latest: Dict[int, dict] = {}
         self.watch_seq = 0
         self._watch_event: Optional[asyncio.Event] = None
+        # T-1552 / T-1553 stage 3: BAR leases (option contracts of active ideas and open positions). A bar-leased token
+        # is also a watch lease (same connection, same cap room); unlike a plain watch its ticks go to the spool (the
+        # day's tick tape, compacted per symbol at the close like the universe's) and to the sink (the engine's 1m
+        # builder). token -> {"symbol", "tier", "end", "since"}. Cap: leases.max_contracts, never above the watch room.
+        lcfg = getattr(cfg, "leases", None)
+        self.bar_lease_enabled = bool(getattr(lcfg, "enabled", True))
+        self.bar_lease_max = max(0, min(int(getattr(lcfg, "max_contracts", BAR_LEASE_MAX_DEFAULT)), self.watch_max))
+        self.bar_lease_ttl = float(getattr(lcfg, "ttl_s", BAR_LEASE_TTL_S))
+        self.bar_lease_max_ttl = float(getattr(lcfg, "max_ttl_s", BAR_LEASE_MAX_TTL_S))
+        self._bar_lease: Dict[int, dict] = {}
+        self._bar_symbol: Dict[int, str] = {}                # token -> contract symbol, while bar-leased
+        self.bar_lease_refused: Dict[str, int] = {}
+        self.bar_lease_expired = 0
+        self.on_bar_lease_end: Optional[Callable[[int, str, str], None]] = None   # (token, symbol, reason)
+        # T-1552 item 5: order updates (ticker thread -> list under the lock -> ring buffer on the loop)
+        self._order_pending: List[Tuple[float, dict]] = []
+        self.order_updates_kept: "deque" = deque(maxlen=ORDER_UPDATES_KEPT)
+        self.order_seq = 0
+        self.order_updates_in = 0
+        self._order_event: Optional[asyncio.Event] = None
+        if hasattr(port, "set_order_listener"):
+            port.set_order_listener(self._on_order_update)
 
     # -- thread-side callbacks (ticker thread) -------------------------------------------------
     def _on_tick(self, raws: List[dict]) -> None:
@@ -525,7 +590,7 @@ class Collector:
         tick beyond a two-float range per instrument, so the callback stays non-blocking."""
         for d in raws:
             tok = d.get("instrument_token") if isinstance(d, dict) else None
-            if tok not in self._token_symbol:
+            if tok not in self._token_symbol and tok not in self._bar_symbol:
                 continue                                    # unknown or watch-only token: feeds no bar
             ts = _utc(d.get("exchange_timestamp")) or _utc(d.get("last_trade_time"))
             epoch = ts.timestamp() if ts is not None else recv_epoch
@@ -545,7 +610,9 @@ class Collector:
         with self._lock:
             raw, self._overflow_raw = self._overflow_raw, {}
         for tok, (first, last) in raw.items():
-            sym = self._token_symbol[tok]
+            sym = self._token_symbol.get(tok) or self._bar_symbol.get(tok)
+            if sym is None:
+                continue                                    # a bar lease that ended since the drop: nothing to repair
             sym = sym[:-len(FUT_SUFFIX)] if sym.endswith(FUT_SUFFIX) else sym
             s = minute_floor(datetime.fromtimestamp(first, IST))
             e = minute_floor(datetime.fromtimestamp(last, IST))
@@ -590,6 +657,51 @@ class Collector:
     def _on_state(self, state: str, detail: str) -> None:
         with self._lock:
             self._pending_state.append((state, detail))
+
+    def _on_order_update(self, data) -> None:
+        """Ticker thread: keep only the allowed fields, hand them to the loop. Never logged (account data)."""
+        view = order_update_view(data)
+        if view is None:
+            return
+        with self._lock:
+            self._order_pending.append((self._clock(), view))
+            if len(self._order_pending) > ORDER_UPDATES_KEPT:      # a stalled loop never grows this without bound
+                del self._order_pending[:-ORDER_UPDATES_KEPT]
+
+    def _drain_orders(self) -> int:
+        with self._lock:
+            pending, self._order_pending = self._order_pending, []
+        for epoch, view in pending:
+            self.order_seq += 1
+            self.order_updates_in += 1
+            self.order_updates_kept.append({"seq": self.order_seq,
+                                            "received_at": datetime.fromtimestamp(epoch, UTC).isoformat(),
+                                            "order": view})
+        if pending:
+            ev, self._order_event = self._order_event, None
+            if ev is not None:
+                ev.set()
+        return len(pending)
+
+    def order_updates(self, after_seq: int = 0, limit: int = 200) -> dict:
+        """Order updates with ``seq`` > ``after_seq`` (oldest first, at most ``limit``). ``first_seq`` is the oldest
+        still kept: a reader whose ``after_seq`` is older than ``first_seq - 1`` missed updates (``missed`` true)."""
+        rows = [r for r in self.order_updates_kept if r["seq"] > after_seq][: max(1, int(limit))]
+        first = self.order_updates_kept[0]["seq"] if self.order_updates_kept else self.order_seq + 1
+        return {"seq": self.order_seq, "first_seq": first, "missed": after_seq < first - 1,
+                "updates": rows, "ws": self.watch_state(), "kept": ORDER_UPDATES_KEPT,
+                "source": "KITE_WEBSOCKET_ORDER_UPDATE"}
+
+    async def wait_orders(self, after_seq: int, timeout: float) -> int:
+        if self.order_seq > after_seq:
+            return self.order_seq
+        if self._order_event is None:
+            self._order_event = asyncio.Event()
+        try:
+            await asyncio.wait_for(self._order_event.wait(), timeout)
+        except asyncio.TimeoutError:
+            pass
+        return self.order_seq
 
     def _emit_limited(self, event: str, every_s: float, **fields) -> None:
         now = self._clock()
@@ -702,17 +814,97 @@ class Collector:
             # a higher tier upgrades the lease; every read renews its last-use time (T-1314: eviction is LRU)
             best = tier if held is None or RANK_OF.get(tier, 9) < RANK_OF.get(held[0], 9) else held[0]
             self._watch_tier[t] = (best, now)
-            self._watch_lease[t] = now + lease_s
+            # T-1552: never shortened by a shorter reader (a 30 s price read must not cut a 5-minute bar lease)
+            self._watch_lease[t] = max(self._watch_lease.get(t, 0.0), now + lease_s)
         if refused:
             self.watch_refused += len(refused)
             self._emit_limited("watch_cap", 60, refused=len(refused), cap=self.watch_max)
         return refused
+
+    # -- bar leases (T-1552 / T-1553 stage 3) ------------------------------------------------------
+    def lease_bars(self, contracts: Dict[int, str], ttl_s: Optional[float] = None, tier: str = "C") -> dict:
+        """Lease option contracts ``{token: tradingsymbol}`` into the stream for ``ttl_s`` (renewed by every call):
+        subscribed on the one connection (a watch lease of ``tier``), their ticks spooled to the day's tick tape and
+        built into 1m bars by the engine. Returns ``{"started": [...], "renewed": [...], "refused": {token: reason}}``.
+        Refusal reasons: DISABLED, UNIVERSE (a pinned universe token already has bars), BAD_SYMBOL, SYMBOL_TAKEN,
+        CAP (leases.max_contracts), WATCH_CAP (the shared watch room)."""
+        ttl = min(max(1.0, float(ttl_s if ttl_s is not None else self.bar_lease_ttl)), self.bar_lease_max_ttl)
+        tier = normalise(tier, default="C")
+        now = self._clock()
+        out: dict = {"started": [], "renewed": [], "refused": {}}
+        taken = {s: t for t, s in self._bar_symbol.items()}
+        universe = set(self._token_symbol.values())
+
+        def refuse(token: int, why: str) -> None:
+            out["refused"][token] = why
+            self.bar_lease_refused[why] = self.bar_lease_refused.get(why, 0) + 1
+
+        for token, symbol in sorted(contracts.items()):
+            token, symbol = int(token), str(symbol or "").strip().upper()
+            if not self.bar_lease_enabled:
+                refuse(token, "DISABLED")
+            elif token in self._pinned:
+                refuse(token, "UNIVERSE")
+            elif not _CONTRACT_SYMBOL.match(symbol) or symbol in universe:
+                refuse(token, "BAD_SYMBOL")
+            elif taken.get(symbol, token) != token or self._bar_symbol.get(token, symbol) != symbol:
+                refuse(token, "SYMBOL_TAKEN")
+            elif token not in self._bar_lease and len(self._bar_lease) >= self.bar_lease_max:
+                refuse(token, "CAP")
+            elif self.want([token], ttl, tier):
+                refuse(token, "WATCH_CAP")
+            else:
+                held = self._bar_lease.get(token)
+                if held is None:
+                    self._bar_lease[token] = {"symbol": symbol, "tier": tier, "end": now + ttl, "since": now}
+                    self._bar_symbol[token] = symbol
+                    taken[symbol] = token
+                    out["started"].append(token)
+                else:
+                    held["end"] = max(held["end"], now + ttl)
+                    if RANK_OF.get(tier, 9) < RANK_OF.get(held["tier"], 9):
+                        held["tier"] = tier
+                    out["renewed"].append(token)
+        if out["refused"]:
+            self._emit_limited("bar_lease_refused", 60, refused=len(out["refused"]), cap=self.bar_lease_max,
+                               reasons=sorted(set(out["refused"].values())))
+        if out["started"]:   # spec 16: one line per change (a renewal changes nothing)
+            _emit("bar_lease_started", started=len(out["started"]), leased=len(self._bar_lease), cap=self.bar_lease_max)
+        return out
+
+    def bar_leased(self, token: int) -> bool:
+        return int(token) in self._bar_lease
+
+    def bar_lease_view(self) -> dict:
+        now = self._clock()
+        rows = [{"token": t, "symbol": r["symbol"], "tier": r["tier"], "expires_in_s": round(r["end"] - now, 1),
+                 "since": datetime.fromtimestamp(r["since"], UTC).isoformat()} for t, r in sorted(self._bar_lease.items())]
+        return {"leases": rows, "count": len(rows), "cap": self.bar_lease_max, "enabled": self.bar_lease_enabled,
+                "ttl_s": self.bar_lease_ttl, "max_ttl_s": self.bar_lease_max_ttl,
+                "refused": dict(self.bar_lease_refused), "expired": self.bar_lease_expired,
+                "cap_source": "leases.max_contracts, inside ws.watch_max; Kite allows 3000 instruments per WebSocket "
+                              "connection (https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-10-22)"}
+
+    def _end_bar_leases(self, now: float) -> None:
+        """A bar lease ends when its time runs out or its watch lease is gone (evicted by a higher tier)."""
+        for token in list(self._bar_lease):
+            row = self._bar_lease[token]
+            reason = "EXPIRED" if row["end"] < now else "EVICTED" if token not in self._watch_lease else None
+            if reason is None:
+                continue
+            del self._bar_lease[token]
+            symbol = self._bar_symbol.pop(token, row["symbol"])
+            self.bar_lease_expired += 1
+            _emit("bar_lease_ended", token=token, reason=reason, leased=len(self._bar_lease))
+            if self.on_bar_lease_end is not None:
+                self.on_bar_lease_end(token, symbol, reason)
 
     def _apply_watch(self) -> None:
         now = self._clock()
         for t in [t for t, end in self._watch_lease.items() if end < now]:
             del self._watch_lease[t]
             self._watch_tier.pop(t, None)
+        self._end_bar_leases(now)
         for t in [t for t, end in self._pinned_read.items() if end < now]:
             del self._pinned_read[t]
             self.latest.pop(t, None)
@@ -818,7 +1010,7 @@ class Collector:
             recv = datetime.fromtimestamp(epoch, UTC)
             for d in raws:
                 watched = self._note_watch(d, epoch) or watched
-                sym = self._token_symbol.get(d.get("instrument_token"))
+                sym = self._token_symbol.get(d.get("instrument_token")) or self._bar_symbol.get(d.get("instrument_token"))
                 if sym is None:
                     if d.get("instrument_token") not in self._watch_on:
                         self.unknown_tokens += 1
@@ -861,6 +1053,7 @@ class Collector:
         try:
             while not self._stopping:
                 self._apply_states()
+                self._drain_orders()
                 self._flush_overflow()
                 # Validate queued receipts before the silence watchdog evaluates age.
                 self._drain_once(sink)
@@ -922,6 +1115,10 @@ class Collector:
                 "gaps": len(self.gaps), "unknown_tokens": self.unknown_tokens, "bad_ticks": self.bad_ticks,
                 "ticks_in": self.ticks_in,
                 "watch": {"subscribed": len(self._watch_on), "cap": self.watch_max, "refused": self.watch_refused},
+                "bar_leases": {"leased": len(self._bar_lease), "cap": self.bar_lease_max, "enabled": self.bar_lease_enabled,
+                               "refused": dict(self.bar_lease_refused), "expired": self.bar_lease_expired},
+                "order_updates": {"seq": self.order_seq, "received": self.order_updates_in,
+                                  "kept": len(self.order_updates_kept)},
                 "subscriptions": tier_report(len(self.universe.tokens), self._watch_tier, KITE_INSTRUMENTS_PER_CONNECTION,
                                              self.tier_refused, self.tier_evicted, connections=1 if self._port_started else 0)}
 

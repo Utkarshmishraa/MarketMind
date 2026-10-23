@@ -82,6 +82,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
 # T-1515 page speed: endpoint budgets (mia/config/ui/perf-budget.json apiP95Ms / pages.desk.refreshP95Ms), the list
 # reads encoded off the event loop, no config YAML re-parsed on a warm Desk refresh, the config caches
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests/test_t1515_endpoint_budget.py orchestrator/tests/test_t1515_config_cache.py'
+# T-1549 backtest rebuild resumes after a jobs restart (byte-identical result); T-1568 decisions event-loop hot paths
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider replay_lab/tests/test_t1549_rebuild_resume.py orchestrator/tests/test_t1568_loop_stalls.py'
 # T-1515: /news with AIAD off (deadline + retry window); the smoke's page timing (node tests, no live stack)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia/server && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t1515_news_aiad_down.py'
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && PATH=/opt/node/bin:$PATH node --test scripts/page-timing.test.cjs'
@@ -285,6 +287,13 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
 # --trades-file F (owner's trades, JSON list of Tracker items) for the chased-fill tag
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m replay_lab.sandbox.report --run /var/tmp/test-a-day/2026-10-22-a'
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider replay_lab/tests -k sandbox_report'
+# T-1552 / T-1553 stage-3 proof: the day twice (A option bars from Kite history, B from the recorded option tick tapes)
+# and compare.json (bars per contract, ideas / entries / exits, verdict IDENTICAL | DIFFERENT | NO_OPTION_TAPES).
+# Two full runs: after hours only. --bars-only compares the bars without the idea runs (seconds)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m replay_lab.tools.stage3_compare --date 2026-10-26 --out /var/tmp/stage3/2026-10-26'
+# One arm alone: run_day ... --option-bars stream (default kite_history)
+# Tests: engine leases / contract bars / order updates, decisions switch, harness (fixture day)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider signal_engine/tests/test_t1552_leases.py signal_engine/tests/test_t1552_contract_bars.py orchestrator/tests/test_t1552_option_bars_switch.py replay_lab/tests/test_t1552_stage3_compare.py'
 ```
 - The report: per alert the card facts, backtest-gate verdict, shown / held (and why), the written-rule check
   (alert_check R1-R10 vs the alert service), the paper outcome (T1 / stop / other exit, net after costs, MFE / MAE) and

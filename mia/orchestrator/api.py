@@ -1089,6 +1089,7 @@ def create_app(
                 row["interpretation"] = "Market closed: no fresh quotes are expected (not an outage)"
             else:
                 row["interpretation"] = "Provider failing during market hours: check the last error"
+        from orchestrator import loop_watchdog
         return {
             "service": "market-orchestrator",
             "status": "ready",
@@ -1098,6 +1099,7 @@ def create_app(
             "latest_decision": await asyncio.to_thread(repo.latest_decision),
             "scheduler": decision_scheduler.status(),   # T-250: last_run_at / next_run_at / last_error
             "risk_today": risk_engine.risk_today(),     # T-340 polish: top-bar daily loss / trades meter (read-only)
+            "event_loop": loop_watchdog.stats(),        # T-1568: how often the loop woke late since the start
         }
 
     @app.get("/api/orchestrator/contract-facts")
