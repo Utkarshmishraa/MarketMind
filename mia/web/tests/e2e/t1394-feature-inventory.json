@@ -95,30 +95,35 @@
       {"id": "DESK-54", "sel": "role=navigation[name=\"Review sections\"] >> role=button[name=\"Your closed trades\"]"},
       {"id": "DESK-54b", "sel": "role=navigation[name=\"Review sections\"] >> role=button[name=\"Alert history\"]"}
     ]},
-    {"page": "Trades", "path": "/personal-trades", "mock": "board", "items": [
+    {"page": "Trades", "path": "/personal-trades", "mock": "trades", "items": [
       {"id": "TRD-01", "sel": "data-testid=pt-page"},
-      {"id": "TRD-11", "sel": "role=group[name=\"Views\"] >> role=button[name=/Performance/]"},
-      {"id": "TRD-12", "sel": "role=group[name=\"Filter\"]"},
+      {"id": "TRD-11", "sel": "[data-testid=\"shell-header\"] [data-testid=\"page-tabs\"] >> role=link[name=\"History\"]"},
+      {"id": "TRD-12", "sel": "role=group[name=\"Status and filters\"]"},
+      {"id": "TRD-13", "sel": "[data-filter=\"broken\"]"},
       {"id": "TRD-14", "sel": "role=button[name=/Sync now|Syncing/]"},
       {"id": "TRD-16", "sel": "data-testid=fills-sync"},
       {"id": "TRD-18", "sel": "data-testid=reconcile-state"},
-      {"id": "TRD-21", "sel": "data-testid=closed-toggle"},
-      {"id": "TRD-22", "sel": "data-testid=range"},
-      {"id": "TRD-26", "sel": "section[aria-label=\"Trade file\"]"}
+      {"id": "TRD-21", "sel": "data-testid=history-link"},
+      {"id": "TRD-26", "sel": "[data-card=\"now\"]"},
+      {"id": "TRD-29", "sel": "[data-chart-link=\"true\"]"},
+      {"id": "TRD-37", "sel": "role=button[name=\"Why am I seeing this?\"]"},
+      {"id": "PORT-02", "sel": "[data-card=\"basis\"]"}
     ]},
-    {"page": "Trades performance", "path": "/personal-trades", "mock": "board", "steps": [{"click": "role=group[name=\"Views\"] >> role=button[name=/Performance/]"}], "items": [
+    {"page": "Trades performance", "path": "/personal-trades?tab=history", "mock": "trades", "steps": [{"click": "[data-testid=\"history-views\"] >> role=button[name=\"Performance\"]"}], "items": [
+      {"id": "TRD-22", "sel": "data-testid=range"},
       {"id": "TRD-34", "sel": "data-testid=performance"}
     ]},
-    {"page": "Trades journal", "path": "/personal-trades", "mock": "board", "steps": [{"click": "role=button[name=\"Journal, import and reconcile\"]"}], "items": [
+    {"page": "Trades journal", "path": "/personal-trades?tab=history", "mock": "trades", "steps": [{"click": "[data-testid=\"history-views\"] >> role=button[name=\"Journal and import\"]"}], "items": [
       {"id": "TRD-35", "sel": "role=form[name=\"Import Zerodha Console tradebook\"]"},
-      {"id": "TRD-36", "sel": "role=form[name=\"Record a manual trade\"]"}
+      {"id": "TRD-36", "sel": "form[aria-label=\"Record a manual trade\"]"}
     ]},
     {"page": "Portfolio", "path": "/portfolio", "mock": "board", "items": [
-      {"id": "PORT-01", "sel": "role=navigation[name=\"Page sections\"]"},
+      {"id": "PORT-01", "sel": "[data-testid=\"shell-header\"] [data-testid=\"page-tabs\"] >> role=link[name=\"Holdings\"]"},
       {"id": "PORT-04", "sel": "text=Upload CSV / Excel"},
       {"id": "PORT-05", "sel": "text=Add Stock"},
-      {"id": "PORT-13", "sel": "aside[aria-label=\"Kite holdings overview\"]"},
-      {"id": "PORT-02", "sel": "data-testid=portfolio-pnl-contract"}
+      {"id": "PORT-13", "sel": "[data-card=\"kite\"]"},
+      {"id": "PORT-15", "sel": "[data-card=\"insights\"]"},
+      {"id": "PORT-17", "sel": "[data-card=\"summary\"]"}
     ]},
     {"page": "Insight redirect", "path": "/insight", "mock": "board", "url": "/market-insight", "items": [
       {"id": "INS-01", "sel": "data-testid=market-insight-screen"}
