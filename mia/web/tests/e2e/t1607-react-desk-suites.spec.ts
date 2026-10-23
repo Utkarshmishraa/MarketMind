@@ -500,3 +500,126 @@ test('desk-reramp R11: a decision is recorded only (Track this trade posts once)
   await page.locator('body').press('a');
   await expect.poll(() => fx.posts.some(x => x.path.endsWith('/alerts/ack') && x.key === 'al-crit')).toBe(true);
 });
+
+// ── desk-v2-cases.cjs (desk-v2-a/b/c) cases about the list and the case file's words ─────────────────────────────────
+test('desk-v2 T-652: a bearish option idea is a long put, "BUY PE · bearish" on its row and case, entry above, T1 a profit; never SELL', async ({page}) => {
+  await openWithMonitor(page, await monitorWith('t652'));
+  const row = page.locator('[data-testid="desk-row"][data-key="q:PE652"]');
+  await expect(row.locator('[data-field="side"]')).toHaveText('BUY PE · bearish');
+  await expect(row.locator('[data-field="line2"]')).toHaveAttribute('title', /^BUY PE · bearish · /);
+  expect(await row.textContent()).not.toMatch(/SELL/);
+  await expect(page.locator('[data-testid="desk-row"][data-key="q:25100"] [data-field="side"]')).toHaveText('BUY CE · bullish');
+  await expect(page.locator('[data-testid="desk-row"][data-key="wait:w1"] [data-field="line2"]')).toHaveText(/^BUY CE · bullish · triggered .* · approved /);
+  await selectNew(page, 'q:PE652');
+  await expect(page.locator('[data-testid="desk-case"] [data-field="direction"]')).toContainText('▼');
+  await expect(page.locator('[data-testid="desk-case"] [data-field="direction"]')).toContainText('BUY PE');
+  expect(await page.getByTestId('desk-case').textContent()).not.toMatch(/SELL/);
+  const idea = await caseCard(page, 'idea');
+  if (await idea.locator('[data-card-more]').count()) await idea.locator('[data-card-more]').first().click();
+  const ideaText = `${await idea.textContent()} ${(await page.locator('.ui-drawer[data-open="true"]').allTextContents()).join(' ')}`;
+  expect(ideaText).toMatch(/BUY PE[ ,·]+bearish/);
+  expect(ideaText).not.toMatch(/SELL|premium below|premium trades below/);
+  await expect(page.getByTestId('case-levels')).toContainText('+₹1,950');   // Target 1 is a profit per lot ((130 − 100) × 65)
+});
+
+test('desk-v2 T-856: two pending events of one idea are one row, on the newest event, which counts the earlier one', async ({page}) => {
+  await openWithMonitor(page, await monitorWith('dupidea'));
+  await expect(page.locator('[data-testid="desk-row"][data-key="q:25100b"]')).toHaveCount(1);
+  await expect(page.locator('[data-testid="desk-row"][data-key="q:25100"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="desk-row"][data-key="q:25100b"]')).toContainText(/\+1 earlier event/);
+});
+
+test('desk-v2 T-863: an approaching idea is ONE waiting row naming the level it approaches, never 0.00', async ({page}) => {
+  await fetch(`${fx.base}/__fixture/t612?on=1`);   // the /ideas list with the APPROACHING idea i-approach
+  try {
+    await openNew(page, fx);
+    await readyNew(page);
+    const near = page.getByTestId('entry-near');
+    if (await near.count() && (await near.getAttribute('aria-expanded')) === 'false') await near.click();
+    const rows = page.locator('[data-testid="desk-list"] section[data-lane="entry"] [data-testid="desk-row"][data-key*="approach"]');
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveAttribute('data-key', 'appr:i-approach');
+    await expect(rows).toContainText('trigger 1,840.00');
+    expect(await rows.textContent()).not.toMatch(/(^|[^\d,.])0\.00|E 0\.00|SL 0\.00/);
+  } finally { await fetch(`${fx.base}/__fixture/t612?on=0`); }
+});
+
+test('desk-v2 T-590: snooze, acknowledge and skip show at once (a failed acknowledge rolls back); Track this trade waits for the server', async ({page}) => {
+  await fetch(`${fx.base}/__fixture/acks`);   // the fixture's default acks: another test on this worker may have acknowledged al-crit (the old case's resetAcks)
+  await openNew(page, fx);
+  await readyNew(page);
+  const hold = () => { let release!: () => void; const p = new Promise<void>(r => { release = r; }); let seen!: () => void; const arrived = new Promise<void>(r => { seen = r; }); return {p, release, seen, arrived}; };
+  const ack = hold(), bad = hold(), snooze = hold(), skip = hold(), approve = hold();
+  const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
+  await page.route('**/api/orchestrator/alerts/ack', async route => {
+    const key = route.request().postDataJSON()?.key;
+    if (key === 'al-act') { ack.seen(); await ack.p; return route.fulfill(json({ok: true})); }
+    if (key === 'al-crit') { bad.seen(); await bad.p; return route.fulfill(json({detail: 'SIMULATED unavailable'}, 500)); }
+    return route.fallback();
+  });
+  await page.route('**/api/orchestrator/alerts/snooze', async route => { snooze.seen(); await snooze.p; return route.fulfill(json({ok: true})); });
+  await page.route('**/api/orchestrator/links/L1/skip**', async route => { skip.seen(); await skip.p; return route.fulfill(json({state: 'SKIPPED'})); });
+  await page.route('**/api/orchestrator/inbox/25100/approve**', async route => { approve.seen(); await approve.p; return route.fulfill(json({status: 'APPROVED', link: null})); });
+  const frame = () => page.evaluate(() => new Promise(requestAnimationFrame));
+  try {
+    await selectNew(page, 'pos:p5');
+    const alert = await caseCard(page, 'alert');
+    await alert.getByRole('button', {name: /^Snooze 5 min$/}).click();
+    await snooze.arrived; await frame();
+    await expect(alert).toContainText('Snoozed 5 min');   // before the server answers
+    snooze.release();
+    await alert.getByRole('button', {name: /^Acknowledge$/}).click();
+    await ack.arrived; await frame();
+    await expect(alert).toContainText('ACKNOWLEDGED');   // before the server answers
+    ack.release();
+
+    await selectNew(page, 'pos:p3');
+    const crit = page.getByTestId('react-desk');   // the CRITICAL alert's Acknowledge is wherever the case shows it
+    await crit.getByRole('button', {name: /^Acknowledge$/}).first().click();
+    await bad.arrived; await frame();
+    await expect(crit).toContainText(/ACKNOWLEDGED|Acknowledged/);   // shown at once ...
+    bad.release();
+    await expect(crit).toContainText('Acknowledge failed: SIMULATED unavailable');   // ... and rolled back on the server's error
+    await expect(crit.getByRole('button', {name: /^Acknowledge$/}).first()).toBeVisible();
+    await expect(page.locator('[data-testid="desk-row"][data-key="pos:p3"] [data-tier]').first()).not.toHaveAttribute('data-tier', 'acked');
+
+    await selectNew(page, 'wait:w1');
+    page.once('dialog', d => d.accept());
+    const trade = await caseCard(page, 'trade');
+    await trade.getByRole('button', {name: /^Skip$/}).click();
+    await skip.arrived; await frame();
+    await expect(trade).toContainText(/Skip · bookkeeping only/i);
+    skip.release();
+
+    await selectNew(page, 'q:25100');
+    await page.locator('[data-testid="case-decision"] button', {hasText: /^Track this trade$/}).click();
+    await approve.arrived; await frame();
+    expect(await page.getByTestId('case-decision').textContent()).not.toMatch(/✓|APPROVED/);   // a decision waits for the server
+    approve.release();
+    await expect(page.getByTestId('case-decision')).toContainText('✓ APPROVED');
+  } finally { ack.release(); bad.release(); snooze.release(); skip.release(); approve.release(); }
+});
+
+test('desk-v2 T-1061: an idea with a stored setup score shows it and one bar per part, an ordering aid (UNCALIBRATED weights named)', async ({page}) => {
+  const parts = {total: 72.3, basis: 'ideas.yaml equity.setup_score (UNCALIBRATED weights)', parts: [
+    {id: 'volume', label: 'Volume pace', points: 20, max: 30}, {id: 'trend', label: 'EMA20 > 50 > 200 in the trade direction', points: 25, max: 25},
+    {id: 'rsi', label: 'RSI near its centre', points: 11.3, max: 15}, {id: 'proximity', label: 'Close to the trigger', points: 12, max: 20},
+    {id: 'extreme', label: 'Near the long high', points: 4, max: 10}]};
+  const ideas = await (await fetch(`${fx.base}/api/orchestrator/ideas?mode=live&limit=400&notified_only=true`)).json().catch(() => ({items: []}));
+  const base = (ideas.items || []).length ? ideas.items : ['i-w1', 'i-25100', 'i-25150', 'i-25200', 'i-25250'].map(id => ({idea_id: id, status: 'ACTIVE', symbol: 'NIFTY', kind: 'OPTION', events: []}));
+  const body = {...ideas, items: base.map((i: Record<string, unknown>) => ({...i, score: 72.3, score_parts: parts}))};
+  await openNew(page, fx, {override: u => (u.pathname.endsWith('/api/orchestrator/ideas') && !u.searchParams.has('session') ? body : undefined)});
+  await readyNew(page);
+  let card: import('@playwright/test').Locator | null = null;
+  for (const key of await page.locator('[data-testid="desk-list"] :is(section[data-lane="decide"], section[data-lane="care"], section[data-lane="entry"], section[data-lane="watch"]) [data-testid="desk-row"]').evaluateAll(ns => ns.map(n => n.getAttribute('data-key') || '').slice(0, 12))) {
+    await selectNew(page, key);
+    if (await page.locator('[data-testid="react-desk"] article.ui-card[data-card="score"], [data-testid="react-desk"] .ui-card-more').count()) {
+      const c = await caseCard(page, 'score');
+      if (await c.count() && await c.getByTestId('score-card').count()) { card = c.getByTestId('score-card'); break; }
+      if (await page.locator('.ui-drawer[data-open="true"]').count()) await page.keyboard.press('Escape');
+    }
+  }
+  expect(card, 'an idea case shows the score card').not.toBeNull();
+  await expect(card!).toContainText(/Ranking points 72\.3 of 100: an ordering aid, not a rating[\s\S]*Volume pace[\s\S]*20\.0 \/ 30[\s\S]*UNCALIBRATED/);
+  await expect(card!.locator('[data-part]')).toHaveCount(5);
+});
