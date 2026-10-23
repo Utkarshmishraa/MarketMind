@@ -22,7 +22,7 @@ COMPOSE = yaml.safe_load(COMPOSE_TEXT)
 DOC = (ROOT / "docs" / "architecture" / "routes-and-environments.md").read_text(encoding="utf-8")
 
 # An app address or stack name written by hand in code (comments excluded). The two lists are the only home of these.
-APP_ADDRESS = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\]):(?:3000|3017|3100|3300|3400|4173|5173)\b")
+APP_ADDRESS = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\]):(?:3000|3017|3100|3300|3400|4000|4173|5173)\b")
 STACK_NAME = re.compile(r"""['"]marketmind-(?:prod|dev|local)['"]""")
 CODE_GLOBS = ["deploy/docker/*.ps1", "deploy/docker/*.sh", "deploy/docker/*.py", "scripts/*.ps1", "scripts/*.sh",
               "scripts/*.py", "scripts/*.cjs"]
@@ -32,15 +32,22 @@ LIVE_DOCS = ["README.md", "AGENTS.md", "CLAUDE.md", "docs/OWNER-GUIDE.md", "docs
              "docs/OPERATIONS.md", "docs/DOCKER-LOCAL.md", "docs/PROJECT_CONTEXT.md", "docs/MONDAY_RUNBOOK.md",
              "docs/AI_MIGRATION_PLAN.md", "docs/missions/2026-10-ui-quality-mission.md", "mia/README.md", "mia/AGENTS.md",
              "mia/CLAUDE.md", "mia/SKILL.md", "mia/SERVICE_RESPONSIBILITIES.md", "mia/.claude/agents/mia-architecture.md",
-             "mia/.codex/agents/mia-architecture.toml"]
-RETIRED_ADDRESS = re.compile(r"(?:localhost|127\.0\.0\.1):(?:3000|3017|3100|4173|5173)\b")
+             "mia/.codex/agents/mia-architecture.toml", "docs/CURRENT_STATE.md", "docs/PROCESS.md",
+             "docs/architecture/routes-and-environments.md", "docs/transformation/README.md",
+             ".claude/skills/mm-live-check/SKILL.md"]
+# T-1603 (owner 24 Oct 2026): live 127.0.0.1:4000, local copy localhost:3000. The old live/local ports 3300 and 3400
+# (with or without a host) and the long-retired preview ports are gone from every live doc and from the scripts.
+RETIRED_PORT = re.compile(r"(?<![\d.,])(?:3300|3400)(?![\d.,])")
+RETIRED_ADDRESS = re.compile(r"(?:localhost|127\.0\.0\.1):(?:3017|3100|4173|5173)\b|" + RETIRED_PORT.pattern)
+SCRIPT_GLOBS = CODE_GLOBS + ["deploy/docker/*.json", "deploy/docker/*.yaml", "mia/web/playwright*.ts"]
 
 
 def test_exactly_two_environments_with_separate_identity():
     assert set(ENVS) == {"prod", "dev"}
     prod, dev = ENVS["prod"], ENVS["dev"]
-    assert (prod["url"], prod["port"], prod["name"], prod["kite_login"]) == ("http://127.0.0.1:3300", 3300, "marketmind-prod", True)
-    assert (dev["url"], dev["port"], dev["name"], dev["kite_login"]) == ("http://localhost:3400", 3400, "marketmind-dev", False)
+    # T-1603 (owner 24 Oct 2026): the live app on 127.0.0.1:4000, the local copy on localhost:3000
+    assert (prod["url"], prod["port"], prod["name"], prod["kite_login"]) == ("http://127.0.0.1:4000", 4000, "marketmind-prod", True)
+    assert (dev["url"], dev["port"], dev["name"], dev["kite_login"]) == ("http://localhost:3000", 3000, "marketmind-dev", False)
     for key in ("port", "name", "image_tag", "data_dir"):
         assert prod[key] != dev[key], key   # the local copy never shares production's port, containers, images or data
     assert dev["market_source"] == "replay" and prod["market_source"] == "kite"
@@ -50,6 +57,8 @@ def test_compose_defaults_are_production_and_only_the_web_app_is_published():
     prod = ENVS["prod"]
     assert COMPOSE["name"] == prod["name"]
     assert COMPOSE["services"]["web"]["ports"] == [f"127.0.0.1:${{MARKETMIND_WEB_PORT:-{prod['port']}}}:3000"]
+    # T-1603: the Desk's top-level redirect (orchestrator/api.py web_desk_url) learns the published port the same way
+    assert COMPOSE["services"]["decisions"]["environment"]["MARKETMIND_WEB_PORT"] == f"${{MARKETMIND_WEB_PORT:-{prod['port']}}}"
     assert [n for n, s in COMPOSE["services"].items() if "ports" in s] == ["web"]
     assert COMPOSE["networks"]["backend"]["internal"] is True
     for name, service in COMPOSE["services"].items():
@@ -129,3 +138,23 @@ def test_live_docs_name_no_retired_address():
             if RETIRED_ADDRESS.search(line):
                 offenders.append(f"{rel}:{number}: {line.strip()[:120]}")
     assert not offenders, "\n".join(offenders)
+
+
+def test_no_script_or_config_names_the_old_live_or_local_port():
+    """T-1603: 3300/3400 were the live/local ports until 24 Oct 2026; a leftover would point at nothing (or at an old
+    stack). Comments count too: a comment naming 3300 tells the next reader the wrong port."""
+    offenders = []
+    for pattern in SCRIPT_GLOBS:
+        for path in sorted(ROOT.glob(pattern)):
+            if path.name.endswith(".test.cjs"):
+                continue
+            for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+                if RETIRED_PORT.search(line):
+                    offenders.append(f"{path.relative_to(ROOT).as_posix()}:{number}: {line.strip()[:120]}")
+    assert not offenders, "\n".join(offenders)
+
+
+def test_the_desk_redirect_has_no_hand_written_port():
+    api = (ROOT / "mia" / "orchestrator" / "api.py").read_text(encoding="utf-8")
+    block = api[api.index("def web_desk_url"):api.index("return f\"{base}/orchestrator\"")]
+    assert 'os.environ.get("MARKETMIND_WEB_PORT"' in block and not RETIRED_PORT.search(block)

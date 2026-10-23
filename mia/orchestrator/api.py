@@ -38,13 +38,15 @@ _UI_SCRIPTS = frozenset({"ui-kpi", "ui-grid", "ui-drawer"})
 def web_desk_url(request: Request) -> str:
     """T-1401: where a top-level visit to the Desk page goes: the web app's Desk page. Behind the web app's proxy (it sets
     x-forwarded-host) that is the same origin's /orchestrator; a direct visit to this service goes to MARKETMIND_WEB_URL
-    (the web app's origin; default the same host on the live web port 3300)."""
+    (the web app's origin; default the same host on MARKETMIND_WEB_PORT, which compose sets from the stack's published
+    port in deploy/docker/environments.json, T-1603)."""
     if request.headers.get("x-forwarded-host"):
         return "/orchestrator"
     base = os.environ.get("MARKETMIND_WEB_URL", "").strip().rstrip("/")
     if not base:
         host = request.url.hostname or "127.0.0.1"
-        base = f"{request.url.scheme}://{'[' + host + ']' if ':' in host else host}:3300"
+        port = os.environ.get("MARKETMIND_WEB_PORT", "").strip() or "4000"
+        base = f"{request.url.scheme}://{'[' + host + ']' if ':' in host else host}:{port}"
     return f"{base}/orchestrator"
 _CANONICAL_PROVIDERS = {"ZERODHA", "FYERS"}
 _INSTRUMENT_PATTERN = re.compile(
@@ -520,6 +522,7 @@ def create_app(
     from orchestrator.quote_tape_router import build_router as build_quote_tape_router; app.include_router(build_quote_tape_router())   # T-977 recorded book at a moment (Tracker execution facts), read-only
     from orchestrator.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only
     from orchestrator.alert_review_router import build_router as build_alert_review_router; app.include_router(build_alert_review_router(config.database_path))   # T-1343 nightly alert review flaw board (PAPER / SIMULATED), read-only
+    from orchestrator.day_review_router import build_router as build_day_review_feedback_router; app.include_router(build_day_review_feedback_router(idea_store, config.database_path, getattr(config, "trade_tracker_url", None)))   # T-1594 Day review: the session's cards after the close + the owner's marks (PAPER / SIMULATED)
     from orchestrator.strategy_register import build_router as build_strategy_register_router; app.include_router(build_strategy_register_router(config.database_path, idea_store))   # owner 22 Oct: rules and strategies with their results and changelog, read-only
     from orchestrator.backtest_summary import build_router as build_backtest_summary_router; app.include_router(build_backtest_summary_router())   # T-1021 Backtest page: per-family results, read-only
     from orchestrator.replay_check import build_router as build_replay_check_router; app.include_router(build_replay_check_router())
@@ -882,7 +885,7 @@ def create_app(
                 "as_of": datetime.now(timezone.utc).isoformat()}
         return JSONResponse(status_code=200 if ready else 503, content=body)
 
-    # T-585: the same aggregate under the proxied prefix. The desk page is served behind the client (Docker :3300), which
+    # T-585: the same aggregate under the proxied prefix. The desk page is served behind the client (the published web port), which
     # proxies /api/orchestrator/* but not /health, so the old health bar's /health read was a 404 there (every service red).
     @app.get("/api/orchestrator/health")
     @app.get("/health")

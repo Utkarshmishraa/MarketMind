@@ -33,7 +33,7 @@ Two deployments coexist:
 - **WSL + systemd** (historical live): 7 MIA services + AIAD + timers (batches, ban list, recorder, watchdog, disk guard,
   pre-open check, session bundle).
 - **Docker Compose** (`deploy/docker/compose.yaml`, run by Windows-only `Run-Docker.ps1`): 6 services: client :3000
-  (published `127.0.0.1:3300`), server :8000, orchestrator :8001, tracker :8002, insight-data :8004,
+  (published `127.0.0.1:4000`), server :8000, orchestrator :8001, tracker :8002, insight-data :8004,
   signal-engine :8005. Internal `backend` network; only Kite readers get egress. Non-root, read-only rootfs,
   `cap_drop: ALL`, healthchecks, bounded logs. **No timers, no AIAD, no Project Insight UI (:4173).**
 
@@ -153,7 +153,7 @@ idle reclamation [I, monitor]. AIAD/Ollama and the Playwright release gate **sta
 dependency).
 
 **ADR-C4. Access only through Tailscale on the VM.** OCI security list: no ingress except what Tailscale needs
-(outbound only); SSH over Tailscale. `tailscale serve` → `127.0.0.1:3300`. The Kite redirect becomes
+(outbound only); SSH over Tailscale. `tailscale serve` → `127.0.0.1:4000`. The Kite redirect becomes
 `https://<vm>.<tailnet>.ts.net/kite-callback` and works from the phone's Tailscale app. No Funnel, no public IP
 listener. This is required because the app has no login (R-001/R-002).
 

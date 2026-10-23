@@ -1,0 +1,523 @@
+"""T-1594 (owner 24 Oct 2026): the Day review. A session's entry cards stay readable after the close, until the next
+session's 09:00 (and in history after), each with its PAPER outcome after costs, so the owner can mark which worked.
+
+Owner, 24 Oct: "keep the previous day contract till next morning so we can analyze all alerts post market hours; user
+can also provide input on which worked and which failed so we can improve our system".
+
+What this is, and what it is not:
+* VISIBILITY ONLY. The lapse rule for trading is unchanged (ideas.yaml approval_lapse, inbox LAPSED): nothing here
+  revives, approves, sizes, places, changes or cancels anything. A lapsed card is shown as "Expired before you decided".
+* Readers reused (no second engine): the session outcomes read model (orchestrator/session_outcomes.build: every idea of
+  the session with its journal, gates stamped at entry, MFE / MAE) and the nightly paper ledger
+  (orchestrator/paper_ledger.py: 1 lot at the card's entry, stop and targets, net after config/costs.yaml). Before the
+  night's ledger run the session outcomes figures are shown, labelled as such. LIVE provenance only.
+* The gate verdicts are the ones STORED at the time (the backtest gate and the static risk gate stamped on the entry
+  event, the live quote verdict recorded when the card was first shown, the level check); nothing is re-evaluated now.
+* Owner feedback per card: verdict worked | did_not_work | right_to_skip, tags from a FIXED list (so they can be
+  counted), a note. Stored in the decisions service's own side file ``<db stem>-day-review.sqlite3`` (one current row
+  per card, editable; every save is also appended to a history table with who / when). Feedback never changes a
+  trading rule by itself: it is evidence for the nightly alert review (alert_review.board_view ``owner_feedback``) and
+  the learning loop (``family_counts``), which an owner-approved ticket may act on.
+
+A GET never writes (T-442): the feedback file is only created by the first POST.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from collections import Counter
+from contextlib import contextmanager
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+from typing import Any, Iterator
+
+from market_observability.sqlite_pool import pooled_connection
+from orchestrator import clock as clk
+from orchestrator.ideas.series import IST
+
+_log = logging.getLogger(__name__)
+
+SCHEMA = "day_review/1"
+LABEL = "PAPER / SIMULATED outcomes · your own review"
+NOTE = ("Outcomes are PAPER / SIMULATED: 1 lot at the card's entry, stop and targets under the idea's own exit rules, "
+        "net after config/costs.yaml. Your marks are review notes: they never change a trading rule by themselves, and "
+        "no order was or will be placed, modified or cancelled.")
+LIVE = "LIVE"
+VERDICTS = {"worked": "Worked", "did_not_work": "Did not work", "right_to_skip": "Right to skip"}
+TAGS = {"entry_too_late": "Entry too late", "stop_too_tight": "Stop too tight", "target_too_far": "Target too far",
+        "hard_to_exit": "Hard to exit", "against_trend": "Against the trend", "news": "News", "other": "Other"}
+NOTE_MAX = 500
+BY_MAX = 64
+CACHE_TTL_S = 60
+LOOKBACK_DAYS = 15          # how far back the default looks for the last completed session (long holiday weeks)
+
+# the card's state on the Desk at the time (inbox status of its entry card; T-1580 lane names)
+STATES = {
+    "approved": "You approved",
+    "skipped": "You said no",
+    "pending": "Not decided",
+    "expired": "Expired before you decided",
+    "held": "Take with care: backtest says this loses",
+    "take_with_care": "Take with care: hard to exit",
+    "watch_only": "Watch only",
+}
+# the outcome groups the page lists, in this order
+GROUPS = {
+    "target": "Reached target 1",
+    "stop": "Stopped out",
+    "other_exit": "Closed without target or stop",
+    "open": "Still open (carried)",
+    "not_triggered": "Entry price never reached",
+}
+_GROUP_OF = {"T1_BEFORE_STOP": "target", "STOP_FIRST": "stop", "EXPIRED": "other_exit", "OPEN": "open",
+             "NOT_ENTERED": "not_triggered"}
+_STATUS_STATE = {"APPROVED": "approved", "REJECTED": "skipped", "PENDING_APPROVAL": "pending", "LAPSED": "expired",
+                 "HELD_BACKTEST": "held", "INFO_ONLY": "watch_only"}
+
+FEEDBACK_TABLES = """
+CREATE TABLE IF NOT EXISTS day_review_feedback (
+  session TEXT NOT NULL, idea_id TEXT NOT NULL, family TEXT, verdict TEXT NOT NULL, tags_json TEXT NOT NULL,
+  note TEXT, by TEXT NOT NULL, at TEXT NOT NULL, first_at TEXT NOT NULL, revision INTEGER NOT NULL,
+  PRIMARY KEY (session, idea_id));
+CREATE INDEX IF NOT EXISTS day_review_feedback_family ON day_review_feedback(family, session);
+CREATE TABLE IF NOT EXISTS day_review_feedback_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, idea_id TEXT NOT NULL, family TEXT,
+  verdict TEXT NOT NULL, tags_json TEXT NOT NULL, note TEXT, by TEXT NOT NULL, at TEXT NOT NULL, revision INTEGER NOT NULL);
+"""
+
+
+class FeedbackError(ValueError):
+    """A feedback body outside the fixed vocabulary or limits (HTTP 422), or a card not in that session (HTTP 404)."""
+
+    def __init__(self, problems: list[str], status: int = 422) -> None:
+        super().__init__("; ".join(problems))
+        self.problems, self.status = problems, status
+
+
+# -- the review window -----------------------------------------------------------------------------------------------
+def _schedule():
+    import market_schedule
+    return market_schedule.load()
+
+
+def _close_at(sched, day: date) -> datetime | None:
+    return sched.at(day, sched.close_time(day, "FO"))
+
+
+def _after(sched, day: date) -> date | None:
+    probe = day
+    for _ in range(LOOKBACK_DAYS):
+        probe += timedelta(days=1)
+        if sched.may_be_session(probe):
+            return probe
+    return None
+
+
+def _before(sched, day: date) -> date | None:
+    probe = day
+    for _ in range(LOOKBACK_DAYS):
+        probe -= timedelta(days=1)
+        if sched.may_be_session(probe):
+            return probe
+    return None
+
+
+def review_period(session: date, sched=None) -> dict:
+    """{opens_at: the session's F&O close, closes_at: the next session's pre-open start (09:00 IST)}; None = unknown."""
+    sched = sched or _schedule()
+    following = _after(sched, session)
+    pre = sched.window(following, "CM_CAS", "preopen") if following else None
+    opens, closes = _close_at(sched, session), (sched.at(following, pre[0]) if pre else None)
+    return {"opens_at": opens.isoformat() if opens else None, "closes_at": closes.isoformat() if closes else None,
+            "next_session": following.isoformat() if following else None,
+            "source": "config/session_schedule.yaml (F&O close; next session's pre-open start)"}
+
+
+def period_state(period: dict, now: datetime) -> str:
+    """OPEN (close .. next 09:00), HISTORY (after it), NOT_YET (before the close), UNKNOWN (schedule unknown)."""
+    try:
+        opens = datetime.fromisoformat(period["opens_at"])
+    except (TypeError, ValueError):
+        return "UNKNOWN"
+    if now < opens:
+        return "NOT_YET"
+    closes = period.get("closes_at")
+    return "OPEN" if closes is None or now < datetime.fromisoformat(closes) else "HISTORY"
+
+
+def last_completed(now: datetime | None = None, sched=None) -> date | None:
+    """The newest session whose close has passed at ``now`` (today after the close, else the session before today)."""
+    sched = sched or _schedule()
+    now = (now or clk.now(IST)).astimezone(IST)
+    today = now.date()
+    close = _close_at(sched, today)
+    if sched.is_trading_day(today) and close is not None and now >= close:
+        return today
+    return _before(sched, today)
+
+
+# -- one card --------------------------------------------------------------------------------------------------------
+def _num(value) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number and abs(number) != float("inf") else None
+
+
+def _decisive_card(journal: dict) -> dict | None:
+    """The inbox card that says what happened to the idea: an approved one first, else the entry card, else the last."""
+    from orchestrator.ideas.service import IDEA_ENTRY_EVENTS   # a WATCHLIST / APPROACHING card is not an entry card
+    cards = [c for c in journal.get("cards") or [] if str(c.get("event_type") or "").upper() in IDEA_ENTRY_EVENTS]
+    approved = [c for c in cards if c.get("status") == "APPROVED"]
+    if approved:
+        return approved[0]
+    entry = next((c for c in cards if c.get("status") == journal.get("decision")), None)
+    return entry or (cards[-1] if cards else None)
+
+
+def card_state(item: dict) -> tuple[str, dict | None]:
+    """(state code, the decisive inbox card). No entry card = watch only (the idea never became an entry card)."""
+    journal = item.get("journal") or {}
+    card = _decisive_card(journal)
+    if card is None:
+        return "watch_only", None
+    state = _STATUS_STATE.get(str(card.get("status") or ""), "pending")
+    quote = ((card.get("at_alert") or journal.get("at_alert")) or {}).get("quote_verdict")
+    if state in ("pending", "expired") and quote == "THIN":
+        state = "take_with_care"
+    return state, card
+
+
+def gate_rows(item: dict, card: dict | None) -> list[dict]:
+    """The gate verdicts stored at the time, in plain words; a gate with nothing stored says so (never 'passed')."""
+    gates = item.get("gates") or {}
+    out = []
+    bt = gates.get("backtest")
+    out.append({"gate": "backtest", "name": "Backtest", "verdict": (bt or {}).get("verdict"),
+                "code": (bt or {}).get("code"),
+                "words": (str(bt.get("reason") or bt.get("verdict") or "no reason stored")) if bt else "not stored for this card"})
+    risk = gates.get("risk")
+    failed = ", ".join(risk.get("failed") or []) if isinstance(risk, dict) else ""
+    out.append({"gate": "risk", "name": "Risk checks at entry", "verdict": (risk or {}).get("verdict"),
+                "words": (f"{risk.get('verdict')}{' · failed: ' + failed if failed else ''}") if risk
+                else "not stored for this card"})
+    alert = (card or {}).get("at_alert") or (item.get("journal") or {}).get("at_alert") or {}
+    verdict = alert.get("quote_verdict")
+    spread = _num(alert.get("spread_pct"))
+    out.append({"gate": "liquidity", "name": "Live quote when shown", "verdict": verdict,
+                "words": (f"{verdict}{f' · spread {spread:.1f} %' if spread is not None else ''}" if verdict else
+                          alert.get("quote_missing_reason") or "no quote recorded when the card was shown")})
+    out.append({"gate": "levels", "name": "Entry, stop and targets", "verdict": "OK" if item.get("levels_valid") else "INVALID",
+                "words": "consistent" if item.get("levels_valid") else (item.get("levels_issue") or "not consistent")})
+    return out
+
+
+def outcome_block(item: dict, ledger_row: dict | None) -> dict:
+    """The PAPER outcome: the nightly ledger row when built, else the session outcomes figures (labelled)."""
+    code = item.get("outcome") or "NOT_ENTERED"
+    entry, stop = _num(item.get("entry")), _num(item.get("stop"))
+    risk = abs(entry - stop) if entry is not None and stop is not None and entry != stop else None
+    mfe, mae = _num(item.get("mfe_r")), _num(item.get("mae_r"))
+    exit_type = str(item.get("exit_type") or "")
+    block = {"code": code, "group": _GROUP_OF.get(code, "other_exit"), "words": GROUPS[_GROUP_OF.get(code, "other_exit")],
+             "target_reached": code == "T1_BEFORE_STOP" or exit_type.startswith("TARGET"),
+             "stop_reached": code == "STOP_FIRST" or "STOP" in exit_type,
+             "exit_type": item.get("exit_type"), "exit_reason": item.get("exit_reason"), "exit_at": item.get("exit_at"),
+             "max_favourable_r": mfe, "max_adverse_r": mae,
+             "max_favourable_points": round(mfe * risk, 2) if mfe is not None and risk else None,
+             "max_adverse_points": round(mae * risk, 2) if mae is not None and risk else None,
+             "label": "PAPER / SIMULATED"}
+    if ledger_row is not None:
+        block.update({"basis": "PAPER_LEDGER", "basis_words": "nightly paper ledger (1 lot, net after costs)",
+                      "entry": _num(ledger_row.get("entry_fill")), "entry_basis": ledger_row.get("entry_fill_basis"),
+                      "exit": _num(ledger_row.get("exit_fill")), "exit_basis": ledger_row.get("exit_fill_basis"),
+                      "net_rupees_1_lot": _num(ledger_row.get("net_rupees_1_lot")),
+                      "costs_rupees_1_lot": _num(ledger_row.get("costs_rupees_1_lot")),
+                      "net_r": _num(ledger_row.get("net_r")), "cost_basis": ledger_row.get("cost_basis"),
+                      "status": ledger_row.get("status")})
+    else:
+        settled = code not in ("NOT_ENTERED", "OPEN")
+        block.update({"basis": "SESSION_OUTCOMES" if code != "NOT_ENTERED" else "NONE",
+                      "basis_words": ("before tonight's paper ledger: the session outcomes figures (candle fills, "
+                                      "fallback slippage)") if code != "NOT_ENTERED" else "never entered: no trade to price",
+                      "entry": entry if code != "NOT_ENTERED" else None, "entry_basis": "CARD" if code != "NOT_ENTERED" else None,
+                      "exit": _num(item.get("exit_price")) if settled else None,
+                      "exit_basis": "CANDLE" if settled and item.get("exit_price") is not None else None,
+                      "net_rupees_1_lot": _num(item.get("net_rupees_1_lot")),
+                      "costs_rupees_1_lot": _num(item.get("costs_rupees_1_lot")),
+                      "net_r": _num(item.get("r_multiple")), "cost_basis": None,
+                      "status": "CLOSED" if settled else ("OPEN" if code == "OPEN" else None)})
+    return block
+
+
+def own_trade(item: dict) -> dict | None:
+    """The owner's own trade linked to the idea (the idea-position link, else the Tracker match), or None."""
+    journal = item.get("journal") or {}
+    link, match = journal.get("link"), journal.get("personal_match")
+    if not link and not (isinstance(match, dict) and match.get("taken")):
+        return None
+    return {"taken": journal.get("taken"), "link": link,
+            "match": match if isinstance(match, dict) else None,
+            "words": ("you took this trade" if journal.get("taken") else
+                      "linked, not taken" if journal.get("taken") is False else "linked trade")}
+
+
+def build_card(item: dict, ledger_row: dict | None) -> dict:
+    state, card = card_state(item)
+    contract = item.get("tradingsymbol") or item.get("symbol")
+    option = str(item.get("option_type") or "").upper()
+    direction = ("CE (up)" if option == "CE" else "PE (down)" if option == "PE" else
+                 "up" if str(item.get("side") or "BUY") == "BUY" else "down")
+    return {"idea_id": item.get("idea_id"), "symbol": item.get("symbol"), "contract": contract,
+            "direction": direction, "side": item.get("side"), "family": item.get("family") or "UNKNOWN",
+            "kind": item.get("kind"), "time": item.get("entry_at") or item.get("triggered_at"),
+            "shown_at": (card or {}).get("received_at"), "state": state, "state_words": STATES[state],
+            "decision_note": (card or {}).get("decision_note"),
+            "levels": {"entry": _num(item.get("entry")), "stop": _num(item.get("stop")),
+                       "targets": [t for t in (item.get("targets") or []) if _num(t) is not None]},
+            "gates": gate_rows(item, card), "outcome": outcome_block(item, ledger_row), "own_trade": own_trade(item),
+            "feedback": None}
+
+
+# -- the feedback store ----------------------------------------------------------------------------------------------
+def feedback_path(trading_db: "str | Path") -> Path:
+    from orchestrator.side_stores import side_path
+    return side_path(trading_db, "day-review")
+
+
+class FeedbackStore:
+    """The owner's marks. ``connect`` creates the schema (the POST); ``read`` never creates anything (GETs)."""
+
+    def __init__(self, database_path: "str | Path") -> None:
+        self.database_path = Path(database_path)
+
+    @contextmanager
+    def connect(self) -> Iterator:
+        with pooled_connection(self.database_path, busy_ms=30000, foreign_keys=False) as conn:
+            conn.executescript(FEEDBACK_TABLES)
+            yield conn
+
+    @contextmanager
+    def read(self) -> Iterator:
+        with pooled_connection(self.database_path, busy_ms=500, foreign_keys=False) as conn:
+            conn.execute("PRAGMA query_only = ON")
+            try:
+                yield conn
+            finally:
+                conn.execute("PRAGMA query_only = OFF")
+
+    def _rows(self, sql: str, args: tuple) -> list[dict]:
+        if not self.database_path.is_file():
+            return []
+        with self.read() as conn:
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='day_review_feedback'").fetchone() is None:
+                return []
+            return [_feedback(dict(r)) for r in conn.execute(sql, args)]
+
+    def for_session(self, session: str) -> dict[str, dict]:
+        return {r["idea_id"]: r for r in self._rows("SELECT * FROM day_review_feedback WHERE session=?", (session,))}
+
+    def between(self, first: str, last: str) -> list[dict]:
+        return self._rows("SELECT * FROM day_review_feedback WHERE session BETWEEN ? AND ? ORDER BY session, idea_id",
+                          (first, last))
+
+    def save(self, *, session: str, idea_id: str, family: str | None, verdict: str, tags: list[str], note: str | None,
+             by: str) -> dict:
+        at = clk.now(IST).isoformat()
+        tags_json = json.dumps(tags)
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            old = conn.execute("SELECT first_at, revision FROM day_review_feedback WHERE session=? AND idea_id=?",
+                               (session, idea_id)).fetchone()
+            revision = (old["revision"] + 1) if old else 1
+            conn.execute("INSERT OR REPLACE INTO day_review_feedback (session, idea_id, family, verdict, tags_json, note,"
+                         " by, at, first_at, revision) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                         (session, idea_id, family, verdict, tags_json, note, by, at, old["first_at"] if old else at,
+                          revision))
+            conn.execute("INSERT INTO day_review_feedback_history (session, idea_id, family, verdict, tags_json, note, by,"
+                         " at, revision) VALUES (?,?,?,?,?,?,?,?,?)",
+                         (session, idea_id, family, verdict, tags_json, note, by, at, revision))
+            row = conn.execute("SELECT * FROM day_review_feedback WHERE session=? AND idea_id=?",
+                               (session, idea_id)).fetchone()
+        return _feedback(dict(row))
+
+
+def _feedback(row: dict) -> dict:
+    tags = json.loads(row.pop("tags_json") or "[]")
+    return {**row, "tags": tags, "verdict_words": VERDICTS.get(row.get("verdict"), row.get("verdict")),
+            "tag_words": [TAGS.get(t, t) for t in tags]}
+
+
+def validate(body: dict) -> dict:
+    """The cleaned feedback body, or FeedbackError listing every problem in plain words."""
+    problems = []
+    try:
+        session = date.fromisoformat(str(body.get("session") or "")).isoformat()
+    except ValueError:
+        session = None
+        problems.append("session must be a date (YYYY-MM-DD)")
+    idea_id = str(body.get("idea_id") or "").strip()
+    if not idea_id or len(idea_id) > 200:
+        problems.append("idea_id is required (at most 200 characters)")
+    verdict = body.get("verdict")
+    if verdict not in VERDICTS:
+        problems.append(f"verdict must be one of {', '.join(VERDICTS)}")
+    raw_tags = body.get("tags") or []
+    if not isinstance(raw_tags, list):
+        problems.append("tags must be a list")
+        raw_tags = []
+    unknown = [str(t) for t in raw_tags if t not in TAGS]
+    if unknown:
+        problems.append(f"unknown tag(s) {', '.join(unknown[:5])}: allowed {', '.join(TAGS)}")
+    tags = [t for t in TAGS if t in raw_tags]          # fixed order, no duplicates
+    note = body.get("note")
+    note = str(note).strip() if note is not None else ""
+    if len(note) > NOTE_MAX:
+        problems.append(f"note is longer than {NOTE_MAX} characters")
+    if "other" in tags and not note:
+        problems.append("the tag 'other' needs a note saying what it was")
+    by = str(body.get("by") or "owner").strip()[:BY_MAX] or "owner"
+    if problems:
+        raise FeedbackError(problems)
+    return {"session": session, "idea_id": idea_id, "verdict": verdict, "tags": tags, "note": note or None, "by": by}
+
+
+def idea_family(store, idea_id: str, session: str) -> str | None:
+    """The idea's family when it is a LIVE idea of ``session``; FeedbackError(404) otherwise (read only)."""
+    with store.connect() as conn:
+        known = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ideas'").fetchone()
+        row = conn.execute("SELECT family, opened_session, mode FROM ideas WHERE idea_id=?",
+                           (idea_id,)).fetchone() if known else None
+    if row is None or row["opened_session"] != session or str(row["mode"]).upper() != LIVE:
+        raise FeedbackError([f"no LIVE card {idea_id} on {session}"], status=404)
+    return row["family"]
+
+
+def save_feedback(store, feedback: FeedbackStore, body: dict) -> dict:
+    clean = validate(body)
+    family = idea_family(store, clean["idea_id"], clean["session"])
+    saved = feedback.save(family=family, **clean)
+    invalidate(clean["session"])
+    _log.info("day_review_feedback_saved session=%s verdict=%s tags=%d revision=%s", clean["session"],
+              clean["verdict"], len(clean["tags"]), saved["revision"])
+    return saved
+
+
+def family_counts(rows: list[dict]) -> dict[str, dict]:
+    """Per family: how many cards the owner marked worked / did not work / right to skip, and each tag's count.
+    Counts only (data for the learning loop); never a rate or a verdict on a rule."""
+    out: dict[str, dict] = {}
+    for r in rows:
+        fam = r.get("family") or "UNKNOWN"
+        block = out.setdefault(fam, {"reviewed": 0, **{v: 0 for v in VERDICTS}, "tags": Counter()})
+        block["reviewed"] += 1
+        block[r["verdict"]] = block.get(r["verdict"], 0) + 1
+        block["tags"].update(r.get("tags") or [])
+    return {fam: {**b, "tags": {t: b["tags"][t] for t in TAGS if b["tags"][t]}} for fam, b in sorted(out.items())}
+
+
+def families_view(feedback: FeedbackStore, weeks: int = 4, now: datetime | None = None) -> dict:
+    last = (now or clk.now(IST)).astimezone(IST).date()
+    first = last - timedelta(days=7 * max(1, int(weeks)) - 1)
+    rows = feedback.between(first.isoformat(), last.isoformat())
+    return {"schema": SCHEMA, "label": "Your review marks (counts only)", "from": first.isoformat(),
+            "to": last.isoformat(), "weeks": int(weeks), "reviewed": len(rows), "families": family_counts(rows),
+            "verdicts": VERDICTS, "tags": TAGS,
+            "note": "Counts of your own marks per idea family. Data for the learning loop: no rule changes by itself."}
+
+
+# -- the read --------------------------------------------------------------------------------------------------------
+_cache: dict[str, tuple[float, Any, dict]] = {}
+_lock = threading.Lock()
+
+
+def invalidate(session: str | None = None) -> None:
+    with _lock:
+        if session is None:
+            _cache.clear()
+        else:
+            _cache.pop(session, None)
+
+
+def _ledger_rows(ledger, session: str) -> tuple[dict[str, dict] | None, str | None]:
+    """({idea_id: LIVE ledger row}, built_at) for the session, or (None, None) when the ledger has no run for it."""
+    if ledger is None or not ledger.exists():
+        return None, None
+    with ledger.read() as conn:
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "paper_ledger_runs" not in tables:
+            return None, None
+        run = conn.execute("SELECT built_at FROM paper_ledger_runs WHERE session=?", (session,)).fetchone()
+        if run is None:
+            return None, None
+        rows = {r["idea_id"]: dict(r) for r in conn.execute(
+            "SELECT * FROM paper_ledger WHERE session=? AND provenance=?", (session, LIVE))}
+    return rows, run["built_at"]
+
+
+def _cards(store, ledger, session: date, costs_cfg, positions, positions_reason) -> dict:
+    from orchestrator import session_outcomes
+    iso = session.isoformat()
+    ledger_by_id, built_at = _ledger_rows(ledger, iso)
+    report = session_outcomes.build(store, session, costs_cfg, limit=2000, positions=positions,
+                                    positions_reason=positions_reason)
+    live = [i for i in report["items"] if i.get("provenance") == LIVE]
+    cards = [build_card(i, (ledger_by_id or {}).get(i.get("idea_id"))) for i in live]
+    return {"cards": cards, "excluded_not_live": len(report["items"]) - len(live), "ledger_built_at": built_at,
+            "outcome_basis": "the nightly paper ledger (1 lot each, net after costs)" if built_at else
+            "the paper ledger is not built for this session yet (nightly job paper_ledger): session outcomes figures",
+            "personal_match_basis": report.get("personal_match_basis"), "costs_basis": report.get("costs_basis")}
+
+
+def _rank(card: dict) -> tuple:
+    return (card["feedback"] is not None, list(GROUPS).index(card["outcome"]["group"]), str(card["time"] or ""),
+            str(card["idea_id"]))
+
+
+def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *, costs_cfg=None, positions=None,
+         positions_reason: str | None = None, now: datetime | None = None, sched=None) -> dict:
+    """GET body: the session's cards (unreviewed first, then by outcome group and time) with the owner's marks."""
+    sched = sched or _schedule()
+    now = (now or clk.now(IST)).astimezone(IST)
+    chosen = session or last_completed(now, sched)
+    base = {"schema": SCHEMA, "label": LABEL, "note": NOTE, "as_of": now.isoformat(), "verdicts": VERDICTS,
+            "tags": TAGS, "states": STATES, "groups": GROUPS, "decision_support_only": True,
+            "trading_rule_change": "none: the approval lapse rule is unchanged; this only keeps the cards visible"}
+    if chosen is None:
+        return {**base, "status": "UNAVAILABLE", "session": None,
+                "reason": "no completed session found in the market calendar"}
+    iso = chosen.isoformat()
+    period = review_period(chosen, sched)
+    built_key = _ledger_rows(ledger, iso)[1]
+    with _lock:
+        hit = _cache.get(iso)
+    if hit is not None and hit[0] > clk.monotonic() and hit[1] == built_key:
+        body = hit[2]
+    else:
+        body = _cards(store, ledger, chosen, costs_cfg, positions, positions_reason)
+        with _lock:
+            _cache[iso] = (clk.monotonic() + CACHE_TTL_S, built_key, body)
+    marks = feedback.for_session(iso)
+    cards = [{**c, "feedback": marks.get(c["idea_id"])} for c in body["cards"]]
+    cards.sort(key=_rank)
+    counts = {"cards": len(cards), "reviewed": sum(c["feedback"] is not None for c in cards),
+              "to_review": sum(c["feedback"] is None for c in cards),
+              "by_group": {g: sum(c["outcome"]["group"] == g for c in cards) for g in GROUPS},
+              "by_state": {s: sum(c["state"] == s for c in cards) for s in STATES},
+              "by_verdict": {v: sum((c["feedback"] or {}).get("verdict") == v for c in cards) for v in VERDICTS}}
+    priced = [c["outcome"]["net_rupees_1_lot"] for c in cards if c["outcome"]["net_rupees_1_lot"] is not None]
+    counts["paper_net_rupees_1_lot"] = round(sum(priced), 2) if priced else None
+    counts["paper_priced"] = len(priced)
+    before = _before(sched, chosen)
+    after = period.get("next_session")
+    latest = last_completed(now, sched)
+    return {**base, "status": "OK", "session": iso, "period": period, "period_state": period_state(period, now),
+            "previous_session": before.isoformat() if before else None,
+            "later_session": after if after and latest and after <= latest.isoformat() else None,
+            "counts": counts, "cards": cards,
+            **{k: body[k] for k in ("excluded_not_live", "ledger_built_at", "outcome_basis", "personal_match_basis",
+                                    "costs_basis")}}

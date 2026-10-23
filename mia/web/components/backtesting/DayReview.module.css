@@ -1,0 +1,42 @@
+/* T-1594 Backtest · Day review: the list column's cards and the drawer facts, on the layout tokens only. The list column
+   (.ui-list) is the one scroll owner; a card never scrolls inside. */
+.screen { height: 100%; min-height: 0; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--f12); }
+.nav { display: flex; gap: 10px; margin-left: auto; }
+.nav a { color: var(--up); }
+.dim { color: var(--muted); font-size: var(--f12); font-weight: 400; }
+.group { display: flex; flex-direction: column; gap: 6px; }
+.groupTitle { margin: 6px 0 0; font-size: var(--f14); font-weight: 600; }
+.card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 6px 8px; display: flex;
+  flex-direction: column; gap: 4px; min-width: 0; }
+.card[data-reviewed='no'] { border-left: 3px solid var(--act); }
+.card[data-reviewed='yes'] { border-left: 3px solid var(--line); }
+.title { all: unset; min-height: 0; cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; }
+.title:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.contract { font-weight: 700; font-size: var(--f14); overflow-wrap: anywhere; }
+.line { margin: 0; font-size: var(--f12); color: var(--muted); }
+.marks, .tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.mark, .tag { font: inherit; font-size: var(--f12); border: 1px solid var(--line); border-radius: var(--radius); background: transparent;
+  color: var(--text); padding: 2px 8px; cursor: pointer; min-height: 0; height: auto; line-height: 1.4; }
+.tag { color: var(--muted); padding: 1px 6px; }
+.mark[aria-pressed='true'] { border-color: var(--focus); font-weight: 700; }
+.mark[data-verdict='worked'][aria-pressed='true'] { color: var(--ok); border-color: var(--ok); }
+.mark[data-verdict='did_not_work'][aria-pressed='true'] { color: var(--crit); border-color: var(--crit); }
+.tag[aria-pressed='true'] { color: var(--text); border-color: var(--focus); }
+.mark:disabled, .tag:disabled { opacity: 0.6; cursor: progress; }
+.mark:focus-visible, .tag:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.saved { margin: 0; font-size: var(--f12); color: var(--ok); }
+.err { margin: 0; font-size: var(--f12); color: var(--crit); }
+.fams { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: var(--f12); color: var(--muted); }
+.fams b { color: var(--text); font-weight: 600; }
+.drawer { display: flex; flex-direction: column; gap: 6px; }
+.label { margin: 0; font-size: var(--f12); color: var(--act); }
+.sub { margin: 8px 0 2px; font-size: var(--f14); }
+.facts { margin: 0; display: grid; gap: 2px; font-size: var(--f12); }
+.facts div { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr); gap: 8px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.noteForm { display: flex; flex-direction: column; gap: 4px; font-size: var(--f12); margin-top: 8px; }
+.noteForm textarea { font: inherit; font-size: var(--f12); color: var(--text); background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 4px; resize: vertical; }
+.noteRow { display: flex; align-items: center; gap: 8px; }

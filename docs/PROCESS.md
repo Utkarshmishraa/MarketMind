@@ -64,7 +64,7 @@ benchmarks, and no GPU-heavy apps (games, video editors, browser hardware accele
 
 T-1204 (22 Oct 2026): the WSL launcher (**Morning Check**, `marketmind go-no-go`) is retired. The check itself,
 `scripts/go_no_go.py`, is the only morning go/no-go; T-1211 ported it to Docker and it runs by itself Mon-Fri 08:30 IST
-(`deploy/docker/Install-MorningCheck.ps1`; holidays skip). It reads Docker and the services through 127.0.0.1:3300
+(`deploy/docker/Install-MorningCheck.ps1`; holidays skip). It reads Docker and the services through 127.0.0.1:4000
 only, fails closed, prints GO or NO-GO with reasons and changes nothing: every tier-1 container running and healthy;
 every service runs one commit (a commit other than origin/main is a warning); services healthy **and ready**; Kite
 session connected; contract facts fresh; today's F&O ban list loaded; last night's batch chain succeeded; yesterday's

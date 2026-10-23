@@ -1,6 +1,9 @@
 'use client';
+// The page explanation (what this page means for you, where it comes from) and the card tooltips. Lead decision 24 Oct
+// (t595 empty band): the explanation is the "About this page" button in the right rail's foot, beside "Checked HH:MM"
+// (PageHelp, drawn by the Alert box); the floating "?" over the page and the 56 px it reserved under every page are gone.
 import { useEffect } from 'react';
-import MetricHelp from './MetricHelp';
+import Popover from './ui/Popover';
 import {cardTooltip} from '../lib/card-guide';
 
 const PAGE = {
@@ -14,8 +17,19 @@ const PAGE = {
   '/orchestrator':['Where trade ideas are checked by the rules and you decide. Look at Active trades first, then the approval queue. Nothing is placed for you.','The read-only Orchestrator dashboard embedded from this PC.'],
 };
 
+const FALLBACK=['Check the source, time and units before interpreting this information.','The service that supplies this page (see System for its status).'];
+const pageText=(pathname)=>PAGE[pathname] || FALLBACK;
+
+/** The page's explanation on the shared popover (Esc, a click outside, focus back to the button, above the cards). */
+export function PageHelp({pathname, className}){
+  const [meaning,owner]=pageText(pathname);
+  return <Popover label="About this page" trigger="About this page" triggerClassName={className} panelClassName="page-help-popover" align="end" width={380}>
+    {close => <><strong>What it means for you</strong><span>{meaning}</span><strong>Where it comes from</strong><span>{owner}</span><button type="button" onClick={close}>Close</button></>}
+  </Popover>;
+}
+
+/** The card tooltips of the page (term-specific explanations on cards, table heads and terms); draws nothing itself. */
 export default function CardGuide({pathname}){
-  const [meaning,owner]=PAGE[pathname] || ['Check the source, time and units before interpreting this information.','The service that supplies this page (see System for its status).'];
   useEffect(()=>{
     if(pathname==='/orchestrator')return;
     let timer;const original=new WeakMap();
@@ -24,11 +38,11 @@ export default function CardGuide({pathname}){
       // client boundary and produce a hydration warning, so keep card hints on data/readout elements only.
       const nodes=[...document.querySelectorAll('.content-wrap article, .content-wrap section, .content-wrap [class*="card"], .content-wrap [class*="panel"], .content-wrap th, .content-wrap dt')];
       for(const node of nodes){
-        if(node.closest('.workspace-modal') || node.querySelector('.metric-help') || node.closest('.metric-help') || node.querySelector('section,article'))continue;
+        if(node.closest('.workspace-modal') || node.querySelector('section,article'))continue;
         if(!original.has(node))original.set(node,node.getAttribute('title') || '');
         const label=node.querySelector('h2,h3,[class*="cardLabel"]')?.textContent || node.textContent?.slice(0,120) || '';
         // F6-08: only a term-specific explanation goes into a card tooltip; the generic page text and internal
-        // file names stay out of price panels (the page's "?" popover keeps the page-level meaning).
+        // file names stay out of price panels (the rail's "About this page" keeps the page-level meaning).
         const title=cardTooltip(label,original.get(node));
         if(!title)continue;
         if(node.title!==title)node.title=title;
@@ -39,6 +53,6 @@ export default function CardGuide({pathname}){
     const observer=new MutationObserver(()=>{clearTimeout(timer);timer=setTimeout(collect,150);});
     observer.observe(root,{childList:true,subtree:true});
     return()=>{observer.disconnect();clearTimeout(timer);};
-  },[pathname,meaning,owner]);
-  return <div className="page-learning-help"><MetricHelp meaning={meaning} owner={owner} action={null}/></div>;
+  },[pathname]);
+  return null;
 }
