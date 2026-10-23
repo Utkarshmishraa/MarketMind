@@ -16,8 +16,9 @@ describe('target architecture reference', () => {
     // current/ is the generated CURRENT architecture (T-1611, scripts/architecture_diagrams.py), not a target image
     expect(fs.readdirSync(PUBLIC).filter((f) => f !== 'current').sort()).toEqual([...linked].sort());
   });
-  it('the page renders the links (always visible, above the board)', () => {
-    const html = renderToStaticMarkup(<DevelopmentBoard />);
+  it('the page renders the links in its Architecture view (T-1612: one click away), with the current architecture', () => {
+    const html = renderToStaticMarkup(<DevelopmentBoard initialView="architecture" />);
+    expect(html).toContain('data-testid="architecture-view"');
     expect(html).toContain('data-testid="dev-architecture"');
     for (const [, file] of ARCHITECTURE) expect(html).toContain(`href="/architecture/${file}"`);
   });

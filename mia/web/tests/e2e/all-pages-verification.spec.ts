@@ -101,9 +101,9 @@ test('live workspaces preserve navigation and research pane controls', async ({p
     await expect(page.locator(`#${await button.getAttribute('aria-controls')}`)).toBeVisible();
   }
   await page.goto('/development');
-  await expect(page.getByRole('button').filter({hasText:'T-049'})).toBeVisible();
+  await page.getByRole('tab', {name:'All tickets'}).click();   // T-1612: the full list is the second view
   await page.getByLabel('Search tasks').fill('T-049');
-  await page.getByRole('button').filter({hasText:'T-049'}).click();
+  await page.getByRole('link', {name:'Ticket T-049'}).click();
   await expect(page.getByRole('dialog')).toContainText('Claude');
   await page.getByRole('button', {name:'Close task details'}).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
