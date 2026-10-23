@@ -122,12 +122,18 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
                                             ("pnl", pnl)) if value is None]
         # T-463 (T-401 MF2): a day change Kite did not send is unknown (None), never 0 %.
         day_change_pct = _known(_first(item, "day_change_percentage", "dayChangePct"))
+        basis = "BROKER_PERCENTAGE" if day_change_pct is not None else None
+        # Kite Connect v3 portfolio docs (https://kite.trade/docs/connect/v3/portfolio/, read 23 Oct 2026): close_price
+        # is "Closing price of the instrument from the last trading day" and the day change is measured from it. A row
+        # whose close_price is 0 has no previous close, so its day_change_percentage (sent as 0) is not a measurement:
+        # live 23 Oct, SHIPWAVES (BSE) read "+0.00 %" and Today "Rs 0 . 0.00 %" after T-1438. Unknown, never 0 %.
+        close = _known(item.get("close_price"))
+        if "close_price" in item and (close is None or close <= 0):
+            day_change_pct, basis = None, None
         # T-1438: some Kite reads carry no day_change_percentage but do carry close_price (the previous close; 0 = unknown):
         # the day change is then (last price - close) / close, from the same row. Still unknown when neither is usable.
-        if day_change_pct is None:
-            close = _known(item.get("close_price"))
-            if close is not None and close > 0 and ltp is not None:
-                day_change_pct = round((ltp - close) / close * 100, 4)
+        if day_change_pct is None and close is not None and close > 0 and ltp is not None:
+            day_change_pct, basis = round((ltp - close) / close * 100, 4), "CLOSE_PRICE"
         out.append({
             "symbol": symbol,
             "quantity": quantity,
@@ -135,6 +141,9 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
             "ltp": ltp,
             "pnl": pnl,
             "dayChangePct": day_change_pct,
+            # the row's previous close and where the day change came from, so a 0.00 % can be audited in the snapshot
+            "closePrice": close,
+            "dayChangeBasis": basis,
             "settledQuantity": settled,
             "t1Quantity": t1,
             "pledgedQuantity": pledged,

@@ -35,6 +35,7 @@ export const PAGE_TABS = Object.freeze({
     {href: '/system?view=checks', label: 'Checks', title: 'Each check with why, the fix and its action; notes'},
     {href: '/system?view=settings', label: 'Kite', title: 'Kite connection, account facts, rules and data sources'},
     {href: '/system?view=jobs', label: 'Jobs', title: 'Every nightly job with schedule, result and history'},
+    {href: '/system?view=storage', label: 'Storage', title: 'What data is kept, how many days, size, growth, retention and backups'},   // T-1516
     {href: '/system?tab=ai', label: 'AI', title: 'Is the local AI ready and how fast it answers'},
     {href: '/development', label: 'Dev board', localOnly: true, title: 'Development board (this PC only)'},
   ],
