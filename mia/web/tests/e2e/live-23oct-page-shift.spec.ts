@@ -19,10 +19,17 @@ const place = (page: Page) => page.evaluate(() => {
   return {left: Math.round(grid.left), width: Math.round(grid.width), scrolled: page.scrollLeft, docScroll: scrollX};
 });
 
-async function openEachDrawer(page: Page, openers: string[]) {
+/** Opens the drawer of each of the first `max` visible openers matching each selector, one at a time. */
+async function openEachDrawer(page: Page, selectors: string[], max = 3) {
   const before = await place(page);
+  const openers: string[] = [];
+  for (const sel of selectors) {
+    const n = Math.min(max, await page.locator(`${sel} >> visible=true`).count());
+    for (let i = 0; i < n; i++) openers.push(`${sel} >> visible=true >> nth=${i}`);
+  }
+  expect(openers.length, 'drawer openers found').toBeGreaterThan(0);
   for (const opener of openers) {
-    await page.locator(opener).first().click();
+    await page.locator(opener).click();
     await expect(page.locator('.ui-drawer[data-open="true"]')).toBeVisible();
     // wait for the drawer's slide to finish (the shift happened during it); no fixed sleep
     await page.locator('.ui-drawer[data-open="true"]').evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
@@ -40,7 +47,7 @@ for (const w of [851, 1366]) {
     await page.setViewportSize({width: w, height: 768});
     await page.goto('/dashboard');
     await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
-    await openEachDrawer(page, ['[data-card="heat"] .ui-card-title', '[data-card="news"] .ui-card-title', '.ui-kpi:not([data-kpi-hidden])']);
+    await openEachDrawer(page, ['.ui-grid > .ui-card button.ui-card-title', '.ui-kpi:not([data-kpi-hidden])'], 4);
   });
 
   test(`Backtest Run a test at ${w} px: opening a drawer never moves the page`, async ({page}) => {
@@ -49,7 +56,7 @@ for (const w of [851, 1366]) {
     await mockShell(page);
     await page.goto('/backtesting?tab=run');
     await expect(page.locator('.ui-grid > .ui-card').first()).toBeVisible({timeout: 40_000});
-    await openEachDrawer(page, ['.ui-grid > .ui-card .ui-card-title']);
+    await openEachDrawer(page, ['.ui-grid > .ui-card button.ui-card-title']);
   });
 
   test(`System › AI at ${w} px: opening a KPI or card drawer never moves the page`, async ({page}) => {
@@ -60,6 +67,6 @@ for (const w of [851, 1366]) {
     await page.route('**/ai/model', r => r.fulfill(json({state: 'loaded', models: [{name: 'qwen2.5:7b-instruct'}]})));
     await page.goto('/system?tab=ai');
     await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
-    await openEachDrawer(page, ['.ui-kpi:not([data-kpi-hidden])', '.ui-grid > .ui-card[data-card="queue"] button.ui-card-title']);
+    await openEachDrawer(page, ['.ui-kpi:not([data-kpi-hidden])', '.ui-grid > .ui-card button.ui-card-title']);
   });
 }
