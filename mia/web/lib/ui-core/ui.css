@@ -61,7 +61,18 @@
   overflow: hidden; text-overflow: ellipsis; min-width: 0; text-align: left; cursor: pointer; }
 .ui-card-title:hover { text-decoration: underline; }
 .ui-card-right { margin-left: auto; display: flex; gap: 4px; align-items: center; flex: none; }
-.ui-card-body { position: relative; padding: 2px 10px 6px; font-size: var(--f14); overflow: auto; flex: 1; min-height: 0; scrollbar-width: thin; }
+.ui-card-body { position: relative; padding: 2px 10px 6px; font-size: var(--f14); overflow: hidden; flex: 1; min-height: 0; scrollbar-width: thin; }
+/* T-1513: the one no-inner-scroll rule (lib/ui-core/card-scroll.js) for web and Desk: a collapsed card never scrolls inside;
+   only a list card of the config (layout.json listCards) does, and a box a component makes scroll inside a collapsed card
+   (marked data-noscroll by clipCard) is clipped here; !important so no component stylesheet can opt out */
+.ui-card[data-scroll="list"] .ui-card-body { overflow: auto; }
+[data-scroll="clip"][data-noscroll], [data-scroll="clip"] [data-noscroll] { overflow-y: hidden !important; }
+/* "Show details" may appear after the first paint (data arrives later): never taller than the title line, so the card's
+   header keeps its height and nothing below it moves (CLS 0) */
+.ui-card-right .ui-btn[data-card-details] { line-height: 16px; }
+/* a card that cuts content fades its last line, so the cut reads as "more behind Show details", not as a broken row */
+.ui-card[data-clipped] .ui-card-body { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent); }
 .ui-card-foot { padding: 0 10px 6px; font-size: var(--f12); color: var(--faint); display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; flex: none; }
 .ui-card[data-state="stale"] .ui-card-title { color: var(--muted); }
 .ui-card[data-state="stale"] .ui-card-body { color: var(--faint); }
