@@ -52,10 +52,7 @@ export default function KiteLoginSection({config, Section}) {
     {/* T-1072: the overview keeps it short (state, the login button, cash); key, checks and disconnect are one tab away */}
     <div className={styles.kiteCompact} data-kite-state={state.code}>
       <p title={state.line}>{state.line}</p>
-      {/* while the Kite status is being read the login button's place is kept (hidden), so the lines below it do not move
-          down when it arrives (t1394-system CLS) */}
-      {state.step2 && kite.data?.hasApiKey ? <a className={styles.kiteLogin} href={KITE_LOGIN_PATH}>{state.login}</a>
-        : state.step2 && !kite.data && !kite.isError ? <span className={styles.kiteLogin} aria-hidden="true" style={{visibility: 'hidden'}}>{state.login || 'Open Kite login'}</span> : null}
+      {state.step2 && kite.data?.hasApiKey ? <a className={styles.kiteLogin} href={KITE_LOGIN_PATH}>{state.login}</a> : null}
       {!state.step2 ? <p className={styles.kiteWarn}>Development PC: never log in here.</p> : null}
       <p className={styles.kiteCash}>Start-of-day cash: {cashLine}</p>
       <a href="/system?view=settings">{kite.data?.hasApiKey ? 'Key, permission checks and disconnect' : 'Save the API key and secret (step 1)'} →</a>
