@@ -1275,7 +1275,11 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
 
     T-262: every synchronous part (config read, SQLite reads and writes, early-exit evaluation, the version hash) runs
     in a worker thread, in the same order as before; only the Tracker read and ``annotate`` (both async) run on the
-    event loop. The loop is never held for the whole read, so /health and other requests answer while it runs."""
+    event loop. The loop is never held for the whole read, so /health and other requests answer while it runs.
+
+    T-1501 / T-1148: a GET build (no writes) annotates inside liquidity.build_read, so its card quote read takes the
+    engine stream and the cache and starts at most one background REST batch; it never waits for Insight (23 Oct:
+    522 of 755 slow builds spent the full 0.8 s cap there). The worker pass still makes the waiting read."""
     rows, loaded_at = catalogue if catalogue else (None, None)
     writes = persist_early_exit if bookkeeping is None else bookkeeping
     # T-262: the Tracker read (0.2-0.4 s live) runs while the lapse sweep runs in its thread; the sweep never uses the
@@ -1307,7 +1311,12 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
                                     state.get("liquidity_watch"), now)
     if writes and getattr(store, "mode", "LIVE") == "LIVE":   # T-1345: the worker pass only, never a GET (T-442)
         await asyncio.to_thread(stage_timing.timed, "build.alert_snapshots", record_shown_cards, store, state, cfg, now)
-    await annotate(state["pending"])
+    if writes:
+        await annotate(state["pending"])
+    else:   # T-1501 / T-1148: a Desk build's card quotes come from the stream and the cache, never a REST wait
+        from orchestrator.ideas import liquidity
+        with liquidity.build_read():
+            await annotate(state["pending"])
     return await asyncio.to_thread(stage_timing.timed, "build.finish", _monitor_finish, store, cfg, now, rows, loaded_at,
                                    segment, tracker_reason, state)
 
