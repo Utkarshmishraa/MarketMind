@@ -17,7 +17,6 @@ class Clock:
 
 def _client(tmp_path, monkeypatch, handler):
     monkeypatch.setattr(kite_mod, "credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
-    monkeypatch.setattr(kite_mod, "MIN_INTERVAL", 0.0)
     monkeypatch.setattr("kite_limiter.acquire", _no_wait)
     transport = httpx.MockTransport(handler)
     return KiteClient(tmp_path, client=httpx.AsyncClient(transport=transport))

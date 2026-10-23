@@ -40,11 +40,13 @@ class Limiter(Protocol):
 
 
 class RateLimiter:
-    """Spaces calls at least ``1/calls_per_second`` apart (design: <= 2.5 calls/s)."""
+    """Spaces the engine's own history requests at least ``1/calls_per_second`` apart (design: <= 2.5 calls/s).
 
-    def __init__(self, calls_per_second: float = 2.5, clock=time.monotonic, sleep=asyncio.sleep,
-                 shared_family: str | None = None):
-        self.shared_family = shared_family
+    T-1520: it no longer also takes a slot of the shared Kite budget (kite_limiter). The engine asks the market-data
+    service, which takes the one Kite slot for the call it makes; the engine's extra reservation took a SECOND
+    historical slot for every engine read (and showed it twice in the 'Kite API use' card)."""
+
+    def __init__(self, calls_per_second: float = 2.5, clock=time.monotonic, sleep=asyncio.sleep):
         self.interval = 1.0 / calls_per_second
         self._clock, self._sleep = clock, sleep
         self._next = 0.0
@@ -57,9 +59,6 @@ class RateLimiter:
         self.calls += 1
         if wait > 0:
             await self._sleep(wait)
-        if self.shared_family:
-            import kite_limiter     # T-374: the cross-process per-key budget (3 req/s documented for historical)
-            await kite_limiter.acquire(self.shared_family)
 
 
 def parse_kite_ts(value) -> datetime:

@@ -1,0 +1,462 @@
+"""Kite history held by (instrument token, interval, trading day) pieces (T-1520; replaces T-1173's window cache).
+
+The market-data service is the one Kite history gateway. Before this module every distinct window (from, to) was its
+own cache key, so a 21-day read after a restart, a 5-day warm-up and a one-bar incremental read of the same token never
+shared anything (22 Oct live: 5,723 misses, 0 hits). Now:
+
+- A window is split into day pieces. A piece knows the bars of one IST day for a contiguous range ``[lo, hi]`` of bar
+  OPEN times. A completed day is immutable: once held it is never fetched again. Today's piece holds COMPLETED bars
+  only (a bar counts as completed ``COMPLETE_GRACE_SECONDS`` after its end); the forming bar is passed to the caller
+  and never stored.
+- A request asks Kite only for what is not held: ONE call from the first to the last missing point (held days before
+  and after it are not asked again; a held day between two holes is re-read by that same call rather than costing a
+  second call). A window wholly held makes no Kite call. Overlapping windows of different callers therefore reuse
+  every day already held.
+- Kite is never sent a wider range than the caller asked for (the per-interval range limits are not in the Kite docs:
+  https://kite.trade/docs/connect/v3/historical/ retrieved 2026-10-23), so a missing range always starts at the caller's
+  ``from`` or at a bar open the cache already reached.
+- Identical (or contained) misses in flight share ONE Kite call: a request whose missing range lies inside a range
+  already being fetched waits for that call (single flight, ``coalesced``); a caller that goes away does not cancel it.
+- Recent bars of today are re-checked: bars that ended less than ``TODAY_TTL_SECONDS`` before they were fetched are
+  served for ``TODAY_TTL_SECONDS`` and then fetched again (the T-1173 late-correction bound, kept), older ones stay.
+- Errors are never stored. An empty answer is stored only for an instrument already known to have bars (a holiday or
+  the empty tail after the close), so an unknown token is asked again next time.
+- Pieces are kept on disk in ``history_days.sqlite3`` (SQLite through the shared pool: WAL + busy_timeout), bounded by
+  ``INSIGHT_HISTORY_DAYS_MAX_MB`` (least recently used first), and in memory up to ``MAX_MEMORY_CANDLES`` rows. A
+  restart reads held days back from disk instead of asking Kite.
+- Windows whose edges are ambiguous for Kite (a ``to`` exactly on a bar open, an intraday ``from`` inside a bar, a day
+  ``from``/``to`` not at midnight / end of day) are not split: they keep exact-window behaviour (T-1173 rules: stored
+  only once settled, single flight per identical window), counted as ``exact_window``.
+
+Counters (requests, Kite calls, day-piece hits, merged requests, ...) are on market-data ``/health`` ->
+``historical_cache``, per caller too (T-1313).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import time
+import zlib
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+IST = timezone(timedelta(hours=5, minutes=30))
+ONE_S = timedelta(seconds=1)
+SESSION_OPEN = (9, 15)          # intraday bars open on the 09:15 IST grid (Kite stamps a bar with its open)
+
+# A bar counts as completed only this long after its end (UNCALIBRATED margin for late ticks into a just-closed bar).
+COMPLETE_GRACE_SECONDS = 10.0
+# A bar fetched less than this long after its end is served for this long, then re-read from Kite (UNCALIBRATED: no
+# Kite document says when a completed intraday bar is final; the T-1173 bound, kept).
+TODAY_TTL_SECONDS = 300.0
+MAX_MEMORY_CANDLES = 300_000    # ~100 MB worst case as Python lists; least recently used pieces leave memory first
+MAX_EXACT_ENTRIES = 1024        # ambiguous-edge windows kept whole (T-1173 rules)
+MAX_CALLERS = 32                # distinct caller tags counted separately (the rest count as "other")
+DEFAULT_MAX_DISK_MB = 256.0     # INSIGHT_HISTORY_DAYS_MAX_MB; 23 Oct replay: ~1.6 MB per 94 session minutes of decisions reads
+
+ROW_OVERHEAD_BYTES = 160        # key columns and SQLite row/index overhead, counted toward the disk bound
+BAR_MINUTES = {"minute": 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute": 15, "30minute": 30,
+               "60minute": 60}
+INTERVALS = set(BAR_MINUTES) | {"day"}
+
+
+def naive_ist(value: datetime) -> datetime:
+    return value.astimezone(IST).replace(tzinfo=None) if value.tzinfo else value
+
+
+def bar_open(value) -> datetime:
+    """A Kite candle timestamp as a naive IST datetime: ``2026-10-23T09:15:00+0530`` / ``+05:30`` / naive / epoch."""
+    if isinstance(value, datetime):
+        return naive_ist(value)
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(value, IST).replace(tzinfo=None)
+    text = str(value).strip().replace(" ", "T", 1)
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    if len(text) > 5 and text[-5] in "+-" and text[-3] != ":" and text[-4:].isdigit():
+        text = text[:-2] + ":" + text[-2:]
+    return naive_ist(datetime.fromisoformat(text))
+
+
+def _step(interval: str) -> timedelta:
+    return timedelta(days=1) if interval == "day" else timedelta(minutes=BAR_MINUTES[interval])
+
+
+def last_bar_open(interval: str, at: datetime) -> datetime:
+    """Open (naive IST) of the bar that contains ``at``: intraday on the 09:15 grid of ``at``'s day, day bars at midnight."""
+    at = naive_ist(at)
+    if interval == "day":
+        return at.replace(hour=0, minute=0, second=0, microsecond=0)
+    anchor = at.replace(hour=SESSION_OPEN[0], minute=SESSION_OPEN[1], second=0, microsecond=0)
+    step = _step(interval)
+    return anchor + step * ((at - anchor) // step)
+
+
+def complete_through(interval: str, now: datetime, margin_s: float) -> datetime:
+    """The latest instant T such that every bar opening at or before T ended ``margin_s`` before ``now``; T is a bar
+    open minus one second, so the next missing range always starts on a bar open."""
+    first_open = last_bar_open(interval, naive_ist(now) - _step(interval) - timedelta(seconds=margin_s)) + _step(interval)
+    return first_open - ONE_S
+
+
+def edges_are_clear(interval: str, start: datetime, end: datetime) -> bool:
+    """True when Kite's answer for [start, end] is exactly 'every bar with start <= open <= end' whatever its edge
+    rule: the ``from`` is a bar open (or before the session for intraday) and the ``to`` lies strictly inside a bar
+    (or is a day's 23:59:59 for day bars)."""
+    if interval == "day":
+        return start.time() == datetime.min.time() and (end.hour, end.minute) == (23, 59)
+    opened = last_bar_open(interval, start)
+    pre_open = (start.hour, start.minute) < SESSION_OPEN
+    return (pre_open or opened == start) and last_bar_open(interval, end) != end
+
+
+class Piece:
+    """The held bars of one (token, interval, oi, day) for open times in [lo, hi]."""
+    __slots__ = ("lo", "hi", "settled", "fetched_at", "opens", "candles")
+
+    def __init__(self, lo: datetime, hi: datetime, settled: datetime, fetched_at: float, candles: list):
+        self.lo, self.hi, self.settled, self.fetched_at = lo, hi, settled, fetched_at
+        self.candles = candles
+        self.opens = [bar_open(c[0]) for c in candles]
+
+    def reach(self, wall: float) -> datetime:
+        """How far the piece may be served: ``hi`` while its recent bars are fresh, else the settled part only."""
+        return self.hi if wall - self.fetched_at < TODAY_TTL_SECONDS else max(self.settled, self.lo - ONE_S)
+
+    def between(self, lo: datetime, hi: datetime) -> list:
+        return [c for o, c in zip(self.opens, self.candles) if lo <= o <= hi]
+
+    def merge(self, lo: datetime, hi: datetime, settled: datetime, fetched_at: float, candles: list) -> "Piece":
+        """This piece with [lo, hi] replaced by a newer read; a range that does not touch the held one replaces it."""
+        if lo > self.hi + ONE_S or hi < self.lo - ONE_S:
+            return Piece(lo, hi, settled, fetched_at, candles)
+        kept = [c for o, c in zip(self.opens, self.candles) if o < lo or o > hi]
+        merged = sorted(kept + list(candles), key=lambda c: bar_open(c[0]))
+        newest = fetched_at if hi >= self.hi else self.fetched_at
+        return Piece(min(lo, self.lo), max(hi, self.hi), max(settled, self.settled), newest, merged)
+
+
+def _day_bounds(day: date) -> tuple[datetime, datetime]:
+    start = datetime(day.year, day.month, day.day)
+    return start, start + timedelta(days=1) - ONE_S
+
+
+class DiskStore:
+    """Held pieces in SQLite (shared pool: WAL, synchronous=NORMAL, busy_timeout). One worker thread does all I/O, so
+    writes are ordered and never contend with each other."""
+
+    SCHEMA = """CREATE TABLE IF NOT EXISTS history_days (
+        token TEXT NOT NULL, interval TEXT NOT NULL, oi INTEGER NOT NULL, day TEXT NOT NULL,
+        lo TEXT NOT NULL, hi TEXT NOT NULL, settled TEXT NOT NULL, fetched_at REAL NOT NULL,
+        candles BLOB NOT NULL, rows INTEGER NOT NULL, bytes INTEGER NOT NULL, used_at REAL NOT NULL,
+        PRIMARY KEY (token, interval, oi, day)) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS history_days_used ON history_days (used_at);"""
+
+    def __init__(self, path: Path, max_bytes: int, clock=time.time):
+        self.path, self.max_bytes, self.clock = Path(path), max_bytes, clock
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="history-days")
+        self.bytes: int | None = None
+        self.evicted = 0
+
+    def _connect(self):
+        from market_observability.sqlite_pool import pooled_connection
+        return pooled_connection(self.path, busy_ms=30000)
+
+    def _ready(self, conn) -> None:
+        if self.bytes is None:
+            conn.executescript(self.SCHEMA)
+            self.bytes = int(conn.execute("SELECT COALESCE(SUM(bytes), 0) FROM history_days").fetchone()[0])
+
+    async def run(self, fn, *args):
+        return await asyncio.get_running_loop().run_in_executor(self.pool, fn, *args)
+
+    def load(self, base: tuple, first: date, last: date) -> dict[date, Piece]:
+        token, interval, oi = base
+        with self._connect() as conn:
+            self._ready(conn)
+            rows = conn.execute("SELECT day, lo, hi, settled, fetched_at, candles FROM history_days WHERE token = ? "
+                                "AND interval = ? AND oi = ? AND day BETWEEN ? AND ?",
+                                (token, interval, oi, first.isoformat(), last.isoformat())).fetchall()
+            if rows:
+                conn.execute("UPDATE history_days SET used_at = ? WHERE token = ? AND interval = ? AND oi = ? AND day "
+                             "BETWEEN ? AND ?", (self.clock(), token, interval, oi, first.isoformat(), last.isoformat()))
+        out = {}
+        for day, lo, hi, settled, fetched_at, blob in rows:
+            out[date.fromisoformat(day)] = Piece(datetime.fromisoformat(lo), datetime.fromisoformat(hi),
+                                                 datetime.fromisoformat(settled), float(fetched_at),
+                                                 json.loads(zlib.decompress(blob)))
+        return out
+
+    def save(self, base: tuple, pieces: dict[date, Piece]) -> None:
+        token, interval, oi = base
+        now = self.clock()
+        with self._connect() as conn:
+            self._ready(conn)
+            for day, piece in pieces.items():
+                blob = zlib.compress(json.dumps(piece.candles, separators=(",", ":")).encode(), 6)
+                old = conn.execute("SELECT bytes FROM history_days WHERE token = ? AND interval = ? AND oi = ? AND "
+                                   "day = ?", (token, interval, oi, day.isoformat())).fetchone()
+                size = len(blob) + ROW_OVERHEAD_BYTES
+                conn.execute("INSERT OR REPLACE INTO history_days VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                             (token, interval, oi, day.isoformat(), piece.lo.isoformat(), piece.hi.isoformat(),
+                              piece.settled.isoformat(), piece.fetched_at, blob, len(piece.candles), size, now))
+                self.bytes += size - (int(old[0]) if old else 0)
+            if self.bytes > self.max_bytes:
+                target = int(self.max_bytes * 0.9)
+                for key in conn.execute("SELECT token, interval, oi, day, bytes FROM history_days ORDER BY used_at"
+                                        ).fetchall():
+                    if self.bytes <= target:
+                        break
+                    conn.execute("DELETE FROM history_days WHERE token = ? AND interval = ? AND oi = ? AND day = ?",
+                                 tuple(key[:4]))
+                    self.bytes -= int(key[4])
+                    self.evicted += 1
+
+
+class HistoryDays:
+    def __init__(self, path: Path | None = None, *, max_disk_bytes: int | None = None,
+                 max_memory_candles: int = MAX_MEMORY_CANDLES, wall=time.time, now=lambda: datetime.now(IST)):
+        if max_disk_bytes is None:
+            try:
+                max_disk_bytes = int(float(os.getenv("INSIGHT_HISTORY_DAYS_MAX_MB", "") or DEFAULT_MAX_DISK_MB) * 1e6)
+            except ValueError:
+                max_disk_bytes = int(DEFAULT_MAX_DISK_MB * 1e6)
+        self.disk = DiskStore(path, max_disk_bytes) if path is not None else None
+        self.max_memory_candles = max_memory_candles
+        self._wall, self._now = wall, now
+        self._pieces: OrderedDict[tuple, Piece] = OrderedDict()     # (token, interval, oi, day) -> Piece
+        self._candles = 0
+        self._known: set[tuple] = set()                             # (token, interval, oi) seen with bars
+        self._loaded: set[tuple] = set()                            # (token, interval, oi, day) looked up on disk
+        self._inflight: dict[tuple, list[tuple[datetime, datetime, asyncio.Future]]] = {}
+        self._exact: OrderedDict[tuple, tuple[float | None, list]] = OrderedDict()
+        self._exact_inflight: dict[tuple, asyncio.Future] = {}
+        self.counters = {"requests": 0, "hits": 0, "misses": 0, "coalesced": 0, "upstream_calls": 0,
+                         "upstream_errors": 0, "day_piece_hits": 0, "day_pieces_fetched": 0, "stored": 0,
+                         "empty_not_stored": 0, "exact_window": 0, "exact_hits": 0, "disk_loads": 0,
+                         "disk_errors": 0, "memory_evicted": 0}
+        self.by_caller: dict[str, dict[str, int]] = {}
+
+    # -- counters ---------------------------------------------------------------------------------------------------
+    def _count(self, caller: str, name: str, n: int = 1) -> None:
+        self.counters[name] += n
+        if name not in ("requests", "hits", "misses", "coalesced", "upstream_calls", "day_piece_hits"):
+            return
+        if caller not in self.by_caller and len(self.by_caller) >= MAX_CALLERS:
+            caller = "other"
+        row = self.by_caller.setdefault(caller, {"requests": 0, "hits": 0, "misses": 0, "coalesced": 0,
+                                                 "upstream_calls": 0, "day_piece_hits": 0})
+        row[name] += n
+
+    def stats(self) -> dict:
+        disk = self.disk
+        return {**self.counters, "entries": len(self._pieces), "candles": self._candles,
+                "exact_entries": len(self._exact),
+                "disk": None if disk is None else {"path": disk.path.name, "bytes": disk.bytes,
+                                                   "max_bytes": disk.max_bytes, "evicted": disk.evicted},
+                "by_caller": {name: dict(row) for name, row in sorted(self.by_caller.items())},
+                "limits": {"max_memory_candles": self.max_memory_candles, "today_ttl_seconds": TODAY_TTL_SECONDS,
+                           "complete_grace_seconds": COMPLETE_GRACE_SECONDS, "keyed_by": "token, interval, oi, day"}}
+
+    # -- memory -----------------------------------------------------------------------------------------------------
+    def _put(self, key: tuple, piece: Piece) -> None:
+        old = self._pieces.pop(key, None)
+        if old is not None:
+            self._candles -= len(old.candles)
+        self._pieces[key] = piece
+        self._candles += len(piece.candles)
+        if piece.candles:
+            self._known.add(key[:3])
+        while self._candles > self.max_memory_candles and len(self._pieces) > 1:
+            gone_key, gone = self._pieces.popitem(last=False)
+            self._candles -= len(gone.candles)
+            self._loaded.discard(gone_key)          # still on disk: the next read loads it back
+            self.counters["memory_evicted"] += 1
+
+    async def _ensure_loaded(self, base: tuple, days: list[date]) -> None:
+        wanted = [d for d in days if base + (d,) not in self._pieces and base + (d,) not in self._loaded]
+        if not wanted or self.disk is None:
+            return
+        try:
+            found = await self.disk.run(self.disk.load, base, wanted[0], wanted[-1])
+        except Exception:
+            self.counters["disk_errors"] += 1
+            return
+        if len(self._loaded) > 200_000:             # bound the 'already looked up' set; a miss only costs a disk read
+            self._loaded.clear()
+        for d in wanted:
+            self._loaded.add(base + (d,))
+        for d, piece in found.items():
+            if base + (d,) not in self._pieces:     # a newer read that landed meanwhile wins
+                self._put(base + (d,), piece)
+                self.counters["disk_loads"] += 1
+
+    # -- the read ---------------------------------------------------------------------------------------------------
+    async def get(self, token, interval: str, start: datetime, end: datetime, oi: bool, fetch,
+                  caller: str = "unknown") -> list:
+        """Candles of [start, end] for ``token``; ``fetch(start, end)`` is the ONE upstream Kite call for a range."""
+        start, end = naive_ist(start), naive_ist(end)
+        self._count(caller, "requests")
+        if interval not in INTERVALS or not edges_are_clear(interval, start, end):
+            return await self._exact_get((str(token), interval, start, end, int(oi)), interval, end, fetch, caller)
+        base = (str(token).strip(), interval, int(bool(oi)))
+        days = [start.date() + timedelta(days=k) for k in range((end.date() - start.date()).days + 1)]
+        await self._ensure_loaded(base, days)
+        wall = self._wall()
+        held: list = []
+        first_missing: datetime | None = None
+        last_missing: datetime | None = None
+        hit_days = 0
+        for d in days:
+            lo_d, hi_d = _day_bounds(d)
+            need_lo, need_hi = max(start, lo_d), min(end, hi_d)
+            piece = self._pieces.get(base + (d,))
+            covered_to = need_lo - ONE_S                    # how far this day is held from need_lo on
+            if piece is not None:
+                self._pieces.move_to_end(base + (d,))
+                if piece.lo <= need_lo:
+                    covered_to = min(piece.reach(wall), need_hi)
+                    if covered_to >= need_lo:
+                        held.extend(piece.between(need_lo, covered_to))
+            if covered_to >= need_hi:
+                hit_days += 1
+                continue
+            if first_missing is None:
+                first_missing = covered_to + ONE_S          # a bar open (or the caller's from / a day start)
+            last_missing = need_hi                          # strictly inside a bar, or a day's end
+        if first_missing is None:
+            self._count(caller, "hits")
+            self._count(caller, "day_piece_hits", hit_days)
+            return held
+        # ONE Kite call from the first to the last missing point: held days before and after it are not asked again;
+        # a held day between two holes is re-read by the same call rather than costing a second one.
+        span = (first_missing, last_missing)
+        shared = next((f for lo, hi, f in self._inflight.get(base, ())
+                       if lo <= span[0] and span[1] <= hi and not f.done()
+                       and f.get_loop() is asyncio.get_running_loop()), None)
+        if shared is not None:
+            self._count(caller, "coalesced")
+            fetched = await asyncio.shield(shared)
+        else:
+            self._count(caller, "misses")
+            self._count(caller, "upstream_calls")
+            self._count(caller, "day_piece_hits", hit_days)
+            task = asyncio.ensure_future(self._fetch_span(base, interval, span, fetch))
+            entry = (span[0], span[1], task)
+            self._inflight.setdefault(base, []).append(entry)
+
+            def _done(t, base=base, entry=entry):
+                rows = self._inflight.get(base, [])
+                if entry in rows:
+                    rows.remove(entry)
+                if not rows:
+                    self._inflight.pop(base, None)
+                if not t.cancelled():
+                    t.exception()
+            task.add_done_callback(_done)
+            fetched = await asyncio.shield(task)
+        lo, hi = max(span[0], start), min(span[1], end)
+        middle = [c for c in fetched if lo <= bar_open(c[0]) <= hi]
+        return ([c for c in held if bar_open(c[0]) < span[0]] + middle
+                + [c for c in held if bar_open(c[0]) > span[1]])
+
+    async def _fetch_span(self, base: tuple, interval: str, span: tuple[datetime, datetime], fetch):
+        try:
+            candles = list(await fetch(span[0], span[1]))
+        except BaseException:
+            self.counters["upstream_errors"] += 1
+            raise                                   # never stored: the next read asks Kite again
+        await self._store(base, interval, span, candles)
+        return candles
+
+    async def _store(self, base: tuple, interval: str, span: tuple[datetime, datetime], candles: list) -> None:
+        if not candles and base not in self._known:
+            self.counters["empty_not_stored"] += 1
+            return
+        now, wall = naive_ist(self._now()), self._wall()
+        complete = complete_through(interval, now, COMPLETE_GRACE_SECONDS)
+        settled = complete_through(interval, now, TODAY_TTL_SECONDS)
+        # The caller's 'to' is strictly inside a bar (edges_are_clear), so the bars it selected run to that bar's end.
+        top = min(last_bar_open(interval, span[1]) + _step(interval) - ONE_S, complete)
+        by_day: dict[date, list] = {}
+        for c in candles:
+            opened = bar_open(c[0])
+            if span[0] <= opened <= top:
+                by_day.setdefault(opened.date(), []).append(c)
+        changed: dict[date, Piece] = {}
+        d = span[0].date()
+        while span[0] <= top and d <= top.date():
+            lo_d, hi_d = _day_bounds(d)
+            lo, hi = max(span[0], lo_d), min(top, hi_d)
+            if interval != "day" and lo <= lo_d.replace(hour=SESSION_OPEN[0], minute=SESSION_OPEN[1]):
+                lo = lo_d                           # no bar opens before the 09:15 grid: the piece holds the day's start
+            if lo <= hi:
+                key = base + (d,)
+                piece_settled = min(hi, settled)
+                old = self._pieces.get(key)
+                rows = sorted(by_day.get(d, []), key=lambda c: bar_open(c[0]))
+                piece = (old.merge(lo, hi, piece_settled, wall, rows) if old is not None
+                         else Piece(lo, hi, piece_settled, wall, rows))
+                self._put(key, piece)
+                changed[d] = piece
+                self.counters["day_pieces_fetched"] += 1
+            d += timedelta(days=1)
+        self.counters["stored"] += len(changed)
+        if changed and self.disk is not None:
+            try:
+                await self.disk.run(self.disk.save, base, changed)
+            except Exception:
+                self.counters["disk_errors"] += 1
+
+    # -- windows with ambiguous edges (exact key, T-1173 rules) -----------------------------------------------------
+    def _exact_policy(self, interval: str, end: datetime) -> float | None | bool:
+        now = naive_ist(self._now())
+        if interval not in INTERVALS:
+            return False
+        if last_bar_open(interval, end) + _step(interval) + timedelta(seconds=COMPLETE_GRACE_SECONDS) > now:
+            return False
+        return TODAY_TTL_SECONDS if end.date() >= now.date() else None
+
+    async def _exact_get(self, key: tuple, interval: str, end: datetime, fetch, caller: str) -> list:
+        self.counters["exact_window"] += 1
+        entry = self._exact.get(key)
+        if entry is not None:
+            expires, candles = entry
+            if expires is None or self._wall() < expires:
+                self._exact.move_to_end(key)
+                self.counters["exact_hits"] += 1
+                self._count(caller, "hits")
+                return list(candles)
+            self._exact.pop(key, None)
+        task = self._exact_inflight.get(key)
+        if task is not None and not task.done() and task.get_loop() is asyncio.get_running_loop():
+            self._count(caller, "coalesced")
+        else:
+            self._count(caller, "misses")
+            self._count(caller, "upstream_calls")
+            policy = self._exact_policy(interval, end)
+
+            async def run():
+                try:
+                    candles = list(await fetch(key[2], key[3]))
+                except BaseException:
+                    self.counters["upstream_errors"] += 1
+                    raise
+                if policy is not False and candles:
+                    self._exact[key] = (None if policy is None else self._wall() + policy, candles)
+                    while len(self._exact) > MAX_EXACT_ENTRIES:
+                        self._exact.popitem(last=False)
+                return candles
+            task = asyncio.ensure_future(run())
+            self._exact_inflight[key] = task
+
+            def _done(t, key=key):
+                if self._exact_inflight.get(key) is t:
+                    self._exact_inflight.pop(key, None)
+                if not t.cancelled():
+                    t.exception()
+            task.add_done_callback(_done)
+        return list(await asyncio.shield(task))
