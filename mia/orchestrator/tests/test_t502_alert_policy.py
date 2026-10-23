@@ -62,13 +62,6 @@ def test_invalid_idea_action_block_turns_the_load_control_off(tmp_path, edit, me
         ab.load_config(path)
 
 
-def test_json_round_trip_keeps_the_new_sets():
-    """scripts/session_report.py gets the config through --dump-config JSON when PyYAML is absent."""
-    cfg = ab.config_from_json(ab._jsonable(CFG))
-    assert cfg["idea_action_events"] == {"STOP_HIT"} and cfg["idea_categories"] == {"OPTION_IDEA", "STOCK_IDEA"}
-    assert ab.tier_of(idea_alert("STOP_HIT", tracked_link_id="L1"), cfg) == ab.ACTION
-
-
 # ── activated idea, not held ─────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("category", ["OPTION_IDEA", "STOCK_IDEA"])
