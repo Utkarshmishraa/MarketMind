@@ -98,7 +98,11 @@ def complete_through(engine, rt, series: list, now: datetime) -> datetime:
         return min(forming)
     through = last or EPOCH
     from .service import closer_active      # late import: service imports this module
-    if _socket_ticking(engine) and not _gap_open(engine, rt) and closer_active(now, engine.calendar):
+    # T-1317: "a minute without ticks has no bar" holds only for a symbol that is itself still ticking; NIFTY 50 stopped
+    # at 05:51Z (evicted) while the socket ticked for others and /bars claimed complete_through up to now.
+    own_live = getattr(engine.collector, "symbol_live", None)
+    if (_socket_ticking(engine) and (own_live is None or own_live(rt.symbol))
+            and not _gap_open(engine, rt) and closer_active(now, engine.calendar)):
         local = to_ist(now)
         idle = minute_floor(local - timedelta(seconds=engine.cfg.sessions.close_grace_seconds + IDLE_FINAL_MARGIN_S))
         window = session_window(local.date())

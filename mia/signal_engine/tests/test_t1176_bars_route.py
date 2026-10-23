@@ -41,6 +41,11 @@ class Collector:
     def watch_state(self):
         return {"connected": self.connected, "last_tick_age_s": self.age}
 
+    own_live = True
+
+    def symbol_live(self, symbol):
+        return self.own_live
+
     def clear_gap(self, symbols):
         self.gap_open_symbols -= set(symbols)
 
@@ -181,6 +186,12 @@ def test_idle_minutes_are_final_only_while_the_socket_ticks(tmp_path):
     window = bars.session_window(at(16, 0).date())
     close = at(window[1].hour, window[1].minute)
     assert body(eng)[1]["complete_through"] == close.astimezone(UTC).isoformat()
+
+
+def test_t1317_symbol_that_stopped_ticking_is_not_final_while_the_socket_ticks(tmp_path):
+    eng, rt, _ = make(tmp_path, at(10, 35, 30))
+    eng.collector.own_live = False                          # socket fine for others, this symbol evicted / silent
+    assert body(eng)[1]["complete_through"] == at(10, 30).astimezone(UTC).isoformat()
 
 
 def test_index_minute_waiting_for_its_future_volume_is_not_final(tmp_path):

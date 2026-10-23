@@ -750,6 +750,12 @@ class Collector:
                 "last_tick_age_s": None if ref is None else round(self._clock() - ref, 3),
                 "watched": len(self._watch_on), "cap": self.watch_max, "seq": self.watch_seq}
 
+    def symbol_live(self, symbol: str) -> bool:
+        """T-1317: this symbol itself ticked within the stale window (the socket ticking for other symbols proves nothing
+        about one whose subscription was evicted or went silent)."""
+        tick = self._live_ticks.get(symbol)
+        return tick is not None and self._clock() - tick.ts_recv.timestamp() <= self._stale_after
+
     def watch_view(self, tokens) -> dict:
         now = self._clock()
         out = {}
