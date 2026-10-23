@@ -912,8 +912,8 @@
   function paintRow(entry, row) {
     const weak = row.kind === 'idea' || row.kind === 'position' ? M.weakEntryOf(row.src) : null;
     const line2 = row.line2 || row.sub, line3 = row.holdLine || row.lvl || '';
-    const plain = row.kind === 'idea' ? M.plainOf(row.src, plainGlossary()) : null;
-    const sig = JSON.stringify([row.name, row.side, line2, row.sub, row.dist, line3, row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, ui.selected === row.key, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])]);
+    const plain = row.kind === 'idea' ? M.plainOf(row.src, plainGlossary(), {limits: data.limits}) : null;
+    const sig =JSON.stringify([row.name, row.side, line2, row.sub, row.dist, line3, row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, ui.selected === row.key, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])]);
     if (entry.sig === sig) return;
     entry.sig = sig;
     hide(entry.weak, !weak);
@@ -1240,7 +1240,9 @@
     const steps = M.caseSteps(row, srcBundle(), {now, isAcked, isSnoozed, readOnly: readOnly()});
     // T-886 step 8: the ticket (spec 2.5) on the desk; the phone keeps its layout (spec 2.2)
     const T = V && !isPhone() ? V.ticketOf(row, steps, srcBundle(), now) : null;
-    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T, row.familyEvidence?.text || null, M.weakEntryOf(row.src)?.text || null, M.guardWarnings(row.src), M.chaseOf(row.src)?.text || null]);   // T-870: the measured chip; T-1322 the warnings; T-1337 the chase
+    // T-1480: the phone has no ticket; its header still carries the act-now facts (stop, loss at the stop, distance)
+    const act = T ? T.act : V && isPhone() ? V.ticketOf(row, steps, srcBundle(), now).act : null;
+    const sig = JSON.stringify([act, row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T, row.familyEvidence?.text || null, M.weakEntryOf(row.src)?.text || null, M.guardWarnings(row.src), M.chaseOf(row.src)?.text || null]);   // T-870: the measured chip; T-1322 the warnings; T-1337 the chase
     if (!force && sig === ui.caseSig) return;
     if (typing && ui.caseSig && JSON.parse(ui.caseSig)[0] === row.key) return;   // never rebuild under a half-typed reason
     ui.caseSig = sig;
@@ -1294,6 +1296,12 @@
     if (row.test) tags.appendChild(tag('TEST', 'test'));
     l1.appendChild(tags);
     head.append(l1, l2);
+    if (act && !T) {
+      const line = el('p', 'dv-actnow'); line.dataset.testid = 'act-now';
+      const fact = (key, label, text) => { const s = el('span', 'dv-actfact'); const v = el('strong', 'num', text); v.dataset.act = key; s.append(el('span', 'dv-actk', label), v); return s; };
+      line.append(fact('stop', act.stop.label, act.stop.text), fact('loss', act.loss.label, act.loss.text), fact('dist', act.dist.label, act.dist.text));
+      head.insertBefore(line, l2);
+    }
     // T-1322: the loss-warning sentence shows on every card layout (the T-1348 ticket view had dropped it to a hover title)
     if (guards.length) {
       const note = el('p', 'dv-guardnote'); note.dataset.testid = 'guard-note'; note.setAttribute('role', 'status');
@@ -1366,7 +1374,7 @@
     // T-1359: "In plain words" is the first card: the four answers, what happens next, rupees per lot. Everything technical
     // (the step cards but Decision, the score, market context) sits behind "Show details" (remembered on this browser);
     // a card without the server's plain block keeps every card shown.
-    const plain = row.kind === 'idea' ? M.plainOf(row.src, plainGlossary()) : null;
+    const plain = row.kind === 'idea' ? M.plainOf(row.src, plainGlossary(), {limits: data.limits}) : null;
     if (T && plain) { flow.insertBefore(moneyCard(plain, row), flow.firstChild); flow.insertBefore(plainCard(plain), flow.firstChild); }
     const lvl = T ? levelsCard(T) : null;
     if (lvl) flow.insertBefore(lvl, flow.firstChild);
@@ -1438,7 +1446,7 @@
     const ul = el('ul', 'dv-moneylist');
     const line = (key, label, value, sub, tone) => { const li = el('li', 'dv-money'); li.dataset.tone = tone || ''; li.dataset.level = key; li.append(el('span', 'dv-moneyk', label), el('span', 'dv-moneyv num', sub ? `${value} · ${sub}` : value)); ul.appendChild(li); };
     line('entry', T.entry.label, T.entry.value, '');
-    line('stop', T.stop.label, T.stop.value, T.stop.sub === 'current stop' ? '' : T.stop.sub, 'act');
+    line('stop', T.stop.label, T.stop.value, [T.stop.sub === 'current stop' ? '' : T.stop.sub, T.stop.note].filter(Boolean).join(' · '), 'act');
     (T.allTargets || []).forEach(t => line(t.label, t.label, t.value, t.sub));
     if (T.yours && T.yours.text) line('yours', T.yours.label || 'Your GTT', T.yours.text, 'yours, for reference', 'mute');   // T-1311: never SL / T1
     c.appendChild(ul);
@@ -1449,6 +1457,8 @@
   function moneyCard(p, row) {
     const c = el('section', 'dv-factcard dv-moneycard'); c.dataset.step = 'money'; c.dataset.testid = 'money-card';
     const h = el('div', 'dv-fchead'); h.append(el('h3', null, 'Money')); const q = qmark('lot'); if (q) h.appendChild(q);
+    // T-1477: the gain-vs-loss answer in one line beside the rupees it is made of (same levels, same colour as the question)
+    if (p.rr) { const g = el('span', 'dv-moneyrr num', `${p.rr.short} (${p.rr.where})`); g.dataset.testid = 'money-rr'; g.dataset.tone = M.PLAIN_TONE[p.rr.colour] || 'unk'; g.title = p.rr.basis; h.appendChild(g); }
     c.appendChild(h);
     const lines = p.rupeeLines && p.rupeeLines.length ? p.rupeeLines : [];
     const ul = el('ul', 'dv-moneylist');
@@ -1479,8 +1489,19 @@
       if (q) c.appendChild(q);
       return c;
     };
-    lv.append(cell('entry', T.entry, 'entry'), cell('stop', T.stop, 'stop'), ...T.targets.map(x => cell('target', x, 'target')));
+    const stopCell = cell('stop', T.stop, 'stop');
+    if (T.stop.note) stopCell.title = `${stopCell.title} · ${T.stop.note}`;
+    lv.append(cell('entry', T.entry, 'entry'), stopCell);
+    // T-1480: the act-now facts (stop, loss at the stop, distance), never cut: the stop cell's value and sub; the distance is
+    // an idea's NOW sub (to its entry) or, where the NOW sub has another job (T.distCell), a cell of its own
+    if (T.act) { stopCell.querySelector('.dv-lvlv').dataset.act = 'stop'; stopCell.querySelector('.dv-lvls').dataset.act = 'loss'; }
+    if (T.distCell) {
+      const d = cell('dist', {label: T.act.dist.label, value: T.act.dist.text, sub: ''}, 'dist');
+      d.querySelector('.dv-lvlv').dataset.act = 'dist'; lv.appendChild(d);
+    }
+    lv.append(...T.targets.map(x => cell('target', x, 'target')));
     const nowCell = cell('now', T.now, 'now'); nowCell.dataset.state = T.ageState; lv.appendChild(nowCell);
+    if (T.act && !T.distCell) nowCell.querySelector('.dv-lvls').dataset.act = 'dist';
     // T-1348 (owner 22 Oct ~15:2x: "we can have these details in one card, why we want to spend so much extra space ?"): the
     // case header is ONE compact card: line 1 contract · side · expiry · status + at most two warnings (+n), line 2 the levels
     // inline (E · SL with the 1-lot loss · T1-T3 · NOW with its age), line 3 age · symbol Copy · Open Kite · Chart · why? ·
