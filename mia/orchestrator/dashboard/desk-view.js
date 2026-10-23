@@ -83,6 +83,9 @@
       return `${verdictWord(m[1])}: ${m[2]}${held}${m[3]!=='?'?`; gate ${MODE_WORDS[m[3]]||m[3]}`:''}`;
     }
     if(key==='Backtest gate'&&(m=/^HELD · (.*?) · HELD: (not approvable|approve needs a written reason)/.exec(raw)))return `Held back: ${m[1]}; ${m[2]==='not approvable'?'cannot be approved':'approve needs a written reason'}`;
+    // T-1607 (gate desk-held-families-ui): the card's headline row (T-1578 "HELD · <what approving needs>") said the
+    // generic "Held, not approvable" while its detail rows say "Held back: ...": one wording for both
+    if(key==='Backtest gate'&&(m=/^HELD · (not approvable|approve needs a written reason)$/.exec(raw)))return `Held back; ${m[1]==='not approvable'?'cannot be approved':'approve needs a written reason'}`;
     if(key==='Quote'&&(m=/^([A-Z]+) · bid ([\d,.—]+) \/ ask ([\d,.—]+)(?: · as of (.+))?$/.exec(raw)))return `${verdictWord(m[1])}: bid ${m[2]}, ask ${m[3]}${m[4]?` at ${m[4]}`:''}`;
     if(key==='Premium now'){
       const lim=/chase limit ([\d.]+)%/.exec(raw),noLim=/chase limit not in this payload/.test(raw);
