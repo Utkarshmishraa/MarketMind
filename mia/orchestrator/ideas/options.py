@@ -169,10 +169,55 @@ class Contract:
         return kite_display_name(self.underlying, self.expiry, self.strike, self.option_type, self.tradingsymbol)
 
 
+# T-1592 / T-1610: the E-4 window of a physically settled stock option. NSE Clearing circular 109/2018 (4 Sep 2018,
+# https://nsearchives.nseindia.com/content/circulars/CMPT38807.pdf) starts delivery margins on potential ITM long options
+# four trading days before expiry; Zerodha physical-settlement policy (retrieved 24 Oct 2026,
+# https://support.zerodha.com/category/trading-and-markets/margin-leverage-and-product-and-order-types/articles/policy-on-physical-settlement)
+# charges it at the start of each day from E-4 on an ITM long (25 % of contract value on E-1) and blocks fresh OTM buys on
+# E-1 and expiry day.
+EXPIRY_WEEK_SESSIONS = 4
+
+
+def expiry_week_notice(sessions_left: int) -> str:
+    return (f"Expiry week: {sessions_left} trading sessions to expiry (E-{sessions_left}). Exit the same day: an "
+            "in-the-money position carried overnight needs physical-delivery margin from the next morning (25 % of "
+            "the contract value from E-1 at Zerodha), and fresh out-of-the-money buys are blocked on E-1 and expiry "
+            "day. Premium moves and time decay are faster this close to expiry.")
+
+
+def sessions_to_expiry(session: date, expiry: date) -> int:
+    """NSE trading sessions from ``session`` to ``expiry`` (entry day not counted, expiry day counted, exchange holidays
+    excluded): market_schedule.trading_sessions_to_expiry on the configured calendar."""
+    return market_schedule.trading_sessions_to_expiry(session, expiry, holidays=market_schedule.load().holidays)
+
+
+def session_eligible(contracts: list[Contract], side: str, session: date, minimum: int) -> list[Contract]:
+    """The ONE expiry floor of every option chooser (T-1610): staged stock and index cards (staged.expiry_eligible) and
+    the intraday option family (choose_contract, which also serves the watchlist scan, the signal router and the
+    backtest / replay through simulate_options). Contracts of ``side`` with at least ``minimum`` NSE trading sessions
+    to expiry (``sessions_to_expiry``)."""
+    left = {expiry: sessions_to_expiry(session, expiry)
+            for expiry in {c.expiry for c in contracts if c.option_type == side and c.expiry >= session}}
+    return [c for c in contracts if c.option_type == side and left.get(c.expiry, -1) >= minimum]
+
+
+def same_day_exit_due(session: date, expiry: date) -> bool:
+    """T-1610: an intraday-family idea open on ``session`` exits at that session's F&O close instead of being carried:
+    True inside the expiry week, the E-4 window (``EXPIRY_WEEK_SESSIONS``, the same window as the staged cards'
+    expiry-week line), where a carried ITM position pays delivery margin and the margin climbs to 25 % of the contract
+    value on E-1. An E-5 idea may still be carried one night and exits at the E-4 close (the E-4 charge is 10 % of
+    VaR+ELM: small, T-1592 section 5). Replaces options.exit_days_before_expiry (7 calendar days), which closed a
+    current-month idea opened inside the window at the latest bar, i.e. at once in a live pass. The 19 Oct 2026 replay
+    (E-5 exit tried first) lowered 10 E-5 ideas' paper net from Rs +2,631 to Rs -5,885 (docs/reviews/2026-10/
+    t1592-expiry-week-contract.md section 9), so the window stays E-4."""
+    return sessions_to_expiry(session, expiry) <= EXPIRY_WEEK_SESSIONS
+
+
 def choose_contract(contracts: list[Contract], spot: float, side: str, session: date, params: dict) -> Contract | None:
-    """Nearest expiry with enough days left; first out-of-the-money strike on the idea's side."""
-    minimum = params["options"]["min_days_to_expiry"]
-    eligible = [c for c in contracts if c.option_type == side and (c.expiry - session).days >= minimum]
+    """Nearest expiry with at least ``options.min_sessions_to_expiry`` NSE trading sessions left (T-1610: was
+    ``min_days_to_expiry`` 7 calendar days, which skipped the current month for the whole roll week); first
+    out-of-the-money strike on the idea's side. A missing key fails (no code default)."""
+    eligible = session_eligible(contracts, side, session, int(params["options"]["min_sessions_to_expiry"]))
     if not eligible:
         return None
     expiry = min(c.expiry for c in eligible)
