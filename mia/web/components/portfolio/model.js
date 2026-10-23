@@ -94,6 +94,12 @@ export function holdingQuantity(row) {
   return settled !== null ? settled + (t1 ?? 0) : holdingValue(row.quantity);
 }
 
+/** T-1604: "1 share", "3 shares" (whole shares as Kite sends them); one wording for the holding cards and the Kite table. */
+export function sharesText(quantity) {
+  const q = holdingValue(quantity);
+  return q == null ? '— shares' : `${q.toFixed(0)} ${q === 1 ? 'share' : 'shares'}`;
+}
+
 export function mapKiteHoldings(rows = []) {
   const valued = rows.map((row) => {
     const quantity = holdingQuantity(row);
@@ -104,6 +110,7 @@ export function mapKiteHoldings(rows = []) {
     return {
       ...row,
       displayQuantity: quantity,
+      sharesText: sharesText(quantity),
       marketValue,
       dayChange,
       dayDirection: dayChange == null ? 'flat' : dayChange > 0 ? 'up' : dayChange < 0 ? 'down' : 'flat',

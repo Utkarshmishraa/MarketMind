@@ -41,11 +41,10 @@ benchmarks, and no GPU-heavy apps (games, video editors, browser hardware accele
 | Window (IST) on an NSE trading day | Rule |
 |---|---|
 | 08:15 - 15:45 | **Frozen.** No deploy, restart, repair or config change. `scripts/mm.ps1 gate` and `deploy` **refuse** (hotfix lane: `scripts/mm.ps1 hotfix`). |
-| 15:45 - 08:15 next morning | **Release allowed** (user 8 Oct 2026: no night or early-morning restriction or warning; `OUTSIDE_FREEZE_WARN=false` in `deploy/ops.conf`). |
+| 15:45 - 08:15 next morning | **Release allowed** (user 8 Oct 2026: no night or early-morning restriction or warning). |
 | Weekends, exchange holidays | Open. |
 
-- The window and the holiday calendar are configured once: `deploy/ops.conf` (`FREEZE_START`, `FREEZE_END`,
-  `EVE_WARN_START`) and `mia/config/market_calendar.json` (the Docker runner reads the calendar through `deploy/docker/MarketHoursHold.ps1`).
+- The window and the holiday calendar are configured once: `deploy/ops.conf` (`FREEZE_START`, `FREEZE_END`) and `mia/config/market_calendar.json` (the Docker runner reads the calendar through `deploy/docker/MarketHoursHold.ps1`).
 - **The only exception is a declared incident** (section 6): the hotfix lane, `scripts/mm.ps1 hotfix <sha> <service>`
   (section 5a: changed-area checks at low priority, that one service only, its pages' smoke, automatic rollback; never
   the capture services).
@@ -67,8 +66,8 @@ T-1204 (22 Oct 2026): the WSL launcher (**Morning Check**, `marketmind go-no-go`
 (`deploy/docker/Install-MorningCheck.ps1`; holidays skip). It reads Docker and the services through 127.0.0.1:4000
 only, fails closed, prints GO or NO-GO with reasons and changes nothing: every tier-1 container running and healthy;
 every service runs one commit (a commit other than origin/main is a warning); services healthy **and ready**; Kite
-session connected; contract facts fresh; today's F&O ban list loaded; last night's batch chain succeeded; yesterday's
-session bundled; disk space; clock sane; Orchestrator in live mode (not test/replay); this machine is the live
+session connected; contract facts fresh; today's F&O ban list loaded; last night's batch chain succeeded; disk
+space; clock sane; Orchestrator in live mode (not test/replay); this machine is the live
 machine. The on-demand AI service never blocks.
 **Any red: run the session on the deployed release; do not hot-fix.** The result is logged
 (`local-data/docker/orchestrator-state/morning-check/go-no-go-*.md` and `go-no-go-latest.json`; the Desk pre-market

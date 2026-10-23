@@ -23,16 +23,20 @@ import { liveResult } from '@/lib/use-live-query';
 import { coarseDuration } from '@/lib/ui-core/age.js';
 import { createVisibilityPoller } from './poller';
 import { PRICE_AXIS_PX, RIGHT_OFFSET, createTimeSync } from './time-sync';
-import { nextLiveCandle, liveIntervalSeconds } from './live-candle';
+import { liveBar, nextLiveCandle, liveIntervalSeconds, liveOhlcText } from './live-candle';
 import { LiveChartView } from './LiveChartView';
 import { SHOW_DEFAULT, drawnLines, drawnMarkers, sessionDividers, loadShow, paintPriceLines, parseChartLink, parseReplayLink, replayLines, replayNote, saveShow } from './display';
-import { CHART_INDICATORS as INDICATORS, CHART_INDICATORS_DEFAULT as INDICATORS_DEFAULT, SUPERTREND_UP, SUPERTREND_DOWN } from './catalogue';
+import { CHART_INDICATORS as INDICATORS, CHART_INDICATORS_DEFAULT as INDICATORS_DEFAULT, supertrendColor } from './catalogue';
+import { indicatorColor } from '@/lib/chart-history';
+import { candleColors, chartColor, chartPalette } from '@/lib/chart-palette';
 
 const PANES = ['rsi14', 'atr14', 'adx14'];
 const OVERLAYS = ['ema9', 'ema20', 'ema50', 'ema200', 'supertrend', 'vwap'];
-const VOLUME_COLOR = '#6b7a8f';   // >= 3:1 on the plot in both themes (review: #3a4352 was 1.82:1)
-const FREEZE_FILL = 'rgba(242, 181, 68, 0.16)';
-const FROZEN_EDGE = '#f2b544';
+// T-1486: every colour is a token tone (lib/chart-palette). Volume: lineStrong, >= 3:1 on the plot in both themes (review:
+// the old grey was 1.82:1). The closing-auction / freeze band is info-tinted: amber (act) stays for "act now".
+const volumeColor = () => chartColor('lineStrong');
+const freezeFill = () => chartColor('info', { alpha: 0.16 });
+const frozenEdge = () => chartColor('info');
 // T-1105: the candle reads pass HISTORY_TIMEOUT_MS as a time limit or the load's AbortSignal (lib/get-json takes either).
 // T-586 follow-up: the rail's legs, the ideas and the Desk list are the query-core datasets (one read per browser,
 // re-read on their change events): personalPositions (5 s while a session or position is open, else 15 s), deskIdeas,
@@ -188,9 +192,8 @@ export default function LiveChart({ config }) {
       const el = containerRef.current;
       if (disposed || !el) return;
       const { createChart, CandlestickSeries, HistogramSeries, LineSeries, createSeriesMarkers } = mod;
-      const light = document.documentElement?.dataset?.theme === 'light';
-      const plot = light ? '#fbfcfd' : '#12161c', text = light ? '#4a5462' : '#a9b2bf', grid = light ? '#d5dae1' : '#2b3340';
-      const up = light ? '#1f5f99' : '#79b8ff', down = light ? '#944308' : '#f0883e';
+      const pal = chartPalette();
+      const { plot, text, grid, up, down } = pal;
       const chart = createChart(el, chartInteractionOptions({
         layout: { background: { color: plot }, textColor: text, fontFamily: "'IBM Plex Mono', ui-monospace, monospace" },
         grid: { vertLines: { color: grid }, horzLines: { color: grid } },
@@ -205,22 +208,23 @@ export default function LiveChart({ config }) {
       const unwire = wireChartInteraction(chart, el);
       const unTouch = wireTouchPan(chart, el);
       const s = {};
-      s.candle = chart.addSeries(CandlestickSeries, { upColor: up, downColor: down, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down }, 0);
-      s.freeze = chart.addSeries(HistogramSeries, { priceScaleId: 'freeze', color: FREEZE_FILL, lastValueVisible: false, priceLineVisible: false }, 0);
+      s.candle = chart.addSeries(CandlestickSeries, candleColors(pal), 0);
+      s.freeze = chart.addSeries(HistogramSeries, { priceScaleId: 'freeze', color: freezeFill(), lastValueVisible: false, priceLineVisible: false }, 0);
       chart.priceScale('freeze').applyOptions({ visible: false, scaleMargins: { top: 0, bottom: 0 } });
-      s.volume = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: 'volume', lastValueVisible: false, priceLineVisible: false, color: VOLUME_COLOR }, 0);
+      s.volume = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: 'volume', lastValueVisible: false, priceLineVisible: false, color: volumeColor() }, 0);
       chart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
       const line = createLineSeriesAdder(chart, LineSeries);
-      OVERLAYS.forEach(id => { s[id] = line(INDICATORS.find(i => i.id === id).color, id === 'vwap' || id === 'supertrend' ? 2 : 1); });
-      ['bb_upper', 'bb_mid', 'bb_lower'].forEach(k => { s[k] = line('#8f99a8', 1, 0, k === 'bb_mid' ? { lineStyle: 2 } : {}); });
+      // T-1486: indicators are 1 px context lines (VWAP was a 2 px yellow line, the loudest mark on the chart)
+      OVERLAYS.forEach(id => { s[id] = line(indicatorColor(INDICATORS.find(i => i.id === id)), id === 'supertrend' ? 2 : 1); });
+      ['bb_upper', 'bb_mid', 'bb_lower'].forEach(k => { s[k] = line(chartColor('faint'), 1, 0, k === 'bb_mid' ? { lineStyle: 2 } : {}); });
       // T-1029: trend lines (dashed, no last-value label); drawn only through confirmed swings
       // T-1051: 2 px dashed in the palette's up / down colours, so a trend line never reads as one of the dotted levels
-      s.trend_support = line('#79b8ff', 2, 0, { lineStyle: 1 }); s.trend_resist = line('#f0883e', 2, 0, { lineStyle: 1 });
+      s.trend_support = line(up, 2, 0, { lineStyle: 1 }); s.trend_resist = line(down, 2, 0, { lineStyle: 1 });
       // T-1123: the session's main trend from bigger swings, solid and thicker so it reads apart from the short-term lines
-      s.trend_main_support = line('#79b8ff', 3, 0, { lineStyle: 0 }); s.trend_main_resist = line('#f0883e', 3, 0, { lineStyle: 0 });
-      s.volavg = chart.addSeries(LineSeries, { color: '#f2b544', lineWidth: 1, priceScaleId: 'volume', priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 0);
+      s.trend_main_support = line(up, 3, 0, { lineStyle: 0 }); s.trend_main_resist = line(down, 3, 0, { lineStyle: 0 });
+      s.volavg = chart.addSeries(LineSeries, { color: chartColor('muted'), lineWidth: 1, priceScaleId: 'volume', priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 0);
       // T-1051: pane values keep their axis number but no title (the names crowded the price axis); the chip names the pane
-      PANES.forEach((id, n) => { const ind = INDICATORS.find(i => i.id === id); s[id] = line(ind.color, 1, n + 1, { lastValueVisible: true }); });
+      PANES.forEach((id, n) => { s[id] = line(indicatorColor(INDICATORS.find(i => i.id === id)), 1, n + 1, { lastValueVisible: true }); });
       seriesRef.current = s;
       // T-1146: the main chart leads the pair's time window; T-1510: and shares its crosshair through its candles
       const unsync = timeSync.add(chart, { leader: true, element: el, series: s.candle });
@@ -271,6 +275,8 @@ export default function LiveChart({ config }) {
   const pairAlign = pair && alignTimes?.key === `${key}|${pairKey}` ? alignTimes.times : null;
   const rawCandlesRef = useRef([]);
   rawCandlesRef.current = payload?.__key === key ? payload.candles || [] : [];
+  // T-1452: the forming candle drawn is the ticks' bar on the read's bar of the same time
+  const drawnLive = useMemo(() => liveBar(liveCandle, rawCandlesRef.current), [liveCandle, payload, key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setLiveTick(null);
     setLiveCandle(null);
@@ -425,7 +431,8 @@ export default function LiveChart({ config }) {
     if (!s.candle || !chart) return;
     const dd = d;
     const on = indOn;
-    const frozenStyle = c => (inFreeze(c, dd.zones) ? { color: 'rgba(0,0,0,0)', borderColor: FROZEN_EDGE, wickColor: FROZEN_EDGE } : {});
+    const edge = frozenEdge();
+    const frozenStyle = c => (inFreeze(c, dd.zones) ? { color: 'rgba(0,0,0,0)', borderColor: edge, wickColor: edge } : {});
     // T-1510: in a pair the main chart carries the other pane's bar times too (whitespace), so the candles line up
     s.candle.setData(withWhitespace(dd.closed, pairAlign).map(c => (c.whitespace ? { time: c.time }
       : { time: c.time, open: c.open, high: c.high, low: c.low, close: c.close, ...frozenStyle(c) })));
@@ -437,12 +444,12 @@ export default function LiveChart({ config }) {
     // Supertrend: one line coloured by side (under price = up colour, over price = down colour), never a signal.
     s.supertrend?.setData(on.supertrend && other && ind.supertrend
       ? dd.closed.flatMap((c, i) => (ind.supertrend[i] === null ? []
-        : [{ time: c.time, value: ind.supertrend[i], color: ind.supertrend_dir[i] === 1 ? SUPERTREND_UP : SUPERTREND_DOWN }]))
+        : [{ time: c.time, value: ind.supertrend[i], color: supertrendColor(ind.supertrend_dir[i]) }]))
       : []);
     put('bb_upper', ind.bb_upper, on.bb && other); put('bb_mid', ind.bb_mid, on.bb && other); put('bb_lower', ind.bb_lower, on.bb && other);
     const vol = on.volume && dd.rules.volume.ok;
     put('volavg', ind.vol_sma20, vol && other);
-    s.volume.setData(vol ? dd.closed.filter(c => Number(c.volume) > 0).map(c => ({ time: c.time, value: Number(c.volume), color: VOLUME_COLOR })) : []);
+    s.volume.setData(vol ? dd.closed.filter(c => Number(c.volume) > 0).map(c => ({ time: c.time, value: Number(c.volume), color: volumeColor() })) : []);
     PANES.forEach(id => put(id, ind[id], on[id] && other));
     try {   // panes take space inside the fixed chart height (CLS 0)
       const panes = chart.panes();
@@ -467,14 +474,14 @@ export default function LiveChart({ config }) {
 
   // Live ticks update the forming intraday candle. Indicators and levels stay based on closed candles.
   useEffect(() => {
-    const candle = liveCandle;
+    const candle = drawnLive;
     const series = seriesRef.current.candle;
     const lastClosed = d.closed.at(-1);
     if (!series || !candle || (lastClosed && candle.time <= lastClosed.time)) return;
     if (![candle.open, candle.high, candle.low, candle.close].every(v => Number.isFinite(Number(v)) && v !== null)) return;   // T-1124
     try { series.update({ time: candle.time, open: candle.open, high: candle.high, low: candle.low, close: candle.close }); }
     catch { /* history refresh will restore a consistent series if ticks arrive out of order */ }
-  }, [liveCandle, paintSig]);
+  }, [drawnLive, paintSig]);
 
   // T-1146 root cause (owner 20 Oct: "for nifty it will show levels of 180 so we have to do unlimited scroll"): a level
   // click turns the price scale's auto-scale OFF and pins it around that price. The pin outlived the selection, so after
@@ -537,7 +544,7 @@ export default function LiveChart({ config }) {
   return (
     <LiveChartView
       d={d} view={view} sections={sections} listError={listError} listLoading={!deskMonitor.data && !deskMonitor.error} selectedKey={selectedKey} range={range} timeframe={timeframe}
-      liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time} staleSeconds={config?.staleSeconds ?? null}
+      liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time} liveOhlc={liveOhlcText(drawnLive)} staleSeconds={config?.staleSeconds ?? null}
       sessionDividerDate={(() => { const dates = [...new Set(d.closed.map(c => istDate(c.time)))]; return dates.length > 1 ? dates[0] : undefined; })()}
       trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}

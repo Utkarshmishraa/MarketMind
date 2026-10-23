@@ -36,14 +36,15 @@ from typing import Any, Callable, Iterable
 
 import market_rates
 import market_schedule
-from insight_data.options import atm_strike
+from market_contracts.strikes import atm_strike
 from orchestrator.ideas.equity import DailyContext, daily_contexts
 from orchestrator.ideas.lifecycle import time_limit_sessions
-from orchestrator.ideas.options import (Contract, bs_price, choose_contract, find_intraday_signal, premium_levels)
+from orchestrator.ideas.options import (Contract, bs_price, choose_contract, find_intraday_signal, premium_levels,
+                                        same_day_exit_due)
 from orchestrator.ideas.params import load_params
 from market_contracts.indicators import ema
 from orchestrator.ideas.series import IST, Bar
-from orchestrator.ideas.simulate import simulate_equity
+from orchestrator.ideas.simulate import fo_close_at, simulate_equity
 from orchestrator.ideas.rvol import profile_for
 from orchestrator.ideas.staged import simulate_staged
 from replay_lab.backtest import MODELLED, REAL_OPTION, data_root, load_config
@@ -252,6 +253,17 @@ def _trade(layer: str, interval: str, symbol: str, family: str, side: str, sessi
             "cost_rupees": label["cost_rupees"], "time_to_t1_minutes": label["time_to_t1_minutes"],
             "ambiguous": label["ambiguous"], "exit_reason": label.get("exit_reason"),
             "first_touch_at": label.get("first_touch_at"), **extra}
+
+
+def expiry_week_cut(bars: list[Bar], contract: Contract, session: date, minutes: int) -> tuple[list[Bar], dict]:
+    """T-1610: the live intraday option lane's expiry rule (simulate_options, options.same_day_exit_due) in the backtest.
+    In the expiry week (E-4 on) an intraday option idea is not carried: its labelled bars stop at the entry session's
+    F&O close and its horizon is that one session. Otherwise the bars and horizon are unchanged ({} = keep the caller's horizon)."""
+    if not same_day_exit_due(session, contract.expiry):
+        return bars, {}
+    close = fo_close_at(session)
+    step = timedelta(minutes=minutes)
+    return [b for b in bars if b.session == session and b.ts + step <= close], _horizon_fields([session], 1)
 
 
 def horizon_sessions(sessions: list[date], session: date, count: int) -> list[date]:
@@ -565,13 +577,14 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                                   {**candidate, "entry": entry_premium, "contract": _contract_inputs(contract)},
                                   "NO_LEVELS", "premium level builder returned no levels", at)
                 continue
-            labelled = premium_bars(horizon_bars, contract, vol, ctx.rate, minutes)
+            labelled, cut = expiry_week_cut(premium_bars(horizon_bars, contract, vol, ctx.rate, minutes), contract,
+                                            session, minutes)   # T-1610: same-day exit from E-4, as live
             trade = _trade(MODELLED, interval, underlying, INTRADAY[signal.side], signal.side, session, at,
                            levels.entry, levels.stop, list(levels.targets), contract, labelled, minutes, ctx.costs,
-                           ctx.labelling, ctx.lots, extra)
+                           ctx.labelling, ctx.lots, {**extra, **cut})
             trades.append(trade)
             busy_until = (datetime.fromisoformat(trade["first_touch_at"]) if trade.get("first_touch_at")
-                          else market_schedule.fetch_end(window[-1]).astimezone(IST))   # T-492: day's trading end
+                          else market_schedule.fetch_end(session if cut else window[-1]).astimezone(IST))   # T-492
     return trades
 
 
@@ -800,12 +813,14 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                                   {**candidate, "entry": known[-1].close, "contract": _contract_inputs(contract)},
                                   "NO_LEVELS", "premium level builder returned no levels", at)
                 continue
+            series, cut = expiry_week_cut(series, contract, session, 1)   # T-1610: same-day exit from E-4, as live
             trade = _trade(REAL_OPTION, "minute", underlying, INTRADAY[signal.side], signal.side, session, at,
                            levels.entry, levels.stop, list(levels.targets), contract, series, 1, ctx.costs,
-                           ctx.labelling, ctx.lots, {**base, "months_to_expiry": round((contract.expiry - session).days / 30, 1)})
+                           ctx.labelling, ctx.lots,
+                           {**base, "months_to_expiry": round((contract.expiry - session).days / 30, 1), **cut})
             trades.append(trade)
             busy_until = (datetime.fromisoformat(trade["first_touch_at"]) if trade.get("first_touch_at")
-                          else market_schedule.fetch_end(last_day).astimezone(IST))     # T-492: day's trading end
+                          else market_schedule.fetch_end(session if cut else last_day).astimezone(IST))   # T-492
     current["session"] = None
     for session in sorted(uncaptured):
         _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, CONTRACT_NOT_CAPTURED)

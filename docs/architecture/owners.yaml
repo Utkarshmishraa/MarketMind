@@ -8,6 +8,7 @@
 #                               indicator / risk / calendar function) sits in its owner or in a listed exception
 #   test_import_boundaries.py   a service imports only its own packages + `shared` (+ import_boundaries.exceptions)
 #   test_ui_no_domain_math.py   no indicator / risk / statistics maths in mia/web
+#   test_store_mounts.py        only a store's owner mounts it read-write in compose.yaml (+ store_mounts.exceptions)
 # Exceptions are a SHRINK-ONLY list: a new fact outside the owner fails, and an exception whose fact is gone fails
 # too (delete the entry). Each exception names its reason and the ticket that removes (or keeps) it. A guard is never
 # weakened to make a change pass: move the code to the owner, or add an exception with a reason and a ticket that the
@@ -74,7 +75,6 @@ reasons:   # shared reason texts (YAML anchors), so one wording is used everywhe
   research_reader: &RESEARCH_READER "research tool that reads the decisions store offline (replay, study or scoreboard)"
   worker: &WORKER "in-service worker loop (polls, delivers, records or streams while the service runs); not a batch job"
   wait: &WAIT "bounded wait / retry / lock loop inside one call; not a schedule"
-  clock: &CLOCK "in-service clock schedule outside batches.yaml; under review"
   RL: &RL "decisions imports research code (replay_lab) in-process: backtest / paper gates and summaries read its ledgers and helpers"
   BS: &BS "decisions imports batch_scheduler in-process to read batch state / the session engine it shares"
   ME: &ME "decisions imports market_events in-process to read the ban list / event store"
@@ -114,9 +114,6 @@ domains:
       - fact: sqlite_store
         exceptions:
           - {path: mia/orchestrator/strategy_register.py, store: engine.sqlite3, reason: "strategy register reads the engine's signal store (in progress 22 Oct)", ticket: T-1251}
-          - {path: scripts/session_bundle.py, store: engine.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_report.py, store: engine.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_transfer.py, store: engine.sqlite3, reason: *OPS_READER, ticket: T-1251}
 
   - id: kite_market_rest
     domain: "Kite market REST (quote, instruments, history)"
@@ -213,12 +210,6 @@ domains:
           - {path: mia/replay_lab/tools/session_review.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: mia/replay_lab/tools/stop_slippage_study.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-1251}
           - {path: scripts/runtime_state.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_bundle.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_report.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_report.py, store: orchestrator-observability.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_transfer.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_transfer.py, store: orchestrator-evidence.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_transfer.py, store: orchestrator-observability.sqlite3, reason: *OPS_READER, ticket: T-1251}
           - {path: scripts/settings_overview.py, store: orchestrator.sqlite3, reason: "settings CLI locates the decisions store for the overview", ticket: T-1251}
 
   - id: alerts
@@ -246,8 +237,6 @@ domains:
           - {path: mia/replay_lab/tools/kite_archive.py, store: tracker.sqlite3, reason: "nightly archive copies the tracker store", ticket: T-1251}
           - {path: scripts/repair_carried_legs.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
           - {path: scripts/runtime_state.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_report.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
-          - {path: scripts/session_transfer.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-1251}
 
   - id: desk_trade_link
     domain: "Desk-to-trade association"
@@ -338,7 +327,7 @@ domains:
           - {path: mia/market_events/sources.py, reason: *WAIT, ticket: T-1162}
           - {path: mia/market_observability/client.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/orchestrator/api.py, reason: *WORKER, ticket: T-1162}
-          - {path: mia/orchestrator/decision_scheduler.py, reason: *CLOCK, ticket: T-1252}
+          - {path: mia/orchestrator/decision_scheduler.py, reason: "reviewed T-1252, stays: the live decision cycle (30 s in session, 60 s pre-open) runs in the decisions process on its in-memory CycleRunner (one cycle in flight, a manual Refresh is answered from the last cycle) under the supervisor heartbeat; a batches.yaml job is a subprocess per run and cannot hold that state", ticket: T-1252}
           - {path: mia/orchestrator/ideas/early_exit.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/orchestrator/ideas/picks.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/orchestrator/ideas/service.py, reason: *WORKER, ticket: T-1162}
@@ -352,8 +341,8 @@ domains:
           - {path: mia/replay_lab/tools/live_session_recorder.py, reason: "session recorder started by the jobs loop (batches.yaml loop.recorder); stops itself at the stop time", ticket: T-1162}
           - {path: mia/server/src/controllers/news_controller.py, reason: "WebSocket push loop per connected client", ticket: T-1162}
           - {path: mia/server/src/controllers/ticker_controller.py, reason: "SSE stream loop per connected client", ticket: T-1162}
-          - {path: mia/server/src/services/market_feed.py, reason: *CLOCK, ticket: T-1252}
-          - {path: mia/server/src/services/ticker_intelligence_service.py, reason: *CLOCK, ticket: T-1252}
+          - {path: mia/server/src/services/market_feed.py, reason: "reviewed T-1252, stays: the ROLLBACK news writer only (it runs when MARKETMIND_NEWS_WRITER=server; otherwise AIAD's news clock is the one writer, T-1159) and refreshes the server's in-memory news state that its own routes serve", ticket: T-1252}
+          - {path: mia/server/src/services/ticker_intelligence_service.py, reason: "reviewed T-1252, stays: the ticker scanner refreshes the server's in-memory scan state (every TICKER_SCAN_INTERVAL_SECONDS in session, once after the close) that its SSE stream and routes serve; a batches.yaml subprocess cannot feed that stream", ticket: T-1252}
           - {path: mia/signal_engine/service.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/signal_engine/user_rules/runtime.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/trade_tracker/api.py, reason: *WORKER, ticket: T-1162}
@@ -361,7 +350,6 @@ domains:
           - {path: mia/trade_tracker/order_history.py, reason: *WORKER, ticket: T-1162}
           - {path: mia/trade_tracker/personal_trades.py, reason: *WORKER, ticket: T-1162}
           - {path: scripts/collaboration.py, reason: *WAIT, ticket: T-1162}
-          - {path: scripts/session_bundle.py, reason: *WAIT, ticket: T-1162}
 
   - id: logs
     domain: "Logs"
@@ -495,12 +483,10 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/orchestrator/ideas/router.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/ideas/stock_profile.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/market_context.py, imports: insight_data, reason: *ID, ticket: T-1250}
-    - {path: mia/orchestrator/option_guide.py, imports: insight_data, reason: *ID, ticket: T-1250}
     - {path: mia/orchestrator/paper_ledger.py, imports: batch_scheduler, reason: *BS, ticket: T-1250}
     - {path: mia/orchestrator/paper_ledger.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/paper_replay.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/paper_scores.py, imports: replay_lab, reason: *RL, ticket: T-1250}
-    - {path: mia/orchestrator/pipeline.py, imports: insight_data, reason: *ID, ticket: T-1250}
     - {path: mia/orchestrator/replay_check.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/session_outcomes.py, imports: replay_lab, reason: *RL, ticket: T-1250}
     - {path: mia/orchestrator/session_outcomes_router.py, imports: replay_lab, reason: *RL, ticket: T-1250}
@@ -511,7 +497,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/backtest/cli.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/backtest/data.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/backtest/data.py, imports: orchestrator, reason: *JO, ticket: T-1250}
-    - {path: mia/replay_lab/backtest/engine.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/backtest/engine.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/tools/cm_bhavcopy.py, imports: orchestrator, reason: *JO, ticket: T-1582}
     - {path: mia/replay_lab/backtest/gate_store.py, imports: orchestrator, reason: *JO, ticket: T-1250}
@@ -584,3 +569,50 @@ kite_gateway:
     - {path: mia/server/src/services/trade_journal.py, ticket: T-1520, reason: "fill capture: GET /trades, /orders, /user/profile through the shared limiter", replacement: "market-data account reads (trades / orders), same refresh as positions"}
     - {path: mia/server/src/services/kite_auth_service.py, ticket: T-1520, reason: "Kite login and session token (POST /session/token, profile check at login). STAYS with the server (owner 23 Oct): the gateway reads the session file it writes", replacement: "none (stays); the gateway is its only user"}
     - {path: mia/signal_engine/collector.py, ticket: T-1520, reason: "the one Kite WebSocket (KiteTicker): live ticks for the engine, option quotes and the server price stream", replacement: "the gateway holds the stream and publishes ticks / bars (the engine leases tokens from it); see the stage-3 design"}
+
+# T-1567 (data-architecture review 24 Oct 2026, step 12 "own your own store"): each Docker state volume and each data
+# bind folder of deploy/docker/compose.yaml has ONE owner service, the only one that may mount it read-write. Another
+# service mounts it read-only, or is a named exception below with its reason, replacement and ticket. A bind is keyed
+# by its source below ${MARKETMIND_DATA_ROOT} ("insight-session", "server-candles/config"). `shared` stores are written
+# by every user by design. Guard: tests/ops/architecture/test_store_mounts.py. SHRINK-ONLY: a new foreign read-write
+# mount fails, and an exception whose mount is gone or read-only fails (delete it).
+store_mounts:
+  owners:
+    orchestrator-state: decisions
+    tracker-state: trades
+    insight-data-state: market-data
+    replay-data: jobs              # replay_lab/data: tapes, history, backtest cache (the jobs service owns replay_lab)
+    server-state: server
+    server-candles: server
+    aiad-state: ai
+    client-cache: web
+    secrets: ops                   # the service token, written by Run-Docker.ps1 / run-docker.sh
+    aiad-client: ops               # the AIAD client token, written by the host runner
+    insight-session: server        # the Kite session file (kite_auth_service STAYS with the server, owner 23 Oct)
+    server-candles/config: server
+    server-candles/tickers: server
+    orchestrator-state/morning-check: ops   # written by the host morning check
+    watchdog: ops                  # written by the host Docker watchdog
+    restart-requests: decisions    # decisions files a restart request, the host watchdog acts on it
+    archive-outbox: jobs           # kite_archive writes it, Mirror-Archive.ps1 copies it out
+  shared:
+    - {store: kite-limiter, reason: "the shared Kite request budget (mia/kite_limiter.py): every Kite user takes its flock slot (T-374)"}
+  exceptions:   # (service, mount target) read-write mounts of a store another service owns
+    - {service: jobs, target: /var/lib/mia/orchestrator, store: orchestrator-state, ticket: T-1567,
+       reason: "decisions-owned batch modules run in jobs (orchestrator.paper_ledger / paper_replay / alert_review / held_track) write the <db stem>-paper-ledger.sqlite3 side file the paper-ledger page reads, and the batch scheduler writes state.json (BATCH_SCHEDULER_STATE) the System batch card reads; the decisions database itself is only read",
+       replacement: "a jobs-owned volume the batches write and decisions mounts read-only (or a decisions write route), then this mount read-only"}
+    - {service: jobs, target: /opt/mia/orchestrator/data, store: orchestrator-state, ticket: T-1567,
+       reason: "market_events (ban list, corporate events) writes its store and HTTP cache under orchestrator/data/market_events; decisions reads it for the ban gate (T-762)",
+       replacement: "the same jobs-owned volume (market_events data_dir / cache_dir), read-only in decisions"}
+    - {service: jobs, target: /var/lib/mia/insight-data, store: insight-data-state, ticket: T-1567,
+       reason: "the market-data-owned nightly archive (insight_data.archive, batches.yaml insight_archive) writes <INSIGHT_DATA_CACHE>/archive next to snapshots.db",
+       replacement: "MIA_ARCHIVE_DIR in a jobs-owned folder (or the archive runs inside market-data), then this mount read-only"}
+    - {service: decisions, target: /opt/mia/replay_lab/data, store: replay-data, ticket: T-1567,
+       reason: "kept: decisions records the desk quote tape (quote_tape, MIA_QUOTE_TAPE_DIR live_sessions/<day>/, T-827); append-only files, one writer per file",
+       replacement: "none planned (append-only tape)"}
+    - {service: market-data, target: /opt/mia/replay_lab/data, store: replay-data, ticket: T-1567,
+       reason: "kept: market-data records the option quote tape (quote_tape, live_sessions/<day>/, T-827); append-only files, one writer per file",
+       replacement: "none planned (append-only tape)"}
+    - {service: live-signals, target: /opt/mia/replay_lab/data, store: replay-data, ticket: T-1567,
+       reason: "the signal engine writes its ticks, bars, spool and engine.sqlite3 under market_minds/ (MIA_SIGNAL_DATA_DIR, T-780)",
+       replacement: "a live-signals-owned volume for market_minds/ (jobs reads it read-only)"}

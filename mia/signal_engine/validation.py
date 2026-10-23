@@ -49,6 +49,7 @@ from typing import Iterable, Optional, Sequence
 import yaml
 
 import market_schedule
+from market_contracts.strikes import atm_strike   # T-967 / T-1250: the one ATM rule (was a mirror copy here)
 
 from .bars import to_ist
 from .config import DEFAULT_CONFIG, MIA_ROOT, load_config
@@ -161,15 +162,6 @@ def modelled_expiries(underlying: str, session: date, model: dict, months: int =
             out.add(day)
         day += timedelta(days=1)
     return sorted(e for e in {_previous_trading_day(d, holidays) for d in out} if e >= session)
-
-
-def atm_strike(spot: float, step: float) -> float:
-    """T-967: mirror of insight_data.options.atm_strike (the one ATM rule: an exact midpoint goes to the higher strike;
-    Python round() is half-to-even). The engine imports no other service, so the rule is mirrored and parity-tested."""
-    from decimal import ROUND_HALF_UP, Decimal
-
-    units = (Decimal(repr(float(spot))) / Decimal(repr(float(step)))).quantize(Decimal(1), rounding=ROUND_HALF_UP)
-    return float(units * Decimal(repr(float(step))))
 
 
 def nice_step(value: float) -> float:

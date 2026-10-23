@@ -34,8 +34,8 @@ def test_canonical_provider_validation_and_entry_gate(tmp_path, case):
     from types import SimpleNamespace
     now = datetime.now(timezone.utc)
     results = []
-    for source, price in [(Source.ZERODHA, 25000), (Source.FYERS, 25200 if case == "conflict" else 25001)]:
-        second = source is Source.FYERS
+    for source, price in [(Source.ZERODHA, 25000), (Source.INSIGHT, 25200 if case == "conflict" else 25001)]:
+        second = source is Source.INSIGHT
         meta = SimpleNamespace(source=source, upstream_source="KITE_API" if case == "same_upstream" else source.value,
             observed_at=now - timedelta(minutes=5) if second and case == "stale" else now,
             instrument="BANKNIFTY" if second and case == "other_index" else "NIFTY",

@@ -49,7 +49,7 @@ REGISTRATIONS = [
     'pysuite ops "ops policy + go/no-go" "$WORK" tests/ops 1 "$MIA_PY" -q -p no:cacheprovider',
     'job smoke 1 "" "browser smoke (Orchestrator dashboard)" run "browser smoke (Orchestrator dashboard)" "$WORK" env '
     'MIA_PY="$MIA_PY" bash tests/e2e/run-smoke.sh "$WORK/mia"',
-    'for t in test-session-export test-session-report test-signal-engine-installer; do',
+    'for t in test-signal-engine-installer; do',
     '[ -f "$WORK/scripts/$t.sh" ] && job "$t" 1 "" "$t" run "$t" "$WORK" bash "scripts/$t.sh"',
     'job vitest 1 "" "mia-client vitest" run "mia-client vitest" "$WEB_C" timeout 600 ./node_modules/.bin/vitest run',
     # T-979: every compose image built from the deploy's build context (tests/ops/test_t979_gate_docker_images.py)
@@ -68,7 +68,7 @@ mia/signal_engine/tests/test_scanner.py mia/insight_data/tests/test_option_quote
 mia/server/tests/test_v14_session_today_cache.py""".split()
 
 FAIL_ORDER = ("orch adr8 insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs "
-              "nodetest ops smoke uiagg test-session-export test-session-report test-signal-engine-installer").split()
+              "nodetest ops smoke uiagg test-signal-engine-installer").split()
 
 
 def _lines():
@@ -84,10 +84,10 @@ def test_every_pre_t929_registration_is_unchanged():
 RETIRED = ("aiadbuild", "aiadtsc", "aiad-web", "aiad/apps/web", "NEXT_PUBLIC_AIAD_URL", "AIAD_WEB")
 
 
-def test_the_retired_aiad_web_jobs_stay_out_of_both_gates():
-    for name in ("release-gate.sh", "release-gate-parallel.sh"):
-        text = (ROOT / "scripts" / name).read_text(encoding="utf-8")
-        assert [r for r in RETIRED if r in text] == [], name
+def test_the_retired_aiad_web_jobs_stay_out_of_the_gate():
+    # T-1526: the unused fork scripts/release-gate-parallel.sh is deleted; release-gate.sh is the one gate
+    assert [r for r in RETIRED if r in GATE] == []
+    assert not (ROOT / "scripts" / "release-gate-parallel.sh").exists()
 
 
 def test_timing_list_and_failed_suite_order_are_unchanged():

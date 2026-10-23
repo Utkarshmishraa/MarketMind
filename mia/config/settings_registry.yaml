@@ -825,16 +825,15 @@ settings:
     opening_range_minutes: 30
     last_signal_ist: INDEX.close
     min_bar_volume_ratio: 3.0
-    min_days_to_expiry: 7
+    min_sessions_to_expiry: 3
     min_risk_pct: 17.5
     targets_r:
     - 1.0
     - 1.5
     - 2.33
     risk_free_rate: 0.0552
-    exit_days_before_expiry: 7
   label: Intraday option idea levels
-  meaning: Opening-range minutes, volume ratio, minimum risk, targets in R and expiry exit for intraday option ideas. T-876 min_bar_volume_ratio is time-of-day relative volume (relative_volume); unknown = no signal.
+  meaning: 'Opening-range minutes, volume ratio, contract month, minimum risk and targets in R for intraday option ideas. T-876 min_bar_volume_ratio is time-of-day relative volume (relative_volume); unknown = no signal. Contract month: min_sessions_to_expiry NSE trading sessions (own row rules.intraday_option_min_sessions_to_expiry). Expiry exit (T-1610): from E-4 (the expiry week) an idea exits at that session''s F&O close (a market rule from the E-4 delivery margin, not a setting; was exit_days_before_expiry 7 calendar days).'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -842,7 +841,34 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'min_days_to_expiry (7) is a house CONVENTION (T-878): no primary source and not calibrated; changed only through a recorded replay study.'
+  note: 'T-1610 (24 Oct 2026): min_days_to_expiry (7 calendar days, a house CONVENTION, T-878) and exit_days_before_expiry (7) are retired; see rules.intraday_option_min_sessions_to_expiry.'
+- id: rules.intraday_option_min_sessions_to_expiry
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: options.min_sessions_to_expiry
+  default: 3
+  label: Intraday option contract month in expiry week
+  meaning: 'An intraday option card (opening-range break) names the nearest expiry that still has at least this many NSE trading sessions to go (entry day not counted, expiry day counted, holidays excluded), otherwise the next one: 3 = the current month on E-4 and E-3, the next month from E-2, the same floor and helper as the staged cards (rules.staged_stock_min_sessions_to_expiry). In the expiry week (E-4 on) the idea is not carried: it exits at that session''s F&O close and the card says so (expiry-week line). Also the contract the watchlist scan names and the one the signal router prices.'
+  unit: trading sessions
+  range: 2-5 (below 2 the broker blocks fresh OTM buys)
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Re-score after the next roll week (17-20 Nov 2026) with both months taped; ask your developer or assistant to make the change.'
+  evidence:
+  - url: https://support.zerodha.com/category/trading-and-markets/margin-leverage-and-product-and-order-types/articles/policy-on-physical-settlement
+    title: 'Zerodha, policy on physical settlement of equity derivatives: delivery margin on ITM longs charged at the start of each day from E-4 (10/25/45 % of VaR+ELM+adhoc on E-4/E-3/E-2, 25 % of contract value on E-1, 50 % on expiry); fresh long OTM current-month stock options blocked on E-1 and expiry day'
+    retrieved: '2026-10-24'
+  - url: https://support.zerodha.com/category/trading-and-markets/trading-faqs/f-otrading/articles/why-am-i-unable-to-buy-stock-options-close-to-the-expiry
+    title: 'Zerodha, why am I unable to buy stock options close to expiry: no fresh long OTM stock option positions in the last two days before expiry'
+    retrieved: '2026-10-24'
+  - url: https://nsearchives.nseindia.com/content/circulars/CMPT38807.pdf
+    title: 'NSE Clearing circular 109/2018 (4 Sep 2018), delivery margins for physical settlement of equity derivatives: from four trading days before expiry (as cited in staged.py, T-598)'
+    retrieved: '2026-10-09'
+  note: 'T-1610 (24 Oct 2026), was options.min_days_to_expiry 7 calendar days (a house CONVENTION, T-878). Evidence (docs/reviews/2026-10/t1592-expiry-week-contract.md sections 3 and 9, recorded data only): 21-23 Oct every one of the 55 cards of this family named the November contract and 52 of 54 quoted were THIN; the October contract at the same strike traded a median 1,417 lots a day against 62 for November on E-4 (239 pairs) and 943 against 61 on E-3. The replay of section 9 gives the before/after picks, THIN counts and paper outcomes. UNCALIBRATED: one roll week.'
 - id: rules.stock_idea_levels
   group: rules
   source:
@@ -2847,40 +2873,6 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
-- id: ops.eve_warn
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: EVE_WARN_START
-  default: '20:00'
-  label: Evening-before warning
-  meaning: From this time the evening before a trading day, changes get a warning.
-  unit: IST HH:MM
-  range: 18:00-22:00
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ADVISORY
-  enforcement_evidence: Warning only.
-  decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
-- id: ops.outside_freeze_warn
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: OUTSIDE_FREEZE_WARN
-  default: 'false'
-  label: Warning outside the freeze
-  meaning: 'true = the old soft warning before FREEZE_START on a trading day and from EVE_WARN_START on the evening before one; false = outside the freeze a release is simply allowed (user 8 Oct 2026: no restriction or warning at night or early morning).'
-  unit: true/false
-  range: true | false
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ADVISORY
-  enforcement_evidence: Warning only; the freeze itself is FREEZE_START-FREEZE_END.
-  decided_by: USER
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.disk_warn
   group: ops
   source:
@@ -2909,22 +2901,6 @@ settings:
   meaning: Morning check says NO-GO below this free space.
   unit: GB
   range: 5-50
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
-- id: ops.disk_stores
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: DISK_STORES
-  default: replay_lab=/opt/marketmind/mia/replay_lab/data market_minds=/opt/marketmind/mia/replay_lab/data/market_minds mia_state=/var/lib/mia marketmind_state=/var/lib/marketmind logs=/var/log/marketmind journald=/var/log/journal aiad_data=/var/lib/aiad sqlite_dbs=/var/lib/mia/**/*.db*
-  label: Disk guard stores
-  meaning: Folders whose size and growth per day the disk guard reports (name=path, space separated).
-  unit: paths
-  range: any
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
@@ -3313,6 +3289,20 @@ settings:
     max_retries: 0
     kite_heavy: false
     require_output: true
+  - name: budget_report
+    module: orchestrator.budget_report
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 75
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300
+    max_retries: 0
+    kite_heavy: false
+    config_error_exit_codes:
+    - 2
   - name: kite_archive
     module: replay_lab.tools.kite_archive
     args:
@@ -3454,22 +3444,6 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: ops.bundle_mirror_keep_days
-  group: ops
-  source:
-    kind: yaml
-    file: mia/config/logging.yaml
-    path: archive.mirror_keep_days
-  default: 60
-  label: Bundle mirror kept (days)
-  meaning: Session bundle copies on the Windows side older than this are removed, only while the local bundle still verifies; local bundles are never deleted (T-265, 8 Oct 2026).
-  unit: days
-  range: 7-400
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.log_level
   group: ops
   source:
@@ -3481,22 +3455,6 @@ settings:
   meaning: Records at or above this level go to the journal.
   unit: level
   range: DEBUG | INFO | WARNING
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: ops.journald_days
-  group: ops
-  source:
-    kind: yaml
-    file: mia/config/logging.yaml
-    path: journald.min_days_guaranteed
-  default: 45
-  label: Journal days guaranteed
-  meaning: Days of logs kept even in a storm.
-  unit: days
-  range: 14-120
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
@@ -3565,25 +3523,9 @@ settings:
     path: archive.root
   default: /var/lib/mia/archive
   label: Archive location
-  meaning: Where daily files, incident archives and session bundles are kept (never deleted).
+  meaning: Where the verified daily Operations and decision-evidence archive files are kept (never deleted).
   unit: path
   range: path
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: ops.bundle_time
-  group: ops
-  source:
-    kind: yaml
-    file: mia/config/logging.yaml
-    path: bundle.bundle_at_ist
-  default: '19:20'
-  label: Session bundle time
-  meaning: When the nightly session bundle is built (IST).
-  unit: IST HH:MM
-  range: 19:00-23:00
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
@@ -5925,6 +5867,7 @@ settings:
       keys:
       - signal_engine.yaml:rules
       - signal_engine.yaml:candidate_filters
+      - ideas.yaml:options.min_sessions_to_expiry
   label: Rule set of each strategy family (paper ledger)
   meaning: Which config values are each family's rules; their hash is the family's rule_version on every idea event, so a
     sample is never pooled across rule versions (T-828).
@@ -6070,17 +6013,8 @@ ignored:
   pattern: logging.traceback_max_chars
   reason: Log record size cap (plumbing).
 - file: mia/config/logging.yaml
-  pattern: journald.*
-  reason: journald drop-in plumbing; days guaranteed, size cap and retention are registered.
-- file: mia/config/logging.yaml
   pattern: retention.*
-  reason: Retention plumbing; the events and incident windows are registered.
-- file: mia/config/logging.yaml
-  pattern: archive.mirror_min_free_gb
-  reason: Mirror low-space warning (plumbing).
-- file: mia/config/logging.yaml
-  pattern: bundle.*
-  reason: Bundle timing plumbing; the bundle time and required jobs are registered.
+  reason: Retention plumbing; the events and evidence windows are registered.
 - file: mia/config/market_context.yaml
   pattern: insight_url
   reason: Service address override (loopback), plumbing.
@@ -6207,24 +6141,6 @@ ignored:
 - file: mia/config/logging.yaml
   pattern: logging.request_slow_ms
   reason: Log plumbing (slow request threshold).
-- file: mia/config/logging.yaml
-  pattern: journald.system_max_use_mb
-  reason: Journal plumbing (size cap).
-- file: mia/config/logging.yaml
-  pattern: journald.max_retention_days
-  reason: Journal plumbing (retention).
-- file: mia/config/logging.yaml
-  pattern: retention.incident_files_days
-  reason: Retention plumbing.
-- file: mia/config/logging.yaml
-  pattern: archive.mirror
-  reason: Archive plumbing (mirror path).
-- file: mia/config/logging.yaml
-  pattern: archive.min_free_gb
-  reason: Archive plumbing (low-space warning).
-- file: mia/config/logging.yaml
-  pattern: bundle.required_jobs
-  reason: Bundle plumbing (jobs waited for).
 - file: mia/config/market_context.yaml
   pattern: timeout_seconds
   reason: Market-context plumbing.
@@ -6258,3 +6174,307 @@ ignored:
 - file: mia/config/market_events.yaml
   pattern: cache_ttl_minutes
   reason: Event download plumbing.
+code_constants:
+  # T-1193: every module-level UPPER_CASE numeric constant (number, or tuple/list/dict of numbers) in these folders is
+  # classified here (tests excluded). TRADING_VALUE / MARKET_FACT: one constant, its value (a silent change in code
+  # fails the guard), status and meaning; VALIDATED needs primary-source evidence. OPERATIONS / PROTOCOL / MATH /
+  # DISPLAY: a reason. Effective values are still read from the code; nothing reads a value from here.
+  # GUARD: orchestrator/tests/test_settings_registry.py (settings_overview.code_constant_problems).
+  scope: ["mia/orchestrator", "mia/signal_engine", "mia/strategy_lab", "mia/replay_lab/backtest", "mia/replay_lab/sandbox", "mia/replay_lab/kite_session.py"]
+  constants:
+  - {file: mia/orchestrator/alert_review.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
+     meaning: "seconds around an event a recorded quote may price it"}
+  - {file: mia/orchestrator/alerts/config.py, name: SAFE_APPROACH, class: TRADING_VALUE, value: {"stop_fraction": 0.25, "target_fraction": 0.15, "min_denominator_pct": 0.03}, status: UNCALIBRATED,
+     meaning: "fallback approach thresholds (stop/target fractions) when alerts.yaml is unreadable"}
+  - {file: mia/orchestrator/data_integrity.py, name: OPTION_TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
+     meaning: "NSE index option tick size; a sane two-sided book is at least one tick wide (comment cites Kite quote depth; citation not recorded here)"}
+  - {file: mia/orchestrator/desk_watch.py, name: NIFTY_TOKEN, class: MARKET_FACT, value: 256265, status: UNVALIDATED,
+     meaning: "Kite instrument token of NIFTY 50 (Kite instrument list)"}
+  - {file: mia/orchestrator/direction.py, name: _BASE_WEIGHTS, class: TRADING_VALUE, value: {"VWAP": 20.0, "EMA": 20.0, "SUPERTREND": 20.0, "RSI": 10.0, "BREADTH": 15.0}, status: UNCALIBRATED,
+     meaning: "weights of the legacy direction score components"}
+  - {file: mia/orchestrator/family_evidence.py, name: DEFAULT_MIN_N, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
+     meaning: "fewest outcomes before a strategy family's evidence is judged"}
+  - {file: mia/orchestrator/ideas/equity.py, name: LONG_HIGH_SESSIONS, class: TRADING_VALUE, value: 252, status: UNVALIDATED,
+     meaning: "sessions in the 52-week high/low window (one NSE year, a convention)"}
+  - {file: mia/orchestrator/ideas/equity.py, name: NSE_EQUITY_TICK_ABOVE, class: MARKET_FACT, value: 5.0, status: VALIDATED,
+     meaning: "NSE equity tick above Rs 20,000",
+     evidence: [{"url": "https://nsearchives.nseindia.com/content/circulars/CMTR67133.pdf", "title": "NSE/CMTR/67133 Revision in tick size of securities in CM segment - Update", "retrieved": "2026-10-24"}]}
+  - {file: mia/orchestrator/ideas/equity.py, name: NSE_EQUITY_TICK_BANDS, class: MARKET_FACT, value: [[250.0, 0.01], [1000.0, 0.05], [5000.0, 0.1], [10000.0, 0.5], [20000.0, 1.0]], status: VALIDATED,
+     meaning: "NSE equity tick by price band (fallback when the catalogue has no tick)",
+     evidence: [{"url": "https://nsearchives.nseindia.com/content/circulars/CMTR67133.pdf", "title": "NSE/CMTR/67133 Revision in tick size of securities in CM segment - Update", "retrieved": "2026-10-24"}]}
+  - {file: mia/orchestrator/ideas/equity.py, name: VOLUME_PACE_EXPONENT_DEFAULT, class: TRADING_VALUE, value: 0.7, status: UNCALIBRATED,
+     meaning: "volume pace exponent default; mirrors ideas.yaml equity.volume_pace_exponent (callers pass the yaml value)"}
+  - {file: mia/orchestrator/ideas/evidence.py, name: COST_BAND_R, class: TRADING_VALUE, value: 0.05, status: UNCALIBRATED,
+     meaning: "|realised R| at or below this after a target counts as 'at cost'"}
+  - {file: mia/orchestrator/ideas/options.py, name: EXPIRY_WEEK_SESSIONS, class: MARKET_FACT, value: 4, status: VALIDATED,
+     meaning: "E-4 window of a physically settled stock option (delivery margins on potential ITM longs)",
+     evidence: [{"url": "https://nsearchives.nseindia.com/content/circulars/CMPT38807.pdf", "title": "NSE Clearing circular 109/2018 physical settlement margins", "retrieved": "2026-10-24"}, {"url": "https://support.zerodha.com/category/trading-and-markets/margin-leverage-and-product-and-order-types/articles/policy-on-physical-settlement", "title": "Zerodha policy on physical settlement", "retrieved": "2026-10-24"}]}
+  - {file: mia/orchestrator/ideas/options.py, name: OPTION_TICK_FALLBACK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
+     meaning: "option tick used only when a contract carries no tick_size (= staged.OPTION_TICK)"}
+  - {file: mia/orchestrator/ideas/service.py, name: DEFAULT_MAX_ENTRY_AGE_MINUTES, class: TRADING_VALUE, value: 15.0, status: UNCALIBRATED,
+     meaning: "max entry age default; mirrors settings registry rules.max_entry_age"}
+  - {file: mia/orchestrator/ideas/staged.py, name: OPTION_TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
+     meaning: "NSE option tick used to round staged option levels (the instrument master refines it)"}
+  - {file: mia/orchestrator/ideas/vix_context.py, name: KITE_TOKEN, class: MARKET_FACT, value: 264969, status: UNVALIDATED,
+     meaning: "Kite instrument token of INDIA VIX"}
+  - {file: mia/orchestrator/ideas/vix_context.py, name: MAX_AGE_DAYS, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
+     meaning: "VIX close older than this many calendar days is stale"}
+  - {file: mia/orchestrator/ideas/vix_context.py, name: MIN_SESSIONS, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
+     meaning: "fewest VIX closes before a percentile is shown"}
+  - {file: mia/orchestrator/ideas/vix_context.py, name: PERCENTILE_SESSIONS, class: TRADING_VALUE, value: 252, status: UNCALIBRATED,
+     meaning: "sessions in the VIX percentile window (about one year)"}
+  - {file: mia/orchestrator/observed_signals.py, name: FROZEN_AFTER_MINUTES, class: TRADING_VALUE, value: 5.0, status: UNCALIBRATED,
+     meaning: "unchanged price for this long in session is flagged stale"}
+  - {file: mia/orchestrator/observed_signals.py, name: GAP_MAX_MINUTES, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
+     meaning: "sampling gap longer than this before a target touch makes the touch UNCERTAIN"}
+  - {file: mia/orchestrator/observed_signals.py, name: MIN_JUDGE_N, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
+     meaning: "below this many outcomes the hit rate says 'too few to judge'"}
+  - {file: mia/orchestrator/observed_signals.py, name: PARTIAL_AFTER_MIN, class: TRADING_VALUE, value: 2.0, status: UNCALIBRATED,
+     meaning: "first sample later than this after the signal close makes earlier extremes unknown"}
+  - {file: mia/orchestrator/observed_signals.py, name: TARGETS_R, class: TRADING_VALUE, value: [1.0, 1.5], status: UNCALIBRATED,
+     meaning: "R multiples graded as targets for observed signals"}
+  - {file: mia/orchestrator/option_guide.py, name: DAYS_PER_YEAR, class: TRADING_VALUE, value: 365.0, status: UNVALIDATED,
+     meaning: "calendar-day year used for option time to expiry (a convention)"}
+  - {file: mia/orchestrator/paper_ledger.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
+     meaning: "seconds around an event a recorded quote may price the paper fill"}
+  - {file: mia/orchestrator/paper_replay.py, name: CONTEXT_STALE_S, class: TRADING_VALUE, value: 60.0, status: UNCALIBRATED,
+     meaning: "replay copy of the live NIFTY context stale rule (orchestrator/config.py freshness_seconds default)"}
+  - {file: mia/orchestrator/paper_scores.py, name: HOLM_ALPHA, class: TRADING_VALUE, value: 0.05, status: UNVALIDATED,
+     meaning: "family-wise alpha of the Holm correction on paper scores (a statistical convention)"}
+  - {file: mia/orchestrator/personal_day_review.py, name: FLIP_WINDOW_DEFAULT, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
+     meaning: "minutes within which a re-entry counts as a flip (owner 22 Oct; guardrails.yaml may override; advisory)"}
+  - {file: mia/orchestrator/regime.py, name: ATR_PCT_HIGH, class: TRADING_VALUE, value: 1.5, status: UNCALIBRATED,
+     meaning: "ATR14 % at or above = EXTREME (T-1161 versions these)"}
+  - {file: mia/orchestrator/regime.py, name: ATR_PCT_LOW, class: TRADING_VALUE, value: 0.3, status: UNCALIBRATED,
+     meaning: "ATR14 % of price below = LOW volatility (T-1161 versions these)"}
+  - {file: mia/orchestrator/regime.py, name: ATR_PCT_NORMAL, class: TRADING_VALUE, value: 0.8, status: UNCALIBRATED,
+     meaning: "ATR14 % NORMAL/HIGH boundary (T-1161 versions these)"}
+  - {file: mia/orchestrator/regime.py, name: RSI_BEAR_BAND, class: TRADING_VALUE, value: 45, status: UNCALIBRATED,
+     meaning: "RSI momentum band for bearish (T-1161 versions these)"}
+  - {file: mia/orchestrator/regime.py, name: RSI_BULL_BAND, class: TRADING_VALUE, value: 55, status: UNCALIBRATED,
+     meaning: "RSI momentum band for bullish (T-1161 versions these)"}
+  - {file: mia/orchestrator/regime.py, name: RSI_OVERBOUGHT, class: TRADING_VALUE, value: 70, status: UNVALIDATED,
+     meaning: "RSI overbought level (Wilder 1978, a book, not a primary market source)"}
+  - {file: mia/orchestrator/regime.py, name: RSI_OVERSOLD, class: TRADING_VALUE, value: 30, status: UNVALIDATED,
+     meaning: "RSI oversold level (Wilder 1978)"}
+  - {file: mia/orchestrator/regime.py, name: VWAP_BAND, class: TRADING_VALUE, value: 0.001, status: UNCALIBRATED,
+     meaning: "distance from VWAP that counts as ABOVE / BELOW (T-1161 versions these)"}
+  - {file: mia/orchestrator/session.py, name: _CLOSING_BEFORE_CLOSE, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
+     meaning: "minutes before close where the session phase becomes CLOSING"}
+  - {file: mia/orchestrator/session.py, name: _LATE_BEFORE_CLOSE, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
+     meaning: "minutes before close where the session phase becomes LATE"}
+  - {file: mia/orchestrator/session_outcomes.py, name: EXIT_EFFICIENCY_MIN_BEST_R, class: TRADING_VALUE, value: 0.25, status: UNCALIBRATED,
+     meaning: "below this best move the exit-efficiency ratio is noise"}
+  - {file: mia/orchestrator/session_outcomes.py, name: MIN_JUDGE_N, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
+     meaning: "below this many decided ideas a bucket says 'too few to judge'"}
+  - {file: mia/orchestrator/session_outcomes.py, name: STOP_TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
+     meaning: "a recorded quote within this many seconds of the stop bar prices the stop fill (TAPE)"}
+  - {file: mia/replay_lab/backtest/engine.py, name: CHAIN_SPAN, class: TRADING_VALUE, value: 0.25, status: UNCALIBRATED,
+     meaning: "placeholder strikes cover this fraction around the previous close"}
+  - {file: mia/replay_lab/backtest/model_health.py, name: REVIEW_05_TRAILING_TRADES, class: TRADING_VALUE, value: 50, status: UNCALIBRATED,
+     meaning: "trailing trades in the model-health window"}
+  - {file: mia/signal_engine/collector.py, name: KITE_INSTRUMENTS_PER_CONNECTION, class: MARKET_FACT, value: 3000, status: VALIDATED,
+     meaning: "Kite WebSocket instrument limit per connection",
+     evidence: [{"url": "https://kite.trade/docs/connect/v3/websocket/", "title": "Kite Connect v3 WebSocket streaming", "retrieved": "2026-10-22"}]}
+  - {file: mia/signal_engine/leases.py, name: BARS_PER_SESSION, class: MARKET_FACT, value: 375, status: UNVALIDATED,
+     meaning: "minutes in the 09:15-15:30 continuous session (session_schedule.yaml carries the NSE source)"}
+  - {file: mia/signal_engine/outcomes.py, name: TARGETS_R, class: TRADING_VALUE, value: [1.0, 1.5], status: UNCALIBRATED,
+     meaning: "shadow study targets (ideas.yaml options.targets_r[0:2])"}
+  - {file: mia/signal_engine/replay_report.py, name: BAR_MINUTES, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
+     meaning: "bar length of the replay report"}
+  - {file: mia/signal_engine/replay_report.py, name: TARGETS_R, class: TRADING_VALUE, value: [1.0, 1.5], status: UNCALIBRATED,
+     meaning: "replay report profit targets in R"}
+  - {file: mia/signal_engine/rules.py, name: NARROW_RISK_ATR, class: TRADING_VALUE, value: 0.25, status: UNCALIBRATED,
+     meaning: "invalidation narrower than this many ATR is labelled NARROW (label only)"}
+  - {file: mia/signal_engine/rules.py, name: WIDE_RISK_ATR, class: TRADING_VALUE, value: 3.0, status: UNCALIBRATED,
+     meaning: "invalidation wider than this many ATR is labelled WIDE (label only)"}
+  - {file: mia/signal_engine/scanner.py, name: SESSION_MINUTES, class: MARKET_FACT, value: 375, status: UNVALIDATED,
+     meaning: "capacity: minutes of the longest continuous session"}
+  - {file: mia/signal_engine/user_rules/evaluator.py, name: WARM_MULTIPLE, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
+     meaning: "indicator warm-up multiple (the engine's warmup.bars_multiple)"}
+  - {file: mia/signal_engine/validation.py, name: ALPHA, class: TRADING_VALUE, value: 0.05, status: UNVALIDATED,
+     meaning: "multiple-testing alpha of the validation report (a statistical convention)"}
+  - {file: mia/signal_engine/validation.py, name: BOOTSTRAP_SAMPLES, class: TRADING_VALUE, value: 2000, status: UNCALIBRATED,
+     meaning: "bootstrap resamples of the validation report"}
+  - {file: mia/signal_engine/validation.py, name: CI_LEVEL, class: TRADING_VALUE, value: 0.95, status: UNCALIBRATED,
+     meaning: "validation bootstrap interval level; NOTE backtest.yaml bootstrap.ci_level is 0.90"}
+  - {file: mia/signal_engine/validation.py, name: DEFAULT_FOLDS, class: TRADING_VALUE, value: 4, status: UNCALIBRATED,
+     meaning: "walk-forward folds of the validation report"}
+  - {file: mia/signal_engine/variants.py, name: MIN_VERDICT_N, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
+     meaning: "below this a held-out cell supports no verdict beyond 'no edge'"}
+  - {file: mia/strategy_lab/user_replay.py, name: ATR_LEN, class: TRADING_VALUE, value: 14, status: UNVALIDATED,
+     meaning: "ATR length (Wilder's 14, a convention)"}
+  - {file: mia/orchestrator/aiad_validation.py, class: OPERATIONS, names: ["COOLDOWN_SECONDS", "DEADLINE_SECONDS", "IDEA_FRESHNESS_SLACK_SECONDS", "MAX_PENDING"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/alert_acks.py, class: OPERATIONS, names: ["DEFAULT_LOOKBACK_HOURS", "DEFAULT_SNOOZE_MINUTES", "MAX_FIELD"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/budget_report.py, class: OPERATIONS, names: ["EXIT_CONFIG_ERROR", "MIN_PATH_READS", "TOP_PATHS"],
+     reason: "process exit code and report sizes (minimum reads per path, paths listed): plumbing with no trading value"}
+  - {file: mia/orchestrator/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/alert_review.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/orchestrator/alerts/config.py, class: OPERATIONS, names: ["SAFE_TTL_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/alerts/model.py, class: PROTOCOL, names: ["RANK"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/orchestrator/alerts/service.py, class: OPERATIONS, names: ["BACKFILL_HOURS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/backtest_freshness.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/backtest_version_watch.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ban_list.py, class: OPERATIONS, names: ["MAX_SYMBOLS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/bar_source.py, class: MATH, names: ["RESAMPLE_MINUTES"],
+     reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
+  - {file: mia/orchestrator/bar_source.py, class: OPERATIONS, names: ["ENDPOINT_BACKOFF_S", "ENGINE_TIMEOUT_S", "LEASED_UNKNOWN_BACKOFF_S", "UNKNOWN_TOKEN_BACKOFF_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/batch_health.py, class: OPERATIONS, names: ["_MINUTE_HISTORY_CACHE_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/candles.py, class: MATH, names: ["_INTERVAL_MINUTES"],
+     reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
+  - {file: mia/orchestrator/chain_symbols.py, class: OPERATIONS, names: ["READ_TIMEOUT_SECONDS", "SERVED_TTL_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/day_review.py, class: OPERATIONS, names: ["BY_MAX", "CACHE_TTL_S", "LOOKBACK_DAYS", "NOTE_MAX"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/desk_ai_router.py, class: OPERATIONS, names: ["ASK_LOCK_WAIT_S", "CACHE_MAX", "DAY_IDEAS_MAX", "EVIDENCE_MAX_CHARS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/desk_watch_router.py, class: OPERATIONS, names: ["BUDGET_TTL_S", "HISTORY_TAIL"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/events.py, class: OPERATIONS, names: ["HEARTBEAT_SECONDS", "MAX_IDS", "QUEUE_SIZE", "RING_SIZE", "TELEMETRY_GAP_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/events.py, class: PROTOCOL, names: ["SCHEMA"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/orchestrator/explain.py, class: OPERATIONS, names: ["MAX_CHARS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/http_perf.py, class: MATH, names: ["_BAR_MINUTES"],
+     reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
+  - {file: mia/orchestrator/http_perf.py, class: OPERATIONS, names: ["DELTA_KEEP", "READ_REVALIDATE_SECONDS", "_DELTA_QUERIES_MAX", "_READ_MEMO_MAX"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ideas/backtest_gate.py, class: PROTOCOL, names: ["DIRECTION", "SCHEMA"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/orchestrator/ideas/ban_gate.py, class: OPERATIONS, names: ["FALLBACK_TRADING_DAYS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ideas/barcache.py, class: MATH, names: ["INTERVAL_MINUTES"],
+     reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
+  - {file: mia/orchestrator/ideas/desk_snapshot.py, class: OPERATIONS, names: ["PUSH_COALESCE_SECONDS", "REFRESH_LEAD_SECONDS", "VIEWER_LEASE_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ideas/intraday_regime.py, class: PROTOCOL, names: ["TREND_DIRECTION"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/orchestrator/ideas/journal.py, class: OPERATIONS, names: ["VERDICTS_PER_PASS", "_CHUNK"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ideas/liquidity.py, class: OPERATIONS, names: ["MAX_BATCH", "QUOTE_FEED_TTL_SECONDS", "TAPE_LOOKBACK_SESSIONS", "WS_NOWAIT_TIMEOUT"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ideas/monitor.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "QUALITY_TTL_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ideas/monitor.py, class: PROTOCOL, names: ["EVENT_STAGE"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/orchestrator/ideas/router.py, class: OPERATIONS, names: ["ANNOTATE_CONCURRENCY", "ANNOT_CONFIG_TTL", "FACTS_CACHE_SECONDS", "GET_QUOTE_WAIT_S", "LIGHT_CACHE_SECONDS", "MONITOR_IDLE_REVALIDATE_SECONDS", "MONITOR_REUSE_SECONDS", "MONITOR_SLOW_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "OPTION_LANE_CHUNK", "STOP_WATCH_REPORT_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ideas/staged.py, class: PROTOCOL, names: ["LEVEL_INPUTS_VERSION"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/orchestrator/ideas/stream_leases.py, class: OPERATIONS, names: ["LEASE_TTL_S", "MAX_PER_CALL", "TIMEOUT_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ideas/ws_quotes.py, class: OPERATIONS, names: ["MAX_TOKENS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/loop_watchdog.py, class: OPERATIONS, names: ["FIELD_LIMIT", "INNER_FRAMES", "INTERVAL_SECONDS", "LAG_BUCKETS_MS", "OTHER_FRAMES", "THRESHOLD_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/loopback_url.py, class: OPERATIONS, names: ["DEADLINE_GRACE_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/loopback_url.py, class: PROTOCOL, names: ["_DOCKER_SERVICES"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/orchestrator/observed_signals.py, class: OPERATIONS, names: ["MAX_BUCKETS", "MEMO_SECONDS", "MEMO_SESSIONS", "OUTCOME_SESSIONS", "OUTCOME_WORKER_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/ops_board.py, class: DISPLAY, names: ["SPARKLINE_HOURS"],
+     reason: "what a chart or report shows; it changes no idea, level or verdict"}
+  - {file: mia/orchestrator/option_charts.py, class: DISPLAY, names: ["EMA_PERIODS"],
+     reason: "what a chart or report shows; it changes no idea, level or verdict"}
+  - {file: mia/orchestrator/paper_ledger.py, class: OPERATIONS, names: ["REFRESH_OPEN_SESSIONS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/paper_ledger.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/orchestrator/paper_replay.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/orchestrator/personal_summary_router.py, class: OPERATIONS, names: ["CLOSED_SAMPLE_MAX", "OPEN_LEGS_MAX"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/pipeline.py, class: OPERATIONS, names: ["REFILL_BACKOFF_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/premarket_plan.py, class: OPERATIONS, names: ["PLAN_HISTORY_SESSIONS", "PLAN_LOOKBACK_DAYS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/premarket_plan_router.py, class: OPERATIONS, names: ["OUTCOMES_CACHE_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/quote_tape_router.py, class: OPERATIONS, names: ["STALE_GAP_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/replay_check.py, class: OPERATIONS, names: ["SECONDS_PER_DAY", "TIMEOUT_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/risk_budget_router.py, class: OPERATIONS, names: ["SNAPSHOT_IDLE_S", "SNAPSHOT_RETRY_S", "_POSITIONS_TTL_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/security_guards.py, class: OPERATIONS, names: ["DEFAULT_CLOCK_WARN_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/service_restart.py, class: OPERATIONS, names: ["REASON_MAX", "REASON_MIN", "WATCHDOG_STALE_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/session.py, class: PROTOCOL, names: ["_OPENING_PHASE_RANGE"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/orchestrator/session_outcomes.py, class: OPERATIONS, names: ["TAPE_CACHE_MAX"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/side_stores.py, class: OPERATIONS, names: ["EVIDENCE_ZLIB_LEVEL"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/storage.py, class: OPERATIONS, names: ["READ_BUSY_MS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/orchestrator/strategy_register.py, class: PROTOCOL, names: ["SCHEMA"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/orchestrator/system_status.py, class: OPERATIONS, names: ["WATCHDOG_PERIOD_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/replay_lab/backtest/engine.py, class: MATH, names: ["INTERVAL_MINUTES"],
+     reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
+  - {file: mia/replay_lab/backtest/engine.py, class: PROTOCOL, names: ["DIRECTION"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/replay_lab/backtest/incremental.py, class: PROTOCOL, names: ["STORE_SCHEMA"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/replay_lab/backtest/stats.py, class: PROTOCOL, names: ["SCHEMA"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/replay_lab/kite_session.py, class: PROTOCOL, names: ["EXIT_KITE_SESSION"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/replay_lab/sandbox/day_snapshot.py, class: OPERATIONS, names: ["TAPE_EDGE_MINUTES", "TAPE_HOLE_MINUTES"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/replay_lab/sandbox/guard.py, class: PROTOCOL, names: ["PATH_EVENTS"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/replay_lab/sandbox/ports.py, class: MATH, names: ["MINUTES"],
+     reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
+  - {file: mia/replay_lab/sandbox/ports.py, class: OPERATIONS, names: ["HEADER_BYTES"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/replay_lab/sandbox/report.py, class: DISPLAY, names: ["LEVEL_TOLERANCE_PCT"],
+     reason: "what a chart or report shows; it changes no idea, level or verdict"}
+  - {file: mia/replay_lab/sandbox/report.py, class: OPERATIONS, names: ["QUIET_MINUTES"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/replay_lab/sandbox/run_day.py, class: OPERATIONS, names: ["DEFAULT_BUDGET_MB"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/signal_engine/bars.py, class: MATH, names: ["TF_MINUTES"],
+     reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
+  - {file: mia/signal_engine/bars_read.py, class: OPERATIONS, names: ["BARS_READ_MAX", "HOLES_KEPT", "IDLE_FINAL_MARGIN_S", "IDLE_MAX_TICK_AGE_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/signal_engine/collector.py, class: OPERATIONS, names: ["BAR_LEASE_MAX_DEFAULT", "BAR_LEASE_MAX_TTL_S", "BAR_LEASE_TTL_S", "ORDER_UPDATES_KEPT", "WATCH_LEASE_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/signal_engine/gateway.py, class: OPERATIONS, names: ["RETRY_BACKOFF_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/signal_engine/leases.py, class: OPERATIONS, names: ["BACKFILL_SETTLE_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/signal_engine/reconcile_sample.py, class: OPERATIONS, names: ["TOP_EXAMPLES"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/signal_engine/service.py, class: OPERATIONS, names: ["IDLE_RETRY_DEFAULT_S", "INDEX_JOIN_WAIT_S", "RETRY_WINDOW", "SESSIONS_MARGIN", "SKEW_SAMPLES", "TICK_LOOP_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/signal_engine/user_rules/loader.py, class: PROTOCOL, names: ["EMA_LENGTHS", "SCHEMA_VERSION"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/signal_engine/user_rules/runtime.py, class: OPERATIONS, names: ["FINALIZE_EVERY_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: mia/signal_engine/validation.py, class: MATH, names: ["_PER_UNIT_SCALE"],
+     reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
+  - {file: mia/signal_engine/validation.py, class: PROTOCOL, names: ["BOOTSTRAP_SEED"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
+  - {file: mia/strategy_lab/stats.py, class: MATH, names: ["EULER_GAMMA"],
+     reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
+  - {file: mia/strategy_lab/user_replay.py, class: MATH, names: ["TF_MIN"],
+     reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}

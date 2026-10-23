@@ -402,8 +402,10 @@ class RiskEngine:
         min_rr = cfg.get('min_risk_reward')
         if not finite(min_rr):
             blocks.append('STOCK_RISK_REWARD_UNCONFIGURED')
-        elif valid_levels and (evidence.target_1 - ctx.premium)/(ctx.premium - evidence.option_stop) < min_rr:
-            blocks.append('STOCK_RISK_REWARD_INSUFFICIENT')
+        elif valid_levels:
+            from orchestrator import reward_risk   # T-1522: the one helper; the stock evidence carries T1 only
+            if reward_risk.value(ctx.premium, evidence.option_stop, [evidence.target_1], "t1", side="BUY") < min_rr:
+                blocks.append('STOCK_RISK_REWARD_INSUFFICIENT')
         return blocks
 
     def daily_stats(self) -> DailyStats:

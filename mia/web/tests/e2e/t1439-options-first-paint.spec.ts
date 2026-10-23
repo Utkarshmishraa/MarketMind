@@ -26,7 +26,7 @@ async function mockSlowOptions(page: Page) {
   await page.route('**/api/market-insight/signals/decision/*', slow(F.DECISION, 800));
 }
 
-test('T-1439 Options first client navigation: KPI strip and OI ladder from the OI read alone, no layout shift', async ({page}) => {
+test('T-1439 Options first client navigation: KPI strip and OI ladder from the OI read alone, no layout shift @timing', async ({page}) => {
   await page.addInitScript(() => {
     const w = window as unknown as {__cls: number};
     w.__cls = 0;

@@ -15,7 +15,6 @@ else:
 class Source(StrEnum):
     INSIGHT = "INSIGHT"
     ZERODHA = "ZERODHA"
-    FYERS = "FYERS"
 
 
 class DataStatus(StrEnum):

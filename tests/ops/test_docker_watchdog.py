@@ -70,7 +70,7 @@ def test_disk_levels_follow_ops_conf_thresholds():
     assert wd.disk_state(25 * wd.GIB, warn_gb=20, fail_gb=10)["level"] == "ok"
     assert wd.disk_state(15 * wd.GIB, warn_gb=20, fail_gb=10)["level"] == "warn"
     assert wd.disk_state(5 * wd.GIB, warn_gb=20, fail_gb=10) == {"level": "fail", "free_gb": 5.0, "warn_gb": 20, "fail_gb": 10}
-    conf = wd.ops_conf()
+    conf = wd.POLICY.load_conf()
     assert conf["DISK_WARN_GB"] == "20" and conf["READY_FAIL_LIMIT"] == "3" and conf["RESTART_BUDGET"] == "3"
 
 
@@ -126,7 +126,7 @@ def test_t1276_every_real_run_writes_the_status_the_watchdog_card_reads(tmp_path
     body = json.loads((tmp_path / "watchdog" / "status.json").read_text(encoding="utf-8"))
     assert body["source"] == "docker" and body["required_failing"] == "trades" and body["platform"] == "warn"
     assert body["checked_at"].startswith(f"{report['at'][:4]}-{report['at'][4:6]}-{report['at'][6:8]}T")
-    assert body["interval_seconds"] == 60 * int(wd.ops_conf().get("WIN_WATCHDOG_INTERVAL_MINUTES", 2))
+    assert body["interval_seconds"] == 60 * int(wd.POLICY.load_conf().get("WIN_WATCHDOG_INTERVAL_MINUTES", 2))
     assert not (tmp_path / "watchdog" / "status.json.tmp").exists()
 
 

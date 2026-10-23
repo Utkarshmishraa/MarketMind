@@ -11,7 +11,8 @@ describe('T-593 targeted 12 px font floor regressions', () => {
     expect(portfolio).not.toMatch(/font-size:\s*(?:1[01]|[0-9])(?:\.\d+)?px/);
   });
 
-  it('keeps Development ticket owner labels at or above 12 px instead of browser small text', () => {
-    expect(development).toMatch(/\.ticket small\s*\{[^}]*font-size:\s*12px/);
+  it('keeps every Development font size at or above 12 px (T-1612 redesign: tags, ages and ticket links are 12 px)', () => {
+    expect(development).not.toMatch(/font-size:\s*(?:1[01]|[0-9])(?:\.\d+)?px/);
+    expect(development).toMatch(/\.tag\s*\{[^}]*font-size:\s*12px/);
   });
 });

@@ -44,7 +44,8 @@ if [ "${1:-}" = "--cleanup" ]; then
   exit 0
 fi
 
-# T-1494: the change freeze is refused here too, not only by `mm gate` (GATE_IN_SESSION=1 + a reason overrides, logged)
+# T-1494 / T-1521: release-gate.sh refuses the change freeze itself; asked here first as well, so a refused run takes no
+# lock and writes no gate log (a refusal must never rotate a passed gate's evidence out of local-data/gate-logs)
 python3 "$REPO/scripts/market_hours_guard.py" "release gate" || exit 2
 export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/dev/shm GATE_KEEP=1
 mkdir -p "$GATE_RUNS" || exit 2

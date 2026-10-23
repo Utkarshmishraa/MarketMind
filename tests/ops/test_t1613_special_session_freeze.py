@@ -1,13 +1,15 @@
 """T-1613: the change-freeze guards hold a special session's own span (Muhurat Sun 8 Nov 2026: 14:05-15:50 IST).
 
-Before, all three guards used weekday + holiday list only, so a Sunday Muhurat session was never frozen.
-Python guards: scripts/mm_policy.py freeze_state (deploys) and scripts/market_hours_guard.py (gate / precheck).
-Windows guard: deploy/docker/MarketHoursHold.ps1 (run by PowerShell when it is available).
+Before, every guard used weekday + holiday list only, so a Sunday Muhurat session was never frozen.
+Python: scripts/market_hours_guard.py (release gate and run-docker.sh) through mm_policy.special_session_span.
+Windows: deploy/docker/MarketHoursHold.ps1 Get-MarketHoursHold / Get-ChangeFreezeHold (run when pwsh is available).
 """
 import importlib.util
+import os
 import shutil
 import subprocess
-from datetime import datetime
+import sys
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -39,34 +41,34 @@ def test_gate_guard_holds_the_muhurat_span(clock, held):
     assert "special session 14:05-15:50" in why
 
 
-@pytest.mark.parametrize("clock,state", [("10:00", "RELEASE"), ("14:04", "RELEASE"), ("14:05", "FROZEN"),
-                                         ("15:50", "FROZEN"), ("15:51", "RELEASE")])
-def test_deploy_freeze_holds_the_muhurat_span(clock, state):
+def test_guard_command_refuses_inside_the_muhurat_span():
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GATE_IN_SESSION")}
+    script = str(ROOT / "scripts" / "market_hours_guard.py")
+    inside = subprocess.run([sys.executable, script, "--held"], env={**env, "MM_NOW": "2026-11-08T14:30:00+05:30"},
+                            capture_output=True, text=True, timeout=60)
+    outside = subprocess.run([sys.executable, script, "--held"], env={**env, "MM_NOW": "2026-11-08T16:00:00+05:30"},
+                             capture_output=True, text=True, timeout=60)
+    assert (inside.returncode, outside.returncode) == (0, 1), (inside.stderr, outside.stderr)
+
+
+def test_regular_days_keep_the_ops_conf_window():
     conf = policy.load_conf(root=ROOT)
-    got = policy.freeze_state(ist(f"2026-11-08T{clock}:00"), conf, ROOT)
-    assert got["state"] == state, got
-    if state == "FROZEN":
-        assert "14:05-15:50" in got["message"]
+    assert guard.hold(ist("2026-11-09T08:20:00"), CALENDAR)[0] is True        # Monday, inside 08:15-15:45
+    assert guard.hold(ist("2026-11-07T12:00:00"), CALENDAR)[0] is False       # Saturday
+    assert policy.is_trading_day(date(2026, 11, 8), conf, ROOT) is True
+    assert policy.is_trading_day(date(2026, 11, 7), conf, ROOT) is False
+    assert policy.special_session_span(date(2026, 11, 9), ROOT) is None
 
 
-def test_regular_days_keep_the_policy_window():
-    conf = policy.load_conf(root=ROOT)
-    assert policy.freeze_state(ist("2026-11-09T08:20:00"), conf, ROOT)["state"] == "FROZEN"    # Monday 08:15-15:45
-    assert policy.freeze_state(ist("2026-11-07T12:00:00"), conf, ROOT)["state"] == "OPEN"      # Saturday
-    assert guard.hold(ist("2026-11-07T12:00:00"), CALENDAR)[0] is False
-    assert policy.is_trading_day(datetime(2026, 11, 8).date(), conf, ROOT) is True
-
-
-def test_windows_hold_reads_the_special_session_span(tmp_path):
-    exe = shutil.which("pwsh")   # Windows PowerShell from WSL would get Linux paths
+def test_windows_hold_reads_the_special_session_span():
     hold = ROOT / "deploy" / "docker" / "MarketHoursHold.ps1"
     text = hold.read_text(encoding="utf-8")
-    assert "session_schedule.yaml" in text and "session_span" in text
+    assert "session_schedule.yaml" in text and "session_span" in text and "Get-SpecialSessionSpan" in text
+    exe = shutil.which("pwsh")   # Windows PowerShell from WSL would get Linux paths
     if exe is None:
         pytest.skip("PowerShell not available here; the source check above still runs")
     for clock, held in (("2026-11-08T14:04:00+05:30", "False"), ("2026-11-08T14:05:00+05:30", "True"),
                         ("2026-11-08T15:49:00+05:30", "True"), ("2026-11-08T15:50:00+05:30", "False")):
-        script = (f". '{hold}'; (Get-MarketHoursHold -Now '{clock}' -CalendarFile '{CALENDAR}' "
-                  f"-Start '08:15' -End '15:45').Held")
+        script = f". '{hold}'; (Get-ChangeFreezeHold -Now '{clock}').Held"
         r = subprocess.run([exe, "-NoProfile", "-Command", script], capture_output=True, text=True, timeout=60)
         assert r.stdout.strip() == held, (clock, r.stdout, r.stderr)

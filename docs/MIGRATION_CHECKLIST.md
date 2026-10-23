@@ -86,4 +86,4 @@ The gate's environment-dependent suites fail, without saying why, when these are
 - Python 3.11 + the AIAD test venv at `/opt/marketmind/aiad/.venv` (the gate's `AIAD_PY` default):
   `apt-get install -y python3.11 python3.11-venv && python3.11 -m venv /opt/marketmind/aiad/.venv &&
   /opt/marketmind/aiad/.venv/bin/pip install fastapi httpx pydantic psutil typer uvicorn pytest`
-- Run the gate with a full PATH that includes `/usr/sbin` (the session report uses `runuser`).
+- Run the gate with a full PATH that includes `/usr/sbin` (`scripts/run-gate.sh` sets it).

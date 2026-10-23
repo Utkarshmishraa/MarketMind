@@ -8,8 +8,8 @@ database write lock as the decision, idea, inbox and picks writers.
 Layout (same folder as the trading database, names derived from its file name, so the scripts find them too):
     orchestrator.sqlite3                  trading data only
     orchestrator-observability.sqlite3    operational_events, operational_reports, operational_minutes (T-489:
-                                          one-minute aggregates, folded in when raw events are pruned; raw events
-                                          wait for a verified session bundle, market_observability.archive)
+                                          one-minute aggregates, folded in when raw events are pruned after
+                                          their verified daily archive file, market_observability.archive)
     orchestrator-evidence.sqlite3         decision_evidence (append-only; UPDATE and DELETE blocked by triggers,
                                           except the archive-before-prune retention step; T-489: new payloads are
                                           zlib-compressed BLOBs, see encode_evidence)
@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS side_store_migrations (
 
 
 def side_path(trading_db: 'str | Path', kind: str) -> Path:
-    """`<folder>/<stem>-<kind>.sqlite3` next to the trading database (scripts/session_transfer.py uses the same rule)."""
+    """`<folder>/<stem>-<kind>.sqlite3` next to the trading database ."""
     p = Path(trading_db)
     return p.with_name(f'{p.stem}-{kind}.sqlite3')
 

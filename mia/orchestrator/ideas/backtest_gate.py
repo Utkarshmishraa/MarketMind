@@ -548,6 +548,19 @@ def fallback_settings() -> dict:
             "entry_events": list(_last_entry_events)}
 
 
+def live_gate_version() -> str:
+    """gate_store.gate_config_version() of the running code and config, hashed again only when one of its input files
+    (VERSIONED_CONFIG, IMPLEMENTATION_FILES) changed size or mtime. T-1515: the full hash reads ~45 files and parses
+    the gate source (~35 ms) and ran on every annotated inbox / Desk read; same value, any edit re-hashes."""
+    from config_cache import memo_by_stat
+    from replay_lab.backtest import gate_store
+    root = Path(gate_store.__file__).resolve().parents[2]
+    paths = [gate_store.CONFIG_DIR / n for n in gate_store.VERSIONED_CONFIG] + \
+            [root / n for n in gate_store.IMPLEMENTATION_FILES]
+    compute = gate_store.gate_config_version   # keyed by the function too: a replaced (patched) one never reads the memo
+    return memo_by_stat(("gate_config_version", compute), paths, compute)
+
+
 def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = None, calendar=None) -> dict[str, dict]:
     """Verdicts for new entry events: ``items`` = [(Idea, IdeaEvent)]. Read-only; never raises. Returns
     {event_id: verdict}; an empty dict when the gate is off (nothing is stored then)."""
@@ -577,7 +590,7 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
         gate_cache = bt.get("gate_cache") or {}
         selection = selection_config()
         root = data_root(bt)
-        live_version = gate_store.gate_config_version()
+        live_version = live_gate_version()
         path = gate_store.store_path(root, bt) if root is not None else None
         config = {"gate": gate, "library": library, "peer": gate_cache.get("peer") or {},
                   "ci_level": (gate_cache.get("bootstrap") or {}).get("ci_level")}

@@ -1,8 +1,8 @@
-// Orchestrator desk helpers kept from the retired old layout (21 Oct): the Review > Operations health bar, IST chart
-// labels (MIA_IST), chart overlays (MIA_OVERLAYS), the header tools the Desk adopts (MIA_POLISH, MIA_DENSITY).
+// Orchestrator desk helpers kept from the retired old layout (21 Oct): IST chart labels (MIA_IST), chart overlays
+// (MIA_OVERLAYS), the header tools the Desk adopts (MIA_POLISH, MIA_DENSITY). T-1607: the Operations health bar is
+// desk-review.js serviceHealthView.
 'use strict';
 
-const REFRESH_INTERVAL = 30;   // seconds between health-bar reads
 const API_BASE = '';            // same origin
 
 // ── Safe fetch with timeout ───────────────────────────────────────────────────
@@ -20,36 +20,6 @@ async function safeFetch(url, options = {}, timeoutMs = 6000) {
   }
 }
 
-// Server-side aggregation is authoritative for service reachability. Browsers
-// must not probe disabled runtimes or mistake cross-origin restrictions for outages.
-const SERVICES = [
-  { name: 'Orchestrator', key: 'orchestrator' },
-  { name: 'MarketMind server', key: 'server' },
-  { name: 'Insight', key: 'insight' },
-  { name: 'Tracker', key: 'tracker' },
-];
-
-async function updateHealthBar() {
-  let health = null;
-  // T-585: under the proxied prefix (the web app proxies /api/orchestrator/* but not /health: a 404 = every chip red)
-  try { health = await safeFetch(`${API_BASE}/api/orchestrator/health`, {}, 8000); } catch { /* explicitly unavailable below */ }
-  const container = document.getElementById('health-services');
-  container.replaceChildren();
-  SERVICES.forEach(svc => {
-    const status = health?.[svc.key] || 'unavailable';
-    const deferred = ['disabled', 'deferred', 'unconfigured'].includes(status);
-    const chip = document.createElement('div');
-    chip.className = 'svc-chip';
-    const dot = document.createElement('span');
-    dot.className = `dot ${status === 'healthy' ? 'dot-green' : deferred ? 'dot-grey' : 'dot-red'}`;
-    const name = document.createElement('span'); name.className = 'svc-name'; name.textContent = svc.name;
-    const state = document.createElement('span'); state.className = 'svc-port'; state.textContent = status;
-    chip.title = `${svc.name}: ${status}. Service availability is separate from market-data validity.`;
-    chip.append(dot, name, state);
-    container.appendChild(chip);
-  });
-}
-
 // ── IST time labels for every lightweight chart (T-174): the library shows UTC on the axis by default ──
 window.MIA_IST = {
   tick(time, type) {
@@ -61,20 +31,6 @@ window.MIA_IST = {
   },
   time(time) { return new Date(Number(time) * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) + ' IST'; },
 };
-
-// ── Health bar for Review > Operations ─────────────────────────────────────────────────────────────────────────────────
-// Review > Operations copies .health-bar (desk-review.js .dv-rcopy, re-copied every 5 s); keep it current while that copy is
-// on screen, as operations.js does for its panel. The old layout's status read, clock and countdown are removed (21 Oct).
-{
-  const reviewShown = () => !document.hidden && Boolean(document.querySelector('.dv-rcopy')?.isConnected);
-  let healthAt = 0;   // checked every 5 s (opening Review shows it within one copy cycle), read at most every REFRESH_INTERVAL
-  setInterval(() => {
-    if (!reviewShown() || Date.now() - healthAt < REFRESH_INTERVAL * 1000) return;
-    healthAt = Date.now();
-    updateHealthBar().catch(() => {});
-  }, 5000);
-}
-
 
 // ── Chart overlays for every Orchestrator chart (T-179): EMA 7/9/20/50/100 + Supertrend (7,3), the same
 //    definitions as the server's option charts (orchestrator/option_charts.py). A clickable legend toggles each
@@ -386,7 +342,7 @@ window.MIA_POLISH = (function () {
 
   // 3) provider badge titles (the Scanner / Observed panel help went with those panels, 21 Oct)
   function mountPanelHelp() {
-    const names = {'provider-zerodha': 'Zerodha (Kite): live market data', 'provider-fyers': 'Insight: reference data service'};
+    const names = {'provider-zerodha': 'Zerodha (Kite): live market data', 'provider-insight': 'Insight: reference data service'};
     for (const [id, text] of Object.entries(names)) { const n = doc.getElementById(id); if (n && !n.title) n.title = text; }
   }
 

@@ -157,7 +157,7 @@ def test_pipeline_index_decision_has_no_option_plan_by_design(tmp_path, monkeypa
 
 def _agreeing_results(now):
     results = []
-    for source, price in [(Source.ZERODHA, 25000), (Source.FYERS, 25001)]:
+    for source, price in [(Source.ZERODHA, 25000), (Source.INSIGHT, 25001)]:
         meta = SimpleNamespace(source=source, upstream_source=source.value, observed_at=now, instrument="NIFTY",
                                mode=DataMode.LIVE, status=DataStatus.VALID)
         results.append({"source": source.value, "status": "VALID", "latency_ms": 0, "error": None,

@@ -41,12 +41,12 @@ def make_settings(database_path: Path, *, insight: bool = True) -> Settings:
 
 
 class ProviderRuntimeTests(unittest.IsolatedAsyncioTestCase):
-    async def test_nse_live_source_accepted_by_fetch_fyers(self) -> None:
-        """Insight API returns NSE_LIVE (not FYERS_LIVE); _fetch_fyers must accept it."""
+    async def test_nse_live_source_accepted_by_fetch_insight(self) -> None:
+        """Insight API returns NSE_LIVE (not FYERS_LIVE); _fetch_insight must accept it."""
         now = datetime.now(timezone.utc)
 
         def handler(request: httpx.Request) -> httpx.Response:
-            if request.url.path in ("/api/market/indices", "/api/fyers/status"):
+            if request.url.path in ("/api/market/indices", "/api/provider/status"):
                 return httpx.Response(
                     200,
                     json={
@@ -67,17 +67,17 @@ class ProviderRuntimeTests(unittest.IsolatedAsyncioTestCase):
             providers = ProviderManager(settings, repository, client)
             providers.initialize_health()
             results = await providers.refresh()
-            fyers = next(item for item in results if item["source"] == "FYERS")
+            insight = next(item for item in results if item["source"] == "INSIGHT")
             self.assertNotEqual(
-                fyers["status"], "DISCONNECTED",
-                f"NSE_LIVE source was rejected: {fyers['error']}",
+                insight["status"], "DISCONNECTED",
+                f"NSE_LIVE source was rejected: {insight['error']}",
             )
-            self.assertIn("NSE_LIVE", (fyers.get("snapshot") and fyers["snapshot"].metadata.upstream_source or ""))
+            self.assertIn("NSE_LIVE", (insight.get("snapshot") and insight["snapshot"].metadata.upstream_source or ""))
             await client.aclose()
 
     async def test_insight_quote_without_timestamp_is_never_live(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
-            if request.url.path in ("/api/market/indices", "/api/fyers/status"):
+            if request.url.path in ("/api/market/indices", "/api/provider/status"):
                 return httpx.Response(200, json={"source": "NSE_LIVE", "indices": [{"symbol": "NIFTY", "last": 22421.95, "timestamp": ""}]})
             return httpx.Response(401, json={})
 
@@ -88,11 +88,11 @@ class ProviderRuntimeTests(unittest.IsolatedAsyncioTestCase):
             client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
             providers = ProviderManager(settings, repository, client)
             providers.initialize_health()
-            fyers = next(item for item in await providers.refresh() if item["source"] == "FYERS")
-            indices = await providers.fetch_fyers_indices()
+            insight = next(item for item in await providers.refresh() if item["source"] == "INSIGHT")
+            indices = await providers.fetch_insight_indices()
             await client.aclose()
-        self.assertNotEqual(fyers["status"], "VALID")
-        self.assertIsNone(fyers["snapshot"])
+        self.assertNotEqual(insight["status"], "VALID")
+        self.assertIsNone(insight["snapshot"])
         self.assertNotEqual(indices["orchestrator"]["status"], "VALID")
 
     async def test_stale_insight_quote_is_excluded(self) -> None:
@@ -123,7 +123,7 @@ class ProviderRuntimeTests(unittest.IsolatedAsyncioTestCase):
             providers = ProviderManager(settings, repository, client)
             providers.initialize_health()
             results = await providers.refresh()
-            insight = next(item for item in results if item["source"] == "FYERS")
+            insight = next(item for item in results if item["source"] == "INSIGHT")
 
             self.assertEqual(insight["status"], "STALE")
             self.assertIsNone(insight["snapshot"])
@@ -134,7 +134,7 @@ class ProviderRuntimeTests(unittest.IsolatedAsyncioTestCase):
         iso_time = now.isoformat()
 
         def handler(request: httpx.Request) -> httpx.Response:
-            if request.url.path in ("/api/market/indices", "/api/fyers/status"):
+            if request.url.path in ("/api/market/indices", "/api/provider/status"):
                 payload = {
                     "source": "FYERS_LIVE",
                     "indices": [
@@ -184,16 +184,16 @@ class ProviderRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(decision["data_conflict"])
             self.assertEqual(
                 decision["independent_live_sources"],
-                [Source.FYERS.value, Source.ZERODHA.value],
+                [Source.INSIGHT.value, Source.ZERODHA.value],
             )
-            fyers_observation = next(
+            insight_observation = next(
                 item
                 for item in decision["observations"]
-                if item["source"] == Source.FYERS.value
+                if item["source"] == Source.INSIGHT.value
             )
-            self.assertEqual(fyers_observation["independence_key"], Source.FYERS.value)
+            self.assertEqual(insight_observation["independence_key"], Source.INSIGHT.value)
             self.assertEqual(
-                fyers_observation["upstream_source"], "INSIGHT / FYERS_LIVE"
+                insight_observation["upstream_source"], "INSIGHT / FYERS_LIVE"
             )
             self.assertEqual(
                 len(repository.latest_snapshot("NIFTY")["observations"]),
@@ -351,11 +351,11 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(invalid_symbol.status_code, 422)
         self.assertEqual(oversized_batch.status_code, 422)
 
-    def test_insight_fyers_proxy_sanitizes_status_and_preserves_live_payload(
+    def test_insight_proxy_sanitizes_status_and_preserves_live_payload(
         self,
     ) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
-            if request.url.path == "/api/fyers/status":
+            if request.url.path == "/api/provider/status":
                 return httpx.Response(
                     200,
                     json={
@@ -381,26 +381,26 @@ class ApiTests(unittest.TestCase):
             )
 
         with tempfile.TemporaryDirectory() as directory:
-            settings = make_settings(Path(directory) / "fyers-proxy.sqlite3")
+            settings = make_settings(Path(directory) / "insight-proxy.sqlite3")
             repository = Repository(settings.database_path)
             client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
             providers = ProviderManager(settings, repository, client)
             app = create_app(settings, repository, providers)
             with TestClient(app) as test_client:
                 status = test_client.get(
-                    "/api/providers/fyers/status",
+                    "/api/providers/insight/status",
                 )
-                indices = test_client.get("/api/providers/fyers/market/indices")
+                indices = test_client.get("/api/providers/insight/market/indices")
             asyncio.run(client.aclose())
 
         self.assertEqual(status.status_code, 200)
-        self.assertEqual(status.json()["provider"], "FYERS")
+        self.assertEqual(status.json()["provider"], "INSIGHT")
         self.assertTrue(status.json()["configured"])
         self.assertNotIn("must-not-leak", status.text)
         self.assertEqual(indices.status_code, 200)
         self.assertEqual(indices.json()["source"], "FYERS_LIVE")
         self.assertNotIn("market-endpoint-secret", indices.text)
-        self.assertEqual(indices.json()["orchestrator"]["provider"], "FYERS")
+        self.assertEqual(indices.json()["orchestrator"]["provider"], "INSIGHT")
 
     def test_provider_status_hides_legacy_sources_and_credentials(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -416,7 +416,7 @@ class ApiTests(unittest.TestCase):
             with TestClient(app) as client:
                 response = client.get("/api/orchestrator/status")
             sources = {row["source"] for row in response.json()["providers"]}
-            self.assertEqual(sources, {"FYERS", "ZERODHA"})
+            self.assertEqual(sources, {"INSIGHT", "ZERODHA"})
             self.assertNotIn("test-token", response.text)
 
     def test_storage_initialization_migrates_older_observation_schema(self) -> None:
@@ -460,7 +460,7 @@ class ApiTests(unittest.TestCase):
             provider.initialize_health()
             saved_at = datetime.now(timezone.utc)
             repository.set_provider_health(
-                Source.FYERS,
+                Source.INSIGHT,
                 configured=True,
                 status=DataStatus.VALID,
                 attempted_at=saved_at,
@@ -469,15 +469,15 @@ class ApiTests(unittest.TestCase):
             )
 
             provider.initialize_health()
-            fyers = next(
+            insight = next(
                 row
                 for row in repository.provider_health()
-                if row["source"] == Source.FYERS.value
+                if row["source"] == Source.INSIGHT.value
             )
 
-            self.assertEqual(fyers["status"], "VALID")
-            self.assertEqual(fyers["last_success_at"], saved_at.isoformat())
-            self.assertEqual(fyers["latency_ms"], 12.5)
+            self.assertEqual(insight["status"], "VALID")
+            self.assertEqual(insight["last_success_at"], saved_at.isoformat())
+            self.assertEqual(insight["latency_ms"], 12.5)
 
     def test_provider_initialization_refreshes_old_configuration_state(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -485,7 +485,7 @@ class ApiTests(unittest.TestCase):
             repository = Repository(settings.database_path)
             repository.initialize()
             repository.initialize_provider_health(
-                Source.FYERS,
+                Source.INSIGHT,
                 configured=False,
                 status=DataStatus.UNCONFIGURED,
             )
@@ -494,13 +494,34 @@ class ApiTests(unittest.TestCase):
             provider.initialize_health()
             asyncio.run(provider.close())
 
-            fyers = next(
+            insight = next(
                 row
                 for row in repository.provider_health()
-                if row["source"] == Source.FYERS.value
+                if row["source"] == Source.INSIGHT.value
             )
-            self.assertEqual(fyers["configured"], 1)
-            self.assertEqual(fyers["status"], DataStatus.MISSING.value)
+            self.assertEqual(insight["configured"], 1)
+            self.assertEqual(insight["status"], DataStatus.MISSING.value)
+
+    def test_stored_fyers_health_row_is_renamed_insight_once(self) -> None:
+        # T-1165: MIA's Kite-built Insight data service was stored as 'FYERS' (the retired remote server's name)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rename.sqlite3"
+            repository = Repository(path)
+            repository.initialize()
+            with closing(sqlite3.connect(path)) as conn, conn:
+                conn.execute("INSERT INTO provider_health (source, configured, status, error_count, last_success_at)"
+                             " VALUES ('FYERS', 1, 'VALID', 3, '2026-10-20T04:00:00+00:00')")
+            repository.initialize()
+            rows = {row["source"]: row for row in repository.provider_health()}
+            self.assertNotIn("FYERS", rows)
+            self.assertEqual((rows["INSIGHT"]["status"], rows["INSIGHT"]["error_count"]), ("VALID", 3))
+            with closing(sqlite3.connect(path)) as conn, conn:   # both present: the live INSIGHT row wins
+                conn.execute("INSERT INTO provider_health (source, configured, status, error_count)"
+                             " VALUES ('FYERS', 1, 'STALE', 9)")
+            repository.initialize()
+            rows = {row["source"]: row for row in repository.provider_health()}
+            self.assertEqual(sorted(rows), ["INSIGHT"])
+            self.assertEqual(rows["INSIGHT"]["error_count"], 3)
 
     def test_no_origin_is_granted_cross_origin_reads(self) -> None:
         # T-1599: browsers reach decisions only through the web app (same origin), so no CORS grant exists for anyone
@@ -583,7 +604,7 @@ class ApiTests(unittest.TestCase):
                 any(
                     # owner 20 Oct: the Insight data service always has an address (INSIGHT_DATA_BASE_URL or :8004), so
                     # its snapshot is configured; with no service answering (insight=False: a dead port) it is never VALID
-                    row["source"] == Source.FYERS.value
+                    row["source"] == Source.INSIGHT.value
                     and row["status"] != "VALID"
                     for row in status.json()["providers"]
                 )

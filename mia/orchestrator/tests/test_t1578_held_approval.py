@@ -45,7 +45,7 @@ def test_held_card_approval_is_override_with_the_backtest_loss(tmp_path, cells, 
                          json={"override_reason": "SIMULATED: owner takes the negative family knowingly"})
         assert ok.status_code == 200, ok.text
         note = ok.json()["decision_note"]
-        # the held line is stored once, in the form scripts/session_report.py reads
+        # the held line is stored once
         assert note.count("OVERRIDE of backtest gate HOLD") == 1 and HELD_PREFIX not in note, note
 
 

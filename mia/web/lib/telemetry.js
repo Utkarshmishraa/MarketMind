@@ -28,16 +28,16 @@ export function recordRequest({path,method,status,duration_ms,request_id}) {
   pending.push({event_id:randomId(),timestamp:new Date().toISOString(),service:'CLIENT',event:'http_request',
     request_id:id,data:{path:safePath,method,status,duration_ms,...(kept<1?{sampled:kept}:{}),request:{capture:'METADATA_ONLY'},response:{capture:'METADATA_ONLY'}}});
 }
-async function post(base,body){
-  return fetch(`${base}/api/operations/events`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+async function post(base,body,keepalive=false){
+  return fetch(`${base}/api/operations/events`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),...(keepalive?{keepalive:true}:{})});
 }
-export async function flush(){
+export async function flush({keepalive=false}={}){
   if(flushing||!pending.length)return;flushing=true;
   const base=orchestratorBaseUrl();
   try{
     while(pending.length){
       const batch=pending.slice(0,BATCH_SIZE);
-      const response=await post(base,batch);
+      const response=await post(base,batch,keepalive);
       if(response.status===422){   // an older collector that only takes one object, or one bad row: send singly, drop the rejected
         for(const event of batch){try{await post(base,event);}catch{break;}}
         pending.splice(0,batch.length);continue;
@@ -46,7 +46,11 @@ export async function flush(){
     }
   }catch{}finally{flushing=false;}
 }
-if(typeof window!=='undefined'){
-  setInterval(()=>{if(typeof document==='undefined'||!document.hidden)flush();},FLUSH_MS);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)flush();});
+// T-586 (one poller per browser): a hidden tab makes no request. The batch used to be sent the moment a tab was hidden
+// (visibilitychange), a POST from every tab the trader switched away from (gate aaab946c, t586 "a hidden tab makes no
+// request"). Kept rows now wait in memory while the tab is hidden and go out with the next visible flush, or with the
+// page itself when it is closed or navigated away (pagehide, keepalive so the browser finishes the send).
+if(typeof window!=='undefined'&&typeof document!=='undefined'){
+  setInterval(()=>{if(!document.hidden)flush();},FLUSH_MS);
+  window.addEventListener('pagehide',()=>{flush({keepalive:true});});
 }

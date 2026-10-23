@@ -1,20 +1,15 @@
-/* T-398 Live chart. Colours from docs/designs/design-system/tokens.json v1.1 (T-393; dark default, light complete).
-   Up/down are blue/orange; status is a word first. The chart frame has a FIXED height (panes share it): CLS 0. */
+/* T-398 Live chart. T-1486: every colour comes from the generated UI tokens (app/ui-tokens.css from
+   mia/config/ui/tokens.json; dark default, light under [data-theme='light']), never a value of its own. The short names
+   below are this module's aliases of those tokens; --s3 and --plot have no token and are mixed from tokens (--plot is
+   the same midpoint lib/chart-palette.js gives the chart canvas). Up/down are blue/orange; status is a word first.
+   The chart frame has a FIXED height (panes share it): CLS 0. */
 .root {
-  --bg: #0e1116; --s1: #151a21; --s2: #1b212a; --s3: #232a35; --plot: #12161c; --line: #2b3340; --line2: #6e7887;
-  --tx: #cdd5df; --mu: #a9b2bf; --dim: #8f99a8; --focus: #f6f0a0; --pri: #1f4f7a; --priL: #2f6da3;
-  --up: #79b8ff; --down: #f0883e; --crit: #ff8a80; --critBg: #3b1c1e; --critL: #7a3236;
-  --act: #f2b544; --actBg: #33290f; --actL: #5f4a1e; --dec: #c9b3ff; --decBg: #241a3a; --decL: #8a74c9;
-  --info: #9aa9bd; --infoBg: #1e2530; --ok: #7fd8b4; --okBg: #13302a; --learn: #bfe9d8; --learnBg: #132620; --learnL: #23463b;
+  --s1: var(--panel); --s2: var(--panel2); --s3: color-mix(in srgb, var(--panel2), var(--lineStrong) 12%);
+  --plot: color-mix(in srgb, var(--bg), var(--panel)); --line2: var(--lineStrong);
+  --tx: var(--text); --mu: var(--muted); --dim: var(--faint);
   --chartH: 560px;
   background: var(--bg); color: var(--tx); font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.42;
   max-width: 1880px; margin: 0 auto; padding: 8px 16px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
-}
-:global([data-theme='light']) .root {
-  --bg: #f6f7f9; --s1: #ffffff; --s2: #f0f2f5; --s3: #e6e9ee; --plot: #fbfcfd; --line: #d5dae1; --line2: #7d8795; --tx: #161b22; --mu: #4a5462;
-  --dim: #5f6977; --focus: #161b22; --pri: #1f5f99; --priL: #174a78; --up: #1f5f99; --down: #944308; --crit: #b3261e;
-  --critBg: #fde8e6; --critL: #e6a29c; --act: #8a5a00; --actBg: #fdf1d8; --actL: #e3c27a; --dec: #5b34a3; --decBg: #ece6fa;
-  --decL: #8a74c9; --info: #4c5b70; --infoBg: #eef1f5; --ok: #1d6b4f; --okBg: #e0f3ea; --learn: #17543f; --learnBg: #e4f4ec; --learnL: #a8d8c2;
 }
 .root *, .root *::before, .root *::after { box-sizing: border-box; }
 .root button, .root a, .root input { font: inherit; color: inherit; }
@@ -103,8 +98,8 @@
 .stage { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .below { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .legend { margin: 0; font-size: 13px; color: var(--mu); overflow-wrap: anywhere; }
-.freeze { margin: 0; font-size: 13px; color: var(--act); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.hatch { display: inline-block; width: 22px; height: 12px; border: 1px solid var(--act); background: repeating-linear-gradient(135deg, var(--actBg) 0 4px, transparent 4px 8px); }
+.freeze { margin: 0; font-size: 13px; color: var(--info); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.hatch { display: inline-block; width: 22px; height: 12px; border: 1px solid var(--info); background: repeating-linear-gradient(135deg, var(--infoBg) 0 4px, transparent 4px 8px); }
 .frame { isolation: isolate; position: relative; height: var(--chartH); background: var(--plot); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .frame :global(.chart-focused) { outline: 2px solid var(--focus); outline-offset: -2px; }
 .frame :global(.mia-chart-chip) { position: absolute; right: 8px; top: 8px; z-index: 5; background: var(--s3); border: 1px solid var(--line2); border-radius: 999px; padding: 2px 10px; font-size: 13px; }

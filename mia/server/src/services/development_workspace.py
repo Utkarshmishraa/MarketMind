@@ -68,8 +68,31 @@ def split_row(line: str) -> list[str]:
     return cells
 
 
+# T-1625: scripts/tasks.py ends BOARD.md with one generated table of the day each ticket was created, started
+# (IN PROGRESS), built (IN REVIEW) and done (DONE / SUPERSEDED). A blank cell is a date not known. This is its one parser
+# (tasks.py reads it back through this module too).
+DATES_START, DATES_END = '<!-- dates:start -->', '<!-- dates:end -->'
+DATE_KEYS = ('created', 'started', 'built', 'done')
+
+
+def status_dates(text: str) -> dict:
+    """{ticket id: {created/started/built/done: 'YYYY-MM-DD'}} from the dates table; {} when the board has none."""
+    start = text.rfind('\n' + DATES_START + '\n')
+    if start < 0:
+        return {}
+    end = text.find('\n' + DATES_END, start)
+    out = {}
+    for line in text[start:end if end >= 0 else len(text)].splitlines():
+        cells = split_row(line) if line.startswith('|') else []
+        if len(cells) == 1 + len(DATE_KEYS) and re.fullmatch(r'(?:T|R|RV|C|F|D)-\d+', cells[0]):
+            out[cells[0]] = {k: v for k, v in zip(DATE_KEYS, cells[1:]) if re.fullmatch(r'20\d\d-\d\d-\d\d', v)}
+    return out
+
+
 def parse_tracker(text: str) -> list[dict]:
-    """Parse only declared Markdown table rows, never execute document content."""
+    """Parse only declared Markdown table rows, never execute document content. Each row carries `dates` (T-1625):
+    the known status dates, {} when none are known."""
+    dates = status_dates(text)
     rows, headers, section = {}, [], ''
     for line in text.splitlines():
         if line.startswith('#'):
@@ -105,7 +128,7 @@ def parse_tracker(text: str) -> list[dict]:
                 data.get('Scope / acceptance'), data.get('Links / notes'),
                 data.get('Tasks'), data.get('Notes'),
             ) if value and value != '—')),
-            'source': TRACKER.name}
+            'source': TRACKER.name, 'dates': dates.get(identity, {})}
         rows.setdefault(identity, row)
     return list(rows.values())
 
