@@ -13,6 +13,8 @@ import {systemHealthLine} from './system-health';
 import {WHY, phaseWhy, quoteWhy} from './teaching';
 import styles from './Shell.module.css';
 
+const HEALTH_TONE = {ok: 'ok', action: 'act', critical: 'crit', info: 'info'};
+
 export default function MarketPanel({status, now, risk, learn = false}) {
   const v = marketPanelView(status, now, risk);
   const [open, setOpen] = useState(false);
@@ -33,6 +35,9 @@ export default function MarketPanel({status, now, risk, learn = false}) {
       data-warn={v.status.kite.loggedOut || v.indices.warn ? 'true' : undefined}>
       <div className={styles.mktHead}>
         <span className="ui-chip" data-tone={v.session.tone} data-chip="phase" data-phase={v.session.id} title={v.session.title}>{v.session.text}</span>
+        {/* the platform health, always visible (the old footer's System pill, owner 23 Oct: no feature removed); opens System */}
+        <Link href="/system" prefetch={false} className={`ui-chip ${styles.sys}`} data-chip="system" data-tone={HEALTH_TONE[sys.tone] || 'info'}
+          data-short={sys.short} title={sys.text} aria-label={`${sys.text}: open System`}>{sys.short.replace(/^System /, '')}</Link>
       </div>
       <div className={styles.mktStatus} data-testid="market-status">
         {/* fixed slots, so a word that changes length (Kite …, Kite OK; Data 2 s, Data 12 s) never moves its neighbours */}
@@ -68,7 +73,7 @@ export default function MarketPanel({status, now, risk, learn = false}) {
           <p><b>Kite.</b> {v.status.kite.full}. {learn ? `${WHY.kite} ${quoteWhy(ctx?.staleSeconds ?? null)}` : ''}</p>
           <p data-chip="ws"><b>Kite stream.</b> {v.status.ws.title}</p>
           <p><b>Data.</b> {v.status.data.full || 'All data families read from Kite.'}{learn ? ` ${WHY.data}` : ''}</p>
-          <p data-chip="system"><b>System.</b> <Link href="/system" prefetch={false}>{sys.text}</Link></p>
+          <p data-testid="market-why-system"><b>System.</b> <Link href="/system" prefetch={false}>{sys.text}</Link></p>
           {learn && v.session.phase ? <p><b>Session.</b> {phaseWhy(v.session.phase, ctx)}</p> : null}
         </div>
       ) : null}

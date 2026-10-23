@@ -1,36 +1,40 @@
 {
   "_about": "T-1394 no-loss guard. One entry per inventory item worth guarding (docs/designs/T-1394-feature-inventory.md). When an item moves, update its path/steps/sel to the new place; never delete an item without the owner's decision recorded in the inventory. sel is a Playwright selector (role=, data-testid=, css, text=); label=X uses getByLabel.",
   "pages": [
-    {"page": "Shell", "path": "/paper-ledger", "mock": "board", "items": [
+    {"page": "Shell", "path": "/paper-ledger", "mock": "board", "steps": [{"click": "[data-testid=\"market-panel\"] [data-control=\"status-why\"]"}, {"click": "[data-testid=\"shell-header\"] [data-control=\"menu\"]"}], "items": [
       {"id": "SHELL-01", "sel": "data-testid=shell-brand"},
-      {"id": "SHELL-02", "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"Dashboard\"]"},
-      {"id": "SHELL-02b", "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"Desk\"]"},
-      {"id": "SHELL-02c", "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"Trades\"]"},
-      {"id": "SHELL-02d", "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"Insight\"]"},
-      {"id": "SHELL-02e", "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"Charts\"]"},
-      {"id": "SHELL-02f", "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"AI\"]"},
-      {"id": "SHELL-02g", "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"Backtest\"]"},
-      {"id": "SHELL-02h", "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"System\"]"},
-      {"id": "SHELL-06", "sel": "[data-control=\"sound\"]"},
+      {"id": "SHELL-02", "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Dashboard\"]"},
+      {"id": "SHELL-02b", "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Desk\"]"},
+      {"id": "SHELL-02c", "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Trades\"]"},
+      {"id": "SHELL-02d", "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Options\"]"},
+      {"id": "SHELL-02e", "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Charts\"]"},
+      {"id": "SHELL-02g", "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Backtest\"]"},
+      {"id": "SHELL-02h", "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"System\"]"},
+      {"id": "SHELL-06", "sel": "[data-testid=\"alert-box\"] [data-control=\"sound\"]"},
       {"id": "SHELL-07", "sel": "#shell-content"},
-      {"id": "SHELL-08", "sel": "[data-chip=\"phase\"]"},
-      {"id": "SHELL-09", "sel": "[data-chip=\"kite\"]"},
-      {"id": "SHELL-10", "sel": "[data-chip=\"ws\"]"},
-      {"id": "SHELL-11", "sel": "[data-chip=\"alerts\"]"},
-      {"id": "SHELL-12", "sel": "time[data-chip=\"clock\"]"},
-      {"id": "SHELL-14", "sel": "[data-chip=\"mode\"]"},
-      {"id": "SHELL-15", "sel": "[data-chip=\"system\"]"},
+      {"id": "SHELL-08", "sel": "[data-testid=\"market-panel\"] [data-chip=\"phase\"]"},
+      {"id": "SHELL-09", "sel": "[data-testid=\"market-panel\"] [data-chip=\"kite\"]"},
+      {"id": "SHELL-10", "sel": "[data-testid=\"market-why\"] [data-chip=\"ws\"]"},
+      {"id": "SHELL-11", "sel": "[data-testid=\"alert-box\"]"},
+      {"id": "SHELL-12", "sel": "[data-testid=\"shell-header\"] time[data-chip=\"clock\"]"},
+      {"id": "SHELL-14", "sel": "[data-testid=\"market-panel\"] [data-chip=\"mode\"]"},
+      {"id": "SHELL-15", "sel": "[data-testid=\"market-panel\"] [data-chip=\"system\"]"},
       {"id": "SHELL-19", "sel": "role=button[name=\"Explain this information\"]"},
-      {"id": "SHELL-20", "sel": "[data-control=\"learn\"]"},
-      {"id": "SHELL-21", "sel": "[data-control=\"tour\"]"},
-      {"id": "SHELL-22", "sel": "[data-control=\"help\"]"},
-      {"id": "SHELL-23", "sel": "[data-control=\"refresh\"]"},
-      {"id": "SHELL-24", "sel": "role=group[name=\"Display density\"]"},
-      {"id": "SHELL-25", "sel": "data-testid=marketmind-version"},
-      {"id": "SHELL-28", "sel": "role=navigation[name=\"Other pages\"] >> role=link[name=\"Portfolio\"]"},
-      {"id": "SHELL-28b", "sel": "role=navigation[name=\"Other pages\"] >> role=link[name=\"Paper ledger\"]"},
+      {"id": "SHELL-20", "sel": "role=menu[name=\"Help and display\"] >> [data-control=\"learn\"]"},
+      {"id": "SHELL-21", "sel": "role=menu[name=\"Help and display\"] >> [data-control=\"tour\"]"},
+      {"id": "SHELL-22", "sel": "role=menu[name=\"Help and display\"] >> [data-control=\"help\"]"},
+      {"id": "SHELL-23", "sel": "[data-testid=\"shell-header\"] [data-control=\"refresh\"]"},
+      {"id": "SHELL-24", "sel": "role=menu[name=\"Help and display\"] >> role=group[name=\"Display density\"]"},
+      {"id": "SHELL-25", "sel": "role=menu[name=\"Help and display\"] >> data-testid=marketmind-version"},
+      {"id": "SHELL-28b", "sel": "data-testid=page-tabs >> role=link[name=\"Paper\"]"},
       {"id": "SHELL-29", "sel": "role=link[name=\"Skip to content\"]"},
       {"id": "SHELL-30", "sel": "[data-page-menu]"}
+    ]},
+    {"page": "Shell on System", "path": "/system", "items": [
+      {"id": "SHELL-02f", "sel": "data-testid=page-tabs >> role=link[name=\"AI\"]"}
+    ]},
+    {"page": "Shell on Trades", "path": "/personal-trades", "items": [
+      {"id": "SHELL-28", "sel": "data-testid=page-tabs >> role=link[name=\"Holdings\"]"}
     ]},
     {"page": "Shell keys", "path": "/paper-ledger", "mock": "board", "steps": [{"press": "?"}], "items": [
       {"id": "SHELL-27", "sel": "role=dialog[name=\"Keyboard shortcuts\"]"}
@@ -39,11 +43,11 @@
       {"id": "SHELL-26", "sel": "data-testid=chart"}
     ]},
     {"page": "Dashboard", "path": "/dashboard", "mock": "dashboard", "items": [
-      {"id": "DASH-02", "sel": "data-testid=kite-age"},
+      {"id": "DASH-02", "sel": "[data-testid=\"market-panel\"] tr[data-index=\"NIFTY 50\"] td:last-child"},
       {"id": "DASH-03", "sel": "main >> role=button[name=\"Help\"]"},
       {"id": "DASH-08", "sel": "role=group[name=\"The market in one line\"]"},
       {"id": "DASH-11", "sel": "[data-region=\"idx\"]"},
-      {"id": "DASH-13", "sel": "[data-kpi=\"vix\"]"},
+      {"id": "DASH-13", "sel": "[data-testid=\"market-panel\"] tr[data-index=\"India VIX\"]"},
       {"id": "DASH-14", "sel": "[data-kpi=\"breadth\"]"},
       {"id": "DASH-15", "sel": "[data-kpi=\"needs\"]"},
       {"id": "DASH-16", "sel": "[data-kpi=\"day\"]"},
@@ -149,25 +153,27 @@
       {"id": "CHART-13", "sel": "section[aria-label=\"Chart\"]"},
       {"id": "CHART-20", "sel": "aside[aria-label=\"Context\"]"}
     ]},
-    {"page": "AI board", "path": "/ai", "mock": "board", "items": [
-      {"id": "AI-01", "sel": "role=navigation[name=\"AI pages\"]"},
-      {"id": "AI-03", "sel": "#ai-start"},
+    {"page": "AI board", "path": "/system?tab=ai", "mock": "board", "items": [
+      {"id": "AI-01", "sel": "data-testid=page-tabs >> role=link[name=\"AI\"]"},
+      {"id": "AI-03", "sel": "[data-card=\"start\"]"},
       {"id": "AI-04", "sel": "role=button[name=/Start AI|Starting AI/]"},
-      {"id": "AI-06", "sel": "#ai-model"},
-      {"id": "AI-07", "sel": "#ai-queue"},
-      {"id": "AI-08", "sel": "#ai-answers"},
-      {"id": "AI-09", "sel": "#ai-usefulness"},
-      {"id": "AI-10", "sel": "#ai-helped"},
-      {"id": "AI-12", "sel": "#ai-jobs"}
+      {"id": "AI-06", "sel": "[data-card=\"model\"]"},
+      {"id": "AI-07", "sel": "[data-card=\"queue\"]"},
+      {"id": "AI-08", "sel": "[data-kpi=\"p50\"]"},
+      {"id": "AI-09", "sel": "[data-kpi=\"pass\"]"},
+      {"id": "AI-10", "sel": "[data-card=\"tasks\"]"},
+      {"id": "AI-12", "sel": "[data-card=\"jobs\"]"}
     ]},
-    {"page": "AI news", "path": "/ai/news", "mock": "board", "items": [
+    {"page": "AI news", "path": "/news", "mock": "board", "items": [
       {"id": "NEWS-02", "sel": "role=button[name=/Refresh news|Refreshing feed/]"},
       {"id": "NEWS-03", "sel": "label=Publication window"},
       {"id": "NEWS-04", "sel": "label=Search headlines"},
       {"id": "NEWS-05", "sel": "label=NSE-linked stories"},
       {"id": "NEWS-06", "sel": "label=Region"},
-      {"id": "NEWS-11", "sel": "data-testid=news-feed-state"},
-      {"id": "NEWS-12", "sel": "data-testid=knowledge-card"}
+      {"id": "NEWS-11", "sel": "data-testid=news-feed-state"}
+    ]},
+    {"page": "News knowledge", "path": "/news?tab=knowledge", "items": [
+      {"id": "NEWS-12", "sel": "[data-card=\"read\"]"}
     ]},
     {"page": "Backtesting", "path": "/backtesting", "mock": "board", "items": [
       {"id": "BT-02", "sel": "role=tablist[name=\"Backtest results\"]"},
