@@ -11,6 +11,7 @@ import csv
 import io
 import json
 import logging
+import re
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, fields
@@ -168,6 +169,11 @@ class PassTuning:
     quote_screen: bool = True         # one batch quote per fast pass decides which symbols are hot
     stop_watch: bool = True           # T-939: one batch quote of the ACTIVE staged contracts per fast pass puts an
                                       # underlying whose fresh quote is at / through its stop first in the armed lane
+    # P4 (23 Oct 13:27-14:06 incident): health only, never a trading value. The ideas worker reports DEGRADED after
+    # this many fast passes in a row ended in an exception, or when no fast pass completed for stall_s in session.
+    # UNCALIBRATED (settings_registry ops.ideas_fast_pass_degraded_after / ops.ideas_fast_pass_stall_seconds).
+    degraded_after: int = 3
+    stall_s: float = 180.0
 
     @classmethod
     def from_env(cls, environ=None) -> "PassTuning":
@@ -190,11 +196,14 @@ class PassTuning:
                    hot_atr=number("IDEAS_HOT_ATR", cls.hot_atr, 0.1),
                    cold_refresh_s=number("IDEAS_COLD_REFRESH_SECONDS", cls.cold_refresh_s, 60),
                    quote_screen=str(env.get("IDEAS_QUOTE_SCREEN", "true")).lower() in {"1", "true", "yes"},
-                   stop_watch=str(env.get("IDEAS_STOP_WATCH", "true")).lower() in {"1", "true", "yes"})
+                   stop_watch=str(env.get("IDEAS_STOP_WATCH", "true")).lower() in {"1", "true", "yes"},
+                   degraded_after=int(number("IDEAS_FAST_PASS_DEGRADED_AFTER", cls.degraded_after, 1)),
+                   stall_s=number("IDEAS_FAST_PASS_STALL_SECONDS", cls.stall_s, 60))
 
 
 # T-939: what one live option quote says about an ACTIVE staged idea's stop (work order only, never an exit by itself)
 STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE = "CROSSED", "CLEAR", "STALE", "UNAVAILABLE"
+STOP_WATCH_REPORT_S = 900.0   # T-1464: an open stop-watch incident is summarised (info) at most this often
 _LIVE_QUOTE_SOURCES = liquidity._LIVE   # the option gate's own live-feed list (one source)
 
 
@@ -429,7 +438,15 @@ class IdeasService:
         self.last_late: list[dict] = []          # T-1249: entries the last save labelled LATE
         self.state = {"state": "IDLE", "phase": None, "done": 0, "total": 0, "error": None,
                       "started_at": None, "finished_at": None, "last_intraday_pass": None,
-                      "timeliness": {"target_seconds": self.tuning.latency_target_s, "events": 0}}
+                      "timeliness": {"target_seconds": self.tuning.latency_target_s, "events": 0},
+                      "card_errors": {}, "card_errors_total": 0, "fast_pass_failures": 0}
+        # P3: (symbol, stage, error class) already logged today, so a card failing every pass is logged once
+        self._card_error_logged: set[tuple[str, str, str]] = set()
+        self._card_error_day: date | None = None
+        # P4: fast-pass health (worker loop): failures in a row and the time the last pass completed
+        self._fast_failures = 0
+        self._last_fast_done: datetime | None = None
+        self._watch_since: datetime | None = None
 
     def params(self) -> dict:
         return load_params()
@@ -1291,6 +1308,7 @@ class IdeasService:
             nonlocal created
             created += await self._commit([], fresh, at, params, sectors, None)
 
+        self.state["card_errors"] = {}   # P3: this pass's card failures only
         await self.staged_pass(now, tokens, contracts, scan, commit=commit, clock=None if frozen else self.clock)
         await self._persist_bars(today)
         self.state["last_intraday_pass"] = now.isoformat()
@@ -1454,14 +1472,47 @@ class IdeasService:
                                   "crossed_at": self._stop_crossed.get(item["idea_id"])})
         stale_ids = tuple(sorted(x["idea_id"] for x in view["ideas"] if x["state"] == STOP_STALE))
         unavailable_ids = tuple(sorted(x["idea_id"] for x in view["ideas"] if x["state"] == STOP_UNAVAILABLE))
-        degraded = (stale_ids, unavailable_ids)
-        if any(degraded) and degraded != getattr(self, "_stop_watch_degraded", None):   # once per change, not per pass
-            _log.warning("idea_stop_watch_degraded active=%d stale=%d unavailable=%d stale_ids=%s unavailable_ids=%s",
-                         len(active), len(stale_ids), len(unavailable_ids), ",".join(stale_ids) or "-",
-                         ",".join(unavailable_ids) or "-")
-        self._stop_watch_degraded = degraded
+        self._report_stop_watch(view, stale_ids, unavailable_ids, now)
         return frozenset(i.get("symbol") for i in active
                          if i["idea_id"] in self._stop_crossed and i.get("family") in STAGED_FAMILIES)
+
+    def _report_stop_watch(self, view: dict, stale_ids: tuple, unavailable_ids: tuple, now: datetime) -> None:
+        """T-1464 (live 23 Oct 14:08-15:14 IST: 'Idea stop watch degraded' 29 times in 66 min). The old line fired on
+        every change of the STALE / UNAVAILABLE id set, and that set changes on nearly every pass: an ACTIVE stock
+        option's Kite quote timestamp moves only when the exchange sends a new packet (desk quote tape, 23 Oct
+        14:20-15:15: Kite REST quotes arrived p50 28 s / p90 52 s old, a contract's next new timestamp p90 95 s
+        later), so ideas cross the 60 s limit and back all day. That is real (fail closed, kept in
+        ``state.timeliness.stop_watch``), but one incident, not 29 warnings. Now: ONE warning when the watch becomes
+        degraded (counts, the ids, the commonest reasons and what still decides exits), one more only when quotes go
+        missing (UNAVAILABLE appears) inside it, an info summary at most every STOP_WATCH_REPORT_S while it lasts, and
+        an info line with its length when every watched idea is fresh again."""
+        incident = getattr(self, "_stop_watch_incident", None)
+        if not stale_ids and not unavailable_ids:
+            if incident is not None:
+                _log.info("idea_stop_watch_recovered passes=%d over_s=%.0f", incident["passes"],
+                          (now - incident["since"]).total_seconds())
+                self._stop_watch_incident = None
+            return
+        reasons: dict[str, int] = defaultdict(int)
+        for row in view["ideas"]:
+            if row["state"] in (STOP_STALE, STOP_UNAVAILABLE):
+                reasons[re.sub(r"\d+s old", "Ns old", str(row.get("reason") or "-"))] += 1
+        top = "; ".join(f"{n} x {r}" for r, n in sorted(reasons.items(), key=lambda kv: -kv[1])[:3])
+        line = (f"active={view['active']} stale={len(stale_ids)} unavailable={len(unavailable_ids)} "
+                f"limit_s={view['max_age_s']:.0f} reasons={top} stale_ids={','.join(stale_ids) or '-'} "
+                f"unavailable_ids={','.join(unavailable_ids) or '-'}")
+        if incident is None or (unavailable_ids and not incident["unavailable"]):
+            _log.warning("idea_stop_watch_degraded %s (stops of these ideas are still decided by the closed 1-minute "
+                         "bar rule; repeats are summarised every %.0f s until it recovers)", line, STOP_WATCH_REPORT_S)
+            self._stop_watch_incident = {"since": incident["since"] if incident else now, "passes": 1,
+                                         "reported": now, "unavailable": bool(unavailable_ids)}
+            return
+        incident["passes"] += 1
+        incident["unavailable"] = bool(unavailable_ids)
+        if (now - incident["reported"]).total_seconds() >= STOP_WATCH_REPORT_S:
+            _log.info("idea_stop_watch_still_degraded passes=%d over_s=%.0f %s", incident["passes"],
+                      (now - incident["since"]).total_seconds(), line)
+            incident["reported"] = now
 
     def _fast_lanes(self, targets: list[tuple[str, int, str]], ideas_today: list[dict],
                     distance: dict[str, float | None], screened: bool,
@@ -1595,39 +1646,49 @@ class IdeasService:
                     if prev is None or not bars:
                         continue
                     self._staged_seen[symbol] = clk.monotonic()
-                    profile = self._volume_profile(token, today, params)   # T-876: None = no immediate "at" entry
-                    picks = []
                     if symbol == "NIFTY 50":   # the 09:30 INDEX_PLAN card stays NIFTY-only (T-591 adds ideas, not plans)
-                        await self._post_index_plan(prev, bars, today, params, contracts.get(root, []))
-                    for side in ("CE", "PE"):
-                        # T-361: the same causal, closed-bucket first stage as simulate_staged (never a forming bucket)
-                        setup, signal = first_stage(symbol, prev, bars, side, params["staged"], at, profile)
-                        spot = setup.spot_at_watch if setup else signal[1] if signal else None
-                        if spot is None:
-                            continue
-                        pick = choose_staged_contract(contracts.get(root, []), spot, side, today, prev.atr,
-                                                      params["staged"], symbol in index_syms)
-                        if pick:
-                            picks.append(pick)
+                        try:   # P3: a failing plan card is that card's failure, never the whole pass's
+                            await self._post_index_plan(prev, bars, today, params, contracts.get(root, []))
+                        except Exception as exc:   # noqa: BLE001 - isolated, counted and logged once
+                            self._card_failed(symbol, "index_plan", exc, today)
+                    try:
+                        profile = self._volume_profile(token, today, params)   # T-876: None = no immediate "at" entry
+                        picks = []
+                        for side in ("CE", "PE"):
+                            # T-361: the same causal, closed-bucket first stage as simulate_staged (never a forming bucket)
+                            setup, signal = first_stage(symbol, prev, bars, side, params["staged"], at, profile)
+                            spot = setup.spot_at_watch if setup else signal[1] if signal else None
+                            if spot is None:
+                                continue
+                            pick = choose_staged_contract(contracts.get(root, []), spot, side, today, prev.atr,
+                                                          params["staged"], symbol in index_syms)
+                            if pick:
+                                picks.append(pick)
+                    except Exception as exc:   # noqa: BLE001 - P3: this symbol does nothing this pass
+                        self._card_failed(symbol, "stage", exc, today)
+                        continue
                     plans.append((symbol, root, prev, bars, picks, profile))
                 await self._prefetch([(p.instrument_token, "1m", session_start) for _, _, _, _, ps, _ in plans
                                       for p in ps], at, urgent, lane_deadline)
-                fresh: list[Idea] = []
-                gone: list[str] = []
+                derived_by: dict[str, tuple[list[Idea], list[str]]] = {}
                 for symbol, root, prev, bars, _, profile in plans:
-                    derived = simulate_staged(symbol, prev, bars, contracts.get(root, []),
-                                              lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
-                                              params["staged"], now=at, volume_profile=profile,
-                                              stored_approaching=approached)
-                    if symbol in ban_blocked:   # exits of a stored idea only; never a new entry (see above)
-                        derived = [i for i in derived if i.idea_id in stored_today]
-                    fresh += derived
+                    try:
+                        derived = simulate_staged(symbol, prev, bars, contracts.get(root, []),
+                                                  lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
+                                                  params["staged"], now=at, volume_profile=profile,
+                                                  stored_approaching=approached)
+                        if symbol in ban_blocked:   # exits of a stored idea only; never a new entry (see above)
+                            derived = [i for i in derived if i.idea_id in stored_today]
+                        vanished = self._vanished_triggers(symbol, root, prev, bars, params["staged"], at,
+                                                           ideas_today, profile)
+                    except Exception as exc:   # noqa: BLE001 - P3: nothing of this symbol is saved or withdrawn
+                        self._card_failed(symbol, "derive", exc, today)
+                        continue
+                    derived_by[symbol] = (derived, vanished)
                     counts["processed"] += 1
-                    gone += self._vanished_triggers(symbol, root, prev, bars, params["staged"], at, ideas_today,
-                                                    profile)
-                await self._withdraw(gone, at)
-                if save_each_chunk and commit is not None and fresh:
-                    await commit(fresh, at)
+                fresh = await self._isolated(derived_by, 1, "withdraw", lambda gone: self._withdraw(gone, at), today)
+                if save_each_chunk and commit is not None:
+                    await self._isolated(derived_by, 0, "commit", lambda ideas: commit(ideas, at), today)
                 else:
                     lane_ideas += fresh
             return lane_ideas
@@ -1645,6 +1706,42 @@ class IdeasService:
             fast_hot=len(lane_armed) + len(lane_screen), fast_screened=screened, fast_armed=len(lane_armed),
             armed_lane_seconds=round(armed_seconds, 1))
         return [] if commit is not None else armed_ideas + screen_ideas
+
+    def _card_failed(self, symbol: str, stage: str, exc: BaseException, today: date) -> None:
+        """P3 (23 Oct 13:27-14:06: one NIFTY INDEX_PLAN ValueError aborted every fast pass for 39 minutes): one card's
+        exception is recorded in ``state.card_errors`` (this pass) and counted; it is logged once per symbol, stage and
+        error class per day. The card does nothing this pass (nothing saved, withdrawn or approvable: fail closed)."""
+        if self._card_error_day != today:
+            self._card_error_day, self._card_error_logged = today, set()
+        reason = f"{stage}: {type(exc).__name__}: {exc}"[:300]
+        errors = self.state.setdefault("card_errors", {})
+        errors[symbol] = f"{errors[symbol]}; {reason}"[:600] if symbol in errors else reason
+        self.state["card_errors_total"] = self.state.get("card_errors_total", 0) + 1
+        key = (symbol, stage, type(exc).__name__)
+        if key not in self._card_error_logged:
+            self._card_error_logged.add(key)
+            _log.warning("idea_card_failed symbol=%s stage=%s error=%s", symbol, stage, reason, exc_info=exc)
+
+    async def _isolated(self, derived_by: dict[str, tuple[list[Idea], list[str]]], index: int, stage: str,
+                        save, today: date) -> list[Idea]:
+        """P3: save element ``index`` (0 = ideas, 1 = withdrawn ids) of every symbol in one call; when that call
+        raises, again symbol by symbol, so only the failing symbol's card is dropped (stable ids: a repeat is a
+        no-op). A dropped symbol is removed from ``derived_by``. Returns the ideas of the symbols left."""
+        items = [x for parts in derived_by.values() for x in parts[index]]
+        if items:
+            try:
+                await save(items)
+            except Exception:   # noqa: BLE001 - find the failing symbol(s) below
+                for symbol in list(derived_by):
+                    part = derived_by[symbol][index]
+                    if not part:
+                        continue
+                    try:
+                        await save(part)
+                    except Exception as exc:   # noqa: BLE001 - this card does nothing this pass
+                        self._card_failed(symbol, stage, exc, today)
+                        derived_by.pop(symbol)
+        return [i for ideas, _ in derived_by.values() for i in ideas]
 
     async def _withdraw(self, gone: list[str], now: datetime) -> None:
         if not gone:
@@ -1733,6 +1830,7 @@ class IdeasService:
                 beat()
 
         slow = asyncio.create_task(self._slow_loop())
+        self._watch_since = self.clock()   # P4: the stall clock starts with the worker
         try:
             while True:
                 beat()
@@ -1745,7 +1843,7 @@ class IdeasService:
                         await self.scan()
                         beat()
                     started = self.clock()
-                    await self.fast_pass()
+                    await self._run_fast()
                     if self.state.get("state") != "FAILED":
                         self.state["error"] = None
                 except Exception as exc:
@@ -1758,6 +1856,37 @@ class IdeasService:
                 await wait((due - self.clock()).total_seconds())
         finally:
             slow.cancel()
+
+    async def _run_fast(self) -> int:
+        """One fast pass with its P4 health bookkeeping: an exception counts one failure in a row (and is re-raised to
+        the worker loop as before); a pass that returns resets the count and is the last completed pass."""
+        try:
+            created = await self.fast_pass()
+        except Exception:
+            self._fast_failures += 1
+            self.state["fast_pass_failures"] = self._fast_failures
+            raise
+        self._fast_failures = 0
+        self.state["fast_pass_failures"] = 0
+        self._last_fast_done = self.clock()
+        return created
+
+    def fast_pass_degraded(self, now: datetime | None = None) -> dict | None:
+        """P4: None when the fast pass is healthy, else why it is DEGRADED (the supervisor's ``ideas_fast_pass``
+        check, read by /health/ready, /api/system/status and the watchdog): ``degraded_after`` failed passes in a
+        row, or in session no pass completed for ``stall_s`` (counted from the last completed pass, or from the
+        worker start when none has completed yet). Health only; nothing here changes an idea or a gate."""
+        now = now or self.clock()
+        if self._fast_failures >= self.tuning.degraded_after:
+            return {"reason": f"{self._fast_failures} fast passes in a row failed",
+                    "consecutive_failures": self._fast_failures, "error": self.state.get("error")}
+        since = self._last_fast_done or self._watch_since
+        if since is not None and self._live(now):
+            idle = (now - since).total_seconds()
+            if idle > self.tuning.stall_s:
+                return {"reason": f"no fast pass completed for {round(idle)} s in session",
+                        "seconds_since_pass": round(idle, 1), "error": self.state.get("error")}
+        return None
 
     async def _slow_loop(self) -> None:
         minutes = max(1, round(self.tuning.slow_interval_s / 60))

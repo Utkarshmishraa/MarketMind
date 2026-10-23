@@ -28,6 +28,22 @@ let dupIdea = false;   // T-856: /__fixture/dupidea?on=1 adds a newer ACTIVATED 
 let sseMode = 'off', sseSeq = 0, sseConnects = 0, newIdea = false;
 const sseClients = new Set();
 let backtestState = 'CURRENT';   // T-978: /__fixture/backtest?state=STALE|UNAVAILABLE|CURRENT sets day-policy backtest_results
+// T-1448: /__fixture/sessionplan?state=PENDING|LAPSED|UNAVAILABLE sets the premarket-plan session_plan (SIMULATED)
+let sessionPlanState = 'PENDING';
+function sessionPlan() {
+  const day = new Date(T0).toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'});
+  const levels = {bullish_above: 25210.5, bearish_below: 25080, upside: [25260, 25300], downside: [25030, 24990], previous_close: 25150, atr: 190};
+  const row = (session, status) => ({event_id: `INDEX_PLAN:NIFTY:${session}`, session, set_at: `${session}T09:30:00+05:30`, set_at_ist: '09:30',
+    status, inbox_status: status === 'LAPSED' ? 'LAPSED' : 'PENDING_APPROVAL', window_closes_at: `${session}T15:40:00+05:30`, window_closes_ist: '15:40',
+    lapsed_at: status === 'LAPSED' ? `${session}T15:40:00+05:30` : null, lapsed_at_ist: status === 'LAPSED' ? '15:40' : null, levels,
+    contracts: {CE: {label: 'SIMULATED NIFTY 25200 CE', lot_size: 65}}, contract_reasons: {PE: 'no PE contract (SIMULATED)'},
+    text: 'Bias: bullish above 25,210.5; bearish below 25,080.'});
+  const history = [{...row('2026-10-01', 'LAPSED'), levels: {...levels, bullish_above: 25120, bearish_below: 24990}}];
+  const stale = sessionPlanState === 'LAPSED';
+  const bias = {value: 'TREND_UP', source: 'Orchestrator regime snapshot', as_of: stale ? `${day}T13:50:00+05:30` : iso(5), stale, reason: null};
+  if (sessionPlanState === 'UNAVAILABLE') return {bias, today: null, history, status: 'UNAVAILABLE', reason: 'no NIFTY plan recorded today yet (SIMULATED)'};
+  return {bias, today: row(day, sessionPlanState), history, status: sessionPlanState, reason: null};
+}
 let quoteFeed = null;   // T-826: /__fixture/quotefeed?state=UNAVAILABLE puts the shared quote-feed state on /monitor
 const detailCalls = [];
 const deskView = body => {
@@ -265,7 +281,7 @@ document.getElementById('shell').style.gridTemplateColumns='minmax(0,1fr) '+L.bp
   }
   if (p === '/api/orchestrator/picks') return json(res, {picks: [1, 2, 3, 4, 5].map(s => ({slot: s, symbol: `SIMSTK${s}`, side: 'BUY', status: 'WATCHING', trigger: {kind: '20D_HIGH', level: 100 + s}, levels: {entry: 101 + s, stop: 95, targets: [110]}, distance_pct: 0.4 * s}))});
   if (p === '/api/orchestrator/observed-signals') return json(res, {family_status: 'UNPROVEN', counts: {total: 2}, signals: [{signal_id: 'o1', symbol: 'NIFTY', side: 'CE', state: 'RUNNING', triggered_at: iso(40), entry: 25150, stop: 25100, targets: [25200]}]});
-  if (p === '/api/orchestrator/premarket-plan') return json(res, {session: 'SIMULATED', as_of: iso(300), backdrop: {indices: {NIFTY: {spot: 25184.3}}, regime: {canonical: 'TREND_UP', confidence: 'MODERATE'}, india_vix: {value: 12.84}}, calendar: {fno_ban: []}, checklist: [], risk: {words: 'Kite start-of-day cash Rs 300,000. No personal risk percent or daily budget (T-882, SIMULATED)'}});
+  if (p === '/api/orchestrator/premarket-plan') return json(res, {session: 'SIMULATED', as_of: iso(300), backdrop: {indices: {NIFTY: {spot: 25184.3}}, regime: {canonical: 'TREND_UP', confidence: 'MODERATE'}, india_vix: {value: 12.84}}, calendar: {fno_ban: []}, checklist: [], risk: {words: 'Kite start-of-day cash Rs 300,000. No personal risk percent or daily budget (T-882, SIMULATED)'}, session_plan: sessionPlan()});
   // 9 Oct 2026: GET /api/orchestrator/desk/watch (desk_watch_router.py shape), SIMULATED; the row count and ages change on
   // every call so the CLS loop below proves the fixed-height panel never moves the desk
   if (p === '/__fixture/t1220') { t1220 = u.searchParams.get('on') === '1'; t1220Closed = u.searchParams.get('window') === 'closed'; return json(res, {t1220, t1220Closed}); }
@@ -295,6 +311,7 @@ document.getElementById('shell').style.gridTemplateColumns='minmax(0,1fr) '+L.bp
   if (p === '/__fixture/riskday') { riskDayMode = u.searchParams.get('mode') || 'ok'; return json(res, {riskDayMode}); }
   if (p === '/api/orchestrator/risk-day') return json(res, riskDayMode === 'unavailable' ? {...riskDay, used: null, used_pct: null, remaining: null, open_risk: null,
     unavailable: {used: 'no stop set on SIMULATED NIFTY 13th w OCT 25150 CE, so its open risk cannot be priced'}} : riskDay);
+  if (p === '/__fixture/sessionplan') { sessionPlanState = u.searchParams.get('state') || 'PENDING'; return json(res, {sessionPlanState}); }
   if (p === '/__fixture/backtest') { backtestState = u.searchParams.get('state') || 'CURRENT'; return json(res, {backtestState}); }
   // 8 Oct 2026 (user decisions): the desk day policy (SIMULATED shortlist; the values mirror alerts.yaml)
   if (p === '/api/orchestrator/desk/day-policy') return json(res, {today: IST_DAY, new_idea_sound: {mode: 'top_ranked', until_ist: '14:45', summary_from_ist: '15:45', valid: true, reason: null},

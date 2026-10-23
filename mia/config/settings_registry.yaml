@@ -3044,6 +3044,19 @@ settings:
     max_retries: 1
     kite_heavy: true
     require_output: true
+  - name: traded_contracts
+    module: replay_lab.tools.fetch_traded_contracts
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 52
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true
+    require_output: true
   - name: replay_universe
     module: replay_lab.tools.fetch_universe
     args:
@@ -3472,6 +3485,40 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: ops.ideas_fast_pass_degraded_after
+  group: ops
+  source:
+    kind: env
+    name: IDEAS_FAST_PASS_DEGRADED_AFTER
+    service: orchestrator
+  default: 3
+  label: Idea pass failures before DEGRADED
+  meaning: The idea worker reports DEGRADED (/health/ready degraded, System status warning, watchdog incident) after this many 1-minute idea passes in a row ended in an error. Health only; it never changes an idea, a gate or readiness.
+  unit: passes
+  range: 1-30
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'Engineering review 23 Oct 2026 P4 (13:27-14:06 IST every fast pass failed while the worker still beat): 3 passes = 3 minutes of missed entries before the warning. No source or measurement fixes it, so UNCALIBRATED.'
+- id: ops.ideas_fast_pass_stall_seconds
+  group: ops
+  source:
+    kind: env
+    name: IDEAS_FAST_PASS_STALL_SECONDS
+    service: orchestrator
+  default: 180
+  label: Idea pass gap before DEGRADED
+  meaning: In session, the idea worker reports DEGRADED when no 1-minute idea pass completed for this long. Health only; it never changes an idea, a gate or readiness.
+  unit: seconds
+  range: 60-900
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'Engineering review 23 Oct 2026 P4: 3 minutes = three missed 1-minute bars. No source or measurement fixes it, so UNCALIBRATED.'
 - id: ops.replay_defaults
   group: ops
   source:
@@ -4610,6 +4657,7 @@ settings:
     reconnect_interval_s: 5
     reconnect_tries: 50
     stale_after_s: 10
+    symbol_live_after_s: 180
     watch_max: 1000
   label: Engine feed connection
   meaning: 'One Kite websocket connection (hard limit), reconnect and staleness settings. watch_max (T-1314) is how many extra instruments (open positions, Desk contracts, chart prices) may be leased on that connection on top of the engine universe, which is always subscribed and never counted or dropped.'
@@ -4620,7 +4668,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-1314 (22 Oct 2026): watch_max was a hard-coded 50 and refused 82 017 option/futures leases in one session (T-1305), sending option quotes to Kite REST. Kite allows 3000 instruments per WebSocket connection and 3 connections per API key; 1000 leases plus the universe (at most 300 symbols plus 3 index futures) stays under half of one connection. A load control, not a market value.'
+  note: 'T-1314 (22 Oct 2026): watch_max was a hard-coded 50 and refused 82 017 option/futures leases in one session (T-1305), sending option quotes to Kite REST. Kite allows 3000 instruments per WebSocket connection and 3 connections per API key; 1000 leases plus the universe (at most 300 symbols plus 3 index futures) stays under half of one connection. A load control, not a market value. symbol_live_after_s (review 23 Oct 2026): a symbol whose own last tick is younger than this still counts as subscribed and ticking, so a minute with no trade in it is complete (T-1317); stale_after_s (10 s) was used before and made every idle minute look like a dead subscription. UNCALIBRATED first guess (3 minutes), an engine bookkeeping value, not a market rule.'
   evidence:
   - url: https://kite.trade/docs/connect/v3/websocket/
     title: 'Kite Connect v3 WebSocket streaming: "You can subscribe for up to 3000 instruments on a single WebSocket connection"; "Single API key can have upto 3 websocket connections"'

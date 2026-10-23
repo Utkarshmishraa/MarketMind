@@ -23,7 +23,12 @@ PHRASES = {
     'schema_bootstrap_completed': 'Database: tables ready',
     'ticker_scanner_starting': 'Scanner: starting', 'ticker_scanner_started': 'Scanner: running',
     'news_scheduler_starting': 'News: starting', 'news_scheduler_started': 'News: running',
-    'personal_positions_unavailable': 'Your Kite positions could not be read (is Kite logged in?)',
+    # T-1467: the error says which (a ConnectError / ReadTimeout is the network or the server, not the Kite login)
+    'personal_positions_unavailable': 'Your Kite positions could not be read ({error})',
+    'personal_positions_unavailable_recovered': 'Your Kite positions are read again ({failures} failed reads over {over_s} s)',
+    'order_history_poll_failed_recovered': 'Order history poll works again ({failures} failures over {over_s} s)',
+    'snapshot_failed': 'Option chain snapshot of {symbol} failed ({error})',
+    'snapshot_failed_recovered': 'Option chain snapshots of {symbol} recorded again ({failures} failures over {over_s} s)',
     'personal_sync_requested': 'Your trades: sync from Kite requested',
     'kite_session_invalid': 'Kite session is not valid: log in from System > Open Kite login',
     'engine_started': 'Signal engine started',

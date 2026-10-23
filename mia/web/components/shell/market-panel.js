@@ -18,7 +18,7 @@ export const PANEL_INDICES = Object.freeze([
 const VIX = 'India VIX';
 const PRICE = new Intl.NumberFormat('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
-const CLOSED_PHASES = new Set(['CLOSED', 'HOLIDAY', 'EARLY', 'POSTAUCTION']);
+export const CLOSED_PHASES = new Set(['CLOSED', 'HOLIDAY', 'EARLY', 'POSTAUCTION']);
 
 /** "IN SESSION · 3 h 19 m left", "CLOSED · opens in 14 h", "PRE-OPEN · opens in 9 min"; the clock is in the header. */
 export function sessionView(status, now) {

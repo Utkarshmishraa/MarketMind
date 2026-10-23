@@ -86,6 +86,19 @@ def test_forced_light_job_and_after_close_heavy_job_still_run(tmp_path):
     assert [o.status for o in outcomes] == [SUCCESS]
 
 
+def test_a_refused_forced_heavy_run_keeps_the_sessions_success(tmp_path):
+    """Review 23 Oct: the forced run's DEFERRED outcome overwrote the session's earlier SUCCESS in the state file."""
+    s = settings_for(tmp_path, jobs())
+    ex = Exec()
+    runner(s, ex, at(date(2026, 10, 5), "16:00")).run(only={"heavy"}, force_session=date(2026, 10, 5))
+    state = json.loads((tmp_path / "state.json").read_text())
+    assert state["jobs"]["heavy"]["2026-10-05"]["status"] == SUCCESS
+    _, outcomes, _ = runner(s, ex, at(date(2026, 10, 6), "10:30")).run(only={"heavy"}, force_session=date(2026, 10, 5))
+    assert [o.status for o in outcomes] == [DEFERRED]                    # still refused and reported
+    state = json.loads((tmp_path / "state.json").read_text())
+    assert state["jobs"]["heavy"]["2026-10-05"]["status"] == SUCCESS     # old: DEFERRED
+
+
 def test_allow_market_hours_runs_a_forced_heavy_job_and_logs_it(tmp_path):
     s = settings_for(tmp_path, jobs())
     ex, events = Exec(), []

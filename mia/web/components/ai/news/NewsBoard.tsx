@@ -21,6 +21,7 @@ import {newsKpis} from './news-screens';
 import styles from '../AiBoard.module.css';
 import own from './News.module.css';
 import {plain, plainText} from '@/lib/plain-words';
+import {ContractLink} from '@/components/chart/ContractQuickView';
 
 const selectAi = (board: OpsBoard) => board.ai;
 
@@ -76,6 +77,8 @@ function StoryList({id, title, stories, detail}: {id: string; title: string; sto
         </p>
         <p className={own.rowMeta}>
           {pinned ? <span className="ui-chip" data-tone="dec">Pinned</span> : story.india ? <span className="ui-chip" data-tone="info">India effect</span> : null}
+          {story.symbols.map((sym) => <ContractLink key={sym} contract={{symbol: sym, exchange: 'NSE', kind: 'EQUITY'}} className="ui-chip" data-testid="news-symbol-chip"
+            title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}
           <span className={own.rowSrc} title={`${tagOf(story)} · ${story.attribution}`}>{tagOf(story)} · {story.attribution}</span>
           <time title={story.publishedTitle} dateTime={story.publishedAt || undefined}>{story.published}</time>
         </p>

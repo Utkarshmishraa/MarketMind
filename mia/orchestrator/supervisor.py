@@ -25,6 +25,11 @@ WORKER_INCIDENT_AFTER_SECONDS (300) with at least two failures, `worker_failing`
 the first good pass afterwards records `worker_recovered` (the Batch / Operations page then drops the incident).
 A single failed pass raises nothing. `supervisor_started` is recorded at the first spawn so the page can drop an
 incident left open by an earlier process (its streak state did not survive the restart).
+
+P4 (23 Oct 13:27-14:06: the ideas worker beat on while every fast pass failed): a loop can register a DEGRADED check
+(`add_degraded_check(name, fn)`, fn() -> None when fine, else a dict with `reason`). Degraded is not dead: readiness
+stays as it was (liveness), and `degraded()` / `readiness()["degraded"]` name the checks that say so. A check that
+raises counts as degraded (fail closed).
 """
 from __future__ import annotations
 
@@ -115,6 +120,23 @@ class Supervisor:
         # runs for hours while every pass fails is not "healed" by merely staying alive.
         self.streaks: dict[str, Streak] = {}
         self._crash_streaks: dict[str, Streak] = {}
+        self.degraded_checks: dict[str, Callable[[], dict | None]] = {}   # P4
+
+    def add_degraded_check(self, name: str, check: Callable[[], dict | None]) -> None:
+        """P4: ``check()`` returns None when ``name`` is fine, else a dict with at least ``reason``."""
+        self.degraded_checks[name] = check
+
+    def degraded(self) -> list[dict[str, Any]]:
+        """P4: [{"name", "reason", ...}] for every registered check that reports DEGRADED (never raises)."""
+        out = []
+        for name, check in sorted(self.degraded_checks.items()):
+            try:
+                detail = check()
+            except Exception as exc:   # noqa: BLE001 - a broken check is not "fine": fail closed
+                detail = {"reason": f"degraded check failed: {type(exc).__name__}"}
+            if detail:
+                out.append({"name": name, **{k: v for k, v in dict(detail).items() if k != "name"}})
+        return out
 
     # -- registration -----------------------------------------------------------------------------------------
     def spawn(self, name: str, factory: Callable[[], Awaitable[Any]], *, required: bool = True,
@@ -302,7 +324,9 @@ class Supervisor:
         failing = [{"name": n, "state": s["state"], "seconds_since_heartbeat": s["seconds_since_heartbeat"],
                     "max_silence": s["max_silence"], "restarts": s["restarts"], "last_error": s["last_error"]}
                    for n, s in states.items() if s["required"] and s["state"] in (FAILED, STALE)]
+        degraded = self.degraded()
         return {"ready": not failing, "failing": failing,
+                "degraded": [d["name"] for d in degraded], "degraded_detail": degraded,   # P4: never gates ready
                 "required": sorted(n for n, s in states.items() if s["required"]),
                 "without_heartbeat": sorted(n for n, s in states.items() if s["required"] and not s["max_silence"])}
 

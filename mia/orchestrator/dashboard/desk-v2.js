@@ -239,7 +239,11 @@
   const ctxWhy = el('p', 'dv-ctxwhytext');
   const ctxPanel = el('section', 'dv-ctxpanel'); ctxPanel.id = 'dv-ctxpanel';
   ctxPanel.setAttribute('aria-label', 'NIFTY market context details');
-  const ctxBox = el('div', 'dv-ctxbox'); ctxBox.append(ctxLine, watchSlot, ctxPanel, ctxWhy);
+  // T-1448: the day's NIFTY plan (GET /premarket-plan session_plan, the shared 60 s poll): bias, set time, status, levels,
+  // contracts and the last sessions. The 09:30 plan row lapses at its window close and leaves the watch lane; this stays.
+  const planBox = el('section', 'dv-ctxsec dv-planbox'); planBox.dataset.testid = 'desk-nifty-plan';
+  planBox.setAttribute('aria-label', "Today's NIFTY plan");
+  const ctxBox = el('div', 'dv-ctxbox'); ctxBox.append(ctxLine, watchSlot, planBox, ctxPanel, ctxWhy);
   // its home while the drawer shows something else: in the document (desk-watch.js finds its slot by id), never shown
   const ctxStore = el('div', 'dv-ctxstore'); ctxStore.hidden = true; ctxStore.appendChild(ctxBox);
   // The one-line states over the case card (template rule: an unavailable or stale state is one line, reason in words):
@@ -758,6 +762,7 @@
     setAttr(ctxAge, 'data-tone', card.age && card.age.stale ? 'warn' : '');
     setText(ctxWhy, card.why);
     if (!ui.ctxOpen) return;
+    renderSessionPlan(now);
     const sig = JSON.stringify([card.state, card.detail, card.notice, card.sections]);
     if (sig === ui.ctxSig) return;
     ui.ctxSig = sig;
@@ -780,6 +785,56 @@
     }
     parts.push(grid, el('p', 'dv-ctxnote', 'Read-only context from GET /api/orchestrator/nifty-context. Single live source: Kite. Nothing here places an order, raises an alert or changes an idea.'));
     ctxPanel.replaceChildren(...parts);
+  }
+
+  // T-1448: the session plan in the NIFTY side drawer. Words only from the service (status, close time); the bias age is
+  // shown in minute steps and only when the service marks the bias stale (T-1445: no ticking timer).
+  function sessionPlanRows(sp, now) {
+    const lv = n => (num(n) ? Number(n).toLocaleString('en-IN', {maximumFractionDigits: 2}) : null);
+    const b = sp && sp.bias || null;
+    const mins = b && b.stale && b.as_of && Number.isFinite(Date.parse(b.as_of)) ? Math.max(0, Math.floor((now - Date.parse(b.as_of)) / 60000)) : null;
+    const staleText = b && b.stale ? (mins === null ? 'STALE' : `STALE · ${mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h`}`) : '';
+    const rows = [['Bias', b ? `${b.value || 'UNAVAILABLE'}${b.as_of ? ` · as of ${hhmm(b.as_of)}` : ''}${staleText ? ` · ${staleText}` : ''}` : 'UNAVAILABLE', b && b.stale ? 'warn' : '']];
+    const t = sp && sp.today;
+    if (!t) return {rows: [...rows, ['Plan', `UNAVAILABLE (${(sp && sp.reason) || 'the premarket plan has no session plan'})`, 'mute']], status: 'UNAVAILABLE'};
+    const status = t.status === 'LAPSED' ? `window closed ${t.window_closes_ist || t.lapsed_at_ist || 'UNAVAILABLE'}`
+      : t.status === 'PENDING' ? (t.window_closes_ist ? `window open until ${t.window_closes_ist}` : 'window open') : words(String(t.status || ''));
+    const l = t.levels || {};
+    rows.push(['Set', t.set_at_ist ? `${t.set_at_ist} IST` : 'UNAVAILABLE (set time not recorded)', ''],
+      ['Status', status, t.status === 'LAPSED' ? 'mute' : 'info'],
+      ['Bullish above', `${lv(l.bullish_above) || 'UNAVAILABLE'}${(l.upside || []).length ? ` → ${l.upside.map(lv).join(' → ')}` : ''}`, ''],
+      ['Bearish below', `${lv(l.bearish_below) || 'UNAVAILABLE'}${(l.downside || []).length ? ` → ${l.downside.map(lv).join(' → ')}` : ''}`, '']);
+    for (const side of ['CE', 'PE']) {
+      const c = t.contracts && t.contracts[side], why = t.contract_reasons && t.contract_reasons[side];
+      if (c || why) rows.push([`${side} to watch`, c ? `${c.label}${c.lot_size ? ` (lot ${c.lot_size})` : ''}` : why, c ? '' : 'mute']);
+    }
+    return {rows, status};
+  }
+  function renderSessionPlan(now) {
+    const sp = data.plan && data.plan.session_plan || null;
+    const view = sessionPlanRows(sp, now);
+    const hist = (sp && sp.history) || [];
+    const sig = JSON.stringify([view.rows, hist.map(h => [h.session, h.status, h.levels])]);
+    if (sig === ui.planSig) return;
+    ui.planSig = sig;
+    const dl = el('dl', 'dv-ctxkv');
+    for (const [k, v, tone] of view.rows) {
+      const dd = el('dd', null, v); if (tone) dd.dataset.tone = tone;
+      if (k === 'Status') dd.dataset.testid = 'desk-nifty-plan-status';
+      if (k === 'Set') dd.dataset.testid = 'desk-nifty-plan-set';
+      dl.append(el('dt', null, k), dd);
+    }
+    const parts = [el('h4', null, "Today's NIFTY plan"), dl];
+    const list = el('ul', 'dv-ctxnote dv-planhist'); list.dataset.testid = 'desk-nifty-plan-history';
+    for (const h of hist) {
+      const l = h.levels || {};
+      list.appendChild(el('li', null, `${h.session} · set ${h.set_at_ist || '?'} · above ${num(l.bullish_above) ? Number(l.bullish_above).toLocaleString('en-IN', {maximumFractionDigits: 2}) : 'UNAVAILABLE'}`
+        + ` · below ${num(l.bearish_below) ? Number(l.bearish_below).toLocaleString('en-IN', {maximumFractionDigits: 2}) : 'UNAVAILABLE'}`
+        + ` · ${h.status === 'LAPSED' ? `closed ${h.window_closes_ist || h.lapsed_at_ist || ''}`.trim() : words(String(h.status || ''))}`));
+    }
+    parts.push(el('h4', null, 'Last sessions'), hist.length ? list : el('p', 'dv-ctxnote', 'No earlier NIFTY plans recorded.'),
+      el('p', 'dv-ctxnote', 'The 09:30 plan from the opening range; context, not a signal. Nothing here places an order.'));
+    planBox.replaceChildren(...parts);
   }
 
   // B state lines: TEST data, data health, the quiet opening window (one line each, the full sentence as the title)
@@ -857,8 +912,8 @@
   function paintRow(entry, row) {
     const weak = row.kind === 'idea' || row.kind === 'position' ? M.weakEntryOf(row.src) : null;
     const line2 = row.line2 || row.sub, line3 = row.holdLine || row.lvl || '';
-    const plain = row.kind === 'idea' ? M.plainOf(row.src, plainGlossary()) : null;
-    const sig = JSON.stringify([row.name, row.side, line2, row.sub, row.dist, line3, row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, ui.selected === row.key, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])]);
+    const plain = row.kind === 'idea' ? M.plainOf(row.src, plainGlossary(), {limits: data.limits}) : null;
+    const sig =JSON.stringify([row.name, row.side, line2, row.sub, row.dist, line3, row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, ui.selected === row.key, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])]);
     if (entry.sig === sig) return;
     entry.sig = sig;
     hide(entry.weak, !weak);
@@ -1185,7 +1240,9 @@
     const steps = M.caseSteps(row, srcBundle(), {now, isAcked, isSnoozed, readOnly: readOnly()});
     // T-886 step 8: the ticket (spec 2.5) on the desk; the phone keeps its layout (spec 2.2)
     const T = V && !isPhone() ? V.ticketOf(row, steps, srcBundle(), now) : null;
-    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T, row.familyEvidence?.text || null, M.weakEntryOf(row.src)?.text || null, M.guardWarnings(row.src), M.chaseOf(row.src)?.text || null]);   // T-870: the measured chip; T-1322 the warnings; T-1337 the chase
+    // T-1480: the phone has no ticket; its header still carries the act-now facts (stop, loss at the stop, distance)
+    const act = T ? T.act : V && isPhone() ? V.ticketOf(row, steps, srcBundle(), now).act : null;
+    const sig = JSON.stringify([act, row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T, row.familyEvidence?.text || null, M.weakEntryOf(row.src)?.text || null, M.guardWarnings(row.src), M.chaseOf(row.src)?.text || null]);   // T-870: the measured chip; T-1322 the warnings; T-1337 the chase
     if (!force && sig === ui.caseSig) return;
     if (typing && ui.caseSig && JSON.parse(ui.caseSig)[0] === row.key) return;   // never rebuild under a half-typed reason
     ui.caseSig = sig;
@@ -1239,6 +1296,12 @@
     if (row.test) tags.appendChild(tag('TEST', 'test'));
     l1.appendChild(tags);
     head.append(l1, l2);
+    if (act && !T) {
+      const line = el('p', 'dv-actnow'); line.dataset.testid = 'act-now';
+      const fact = (key, label, text) => { const s = el('span', 'dv-actfact'); const v = el('strong', 'num', text); v.dataset.act = key; s.append(el('span', 'dv-actk', label), v); return s; };
+      line.append(fact('stop', act.stop.label, act.stop.text), fact('loss', act.loss.label, act.loss.text), fact('dist', act.dist.label, act.dist.text));
+      head.insertBefore(line, l2);
+    }
     // T-1322: the loss-warning sentence shows on every card layout (the T-1348 ticket view had dropped it to a hover title)
     if (guards.length) {
       const note = el('p', 'dv-guardnote'); note.dataset.testid = 'guard-note'; note.setAttribute('role', 'status');
@@ -1279,6 +1342,13 @@
       acts.appendChild(k);
     }
     if (chartSource(row)) acts.appendChild(btn('Chart', 'dv-btn-small', () => openChart(), 'Chart (key F), reference only: opens over the case file; Esc closes it'));
+    // T-1475: inside the app shell, the contract's quick view opens in the shell's one drawer (no drawer here)
+    const QV = window.MIA_DESK_QUICK_VIEW;
+    if (QV && QV.framed() && QV.contractOf(row)) {
+      const qb = btn('Quick view', 'dv-btn-small', ev => { ev.stopPropagation(); QV.request(row, ev.currentTarget); }, 'Contract quick view in the app: chart, price, MIA and your levels (Esc closes)');
+      qb.dataset.quickView = 'desk';
+      acts.appendChild(qb);
+    }
     l2.appendChild(acts);
     const why = M.whyLine(row);
     let whyText = null;
@@ -1311,7 +1381,7 @@
     // T-1359: "In plain words" is the first card: the four answers, what happens next, rupees per lot. Everything technical
     // (the step cards but Decision, the score, market context) sits behind "Show details" (remembered on this browser);
     // a card without the server's plain block keeps every card shown.
-    const plain = row.kind === 'idea' ? M.plainOf(row.src, plainGlossary()) : null;
+    const plain = row.kind === 'idea' ? M.plainOf(row.src, plainGlossary(), {limits: data.limits}) : null;
     if (T && plain) { flow.insertBefore(moneyCard(plain, row), flow.firstChild); flow.insertBefore(plainCard(plain), flow.firstChild); }
     const lvl = T ? levelsCard(T) : null;
     if (lvl) flow.insertBefore(lvl, flow.firstChild);
@@ -1383,7 +1453,7 @@
     const ul = el('ul', 'dv-moneylist');
     const line = (key, label, value, sub, tone) => { const li = el('li', 'dv-money'); li.dataset.tone = tone || ''; li.dataset.level = key; li.append(el('span', 'dv-moneyk', label), el('span', 'dv-moneyv num', sub ? `${value} · ${sub}` : value)); ul.appendChild(li); };
     line('entry', T.entry.label, T.entry.value, '');
-    line('stop', T.stop.label, T.stop.value, T.stop.sub === 'current stop' ? '' : T.stop.sub, 'act');
+    line('stop', T.stop.label, T.stop.value, [T.stop.sub === 'current stop' ? '' : T.stop.sub, T.stop.note].filter(Boolean).join(' · '), 'act');
     (T.allTargets || []).forEach(t => line(t.label, t.label, t.value, t.sub));
     if (T.yours && T.yours.text) line('yours', T.yours.label || 'Your GTT', T.yours.text, 'yours, for reference', 'mute');   // T-1311: never SL / T1
     c.appendChild(ul);
@@ -1394,6 +1464,8 @@
   function moneyCard(p, row) {
     const c = el('section', 'dv-factcard dv-moneycard'); c.dataset.step = 'money'; c.dataset.testid = 'money-card';
     const h = el('div', 'dv-fchead'); h.append(el('h3', null, 'Money')); const q = qmark('lot'); if (q) h.appendChild(q);
+    // T-1477: the gain-vs-loss answer in one line beside the rupees it is made of (same levels, same colour as the question)
+    if (p.rr) { const g = el('span', 'dv-moneyrr num', `${p.rr.short} (${p.rr.where})`); g.dataset.testid = 'money-rr'; g.dataset.tone = M.PLAIN_TONE[p.rr.colour] || 'unk'; g.title = p.rr.basis; h.appendChild(g); }
     c.appendChild(h);
     const lines = p.rupeeLines && p.rupeeLines.length ? p.rupeeLines : [];
     const ul = el('ul', 'dv-moneylist');
@@ -1424,8 +1496,19 @@
       if (q) c.appendChild(q);
       return c;
     };
-    lv.append(cell('entry', T.entry, 'entry'), cell('stop', T.stop, 'stop'), ...T.targets.map(x => cell('target', x, 'target')));
+    const stopCell = cell('stop', T.stop, 'stop');
+    if (T.stop.note) stopCell.title = `${stopCell.title} · ${T.stop.note}`;
+    lv.append(cell('entry', T.entry, 'entry'), stopCell);
+    // T-1480: the act-now facts (stop, loss at the stop, distance), never cut: the stop cell's value and sub; the distance is
+    // an idea's NOW sub (to its entry) or, where the NOW sub has another job (T.distCell), a cell of its own
+    if (T.act) { stopCell.querySelector('.dv-lvlv').dataset.act = 'stop'; stopCell.querySelector('.dv-lvls').dataset.act = 'loss'; }
+    if (T.distCell) {
+      const d = cell('dist', {label: T.act.dist.label, value: T.act.dist.text, sub: ''}, 'dist');
+      d.querySelector('.dv-lvlv').dataset.act = 'dist'; lv.appendChild(d);
+    }
+    lv.append(...T.targets.map(x => cell('target', x, 'target')));
     const nowCell = cell('now', T.now, 'now'); nowCell.dataset.state = T.ageState; lv.appendChild(nowCell);
+    if (T.act && !T.distCell) nowCell.querySelector('.dv-lvls').dataset.act = 'dist';
     // T-1348 (owner 22 Oct ~15:2x: "we can have these details in one card, why we want to spend so much extra space ?"): the
     // case header is ONE compact card: line 1 contract · side · expiry · status + at most two warnings (+n), line 2 the levels
     // inline (E · SL with the 1-lot loss · T1-T3 · NOW with its age), line 3 age · symbol Copy · Open Kite · Chart · why? ·

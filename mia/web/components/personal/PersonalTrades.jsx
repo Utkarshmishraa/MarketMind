@@ -26,6 +26,7 @@ import {personalLanes, personalPositions, personalScreen} from './page-model';
 import {tradesKpis} from './trades-kpis';
 import {GLOSSARY} from './teaching';
 import {Tag, TradeHead, tradeCards} from './TradeFile';
+import {useContractQuickView} from '@/components/chart/ContractQuickView';
 import Performance from './Performance';
 import JournalView from './JournalView';
 import styles from './PersonalTrades.module.css';
@@ -78,9 +79,16 @@ export function riskFirst(rows, ctx) {
 function Row({row, ctx, selected, onSelect, viewed}) {
   const v = rowView(row, ctx);
   const ready = row.kind === 'closed' && istDay(row.p.exit_at) === istDay(ctx.now) && !viewed?.has(row.id);
-  return <button type="button" className={styles.lrow} aria-current={selected ? 'true' : undefined} data-tier={v.chip.tier} onClick={() => onSelect(row.id)}
+  const quick = useContractQuickView();
+  // T-1475: a click on the contract name also opens its quick view (the row stays the one button; the trade file's
+  // title is the keyboard path to the same view)
+  const onClick = (event) => {
+    onSelect(row.id);
+    if (event.target?.closest?.('[data-quick-view]')) quick.open({...row.p, positionId: row.p.id, label: v.name});
+  };
+  return <button type="button" className={styles.lrow} aria-current={selected ? 'true' : undefined} data-tier={v.chip.tier} onClick={onClick}
     data-testid="trade-row" data-row-kind={row.kind} data-levels={v.levels ? 'true' : undefined} title={[v.name, v.sub, v.priceTitle, v.underlying?.title].filter(Boolean).join(' · ')}>
-    <span className={styles.lname}>{v.name}</span>
+    <span className={styles.lname} data-quick-view="name">{v.name}</span>
     <LiveNumber className={styles.num} tone={tone(v.metricValue)} value={v.metric} />
     <span className={styles.lsub}>{v.sub}{v.underlying ? <span data-testid="row-underlying-spot" title={v.underlying.title}> · {v.underlying.listText}</span> : null}</span>
     <span className={styles.ltags}>{v.product ? <Tag tier="info">{v.product}</Tag> : null}{ready ? <Tag tier="ok">REVIEW READY</Tag> : null}<Tag tier={v.chip.tier}>{v.chip.word}</Tag></span>

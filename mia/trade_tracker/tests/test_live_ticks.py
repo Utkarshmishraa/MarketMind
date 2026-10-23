@@ -235,7 +235,8 @@ def test_t1327_one_price_the_last_stream_tick_survives_the_rest_pass_with_its_ow
     run(tracker.on_ticks(tracker.feed.apply(tick_payload(1, 53.0, at)), now=at))
     upstream.ltp = 52.5                                                 # Kite's REST snapshot disagrees
     later = at + timedelta(seconds=40)                                  # no trade for 40 s (quote age 30 s)
-    tracker.feed.apply({"ws": {"state": "connected", "connected": True}, "ticks": {}})   # stream heartbeat
+    # stream heartbeat; the engine confirms the token is still subscribed (review 23 Oct: required when REST disagrees)
+    tracker.feed.apply({"ws": {"state": "connected", "connected": True}, "ticks": {}, "subscribed": [1]})
     run(sync(upstream, tracker, later))
     feed = tracker.live_prices(later)["items"][0]
     view = tracker.positions(later)["items"][0]
@@ -259,3 +260,39 @@ def test_t1327_rest_snapshot_is_the_price_only_when_the_stream_has_no_tick(setup
     view = tracker.positions(at + timedelta(seconds=41))["items"][0]
     assert view["ltp"] == view["price"]["ltp"] == 52.5 and view["price"]["source"] == REST_SOURCE
     assert view["price"]["delayed"] is True and view["price"]["label"].startswith("delayed · Kite positions snapshot")
+
+
+def test_review_silent_subscription_old_tick_loses_to_rest_and_the_stop_fires(setup):
+    """Review 23 Oct: the stream's last tick of the day used to win over REST however old while the socket was up. A
+    token whose subscription went silent (collector `pinned_subscription_missing`) froze the tracker's price, so the
+    REST pass never raised STOP_HIT. An old tick that REST disagrees with, and that the engine does not confirm as
+    still subscribed, is not the price: the REST snapshot is, and the stop fires on it."""
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker, NOW))                                    # stop 42
+    tracker.feed = connected_feed()
+    at = NOW + timedelta(seconds=5)
+    run(tracker.on_ticks(tracker.feed.apply(tick_payload(1, 53.0, at)), now=at))
+    tracker.feed.apply({"ws": {"state": "connected", "connected": True}, "ticks": {}, "subscribed": []})   # silent
+    upstream.ltp = 41.0                                                  # the market went through the stop
+    later = at + timedelta(seconds=40)
+    run(sync(upstream, tracker, later))
+    view = tracker.positions(later)["items"][0]
+    assert view["ltp"] == view["price"]["ltp"] == 41.0 and view["price"]["source"] == REST_SOURCE
+    assert "STOP_HIT" in types(tracker)
+
+
+def test_review_old_tick_kept_only_while_rest_agrees_when_subscription_is_unreported(setup):
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker, NOW))
+    tracker.feed = connected_feed()                                      # engine reports no subscription list
+    at = NOW + timedelta(seconds=5)
+    run(tracker.on_ticks(tracker.feed.apply(tick_payload(1, 53.0, at)), now=at))
+    upstream.ltp = 53.0                                                  # truly no trade since
+    later = at + timedelta(seconds=40)
+    run(sync(upstream, tracker, later))
+    view = tracker.positions(later)["items"][0]
+    assert view["price"]["source"] == "KITE_WS_TICK_LAST" and view["price"]["age_seconds"] == 40.0
+    upstream.ltp = 52.5                                                  # REST moved, subscription unknown: REST wins
+    run(sync(upstream, tracker, later + timedelta(seconds=3)))
+    view = tracker.positions(later + timedelta(seconds=3))["items"][0]
+    assert view["ltp"] == 52.5 and view["price"]["source"] == REST_SOURCE

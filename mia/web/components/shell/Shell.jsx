@@ -21,7 +21,9 @@ import CardGuide from '../CardGuide';
 import styles from './Shell.module.css';
 import Strip from './Strip';
 import MarketPanel from './MarketPanel';
-import {openRiskView} from './market-panel';
+import {CLOSED_PHASES, openRiskView, sessionView} from './market-panel';
+import {quoteStaleLimit} from '@/lib/ui-core/age.js';
+import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/ContractQuickView';
 import {tabTitle} from './model';
 import {PAGES, SHORTCUTS, documentTitleFor, isTypingTarget, pageFor, pageMenuItems, pageTabs} from './nav';
 import {TOUR, readLearn, writeLearn} from './teaching';
@@ -128,8 +130,11 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const toggleLearn = useCallback(() => setLearn((on) => { writeLearn(!on); return !on; }), []);
   const close = () => setPageMenuOpen(false);
   const hideTitle = !KEEP_TITLE.has(pathname);
+  // T-1475: the one Contract quick view of the app (opened from any page, the Alert box and the framed Desk)
+  const quoteClosed = CLOSED_PHASES.has(sessionView(status, now).id);
 
   return (
+    <ContractQuickViewProvider staleSeconds={quoteStaleLimit(status.context)} closed={quoteClosed}>
     <div className={`app-shell viewport-layout ${styles.root}${pathname === '/orchestrator' ? ' orchestrator-layout' : ''}`} data-shell="app"
       data-local={local === null ? 'unknown' : String(local === true)}>   {/* T-1051 gate 18 Oct: the nav settles once this is known */}
       <Suspense fallback={null}><SearchReader onSearch={setSearch} /></Suspense>
@@ -144,6 +149,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
             {children}
           </div>
           <CardGuide pathname={pathname} />
+          <ContractQuickViewDrawer />
         </div>
       </div>
       <div className={styles.rail} data-testid="shell-rail">
@@ -177,5 +183,6 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
         </div>
       ) : null}
     </div>
+    </ContractQuickViewProvider>
   );
 }

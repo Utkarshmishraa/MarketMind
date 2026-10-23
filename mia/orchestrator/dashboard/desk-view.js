@@ -113,6 +113,26 @@
         tip:(s.notes||[]).map(safeTip).filter(Boolean).join('\n'),state:s.state,actionable:Boolean(s.actions?.length)};
     });
   }
+  // T-1480 (design review 23 Oct, proposal 5): the three act-now facts of an open or near-entry card, always in the case
+  // header: the stop, the loss at the stop (per lot) and how far the price is from what happens next (an idea: its entry,
+  // or the trigger of an approaching one; an open trade: its stop). Each says plainly when it is not known. Words only from
+  // figures the ticket already has; null for the other kinds (picks, watch rows, ended rows).
+  function actNow({kind,isPosition,appr,stop,current,side,premium,perLot,lv}){
+    if(!isPosition&&kind!=='idea'&&kind!=='waiting')return null;
+    const pct=v=>`${v.toFixed(v<1?2:1)}%`;
+    const stopFact={label:isPosition?'Current stop':'Stop',text:numeric(stop)?price(stop):appr?'not set yet':'none set'};
+    const lossText=appr&&!numeric(stop)?'set with the entry':!numeric(stop)?'no stop, loss not limited':perLot('SL')||'loss per lot unknown (lot size missing)';
+    let dist;
+    if(appr){
+      const spot=lv&&numeric(lv.spot)?lv.spot:null;
+      dist=numeric(appr.trigger)&&numeric(spot)&&spot>0?`${pct(Math.abs(spot-appr.trigger)/spot*100)} to trigger (event spot)`:'distance to trigger unknown';
+    }else if(isPosition){
+      if(!numeric(stop))dist='no stop set';
+      else if(!numeric(current)||current<=0)dist='distance to stop unknown (no price)';
+      else{const gap=(side==='SELL'?stop-current:current-stop)/current*100;dist=gap<=0?'at or past the stop':`${pct(gap)} above the stop`.replace('above',side==='SELL'?'below':'above');}
+    }else dist=numeric(premium?.vsEntry)?M.toEntryText(premium.vsEntry):'distance to entry unknown (no live price)';
+    return {stop:stopFact,loss:{label:'Loss at the stop',text:lossText},dist:{label:appr?'To trigger':isPosition?'To stop':'To entry',text:dist}};
+  }
   function ticketOf(row,steps,src,now){
     const r=row||{},s=r.src||{},kind=r.kind,idea=kind==='waiting'?s.idea:r.idea;
     const isIdea=['idea','waiting','ended','decided'].includes(kind);
@@ -160,14 +180,24 @@
     const rawHorizon=isIdea?M.horizonOf(s,idea,contract):'';
     const horizon=isPosition?r.product||s.product||'PRODUCT UNKNOWN':isIdea?(/^OPTION/.test(rawHorizon)?'OPTION · may carry':/^see the notification/.test(rawHorizon)?'HORIZON UNKNOWN':short(rawHorizon,4)):'';
     const current=isPosition?s.ltp:isIdea?premium?.live:s.ltp??s.price?.value;
-    const nowSub=isIdea&&numeric(premium?.vsEntry)?fmtPct(premium.vsEntry,true):isIdea&&premium?.display?(numeric(premium.live)?`${premium.basis} · ${premium.stale?'STALE':'live'}`:premium.reason||'no quote'):isPosition?(r.priceWord||M.positionPriceWord(s)||'Kite quote'):plain?.cards?.find(c=>/Distance/.test(c.label))?.value||'';
+    const act=actNow({kind,isPosition,appr,stop,current,side,premium,perLot,lv:isIdea&&kind!=='waiting'?M.levelsOfItem(s,idea):null});
+    /* T-1480: an idea's NOW sub is its distance to the entry (or trigger) in words (act.dist); a position keeps its price
+       word there and shows the distance to its stop in a cell of its own */
+    const nowSub=isIdea&&act&&!appr?act.dist.text:isIdea&&premium?.display?(numeric(premium.live)?`${premium.basis} · ${premium.stale?'STALE':'live'}`:premium.reason||'no quote'):isIdea?'':isPosition?(r.priceWord||M.positionPriceWord(s)||'Kite quote'):plain?.cards?.find(c=>/Distance/.test(c.label))?.value||'';
     const noSide=!isIdea&&!isPosition&&side==='UNKNOWN';
     return {instrument:r.name||UNKNOWN,direction:noSide?'— no side':`${/bearish|SELL|PE/.test(sideLabel)?'▼':'▲'} ${sideLabel}`,glyph:noSide?'':/bearish|SELL|PE/.test(sideLabel)?'▼':'▲',sideLabel,horizonTip:rawHorizon,status:isIdea||isPosition?r.chip?.text||UNKNOWN:'INFORMATION ONLY',
       horizon,age:age?short(age):'',ageTitle,ageState,test:Boolean(r.test),gone:Boolean(r.gone),kind,
       entry:appr?{label:'TRIGGER',value:numeric(appr.trigger)?price(appr.trigger):UNKNOWN,sub:`${appr.underlying} ${appr.dir} · entry not set yet`}:{label:isPosition?'AVG':isIdea?`ENTRY ${side==='SELL'?'≤':'≥'}`:'TRIGGER',value:price(entry),sub:unit},
-      stop:{label:isPosition?'CURRENT STOP':'STOP',value:numeric(stop)?price(stop):appr?'not set yet':isPosition?'NO STOP':'none set',sub:isPosition?(s.stop_trailed&&numeric(s.initial_stop)?`initial ${price(s.initial_stop)}`:'current stop'):appr&&!numeric(stop)?'set with the entry':perLot('SL')},
+      /* T-1480: the stop cell's sub is the loss at the stop for every open or near-entry card (a position's too); a
+         position's trailed-from note rides in `note` (the Levels card and the cell's tooltip) */
+      stop:{label:isPosition?'CURRENT STOP':'STOP',value:numeric(stop)?price(stop):appr?'not set yet':isPosition?'NO STOP':'none set',sub:act?act.loss.text:isPosition?'current stop':appr&&!numeric(stop)?'set with the entry':perLot('SL'),
+        note:isPosition&&s.stop_trailed&&numeric(s.initial_stop)?`initial ${price(s.initial_stop)}`:''},
+      act,
       targets:(targets||[]).filter(numeric).slice(0,3).map((v,i)=>({label:`T${i+1}`,value:price(v),sub:perLot(`T${i+1}`)})),
-      now:{label:'NOW',value:price(current),sub:short(compact(nowSub))},basis:{text:short(safeTip(basis)||'Information only',8),tip:safeTip(reason)},
+      now:{label:'NOW',value:price(current),sub:isIdea&&act&&!appr?nowSub:short(compact(nowSub))},
+      /* T-1480: where the NOW sub keeps another job (an open trade's price word, an approaching idea's display quote) the
+         distance has a header cell of its own */
+      distCell:Boolean(act&&(isPosition||appr)),basis:{text:short(safeTip(basis)||'Information only',8),tip:safeTip(reason)},
       /* owner 23 Oct: the Levels card is the FULL ladder (every target, not the header's T1-T3) */
       allTargets:(targets||[]).filter(numeric).map((v,i)=>{const pts=(v-entry)*(side==='SELL'?-1:1);return {label:`T${i+1}`,value:price(v),sub:numeric(entry)&&numeric(lot)?fmtRupees(pts*lot,true)+'/lot':''}}),
       yours,

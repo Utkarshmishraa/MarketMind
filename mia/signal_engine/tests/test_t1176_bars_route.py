@@ -242,3 +242,28 @@ def test_t1299_tick_path_does_not_parse_a_time_string_per_tick(tmp_path, monkeyp
         eng.on_tick(Tick(token=11, symbol="AAA", ts_exchange=t, ts_recv=t, ltp=101.0, volume_cum=None, ltq=None,
                          prev_close=100.0))
     assert calls == []
+
+
+def test_t492_the_pre_open_cut_is_the_schedule_open_not_a_literal(tmp_path):
+    """Review 23 Oct: T-1299 added a second 09:15 literal to service.py (T-492 ratchet). The tick path now asks the
+    schedule (bars.session_window, cached per day): a SIMULATED era opening 09:20 makes a 09:17 tick pre-open, so its
+    possibly stale snapshot close is not latched; the first tick at or after the schedule open latches it."""
+    from datetime import time as dtime
+
+    class Era:
+        def window(self, day, segment):
+            return dtime(9, 20), dtime(15, 30)
+
+    eng, rt, clock = make(tmp_path, at(9, 17))
+    bars.use_schedule(Era())
+    try:
+        t = at(9, 17).astimezone(UTC)
+        eng.on_tick(Tick(token=11, symbol="AAA", ts_exchange=t, ts_recv=t, ltp=101.0, volume_cum=None, ltq=None,
+                         prev_close=100.0))
+        assert rt.pdc_from_tick is False                                 # old: 09:17 >= literal 09:15, latched
+        t = at(9, 20).astimezone(UTC)
+        eng.on_tick(Tick(token=11, symbol="AAA", ts_exchange=t, ts_recv=t, ltp=101.0, volume_cum=None, ltq=None,
+                         prev_close=100.0))
+        assert rt.pdc_from_tick is True
+    finally:
+        bars.use_schedule(None)

@@ -128,10 +128,12 @@ def snapshot(source: Path, dest: Path, include_secrets: bool = False, clock=time
         out.parent.mkdir(parents=True, exist_ok=True)
         try:
             entries.append(_copy_one(src, out, rel))
-        except FileNotFoundError:
+        except (FileNotFoundError, sqlite3.OperationalError):
             # T-1073: the live services rotate and delete files while a 5 GB snapshot runs for 20 minutes; a source file
             # gone by its turn is not data to back up. Recorded in the manifest, never silently dropped. Anything else
-            # (a corrupt database, a full disk) still fails the snapshot.
+            # (a corrupt database, a full disk) still fails the snapshot. Review 23 Oct: a database deleted between
+            # is_sqlite and connect raises sqlite3.OperationalError ("unable to open database file"), not
+            # FileNotFoundError; it is vanished only when the source is really gone.
             if src.exists():
                 raise
             out.unlink(missing_ok=True)
