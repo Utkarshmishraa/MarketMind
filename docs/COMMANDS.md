@@ -274,6 +274,11 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
   flat out), `--orchestrator-db` / `--data-dir` (instead of `--source`), `--memory-cap-mb`. The run folder holds
   `sandbox/orchestrator.sqlite3` (the copy, rewound to the start, after the run), `events.jsonl`, `passes.jsonl`,
   `engine.log` and `manifest.json` (DATA_GAP list, sim vs live counts, duration, peak RAM, fingerprint).
+- Restart (T-1492): `--resume-from <earlier run folder> --start HH:MM` (at or after its end) continues that run with a
+  fresh service over a copy of its sandbox store (no rewind), as a mid-session restart or deploy does; the manifest
+  says `resumed_from` and lists `passes.card_errors` / `passes.history_conflicts`. The release gate's "restart
+  mid-session over a recorded store" suite runs it on the fixture day (09:15-13:00, restart, 13:00-15:30; ~1.5 min):
+  `wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider replay_lab/tests/test_restart_midday.py'`
 
 ## Cleanup
 

@@ -3,6 +3,10 @@
     python -m replay_lab.sandbox.run_day --date 2026-10-22 --out /var/tmp/test-a-day/2026-10-22
     python -m replay_lab.sandbox.run_day --date 2026-10-22 --out <dir> --source local-data/volume-backup/2026-10-22
     python -m replay_lab.sandbox.run_day --date 2026-10-22 --out <dir> --start 09:15 --end 10:15 --speed 60
+    python -m replay_lab.sandbox.run_day --date 2026-10-22 --out <dir2> --resume-from <dir> --start 13:00 --end 15:30
+
+``--resume-from`` (T-1492): a restart mid-session. The run continues an earlier run of the same day over a copy of
+that run's sandbox store as it stopped (no rewind), with a fresh service (empty caches, as after a restart or deploy).
 
 What runs: the LIVE ideas worker's two loops, exactly the code the decisions service runs (orchestrator.ideas.service
 ``IdeasService.fast_pass``: staged option lane, stop watch, NIFTY index plan; ``slow_pass``: equity 15m lane and the
@@ -423,6 +427,9 @@ def drive(service, clock, grid: list[tuple[datetime, str]], speed: float, log,
             row = {"sim_at": at.astimezone(IST).isoformat(), "lane": lane, "created": created,
                    "wall_s": round(time.perf_counter() - began, 3), "error": error,
                    "state": {k: view.get(k) for k in keys if k in view}}
+            # T-1492: a card that failed inside the pass (P3 isolates it: the pass itself completes), e.g. a store or
+            # inbox ValueError on save; the fast pass resets these per pass
+            row["card_errors"] = dict(service.state.get("card_errors") or {}) if lane == "fast" else {}
             row["rss_mb"] = rss_mb()
             passes.append(row)
             log(row)
@@ -433,7 +440,31 @@ def drive(service, clock, grid: list[tuple[datetime, str]], speed: float, log,
     return passes
 
 
+def resumed_run(args) -> dict | None:
+    """T-1492: the earlier run ``--resume-from`` names (its manifest), or None. Its sandbox database at its stop is
+    the store this run continues over; its inputs are this run's defaults."""
+    if not getattr(args, "resume_from", None):
+        return None
+    earlier = Path(args.resume_from).resolve()
+    try:
+        manifest = json.loads((earlier / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise SystemExit(f"{earlier} holds no finished run (manifest.json) to resume from") from None
+    if manifest.get("session") != args.date or not (earlier / SANDBOX_DB).is_file():
+        raise SystemExit(f"{earlier} is not a run of {args.date} with a sandbox database")
+    if manifest.get("status") == "ABORTED":
+        raise SystemExit(f"{earlier} was aborted ({manifest.get('aborted')}); resume from a run that finished")
+    if ist_at(args.start, date.fromisoformat(args.date)).isoformat() < manifest["window"]["end"]:
+        raise SystemExit(f"--start {args.start} is before the end of {earlier} ({manifest['window']['end']})")
+    return {"run": str(earlier), "db": earlier / SANDBOX_DB, "manifest": manifest}
+
+
 def resolve_inputs(args) -> tuple[Path, Path]:
+    earlier = resumed_run(args)
+    if earlier is not None:   # T-1492: the earlier run's inputs unless named again
+        inputs = earlier["manifest"].get("inputs") or {}
+        args.orchestrator_db = args.orchestrator_db or inputs.get("orchestrator_db")
+        args.data_dir = args.data_dir or inputs.get("data_dir")
     source = Path(args.source) if args.source else REPO / "local-data" / "volume-backup" / args.date
     db = Path(args.orchestrator_db) if args.orchestrator_db else source / "orchestrator-state" / "data" / "orchestrator.sqlite3"
     data = Path(args.data_dir) if args.data_dir else source / "replay-data" / "data"
@@ -457,6 +488,7 @@ def run(args) -> dict:
     start, end = ist_at(args.start, session), ist_at(args.end, session)
     out = Path(args.out).resolve()
     source_db, data_dir = resolve_inputs(args)
+    resumed = resumed_run(args)
     wall_started = datetime.now(UTC)
     from orchestrator.session import MarketSessionEngine
     calendar = MarketSessionEngine()
@@ -490,14 +522,19 @@ def run(args) -> dict:
 
     gate_db = data_dir / "backtest" / "gate.sqlite3"
     os.environ["MIA_BACKTEST_DATA_DIR"] = str(data_dir)   # the gate cache of the recorded day (read-only)
-    fence = guard.install(out, allowed_ro_paths=[gate_db, source_db])
+    fence = guard.install(out, allowed_ro_paths=[gate_db, source_db] + ([resumed["db"]] if resumed else []))
     import logging
     logging.basicConfig(filename=str(out / "engine.log"), level=logging.WARNING, force=True,
                         format=f"%(asctime)s {LABEL} %(name)s %(levelname)s %(message)s")   # wall time; sim time is in passes
     db = out / SANDBOX_DB
     db.parent.mkdir(parents=True, exist_ok=True)
-    copy_database(source_db, db)
-    rewound = rewind(db, session, start)
+    if resumed is None:
+        copy_database(source_db, db)
+        rewound = rewind(db, session, start)
+    else:   # T-1492: a restart: the earlier run's store as it stopped, not rewound; a fresh service (cold caches)
+        copy_database(resumed["db"], db)
+        rewound = {"resumed_from": resumed["run"], "earlier_window": resumed["manifest"]["window"],
+                   "earlier_code_commit": (resumed["manifest"].get("versions") or {}).get("code_commit")}
     live = live_counts(source_db, session, start, end)
 
     clock = SimClock(start, session)
@@ -564,7 +601,11 @@ def run(args) -> dict:
         "rewind": rewound, "guard": fence, "guard_violations": guard.violations(),
         "passes": {"total": len(passes), "fast": sum(p["lane"] == "fast" for p in passes),
                    "slow": sum(p["lane"] == "slow" for p in passes),
-                   "failed": [p for p in passes if p["error"]][:50]},
+                   "failed": [p for p in passes if p["error"]][:50],
+                   "card_errors": [{"sim_at": p["sim_at"], "errors": p["card_errors"]} for p in passes
+                                   if p.get("card_errors")][:50],
+                   "history_conflicts": (service.state.get("timeliness") or {}).get("history_conflicts", 0)},
+        "resumed_from": resumed["run"] if resumed else None,
         "timing": {"wall_seconds": duration, "sim_seconds": (end - start).total_seconds(),
                    "peak_rss_mb": peak_rss_mb(), "memory_budget_mb": args.memory_budget_mb,
                    "speed": float(args.speed or 0),
@@ -594,6 +635,9 @@ def main(argv=None) -> int:
     parser.add_argument("--memory-cap-mb", type=int, help="address-space cap of the run process (RLIMIT_AS)")
     parser.add_argument("--memory-budget-mb", type=float, default=DEFAULT_BUDGET_MB,
                         help=f"stop after the pass that takes resident memory past this (default {DEFAULT_BUDGET_MB:.0f})")
+    parser.add_argument("--resume-from", metavar="RUN",
+                        help="T-1492 restart: continue an earlier run of the same day from where it stopped, over a copy "
+                             "of its sandbox store (no rewind) with a fresh service; --start at or after its end")
     parser.add_argument("--allow-during-freeze", action="store_true",
                         help="tests and tiny fixture runs only: skip the 08:15-15:45 trading-day refusal")
     args = parser.parse_args(argv)

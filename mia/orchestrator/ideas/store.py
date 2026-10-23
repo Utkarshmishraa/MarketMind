@@ -13,7 +13,7 @@ from typing import Iterator
 
 from orchestrator import rule_version
 from orchestrator.ideas.level_check import ENTRY_TYPES, levels_issue
-from orchestrator.ideas.lifecycle import Idea, IdeaEvent, stable_id
+from orchestrator.ideas.lifecycle import TIME_KEYED_FAMILIES, Idea, IdeaEvent, event_id_for, instant_key, stable_id
 from orchestrator.ideas.messages import (DERIVATION_KEY, LATE_DETAIL_KEY, LEVELS_CORRECTED_EVENT, MISSED_DETAIL_KEY,
                                          MISSED_EVENT, money, render)
 from orchestrator.ideas.policy import DUPLICATE_CHECKED
@@ -72,6 +72,8 @@ CONFLICT_REASON = "a later pass on closed bars derives a different entry for thi
 ABSENT_REASON = "the trigger is no longer found on closed bars (the bar it came from did not close that way)"
 CANCELLED_REASON = "the underlying closed beyond the idea's invalidation level before the entry traded"
 STAGED_IDEA_FAMILIES = {"STAGED_BREAKOUT", "STAGED_BREAKDOWN"}
+# T-1491: a pre-entry notice stage of a staged idea; a re-derivation may drop or gain it (history_check ignores it)
+NOTICE_STAGES = frozenset({"APPROACHING"})
 # T-365 (P-001 / K-003 / K-004): provenance stamp columns on idea_events (additive) and the quarantine of events a live
 # pass re-simulated for an earlier session. Quarantined ideas live in idea_quarantine (never deleted; the ideas row
 # is left untouched); reads skip them unless include_quarantined.
@@ -180,13 +182,47 @@ def successor_id(idea_id: str) -> str:
 
 
 def rekey_idea(idea: Idea, new_id: str) -> Idea:
-    """The same idea under ``new_id``: event ids are re-derived exactly as ``Idea.emit`` derives them (positional), and
-    the budget / silencing marks follow their events."""
-    mapping, events = {}, []
+    """The same idea under ``new_id``: event ids are re-derived exactly as ``Idea.emit`` derives them
+    (``lifecycle.event_id_for``), and the budget / silencing marks follow their events."""
+    events: list[IdeaEvent] = []
     for index, event in enumerate(idea.events):
-        fresh = IdeaEvent(stable_id(new_id, event.type, index), new_id, event.type, event.at, event.price, event.detail)
-        mapping[event.event_id] = fresh.event_id
-        events.append(fresh)
+        events.append(IdeaEvent(event_id_for(new_id, idea.family, event.type, event.at, index, events), new_id,
+                                event.type, event.at, event.price, event.detail))
+    return _with_events(idea, new_id, events)
+
+
+def adopt_stored_ids(idea: Idea, stored: list[tuple[str, str, str]]) -> Idea:
+    """T-1491: ``idea`` with each event that is already stored (same stage name, same bar time, same occurrence of
+    that pair) carrying the stored event id. ``stored``: the idea's stored (event_id, type, at) in rowid order.
+    Migration: rows stored before T-1491 have positional ids, which stay as they are; an event of a staged idea
+    that is not stored yet keeps its new key (idea id + stage name + bar time). Ids stored with the new key map onto
+    themselves. Returns ``idea`` itself when nothing changes."""
+    if not stored or idea.family not in TIME_KEYED_FAMILIES:
+        return idea
+    seen: dict[tuple[str, str], int] = {}
+    by_key: dict[tuple[str, str, int], str] = {}
+    for event_id, type_, at in stored:
+        try:
+            pair = (type_, instant_key(datetime.fromisoformat(str(at))))
+        except (TypeError, ValueError):
+            continue
+        by_key[(*pair, seen.get(pair, 0))] = event_id
+        seen[pair] = seen.get(pair, 0) + 1
+    seen.clear()
+    events, changed = [], False
+    for event in idea.events:
+        pair = (event.type, instant_key(event.at))
+        stored_id = by_key.get((*pair, seen.get(pair, 0)))
+        seen[pair] = seen.get(pair, 0) + 1
+        if stored_id is not None and stored_id != event.event_id:
+            event, changed = replace(event, event_id=stored_id), True
+        events.append(event)
+    return _with_events(idea, idea.idea_id, events) if changed else idea
+
+
+def _with_events(idea: Idea, new_id: str, events: list[IdeaEvent]) -> Idea:
+    """``idea`` under ``new_id`` with ``events`` (same order as ``idea.events``); the per-event marks follow."""
+    mapping = {old.event_id: new.event_id for old, new in zip(idea.events, events)}
     fresh_idea = replace(idea, idea_id=new_id, events=events,
                          silent_events={mapping.get(e, e) for e in idea.silent_events},
                          annotations={mapping.get(k, k): v for k, v in idea.annotations.items()},
@@ -521,22 +557,45 @@ class IdeaStore:
             for row in conn.execute(f"SELECT idea_id, status, payload_json FROM ideas WHERE idea_id IN ({marks})",
                                     chunk):
                 state[row["idea_id"]] = {"status": row["status"], "payload_json": row["payload_json"],
-                                         "event_ids": []}
-            for row in conn.execute(f"SELECT idea_id, event_id FROM idea_events WHERE idea_id IN ({marks})"
+                                         "event_ids": [], "events": [], "notice_ids": set()}
+            for row in conn.execute(f"SELECT idea_id, event_id, type, at FROM idea_events WHERE idea_id IN ({marks})"
                                     " ORDER BY rowid", chunk):
                 if row["idea_id"] in state:
-                    state[row["idea_id"]]["event_ids"].append(row["event_id"])
+                    held = state[row["idea_id"]]
+                    held["event_ids"].append(row["event_id"])
+                    held["events"].append((row["event_id"], row["type"], row["at"]))
+                    if row["type"] in NOTICE_STAGES:
+                        held["notice_ids"].add(row["event_id"])
         return state
 
     @staticmethod
-    def history_check(prior: dict, event_ids: list[str]) -> str:
+    def _notice_ids(idea: Idea) -> set[str]:
+        if idea.family not in TIME_KEYED_FAMILIES:
+            return set()
+        return {e.event_id for e in idea.events if e.type in NOTICE_STAGES}
+
+    def adopt_stored(self, ideas: list[Idea]) -> list[Idea]:
+        """T-1491: ``ideas`` with the staged ones carrying the ids their already-stored events were saved with
+        (``adopt_stored_ids``), so the budget, silencing and the backtest gate see stored events as stored."""
+        if not any(i.family in TIME_KEYED_FAMILIES for i in ideas):
+            return list(ideas)
+        with self.connect() as conn:
+            stored = self._stored_state(conn, [i.idea_id for i in ideas if i.family in TIME_KEYED_FAMILIES])
+        return [adopt_stored_ids(i, stored[i.idea_id]["events"]) if i.idea_id in stored else i for i in ideas]
+
+    @staticmethod
+    def history_check(prior: dict, event_ids: list[str], notices=frozenset()) -> str:
         """One idea = one lifecycle (ADR-10 / FT-08). A stored idea only ever grows by appended events.
         TERMINAL: it already ended, so it is frozen. CONFLICT: the pass derived a different history (a re-simulation
         that disagrees with what was recorded); the record stays as recorded. BEHIND: the pass has seen fewer events
-        than are stored (no new information). OK: the pass extends the stored history."""
+        than are stored (no new information). OK: the pass extends the stored history.
+        T-1491: a notice stage (NOTICE_STAGES: ``notices`` = the pass's notice event ids, ``prior['notice_ids']`` the
+        stored ones) is left out of the comparison: a re-derivation that drops or gains the APPROACHING notice of a
+        stored idea is the same lifecycle (the stored notice stays as recorded; a late one is never added)."""
         if prior["status"] in IDEA_TERMINAL_STATUS:
             return "TERMINAL"
-        stored = prior["event_ids"]
+        stored = [e for e in prior["event_ids"] if e not in prior.get("notice_ids", ())]
+        event_ids = [e for e in event_ids if e not in notices]
         common = min(len(stored), len(event_ids))
         if stored[:common] != event_ids[:common]:
             return "CONFLICT"
@@ -588,7 +647,7 @@ class IdeaStore:
         now = detected.isoformat()
         self.last_save = {"latencies": [], "terminal": 0, "conflicts": [], "behind": 0, "new_events": 0}
         self._contract_refused: list[tuple[Idea, str]] = []
-        ideas = self._contract_screen(ideas)
+        ideas = self._contract_screen(self.adopt_stored(ideas))   # T-1491: stored events keep their stored ids
         if screen is None:   # T-225 verdicts (read-only, before the write transaction) and, in enforce, the holds
             screen = self.backtest_screen(ideas)
         gate, holds = screen.verdicts, screen.holds
@@ -647,13 +706,14 @@ class IdeaStore:
                     # names the withdrawn ids before this one in its chain, whether this call re-keys the idea or
                     # IdeasService._commit already did (resolve_successors), so a replaced setup is known as such.
                     idea, prior, replaced = self._chain(conn, idea, back, prior)
+                    idea = adopt_stored_ids(idea, prior["events"]) if prior else idea   # T-1491 (a successor id)
                     event_ids = [e.event_id for e in idea.events]
                 chained = bool(replaced)
                 if idea.idea_id in self._arbiter_out_now:   # T-1353: withdrawn earlier in this call; frozen
                     self.last_save["terminal"] += 1
                     continue
                 if prior is not None:
-                    outcome = self.history_check(prior, event_ids)
+                    outcome = self.history_check(prior, event_ids, self._notice_ids(idea))
                     if outcome == "TERMINAL":
                         self.last_save["terminal"] += 1
                         continue
@@ -684,8 +744,10 @@ class IdeaStore:
                         self._withdraw(conn, idea.idea_id, CONFLICT_REASON, detected)
                         self.last_save.setdefault("withdrawn", []).append(idea.idea_id)
                         idea, prior, replaced = self._chain(conn, idea, back)
+                        idea = adopt_stored_ids(idea, prior["events"]) if prior else idea
                         event_ids = [e.event_id for e in idea.events]
-                        if prior is not None and self.history_check(prior, event_ids) != "OK":
+                        if prior is not None and self.history_check(prior, event_ids,
+                                                                    self._notice_ids(idea)) != "OK":
                             continue
                     if outcome == "BEHIND":
                         self.last_save["behind"] += 1
@@ -704,6 +766,13 @@ class IdeaStore:
                                   idea.horizon, idea.status, idea.opened_session.isoformat(),
                                   idea.entry_at.isoformat(), now, payload_json))
                 known = set(prior["event_ids"]) if prior else set()
+                if prior is not None and len(prior["notice_ids"]) < len(prior["event_ids"]):
+                    # T-1491: a notice a re-derivation gains for an idea already past it is never added (late, and
+                    # the stored lifecycle stays as recorded); it is skipped like a stored event
+                    late = {e.event_id for e in idea.events if e.type in NOTICE_STAGES and e.event_id not in known}
+                    if late:
+                        self.last_save["late_notices"] = self.last_save.get("late_notices", 0) + len(late)
+                        known |= late
                 if prior is None:   # T-586 change hints (ids only; the desk re-reads /ideas, /monitor)
                     self._note(conn, "new_idea", [idea.idea_id], status=idea.status)
                 elif prior["status"] != idea.status or any(e.event_id not in known for e in idea.events):

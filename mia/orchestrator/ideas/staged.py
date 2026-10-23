@@ -423,8 +423,9 @@ def find_approaching(prev: DailyContext, bars: list[Bar], side: str, rule: dict,
     session; (b) price is not moving away: the window close is not lower (CE) / higher (PE) than the close one window
     earlier (later windows can still qualify).
 
-    ``stored_at``: the time of a notice ALREADY STORED for this idea. A live pass re-derives stored ideas and event ids
-    are positional (lifecycle.emit), so a stored notice is re-derived exactly as stored: the window that closed at
+    ``stored_at``: the time of a notice ALREADY STORED for this idea. A live pass re-derives stored ideas, so a stored
+    notice is re-derived exactly as stored (the card the trader saw; T-1491 keys event ids by stage + bar time, so a
+    re-derivation without it no longer renames later events either): the window that closed at
     ``stored_at`` under the conditions it was stored with (distance + volume, no T-1430 checks); when the bars no
     longer give that window, the first window by those conditions (the rule before T-1430)."""
     if stored_at is not None:
@@ -651,7 +652,7 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
         first_id = stable_id("STAGED", root, side, bars[0].session, 1)   # the notice is always on cycle 1
         if approaching.get("enabled") and not (stored_approaching is not None and first_id in stored_approaching
                                                and stored_approaching[first_id] is None):
-            # T-1430: a stored idea without a notice never gains one (positional event ids); a stored notice is
+            # T-1430: a stored idea without a notice never gains one (a late notice); a stored notice is
             # re-derived as stored; only a notice not yet stored meets the stricter rule
             stored_at = stored_approaching.get(first_id) if stored_approaching is not None else None
             approach = find_approaching(prev, bars, side, approaching, params, symbol, stored_at)

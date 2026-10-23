@@ -321,6 +321,9 @@ for d in trade_tracker/tests market_observability/tests signal_engine/tests stra
   i=$((i+1)); [ -d "$WORK/mia/$d" ] && pysuite "mia$i" "mia-$d" "$WORK/mia" "$d" 1 "$MIA_PY" -q -p no:cacheprovider
 done
 [ -d "$WORK/mia/insight_data/tests" ] && pysuite insight "insight_data" "$WORK/mia" insight_data/tests 1 "$MIA_PY" -q -p no:cacheprovider
+# T-1492: the fixture day 09:15-13:00 in the run_day sandbox, a restart, 13:00-15:30 with the candidate over the same
+# store: every pass completes with no store / inbox ValueError and no history conflict (the 23 Oct 13:27 failure)
+pysuite restart "restart mid-session over a recorded store" "$WORK/mia" replay_lab/tests/test_restart_midday.py 1 "$MIA_PY" -q -p no:cacheprovider
 # PYTHONPATH makes the exported source win over an editable install that points at the working tree.
 pysuite aiad "aiad" "$WORK/aiad" tests 3 env PYTHONPATH="$WORK/aiad/src" "$AIAD_PY" -q -p no:cacheprovider
 pysuite adr8 "import boundaries (ADR-8)" "$WORK/mia" orchestrator/tests/test_t290_t289_hardening.py 1 "$MIA_PY" -q -p no:cacheprovider -k "imports"
@@ -514,7 +517,7 @@ FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild
 # the next build then the client e2e ~200 s, mutation floor ~95 s x 2 slots, aiad ~90 s, desk-reramp ~45-70 s);
 # everything else keeps its table order behind them. Same jobs, only the start order changes.
 FIRST=(orch-plan ui-desk-v2-a-ui ui-desk-v2-b-ui ui-desk-v2-c-ui dockerimg clientbuild cliente2e
-       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops orch mutation aiad ui-desk-reramp-ui)
+       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops restart orch mutation aiad ui-desk-reramp-ui)
 # T-1132 (owner 20 Oct: faster gate): 'ops' (~50 s) was last in the queue and waited ~205 s for a slot, so it sat on the
 # critical path in front of the serial timing-sensitive phase (gate f4404c3e: 5m41s). It now starts right behind the
 # orchestrator shards.
