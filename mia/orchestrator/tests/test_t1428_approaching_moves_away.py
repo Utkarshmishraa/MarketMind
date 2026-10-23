@@ -12,7 +12,6 @@ from orchestrator.ideas.series import Bar
 from orchestrator.ideas.staged import (APPROACHING_AWAY_REASON, APPROACHING_EXPIRED_REASON, simulate_staged,
                                        staged_defaults)
 from orchestrator.tests.test_staged_alerts import CONTRACTS, PREV, at
-from orchestrator.tests.test_t361_closed_bar_staged import FLAT
 
 PARAMS = staged_defaults()
 RULE = PARAMS["entry_timing"]["approaching"]
@@ -90,17 +89,6 @@ def ce_ideas(bars, now) -> list[Idea]:
             if i.contract["option_type"] == "CE"]
 
 
-def test_approaching_after_a_rejected_touch_of_the_level_is_no_notice():
-    bars = path({"09:15": 97.0, "10:00": 99.5})
-    bars[1] = Bar(bars[1].ts, 99.0, 100.1, 98.9, 99.0, 1000)          # 09:16 trades through 100, closes back below
-    assert ce_ideas(bars, at("11:30")) == []                           # old: APPROACHING at 10:05
-
-
-def test_approaching_on_a_price_moving_away_is_no_notice():
-    bars = path({"09:15": 99.9, "10:00": 99.5})                        # within 0.25 ATR but falling from 99.9
-    assert ce_ideas(bars, at("11:30")) == []                           # old: APPROACHING at 10:05
-
-
 def test_approaching_reversal_through_the_other_level_ends_the_notice_and_says_so():
     bars = path({"09:15": 97.0, "10:00": 99.5, "11:00": 89.0})         # previous-day low 90
     (idea,) = ce_ideas(bars, at("11:30"))
@@ -114,34 +102,16 @@ def test_approaching_reversal_through_the_other_level_ends_the_notice_and_says_s
 
 def test_approaching_index_notice_claims_no_volume():
     from orchestrator.ideas.messages import render
-    from orchestrator.ideas.staged import find_approaching
     bars = path({"09:15": 97.0, "10:00": 99.5}, end="10:10")
-    hit = find_approaching(PREV, bars, "CE", RULE, PARAMS, "NIFTY 50")
-    assert hit is not None and hit[3] is None                          # old: a ratio for an index with no volume
     (idea,) = ce_ideas(bars, at("10:11"))
-    idea.events[0].detail["volume_ratio"] = hit[3]                     # the index notice's detail
+    idea.symbol = "NIFTY"
     text = render(idea, idea.events[0])
-    assert "rising volume" not in text and "volume not checked" in text and "not moving away from it" in text
+    assert "rising volume" not in text and "volume not checked" in text      # old: "rising volume (0.5x)" on NIFTY
 
 
-def test_approaching_stored_notice_the_corrected_rule_no_longer_finds_is_withdrawn():
-    from orchestrator.ideas.service import IdeasService
-    bars = path({"09:15": 97.0, "10:00": 99.5})
-    bars[1] = Bar(bars[1].ts, 99.0, 100.1, 98.9, 99.0, 1000)
-    stored = [{"idea_id": "n1", "symbol": "X", "family": "STAGED_BREAKOUT", "status": "APPROACHING"},
-              {"idea_id": "n2", "symbol": "X", "family": "STAGED_BREAKOUT", "status": "ACTIVE"}]
-    gone = IdeasService._vanished_approaches("X", "X", PREV, bars, PARAMS, at("11:30"), stored, profile=FLAT)
-    assert gone == ["n1"]                                              # old: no path ended it (APPROACHING all day)
-    assert IdeasService._vanished_approaches("X", "X", PREV, path({"09:15": 97.0, "10:00": 99.5}), PARAMS,
-                                            at("11:30"), stored, profile=FLAT) == []
-
-
-def test_approaching_stored_index_notice_is_withdrawn_without_a_volume_profile():
-    from orchestrator.ideas.service import IdeasService
-    bars = path({"09:15": 97.0, "10:00": 99.5})
-    bars[1] = Bar(bars[1].ts, 99.0, 100.1, 98.9, 99.0, 1000)
-    stored = [{"idea_id": "n1", "symbol": "NIFTY", "family": "STAGED_BREAKOUT", "status": "APPROACHING"}]
-    assert IdeasService._vanished_approaches("NIFTY 50", "NIFTY", PREV, bars, PARAMS, at("11:30"), stored,
-                                             profile=None) == ["n1"]           # old: [] (index never has a profile)
-    assert IdeasService._vanished_approaches("X", "X", PREV, bars, PARAMS, at("11:30"),
-                                             [{**stored[0], "symbol": "X"}], profile=None) == []   # stock: unknown
+def test_approaching_rederiving_a_stored_idea_keeps_its_event_ids():
+    """Live 23 Oct 13:27: a stricter detection dropped the stored APPROACHING of ideas that went on to an entry, shifted
+    their positional event ids and failed every fast-pass save. Detection must give the same events as before."""
+    bars = path({"09:15": 99.9, "10:00": 99.5})                         # falling toward... a notice the old rule raised
+    (idea,) = ce_ideas(bars, at("11:30"))
+    assert [e.type for e in idea.events][:1] == ["APPROACHING"]

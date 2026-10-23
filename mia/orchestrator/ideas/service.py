@@ -32,9 +32,8 @@ from orchestrator.ideas.params import load_params
 from orchestrator.ideas.policy import (STAGED_FAMILIES, apply_notification_budget, apply_staged_budget,
                                        silence_duplicate_options)
 from orchestrator.ideas.scan import rank_universe
-from orchestrator.ideas.staged import (APPROACH_GONE_REASON, choose_staged_contract, find_approaching,  # noqa: F401
-                                       find_breakout_at, find_watch, first_stage, index_levels, is_index_symbol,
-                                       simulate_staged)
+from orchestrator.ideas.staged import (choose_staged_contract, find_breakout_at, find_watch, first_stage,  # noqa: F401
+                                       index_levels, is_index_symbol, simulate_staged)
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.simulate import session_close_at, simulate_equity, simulate_options
 from orchestrator.ideas.equity import set_instrument_ticks
@@ -1532,7 +1531,6 @@ class IdeasService:
                                       for p in ps], at, urgent, lane_deadline)
                 fresh: list[Idea] = []
                 gone: list[str] = []
-                no_approach: list[str] = []
                 for symbol, root, prev, bars, _, profile in plans:
                     derived = simulate_staged(symbol, prev, bars, contracts.get(root, []),
                                               lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
@@ -1543,10 +1541,7 @@ class IdeasService:
                     counts["processed"] += 1
                     gone += self._vanished_triggers(symbol, root, prev, bars, params["staged"], at, ideas_today,
                                                     profile)
-                    no_approach += self._vanished_approaches(symbol, root, prev, bars, params["staged"], at,
-                                                             ideas_today, profile)
                 await self._withdraw(gone, at)
-                await self._withdraw(no_approach, at, APPROACH_GONE_REASON)
                 if save_each_chunk and commit is not None and fresh:
                     await commit(fresh, at)
                 else:
@@ -1567,10 +1562,10 @@ class IdeasService:
             armed_lane_seconds=round(armed_seconds, 1))
         return [] if commit is not None else armed_ideas + screen_ideas
 
-    async def _withdraw(self, gone: list[str], now: datetime, reason: str = ABSENT_REASON) -> None:
+    async def _withdraw(self, gone: list[str], now: datetime) -> None:
         if not gone:
             return
-        withdrawn = await asyncio.to_thread(self.store.withdraw_ideas, gone, reason, now)
+        withdrawn = await asyncio.to_thread(self.store.withdraw_ideas, gone, ABSENT_REASON, now)
         view = self.state.setdefault("timeliness", {})
         view["withdrawn_ideas"] = view.get("withdrawn_ideas", 0) + len(withdrawn)
 
@@ -1591,28 +1586,6 @@ class IdeasService:
                 continue
             setup, signal = first_stage(symbol, prev, bars, STAGED_SIDES[item["family"]], params, now, profile)
             if setup is None and signal is None:
-                out.append(item["idea_id"])
-        return out
-
-    @staticmethod
-    def _vanished_approaches(symbol: str, root: str, prev, bars: list[Bar], params: dict, now: datetime,
-                             ideas_today: list[dict], profile=None) -> list[str]:
-        """T-1428: stored APPROACHING notices of this underlying that today's closed bars no longer show as an approach
-        (no first stage and no approach by the corrected rule: a level already traded through, or price moving away
-        from it). Without them the notice would stay APPROACHING, since only a re-derived notice can expire."""
-        rule = (params.get("entry_timing") or {}).get("approaching") or {}
-        # an index has no traded volume: first_stage never uses the profile for it, so a missing one is not "unknown"
-        # (live 23 Oct: NIFTY never has a profile, so its stale notice was skipped on every pass)
-        if (profile is None and not is_index_symbol(symbol)) or not rule.get("enabled"):
-            return []
-        closed = [b for b in bars if b.ts + timedelta(minutes=1) <= now]
-        out = []
-        for item in ideas_today:
-            if item.get("symbol") != root or item.get("family") not in STAGED_SIDES                     or item.get("status") != "APPROACHING":
-                continue
-            side = STAGED_SIDES[item["family"]]
-            setup, signal = first_stage(symbol, prev, bars, side, params, now, profile)
-            if setup is None and signal is None and find_approaching(prev, closed, side, rule, params, symbol) is None:
                 out.append(item["idea_id"])
         return out
 

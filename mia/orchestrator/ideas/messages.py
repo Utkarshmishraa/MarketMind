@@ -237,11 +237,12 @@ def _expiry_tag(idea: Idea) -> str:
 def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
     d, c = event.detail, idea.contract
     if event.type == "APPROACHING":
+        from orchestrator.ideas.staged import is_index_symbol   # lazy: staged imports this module's neighbours
         where = "previous-day high" if c["option_type"] == "CE" else "previous-day low"
         return [f"👀 {idea.symbol} approaching its {where} {level(idea.symbol, d['level'])}",
-                f"Spot {level(idea.symbol, d['spot'])} is {d['distance_atr']:.2f} ATR away and not moving away from it"
-                + (f" on rising volume ({d['volume_ratio']:.1f}x)." if d.get("volume_ratio") is not None
-                   else " (index: no traded volume, volume not checked)."),
+                f"Spot {level(idea.symbol, d['spot'])} is {d['distance_atr']:.2f} ATR away"
+                + (" (index: no traded volume, volume not checked)." if is_index_symbol(idea.symbol)
+                   else f" on rising volume ({d['volume_ratio']:.1f}x)."),
                 f"Contract to watch: {c['label']} (lot {c['lot_size']}). No entry yet — a watchlist or entry alert "
                 "follows only if the listed conditions are met (a rule match, not a validation).", NO_TRADE_YET]
     if event.type == "WATCHLIST":

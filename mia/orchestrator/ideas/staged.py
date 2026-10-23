@@ -426,23 +426,20 @@ def find_approaching(prev: DailyContext, bars: list[Bar], side: str, rule: dict,
         end = bar.ts + timedelta(minutes=1)
         if end.astimezone(IST).time() > latest or (bar.close > level if ce else bar.close < level):
             return None
-        # T-1428 (live 23 Oct NIFTY: high 22,787.25 at 09:16 against the 22,785 level, rejected, then "approaching" at
-        # 09:30 on the way down): a level the session already traded through and was pushed back from is a failed
-        # break, not an approach. No notice for that side for the rest of the session.
-        if bar.high >= level if ce else bar.low <= level:
-            return None
         if (i + 1) % window or i + 1 < 2 * window:
             continue
         distance = ((level - bar.close) if ce else (bar.close - level)) / prev.atr
-        before = bars[i - window].close   # close one window earlier: an approach is not moving away from the level
-        toward = bar.close >= before if ce else bar.close <= before
         recent = sum(b.volume for b in bars[i + 1 - window:i + 1])
         earlier = bars[:i + 1 - window]
         average = sum(b.volume for b in earlier) / (len(earlier) / window)
         volume_ok = index or (average and recent >= rule["volume_ratio"] * average)
-        if distance <= rule["within_atr"] and toward and volume_ok:
-            # an index has no traded volume (is_index_symbol): no ratio is claimed for it
-            ratio = round(recent / average, 2) if average and not index else None
+        # T-1428: the detection itself is unchanged on purpose. A live pass re-derives every stored idea from the
+        # session's bars and event ids are positional (lifecycle.emit), so dropping a stored APPROACHING from an idea
+        # that went on to WATCHLIST / IDEA shifts its later event ids and the save fails "event_id already exists
+        # with different content" (live 23 Oct 13:27-14:05: the fast pass stopped). The rejected-level and
+        # moving-away rules need a stored-aware path (only for notices not yet stored) - T-1430.
+        if distance <= rule["within_atr"] and volume_ok:
+            ratio = round(recent / average, 2) if average else None
             return end, bar.close, round(distance, 2), ratio
     return None
 
@@ -772,8 +769,6 @@ def _emit_approaching(idea: Idea, prev: DailyContext, side: str, approach: tuple
 
 APPROACHING_EXPIRED_REASON = "Expired: the entry was never reached"
 APPROACHING_AWAY_REASON = "Expired: price moved away from the level"
-APPROACH_GONE_REASON = ("not an approach on closed bars: the level had already traded and been pushed back, or price "
-                        "was moving away from it (corrected rule T-1428)")
 
 
 def reversed_at(prev: DailyContext, bars: list[Bar], side: str, after: datetime) -> datetime | None:
