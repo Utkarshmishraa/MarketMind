@@ -115,15 +115,15 @@ test('T-400 strip and open trade: realised net · open risk · daily budget used
 
 test('cap line: today\'s new ideas past the daily cap fold at the bottom of To approve; no cap, TEST or own trades never fold', () => {
   const s = src();
-  const lane = d => { const l = d.lanes.find(x => x.id === 'ideas'); return {...l, rows: l.rows.filter(r => r.lane === 'approve')}; };   // T-1348: one Ideas list
+  const lane = d => { const l = d.lanes.find(x => x.id === 'decide'); return {...l, rows: l.rows.filter(r => r.lane === 'approve')}; };   // T-1401: Decide now
   const none = M.buildDesk(s, {now: NOW});
-  assert.equal(lane(none).capped, 0); assert.deepEqual(lane(none).rows.map(r => r.key), ['q:A', 'q:B', 'q:C']);
+  assert.equal(lane(none).capped, 0); assert.deepEqual(lane(none).rows.map(r => r.key), ['q:C', 'q:B', 'q:A']);   // owner 23 Oct: oldest first in a band
   const capped = M.buildDesk(s, {now: NOW, alertCap: 2});
   assert.equal(lane(capped).capped, 1);                                   // the earliest two of today stay; the newest folds
-  assert.deepEqual(lane(capped).rows.map(r => r.key), ['q:B', 'q:C']);
+  assert.deepEqual(lane(capped).rows.map(r => r.key), ['q:C', 'q:B']);
   assert.deepEqual(lane(capped).cappedEvents, ['A']);
   const open = M.buildDesk(s, {now: NOW, alertCap: 2, capOpen: true});
-  assert.deepEqual(lane(open).rows.map(r => [r.key, Boolean(r.capped)]), [['q:B', false], ['q:C', false], ['q:A', true]]);
+  assert.deepEqual(lane(open).rows.map(r => [r.key, Boolean(r.capped)]), [['q:C', false], ['q:B', false], ['q:A', true]]);
   assert.equal(lane(M.buildDesk(s, {now: NOW, alertCap: null})).capped, 0);
   assert.equal(lane(M.buildDesk({...s, testQueue: s.monitor.queue}, {now: NOW, test: true, alertCap: 1})).capped, 0);
   assert.equal(M.buildDesk(s, {now: NOW, alertCap: 1}).lanes.find(l => l.id === 'active').rows.length, 1);   // own trades untouched
@@ -181,7 +181,7 @@ test('after the close: rules kept / broken from fills and rules; missing inputs 
 test('Review view: every old-layout part has a place; sections exist; registered in index.html and both allow-lists', () => {
   const ids = new Set(R.SECTIONS.map(s => s.id));
   for (const want of ['outcomes', 'closed', 'alerts', 'replay', 'test', 'diagnostics', 'operations']) assert.ok(ids.has(want), want);
-  for (const [old, where] of R.MAP) assert.ok(where === 'desk' || ids.has(where), `${old} -> ${where}`);
+  for (const [old, where] of R.MAP) assert.ok(where === 'desk' || where === 'shell' || ids.has(where), `${old} -> ${where}`);   // T-1401: 'shell' = the web app's header / Market panel / Alert box
   for (const id of ['outcomes', 'alerts', 'replay', 'test', 'paper', 'scanner', 'markets', 'diagnostics', 'operations']) assert.ok(R.MAP.some(([, w]) => w === id), `nothing maps to ${id}`);
   assert.ok(R.MAP.some(([old]) => /CSV/.test(old)), 'CSV export kept');
   const html = fs.readFileSync(path.join(dash, 'index.html'), 'utf8');

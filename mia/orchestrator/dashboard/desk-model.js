@@ -587,7 +587,11 @@
     const hardFail = failed.filter(n => nonOverridable.has(n));
     const test = Boolean(ctx.test || item.test);
     const thinQuote = Boolean(item.hard_to_exit);   // the server's T-976 warning (router: liquidity.hard_to_exit)
-    const entryAlert = !test && item.hard_to_exit?.entry_alert === true;   // T-1334: monitor stamps thin-only cards
+    const entryAlertRaw = !test && item.hard_to_exit?.entry_alert === true;   // T-1334: monitor stamps thin-only cards
+    // owner 23 Oct ("cards are disappearing"): a spread hovering at the threshold flipped the card between Hard to exit
+    // and Ideas on alternate refreshes. The section is sticky (ctx.thinShown: the new verdict must hold for 2 refreshes);
+    // display only - the sound decision below still uses the raw verdict, alert rules are unchanged
+    const entryAlert = ctx.thinShown ? ctx.thinShown(`q:${item.event_id}`, entryAlertRaw) : entryAlertRaw;
     let chip, approval;
     if (test) { chip = {text: 'TEST', tone: 'test'}; approval = {mode: 'none', reason: 'TEST data: never approvable.', short: 'TEST data, never approvable'}; }
     else if (noticeOnly(item, ctx)) {   // audit 9 Oct: an APPROACHING notice is never approvable (risk.yaml not_approvable_events; server 409)
@@ -636,7 +640,7 @@
     // 8 Oct 2026 (user decision): why a new idea did or did not chime ("no sound: not top-ranked", "no sound after 14:45").
     // ctx.soundNote = alerts-fx.js ideaSoundNote with the day policy (desk-v2 passes it); the idea is listed either way.
     const soundBase = !test && kind === 'pending' && typeof ctx.soundNote === 'function' ? String(ctx.soundNote(item) || '') : '';
-    const soundNote = entryAlert ? 'hard to exit: skipped, no sound' : soundBase;   // T-1348 (owner 22 Oct ~15:15): thin-only cards never chime
+    const soundNote = entryAlertRaw ? 'hard to exit: skipped, no sound' : soundBase;   // T-1348 (owner 22 Oct ~15:15): thin-only cards never chime
     // T-520 (user 9 Oct, live): a notice (APPROACHING) is never approvable, so it leaves "To decide" for "Watching"
     // (group 'approaching'): still listed, never hidden (alert-flow audit), and its alerts still attach to it.
     const notice = !test && approval.mode === 'none' && /^(APPROACHING|NOTICE)$/.test(chip.text);
@@ -916,15 +920,18 @@
   function orderLane(id, rows) {
     if (id === 'active') return rows.slice().sort((a, b) => (a.carried ? 1 : 0) - (b.carried ? 1 : 0) || byNewest(a, b));
     // D-05 / T-592: ended ideas (Done today) in the time order they first fired, oldest first, stable across polls
-    // T-1401: Decide now: tracked ideas waiting for your buy first, then the approvable cards nearest the entry, a card
-    // already past its own stop last; Waiting for entry: nearest first; Done today: in the order they first fired
-    const near = r => (num(r.distPct) ? r.distPct : Infinity);
+    // T-1401: Decide now: tracked ideas waiting for your buy first, then the approvable cards, a card already past its own
+    // stop last; Waiting for entry. Owner 23 Oct ("Desk cards are still shuffling"): sorting by the LIVE distance re-ordered
+    // the list on every quote. Distance bands instead (within 1 %, within 3 %, further, unknown), oldest first inside a band:
+    // a card moves only when its price crosses a band edge, a new card lands below, the cards you read stay put.
+    const band = r => { const d = num(r.distPct) ? Math.abs(r.distPct) : null; return d === null ? 3 : d <= 1 ? 0 : d <= 3 ? 1 : 2; };
+    const oldest = (a, b) => (a.sortAt - b.sortAt) || String(a.key).localeCompare(String(b.key));
     if (id === 'decide') {
       const rank = r => (r.lane === 'waiting' ? 0 : r.pastSl ? 2 : 1);
-      return rows.slice().sort((a, b) => rank(a) - rank(b) || near(a) - near(b) || byNewest(a, b));
+      return rows.slice().sort((a, b) => rank(a) - rank(b) || band(a) - band(b) || oldest(a, b));
     }
-    if (id === 'entry') return rows.slice().sort((a, b) => near(a) - near(b) || byNewest(a, b));
-    if (id === 'done') return rows.slice().sort((a, b) => (a.sortAt - b.sortAt) || String(a.key).localeCompare(String(b.key)));
+    if (id === 'entry') return rows.slice().sort((a, b) => band(a) - band(b) || oldest(a, b));
+    if (id === 'done') return rows.slice().sort(oldest);
     return rows.slice().sort(byNewest);
   }
 
@@ -1132,7 +1139,7 @@
     const m = src.monitor || {};
     const phase = phaseOf(src.session, m.alerts_policy, now);
     const ideasById = new Map((src.ideas || []).map(i => [i.idea_id, i]));
-    const ctx = {now, phase, ideasById, limits: src.limits || {}, test: false, soundNote: typeof src.soundNote === 'function' ? src.soundNote : null,
+    const ctx = {now, phase, ideasById, limits: src.limits || {}, test: false, thinShown: typeof o.thinShown === 'function' ? o.thinShown : null, soundNote: typeof src.soundNote === 'function' ? src.soundNote : null,
       quoteFeed: m.quote_feed || null};   // T-826: Insight's quote feed state (one shared cause for "no quote")
     const rows = [];
     const trackerDown = m.active == null && Boolean(src.monitor);
@@ -2116,18 +2123,6 @@
     if (flashing && typeof fx.setBaseTitle === 'function') { fx.setBaseTitle(title); return {title, write: false}; }
     return {title, write: true};
   }
-  // Desk v2 hides #app, where alerts-fx.js (URGENT banner; T-909: the sound on / off button of a stand-alone desk) and
-  // trade-alarm.js (entry-alarm banner) mount. Move those same nodes (listeners intact, nothing duplicated) into the v2
-  // hosts. `doc` needs getElementById / querySelector; returns how many nodes moved. v1 never calls this.
-  function adoptAlertControls(doc, hosts) {
-    if (!doc || !hosts) return 0;
-    let moved = 0;
-    const put = (node, host) => { if (node && host && node.parentNode !== host) { host.appendChild(node); moved += 1; } };
-    put(doc.getElementById('fx-ctl'), hosts.controls);
-    put(doc.getElementById('fx-banner'), hosts.banners);
-    put(doc.querySelector('aside.trade-alarm'), hosts.banners);
-    return moved;
-  }
 
   // ── 8 Oct 2026 (user: overnight carry ALLOWED for option and paper ideas; DECISION-LEDGER NOTE 8 Oct) ───────────────────
   // Carried option idea = an OPTION idea opened in an earlier IST session that is still open (entered, not closed). It shows:
@@ -2464,6 +2459,35 @@
     return {text, short: num(c.value) ? `Weak R:R ${c.value.toFixed(2)}` : 'Weak R:R', value: num(c.value) ? c.value : null, limit: num(c.limit) ? c.limit : null, source: g ? 'guardrails' : src.risk_gate?.checks?.includes(c) ? 'risk_gate' : 'levels',
       tip: `${text}: at entry the reward to the first target was under the minimum reward:risk (risk.yaml entry.min_risk_reward).${why ? ` ${why}.` : ''} ${ADVISORY_TEXT}.`};
   }
+  // T-1337: the chase warning. An entry card carries plain.chase (detail read) or plain.ch (list form, ideas/chase.py
+  // compact); your own trade linked or matched to an idea carries chase (your average fill vs MIA's entry). Shown only
+  // when the price is past MIA's entry, or when the quote is too old to say (never a fresh-looking number). Rupees, not
+  // points. A label only: nothing is blocked (D-006).
+  const CHASE_KEYS = Object.freeze(['state', 'price', 'entry', 'moved', 'per_lot', 'pct', 'share_of_t1', 'rr_t1', 'rr_t2', 'tone', 'basis', 'age_s']);
+  function chaseOf(src) {
+    if (!src || typeof src !== 'object') return null;
+    const p = src.plain || src.payload?.plain || null;
+    let c = p && typeof p === 'object' ? (p.chase || (Array.isArray(p.ch) ? Object.fromEntries(CHASE_KEYS.map((k, i) => [k, p.ch[i]])) : null)) : null;
+    if (!c && src.chase && typeof src.chase === 'object') c = src.chase;
+    if (!c || typeof c !== 'object') return null;
+    const inr = v => `₹${Math.abs(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+    const whole = v => `₹${Math.round(Math.abs(v)).toLocaleString('en-IN')}`;
+    if (c.state === 'STALE') {
+      const age = num(c.age_s) ? `Price ${Math.round(c.age_s)} s old` : 'Price age unknown';
+      const text = `${age}: how far it is past MIA's entry${num(c.entry) ? ` ${inr(c.entry)}` : ''} is not worked out from an old price`;
+      return {state: 'STALE', tone: 'info', text, short: age, tip: `${text}. ${ADVISORY_TEXT}.`};
+    }
+    if (c.state !== 'PAST_ENTRY' || !num(c.moved) || !num(c.price) || !num(c.entry)) return null;
+    const mine = c.basis === 'your average fill';
+    const what = mine ? `Your average fill ${inr(c.price)}` : `Live buy price ${inr(c.price)}${num(c.age_s) ? ` (${Math.round(c.age_s)} s old)` : ''}`;
+    const parts = [`${what} is ${inr(c.moved)} past MIA's entry ${inr(c.entry)}`];
+    if (num(c.per_lot)) parts.push(`${whole(c.per_lot)} per lot`);
+    if (num(c.share_of_t1)) parts.push(`${Math.round(c.share_of_t1)}% of the way to T1`);
+    const rr = [num(c.rr_t1) && `${c.rr_t1.toFixed(2)} to T1`, num(c.rr_t2) && `${c.rr_t2.toFixed(2)} to T2`].filter(Boolean);
+    const text = `${parts.join(' · ')}${rr.length ? ` · reward:risk from ${mine ? 'your fill' : 'here'} ${rr.join(', ')} (MIA's stop)` : ''}`;
+    const short = num(c.per_lot) ? `Chased ${whole(c.per_lot)}/lot` : `Chased ${inr(c.moved)}`;
+    return {state: 'PAST_ENTRY', tone: c.tone === 'act' ? 'act' : 'info', text, short, mine, perLot: num(c.per_lot) ? c.per_lot : null, tip: `${text}. ${ADVISORY_TEXT}.`};
+  }
   // The card's other advisory rows that WARN (flip, losing streak, cool-down, ...): amber chips and one note on the case file
   const GUARD_CHIP = Object.freeze({flip: 'Flip', loss_streak: 'Losing streak', cooldown: 'Cool-down', trades_today: 'Trades today'});
   function guardWarnings(src) {
@@ -2495,13 +2519,25 @@
       facts: (Array.isArray(body.facts) ? body.facts : []).filter(Boolean).map(String), unavailable};
   }
 
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, SECTION_OF, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
+  // owner 23 Oct: one sticky verdict per card. state: Map key -> {shown, cand, n, seq}; seq = the data refresh counter.
+  // The shown verdict changes only after the opposite raw verdict is seen on 2 consecutive refreshes.
+  function stickyVerdict(state, key, raw, seq) {
+    const st = state.get(key);
+    if (!st) { state.set(key, {shown: raw, cand: raw, n: 0, seq}); return raw; }
+    if (st.seq === seq) return st.shown;   // same refresh, rendered again: no new evidence
+    st.seq = seq;
+    if (raw === st.shown) { st.cand = raw; st.n = 0; return st.shown; }
+    if (st.cand === raw) st.n += 1; else { st.cand = raw; st.n = 1; }
+    if (st.n >= 2) { st.shown = raw; st.n = 0; }
+    return st.shown;
+  }
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, SECTION_OF, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
     unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
-    capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,
+    capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,
     carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText, familyEvidence, VERDICT_WORDS, CHANGE_SOURCES, changeSources,
-    ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView});
+    ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.MIA_DESK_MODEL = api;
 })(typeof window !== 'undefined' ? window : null);

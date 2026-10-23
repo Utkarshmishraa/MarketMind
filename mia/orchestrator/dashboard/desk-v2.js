@@ -471,7 +471,9 @@
     },LOADERS[name] ? {load: LOADERS[name]} : undefined);
   }
   const drop = name => { if (unsub[name]) { unsub[name](); delete unsub[name]; } };
-  sub('monitor', d => { data.monitor = d; data.monitorError = null; tellShell(); (d?.active || []).forEach(r => { if (r && r.key != null && !r.closing) seen.set(String(r.key), r); }); });
+  // owner 23 Oct: the data refresh counter and the sticky Hard-to-exit verdict per card (desk-model stickyVerdict)
+  let monitorSeq = 0; const thinState = new Map();
+  sub('monitor', d => { data.monitor = d; data.monitorError = null; tellShell(); monitorSeq += 1; (d?.active || []).forEach(r => { if (r && r.key != null && !r.closing) seen.set(String(r.key), r); }); });
   sub('riskDay', d => { data.riskDay = d; });
   sub('watch', d => { data.watch = d && typeof d === 'object' ? d : null; });
   sub('niftyCtx', d => { data.niftyCtx = d && typeof d === 'object' ? d : {}; data.niftyCtxError = null; data.niftyCtxAt = Date.now(); });
@@ -544,6 +546,8 @@
     cls(document.body, 'desk-v2-phone', phone);
     layout(phone);
     deskModel = M.buildDesk(srcBundle(), {now, test: ui.test, isAcked, isSnoozed, showAll: ui.showAll,
+      thinShown: (key, raw) => M.stickyVerdict(thinState, key, raw, monitorSeq),   // owner 23 Oct: sticky Hard to exit
+
       alertCap: alertCap(), capOpen: ui.capOpen, loading: !data.monitor && !data.monitorError,
       testLoading: Boolean(ui.test && !data.testQueue && !data.testQueueError), testError: ui.test ? data.testQueueError || null : null});
     if (!ui.selected || (!deskModel.byKey.has(ui.selected) && !lastRows.has(ui.selected))) {
@@ -810,7 +814,7 @@
   // C list: lanes, fixed 64 px rows (T-531: name, sub, levels) patched in place, hover freeze with an "N new" pill, virtualisation above 60 rows
   list.addEventListener('mouseenter', () => { ui.hover = true; });
   list.addEventListener('mouseleave', () => { ui.hover = false; schedule(); });
-  list.addEventListener('scroll', () => { if ([...laneEls.values()].some(l => l.virtual)) schedule(); }, {passive: true});
+  list.addEventListener('scroll', () => { if ([...laneEls.values()].some(l => l.virtual)) schedule(); else { for (const id of ['decide', 'entry', 'done']) { const L = laneEls.get(id); if (L && L.below) belowLine(L, L.data || []); } } }, {passive: true});
   // T-1359: the one glossary (day-policy `glossary`, else desk-model's local copy) and its '?' mark: the one-line meaning as
   // the title, and a click shows it in place (no new floating box)
   const plainGlossary = () => (data.dayPolicy && typeof data.dayPolicy.glossary === 'object' ? data.dayPolicy.glossary : null);
@@ -924,6 +928,7 @@
       if (capText) L.capLine.title = `Your daily cap of ${alertCap()} new-idea alerts (Alerts/day in the ? menu, saved for every device) is reached: later ideas fold here and stay in Review → Alert history. Alerts about your own trades are never capped.`;
       rows.forEach(r => lastRows.set(r.key, r));
       deferred += patchLane(L, rows, frozen);
+      if (['decide', 'entry', 'done'].includes(lane.id)) belowLine(L, rows);   // owner 23 Oct: "Showing N of M · K more below"
     }
     for (const [id, b] of Object.entries(phoneTabs)) { setText(b, `${{active: 'Trades', ideas: 'Ideas'}[id]} ${laneCount[id]}`); setAttr(b, 'aria-pressed', String(ui.phoneTab === id)); }
     stats.deferred = deferred;
@@ -985,6 +990,25 @@
     if (sig === displaySig) return;
     displaySig = sig;
     try { window.dispatchEvent(new CustomEvent('mia-alert-display', {detail: {shown, collapsed, capped: capped.map(String)}})); } catch { /* the history is a study aid */ }
+  }
+  // owner 23 Oct ("cards are disappearing"): the list draws only what is in view above 60 cards; one line under the lane
+  // says how many are shown and how many wait below, so a card scrolled out of view is never mistaken for a lost one
+  function belowLine(L, rows) {
+    L.data = rows;
+    if (!L.below) { L.below = el('p', 'dv-below'); L.below.dataset.testid = 'list-below'; L.rows.after(L.below); }
+    const scroller = listFooter.contains(L.lane) ? listFooter : list;
+    const bottom = scroller.getBoundingClientRect().bottom;
+    let below = 0;
+    if (L.virtual) {
+      const H = cssPx(root, '--dv-row', 92);
+      const inView = Math.min(rows.length, Math.max(0, Math.ceil((bottom - L.rows.getBoundingClientRect().top) / H)));
+      below = rows.length - inView;
+    } else {
+      L.nodes.forEach(entry => { if (entry.n.getBoundingClientRect().top >= bottom) below += 1; });
+    }
+    const shown = Math.max(0, rows.length - below);
+    hide(L.below, !below);
+    if (below) setText(L.below, `Showing ${shown} of ${rows.length} · ${below} more below ↓`);   // writes only on a change (T-883)
   }
   function patchLane(L, rows, frozen) {
     let deferred = 0;
@@ -1155,7 +1179,7 @@
     const steps = M.caseSteps(row, srcBundle(), {now, isAcked, isSnoozed, readOnly: readOnly()});
     // T-886 step 8: the ticket (spec 2.5) on the desk; the phone keeps its layout (spec 2.2)
     const T = V && !isPhone() ? V.ticketOf(row, steps, srcBundle(), now) : null;
-    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T, row.familyEvidence?.text || null, M.weakEntryOf(row.src)?.text || null, M.guardWarnings(row.src)]);   // T-870: the measured chip; T-1322 the warnings
+    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T, row.familyEvidence?.text || null, M.weakEntryOf(row.src)?.text || null, M.guardWarnings(row.src), M.chaseOf(row.src)?.text || null]);   // T-870: the measured chip; T-1322 the warnings; T-1337 the chase
     if (!force && sig === ui.caseSig) return;
     if (typing && ui.caseSig && JSON.parse(ui.caseSig)[0] === row.key) return;   // never rebuild under a half-typed reason
     ui.caseSig = sig;
@@ -1172,6 +1196,9 @@
     const guards = row.kind === 'idea' ? M.guardWarnings(row.src) : [];
     if (weak) { const w = tag(weak.text, 'crit'); w.classList.add('dv-weakchip'); w.dataset.testid = 'weak-entry'; w.title = weak.tip; l1.appendChild(w); }
     for (const g of guards) { const w = tag(g.chip, 'act'); w.classList.add('dv-guardchip'); w.dataset.testid = `guard-${g.name}`; w.title = `${g.text}. ${M.ADVISORY_TEXT}.`; l1.appendChild(w); }
+    // T-1337: how far the price (entry card) or your fill (own trade) is past MIA's entry; a label, never a gate (D-006)
+    const chase = row.kind === 'idea' || row.kind === 'position' ? M.chaseOf(row.src) : null;
+    if (chase) { const w = tag(chase.short, chase.tone); w.classList.add('dv-guardchip'); w.dataset.testid = 'chase-warning'; w.dataset.state = chase.state; w.title = chase.tip; l1.appendChild(w); }
     const tags = el('span', 'dv-tags');
     const c = row.kind === 'idea' ? M.levelsOfItem(row.src, row.idea).c : row.kind === 'waiting' ? row.src.idea?.contract : null;
     // T-652: an idea's kind names its traded side first ("BUY PE · bearish idea"), never SELL for a long put; inside the kind
@@ -1210,6 +1237,11 @@
     if (guards.length) {
       const note = el('p', 'dv-guardnote'); note.dataset.testid = 'guard-note'; note.setAttribute('role', 'status');
       note.append(el('strong', null, '⚠ '), document.createTextNode(`${guards.map(g => g.text).join(' · ')} · `), el('span', 'dv-advisory', M.ADVISORY_TEXT));
+      head.appendChild(note);
+    }
+    if (chase) {
+      const note = el('p', 'dv-guardnote'); note.dataset.testid = 'chase-note'; note.dataset.tone = chase.tone; note.setAttribute('role', 'status');
+      note.append(el('strong', null, chase.tone === 'act' ? '⚠ ' : ''), document.createTextNode(`${chase.text} · `), el('span', 'dv-advisory', M.ADVISORY_TEXT));
       head.appendChild(note);
     }
     // 8 Oct 2026: a carried option idea (opened in an earlier session, still open): gap, weekend / holiday, trading days to expiry

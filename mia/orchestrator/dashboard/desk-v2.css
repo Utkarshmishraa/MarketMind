@@ -733,6 +733,8 @@ body.desk-v2-on .dv-rnever > summary { cursor: pointer; color: var(--dv-mu); fon
 .dv-weakchip[hidden] { display: none; }
 .dv-chl1 .dv-weakchip, .dv-chl1 .dv-guardchip { flex: none; }
 .dv-guardnote { margin: 4px 0 0; padding: 3px 10px; border: 1px solid var(--dv-act-l); background: var(--dv-act-bg); color: var(--dv-act); border-radius: 6px; font-size: 14px; line-height: 20px; }
+/* T-1337: a chase note within the gate's limits (or a quote too old to say) is plain information, not amber */
+.dv-guardnote[data-tone="info"] { border-color: var(--dv-line2); background: var(--dv-info-bg); color: var(--dv-tx); }
 .dv-drhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0 0; }
 #desk-v2 .dv-drhead input { font: inherit; font-size: 14px; color: var(--dv-tx); background: var(--dv-s2); border: 1px solid var(--dv-line); border-radius: 4px; padding: 0 4px; }
 .dv-drcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; margin: 10px 0 0; align-items: start; }
@@ -842,10 +844,6 @@ body.desk-v2-phone #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { grid-template-c
 #desk-v2 ::-webkit-scrollbar-thumb { background: var(--dv-line-strong); border: 2px solid var(--dv-s1); border-radius: 8px; }
 #desk-v2 ::-webkit-scrollbar-thumb:hover { background: var(--dv-mu); }
 
-/* T-1399 (T-1394 section 2.1): the stand-alone Desk's Market & status panel (ui-market.js), the same sizes and colours as the
-   web shell's panel (mia/web/components/shell/Shell.module.css .mkt*), on the generated tokens (ui-tokens.css). Inside the
-   web app the Desk never renders it (the shell's panel is the one place). */
-
 /* T-1401 (T-1394 sections 3 and 6.2; owner 23 Oct: the Desk lives only inside the web shell): the page template inside
    the shell's content zone. KPI strip (--kpi-h) over the content: the list column (--list-w of the screen's breakpoint,
    set by desk-v2.js from mia/config/ui/layout.json; the drag handle overrides it per viewer) beside the case (one-line
@@ -912,10 +910,13 @@ body.desk-v2-phone .dv-listcol > .dv-tools { margin: 0 0 6px; flex-wrap: wrap; h
 #desk-v2 { position: relative; overflow-x: clip; }
 /* T-1401: inside the shell the case is narrower (1366 screen: about 660 px); the case card's action line wraps rather than
    pushing Track this trade / Reject out of sight (they keep the right end of their line) */
-#desk-v2.dv-3col .dv-ticket .dv-chl2 { flex-wrap: wrap; overflow: visible; row-gap: 4px; }
+@container dvcase (max-width: 799px) { #desk-v2.dv-3col .dv-ticket .dv-chl2 { flex-wrap: wrap; overflow: visible; row-gap: 4px; } }   /* a wide case keeps its one line */
 #desk-v2 .dv-tools > .dv-btfresh { max-width: none; flex: none; }
 /* T-1348 audit: an unacknowledged ACTION alert on no row keeps the line amber and pulsing until it is acknowledged */
 .dv-loosebtn[data-tone="action"] { animation: dv-pulse 1s ease-in-out 0s infinite alternate; }
 @media (prefers-reduced-motion: reduce) { .dv-loosebtn[data-tone="action"] { animation: none; outline: 2px solid var(--dv-act); } }
 #desk-v2 .ui-drawer .dv-alertline { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 #desk-v2 .ui-drawer .dv-alertline .dv-tag { white-space: normal; max-width: 100%; overflow-wrap: anywhere; height: auto; }
+/* owner 23 Oct: how many cards are shown and how many wait below (never mistaken for lost cards) */
+.dv-below { position: sticky; bottom: 0; margin: 0; padding: 6px 10px; font-size: 12px; color: var(--dv-mu); background: var(--dv-s1); border-top: 1px solid var(--dv-line2); text-align: center; }
+.dv-below[hidden] { display: none; }

@@ -53,7 +53,7 @@ test('TEST lane: "Loading test data…" while the queue loads, the replay date i
   const NOW = Date.parse('2026-10-09T14:00:00Z');
   const base = {monitor: {version: 'v1', config: {}, active: [], waiting: [], queue: {items: [], blocked: [], held: [], watch: []}, alerts: [], closed_today: {count: 0, items: []}},
     session: {mode: 'CLOSED', label: 'Closed', calendar_verified: true}, limits: {}};
-  const lane = (desk) => desk.lanes.find(l => l.id === 'ideas');   // T-1348: one Ideas list
+  const lane = (desk) => desk.lanes.find(l => l.id === 'decide');   // T-1401: the TEST rows are ideas to decide
   const loading = lane(M.buildDesk({...base, testQueue: null}, {now: NOW, test: true, testLoading: true}));
   assert.match(loading.empty, /^Loading test data…/);
   const failed = lane(M.buildDesk({...base, testQueue: null}, {now: NOW, test: true, testError: 'HTTP 503'}));
@@ -63,5 +63,5 @@ test('TEST lane: "Loading test data…" while the queue loads, the replay date i
   assert.match(shown.title, /TEST of Thu 8 Oct \(latest replay; none today\)$/);
   const none = lane(M.buildDesk({...base, testQueue: F.testQueueRows({items: []}, '2026-10-09')}, {now: NOW, test: true}));
   assert.match(none.empty, /no replay has been run yet/);
-  assert.equal(lane(M.buildDesk(base, {now: NOW})).title, 'Ideas', 'live title unchanged');
+  assert.equal(lane(M.buildDesk(base, {now: NOW})).title, 'Decide now', 'live title unchanged');
 });

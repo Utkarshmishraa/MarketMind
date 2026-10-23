@@ -29,7 +29,7 @@ test('an APPROACHING notice is shown as a notice, never as DECIDE with an Approv
   assert.equal(row.approval.mode, 'none');
   assert.notEqual(row.tier, 'decide');
   assert.equal(row.lane, 'entrywait', 'T-520 / T-1348: a notice is a waiting-for-entry card in the Ideas list (still listed)');
-  assert.equal(desk.lanes.find(l => l.id === 'ideas').rows.filter(r => r.lane === 'approve').length, 0, 'T-520: only decidable ideas are To decide');
+  assert.equal(desk.lanes.find(l => l.id === 'decide').rows.filter(r => r.lane === 'approve').length, 0, 'T-520: only decidable ideas are To decide');
 });
 
 test('the notice rule follows the server even without the limits list, and a real entry is still DECIDE', () => {

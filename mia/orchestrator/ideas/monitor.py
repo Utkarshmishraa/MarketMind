@@ -744,6 +744,41 @@ def inherited_idea_stop(position: dict, link: dict | None, links: list[dict], id
     return None
 
 
+def _chase_limits() -> dict:
+    """T-1337: the gate's own chase / reward:risk thresholds (plain_facts.limits); unreadable = none (tone info)."""
+    try:
+        from orchestrator.ideas import plain_facts
+        return plain_facts.limits()
+    except Exception:  # noqa: BLE001 - a label's tone only; the fact itself still shows
+        _log.warning("chase_limits_unreadable", exc_info=True)
+        return {}
+
+
+def _matched_idea(hint: dict | None, ideas: dict) -> dict | None:
+    """The newest idea of today on this position's exact contract (the not-linked hint), else None."""
+    found = [ideas[i] for i in (hint or {}).get("idea_ids") or [] if i in ideas and ideas[i].get("entry")]
+    return max(found, key=lambda i: str(i.get("entry_at") or "")) if found else None
+
+
+def position_chase(position: dict, idea: dict | None, lim: dict) -> dict | None:
+    """T-1337: your own trade against the MIA idea it is linked or matched to: how far your average fill is past MIA's
+    entry (rupees per lot, share of the way to T1, reward:risk from your fill with MIA's stop). Only on the idea's own
+    contract and side; a label, never a gate (ideas/chase.py)."""
+    if not idea or position.get("status") != "OPEN":
+        return None
+    contract = idea.get("contract") or {}
+    if contract.get("tradingsymbol") and contract["tradingsymbol"] != position.get("tradingsymbol"):
+        return None
+    if str(idea.get("side") or "BUY").upper() != str(position.get("side") or "").upper():
+        return None
+    from orchestrator.ideas.chase import chase_fact
+    lot = (position.get("lot_size") or contract.get("lot_size")) if position.get("kind") == "OPTION" else 1
+    fact = chase_fact(entry=idea.get("entry"), stop=idea.get("stop"), targets=idea.get("targets") or [],
+                      price=position.get("avg_price"), lot=lot, side=position.get("side") or "BUY",
+                      basis="your average fill", chase_limit_pct=lim.get("chase_pct"), min_rr=lim.get("min_rr"))
+    return {**fact, "idea_id": idea.get("idea_id")} if fact else None
+
+
 def _idea_summary(idea: dict | None) -> dict | None:
     if not idea:
         return None
@@ -1377,6 +1412,7 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
         age = round((now - sync_at).total_seconds(), 1) if sync_at else None
         open_by_kind: dict = {}
         linger = timedelta(seconds=cfg["closed_linger_seconds"])
+        chase_lim = _chase_limits()
         active = []
         for position in sorted(positions, key=_sort_key):
             closing = False
@@ -1468,7 +1504,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                               for event in link.get("history") or [])} if link else None),
                 "idea": _idea_summary(idea), "execution_comparison": execution_comparison(idea, position),
                 "hint": hint, "link_candidates": ambiguous.get(position["id"], []),
-                "idea_stop": inherited_idea_stop(position, link, links, ideas)})
+                "idea_stop": inherited_idea_stop(position, link, links, ideas),
+                "chase": position_chase(position, idea if link else _matched_idea(hint, ideas), chase_lim)})
         # T-331 (R-096): additive `early_exit: {active, history}` per row; LIVE only, never raises into this read.
         stage_timing.lap("build.read.active", t)
         if getattr(store, "mode", "LIVE") == "LIVE":

@@ -8,9 +8,11 @@ set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO" || exit 9
 export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/dev/shm GATE_KEEP=1
-sha=$(git -c safe.directory='*' rev-parse --short=8 HEAD)
+# 23 Oct: the commit argument was ignored (always HEAD of this checkout); now passed through to release-gate.sh
+ref="${1:-HEAD}"
+sha=$(git -c safe.directory='*' rev-parse --short=8 "$ref") || exit 2
 log=/dev/shm/gate-$sha.log
-bash scripts/release-gate.sh >"$log" 2>&1
+bash scripts/release-gate.sh "$ref" >"$log" 2>&1
 rc=$?
 echo "EXIT=$rc" >>"$log"
 grep -E '^\[(FAIL|RETRY)|^FAILED|RELEASE GATE|Total wall time|EXIT=' "$log" | tail -30
