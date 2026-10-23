@@ -1,5 +1,5 @@
 // T-1141: the Kite stream (the signal engine's one WebSocket), from /api/shell/stream. Pure. T-1399: shown in the Market
-// panel's status details (it folds into "Data 2 s"; "Data: stream down" when it is down).
+// panel's status details (it folds into "Data 2 s"; "No feed" when it is down).
 export function wsView(stream) {
   if (stream === undefined) return {text: 'WS …', short: 'WS …', tone: 'info', title: 'Reading the Kite stream'};
   if (!stream || stream.state === 'unreadable') return {text: 'WS ?', short: 'WS ?', tone: 'action', title: `Kite stream unreadable${stream?.reason ? `: ${stream.reason}` : ''}`};

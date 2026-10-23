@@ -195,7 +195,7 @@ export function dataSourcePill(selection) {
   // source) is named and kept in view
   const label = names.map((n) => providerLabel(n).short).join(' + ');
   const detail = Object.entries(selection).map(([family, name]) => `${family.replace(/_/g, ' ')}: ${providerLabel(name).long}`).join(' · ');
-  return {text: `Data: ${label}`, short: 'Data: not Kite', detail, tone: 'action'};
+  return {text: `Data: ${label}`, label, short: 'Data: not Kite', detail, tone: 'action'};
 }
 
 /** The mode pill from the Orchestrator settings overview (read-only). "no orders" is a fixed fact of the system. */
