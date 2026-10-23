@@ -680,6 +680,13 @@ test('T-1327: a position price says live, the stream last trade or the Kite snap
   assert.match(last.line2, /^LTP 110\.00 · last trade 11:20:05 · Kite stream \(no trade since\) · /);
   assert.doesNotMatch(last.line2 + last.sub, /snapshot|delayed/);
   assert.doesNotMatch(last.line2, /STALE|\d+ s\b/);                                  // T-1445: a fresh price shows no age
+  // the last trade is its own state, keyed on the source: an old last trade (server quote_stale) is not STALE / alerts paused
+  const oldLast = row({quote_stale: true, quote_age_seconds: 900, price: {ltp: 110, source: 'KITE_WS_TICK_LAST', label: 'last trade 11:05:00 · Kite stream (no trade since)', age_seconds: 900, delayed: true}});
+  assert.equal(oldLast.stale, false); assert.match(oldLast.line2, /^LTP 110\.00 · last trade 11:05:00 · Kite stream \(no trade since\) · /);
+  assert.doesNotMatch(oldLast.line2, /STALE|snapshot/);
+  const oldSrc = src({monitor: monitor({active: [pos('px', 5, {quote_stale: true, quote_age_seconds: 900, price: {source: 'KITE_WS_TICK_LAST', age_seconds: 900}})]})});
+  const oldCase = M.caseSteps(M.buildDesk(oldSrc, {now: NOW}).byKey.get('pos:px'), oldSrc, {now: NOW}).find(x => x.id === 'trade');
+  assert.doesNotMatch(JSON.stringify(oldCase), /alerts paused|STALE/);
   const rest = row({price: {ltp: 110, source: 'KITE_REST_POSITIONS', label: 'delayed · Kite positions snapshot read 11:19:00', age_seconds: 20, delayed: true}});
   assert.match(rest.line2, /^LTP 110\.00 · delayed \(Kite snapshot\) · /);
   // the 1 s price feed overlay (price_source / price_label) wins over the older monitor block

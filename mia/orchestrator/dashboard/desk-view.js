@@ -142,9 +142,11 @@
     const facts=M.levelFacts({entry,stop,targets,lotSize:lot,side});
     const perLot=label=>{const value=facts.find(f=>f.label===label)?.perLot;return numeric(value)?fmtRupees(value,true)+'/lot':''};
     const seconds=isPosition?s.quote_age_seconds:isIdea?premium?.ageS:s.price?.age_seconds??s.quote_age_seconds??s.age_seconds;
-    const stale=!closed&&(Boolean(s.quote_stale)||Boolean(isIdea&&premium?.stale)||numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds);
+    /* T-1327: a position priced from the stream's last trade (no trade since) is neither stale nor ageing: keyed on its source */
+    const lastTrade=isPosition&&M.isLastStreamTrade(s);
+    const stale=!closed&&!lastTrade&&(Boolean(s.quote_stale)||Boolean(isIdea&&premium?.stale)||numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds);
     // Half the server stale limit is an ageing presentation cue, never a gate or trading rule.
-    const ageing=numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds*.5;
+    const ageing=!lastTrade&&numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds*.5;
     const ageState=closed?'closed':stale?'stale':!numeric(seconds)?'unknown':ageing?'ageing':'fresh';
     const detected=isIdea&&s.event_at?` · detected ${F.stamp(s.event_at).replace(/ IST$/,'')}`:'';
     const age=closed?`CLOSED · last ${src?.monitor?.as_of?F.stamp(src.monitor.as_of).replace(/ IST$/,''):'UNKNOWN'}`:
