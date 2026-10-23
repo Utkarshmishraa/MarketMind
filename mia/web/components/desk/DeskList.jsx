@@ -36,8 +36,14 @@ export function DeskRow({row, selected, glossary, onSelect}) {
   );
 }
 
-export default function DeskList({desk, selected, glossary, onSelect, bp, phone, isAcked, laneFoot = null}) {
+/** The footer sections' folds ({laneId: folded}), folded by default (desk-model.js FOLDED_BY_DEFAULT); owned by DeskApp so
+ * the keys g then 1-6 can open a folded section (T-1607). */
+export function useDeskFolds() {
   const [folds, setFolds] = useState(() => Object.fromEntries((M.FOLDED_BY_DEFAULT || []).map(id => [id, true])));
+  return [folds, setFolds];
+}
+
+export default function DeskList({desk, selected, glossary, onSelect, bp, phone, isAcked, folds, setFolds, laneFoot = null}) {
   const [entryAll, setEntryAll] = useState(false);
   return (
     <div className={styles.lists} role="listbox" aria-label="Desk list" data-testid="desk-list">
