@@ -53,7 +53,9 @@ def test_option_levels_reuse_staged_engine_and_label():
     assert risk["rupees_to_stop"] == round((51.0 - stop) * 700, 2) and risk["lots"] == 2
     # T-400 / T-887: no guardrail rupee limit and no 1R budget keys at all (facts only, no personal rules)
     assert not {"per_trade_limit", "daily_limit", "budget", "budget_reason", "budget_label", "one_r"} & set(risk)
-    assert risk["reward_risk_t1"] == round((targets[0] - 51.0) / (51.0 - stop), 2)
+    # T-1522: the risk card's reward:risk is the figure the gate check judged, on the configured basis
+    assert risk["reward_risk"] == risk["checks"][0]["value"] and risk["rr_basis"] == "t1"   # no rr_basis key: T1
+    assert "reward_risk_t1" not in risk
     assert [c["name"] for c in risk["checks"]] == ["risk_reward"]      # the removed helpers are gone (review M5)
     assert out["trailing"]["mode"] == PARAMS["exits"]["trailing"]["mode"]
     assert out["trailing"]["trailing_stop"] == stop and out["trailing"]["moved"] is False
