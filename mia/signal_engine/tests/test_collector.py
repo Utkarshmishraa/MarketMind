@@ -26,7 +26,8 @@ TOKEN_VALUE = "SECRET-ACCESS-TOKEN-123"
 
 
 def make_cfg(**ws):
-    w = dict(connections=1, reconnect_interval_s=0.05, stale_after_s=5.0, mode="full", reconnect_tries=50, watch_max=1000)
+    w = dict(connections=1, reconnect_interval_s=0.05, stale_after_s=5.0, mode="full", reconnect_tries=50, watch_max=1000,
+             symbol_live_after_s=180.0)
     w.update(ws)
     return SimpleNamespace(ws=SimpleNamespace(**w))
 
