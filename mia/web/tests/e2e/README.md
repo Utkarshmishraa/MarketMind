@@ -652,3 +652,9 @@ commit with the gate's node_modules, fixture data only, fixed clock; each diff s
   tabs draw with tighter side padding on a page with 7+ tabs, so "AI" and "Dev board" are visible again (before: cut).
 - the same, except the Dev board (System › Health only): the Kite card's "Start-of-day cash" line keeps two lines from the first paint, so
   the links under it sit a few px lower and no longer jump when the risk-budget answer arrives (t1394-system CLS).
+
+## 24 Oct 2026: System › Health Restart… (T-1519), baseline re-taken
+
+Linux Chromium, fixture data only, fixed clock; the new PNG and its diff against develop's (T-1561 header and Kite card) were opened:
+
+- `t629-one-screen-pages` system-page-one-screen-1366x768: the failing service cards of the fixture (Market data WARN, Jobs WARN, Web FAULT) carry a red `Restart…` button beside their state chip (T-1519, owner 23 Oct: a failing service gets restart details or a button). Nothing else changed.
