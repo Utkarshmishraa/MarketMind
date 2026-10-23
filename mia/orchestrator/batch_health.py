@@ -134,7 +134,7 @@ def _ban_route(events_config: dict) -> str | None:
     return urlparse(push_url).path or None
 
 
-# T-1002: the supervisor's failure-streak events (orchestrator/supervisor.py), newest first from the collector.
+# T-1002: the supervisor's failure-streak events (worker_supervisor.py), newest first from the collector.
 WORKER_INCIDENT_EVENTS = ("worker_failing", "worker_recovered", "supervisor_started")
 
 

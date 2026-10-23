@@ -9,8 +9,9 @@ Before this, the Orchestrator's lifespan created tasks and never looked at them 
   * the state of each worker (running / restarting / failed / stale / stopped, last error, restarts, last
     heartbeat) is available to `/health` through `states()` / `ready()`.
 
-The class has no Orchestrator imports so other modules (for example `mia/signal_engine`) can reuse it:
-`Supervisor(record=callable_or_None)`; `record(event_name: str, data: dict)` receives incidents.
+A shared module (docs/architecture/owners.yaml `shared`; T-1250 moved it from orchestrator/supervisor.py): decisions,
+trades and the jobs loop each run one, and it imports no service package. `Supervisor(record=callable_or_None)`;
+`record(event_name: str, data: dict)` receives incidents. `stop_tasks` is the bounded stop of its workers.
 
 Environment (all optional, documented defaults):
   WORKER_BACKOFF_INITIAL_SECONDS (1), WORKER_BACKOFF_MAX_SECONDS (60),
@@ -336,6 +337,17 @@ class Supervisor:
         return not bad, bad
 
     async def stop(self, timeout: float = 2.0) -> set:
-        from orchestrator.shutdown import stop_tasks
         self._stopping = True
         return await stop_tasks([w.task for w in self.workers.values() if w.task], timeout=timeout)
+
+
+async def stop_tasks(tasks, timeout: float = 2.0) -> set:
+    """Cancel background workers and wait at most `timeout` seconds; returns the tasks that did not finish
+    (a worker blocked in synchronous code cannot be interrupted, but it must not hold the stop)."""
+    tasks = [task for task in tasks if not task.done()]
+    for task in tasks:
+        task.cancel()
+    if not tasks:
+        return set()
+    _, pending = await asyncio.wait(tasks, timeout=timeout)
+    return pending

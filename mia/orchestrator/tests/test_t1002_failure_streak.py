@@ -7,7 +7,7 @@ from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
 from orchestrator import batch_health
-from orchestrator.supervisor import Supervisor, SupervisorConfig
+from worker_supervisor import Supervisor, SupervisorConfig
 
 
 class Clock:

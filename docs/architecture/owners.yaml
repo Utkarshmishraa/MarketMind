@@ -58,6 +58,7 @@ shared:   # importable by every service; a shared module imports no service pack
   - {path: mia/file_integrity.py, package: file_integrity, reason: "streaming file verification helpers"}
   - {path: mia/signal_mode.py, package: signal_mode, reason: "machine-local signal engine mode override"}
   - {path: mia/config_cache.py, package: config_cache, reason: "one parsed copy per config file content, read every call (T-1515)"}
+  - {path: mia/worker_supervisor.py, package: worker_supervisor, reason: "the one background-worker supervisor (restart, heartbeat, failure streak) that decisions, trades and the jobs loop each run (T-250, T-1002; shared since T-1250)"}
   - {path: mia/stream_quote.py, package: stream_quote, reason: "the one live / quiet freshness rule of an engine stream price, shared by market-data and decisions (T-1148)"}
 
 families:   # function-name patterns (names are snake_cased first: sessionVwap -> session_vwap); T-1180
@@ -85,7 +86,7 @@ reasons:   # shared reason texts (YAML anchors), so one wording is used everywhe
   JS: &JS "jobs import signal_engine in-process to replay or reconcile the engine's bars and rules offline"
   LS: &LS "live-signals imports the decision / research reference for the user-rule parity check"
   LR: &LR "live-signals imports strategy_lab in-process for the research view"
-  TO: &TO "trades imports decision modules in-process (supervisor, provenance, budgets, option guide)"
+  TO: &TO "trades imports decision modules in-process (provenance, budgets, option guide)"
   TR: &TR "trades imports replay_lab.outcomes.load_costs in-process"
   TS: &TS "trades console_compare imports the server's wealth_db in-process"
   OP: &OP "host-side ops script imports a service package in-process"
@@ -475,7 +476,6 @@ domains:
 import_boundaries:   # (importing file, imported service package) pairs allowed today; shrink-only (T-1250)
   exceptions:
     - {path: mia/batch_scheduler/jobs.py, imports: orchestrator, reason: *JO, ticket: T-1250}
-    - {path: mia/batch_scheduler/loop.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/data_quality/reconcile_day.py, imports: signal_engine, reason: *JS, ticket: T-1250}
     - {path: mia/orchestrator/backtest_freshness.py, imports: batch_scheduler, reason: *BS, ticket: T-1250}
     - {path: mia/orchestrator/backtest_freshness.py, imports: replay_lab, reason: *RL, ticket: T-1250}
@@ -547,7 +547,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/signal_engine/user_rules/parity.py, imports: replay_lab, reason: *LS, ticket: T-1250}
     - {path: mia/strategy_lab/replay.py, imports: signal_engine, reason: *JS, ticket: T-1250}
     - {path: mia/strategy_lab/user_replay.py, imports: signal_engine, reason: *JS, ticket: T-1250}
-    - {path: mia/trade_tracker/api.py, imports: orchestrator, reason: *TO, ticket: T-1250}
     - {path: mia/trade_tracker/console_compare.py, imports: replay_lab, reason: *TR, ticket: T-1250}
     - {path: mia/trade_tracker/console_compare.py, imports: src, reason: *TS, ticket: T-1250}
     - {path: mia/trade_tracker/personal_trades.py, imports: orchestrator, reason: *TO, ticket: T-1250}

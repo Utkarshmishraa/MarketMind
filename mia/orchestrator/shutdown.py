@@ -45,15 +45,3 @@ def on_exit_signal(callback: Callable[[], None], loop: asyncio.AbstractEventLoop
             if signal.getsignal(sig) is handler and prior is not None:
                 signal.signal(sig, prior)
     return restore
-
-
-async def stop_tasks(tasks, timeout: float = 2.0) -> set:
-    """Cancel background workers and wait at most `timeout` seconds; returns the tasks that did not finish
-    (a worker blocked in synchronous code cannot be interrupted, but it must not hold the stop)."""
-    tasks = [task for task in tasks if not task.done()]
-    for task in tasks:
-        task.cancel()
-    if not tasks:
-        return set()
-    _, pending = await asyncio.wait(tasks, timeout=timeout)
-    return pending

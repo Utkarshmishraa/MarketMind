@@ -153,11 +153,11 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     except Exception:  # noqa: BLE001 - bad config: the batch run itself reports it; slots still run
         state_file = None
     _emit("scheduler_started", start_delay_minutes=BATCH_START_DELAY_MINUTES, orchestrator=ORCHESTRATOR_URL)
-    # T-1002: the shared supervisor's failure streak (orchestrator/supervisor.py) turns ticks that fail again and again
+    # T-1002: the shared supervisor's failure streak (worker_supervisor.py) turns ticks that fail again and again
     # (for example a Popen that cannot start, an unwritable heartbeat) into ONE Operations incident, cleared by the
     # next good tick. A failed tick is logged with its error class and the loop goes on.
     import logging
-    from orchestrator.supervisor import Supervisor
+    from worker_supervisor import Supervisor
     supervisor = Supervisor(record=lambda event, data: _emit(event, **{"level": "ERROR", **data}))
     supervisor.announce()
     while True:

@@ -114,7 +114,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     # traceback, recorded as an Operations incident (worker_failed) and restarted with back-off; heartbeats feed
     # /health/ready. The Supervisor class has no Orchestrator imports (shared plumbing, same PYTHONPATH).
     from market_observability.client import configure
-    from orchestrator.supervisor import Supervisor
+    from worker_supervisor import Supervisor
     telemetry = configure('TRACKER')
     # T-1002: an event that names its own level (worker_recovered / supervisor_started are INFO) keeps it.
     supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, **{'level': 'ERROR', **data}))
