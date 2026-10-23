@@ -15,7 +15,7 @@
 #    tree-walking tests (test_t360, test_t400, ADR-8 imports) would otherwise walk a .next that a build is rewriting.
 #  * Logs, screenshots and per-job TMPDIRs live outside both exports, so no test sees another suite's files.
 #  * Wall-clock-sensitive test files (TIMING below: they assert "took < 1 s" and failed under parallel load, e.g.
-#    test_t413_kite_limiter_shared) are left out of their suite's parallel run with --ignore and run afterwards, one pytest
+#    test_t530_loop_stall) are left out of their suite's parallel run with --ignore and run afterwards, one pytest
 #    process per file (they leak state into each other without the rest of the suite), in a
 #    serial low-contention phase; the suite's one verdict line covers both runs, so the set of tests is unchanged.
 #  * Order inside a dependency chain is kept: the next build -> client e2e (T-1225: the AIAD web app is retired).
@@ -46,7 +46,6 @@ shopt -s nullglob
 
 # Test files that assert on wall-clock time (repo-relative). Kept out of the parallel phase, run serially at the end.
 TIMING=(
-  mia/orchestrator/tests/test_t413_kite_limiter_shared.py
   mia/orchestrator/tests/test_shutdown.py
   mia/orchestrator/tests/test_t262_monitor_load.py
   mia/orchestrator/tests/test_t374_reliability.py
