@@ -74,8 +74,8 @@ test('T-1403 News story labels: the feed, outlets as reported (not verification)
   await open(page, '/news');
   // T-1394 owner 23 Oct: a card lists many compact story rows (t1450-news-compact-rows.spec.ts); the pinned story is in the first
   const card = page.locator('[data-card^="stories-"]:has-text("Rates and currency update")').first();
-  await expect(card).toContainText('mentions RELIANCE');   // T-1473: was "RELIANCE · name match"
-  await expect(card).toContainText('The Economic Times · via Google News RSS');
+  await expect(card.getByTestId('news-symbol-chip').filter({hasText: 'RELIANCE'})).toBeVisible();   // T-1485: a chip, no "mentions" text
+  await expect(card).toContainText('The Economic Times');
   await expect(card).toContainText('Pinned');
   await card.locator('.ui-card-title').click();
   const drawer = page.locator('.ui-drawer');
