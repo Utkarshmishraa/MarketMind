@@ -148,7 +148,17 @@ function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [s
     if ($mismatch) { Say "NOT DEPLOYED: $($mismatch -join '; ')"; Record $sha $service "NOT DEPLOYED (Run-Docker exit $deployExit): $($mismatch -join '; ')" }
     else {
         $code = Smoke $sha $stamp $pages
-        if ($code -eq 0) { Record $sha $service "DEPLOYED, smoke passed (Run-Docker exit $deployExit)" (LatestSmoke); Say "DEPLOYED $sha and smoke PASSED"; return 0 }
+        if ($code -eq 0) {
+            Record $sha $service "DEPLOYED, smoke passed (Run-Docker exit $deployExit)" (LatestSmoke); Say "DEPLOYED $sha and smoke PASSED"
+            # T-1569 (owner 24 Oct: "docker images keep getting accumulated, do cleanup on every deploy"): the daily cleanup
+            # right after every good deploy. It keeps the running images and the rollback images of last-good and the newest
+            # smoke-passed commits, never touches volumes, and skips itself in market hours and while a gate runs.
+            Say 'post-deploy cleanup (images, build cache, old build contexts)'
+            # after a good deploy keep only what a rollback needs: the running images and ONE earlier smoke-passed commit;
+            # builds of commits that never passed a smoke (e.g. a rolled-back deploy) go at once, whatever their age
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') -KeepRollbackShas 2 -KeepImageHours 0 | Out-Host
+            return 0
+        }
         Record $sha $service "SMOKE FAILED (smoke exit $code, Run-Docker exit $deployExit)" (LatestSmoke)
     }
     if ($prev -and $prev -ne $sha) {
@@ -159,7 +169,15 @@ function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [s
 }
 
 switch ($Command) {
-    'gate' { if (MarketHours) { Say 'refused: no gate 08:15-15:45 IST on trading days (use hotfix)'; exit 2 }; exit (InWsl 'scripts/run-gate.sh') }
+    'gate' {
+        if (MarketHours) { Say 'refused: no gate 08:15-15:45 IST on trading days (use hotfix)'; exit 2 }
+        $gateExit = InWsl 'scripts/run-gate.sh'
+        # T-1569 root cause: the cleanup skips itself while a gate runs, and on 23 Oct gates ran back to back all
+        # evening, so the gate's image builds and build cache piled up (19.9 GB cache). Clean once the gate is done.
+        Say 'post-gate cleanup (gate images, build cache)'
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') | Out-Host
+        exit $gateExit
+    }
     'precheck' { exit (InWsl 'scripts/precheck.sh' @($Rest[0])) }
     'test-js' { exit (InWsl 'scripts/test-js.sh') }
     'smoke' { exit (Smoke ($Rest | Select-Object -First 1)) }
@@ -212,6 +230,11 @@ switch ($Command) {
         if ($Rest -contains '-Mirror') { $a += '-Mirror' }
         Say "dev stack $act$(if ($Rest -contains '-Mirror') { ' (live mirror)' })"
         & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Removed|Error|error:|refus|Could not|FAIL|URL|MIRROR|smoke' } | ForEach-Object { Write-Host "  $_" }
+        if ($act -eq 'down') {
+            # T-1569: the dev stack builds its own marketmind/<service>:dev set (~8 GB of tags); it goes with the stack
+            $devImages = @(& docker images --format '{{.Repository}}:{{.Tag}}' 2>$null | Where-Object { $_ -match '^marketmind/[a-z-]+:dev$' })
+            if ($devImages) { & docker rmi $devImages 2>&1 | Out-Null; Say "removed $($devImages.Count) dev-stack images" }
+        }
         exit 0
     }
     'ai' {

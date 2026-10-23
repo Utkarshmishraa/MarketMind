@@ -626,3 +626,18 @@ The findings' own specs: `live-23oct-popovers`, `live-23oct-page-shift`, `live-2
   titled "Pinned · 2"), so the date is never pushed off the row.
 - `t1329-ai-status` t1329-ai-loaded: the AI KPI value "Ready" is whole; its change words ("SIMULATED local model") give way
   with an ellipsis instead (a KPI value is never cut, lib/ui-core/ui.css .ui-kpi-value).
+
+T-1510 (owner 23 Oct: one paired chart, synced timeframe / window / levels, simpler controls, the Desk list on Charts)
+re-takes seven fixture baselines, last, after the code and the behaviour tests were final. Each old / new pair was
+inspected; only fixture data is shown.
+
+- `t610-live-chart-layout` live-chart-1366x768 and live-chart-1673x908: the default trade now shows its NIFTY 50
+  underlying pane on top of the premium chart (always paired), the toolbar is timeframe + six switches + More, the
+  rail is the Desk list (My trades, Decide now, Waiting for entry ...) under the symbol search, and the rule levels
+  read MIA ... / your fills YOUR ... (no "MY").
+- `t610-live-chart-layout` live-chart-option-pair-1366x768 and -1673x908: the idea opens from the Desk list on its
+  option (main chart, below) with the index on top; both panes share bar times, window and price-axis width.
+- `t452-layout-audit` chart-phone-status: the phone toolbar wraps the six switches under the timeframe; More replaces
+  the Range select and the Indicators / Levels / Show menus; the symbol search sits beside the indices.
+- `t1309-sparse-pair-sync` t1309-sparse-pair-1366 and -1568: the underlying pane is on top and the option below
+  (was the reverse), each title names its price unit, the sparse option carries the same bar times as the index.

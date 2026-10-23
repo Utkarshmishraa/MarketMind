@@ -75,9 +75,9 @@ test('T-1121 Charts option and underlying stay within the post-GC heap bound dur
   await page.clock.install({time: new Date(FIXED_NOW)});
   await mockChart(page);
   await page.goto('/chart');
-  await expect(page.getByTestId('live-chart-trade-premium-pane')).toBeVisible({timeout: 60_000});
-  await expect(page.getByTestId('live-chart-trade-underlying-pane')).toBeVisible({timeout: 60_000});
-  await expect(page.getByTestId('live-chart-trade-underlying-pane')).toHaveAttribute('data-live-candle', /.+/);
+  await expect(page.getByTestId('paired-chart-contract')).toBeVisible({timeout: 60_000});
+  await expect(page.getByTestId('paired-chart-underlying')).toBeVisible({timeout: 60_000});
+  await expect(page.getByTestId('paired-chart-underlying')).toHaveAttribute('data-live-candle', /.+/);
 
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('HeapProfiler.enable');

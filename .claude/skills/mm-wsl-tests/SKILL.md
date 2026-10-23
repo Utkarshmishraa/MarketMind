@@ -18,6 +18,9 @@ that section first; this skill is the order of work and the traps, not a second 
 5. Report pass/fail counts with the exact command.
 
 ## Traps
+- Windows has Python: call `python` (3.10) or `.venv-win\Scripts\python.exe`. `python3` is the Microsoft Store stub and
+  runs nothing, so never conclude "no Python" from it, and never hand-edit generated files (docs/BOARD.md, board.json)
+  instead of running `python -X utf8 scripts/tasks.py ...`.
 - Never run test suites or builds straight from `/mnt/d` or `/mnt/c` when several run at once: WSL reads the Windows
   drive through `wslservice`, and on 23 Oct parallel runs held the disk at 97 % (~425 MB/s) while CPUs sat half idle.
   Copy the tree to `/dev/shm` or `/var/tmp` (tar without node_modules/.next, link `/opt/marketmind/...` node_modules),

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {tickFor, withLiveCandle} from '../components/chart/IdeaComparisonPanel.jsx';
+import {tickFor, withLiveCandle} from '../components/chart/pane-data.js';
 
 // T-1107 (live 19 Oct 10:52): the underlying pane under an option chart ignored the live stream.
 describe('underlying pane live ticks', () => {
