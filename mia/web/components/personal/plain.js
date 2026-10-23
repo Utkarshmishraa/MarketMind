@@ -5,6 +5,7 @@
 import {DASH, displayNameOf, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum} from '@/lib/personal-trades';
 import {plainText} from './plain-basis';
 import {entryStopOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNKNOWN} from './model';
+import {isIndexSymbol} from '@/components/chart/model';
 
 const n = v => (isNum(v) ? Number(v) : null);
 const abs = v => fmtRupees(Math.abs(Number(v)), {signed: false});
@@ -104,7 +105,7 @@ export function keyCards(p = {}, {open, stale, lastSync, now = Date.now()} = {})
  * The price ladder, highest first: T3, T2, T1, now/exit, entry, stop(s) (a sell is the mirror), then the underlying invalidation (T-532, T-529
  * V2). Each priced rung says what it means for the whole position in ₹ from the entry (gross, before charges). Target
  * slots the MIA rule did not set, and a missing invalidation, keep their place with "—" and the reason. Invalidation is
- * an UNDERLYING level (spot), not a premium, so it sits apart at the bottom with no ₹ for the position. Returned only
+ * an UNDERLYING level (spot), not a premium, so it sits apart at the bottom with its own unit (T-1537) and no ₹ for the position. Returned only
  * when at least three prices of the trade itself are known.
  */
 export function priceLadder(p = {}, {open} = {}) {
@@ -145,7 +146,9 @@ export function priceLadder(p = {}, {open} = {}) {
     value: DASH, rupees: null, note: lvOk ? `the MIA rule set no T${i}` : lvWhy}));
   const inv = n(lv?.underlying_invalidation);
   const und = p.underlying || 'underlying';
-  const invalid = {key: 'invalid', label: 'Invalidation', kind: 'invalid', missing: inv == null, value: inv != null ? fmtPrice(inv) : DASH, rupees: null,
+  // T-1537: its own unit (an index in points, a stock's spot price in ₹), shown in its own section of the ladder
+  const unit = isIndexSymbol(p.underlying) ? 'index pts' : 'spot ₹';
+  const invalid = {key: 'invalid', label: 'Invalidation', kind: 'invalid', missing: inv == null, value: inv != null ? fmtPrice(inv) : DASH, rupees: null, unit, underlying: und,
     note: inv != null ? `${und} spot, not premium` : lvOk ? 'the MIA rule levels carry no invalidation' : lvWhy};
   return sell ? [...priced, ...missing, invalid] : [...missing, ...priced, invalid];
 }

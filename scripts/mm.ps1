@@ -52,9 +52,10 @@ function InWsl([string]$script, [string[]]$scriptArgs = @()) {
 function MarketHours {
     # Known problem 8: a plain weekday check treated NSE holidays as trading days; use the one holiday-aware rule
     . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')
-    # T-1494: the change freeze 08:15-15:45 (the refusals below say so; the hold's own default is 08:45), the same window
-    # scripts/market_hours_guard.py holds inside run-gate.sh and precheck.sh
-    return (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json') -Start '08:15' -End '15:45').Held
+    # T-1494 / T-1521: the change freeze from deploy\ops.conf (FREEZE_START/FREEZE_END), the same window and file
+    # scripts/market_hours_guard.py holds inside release-gate.sh; $script:Freeze keeps it for the refusal texts
+    $script:Freeze = Get-ChangeFreezeHold
+    return $script:Freeze.Held
 }
 # T-1488: MM_EVIDENCE_ONLY_ROOT (tests only) reads the deploy evidence from that folder and stops right after the
 # evidence check of deploy/rollback, so a test can never start a real deploy
@@ -195,7 +196,7 @@ function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [s
 
 switch ($Command) {
     'gate' {
-        if (MarketHours) { Say 'refused: no gate 08:15-15:45 IST on trading days (use hotfix)'; exit 2 }
+        if (MarketHours) { Say "refused: no gate $($Freeze.Start)-$($Freeze.End) IST on trading days (use hotfix)"; exit 2 }
         $gateExit = InWsl 'scripts/run-gate.sh'
         # T-1569 root cause: the cleanup skips itself while a gate runs, and on 23 Oct gates ran back to back all
         # evening, so the gate's image builds and build cache piled up (19.9 GB cache). Clean once the gate is done.
@@ -225,7 +226,7 @@ switch ($Command) {
         }
         if (-not $ev.Allowed) { Say $ev.Message; exit 2 }
         EvidenceOnly $ev
-        if (MarketHours) { Say 'refused: full deploys wait until 15:45 IST on trading days; use: hotfix <sha> <service>'; exit 2 }
+        if (MarketHours) { Say "refused: full deploys wait until $($Freeze.End) IST on trading days; use: hotfix <sha> <service>"; exit 2 }
         $script:Lane = "deploy/$($ev.Lane)"; $script:LaneEvidence = $ev.Evidence
         exit (DeployWithSmoke $pos[0] $svc)
     }
@@ -248,7 +249,7 @@ switch ($Command) {
             Say "refused: $sha is not a smoke-passed commit (local-data\deploy-smoke\good-history.txt); deploy a gated commit with: deploy <sha>"; exit 2
         }
         EvidenceOnly @{ Lane = 'rollback'; Evidence = 'good-history' }
-        if (-not $service -and (MarketHours)) { Say 'refused: a full rollback waits until 15:45 IST on trading days; roll back one service: rollback <sha> <service>'; exit 2 }
+        if (-not $service -and (MarketHours)) { Say "refused: a full rollback waits until $($Freeze.End) IST on trading days; roll back one service: rollback <sha> <service>"; exit 2 }
         $script:Lane = 'rollback'; $script:LaneEvidence = 'good-history'
         exit (DeployWithSmoke $sha $service '' -Reuse)
     }

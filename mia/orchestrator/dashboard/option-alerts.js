@@ -115,8 +115,8 @@
   });
   window.addEventListener('orchestrator-entry', event => {
     const alert=event.detail;
-    if(!['ALERT_CE','ALERT_PE'].includes(alert.decision)||!['PAPER','ALERT'].includes(alert.mode)
-      ||alert.risk?.status!=='ALLOWED'||!alert.trade_setup||panels.has(alert.decision_id))return;
+    // T-1607: the entry-alert rule is desk-review.js isEntryAlert (the React Desk's Markets list uses it too)
+    if(!window.MIA_DESK_REVIEW?.isEntryAlert(alert)||panels.has(alert.decision_id))return;
     if(!panels.size)host.textContent='';
     addPanel(alert);panels.get(alert.decision_id).details.open=true;
   });

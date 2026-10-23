@@ -81,15 +81,16 @@ if ($DryRun) {
 $CaptureServices = Get-MmServices -Kind capture   # live ticks/bars/gap refill; the scheduled Kite archive jobs
 if ($Action -in @('up', 'build', 'down') -and $Stack -eq 'prod') {
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
-    # T-1487: the change freeze 08:15-15:45 (CLAUDE.md, scripts/mm.ps1), not the nightly scripts' 08:45 default
-    $hold = Get-MarketHoursHold -Now $Now -CalendarFile (Join-Path $PSScriptRoot '..\..\mia\config\market_calendar.json') -Start '08:15' -End '15:45'
+    # T-1487 / T-1521: the change freeze from deploy\ops.conf (the window every gate and deploy entry reads), not the
+    # nightly scripts' 08:45 maintenance hold
+    $hold = Get-ChangeFreezeHold -Now $Now
     if ($hold.Held) {
         $when = "$($hold.Clock) IST on trading day $($hold.Day) ($($hold.Calendar))"
         if (-not $AllowInSession) {
-            if ($Action -eq 'down') { throw "T-1130: 'down' refused at ${when}: it would stop market-data capture. Wait for 15:45 IST." }
-            if ($Service.Count -eq 0) { throw "T-1130: a full '$Action' refused at ${when}: it would rebuild/restart market-data capture. Hotfix one service: scripts\mm.ps1 hotfix <sha> <service>, or wait for 15:45 IST." }
+            if ($Action -eq 'down') { throw "T-1130: 'down' refused at ${when}: it would stop market-data capture. Wait for $($hold.End) IST." }
+            if ($Service.Count -eq 0) { throw "T-1130: a full '$Action' refused at ${when}: it would rebuild/restart market-data capture. Hotfix one service: scripts\mm.ps1 hotfix <sha> <service>, or wait for $($hold.End) IST." }
             $hit = @($Service | Where-Object { $_ -in $CaptureServices })
-            if ($hit) { throw "T-1130: $($hit -join ', ') capture market data and are not rebuilt or restarted at $when. Wait for 15:45 IST." }
+            if ($hit) { throw "T-1130: $($hit -join ', ') capture market data and are not rebuilt or restarted at $when. Wait for $($hold.End) IST." }
         }
         # T-1487: one in-session lane. Root cause of 23 Oct: fee655e6 was refused by mm hotfix at 10:56 and went live at
         # 11:06 through this -Service path, which in session only printed a notice.

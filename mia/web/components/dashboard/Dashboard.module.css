@@ -104,7 +104,29 @@ button.idxTile:hover { background: var(--s2); }
 .range b { position: absolute; top: -2px; width: 3px; height: 14px; background: var(--tx); transform: translateX(-50%); border-radius: 1px; }
 .markPrev { position: absolute; top: -2px; width: 2px; height: 14px; background: var(--dim); transform: translateX(-50%); }
 .markOpen { position: absolute; top: 0; width: 8px; height: 10px; border: 2px solid var(--dec); transform: translateX(-50%); border-radius: 2px; }
-.breadthBar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--s3); margin: 5px 0 3px; }
+/* T-1536: the range bar's key (its marks were unlabelled): low ... marks ... high, the marks drawn as in the bar */
+.rangeKey { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; line-height: 14px; color: var(--mu); }
+.rangeKeyMarks { display: inline-flex; align-items: center; gap: 4px; }
+.rangeKeyMarks i { display: inline-block; flex: none; margin-left: 4px; }
+.keyPrev { width: 2px; height: 10px; background: var(--dim); }
+.keyOpen { width: 7px; height: 8px; border: 2px solid var(--dec); border-radius: 2px; }
+.keyNow { width: 3px; height: 10px; background: var(--tx); border-radius: 1px; }
+/* T-1536: the day line's end dot (2 px surface ring) and its value beside the line, in text ink */
+.sparkBox, .idx span.sparkBox { display: flex; gap: 6px; align-items: stretch; }   /* beats span.spark's display: block */
+.sparkPlot { position: relative; flex: 1 1 auto; min-width: 0; }
+svg.sparkSvg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+span.sparkSvg { display: block; height: 100%; }
+.sparkDot { position: absolute; right: 0; width: 8px; height: 8px; border-radius: 50%; transform: translate(50%, -50%); box-shadow: 0 0 0 2px var(--s1); }
+.sparkDot[data-dir='up'] { background: var(--up); }
+.sparkDot[data-dir='down'] { background: var(--down); }
+.sparkEnd { position: relative; flex: none; width: 9.5ch; font-size: 12px; }
+.sparkEnd b { position: absolute; left: 2px; transform: translateY(-50%); font-weight: 600; color: var(--tx); white-space: nowrap; }
+/* T-1536: the heatmap colour key, one line, the tiles' own tints */
+.heatKey { display: flex; align-items: center; gap: 3px; margin: 0 0 4px; font-size: 11px; line-height: 14px; color: var(--mu); flex-shrink: 0; }
+.heatKey i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
+.heatKey small { margin-left: 6px; font-size: 11px; }
+/* T-1536: a 2 px surface gap between the breadth segments */
+.breadthBar { display: flex; gap: 2px; height: 12px; border-radius: 6px; overflow: hidden; margin: 5px 0 3px; }
 .breadthBar i { display: block; height: 100%; }
 .breadthBar i[data-dir='up'] { background: var(--up); }
 .breadthBar i[data-dir='down'] { background: var(--down); }

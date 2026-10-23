@@ -57,8 +57,16 @@ class SelectiveGZip:
 
 def json_body(content: Any) -> Response:
     """``content`` rendered exactly as FastAPI renders a returned dict (jsonable_encoder, then JSONResponse). Call it
-    from a sync (threadpool) handler; an async handler awaits ``json_off_loop``."""
-    return Response(content=JSONResponse(jsonable_encoder(content)).body, media_type="application/json")
+    from a sync (threadpool) handler; an async handler awaits ``json_off_loop``.
+
+    T-1515: a body of plain JSON types (the store's rows) is written straight with JSONResponse's own json.dumps
+    settings; jsonable_encoder's walk of a 0.8 MB list cost ~25 ms and leaves such a body unchanged. A body holding
+    anything json cannot write as is (a datetime, a set, a model) still goes through jsonable_encoder."""
+    try:
+        raw = json.dumps(content, ensure_ascii=False, allow_nan=False, indent=None, separators=(",", ":"))
+    except TypeError:
+        return Response(content=JSONResponse(jsonable_encoder(content)).body, media_type="application/json")
+    return Response(content=raw.encode("utf-8"), media_type="application/json")
 
 
 async def json_off_loop(content: Any) -> Response:
@@ -122,28 +130,29 @@ def split_since(query_string: bytes) -> tuple[bytes, str | None]:
     return b"&".join(keep), since
 
 
+def _dumps(clean) -> str:
+    return json.dumps(clean, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+
+
 def _canonical(value, top: bool = True) -> bytes:
     """The bytes the read ETag and the row hashes are taken over: sorted keys, no read-instant fields."""
-    return json.dumps(_without_read_instant(value, top), separators=(",", ":"), sort_keys=True,
-                      ensure_ascii=False).encode("utf-8")
+    return _dumps(_without_read_instant(value, top)).encode("utf-8")
 
 
-def _row_hash(row) -> str:
-    return hashlib.blake2b(_canonical(row, False), digest_size=12).hexdigest()
+def _hash(text: str) -> str:
+    return hashlib.blake2b(text.encode("utf-8"), digest_size=12).hexdigest()
 
 
-def row_index(rows, id_field: str) -> dict | None:
-    """T-1565: {order: [row ids], hashes: {id: row hash}} of a list body, or None when a row has no id or an id repeats
-    (then the read never answers a delta)."""
-    if not isinstance(rows, list):
-        return None
+def _index(rows: list, row_texts: list[str], id_field: str) -> dict | None:
+    """T-1565: {order: [row ids], hashes: {id: row hash}} of a list body (each row's canonical text given), or None
+    when a row has no id or an id repeats (then the read never answers a delta)."""
     order, hashes = [], {}
-    for row in rows:
+    for row, text in zip(rows, row_texts):
         rid = row.get(id_field) if isinstance(row, dict) else None
         if not isinstance(rid, str) or not rid or rid in hashes:
             return None
         order.append(rid)
-        hashes[rid] = _row_hash(row)
+        hashes[rid] = _hash(text)
     return {"order": order, "hashes": hashes}
 
 
@@ -163,8 +172,17 @@ def _read_answer(name: str, body: bytes, id_field: str | None):
         parsed = json.loads(body)
     except ValueError:
         return read_etag(name, body), None, None
-    etag = _parsed_etag(name, parsed)
-    index = row_index(parsed.get(DELTA_ROWS), id_field) if id_field and isinstance(parsed, dict) else None
+    rows = parsed.get(DELTA_ROWS) if id_field and isinstance(parsed, dict) else None
+    if not isinstance(rows, list):
+        return _parsed_etag(name, parsed), None, None
+    # T-1515: one canonical pass serves both the ETag and the row hashes (each row was serialised twice before); the
+    # whole-body text is spliced from the row texts, byte for byte what json.dumps(sort_keys=True) writes
+    clean = _without_read_instant(parsed)
+    row_texts = [_dumps(r) for r in clean[DELTA_ROWS]]
+    text = "{" + ",".join(_dumps(k) + ":" + ("[" + ",".join(row_texts) + "]" if k == DELTA_ROWS else _dumps(clean[k]))
+                          for k in sorted(clean)) + "}"
+    etag = f'"{name}-{_hash(text)}"'
+    index = _index(rows, row_texts, id_field)
     return etag, (parsed if index is not None else None), index
 
 

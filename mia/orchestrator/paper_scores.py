@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from statistics import median
 
+from orchestrator import reward_risk
 from orchestrator.paper_ledger import DECIDED, LABEL, LIVE, NOTE, SCHEMA_VERSION, PaperLedger
 
 INSUFFICIENT = "INSUFFICIENT_SAMPLE"
@@ -55,8 +56,9 @@ def score_cell(rows: list[dict], cfg: dict | None = None) -> dict:
     decided = [r for r in rows if r["outcome"] in DECIDED]
     hits = sum(r["outcome"] == "T1_BEFORE_STOP" for r in decided)
     n = len(decided)
-    rr = [abs(r["target_1"] - r["card_entry"]) / r["risk_points"] for r in decided
-          if r.get("target_1") is not None and r.get("card_entry") is not None and r.get("risk_points")]
+    # T-1522: the one helper; T1 by definition (a hit here is T1 before the stop, so the no-skill rate needs the T1 R)
+    rr = [v for v in (reward_risk.value(r.get("card_entry"), r.get("stop"), [r.get("target_1")], "t1")
+                      for r in decided if r.get("risk_points")) if v is not None]
     priced = [r for r in rows if r["status"] == "CLOSED" and r.get("net_r") is not None]
     cost_r = [(r["gross_r"] - r["net_r"]) for r in priced if r.get("gross_r") is not None]
     days: dict[str, float] = {}
@@ -70,7 +72,7 @@ def score_cell(rows: list[dict], cfg: dict | None = None) -> dict:
              "expired": sum(r["outcome"] == "EXPIRED" for r in decided),
              "open": sum(r["status"] == "OPEN" for r in rows), "entered": len(rows),
              "sessions": len({r["session"] for r in rows}),
-             "reward_risk_median": round(rr_med, 3) if rr_med is not None else None,
+             "reward_risk_median": round(rr_med, 3) if rr_med is not None else None, "reward_risk_basis": "t1",
              "no_skill_rate": break_even_rate(rr_med),
              "break_even_after_costs": break_even_rate_after_costs(rr_med, cost_med),
              "hit_rate": None, "hit_rate_ci": None, "ci_level": cfg["ci_level"],

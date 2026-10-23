@@ -12,7 +12,8 @@ def _dte_minimums(node, path=""):
     if isinstance(node, dict):
         for key, value in node.items():
             here = f"{path}.{key}" if path else str(key)
-            if key.endswith("min_days_to_expiry") and isinstance(value, (int, float)):
+            # T-1610: a floor in trading sessions is at least as many calendar days, so it counts here too
+            if key.endswith(("min_days_to_expiry", "min_sessions_to_expiry")) and isinstance(value, (int, float)):
                 yield here, value
             else:
                 yield from _dte_minimums(value, here)

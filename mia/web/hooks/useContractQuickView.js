@@ -21,7 +21,7 @@ import {istDateKey} from '@/lib/ist-format';
 import {useMonitorFeed} from '@/components/alerts-global/monitor-feed';
 import {datasetQuery} from '@/hooks/query-core';
 import {cleanHistory, tickFor, withLiveCandle} from '@/components/chart/pane-data';
-import {nextLiveCandle} from '@/components/chart/live-candle';
+import {liveBar, nextLiveCandle} from '@/components/chart/live-candle';
 import {HISTORY_EXCHANGES, HISTORY_TIMEOUT_MS, historyRequest, splitForming} from '@/components/chart/model';
 import {findIdea, findMonitor, findPosition, quickViewModel} from '@/components/chart/quick-view-model';
 
@@ -55,7 +55,7 @@ function useRead(options) {
 }
 
 /** The forming bar and the last tick of this contract from the Kite stream (null when the stream has nothing fresh). */
-function useLiveTick(symbol, exchange, staleSeconds, closedRef) {
+function useLiveTick(symbol, exchange, staleSeconds, historyRef) {
   const [live, setLive] = useState({candle: null, tick: null});
   useEffect(() => {
     setLive({candle: null, tick: null});
@@ -66,10 +66,10 @@ function useLiveTick(symbol, exchange, staleSeconds, closedRef) {
       if (!active) return;
       const tick = tickFor(packet, symbol, market, staleSeconds ?? 120);
       if (!tick) return;
-      setLive(prev => ({candle: nextLiveCandle(prev.candle, tick, 300, closedRef.current), tick}));
+      setLive(prev => ({candle: nextLiveCandle(prev.candle, tick, 300, historyRef.current), tick}));
     }, [`${market}:${symbol}`]);
     return () => { active = false; sub.close(); };
-  }, [symbol, exchange, staleSeconds, closedRef]);
+  }, [symbol, exchange, staleSeconds, historyRef]);
   return live;
 }
 
@@ -89,13 +89,14 @@ export function useContractQuickViewData(contract, {nowMs, staleSeconds = null, 
   const history = useRead(quickViewHistoryQuery(target));
   const closedBars = useMemo(() => splitForming(history.data?.candles || [], QUICK_VIEW_TIMEFRAME, Math.floor((nowMs || Date.now()) / 1000)).closed,
     [history.data, nowMs]);
-  const closedRef = useRef(closedBars);
-  closedRef.current = closedBars;
-  const live = useLiveTick(target?.symbol, target?.exchange, staleSeconds, closedRef);
+  // T-1452: the live bar starts from the read's forming bar (its open / high / low), so the stream gets the whole history
+  const historyRef = useRef([]);
+  historyRef.current = history.data?.candles || [];
+  const live = useLiveTick(target?.symbol, target?.exchange, staleSeconds, historyRef);
 
   const monitor = findMonitor(feed.data, contract, position);
   const idea = findIdea(ideas.data, contract, position, monitor.row);
-  const candles = withLiveCandle(closedBars, live.candle);
+  const candles = withLiveCandle(closedBars, liveBar(live.candle, history.data?.candles || []));   // T-1452
   const view = quickViewModel({contract, position, idea, queue: monitor.queue, tick: live.tick, candles: closedBars,
     historySource: history.data?.source, nowMs, staleSeconds, closed});
   return {

@@ -71,6 +71,16 @@
   overflow: hidden; text-overflow: ellipsis; min-width: 0; text-align: left; cursor: pointer; }
 .ui-card-title:hover { text-decoration: underline; }
 .ui-card-right { margin-left: auto; display: flex; gap: 4px; align-items: center; flex: none; }
+/* T-1562 root cause: the right-hand chips were `flex: none` while the title could shrink to 0, so a long chip (System AI
+   "AI · <model> · local · not advice") squeezed the title "Local model" to zero width. The title never gives way to chips:
+   it keeps its whole width (flex-shrink 0) and the chips take what is left, a long chip ending in "…" (its full text stays
+   in its tooltip). Only a title longer than the head minus a small floor for the chips (30% or 6em) ends in "…" itself.
+   Age and buttons stay whole. */
+.ui-card-head > .ui-card-title { flex: 0 0 auto; max-width: 100%; }
+.ui-card-head:has(> .ui-card-right) > .ui-card-title { max-width: calc(100% - min(30%, 6em) - 6px); }
+.ui-card-head > .ui-card-right { flex: 0 1 auto; min-width: 0; justify-content: flex-end; }
+.ui-card-right > .ui-chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-card-right > :not(.ui-chip) { flex: none; }
 .ui-card-body { position: relative; padding: 2px 10px 6px; font-size: var(--f14); overflow: hidden; flex: 1; min-height: 0; scrollbar-width: thin; }
 /* T-1513: the one no-inner-scroll rule (lib/ui-core/card-scroll.js) for web and Desk: a collapsed card never scrolls inside;
    only a list card of the config (layout.json listCards) does, and a box a component makes scroll inside a collapsed card

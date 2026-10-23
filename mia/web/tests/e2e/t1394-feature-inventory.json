@@ -1087,6 +1087,11 @@
    "page": "Development",
    "path": "/development",
    "mock": "board",
+   "steps": [
+    {
+     "click": "[data-dev-view-tab=\"architecture\"]"
+    }
+   ],
    "items": [
     {
      "id": "DEV-01",

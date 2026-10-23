@@ -7,6 +7,9 @@ import json
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 
+import pytest
+
+from orchestrator import clock as clk
 from orchestrator.ideas.evidence import compute_outcome, entry_evidence
 from orchestrator.ideas.lifecycle import Idea
 from orchestrator.ideas.series import IST, Bar
@@ -20,6 +23,14 @@ CONTRACT = {"tradingsymbol": "X26OCT105CE", "instrument_token": 9, "underlying":
 
 def at(hm: str) -> datetime:
     return datetime.combine(DAY, datetime.strptime(hm, "%H:%M").time(), IST)
+
+
+@pytest.fixture(autouse=True)
+def session_clock():
+    """T-921: these LIVE stores decide at a fixed instant of DAY's session (just after the last bar used here), never
+    at the wall clock the suite happens to run at (the engine path reads time only through orchestrator.clock)."""
+    with clk.use(clk.ManualClock(at("11:05"))) as clock:
+        yield clock
 
 
 def make(idea_id: str, steps: list[tuple], status: str, family: str = "STAGED_BREAKOUT", notify: bool = True) -> Idea:
@@ -55,10 +66,13 @@ def stored_types(s: IdeaStore, idea_id: str) -> list[str]:
 def test_a_terminal_idea_is_frozen_a_later_trigger_cannot_re_arm_it(tmp_path):
     s = store(tmp_path)
     s.save_ideas([make("A", [WATCH, IDEA, ACTIVATED, STOP], "CLOSED")])
+    first = dict(s.last_save)
     # a later pass derives a different story for the same id (UNITDSPR / OIL on 5 Oct): watched again and re-activated
     s.save_ideas([make("A", [WATCH, IDEA, ACTIVATED, STOP, WATCH, IDEA, ACTIVATED], "ACTIVE")])
-    assert stored_types(s, "A") == ["WATCHLIST", "IDEA", "ACTIVATED", "STOP_HIT"]
-    assert s.idea("A")["status"] == "CLOSED" and s.last_save["terminal"] == 1
+    # T-921: a failure names what each save did, so a recurrence carries its own evidence
+    why = f"first save {first}; second save {s.last_save}"
+    assert stored_types(s, "A") == ["WATCHLIST", "IDEA", "ACTIVATED", "STOP_HIT"], why
+    assert s.idea("A")["status"] == "CLOSED" and s.last_save["terminal"] == 1, why
 
 
 def test_a_history_that_disagrees_with_the_record_is_not_written(tmp_path):

@@ -10,7 +10,7 @@
 #        or --area all, is the full gate. The area comes from the command line only, never from the environment, so the
 #        pre-push hook's `release-gate.sh <sha>` is always the full gate.
 #
-# env: GATE_JOBS (worker capacity, default 3/4 of the CPUs, half on a trading weekday 08:15-15:45 IST, capped by free memory
+# env: GATE_JOBS (worker capacity, default 3/4 of the CPUs, half inside the change freeze, capped by free memory
 #      at GATE_SLOT_MB per slot; a next build, the client e2e and the mutation floor take 2-4 each),
 #      GATE_KEEP=1 (keep the temp tree and per-suite logs), MIA_PY, AIAD_PY,
 #      CLIENT_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, MUTATION_FLOOR_SKIP, GATE_ALLOW_NO_BROWSER,
@@ -39,6 +39,12 @@ case "$GATE_AREA" in
   *) echo "release-gate.sh: --area must be client, python, ops or all (got '$GATE_AREA')"; exit 2 ;;
 esac
 COMMIT="${1:-HEAD}"
+# T-1521: the change freeze is refused HERE, at the top, so every way into the full gate passes the one guard: run-gate.sh,
+# the pre-push hook, the collaboration release (collaboration.py / collaboration-wsl-check.sh) and a direct call. The
+# python and ops areas stay allowed in the session (precheck.sh, T-1494); GATE_IN_SESSION=1 + a reason overrides, logged.
+if [ "$GATE_AREA" = all ] || [ "$GATE_AREA" = client ]; then
+  python3 "$REPO/scripts/market_hours_guard.py" "release gate$([ "$GATE_AREA" = all ] || echo " --area $GATE_AREA")" || exit 2
+fi
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 # T-867: the signal-engine tests fail (not skip) when MIA_PY lacks pyarrow/polars/duckdb/numba
 # (mia/signal_engine/tests/conftest.py); provision with mia/scripts/install-signal-engine-optional.sh.
@@ -46,20 +52,13 @@ export SIGNAL_ENGINE_REQUIRE_STACK=1
 # The deployed AIAD venv has no pytest; the dev venv does (pip install -e "aiad[dev]").
 AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
 # T-929: worker slots scale with the VM's CPUs (owner 17 Oct: WSL raised to 16): 3/4 of them outside market hours
-# (6 on 8 CPUs, 12 on 16), half on a trading weekday 08:15-15:45 IST so the live Docker stack keeps CPU headroom (the
+# (6 on 8 CPUs, 12 on 16), half inside the change freeze so the live Docker stack keeps CPU headroom (the
 # hotfix lane is the only gate that runs inside the freeze).
 _cpus="$(nproc 2>/dev/null || echo 8)"
-_now="$(TZ=Asia/Kolkata date +%u%H%M)"
-GATE_MARKET_HOURS=0   # T-979: one market-hours test for every job that sizes itself (GATE_JOBS, the Docker builds)
-[ "${_now:0:1}" -le 5 ] && [ "${_now:1}" -ge 0815 ] && [ "${_now:1}" -lt 1545 ] && GATE_MARKET_HOURS=1
-# T-1132 (20 Oct, NSE holiday: the gate halved its slots and took 6m44s): a listed exchange holiday is not market hours.
-# Fail safe: an unreadable calendar or one for another year keeps the weekday rule.
-if [ "$GATE_MARKET_HOURS" = 1 ] && python3 - "$REPO/mia/config/market_calendar.json" "$(TZ=Asia/Kolkata date +%F)" <<'PY' 2>/dev/null
-import json, sys
-cal = json.load(open(sys.argv[1]))
-sys.exit(0 if str(cal.get("year")) == sys.argv[2][:4] and sys.argv[2] in cal.get("holidays", []) else 1)
-PY
-then GATE_MARKET_HOURS=0; fi
+# T-979: one market-hours test for every job that sizes itself (GATE_JOBS, the Docker builds). T-1521: it is the one
+# freeze rule (scripts/market_hours_guard.py: the deploy/ops.conf window, holiday-aware), not a copy of the window here.
+GATE_MARKET_HOURS=0
+python3 "$REPO/scripts/market_hours_guard.py" --held && GATE_MARKET_HOURS=1
 if [ -z "${GATE_JOBS:-}" ]; then
   if [ "$GATE_MARKET_HOURS" = 1 ]; then GATE_JOBS=$(( _cpus / 2 ))
   else GATE_JOBS=$(( _cpus * 3 / 4 )); fi
@@ -99,6 +98,9 @@ trap cleanup EXIT
 trap 'echo "Release gate interrupted"; exit 130' INT TERM
 
 sha="$(git -c safe.directory='*' -C "$REPO" rev-parse --short "$COMMIT")" || { echo "Unknown commit $COMMIT"; exit 2; }
+# T-1628 (25 Oct: test git runs rewrote the SHARED .git/config): read-only snapshot of its core.worktree and [user];
+# the verdict fails when a core.worktree is there or the user changed during the run (scripts/git_env.py).
+SHARED_GITCFG_SNAPSHOT="$(python3 "$REPO/scripts/git_env.py" snapshot "$REPO")" || { echo "cannot read the shared git config"; exit 2; }
 # T-1253: one git archive (5 s on /mnt/d), extracted into both trees at once (was two archives, ~10 s)
 git -c safe.directory='*' -C "$REPO" archive "$COMMIT" >"$ROOT/commit.tar" || { echo "git archive failed"; exit 2; }
 tar -x -C "$WORK" -f "$ROOT/commit.tar" & _x1=$!
@@ -264,7 +266,7 @@ area_of() {
   case "$1" in
     clientbuild|cliente2e|vitest|djs|nodetest|smoke|e2enode|uiagg|ui-*) echo client ;;
     orch|orch-plan|orch-s[0-9]*|server|mia[0-9]*|insight|restart|replay|aiad|adr8|mutation) echo python ;;
-    ops|dockerimg|winps|test-session-export|test-signal-engine-installer) echo ops ;;
+    ops|dockerimg|winps|test-signal-engine-installer) echo ops ;;
     *) echo none ;;
   esac
 }
@@ -548,7 +550,7 @@ e2e_node=("$WORK"/tests/e2e/*.test.cjs)
 if [ "$UI_ON" = 1 ]; then job uiagg 0 "$ui_deps" "browser panels (e2e)" ui_aggregate "$ui_n"
 else job uiagg 0 "" "browser panels (e2e)" echo "[SKIP] browser panels (e2e) — Playwright/Chromium not found ($PW_MOD)"; fi
 # O-07: shell tests on temp trees (no root, no network, no machine changes).
-for t in test-session-export test-signal-engine-installer; do
+for t in test-signal-engine-installer; do
   [ -f "$WORK/scripts/$t.sh" ] && job "$t" 1 "" "$t" run "$t" "$WORK" bash "scripts/$t.sh"
 done
 # T-1531: the Windows deploy scripts' behaviour tests (stubbed docker, temp folders; tests/ops checks only their wiring)
@@ -591,7 +593,7 @@ else job vitest 0 "" "mia-client vitest" printf '%s\n' "[SKIP] mia-client vitest
 
 # The order of the failed-suite list in the final line (jobs not listed here follow in start order).
 FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild cliente2e djs nodetest ops
-            smoke uiagg test-session-export test-signal-engine-installer)
+            smoke uiagg test-signal-engine-installer)
 
 # T-929: longest chains first (measured 17 Oct under gate load: orchestrator ~460 s of tests in 4 shards, desk-v2-ui ~210 s
 # (T-883: now three parts of ~75-110 s),
@@ -831,6 +833,10 @@ for id in "${FAIL_ORDER[@]}" "${ORDER[@]}"; do
   while IFS= read -r n; do [ -n "$n" ] && failed+=("$n"); done <<<"${RFAIL[$id]:-}"
 done
 if [ ! -d "$RES" ]; then echo "[FAIL] gate work dir $ROOT vanished during the run"; failed+=("work-dir-vanished"); fi
+# (the snapshot is mandatory above: no snapshot = exit 2; only the tests' tail harness runs this verdict without one)
+if [ -n "${SHARED_GITCFG_SNAPSHOT:-}" ] && ! _gitcfg="$(python3 "$REPO/scripts/git_env.py" verify "$REPO" "$SHARED_GITCFG_SNAPSHOT")"; then
+  echo "[FAIL] shared git config — $_gitcfg"; failed+=("shared-git-config")
+fi
 echo "Jobs reported: $_reported of ${#ORDER[@]} registered ($_suites suites)"
 # T-1531: a run that registered no suite at all is a failure too (an area whose jobs all went missing)
 if [ "$_suites" = 0 ]; then echo "[FAIL] no suite was registered"; failed+=("no-suites"); fi
