@@ -19,6 +19,9 @@ Fills (every price says where it came from):
 Costs: config/costs.yaml through replay_lab.outcomes.costs_for (long premium; option BUY ideas only, else null with
 cost_basis NOT_MODELLED). A quoted side already paid the spread, so only the per-unit floor is added there.
 
+The owner's take (T-1587): taken / take_basis / position_id from the idea's recorded idea-position link (LINK_COLUMNS).
+The held-idea counterfactual track (T-1588) is written by the same run to its own table (orchestrator/held_track.py).
+
 Idempotent per session: a run replaces that session's rows in one transaction, so a rerun gives the same rows.
 Resumable: a run for session S also rebuilds earlier sessions whose rows were still OPEN (carried ideas settle later).
 Own SQLite file next to the trading database (``<db stem>-paper-ledger.sqlite3``, the orchestrator data volume),
@@ -76,6 +79,12 @@ COLUMNS = ("idea_id", "session", "provenance", "basis", "family", "rule_version"
            "target_1", "targets_json", "risk_points", "levels_valid", "entry_fill", "entry_fill_basis",
            "entry_quote_at", "outcome", "status", "exit_type", "exit_at", "exit_fill", "exit_fill_basis", "gross_r",
            "gross_rupees_1_lot", "costs_rupees_1_lot", "net_rupees_1_lot", "net_r", "cost_basis")
+# T-1587: the owner's own take of the idea from its recorded idea-position link (the Desk approval link or the
+# automatic AUTO_ALERT link of a buy made in Kite): taken 1 / 0 / NULL (no link), the link's basis and the Trade
+# Tracker position id (the join key to the owner's fill). Only the LIVE ledger table has them (paper_replay keeps
+# COLUMNS); older ledger files get them by ALTER TABLE on the next write.
+LINK_COLUMNS = (("taken", "INTEGER"), ("take_basis", "TEXT"), ("position_id", "TEXT"))
+LEDGER_COLUMNS = COLUMNS + tuple(name for name, _ in LINK_COLUMNS)
 
 
 def ledger_path(trading_db: "str | Path") -> Path:
@@ -94,6 +103,10 @@ class PaperLedger:
     def connect(self, busy_ms: int = 30000) -> Iterator:
         with pooled_connection(self.database_path, busy_ms=busy_ms, foreign_keys=False) as conn:
             conn.executescript(TABLE)
+            have = {r[1] for r in conn.execute("PRAGMA table_info(paper_ledger)")}
+            for name, kind in LINK_COLUMNS:   # T-1587: additive columns on a ledger built before them
+                if name not in have:
+                    conn.execute(f"ALTER TABLE paper_ledger ADD COLUMN {name} {kind}")
             yield conn
 
     def exists(self) -> bool:
@@ -170,6 +183,31 @@ def entry_fill(row: dict, tape, alert_quote: bool = True) -> tuple[float | None,
     return entry, (("FALLBACK" if alert_quote else "CANDLE") if entry is not None else None), None
 
 
+def option_costs(fill: float, exit_fill: float, lot: float, costs_cfg: dict, spread: dict, symbol: str | None) -> dict:
+    """The round-trip cost breakdown of 1 lot of a long option (replay_lab.outcomes.costs_for, config/costs.yaml): the
+    one cost call of the LIVE ledger and of the T-1588 held track. ``spread`` {"entry", "exit"}: 0.0 for a quoted side
+    (the spread is already in the fill; only the per-unit floor is added), None for the fallback slippage."""
+    from replay_lab.outcomes import costs_for
+    return costs_for(fill, exit_fill, int(lot), 1, costs_cfg, spread, symbol=symbol)
+
+
+def load_costs_config() -> dict:
+    from replay_lab.outcomes import load_costs
+    return load_costs()
+
+
+def take_of(row: dict) -> dict:
+    """T-1587: {taken, take_basis, position_id} from the session_outcomes item's journal link (orchestrator.ideas.journal;
+    the latest link of the idea). taken is None when no link is recorded: never read as "not taken"."""
+    journal = row.get("journal") or {}
+    link = journal.get("link") or {}
+    from orchestrator.ideas.journal import taken
+    took = taken(journal)
+    return {"taken": None if took is None else int(took),
+            "take_basis": (f"RECORDED_LINK:{link.get('link_basis') or 'UNKNOWN'}" if link.get("state") else None),
+            "position_id": link.get("position_id")}
+
+
 def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote: bool = True) -> dict:
     """One ledger row from one session_outcomes item (an entered idea). ``alert_quote=False``: T-831 REPLAY fills."""
     side = str(row.get("side") or "BUY").upper()
@@ -194,11 +232,10 @@ def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote
         gross_r = round(sign * (exit_fill - fill) / risk, 4)
         if row.get("kind") == "OPTION" and side == "BUY" and lot and lot > 0 and costs_cfg is not None:
             try:
-                from replay_lab.outcomes import costs_for
                 spread = {"entry": 0.0 if fill_basis in ("ALERT_QUOTE", "TAPE") else None,
                           "exit": 0.0 if exit_basis == "TAPE" else None}
-                costs = round(float(costs_for(fill, exit_fill, int(lot), 1, costs_cfg, spread,   # T-955: BSE fee for SENSEX
-                                             symbol=row.get("tradingsymbol") or row.get("symbol"))["total"]), 2)
+                costs = round(float(option_costs(fill, exit_fill, lot, costs_cfg, spread,   # T-955: BSE fee for SENSEX
+                                                 row.get("tradingsymbol") or row.get("symbol"))["total"]), 2)
                 gross = round((exit_fill - fill) * int(lot), 2)
                 net = round(gross - costs, 2)
                 net_r = round(net / (risk * int(lot)), 4)
@@ -208,7 +245,8 @@ def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote
                 costs = gross = net = net_r = None
                 cost_basis = "COSTS_UNAVAILABLE"
     backtest = (row.get("gates") or {}).get("backtest") or {}
-    return {"idea_id": row["idea_id"], "session": session, "provenance": row.get("provenance") or "UNKNOWN",
+    take = take_of(row)
+    return {**take, "idea_id": row["idea_id"], "session": session, "provenance": row.get("provenance") or "UNKNOWN",
             "basis": "PAPER", "family": row.get("family") or "UNKNOWN",
             "rule_version": row.get("rule_version") or "pre-T-828",
             "gate_verdict": backtest.get("verdict") or "NONE", "gate_code": backtest.get("code"),
@@ -239,11 +277,16 @@ def entered_items(store, session: date, costs_cfg: dict | None, tape_roots=None)
     return entered, tape, tape_basis
 
 
-def build_rows(store, session: date, costs_cfg: dict | None, tape_roots=None) -> tuple[list[dict], dict]:
-    """(ledger rows, tape basis) for one session, from the session outcomes read model (read only)."""
+def _build(store, session: date, costs_cfg: dict | None, tape_roots=None) -> tuple[list[dict], object, dict]:
     entered, tape, tape_basis = entered_items(store, session, costs_cfg, tape_roots)
     rows = [paper_row(r, session.isoformat(), costs_cfg, tape) for r in entered]
     rows.sort(key=lambda r: (str(r["entry_at"] or ""), r["idea_id"]))
+    return rows, tape, tape_basis
+
+
+def build_rows(store, session: date, costs_cfg: dict | None, tape_roots=None) -> tuple[list[dict], dict]:
+    """(ledger rows, tape basis) for one session, from the session outcomes read model (read only)."""
+    rows, _, tape_basis = _build(store, session, costs_cfg, tape_roots)
     return rows, tape_basis
 
 
@@ -257,8 +300,8 @@ def write_session(ledger: PaperLedger, session: str, rows: list[dict], costs_ver
     with ledger.connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
         conn.execute("DELETE FROM paper_ledger WHERE session=?", (session,))
-        conn.executemany(f"INSERT OR REPLACE INTO paper_ledger ({', '.join(COLUMNS)}) VALUES "
-                         f"({', '.join('?' * len(COLUMNS))})", [tuple(r[c] for c in COLUMNS) for r in rows])
+        conn.executemany(f"INSERT OR REPLACE INTO paper_ledger ({', '.join(LEDGER_COLUMNS)}) VALUES "
+                         f"({', '.join('?' * len(LEDGER_COLUMNS))})", [tuple(r.get(c) for c in LEDGER_COLUMNS) for r in rows])
         summary = {"session": session, "rows": len(rows), "live_rows": sum(r["provenance"] == LIVE for r in rows),
                    "open_rows": sum(r["status"] == "OPEN" for r in rows), "fingerprint": _fingerprint(rows)}
         conn.execute("INSERT OR REPLACE INTO paper_ledger_runs (session, built_at, rows, live_rows, open_rows, fingerprint,"
@@ -283,11 +326,21 @@ def run(store, ledger: PaperLedger, session: date, costs_cfg: dict | None, tape_
     """Build and store ``session`` (and re-settle earlier OPEN sessions). Returns one summary per session written."""
     todo = (sessions_to_refresh(ledger, session) if refresh_open else []) + [session.isoformat()]
     out = []
+    from orchestrator import held_track
     for iso in todo:
-        rows, tape_basis = build_rows(store, date.fromisoformat(iso), costs_cfg, tape_roots)
+        rows, tape, tape_basis = _build(store, date.fromisoformat(iso), costs_cfg, tape_roots)
         out.append(write_session(ledger, iso, rows, (costs_cfg or {}).get("config_version"), tape_basis.get("status")))
-        _log.info("paper_ledger_session_written session=%s rows=%d live=%d open=%d", iso, out[-1]["rows"],
-                  out[-1]["live_rows"], out[-1]["open_rows"])
+        # T-1588: the HELD counterfactual track of the same session from the same rows and tape. A failure is stated
+        # in the run summary and the log (the LIVE ledger above is already stored), never hidden.
+        try:
+            held = held_track.run_session(store, ledger, iso, rows, tape, tape_basis.get("status"), costs_cfg)
+            out[-1]["held_rows"] = held["rows"]
+        except Exception as exc:  # noqa: BLE001 - reported, see above
+            _log.warning("paper_ledger_held_track_failed session=%s error=%s", iso, type(exc).__name__)
+            out[-1]["held_rows"] = None
+            out[-1]["held_error"] = type(exc).__name__
+        _log.info("paper_ledger_session_written session=%s rows=%d live=%d open=%d held=%s", iso, out[-1]["rows"],
+                  out[-1]["live_rows"], out[-1]["open_rows"], out[-1]["held_rows"])
     return out
 
 
@@ -309,9 +362,8 @@ def main(argv=None) -> int:
         print(f"CONFIG: idea database not found: {db}", file=sys.stderr, flush=True)
         return EXIT_CONFIG_ERROR
     from orchestrator.ideas.store import IdeaStore
-    from replay_lab.outcomes import load_costs
     try:
-        costs_cfg = load_costs()
+        costs_cfg = load_costs_config()
     except Exception as exc:   # rows are still written; rupee and net-R fields stay null with COSTS_UNAVAILABLE
         _log.warning("paper_ledger_cost_config_unavailable error=%s", type(exc).__name__)
         costs_cfg = None
@@ -320,7 +372,9 @@ def main(argv=None) -> int:
     written = run(store, ledger, session, costs_cfg, args.tapes, refresh_open=not args.no_refresh_open)
     mine = written[-1]
     detail = (f"paper ledger {mine['session']}: {mine['rows']} entered ideas ({mine['live_rows']} LIVE, "
-              f"{mine['open_rows']} open)" + (f"; re-settled {len(written) - 1} earlier session(s)" if len(written) > 1 else ""))
+              f"{mine['open_rows']} open)" + (f"; re-settled {len(written) - 1} earlier session(s)" if len(written) > 1 else "")
+              + (f"; held track {mine['held_rows']} rows" if mine.get("held_rows") is not None
+                 else f"; held track FAILED ({mine.get('held_error')})"))
     report_job(mine["rows"], mine["rows"], mine["rows"], detail=detail)
     print(detail)
     return 0
