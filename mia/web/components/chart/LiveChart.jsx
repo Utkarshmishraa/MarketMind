@@ -15,7 +15,8 @@ import {
 import { deriveChart } from './derive';
 import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, emptyState, defaultSelection, fmtPrice, historyRequest, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
 import { pairForTrade, paneLevels, resolvePair, timesSignature, withWhitespace } from './pairing';
-import { DESK_HISTORY_PATH, DESK_IDEAS_PATH, DESK_SESSION_PATH, deskSections } from './desk-list';
+import { DESK_HISTORY_PATH, DESK_IDEAS_PATH, deskSections } from './desk-list';
+import { useShellSession } from '@/lib/shell-session';
 import { DESK_MONITOR_PATH } from '@/components/alerts-global/model';
 import { useLiveQuery } from '@/lib/use-live-query';
 import { coarseDuration } from '@/lib/ui-core/age.js';
@@ -213,7 +214,7 @@ export default function LiveChart({ config }) {
   // T-1510: the Desk's list, from the Desk's reads and the Desk's row model (desk-list.js)
   const deskMonitor = useLiveQuery({ key: ['charts-desk-monitor'], url: `${ORCH}${DESK_MONITOR_PATH}`, intervalMs: 15_000 });
   const deskHistory = useLiveQuery({ key: ['charts-desk-history'], url: `${ORCH}${DESK_HISTORY_PATH}`, intervalMs: 60_000 });
-  const deskSession = useLiveQuery({ key: ['charts-desk-session'], url: `${ORCH}${DESK_SESSION_PATH}`, intervalMs: 30_000 });
+  const deskSession = useShellSession();   // the shell's one session/mode read (T-1515: one read per URL)
   const listError = ideasError || (deskMonitor.error ? `Desk list refresh failed (${deskMonitor.error}); rows may be stale.` : '');
   const tradeId = view.trade?.id || null;
   // a new fill on the selected leg (quantity, status or fill count changed) re-reads the fills at once, not after 120 s
@@ -553,8 +554,8 @@ export default function LiveChart({ config }) {
   }, []);
 
   const nowMinute = Math.floor(nowSec / 60);
-  const sections = useMemo(() => railModel({ desk: deskSections({ monitor: deskMonitor.data, ideas, history: deskHistory.data, session: deskSession.data },
-    { now: (nowMinute || Math.floor(Date.now() / 60000)) * 60000 }) }), [deskMonitor.data, ideas, deskHistory.data, deskSession.data, nowMinute]);
+  const sections = useMemo(() => railModel({ desk: deskSections({ monitor: deskMonitor.data, ideas, history: deskHistory.data, session: deskSession },
+    { now: (nowMinute || Math.floor(Date.now() / 60000)) * 60000 }) }), [deskMonitor.data, ideas, deskHistory.data, deskSession, nowMinute]);
   // T-1510: the other pane's idea and trade lines from the same rule as the main chart's (pairing.paneLevels). On an
   // idea's contract your open leg on it (if any) adds its MIA levels vs YOUR GTT.
   const peerRole = pair ? (pair.main === 'underlying' ? 'contract' : 'underlying') : null;
