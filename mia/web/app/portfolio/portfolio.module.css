@@ -109,6 +109,14 @@
 .imported { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .imported .toolbar { margin: 0; gap: 6px; }
 .kiteBody { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* T-1576: the Kite card spanning the grid's height (nothing imported, 4 columns): the state line on top, a larger allocation
+   chart (sized to the screen height) beside its legend, centred in the free height, then the table and the Trades link */
+.kiteBody[data-tall] { min-height: 100%; }
+.kiteBody[data-tall] > .allocation { flex: 1; grid-template-columns: auto auto; grid-template-rows: auto; justify-content: center;
+  align-items: center; gap: 24px; padding-left: 0; border-left: 0; }
+.kiteBody[data-tall] .donut { width: clamp(150px, 28vh, 300px); }
+.kiteBody[data-tall] .donut::before { inset: 22%; }
+.kiteBody[data-tall] .allocationLegend { font-size: 13px; }
 .facts { margin: 0; display: grid; gap: 2px; }
 .facts > div { display: flex; justify-content: space-between; gap: 8px; }
 .facts dt { color: var(--muted); font-size: 12px; }
