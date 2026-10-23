@@ -17,7 +17,9 @@ UNVERSIONED_BLOCKS = ("monitoring",)
 # T-1353 / T-1354: blocks that change only how an entry is routed (shown / held as information / an older idea
 # withdrawn), never a backtest cell or gate verdict. They stay in each idea's config_version (provenance) but are left
 # out of the T-225 gate cache version, so setting them does not invalidate the nightly backtest cache.
-ROUTING_ONLY_BLOCKS = ("direction_arbiter", "intraday_regime")
+# T-1552: the option bar source switch and the stream leases choose where live bars come from, never a backtest cell
+# (the nightly backtest reads recorded history), so they stay out of the gate cache version too.
+ROUTING_ONLY_BLOCKS = ("direction_arbiter", "intraday_regime", "option_bars_source", "option_bars_lease")
 
 
 def versioned_bytes(raw: bytes, exclude: tuple[str, ...] = UNVERSIONED_BLOCKS) -> bytes:
