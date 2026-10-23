@@ -27,9 +27,9 @@ describe('Orchestrator page: one title (T-389.15)', () => {
     expect(headings[0][1]).toBe('1');
     expect(headings[0][2]).toMatch(/srTitle/);
     expect(headings[0][3]).toBe('Desk');
-    // the only other "Orchestrator" words are the standalone link's tooltip, never a second title
-    expect(visibleText.match(/Orchestrator/g) || []).toEqual(['Orchestrator']);
-    expect(visibleText).toContain('Open Orchestrator standalone');
+    // T-1401 (owner 23 Oct: "no standalone application opening"): no link opens the Desk outside this shell
+    expect(visibleText).not.toMatch(/Orchestrator/);
+    expect(html).not.toMatch(/standalone/i);
   });
 
   it('still embeds the Orchestrator dashboard', () => {
@@ -37,15 +37,13 @@ describe('Orchestrator page: one title (T-389.15)', () => {
     expect(html).toContain(`src="${EMBED_URL}"`);
     expect(html).toContain('title="Market Orchestrator dashboard"');
     expect(html).toContain('allow="autoplay"');   // the dashboard's alert tones need it inside the frame
-    expect(html).toContain(`href="${EMBED_URL}"`);
+    expect(html).not.toContain(`href="${EMBED_URL}"`);
   });
 
-  it('the dashboard hides its own "Orchestrator" brand when it runs inside the frame', () => {
-    const page = fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8');
-    const css = fs.readFileSync(path.join(dashboard, 'dashboard.css'), 'utf8');
-    expect(page).toContain("if (window.self !== window.top) document.body.classList.add('embedded-workspace');");
-    expect(page).toMatch(/<header class="topbar compact-topbar[^"]*">[\s\S]*?<span class="brand-name">Orchestrator<\/span>/);
-    expect(css).toMatch(/\.embedded-workspace \.compact-topbar \.brand,[\s\S]*?\{ display:none; \}/);
+  it('the Desk page has no stand-alone shell: no header strip, no rail, no market panel of its own (T-1401)', () => {
+    const js = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
+    expect(js).not.toMatch(/'dv-strip'|dv-alertbar|dv-soundbar|embedded-workspace/);
+    expect(fs.existsSync(path.join(dashboard, 'ui-market.js'))).toBe(false);
   });
 });
 

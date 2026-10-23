@@ -25,6 +25,5 @@ def test_ui_components_and_shared_core_are_served_read_only():
             for url in ["/ui-core/missing.js", "/ui-core/..%2Fui-layout.js", "/ui-core/%2e%2e%2fapi.py", "/ui-core/age.py",
                         "/ui-unknown.js"]:
                 assert client.get(url).status_code == 404, url
-            # ui-market.js arrives with B4: until the file exists it is a 404, never another file
-            market = Path(__file__).resolve().parent.parent / "dashboard" / "ui-market.js"
-            assert client.get("/ui-market.js").status_code == (200 if market.is_file() else 404)
+            # T-1401: the stand-alone Desk's Market panel (ui-market.js) is retired: the web shell's panel is the one place
+            assert client.get("/ui-market.js").status_code == 404

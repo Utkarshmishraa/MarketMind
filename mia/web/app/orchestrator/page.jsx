@@ -6,6 +6,7 @@ import { orchestratorDashboardUrl } from '@/lib/backend-transport';
 import { PROBE_MS, probeOrchestrator, unreachableText } from '@/lib/orchestrator-frame';
 import { ALERT_FOCUS_EVENT, focusFromSearch } from '@/components/alerts-global/alert-count';
 import {useLiveQuery} from '@/lib/use-live-query';
+import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
 
 export default function OrchestratorPage() {
   // Keep a gesture that arrives before the lazy frame loads; deliver it once after its receiver can listen.
@@ -47,6 +48,18 @@ export default function OrchestratorPage() {
     return remove;
   }, [forwardGesture]);
 
+  // T-1401 (owner 23 Oct: the Desk lives only in this shell): the header's one Refresh reaches the Desk frame, and the
+  // Desk's answer ("refreshed at") sets the header's refreshed time; the Desk has no refresh control of its own.
+  useMiaRefresh(() => { frameRef.current?.contentWindow?.postMessage({mm: 'shell-refresh', v: 1}, window.location.origin); });
+  useEffect(() => {
+    const onMessage = (ev) => {
+      if (ev.origin !== window.location.origin || ev.source !== frameRef.current?.contentWindow) return;
+      if (ev.data && ev.data.mm === 'desk-refreshed' && Number.isFinite(Number(ev.data.at))) markRefreshed(Number(ev.data.at));
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
   // The desk is direct on loopback and served through this origin when reached over Tailscale.
   const [url, setUrl] = useState('');
   useEffect(() => setUrl(orchestratorDashboardUrl(window.location)), []);
@@ -67,12 +80,8 @@ export default function OrchestratorPage() {
   return (
     <main className="insight-embed-page orchestrator-full-bleed" data-testid="orchestrator-frame-page">
       <PageHeader title="Desk" />
-      {url ? <a className="orchestrator-standalone-link" href={url} target="_blank" rel="noreferrer">Open Orchestrator standalone</a> : null}
       {downSince ? (
-        <p className="insight-embed-down" role="alert">
-          {unreachableText(downSince)}.{' '}
-          {url ? <a href={url} target="_blank" rel="noreferrer">Open Orchestrator standalone</a> : null}
-        </p>
+        <p className="insight-embed-down" role="alert">{unreachableText(downSince)}.</p>
       ) : url ? (
         <iframe
           ref={frameRef}
