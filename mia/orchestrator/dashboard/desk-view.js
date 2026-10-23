@@ -162,6 +162,8 @@
       stop:{label:isPosition?'CURRENT STOP':'STOP',value:numeric(stop)?price(stop):appr?'not set yet':'none set',sub:isPosition?(s.stop_trailed&&numeric(s.initial_stop)?`initial ${price(s.initial_stop)}`:'current stop'):appr&&!numeric(stop)?'set with the entry':perLot('SL')},
       targets:(targets||[]).filter(numeric).slice(0,3).map((v,i)=>({label:`T${i+1}`,value:price(v),sub:perLot(`T${i+1}`)})),
       now:{label:'NOW',value:price(current),sub:short(compact(nowSub))},basis:{text:short(safeTip(basis)||'Information only',8),tip:safeTip(reason)},
+      /* owner 23 Oct: the Levels card is the FULL ladder (every target, not the header's T1-T3) */
+      allTargets:(targets||[]).filter(numeric).map((v,i)=>{const pts=(v-entry)*(side==='SELL'?-1:1);return {label:`T${i+1}`,value:price(v),sub:numeric(entry)&&numeric(lot)?fmtRupees(pts*lot,true)+'/lot':''}}),
       ladder:{entry,stop,targets:(targets||[]).filter(numeric).slice(0,3),unit,ltp:current,ltpLabel:'now'}};
   }
   // T-888: an alert text over `max` words is cut at its last phrase boundary inside the limit (': ', ' · ', '; ', ', ', ' ('),

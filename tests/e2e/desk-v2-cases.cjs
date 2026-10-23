@@ -220,7 +220,7 @@ C('T-611', async () => {
             const row = window.MIA_DESK_V2.model().byKey.get(window.MIA_DESK_V2.state.selected);
             const steps = window.MIA_DESK_MODEL.caseSteps(row, window.MIA_DESK_V2.api.src(), {now: Date.now()});
             // T-1359: the plain-words and money cards lead the grid; the step cards follow (the More card is not a step)
-            return {kase, head, ticket, ih: innerHeight, cards: [...document.querySelectorAll('.dv-case .dv-factcard[data-step]')].map(n => n.dataset.step).filter(s => !['plain', 'money'].includes(s)),
+            return {kase, head, ticket, ih: innerHeight, cards: [...document.querySelectorAll('.dv-case .dv-factcard[data-step]')].map(n => n.dataset.step).filter(s => !['plain', 'money', 'levels'].includes(s)),
               want: steps.filter(s => !s.na && (s.lines.length || s.actions.length)).map(s => s.id),
               // T-891 (b): an Idea level the ticket shows large (SL / T1 / T2) is named on the ticket's levels row instead of the card
               missing: steps.filter(s => !s.na).flatMap(s => s.lines.filter(l => !document.querySelector(`.dv-factcard[data-step="${s.id}"] [data-key="${CSS.escape(l.k)}"]`) && !(s.id === 'idea' && (document.querySelector('.dv-ticket .dv-levels')?.dataset.keys || '').split('|').includes(l.k))).map(l => `${s.id}:${l.k}`)),
@@ -941,6 +941,21 @@ C('T-863', async () => {
       await page.locator('.ui-drawer .dw-chip').click();
       assert.equal(await page.locator('.ui-drawer .dw-pop').isHidden(), true);
       assert.equal(await page.locator('#dv-watchpanel').count(), 0, `${tag}: the watchlist panel is gone`);
+      // T-622 (restored 23 Oct, T-1401 moved the controls to the one tools line): no control on it overlaps another or sticks out of the Desk
+      {
+        const tl = await page.evaluate(() => {
+          const box = document.getElementById('desk-v2').getBoundingClientRect();
+          const kids = [...document.querySelectorAll('.dv-tools > *')].filter(n => n.offsetParent !== null).map(n => ({n: n.className || n.tagName, r: n.getBoundingClientRect()}));
+          const hit = [];
+          for (let i = 0; i < kids.length; i += 1) for (let j = i + 1; j < kids.length; j += 1) {
+            const a = kids[i].r, b = kids[j].r;
+            if (a.width && b.width && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) hit.push(`${kids[i].n} x ${kids[j].n}`);
+          }
+          return {hit, out: kids.filter(k => k.r.width && (k.r.right > box.right + 1 || k.r.left < box.left - 1)).map(k => k.n), n: kids.length};
+        });
+        assert.ok(tl.n > 0, `${tag}: the tools line has controls`);
+        assert.deepEqual({hit: tl.hit, out: tl.out}, {hit: [], out: []}, `${tag}: T-622 tools line controls never overlap or overflow ${JSON.stringify(tl)}`);
+      }
       await page.keyboard.press('Escape');
       await page.waitForSelector('.ui-drawer[data-open="false"]', {state: 'attached'});
       // endpoint missing (404): "context unavailable", never blank
@@ -977,7 +992,7 @@ C('T-863', async () => {
         assert.deepEqual(steps.map(s => s.split(':')[0]).sort(), ['alert', 'decision', 'evidence', 'idea', 'outcome', 'risk', 'trade'], 'all seven steps are in the case file');
         // T-886 (was T-611.2 boxes + chip row): the steps with lines are fact cards in reading order; the ones that do not
         // apply have no card (their full step nodes stay in the case file, hidden)
-        assert.deepEqual(await page.locator('.dv-case .dv-factcard[data-step]').evaluateAll(ns => ns.map(n => n.dataset.step)), ['alert', 'risk', 'trade'], 'personal trade: cards 1, 4, 6');
+        assert.deepEqual(await page.locator('.dv-case .dv-factcard[data-step]').evaluateAll(ns => ns.map(n => n.dataset.step)), ['levels', 'alert', 'risk', 'trade'], 'personal trade: the Levels card (owner 23 Oct), then cards 1, 4, 6');
         assert.equal(await page.locator('.dv-case .dv-boxchip, .dv-case .dv-box').count(), 0, 'personal trade: no step chips or boxes on the desk');
         assert.ok(steps.includes('idea:na') && steps.includes('evidence:na'), steps.join());
         assert.match(await page.locator('.dv-casehead .dv-sym').textContent(), /^NIFTY26O1325150CE$/, 'Kite symbol printed beside Copy');

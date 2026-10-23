@@ -651,3 +651,19 @@ test('T-1288: an APPROACHING option row reads the display quote with its age and
   const ev = steps.find(x => x.id === 'evidence');
   assert.match(ev.lines.find(l => l.k === 'Premium now').v, /now 16\.00 · 12 s \(LTP\)/);
 });
+
+// T-1437 (live 23 Oct 14:10: 11 of 41 rows, all in the "held by backtest" section, read "no live quote · trigger set 14:08"):
+// the server attached a display quote only to APPROACHING / WATCHLIST rows, so a held card carried neither item.liquidity
+// (the gate quote is fetched for pending cards only) nor item.quote_display. The Desk reads item.quote_display for any
+// row without a gate quote; once the server sends it for held cards the held row shows the premium with its age, and a
+// held row with no quote still says why. SIMULATED fixtures only.
+test('T-1437: a held (backtest) row shows its premium and age from item.quote_display, and says why when there is none', () => {
+  const quote = {display_only: true, state: 'LIVE', bid: 15.5, ask: 16.5, ltp: 16, as_of: new Date(NOW - 20000).toISOString(), age_s: 20, reason: null};
+  const mk = q => { const m = monitor(); m.queue.held = [qItem('H', 12, {status: 'HELD_BACKTEST', ...(q ? {quote_display: q} : {}), payload: {...qItem('H', 12).payload, backtest_hold: {code: 'NEG_EXPECTANCY', reason: 'negative expectancy'}}})]; return M.buildDesk(src({monitor: m}), {now: NOW}).byKey.get('q:H'); };
+  const withQ = mk(quote);
+  assert.equal(withQ.premium.live, 16.5); assert.equal(withQ.premium.ageS, 20);
+  assert.match(M.premiumLine(withQ.premium), /^16\.50 · 20 s/);
+  assert.doesNotMatch(withQ.sub, /no live quote/); assert.match(withQ.sub, /now 16\.50/);
+  const without = mk(null);
+  assert.equal(without.premium.live, null); assert.match(without.sub, /no live quote/);
+});

@@ -1306,6 +1306,8 @@
     // a card without the server's plain block keeps every card shown.
     const plain = row.kind === 'idea' ? M.plainOf(row.src, plainGlossary()) : null;
     if (T && plain) { flow.insertBefore(moneyCard(plain, row), flow.firstChild); flow.insertBefore(plainCard(plain), flow.firstChild); }
+    const lvl = T ? levelsCard(T) : null;
+    if (lvl) flow.insertBefore(lvl, flow.firstChild);
     const side = el('div', T ? 'dv-side dv-aside' : 'dv-side');   // T-886 step 10: the aside (AI line, events, context)
     const sc = scoreCard(row);   // T-1061: how the idea's score is made (equity ideas with stored parts)
     side.append(...(sc ? [sc] : []), eventsCard(row), contextCard(row));
@@ -1361,6 +1363,23 @@
     c.appendChild(ul);
     if (p.next) c.appendChild(el('p', 'dv-plainnext', p.next));
     c.appendChild(el('p', 'dv-plainlabel', p.label));
+    return c;
+  }
+  // Owner 23 Oct: the Levels card comes FIRST (top-left of the case grid): entry (or average), the stop (current / trailed) and
+  // EVERY target T1..Tn with its rupees per lot. The case header keeps its one compact line (E, SL, T1-T3, NOW); this card is
+  // the full ladder, so it is the only place that lists T4 and beyond.
+  function levelsCard(T) {
+    const lad = T.ladder || {};
+    if (T.entry.label === 'TRIGGER' || !(num(lad.entry) || num(lad.stop) || (T.allTargets || []).length)) return null;
+    const c = el('section', 'dv-factcard dv-levelscard'); c.dataset.step = 'levels'; c.dataset.testid = 'levels-card';
+    const h = el('div', 'dv-fchead'); h.append(el('h3', null, 'Levels')); c.appendChild(h);
+    const ul = el('ul', 'dv-moneylist');
+    const line = (key, label, value, sub, tone) => { const li = el('li', 'dv-money'); li.dataset.tone = tone || ''; li.dataset.level = key; li.append(el('span', 'dv-moneyk', label), el('span', 'dv-moneyv num', sub ? `${value} · ${sub}` : value)); ul.appendChild(li); };
+    line('entry', T.entry.label, T.entry.value, '');
+    line('stop', T.stop.label, T.stop.value, T.stop.sub === 'current stop' ? '' : T.stop.sub, 'act');
+    (T.allTargets || []).forEach(t => line(t.label, t.label, t.value, t.sub));
+    c.appendChild(ul);
+    c.appendChild(el('p', 'dv-plainlabel', `${lad.unit === 'premium' ? 'option premium' : 'price'} in ₹ · ₹ per lot where the lot is known`));
     return c;
   }
   // T-1361 spec 2.1 card 2: money in rupees (per lot at the stop and the targets, the lots your cash allows); never points
@@ -1490,7 +1509,9 @@
   let factsRO = null;
   // T-1348 (owner rule 22 Oct ~16:00): the grid sizes are desk-v2.css variables (--dv-card-min-w, --dv-card-max-cols,
   // --dv-card-rows, --dv-card-gap), read here, never repeated
-  const CARD_ORDER = ['plain', 'money', 'decision', 'trade', 'evidence', 'ai', 'idea', 'alert', 'risk', 'outcome', 'context', 'events', 'score'];
+  // owner 23 Oct: the Levels card (entry, stop, every target) first, then by priority: what to do now (decision, alert, my trade),
+  // risk at the stop and money, evidence and the four questions, the idea's details, outcome, market context, this row's events
+  const CARD_ORDER = ['levels', 'decision', 'alert', 'trade', 'risk', 'money', 'evidence', 'plain', 'ai', 'idea', 'outcome', 'context', 'events', 'score'];
   const cardKey = n => n.dataset.step || (n.classList.contains('dai') ? 'ai' : n.classList.contains('dv-eventscard') ? 'events' : n.classList.contains('dv-contextcard') ? 'context' : n.classList.contains('dv-score') ? 'score' : 'other');
   const CARD_NAMES = {ai: 'AI note', events: "This row's events", context: 'Market context', score: 'How it was ranked'};
   const cardTitle = n => (CARD_NAMES[cardKey(n)] || n.querySelector('h3')?.textContent || cardKey(n)).replace(/\s+/g, ' ').trim();
