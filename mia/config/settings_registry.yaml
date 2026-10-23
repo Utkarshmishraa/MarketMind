@@ -3404,22 +3404,6 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: ops.bundle_mirror_keep_days
-  group: ops
-  source:
-    kind: yaml
-    file: mia/config/logging.yaml
-    path: archive.mirror_keep_days
-  default: 60
-  label: Bundle mirror kept (days)
-  meaning: Session bundle copies on the Windows side older than this are removed, only while the local bundle still verifies; local bundles are never deleted (T-265, 8 Oct 2026).
-  unit: days
-  range: 7-400
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: ops.log_level
   group: ops
   source:
@@ -3431,22 +3415,6 @@ settings:
   meaning: Records at or above this level go to the journal.
   unit: level
   range: DEBUG | INFO | WARNING
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: ops.journald_days
-  group: ops
-  source:
-    kind: yaml
-    file: mia/config/logging.yaml
-    path: journald.min_days_guaranteed
-  default: 45
-  label: Journal days guaranteed
-  meaning: Days of logs kept even in a storm.
-  unit: days
-  range: 14-120
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
@@ -3515,25 +3483,9 @@ settings:
     path: archive.root
   default: /var/lib/mia/archive
   label: Archive location
-  meaning: Where daily files, incident archives and session bundles are kept (never deleted).
+  meaning: Where the verified daily Operations and decision-evidence archive files are kept (never deleted).
   unit: path
   range: path
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: ops.bundle_time
-  group: ops
-  source:
-    kind: yaml
-    file: mia/config/logging.yaml
-    path: bundle.bundle_at_ist
-  default: '19:20'
-  label: Session bundle time
-  meaning: When the nightly session bundle is built (IST).
-  unit: IST HH:MM
-  range: 19:00-23:00
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
@@ -6020,17 +5972,8 @@ ignored:
   pattern: logging.traceback_max_chars
   reason: Log record size cap (plumbing).
 - file: mia/config/logging.yaml
-  pattern: journald.*
-  reason: journald drop-in plumbing; days guaranteed, size cap and retention are registered.
-- file: mia/config/logging.yaml
   pattern: retention.*
-  reason: Retention plumbing; the events and incident windows are registered.
-- file: mia/config/logging.yaml
-  pattern: archive.mirror_min_free_gb
-  reason: Mirror low-space warning (plumbing).
-- file: mia/config/logging.yaml
-  pattern: bundle.*
-  reason: Bundle timing plumbing; the bundle time and required jobs are registered.
+  reason: Retention plumbing; the events and evidence windows are registered.
 - file: mia/config/market_context.yaml
   pattern: insight_url
   reason: Service address override (loopback), plumbing.
@@ -6157,24 +6100,6 @@ ignored:
 - file: mia/config/logging.yaml
   pattern: logging.request_slow_ms
   reason: Log plumbing (slow request threshold).
-- file: mia/config/logging.yaml
-  pattern: journald.system_max_use_mb
-  reason: Journal plumbing (size cap).
-- file: mia/config/logging.yaml
-  pattern: journald.max_retention_days
-  reason: Journal plumbing (retention).
-- file: mia/config/logging.yaml
-  pattern: retention.incident_files_days
-  reason: Retention plumbing.
-- file: mia/config/logging.yaml
-  pattern: archive.mirror
-  reason: Archive plumbing (mirror path).
-- file: mia/config/logging.yaml
-  pattern: archive.min_free_gb
-  reason: Archive plumbing (low-space warning).
-- file: mia/config/logging.yaml
-  pattern: bundle.required_jobs
-  reason: Bundle plumbing (jobs waited for).
 - file: mia/config/market_context.yaml
   pattern: timeout_seconds
   reason: Market-context plumbing.

@@ -164,49 +164,12 @@ Export/import never includes databases, `.env` files or tokens; each machine sti
 
 ## 10. After-market study across machines
 
-The live session runs on the RTX 5070 Ti; the after-market study can run on another machine (RTX 2060).
-`marketmind data export` deliberately carries no databases, so the session's evidence moves with
-`marketmind session`:
-
-**How to (3 steps)**
-1. On the 5070 Ti, after 15:50: `wsl -u root -- marketmind session export /mnt/c/Users/<you>/Desktop/mia-2026-10-05.tgz`
-2. Copy `mia-2026-10-05.tgz` to the study machine (USB / your own cloud folder; it holds your trade data).
-3. On the study machine: `wsl -u root -- marketmind session import /mnt/c/Users/<you>/Desktop/mia-2026-10-05.tgz`
-
-| Command | What it does |
-|---|---|
-| `marketmind session export [--date YYYY-MM-DD] <file.tgz>` | Default date: today (IST). Safe while services run. |
-| `marketmind session import <file.tgz>` | Extracts into `/var/lib/mia/study/<hostname>-<date>/` (`mia`, 750/640), verifies every sha256, prints the study commands |
-| `marketmind session list` | Imported studies (host, session, commit, files, size, import time) |
-
-**What the archive holds.** Consistent online copies (SQLite backup API, read-only source, `busy_timeout` 30 s,
-WAL included) of the Orchestrator database (decisions, ideas and idea events, approval inbox, Operations events),
-the Trade Tracker database (tracked setups and **personal trades**); that
-day's recorder log, Session-control notes/screenshots and Insight archive; the batch scheduler state; that day's
-watchdog incidents and verify reports; the day's journald log of every `mia-*`, `aiad-*` and `marketmind-*` unit
-(credential-looking values redacted); `manifest.json` with hostname, deployed commit, date, sha256 and size of
-every file, table row counts and anything that was not found. Locations are read from `/etc/mia/mia.conf`, the
-path keys of `/etc/mia/*.env` (no other line is read out), the units' `Environment=` and `config/batches.yaml`.
-
-**Never in the archive.** `.env` files, tokens, secrets, credentials, keys, cookies and symlinks: export refuses
-(exit 3) if any such path would be included. The server's `news.db` (portfolio/fills) and AIAD data are not exported.
-
-**Import never touches the live databases.** It refuses an archive with unsafe paths, a checksum mismatch or an
-already imported study (remove `/var/lib/mia/study/<name>` to import again). Study the copy, for example:
-```
-S=/var/lib/mia/study/<hostname>-2026-10-05
-cd /opt/mia && runuser -u mia -- env PYTHONPATH=/opt/mia /opt/mia/.venv/bin/python -m replay_lab.tools.session_review \
-    --date 2026-10-05 --orchestrator-db $S/db/orchestrator.sqlite3 --session-dir $S/files/server_session --out $S/review
-cd /opt/mia && runuser -u mia -- env PYTHONPATH=/opt/mia /opt/mia/.venv/bin/python -m replay_lab.tools.scoreboard \
-    --mode live --sessions 2026-10-05 --ideas-db $S/db/orchestrator.sqlite3 --out $S/scoreboard
-cd /opt/mia && runuser -u mia -- env PYTHONPATH=/opt/mia MIA_ARCHIVE_DIR=$S/files/insight_archive INSIGHT_DATA_CACHE=$S \
-    /opt/mia/.venv/bin/python -m insight_data.archive --restore 2026-10-05 --db $S/db/snapshots-2026-10-05.db
-```
-If the Insight archive is listed as missing, run `wsl -u root -- systemctl start mia-insight-archive` on the 5070 Ti
-first and export again (`--force` replaces the file).
-
-**The file contains your account and trade data.** Move it only between your own machines; never share it,
-attach it to tickets or commit it. Tests: `bash scripts/test-session-export.sh` (no root needed).
+The WSL `marketmind session export|import|list` tool (`scripts/session_transfer.py`) and the nightly session bundle
+(`scripts/session_bundle.py`) are deleted (P19, 24 Oct 2026): they read `/etc/mia`, journald and the systemd units,
+none of which exist in Docker. A session's record now comes from the Docker jobs and the host backups: the
+`kite_archive` job (Parquet per dataset + checksummed manifest, copied and verified on the external drive by
+`deploy/docker/Mirror-Archive.ps1`), the scoreboard / paper-ledger / alert-review jobs, the daily settings file
+(`orchestrator-state/settings_daily/`) and `Backup-MarketMind-Data.cmd` (a copy of `local-data`).
 
 ## 11. Remote access
 
@@ -224,8 +187,9 @@ traceback) hot for 14 days; the batch scheduler's outcome per job and session is
 `orchestrator-state/batch_scheduler/state.json` and on the Batch page.
 
 The old journald layer, the `marketmind logs ...` / `marketmind session ...` commands and the 19:20 systemd session-bundle
-timer are retired with the WSL runtime. `scripts/session_bundle.py` is still in the repository for its tests but does not
-run in Docker (no journald, no `/etc/mia`): the evening session bundle needs its own Docker job (T-919, open).
+timer are retired with the WSL runtime, and their scripts (`mm_logs.py`, `session_bundle.py`, `session_transfer.py`) are
+deleted (P19). Raw Operations events leave the hot store only after their verified daily `ops-events` archive file holds
+them (the session-bundle prune gate went with the bundle).
 
 **Telemetry and decision evidence have their own files (T-567).** Next to `orchestrator.sqlite3` (trading data only):
 
@@ -266,10 +230,6 @@ print(c.execute("PRAGMA integrity_check").fetchone()[0])   # expect: ok
 EOF
 sudo systemctl start mia.target                  # or Start MarketMind
 ```
-
-**Windows disk.** WSL cannot see the Windows drive's real free space. The mirror check in `marketmind logs coverage`
-reports the free space at the mirror path (`/mnt/d/...`); the launcher/Update scripts and `marketmind verify` should
-add a Windows-side check (WARN below 20 GB) - open item for the verify/launcher workstream.
 
 ## Signal engine (R-084, T-240..T-247): the 44/200 EMA pullback collector
 
@@ -696,8 +656,6 @@ Their numbers are separate evidence sets; neither approves a trade.
   after the close). Idempotent; never logs in.
 - **Collector reconnect noise.** With an invalid session the collector retries every 60 s only on a trading day between
   08:30 and 15:45 IST; outside that it retries every 900 s (`MARKETMIND_COLLECTOR_IDLE_RETRY_S`).
-- **Session bundle day** (`session_bundle.default_day`) walks back to the last NSE trading day, so a holiday no longer
-  produces an empty bundle for the holiday itself.
 - **Ideas worker** credential-unavailable retry is 60 s (was 300 s); `IDEAS_CREDENTIAL_RETRY_SECONDS` overrides.
 
 ## Private access from another device

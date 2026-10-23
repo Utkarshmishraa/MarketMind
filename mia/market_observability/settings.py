@@ -12,18 +12,10 @@ from pathlib import Path
 DEFAULTS: dict[str, dict] = {
     'logging': {'journal_level': 'INFO', 'operations_plain_min_level': 'WARNING', 'message_max_chars': 2000,
                 'traceback_max_chars': 6000, 'request_success_get_sample': 0.25, 'request_slow_ms': 1000},
-    'journald': {'measured_peak_mb_per_day': 360, 'min_days_guaranteed': 45, 'system_max_use_mb': 20480,
-                 'system_keep_free_mb': 10240, 'max_retention_days': 120, 'max_file_sec': '1day',
-                 'rate_limit_interval_sec': 30, 'rate_limit_burst': 50000,
-                 'units': ['mia-*', 'aiad-*', 'marketmind-*', 'ollama']},
-    'retention': {'operations_events_days': 14, 'operations_reports_days': 14, 'incident_files_days': 400,
+    'retention': {'operations_events_days': 14, 'operations_reports_days': 14,
                   'prune_interval_seconds': 3600, 'decision_evidence_days': 30},
     'telemetry_writer': {'flush_seconds': 5, 'flush_rows': 500, 'queue_max': 20000},   # T-567
-    'archive': {'root': '/var/lib/mia/archive', 'mirror': 'auto', 'min_free_gb': 20, 'mirror_min_free_gb': 20,
-                'mirror_keep_days': 60},
-    'bundle': {'required_jobs': ['market_events', 'insight_archive', 'minute_history', 'scoreboard'],
-               'wait_minutes': 90, 'bundle_at_ist': '19:20', 'morning_rerun_at_ist': '08:00',
-               'study_at_ist': '19:45'},
+    'archive': {'root': '/var/lib/mia/archive'},
 }
 
 

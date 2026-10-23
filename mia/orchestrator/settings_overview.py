@@ -11,7 +11,7 @@ Snapshots (in the Orchestrator data folder, next to the database):
   settings_snapshot.json       the settings live at the last start; the previous DIFFERENT one is kept as
                                settings_snapshot.prev.json. "Changed since last release" compares now with the previous one.
   settings_daily/settings-YYYY-MM-DD.json   written once per trading day, so post-market analysis knows which
-                               settings were live that day (included in the nightly session bundle).
+                               settings were live that day.
 
 Standalone enough for scripts/settings_overview.py: no FastAPI import at module level, every optional lookup (config
 version hashes, machine-local signal-engine override) degrades to null instead of raising.

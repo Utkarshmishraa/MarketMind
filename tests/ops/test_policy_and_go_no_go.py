@@ -125,7 +125,7 @@ def test_all_green_is_go_and_logged_where_the_desk_reads_it(capsys, tmp_path):
     md = list((tmp_path / "verify").glob("go-no-go-*.md"))
     assert len(md) == 1 and md[0].read_text(encoding="utf-8").startswith("# Morning go/no-go - GO")
     assert json.loads((tmp_path / "verify" / "go-no-go-latest.json").read_text(encoding="utf-8"))["verdict"] == "GO"
-    assert "not available in this build" in out        # bundle/label fields absent -> WARN, not FAIL
+    assert "bundled" not in out                        # P19: no line for the retired session bundle (was a WARN)
     assert all(u.startswith(WEB) for u in env.urls)    # only the published web origin
 
 
