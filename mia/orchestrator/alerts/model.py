@@ -57,8 +57,40 @@ class Fact:
         return alert_id(self.kind, self.subject, self.session)
 
 
+# Review 23 Oct (double stop siren): kinds that name ONE fact for identity (dedupe / merge). The idea's STOP_HIT and the
+# Tracker's TRAILING_STOP_HIT for one linked trade are the same stop: one alert, hashed under the family's base kind
+# (STOP_HIT, so the ids of plain stop alerts do not change). The alert shows the more specific kind (``shown_kind``).
+IDENTITY_KIND = {"TRAILING_STOP_HIT": "STOP_HIT"}
+
+
+def identity_kind(kind: str) -> str:
+    k = str(kind or "").upper()
+    return IDENTITY_KIND.get(k, k)
+
+
+def shown_kind(stored: str | None, incoming: str) -> str:
+    """The kind an alert shows when ``incoming`` merges into an alert stored as ``stored``: the more specific member of
+    the family (TRAILING_STOP_HIT names where the stop came from); otherwise the stored kind stays."""
+    inc = str(incoming or "").upper()
+    if not stored:
+        return inc
+    old = str(stored).upper()
+    if old != inc and identity_kind(old) == identity_kind(inc) and inc in IDENTITY_KIND:
+        return inc
+    return old
+
+
 def alert_id(kind: str, subject: str, session: str) -> str:
-    return hashlib.sha256(f"{str(kind).upper()}|{subject}|{session}".encode("utf-8")).hexdigest()[:24]
+    return hashlib.sha256(f"{identity_kind(kind)}|{subject}|{session}".encode("utf-8")).hexdigest()[:24]
+
+
+def legacy_alert_ids(kind: str, subject: str, session: str) -> list[str]:
+    """Code review 23 Oct #9: the ids the family members of ``kind`` had BEFORE IDENTITY_KIND (each hashed under its own
+    kind). A TRAILING_STOP_HIT stored by the old build in this session is found under its old id, so a deploy inside
+    a session never fires the same stop a second time while the old row stays FIRING."""
+    base = identity_kind(kind)
+    return [hashlib.sha256(f"{member}|{subject}|{session}".encode("utf-8")).hexdigest()[:24]
+            for member, family in IDENTITY_KIND.items() if family == base]
 
 
 def alert_key(alert_id_: str, fire_no: int) -> str:

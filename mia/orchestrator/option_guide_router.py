@@ -51,13 +51,23 @@ def build_router(insight_base_url: str | None = None, client_factory=None, cfg: 
         symbol = symbol.strip().upper()
         if not _SYMBOL.match(symbol):
             raise HTTPException(422, "Invalid symbol")
-        url = f"{base()}/api/market/option-chain/{symbol}" + (f"?expiry={expiry}" if expiry else "")
+        root = base()
+        url = f"{root}/api/market/option-chain/{symbol}" + (f"?expiry={expiry}" if expiry else "")
         chain = None
+        from orchestrator import chain_symbols
         from orchestrator.loopback_url import service_client, within
+        factory = client_factory or service_client
+        if not chain_symbols.may_ask(symbol, root, factory):
+            # T-1566: market-data builds no chain for this underlying (a stock): said so, and nothing is requested
+            return {"information_only": True, "disclaimer": option_guide.DISCLAIMER, "available": False,
+                    "underlying": symbol, "reason": chain_symbols.NOT_SERVED,
+                    "detail": chain_symbols.NOT_SERVED_TEXT.format(symbol=symbol)}
 
         async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
-            async with (client_factory or service_client)(5.0) as client:
+            async with factory(5.0) as client:
                 response = await client.get(url)
+                if response.status_code == 400:
+                    chain_symbols.note_answer(symbol, root, 400, chain_symbols.detail_of(response))
                 return response.json() if response.status_code == 200 else None
         try:
             chain = await within(call(), 5.0)

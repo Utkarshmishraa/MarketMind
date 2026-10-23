@@ -1,4 +1,5 @@
 import {clampAge, istClock, istStamp, timestampAge} from '@/lib/ist-format';
+import {CODES, plainText} from '@/lib/plain-words';
 // T-387 / T-372: honest labels for the native Market Insight page.
 // - No certainty or conviction percentage: the service's `market_certainty_pct` / `conviction_score` are aliases of an
 //   uncalibrated AGREEMENT INDEX (signals_api.py) and are shown only under that name.
@@ -51,11 +52,12 @@ export const BUILDUP_KEYS = Object.keys(BUILDUP);
 // config/insight_signals.yaml votes; pinned by tests/t898-insight-truth.test.jsx and insight_data/tests/test_t898_*).
 // No primary source publishes PCR cut-offs: UNCALIBRATED, and the word is shown wherever the band is.
 export const PCR_BAND = { bullishAbove: 1.2, bearishBelow: 0.8, status: 'UNCALIBRATED' };
-export const UNCALIBRATED = 'UNCALIBRATED';
+// T-1473: shown in words (lib/plain-words); PCR_BAND.status above keeps the register value
+export const UNCALIBRATED = CODES.UNCALIBRATED;
 /** PCR words from the one band: put / call OI heavier or balanced, with the cut-offs and UNCALIBRATED. */
 export function pcrBand(pcr) {
   if (typeof pcr !== 'number' || !Number.isFinite(pcr)) return { tone: undefined, text: 'PCR not reported' };
-  const cut = `${UNCALIBRATED} ≥ ${PCR_BAND.bullishAbove.toFixed(2)} / ≤ ${PCR_BAND.bearishBelow.toFixed(2)}`;
+  const cut = `cut-offs ≥ ${PCR_BAND.bullishAbove.toFixed(2)} / ≤ ${PCR_BAND.bearishBelow.toFixed(2)}, ${UNCALIBRATED}`;
   if (pcr >= PCR_BAND.bullishAbove) return { tone: undefined, text: `Put OI heavier (${cut})` };
   if (pcr <= PCR_BAND.bearishBelow) return { tone: undefined, text: `Call OI heavier (${cut})` };
   return { tone: undefined, text: `Balanced range (${cut})` };
@@ -87,7 +89,7 @@ const PATTERN = { BUY_CE: ['call', 'CE', 'long build-up'], BUY_PE: ['put', 'PE',
 export function patternText(sig, strike) {
   const p = PATTERN[sig?.action];
   if (!p) return 'No rule met';
-  if (sig.pattern_label) return sig.pattern_label;
+  if (sig.pattern_label) return plainText(sig.pattern_label);   // T-1473: the service's label in words
   const score = typeof sig.tqs_score === 'number' ? ` ${sig.tqs_score}` : '';
   return `pattern: ${p[0]}-side confluence${score} (${UNCALIBRATED})${strike != null ? ` · ${strike} ${p[1]} ${p[2]}` : ''}`;
 }

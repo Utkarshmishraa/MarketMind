@@ -181,7 +181,7 @@ test('review 4: idea rows show live premium vs entry with its age, CHASE beyond 
   const desk = M.buildDesk(src({monitor: m}), {now: NOW});
   const a = desk.byKey.get('q:A'), b = desk.byKey.get('q:B');
   assert.equal(a.premium.chase, true); assert.ok(a.flags.includes('CHASE 12.0% past'));     // 112 is 12% above 100 > limit 10 (T-1348: how far)
-  assert.match(a.sub, /now 112\.00 \(\+12\.0%\) · 4 s/);
+  assert.match(a.sub, /now 112\.00 \(\+12\.0%\)$/);   // T-1445: a fresh quote shows no age (the exact time is the tooltip)
   assert.equal(b.premium.chase, false); assert.ok(!b.flags.some(f => /^CHASE/.test(f)));
   const none = M.premiumFacts({...m.queue.items[0], risk_gate: {verdict: 'PASS', checks: []}}, NOW);
   assert.equal(none.chase, false); assert.equal(none.limit, null);              // no limit in the payload: no invented number
@@ -351,7 +351,9 @@ test('8 Oct (live, NRML leg NIFTY26O1322200CE carried after the close): product,
   assert.equal(M.productTag({product: 'MIS'}, now), 'MIS · INTRADAY');
   assert.equal(M.productTag({}, now), null);
   const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /tag\(row\.product/); assert.match(v2, /M\.legEvents\(row\.src\)/);
+  assert.match(v2, /tag\(row\.product/); assert.match(v2, /M\.caseEvents\(row, isAcked\)/);
+  // T-1574: this row's events (both Desks) carry the leg events, newest first
+  assert.deepEqual(M.caseEvents({kind: 'position', src: leg, alerts: []}).map(e => e.text), ev.map(e => e.text));
 });
 test('8 Oct: v1 paper ideas: "Current stop (trailed)" with the stop at entry beside it, newest first', () => {
   assert.deepEqual(F.paperStop({stop: 105, initial_stop: 80, stop_trailed: true}), {label: 'Current stop (trailed)', value: 105, sub: 'stop at entry 80.00'});
@@ -582,7 +584,7 @@ test('T-1348 audit: a contract watch row shows the live premium with its age and
   const desk = M.buildDesk(base, {now: NOW});
   const row = desk.byKey.get('watch:WC');
   assert.equal(row.lane, 'entrywait');
-  assert.match(row.line2, /^premium 31\.80 · 30 s · ask/);   // live premium, its age and basis
+  assert.match(row.line2, /^premium 31\.80 · ask/);   // live premium and basis; T-1445: no age while the quote is fresh
   assert.match(row.line2, /DRREDDY 1,270\.00 at 09:20 \(event spot, 2 h 10 min old\)/);   // never shown as a live spot
   assert.match(row.dist, /to trigger \(from the 09:20 spot\)$/);
   const lines = M.caseSteps(row, base, {now: NOW}).find(s => s.id === 'idea').lines;
@@ -600,14 +602,16 @@ test('T-1348 audit: a contract watch row shows the live premium with its age and
 });
 
 test('broker exit plan is visible in the personal Desk case while entry R stays unknown', () => {
-  const row = pos('gtt', 5, {stop:null,current_stop:7.9,current_stop_source:'BROKER_GTT',targets:[],r_multiple_now:null,
+  // T-1311 follow-up: the monitor's current_stop is MIA's stop only; with no MIA level the row says NO STOP and the GTT
+  // rides along as "your GTT" (the old current_stop_source BROKER_GTT shape no longer exists)
+  const row = pos('gtt', 5, {stop:null,current_stop:null,current_stop_source:null,targets:[],r_multiple_now:null,
     broker_gtt:{status:'AVAILABLE',triggers:[{label:'STOP_TRIGGER',trigger:8,price:7.9,quantity:65,covers_position:true},{label:'TARGET_TRIGGER',trigger:12,price:11.9,quantity:65,covers_position:true}]}});
   const source=src({monitor:monitor({active:[row]})});
   const desk=M.buildDesk(source,{now:NOW});
   const held=desk.byKey.get('pos:gtt');
-  assert.equal(held.noStop,false);
+  assert.equal(held.noStop,true);
   // T-1311 rule (T-1348 row): SL / T1 are MIA's levels; the GTT stop and target ride along as "your GTT"
-  assert.match(held.lvl,/SL — · T1 — · your GTT SL 8\.00 \/ T 12\.00$/);
+  assert.match(held.lvl,/NO STOP · T1 — · your GTT SL 8\.00 \/ T 12\.00$/);
   const trade=M.caseSteps(held,source,{now:NOW}).find(step=>step.id==='trade');
   assert.match(JSON.stringify(trade),/Broker GTT/);
   // T-758: the broker plan is a visible fact line next to MIA's stop, not only a note (notes live in the info tooltip)
@@ -628,7 +632,7 @@ test('T-1288: an APPROACHING option row reads the display quote with its age and
     quote_display: {display_only: true, state: 'LIVE', bid: 15.5, ask: null, ltp: 16, as_of: new Date(NOW - 12000).toISOString(), age_s: 12, reason: null}});
   const p = M.premiumFacts(appr, NOW);
   assert.equal(p.live, 16); assert.equal(p.basis, 'LTP'); assert.equal(p.ageS, 12); assert.equal(p.stale, false); assert.equal(p.display, true);
-  assert.match(p.text, /^now 16\.00 · 12 s$/);
+  assert.match(p.text, /^now 16\.00$/);   // T-1445: fresh, so no age text
   const stale = M.premiumFacts({...appr, quote_display: {...appr.quote_display, state: 'STALE', as_of: new Date(NOW - 300000).toISOString(), reason: 'the quote is 300s old (limit 60s)'}}, NOW);
   assert.equal(stale.stale, true); assert.match(stale.text, /now 16\.00 · STALE 5 min \(the quote is 300s old/);
   const none = M.premiumFacts({...appr, quote_display: {display_only: true, state: 'UNAVAILABLE', reason: 'the live quote is being fetched in the background (shown on the next refresh)'}}, NOW);
@@ -649,5 +653,119 @@ test('T-1288: an APPROACHING option row reads the display quote with its age and
   const idea = steps.find(x => x.id === 'idea');
   assert.match(idea.lines.find(l => l.k === 'Entry condition').v, /not set yet/);
   const ev = steps.find(x => x.id === 'evidence');
-  assert.match(ev.lines.find(l => l.k === 'Premium now').v, /now 16\.00 · 12 s \(LTP\)/);
+  assert.match(ev.lines.find(l => l.k === 'Premium now').v, /now 16\.00 \(LTP\)|now 16\.00$/);
+});
+
+// T-1437 (live 23 Oct 14:10: 11 of 41 rows, all in the "held by backtest" section, read "no live quote · trigger set 14:08"):
+// the server attached a display quote only to APPROACHING / WATCHLIST rows, so a held card carried neither item.liquidity
+// (the gate quote is fetched for pending cards only) nor item.quote_display. The Desk reads item.quote_display for any
+// row without a gate quote; once the server sends it for held cards the held row shows the premium with its age, and a
+// held row with no quote still says why. SIMULATED fixtures only.
+test('T-1437: a held (backtest) row shows its premium and age from item.quote_display, and says why when there is none', () => {
+  const quote = {display_only: true, state: 'LIVE', bid: 15.5, ask: 16.5, ltp: 16, as_of: new Date(NOW - 20000).toISOString(), age_s: 20, reason: null};
+  const mk = q => { const m = monitor(); m.queue.held = [qItem('H', 12, {status: 'HELD_BACKTEST', ...(q ? {quote_display: q} : {}), payload: {...qItem('H', 12).payload, backtest_hold: {code: 'NEG_EXPECTANCY', reason: 'negative expectancy'}}})]; return M.buildDesk(src({monitor: m}), {now: NOW}).byKey.get('q:H'); };
+  const withQ = mk(quote);
+  assert.equal(withQ.premium.live, 16.5); assert.equal(withQ.premium.ageS, 20);
+  assert.match(M.premiumLine(withQ.premium), /^16\.50 · ask$/);   // fresh (20 s): no age chip text (T-1445)
+  assert.doesNotMatch(withQ.sub, /no live quote/); assert.match(withQ.sub, /now 16\.50/);
+  const without = mk(null);
+  assert.equal(without.premium.live, null); assert.match(without.sub, /no live quote/);
+});
+
+// Closed-market fix, 23 Oct night (live 23 Oct night, HELD Evidence "Premium now: no live quote · chase limit not in this payload"): after the
+// close the server's display quote is MARKET_CLOSED with the last premium; it wins over a gate quote (NO_QUOTE then)
+// and the Evidence line names it with its time and the distance to entry. SIMULATED fixtures only.
+test('closed market: a MARKET_CLOSED display quote is the last premium with its time, never "no live quote" or STALE', () => {
+  const closedQ = {display_only: true, state: 'MARKET_CLOSED', bid: 108, ask: 112, ltp: 110, as_of: new Date(NOW - 3 * 3600000).toISOString(), age_s: 10800, reason: 'market closed: last premium of 13 Oct 08:30 IST'};
+  const held = qItem('H', 12, {status: 'HELD_BACKTEST', quote_display: closedQ, liquidity: {verdict: 'NO_QUOTE', reasons: ['no live quote']}});
+  const p = M.premiumFacts(held, NOW);
+  assert.equal(p.closed, true); assert.equal(p.live, 110); assert.equal(p.stale, false); assert.equal(p.showAge, false); assert.equal(p.basis, null);
+  assert.equal(p.text, `last premium ₹110.00 at ${F.hhmm(closedQ.as_of)} (market closed) · 10.0% above entry`);
+  assert.equal(M.premiumLine(p), p.text);
+  const m = monitor(); m.queue.held = [held];
+  const s = src({monitor: m});
+  const row = M.buildDesk(s, {now: NOW}).byKey.get('q:H');
+  const ev = M.caseSteps(row, s, {now: NOW}).find(x => x.id === 'evidence');
+  const line = ev.lines.find(l => l.k === 'Premium now').v;
+  assert.match(line, /^last premium ₹110\.00 at \d\d:\d\d \(market closed\) · 10\.0% above entry/); assert.doesNotMatch(line, /no live quote|STALE/);
+});
+
+// T-1327 follow-up (live 22 Oct, RELIANCE NOV 1190 PE: Desk 33.90 'delayed (Kite snapshot)' while the stream's last trade
+// was 33.45): the price word follows the source. Old code: every non-live price said "delayed (Kite snapshot)".
+test('T-1327: a position price says live, the stream last trade or the Kite snapshot by its source', () => {
+  const row = over => M.buildDesk(src({monitor: monitor({active: [pos('px', 5, over)]})}), {now: NOW}).byKey.get('pos:px');
+  const tick = row({price: {ltp: 110, source: 'KITE_WS_TICK', label: 'live · Kite stream', age_seconds: 1, delayed: false}});
+  assert.match(tick.line2, /^LTP 110\.00 · live · /); assert.doesNotMatch(tick.line2, /snapshot|delayed/);
+  const last = row({price: {ltp: 110, source: 'KITE_WS_TICK_LAST', label: 'last trade 11:20:05 · Kite stream (no trade since)', age_seconds: 40, delayed: true}});
+  assert.match(last.line2, /^LTP 110\.00 · last trade 11:20:05 · Kite stream \(no trade since\) · /);
+  assert.doesNotMatch(last.line2 + last.sub, /snapshot|delayed/);
+  assert.doesNotMatch(last.line2, /STALE|\d+ s\b/);                                  // T-1445: a fresh price shows no age
+  // an old last trade the server calls fresh (quote_stale false: synced, the stream vouches for it) is not STALE by its age
+  const oldLast = row({quote_stale: false, quote_age_seconds: 900, price: {ltp: 110, source: 'KITE_WS_TICK_LAST', label: 'last trade 11:05:00 · Kite stream (no trade since)', age_seconds: 900, delayed: true}});
+  assert.equal(oldLast.stale, false); assert.match(oldLast.line2, /^LTP 110\.00 · last trade 11:05:00 · Kite stream \(no trade since\) · /);
+  assert.doesNotMatch(oldLast.line2, /STALE|snapshot/);
+  const oldSrc = src({monitor: monitor({active: [pos('px', 5, {quote_stale: false, quote_age_seconds: 900, price: {source: 'KITE_WS_TICK_LAST', age_seconds: 900}})]})});
+  const oldCase = M.caseSteps(M.buildDesk(oldSrc, {now: NOW}).byKey.get('pos:px'), oldSrc, {now: NOW}).find(x => x.id === 'trade');
+  assert.doesNotMatch(JSON.stringify(oldCase), /alerts paused|STALE/);
+  // code review 23 Oct #1: when the server says stale (dead feed, sync too old), the last trade IS STALE (old code: never)
+  const deadLast = row({quote_stale: true, quote_age_seconds: 900, price: {ltp: 110, source: 'KITE_WS_TICK_LAST', label: 'last trade 11:05:00 · Kite stream (no trade since)', age_seconds: 900, delayed: true, stale: true}});
+  assert.equal(deadLast.stale, true); assert.match(deadLast.line2, /STALE · 15 min/);  const rest = row({price: {ltp: 110, source: 'KITE_REST_POSITIONS', label: 'delayed · Kite positions snapshot read 11:19:00', age_seconds: 20, delayed: true}});
+  assert.match(rest.line2, /^LTP 110\.00 · delayed \(Kite snapshot\) · /);
+  // the 1 s price feed overlay (price_source / price_label) wins over the older monitor block
+  assert.equal(M.positionPriceWord({price_source: 'KITE_WS_TICK_LAST', price_label: 'last trade 11:29:58 · Kite stream (no trade since)',
+    price: {source: 'KITE_REST_POSITIONS', label: 'delayed · snapshot'}}), 'last trade 11:29:58 · Kite stream (no trade since)');
+  assert.equal(M.positionPriceWord({price_source: 'KITE_WS_TICK_LAST', price: {source: 'KITE_REST_POSITIONS', label: 'x'}}), 'last trade · Kite stream (no trade since)');
+  // live 23 Oct 17:07 ("9.30 live · Kite stream · Closed"): after the close the server's last-price label, never "live"
+  assert.equal(M.positionPriceWord({price: {source: 'KITE_WS_TICK', label: 'last price 15:29 (market closed)'}}), 'last price 15:29 (market closed)');
+  assert.equal(M.positionPriceWord({price_source: 'KITE_WS_TICK', price_label: 'live · Kite stream'}), 'live');
+  const closedRow = M.buildDesk(src({monitor: monitor({active: [pos('px', 5, {quote_state: 'MARKET_CLOSED', ltp: 9.3, price: {ltp: 9.3, source: 'KITE_WS_TICK', label: 'last price 15:29 (market closed)', age_seconds: 5800}})]})}), {now: NOW}).byKey.get('pos:px');
+  assert.match(closedRow.line2, /^LTP 9\.30 · last price 15:29 \(market closed\) · /); assert.doesNotMatch(closedRow.line2, /live/);
+  // T-1445: stale shows STALE · N min (whole minutes), never a clock that ticks in seconds
+  const stale = row({quote_stale: true, quote_age_seconds: 400, price: {ltp: 110, source: 'KITE_REST_POSITIONS', age_seconds: 400, delayed: true}});
+  assert.match(stale.line2, /^LTP 110\.00 · STALE · 7 min · delayed \(Kite snapshot\) · /);
+});
+
+// T-1311 follow-up (owner 22 Oct: "system should keep its own sl and mine for reference"): T1 is MIA's first target from
+// level_sources.mia, never the GTT target; your GTT shows from level_sources.yours. Old code: positionTargets put the GTT
+// target first (T1 12.00) and a BROKER_GTT current_stop_source branch could show the GTT stop as SL.
+test('T-1311: position SL and T1 come from level_sources.mia; your GTT from level_sources.yours', () => {
+  const ls = {mia: {source: 'MIA_RULE', stop: 92, initial_stop: 90, targets: [125, 140]},
+    yours: {source: 'BROKER_GTT', gtt_stop: 85, gtt_target: 150, own_stop: 88, own_stop_source: 'USER_PLAN'}};
+  const gtt = {status: 'AVAILABLE', triggers: [{label: 'STOP_TRIGGER', trigger: 85, price: 84.9, quantity: 65, covers_position: true},
+    {label: 'TARGET_TRIGGER', trigger: 150, price: 149.9, quantity: 65, covers_position: true}]};
+  const r = pos('lv', 5, {stop: 90, current_stop: 92, current_stop_source: 'MIA_RULE', targets: [125, 140], level_sources: ls, broker_gtt: gtt});
+  assert.deepEqual(M.positionTargets(r), [125, 140]);
+  const s = src({monitor: monitor({active: [r]})});
+  const row = M.buildDesk(s, {now: NOW}).byKey.get('pos:lv');
+  assert.match(row.lvl, /^avg 100\.00 · SL 92\.00 · T1 125\.00 · your GTT SL 85\.00 \/ T 150\.00 · your stop 88\.00$/);
+  assert.equal(row.stopNow, 92); assert.equal(row.noStop, false);
+  const trade = M.caseSteps(row, s, {now: NOW}).find(x => x.id === 'trade');
+  assert.equal(trade.lines.find(l => l.k === 'Current stop').v, '92.00');
+  assert.equal(trade.lines.find(l => l.k === 'Targets').v, '125.00 / 140.00');
+  // MIA has no level (only your GTT): NO STOP, no T1, never the GTT values as SL / T1
+  const bare = pos('nb', 5, {stop: null, current_stop: null, targets: [], broker_gtt: gtt,
+    level_sources: {mia: {source: 'MIA_RULE', stop: null, targets: []}, yours: ls.yours}});
+  const s2 = src({monitor: monitor({active: [bare]})});
+  const nb = M.buildDesk(s2, {now: NOW}).byKey.get('pos:nb');
+  assert.match(nb.lvl, /^avg 100\.00 · NO STOP · T1 — · your GTT SL 85\.00 \/ T 150\.00 · your stop 88\.00$/);
+  assert.equal(nb.noStop, true);
+  assert.equal(M.caseSteps(nb, s2, {now: NOW}).find(x => x.id === 'trade').lines.find(l => l.k === 'Current stop').v, 'NO STOP');
+  // the dead BROKER_GTT stop-source branch is gone from the model
+  assert.doesNotMatch(fs.readFileSync(path.join(dash, 'desk-model.js'), 'utf8'), /current_stop_source === 'BROKER_GTT'/);
+});
+
+// T-1572: a held card's numbers arrive in payload.backtest_hold.figures (orchestrator/ideas/backtest_gate.py hold_record /
+// hold_figures, the shape /monitor?view=desk sends); the line used to read them at the top level and said "backtest numbers
+// not in this answer" on every live held card. SIMULATED figures.
+test('T-1572 backtestHoldLine reads backtest_hold.figures (the server shape)', () => {
+  const item = {payload: {backtest_hold: {gate: 'BACKTEST', status: 'HELD_BACKTEST', mode: 'enforce_negative', code: 'NEGATIVE_EXPECTANCY_AFTER_COSTS',
+    reason: 'backtest expectancy after costs -355 rupees per lot is negative (n 29279)',
+    figures: {family: 'STAGED_BREAKDOWN', n: 29279, t1_rate: 0.55, break_even_t1_rate: 0.6, expectancy: -355, stressed_expectancy: -420, as_of: '2026-10-22'}}}};
+  const line = M.backtestHoldLine(item);
+  assert.doesNotMatch(line, /not in this answer/);
+  assert.match(line, /^STAGED_BREAKDOWN · n 29279 · T1 55% vs break-even 60% · expectancy −₹355\/lot after costs \(stressed −₹420\) · as of 2026-10-22$/);
+  // the old top-level keys still read (older stored events)
+  assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'X', n: 12, t1_rate: 0.5, break_even_rate: 0.4, expectancy_after_costs: 10, stressed: 5, as_of: '2026-10-01'}}}), /^X · n 12 · T1 50% vs break-even 40%/);
+  // no figures anywhere: says so with the reason
+  assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'Y', code: 'NO_CELL', figures: {}}}}), /^Y · backtest numbers not in this answer \(NO_CELL\)$/);
 });

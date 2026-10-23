@@ -395,7 +395,7 @@ export function answerQ4(entry, decision) {
   const rows = Array.isArray(entry?.strikes_matrix) ? entry.strikes_matrix : [];
   const met = rows.filter(r => r?.signal?.action && r.signal.action !== 'NEUTRAL');
   const ai = isNum(decision?.agreement_index) ? `${Math.round(decision.agreement_index)} / 100` : DASH;
-  return `${met.length} of ${rows.length} ATM ±2 strikes show a rule pattern (unvalidated, cut-offs UNCALIBRATED). Rule agreement index ${ai}: not a probability. No rule here has a measured edge.`;
+  return `${met.length} of ${rows.length} ATM ±2 strikes show a rule pattern (unproven rules, cut-offs not yet tested on past data). Rule agreement index ${ai}: not a probability. No rule here has a measured edge.`;
 }
 
 export function answerQ5(symbol, row, walls, vix, frozen) {

@@ -138,12 +138,12 @@ async function scrollToIdea(page, key) {
       assert.match(await rowText(page, 'q:25100'), /(WAITING [\d.]+% away|ENTRY REACHED|CHASE [\d.]+% past)/, 'a phase chip on a card to decide');
       await ctx.close();
     });
-    await check('waiting for entry: the live premium with its age, the event spot with its time and age (never as live), the entry window in the case', async () => {
+    await check('waiting for entry: the live premium with no ticking age, the event spot with its time and age (never as live), the entry window in the case', async () => {
       const {ctx, page} = await open(1366, 768);
       await scrollToIdea(page, 'watch:wc1348');
       const card = page.locator('.dv-row[data-key="watch:wc1348"]');
       const t = await card.innerText();
-      assert.match(t, /premium 41\.50 · 20 s · ask/, t);
+      assert.match(t, /premium 41\.50 · ask/, t);
       assert.match(t, /NIFTY 25,184\.30 at 10:00 \(event spot, 1 h 30 min old\)/, t);
       assert.match(t, /% to trigger \(from the 10:00 spot\)/, t);
       assert.doesNotMatch(t, /NIFTY 25,184\.30 · watching since/, 'old card: the event spot read like a live price');
@@ -205,19 +205,22 @@ async function scrollToIdea(page, key) {
             facts: facts.map(n => n.dataset.field || n.textContent.trim()), factsInView: facts.every(n => inView(box(n))),
             cardH: [...new Set(cb.map(r => Math.round(r.h)))], cardsOverlap: cb.some((a, i) => cb.some((b, j) => j > i && over(a, b))),
             cardsFit: cb.every(r => r.t >= bb.t - 0.5 && r.b <= bb.b + 0.5), n: cards.length,
-            first: cards.slice(0, 2).map(c => c.dataset.testid || c.dataset.step), more: Boolean(document.querySelector('[data-testid="more-cards"]'))};
+            first: [...cards].sort((x, y) => Number(x.style.order || 0) - Number(y.style.order || 0)).slice(0, 1).map(c => c.dataset.testid || c.dataset.step), names: cards.map(c => c.dataset.testid || c.dataset.step), more: Boolean(document.querySelector('[data-testid="more-cards"]'))};
         });
         measures[`${w} header/case`] = v;
         console.log(`[measure ${w}] ${JSON.stringify(v)}`);
         assert.equal(v.blocksOverlap, false, 'the KPI strip, the top line (states, tools), the case card and the case cards never overlap');
         assert.equal(v.hdrChipsOverlap, false, 'the state lines and the tools never overlap');
-        for (const f of ['entry', 'stop', 'target', 'now', 'age', 'Track this trade']) assert.ok(v.facts.includes(f), `case card shows ${f}: ${v.facts}`);
+        // T-1445: a fresh card has no age chip (desk-no-timers-ui.cjs); the age shows only when stale
+        for (const f of ['entry', 'stop', 'target', 'now', 'Track this trade']) assert.ok(v.facts.includes(f), `case card shows ${f}: ${v.facts}`);
         assert.ok(v.factsInView, 'the key facts and the decision are inside the viewport');
         assert.equal(v.cardH.length, 1, `one case-card height: ${v.cardH}`);
         assert.equal(v.cardsOverlap, false, 'case cards never overlap');
         assert.ok(v.cardsFit, 'the shown case cards fit the pane without scrolling');
         assert.ok(v.n <= 10, `at most 10 cards (owner): ${v.n}`);
-        assert.deepEqual(v.first, ['plain-card', 'money-card'], 'the four questions and the money come first');
+        // owner 23 Oct: the Levels card (entry, stop, every target) is first; the four questions and the money stay in the grid (by priority)
+        assert.deepEqual(v.first, ['levels-card'], 'the Levels card comes first');
+        assert.ok(v.names.includes('plain-card') && v.names.includes('money-card') || v.more, `the four questions and the money are in the grid or behind More: ${v.names}`);
         // at most LAYOUT.maxCards in the grid's rows; the rest behind More (n) (1920 holds every card of this case)
         if (w === 1366) assert.ok(v.more, 'the rest behind More (n)');
         if (v.more) {

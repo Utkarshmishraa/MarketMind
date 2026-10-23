@@ -26,7 +26,7 @@ param(
     [Parameter(Mandatory)] [ValidateSet('safety', 'after-close')] [string]$Mode,
     [switch]$Force,
     [string]$Now = '',
-    [string]$Prefix = 'marketmind-prod',
+    [string]$Prefix = '',   # T-1575: default = production's name from deploy/docker/environments.json
     [string]$CalendarFile = '',
     [string]$BackupRoot = ''
 )
@@ -35,6 +35,8 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not $CalendarFile) { $CalendarFile = Join-Path $repoRoot 'mia\config\market_calendar.json' }
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
 . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
+. (Join-Path $PSScriptRoot 'Environments.ps1')
+if (-not $Prefix) { $Prefix = (Get-MmEnvironment prod).name }
 $settings = Get-MmVolumeSettings
 if (-not $BackupRoot) { $BackupRoot = Join-Path $repoRoot $settings.AfterClose.folder }
 
@@ -78,7 +80,8 @@ try {
     # ── the running image and its commit ──
     $decisions = "$Prefix-decisions"
     $image = (& docker inspect --format '{{.Config.Image}}' $decisions 2>$null)
-    $buildSha = (& docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' $decisions 2>$null | Where-Object { $_ -like 'MARKETMIND_BUILD_SHA=*' } | Select-Object -First 1)
+    # T-1468: filter the finished output; "| Select-Object -First 1" on a native command leaves $LASTEXITCODE = -1
+    $buildSha = @(@(& docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' $decisions 2>$null) | Where-Object { $_ -like 'MARKETMIND_BUILD_SHA=*' })[0]
     if (-not $image) { Finish $false "container $decisions is not there: no image to copy with" }
     $buildSha = "$buildSha".Replace('MARKETMIND_BUILD_SHA=', '').Trim()
     $volumes = @(Get-MmDataVolumes -Prefix $Prefix | Where-Object { $_.Copy })

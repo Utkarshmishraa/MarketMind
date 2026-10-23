@@ -5,8 +5,9 @@
 // API (window.MIA_DESK_POLL; loaded by index.html before every script that polls):
 //
 //   const stop = MIA_DESK_POLL.subscribe(url, intervalMs, onData, onError, opts?)
-//     url         the source key and, by default, the GET target (fetch(url, {cache: 'no-store', Accept: JSON}), non-2xx = error,
-//                 the body parsed as JSON). Subscribers to the SAME url share one timer and one in-flight request.
+//     url         the source key and, by default, the GET target (getJson below: fetch(url, {cache: 'no-store', Accept: JSON,
+//                 If-None-Match: the last ETag}), a 304 = the last body again, other non-2xx = error, the body parsed as
+//                 JSON). Subscribers to the SAME url share one timer and one in-flight request.
 //     intervalMs  wanted period; the source runs at the SHORTEST period of its subscribers (floor 1000 ms).
 //     onData(data)    called after every successful load (also with the cached payload, once, when you join a source that
 //                     already has one). A throwing callback never affects the other subscribers.
@@ -23,7 +24,9 @@
 //     loads the source now (also while hidden) and resets its timer. If a request is in flight, ONE follow-up load runs
 //     right after it (never two requests at once) and the promise settles after that follow-up. Unknown url: resolves.
 //
-//   MIA_DESK_POLL.stats() -> {url: {subscribers, requests, errors, paused, intervalMs}} (diagnostics and tests)
+//   MIA_DESK_POLL.getJson(url) -> Promise<body>  (T-1564) the conditional GET the default loader uses; custom loaders call
+//     it so their reads send If-None-Match too (one ETag + body kept per url, memory only).
+//   MIA_DESK_POLL.stats() -> {url: {subscribers, requests, errors, paused, intervalMs, notModified}} (diagnostics and tests)
 //   MIA_DESK_POLL.create(env) -> a fresh poller; env = {setTimeout, clearTimeout, document, fetch} (node tests: fake timers).
 //
 // Behaviour:
@@ -40,12 +43,32 @@
     const isHidden = () => Boolean(doc && doc.hidden);
     const report = e => { try { if (root.console) root.console.error('desk-poll subscriber failed', e); } catch { /* ignore */ } };
     const safe = (fn, arg) => { if (typeof fn !== 'function') return; try { fn(arg); } catch (e) { report(e); } };
-    async function defaultLoad(url) {
+    // T-1564 (data-architecture review 24 Oct: the server's ETag / 304 support was never used, because every read went
+    // out with cache 'no-store' and no validator, so each poll re-sent the whole 0.3-1 MB body): the last ETag and parsed
+    // body are kept per URL (memory only, this page) and sent back as If-None-Match. A 304 hands the subscribers that same
+    // body again; nothing in it is re-dated, so every age on screen is still computed from the body's own timestamps and
+    // keeps counting up. 'no-store' stays: the browser cache is not used, the validator is ours.
+    const validators = new Map();   // url -> {etag, data, notModified}
+    const MAX_VALIDATORS = 64;
+    async function getJson(url) {
       const fetchFn = env.fetch || root.fetch;
-      const r = await fetchFn(url, {headers: {Accept: 'application/json'}, cache: 'no-store'});
+      url = String(url);
+      const memo = validators.get(url);
+      const headers = {Accept: 'application/json'};
+      if (memo) headers['If-None-Match'] = memo.etag;
+      const r = await fetchFn(url, {headers, cache: 'no-store'});
+      if (r.status === 304 && memo) { memo.notModified += 1; return memo.data; }
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.json();
+      const data = await r.json();
+      const etag = r.headers && typeof r.headers.get === 'function' ? r.headers.get('ETag') : null;
+      validators.delete(url);
+      if (etag) {
+        validators.set(url, {etag, data, notModified: memo ? memo.notModified : 0});
+        if (validators.size > MAX_VALIDATORS) validators.delete(validators.keys().next().value);
+      }
+      return data;
     }
+    const defaultLoad = url => getJson(url);
 
     const period = src => Math.max(MIN_INTERVAL_MS, Math.min(...[...src.subs].map(s => s.intervalMs)));
     const nextDelay = src => (src.errors ? Math.min(Math.max(MAX_BACKOFF_MS, period(src)), period(src) * 2 ** Math.min(src.errors, 10)) : period(src));
@@ -145,11 +168,11 @@
       const out = {};
       for (const src of sources.values()) {
         out[src.url] = {subscribers: src.subs.size, requests: src.requests, errors: src.errors, paused: src.paused,
-          intervalMs: src.subs.size ? period(src) : null};
+          intervalMs: src.subs.size ? period(src) : null, notModified: validators.get(src.url)?.notModified || 0};
       }
       return out;
     }
-    return {subscribe, refreshNow, refreshAll, stats};
+    return {subscribe, refreshNow, refreshAll, stats, getJson};
   }
 
   // ── T-586: the ONE Orchestrator event stream of the page (docs/ORCHESTRATOR_EVENTS.md) ─────────────────────────────

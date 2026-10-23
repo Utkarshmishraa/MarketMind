@@ -79,6 +79,7 @@ def test_build_refuses_committed_credential_or_database_paths(tmp_path):
     (repo / "deploy" / "docker").mkdir(parents=True)
     shutil.copy(RUNNER, repo / "deploy" / "docker" / "run-docker.sh")
     shutil.copy(COMPOSE, repo / "deploy" / "docker" / "compose.yaml")
+    shutil.copy(RUNNER.parent / "environments.json", repo / "deploy" / "docker" / "environments.json")   # T-1575
     (repo / "mia").mkdir()
     (repo / "mia" / "app.py").write_text("print('x')\n")
     (repo / "mia" / "state.sqlite3").write_text("not really a database\n")
@@ -115,7 +116,7 @@ def test_runner_builds_only_committed_source_and_never_deletes_volumes_or_images
 
 @needs_bash
 @pytest.mark.parametrize("url", ["https://marketmind-vm.example-tailnet.ts.net/kite-callback",
-                                 "http://127.0.0.1:3300/kite-callback", "http://localhost:3300/kite-callback"])
+                                 "http://127.0.0.1:4000/kite-callback", "http://localhost:4000/kite-callback"])
 def test_kite_redirect_is_stored_per_host_and_exported_to_compose(tmp_path, url):
     env = {"MARKETMIND_HOME": str(tmp_path)}
     result = run("kite-redirect", url, env=env)

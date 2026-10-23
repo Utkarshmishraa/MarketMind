@@ -4,6 +4,7 @@ import {istStamp} from '@/lib/ist-format';
 import {usePaperLedger} from '@/hooks/usePaperLedger';
 import {cellTestId, cellView, fetchLedgerSession, simulationLabel} from './model';
 import s from './PaperLedger.module.css';
+import {plainLabel} from '@/lib/plain-words';
 
 const dash = 'Not available';
 const pretty = value => value == null || value === '' ? dash : String(value).replaceAll('_', ' ').toLowerCase();
@@ -16,7 +17,7 @@ function ScoreCard({cell, kind}) {
   return (
     <article className={s.card} data-testid={id} data-result={resultTone(display.expectancy ? cell.expectancy_r?.mean : null)}>
       <header className={s.cardHeader}>
-        <h2>{cell.family || 'Unlabelled family'}</h2>
+        <h2 title={cell.family || undefined}>{cell.family ? plainLabel(cell.family) : 'Unlabelled family'}</h2>
         <div className={s.chips}>
           <span className={s.chip}>Rule {cell.rule_version || 'not recorded'}</span>
           <span className={s.chip} data-kind="gate">Gate {cell.gate_verdict || 'not recorded'}</span>

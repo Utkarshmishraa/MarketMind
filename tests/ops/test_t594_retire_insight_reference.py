@@ -40,7 +40,7 @@ def test_current_operator_docs_describe_only_the_kite_insight_service():
         "docs/MONDAY_RUNBOOK.md",
         "docs/OPERATIONS.md",
         "docs/PROJECT_CONTEXT.md",
-        "docs/RUN-AND-DEBUG.md",
+        "docs/OWNER-GUIDE.md",
         "mia/CLAUDE.md",
         "mia/SKILL.md",
         "mia/SERVICE_RESPONSIBILITIES.md",

@@ -210,7 +210,14 @@ settings:
   enforcement_evidence: 'T-928: orchestrator/session.py opening_phase_minutes reads it into MarketSessionEngine; session_boundaries ends MarketSession.OPENING that many minutes after the INDEX open (invalid -> UNKNOWN, fail closed); orchestrator/pipeline.py passes is_opening_period to orchestrator/risk.py RiskEngine.evaluate, which adds the hard block OPENING_SESSION_NO_TRADE (not in _SOFT_CODES). Not an idea-gate check (opening_window is in REMOVED_CHECKS of orchestrator/ideas/risk_gate.py).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-874 / D-006: personal timing rules are not gates; this convention is kept only until the owner decides from the replay evidence. Was the literal session._OPENING_MINUTES.'
+  note: 'T-874 / D-006: personal timing rules are not gates; this convention is kept only until the owner decides from the replay evidence. Was the literal session._OPENING_MINUTES. T-1543 (23 Oct 2026): the F&O futures pre-open split since 7 Sep 2026 (09:00-09:05 limit and market orders, 09:05-09:10 limit only, random close 09:08-09:10, matching to 09:12, buffer 09:12-09:15; options excluded) is session_schedule.yaml era NSE-CAS-2026-09 (NSE/FAOP/74970 supersedes the 09:00-09:08 entry of NSE/FAOP/73928 sec. 1.1). The evidence cites the pre-open, not this 15-minute convention.'
+  evidence:
+  - url: https://www.nseindia.com/static/products-services/equity-derivatives-pre-open-session
+    title: 'NSE Pre-Open Session (Equity Derivatives): order entry 09:00-09:05 limit and market, 09:05-09:10 limit only, random close 09:08-09:10, matching to 09:12, buffer to 09:15; options excluded'
+    retrieved: '2026-10-23'
+  - url: https://www.sebi.gov.in/sebi_data/attachdocs/jan-2026/1768576287344.pdf
+    title: 'SEBI circular 16 Jan 2026, Introduction of Closing Auction Session (CAS) in the equity cash segment, para 5.1 (pre-open session)'
+    retrieved: '2026-10-23'
 - id: limits.last_entry_time
   group: limits
   source:
@@ -229,6 +236,11 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   glance: last_entry
+  note: 'T-1546 (dated, no value change): the SEBI circular of 15 Oct 2026 (CAS review, effective 7 Dec 2026) moves the CAS start, and so INDEX.close and this last entry time, from 15:15 to 15:30 from 7 Dec 2026. It takes effect when that schedule era is added to session_schedule.yaml.'
+  evidence:
+  - url: https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf
+    title: 'SEBI circular 15 Oct 2026, Review of certain aspects of the Closing Auction Session (CAS), market timings and settlement methodology, para 4.2'
+    retrieved: '2026-10-23'
 - id: limits.market_open
   group: limits
   source:
@@ -337,7 +349,7 @@ settings:
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'PROVISIONAL (T-496, 17 Oct 2026): value kept after the one-session liquidity study (docs/reviews/2026-10/t496-liquidity-calibration.md); re-scored after 10 more taped sessions. OWNER DECISION 22 Oct 2026 (docs/DECISIONS.md): a contract that fails this limit (THIN) is approvable with a written override reason like any other gate BLOCK and is an entry alert again (no longer watch-only); the card keeps its hard-to-exit warning. The value itself is unchanged.'
+  note: 'PROVISIONAL (T-496, 17 Oct 2026): value kept after the one-session liquidity study (docs/reviews/2026-10/t496-liquidity-calibration.md); re-scored after 10 more taped sessions. OWNER DECISION 22 Oct 2026 (docs/DECISIONS.md): a contract that fails this limit (THIN) is approvable with a written override reason like any other gate BLOCK and is an entry alert again (no longer watch-only); the card keeps its hard-to-exit warning. The value itself is unchanged. OWNER DECISION 24 Oct 2026: 500 -> 250 lots as a trial after the 24 Oct study (local-data/perf/liquidity-calibration-2026-10-24.md: 209 owner orders, 5 taped sessions, 59 sessions of option bars; at 250-500 lots round-trip cost ~1.6 % of premium vs ~1.2 % above 1,000, bad exits 8 -> 10 %); spread 2 % and day volume 100 unchanged; re-score after 5 near-month sessions from 28 Oct and return to 500 if near-month contracts at 250-500 lots exit badly more than 25 % of the time.'
   enforcement_evidence: 'orchestrator/ideas/risk_gate.py FAILs this check (overridable: not in idea_gate.non_overridable_checks); orchestrator/ideas/router.py approval_decision lists Liquidity THIN under override (written reason), never under REFUSED; only NO_QUOTE (no usable live quote) stays never-approvable.'
 - id: rules.min_option_volume
   group: rules
@@ -363,9 +375,9 @@ settings:
     kind: yaml
     file: mia/config/risk.yaml
     path: option_quality.min_option_oi
-  default: 500
+  default: 250
   label: Smallest open interest
-  meaning: 'Open interest (OI) is how many contracts are open. Low OI means few buyers and sellers, so wide spreads and hard exits. Minimum accepted: 500.'
+  meaning: 'Open interest (OI) is how many contracts are open. Low OI means few buyers and sellers, so wide spreads and hard exits. Minimum accepted: 250 lots.'
   unit: contracts
   range: 100-10000
   risk_class: TRADING_RULE
@@ -590,6 +602,63 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Recommended by the lead (docs/LIQUIDE_PLAN.md T-053, commit fccc746d, 5 Oct 2026; research docs/research/T-053-ambiguous-bars.md: AmiBroker loss-first default, LEAN worst-case fills); accepted by the owner 5 Oct 2026. T-879. T-1240 (22 Oct 2026): design or policy value chosen by the lead, accepted by the owner, not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. Approval: owner 5 Oct 2026 (T-053).'
+- id: data.option_bars_source
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: option_bars_source
+  default: kite_history
+  label: Option contract bars from
+  meaning: 'Where decisions read option contracts'' intraday (1m / 5m / 15m) bars. kite_history = the market-data history endpoint only (the behaviour before stage 3). stream = the signal engine''s 1-minute bars of the leased contract, built from its WebSocket ticks; any window the engine cannot prove complete and current falls through to history for the whole window.'
+  unit: choice
+  range: kite_history | stream
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Only after a replay of a recorded day with option tick tapes gives identical ideas, entries and exits both ways (python -m replay_lab.tools.stage3_compare); then ask your developer or assistant.'
+  note: 'T-1552 (owner 24 Oct 2026): default stays kite_history; the switch to stream needs the replay proof first (stream-built and Kite history bars differ in known ways: docs/architecture/market-data-owner.md section 3). Expected saving when switched: about 24,000 of 41,271 daily Kite history calls (23 Oct call table). UNCALIBRATED: no recorded option tick tape before 26 Oct 2026.'
+- id: data.option_bars_lease
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: option_bars_lease
+  default: true
+  label: Lease option contracts into the stream
+  meaning: 'Every fast pass leases the option contracts of open positions (tier D) and of active or waiting option ideas (tier C) into the signal engine''s one Kite WebSocket, so their tick tape is recorded (replay proof) and their 1-minute bars built. Changes no idea, entry or exit while option_bars_source is kite_history.'
+  unit: on/off
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1552 / T-1553 (24 Oct 2026). A load control, not a market value. Costs one market-data history read per new lease (the minutes before the stream started, through the day cache).'
+- id: engine.leases
+  group: engine
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: leases
+  default:
+    enabled: true
+    max_contracts: 400
+    ttl_s: 300
+    max_ttl_s: 900
+    backfill: true
+    backfill_sessions: 1
+  label: Engine option-contract leases
+  meaning: 'How many option contracts decisions may lease into the engine''s stream at once (inside ws.watch_max), how long a lease lives after its last renewal, and the one back-fill per lease (the closed minutes before the stream started, from market-data''s day cache). Leased contracts get 1-minute bars and a recorded tick tape like the engine universe.'
+  unit: block
+  range: 'max_contracts 0-3000 (clamped to ws.watch_max); ttl_s <= max_ttl_s <= 3600; backfill_sessions 1-10'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1552 / T-1553 (24 Oct 2026). Kite allows 3000 instruments per WebSocket connection and 3 connections per API key (https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-10-22); 400 leases plus the universe (at most 303) stays far inside one connection. The 23 Oct replay read 161 distinct option contracts in 94 minutes. UNCALIBRATED first guess, a load control, not a market rule.'
 - id: rules.staged_levels
   group: rules
   source:
@@ -2042,6 +2111,49 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: alerts.personal_account_reads
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/tracker.yaml
+    path: tracker.account_reads
+  default: poll
+  label: How the Tracker reads your Kite account
+  meaning: 'poll (today): positions, GTTs and the trade journal every 3 s in session. events (T-1556): a Kite order update reads them at once and keeps the 3 s cadence for a short burst; between updates they are read on the reconcile intervals. Stop and target checks keep running every pass on the live tick price; any open position without a fresh tick, an unhealthy update stream or a failed read brings back the 3 s cadence by itself. The environment TRACKER_ACCOUNT_READS overrides it on one machine.'
+  unit: mode
+  range: poll | events
+  risk_class: OPERATIONS
+  status: DECISION_PENDING
+  enforcement: ENFORCED
+  enforcement_evidence: 'mia/trade_tracker/account_reads.py AccountReadSchedule.due, called by PersonalTracker.session_pass every pass.'
+  decided_by: USER
+  note: 'Owner 24 Oct 2026: default poll until the Monday live check of events mode passes.'
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant; needs a Tracker restart outside market hours.'
+- id: alerts.personal_account_read_intervals
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/tracker.yaml
+    path: tracker.events
+  default:
+    positions_reconcile_seconds: 20
+    gtts_reconcile_seconds: 60
+    trades_reconcile_seconds: 300
+    burst_seconds: 15
+    stream_silence_seconds: 15
+    stream_heartbeat_seconds: 5
+    stream_path: /orders/stream
+  label: Account read intervals (events mode)
+  meaning: 'Only in events mode: positions every 20 s (capped at two thirds of the 30 s quote age), GTTs every 60 s, the trade journal every 5 min and after each fill; 15 s of the 3 s cadence after an update; the update stream counts as unhealthy after 15 s without a message.'
+  unit: seconds
+  range: 1-600
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'mia/trade_tracker/account_reads.py load_config / AccountReadSchedule.due.'
+  decided_by: ARCHITECT
+  note: 'Load and staleness trade-off; no primary source. Message format of Kite order updates: https://kite.trade/docs/connect/v3/websocket/ (retrieved 2026-10-24).'
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant; needs a Tracker restart outside market hours.'
 - id: alerts.personal_plan_exit
   group: alerts
   source:
@@ -2632,6 +2744,23 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: ops.owner_restart_budget
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: OWNER_RESTART_BUDGET
+  default: 2
+  label: Restarts from the System page per hour
+  meaning: How many times one service may be restarted with the System page's Restart button in a rolling hour; more requests are refused until the hour passes.
+  unit: restarts per service per hour
+  range: 1-5
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
+  note: 'T-1519 (24 Oct 2026): design value for the safe Restart button, not a market fact, so NOT_APPLICABLE. Enforced twice: decisions refuses to record a request over budget and the host watchdog re-checks before it restarts.'
 - id: ops.freeze_start
   group: ops
   source:
@@ -3044,6 +3173,19 @@ settings:
     max_retries: 1
     kite_heavy: true
     require_output: true
+  - name: traded_contracts
+    module: replay_lab.tools.fetch_traded_contracts
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 52
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true
+    require_output: true
   - name: replay_universe
     module: replay_lab.tools.fetch_universe
     args:
@@ -3088,6 +3230,29 @@ settings:
     module: orchestrator.paper_ledger
     args:
     - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 75
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300
+    max_retries: 0
+    kite_heavy: false
+    require_output: true
+  - name: paper_replay
+    config_error_exit_codes:
+    - 2
+    module: orchestrator.paper_replay
+    args:
+    - --rule-version
+    - current
+    - --rule-version
+    - t857-cap2-15m
+    - --rule-version
+    - t857-cap4-15m
+    - --rule-version
+    - t857-nifty-agrees
+    - --sessions
     - '{session}'
     schedule:
       after_close_minutes: 75
@@ -3218,6 +3383,25 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'UNCALIBRATED: no primary source; chosen before any scoring and only changed through a recorded review (phase 2, T-1346).'
+- id: alerts.held_track_promotion
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alert_review.yaml
+    path: held_track.promotion
+  default:
+    min_regime_sessions: 30
+    min_session_t: 2.0
+  label: Held-idea paper track promotion bars
+  meaning: 'T-1588: every idea the backtest gate held is scored on paper (recorded ask at the trigger, recorded bid at the exit, costs) per family and market type. A held family of one market type is put to the owner for a manual decision only after this many forward sessions of that market type and this session-clustered t, with positive expectancy under doubled slippage and the same sign as the 10-year modelled cell. Nothing is released automatically and no verdict changes.'
+  unit: sessions, t
+  range: 'sessions 10-200, t 1-4'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: USER
+  how_to_change: 'Owner decision only: ask your developer or assistant to make the change.'
+  note: 'Process bars proposed by the quant review of 24 Oct 2026 (local-data/plugin-reviews/quant-specialist-2026-10-24.md) and accepted as T-1588; not a market rule.'
 - id: ops.batch_recovery
   group: ops
   source:
@@ -3449,6 +3633,40 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: ops.ideas_fast_pass_degraded_after
+  group: ops
+  source:
+    kind: env
+    name: IDEAS_FAST_PASS_DEGRADED_AFTER
+    service: orchestrator
+  default: 3
+  label: Idea pass failures before DEGRADED
+  meaning: The idea worker reports DEGRADED (/health/ready degraded, System status warning, watchdog incident) after this many 1-minute idea passes in a row ended in an error. Health only; it never changes an idea, a gate or readiness.
+  unit: passes
+  range: 1-30
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'Engineering review 23 Oct 2026 P4 (13:27-14:06 IST every fast pass failed while the worker still beat): 3 passes = 3 minutes of missed entries before the warning. No source or measurement fixes it, so UNCALIBRATED.'
+- id: ops.ideas_fast_pass_stall_seconds
+  group: ops
+  source:
+    kind: env
+    name: IDEAS_FAST_PASS_STALL_SECONDS
+    service: orchestrator
+  default: 180
+  label: Idea pass gap before DEGRADED
+  meaning: In session, the idea worker reports DEGRADED when no 1-minute idea pass completed for this long. Health only; it never changes an idea, a gate or readiness.
+  unit: seconds
+  range: 60-900
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'Engineering review 23 Oct 2026 P4: 3 minutes = three missed 1-minute bars. No source or measurement fixes it, so UNCALIBRATED.'
 - id: ops.replay_defaults
   group: ops
   source:
@@ -3762,8 +3980,6 @@ settings:
     universe: total_market
     min_daily_sessions: 60
     notional_rupees: 100000
-    horizon_sessions: null
-    short_intraday_only: true
   label: Backtest equity
   meaning: Equity backtest bar size, notional and universe.
   unit: block
@@ -4587,6 +4803,7 @@ settings:
     reconnect_interval_s: 5
     reconnect_tries: 50
     stale_after_s: 10
+    symbol_live_after_s: 180
     watch_max: 1000
   label: Engine feed connection
   meaning: 'One Kite websocket connection (hard limit), reconnect and staleness settings. watch_max (T-1314) is how many extra instruments (open positions, Desk contracts, chart prices) may be leased on that connection on top of the engine universe, which is always subscribed and never counted or dropped.'
@@ -4597,7 +4814,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-1314 (22 Oct 2026): watch_max was a hard-coded 50 and refused 82 017 option/futures leases in one session (T-1305), sending option quotes to Kite REST. Kite allows 3000 instruments per WebSocket connection and 3 connections per API key; 1000 leases plus the universe (at most 300 symbols plus 3 index futures) stays under half of one connection. A load control, not a market value.'
+  note: 'T-1314 (22 Oct 2026): watch_max was a hard-coded 50 and refused 82 017 option/futures leases in one session (T-1305), sending option quotes to Kite REST. Kite allows 3000 instruments per WebSocket connection and 3 connections per API key; 1000 leases plus the universe (at most 300 symbols plus 3 index futures) stays under half of one connection. A load control, not a market value. symbol_live_after_s (review 23 Oct 2026): a symbol whose own last tick is younger than this still counts as subscribed and ticking, so a minute with no trade in it is complete (T-1317); stale_after_s (10 s) was used before and made every idle minute look like a dead subscription. UNCALIBRATED first guess (3 minutes), an engine bookkeeping value, not a market rule.'
   evidence:
   - url: https://kite.trade/docs/connect/v3/websocket/
     title: 'Kite Connect v3 WebSocket streaming: "You can subscribe for up to 3000 instruments on a single WebSocket connection"; "Single API key can have upto 3 websocket connections"'
@@ -5067,7 +5284,65 @@ settings:
   enforcement_evidence: 'orchestrator/option_guide.time_facts and the Tracker PLAN_EXIT_* alerts (information only).'
   decided_by: ARCHITECT
   how_to_change: 'Re-check the Zerodha pages and bump verified_on when Zerodha changes them.'
-  note: T-400.7 (8 Oct 2026).
+  note: 'T-400.7 (8 Oct 2026). T-1546 (dated, no value change): the SEBI 15 Oct 2026 CAS review moves the CAS to 15:30-15:40 and the F&O close to 15:45 from 7 Dec 2026; re-check these Zerodha square-off times before then. T-1544: the exchange rejects an index order above the freeze quantity (rules.exchange_freeze_quantity); splitting is a broker feature, not verified.'
+- id: rules.exchange_freeze_quantity
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/instruments.yaml
+    path: freeze_quantity
+  default:
+    effective_from: '2026-10-05'
+    verified_on: '2026-10-23'
+    sources:
+    - https://nsearchives.nseindia.com/content/circulars/FAOP76693.pdf
+    - https://nsearchives.nseindia.com/content/circulars/FAOP73928.zip
+    index_units:
+      NIFTY: 3510
+      BANKNIFTY: 1440
+      FINNIFTY: 3240
+      MIDCPNIFTY: 5760
+      NIFTYNXT50: 1125
+  label: Exchange quantity freeze limits (index F&O)
+  meaning: 'The largest quantity (units, not lots) NSE accepts in one index F&O order, fixed from 5 Oct 2026; a larger order is rejected by the exchange. Option entry cards show it in the sizing facts and say when the lots the Kite cash covers exceed it. Stock F&O: the lesser of 1 % of the MWPL or about Rs 2.5 crore (stated, not computed). Never a gate, size or order split.'
+  unit: units per order
+  range: whole units > 0 per underlying
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'orchestrator/risk_budget.py freeze_quantity_fact (sizing.freeze_quantity on option entry cards, information only; no gate, approval or size reads it).'
+  decided_by: ARCHITECT
+  evidence:
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP76693.pdf
+    title: 'NSE/FAOP/76693, Quantity Freeze Limits for Indices (1 Oct 2026, effective 5 Oct 2026): NIFTY 3,510, BANKNIFTY 1,440, FINNIFTY 3,240, MIDCPNIFTY 5,760, NIFTYNXT50 1,125'
+    retrieved: '2026-10-23'
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP73928.zip
+    title: 'NSE/FAOP/73928 consolidated F&O circular (28 Apr 2026), ch. 1.9 quantity freeze: index orders above the limit are rejected; stocks the lesser of 1 % of MWPL or about Rs 2.5 crore'
+    retrieved: '2026-10-23'
+  how_to_change: 'Only from a new NSE freeze-limit circular: update the units, effective_from and sources together.'
+  note: T-1544 (23 Oct 2026, owner approved 23:25).
+- id: data.candle_max_jump_pct
+  group: data
+  source:
+    kind: manual
+    file: mia/data_quality/validate.py
+    key: candle_quality.max_jump_pct
+  default: 20.0
+  label: Bar-to-bar jump that marks a candle SUSPECT
+  meaning: 'A stock or index minute bar whose close moved more than this percent from the previous bar of the same day is refused as SUSPECT before it reaches the archive. A data-quality heuristic, not an exchange limit: NSE futures bands flex past 20 % and option ranges are delta-based, so it is not "beyond any NSE band". Not applied to option premiums.'
+  unit: percent
+  range: '> 0'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'data_quality/validate.py candle_quality (default argument), used by split_valid in replay_lab/tools/fetch_minute_history.py for STOCK and INDEX bars.'
+  decided_by: ARCHITECT
+  evidence:
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP73928.zip
+    title: 'NSE/FAOP/73928 consolidated F&O circular, sec. 1.6(A)-(C): futures dynamic +/-10 % band flexing +5, +5, +3, +3, then +2 %; options delta-based operating ranges (why 20 % is not an exchange bound)'
+    retrieved: '2026-10-23'
+  how_to_change: 'Code default in mia/data_quality/validate.py; calibrate from refused-bar counts before changing.'
+  note: T-1545 (23 Oct 2026). UNCALIBRATED heuristic; the old comment claimed it was beyond any NSE price band, which is false.
 - id: rules.option_guide_model
   group: rules
   source:
@@ -5615,7 +5890,34 @@ settings:
     or gated by it.
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.kite_limits
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/kite_limits.yaml
+    path: families
+  default:
+    quote: {limit_per_second: 1.0, target_per_second: 0.8}
+    historical: {limit_per_second: 3.0, target_per_second: 2.5}
+    other: {limit_per_second: 10.0, target_per_second: 8.0}
+  label: Kite request limits per endpoint class
+  meaning: 'The documented Kite Connect request limits per API key (quote 1/s, historical candles 3/s, every other read 10/s) and the target every MIA process spaces its Kite REST calls to (mia/kite_limiter.py, one shared budget per endpoint class; a caller waits for its slot, it is never refused). The limits are Kite facts; the targets (80-83 % of each limit) are an architect choice.'
+  unit: requests per second
+  range: 0 < target <= limit
+  risk_class: OPERATIONS
+  status: VALIDATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'mia/kite_limiter.py acquire / acquire_sync: every Kite REST call of market-data (insight_data/kite.py) and the server (broker_positions._get, trade_journal) waits for its family slot (T-374, T-1520).'
+  decided_by: ARCHITECT
+  evidence:
+  - url: https://kite.trade/docs/connect/v3/exceptions/
+    title: 'Kite Connect 3 / API documentation: Exceptions and errors, API rate limit (Quote 1req/second, Historical candle 3req/second, All other endpoints 10req/second; 429 Too many requests)'
+    retrieved: '2026-10-23'
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change. KITE_LIMIT_<FAMILY>_PER_SECOND overrides a target on one machine.'
 ignored:
+- file: mia/config/kite_limits.yaml
+  pattern: source.*
+  reason: Citation of the Kite limits (URL, title, retrieved date); documentation, not a setting.
 - file: mia/config/market_rates.yaml
   pattern: as_of
   reason: Date the rate was read from the source (documentation).

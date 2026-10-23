@@ -27,7 +27,7 @@ describe the retired WSL layout and are kept as history until each section is re
 2. `docker ps`: every `marketmind-prod-*` container `(healthy)`; then the read-only smoke (`scripts/mm.ps1 smoke`).
 3. MIA → **Session control**: the checks should turn PASS (recorder shows PASS after 09:00).
 4. The morning go/no-go (`scripts/go_no_go.py`, T-1211) runs by itself Mon-Fri 08:30 IST (`deploy/docker/Install-MorningCheck.ps1`):
-   Docker health and every service through 127.0.0.1:3300; a NO-GO shows on the Desk pre-market checklist.
+   Docker health and every service through 127.0.0.1:4000; a NO-GO shows on the Desk pre-market checklist.
 
 ## 2. Everyday checks
 
@@ -42,6 +42,7 @@ describe the retired WSL layout and are kept as history until each section is re
 | Symptom | Do this |
 |---|---|
 | A container is unhealthy | Wait 2 minutes (the Docker watchdog restarts it at most `RESTART_BUDGET` times an hour), then check `docker logs`. Outside market hours redeploy the last good SHA; inside them use the hotfix lane (`scripts/mm.ps1 hotfix`) |
+| A service card on System › Health is WARN / FAULT / UNAVAILABLE (T-1519) | Its header has **Restart…**: the drawer says why (the board's verdict, its reasons and what the watchdog saw), what a restart does and costs (`deploy/docker/services.json` `restart`), the command to run by hand (docs/COMMANDS.md) with a Copy button, and a Restart button behind a confirm dialog. The button only asks: decisions records one request, the **host watchdog** decides and runs it on its next run (about a minute) and the answer shows on the card (`Restart · done / refused / failed`, the reason in the drawer). Rules the watchdog enforces itself: the name must be in services.json and have a container; live-signals, jobs and decisions are refused 08:15-15:45 IST on a trading day unless you ticked the in-session cost; at most `OWNER_RESTART_BUDGET` (deploy/ops.conf, 2) per service per hour; one request at a time; a request older than 10 minutes, or one during a deploy, is refused. Every decision is one `owner-restart` row in `local-data\docker\watchdog\incidents.jsonl`; the last results are in `watchdogestarts.json`. No watchdog report for 10 minutes = the button is off and the page says to run the command by hand |
 | "Kite session expired" / prices stale / Insight empty | MIA → Settings → Connect Zerodha again. No restart needed: Insight data reads the new token on its next request (`insight_data/kite.py` `credentials()`) |
 | Snapshots not recording after 09:15 | the snapshots status endpoint → read `last_error`; usually Kite login (log in again; the next snapshot picks the token up by itself) |
 | Every decision says NO_TRADE | Normal. Read the reasons in the Orchestrator. `DAILY_RISK_STATE_UNAVAILABLE` → the tracker container; `OPTION_*_UNAVAILABLE` → Kite login / before 09:15 |
@@ -64,15 +65,9 @@ after 15:45 (inside the freeze: the hotfix lane). Do not deploy during market ho
 
 ## 6. Services, ports and where data lives
 
-| Service (unit) | Port | Purpose |
-|---|---|---|
-| `mia-server` | 8000 | Kite session, quotes, news, portfolio |
-| `mia-orchestrator` | 8001 | Decisions, risk, ideas, approval inbox (dashboard at /dashboard) |
-| `mia-tracker` | 8002 | Trade lifecycle and the daily risk state |
-| `mia-client` | 3000 | MIA dashboard (Session control, System links, News, Settings) |
-| `mia-insight-data` | 8004 | Option chain / OI analytics / instruments from Kite; minute snapshots |
-| `aiad-api` | 8766 | AI backend (advisory only; its screens are the MIA web app's AI tab, T-1225) |
-| Ollama (Windows app) | 11434 | Local AI models |
+The services, their ports (only the web app publishes one: 127.0.0.1:4000 live, 127.0.0.1:3000 for the local copy)
+and every route from the browser to a service: [routes and environments](architecture/routes-and-environments.md).
+Ollama (local AI models) runs on the PC itself, port 11434.
 
 Data (T-946, owner 22 Oct 2026): the live data is in **Docker named volumes** (ext4 inside the Docker VM, on the Docker
 Desktop disk), not on D:. T-841 measured the D: bind 100-200x slower per SQLite commit (22 Oct: 1000 commits 2852 ms vs
@@ -219,54 +214,18 @@ The supported remote path for this Windows Docker deployment is Tailscale Serve;
 Tailscale account and tailnet policy. Use the steps in [DOCKER-LOCAL.md](DOCKER-LOCAL.md). The retired Wi-Fi gateway,
 phone passcode, and legacy `/login` routes are removed. Tailscale users receive the same owner app as localhost.
 
-## Keeping all logs: logging, retention and the nightly session bundle (T-251, R-077)
+## Keeping logs and the session record (Docker runtime; T-1205)
 
-The requirement is that every log needed for post-market analysis is still there afterwards. Three layers do it;
-all values live in one file, `mia/config/logging.yaml` (override any value with `MIA_<SECTION>_<KEY>`).
+Application logs: every container logs to Docker's bounded `local` driver (10 MB x 3 files, `bounded-logging` in
+`deploy/docker/compose.yaml`); read one with `docker logs marketmind-prod-<service>` (for example `-jobs`, `-decisions`).
+Every record goes through `market_observability`; credentials are redacted. The Operations collector
+(`orchestrator-observability.sqlite3`, T-567) keeps an index of events (requests, batch events, warnings with message and
+traceback) hot for 14 days; the batch scheduler's outcome per job and session is in
+`orchestrator-state/batch_scheduler/state.json` and on the Batch page.
 
-| Layer | What it holds | Kept |
-|---|---|---|
-| journald | one JSON line per application log record (time, level, service, logger, message, exception type and traceback, request id; credentials redacted) plus systemd/uvicorn lines of `mia-*`, `aiad-*`, `marketmind-*`, `ollama` (covers `mia-collector`) | at least 45 days even at the worst measured volume; up to 120 days |
-| Operations collector (`orchestrator-observability.sqlite3`, T-567) | an index of events (requests, batch events, application warnings with message and traceback) | 14 days hot, then archived |
-| Archive `/var/lib/mia/archive/<yyyy>/<mm>/` | `ops-events-<day>.jsonl.gz`, `ops-reports-<day>…`, `incidents-<day>.tar.gz` (each with a `.sha256`) and `bundle-<day>/` | indefinitely; low disk only warns |
-
-**Numbers, before and after**
-
-| | Before | After |
-|---|---|---|
-| journald | 500 MB / 30 days (a 361 MB storm day pushed a week out; real reach 3 days) | `SystemMaxUse=20480M`, `SystemKeepFree=10240M`, `MaxRetentionSec=120day`: 45 days x 360 MB (worst measured day) = 16.2 GB fits; normal days (17-50 MB) reach the 120 days |
-| Application log messages | discarded (only logger name and exception class were kept) | message and traceback in journald and in Operations (message 2,000 / traceback 6,000 characters, credentials redacted) |
-| Operations rows | deleted after 14 days, no copy | archived (compressed, checksummed, verified) then deleted after 14 days |
-| Incident reports | deleted after 30 days | kept in the folder 400 days (T-265), then archived (verified) and only then removed from the folder |
-| Operations volume | 34,306 empty `server.app` INFO rows/day (23 %), every successful request recorded | plain INFO records stay in journald only; fast successful GETs recorded for 25 % (`sampled` says so), errors, writes and slow requests always |
-| Session record | manual export, or 16:15 Windows task (before minute bars and the scoreboard) | bundle after the batches at 19:20 IST, rerun 08:00 next morning if incomplete; study report published at 19:45 |
-
-**Archive-before-prune.** The Orchestrator archives whole UTC days of `operational_events` and `operational_reports`
-older than the window, re-reads the file, compares every row key and only then deletes those rows. If the archive
-cannot be written, nothing is deleted and a warning appears in Operations. The watchdog does the same for incident
-files once a day (`marketmind logs archive-incidents`). Safe to run repeatedly.
-
-**Nightly session bundle** (`marketmind-session-bundle.timer`, Mon-Fri 19:20 IST plus Tue-Sat 08:00 IST):
-waits up to 90 minutes for `market_events`, `insight_archive`, `minute_history` and `scoreboard`, then writes
-`bundle-<day>/` with the session export (Orchestrator DB reduced to day-1..day+1 for the evidence/telemetry tables),
-`journal.jsonl.gz`, `ops_events.jsonl.gz`, `scoreboard/` and `manifest.json` (sha256 of every file, `complete`,
-reasons). A bundle with missing jobs is marked INCOMPLETE and replaced by the next run; a complete bundle is never
-replaced by an incomplete one. Off-VM mirror (T-265): `archive.mirror: auto` puts a verified copy in the Windows
-owner's `%LOCALAPPDATA%\MarketMind\bundles` (through `/mnt/c`); every run also copies earlier bundles the mirror
-missed. Mirror copies older than `archive.mirror_keep_days` (60) are removed only while the local bundle verifies;
-the bundles in the archive are never deleted. An unreachable mirror or low free space writes an incident file and
-never deletes. `marketmind session verify [--date D]` re-checks every sha256 (local and mirror): exit 0 all good,
-1 a mismatch, 2 no bundle. Incident reports stay in the folder 400 days, then go into a verified archive tarball.
-
-**Commands (run inside WSL as root, or `wsl -u root -- marketmind ...`)**
-
-- `marketmind logs coverage` - date range in journald, Operations DB, archive and bundles, gaps and failures.
-- `marketmind logs show --service orchestrator --since "2 hours ago" --grep "error"`; `--day 2026-10-05` reads the
-  bundle when journald no longer has the day.
-- `marketmind session bundles` (also in `marketmind session list`), `session bundle [--date D] [--force]`,
-  `session bundle-status`, `session bundle-verify --all`.
-- `marketmind logs journald-conf [--install]` shows or applies the journald limits (done by every install/update;
-  file `/etc/systemd/journald.conf.d/zz-marketmind.conf`, named to sort after the older `mia.conf`).
+The old journald layer, the `marketmind logs ...` / `marketmind session ...` commands and the 19:20 systemd session-bundle
+timer are retired with the WSL runtime. `scripts/session_bundle.py` is still in the repository for its tests but does not
+run in Docker (no journald, no `/etc/mia`): the evening session bundle needs its own Docker job (T-919, open).
 
 **Telemetry and decision evidence have their own files (T-567).** Next to `orchestrator.sqlite3` (trading data only):
 
@@ -519,6 +478,23 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
   through `/api/service-write/...`, which adds the header server-side. No token file = every write is refused (fail
   closed) and the service logs `service_token_unconfigured` once. To rotate: delete the file, run the deploy again
   (it writes a new one), and restart all seven services together. Never print or paste the token.
+- **The AI container's internet access is NOT limited to the news sites (T-1457, 23 Oct 2026).** Plain Docker networks
+  filter by network, not by domain: there is no per-site allow-list without an extra egress proxy, and none is
+  installed. What the setup in `deploy/docker/compose.yaml` and `compose.ai-always.yaml` enforces, and what it does not:
+  - *Enforced:* no published port, so nothing outside Docker can open a connection to ai; MIA reaches it only on the
+    `backend` network (`internal: true`, no internet) with its client token, and only its bearer-token service routes
+    accept the Host name `ai`. The container runs as user 10001 with a read-only root file system, `cap_drop: ALL`,
+    `no-new-privileges` and a `noexec` `/tmp`. It gets no MIA service token (T-1190), so every MIA write route refuses
+    it, and it mounts no Kite file or other secret. `AIAD_ANALYSIS_PROVIDERS=local`: only local Qwen, no cloud model.
+  - *Not enforced:* which hosts it may reach. On this PC (ai-mode `always`, T-1258) `ai-egress` is full outbound
+    internet, to any domain, IP or port. `ollama-egress` is also a normal bridge network (not `internal`), so even on
+    an on-demand host the container has outbound internet, not only Ollama. Through `host.docker.internal` it can
+    reach any port the Windows host exposes to Docker, not only Ollama's 11434. On `backend` it can still READ the
+    other services' GET routes (server, decisions, trades, market-data, live-signals), as MIA itself does.
+  - *What would close the gap (not done; an owner decision, analyse cost and overlap first):* an allow-list egress
+    proxy as ai's only route out with `ai-egress` / `ollama-egress` made `internal`, or Windows firewall rules for the
+    Docker subnet. Until then the protection is what the container holds (no secrets, no write token, no broker
+    access) rather than where it can connect. Turning ai on or off: `docs/COMMANDS.md` (`mm ai`).
 
 ## T-323 risk budget (display only)
 

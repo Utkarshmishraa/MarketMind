@@ -220,7 +220,7 @@ C('T-611', async () => {
             const row = window.MIA_DESK_V2.model().byKey.get(window.MIA_DESK_V2.state.selected);
             const steps = window.MIA_DESK_MODEL.caseSteps(row, window.MIA_DESK_V2.api.src(), {now: Date.now()});
             // T-1359: the plain-words and money cards lead the grid; the step cards follow (the More card is not a step)
-            return {kase, head, ticket, ih: innerHeight, cards: [...document.querySelectorAll('.dv-case .dv-factcard[data-step]')].map(n => n.dataset.step).filter(s => !['plain', 'money'].includes(s)),
+            return {kase, head, ticket, ih: innerHeight, cards: [...document.querySelectorAll('.dv-case .dv-factcard[data-step]')].map(n => n.dataset.step).filter(s => !['plain', 'money', 'levels'].includes(s)),
               want: steps.filter(s => !s.na && (s.lines.length || s.actions.length)).map(s => s.id),
               // T-891 (b): an Idea level the ticket shows large (SL / T1 / T2) is named on the ticket's levels row instead of the card
               missing: steps.filter(s => !s.na).flatMap(s => s.lines.filter(l => !document.querySelector(`.dv-factcard[data-step="${s.id}"] [data-key="${CSS.escape(l.k)}"]`) && !(s.id === 'idea' && (document.querySelector('.dv-ticket .dv-levels')?.dataset.keys || '').split('|').includes(l.k))).map(l => `${s.id}:${l.k}`)),
@@ -260,7 +260,7 @@ C('T-611', async () => {
         // T-882: no 1R, so the level line is checked up to its rupees per lot (the R wording is a reported code issue)
         // T-891 (b): the stop and its rupees per lot are the ticket's STOP cell; the Idea card keeps side, entry mechanics, horizon
         assert.match(await page.locator('.dv-ticket [data-field="stop"]').innerText(), /80\.00\s+−₹1,300\/lot/, `${tag}: the ticket shows the stop with its loss per lot`);
-        assert.match(await page.locator('.dv-factcard[data-step="idea"]').innerText(), /stop-limit · limit a little above[\s\S]*OPTION · may carry/, `${tag}: the Idea card shows what the ticket lacks`);
+        assert.match(await page.locator('.dv-factcard[data-step="idea"]').innerText(), /Stop-limit, limit a little above[\s\S]*OPTION, may carry/, `${tag}: the Idea card shows what the ticket lacks`);   // T-1512: phrases, not '·' dumps
         assert.doesNotMatch(await page.locator('.dv-factcard[data-step="idea"]').innerText(), /80\.00|130\.00/, `${tag}: the Idea card does not repeat the ticket's levels`);
         await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'));
         await sleep(400);
@@ -811,7 +811,7 @@ C('T-934', async () => {
   await page.locator('.dv-rsec[data-section="watching"] button[data-key="pick:1"]').click();
   await page.waitForFunction(() => document.querySelector('.dv-casehead')?.textContent.includes('SIMSTK1'));
   const pickFacts = await page.locator('.dv-factcard[data-step="idea"] .dv-frow').allInnerTexts();
-  assert.ok(pickFacts.some(text => /Score\s+not scored yet/.test(text)), `T-934: absent scan score is plain words (${pickFacts})`);
+  assert.ok(pickFacts.some(text => /Score\s+not scored yet/i.test(text)), `T-934: absent scan score is plain words (${pickFacts})`);   // T-1512: sentence case
   await ctx.close();
   await fetchFixture('/__fixture/t652?on=0');
 
@@ -941,6 +941,21 @@ C('T-863', async () => {
       await page.locator('.ui-drawer .dw-chip').click();
       assert.equal(await page.locator('.ui-drawer .dw-pop').isHidden(), true);
       assert.equal(await page.locator('#dv-watchpanel').count(), 0, `${tag}: the watchlist panel is gone`);
+      // T-622 (restored 23 Oct, T-1401 moved the controls to the one tools line): no control on it overlaps another or sticks out of the Desk
+      {
+        const tl = await page.evaluate(() => {
+          const box = document.getElementById('desk-v2').getBoundingClientRect();
+          const kids = [...document.querySelectorAll('.dv-tools > *')].filter(n => n.offsetParent !== null).map(n => ({n: n.className || n.tagName, r: n.getBoundingClientRect()}));
+          const hit = [];
+          for (let i = 0; i < kids.length; i += 1) for (let j = i + 1; j < kids.length; j += 1) {
+            const a = kids[i].r, b = kids[j].r;
+            if (a.width && b.width && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) hit.push(`${kids[i].n} x ${kids[j].n}`);
+          }
+          return {hit, out: kids.filter(k => k.r.width && (k.r.right > box.right + 1 || k.r.left < box.left - 1)).map(k => k.n), n: kids.length};
+        });
+        assert.ok(tl.n > 0, `${tag}: the tools line has controls`);
+        assert.deepEqual({hit: tl.hit, out: tl.out}, {hit: [], out: []}, `${tag}: T-622 tools line controls never overlap or overflow ${JSON.stringify(tl)}`);
+      }
       await page.keyboard.press('Escape');
       await page.waitForSelector('.ui-drawer[data-open="false"]', {state: 'attached'});
       // endpoint missing (404): "context unavailable", never blank
@@ -977,7 +992,7 @@ C('T-863', async () => {
         assert.deepEqual(steps.map(s => s.split(':')[0]).sort(), ['alert', 'decision', 'evidence', 'idea', 'outcome', 'risk', 'trade'], 'all seven steps are in the case file');
         // T-886 (was T-611.2 boxes + chip row): the steps with lines are fact cards in reading order; the ones that do not
         // apply have no card (their full step nodes stay in the case file, hidden)
-        assert.deepEqual(await page.locator('.dv-case .dv-factcard[data-step]').evaluateAll(ns => ns.map(n => n.dataset.step)), ['alert', 'risk', 'trade'], 'personal trade: cards 1, 4, 6');
+        assert.deepEqual(await page.locator('.dv-case .dv-factcard[data-step]').evaluateAll(ns => ns.map(n => n.dataset.step)), ['levels', 'alert', 'risk', 'trade'], 'personal trade: the Levels card (owner 23 Oct), then cards 1, 4, 6');
         assert.equal(await page.locator('.dv-case .dv-boxchip, .dv-case .dv-box').count(), 0, 'personal trade: no step chips or boxes on the desk');
         assert.ok(steps.includes('idea:na') && steps.includes('evidence:na'), steps.join());
         assert.match(await page.locator('.dv-casehead .dv-sym').textContent(), /^NIFTY26O1325150CE$/, 'Kite symbol printed beside Copy');
@@ -1082,10 +1097,10 @@ C('T-863', async () => {
         assert.match(await page.locator('.dv-row[data-key="q:25100"]').getAttribute('aria-label'), /DECIDE/, 'T-852: an informational UNAVAILABLE check never relabels a PASS card');
         // T-1348 card: the price line shows the live premium and its age; the full sentence (vs the entry) is its title
         assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-rsub').getAttribute('title'), /now 112\.00 \(\+12\.0%\)/);
-        assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-rsub').textContent(), /^112\.00 · \d+ s/);
+        assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-rsub').textContent(), /^112\.00 · ask/);
         assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-tags').textContent(), /CHASE 12\.0% past/);
         // T-882: checked up to the rupees per lot (no 1R; the R wording is a reported code issue)
-        assert.match(await page.locator('.dv-step[data-step="idea"]').textContent(), /SL 80\.00 \(−20\.00 = −₹1,300\/lot/);
+        assert.match(await page.locator('.dv-step[data-step="idea"]').textContent(), /SL 80\.00 \(−20\.00 = −₹1,300 per lot/);   // T-1512: '/lot' said as 'per lot'
         // T-602: the case file reads its evidence (sizing) from GET /inbox/{id} after the click; wait for that read to
         // finish (the documented LOADING state ends) before reading the step, or a loaded machine races it (16 Oct gate)
         await page.waitForFunction(() => !/Loading this card/.test(document.querySelector('.dv-step[data-step="risk"]')?.textContent || 'Loading this card'), null, {timeout: 15000});
@@ -1097,8 +1112,9 @@ C('T-863', async () => {
         const caseAll = await page.locator('.dv-case').textContent();
         assert.doesNotMatch(caseAll, /1R|1 R =|R unknown|your planned risk|by risk|by capital/, 'T-882: no 1R wording in the case file');
         assert.doesNotMatch(riskText, /Daily budget[^,]*₹|\(3 R\)|by risk \d|by capital \d|−₹1,260/);
-        assert.match(riskText, /48\.6 % after costs/); assert.doesNotMatch(riskText, /higher after costs/);
-        assert.match(riskText, /Theta.*UNAVAILABLE: IV unavailable/);
+        // T-1512: the formatter writes '48.6%' and says UNAVAILABLE in sentence case
+        assert.match(riskText, /48\.6 ?% after costs/); assert.doesNotMatch(riskText, /higher after costs/);
+        assert.match(riskText, /Theta.*Not available: IV unavailable/);
         assert.match(await page.locator('.dv-step[data-step="evidence"]').textContent(), /bid 101\.00 \/ ask 101\.50/);
         assert.match(await page.locator('.dv-casehead').textContent(), /exp 27th Oct/, 'monthly name carries the expiry date');
         await page.screenshot({path: path.join(SHOTS, `v2-${tag}-idea.png`)});
@@ -1133,7 +1149,7 @@ C('T-863', async () => {
         await page.locator('.dv-side [data-testid="ctx-msg"]').scrollIntoViewIfNeeded();   // T-520: the card waits until it is on screen (1366x768 + banners: below the fold)
         await page.waitForFunction(() => {   // either Insight's block is visible, or the card says "unavailable" (T-886: the reason is its tooltip)
           const m = document.querySelector('.dv-side [data-testid="ctx-msg"]');
-          return Boolean(document.querySelector('.dv-side .ctx-block:not([hidden])')) || Boolean(m && !m.hidden && m.textContent === 'Context: UNAVAILABLE' && /^Market context unavailable: .+/.test(m.title));
+          return Boolean(document.querySelector('.dv-side .ctx-block:not([hidden])')) || Boolean(m && !m.hidden && m.textContent === 'Context: not available' && /^Market context unavailable: .+/.test(m.title));
         }, null, {timeout: 9000});
         // typing in an input never fires a desk key
         await page.evaluate(() => window.MIA_DESK_V2.select('q:25100'));
@@ -1250,7 +1266,7 @@ C('T-863', async () => {
           assert.match(await withC.locator('summary').first().textContent(), /\+₹260\.00/, 'card head: the contract gross since entry, not realised 200');
           assert.match(await withC.locator('.dv-lead').first().textContent(), /₹230.*after charges/, `lead: the contract net ${await withC.locator('.dv-lead').first().textContent()}`);
           await withC.locator('details.dv-details > summary').click();
-          assert.match(await withC.locator('.dv-kv').textContent(), /\+₹260\.00 gross \(your fills, FIFO\) − ₹30\.00 charges = \+₹230\.00 net · Tracker P&L contract \(TRACKER_PNL_CONTRACT_V1\), since entry/);
+          assert.match(await withC.locator('.dv-kv').textContent(), /\+₹260\.00 gross \(your fills, FIFO\) − ₹30\.00 charges = \+₹230\.00 net · Tracker P&L contract \(version 1\), since entry/);   // T-1473: the contract id in words (raw id in the tooltip)
           assert.doesNotMatch(await withC.textContent(), /₹170|−₹30\.00 charges/, 'no naive realised − charges, no derived negative charges');
           await noC.locator('details.dv-details > summary').click();
           assert.match(await noC.locator('.dv-kv').textContent(), /net UNAVAILABLE: this Trade Tracker build sends no P&L contract \(T-620\); figure unknown/);
@@ -1555,9 +1571,13 @@ C('T-976', async () => {
     assert.doesNotMatch(await thin.textContent(), /GATE BLOCK/, 'T-1334: the chip says HARD TO EXIT, not GATE BLOCK');
     await thin.click();
     await page.waitForSelector('.dv-factcard[data-step="evidence"]', {state: 'attached'});
-    const ev = (await page.locator('.dv-factcard[data-step="evidence"]').innerText()).replace(/\s+/g, ' ');
+    // T-1512: the collapsed card shows its key facts; the exit facts are under "Show details", each as one phrase
+    const evCard = page.locator('.dv-factcard[data-step="evidence"]');
+    if (await evCard.getAttribute('data-open') !== '1') await evCard.locator(':scope > .dv-cardopen').click();
+    await page.waitForFunction(() => document.querySelector('.dv-factcard[data-step="evidence"]')?.dataset.open === '1');
+    const ev = (await evCard.innerText()).replace(/\s+/g, ' ');
     assert.match(ev, /Hard to exit/, `T-976 evidence: ${ev}`);
-    for (const re of [/Exit bid 2\.25 · as of \d\d:/, /Exit ask 2\.33 · as of \d\d:/, /Exit spread 3\.5% of premium · as of/, /Exit volume 2 lots · as of/, /Exit OI 48 lots · as of/, /Last trade 11 min ago at \d\d:\d\d · as of \d\d:/]) {
+    for (const re of [/Exit bid 2\.25, as of \d\d:/, /Exit ask 2\.33, as of \d\d:/, /Exit spread 3\.5% of premium, as of/, /Exit volume 2 lots, as of/, /Exit OI 48 lots, as of/, /Last trade 11 min ago at \d\d:\d\d, as of \d\d:/]) {
       assert.match(ev, re, `T-976 exit fact ${re}: ${ev}`);
     }
     assert.equal(await page.locator('.dv-case button', {hasText: /Track anyway \(write a reason\)/}).count() > 0, true, 'owner 22 Oct: trackable with a written reason');
@@ -1568,7 +1588,7 @@ C('T-976', async () => {
     await p2.click();
     await page.waitForFunction(() => /Exit value/.test(document.querySelector('.dv-factcard[data-step="risk"]')?.innerText || ''));
     const risk = (await page.locator('.dv-factcard[data-step="risk"]').innerText()).replace(/\s+/g, ' ');
-    assert.match(risk, /Exit value best bid [\d.]+ · LTP [\d.]+ · as of \d\d:/, `T-976 position: ${risk}`);
+    assert.match(risk, /Exit value Best bid [\d.]+, LTP [\d.]+, as of \d\d:/, `T-976 position: ${risk}`);   // T-1512: one phrase, not a '·' dump
   } finally {
     await ctx.close();
   }

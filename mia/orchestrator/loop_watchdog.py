@@ -42,10 +42,52 @@ def _emit(message: str, level: int, fields: dict) -> None:
              extra={"log_event": message, "log_fields": fields})
 
 
+# T-1568 (23 Oct: 47 stalls over 2 s, but nothing said how often the loop was late by less): counters of every
+# lag_monitor wake-up since the process started, read by /api/orchestrator/status ("event_loop"). Observer only.
+LAG_BUCKETS_MS = (100, 500, 2000)
+
+
+class LagCounter:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.samples = 0
+        self.over = {ms: 0 for ms in LAG_BUCKETS_MS}
+        self.max_ms = 0
+        self.last_over_2s_at: float | None = None
+        self.started_at = time.time()
+
+    def record(self, lag_seconds: float) -> None:
+        ms = max(0, int(lag_seconds * 1000))
+        with self._lock:
+            self.samples += 1
+            self.max_ms = max(self.max_ms, ms)
+            for bucket in LAG_BUCKETS_MS:
+                if ms > bucket:
+                    self.over[bucket] += 1
+            if ms > LAG_BUCKETS_MS[-1]:
+                self.last_over_2s_at = time.time()
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return {"samples": self.samples, "max_lag_ms": self.max_ms,
+                    **{f"lag_over_{ms}ms": n for ms, n in self.over.items()},
+                    "last_over_2000ms_at": self.last_over_2s_at, "since": self.started_at,
+                    "interval_ms": int(INTERVAL_SECONDS * 1000)}
+
+
+COUNTER = LagCounter()
+
+
+def stats() -> dict:
+    """The lag counters of this process (T-1568)."""
+    return COUNTER.snapshot()
+
+
 async def lag_monitor(threshold: float = THRESHOLD_SECONDS, interval: float = INTERVAL_SECONDS,
                       clock: Callable[[], float] = time.monotonic, sentinel: "StallSentinel | None" = None,
-                      beat: Callable[[], None] | None = None) -> None:
+                      beat: Callable[[], None] | None = None, counter: LagCounter | None = None) -> None:
     """Forever: sleep ``interval`` and log ``event_loop_lag`` when the wake-up is more than ``threshold`` s late."""
+    counter = counter or COUNTER
     while True:
         started = clock()
         await asyncio.sleep(interval)
@@ -55,6 +97,7 @@ async def lag_monitor(threshold: float = THRESHOLD_SECONDS, interval: float = IN
         if beat is not None:
             beat()
         lag = now - started - interval
+        counter.record(lag)
         if lag > threshold:
             _emit("event_loop_lag", logging.WARNING, {"event_loop_lag_ms": int(lag * 1000),
                                                       "threshold_ms": int(threshold * 1000)})

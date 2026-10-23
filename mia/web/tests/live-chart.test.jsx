@@ -13,9 +13,10 @@ import { deriveChart } from '../components/chart/derive.js';
 import { drawnLines, SHOW_DEFAULT } from '../components/chart/display.js';
 import { computeIndicators, ema } from '../components/chart/indicators.js';
 import {
-  ageState, chartAriaLabel, defaultSelection, emptyState, fillMarkers, fillsForTrade, historyQuery, ideaComparisonFor, inFreeze, isKiteReason, railModel, resolveView, timeframeButtons, tradeLines,
+  ageState, chartAriaLabel, defaultSelection, emptyState, fillMarkers, fillsForTrade, historyQuery, historyRequest, inFreeze, isKiteReason, railModel, resolveView, timeframeButtons, tradeLines,
 } from '../components/chart/model.js';
 import { stepCrosshairIndex } from '../lib/chart-interaction.js';
+import { pairForIdea, pairForTrade } from '../components/chart/pairing.js';
 import { INDICATORS_DEFAULT, LEVEL_GROUPS_DEFAULT } from '../lib/chart-history.js';
 
 // T-398 Live chart. Config is MIA's REAL files (session_schedule.yaml, market_calendar.json, ideas.yaml), so a
@@ -74,74 +75,23 @@ describe('the chart route always renders the current chart v2', () => {
   });
 });
 
-describe('the rail: indices first, with ideas and trades collapsible below', () => {
-  const ideas = [{ id: 'I1', symbol: 'HDFCBANK', kind: 'EQUITY', status: 'PENDING' }, { id: 'I2', symbol: 'TCS', status: 'CANCELLED' }];
-  it('orders sections and keeps Fin NIFTY; open trades before closed; expiry and gross-before-charges on each trade', () => {
-    const secs = railModel({ positions: [CLOSED_EQ, OPT], ideas });
-    expect(secs.map(s => s.id)).toEqual(['indices', 'ideas', 'trades']);
-    expect(secs[2].items.map(i => i.id)).toEqual(['P1', 'P0']);
-    expect(secs[2].items[0].label).toBe('NIFTY 13th w OCT 25200 CE · exp Tue 13 Oct');
-    expect(secs[2].items[0].pnl).toBe('+₹1,690 gross, before charges');
-    expect(secs[2].items[1].pnl).toBe('−₹120 gross, before charges');
-    expect(secs[1].items.map(i => i.symbol)).toEqual(['HDFCBANK']);   // a cancelled idea is not listed
+// T-1510: the rail is the indices, then the Desk's lanes (t1510-desk-list.test.js proves they are the Desk's)
+describe('the rail: indices first, then the Desk list', () => {
+  it('renders an open Indices section with Fin NIFTY and Midcap NIFTY, then the given Desk lanes; opens on your newest open trade', () => {
+    const desk = [{ id: 'desk-active', lane: 'active', title: 'My trades', open: true, items: [{ key: 'trade:P1', kind: 'trade', id: 'P1', label: 'NIFTY 13th w OCT 25200 CE' }] },
+      { id: 'desk-done', lane: 'done', title: 'Done today', open: false, empty: 'No idea has ended today.', items: [] }];
+    const secs = railModel({ desk });
+    expect(secs.map(s => s.id)).toEqual(['indices', 'desk-active', 'desk-done']);
     expect(secs[0].items.map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
-  });
-  it('renders an open Indices dropdown above collapsed Ideas and My trades', () => {
-    const view = resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'premium');
+    const view = resolveView({ kind: 'trade', id: 'P1' }, [OPT]);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
-    const markup = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { sections: railModel({ positions: [OPT], ideas }) })} />);
-    const html = text(markup);
-    const a = html.indexOf('Indices'), b = html.indexOf('Ideas'), c = html.indexOf('My trades');
-    expect(a).toBeGreaterThan(-1);
-    expect(a).toBeLessThan(b);
-    expect(b).toBeLessThan(c);
+    const markup = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { sections: secs })} />);
     expect(markup).toMatch(/<details[^>]*data-rail="indices"[^>]*open=""/);
-    expect(markup).toMatch(/<details[^>]*data-rail="ideas"/);
-    expect(markup).toMatch(/<details[^>]*data-rail="trades"/);
-    expect(html).toMatch(/Fin NIFTY/);
-    expect(html).toMatch(/Midcap NIFTY/);
+    expect(markup).toMatch(/<details[^>]*data-rail="desk-active"[^>]*open=""/);
+    expect(markup).not.toMatch(/<details[^>]*data-rail="desk-done"[^>]*open=""/);   // a footer lane starts folded, as on the Desk
+    expect(text(markup)).toMatch(/Fin NIFTY.*Midcap NIFTY.*My trades.*NIFTY 13th w OCT 25200 CE.*Done today.*No idea has ended today/);
     expect(defaultSelection([CLOSED_EQ, OPT, { ...OPT, id: 'P2', opened_at: iso('10:00:00') }])).toEqual({ kind: 'trade', id: 'P1' });
     expect(defaultSelection([CLOSED_EQ])).toEqual({ kind: 'index', symbol: 'NIFTY' });
-  });
-  it('keeps Orchestrator idea_id as the selectable chart identity', () => {
-    const secs = railModel({ideas: [
-      {idea_id: 'idea-dabur', symbol: 'DABUR', kind: 'OPTION', status: 'ACTIVE', contract: {display_name: 'DABUR OCT 375 PE', underlying: 'DABUR'}},
-      {idea_id: 'idea-tiindia', symbol: 'TIINDIA', kind: 'OPTION', status: 'ACTIVE', contract: {display_name: 'TIINDIA OCT 2200 PE', underlying: 'TIINDIA'}},
-    ]});
-    expect(secs[1].items.map(item => [item.id, item.symbol])).toEqual([
-      ['idea-dabur', 'DABUR'], ['idea-tiindia', 'TIINDIA'],
-    ]);
-  });
-  it('groups live ideas by status and orders each group by its recorded event time', () => {
-    const secs = railModel({ideas: [
-      {idea_id: 'active-old', symbol: 'TCS', status: 'ACTIVE', entry_at: iso('10:05:00')},
-      {idea_id: 'active-new', symbol: 'RELIANCE', status: 'ACTIVE', entry_at: iso('11:15:00'), events: [{type: 'NEW_IDEA', at: iso('11:14:00')}]},
-      {idea_id: 'approaching', symbol: 'SBILIFE', status: 'APPROACHING', events: [{type: 'APPROACHING', at: iso('11:30:00')}]},
-      {idea_id: 'watch', symbol: 'DABUR', status: 'WATCH_ONLY', events: [{type: 'WATCHLIST', at: iso('11:20:00')}]},
-      {idea_id: 'other', symbol: 'HDFCBANK', status: 'PENDING'},
-    ]}).find(s => s.id === 'ideas');
-    expect(secs.groups.map(g => [g.id, g.items.length])).toEqual([
-      ['active', 2], ['approaching', 1], ['watch', 1], ['other', 1],
-    ]);
-    expect(secs.groups[0].items.map(i => i.id)).toEqual(['active-new', 'active-old']);
-    expect(secs.groups[0].items[0].timeText).toContain('Triggered 8 Oct 2026, 11:14 IST');
-    expect(secs.groups[1].items[0].timeText).toContain('Approaching since 8 Oct 2026, 11:30 IST');
-    expect(secs.groups[2].items[0].timeText).toContain('Watching since 8 Oct 2026, 11:20 IST');
-    expect(secs.groups[3].items[0].timeText).toBe('Trigger set time unavailable');
-  });
-  it('keeps the original firing time on ended ideas and does not call a watch event a trigger', () => {
-    const secs = railModel({ideas: [
-      {idea_id: 'active-with-exit-event', symbol: 'TCS', status: 'ACTIVE', entry_at: iso('10:05:00'), events: [
-        {type: 'NEW_IDEA', at: iso('10:04:00')}, {type: 'STOP_HIT', at: iso('11:00:00')},
-      ]},
-      {idea_id: 'watch-with-trigger-level', symbol: 'DABUR', status: 'WATCHLIST', events: [
-        {type: 'IDEA', at: iso('09:10:00')}, {type: 'WATCHLIST', at: iso('09:20:00')},
-      ]},
-    ]}).find(s => s.id === 'ideas');
-    const active = secs.groups.flatMap(g => g.items).find(i => i.id === 'active-with-exit-event');
-    const watching = secs.groups.flatMap(g => g.items).find(i => i.id === 'watch-with-trigger-level');
-    expect(active.timeText).toContain('Triggered 8 Oct 2026, 10:04 IST');
-    expect(watching.timeText).toContain('Watching since 8 Oct 2026, 09:20 IST');
   });
 });
 
@@ -191,8 +141,10 @@ describe('indicators: no volume and no VWAP on any index series; closed candles 
     expect(stock.rules.volume.ok).toBe(true);
     expect(computeIndicators(cs, { index: false, intraday: false }).vwap).toBeNull();
   });
-  it('the underlying view of a NIFTY option is an index series too (the canvas drew volume there)', () => {
-    const v = resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'underlying');
+  it('the underlying of a NIFTY option is an index series too (the canvas drew volume there)', () => {
+    const under = pairForTrade(OPT).underlying;
+    expect(under).toMatchObject({ symbol: 'NIFTY', index: true, freezeKind: 'index' });
+    const v = resolveView({ kind: 'index', symbol: under.symbol }, []);
     expect(v.chartSymbol).toBe('NIFTY');
     expect(v.indexSeries).toBe(true);
     const d = deriveChart({ payload: payloadOf(cs, { is_index: false }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view: v, groupsOn });
@@ -261,21 +213,23 @@ describe('timeframes: the code matrix, the disabled reason as visible text', () 
     expect(one.find(t => t.id === 'week').label).toBe('1W (built from daily)');
     expect(timeframeButtons('MAX').filter(t => t.ok).map(t => t.id)).toEqual(['day', 'week']);
   });
-  it('T-1142: a timeframe dropdown keeps unoffered timeframes listed, disabled, with a visible reason (not only a title)', () => {
+  it('T-1510: one timeframe switch offers every timeframe (one the range cannot give switches the range, and says so); the rest is in More', () => {
     const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { is_index: true }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
     const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view)} />);
     expect(html).toMatch(/<select[^>]*aria-label="Timeframe"/);
-    expect(html).toMatch(/<select[^>]*aria-label="Range"/);
-    expect(html).toMatch(/<option value="day" disabled="" title="1D not offered for 1D[^"]*">1D ✕<\/option>/);
-    expect(html).toMatch(/<option value="week"[^>]*title="1W \(built from daily\)"[^>]*>1W<\/option>|<option value="week"[^>]*>1W ✕<\/option>/);   // short text, the full name in its tooltip
-    expect(html).not.toMatch(/role="group" aria-label="(Range|Timeframe)"/);   // no more full-width button rows
-    // indicators and level groups are menus on the toolbar; the side panel shows the session in numbers
-    expect(html).toContain('data-testid="live-chart-indicators-menu"');
-    expect(html).toContain('data-testid="live-chart-levels-menu"');
+    expect(html).not.toMatch(/<option[^>]*disabled/);
+    expect(html).toMatch(/<option value="week">1W<\/option>/);
+    expect(html).toMatch(/data-testid="live-chart-more-menu"[\s\S]*<select[^>]*aria-label="Range"/);   // the range lives in More
+    for (const id of ['vwap', 'ema20', 'volume', 'prev', 'ideas', 'mine']) expect(html).toMatch(new RegExp(`data-quick="${id}"`));
+    expect(html).toMatch(/data-quick="vwap"[^>]*aria-disabled="true"[^>]*title="indices have no traded volume"/);
+    expect(html).not.toContain('data-testid="live-chart-indicators-menu"');
+    expect(html).not.toContain('data-testid="live-chart-levels-menu"');
+    expect(html).not.toContain('data-testid="live-chart-overlay-menu"');
+    expect(html.match(/data-ind="vwap"/g)).toHaveLength(1);   // no control offered twice
     expect(html).toContain('data-testid="live-chart-session-facts"');
     expect(html).not.toMatch(/data-testid="live-chart-status"|READ-ONLY|Kite stream ·/);   // T-1141: shown once, in the shell
-    expect(text(html)).toMatch(/1D not offered for 1D: a 1D range is a single day candle; offered for 5D, 1M, 3M, 6M, 1Y, 5Y, MAX\./);
+    expect(text(html)).toMatch(/1D switches the range to 5D \(a 1D range is a single day candle\)\./);
     expect(text(html)).toMatch(/3m, 10m and 30m candles exist in Kite but are not offered here/);
   });
 });
@@ -307,7 +261,7 @@ describe("the Premium view asks the server for the contract on its own exchange 
     expect(back.get('before')).toBe('1700000000');
     expect(back.get('days')).toBe('30');
     expect(back.get('exchange')).toBe('NFO');
-    const und = new URLSearchParams(historyQuery(resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'underlying'), { interval: '5minute', range: '1D' }));
+    const und = new URLSearchParams(historyRequest(pairForTrade(OPT).underlying, { timeframe: '5minute', range: '1D' }));
     expect(und.get('symbol')).toBe('NIFTY');
     expect(und.has('exchange')).toBe(false);
     expect(new URLSearchParams(historyQuery(resolveView({ kind: 'index', symbol: 'NIFTY' }, []), { interval: '5minute', range: '1D' })).has('exchange')).toBe(false);
@@ -349,7 +303,7 @@ describe('the ideas stream: change hints refresh immediately, with a hidden-awar
     const stop = startIdeasPoll(v => got.push(v), { doc, fetcher, base: '/o', setTimer, clearTimer,
       EventSourceClass: FakeEventSource, sessionDate: () => '2026-10-13' });
     expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(fetcher.mock.calls[0][0]).toBe('/o/api/orchestrator/ideas?mode=live&limit=100&session=2026-10-13');
+    expect(fetcher.mock.calls[0][0]).toBe('/o/api/orchestrator/ideas?mode=live&limit=400&notified_only=true');
     expect(streamUrl).toBe('/api/orchestrator/events');
     streamListeners.change({data: JSON.stringify({type: 'decision_recorded'})});
     expect(fetcher).toHaveBeenCalledTimes(1);
@@ -396,20 +350,30 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
     expect(markers[0].price).toBeCloseTo((40 * 118.2 + 25 * 118.25) / 65, 6);
     const { lines, notes } = tradeLines(OPT, fills);
     const titles = lines.map(l => l.title);
-    expect(titles).toEqual(['MY OPEN AVG 118.60 (3 fills)', 'MY FIRST ENTRY 118.20', 'MY STOP AT ENTRY 108.00', 'MY STOP NOW 112.00', 'MY T1 131.60', 'MY T2 140.00']);
+    expect(titles).toEqual(['YOUR OPEN AVG 118.60 (3 fills)', 'YOUR FIRST ENTRY 118.20', 'MIA STOP AT ENTRY 108.00', 'MIA STOP NOW 112.00', 'MIA T1 131.60', 'MIA T2 140.00']);   // T-1510: the rule levels are MIA's in every payload
     expect(notes).toEqual([]);
     expect(lines.every(l => l.color !== '#f59e0b')).toBe(true);   // never the PDH/PDL amber
+  });
+  it('T-1311: with level_sources the rule stop and targets are labelled MIA and the broker GTT and your own stop YOUR', () => {
+    const sources = { mia: { source: 'MIA_RULE', initial_stop: 108, stop: 112, trailed: true, targets: [131.6, 140] },
+      yours: { source: 'BROKER_GTT', gtt_stop: 105, gtt_target: 150, own_stop: 110 } };
+    const { lines } = tradeLines({ ...OPT, level_sources: sources, user_plan: { stop: 99 } }, []);
+    const titles = lines.map(l => l.title);
+    expect(titles).toEqual(expect.arrayContaining(['MIA STOP AT ENTRY 108.00', 'MIA STOP NOW 112.00 (trailed)', 'MIA T1 131.60', 'MIA T2 140.00',
+      'YOUR OWN STOP 110.00 (your plan)', 'YOUR GTT STOP 105.00', 'YOUR GTT TARGET 150.00']));
+    expect(titles.some(t => t.startsWith('MY STOP') || /^MY T\d/.test(t))).toBe(false);   // nothing of MIA's is called "MY"
+    expect(titles.some(t => t.startsWith('YOUR OPEN AVG'))).toBe(true);   // the fills are yours
   });
   it('says what is missing instead of inventing it; carried legs say "carried · price derived"', () => {
     const bare = { ...OPT, levels: { status: 'UNAVAILABLE' }, avg_price: null, opened_at_basis: 'CARRIED_FROM_EARLIER_SESSION' };
     const { lines, notes } = tradeLines(bare, [], { journalOk: true });
-    expect(lines.map(l => l.title)).toEqual(['MY FIRST ENTRY 118.20 · carried · price derived']);
+    expect(lines.map(l => l.title)).toEqual(['YOUR FIRST ENTRY 118.20 · carried · price derived']);
     expect(notes).toContain('No stop recorded at entry in the Tracker data: not drawn.');
     expect(notes.some(n => n.startsWith('Open average unknown'))).toBe(true);
     const carried = tradeLines({ ...OPT, opened_at_basis: 'CARRIED_FROM_EARLIER_SESSION' }, [], { journalOk: false });
-    expect(carried.lines[0].title).toBe('MY OPEN AVG 118.60 (fill count unavailable) · carried · price derived');
+    expect(carried.lines[0].title).toBe('YOUR OPEN AVG 118.60 (fill count unavailable) · carried · price derived');
     const und = tradeLines(OPT, [], { basis: 'underlying' });
-    expect(und.lines.map(l => l.title)).toEqual(['MY INVALIDATION 25,110.00 (underlying points)']);
+    expect(und.lines.map(l => l.title)).toEqual(['MIA INVALIDATION 25,110.00 (underlying points)']);
   });
   it('draws them through deriveChart with "fills as of hh:mm" and markers', () => {
     const view = resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'premium');
@@ -438,62 +402,36 @@ describe('text alternative', () => {
     expect(html).toMatch(/data-testid="live-chart-level"[^>]*aria-label="Focus chart on PDH 1,412\.5 at 1,412\.50"/);
     expect(chartAriaLabel('RELIANCE', '5minute', d.lines)).toMatch(/Levels: PDH 1,412\.5; PDL 1,390./);
   });
-  it('T-1142: the toolbar keeps every Show group (levels ... ideas) in one collapsible Show menu', () => {
+  it('T-1510: MIA levels and Your levels are toolbar switches; Labels and Sessions sit in More', () => {
     const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { levels: { pdh: 1412.5, pdl: 1390 } }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
-    const on = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { show: { levels: true, ideas: true, mine: true, indicators: true, labels: true, sessions: true }, shownLines: d.lines, onToggleShow: () => {} })} />);
-    expect(on).toMatch(/aria-label="Show on the chart"/);
-    for (const id of ['levels', 'indicators', 'labels', 'sessions']) expect(on).toMatch(new RegExp(`data-show="${id}"[^>]*aria-pressed="true"`));
-    expect(on).toMatch(/data-testid="live-chart-overlay-menu"/);
-    expect(on).toMatch(/data-show="mine"[^>]*aria-pressed="true"/);
-    expect(on).toMatch(/data-show="ideas"[^>]*aria-pressed="true"/);
-    expect(on).toMatch(/<summary>Show<\/summary>/);   // nothing hidden: no count
+    const on = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { show: { ideas: true, mine: true, labels: true, sessions: true }, shownLines: d.lines, onToggleShow: () => {} })} />);
+    expect(on).toMatch(/data-testid="live-chart-more-menu"[\s\S]*aria-label="Show on the chart"/);
+    for (const id of ['labels', 'sessions']) expect(on).toMatch(new RegExp(`data-show="${id}"[^>]*aria-pressed="true"`));
+    expect(on).toMatch(/data-quick="ideas"[^>]*aria-pressed="true"[^>]*>MIA levels</);
+    expect(on).toMatch(/data-quick="mine"[^>]*aria-pressed="true"[^>]*>Your levels</);
+    expect(on).not.toMatch(/data-show="(levels|indicators)"/);   // the duplicate master switches are gone
     expect(text(on)).toMatch(/PDH 1,412\.5/);
-    const off = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { show: { levels: false, ideas: false, mine: false, indicators: false, labels: true }, shownLines: [], onToggleShow: () => {} })} />);
-    expect(off).toMatch(/data-show="levels"[^>]*aria-pressed="false"/);
-    expect(off).toMatch(/data-panes="0"/);
-    expect(text(off)).not.toMatch(/PDH 1,412\.5/);
+    const off = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { show: { ideas: false, mine: false, labels: true, sessions: true }, onToggleShow: () => {} })} />);
+    expect(off).toMatch(/data-quick="ideas"[^>]*aria-pressed="false"/);
   });
   it('renders the option and underlying charts inside the center chart area without a modal', () => {
-    const view = resolveView({ kind: 'idea', id: 'I-OPT', symbol: 'NIFTY' }, [], 'premium');
+    const view = resolveView({ kind: 'idea', id: 'I-OPT', symbol: 'NIFTY' }, []);
     const idea = { id: 'I-OPT', kind: 'OPTION', symbol: 'NIFTY', underlying: 'NIFTY', option_type: 'CE',
       contract: {display_name: 'NIFTY 13th w OCT 25200 CE', tradingsymbol: 'NIFTY26O1325200CE', exchange: 'NFO'} };
-    const comparisonPair = ideaComparisonFor(idea);
+    const pair = { ...pairForIdea(idea), main: 'underlying', source: 'idea' };
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
     const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, {
-      chartSlot: <div data-testid="primary-candles" />, comparisonIdea: idea, comparisonPair,
+      chartSlot: <div data-testid="primary-candles" />, comparisonIdea: idea, pair,
     })} />);
-    expect(html).toMatch(/data-testid="live-chart-pair"/);
-    expect(html).toMatch(/data-testid="live-chart-underlying-pane"/);
-    expect(html).toMatch(/data-testid="live-chart-option-pane"/);
-    expect(text(html)).toMatch(/NIFTY · underlying/);
+    expect(html).toMatch(/data-testid="paired-chart"[^>]*data-mode="pair"/);
+    expect(html).toMatch(/data-testid="paired-chart-underlying"/);
+    expect(html).toMatch(/data-testid="paired-chart-contract"/);
+    expect(text(html)).toMatch(/NIFTY 50 · underlying/);
     expect(text(html)).toMatch(/NIFTY 13th w OCT 25200 CE · suggested option/);
     expect(html).toMatch(/data-testid="primary-candles"/);
     // T-1403: the page's one detail drawer is a non-modal role="dialog" (closed here); no modal chart comparison
     expect(html).not.toMatch(/aria-modal="true"|live-chart-compare-button|Idea chart comparison/);
-  });
-});
-
-describe('live chart rail: option idea contract label (live 8 Oct: "[object Object]")', () => {
-  it('uses the contract object display name, never prints the object', async () => {
-    const { railModel } = await import('../components/chart/model.js');
-    const ideas = [{ id: 1, kind: 'OPTION', status: 'ACTIVE', underlying: 'BHARTIARTL',
-      contract: { display_name: 'BHARTIARTL OCT 1800 PE', tradingsymbol: 'BHARTIARTL26OCT1800PE' } },
-    { id: 2, kind: 'OPTION', status: 'PENDING', underlying: 'DIXON', contract: {} },
-    { id: 3, kind: 'EQUITY', status: 'ACTIVE', symbol: 'PGEL' }];
-    const rows = railModel({ ideas }).find(s => s.id === 'ideas').items;
-    expect(rows.map(r => r.sub)).toEqual(['BHARTIARTL OCT 1800 PE · active', 'option · pending', 'stock · active']);
-    expect(rows.some(r => r.sub.includes('[object'))).toBe(false);
-  });
-  it('builds an underlying + contract comparison only from an exact option tradingsymbol', () => {
-    expect(ideaComparisonFor({kind: 'OPTION', underlying: 'NSE:DABUR', contract: {
-      display_name: 'DABUR OCT 375 PE', tradingsymbol: 'DABUR26OCT375PE', exchange: 'NFO',
-    }})).toEqual({
-      underlying: {symbol: 'DABUR', exchange: null, label: 'DABUR'},
-      option: {symbol: 'DABUR26OCT375PE', exchange: 'NFO', label: 'DABUR OCT 375 PE'},
-    });
-    expect(ideaComparisonFor({kind: 'OPTION', symbol: 'DABUR', contract: {display_name: 'DABUR OCT 375 PE'}})).toBeNull();
-    expect(ideaComparisonFor({kind: 'EQUITY', symbol: 'DABUR'})).toBeNull();
   });
 });
 
@@ -555,17 +493,6 @@ describe('T-797 history retry policy', () => {
   });
 });
 
-// T-843 (owner 16 Oct): an option trade opens its premium chart AND its underlying, like an option idea.
-describe('T-843 trade pair', () => {
-  it('an option trade pairs with its underlying; other trades do not', async () => {
-    const { tradeComparisonFor } = await import('../components/chart/model.js');
-    expect(tradeComparisonFor({ kind: 'OPTION', option_type: 'CE', underlying: 'nifty', tradingsymbol: 'NIFTY26O1922950CE' }))
-      .toEqual({ underlying: { symbol: 'NIFTY', exchange: null, label: 'NIFTY' } });
-    expect(tradeComparisonFor({ kind: 'EQUITY', tradingsymbol: 'INFY' })).toBe(null);
-    expect(tradeComparisonFor({ kind: 'OPTION', option_type: 'PE', tradingsymbol: 'X26OCT1PE' })).toBe(null);   // no underlying
-  });
-});
-
 // T-853 (owner 16 Oct: indicators / levels only on the option chart): the pair's second chart draws the switched-on
 // overlay indicators and level groups from its own candles and levels.
 describe('T-853 second chart overlays', () => {
@@ -573,11 +500,11 @@ describe('T-853 second chart overlays', () => {
   const candles = Array.from({ length: 40 }, (_, i) => ({ time: day + i * 300, open: 100 + i, high: 101 + i, low: 99 + i, close: 100.5 + i, volume: 1000 }));
   const levels = { pdh: 150, pdl: 90, pdc: 120, or_high: 104, or_low: 99, swings: [] };
   it('draws the switched-on EMAs / VWAP and the previous-day levels; nothing when switched off', async () => {
-    const { panelOverlays } = await import('../components/chart/IdeaComparisonPanel.jsx');
-    const on = panelOverlays(candles, levels, { indOn: { ema9: true, ema20: true, vwap: true, rsi14: true }, groupsOn: { prev: true, orb: false } });
+    const { paneDrawing } = await import('../components/chart/pane-data.js');
+    const on = paneDrawing(candles, levels, { indOn: { ema9: true, ema20: true, vwap: true, rsi14: true }, groupsOn: { prev: true, orb: false } });
     expect(on.overlays.map(o => o.id).sort()).toEqual(['ema20', 'ema9', 'vwap']);   // RSI is a pane: main chart only
     expect(on.lines.map(l => l.title.split(' ')[0])).toEqual(['PDH', 'PDL', 'PDC']);
-    const off = panelOverlays(candles, levels, { indOn: { ema9: true }, groupsOn: { prev: true }, show: { levels: false, indicators: false, labels: true } });
+    const off = paneDrawing(candles, levels, { indOn: {}, groupsOn: {} });
     expect(off).toEqual({ overlays: [], lines: [] });
   });
 });

@@ -20,8 +20,6 @@ import httpx
 from src.services import broker_config_service
 from src.services import mcp_sse_client
 
-_KITE_API_BASE = "https://api.kite.trade"
-
 # Throttle: don't sync more than once every 60 seconds to prevent every page load
 # from hitting Kite/MCP and causing timeouts.
 _SYNC_CACHE: dict = {"result": None, "at": 0.0}
@@ -30,32 +28,20 @@ _SYNC_TTL_SECONDS = 60
 
 def _try_kite_api_direct() -> tuple[list | None, str]:
     """
-    Call the Kite REST API directly using stored credentials.
-    Reads from os.environ first, then falls back to .env.local on disk
-    (handles the case where the server restarted after credentials were saved).
+    GET /portfolio/holdings with the stored session (env, then .env.local), read-only.
     Returns (holdings_list, "kite_api") on success, or (None, "none") on failure.
-    No kiteconnect SDK required — uses httpx.
     """
-    from src.services.kite_auth_service import _read_env   # reads env + .env.local
-    api_key = _read_env("ZERODHA_API_KEY")
-    access_token = _read_env("ZERODHA_ACCESS_TOKEN")
-    if not api_key or not access_token:
+    # T-1520: through the server's one Kite REST reader (broker_positions._get_json: the shared kite_limiter budget,
+    # single flight, read counters). This call used to go straight to Kite with no rate budget at all.
+    from src.services import broker_positions as bp
+    try:
+        headers = bp._headers()
+    except bp.KiteUnconfigured:
         return None, "none"
     try:
-        resp = httpx.get(
-            f"{_KITE_API_BASE}/portfolio/holdings",
-            headers={
-                "Authorization": f"token {api_key}:{access_token}",
-                "X-Kite-Version": "3",
-            },
-            timeout=15,
-        )
-        if resp.status_code != 200:
-            return None, "none"
-        body = resp.json()
-        if body.get("status") != "success":
-            return None, "none"
-        return body.get("data", []), "kite_api"
+        with httpx.Client(timeout=15) as client:
+            data = bp._get_json(client, "/portfolio/holdings", headers)
+        return (data if isinstance(data, list) else []), "kite_api"
     except Exception:
         return None, "none"
 
@@ -122,6 +108,18 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
                                             ("pnl", pnl)) if value is None]
         # T-463 (T-401 MF2): a day change Kite did not send is unknown (None), never 0 %.
         day_change_pct = _known(_first(item, "day_change_percentage", "dayChangePct"))
+        basis = "BROKER_PERCENTAGE" if day_change_pct is not None else None
+        # Kite Connect v3 portfolio docs (https://kite.trade/docs/connect/v3/portfolio/, read 23 Oct 2026): close_price
+        # is "Closing price of the instrument from the last trading day" and the day change is measured from it. A row
+        # whose close_price is 0 has no previous close, so its day_change_percentage (sent as 0) is not a measurement:
+        # live 23 Oct, SHIPWAVES (BSE) read "+0.00 %" and Today "Rs 0 . 0.00 %" after T-1438. Unknown, never 0 %.
+        close = _known(item.get("close_price"))
+        if "close_price" in item and (close is None or close <= 0):
+            day_change_pct, basis = None, None
+        # T-1438: some Kite reads carry no day_change_percentage but do carry close_price (the previous close; 0 = unknown):
+        # the day change is then (last price - close) / close, from the same row. Still unknown when neither is usable.
+        if day_change_pct is None and close is not None and close > 0 and ltp is not None:
+            day_change_pct, basis = round((ltp - close) / close * 100, 4), "CLOSE_PRICE"
         out.append({
             "symbol": symbol,
             "quantity": quantity,
@@ -129,6 +127,9 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
             "ltp": ltp,
             "pnl": pnl,
             "dayChangePct": day_change_pct,
+            # the row's previous close and where the day change came from, so a 0.00 % can be audited in the snapshot
+            "closePrice": close,
+            "dayChangeBasis": basis,
             "settledQuantity": settled,
             "t1Quantity": t1,
             "pledgedQuantity": pledged,

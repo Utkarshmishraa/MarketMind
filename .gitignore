@@ -50,3 +50,7 @@ docs/designs/screens/2026-10-09-ui-baseline/
 
 # Local validation logs and browser scratch (T-807); never application source.
 .logs/
+
+# T-1446: Claude Code local state (agent worktrees, per-machine settings); project skills in .claude/skills are versioned
+.claude/worktrees/
+.claude/settings.local.json

@@ -24,7 +24,8 @@ const OPEN_LEVELS = {
   id: 'O1', status: 'OPEN', tradingsymbol: 'SENSEX2610871500PE', display_name: 'SENSEX 8th w OCT 71500 PE (fixture, long contract name)', underlying: 'SENSEX', option_type: 'PE',
   kind: 'OPTION', exchange: 'BFO', product: 'NRML', side: 'BUY', quantity: 40, lots: 2, lot_size: 20, max_quantity: 40, avg_price: 150.4,
   ltp: 152.6, pnl: 88, unrealised: 88, gross_since_entry: 88, gross_since_entry_basis: 'Kite mark × quantity', gross_since_entry_reason: null,
-  realised: 0, pnl_pct: 1.46, opened_at: at('09:51:00'), price_source: 'KITE_WS_TICK_LAST', price_at: at('11:41:50'),
+  // Closed-market fix: a fresh stream tick (only that is "stream live"; the stream's last trade now reads "no trade since")
+  realised: 0, pnl_pct: 1.46, opened_at: at('09:51:00'), price_source: 'KITE_WS_TICK', price_at: at('11:41:50'),
   levels: {status: 'AVAILABLE', stop: 138.2, targets: [162.5, 171.0, 184.25], underlying_invalidation: 81710, method: 'atr', config_version: 'levels-v3'},
   risk_now: {stop: 138.2, stop_source: 'MIA_RULE', risk_at_stop: 488, risk_at_stop_r: 0.08, r_multiple_now: 0.18},
   risk_inputs: {status: 'OPEN', entry_charges: 20.5, partial_exit_charges: 0, current_stop: 138.2, stop_source: 'MIA_RULE'},
@@ -351,7 +352,10 @@ test('T-837 Trades › Holdings shows the Kite cash balance', async ({page}) => 
   await page.goto('/portfolio');
   const cash = page.locator('[data-kpi="cash"]');
   await expect(cash.locator('.ui-kpi-value')).toHaveText('₹1.52 L', {timeout: 30_000});   // the KPI money format (lib/ui-core/money.js)
-  await expect(cash.locator('.ui-kpi-age')).toHaveText('1 min');
+  // T-1445: the cash read is 1 min old (fresh): no age chip, its exact read time 11:40:58 is the tooltip
+  await expect(cash).toHaveAttribute('data-age', 'fresh');
+  await expect(cash.locator('.ui-kpi-age')).toHaveText('');
+  await expect(cash).toHaveAttribute('title', /updated 11:40:58/);
   await expect(page.locator('[data-card="cash"]')).toContainText('1,52,340.50');
 });
 
@@ -362,6 +366,8 @@ test('T-837 Trades › Holdings shows the Kite cash balance', async ({page}) => 
 test('T-855 trade file: N/A steps are chips, the boxes use the full width', async ({page}) => {
   await open(page, 1366, 768);
   await page.locator('[data-card="basis"] .ui-card-title').click({timeout: 30_000});
+  // T-1433: the N/A chips sit behind "More" in that drawer
+  await page.locator('.ui-drawer[data-open="true"] summary', {hasText: 'More'}).click();
   const chips = page.locator('.ui-drawer[data-open="true"]').getByTestId('na-steps');
   await expect(chips).toBeVisible();
   await expect(chips).toContainText('Approval · your own trade');

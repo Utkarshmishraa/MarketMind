@@ -15,7 +15,7 @@ from typing import List, Optional, Protocol
 
 from market_contracts.kite_session import response_session_expired
 
-from .bars import IST, in_session, to_ist
+from .bars import IST, SEGMENT, in_session, to_ist
 from .types import Bar
 
 log = logging.getLogger("signal_engine.warmup")
@@ -40,11 +40,13 @@ class Limiter(Protocol):
 
 
 class RateLimiter:
-    """Spaces calls at least ``1/calls_per_second`` apart (design: <= 2.5 calls/s)."""
+    """Spaces the engine's own history requests at least ``1/calls_per_second`` apart (design: <= 2.5 calls/s).
 
-    def __init__(self, calls_per_second: float = 2.5, clock=time.monotonic, sleep=asyncio.sleep,
-                 shared_family: str | None = None):
-        self.shared_family = shared_family
+    T-1520: it no longer also takes a slot of the shared Kite budget (kite_limiter). The engine asks the market-data
+    service, which takes the one Kite slot for the call it makes; the engine's extra reservation took a SECOND
+    historical slot for every engine read (and showed it twice in the 'Kite API use' card)."""
+
+    def __init__(self, calls_per_second: float = 2.5, clock=time.monotonic, sleep=asyncio.sleep):
         self.interval = 1.0 / calls_per_second
         self._clock, self._sleep = clock, sleep
         self._next = 0.0
@@ -57,9 +59,6 @@ class RateLimiter:
         self.calls += 1
         if wait > 0:
             await self._sleep(wait)
-        if self.shared_family:
-            import kite_limiter     # T-374: the cross-process per-key budget (3 req/s documented for historical)
-            await kite_limiter.acquire(self.shared_family)
 
 
 def parse_kite_ts(value) -> datetime:
@@ -76,12 +75,12 @@ def parse_kite_ts(value) -> datetime:
     return dt.replace(tzinfo=IST) if dt.tzinfo is None else dt.astimezone(IST)
 
 
-def _candles_to_bars(symbol: str, candles, source: str) -> List[Bar]:
+def _candles_to_bars(symbol: str, candles, source: str, segment: str = SEGMENT) -> List[Bar]:
     out: List[Bar] = []
     for c in candles:
         try:
             ts = parse_kite_ts(c[0])
-            if not in_session(ts):
+            if not in_session(ts, segment):
                 continue
             out.append(Bar(symbol, "1m", ts, float(c[1]), float(c[2]), float(c[3]), float(c[4]),
                            int(c[5]) if len(c) > 5 and c[5] is not None else 0, source, 0))
@@ -175,8 +174,9 @@ def _fill_from_store(bars: List[Bar], store_root: Path, symbol: str, upto: date)
 
 
 async def fetch_today_minutes(client, base: str, auth: str, token: int, symbol: str, start: datetime,
-                              end: datetime, limiter: Optional[Limiter]) -> List[Bar]:
-    """GET ``{base}/api/market/historical/{token}/minute`` for ``[start, end]`` (source ``HIST``).
+                              end: datetime, limiter: Optional[Limiter], segment: str = SEGMENT) -> List[Bar]:
+    """GET ``{base}/api/market/historical/{token}/minute`` for ``[start, end]`` (source ``HIST``); bars outside the
+    continuous session of ``segment`` are left out (T-1552: a leased option contract asks with ``FO``).
     Raises ``HistoricalFetchError`` (status 403 means the session is invalid; never retried here)."""
     fmt = "%Y-%m-%d %H:%M:%S"
     try:
@@ -196,4 +196,4 @@ async def fetch_today_minutes(client, base: str, auth: str, token: int, symbol: 
     except (ValueError, KeyError, TypeError):
         raise HistoricalFetchError(f"{symbol}: malformed response", resp.status_code) from None
     _emit("warmup_rest_fetched", symbol=symbol, candles=len(candles))
-    return _candles_to_bars(symbol, candles, "HIST")
+    return _candles_to_bars(symbol, candles, "HIST", segment)

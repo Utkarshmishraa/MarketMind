@@ -1,9 +1,5 @@
 """T-1200 (owner, 21-22 Oct 2026: "athena is now mia... remove Athena completely"): the retired product name appears
 in no tracked file, file name or path, except in the historical records listed below, which are kept as written.
-
-The one-time host folder rename in deploy/docker (athena-state -> server-state, athena-candles -> server-candles) and
-the old T-1201 service-label cleanup must name the old folders and labels. Those lines are allowed only in the
-migration files and only when they carry the marker "T-1202", the ticket that deletes them after the first deploy.
 """
 from __future__ import annotations
 
@@ -37,13 +33,6 @@ HISTORY = (
     "aiad/docs/CLAUDE_REVIEW.md",           # founding review
     "aiad/docs/INITIAL_BOARD.md",           # founding board
     "aiad/docs/evaluation/knowledge_heldout_v1.json",   # frozen evaluation corpus (T-118 scores depend on its text)
-)
-# The one-time migration (removed by T-1202): only lines that carry the T-1202 marker may name the old folders/labels.
-MIGRATION = (
-    "deploy/docker/run-docker.sh",
-    "deploy/docker/Run-Docker.ps1",
-    "tests/ops/test_t1200_data_folder_rename.py",
-    "tests/ops/test_t1201_role_names.py",
 )
 SELF = "tests/ops/test_t1200_no_athena.py"
 
@@ -86,7 +75,7 @@ def offenders() -> list[str]:
         except (UnicodeDecodeError, OSError):
             continue   # binary (images, fonts)
         for number, line in enumerate(text.splitlines(), 1):
-            if WORD.search(line) and not (path in MIGRATION and "T-1202" in line):
+            if WORD.search(line):
                 found.append(f"{path}:{number}: {line.strip()[:120]}")
     return found
 
@@ -98,7 +87,7 @@ def test_no_athena_outside_the_historical_records():
 
 def test_the_allowlist_holds_only_existing_paths():
     files = tracked_files()
-    for entry in HISTORY + MIGRATION:
+    for entry in HISTORY:
         assert any(f == entry or (entry.endswith("/") and f.startswith(entry)) for f in files), entry
 
 

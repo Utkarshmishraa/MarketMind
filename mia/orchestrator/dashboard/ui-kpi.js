@@ -4,9 +4,10 @@
 // generated tokens); the rest wrap into a clipped second row and are inert, one click away in the last visible KPI's
 // drawer. Plain browser ES module; P1 wires it into the Desk. Also on window.MMUI.
 import {LAYOUT} from '/ui-layout.js';
-import {ageOf} from '/ui-core/age.js';
+import {ageOf, ageChip} from '/ui-core/age.js';
 import {changeTone, kpiState} from '/ui-core/kpi-state.js';
 import {h} from '/ui-drawer.js';
+import {kpiBasisFacts} from '/ui-core/fact-format.js';
 
 const present = (v) => v !== null && v !== undefined && v !== '';
 const asOfFor = (kpi, now) => (kpi.asOf !== undefined && kpi.asOf !== null ? kpi.asOf
@@ -16,8 +17,9 @@ const asOfFor = (kpi, now) => (kpi.asOf !== undefined && kpi.asOf !== null ? kpi
 export function kpiView(kpi, now) {
   const age = now === null ? {state: 'pending', seconds: null, text: '', tone: 'info'}
     : ageOf({asOf: asOfFor(kpi, now), now, staleAfterS: kpi.staleAfterS, closed: kpi.closed});
-  if (kpi.loading) return {age, ageState: 'pending', state: 'info', word: 'Loading', value: '…', ageText: '', tone: 'info'};
+  if (kpi.loading) return {age, ageState: 'pending', state: 'info', word: 'Loading', value: '…', ageText: '', exact: '', tone: 'info'};
   const missing = !present(kpi.value);
+  const chip = now === null ? {chip: '', exact: ''} : ageChip({asOf: asOfFor(kpi, now), now, staleAfterS: kpi.staleAfterS, closed: kpi.closed});
   const ageState = missing ? 'unavailable' : age.state;
   const st = missing ? {state: 'info', word: 'Not available'}
     : kpi.state && age.state !== 'stale' ? {state: kpi.state, word: ''}
@@ -25,7 +27,9 @@ export function kpiView(kpi, now) {
   return {
     age, ageState, state: st.state, word: st.word,
     value: missing ? 'Not available' : kpi.value,
-    ageText: missing ? (kpi.lastGood ? `last ${kpi.lastGood}` : '') : age.text,
+    // T-1445: a fresh figure shows no age (exact time in the tooltip and drawer); stale / closed show a coarse chip
+    ageText: missing ? (kpi.lastGood ? `last ${kpi.lastGood}` : '') : age.state === 'unavailable' ? '' : chip.chip,
+    exact: chip.exact,
     tone: Number.isFinite(kpi.changeValue) ? changeTone(kpi.changeValue, kpi.changeKind || 'price') : 'info',
   };
 }
@@ -35,17 +39,16 @@ const valueNode = (kpi, v) => h('span', {class: 'ui-kpi-value'}, v.value, kpi.un
 function basis(kpi, v) {
   return h('div', {'data-kpi-basis': kpi.id},
     h('div', {class: 'ui-kpi-value'}, v.value, kpi.unit && kpi.value ? h('span', {class: 'ui-kpi-unit'}, kpi.unit) : null),
-    kpi.change ? h('p', {class: 'ui-tone', 'data-tone': v.tone}, kpi.change) : null,
-    kpi.reason ? h('p', {}, kpi.reason) : null,
-    kpi.help ? h('p', {}, kpi.help) : null,
-    h('p', {class: 'ui-state'}, `Source: ${kpi.source || 'not stated'} · age ${v.ageText || 'not known'}`),
+    // T-1512: the same fact rows as the web drawer (/ui-core/fact-format.js kpiBasisFacts), never one '·' line
+    h('dl', {class: 'ui-facts', 'aria-label': `${kpi.label}: basis`}, ...kpiBasisFacts(kpi, v).map((r) => h('div', {class: 'ui-fact', 'data-fact': r.key},
+      h('dt', {}, r.label), h('dd', {class: 'ui-tone', 'data-tone': r.tone || 'calm', ...(r.hint ? {title: r.hint} : {})}, r.value)))),
     kpi.detail || null);
 }
 
 /** One KPI card (a button); a click opens `drawer` (from createDrawer) with its basis and the hidden extras. */
 export function kpiCard(kpi, {now, hidden = false, extra = [], drawer = null} = {}) {
   const v = kpiView(kpi, now);
-  const title = [kpi.label, v.value, kpi.change, v.word, kpi.reason, kpi.source ? `source: ${kpi.source}` : ''].filter(Boolean).join(' · ');
+  const title = [kpi.label, v.value, kpi.change, v.word, kpi.reason, v.exact, kpi.source ? `source: ${kpi.source}` : ''].filter(Boolean).join(' · ');
   const open = () => drawer && drawer.open({id: `kpi:${kpi.id}`, title: kpi.label,
     state: v.ageText ? h('span', {class: 'ui-age', 'data-state': v.ageState}, v.ageText) : null,
     body: [basis(kpi, v), ...extra.map((k) => h('section', {'data-kpi-extra': k.id}, h('h3', {}, k.label), basis(k, kpiView(k, now))))]});

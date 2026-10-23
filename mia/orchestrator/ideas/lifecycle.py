@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 
 from orchestrator.ideas.equity import DailyContext, short_term_levels
@@ -30,6 +30,29 @@ TRAILING_MODES = {"off", "apply"}  # notify-only is deliberately unsupported: se
 
 def stable_id(*parts: object) -> str:
     return sha256("|".join(str(p) for p in parts).encode()).hexdigest()[:16]
+
+
+# T-1491: families whose events are keyed by stage name + the stage's bar time, not by list position. A staged idea is
+# re-derived from the session's bars on every live pass and a re-derivation may gain or lose a stage (APPROACHING, live
+# 23 Oct: "event_id already exists"); a positional id then renamed every later event. (= policy.STAGED_FAMILIES)
+TIME_KEYED_FAMILIES = frozenset({"STAGED_BREAKOUT", "STAGED_BREAKDOWN"})
+
+
+def instant_key(at: datetime) -> str:
+    """One spelling per instant (an aware time in UTC), so a stored ISO time read back keys the same event."""
+    return at.isoformat() if at.tzinfo is None else at.astimezone(timezone.utc).isoformat()
+
+
+def event_id_for(idea_id: str, family: str, type_: str, at: datetime, index: int, earlier) -> str:
+    """The id of an idea's event at position ``index`` (``earlier``: the idea's events before it). Positional for every
+    family except TIME_KEYED_FAMILIES: there idea id + stage name + bar time, plus the count of earlier events of the
+    same stage and time only when there is one, so ids never shift when an earlier stage is dropped or added. Events
+    stored before T-1491 keep their positional ids (IdeaStore.adopt_stored_ids maps a derivation onto them)."""
+    if family not in TIME_KEYED_FAMILIES:
+        return stable_id(idea_id, type_, index)
+    key = instant_key(at)
+    same = sum(1 for e in earlier if e.type == type_ and instant_key(e.at) == key)
+    return stable_id(idea_id, type_, "at", key, same) if same else stable_id(idea_id, type_, "at", key)
 
 
 @dataclass(frozen=True)
@@ -77,7 +100,8 @@ class Idea:
 
     def emit(self, type_: str, at: datetime, price: float | None, **detail) -> IdeaEvent:
         # T-574: an unknown price (e.g. a WATCHLIST event with no option quote) stays None instead of crashing round()
-        event = IdeaEvent(stable_id(self.idea_id, type_, len(self.events)), self.idea_id, type_, at,
+        event = IdeaEvent(event_id_for(self.idea_id, self.family, type_, at, len(self.events), self.events),
+                          self.idea_id, type_, at,
                           None if price is None else round(price, 2),
                           detail)
         self.events.append(event)
@@ -218,6 +242,16 @@ def _followup(flash: Idea, entry: float, entry_at: datetime, session: date, prev
     return idea
 
 
+def time_limit_sessions(horizon: str, params: dict) -> int:
+    """Sessions an equity idea of ``horizon`` stays open at most, counting its entry session as 1: an INTRADAY cash
+    short closes the session it opened (T-514); FLASH and SHORT_TERM close at the session close of ideas.yaml
+    ``equity.flash`` / ``equity.short_term`` ``max_sessions``. The one source for the live time limit and the
+    backtest's equity labelling horizon (T-1581)."""
+    if horizon == "INTRADAY":
+        return 1
+    return int(params["equity"]["flash" if horizon == "FLASH" else "short_term"]["max_sessions"])
+
+
 def close_session_equity(idea: Idea, ctx: DailyContext, at: datetime, params: dict,
                          can_convert: bool = True) -> list[IdeaEvent]:
     """Count held sessions; an idea at its time limit closes with TIME_EXIT at the session close (result recorded).
@@ -232,7 +266,7 @@ def close_session_equity(idea: Idea, ctx: DailyContext, at: datetime, params: di
         # the session close (a missing square-off bar), it closes now and is marked late, never carried overnight.
         return intraday_square_off(idea, ctx.close, at, late=True)
     idea.sessions_held += 1
-    limit = params["equity"]["flash" if idea.horizon == "FLASH" else "short_term"]["max_sessions"]
+    limit = time_limit_sessions(idea.horizon, params)
     if idea.sessions_held < limit:
         return []
     if idea.horizon == "FLASH" and can_convert and params["equity"].get("convert_on_flash_stop", False):

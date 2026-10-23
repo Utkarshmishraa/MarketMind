@@ -29,7 +29,11 @@ MARKETMIND_HOME="${MARKETMIND_HOME:-/srv/marketmind}"
 DATA_ROOT="${MARKETMIND_DATA_ROOT:-$MARKETMIND_HOME/data}"
 CONTEXT_BASE="${MARKETMIND_CONTEXT_BASE:-$MARKETMIND_HOME/contexts}"
 DEPLOY_STATE="${MARKETMIND_DEPLOY_STATE:-$MARKETMIND_HOME/deploy}"
-PROJECT="marketmind-prod"   # owner 20 Oct: stacks are prod and dev
+# T-1575: production's identity (compose project = container/volume prefix, web port, URL) from the one list of
+# environments, deploy/docker/environments.json; this Linux runner deploys only production
+prod_env() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["environments"]["prod"][sys.argv[2]])' "$SCRIPT_DIR/environments.json" "$1"; }
+PROJECT="$(prod_env name)"
+PROD_URL="$(prod_env url)"
 
 PYTHON_UID=10001
 CLIENT_UID=1000
@@ -38,7 +42,7 @@ DATA_MODE=0750
 # live data is in named volumes (DATA_VOLUMES, the list of deploy/docker/data-volumes.json); the binds left are secrets,
 # host-written and hand-edited files.
 PYTHON_DIRS=(server-state server-candles/config server-candles/tickers insight-session orchestrator-state/morning-check
-             aiad-client archive-outbox secrets watchdog)
+             aiad-client archive-outbox secrets watchdog restart-requests)
 CLIENT_DIRS=()
 # T-946: <volume key>:<uid>:<old host folder> (tests/ops/test_t946_volumes.py keeps it equal to data-volumes.json)
 DATA_VOLUMES=(orchestrator-state:10001:orchestrator-state tracker-state:10001:tracker-state
@@ -69,38 +73,9 @@ plan() {
     done < <(all_dirs)
 }
 
-# T-1200 one-time host folder rename, removed by T-1202: the server's data folders had the old product name.
-LEGACY_DIR_RENAMES=("athena-state server-state" "athena-candles server-candles")  # T-1202
-PENDING_RENAMES=()
-find_pending_renames() {  # fills PENDING_RENAMES with "old new" per folder still to rename; both present = stop (never merge)
-    local pair old new
-    PENDING_RENAMES=()
-    for pair in "${LEGACY_DIR_RENAMES[@]}"; do
-        read -r old new <<< "$pair"
-        [[ -e "$DATA_ROOT/$old" ]] || continue
-        [[ ! -e "$DATA_ROOT/$new" ]] || die "T-1200: both $DATA_ROOT/$old and $DATA_ROOT/$new exist. Nothing was changed: keep the right one, move the other out of $DATA_ROOT, then run again."
-        PENDING_RENAMES+=("$pair")
-    done
-}
-
-rename_legacy_dirs() {  # prepare (root): stop this stack's containers so nothing holds the old folders, then rename them
-    local pair old new ids
-    find_pending_renames
-    [[ ${#PENDING_RENAMES[@]} -gt 0 ]] || return 0
-    ids="$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT")"
-    # shellcheck disable=SC2086 # one container id per word
-    [[ -z "$ids" ]] || docker stop $ids >/dev/null || die "T-1200: docker stop failed; the data folders were not renamed"
-    for pair in "${PENDING_RENAMES[@]}"; do
-        read -r old new <<< "$pair"
-        mv -T -- "$DATA_ROOT/$old" "$DATA_ROOT/$new" || die "T-1200: could not rename $DATA_ROOT/$old"
-        echo "T-1200: renamed $DATA_ROOT/$old to $DATA_ROOT/$new"
-    done
-}
-
 prepare() {
     [[ "$(id -u)" -eq 0 ]] || die "prepare must run as root (sudo) to set directory owners"
     install -d -m 0755 "$DATA_ROOT"
-    rename_legacy_dirs
     local name uid
     while read -r name; do
         uid="$(owner_of "$name")"
@@ -131,8 +106,6 @@ ensure_service_token() {
 
 check_data_dirs() {  # refuse to start when a directory is missing or has the wrong owner
     local name uid actual
-    find_pending_renames
-    [[ ${#PENDING_RENAMES[@]} -eq 0 ]] || die "T-1200: the server's data folders still have their old names; run: sudo $0 prepare"
     while read -r name; do
         uid="$(owner_of "$name")"
         [[ -d "$DATA_ROOT/$name" ]] || die "missing $DATA_ROOT/$name; run: sudo $0 prepare"
@@ -189,7 +162,8 @@ build_context() {  # unpack mia/ plus the UI's runtime docs at $sha into $CONTEX
         # before that file falls back to the list it would have used
         spec="$(git -C "$REPO_ROOT" show "$sha:deploy/docker/context-paths.txt" 2>/dev/null \
             || printf '%s\n' mia aiad/src aiad/pyproject.toml 're:^docs/BOARD\.md$' 're:^docs/designs/ux-register\.json$' \
-                're:^docs/designs/[^/]+\.md$' 're:^docs/designs/design-system/tokens\.json$')"
+                're:^docs/designs/[^/]+\.md$' 're:^docs/designs/design-system/tokens\.json$' \
+                're:^docs/reviews/[^/]+/[^/]*prereg[^/]*\.md$')"
         paths="$(printf '%s\n' "$spec" | grep -vE '^[[:space:]]*(#|$)' | grep -v '^re:' || true)"
         pattern="$(printf '%s\n' "$spec" | sed -n 's/^re://p' | paste -sd'|' -)"
         docs="$(git -C "$REPO_ROOT" ls-tree -r --name-only "$sha" -- docs | grep -E "${pattern:-^$}" || true)"
@@ -198,6 +172,8 @@ build_context() {  # unpack mia/ plus the UI's runtime docs at $sha into $CONTEX
         mkdir -p "$root/mia/docs"
         [[ ! -f "$root/docs/BOARD.md" ]] || cp "$root/docs/BOARD.md" "$root/mia/docs/"
         [[ ! -d "$root/docs/designs" ]] || cp -R "$root/docs/designs" "$root/mia/docs/"
+        # T-831 follow-up: the replay jobs refuse a candidate whose pre-registration is missing, so they ship with the code
+        [[ ! -d "$root/docs/reviews" ]] || cp -R "$root/docs/reviews" "$root/mia/docs/"
         [[ -f "$root/mia/docs/designs/ux-register.json" ]] || die "Docker context is missing the committed UX register"
         printf '%s' "$sha" > "$root/.source-sha"
     fi
@@ -242,6 +218,7 @@ export_env() {  # compose variables for one commit
     export MARKETMIND_BUILD_SHA="${sha:0:8}"
     export MARKETMIND_IMAGE_TAG="${sha:0:12}"
     export MARKETMIND_DATA_ROOT="$DATA_ROOT"
+    export MARKETMIND_NAME_PREFIX="$PROJECT" MARKETMIND_WEB_PORT="$(prod_env port)"   # T-1575
     export MARKETMIND_ROLE="$(machine_role)"   # resolved on the host: a container's hostname is its id
     export MARKETMIND_KITE_REDIRECT_URL="$(cat "$DEPLOY_STATE/kite-redirect-url" 2>/dev/null || true)"
     ai_host_mode
@@ -254,28 +231,14 @@ compose() {  # T-1258: ai-mode always adds the ai service's internet egress and 
 }
 # T-1172 (tier 3 on demand): ai sits behind the compose profile 'ai'. Builds always include it (same commit as
 # the rest); up/rollback recreate it only when it is running now, so "AI off" stays off and is never a failure.
-# T-1201: the old name aiad counts too (T-1225: the ai-web page container is retired), so the first deploy after the rename keeps AI on.
 ai_profile() {
     local svc
     # T-1258: on an ai-mode always host ai is a required service: always in the profile set
     if [[ "${MARKETMIND_AI_MODE:-on-demand}" == always ]]; then echo --profile ai; return; fi
-    for svc in ai aiad; do
+    for svc in ai; do
         if [[ -n "$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$svc")" ]]; then
             echo --profile ai; return
         fi
-    done
-}
-
-# T-1201 (owner 21 Oct: services renamed to their role, no compat aliases): containers still labelled with an old service
-# name hold the container names the renamed services need; the first up after the rename removes them (data directories
-# are bind mounts and stay; nothing is deleted).
-RENAMED_SERVICES=(client athena orchestrator tracker insight-data signal-engine scheduler aiad aiad-web)  # T-1202
-remove_renamed() {
-    local svc ids
-    for svc in "${RENAMED_SERVICES[@]}"; do
-        ids="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$svc")"
-        # shellcheck disable=SC2086 # one container id per word
-        [[ -z "$ids" ]] || docker rm --force $ids >/dev/null
     done
 }
 
@@ -353,12 +316,11 @@ case "$ACTION" in
         compose --profile ai build
         if [[ "$ACTION" == up ]]; then
             profile="$(ai_profile)"
-            remove_renamed
             prepare_volumes
             # shellcheck disable=SC2086  # ai_profile prints zero or two words
             compose $profile up --detach --no-build --remove-orphans
             record_deploy "$SHA"
-            echo "MarketMind ${SHA:0:12} is up on http://127.0.0.1:3300 (remote: tailscale serve --bg http://127.0.0.1:3300)"
+            echo "MarketMind ${SHA:0:12} is up on $PROD_URL (remote: tailscale serve --bg $PROD_URL)"
             [[ -n "$MARKETMIND_KITE_REDIRECT_URL" ]] || echo "Kite redirect not set: Settings shows NOT CONFIGURED (run: $0 kite-redirect URL)"
         fi
         ;;

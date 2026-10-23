@@ -49,13 +49,9 @@
 .compact-view-tabs { display:flex; gap:8px; margin:6px 0; }
 .compact-view-tabs button[aria-pressed=true] { border-color:var(--text); background:var(--surface-soft); }
 .research-segments { display:inline-flex; gap:6px; margin-left:6px; padding-left:12px; border-left:1px solid var(--border-strong); }
-.metric-help { display:inline-block; position:relative; }
-.metric-help>button { width:24px; height:24px; border:1px solid var(--border-strong); border-radius:50%; background:var(--surface-soft); color:var(--text); padding:0; font-size:14px; cursor:pointer; }
-.metric-help-popover { position:fixed; z-index:1000; top:12vh; right:24px; width:min(380px,calc(100vw - 32px)); background:var(--surface); color:var(--text); padding:18px; border:1px solid var(--border-strong); border-radius:12px; box-shadow:0 15px 50px #0009; display:grid; gap:10px; font-size:14px; line-height:1.5; }
-.metric-help-popover>span { overflow-wrap:anywhere; }
+.page-help-popover { position:fixed; z-index:1000; top:12vh; right:24px; width:min(380px,calc(100vw - 32px)); background:var(--surface); color:var(--text); padding:18px; border:1px solid var(--border-strong); border-radius:12px; box-shadow:0 15px 50px #0009; display:grid; gap:10px; font-size:14px; line-height:1.5; }
+.page-help-popover>span { overflow-wrap:anywhere; }
 .card-guide { display:flex; justify-content:flex-end; margin-top:6px; }
-.page-learning-help { position:fixed; right:16px; bottom:16px; z-index:80; }
-.viewport-layout:has(.page-learning-help) .content-wrap > main { padding-bottom:56px; }
 
 .viewport-layout .content-wrap { overflow:hidden; }
 .viewport-layout .content-wrap>main,.viewport-layout .content-wrap>div { position:relative; height:100%; min-height:0; overflow:auto; }   /* 8 Oct: pages without their own scroll area (v2 pages) scroll here; pages that fill 100% keep their inner scroll */
@@ -2430,7 +2426,6 @@ html,body {height:100%;overflow:hidden;}
 .viewport-layout .page-head {margin-bottom:10px;gap:10px;}
 .viewport-layout .insight-embed-page {height:100%;min-height:0;gap:8px;overflow:hidden;}
 .viewport-layout .orchestrator-full-bleed {padding:0;gap:0;position:relative;}
-.viewport-layout:has(.page-learning-help) .content-wrap > main.orchestrator-full-bleed {padding-bottom:0;}
 .viewport-layout .insight-embed-header {padding:8px 12px;align-items:center;gap:8px;flex-shrink:0;}
 .viewport-layout .insight-embed-header h1 {font-size:17px;margin:0 0 3px;}
 .viewport-layout .insight-embed-header p {font-size:12px;}
@@ -2486,7 +2481,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
   .compact-trade-card>button { padding:5px 8px; font-size:12px; }
   .viewport-layout .heatmap-group-heading>div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px; }
   .heatmap-group-heading h2 { margin:0; font-size:14px; }
-  .heatmap-group-heading .metric-help { grid-column:2; grid-row:1; }
   .heatmap-group-heading p,.heatmap-group-heading .compact-view-tabs { grid-column:1 / -1; margin:0; }
   .heatmap-group-heading p { font-size:12px; line-height:1.3; }
   .heatmap-group-heading .compact-view-tabs { gap:4px; }
@@ -2611,7 +2605,7 @@ html[data-density='comfort'] .chip, html[data-density='comfort'] .tag, html[data
 html[data-density='comfort'] .tone-chip, html[data-density='comfort'] .pill { font-size: 13.5px; }
 html[data-density='comfort'] .empty-state, html[data-density='comfort'] .empty-state strong { font-size: 14.5px; }
 html[data-density='comfort'] .viewport-layout .page-title, html[data-density='comfort'] .viewport-layout .content-wrap main>header h1 { font-size: 24px; }
-html[data-density='comfort'] .viewport-layout :is(button, select, input:not([type='checkbox']):not([type='radio'])):not(.metric-help > button):not(.topbar-link):not(.density-toggle button):not(.statusbar-refresh):not(.section-tabs button):not([class*='ui-']) { min-height: 36px; }   /* T-1198: the :not() of retired v1 classes stay so this rule keeps its specificity (no cascade change) */
+html[data-density='comfort'] .viewport-layout :is(button, select, input:not([type='checkbox']):not([type='radio'])):not(.metric-help button):not(.topbar-link):not(.density-toggle button):not(.statusbar-refresh):not(.section-tabs button):not([class*='ui-']) { min-height: 36px; }   /* T-1198: the :not() of retired v1 classes stay so this rule keeps its specificity (no cascade change) */
 html[data-density='comfort'] .viewport-layout :is(button, select, input):not(.density-toggle button):not([class*='ui-']) { font-size: 14px; }   /* T-1398: the layout components (ui-*) take their sizes from lib/ui-core/ui.css */
 html[data-density='comfort'] .compact-view-tabs button { padding: 7px 14px; font-size: 14px; }
 html[data-density='comfort'] .compact-view-tabs { gap: 6px; margin-bottom: 10px; }

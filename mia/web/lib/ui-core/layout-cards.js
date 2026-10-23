@@ -9,7 +9,7 @@
 //   - then every card (not More, not nogrow) grows down into free cells below it, so no slot stays blank.
 // Returns [{card, r0, c0, w, h}] in placement order (r0 / c0 zero-based). Input cards are never changed.
 
-export function layoutCards(cards, cols, layout) {
+function pack(cards, cols, layout, wish) {
   const R = Math.max(0, layout.rows | 0);
   const C = Math.max(0, cols | 0);
   const max = Math.max(0, layout.maxCards | 0);
@@ -36,7 +36,12 @@ export function layoutCards(cards, cols, layout) {
     if (placed.length >= max) { more.push(card); continue; }
     const w = Math.min(Math.max(1, card.w | 0), C);
     const h = Math.min(Math.max(1, card.h | 0), R);
-    const slot = find(w, h) || (h > 1 ? find(w, 1) : null);
+    // a card with a wished height (its content needs more rows, T-1394 grow-to-fill) tries it first, then each shorter
+    // height down to the one it declared, then one row (it scrolls inside)
+    let slot = null;
+    const want = wish && wish.get(card.id);
+    if (want && want > h) for (let hh = Math.min(want, R); hh > h && !slot; hh--) slot = find(w, hh);
+    slot = slot || find(w, h) || (h > 1 ? find(w, 1) : null);
     if (slot) placed.push({card, ...slot}); else more.push(card);
   }
   if (more.length) {
@@ -60,4 +65,32 @@ export function layoutCards(cards, cols, layout) {
     }
   }
   return placed;
+}
+
+/**
+ * The packing rule with content awareness (owner 23 Oct 2026: "small cards have a scrollbar despite having space"):
+ * `card.need` = rows the card's content needs to show without a scrollbar (measured by the grid; absent = unknown).
+ * A card whose need is above its declared height asks for that many rows (never more than the grid has). The wishes are
+ * granted only if every card of the plain layout stays placed and no more cards land in "More"; otherwise the wish of
+ * the card with the largest need (the long list: heatmap, OI ladder, liquidity table) is dropped first and that card
+ * scrolls inside its declared slot, until the page column fits.
+ */
+export function layoutCards(cards, cols, layout) {
+  const base = pack(cards, cols, layout, null);
+  const R = Math.max(0, layout.rows | 0);
+  const wished = (Array.isArray(cards) ? cards : []).filter((c) => c && c.need > ((c.h | 0) || 1) && c.need <= R);
+  if (!wished.length) return base;
+  const ids = (res) => new Set(res.filter((p) => !p.card.more).map((p) => p.card.id));
+  const moreCount = (res) => { const m = res.find((p) => p.card.more); return m ? m.card.cards.length : 0; };
+  const baseIds = ids(base), baseMore = moreCount(base);
+  const wish = new Map(wished.map((c) => [c.id, c.need | 0]));
+  while (wish.size) {
+    const res = pack(cards, cols, layout, wish);
+    const got = ids(res);
+    if (moreCount(res) <= baseMore && [...baseIds].every((id) => got.has(id))) return res;
+    let worst = null;
+    for (const [id, n] of wish) if (worst === null || n >= wish.get(worst)) worst = id;
+    wish.delete(worst);
+  }
+  return base;
 }

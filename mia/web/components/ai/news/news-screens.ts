@@ -5,11 +5,14 @@
 import type {NewsPageBody, NewsStory} from '@/hooks/useNews';
 import {istDateKey} from '@/lib/ist-format';
 import {mergeStories} from '@/lib/market-display';
+import {failedSources, type FailedSource} from './model';
 
 type Item = NewsStory & {region?: string; publishedAt?: string; tickers?: unknown[]; indiaImpact?: unknown[]; verification?: {sourceCount?: number}};
 type Body = NewsPageBody & {fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]}};
 export interface NewsKpi {
   id: string; label: string; value: string | null; unit?: string; change?: string; reason?: string; loading?: boolean;
+  /** the Feed KPI: each source that failed, named (T-1435) */
+  failures?: FailedSource[];
   asOf?: string | null; staleAfterS?: number; state?: 'ok' | 'act' | 'crit' | 'dec' | 'info'; help: string; source: string;
 }
 
@@ -45,7 +48,8 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {tab, a
   const india = items.filter((it) => Array.isArray(it.indiaImpact) && it.indiaImpact.length);
   const ing = first.ingestion || {};
   const top = Math.max(0, ...items.map((it) => Number(it.verification?.sourceCount) || 0));
-  const errors = Array.isArray(ing.errors) ? ing.errors.length : 0;
+  const failures = failedSources(ing, first.fetchedAt);
+  const errors = failures.length;
   const feed = aiOff ? ['Stored', 'AI is off: not analysed', 'act'] : ing.refreshing ? ['Refreshing', 'reading sources', 'info']
     : errors ? ['Partial', `${errors} source${errors === 1 ? '' : 's'} failed`, 'act'] : ['OK', 'all sources read', 'ok'];
   const [[, l0, h0, s0], [, l1, h1, s1], [, l2, h2, s2], [, l3, h3, s3], [, l4, h4, s4], [, l5, h5, s5]] = ids;
@@ -57,6 +61,6 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {tab, a
     {id: 'india', label: l3, value: String(india.length), unit: india.length === 1 ? 'story' : 'stories', state: 'info', help: h3, source: s3, ...base},
     {id: 'outlets', label: l4, value: ing.sourceCount === undefined ? null : String(ing.sourceCount), change: top ? `${top} on the top story` : undefined,
       reason: ing.sourceCount === undefined ? 'the feed did not report its sources' : undefined, state: 'info', help: h4, source: s4, ...base},
-    {id: 'feed', label: l5, value: feed[0], change: feed[1], state: feed[2] as NewsKpi['state'], help: h5, source: s5, ...base},
+    {id: 'feed', label: l5, value: feed[0], change: feed[1], state: feed[2] as NewsKpi['state'], help: h5, source: s5, failures, ...base},
   ];
 }

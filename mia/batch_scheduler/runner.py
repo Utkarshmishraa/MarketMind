@@ -311,7 +311,7 @@ class Runner:
         return (starts[0] - now).total_seconds() if starts else None
 
     def _run_one(self, job: Job, session: date, previous: dict | None, *, guard_live: bool = True,
-                 latest_due: date | None = None, forced: bool = False) -> Outcome:
+                 latest_due: date | None = None, forced: bool = False, hold_heavy: bool = False) -> Outcome:
         started = self.clock()
         prev = previous or {}
         # T-930: continue the current retry round, or start a new one (first run, after a SUCCESS, a stopped round
@@ -326,12 +326,17 @@ class Runner:
             passes_before, round_session = 0, (latest_due or session).isoformat()
         keep = {"passes": passes_before, "round_session": round_session,
                 "failure_class": prev.get("failure_class") if carry else None}
-        if guard_live and job.kite_heavy and self.in_live_window(started):
+        # T-1307: a forced run skips the catch-up rules, but a Kite-heavy / CPU-heavy job still keeps the market-hours
+        # guard (hold_heavy) unless --allow-market-hours was given.
+        if (guard_live or hold_heavy) and job.kite_heavy and self.in_live_window(started):
             # On-boot / Persistent catch-up during the live session must not compete with warm-up and the ideas
             # worker for Kite REST limits. DEFERRED is not final: the next run after the close picks it up.
             why = (f"live session open ({self.settings.live_window_start:%H:%M}-"
                    f"{self.settings.live_end_on(started.astimezone(IST).date()):%H:%M} "
                    "IST): Kite history job deferred until after the close")
+            if hold_heavy:
+                why += ("; forced run refused: a heavy job in market hours slows the Desk (22 Oct backtest: monitor p50 7 s, "
+                        "inbox p95 126 s). Add --allow-market-hours to run it anyway (logged)")
             return Outcome(job.name, session.isoformat(), DEFERRED, prior_attempts, None, why,
                            started.isoformat(), self.clock().isoformat(), **keep)
         if guard_live and job.previous_session:
@@ -366,7 +371,7 @@ class Runner:
                         status, reason = DEFERRED, f"night job: market-day hold started; {night_resume_text(job)}"
                         break
                     timeout, night_capped = to_hold, True
-            if guard_live and job.kite_heavy:
+            if (guard_live or hold_heavy) and job.kite_heavy:
                 # M-007: a heavy job must yield at the window start. It is stopped when the window opens (DEFERRED,
                 # not final); a job that cannot even finish a start-up before the open is not started.
                 to_open = self.seconds_to_live_window(self.clock())
@@ -445,7 +450,7 @@ class Runner:
                 del sessions[key]
 
     def run(self, *, only: set[str] | None = None, dry_run: bool = False,
-            force_session: date | None = None) -> tuple[int, list[Outcome], list[tuple[str, str]]]:
+            force_session: date | None = None, allow_market_hours: bool = False) -> tuple[int, list[Outcome], list[tuple[str, str]]]:
         """Returns (exit code, outcomes, planned (job, session) pairs)."""
         now = self.clock()
         try:
@@ -470,11 +475,22 @@ class Runner:
                     attempted.add((job.name, session))
                     sessions = state["jobs"].setdefault(job.name, {})
                     due = self.due_sessions(job, self.clock()) if force_session is None else []
+                    # code review 23 Oct #12: decided on the clock BEFORE the run, so a forced heavy job that starts
+                    # in the window and ends after it (15:20 -> 15:50) is still logged as an override
+                    override = (force_session is not None and allow_market_hours and job.kite_heavy
+                                and self.in_live_window(self.clock()))
                     outcome = self._run_one(job, session, sessions.get(session.isoformat()),
                                             guard_live=force_session is None, latest_due=due[-1] if due else session,
-                                            forced=force_session is not None)
-                    sessions[session.isoformat()] = {k: v for k, v in asdict(outcome).items()
-                                                     if k not in ("job", "session")}
+                                            forced=force_session is not None,
+                                            hold_heavy=force_session is not None and not allow_market_hours)
+                    if override:
+                        self.emit("batch_market_hours_override", job=job.name, session=session.isoformat())
+                    stored = sessions.get(session.isoformat()) or {}
+                    if not (force_session is not None and outcome.status == DEFERRED
+                            and stored.get("status") == SUCCESS):
+                        # Review 23 Oct: a forced run refused in market hours never replaces that session's SUCCESS
+                        sessions[session.isoformat()] = {k: v for k, v in asdict(outcome).items()
+                                                         if k not in ("job", "session")}
                     self._prune(state, today)
                     self.state.save(state)
                     outcomes.append(outcome)

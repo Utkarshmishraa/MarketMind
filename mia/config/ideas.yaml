@@ -288,3 +288,12 @@ monitoring:
 approval_quote:
   max_entry_drift_percent: 10.0
   max_quote_age_seconds: 60
+# T-1552 / T-1553 stage 3 (docs/architecture/market-data-owner.md): where option contracts' intraday bars come from.
+# kite_history (default, the behaviour before stage 3) = the market-data history endpoint only; stream = the signal
+# engine's 1m bars of the LEASED contract, falling back to history for any window the engine cannot prove complete.
+# Switch to stream ONLY after a replay of a recorded day with option tick tapes gives identical ideas / entries / exits
+# (replay_lab/tools/stage3_compare.py; owner rule). UNCALIBRATED: no recorded option tape exists before 26 Oct 2026.
+option_bars_source: kite_history
+# lease the option contracts of open positions and active / waiting option ideas into the engine's stream (their tick
+# tape is recorded for the replay proof and their 1m bars built); changes no idea while option_bars_source is kite_history
+option_bars_lease: true

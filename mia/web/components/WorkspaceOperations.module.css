@@ -16,9 +16,8 @@
 .valueLines { margin: 8px 0; padding-left: 18px; color: var(--muted); line-height: 1.55; }
 .valueLines strong { color: var(--text); }
 .jobSource { position: relative; display: flex; justify-content: flex-end; margin-top: 8px; }
-.jobSource summary { list-style: none; cursor: help; color: var(--muted); border: 1px solid var(--border); border-radius: 50%; width: 22px; height: 22px; text-align: center; line-height: 20px; }
-.jobSource summary::-webkit-details-marker { display: none; }
-.jobSource p { position: absolute; z-index: 5; right: 0; top: 24px; width: min(360px, 80vw); margin: 0; padding: 9px 11px; background: var(--surface-soft); border: 1px solid var(--border-strong); border-radius: 7px; overflow-wrap: anywhere; }
+.jobSourceBtn { font: inherit; background: none; padding: 0; cursor: help; color: var(--muted); border: 1px solid var(--border); border-radius: 50%; width: 22px; height: 22px; text-align: center; line-height: 20px; }
+.jobSourceText { padding: 9px 11px; background: var(--surface-soft); border: 1px solid var(--border-strong); border-radius: 7px; overflow-wrap: anywhere; }
 
 /* 6 Oct: header navigation + 4/3/2/1 grid + Comfort density */
 @media (min-width: 1100px) { .jobsLayout { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); } }
@@ -35,3 +34,18 @@
 :global(html[data-density='comfort']) .page pre { font-size: 14.5px; }
 :global(html[data-density='comfort']) .page :is(button, input, select) { min-height: 36px; font-size: 14px; }
 :global(html[data-density='comfort']) .page summary { min-height: 36px; padding: 8px 0; }
+
+/* T-1451: Batch jobs as one compact table (job, status, last run, duration, next run), no inner scroll */
+.jobTableWrap { flex: none; }
+.jobTable { width: 100%; border-collapse: collapse; font-size: 13px; }
+.jobTable th, .jobTable td { text-align: left; padding: 3px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; font-weight: 400; }
+.jobTable thead th { color: var(--muted); font-size: 12px; }
+.jobTable tbody th { max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
+.jobTable tr[aria-current] { background: var(--surface-soft); }
+.jobTable .jobBtn { min-height: 0 !important; line-height: 1.3; }
+.jobBtn { background: none !important; border: 0 !important; padding: 2px 0 !important; text-align: left; color: var(--text); font-weight: 600 !important; }
+.jobBtn[aria-pressed=true] { text-decoration: underline; }
+.ticketStatus[data-tone='crit'] { color: var(--danger); border-color: var(--danger); }
+.ticketStatus[data-tone='act'] { color: var(--hold-text); border-color: var(--hold-text); }
+.ticketStatus[data-tone='ok'] { color: var(--ok, var(--accent)); }
+.ticketStatus[data-tone='info'] { color: var(--muted); }

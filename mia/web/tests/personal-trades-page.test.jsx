@@ -460,8 +460,9 @@ describe('the page: owner controls, strip, lanes', () => {
 
 describe('T-550 position price source', () => {
   it('a last stream packet names its age while the stream remains connected', () => {
+    // Closed-market fix: the stream's last trade is "no trade since", never "stream live" (that word is for a fresh tick only)
     expect(positionPriceStatus({price_source: 'KITE_WS_TICK_LAST', price_at: at('11:44:50')},
-      {stream: {connected: true}}, NOW)).toEqual({text: 'last exchange update 10 s ago · stream live', delayed: false});
+      {stream: {connected: true}}, NOW)).toEqual({text: 'last trade 10 s ago · no trade since', delayed: false});
   });
 
   it('REST or a down stream is labelled delayed', () => {
@@ -472,7 +473,7 @@ describe('T-550 position price source', () => {
   it('shows the position price source beside LTP in the trade file', () => {
     const p = {...T2, price_source: 'KITE_WS_TICK_LAST', price_at: at('11:44:50')};
     const html = text(renderToStaticMarkup(<TradeFile row={{id: p.id, kind: 'open', p}} ctx={ctxFor({priceQuote: {stream: {connected: true}}})} />));
-    expect(html).toContain('LTP (premium) 131.60 · last exchange update 10 s ago · stream live');
+    expect(html).toContain('LTP (premium) 131.60 · last trade 10 s ago · no trade since');
   });
 });
 
@@ -612,7 +613,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect(html).toMatch(/data-missing="true" data-testid="ladder-t3"/);
     const t = text(html);
     expect(t).toMatch(/Premium now ₹/);
-    expect(t).toMatch(/Premium ₹ Position ₹/);
+    expect(t).toMatch(/Level · premium ₹ Price Position Per lot/);   // T-1472: one header line, rupees per lot added
     expect(t).toMatch(/LTP \(premium\)/);
     expect(underlyingLine(E1, NOW)).toEqual({ text: 'BANKNIFTY spot UNAVAILABLE · Tracker did not return an underlying quote for this leg', listText: 'Spot UNAVAILABLE · quote missing', title: 'BANKNIFTY spot UNAVAILABLE: Tracker did not return an underlying quote for this leg' });
     const spotE1 = {...E1, underlying_ltp: 56712.4, underlying_as_of: at('11:44:05'), underlying_source: 'SIGNAL_ENGINE'};
@@ -641,7 +642,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect((html.match(/data-testid="row-levels"/g) || []).length).toBe(2);
     expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(4);   // T-1402: Open now + Closed today sections
     const row = html.split('</button>').find(r => r.includes('data-row-kind="open"') && r.includes('25200 CE')) || '';   // T-1402: rows are money-at-risk first
-    expect(text(row)).toMatch(/BUY · 1 lot · Premium 131\.60 · last exchange update 10 s ago · stream live .*Avg 118\.20 · Stop 104\.00 · T1 — · R \+1\.31/);
+    expect(text(row)).toMatch(/BUY · 1 lot · Premium 131\.60 · last trade 10 s ago · no trade since .*Avg 118\.20 · Stop 104\.00 · T1 — · R \+1\.31/);
     expect(html).toMatch(/data-testid="row-underlying-spot" title="BANKNIFTY spot: underlying price, not the option premium · SIGNAL_ENGINE/);
     // the full spot sentence is on the selected trade's Now card ("more"): the cards draw after mount, so render them here
     const e1 = renderToStaticMarkup(<TradeFile row={lanes.open.find(r => r.id === 'E1')} ctx={ctxFor({ strip, priceQuote: {stream: {connected: true}} })} />);

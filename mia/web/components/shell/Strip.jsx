@@ -5,12 +5,17 @@
 // Learn mode, Density, version). No status, no prices, no money here: those live only in the Market & status panel.
 // Pure props, so it is tested with fixed inputs. Read-only: nothing here changes a mode, an approval, a setting or an order.
 import Link from 'next/link';
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {istClock, istDateWeekday, refreshedAgo, timestampAge} from '@/lib/ist-format';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import PageBar from '../ui/PageBar';
 import Icon from '../ui/Icon';
+import {useDismiss} from '../ui/Popover';
 import styles from './Shell.module.css';
+import {plainText} from '@/lib/plain-words';
+
+/** From this many page tabs the header draws its links and tabs tight at the 1366 breakpoint (T-1561). */
+export const TIGHT_HEADER_TABS = 7;
 
 /** "11:42" and "Thu 8 Oct" in IST (HH:MM: layout.json header.clock.format). */
 export function istHeaderClock(now) {
@@ -25,24 +30,19 @@ export function clockView(now, refreshedAt, statusAt, pollMs) {
   const ago = last && Number.isFinite(now) ? refreshedAgo(last, now) : 'not refreshed yet';
   const skew = last && Number.isFinite(now) ? timestampAge(last, now).title || '' : '';   // T-806: a stamp ahead of this clock is explained
   const stale = Boolean(Number.isFinite(now) && statusAt && now - statusAt > 3 * pollMs);
-  return {...c, stale, title: c.time ? `${c.time} IST · ${c.day} · ${ago}${stale ? ' · status not read for over 3 polls' : ''}${skew ? ` · ${skew}` : ''}` : '', ago: skew ? `${ago} · ${skew}` : ago};
+  // '--:--' until the first read keeps the header's width (no shift when the time arrives), like the clock
+  const updated = last && Number.isFinite(now) ? istClock(last, false) : '--:--';
+  return {...c, updated, stale, title: c.time ? `${c.time} IST · ${c.day} · ${ago}${stale ? ' · status not read for over 3 polls' : ''}${skew ? ` · ${skew}` : ''}` : '', ago: skew ? `${ago} · ${skew}` : ago};
 }
 
 function HelpMenu({learn, onLearn, density, onDensity, onHelp, onTour, version}) {
   const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    const onKey = (e) => { if (e.key === 'Escape') { setOpen(false); ref.current?.querySelector('button')?.focus(); } };
-    document.addEventListener('pointerdown', onDoc);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('pointerdown', onDoc); document.removeEventListener('keydown', onKey); };
-  }, [open]);
+  const ref = useRef(null), button = useRef(null);
+  useDismiss(open, () => setOpen(false), [ref], button);   // the shared popover behaviour (Esc, a click outside, focus back)
   const pick = (fn) => () => { fn(); setOpen(false); };
   return (
     <div className={styles.menuWrap} ref={ref}>
-      <button type="button" className={`${styles.iconBtn} ui-plain`} data-control="menu" aria-haspopup="menu" aria-expanded={open} aria-controls="shell-help-menu"
+      <button type="button" ref={button} className={`${styles.iconBtn} ui-plain`} data-control="menu" aria-haspopup="menu" aria-expanded={open} aria-controls="shell-help-menu"
         aria-label="Help menu" title="Help · Tour · Learn mode · Density · version" onClick={() => setOpen((x) => !x)}>?</button>
       {open ? (
         <div id="shell-help-menu" className={styles.menu} role="menu" aria-label="Help and display">
@@ -55,7 +55,7 @@ function HelpMenu({learn, onLearn, density, onDensity, onHelp, onTour, version})
             <button type="button" className="ui-plain" aria-pressed={density === 'comfort'} onClick={() => onDensity('comfort')} title="Comfort: larger rows">Comfort</button>
             <button type="button" className="ui-plain" aria-pressed={density === 'compact'} onClick={() => onDensity('compact')} title="Compact: denser rows">Compact</button>
           </div>
-          <span className={styles.menuVersion} role="none" data-testid="marketmind-version" aria-label={`Version ${version}`} title={`Version ${version}`}>Version {version}</span>
+          <span className={styles.menuVersion} role="none" data-testid="marketmind-version" aria-label={`Version ${version}`} title={`Version ${version}`}>Version {plainText(version)}</span>
         </div>
       ) : null}
     </div>
@@ -68,15 +68,38 @@ function HelpMenu({learn, onLearn, density, onDensity, onHelp, onTour, version})
 export default function Strip({pages, tabs, control = null, now, refreshedAt, statusAt, pollMs, busy, onRefresh, learn, onLearn,
   density, onDensity, onHelp, onTour, version, pageMenuOpen, onPageMenu}) {
   const clock = clockView(now, refreshedAt, statusAt, pollMs);
+  // T-1445: the quiet "Updated HH:MM" is shown where the header has room. A page with many tabs at 1366 (Backtest, System)
+  // has none: it is left out before paint (never a second row, never a shift), and the same time stays in the clock's tooltip.
+  const barRef = useRef(null);
+  const [room, setRoom] = useState(true);
+  // shown only after mount: the server-rendered header has no "Updated", so hydration never removes it again (CLS)
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  const shape = `${pages.map((x) => x.href).join(',')}|${(tabs || []).map((x) => x.href).join(',')}|${control ? 1 : 0}`;
+  useLayoutEffect(() => { setRoom(true); }, [shape]);
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    if (room && el && el.scrollWidth > el.clientWidth + 1) setRoom(false);
+  });
+  useEffect(() => {
+    const again = () => setRoom(true);
+    window.addEventListener('resize', again);
+    return () => window.removeEventListener('resize', again);
+  }, []);
+  // T-1561: a page with many tabs (System has seven since Storage) does not fit the 1366 header even without "Updated".
+  // It draws the header's links and tabs with tighter padding instead (Shell.module.css, 1366 breakpoint only): every tab
+  // stays visible on one line. Decided from the tab count, so the server-rendered header is already tight and nothing
+  // shifts at hydration (not a layout.json value: that file is frozen until the owner approves a change, T-1395).
+  const tight = (tabs || []).length >= TIGHT_HEADER_TABS;
   return (
-    <header className={styles.bar} data-testid="shell-header">
+    <header ref={barRef} className={styles.bar} data-testid="shell-header" data-fit={tight ? 'tight' : undefined}>
       <b className={styles.brand} data-testid="shell-brand">MarketMind</b>
       <nav className={styles.nav} aria-label="Pages">
         {pages.map((p) => (
           <Link key={p.href} href={p.href} prefetch={false} className={styles.link} aria-current={p.active ? 'page' : undefined}>{p.label}</Link>
         ))}
       </nav>
-      <PageBar tabs={tabs} control={control} label="This page's tabs" />
+      <PageBar tabs={tabs} control={control} label="This page's tabs" updated={mounted && room ? clock.updated : ''} />
       <span className={styles.end} data-testid="shell-header-end" data-order={LAYOUT.header.end.join(' ')}>
         {/* a fixed-width placeholder until the clock starts, so the header never shifts on load */}
         <time className={styles.clock} data-chip="clock" data-stale={clock.stale ? 'true' : undefined}

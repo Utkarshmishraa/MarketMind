@@ -62,7 +62,16 @@ SCHEMA: dict[str, Any] = {
         "reconnect_interval_s": _leaf("float", _pos),
         "reconnect_tries": _leaf("int", _pos),
         "stale_after_s": _leaf("float", _pos),
+        "symbol_live_after_s": _leaf("float", _pos),   # review 23 Oct: per-symbol liveness for idle-minute completion
         "watch_max": _leaf("int", lambda x: 0 <= x <= 3000),   # T-1314: Kite 3000 instruments / connection
+    },
+    "leases": {                                   # T-1552 / T-1553 stage 3: option contracts leased into the stream
+        "enabled": _leaf("bool"),
+        "max_contracts": _leaf("int", lambda x: 0 <= x <= 3000),   # inside ws.watch_max (Kite 3000 / connection)
+        "ttl_s": _leaf("float", lambda x: 1 <= x <= 3600),
+        "max_ttl_s": _leaf("float", lambda x: 1 <= x <= 3600),
+        "backfill": _leaf("bool"),
+        "backfill_sessions": _leaf("int", lambda x: 1 <= x <= 10),
     },
     "service": {
         "host": _leaf("str", choices=("127.0.0.1", "localhost", "::1")),
@@ -291,6 +300,8 @@ def _cross_checks(d: dict[str, Any]) -> None:
         raise ConfigError("sessions.idle_after must be after rules.window.end")
     if r.rsi.zone_lo >= r.rsi.zone_hi:
         raise ConfigError("rules.rsi: zone_lo must be below zone_hi")
+    if d["leases"].ttl_s > d["leases"].max_ttl_s:
+        raise ConfigError("leases: ttl_s must be <= max_ttl_s")
     sc = d["scanner"]
     if sc.strong_move_pct < sc.min_move_pct:
         raise ConfigError("scanner: strong_move_pct must be >= min_move_pct")

@@ -1,0 +1,30 @@
+# Trade Tracker settings read by mia/trade_tracker/account_reads.py (T-1556, owner 24 Oct 2026).
+#
+# account_reads: how the Tracker reads the owner's Kite account (positions, GTTs, the trade journal) through the server.
+#   poll   (default, today's design): every pass reads positions, GTTs and the trade journal, one pass per
+#          PERSONAL_TRADES_POLL_SECONDS (3 s) in session.
+#   events: Kite order updates (the WebSocket order postbacks, https://kite.trade/docs/connect/v3/websocket/, retrieved
+#          2026-10-24: text messages {"type": "order", "data": <postback payload>}) passed through by live-signals
+#          (signal engine) start a read at once and keep today's 3 s cadence for `burst_seconds`; between updates the
+#          routine reads drop to the reconcile intervals below. Today's 3 s cadence comes back by itself while the
+#          update stream is unhealthy (not connected, Kite socket down, or silent longer than stream_silence_seconds),
+#          after any failed positions read, while any open position has no fresh live tick, and after a positions read
+#          that shows a change no update announced. Stop / target checks keep running every pass on the live tick
+#          price (no older price than today: T-1514 rules unchanged).
+#   The environment TRACKER_ACCOUNT_READS overrides `account_reads` on one machine. Default poll until the owner's
+#   live check of events mode passes (owner 24 Oct 2026).
+#
+# Every interval below is an ARCHITECT choice, UNCALIBRATED (no primary source; load and staleness trade-off only).
+# positions_reconcile_seconds is capped at two thirds of PERSONAL_QUOTE_MAX_AGE_SECONDS (30 s -> 20 s) so the positions
+# snapshot never ages into STALE between reads.
+schema_version: 1
+tracker:
+  account_reads: poll
+  events:
+    positions_reconcile_seconds: 20
+    gtts_reconcile_seconds: 60
+    trades_reconcile_seconds: 300
+    burst_seconds: 15
+    stream_silence_seconds: 15
+    stream_heartbeat_seconds: 5
+    stream_path: /orders/stream

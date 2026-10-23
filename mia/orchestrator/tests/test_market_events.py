@@ -180,7 +180,8 @@ def test_download_stores_pushes_ban_and_keeps_last_good_on_failure(tmp_path):
 
 def test_push_failure_is_reported(tmp_path):
     results = cli.download(config(tmp_path), only=["nse_fo_ban"], http=http_for(Nse(), tmp_path),
-                           now=lambda: FETCHED, push_transport=httpx.MockTransport(lambda r: httpx.Response(503)))
+                           now=lambda: FETCHED, push_transport=httpx.MockTransport(lambda r: httpx.Response(503)),
+                           push_sleep=lambda s: None)   # T-1465: the push retries a 5xx
     assert results["nse_fo_ban"]["status"] == "OK" and results["nse_fo_ban"]["push_error"]
     assert cli.exit_code(results) == 2
 

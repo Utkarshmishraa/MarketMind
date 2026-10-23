@@ -9,4 +9,12 @@ script="${1:?usage: wsl-run.sh <script> [args...]}"; shift
 if grep -q $'\r' "$script" 2>/dev/null; then
   sed -i 's/\r$//' "$script" && echo "[wsl-run] normalised CRLF -> LF: $script" >&2
 fi
-exec bash "$script" "$@"
+bash "$script" "$@"
+code=$?
+# T-1511 (23 Oct: Windows at 96 % while WSL itself used ~3 GB): test and build runs fill the WSL page cache up to the
+# VM's memory cap, and WSL hands that memory back to Windows only slowly. Drop the clean page cache after every run
+# (root only; dirty pages are synced first, nothing is lost). MM_KEEP_CACHE=1 skips it.
+if [ "${MM_KEEP_CACHE:-0}" != 1 ] && [ -w /proc/sys/vm/drop_caches ]; then
+  sync && echo 1 >/proc/sys/vm/drop_caches 2>/dev/null || true
+fi
+exit "$code"

@@ -92,12 +92,21 @@ async function run() {
       });
       await check(`${w}x${h}: KPI strip: ${bp.kpis} of the six KPIs, each with a value and its age (or the reason)`, async () => {
         const k = await frame.$$eval('.ui-kpi', ns => ns.map(n => ({id: n.dataset.kpi, hidden: n.dataset.kpiHidden === 'true', value: n.querySelector('.ui-kpi-value')?.textContent || '',
-          age: n.querySelector('.ui-kpi-age')?.textContent || '', state: n.dataset.state, box: n.getBoundingClientRect().width})));
+          age: n.querySelector('.ui-kpi-age')?.textContent || '', ageState: n.dataset.age, title: n.getAttribute('title') || '', state: n.dataset.state, box: n.getBoundingClientRect().width})));
         assert.deepEqual(k.map(x => x.id), KPIS);
         assert.equal(k.filter(x => !x.hidden).length, bp.kpis);
+        // T-1445 (owner 23 Oct: no timers running on cards): a fresh figure shows NO age chip and carries its exact time in the
+        // tooltip; a stale one says STALE in whole minutes; a closed one says Closed with its time. Never a seconds counter.
         for (const x of k.filter(y => !y.hidden)) {
           assert.ok(x.value, `${x.id} has a value or a reason`);
-          if (x.value !== 'Not available') assert.match(x.age, /\d+ s|\d+ min|close|STALE/, `${x.id} age "${x.age}"`);
+          assert.doesNotMatch(x.age, /\d+ s\b/, `${x.id}: no ticking seconds "${x.age}"`);
+          if (x.value === 'Not available') continue;
+          if (x.ageState === 'fresh') {
+            assert.equal(x.age, '', `${x.id}: a fresh KPI has no age chip`);
+            assert.match(x.title, /updated \d{1,2}:\d{2}/, `${x.id}: the exact time is its tooltip "${x.title}"`);
+          } else if (x.ageState === 'stale') assert.match(x.age, /^STALE · \d+ (min|h)/, `${x.id} age "${x.age}"`);
+          else if (x.ageState === 'closed') assert.match(x.age, /^Closed · /, `${x.id} age "${x.age}"`);
+          else assert.fail(`${x.id}: a value without a known age (${x.ageState}, "${x.age}")`);
         }
         const by = Object.fromEntries(k.map(x => [x.id, x]));
         assert.equal(by.open.value, '3'); assert.equal(by.losses.value, '3'); assert.equal(by.losses.state, 'act');
@@ -140,7 +149,7 @@ async function run() {
           await frame.click('.ui-kpi[data-kpi="losses"]');
           const d = frame.locator('.ui-drawer[data-open="true"]');
           await d.waitFor({timeout: 3000});
-          assert.match(await d.innerText(), /Losses in a row[\s\S]*Source: GET \/risk-day[\s\S]*3 losing trades in a row/);
+          assert.match(await d.innerText(), /Losses in a row[\s\S]*Source\s+GET \/risk-day[\s\S]*3 losing trades in a row/);   // T-1512: the source is a fact row
           await page.keyboard.press('Escape');
           await frame.waitForSelector('.ui-drawer[data-open="false"]', {state: 'attached', timeout: 3000});
           await frame.click('.ui-kpi[data-kpi="nifty"]');

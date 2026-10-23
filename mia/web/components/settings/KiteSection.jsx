@@ -36,8 +36,8 @@ export function RedirectUrl({redirect, onCopied}) {
       ) : (
         <span className={styles.row}>
           <Tag tone="act">NOT CONFIGURED</Tag>
-          <span className={styles.mu}>
-            Set {redirect?.key || 'MIA_KITE_REDIRECT_URL'} on this PC (client environment or /etc/mia/mia.conf) to the redirect URL registered on
+          <span className={styles.mu} title={`Setting: ${redirect?.key || 'MIA_KITE_REDIRECT_URL'} (client environment or /etc/mia/mia.conf)`}>
+            Set the Kite redirect address on this PC (the setting name is in the tooltip) to the redirect URL registered on
             your Kite app{redirect?.problem ? ` (${redirect.problem})` : ''}. A mismatch makes Kite refuse the login.
           </span>
         </span>

@@ -116,6 +116,11 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
         rows = await instruments(client, "NSE")
         stocks = {r["tradingsymbol"]: int(r["instrument_token"]) for r in rows if r["segment"] == "NSE"}
         indices = {r["tradingsymbol"]: int(r["instrument_token"]) for r in rows if r["segment"] == "INDICES"}
+        # T-1444: a renamed stock keeps its token; fold the old-name file into the current one before anything is read.
+        from replay_lab.tools.renames import fold_renamed_files
+        folded = fold_renamed_files(out / "minute", {t: s for s, t in {**stocks, **indices}.items()})
+        if folded:
+            print("history follows the token after a rename:", ", ".join(folded), flush=True)
         jobs = [(s, stocks[s], "STOCK") for s in sorted(option_underlyings()) if s in stocks]
         jobs += [(s, indices[s], "INDEX") for s in SECTOR_INDICES if s in indices]
         missing = [s for s in SECTOR_INDICES if s not in indices]

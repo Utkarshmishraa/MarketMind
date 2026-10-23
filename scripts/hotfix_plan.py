@@ -22,12 +22,17 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path, PurePosixPath
 
-HOTFIXABLE = ("web", "server", "decisions", "trades", "market-data")
-CAPTURE = ("live-signals", "jobs")   # T-1130: they capture market data; never rebuilt in market hours
+# T-1495: from the one service list. Hotfixable = tier 1 and not capture; capture services record market data and are
+# never rebuilt in market hours (T-1130).
+_SERVICES = json.loads((Path(__file__).resolve().parents[1] / "deploy" / "docker" / "services.json")
+                       .read_text(encoding="utf-8"))["services"]
+HOTFIXABLE = tuple(s["name"] for s in _SERVICES if s["tier"] == 1 and not s["capture"])
+CAPTURE = tuple(s["name"] for s in _SERVICES if s["capture"])
 # Deployable service -> repository path prefixes whose files enter only that service's image.
 OWNED = {
     "web": ("mia/web/",),

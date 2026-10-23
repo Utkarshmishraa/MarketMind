@@ -31,8 +31,10 @@ class AlertConfigError(ValueError):
 
 
 def _yaml(path: Path) -> dict:
-    import yaml   # lazy: the session report may run where PyYAML is absent and gets the config as JSON instead
-    data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    # lazy (config_cache imports PyYAML on first use): the session report may run where PyYAML is absent and gets the
+    # config as JSON instead. T-1515: parsed once per file content.
+    from config_cache import load_yaml
+    data = load_yaml(path) or {}
     if not isinstance(data, dict):
         raise AlertConfigError(f"{path} is not a mapping")
     return data

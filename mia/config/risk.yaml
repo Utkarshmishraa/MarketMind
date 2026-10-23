@@ -23,6 +23,9 @@ entry:
   # 14:45 was a personal rule. An option idea's levels are built from the underlying's spot, which is frozen from the
   # index / CAS-stock continuous close until the official close (NSE/CMTR/73362 s.6.5; config/session_schedule.yaml), so
   # the last new entry is that sourced boundary, resolved per day (15:15 since 3 Aug 2026; 15:30 before).
+  # T-1546 (dated note, no value change): SEBI circular 15 Oct 2026 (CAS review, effective 7 Dec 2026,
+  # https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf, retrieved 2026-10-23) moves the CAS start
+  # and so INDEX.close to 15:30 from 7 Dec 2026; this anchor follows once that schedule era is added.
   last_new_entry_time_ist: "INDEX.close"
 
 option_quality:
@@ -31,7 +34,7 @@ option_quality:
   # no change; contracts this rule calls THIN exited slower and dearer. Re-score after 10 more taped sessions.
   max_bid_ask_spread_percent: 2.0 # PROVISIONAL (T-496) — spread as % of option premium
   min_option_volume: 100          # PROVISIONAL (T-496) — minimum traded contracts (day volume from the quote)
-  min_option_oi: 500              # PROVISIONAL (T-496) — minimum open interest (contracts, from the quote)
+  min_option_oi: 250              # PROVISIONAL (T-496; owner 24 Oct: 500 -> 250 after local-data/perf/liquidity-calibration-2026-10-24.md) — minimum open interest (lots, from the quote)
   # T-345 / advisor 6 Oct 2026: NIFTY-index weekly limits, in LOTS (ATM +/- 2 strikes). UNVERIFIED practitioner
   # rules of thumb, not published standards; DISABLED until live evidence (tune from archived chain snapshots
   # T-164/T-183 after 20 sessions). Nothing reads this block while enabled is false; the limits above still apply.
@@ -56,9 +59,12 @@ session_rules:
   # counted from the INDEX continuous open of config/session_schedule.yaml (09:15). The legacy NIFTY RiskEngine
   # (orchestrator/risk.py) hard-blocks new entries in that phase (OPENING_SESSION_NO_TRADE). Was the literal
   # session._OPENING_MINUTES = 15. NSE's opening price discovery is the pre-open call auction, which ends before the
-  # 09:15 continuous open (verified rows of config/session_schedule.yaml, NSE circulars; the 09:00-09:08 order entry /
-  # 09:08-09:12 matching / 09:12-09:15 buffer split is search-confirmed only, NSE CMTR37202 and the NSE F&O pre-open FAQ
-  # of 2 Dec 2025, 17 Oct 2026). No NSE / SEBI rule restricts or flags 09:15-09:30 (none found, 17 Oct 2026).
+  # 09:15 continuous open (config/session_schedule.yaml). T-1543 (23 Oct 2026): the F&O futures pre-open split since
+  # 7 Sep 2026 is era NSE-CAS-2026-09 there: 09:00-09:05 limit and market orders, 09:05-09:10 limit only, random close
+  # 09:08-09:10, matching to 09:12, buffer 09:12-09:15; options have no pre-open (NSE "Pre-Open Session" Equity
+  # Derivatives page https://www.nseindia.com/static/products-services/equity-derivatives-pre-open-session; SEBI 16 Jan
+  # 2026 CAS circular para 5.1; NSE/FAOP/74970 supersedes the 09:00-09:08 entry of NSE/FAOP/73928 sec. 1.1; retrieved
+  # 2026-10-23). No NSE / SEBI rule restricts or flags 09:15-09:30 (none found, 17 Oct 2026).
   # T-874 / D-006: personal timing rules are not gates. Kept at 15 (no behaviour change) until the owner decides from
   # docs/reviews/2026-10/t928-opening-block.md; change only through a recorded replay study. Whole minutes 0..60;
   # missing or invalid -> every session is UNKNOWN (fail closed). 0 = no OPENING phase (no block).

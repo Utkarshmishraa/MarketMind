@@ -2,6 +2,7 @@
 // Pure helpers so the wording is tested without rendering; the page only lays them out.
 
 import {istClock, istDateTimeLong} from './ist-format';
+import {plainCode} from './plain-words';
 
 const istTime = value => {
   if (!value) return 'time not recorded';
@@ -22,7 +23,7 @@ function jobLabel(value) {
   return String(value).replace(/[_-]+/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
 }
 
-function incidentReason(alert) {
+function incidentReason(alert, health) {
   const raw = String(alert.reason || alert.message || '').trim();
   if (/reported no result/i.test(raw)) return 'finished without a result record';
   const exitCode = raw.match(/exit code\s+(\d+)/i);
@@ -30,14 +31,19 @@ function incidentReason(alert) {
   if (alert.failure_class === 'PERMANENT') return 'stopped after a permanent error';
   if (alert.kind === 'SOURCE_UNAVAILABLE') return `data source ${jobLabel(alert.source || alert.job)} is unavailable`;
   if (alert.kind === 'FO_BAN_LIST_NOT_LOADED') return 'was not loaded';
-  return 'needs attention';
+  // the same facts the job list shows: stale backtest results after deploys; otherwise the alert kind in words, never a bare "needs attention"
+  if (/stale/i.test(String(alert.kind || '')) || (/backtest/i.test(String(alert.job || alert.source || '')) && health?.backtest_results?.stale)) {
+    return 'results are STALE (built before the last deploy; they are rebuilt after the close)';
+  }
+  if (alert.kind) return `${String(alert.kind).replace(/[_-]+/g, ' ').toLowerCase()} (no further reason recorded)`;
+  return 'needs attention (no reason recorded)';
 }
 
 // One plain sentence per incident, with retry timing when the service provides it.
 export function batchAlertLines(health) {
   return (health?.alerts || []).map(alert => {
     const name = jobLabel(alert.job || alert.source || alert.kind);
-    const parts = [`${name}: ${incidentReason(alert)}`];
+    const parts = [`${name}: ${incidentReason(alert, health)}`];
     if (alert.sources_unavailable?.length && !/source unavailable/i.test(parts[0])) {
       parts.push(`data source ${alert.sources_unavailable.map(jobLabel).join(', ')} unavailable`);
     }
@@ -65,7 +71,7 @@ export function schedulerJobCards(health) {
     const finished = job.finished_at ? Date.parse(job.finished_at) : NaN;
     const failed = job.status === 'FAILED' || job.status === 'TIMEOUT';
     return {
-      id: `scheduler-${job.job}`, name: `After-close: ${job.job}`, owner: 'MIA batch scheduler',
+      id: `scheduler-${job.job}`, name: `After-close: ${plainCode(job.job)}`, owner: 'MIA batch scheduler',
       status: job.status, last_run_at: job.started_at, interval_seconds: null,
       duration_ms: Number.isFinite(started) && Number.isFinite(finished) ? finished - started : null,
       error: failed ? `${job.status} for session ${job.session} after ${job.attempts} attempt(s): ${job.reason || 'no reason recorded'}` : null,

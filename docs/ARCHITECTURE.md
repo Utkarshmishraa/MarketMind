@@ -8,7 +8,7 @@ code as it runs today. `mia/SERVICE_RESPONSIBILITIES.md` (2 Oct) is superseded b
 ```
 Windows 11 (live PC utkarsh-1)
 |- Docker Desktop (WSL2 backend), compose project deploy/docker/compose.yaml, data under local-data/docker
-|  |- web (the only published port: 127.0.0.1:3300)   |- server   |- decisions   |- trades   |- market-data
+|  |- web (the only published port: 127.0.0.1:4000)   |- server   |- decisions   |- trades   |- market-data
 |  |- live-signals (the one Kite WebSocket)   |- jobs (batches.yaml schedule: batches, ban list, recorder)
 |  `- ai (AIAD backend; per-host ai-mode, T-1258: always on this PC (news writer, internet egress), else on demand, T-1172)
 |- Ollama for Windows (:11434, local Qwen; the model unloads itself at the market-window end, T-1169)
@@ -25,6 +25,10 @@ JSON APIs) and serves no page; **every screen is in MIA** (`mia/web`, the AI tab
 `tests/ops/architecture` (domain `ui` in `docs/architecture/owners.yaml`) fails on a web app or HTML route under `aiad/`.
 Morning check (T-1211): `scripts/go_no_go.py` on Windows, scheduled 08:30 IST on trading days, reads the containers and
 the web origin only, and writes GO / NO-GO to `local-data/docker/orchestrator-state/morning-check/`.
+Two environments only (T-1575, `deploy/docker/environments.json`): production (`marketmind-prod`, 127.0.0.1:4000) and
+the local copy (`marketmind-dev`, localhost:3000, replay or mirrored data, Kite login refused). The web app is the one
+front door: every browser route is in `mia/web/lib/front-door-routes.json`; the list with reasons is
+[routes and environments](architecture/routes-and-environments.md).
 
 ## 2. Source of truth: one owner per domain
 Each dataset, decision and setting has exactly one owner. Everything else reads it and is non-authoritative.
@@ -37,7 +41,7 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 |---|---|---|---|---|
 | Kite session, login, account (holdings, positions, orders, fills) | server | server env + Kite | decisions, trades, web | - |
 | Kite live ticks (one WebSocket) | live-signals (`signal_engine/collector.py`) | Parquet bars/ticks, `engine.sqlite3` | server price stream, decisions option quotes | dropped ticks leave no gap: T-1174 |
-| Kite market REST (quote, instruments, history) | market-data (`insight_data/kite.py`) via the shared limiter (`mia/kite_limiter.py`) | instrument master, snapshots.db | decisions, server charts, live-signals warm-up, jobs | server probe goes direct (P3); history uncached: T-1173 |
+| Kite market REST (quote, instruments, history) | market-data (`insight_data/kite.py`) via the shared limiter (`mia/kite_limiter.py`) | instrument master, snapshots.db | decisions, server charts, live-signals warm-up, jobs | server probe goes direct (P3); history held by day piece (T-1520); direct callers: owners.yaml kite_gateway |
 | Candles | target: live-signals bars + one market-data history endpoint | Parquet `bars_1m`, `minute_history` | all | GAP: 4 builders (decisions ideas/pipeline, server chart cache): T-1176 (owner) |
 | Indicators | target: one module per language (T-958) | - | all | GAP: about 9 copies incl. the browser: T-958, guard T-1180 |
 | Option chain, OI, PCR, walls, max pain | market-data | snapshots.db | decisions, web | per-row freshness: T-1175 |
@@ -80,7 +84,7 @@ AIAD <- MIA public HTTP API (evidence only, after decisions are final); AIAD nev
   excluded.
 
 ## 5. Remote access
-Tailscale Serve runs on Windows and forwards private tailnet HTTPS traffic to `http://127.0.0.1:3300`.
+Tailscale Serve runs on Windows and forwards private tailnet HTTPS traffic to `http://127.0.0.1:4000`.
 The app uses the same owner view over localhost and the private `*.ts.net` name. Same-origin checks remain enabled.
 Do not enable Tailscale Funnel or router port forwarding. Setup and checks are in `docs/DOCKER-LOCAL.md`.
 Inside the stack, every write route of decisions, trades and server needs the machine's service token (T-1190): the web
@@ -130,7 +134,7 @@ including the AI screens (System > AI, News + Knowledge; AIAD serves no page) - 
   Facts, never a score (D-008/D-009).
 - Performance budgets enforced by the gate: KPI strip visible <= 800 ms, CLS 0 across polls, page weight <= 330 KB (Desk
   600 -> 400 KB with the one-writer snapshot T-1380), drawer/more <= 100 ms, each API URL read once per poll.
-- Review path: mockup -> preview on the dev stack `localhost:3000` (real data, no Kite login) -> gate -> `:3300`.
+- Review path: mockup -> preview on the local copy `localhost:3000` (replay or mirrored data, no Kite login) -> gate -> `:4000`.
 - Tests check behaviour and the trader's needs (facts with ages, no overlap, legibility, no layout shift), never frozen
   pixels; layout values come from the one config (owner rule 22 Oct).
 - Build tickets: F1 freeze guard, B0 tokens/config, B1 shared core, B2+B3 components, B4 shell + Market panel + Alert box,

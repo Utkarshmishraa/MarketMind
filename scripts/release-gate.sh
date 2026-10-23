@@ -67,7 +67,17 @@ _shards=$(( GATE_JOBS * 2 / 3 )); [ "$_shards" -lt 4 ] && _shards=4; [ "$_shards
 GATE_ORCH_SHARDS="${GATE_ORCH_SHARDS:-$_shards}"
 GATE_SHARDS_PY="$REPO/scripts/gate_shards.py"; GATE_SHARD_SEED="$REPO/scripts/gate-shard-weights.json"
 GATE_CACHE="${GATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/marketmind-gate}"
-ROOT="$(mktemp -d /tmp/release-gate.XXXXXX)"
+# T-1561 (23 Oct, gate d37fdbf2 said PASSED in 2m40s with three [FAIL] suites): its work dir /tmp/release-gate.* was
+# deleted at ~93 s (a `rm -rf /tmp/release-gate.*` cleanup, or another run-gate.sh removing "the newest" such dir), so
+# every later result file was missing and the verdict skipped them. The work dir now lives in its own folder that
+# no /tmp glob matches, holds this gate's pid (scripts/run-gate.sh --cleanup never removes a dir whose gate is alive),
+# and its path is written to GATE_ROOT_FILE when set, so run-gate.sh copies and frees this run's dir, not a neighbour's.
+GATE_RUNS="${GATE_RUNS:-/var/tmp/marketmind-gate-runs}"
+mkdir -p "$GATE_RUNS" || { echo "cannot create $GATE_RUNS"; exit 2; }
+ROOT="$(mktemp -d "$GATE_RUNS/run.XXXXXX")" || { echo "cannot create a work dir in $GATE_RUNS"; exit 2; }
+echo "$$" >"$ROOT/gate.pid"
+[ -n "${GATE_ROOT_FILE:-}" ] && echo "$ROOT" >"$GATE_ROOT_FILE"
+unset GATE_ROOT_FILE   # the suites never see it: a test that runs a gate script cannot overwrite this run's path
 WORK="$ROOT/src"; WEB="$ROOT/web"; LOGS="$ROOT/logs"; RES="$ROOT/res"; TMPS="$ROOT/tmp"
 mkdir -p "$WORK" "$WEB" "$LOGS" "$RES" "$TMPS"
 
@@ -320,6 +330,9 @@ for d in trade_tracker/tests market_observability/tests signal_engine/tests stra
   i=$((i+1)); [ -d "$WORK/mia/$d" ] && pysuite "mia$i" "mia-$d" "$WORK/mia" "$d" 1 "$MIA_PY" -q -p no:cacheprovider
 done
 [ -d "$WORK/mia/insight_data/tests" ] && pysuite insight "insight_data" "$WORK/mia" insight_data/tests 1 "$MIA_PY" -q -p no:cacheprovider
+# T-1492: the fixture day 09:15-13:00 in the run_day sandbox, a restart, 13:00-15:30 with the candidate over the same
+# store: every pass completes with no store / inbox ValueError and no history conflict (the 23 Oct 13:27 failure)
+pysuite restart "restart mid-session over a recorded store" "$WORK/mia" replay_lab/tests/test_restart_midday.py 1 "$MIA_PY" -q -p no:cacheprovider
 # PYTHONPATH makes the exported source win over an editable install that points at the working tree.
 pysuite aiad "aiad" "$WORK/aiad" tests 3 env PYTHONPATH="$WORK/aiad/src" "$AIAD_PY" -q -p no:cacheprovider
 pysuite adr8 "import boundaries (ADR-8)" "$WORK/mia" orchestrator/tests/test_t290_t289_hardening.py 1 "$MIA_PY" -q -p no:cacheprovider -k "imports"
@@ -366,9 +379,11 @@ ui_one() {   # script name, path
   else echo "[FAIL] e2e $n (after retry)"; tail -15 "$ulog"; echo bad >"$RES/ui-$n.status"; fi
 }
 ui_aggregate() {   # script count
-  local bad=0 s
-  for s in "$RES"/ui-*.status; do [ "$(cat "$s")" = ok ] || bad=1; done
-  if [ "$bad" = 0 ]; then echo "[PASS] browser panels (e2e) — $1 scripts"; else fail "browser-panels-e2e"; fi
+  # T-1561: every registered script must have left an "ok" status; a missing one (none at all included) is a failure
+  local ok=0 s
+  for s in "$RES"/ui-*.status; do [ "$(cat "$s" 2>/dev/null)" = ok ] && ok=$((ok + 1)); done
+  if [ "$1" -gt 0 ] && [ "$ok" = "$1" ]; then echo "[PASS] browser panels (e2e) — $1 scripts"
+  else echo "[FAIL] browser panels (e2e) — $ok of $1 scripts passed"; fail "browser-panels-e2e"; fi
 }
 ui_deps=""
 if [ -d "$PW_MOD" ] && ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium* >/dev/null 2>&1; then
@@ -513,7 +528,7 @@ FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 server aiad vitest clientbuild
 # the next build then the client e2e ~200 s, mutation floor ~95 s x 2 slots, aiad ~90 s, desk-reramp ~45-70 s);
 # everything else keeps its table order behind them. Same jobs, only the start order changes.
 FIRST=(orch-plan ui-desk-v2-a-ui ui-desk-v2-b-ui ui-desk-v2-c-ui dockerimg clientbuild cliente2e
-       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops orch mutation aiad ui-desk-reramp-ui)
+       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops restart orch mutation aiad ui-desk-reramp-ui)
 # T-1132 (owner 20 Oct: faster gate): 'ops' (~50 s) was last in the queue and waited ~205 s for a slot, so it sat on the
 # critical path in front of the serial timing-sensitive phase (gate f4404c3e: 5m41s). It now starts right behind the
 # orchestrator shards.
@@ -566,20 +581,38 @@ mapfile -t ORDER < <(_k=0; for id in "${ORDER[@]}"; do _k=$((_k + 1)); printf '%
 
 # ---------------------------------------------------------------- scheduler
 used=0; running=0
+# T-1561: a job's result is read into memory the moment it finishes (RDONE: it ran to its end and left its marker;
+# RFAIL: the suite names it failed; RVERD: it printed a [PASS]/[FAIL]/[SKIP] line; RFAILLINE: it printed a [FAIL] line).
+# The verdict uses only these, so a result file that vanishes, or never appears, is a failure, never a silent pass.
+declare -A RDONE=() RFAIL=() RVERD=() RFAILLINE=()
 start_job() {
   local id="$1"
   mkdir -p "$TMPS/$id"; : >"$RES/$id.failed"
   ( export TMPDIR="$TMPS/$id"; FAILED_FILE="$RES/$id.failed"; trap - EXIT INT TERM
     [ -n "${JNICE[$id]:-}" ] && renice -n "${JNICE[$id]}" -p "$BASHPID" >/dev/null 2>&1
     eval "${JC[$id]}"
-    times >"$RES/$id.times" ) >"$RES/$id.out" 2>&1 &   # T-1406: the job's CPU seconds (its children's user + sys)
+    times >"$RES/$id.times"   # T-1406: the job's CPU seconds (its children's user + sys)
+    echo ok >"$RES/$id.done" ) >"$RES/$id.out" 2>&1 &
   PIDJ[$!]="$id"; JS[$id]=running; JT0[$id]=$(date +%s); used=$((used + ${JW[$id]})); running=$((running + 1))
 }
 deps_done() { local d; for d in ${JD[$1]}; do [ "${JS[$d]:-done}" = done ] || return 1; done; return 0; }
+read_result() {   # id suffix ("" for the job, 2 for its timing-sensitive phase): its marker, output and failed names
+  local id="$1" x="$2" out n
+  if [ "$(cat "$RES/$id.done$x" 2>/dev/null)" = ok ] && out="$(cat "$RES/$id.out$x" 2>/dev/null)" && [ -r "$RES/$id.failed$x" ]; then
+    RDONE[$id${x:+#$x}]=1
+    [ -n "$out" ] && printf '%s\n' "$out"
+    grep -qE '^\[(PASS|FAIL|SKIP)\]' <<<"$out" && RVERD[$id]=1
+    grep -q '^\[FAIL\]' <<<"$out" && RFAILLINE[$id]=1
+    while IFS= read -r n; do [ -n "$n" ] && RFAIL[$id]="${RFAIL[$id]:-}$n"$'\n'; done <"$RES/$id.failed$x"
+  else
+    echo "[FAIL] ${JL[$id]:-$id} — no result (marker, output or failed list missing or unreadable in $RES)"
+    RFAIL[$id]="${RFAIL[$id]:-}${id}-no-result"$'\n'
+  fi
+}
 finish_job() {
   local id="$1"
   JS[$id]=done; JT1[$id]=$(date +%s); used=$((used - ${JW[$id]})); running=$((running - 1))
-  cat "$RES/$id.out"
+  read_result "$id" ""
 }
 cpu_of() {   # id -> CPU seconds of the job's processes (from `times`), or -
   awk 'NR == 2 { n = 0; for (i = 1; i <= 2; i++) { split($i, a, /[ms]/); n += a[1] * 60 + a[2] } printf "%d", n; f = 1 }
@@ -649,7 +682,9 @@ timing_lane() {   # ids...: each suite's timing files, one suite after the other
   local id t0
   for id in "$@"; do
     t0=$(date +%s)
-    ( export TMPDIR="$TMPS/$id"; FAILED_FILE="$RES/$id.failed"; trap - EXIT INT TERM; eval "${SPLITCMD[$id]}"; split_verdict "${JL[$id]}" ) >"$RES/$id.out2" 2>&1
+    : >"$RES/$id.failed2"
+    ( export TMPDIR="$TMPS/$id"; FAILED_FILE="$RES/$id.failed2"; trap - EXIT INT TERM; eval "${SPLITCMD[$id]}"; split_verdict "${JL[$id]}"
+      echo ok >"$RES/$id.done2" ) >"$RES/$id.out2" 2>&1
     echo $(( $(date +%s) - t0 )) >"$RES/$id.tt"
   done
 }
@@ -664,7 +699,7 @@ else
   timing_lane "${_rest[@]}"
   wait "$_lane"
 fi
-for id in "${_tids[@]}"; do TT[$id]="$(cat "$RES/$id.tt" 2>/dev/null || echo 0)"; cat "$RES/$id.out2" 2>/dev/null; done
+for id in "${_tids[@]}"; do TT[$id]="$(cat "$RES/$id.tt" 2>/dev/null || echo 0)"; read_result "$id" 2; done
 T_END=$(date +%s)
 
 # ---------------------------------------------------------------- wall times, verdict
@@ -701,23 +736,33 @@ done
 echo "Critical path: $crit -> timing-sensitive phase $((T_PAR - T_START))-$((T_END - T_START)) s"
 echo "Total wall time: $(( (T_END - T_START) / 60 ))m $(( (T_END - T_START) % 60 ))s (parallel phase $((T_PAR - T_START)) s, timing-sensitive phase $((T_END - T_PAR)) s, GATE_JOBS=$GATE_JOBS, orchestrator shards $GATE_ORCH_SHARDS)"
 
-failed=()
-for id in "${FAIL_ORDER[@]}" "${ORDER[@]}"; do
-  [ -f "$RES/$id.failed" ] || continue
-  while IFS= read -r n; do [ -n "$n" ] && failed+=("$n"); done <"$RES/$id.failed"
-  rm -f "$RES/$id.failed"
+# ---------------------------------------------------------------- verdict
+# T-1561: the gate fails CLOSED. Every registered job must have reported (its marker, output and failed list read when it
+# finished; a split suite's timing-sensitive phase too); every suite (not its shards, plan, single desk scripts or the
+# informational mutation floor) must have printed a [PASS]/[FAIL]/[SKIP] line; any [FAIL] line fails the gate even
+# when no suite name was recorded for it; and the work dir must still exist.
+failed=(); declare -A _fseen=(); _reported=0; _suites=0
+for id in "${ORDER[@]}"; do
+  [ -n "${RDONE[$id]:-}" ] && _reported=$((_reported + 1))
+  [ -z "${RDONE[$id]:-}" ] && [ -z "${RFAIL[$id]:-}" ] && RFAIL[$id]="$id-no-result"$'\n'   # never finished (cannot happen; fail closed)
+  if [ -n "${SPLIT[$id]:-}" ] && [ -z "${RDONE[$id#2]:-}" ]; then
+    case "${RFAIL[$id]:-}" in *"$id-no-result"*) ;; *) RFAIL[$id]="${RFAIL[$id]:-}$id-timing-phase-no-result"$'\n' ;; esac
+  fi
+  if [ -n "${RFAILLINE[$id]:-}" ] && [ -z "${RFAIL[$id]:-}" ]; then RFAIL[$id]="$id-fail-line"$'\n'; fi
+  case "$id" in *-plan|ui-*|mutation) continue ;; esac
+  [[ "$id" =~ ^(.+)-s[0-9]+$ ]] && [ -n "${SHARDED[${BASH_REMATCH[1]}]:-}" ] && continue
+  _suites=$((_suites + 1))
+  if [ -z "${RVERD[$id]:-}" ]; then
+    echo "[FAIL] ${JL[$id]} — printed no [PASS]/[FAIL]/[SKIP] line"; RFAIL[$id]="${RFAIL[$id]:-}$id-no-verdict"$'\n'
+  fi
 done
-# WEEKEND PROFILE (user, 9 Oct 2026, same as scripts/release-gate.sh 935f021): until Mon 12 Oct 00:00 IST the slow/flaky UI
-# suites are ADVISORY (they still run and print). Expires by itself; GATE_FULL=1 forces the full gate.
-if [ "${GATE_FULL:-0}" != 1 ] && [ "$(TZ=Asia/Kolkata date +%Y%m%d%H%M)" -lt 202610120000 ]; then
-  advisory=(); kept=()
-  for f in "${failed[@]}"; do
-    case "$f" in client-e2e|client-e2e-runner|visual-regression|browser-panels-e2e|aiad) advisory+=("$f") ;; *) kept+=("$f") ;; esac
-  done
-  [ "${#advisory[@]}" -gt 0 ] && echo "[WEEKEND-ADVISORY] not blocking until Mon 12 Oct 00:00 IST: ${advisory[*]} (deep check Sunday with GATE_FULL=1)"
-  failed=("${kept[@]}")
-fi
-if [ "${#failed[@]}" -eq 0 ]; then
+for id in "${FAIL_ORDER[@]}" "${ORDER[@]}"; do
+  [ -n "${_fseen[$id]:-}" ] && continue; _fseen[$id]=1
+  while IFS= read -r n; do [ -n "$n" ] && failed+=("$n"); done <<<"${RFAIL[$id]:-}"
+done
+if [ ! -d "$RES" ]; then echo "[FAIL] gate work dir $ROOT vanished during the run"; failed+=("work-dir-vanished"); fi
+echo "Jobs reported: $_reported of ${#ORDER[@]} registered ($_suites suites)"
+if [ "${#failed[@]}" -eq 0 ] && [ "$_reported" = "${#ORDER[@]}" ]; then
   echo "RELEASE GATE PASSED for $sha — safe to push develop and main."
   exit 0
 fi

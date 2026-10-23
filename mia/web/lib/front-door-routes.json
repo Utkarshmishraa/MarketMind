@@ -1,0 +1,50 @@
+{
+  "_doc": "T-1575 (owner 24 Oct: remove proxies that are not needed, one route table): the ONE list of every way a browser request reaches a MarketMind service. The web app is the single front door: the services sit on Docker's internal network (no published port), and the service token that writes need is attached by the web server, never by the browser. Readers: lib/front-door.cjs (next.config.js rewrites and redirects, middleware.js, lib/service-write-routes.js, the route handlers' service origins), lib/orchestrator-routes.cjs (the framed Desk) and the guards mia/web/tests/t1575-front-door.test.js and tests/ops/test_t1575_routes_and_environments.py (no route outside this list; a removed route stays removed). Doc: docs/architecture/routes-and-environments.md.",
+  "services": {
+    "server": {"compose": "server", "port": 8000, "port_env": "AI_PORT", "url_env": ["SERVER_INTERNAL_URL", "AI_BASE_URL"]},
+    "orchestrator": {"compose": "decisions", "port": 8001, "port_env": "ORCHESTRATOR_PORT", "url_env": ["ORCHESTRATOR_INTERNAL_URL", "ORCHESTRATOR_URL"]},
+    "tracker": {"compose": "trades", "port": 8002, "port_env": "TRACKER_PORT", "url_env": ["TRACKER_INTERNAL_URL", "TRACKER_URL"]},
+    "insightData": {"compose": "market-data", "port": 8004, "port_env": "INSIGHT_DATA_PORT", "url_env": ["INSIGHT_DATA_INTERNAL_URL"]},
+    "collector": {"compose": "live-signals", "port": 8005, "port_env": "COLLECTOR_PORT", "url_env": ["COLLECTOR_INTERNAL_URL"]}
+  },
+  "proxies": [
+    {"prefix": "/mia-backend/server", "service": "server", "why": "every page's server reads; writes go to the write proxy"},
+    {"prefix": "/mia-backend/orchestrator", "service": "orchestrator", "why": "every page's decisions reads; writes go to the write proxy"},
+    {"prefix": "/mia-backend/tracker", "service": "tracker", "why": "every page's trades reads; writes go to the write proxy"}
+  ],
+  "handlers": [
+    {"path": "/api/service-write/[backend]/[...path]", "services": ["server", "orchestrator", "tracker"], "why": "the browser's writes; middleware.js sends them here and the web server attaches the service token"},
+    {"path": "/api/broker/kite/credentials", "services": ["server"], "why": "saves the Kite key/secret server-side with the service token; the reply is filtered so nothing secret comes back"},
+    {"path": "/api/broker/kite/login", "services": ["server"], "why": "redirects to Kite with a login URL the server builds; the browser never sees the key"},
+    {"path": "/api/data-sources", "services": ["insightData"], "why": "GET of market-data's /api/sources (the status bar's data source); market-data has no proxy prefix"},
+    {"path": "/api/market-insight/[...path]", "services": ["insightData"], "why": "an allow-list of market-data's read paths (components/market-insight/lib/relay-paths.js)"},
+    {"path": "/api/market-insight/context", "services": [], "why": "the Market insight page's config, read from mia/config by the web server"},
+    {"path": "/api/shell/context", "services": [], "why": "the status bar's session schedule and machine role, read from mia/config by the web server"},
+    {"path": "/api/shell/stream", "services": ["collector"], "why": "the status bar's WS state from live-signals' /health; live-signals has no proxy prefix"},
+    {"path": "/api/zerodha/prices/stream", "services": ["server"], "why": "the live-price event stream (SSE), passed through unbuffered"}
+  ],
+  "desk_frame": {
+    "retires_with": "T-1574",
+    "why": "the framed Desk (/orchestrator page) is the Orchestrator's own HTML; its files use absolute paths, so those exact paths are proxied to decisions",
+    "page": "/orchestrator-ui",
+    "api_prefixes": ["/api/orchestrator", "/api/operations", "/api/market", "/api/providers"],
+    "root_files": ["dashboard.css", "dashboard.js", "chart-library.js", "trade-alarm.js", "related-charts.js",
+      "option-alerts.js", "operations.js", "release-ui.js", "workspace.js", "replay-view.js", "context-panel.js", "alert-acks.js",
+      "alerts-fx.js", "alerts-fx.css", "desk-poll.js", "desk-format.js", "desk-model.js", "desk-view.js", "desk-v2.js", "desk-v2.css",
+      "desk-review.js", "desk-tour.js", "desk-ai.js", "desk-watch.js", "desk-watch.css", "desk-live-prices.js", "desk-quick-view.js",
+      "coach.js", "coach.css", "coach-content.json", "ui-tokens.css", "ui-layout.js", "ui-kpi.js", "ui-grid.js", "ui-drawer.js"],
+    "ui_core_prefix": "/ui-core"
+  },
+  "redirects": [
+    {"sources": ["/fno", "/fno/:path*", "/signals", "/analysis"], "destination": "/dashboard", "why": "user 8 Oct: these never had a page; old bookmarks land on the Dashboard"},
+    {"sources": ["/settings", "/session", "/batches", "/audit", "/ledger-maintenance"], "destination": "/system", "why": "their screens are tabs of System"},
+    {"sources": ["/ai"], "destination": "/system?tab=ai", "why": "T-1403: the AI board is System > AI"},
+    {"sources": ["/ai/news"], "destination": "/news", "why": "T-1403: News is /news again"},
+    {"sources": ["/chat"], "destination": "/news?tab=knowledge", "why": "T-1225: the AIAD web app is retired"}
+  ],
+  "removed": [
+    {"path": "/documentation/:id", "why": "T-1575: no page or Desk file ever linked it (the Orchestrator's README endpoint went with it)"},
+    {"path": "POST /api/data-sources", "why": "T-1575: no screen changes the data source; only the GET is used"},
+    {"path": "http://localhost:3000 (next dev), :3017 (VS Code preview)", "why": "T-1575: one local copy, the dev stack"}
+  ]
+}

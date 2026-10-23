@@ -5,10 +5,11 @@
 // -> PageLayout. One story per card, newest first, the two newest India-effect stories pinned first; the window, search,
 // NSE-linked filter, refresh and Load more sit in the first card ("Find stories"). While AI is off the stored headlines
 // still show and the Feed KPI says so. Feed errors are in the Feed KPI's drawer; knowledge counts are on Knowledge.
-import {useState, type ReactNode} from 'react';
+import {useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import {useQueries, useQueryClient} from '@tanstack/react-query';
-import {Chip, PageLayout, type GridCard} from '@/components/ui';
+import {Chip, PageLayout, useDrawer, type GridCard} from '@/components/ui';
 import {getMarketNews} from '@/lib/api-client';
+import {istDateTime} from '@/lib/ist-format';
 import {newsQuery} from '@/hooks/useNews';
 import type {NewsPageBody} from '@/hooks/useNews';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
@@ -19,28 +20,89 @@ import type {StoryView} from './model';
 import {newsKpis} from './news-screens';
 import styles from '../AiBoard.module.css';
 import own from './News.module.css';
+import {plain, plainText} from '@/lib/plain-words';
+import {ContractLink} from '@/components/chart/ContractQuickView';
 
 const selectAi = (board: OpsBoard) => board.ai;
 
-function storyCard(story: StoryView, pinned: boolean): GridCard {
+const ROW_PX = 62;      // one story row: headline on up to 2 lines + one meta line (own.storyRow)
+const PER_CARD = 8;     // stories a card lists (the rest of the window goes to the next card; a card shows as many as fit)
+
+const tagOf = (story: StoryView) => story.tickers || (story.india ? 'India effect' : story.region === 'IN' ? 'India' : story.region);
+
+/** The full text of one story (the drawer): headline, outlets, summary, India context, original link, time. */
+function StoryFull({story}: {story: StoryView}) {
   const headline: ReactNode = story.url
     ? <a className={styles.storyLink} href={story.url} target="_blank" rel="noopener noreferrer">{story.title}</a> : story.title;
-  const tag = story.tickers || (story.india ? 'India effect' : story.region === 'IN' ? 'India' : story.region);
-  const full = <div className={styles.story}>
+  return <section className={styles.story} data-story-full={story.key}>
+    <p className={own.headline}>{headline}</p>
+    <p className={styles.storyMeta}>{tagOf(story)} · {story.attribution}</p>
     <p className={styles.storyMeta}>{story.outlets}</p>
     <p className={own.text}>{story.summary}</p>
     {story.context.map((c) => <p key={c.key} className={own.text}><strong>{c.label}</strong> {c.text}</p>)}
     {story.url ? <a className={styles.sourceLink} href={story.url} target="_blank" rel="noopener noreferrer">Read original source</a> : null}
+    <p className={styles.storyMeta}>{story.published}</p>
+  </section>;
+}
+
+/**
+ * Compact story rows (owner 23 Oct: "story cards are far too big and show only half the info"): headline on up to two
+ * lines, source and time on one line, a symbol chip. A card lists as many rows as fit its body; no inner scroll: the rest
+ * is one "+n more" line that opens the card's drawer, which holds every story in full.
+ */
+function StoryList({id, title, stories, detail}: {id: string; title: string; stories: Array<{story: StoryView; pinned: boolean}>; detail: ReactNode}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const drawer = useDrawer();
+  const [fit, setFit] = useState(stories.length);
+  useLayoutEffect(() => {
+    const body = ref.current?.parentElement;
+    if (!body) return undefined;
+    const read = () => {
+      const avail = body.clientHeight - 10;
+      const all = Math.floor(avail / ROW_PX);
+      setFit(all >= stories.length ? stories.length : Math.max(1, Math.floor((avail - 24) / ROW_PX)));
+    };
+    read();
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(read) : null;
+    ro?.observe(body);
+    return () => ro?.disconnect();
+  }, [stories.length]);
+  const shown = stories.slice(0, fit);
+  const open = () => drawer.open({id: `card:${id}`, title, body: detail});
+  return <div ref={ref} className={own.storyList} data-testid="news-story-list" data-shown={shown.length} data-total={stories.length}>
+    {shown.map(({story, pinned}) => (
+      <article key={story.key} className={own.storyRow} data-testid="news-story" data-region={story.region}>
+        <p className={own.rowHead}>
+          {story.url ? <a className={styles.storyLink} href={story.url} target="_blank" rel="noopener noreferrer" title={story.title}>{story.title}</a> : story.title}
+        </p>
+        <p className={own.rowMeta}>
+          {/* a pinned row sits in the card titled Pinned, so it carries no Pinned chip of its own: its date keeps the room */}
+          {!pinned && story.india ? <span className="ui-chip" data-tone="info">India effect</span> : null}
+          {story.symbols.length ? <span className={own.rowSyms}>{story.symbols.map((sym) => <ContractLink key={sym} contract={{symbol: sym, exchange: 'NSE', kind: 'EQUITY'}} className="ui-chip" data-testid="news-symbol-chip"
+            title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}</span> : null}
+          <span className={own.rowSrc} title={`${tagOf(story)} · ${story.attribution}`}>{tagOf(story)} · {story.attribution}</span>
+          <time className={own.rowTime} title={story.publishedTitle} dateTime={story.publishedAt || undefined}>{story.published}</time>
+        </p>
+      </article>
+    ))}
+    {shown.length < stories.length
+      ? <button type="button" className={`ui-btn ${own.rowMore}`} data-testid="news-more" onClick={open}>+{stories.length - shown.length} more · open all</button> : null}
   </div>;
-  return {
-    id: `story-${story.key}`, title: `${tag} · ${story.attribution}`,
-    chip: pinned ? <Chip tone="dec">Pinned</Chip> : story.india ? <Chip tone="info">India effect</Chip> : null,
-    body: <div data-testid="news-story" data-region={story.region}>
-      <p className={own.headline}>{headline}</p>
-      <p className={styles.storyMeta}><time title={story.publishedTitle} dateTime={story.publishedAt || undefined}>{story.published}</time></p>
-    </div>,
-    full, detail: <><p className={own.headline}>{headline}</p>{full}<p className={styles.storyMeta}>{story.published}</p></>,
+}
+
+/** Cards of compact rows: the pinned stories first, then the rest in chunks of PER_CARD. */
+function storyCards(pinned: StoryView[], rest: StoryView[]): GridCard[] {
+  const make = (id: string, title: string, list: Array<{story: StoryView; pinned: boolean}>): GridCard => {
+    const detail = <>{list.map(({story}) => <StoryFull key={story.key} story={story} />)}</>;
+    return {id, title, h: 2, body: <StoryList id={id} title={title} stories={list} detail={detail} />, detail};
   };
+  const cards: GridCard[] = [];
+  if (pinned.length) cards.push(make('stories-pinned', `Pinned · ${pinned.length}`, pinned.map((story) => ({story, pinned: true}))));
+  for (let i = 0; i < rest.length; i += PER_CARD) {
+    const chunk = rest.slice(i, i + PER_CARD);
+    cards.push(make(`stories-${i / PER_CARD + 1}`, `Stories ${i + 1}–${i + chunk.length}`, chunk.map((story) => ({story, pinned: false}))));
+  }
+  return cards;
 }
 
 export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
@@ -79,7 +141,8 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
     (feedKpi as {detail?: ReactNode}).detail = <div data-testid="news-feed-state" data-ai={aiOff ? 'off' : ai.data ? 'on' : 'unknown'}>
       <p className={own.text}>{feed.status}</p>
       {aiOff ? <p className={own.text}>AI is off (on demand; trading never waits on it). These are the stored headlines; nothing new is analysed until AI starts.</p> : null}
-      {feed.errors.length ? <ul>{feed.errors.map((e, i) => <li key={`${e.source}-${i}`}>{e.source}: {e.error}</li>)}</ul> : <p className={own.text}>No source failed.</p>}
+      {feed.errors.length ? <><p className={own.text}>{feed.errors.length} source{feed.errors.length === 1 ? '' : 's'} failed in the last read:</p>
+        <ul data-testid="news-failed-sources">{feed.errors.map((e, i) => <li key={`${e.source}-${i}`} data-failed-source={e.source}><strong>{e.source}</strong>: <span title={plain(e.error).title}>{plainText(e.error)}</span>{e.at ? <> · <span>{istDateTime(e.at)}</span></> : null}</li>)}</ul></> : <p className={own.text}>No source failed.</p>}
     </div>;
   }
 
@@ -100,7 +163,7 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
     {refreshError ? <p role="alert" className={own.text}>Refresh failed: {refreshError}</p> : null}
   </div>, h: 2};
 
-  const stories = [...feed.pinned.map((s) => storyCard(s, true)), ...feed.stories.map((s) => storyCard(s, false))];
+  const stories = storyCards(feed.pinned, feed.stories);
   const empty: GridCard[] = first.isError ? [{id: 'none', title: 'Market news', state: 'na', reason: first.error instanceof Error ? first.error.message : 'Could not load market news'}]
     : first.isSuccess && !feed.loaded ? [{id: 'none', title: feed.refreshing ? 'Checking the news feed' : 'No stories', body: <p className="ui-state">
       {feed.refreshing ? 'News sources are being refreshed in the background. This page updates when the fetch completes.' : feed.noSources}</p>}]

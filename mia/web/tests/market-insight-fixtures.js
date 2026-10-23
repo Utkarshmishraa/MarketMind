@@ -182,7 +182,7 @@ export const CONTEXT_CONFIG = {
   live_sources: ['KITE_LIVE'], near_wall_pct: 0.3, atm_strikes_each_side: 2,
   option_quality: { max_bid_ask_spread_percent: 2, min_option_volume: 100, min_option_oi: 500, source: 'mia/config/risk.yaml option_quality (UNVALIDATED)' },
   holidays: ['2026-10-02', '2026-10-20', '2026-11-10'], holidays_year: 2026, holidays_verified_on: '2026-10-02', holiday_source: 'mia/config/market_calendar.json',
-  schedule: { era: 'NSE-CAS-2026-08', index_frozen: ['15:15', '15:35'], fo_continuous: ['09:15', '15:40'], expiry_instant: '15:30', source: 'mia/config/session_schedule.yaml' },
+  schedule: { era: 'NSE-CAS-2026-09', index_frozen: ['15:15', '15:35'], fo_continuous: ['09:15', '15:40'], expiry_instant: '15:30', source: 'mia/config/session_schedule.yaml' },
   problems: [],
 };
 

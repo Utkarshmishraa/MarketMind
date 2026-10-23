@@ -44,6 +44,61 @@ function Save-MmShaTags {
     }
 }
 
+function Get-MmImageContentId {
+    # T-1550 (23 Oct: four deploys of 7aa6bd1a rolled back for "ai does not run marketmind/ai:7aa6bd1a"): Docker's
+    # containerd image store wraps every build in an OCI index whose digest (the image "Id", and a container's .Image)
+    # changes on each build because of the build attestation, even when the image itself is byte-identical. Compose
+    # decides "recreate or keep" on the platform manifest (its com.docker.compose.image label), so an unchanged ai was
+    # rightly kept while the old Id comparison called it a failed deploy. This returns that platform manifest id
+    # (the plain Id on the classic store, where there is no index).
+    param([Parameter(Mandatory)] [string]$Ref)
+    $platform = "$(& docker version -f '{{.Server.Os}}/{{.Server.Arch}}' 2>$null)".Trim()
+    if ($platform) {
+        $id = "$(& docker image inspect --platform $platform -f '{{.Id}}' $Ref 2>$null)".Trim()
+        if ($LASTEXITCODE -eq 0 -and $id) { return $id }
+    }
+    return "$(& docker image inspect -f '{{.Id}}' $Ref 2>$null)".Trim()
+}
+
+function Test-MmAiRunning {
+    # T-1172: is an AI service of this compose project running now (the on-demand rule: running -> redeployed)
+    param([Parameter(Mandatory)] [string]$Project, [string[]]$AiServices = @('ai'))
+    foreach ($ai in $AiServices) {
+        if (& docker ps -q --filter "label=com.docker.compose.project=$Project" --filter "label=com.docker.compose.service=$ai") { return $true }
+    }
+    return $false
+}
+
+function Get-MmDeployServices {
+    # T-1550: the ONE rule for which services an 'up' covers, read by Run-Docker.ps1 (the compose profile it passes)
+    # and scripts/mm.ps1 (which running images it checks). Named services: exactly those. A full deploy: every service,
+    # the AI services only on an ai-mode always host (T-1258) or when AI was running before the deploy (T-1172).
+    param([Parameter(Mandatory)] [string[]]$AllServices, [string[]]$Service = @(), [bool]$AiAlways = $false,
+        [bool]$AiRunning = $false, [string[]]$AiServices = @('ai'))
+    $named = @($Service | Where-Object { $_ })
+    if ($named.Count -gt 0) { return $named }
+    if ($AiAlways -or $AiRunning) { return @($AllServices) }
+    return @($AllServices | Where-Object { $_ -notin $AiServices })
+}
+
+function Get-MmShaMismatch {
+    # T-1422 / T-1550: every service the deploy covers must run, and run the image content this SHA built
+    # (marketmind/<service>:<sha8>, T-1416). Returns one line per problem; empty = deployed.
+    param([Parameter(Mandatory)] [string]$Sha8, [Parameter(Mandatory)] [string[]]$Services, [Parameter(Mandatory)] [string]$Prefix)
+    $bad = @()
+    foreach ($svc in $Services) {
+        $n = "$Prefix-$svc"
+        $running = "$(& docker inspect -f '{{if .State.Running}}{{.Image}}{{end}}' $n 2>$null)".Trim()
+        if (-not $running) { $bad += "$n is not running (the deploy covers $svc)"; continue }
+        $built = Get-MmImageContentId "marketmind/${svc}:$Sha8"
+        if (-not $built) { $bad += "$n`: image marketmind/${svc}:$Sha8 is missing"; continue }
+        $have = Get-MmImageContentId $running
+        if (-not $have) { $have = "$(& docker inspect -f '{{index .Config.Labels "com.docker.compose.image"}}' $n 2>$null)".Trim() }
+        if ($have -ne $built) { $bad += "$n does not run marketmind/${svc}:$Sha8" }
+    }
+    return $bad
+}
+
 function Get-MmKeepShas {
     # The sha8 tags the cleanup keeps: last-good.txt plus the newest -Count entries of good-history.txt
     param([Parameter(Mandatory)] [string]$SmokeDir, [int]$Count = 3)

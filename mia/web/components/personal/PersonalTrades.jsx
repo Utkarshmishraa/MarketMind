@@ -16,7 +16,8 @@ import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
 import {istDateWeekday} from '@/lib/ist-format';
 import {useTestMode} from '@/hooks/useTestMode';
 import {usePersonalActions, usePersonalTrades} from '@/hooks/usePersonalTrades';
-import {PageLayout} from '@/components/ui';
+import {PageLayout, useGridCols} from '@/components/ui';
+import {useDismiss} from '@/components/ui/Popover';
 import {readLearn} from '@/components/shell/teaching';
 import {useNow} from '../dashboard/useDashboard';
 import {
@@ -26,9 +27,11 @@ import {personalLanes, personalPositions, personalScreen} from './page-model';
 import {tradesKpis} from './trades-kpis';
 import {GLOSSARY} from './teaching';
 import {Tag, TradeHead, tradeCards} from './TradeFile';
+import {useContractQuickView} from '@/components/chart/ContractQuickView';
 import Performance from './Performance';
 import JournalView from './JournalView';
 import styles from './PersonalTrades.module.css';
+import {plainText} from '@/lib/plain-words';   // T-1473: glossary sources and notes in words
 
 const rangeDay = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? istDateWeekday(`${d}T12:00:00+05:30`) : '—');
 // the two red chips of the list (T-1361: the filter row keeps only these); "all" is no chip pressed
@@ -77,9 +80,16 @@ export function riskFirst(rows, ctx) {
 function Row({row, ctx, selected, onSelect, viewed}) {
   const v = rowView(row, ctx);
   const ready = row.kind === 'closed' && istDay(row.p.exit_at) === istDay(ctx.now) && !viewed?.has(row.id);
-  return <button type="button" className={styles.lrow} aria-current={selected ? 'true' : undefined} data-tier={v.chip.tier} onClick={() => onSelect(row.id)}
+  const quick = useContractQuickView();
+  // T-1475: a click on the contract name also opens its quick view (the row stays the one button; the trade file's
+  // title is the keyboard path to the same view)
+  const onClick = (event) => {
+    onSelect(row.id);
+    if (event.target?.closest?.('[data-quick-view]')) quick.open({...row.p, positionId: row.p.id, label: v.name});
+  };
+  return <button type="button" className={styles.lrow} aria-current={selected ? 'true' : undefined} data-tier={v.chip.tier} onClick={onClick}
     data-testid="trade-row" data-row-kind={row.kind} data-levels={v.levels ? 'true' : undefined} title={[v.name, v.sub, v.priceTitle, v.underlying?.title].filter(Boolean).join(' · ')}>
-    <span className={styles.lname}>{v.name}</span>
+    <span className={styles.lname} data-quick-view="name">{v.name}</span>
     <LiveNumber className={styles.num} tone={tone(v.metricValue)} value={v.metric} />
     <span className={styles.lsub}>{v.sub}{v.underlying ? <span data-testid="row-underlying-spot" title={v.underlying.title}> · {v.underlying.listText}</span> : null}</span>
     <span className={styles.ltags}>{v.product ? <Tag tier="info">{v.product}</Tag> : null}{ready ? <Tag tier="ok">REVIEW READY</Tag> : null}<Tag tier={v.chip.tier}>{v.chip.word}</Tag></span>
@@ -101,14 +111,9 @@ function Section({title, rows, ctx, selectedId, onSelect, viewed, testid, empty}
  * changes, so they come last and nothing after them moves), DEMO. */
 function StatusPills({strip, demo, positionsError, reconcile, breakdown}) {
   const [expanded, setExpanded] = useState(false);
-  const button = useRef(null);
+  const button = useRef(null), panel = useRef(null);
   const panelId = 'kite-reconcile-breakdown';
-  useEffect(() => {
-    if (!expanded) return undefined;
-    const close = event => { if (event.key === 'Escape') { setExpanded(false); button.current?.focus(); } };
-    document.addEventListener('keydown', close);
-    return () => document.removeEventListener('keydown', close);
-  }, [expanded]);
+  useDismiss(expanded, () => setExpanded(false), [button, panel], button);   // the shared popover behaviour
   const afterClose = Boolean(strip.marketClosed);
   const syncLabel = strip.lastSync
     ? (afterClose ? `market closed · fills synced ${istHM(strip.lastSync)}` : `${strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)} (${ageText(strip.age)})`)
@@ -116,11 +121,11 @@ function StatusPills({strip, demo, positionsError, reconcile, breakdown}) {
   const syncTitle = [afterClose ? strip.marketTitle : '', strip.ageTitle || (strip.lastSync ? `Last successful Kite read ${istHMS(strip.lastSync)} IST.` : syncLabel)].filter(Boolean).join(' ');
   return <>
     <button type="button" ref={button} aria-expanded={expanded} aria-controls={panelId} onClick={() => setExpanded(value => !value)} className={`${styles.pill} ${styles.reconcileButton}`} data-testid="reconcile-state" data-state={reconcile?.state || 'unavailable'} data-tone={reconcile?.state === 'match' ? 'ok' : ['unavailable', 'mismatch'].includes(reconcile?.state) || !reconcile ? 'act' : undefined}
-      title={reconcile?.title || 'Kite positions not read yet.'}>{reconcile?.text || `Reconcile: ${UNAVAILABLE}`}</button>
+      title={reconcile?.short ? `${reconcile.text}. ${reconcile.title}` : reconcile?.title || 'Kite positions not read yet.'}>{reconcile?.short || reconcile?.text || `Reconcile: ${UNAVAILABLE}`}</button>
     <span className={styles.pill} data-testid="fills-sync" data-market={afterClose ? 'closed' : undefined} data-tone={strip.stale && !afterClose ? 'act' : undefined} title={syncTitle}>{syncLabel}</span>
     {strip.livePrices && !afterClose ? <span className={styles.pill} data-testid="live-prices" data-tone={strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined} title={strip.livePrices.title || strip.livePrices.text}>{strip.livePrices.text}</span> : null}
     {demo ? <span className={styles.demo}>DEMO DATA</span> : null}
-    {expanded ? <section id={panelId} className={`${styles.reconcilePanel} ${styles.breakdown}`} aria-label="Kite versus MIA by contract" data-testid="reconcile-breakdown">
+    {expanded ? <section id={panelId} ref={panel} className={`${styles.reconcilePanel} ${styles.breakdown}`} aria-label="Kite versus MIA by contract" data-testid="reconcile-breakdown">
       <p>{breakdown?.note || reconcile?.title || 'Kite positions not read yet.'} Press Esc to close.</p>
       <table><thead><tr><th>Contract</th><th>Kite</th><th>MIA FIFO legs</th><th>Difference</th></tr></thead>
         <tbody>{(breakdown?.rows || []).map(row => <tr key={row.symbol} data-contract={row.symbol}>
@@ -188,9 +193,11 @@ export function PersonalTradesView(props) {
   const {tab = 'today', lanes, selectedId, ctx, view = 'trade', onView, performance, onImport, onImported} = props;
   const rows = [...lanes.open, ...lanes.carried, ...lanes.closedToday, ...lanes.earlier];
   const selected = rows.find(r => r.id === selectedId) || null;
-  const cards = useMemo(() => tradeCards(selected, ctx), [selected, ctx]);
-  const glossary = <section data-testid="pt-glossary"><h3>Words on this page</h3><dl>{GLOSSARY.map(([term, what, why, src]) => <div key={term}><dt>{term}</dt><dd>{what} {why} <span className={styles.dim}>{src}</span></dd></div>)}</dl></section>;
-  const withGlossary = cards.map(c => (c.id === 'basis' ? {...c, full: <>{c.full}{glossary}</>} : c));
+  // T-1472: the grid's column count (beside the list) sizes the Targets & stop card: 2 rows in 2 columns, 3 in 3
+  const gridCols = useGridCols(true);
+  const cards = useMemo(() => tradeCards(selected, {...ctx, gridCols}), [selected, ctx, gridCols]);
+  const glossary = <section data-testid="pt-glossary"><h3>Words on this page</h3><dl>{GLOSSARY.map(([term, what, why, src]) => <div key={term}><dt>{term}</dt><dd>{plainText(what)} {plainText(why)} <span className={styles.dim} title={plainText(src) !== src ? src : undefined}>{plainText(src)}</span></dd></div>)}</dl></section>;
+  const withGlossary = cards.map(c => (c.id === 'basis' ? {...c, detail: <>{c.detail}{glossary}</>} : c));
   const showTrade = tab === 'today' || view === 'trade';
   const top = <>
     {tab === 'history' ? <div className={styles.viewTop} role="group" aria-label="History view" data-testid="history-views">

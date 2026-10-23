@@ -42,6 +42,8 @@ export interface StoryView {
   publishedTitle: string;
   outlets: string;
   tickers: string | null;
+  /** T-1475: the NSE symbols the story is matched to (each chip opens the Contract quick view) */
+  symbols: string[];
   summary: string;
   context: Array<{key: string; label: string; text: string}>;
   india: boolean;
@@ -63,6 +65,9 @@ export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
     publishedTitle: timestampAge(item.publishedAt, now).title || 'Publication time, not time fetched. Older context is not a live update.',
     outlets: reportedOutletsText(item),
     tickers: Array.isArray(item.tickers) && item.tickers.length ? item.tickers.map(tickerMatchText).join(' · ') : null,
+    symbols: [...new Set((Array.isArray(item.tickers) ? item.tickers : [])
+      .map((t) => String(typeof t === 'string' ? t : (t as {symbol?: string})?.symbol || '').trim().toUpperCase())
+      .filter((s) => /^[A-Z0-9&_.-]{1,30}$/.test(s)))].slice(0, 4),
     summary: item.description || 'No summary was provided by the source.',
     context: (item.indiaImpact || []).map((c, i) => ({key: `${c.channel}-${i}`, label: indiaImpactLabel(c), text: c.interpretation || ''})),
     india: Boolean(item.indiaImpact?.length),
@@ -80,11 +85,33 @@ export interface FeedView {
   nextOffset: number;
   status: string;
   refreshing: boolean;
-  errors: Array<{source: string; error: string}>;
+  errors: FailedSource[];
   noSources: string;
 }
 
-type Body = NewsPageBody & {fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: Array<{source?: string; error?: string}>}};
+type Body = NewsPageBody & {fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]}};
+
+export interface FailedSource { source: string; error: string; at: string | null }
+const pick = (o: Record<string, unknown>, keys: string[]) => {
+  for (const k of keys) { const v = o[k]; if (typeof v === 'string' && v.trim()) return v.trim(); }
+  return '';
+};
+/**
+ * T-1435: every source the last feed read could not fetch, named, with the reason and when. The server sends
+ * ingestion.errors as [{source, error}] (aiad collector); a string entry or another key name (name, outlet, message,
+ * reason) is read too, so a failed source is never reduced to a count. "when" = the entry's own time, else the feed's
+ * fetchedAt (the read the failure belongs to).
+ */
+export function failedSources(ingestion: {errors?: unknown[]} | null | undefined, fetchedAt?: string | null): FailedSource[] {
+  const list = Array.isArray(ingestion?.errors) ? ingestion!.errors! : [];
+  return list.map((e): FailedSource => {
+    if (typeof e === 'string') return {source: 'News source', error: e, at: fetchedAt || null};
+    const o = (e && typeof e === 'object' ? e : {}) as Record<string, unknown>;
+    return {source: pick(o, ['source', 'name', 'outlet', 'feed', 'url']) || 'News source',
+      error: pick(o, ['error', 'message', 'reason', 'detail']) || 'Request failed',
+      at: pick(o, ['at', 'failed_at', 'failedAt', 'when', 'timestamp']) || fetchedAt || null};
+  });
+}
 
 /** Merge the loaded pages (offset order), then filter by region and search words, pin the two newest India stories. */
 export function mapFeed(pages: ReadonlyArray<NewsPageBody | undefined>, {region = 'All', linkedOnly = false, search = ''} = {}, now = Date.now()): FeedView {
@@ -123,7 +150,7 @@ export function mapFeed(pages: ReadonlyArray<NewsPageBody | undefined>, {region 
       : first?.fetchedAt ? `Feed updated ${formatPublishedAt(first.fetchedAt, now)} · ${feedResponseText(ingestion)}`
         : 'Waiting for the first source response',
     refreshing,
-    errors: (ingestion?.errors || []).slice(0, 8).map((e) => ({source: e.source || 'News source', error: e.error || 'Request failed'})),
+    errors: failedSources(ingestion, first?.fetchedAt),
     noSources: ingestion?.sourceCount ? `${feedResponseText(ingestion)}, but no recent stories were returned.`
       : 'No configured news sources responded. Check the AI service logs, then try refreshing.',
   };

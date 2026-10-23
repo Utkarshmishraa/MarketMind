@@ -38,6 +38,8 @@ export type {SparklineProps} from './Sparkline';
 
 // Existing primitives (unchanged).
 export {default as KeyValueRows} from './KeyValueRows';
+export {default as FactRows} from './FactRows';
+export type {FactRow} from './FactRows';
 export {default as PageHeader, Details, PageAbout} from './PageHeader';
 export {default as IconButton} from './IconButton';
 export {default as Icon} from './Icon';
@@ -57,4 +59,6 @@ export type {DrawerContent} from './Drawer';
 export {default as PageBar} from './PageBar';
 export type {PageTab} from './PageBar';
 export {UnavailableState, StaleState, EmptyLine, AgeChip, Chip} from './StateLine';
-export {useNow} from './use-now';
+// T-1445: the clock for ages is the minute clock (an age can change at most once a minute); useAgeNow is the same hook
+export {useAgeNow as useNow, useAgeNow} from './use-now';
+export {default as Popover, useDismiss, placePanel} from './Popover';

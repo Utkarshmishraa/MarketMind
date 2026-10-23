@@ -36,12 +36,14 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     // the old page title row is gone (the header names the page); every toolbar tool is still there, controls first
     await expect(page.getByRole('heading', {level: 1, name: 'Charts'})).toHaveClass(/ui-sr/);
     const order = await page.getByTestId('live-chart-toolbar').evaluate(t => [...t.querySelectorAll('[data-testid]')].map(e => e.getAttribute('data-testid')));
-    expect(order.slice(0, 6)).toEqual(['live-chart-range', 'live-chart-timeframe', 'live-chart-indicators-menu', 'live-chart-levels-menu', 'live-chart-overlay-menu', 'live-chart-last-price']);
+    // T-1510: timeframe, the quick switches, the price, then ONE More menu (range, other indicators and levels, refresh)
+    expect(order.slice(0, 4)).toEqual(['live-chart-timeframe', 'live-chart-quick', 'live-chart-last-price', 'live-chart-more-menu']);
+    await page.getByTestId('live-chart-more-menu').getByRole('button', {name: 'More chart settings'}).click();
     await expect(page.getByTestId('live-chart-toolbar').getByRole('button', {name: /Refresh|Loading/})).toBeVisible();
     // the KPI drawer explains a figure
     await page.locator('[data-kpi="range"]').click();
     await expect(page.locator('.ui-drawer')).toHaveAttribute('data-open', 'true');
-    await expect(page.locator('.ui-drawer')).toContainText('Source: candles high / low');
+    await expect(page.locator('.ui-drawer [data-fact="source"] dd')).toHaveText('Candles high / low');   // T-1512: a fact row
     await page.keyboard.press('Escape');
     const f = await page.evaluate(() => ({
       scroll: document.scrollingElement!.scrollHeight > innerHeight + 1,

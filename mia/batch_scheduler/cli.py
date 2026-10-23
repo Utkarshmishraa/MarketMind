@@ -32,6 +32,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--dry-run", action="store_true", help="print what would run")
     run.add_argument("--force-session", type=date.fromisoformat,
                      help="run the selected jobs for this session even if they already succeeded")
+    run.add_argument("--allow-market-hours", action="store_true",
+                     help="with --force-session: let a Kite-heavy / CPU-heavy job run inside the live window (logged)")
     sub.add_parser("status", help="last successful session per job")
     sub.add_parser("list", help="configured jobs")
     args = parser.parse_args(argv)
@@ -64,7 +66,8 @@ def main(argv: list[str] | None = None) -> int:
         telemetry = configure("BATCH_SCHEDULER")
     try:
         code, outcomes, planned = Runner(settings).run(only=names or None, dry_run=args.dry_run,
-                                                       force_session=args.force_session)
+                                                       force_session=args.force_session,
+                                                       allow_market_hours=args.allow_market_hours)
     finally:
         if telemetry is not None:
             telemetry.close()

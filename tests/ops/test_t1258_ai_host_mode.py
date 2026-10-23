@@ -50,7 +50,7 @@ def rows(*services, status="running"):
     return [{"name": f"marketmind-prod-{s}", "service": s, "status": status, "health": "healthy"} for s in services]
 
 
-TIER1 = ("web", "server", "decisions", "trades", "market-data", "live-signals", "jobs")
+TIER1 = tuple(s["name"] for s in wd.SERVICES if s["tier"] == 1)   # T-1495: services.json
 
 
 def test_watchdog_requires_ai_only_on_an_always_host(tmp_path):

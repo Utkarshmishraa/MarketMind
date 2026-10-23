@@ -102,7 +102,7 @@ export function dashboardKpis(view) {
     {id: 'day', label: 'My day, net', ...myDay, asOf: view.monitorAsOf || null, staleAfterS: 120, help: WHY.day,
       source: 'Trade Tracker day (monitor closed_today net_today contract, after charges) · trades · wins'},
     {id: 'news', label: 'News on your stocks', ...newsKpi, asOf: news.asOf || null, staleAfterS: 900,
-      help: 'Stories in the news feed that name a stock you hold or an idea waiting on the Desk (the feed\'s own name match).',
+      help: 'Stories in the news feed that name a stock you hold or an idea waiting on the Desk (the feed links a story to a stock when the story names it).',
       source: 'GET /api/news items[].tickers in your symbols (monitor active + queue)'},
     {id: 'gap', label: 'Gap at the open', ...gap, asOf: indexAsOf, staleAfterS: stale, closed,
       help: 'Today\'s open (indicative during the pre-open) against the previous close. Not known before pre-open prices arrive.',

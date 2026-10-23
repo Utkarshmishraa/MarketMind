@@ -14,10 +14,10 @@ x-python-defaults: &python-defaults
       WORKDIR /opt/mia
       COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
       # T-1421: the base image's setuptools carries an old vendored wheel / jaraco.context (Scout HIGH); one current version
-      RUN --mount=type=cache,target=/root/.cache/pip python -m pip install -r /tmp/runtime.lock.txt \
-          && python -m pip install setuptools==84.2.1 \
+      RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore -r /tmp/runtime.lock.txt \
+          && python -m pip install --root-user-action=ignore setuptools==84.2.1 \
           && groupadd --gid 10001 mia \
-          && useradd --system --uid 10001 --gid 10001 --create-home mia \
+          && useradd --no-log-init --uid 10001 --gid 10001 --create-home mia \
           && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
              /opt/mia/server/data/zerodha \
           && chown -R 10001:10001 /var/lib/mia /opt/mia/server/data
@@ -69,6 +69,12 @@ services:
         COPY orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
         # T-960: alerts-fx.js requires desk-format.js (one IST formatter); every module it requires is copied (tests/ops guard)
         COPY orchestrator/dashboard/desk-format.js /opt/mia/orchestrator/dashboard/desk-format.js
+        # T-1510 / T-1574: the Charts Desk list and the React Desk import the Desk's pure modules (tests/ops guard walks the imports)
+        COPY orchestrator/dashboard/desk-model.js /opt/mia/orchestrator/dashboard/desk-model.js
+        COPY orchestrator/dashboard/desk-view.js /opt/mia/orchestrator/dashboard/desk-view.js
+        COPY orchestrator/dashboard/desk-quick-view.js /opt/mia/orchestrator/dashboard/desk-quick-view.js
+        COPY orchestrator/dashboard/desk-ai.js /opt/mia/orchestrator/dashboard/desk-ai.js
+        COPY orchestrator/dashboard/desk-review.js /opt/mia/orchestrator/dashboard/desk-review.js
         ARG MARKETMIND_BUILD_SHA
         ARG SERVER_INTERNAL_URL=http://server:8000
         ARG ORCHESTRATOR_INTERNAL_URL=http://decisions:8001
@@ -95,6 +101,11 @@ services:
         COPY --from=build --chown=node:node /opt/mia/docs /opt/mia/docs
         COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
         COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-format.js /opt/mia/orchestrator/dashboard/desk-format.js
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-model.js /opt/mia/orchestrator/dashboard/desk-model.js
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-view.js /opt/mia/orchestrator/dashboard/desk-view.js
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-quick-view.js /opt/mia/orchestrator/dashboard/desk-quick-view.js
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-ai.js /opt/mia/orchestrator/dashboard/desk-ai.js
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-review.js /opt/mia/orchestrator/dashboard/desk-review.js
         RUN mkdir -p /opt/mia/web/.next/cache && chown -R node:node /opt/mia/web/.next
         USER node
         CMD ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0", "--port", "3000"]
@@ -104,7 +115,7 @@ services:
         ORCHESTRATOR_INTERNAL_URL: http://decisions:8001
         TRACKER_INTERNAL_URL: http://trades:8002
     ports:
-      - "127.0.0.1:${MARKETMIND_WEB_PORT:-3300}:3000"   # T-1137: 3400 for the dev stack
+      - "127.0.0.1:${MARKETMIND_WEB_PORT:-4000}:3000"   # T-1603: environments.json prod port; the dev stack sets its own
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,uid=1000,gid=1000,mode=1770
@@ -301,7 +312,9 @@ services:
       # T-1276: the host watchdog (deploy/docker/watchdog.py) writes local-data/docker/watchdog/status.json every run;
       # the Watchdog card (orchestrator system_status) reads it here, read-only. The AI card words follow this host's AI mode.
       MARKETMIND_STATE_DIR: /var/lib/mia/watchdog
+      MARKETMIND_RESTART_REQUESTS_DIR: /var/lib/mia/restart-requests   # T-1519: the one file decisions writes for the watchdog
       MARKETMIND_AI_MODE: ${MARKETMIND_AI_MODE:-on-demand}
+      MARKETMIND_WEB_PORT: ${MARKETMIND_WEB_PORT:-4000}   # T-1603: the published web port, for the Desk redirect (api.py web_desk_url)
     networks: [backend, kite-egress]
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
@@ -353,6 +366,14 @@ services:
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/watchdog
         target: /var/lib/mia/watchdog
         read_only: true
+        bind:
+          create_host_path: true
+      # T-1519: System > Health's Restart button. decisions writes ONE request file here (pending.json) and nothing else;
+      # the host watchdog reads it as untrusted data and runs the allow-listed `docker restart` itself. No container
+      # gets the Docker socket; the outcome comes back through the read-only watchdog folder above (restarts.json).
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/restart-requests
+        target: /var/lib/mia/restart-requests
         bind:
           create_host_path: true
       - type: volume
@@ -494,12 +515,12 @@ services:
         COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
         COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt
         # T-1418: requirements before the source, pip downloads in a BuildKit cache mount (see x-python-defaults)
-        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install -r /tmp/runtime.lock.txt \
-            && python -m pip install -c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt \
-            && python -m pip install setuptools==84.2.1 \
+        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore -r /tmp/runtime.lock.txt \
+            && python -m pip install --root-user-action=ignore -c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt \
+            && python -m pip install --root-user-action=ignore setuptools==84.2.1 \
             && python -c "import pyarrow, polars, duckdb, numba" \
             && groupadd --gid 10001 mia \
-            && useradd --system --uid 10001 --gid 10001 --create-home mia \
+            && useradd --no-log-init --uid 10001 --gid 10001 --create-home mia \
             && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
                /opt/mia/server/data/zerodha \
             && chown -R 10001:10001 /var/lib/mia /opt/mia/server/data
@@ -590,10 +611,15 @@ services:
       INSIGHT_DATA_BASE_URL: http://market-data:8004
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
+      # T-831: the nightly paper ledger and its REPLAY read the recorded quote tape (without this every fill was FALLBACK)
+      ORCH_QUOTE_TAPE_DIR: /opt/mia/replay_lab/data/live_sessions
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
       MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
       SIGNAL_ENGINE_URL: http://live-signals:8005
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
+      # T-1470 / T-1454: alert_review and traded_contracts read the owner's trades from the Tracker's read API over the
+      # backend network (without it the jobs fell back to 127.0.0.1:8002 inside their own container and read no trades)
+      TRADE_TRACKER_URL: http://trades:8002
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
       - type: bind
@@ -685,10 +711,10 @@ services:
         # then the source and the package itself without re-resolving them: the same packages as the one `pip install`
         COPY pyproject.toml /tmp/aiad-pyproject.toml
         RUN --mount=type=cache,target=/root/.cache/pip python -c "import tomllib; print(chr(10).join(tomllib.load(open('/tmp/aiad-pyproject.toml', 'rb'))['project']['dependencies']))" > /tmp/aiad-requirements.txt \
-            && python -m pip install -r /tmp/aiad-requirements.txt
+            && python -m pip install --root-user-action=ignore -r /tmp/aiad-requirements.txt
         COPY . /opt/aiad
-        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --no-deps /opt/aiad \
-            && groupadd --gid 10001 aiad && useradd --system --uid 10001 --gid 10001 --create-home aiad \
+        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore --no-deps /opt/aiad \
+            && groupadd --gid 10001 aiad && useradd --no-log-init --uid 10001 --gid 10001 --create-home aiad \
             && mkdir -p /var/lib/aiad && chown 10001:10001 /var/lib/aiad
         USER 10001:10001
         CMD ["ai-router", "serve", "--port", "8766"]

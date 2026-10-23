@@ -111,6 +111,16 @@ entries:
     evidence: T-1428 board row; NIFTY 1m candles 23 Oct (Kite history via decisions); test_t1428_approaching_moves_away.py
     approval_ref: owner chat 23 Oct 2026 ("find root cause", NIFTY26N0322700CE)
   - {<<: *approachfix, family: STAGED_BREAKDOWN}
+  - &approachstrict
+    family: STAGED_BREAKOUT
+    from_version: staged-v1@dffa633fb726
+    to_version: staged-v1@dffa633fb726
+    date: "2026-10-23"
+    what: APPROACHING notice only (never approvable, entries, levels and lifecycle unchanged; code rule, no config key, so the config hash is unchanged) - a NEW notice is not raised once the session has traded through the previous-day level (high at or above it for CE, low at or below it for PE) and been pushed back, nor at a window close lower (CE) / higher (PE) than the close one window earlier (moving away; a later window can still qualify). Stored-aware - an idea already stored this session is re-derived with exactly the notice it was stored with (or none), so positional event ids never shift (the 13:27 failure).
+    why: Live 23 Oct NIFTY traded 22,787.25 at 09:16 against the 22,785 previous-day high, was rejected, and the 09:30 notice fired on a falling price (22,713).
+    evidence: T-1430 board row; test_t1428_approaching_moves_away.py (NIFTY 23 Oct replica, stored re-derivation keeps event ids); IdeaStore.staged_approaching
+    approval_ref: owner chat 23 Oct 2026 (T-1428 / T-1430 desired rules)
+  - {<<: *approachstrict, family: STAGED_BREAKDOWN}
 
   # ---- 22 Oct 2026: risk-free rate refreshed from RBI (T-1255, owner approved 22 Oct)
   - &rfrate
@@ -123,6 +133,18 @@ entries:
     evidence: https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=63694 (retrieved 22 Oct 2026), T-1255
     approval_ref: owner chat 22 Oct 2026 (T-1255 "Ok")
   - {<<: *rfrate, family: INTRADAY_BREAKDOWN}
+
+  # ---- 24 Oct 2026: stock ideas backtested over their own holding period (T-1581); live idea rules unchanged
+  - &stockhorizon
+    family: BREAKOUT
+    from_version: equity-breakout-v1@1f3eb15ee1f3
+    to_version: equity-breakout-v1@1f3eb15ee1f3
+    date: "2026-10-24"
+    what: Backtest evidence only (live entries, levels, exits and the rule hash are unchanged) - a stock idea is now labelled over its own holding period, the live time limit (Flash 10 sessions, Short Term 63, an intraday cash short its entry session; ideas.yaml max_sessions via lifecycle.time_limit_sessions) instead of the 2-session option horizon, and the gap before the holdout is at least that long. backtest.yaml engine.equity horizon_sessions and short_intraday_only are retired. This changes which stock ideas the backtest gate holds - a Flash cell counts only once its 10-session window has closed.
+    why: Quant review 24 Oct - Flash ideas run up to 10 sessions but were scored over 2, so a target reached on day 3-10 counted as NEITHER and stock verdicts were not a fair test. Offline rerun on the 22 Oct data (EQUITY layer, Linux copy) - BUY Flash cells had 6 symbol cells (2 negative, held - HERITGFOOD PULLBACK, SUPREMEIND BREAKOUT) and now have none, because no 10-session window from 15-22 Oct has closed yet; those ideas show no backtest figure (not held) until the windows close. SELL (intraday cash short) cells are unchanged.
+    evidence: T-1581; replay_lab/tests/test_t1581_stock_horizon.py; local-data/plugin-reviews/quant-specialist-2026-10-24.md section 2.3; Lopez de Prado 2018 ch. 7 (purging and embargo)
+    approval_ref: lead decision (T-1581, data correctness); owner informed in the T-1581 hand-back, 24 Oct 2026
+  - {<<: *stockhorizon, family: PULLBACK, from_version: equity-pullback-v1@69245e2d9d92, to_version: equity-pullback-v1@69245e2d9d92}
 
   # ---- research strategies (config/research_strategies.yaml), 15 Oct 2026 (T-776)
   - &research

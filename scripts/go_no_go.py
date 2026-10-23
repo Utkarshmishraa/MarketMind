@@ -9,7 +9,7 @@ container. Everything it reads comes from two places only:
   Every tier-1 service must be running and healthy. T-1258: on a host with ai-mode always (deploy/docker/AiMode.ps1)
   ai is required too (it writes the news; an unloaded model is normal); on an on-demand host it is advisory and
   "AI off" is a normal state.
-* The published web origin (http://127.0.0.1:3300, MARKETMIND_WEB_ORIGIN): each service through the web app's
+* The published web origin (production's url in deploy/docker/environments.json, or MARKETMIND_WEB_ORIGIN): each service through the web app's
   same-origin proxy (/mia-backend/<service>/..., /api/orchestrator/...). No service port is probed directly.
 
 Read-only: GET requests, `docker inspect`, `git rev-parse` / `git ls-remote`, free disk space. It never logs in to Kite,
@@ -41,11 +41,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mm_policy  # noqa: E402
 
 PASS, WARN, FAIL = "PASS", "WARN", "FAIL"
-WEB = os.environ.get("MARKETMIND_WEB_ORIGIN", "http://127.0.0.1:3300").rstrip("/")
-ORCH, SERVER, TRACKER = (f"{WEB}/mia-backend/{s}" for s in ("orchestrator", "server", "tracker"))   # next.config.js rewrites
-# Tier 1 (T-1172): every compose service except the on-demand AI ones. tests/ops checks this equals compose.yaml's
-# services minus watchdog.ON_DEMAND, so a new or retired service cannot silently drop out of the morning check.
-TIER1 = ("web", "server", "decisions", "trades", "market-data", "live-signals", "jobs")
+# T-1575: production's web origin from the one list of environments (deploy/docker/environments.json)
+PROD = json.loads((mm_policy.ROOT / "deploy" / "docker" / "environments.json").read_text(encoding="utf-8"))["environments"]["prod"]
+WEB = os.environ.get("MARKETMIND_WEB_ORIGIN", PROD["url"]).rstrip("/")
+# the web app's front door to each service (mia/web/lib/front-door-routes.json); never the framed Desk's /api/* paths
+ORCH, SERVER, TRACKER = (f"{WEB}/mia-backend/{s}" for s in ("orchestrator", "server", "tracker"))
+# Tier 1 (T-1172): every compose service except the on-demand AI ones. T-1495: read from the one service list,
+# deploy/docker/services.json, which tests/ops checks against compose.yaml.
+TIER1 = tuple(s["name"] for s in json.loads((mm_policy.ROOT / "deploy" / "docker" / "services.json")
+                                            .read_text(encoding="utf-8"))["services"] if s["tier"] == 1)
 DATA_ROOT = mm_policy.ROOT / "local-data" / "docker"
 VERIFY_DIR = Path(os.environ.get("MARKETMIND_VERIFY_DIR", str(DATA_ROOT / "orchestrator-state" / "morning-check")))
 WATCHDOG = mm_policy.ROOT / "deploy" / "docker" / "watchdog.py"
@@ -200,10 +204,10 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
     # 2. the web origin answers, and every service answers through it with one commit
     code, _ = env.http(f"{WEB}/dashboard", 10)
     if code != 200:
-        add("Web app (127.0.0.1:3300)", FAIL, f"/dashboard HTTP {code or 'no answer'}",
+        add(f"Web app ({WEB})", FAIL, f"/dashboard HTTP {code or 'no answer'}",
             "the owner's browser cannot open MarketMind; scripts\\mm.ps1 status")
     else:
-        add("Web app (127.0.0.1:3300)", PASS, "dashboard answers")
+        add(f"Web app ({WEB})", PASS, "dashboard answers")
     commits, unread = {}, []
     for name, base in (("server", SERVER), ("decisions", ORCH), ("trades", TRACKER)):
         _, body = env.http(f"{base}/version", 6)
@@ -230,7 +234,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
                 "run the session on the deployed release; update only in the evening window")
 
     # 3. platform health and readiness (decisions /health: orchestrator, server, tracker, Kite session)
-    code, health = env.http(f"{WEB}/api/orchestrator/health", 10)
+    code, health = env.http(f"{ORCH}/api/orchestrator/health", 10)
     if code != 200 or not isinstance(health, dict):
         add("Services healthy and ready", FAIL, f"decisions /health HTTP {code or 'no answer'} through the web app",
             "scripts\\mm.ps1 status; do not deploy, roll back if a release caused it")
@@ -260,7 +264,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
                 "MIA -> Settings -> Connect Zerodha (the user logs in; this tool never does)")
 
     # 4. data freshness: contract facts
-    code, facts = env.http(f"{WEB}/api/orchestrator/contract-facts", 10)
+    code, facts = env.http(f"{ORCH}/api/orchestrator/contract-facts", 10)
     state = _get(facts, "symbols", "NIFTY", "state", default=None)
     if state == "FRESH":
         add("Contract facts (NIFTY)", PASS, "FRESH")
@@ -268,7 +272,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         add("Contract facts (NIFTY)", FAIL, f"state {state or f'HTTP {code}'}", "log in to Kite; facts reload within 2 minutes, then run this again")
 
     # 5/6/7. batch health: ban list, last night's chain, yesterday's label and bundle
-    code, bh = env.http(f"{WEB}/api/orchestrator/batch-health", 15)
+    code, bh = env.http(f"{ORCH}/api/orchestrator/batch-health", 15)
     if code != 200 or not isinstance(bh, dict):
         for n in ("Today's F&O ban list", "Last night's batch chain"):
             add(n, FAIL, f"batch-health HTTP {code or 'no answer'}", "open MIA -> System -> Batch jobs")
@@ -349,8 +353,8 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
                 "sync the Windows clock" if st != PASS else "")
 
     # 10. Orchestrator in Live mode
-    code, tm = env.http(f"{WEB}/api/orchestrator/test-mode", 8)
-    code2, st = env.http(f"{WEB}/api/orchestrator/status", 8)
+    code, tm = env.http(f"{ORCH}/api/orchestrator/test-mode", 8)
+    code2, st = env.http(f"{ORCH}/api/orchestrator/status", 8)
     mode = _get(st, "mode")
     if code == 200 and isinstance(tm, dict) and not tm.get("active") and code2 == 200:
         add("Orchestrator mode", PASS, f"LIVE data, trading mode {mode}")

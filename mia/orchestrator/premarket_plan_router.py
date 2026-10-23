@@ -9,6 +9,8 @@ import time
 from datetime import datetime, timedelta
 
 import yaml
+
+from config_cache import load_yaml
 from fastapi import APIRouter
 
 from orchestrator import premarket_plan as pp
@@ -19,7 +21,7 @@ OUTCOMES_CACHE_S = 120.0   # T-1194: how long one session-outcomes report serves
 
 def _yaml(path) -> dict:
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        data = load_yaml(path) or {}   # T-1515: parsed once per file content
         return data if isinstance(data, dict) else {}
     except (OSError, yaml.YAMLError):
         return {}
@@ -132,7 +134,10 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     async def daily():   # T-772: the stored closed daily candles of the indices (no network, no Kite call)
         return {s: await asyncio.to_thread(idea_store.daily_bars, name) for s, name in pp.DAILY_SYMBOLS.items()}
 
-    service = pp.PremarketPlanService({"contexts": contexts, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
+    async def index_plans():   # T-1448: the day's NIFTY plan by its event id (never the paged inbox feed)
+        return await asyncio.to_thread(pp.read_index_plans, idea_store.inbox, datetime.now(IST).date())
+
+    service = pp.PremarketPlanService({"contexts": contexts, "index_plans": index_plans, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
                                       "mode": mode, "kite_state": kite_state, "go_no_go": go_no_go, "regime": regime, "ban": ban,
                                       "outcomes": outcomes, "static": static},
                                      serve_while_rebuilding_seconds=120.0)   # T-966: the Desk polls this every 60 s

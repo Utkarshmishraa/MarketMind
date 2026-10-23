@@ -23,7 +23,12 @@ PHRASES = {
     'schema_bootstrap_completed': 'Database: tables ready',
     'ticker_scanner_starting': 'Scanner: starting', 'ticker_scanner_started': 'Scanner: running',
     'news_scheduler_starting': 'News: starting', 'news_scheduler_started': 'News: running',
-    'personal_positions_unavailable': 'Your Kite positions could not be read (is Kite logged in?)',
+    # T-1467: the error says which (a ConnectError / ReadTimeout is the network or the server, not the Kite login)
+    'personal_positions_unavailable': 'Your Kite positions could not be read ({error})',
+    'personal_positions_unavailable_recovered': 'Your Kite positions are read again ({failures} failed reads over {over_s} s)',
+    'order_history_poll_failed_recovered': 'Order history poll works again ({failures} failures over {over_s} s)',
+    'snapshot_failed': 'Option chain snapshot of {symbol} failed ({error})',
+    'snapshot_failed_recovered': 'Option chain snapshots of {symbol} recorded again ({failures} failures over {over_s} s)',
     'personal_sync_requested': 'Your trades: sync from Kite requested',
     'kite_session_invalid': 'Kite session is not valid: log in from System > Open Kite login',
     'engine_started': 'Signal engine started',
@@ -55,6 +60,34 @@ STAGE_WORDS = {'build': 'building the list', 'annotate': 'checking each idea', '
                'render': 'preparing the page'}
 _EVENT = re.compile(r'^([a-z][a-z0-9_]+)(?:\s+(.*))?$', re.S)
 _KV = re.compile(r'([A-Za-z_][\w.]*)=("[^"]*"|\S+)')
+
+
+# T-1502: extra fields are never cut silently. They all show while the line stays within TAIL_BUDGET characters; past
+# that, the rest is counted ("+2 more"), and the fields that say what went wrong (KEEP) get the space first.
+TAIL_BUDGET = 240
+VALUE_MAX = 120
+KEEP = ('error', 'exception', 'exc', 'reason', 'status', 'code', 'detail')
+
+
+def _tail(pairs) -> str:
+    """'a 1, b 2, +3 more' from (key, value) pairs, within TAIL_BUDGET; the KEEP keys win the space first."""
+    items = []
+    for k, v in pairs:
+        v = str(v)
+        if len(v) > VALUE_MAX:
+            v = v[:VALUE_MAX - 1] + '…'
+        items.append((k, f'{k.replace("_", " ")} {v}'))
+    order = sorted(range(len(items)), key=lambda i: (items[i][0].lower() not in KEEP, i))
+    chosen, used = set(), 0
+    for i in order:
+        cost = len(items[i][1]) + 2
+        if used + cost <= TAIL_BUDGET or not chosen:
+            chosen.add(i)
+            used += cost
+    shown = [items[i][1] for i in range(len(items)) if i in chosen]
+    if len(items) > len(chosen):
+        shown.append(f'+{len(items) - len(chosen)} more')
+    return ', '.join(shown)
 
 
 def _words(event: str) -> str:
@@ -92,12 +125,12 @@ def _render(message: str, event: str | None, fields: dict | None) -> tuple[str, 
         except (KeyError, IndexError, ValueError):   # a value is missing: the phrase up to its first placeholder
             text = re.split(r'[:(]?\s*\{', PHRASES[name])[0].rstrip(' :(')
             used = set()
-        extra = [f'{k.replace("_", " ")} {v}' for k, v in pairs.items() if k not in used][:4]
-        return text + (f' ({", ".join(extra)})' if extra else ''), used & set(fields)
+        extra = _tail((k, v) for k, v in pairs.items() if k not in used)
+        return text + (f' ({extra})' if extra else ''), used & set(fields)
     if name and (m or event):
-        extra = [f'{k.replace("_", " ")} {v}' for k, v in pairs.items()][:6]
+        extra = _tail(pairs.items())
         tail = rest if not pairs else ''
-        return _words(name) + (f': {", ".join(extra)}' if extra else '') + (f' {tail}' if tail and not extra else ''), set()
+        return _words(name) + (f': {extra}' if extra else '') + (f' {tail}' if tail and not extra else ''), set()
     return message, set()
 
 
@@ -114,7 +147,7 @@ def text_line(rec: dict) -> str:
     words, used = _render(rec.get('message', ''), rec.get('event'), fields)
     rest = [(k, v) for k, v in fields.items() if k not in used]
     if rest:
-        words += ' (' + ', '.join(f'{k.replace("_", " ")} {v}' for k, v in rest[:3]) + ')'
+        words += f' ({_tail(rest)})'
     line = f"{level:<5} {words}"   # time, container and code location: shown by Docker / kept in the central collector
     if rec.get('traceback'):
         line += '\n' + '\n'.join('    ' + t for t in str(rec['traceback']).rstrip().splitlines()[-12:])

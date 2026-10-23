@@ -22,3 +22,26 @@ def test_missing_day_change_is_none_and_a_real_zero_stays_zero():
 def test_no_t1_field_keeps_the_settled_quantity():
     row = _normalize_holdings([{k: v for k, v in KITE.items() if k != "t1_quantity"}], "zerodha")[0]
     assert row["quantity"] == 10 and row["t1Quantity"] is None
+
+
+def test_t1438_close_price_gives_the_day_change_when_kite_sent_no_percentage():
+    base = {k: v for k, v in KITE.items() if k != "day_change_percentage"}
+    assert _normalize_holdings([{**base, "close_price": 1500}], "zerodha")[0]["dayChangePct"] == 1.3333
+    assert _normalize_holdings([{**base, "close_price": 0}], "zerodha")[0]["dayChangePct"] is None   # 0 is Kite's "unknown"
+
+
+def test_t1438_snapshot_round_trip_keeps_an_unknown_day_change_unknown(tmp_path, monkeypatch):
+    """Fixture rows only (no live P&L). The snapshot the sync writes holds null for a day change Kite did not send;
+    the holdings route used to turn it into 0.0, so Holdings > Today showed Rs 0 / 0.00 % in market hours."""
+    import json
+    from src.dto.zerodha_dto import HoldingDTO
+    from src.services import zerodha_service
+    snap = tmp_path / "holdings_snapshot.json"
+    snap.write_text(json.dumps({"holdings": [
+        {"symbol": "FIXTURE1", "quantity": 10, "avgPrice": 100, "ltp": 110, "pnl": 100, "dayChangePct": None},
+        {"symbol": "FIXTURE2", "quantity": 5, "avgPrice": 50, "ltp": 49, "pnl": -5, "dayChangePct": 0},
+        {"symbol": "FIXTURE3", "quantity": 5, "avgPrice": 50, "ltp": 51, "pnl": 5, "dayChangePct": -1.5}]}), encoding="utf-8")
+    monkeypatch.setattr(zerodha_service, "_snapshot_path", lambda: snap)
+    rows = [zerodha_service._normalize_holding(h) for h in zerodha_service._load_snapshot_holdings()]
+    assert [r["dayChangePct"] for r in rows] == [None, 0.0, -1.5]
+    assert HoldingDTO(**rows[0]).dayChangePct is None

@@ -2,7 +2,7 @@
 // T-394.2: ONE shared status hook for the App shell strip. It reads, every 15 s while the tab is
 // visible (paused while hidden, re-read at once when the tab becomes visible again):
 //   - the Orchestrator session mode (exchange calendar)        GET /api/orchestrator/session/mode
-//   - the Kite connection (booleans only)                      GET /api/broker/kite/status
+//   - the Kite connection (booleans only)                      GET /broker/kite/status (query cache entry shared with System)
 //   - the market data source selection                         GET /api/data-sources
 //   - the index prices for the Market panel, the ONE poll of the app GET /api/market/indices (Orchestrator relay)
 //   - the mode (SHADOW, forwarding) every 4th poll             GET /api/orchestrator/settings-overview
@@ -14,10 +14,13 @@ import {serverBaseUrl, orchestratorBaseUrl} from './backend-transport';
 import {fetchDataSources} from './data-sources';
 import {loadSettingsOverview} from './settings-overview';
 import {useMiaRefresh} from './mia-refresh';
-import {useQuery} from '@tanstack/react-query';
+import {quoteStaleLimit} from './ui-core/age.js';
+import {useQuery, useQueryClient} from '@tanstack/react-query';
+import {kiteStatusQuery} from '@/hooks/useSystem';
 import {QUERY_KEYS} from '@/hooks/query-core';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
+import {publishShellSession} from './shell-session';
 
 export const SHELL_POLL_MS = 15000;
 export const MODE_EVERY = 4;   // the mode is re-read every 4th poll (once a minute)
@@ -63,10 +66,6 @@ export function kiteBooleans(body) {
     connectedSince: typeof body.connectedSince === 'string' && Number.isFinite(Date.parse(body.connectedSince)) ? body.connectedSince : null};
 }
 
-export async function fetchKite(fetcher) {
-  return kiteBooleans(await getJson('/api/broker/kite/status', 6000, fetcher));
-}
-
 export async function fetchSelection() {
   try { const body = await fetchDataSources(); return body && typeof body === 'object' ? body.selection || null : null; }
   catch { return null; }
@@ -86,9 +85,20 @@ export async function fetchToday(fetcher) {
   return getJson(`${serverBaseUrl()}/session/today`, 6000, fetcher);
 }
 
+/**
+ * T-1431: /api/shell/context carries the quote stale limit the Kite chip needs. It THROWS when it cannot be read (slow past
+ * the timeout under load, a 5xx, a malformed body) instead of returning null: a null "success" replaced the last good
+ * context, and nothing re-read it, so a single slow read on a heavy page (Options, Charts) left the chip on "limit
+ * unavailable" -> "Kite STALE" for the whole visit. A throw keeps the last good context and lets the query retry.
+ */
 export async function fetchShellContext(fetcher) {
-  return getJson('/api/shell/context', 6000, fetcher);
+  const body = await getJson('/api/shell/context', 15000, fetcher);
+  if (!body || typeof body !== 'object') throw new Error('shell context unreadable');
+  return body;
 }
+
+/** Re-read the context every 10 s until it carries the limit, then stop (it only changes with a config deploy). */
+export const shellContextRefetch = (query) => (quoteStaleLimit(query?.state?.data) === null ? 10_000 : false);
 
 /**
  * The polling rule, without React (unit-tested): load once on start; then every `intervalMs` but only while
@@ -120,7 +130,7 @@ export function useShellStatus(fetchers = null, path = '') {
   const includeOverview = needsSettingsOverview(path);
   const contextQuery = useQuery({queryKey: QUERY_KEYS.shellContext,
     queryFn: () => fetchers?.fetchShellContext ? fetchers.fetchShellContext() : fetchShellContext(),
-    staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
+    staleTime: 15_000, refetchOnWindowFocus: false, retry: false, refetchInterval: shellContextRefetch});
   const overviewQuery = useQuery({queryKey: QUERY_KEYS.settingsOverview,
     queryFn: () => fetchers?.fetchOverview ? fetchers.fetchOverview() : fetchOverview(),
     enabled: includeOverview, staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
@@ -129,7 +139,11 @@ export function useShellStatus(fetchers = null, path = '') {
   const indicesQuery = useMarketIndices(shellIndicesPollMs(state.session), true, {poll: true});
   const [busy, setBusy] = useState(false);
   const count = useRef(0);
-  const f = {fetchStream, fetchToday, ...(fetchers || {fetchSessionMode, fetchKite, fetchSelection})};
+  // T-1561: the Kite read goes through the query cache entry System's cards read (hooks/useSystem kiteStatusQuery), so a
+  // page that shows the Kite status shares this request instead of sending its own; the strip still keeps four booleans
+  const client = useQueryClient();
+  const fetchKiteShared = () => client.fetchQuery({...kiteStatusQuery, staleTime: SHELL_POLL_MS - 1000, retry: false}).then(kiteBooleans, () => null);
+  const f = {fetchStream, fetchToday, ...(fetchers || {fetchSessionMode, fetchKite: fetchKiteShared, fetchSelection})};
 
   const load = useCallback(async (why = 'poll') => {
     const n = count.current++;
@@ -140,6 +154,7 @@ export function useShellStatus(fetchers = null, path = '') {
       withMode ? f.fetchToday() : Promise.resolve(undefined),   // readiness changes slowly: once a minute
     ]);
     const at = Date.now();
+    publishShellSession(session);   // T-1510: the Charts Desk list uses this answer (no second session read)
     setState((prev) => ({
       session, sessionAt: at, kite, selection,
       stream: stream ?? prev.stream ?? null,

@@ -517,8 +517,24 @@ def _sort_key(item_id: str):
     return (m.group(1), int(m.group(2))) if m else (item_id, 0)
 
 
+# T-1476: a task row's owner is one of the people mia/server's development page accepts
+# (mia/server/tests/test_development_workspace.py); R-/D- rows keep their "Claude (user)" style owners.
+TASK_OWNERS = ("Claude", "Claude B", "Codex", "User")
+TASK_KINDS = ("T", "C", "RV")
+
+
+def task_owner(owner: str) -> str:
+    """The canonical spelling of a task owner, or SystemExit naming the allowed set."""
+    for name in TASK_OWNERS:
+        if " ".join(str(owner).split()).lower() == name.lower():
+            return name
+    raise SystemExit(f"--owner {owner!r}: a task owner is one of {', '.join(TASK_OWNERS)}")
+
+
 def add_item(root: Path, elements, *, kind="T", title, owner="Claude", status="TODO", details="", reviewer=None,
              test=None, after=None) -> str:
+    if kind in TASK_KINDS:
+        owner = task_owner(owner)
     same = [it for it in _items(elements) if it["kind"] == kind]
     if after:
         anchor = find(elements, after)
@@ -554,6 +570,8 @@ def _layout_at(elements, pos: int) -> list[str]:
 def update_item(elements, item_id: str, *, status=None, sha=None, owner=None, reviewer=None, title=None,
                 details=None, note=None) -> dict:
     it = find(elements, item_id)
+    if owner is not None and it["kind"] in TASK_KINDS:
+        owner = task_owner(owner)
     pos = next(i for i, e in enumerate(elements) if e.get("item") is it)
     layout = _layout_at(elements, pos)
     for field, value in (("status", status), ("owner", owner), ("reviewer", reviewer), ("title", title),

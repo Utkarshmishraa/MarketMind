@@ -27,7 +27,7 @@
 :is(.root, .scope) button:focus-visible, :is(.root, .scope) a:focus-visible, :is(.root, .scope) [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* T-895 OI ladder: ATM ±10, calls left / puts right, markers on the strike axis, the spot line at its true place */
 .ladder { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.ladderHead { display: flex; align-items: center; gap: 2px; min-height: 24px; }
+.ladderHead { display: flex; align-items: center; gap: 2px; min-height: 22px; }
 .ladderCols, .ladderRow { display: grid; grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); align-items: center; gap: 4px; }
 .ladderCols { font: 600 var(--fs-meta)/16px var(--sans); color: var(--dim); letter-spacing: 0.05em; text-transform: uppercase; }
 .ladderCols span:first-child { text-align: right; } .ladderCols span:nth-child(2) { text-align: center; }
@@ -50,7 +50,7 @@
 .ladderSwitching { flex: none; font-size: var(--fs-meta); color: var(--act); white-space: nowrap; }
 .spotLine { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--tx); pointer-events: none; }
 .spotLine > span { position: absolute; left: 0; top: -8px; font: 600 var(--fs-meta)/16px var(--mono); color: var(--tx); background: var(--s1); padding: 0 4px; border-radius: 3px; }
-.ladderLegend { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 12px; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); }
+.ladderLegend { display: flex; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; justify-content: center; gap: 2px 8px; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); }
 .ladderGone { margin: 0; font: 600 var(--fs-meta)/16px var(--sans); color: var(--crit); }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .up { color: var(--up); } .down { color: var(--down); } .mu { color: var(--mu); } .dim { color: var(--dim); }
@@ -124,14 +124,12 @@
 .fresh[data-state='MODEL'] { color: var(--dec); background: var(--decBg); padding: 0 4px; }
 .fresh[data-state='TEST'] { color: var(--onDemo); background: var(--demo); padding: 0 4px; }
 
-/* T-895 info: a native disclosure; the text floats over the content and closes on Esc or a click outside */
+/* T-895 info: the shared popover (components/ui/Popover); the text floats above the cards, Esc or a click outside closes it */
 .info { position: relative; display: inline-flex; flex: 0 0 auto; text-transform: none; letter-spacing: 0; font-weight: 400; }
-.info > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; border-radius: 999px; color: var(--dim); font-size: var(--fs-meta); }
-.info > summary::-webkit-details-marker { display: none; }
-.info > summary:hover, .info[open] > summary { color: var(--learn); background: var(--learnBg); }
-.infoPop { position: absolute; top: 100%; left: 0; z-index: var(--z-popover); width: min(320px, 80vw, var(--info-pop-width, 80vw)); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg);
+.info > .infoBtn { border: 0; padding: 0; background: none; font: inherit; text-align: start; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; border-radius: 999px; color: var(--dim); font-size: var(--fs-meta); }
+.info > .infoBtn:hover, .info > .infoBtn[aria-expanded='true'] { color: var(--learn); background: var(--learnBg); }
+.infoPop { position: absolute; top: 100%; left: 0; z-index: var(--z-popover); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg);
   padding: 8px 12px; box-shadow: var(--shadow2); font: 400 var(--fs-meta)/16px var(--sans); color: var(--tx); white-space: normal; text-align: left; }
-.info[data-align='right'] > .infoPop { left: auto; right: 0; }
 .provenance { display: inline-flex; align-items: center; font-size: var(--fs-meta); white-space: nowrap; }
 .tickUp, .tickDown, .tickChange { display: inline-block; border-radius: 2px; }
 .tickUp { animation: tick-up 400ms ease-out; }
@@ -247,7 +245,10 @@
 .mirrorTrack[data-side='CE'] > i { background: var(--down); }
 .mirrorTrack[data-side='PE'] > i { background: var(--up); }
 .mirrorTrack > i[data-neg] { background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(0, 0, 0, 0.5) 3px 5px); }
-.bgrid td[data-cell] { white-space: nowrap; }
+/* in a drawer (~450 px) the build-up cells wrap at spaces instead of widening the table past the drawer */
+.bgrid td[data-cell] { white-space: normal; }
+.bgrid .tbl th, .bgrid .tbl td { padding: 4px 4px; }
+.bgrid .tbl th { white-space: normal; }
 .share { display: flex; align-items: center; gap: 8px; }
 .shareBar { display: flex; flex: 1 1 auto; height: 12px; border-radius: 3px; overflow: hidden; background: var(--s3); }
 .shareBar > i[data-side='CE'] { background: var(--down); opacity: 0.75; }
@@ -296,7 +297,9 @@
 
 .tblWrap { overflow-x: auto; max-width: 100%; }
 .ruleTable .tbl { table-layout: fixed; }
-.ruleTable .tbl th, .ruleTable .tbl td { white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
+/* T-1432: "overflow-wrap: anywhere" cut NEUTRAL into NEUTRA / L. A label stays on one line: it ends in an ellipsis (the
+   full text is the cell's title), never in the middle of a word. */
+.ruleTable .tbl th, .ruleTable .tbl td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; word-break: normal; hyphens: none; vertical-align: middle; }
 .tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .tbl th, .tbl td { font-size: inherit; padding: 5px 8px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; white-space: nowrap; }
 .tbl th { font-size: 12px; color: var(--dim); font-weight: 600; letter-spacing: 0.04em; border-top: 0; background: var(--s2); }
@@ -454,10 +457,22 @@ span.indexSpark[data-state="none"] { border-bottom: 1px dashed var(--line); }
 .cardQ { min-width: 0; }
 .cardQ > * { min-width: 0; }
 .cardLead { margin: 0 0 4px; }
-.cardRows { margin: 0; display: grid; gap: 2px; }
-.cardRows > div { display: flex; justify-content: space-between; gap: 8px; }
+.cardRows { margin: 0; display: grid; gap: 2px 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+/* CLS 0: label and value are two fixed columns, both left-aligned, so a value that changes width never moves its start */
+.cardRows > div { display: grid; grid-template-columns: max-content minmax(10ch, max-content) minmax(0, 1fr); gap: 8px 12px; }
+.ladderHead .fresh { min-width: 12ch; justify-content: flex-end; font-variant-numeric: tabular-nums; }
 .cardRows dt { color: var(--mu); font-size: 12px; }
-.cardRows dd { margin: 0; font-variant-numeric: tabular-nums; }
+/* one line per row (full text in the row's title): a value or note that arrives later never changes a card's height (CLS 0) */
+.cardRows dd { margin: 0; font-variant-numeric: tabular-nums; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cardRows dt { white-space: nowrap; }
+.cardRows dt, .cardRows dd { line-height: 20px; height: 20px; }   /* a value that arrives later (glyph counts, a note) never changes a row height */
+/* the compact card's age / window line: the age chip has a fixed width and the window text takes the rest on one line, so
+   neither a later answer nor "30 s" turning into "1 min" re-wraps it and moves what is under it */
+.cardQ [data-compact-line] { display: flex; align-items: center; gap: 6px; min-height: 16px; white-space: nowrap; }
+.cardQ [data-compact-line] .fresh { flex: none; min-width: 12ch; }
+.deltaText { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* an age chip keeps its width from "30 s" to "1 min", so the chips left of it do not move when the clock rolls over */
+.scope :global(.ui-card-right) :global(.ui-age), .scope :global(.ui-kpi-age) { display: inline-block; min-width: 5ch; text-align: right; font-variant-numeric: tabular-nums; }
 .cardTools { display: flex; flex-direction: column; gap: 6px; }
 .cardLaunchers { display: flex; flex-wrap: wrap; gap: 4px; }
 
@@ -469,5 +484,6 @@ span.indexSpark[data-state="none"] { border-bottom: 1px dashed var(--line); }
 .cardQ .fact dt, .cardQ .factSub { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 .cardQ [data-viz="quotes"] { table-layout: fixed; }
 .cardQ [data-viz="quotes"] th, .cardQ [data-viz="quotes"] td { white-space: normal; overflow-wrap: anywhere; padding: 4px 4px; }
-.optionsPage :global(.ui-card-body) > .ladder { min-height: 100%; }
+/* the ladder sits in a card that already pads its body: no second padding, so 21 rows at 16 px + head, columns and legend fit the three-row card (T-1145: a ladder taller than its card changed size between its full and empty states) */
+.optionsPage :global(.ui-card-body) > .ladder { min-height: 100%; padding: 0; gap: 3px; }
 .cardNote { margin: 0; font-size: 12px; line-height: 16px; color: var(--mu); white-space: normal; overflow-wrap: anywhere; }

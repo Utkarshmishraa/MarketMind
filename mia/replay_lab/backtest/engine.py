@@ -16,10 +16,10 @@ Layers (never mixed):
   blocks. This is real data end to end.
 
 Every trade is labelled by ``replay_lab.outcomes.label_option_trade`` (T1 or stop first, ambiguous bars as stops,
-horizon from validation.yaml) with costs from config/costs.yaml, for ``engine.lots`` lots. Every trade also
+horizon from validation.yaml for the option layers; the EQUITY layer uses each idea's own holding period, T-1581) with costs from config/costs.yaml, for ``engine.lots`` lots. Every trade also
 carries its regime cell (T-225): NIFTY daily trend and India VIX state as of the previous close plus the idea's
 alignment with the symbol's own daily trend (``replay_lab.selection.regime``, the same functions the live gate
-uses), and ``horizon_end`` / ``horizon_complete`` so statistics can be computed strictly as of a decision date.
+uses), and ``horizon_end`` / ``horizon_complete`` / ``horizon_sessions`` so statistics can be computed strictly as of a decision date.
 """
 from __future__ import annotations
 
@@ -38,6 +38,7 @@ import market_rates
 import market_schedule
 from insight_data.options import atm_strike
 from orchestrator.ideas.equity import DailyContext, daily_contexts
+from orchestrator.ideas.lifecycle import time_limit_sessions
 from orchestrator.ideas.options import (Contract, bs_price, choose_contract, find_intraday_signal, premium_levels)
 from orchestrator.ideas.params import load_params
 from market_contracts.indicators import ema
@@ -224,8 +225,10 @@ def premium_bars(underlying: list[Bar], contract: Contract, vol: float, rate: fl
 # ── labelling ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _horizon_fields(window: list[date], horizon: int) -> dict:
+    """``horizon_sessions`` (T-1581): the trade's own labelling horizon, entry session = 1; the stats and certification
+    split keep at least this many sessions between development and holdout (``replay_lab.splits.widen_embargo``)."""
     return {"horizon_end": window[-1].isoformat() if window else None,
-            "horizon_complete": len(window) >= max(1, horizon)}
+            "horizon_complete": len(window) >= max(1, horizon), "horizon_sessions": max(1, int(horizon))}
 
 
 def _trade(layer: str, interval: str, symbol: str, family: str, side: str, session: date, entry_at: datetime,
@@ -280,10 +283,24 @@ class Context:
         self.members_memo: dict = {}   # T-971: point-in-time universe per session cutoff (shared by every stock)
 
 
+def staged_params_for_bars(staged: dict, minutes: int) -> dict:
+    """T-1007: the staged parameters for bars of ``minutes`` minutes. ``entry_rule: last_5m_high`` builds its reference
+    from five consecutive 1-minute bars (``staged._five_minute_highs``); coarse bars presented as one "last minute"
+    each (``as_last_minute``) never form such a bucket, so the watch-then-pullback entry (every index idea, and every
+    stock idea that is not an immediate volume-surge entry) could never fire in a coarse-bar backtest. On 5-minute bars
+    each bar IS a completed 5-minute bucket, so the reference is the last bar's high (``recent_minutes_high`` over one
+    bar): the same price the live rule takes. For other bar sizes the same rule is the nearest available (the last
+    completed bar's high), labelled by the caller's data_basis."""
+    if minutes <= 1 or staged.get("entry_rule") != "last_5m_high":
+        return staged
+    return {**staged, "entry_rule": "recent_minutes_high", "recent_minutes": 1}
+
+
 def _staged_ideas(ctx: Context, underlying: str, prev: DailyContext, bars: list[Bar], contracts: list[Contract],
-                  option_bars: Callable[[Contract], list[Bar]], profile=None) -> list:
+                  option_bars: Callable[[Contract], list[Bar]], profile=None, minutes: int = 1) -> list:
     symbol = "NIFTY 50" if underlying == "NIFTY" else underlying
-    return simulate_staged(symbol, prev, bars, contracts, option_bars, ctx.staged, volume_profile=profile)
+    return simulate_staged(symbol, prev, bars, contracts, option_bars, staged_params_for_bars(ctx.staged, minutes),
+                           volume_profile=profile)
 
 
 def _volume_profile(sessions_bars: dict, sessions: list[date], session: date, params: dict):
@@ -486,14 +503,15 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
             return memo[contract.tradingsymbol]
 
         extra = {"iv": round(vol, 4), "iv_source": "REALISED_PROXY", "regime": regime(session),
-                 "data_basis": f"underlying {interval} bars, Black-Scholes premium; synthetic strike grid",
+                 "data_basis": f"underlying {interval} bars, Black-Scholes premium; synthetic strike grid"
+                              + ("" if minutes <= 1 else f"; pullback entry above the last completed {minutes}-minute bar high"),
                  "strike_basis": "CONFIGURED_FALLBACK_PERCENT_OF_SPOT",
                  **_horizon_fields(window, ctx.horizon)}
         profile = _volume_profile(sessions_bars, sessions, session, ctx.params)   # T-876
         if ctx.families & set(STAGED.values()):
             engine_bars = as_last_minute(bars, minutes)
             shifted = lambda c: as_last_minute(session_premium(c), minutes)
-            for idea in _staged_ideas(ctx, underlying, prev, engine_bars, contracts, shifted, profile):
+            for idea in _staged_ideas(ctx, underlying, prev, engine_bars, contracts, shifted, profile, minutes):
                 hit = _activated(idea)
                 if hit is None:
                     _record_rejection(rejected_candidates, MODELLED, interval, underlying, idea,
@@ -819,7 +837,6 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
                 continue
             if symbol in members:
                 eligible_sessions.add(session)
-    horizon = int(eq.get("horizon_sessions") or ctx.horizon)
     notional = float(eq["notional_rupees"])
     trades: list[dict] = []
     # T-871: the backtest keeps measuring bearish (SELL) setups as RESEARCH; the live Equity section is BUY only
@@ -845,7 +862,9 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
                               "NO_SESSION_BARS", "equity idea session has no replay bars")
             continue
         session = idea.opened_session
-        span = 1 if idea.side == "SELL" and eq.get("short_intraday_only", True) else horizon
+        # T-1581: the idea's own holding period (Flash 10, Short Term 63, an intraday cash short 1 session), the same
+        # limit the live lifecycle closes it at; never the option labelling horizon
+        span = time_limit_sessions(idea.horizon, ctx.params)
         window = horizon_sessions(sessions, session, span)
         horizon_bars = [b for s in window for b in grouped[s]]
         quantity = max(1, int(notional // idea.entry)) if idea.entry > 0 else 1
@@ -1058,7 +1077,9 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
     trades: list[dict] = []
     gaps: dict = {}
     counts = {"units": len(tasks), "workers": workers, "incremental": bool(store), "full_requested": bool(full),
-              "subunits": {}, "sessions": 0, "computed_sessions": 0}
+              "subunits": {}, "sessions": 0, "computed_sessions": 0, "checkpoint_units": 0}
+    # T-1549: a restarted run (same code, settings, tasks and input files) merges the units it already finished
+    checkpoint = inc.RunCheckpoint.for_run(root, config, store["key"], tasks, full) if store else None
     n_fo = sum(1 for t in tasks if t[0] == "FO")
 
     def merge(i: int, result: dict) -> None:
@@ -1070,6 +1091,7 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
             else:
                 rejected_candidates.extend(json.loads(line) for line in result["rejected"])
         aggregate_not_evaluated(result["gaps"], gaps)
+        counts["checkpoint_units"] += bool(result.get("from_checkpoint"))
         for part in result["parts"]:
             key = f"{part['mode']}:{part['reason']}"
             counts["subunits"][key] = counts["subunits"].get(key, 0) + 1
@@ -1083,7 +1105,9 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
             if found or j % 50 == 0 or j == len(stocks):
                 progress(f"equity {j}/{len(stocks)} {task[1]}: {len(found)} trades")
 
-    inc.compute_units(config, root, tasks, workers, store, full, merge)
+    inc.compute_units(config, root, tasks, workers, store, full, merge, checkpoint=checkpoint)
+    if checkpoint is not None:
+        checkpoint.clear()   # every unit is merged: the next run starts fresh (and resumes from the store as before)
     import market_schedule
     market_schedule.pin()
     try:

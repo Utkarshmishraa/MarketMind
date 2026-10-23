@@ -21,7 +21,7 @@ describe('StatusChip', () => {
     for (const state of ALL) {
       const out = html(<StatusChip state={state} />);
       expect(out).toContain(`data-state="${state}"`);
-      expect(out).toContain(`>${state}</span>`);
+      expect(out).toContain(`>${CHIP_STATES[state].word}</span>`);   // T-1473: UNCALIBRATED reads NOT YET TESTED
       expect(out).toMatch(/<svg[^>]*data-shape="\w+"/);
       expect(out).toContain('aria-hidden="true"');
     }

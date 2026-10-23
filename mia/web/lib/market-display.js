@@ -79,7 +79,7 @@ export function indiaImpactLabel(context) {
 }
 
 export function tickerMatchText(ticker) {
-  return `${String(ticker || '').trim()} · name match`;
+  return `mentions ${String(ticker || '').trim()}`;   // T-1473: was "<ticker> · name match"
 }
 
 export function mergeStories(previous, incoming) {

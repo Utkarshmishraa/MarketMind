@@ -4,22 +4,66 @@
 # It sets the environment the gate needs (Node, TMPDIR in RAM), writes the full log to /dev/shm/gate-<sha>.log, prints
 # the failures and the verdict, and copies the evidence to local-data/gate-logs/<sha> (WSL restarts clear /tmp).
 # Do not edit scripts/release-gate.sh while a gate runs: bash reads it lazily and dies mid-run.
+#   bash scripts/run-gate.sh --cleanup   removes leftover gate work dirs and logs, never those of a gate still running
+# T-1561: one gate at a time (a lock), and this run copies and frees only its own work dir (release-gate.sh writes its
+# path to GATE_ROOT_FILE). The old `ls -td /tmp/release-gate.* | head -1` + `rm -rf` freed "the newest" dir, which was
+# another gate's while two ran, and the COMMANDS.md cleanup `rm -rf /tmp/release-gate.*` hit live gates too.
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO" || exit 9
+GATE_RUNS="${GATE_RUNS:-/var/tmp/marketmind-gate-runs}"; export GATE_RUNS
+SHM="${GATE_SHM:-/dev/shm}"
+
+in_use() {   # path -> 0 when a running process has its cwd, an open file or a command-line argument under path
+  local p f
+  for p in /proc/[0-9]*; do
+    [ "${p#/proc/}" = "$$" ] && continue
+    case "$(readlink "$p/cwd" 2>/dev/null)" in "$1"|"$1"/*) return 0 ;; esac
+    tr '\0' '\n' <"$p/cmdline" 2>/dev/null | grep -qF -- "$1" && return 0
+    for f in "$p"/fd/*; do case "$(readlink "$f" 2>/dev/null)" in "$1"|"$1"/*) return 0 ;; esac; done
+  done
+  return 1
+}
+gate_alive() {   # work dir -> 0 when the release-gate.sh that made it still runs
+  local pid; pid="$(cat "$1/gate.pid" 2>/dev/null)" || return 1
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q 'release-gate'
+}
+if [ "${1:-}" = "--cleanup" ]; then
+  kept=0; removed=0
+  for d in "$GATE_RUNS"/run.* "${GATE_LEGACY_TMP:-/tmp}"/release-gate.*; do   # /tmp: dirs left by gates before T-1561
+    [ -d "$d" ] || continue
+    if gate_alive "$d" || in_use "$d"; then echo "kept (gate running): $d"; kept=$((kept + 1)); continue; fi
+    rm -rf "$d" && removed=$((removed + 1))
+  done
+  for f in "$SHM"/gate-*.log; do
+    [ -f "$f" ] || continue
+    if in_use "$f"; then echo "kept (gate running): $f"; kept=$((kept + 1)); continue; fi
+    rm -f "$f" && removed=$((removed + 1))
+  done
+  echo "gate cleanup: removed $removed, kept $kept in use"
+  exit 0
+fi
+
+# T-1494: the change freeze is refused here too, not only by `mm gate` (GATE_IN_SESSION=1 + a reason overrides, logged)
+python3 "$REPO/scripts/market_hours_guard.py" "release gate" || exit 2
 export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/dev/shm GATE_KEEP=1
+mkdir -p "$GATE_RUNS" || exit 2
+exec 9>"$GATE_RUNS/run-gate.lock"
+flock -n 9 || { echo "another release gate is running (lock $GATE_RUNS/run-gate.lock): one gate at a time"; exit 3; }
 # 23 Oct: the commit argument was ignored (always HEAD of this checkout); now passed through to release-gate.sh
 ref="${1:-HEAD}"
 sha=$(git -c safe.directory='*' rev-parse --short=8 "$ref") || exit 2
-log=/dev/shm/gate-$sha.log
-bash scripts/release-gate.sh "$ref" >"$log" 2>&1
+log="$SHM/gate-$sha.log"
+rootfile="$(mktemp "$GATE_RUNS/root.XXXXXX")"
+GATE_ROOT_FILE="$rootfile" bash scripts/release-gate.sh "$ref" >"$log" 2>&1 9>&-
 rc=$?
 echo "EXIT=$rc" >>"$log"
-grep -E '^\[(FAIL|RETRY)|^FAILED|RELEASE GATE|Total wall time|EXIT=' "$log" | tail -30
+grep -E '^\[(FAIL|RETRY)|^FAILED|RELEASE GATE|Jobs reported|Total wall time|EXIT=' "$log" | tail -30
 out="$REPO/local-data/gate-logs/$sha"
-work=$(ls -td /tmp/release-gate.* 2>/dev/null | head -1)
+work="$(cat "$rootfile" 2>/dev/null)"; rm -f "$rootfile"
+case "$work" in "$GATE_RUNS"/run.*) ;; *) work="" ;; esac           # only this run's own work dir
 mkdir -p "$out" && cp "$log" "$out/" && { [ -z "$work" ] || cp -r "$work/logs/." "$out/" 2>/dev/null; }
-[ -z "$work" ] || rm -rf "$work"                                   # evidence copied; free /tmp
+[ -z "$work" ] || rm -rf "$work"                                   # evidence copied; free the work dir
 ls -dt "$REPO"/local-data/gate-logs/*/ 2>/dev/null | tail -n +6 | xargs -r rm -rf   # keep the last 5 runs
 echo "logs kept in $out"
 exit "$rc"

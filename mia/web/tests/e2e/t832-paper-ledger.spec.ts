@@ -81,7 +81,10 @@ test('Market Insight Reference links to the separate paper ledger page', async (
   await mockLedger(page);
   await page.goto(`${BASE_URL}/market-insight?q=ref`);
   await expect(page.getByTestId('market-insight-screen')).toBeVisible();
-  await page.getByRole('link', {name: 'Open paper ledger'}).click();
+  // card fit (23 Oct): the Reference link is in the "Rules · Reference" card's drawer, not in the card
+  await expect(page.locator('[data-card="ref"]').getByRole('link', {name: 'Open paper ledger'})).toHaveCount(0);
+  await page.locator('[data-card="ref"] .ui-card-title').click();
+  await page.locator('.ui-drawer[data-open="true"]').getByRole('link', {name: 'Open paper ledger'}).click();
   await expect(page.getByTestId('paper-ledger-page')).toBeVisible();
   await expect(page).toHaveTitle('Backtest · Paper · MarketMind');
 });

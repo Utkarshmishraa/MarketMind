@@ -30,3 +30,39 @@ export function ageOf({asOf, now, staleAfterS, closed = false} = {}) {
   if (seconds <= budget) return {state: 'fresh', seconds, text: durationText(seconds), tone: 'info'};
   return {state: 'stale', seconds, text: `STALE ${durationText(seconds)}`, tone: seconds > 3 * budget ? 'crit' : 'act'};
 }
+
+// T-1445 (owner 23 Oct evening: "each card is showing some timer, we don't want a timer running everywhere"): what an
+// age SHOWS. A fresh value shows no chip at all (its exact time is the tooltip); only a value that is stale, closed or
+// not available shows one, in coarse words with no seconds ("STALE 3 min", "Closed 15:30", "No data"). The shell re-reads
+// the clock for these once a minute (AGE_TICK_MS), so nothing ticks. ONE place for web and Desk; card and KPI both call it.
+export const AGE_TICK_MS = 60000;
+
+const ist = (ms, seconds) => new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  ...(seconds ? {second: '2-digit'} : {})}).format(ms);
+
+/** Whole minutes, never seconds: "1 min" for anything under two, "3 min", "2 h", "3 d". */
+export function coarseDuration(seconds) {
+  const s = Math.max(0, Math.floor(seconds));
+  if (s < 3600) return `${Math.max(1, Math.floor(s / 60))} min`;
+  return durationText(s);
+}
+
+/** {chip: text or '' (nothing to show), exact: "updated 19:42:10" or '', state, tone} for the same inputs as ageOf. */
+export function ageChip(args = {}) {
+  // the clock is read at the minute (AGE_TICK_MS): web and Desk show the same words whatever second they render in
+  const clock = toMs(args.now);
+  const a = ageOf({...args, now: Number.isFinite(clock) ? Math.floor(clock / AGE_TICK_MS) * AGE_TICK_MS : args.now});
+  const at = toMs(args.asOf);
+  const exact = Number.isFinite(at) ? `updated ${ist(at, true)}` : '';
+  if (a.state === 'fresh') return {chip: '', exact, state: a.state, tone: a.tone, seconds: a.seconds};
+  if (a.state === 'stale') return {chip: `STALE · ${coarseDuration(a.seconds)}`, exact, state: a.state, tone: a.tone, seconds: a.seconds};
+  if (a.state === 'closed') return {chip: `Closed · ${ist(at)}`, exact, state: a.state, tone: a.tone, seconds: a.seconds};
+  return {chip: 'No data', exact, state: a.state, tone: a.tone, seconds: null};
+}
+
+/** T-1431: the quote stale limit in seconds from a shell context body (/api/shell/context), or null when it is not known.
+ *  The ONE reader: the Kite chip and the index ages both call it, so no page can see a different limit. */
+export function quoteStaleLimit(context) {
+  const n = Number(context?.staleSeconds);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}

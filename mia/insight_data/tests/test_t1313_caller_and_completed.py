@@ -1,4 +1,5 @@
 """T-1313: market-data's candle cache works for live reads, and every Kite request records which service asked.
+(T-1520: the cache is now the day-piece cache, insight_data/history_days.py.)
 
 Old: a 'to' inside a bar was assumed to be a bar open, so a window ending inside the last closed bar never settled;
 two in-bar 'to' values were separate keys; no caller was recorded. SIMULATED Kite only (httpx MockTransport, fixed
@@ -15,7 +16,7 @@ from fastapi.testclient import TestClient
 
 import kite_limiter
 from insight_data import api as api_mod
-from insight_data import candle_cache as cc
+from insight_data import history_days as hd
 from insight_data import kite as kite_mod
 from insight_data.chain import InsightData
 from insight_data.kite import CALLER, KiteClient, caller_tag
@@ -32,7 +33,6 @@ CANDLES = [["2026-10-22T10:15:00+0530", 1, 2, 0.5, 1.5, 100]]
 @pytest.fixture
 def kite(tmp_path, monkeypatch):
     monkeypatch.setattr(kite_mod, "credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
-    monkeypatch.setattr(kite_mod, "MIN_INTERVAL", 0.0)
 
     async def acquire(_family):
         return None
@@ -46,7 +46,7 @@ def kite(tmp_path, monkeypatch):
         return httpx.Response(200, json={"status": "success", "data": {"candles": CANDLES}})
 
     client = KiteClient(tmp_path, client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
-    client.candle_cache = cc.CandleCache(now=lambda: NOW)
+    client.candle_cache = hd.HistoryDays(None, now=lambda: NOW)          # memory only: no disk await in the race
     return client, state
 
 
@@ -105,24 +105,31 @@ def test_two_to_values_inside_the_same_bar_share_one_key(kite):
     assert state["calls"][0]["to"] == "2026-10-22 10:19:59"            # Kite is still sent the caller's own 'to'
 
 
-def test_a_window_that_can_hold_the_forming_bar_is_never_cached(kite):
+def test_the_forming_bar_is_never_stored_and_only_it_is_asked_again(kite):
+    """T-1520: the completed 10:15 bar of a window holding the forming 10:20 bar is kept; the next read of that window
+    asks Kite only from 10:20 (the forming part), never the held bar again."""
     client, state = kite
 
     async def run():
         for to in (FORMING_TO, FORMING_TO, datetime(2026, 10, 22, 10, 20, 0)):
             await client.historical(1, "5minute", FROM, to, oi=False)
     asyncio.run(run())
-    stats = client.candle_cache.stats()
-    assert len(state["calls"]) == 3 and stats["entries"] == 0 and stats["not_cacheable"] == 3
+    assert len(state["calls"]) == 3
+    assert state["calls"][1]["from"] == "2026-10-22 10:20:00"          # only the forming part
+    assert state["calls"][2] == {"from": "2026-10-22 10:15:00", "to": "2026-10-22 10:20:00", "oi": "0"}   # on-open: exact
+    piece = client.candle_cache._pieces[("1", "5minute", 0, datetime(2026, 10, 22).date())]
+    assert piece.hi == datetime(2026, 10, 22, 10, 19, 59)              # the forming 10:20 bar is not held
 
 
 def test_window_alignment_follows_the_0915_grid():
-    assert cc.last_bar_open("15minute", datetime(2026, 10, 22, 10, 14, 59)) == datetime(2026, 10, 22, 10, 0)
-    assert cc.last_bar_open("60minute", datetime(2026, 10, 22, 11, 0)) == datetime(2026, 10, 22, 10, 15)
-    assert cc.last_bar_open("day", datetime(2026, 10, 21, 15, 30)) == datetime(2026, 10, 21)
-    assert cc.window_key("minute", datetime(2026, 10, 22, 10, 21, 59)) == "in-bar 2026-10-22 10:21:00"
-    assert cc.window_key("minute", datetime(2026, 10, 22, 10, 21)) == "2026-10-22 10:21:00"
-    assert cc.MAX_ENTRIES >= 2048 and cc.MAX_CANDLES == 100_000         # more small windows, same memory bound
+    assert hd.last_bar_open("15minute", datetime(2026, 10, 22, 10, 14, 59)) == datetime(2026, 10, 22, 10, 0)
+    assert hd.last_bar_open("60minute", datetime(2026, 10, 22, 11, 0)) == datetime(2026, 10, 22, 10, 15)
+    assert hd.last_bar_open("day", datetime(2026, 10, 21, 15, 30)) == datetime(2026, 10, 21)
+    assert hd.edges_are_clear("minute", datetime(2026, 10, 22, 9, 15), datetime(2026, 10, 22, 10, 21, 59))
+    assert not hd.edges_are_clear("minute", datetime(2026, 10, 22, 9, 15), datetime(2026, 10, 22, 10, 21))  # on a bar open
+    assert not hd.edges_are_clear("5minute", datetime(2026, 10, 22, 9, 16), datetime(2026, 10, 22, 10, 21, 59))
+    assert hd.edges_are_clear("day", datetime(2026, 10, 1), datetime(2026, 10, 21, 23, 59, 59))
+    assert not hd.edges_are_clear("day", datetime(2026, 10, 1, 9), datetime(2026, 10, 21, 23, 59))
 
 
 def test_caller_tags_are_sanitised():
@@ -145,7 +152,6 @@ def test_the_caller_header_reaches_the_kite_market_request_event(tmp_path, monke
     monkeypatch.setattr("market_observability.client.configure", lambda _service: sink)
     monkeypatch.setattr(kite_mod, "credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
     monkeypatch.setattr(api_mod, "credentials", lambda: (None, None))     # /health: no token check call
-    monkeypatch.setattr(kite_mod, "MIN_INTERVAL", 0.0)
 
     async def acquire(_family):
         return None

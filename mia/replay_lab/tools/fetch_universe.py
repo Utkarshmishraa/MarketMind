@@ -82,9 +82,20 @@ async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: 
     async with factory() as client:
         catalogue = await instruments(client, "NSE")
         tokens = {r["tradingsymbol"]: int(r["instrument_token"]) for r in catalogue if r["segment"] == "NSE"}
+        from replay_lab.tools.renames import file_token, fold_renamed_files
+        current = {t: s for s, t in tokens.items()}
+        old_tokens = {f.stem: file_token(f) for f in universe_dir.glob("*/*.json")}
+        for interval_dir in sorted(universe_dir.glob("*")):          # T-1444: history follows the token on a rename
+            fold_renamed_files(interval_dir, current)
         jobs = []
+        seen = set()
         for member in members:
             symbol = member["symbol"]
+            if symbol not in tokens and old_tokens.get(symbol) in current:
+                symbol = current[old_tokens[symbol]]      # listed under its old name: same token, new name
+            if symbol in seen:
+                continue
+            seen.add(symbol)
             if symbol not in tokens:
                 print(f"missing token: {symbol}")
                 continue

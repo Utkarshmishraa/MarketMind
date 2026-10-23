@@ -42,7 +42,7 @@ Not tonight: building the on-demand services (they need the owner's OK and a ful
 ## 2. What runs today
 
 - **Machine:** the PC `utkarsh-1`, running Docker Desktop (WSL2 backend). Data lives in `D:\MarketMind\local-data\docker`.
-- **Address:** only the web app is published: `http://localhost:3300` locally, and the Tailscale HTTPS address for
+- **Address:** only the web app is published: `http://127.0.0.1:4000` locally, and the Tailscale HTTPS address for
   private remote use (`docs/DOCKER-LOCAL.md`).
 - **Services (9 containers):**
 
@@ -296,7 +296,7 @@ file (§7), `docs/OPERATIONS.md` and `docs/COMMANDS.md`; the rest is in git hist
 |---|---|---|
 | `mia/CLAUDE.md`, `mia/AGENTS.md`, `mia/SKILL.md` | work in `Market Inteli Assist` on `enable-notification`, tracker `docs/PROJECT_TRACKER.md` | this repository, `develop`, the task database |
 | `mia/SERVICE_RESPONSIBILITIES.md` (2 Oct) | Insight is Fyers-backed; Tracker not built | Insight is Kite-built (`insight_data`), and the Fyers provider was removed 21 Oct; Tracker is live |
-| Old notes, runbooks of 6–9 Oct | WSL/systemd stack, `marketmind update`, `Launch-MarketMind.cmd`, port 3000 | Docker Desktop, `scripts/mm.ps1`, port 3300 |
+| Old notes, runbooks of 6–9 Oct | WSL/systemd stack, `marketmind update`, `Launch-MarketMind.cmd`, port 3000 (the live app) | Docker Desktop, `scripts/mm.ps1`, live port 4000 (3000 is the local copy since T-1603) |
 | Morning check "YOUR LIMITS AT A GLANCE" (old) | fixed rupee limits per trade/day | 1R from Kite start-of-day cash (T-400); personal limits advise, never block (D-006) |
 
 ---

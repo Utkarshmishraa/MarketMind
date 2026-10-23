@@ -202,14 +202,18 @@ class RoutedClient(FakeClient):
     """The chain route answers 400 'Unknown symbol' for a stock (as Insight does); the batched option-quotes route
     answers every symbol it has a quote for, lists `missing` / `pending` ones, and the rest as invalid."""
     def __init__(self, calls, quote, chain_body=None, quotes=None, status=200, missing=(), pending=(), delay=0.0,
-                 timeouts=None):
+                 timeouts=None, served=None):
         super().__init__(calls, None, delay=delay)
-        self.quote, self.chain_body, self.status = quote, chain_body, status
+        self.quote, self.chain_body, self.status, self.served = quote, chain_body, status, served
         self.quotes = quotes if quotes is not None else ({quote["tradingsymbol"]: quote} if quote else {})
         self.missing, self.pending, self.timeouts = set(missing), set(pending), timeouts
 
     async def get(self, url):
         self.calls.append(url)
+        if url.endswith("/option-chain-symbols"):   # T-1566: market-data's served list (404 = an older build)
+            if self.served is None:
+                return type("R", (), {"status_code": 404, "json": lambda s: {"detail": "Not Found"}})()
+            return type("R", (), {"status_code": 200, "json": lambda s: {"symbols": list(self.served)}})()
         if "/option-chain/" in url:
             if self.chain_body is not None:
                 return type("R", (), {"status_code": 200, "json": lambda s: self.chain_body})()
@@ -673,8 +677,9 @@ def test_t1290_websocket_and_insight_both_down_is_still_no_quote(monkeypatch):
 
 def test_t1290_one_warning_per_websocket_incident_not_per_read(monkeypatch, caplog):
     import logging
+    from market_observability.incidents import IncidentLog
     monkeypatch.setattr(ws_quotes, "fetch", _ws_fetch)
-    monkeypatch.setattr(ws_quotes, "_INCIDENTS", liquidity.IncidentLog(ws_quotes._log, "idea_ws_quote_failed"))
+    monkeypatch.setattr(ws_quotes, "_INCIDENTS", IncidentLog(ws_quotes._log, "idea_ws_quote_failed"))
     contracts = {STOCK["tradingsymbol"]: {**STOCK, "instrument_token": 9101}}
     fresh = datetime.now(timezone.utc).isoformat()
     with caplog.at_level(logging.INFO, logger=ws_quotes.__name__):
@@ -684,7 +689,7 @@ def test_t1290_one_warning_per_websocket_incident_not_per_read(monkeypatch, capl
         asyncio.run(ws_quotes.fetch(contracts, _ws_timeout))
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     infos = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
-    assert warnings == ["idea_ws_quote_failed error=ReadTimeout (repeats are counted until it recovers)"] * 2
+    assert warnings == ["idea_ws_quote_failed error=ReadTimeout repeats=counted_until_recovered"] * 2
     assert len(infos) == 1 and infos[0].startswith("idea_ws_quote_failed_recovered failures=3 ")
 
 
@@ -759,3 +764,98 @@ def test_t1296_reads_never_wait_but_the_approval_path_does():
     source = inspect.getsource(router)
     assert "timeout=GET_QUOTE_WAIT_S" in source and router.GET_QUOTE_WAIT_S <= 1.0
     assert "await annotate_gate(store, annotated, mode, full=lambda _item: True, use_cache=False)" in source   # approve: fresh
+
+
+# ── T-1566: no chain request for an underlying market-data does not serve ────────────────────────────────────────────
+INDICES = ("BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTY")
+PASSES = 20
+
+
+def chain_calls(calls, symbol):
+    return [c for c in calls if f"/option-chain/{symbol}" in c]
+
+
+def known_list(monkeypatch, factory):
+    """market-data's served list read once (the background read the first caller starts), as in production."""
+    from orchestrator import chain_symbols
+    monkeypatch.setenv("CHAIN_SYMBOLS_READ_ENABLED", "true")
+    assert asyncio.run(chain_symbols.refresh("http://127.0.0.1:8004", factory)) == frozenset(INDICES)
+
+
+def passes(contract, factory, symbol, n=PASSES):
+    """n ideas passes, each after the TTL (the cache cleared), as a session of passes reads the quote."""
+    out = []
+    for _ in range(n):
+        liquidity.CACHE.clear()
+        out.append(quoted(contract, factory, symbol))
+    return out
+
+
+def test_t1566_a_stock_chain_is_never_requested_over_n_passes(monkeypatch):
+    """Old code: one 400 "Unknown symbol" chain request per pass (20 here; ~19,400 a session on 23 Oct)."""
+    fresh = datetime.now(timezone.utc).isoformat()
+    calls = []
+    factory = routed(calls, stock_quote(fresh), served=INDICES)
+    known_list(monkeypatch, factory)
+    results = passes(STOCK, factory, "RELIANCE")
+    assert chain_calls(calls, "RELIANCE") == []
+    assert len(option_quote_calls(calls)) == PASSES                   # the per-contract quote path still runs
+    assert all(q["verdict"] == "OK" and q["source"] == "KITE_LIVE" for q in results)
+
+
+def test_t1566_without_the_list_a_stock_is_asked_once_a_day_then_never_again(monkeypatch):
+    """An older market-data (no list route) or a pass before the list is read: one 400, remembered for the day."""
+    monkeypatch.setenv("CHAIN_SYMBOLS_READ_ENABLED", "true")
+    fresh = datetime.now(timezone.utc).isoformat()
+    calls = []
+    passes(STOCK, routed(calls, stock_quote(fresh)), "RELIANCE")
+    assert len(chain_calls(calls, "RELIANCE")) == 1
+
+
+def test_t1566_served_index_chains_are_requested_exactly_as_before(monkeypatch):
+    nifty = {**chain(ce=leg(symbol="NIFTY26OCT100CE"), ts=datetime.now(timezone.utc).isoformat()), "symbol": "NIFTY"}
+    contract = {**CONTRACT, "tradingsymbol": "NIFTY26OCT100CE"}
+    calls = []
+    factory = routed(calls, None, chain_body=nifty, served=INDICES)
+    known_list(monkeypatch, factory)
+    new = passes(contract, factory, "NIFTY", n=3)
+    assert chain_calls(calls, "NIFTY") == ["http://127.0.0.1:8004/api/market/option-chain/NIFTY?expiry=2026-10-27"] * 3
+    assert all(q["verdict"] == "OK" and q["bid"] == 9.9 for q in new)
+
+
+def test_t1566_outputs_are_identical_with_and_without_the_skipped_request(monkeypatch):
+    """Before/after on one fixture: the old path (the chain asked, answered 400) and the new one (not asked) give the
+    same quote block for a fresh, a stale and a missing stock quote, and the same block for a served index."""
+    from orchestrator import chain_symbols
+    fresh = datetime.now(timezone.utc).isoformat()
+    nifty = {**chain(ce=leg(symbol="NIFTY26OCT100CE"), ts=fresh), "symbol": "NIFTY"}
+    cases = [(STOCK, "RELIANCE", dict(quote=stock_quote(fresh))),
+             (STOCK, "RELIANCE", dict(quote=stock_quote("2026-10-06T04:00:00+00:00"))),
+             (STOCK, "RELIANCE", dict(quote=None)),
+             ({**CONTRACT, "tradingsymbol": "NIFTY26OCT100CE"}, "NIFTY", dict(quote=None, chain_body=nifty))]
+    for contract, symbol, kw in cases:
+        chain_symbols.reset()
+        liquidity.CACHE.clear()
+        old_calls = []
+        with monkeypatch.context() as m:                                # the old code: every chain is asked
+            m.setattr(chain_symbols, "may_ask", lambda *a: True)
+            old = quoted(contract, routed(old_calls, served=INDICES, **kw), symbol)
+        chain_symbols.reset()
+        liquidity.CACHE.clear()
+        new_calls = []
+        factory = routed(new_calls, served=INDICES, **kw)
+        known_list(monkeypatch, factory)
+        new = quoted(contract, factory, symbol)
+        assert new == old, (symbol, kw)
+        asked = 0 if symbol == "RELIANCE" else 1
+        assert len(chain_calls(old_calls, symbol)) == 1 and len(chain_calls(new_calls, symbol)) == asked
+
+
+def test_t1566_other_400s_are_not_remembered_as_unserved():
+    """An index answered 400 for a bad expiry ("has no contracts expiring") is asked again next pass."""
+    from orchestrator import chain_symbols
+    chain_symbols.note_answer("NIFTY", "b", 400, "NIFTY has no contracts expiring 2026-10-28")
+    chain_symbols.note_answer("NIFTY", "b", 503, "Unknown symbol NIFTY")
+    assert chain_symbols._refused == {}
+    chain_symbols.note_answer("UPL", "b", 400, "Unknown symbol UPL")
+    assert list(chain_symbols._refused) == [("b", "UPL")]

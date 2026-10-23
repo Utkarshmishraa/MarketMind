@@ -5,15 +5,20 @@
 // approve or order. T-1275: plus ONE write that changes nothing (scripts/smoke-write-probe.cjs: POST along the browser's
 // path through the web write proxy, refused by decisions at body validation); it fails the smoke when browser writes do
 // not reach the backend with the service token (the T-1273 defect: every write answered the proxy's own 404).
-// Usage: node scripts/post-deploy-smoke.cjs [--base http://127.0.0.1:3300] [--sha <deployed sha>] [--out <dir>]
+// Usage: node scripts/post-deploy-smoke.cjs [--base <url, default production's>] [--sha <deployed sha>] [--out <dir>]
 // Exit 0 = PASS, 1 = FAIL (the caller rolls back). Console errors are recorded as warnings (Kite-off days log them).
 const fs = require('node:fs');
 const path = require('node:path');
 const {chromium} = require('playwright');
 const {writeProbe} = require('./smoke-write-probe.cjs');
+const {trackQuiet, firstContentMs} = require('./page-timing.cjs');
+// T-1515: the per-page budgets (one config, mia/config/ui/perf-budget.json): over budget is a WARNING with the figure
+const BUDGET = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'mia', 'config', 'ui', 'perf-budget.json'), 'utf8'));
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : dflt; };
-const BASE = arg('base', 'http://127.0.0.1:3300');
+// T-1575: production's URL from the one list of environments (deploy/docker/environments.json)
+const PROD_URL = require(path.join(__dirname, '..', 'deploy', 'docker', 'environments.json')).environments.prod.url;
+const BASE = arg('base', PROD_URL);
 const SHA = (arg('sha', '') || '').slice(0, 8);
 // 20 Oct: a one-service hotfix (e.g. the Desk service) leaves the web app's build stamp as it was; the caller passes
 // --stamp none so the stamp is checked only when the web app itself was deployed
@@ -43,10 +48,19 @@ const PAGES = ASKED.length ? ASKED : ALL_PAGES;
     page.on('console', m => { if (m.type() === 'error') r.warnings.push(`console: ${m.text().slice(0, 200)}`); });
     await page.route('**/*', route => (['GET', 'HEAD', 'OPTIONS'].includes(route.request().method()) ? route.continue() : route.abort()));
     const t0 = Date.now();
+    // T-1515: settled = no data read in flight for 500 ms; the page's long-lived event streams are named, not waited for
+    const quiet = trackQuiet(page);
     try {
       const resp = await page.goto(BASE + p, {waitUntil: 'domcontentloaded', timeout: 30000});
       if (!resp || resp.status() >= 400) r.fails.push(`HTTP ${resp ? resp.status() : 'no response'}`);
-      await page.waitForLoadState('networkidle', {timeout: 15000}).catch(() => r.warnings.push('network still busy after 15 s'));
+      const [content, settle] = await Promise.all([firstContentMs(page, t0), quiet.wait()]);
+      r.firstContentMs = content;
+      r.settledMs = settle.settledMs;
+      r.streams = settle.streams;
+      if (settle.timedOut) r.warnings.push(`data reads still running after ${settle.settledMs / 1000} s: ${settle.busy.join(' ')}`);
+      const kpiReady = BUDGET.defaults.kpiReadyMs;
+      if (content == null) r.warnings.push('no card or main content with text within 15 s');
+      else if (content > kpiReady) r.warnings.push(`first content after ${content} ms (budget ${kpiReady} ms)`);
       const text = await page.locator('body').innerText();
       if (text.trim().length < 200) r.fails.push(`almost empty page (${text.trim().length} chars)`);
       if (STAMP && STAMP !== 'none' && p === '/dashboard' && !(await page.content()).includes(STAMP.slice(0, 7))) r.fails.push(`build stamp is not ${STAMP.slice(0, 7)}`);
@@ -64,7 +78,8 @@ const PAGES = ASKED.length ? ASKED : ALL_PAGES;
   fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify({base: BASE, sha: SHA || null, at: new Date().toISOString(), results}, null, 1));
   const failed = results.filter(r => r.fails.length);
   for (const r of results) {
-    console.log(`${r.fails.length ? 'FAIL' : 'ok  '} ${r.page.padEnd(17)} ${String(r.ms).padStart(6)} ms${r.warnings.length ? ` · ${r.warnings.length} warning(s)` : ''}${r.fails.length ? ` · ${r.fails.join(' | ')}` : ''}`);
+    const timing = r.settledMs == null ? '' : ` · first content ${r.firstContentMs ?? '-'} ms, settled ${r.settledMs} ms`;
+    console.log(`${r.fails.length ? 'FAIL' : 'ok  '} ${r.page.padEnd(17)} ${String(r.ms).padStart(6)} ms${timing}${r.warnings.length ? ` · ${r.warnings.length} warning(s)` : ''}${r.fails.length ? ` · ${r.fails.join(' | ')}` : ''}`);
   }
   console.log(failed.length ? `[FAIL] post-deploy smoke — ${failed.length} of ${results.length} checks (${OUT})` : `[PASS] post-deploy smoke — ${results.length - 1} pages + write probe (${OUT})`);
   process.exit(failed.length ? 1 : 0);

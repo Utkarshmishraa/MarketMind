@@ -24,7 +24,7 @@ export const CHIP_STATES: Record<ChipState, {word: string; tone: Tone; shape: Sh
   UNAVAILABLE: {word: 'UNAVAILABLE', tone: 'muted', shape: 'dash'},
   OFF: {word: 'OFF', tone: 'muted', shape: 'ring'},
   INSUFFICIENT: {word: 'INSUFFICIENT', tone: 'muted', shape: 'dashedRing'},
-  UNCALIBRATED: {word: 'UNCALIBRATED', tone: 'action', shape: 'outline'},   // runs, but its settings are not calibrated (spec 12)
+  UNCALIBRATED: {word: 'NOT YET TESTED', tone: 'action', shape: 'outline'},   // runs, but its settings are not tested on past data (spec 12; T-1473 word)
   OK: {word: 'OK', tone: 'ok', shape: 'dot'},
   WARN: {word: 'WARN', tone: 'action', shape: 'triangle'},
   FAULT: {word: 'FAULT', tone: 'critical', shape: 'square'},

@@ -6,7 +6,7 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 let currentPath = '/dashboard';
 let hookState = { items: [], readOnly: false, soundBlocked: false, announce: '', ack: () => {} };
 vi.mock('next/navigation', () => ({ usePathname: () => currentPath, useRouter: () => ({ push: () => {} }) }));
-vi.mock('../components/CardGuide', () => ({ default: () => null }));
+vi.mock('../components/CardGuide', async (actual) => ({ ...(await actual()), default: () => null }));   // PageHelp stays real
 vi.mock('../components/alerts-global/useGlobalAlerts', () => ({ useGlobalAlerts: () => hookState }));
 
 import Shell from '../components/shell/Shell.jsx';
@@ -46,6 +46,14 @@ describe('model: the desk rules decide what is CRITICAL (alerts-fx.js, imported,
     const items = bannerItems(evaluate({ monitor: m, now: NOW }).effects, m, NOW);
     expect(bannerLine(items[0])).toMatch(/^NIFTY26OCT24500CE · Trailing stop reached: your plan says exit · Trail history: 150\.00 → 184\.00 at \d\d:\d\d · LTP 182\.40/);
     expect(bannerLine(items[0])).not.toContain('rule stop');
+  });
+
+  it('code review 23 Oct #3: a TRAILING_STOP_HIT carries the trail history to the banner (old code: no trail)', () => {
+    const trailed = { ...held, current_stop: 147.45, alerts: [{ type: 'TRAIL_MOVED', at: new Date(NOW - 60000).toISOString(), detail: { previous_stop: 108.4, new_stop: 147.45 } }] };
+    const m = { alerts: [{ ...stopHit, event_id: 'E-TSTOP-1', event_type: 'TRAILING_STOP_HIT' }], active: [trailed] };
+    const items = bannerItems(evaluate({ monitor: m, now: NOW }).effects, m, NOW);
+    expect(items[0].trail).toMatch(/Trail history: 108\.40 → 147\.45 at \d\d:\d\d/);
+    expect(bannerLine(items[0])).toMatch(/^NIFTY26OCT24500CE · Trailing stop reached: your plan says exit · Trail history: 108\.40 → 147\.45/);
   });
 
   it('a stop approaching (derived from the held row) is on the banner; a target reached is not (coins, desk only banner)', () => {
@@ -119,6 +127,17 @@ describe('T-1399 the one Alert box (T-1360): on every page; CRITICAL pinned; See
     expect(alertBox({ monitor: null, error: 'unavailable', now: NOW }).state).toBe('unreadable');
     expect(checkedView(NOW - 2000, NOW, 15000)).toEqual({ text: 'Checked 10:59:58 · 2 s', stale: false });
     expect(checkedView(NOW - 60_000, NOW, 15000).stale).toBe(true);
+  });
+
+  it('T-1576: the page explanation is "About this page" in the rail foot beside Checked; nothing floats over the page', () => {
+    currentPath = '/portfolio';
+    const html = renderShell();
+    const box = html.slice(html.indexOf('data-testid="alert-box"'));
+    const foot = box.slice(box.indexOf('data-testid="alert-checked"'));
+    expect(foot).toMatch(/^[^]*?<\/p><span data-popover="[^"]*"><button type="button" class="[^"]*ui-plain[^"]*" aria-label="About this page"[^>]*>About this page<\/button>/);
+    expect(html).not.toContain('page-learning-help');
+    expect(html).not.toContain('Explain this information');
+    currentPath = '/dashboard';
   });
 
   it('read-only (and unknown) sessions get no Seen control; the hook acknowledges with the desk fields', () => {

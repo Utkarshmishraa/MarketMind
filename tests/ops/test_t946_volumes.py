@@ -130,7 +130,8 @@ def test_linux_runner_lists_the_same_volumes_and_prepares_them_before_every_star
     rollback = SH_RUNNER.split("    rollback)", 1)[1].split(";;", 1)[0]
     for block in (up, rollback):
         assert block.index("prepare_volumes") < block.index("up --detach --no-build --remove-orphans")
-    assert 'PROJECT="marketmind-prod"' in SH_RUNNER and 'name="$PROJECT-$key"' in SH_RUNNER   # = compose's default prefix
+    # = compose's default prefix (T-1575: production's name from deploy/docker/environments.json)
+    assert 'PROJECT="$(prod_env name)"' in SH_RUNNER and 'name="$PROJECT-$key"' in SH_RUNNER
 
 
 def test_initialize_refuses_to_start_an_unmigrated_machine_and_sets_owners():

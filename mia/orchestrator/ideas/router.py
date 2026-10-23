@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from orchestrator import stage_timing
 from orchestrator import test_mode
 from orchestrator.candles import Candle
-from orchestrator.http_perf import etag_matches
+from orchestrator.http_perf import etag_matches, json_body, json_off_loop
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.service import IdeasService, idea_segment, top_view
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
@@ -224,22 +224,117 @@ def desk_row(item: dict) -> dict:
     return out
 
 
+# T-1563 (data-architecture review 24 Oct: view=desk 719 KB, of which ~440 KB was the held cards' backtest records; 125
+# held cards of 3 families each carried a 2.4 KB backtest_gate and a 0.9 KB backtest_hold): in view=desk a held card keeps
+# only the backtest fields a Desk reader uses (desk-model.js backtestHoldLine, ideaRow's held approval, the case file's
+# "Backtest gate" line and the family name), and the values its family's held cards share are sent ONCE in the body's
+# `backtest_families` map. The card names its family in payload.backtest_family; desk-model.js joinBacktestFamilies puts
+# the card back together ({...family part, ...card part}, exact for these keys). The full records (reasons, regime,
+# older-version figures, cache keys) stay on GET /api/orchestrator/inbox/{event_id}, which the case file reads on open
+# (T-602), and on the default /monitor body.
+DESK_HELD_BACKTEST_KEYS = {
+    "backtest_gate": ("verdict", "code", "reason", "mode", "routing", "family", "cell", "view"),
+    # T-1357 contract: the held card carries its compact figures (payload.backtest_hold.figures)
+    "backtest_hold": ("family", "code", "reason", "status", "gate", "mode", "figures", "n", "t1_rate",
+                      "break_even_rate", "expectancy_after_costs", "stressed", "as_of"),
+}
+
+
+def _family_of(payload: dict) -> str | None:
+    for part in ("backtest_hold", "backtest_gate"):
+        block = payload.get(part)
+        if isinstance(block, dict) and isinstance(block.get("family"), str) and block["family"]:
+            return block["family"]
+    return payload.get("family") if isinstance(payload.get("family"), str) and payload.get("family") else None
+
+
+def _shared(blocks: list[dict]) -> dict:
+    """The values every block has equal; for a key whose value is a mapping in every block, the shared part of those
+    mappings one level down (a card then keeps only its own sub-keys). Exactly what desk-model.js joinBacktestFamilies
+    undoes: {...family, ...card}, and for a mapping on both sides {...family[k], ...card[k]}."""
+    first, out = blocks[0], {}
+    for k, v in first.items():
+        if not all(k in b for b in blocks[1:]):
+            continue
+        if all(b[k] == v for b in blocks[1:]):
+            out[k] = v
+        elif all(isinstance(b[k], dict) for b in blocks):
+            part = {sk: sv for sk, sv in v.items() if all(sk in b[k] and b[k][sk] == sv for b in blocks[1:])}
+            if part:
+                out[k] = part
+    return out
+
+
+def _residue(block: dict, shared: dict) -> dict:
+    out = {}
+    for k, v in block.items():
+        if k not in shared:
+            out[k] = v
+        elif shared[k] != v and isinstance(v, dict) and isinstance(shared[k], dict):
+            out[k] = {sk: sv for sk, sv in v.items() if sk not in shared[k]}
+    return out
+
+
+def backtest_families(rows: list) -> tuple[list, dict]:
+    """T-1563: the held lane of view=desk with each card's backtest records cut to DESK_HELD_BACKTEST_KEYS and the
+    values shared by all held cards of one family (two or more cards) moved into one map entry. Returns (rows,
+    families); a card with no family, or alone in its family, keeps its cut records whole. Pure: the input rows are not
+    changed."""
+    cut, groups = [], {}
+    for row in rows:
+        pay = row.get("payload") if isinstance(row, dict) else None
+        if not isinstance(pay, dict) or not any(isinstance(pay.get(p), dict) for p in DESK_HELD_BACKTEST_KEYS):
+            cut.append(row)
+            continue
+        pay = dict(pay)
+        for part, keys in DESK_HELD_BACKTEST_KEYS.items():
+            if isinstance(pay.get(part), dict):
+                pay[part] = {k: pay[part][k] for k in keys if k in pay[part]}
+        family = _family_of(pay)
+        out = {**row, "payload": pay}
+        cut.append(out)
+        if family:
+            groups.setdefault(family, []).append(out)
+    families: dict[str, dict] = {}
+    for family, members in groups.items():
+        if len(members) < 2:
+            continue
+        entry = {}
+        for part in DESK_HELD_BACKTEST_KEYS:
+            blocks = [m["payload"].get(part) for m in members]
+            if not all(isinstance(b, dict) for b in blocks):
+                continue
+            shared = _shared(blocks)
+            if shared:
+                entry[part] = shared
+                for m in members:
+                    m["payload"][part] = _residue(m["payload"][part], shared)
+        for m in members:
+            m["payload"]["backtest_family"] = family
+        families[family] = entry
+    return cut, families
+
+
 def desk_view(result: dict) -> dict:
     """T-602: the /monitor body for view=desk. The entry-card lists (items, blocked, held) leave out their evidence
     (DESK_DETAIL_KEYS); T-566: those and the watch rows also leave out DESK_LIST_TRIM. Positions, waiting links, alerts
-    and counts are the default body's, so a field the desk reads elsewhere is kept."""
+    and counts are the default body's, so a field the desk reads elsewhere is kept. T-1563: the held cards' backtest
+    records are cut and shared per family (backtest_families above)."""
     queue = dict(result.get("queue") or {})
     # T-1348: hard_to_exit = the thin-only cards (footer); T-1356: notices = the APPROACHING cards (Waiting for entry)
     for lane in ("items", "blocked", "hard_to_exit", "held", "notices"):
         queue[lane] = [desk_row(i) for i in queue.get(lane) or []]
+    queue["held"], families = backtest_families(queue["held"])
     if isinstance(queue.get("watch"), list):
         queue["watch"] = [desk_trim(i) for i in queue["watch"]]
-    return {**result, "queue": queue, "view": "desk",
+    return {**result, "queue": queue, "view": "desk", "backtest_families": families,
             "detail": {"path": "/api/orchestrator/inbox/{event_id}", "omitted": list(DESK_DETAIL_KEYS),
                        "lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held", "queue.notices"],
                        "trimmed": [f"{where}.{k}" for where, keys in DESK_LIST_TRIM.items() for k in keys],
                        "trimmed_lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held",
-                                         "queue.notices", "queue.watch"]}}
+                                         "queue.notices", "queue.watch"],
+                       "backtest_families": {"lane": "queue.held", "ref": "payload.backtest_family",
+                                             "kept": {p: list(k) for p, k in DESK_HELD_BACKTEST_KEYS.items()}}}}
 
 
 # T-1269 contract: view=alerts carries, under the FULL body's own key names, only the fields the app shell's global
@@ -724,8 +819,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             annotate_ideas(items)
         if notified_only and events == "compact":
             desk_events(items)   # T-927: the desk list's event shape (events=full keeps every event field)
-        return {"mode": mode.upper(), "items": items, "test": mode == "replay", "offset": offset, "events": events,
-                "label": test_mode.status()["label"] if mode == "replay" else None, "disclaimer": DISCLAIMER}
+        return json_body({"mode": mode.upper(), "items": items, "test": mode == "replay", "offset": offset,   # T-1515
+                          "events": events, "label": test_mode.status()["label"] if mode == "replay" else None,
+                          "disclaimer": DISCLAIMER})
 
     def annotate_ideas(items: list[dict]) -> None:
         """T-229 2.5: contract_state on each live idea, a display status (an ACTIVE / PENDING idea on an EXPIRED or
@@ -895,10 +991,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     counts.pop("PENDING_APPROVAL")
             if not quarantined and row.get("segment") in pending:
                 pending[row["segment"]] = max(0, pending[row["segment"]] - 1)
-        return {"mode": mode.upper(), "test": mode == "replay", "items": items,
-                "counts": counts, "pending_by_segment": pending,
-                "view": "full" if full else "list",
-                "label": test_mode.status()["label"] if mode == "replay" else None}
+        return await json_off_loop({"mode": mode.upper(), "test": mode == "replay", "items": items,   # T-1515
+                                    "counts": counts, "pending_by_segment": pending,
+                                    "view": "full" if full else "list",
+                                    "label": test_mode.status()["label"] if mode == "replay" else None})
 
     @router.get("/api/orchestrator/inbox/{event_id}")
     async def inbox_item(event_id: str, mode: str = "live", fresh: bool = False):
@@ -928,7 +1024,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         result = {"mode": mode.upper(), "test": mode == "replay", "item": items[0], "view": "full",
                   "computed_at": datetime.now(timezone.utc).isoformat(),
                   "label": test_mode.status()["label"] if mode == "replay" else None}
-        body = await asyncio.to_thread(lambda: JSONResponse(jsonable_encoder(result)).body)
+        body = (await json_off_loop(result)).body
         if cacheable:
             with detail_lock:
                 if detail_state["epoch"] == epoch:   # nothing changed while it was computed
@@ -954,7 +1050,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
 
         async def fetch() -> tuple[dict | None, str | None]:
             try:
-                async with httpx.AsyncClient(timeout=5) as client:
+                from orchestrator.loopback_url import service_client   # T-1568: shared TLS context
+                async with service_client(5) as client:
                     response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions",
                                                 params={"status": "all"})
                 response.raise_for_status()
@@ -987,7 +1084,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             body, why = await personal_positions_today()
             legs, reason = rbr.legs_from_tracker(body) if body is not None else (None, why)
             return cfg, budget, rbr.day_block(budget, legs, reason)
-        except Exception:  # noqa: BLE001 - the cards load without it
+        except Exception as exc:  # noqa: BLE001 - the cards load without it (logged, T-1120)
+            import logging
+            logging.getLogger(__name__).warning("idea_sizing_budget_failed error=%s", type(exc).__name__)
             return None
 
     def _attach_rr(item: dict, subject: dict, risk: dict) -> None:
@@ -1402,12 +1501,18 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     _lap("annotate.row.risk_gate", t)
                     _attach_rr(item, subject, risk)
                     _flag_invalid_levels(item, subject, idea)
-                    if pending and subject.get("event_type") in set(gate.get("entry_events") or []):
+                    entry_card = subject.get("event_type") in set(gate.get("entry_events") or [])
+                    sizing_budget = None
+                    # T-1120 (root cause): a HELD_BACKTEST entry card (the 22 Oct negative-expectancy hold) is an entry
+                    # card the desk shows and can approve with a reason, but the sizing block was built for
+                    # PENDING_APPROVAL rows only, so its Risk and size said "no server sizing". Facts only (D-006).
+                    if entry_card and item.get("status") in FULL_STATUSES:
+                        from orchestrator import risk_budget as _rb
+                        from replay_lab.backtest.engine import equity_costs   # the one cash-equity charges formula
                         t = time.monotonic()
                         sizing_budget = await once("sizing", sizing)   # T-323: display only, never decides
                         _lap("annotate.row.sizing", t)
                         if sizing_budget:
-                            from orchestrator import risk_budget as _rb
                             q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else {}
                             bid, ask = q.get("bid"), q.get("ask")
                             spread = (ask - bid) if all(isinstance(v, (int, float)) and not isinstance(v, bool)
@@ -1416,8 +1521,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                              item.get("backtest"), daily=sizing_budget[2],
                                                              rr_basis=str((risk.get("entry") or {}).get("rr_basis")
                                                                           or "t1").lower(), spread=spread,
-                                                             costs=per_call["costs"])
+                                                             costs=per_call["costs"], equity_charges=equity_costs)
                             item["risk_day"] = sizing_budget[2]
+                    if pending and entry_card:
+                        if sizing_budget:
                             t = time.monotonic()
                             await _attach_card_facts(item, subject, idea, sizing_budget, now, use_cache, card_shared)
                             _lap("annotate.row.card_facts", t)
@@ -1816,15 +1923,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         url = getattr(config, "trade_tracker_url", None)
         if not url:
             raise HTTPException(503, "Trade Tracker URL not configured")
+        from orchestrator.loopback_url import service_client   # T-1568: shared TLS context
         try:
-            async with httpx.AsyncClient(timeout=5) as client:
+            async with service_client(5) as client:
                 response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions")
             response.raise_for_status()
             body = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise HTTPException(503, f"Trade Tracker unreachable: {type(exc).__name__}") from exc
         keep = ("id", "tradingsymbol", "display_name", "exchange", "instrument_token", "underlying", "kind", "option_type",
-                "strike", "expiry", "side", "quantity", "avg_price", "status", "levels")
+                "strike", "expiry", "side", "quantity", "avg_price", "status", "levels",
+                "level_sources", "price")   # T-1311 / T-1327: the one level block (MIA vs yours) and the one price
         items = [{k: p.get(k) for k in keep} for p in body.get("items") or []
                  if str(p.get("status") or "").upper() != "CLOSED" and p.get("quantity")]
         return {"as_of": body.get("as_of"), "items": items, "mode": "WATCH_ONLY"}
