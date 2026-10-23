@@ -137,6 +137,23 @@ def test_gate_check_fails_on_core_worktree_or_another_user(decoy):
     assert json.loads(snap2.stdout)["core.worktree"] == ["/mnt/d/MarketMind/.claude/worktrees/agent-x"]
 
 
+def test_gate_check_reads_the_config_from_under_a_broken_git_file_and_fails_closed(decoy, tmp_path):
+    """WSL has a stray 1-byte /.git: `git config --file` run from /var/tmp died "invalid gitfile format" and the
+    snapshot read no user, so a changed [user] could never be seen (passed under /dev/shm, another filesystem)."""
+    repo = decoy["git_dir"].parent
+    env = {k: v for k, v in decoy["env"].items() if not k.startswith(("GIT_DIR", "GIT_WORK", "GIT_INDEX", "GIT_COMMON"))}
+    broken = tmp_path / "broken"
+    (broken / "sub").mkdir(parents=True)
+    (broken / ".git").write_text("\n")
+    snap = subprocess.run([sys.executable, str(HELPER), "snapshot", str(repo)], cwd=broken / "sub",
+                          capture_output=True, text=True, env=env)
+    assert snap.returncode == 0, snap.stderr
+    assert json.loads(snap.stdout)["user.email"] == ["owner@example.invalid"]
+    for missing in (tmp_path / "no-such-config", tmp_path):   # absent, or a directory: an error, never "no values"
+        bad = _guard("snapshot", str(repo), env={**env, "MARKETMIND_GUARD_GIT_CONFIG": str(missing)})
+        assert bad.returncode != 0 and "not a readable file" in (bad.stdout + bad.stderr)
+
+
 def test_gate_and_validation_bridge_run_the_check():
     gate = (ROOT / "scripts" / "release-gate.sh").read_text(encoding="utf-8")
     snap = gate.index('scripts/git_env.py" snapshot "$REPO"')

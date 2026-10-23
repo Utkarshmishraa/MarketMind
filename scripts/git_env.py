@@ -51,12 +51,19 @@ def _config_file(repo) -> Path:
 
 
 def snapshot(repo) -> dict:
-    """Read-only: `git config --file` reads exactly that file, nothing else."""
-    cfg = _config_file(repo)
+    """Read-only: `git config --file` reads exactly that file. Fails CLOSED: an unreadable file or a git error is an
+    error, never "no values" (a stray 1-byte /.git in WSL, dated 18 Oct, made `git config --file` die with "invalid gitfile
+    format" from any cwd on the root filesystem, e.g. /var/tmp, and the snapshot silently read no user)."""
+    cfg = Path(_config_file(repo)).resolve()
+    if not cfg.is_file():
+        raise SystemExit(f"git_env: shared git config {cfg} is not a readable file")
 
     def get(key):
-        out = subprocess.run(["git", "config", "--file", str(cfg), "--get-all", key],
+        # cwd = the git dir itself, so git's repository discovery never walks up into a foreign or broken .git
+        out = subprocess.run(["git", "config", "--file", str(cfg), "--get-all", key], cwd=cfg.parent,
                              capture_output=True, text=True, env=strip_git_env())
+        if out.returncode not in (0, 1):   # 1 = the key is not set; anything else is a failed read
+            raise SystemExit(f"git_env: cannot read {key} from {cfg}: {out.stderr.strip()[:300]}")
         return out.stdout.splitlines()
 
     return {"file": str(cfg), "core.worktree": get("core.worktree"),
