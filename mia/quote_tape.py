@@ -2,7 +2,8 @@
 
 Every live option quote (source KITE_LIVE from Insight's REST quote, KITE_WS_LIVE from the signal engine's WebSocket)
 is appended, once per new timestamp/book per contract, to ``<root>/<YYYY-MM-DD>/<file>`` as
-``{"r": received_at, "q": body}`` (body in the /api/market/option-quotes shape, bid/ask/volume/OI in ``leg``). Insight
+``{"r": received_at, "q": body}`` (body in the /api/market/option-quotes shape, bid/ask/volume/OI/last-trade time in
+``leg``; T-1344: the five-level market depth in ``depth`` when the quote carries one, see book_depth). Insight
 tapes what it fetches from Kite (option_quotes.ndjson); the Orchestrator tapes every quote its liquidity gate used,
 whichever source answered (desk_quotes.ndjson), so the replay sees what the live gate saw. The replay serves the latest body
 received at or before the replay clock, relabelled KITE_REPLAY with the recorded session date: it never contacts Kite
@@ -31,6 +32,53 @@ MAX_LINES_PER_DAY = 400_000   # ~100 MB at ~250 B a line: a runaway loop stops t
 # (session outcomes, paper ledger, alert review, HELD track). 23 Oct: the jobs container did not have the reader's
 # variable (two names, set per service), so every nightly run said the tape was unavailable although it was on disk.
 TAPE_DIR_ENV = "MIA_QUOTE_TAPE_DIR"
+# T-1344 (from T-1336: a fill at the bid could be assumed for 1 lot only, the tape had no size): Kite /quote returns
+# market depth as the five best bid and offer levels, each {price, quantity, orders}, plus last_trade_time
+# (https://kite.trade/docs/connect/v3/market-quotes/, read 22 Oct 2026). A body that carries a Kite-shaped ``depth``
+# (at the top or in ``leg``) is taped with it in a compact form; the leg's lastTradeTime is taped as it comes.
+DEPTH_LEVELS = 5
+
+
+def book_depth(depth) -> dict | None:
+    """Pure: a Kite depth block as the tape's compact form {"buy": [[price, quantity, orders], ...], "sell": [...]},
+    best first, at most DEPTH_LEVELS a side. Kite pads an empty side with zero levels; only levels with a positive price
+    and quantity are kept (an absent order count is None, never guessed). None when there is no readable level."""
+    if not isinstance(depth, dict):
+        return None
+    out = {}
+    for side in ("buy", "sell"):
+        levels = []
+        for level in depth.get(side) or []:
+            if not isinstance(level, dict):
+                continue
+            price, qty, orders = (_finite(level.get(k)) for k in ("price", "quantity", "orders"))
+            if price is not None and qty is not None and price > 0 and qty > 0:
+                levels.append([price, int(qty), int(orders) if orders is not None else None])
+            if len(levels) == DEPTH_LEVELS:
+                break
+        out[side] = levels
+    return out if out["buy"] or out["sell"] else None
+
+
+def _finite(value) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or abs(value) == float("inf"):
+        return None
+    return float(value)
+
+
+def _taped_body(body: dict) -> tuple[dict, dict | None]:
+    """The body as taped: any raw Kite depth (top level or in ``leg``) replaced by the compact top-level ``depth``.
+    A copy: the caller's quote is never edited."""
+    leg = body.get("leg") if isinstance(body.get("leg"), dict) else {}
+    depth = book_depth(body.get("depth")) or book_depth(leg.get("depth"))
+    if "depth" not in body and "depth" not in leg:
+        return body, None
+    out = {k: v for k, v in body.items() if k != "depth"}
+    if "depth" in leg:
+        out["leg"] = {k: v for k, v in leg.items() if k != "depth"}
+    if depth is not None:
+        out["depth"] = depth
+    return out, depth
 
 
 def tape_dir() -> Path | None:
@@ -59,12 +107,15 @@ class QuoteTape:
         return self.root / day / self.filename
 
     def record(self, body: dict, received: datetime | None = None) -> bool:
-        """Append one live quote body; False when off, not live, unchanged or the daily cap is reached."""
+        """Append one live quote body; False when off, not live, unchanged or the daily cap is reached. T-1344: a body
+        with market depth is taped with its top DEPTH_LEVELS levels a side (book_depth); a changed book is a new line."""
         if self.root is None or not isinstance(body, dict) or body.get("source") not in LIVE_SOURCES:
             return False
+        body, depth = _taped_body(body)
         symbol, leg = body.get("tradingsymbol"), body.get("leg") or {}
         identity = (body.get("timestamp"), leg.get("lastPrice"), leg.get("bidprice"), leg.get("askPrice"),
-                    leg.get("totalTradedVolume"), leg.get("openInterest"))
+                    leg.get("totalTradedVolume"), leg.get("openInterest"),
+                    json.dumps(depth, separators=(",", ":")) if depth else None)
         if not symbol:
             return False
         received = (received or datetime.now(IST)).astimezone(IST)

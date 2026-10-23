@@ -1,49 +1,42 @@
 #!/usr/bin/env bash
-# Pre-push check for agents (Codex/Claude): the client and Python checks the release gate runs, on a clean copy of HEAD.
-# Run inside WSL as root:  wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/c/DONOTDELETE/MarketMind/scripts/precheck.sh [client|python|ops|all]
-# `client` = vitest, next build, client e2e and visual regression (scripts/client-e2e.sh), exactly as the release gate.
-# Never links into the live node_modules (9 Oct 2026: a doubled `ln -s` wrote @scope/@scope links inside it).
+# Pre-push check for agents (Codex/Claude): the release gate's own suites of one area, on a clean copy of HEAD.
+# Run inside WSL as root:  wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh scripts/precheck.sh [client|python|ops|all]
+# T-1531: this is a thin caller of `scripts/release-gate.sh --area <area> HEAD`, so a precheck runs exactly the gate's
+# job table for that area (area_of in release-gate.sh): client = vitest, next build, client e2e + visual regression,
+# dashboard JS, node --test (mia/tests, tests/e2e/*.test.cjs), browser smoke and the desk browser panels; python = every mia/ and aiad/ pytest suite
+# (sharded, TIMING files serial); ops = tests/ops, the shell tests and the deploy images. `all` is the full gate.
+# ops and all also run scripts/cleanup-check.sh (owner 18 Oct: cleanup is part of done; not a gate suite).
+# UPDATE_SNAPSHOTS=1 (client): copies the regenerated visual baselines back into the checkout for review.
 set -uo pipefail
 WHAT="${1:-all}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+case "$WHAT" in client|python|ops|all) ;; *) echo "usage: precheck.sh client|python|ops|all" >&2; exit 2 ;; esac
 # T-1494: the client checks (next build + Playwright) are refused in the change freeze, like the gate; python and ops
 # stay allowed (GATE_IN_SESSION=1 + GATE_IN_SESSION_REASON overrides, logged)
 if [ "$WHAT" = client ] || [ "$WHAT" = all ]; then
   python3 "$REPO/scripts/market_hours_guard.py" "precheck $WHAT" || exit 2
 fi
-W="$(mktemp -d /tmp/precheck.XXXXXX)"
-trap 'rm -rf "$W"' EXIT
+[ -d /opt/node/bin ] && export PATH="/opt/node/bin:$PATH"
 # T-657: logs live in a per-run folder that survives the run (fixed /tmp names left by a root run made every later
-# build "fail" with permission denied, and the e2e logs vanished with $W).
+# build "fail" with permission denied). The gate's work dir (its own folder, T-1561) is kept until its logs are copied
+# here, then freed.
 LOGS="$(mktemp -d /tmp/precheck-logs.XXXXXX)"; echo "precheck logs: $LOGS"
-git -C "$REPO" archive HEAD | tar -x -C "$W"
+free_gate() {
+  local groot; groot="$(cat "$LOGS/gate-root" 2>/dev/null)"
+  [ -n "$groot" ] && [ -d "$groot" ] || return 0
+  [ -d "$groot/logs" ] && cp -r "$groot/logs/." "$LOGS/" 2>/dev/null
+  if [ "${UPDATE_SNAPSHOTS:-0}" = 1 ] && [ -d "$groot/web/mia/web/tests/e2e/__screenshots__" ]; then
+    cp -r "$groot/web/mia/web/tests/e2e/__screenshots__/." "$REPO/mia/web/tests/e2e/__screenshots__/" \
+      && git -C "$REPO" status --short -- mia/web/tests/e2e/__screenshots__
+  fi
+  rm -rf "$groot"
+}
+trap free_gate EXIT
 fail=0
-if [ "$WHAT" = client ] || [ "$WHAT" = all ]; then
-  NM=/opt/marketmind/mia/web/node_modules
-  C="$W/mia/web"
-  . "$REPO/scripts/nm-cache.sh"   # T-659: the commit's own lock when it differs from the deployed one
-  NM="$(nm_for "$C" "$NM")"; NM="${NM:-/opt/marketmind/mia/web/node_modules}"
-  mkdir -p "$C/node_modules"
-  for e in "$NM"/* "$NM"/.bin; do b="$(basename "$e")"; [ -e "$C/node_modules/$b" ] || [ -L "$C/node_modules/$b" ] || ln -sn "$e" "$C/node_modules/$b"; done
-  (cd "$C" && timeout 600 ./node_modules/.bin/vitest run) || { echo "PRECHECK FAIL: vitest"; fail=1; }
-  # Same as the release gate: dead backend ports in the build, then client e2e + visual regression on it (T-618).
-  (cd "$C" && NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 600 ./node_modules/.bin/next build >$LOGS/client-build.log 2>&1) || { echo "PRECHECK FAIL: next build (see $LOGS/client-build.log)"; grep -iE "error|failed" $LOGS/client-build.log | head -10; fail=1; }
-  CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$W/scripts/client-e2e.sh" "$C" | tee "$LOGS/client-e2e.out"
-  grep -q '^\[PASS\] client e2e' "$LOGS/client-e2e.out" || { echo "PRECHECK FAIL: client e2e"; fail=1; }
-  grep -q '^\[PASS\] visual regression' "$LOGS/client-e2e.out" || { echo "PRECHECK FAIL: visual regression"; fail=1; }
-  # UPDATE_SNAPSHOTS=1: copy the regenerated baselines back into the checkout for review (tests/e2e/README.md).
-  if [ "${UPDATE_SNAPSHOTS:-0}" = 1 ]; then cp -r "$C/tests/e2e/__screenshots__/." "$REPO/mia/web/tests/e2e/__screenshots__/" && git -C "$REPO" status --short -- mia/web/tests/e2e/__screenshots__; fi
-fi
-if [ "$WHAT" = python ] || [ "$WHAT" = all ]; then
-  PY=/opt/marketmind/mia/.venv/bin/python
-  for d in orchestrator/tests signal_engine/tests trade_tracker/tests insight_data/tests market_observability/tests strategy_lab/tests data_quality/tests data_backup/tests; do
-    (cd "$W/mia" && timeout 900 "$PY" -m pytest -q -p no:cacheprovider "$d" | tail -1) || { echo "PRECHECK FAIL: $d"; fail=1; }
-  done
-  (cd "$W/mia/server" && timeout 600 "$PY" -m pytest -q -p no:cacheprovider tests -k "not native_windows" | tail -1) || { echo "PRECHECK FAIL: server"; fail=1; }
-fi
 if [ "$WHAT" = ops ] || [ "$WHAT" = all ]; then
-  bash "$REPO/scripts/cleanup-check.sh" || { echo "PRECHECK FAIL: cleanup (scripts/cleanup-check.sh)"; fail=1; }   # owner 18 Oct: cleanup is part of done
-  (cd "$W" && timeout 600 /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops | tail -1) || { echo "PRECHECK FAIL: tests/ops"; fail=1; }
+  bash "$REPO/scripts/cleanup-check.sh" || { echo "PRECHECK FAIL: cleanup (scripts/cleanup-check.sh)"; fail=1; }
 fi
+GATE_KEEP=1 GATE_ROOT_FILE="$LOGS/gate-root" bash "$REPO/scripts/release-gate.sh" --area "$WHAT" HEAD | tee "$LOGS/gate.out"
+[ "${PIPESTATUS[0]}" = 0 ] || { echo "PRECHECK FAIL: release gate, area $WHAT (failed suites in $LOGS/gate.out)"; fail=1; }
 [ "$fail" = 0 ] && echo "PRECHECK PASSED ($WHAT) for $(git -C "$REPO" rev-parse --short HEAD)" || echo "PRECHECK FAILED ($WHAT)"
 exit "$fail"

@@ -41,11 +41,10 @@ benchmarks, and no GPU-heavy apps (games, video editors, browser hardware accele
 | Window (IST) on an NSE trading day | Rule |
 |---|---|
 | 08:15 - 15:45 | **Frozen.** No deploy, restart, repair or config change. `scripts/mm.ps1 gate` and `deploy` **refuse** (hotfix lane: `scripts/mm.ps1 hotfix`). |
-| 15:45 - 08:15 next morning | **Release allowed** (user 8 Oct 2026: no night or early-morning restriction or warning; `OUTSIDE_FREEZE_WARN=false` in `deploy/ops.conf`). |
+| 15:45 - 08:15 next morning | **Release allowed** (user 8 Oct 2026: no night or early-morning restriction or warning). |
 | Weekends, exchange holidays | Open. |
 
-- The window and the holiday calendar are configured once: `deploy/ops.conf` (`FREEZE_START`, `FREEZE_END`,
-  `EVE_WARN_START`) and `mia/config/market_calendar.json` (the Docker runner reads the calendar through `deploy/docker/MarketHoursHold.ps1`).
+- The window and the holiday calendar are configured once: `deploy/ops.conf` (`FREEZE_START`, `FREEZE_END`) and `mia/config/market_calendar.json` (the Docker runner reads the calendar through `deploy/docker/MarketHoursHold.ps1`).
 - **The only exception is a declared incident** (section 6): the hotfix lane, `scripts/mm.ps1 hotfix <sha> <service>`
   (section 5a: changed-area checks at low priority, that one service only, its pages' smoke, automatic rollback; never
   the capture services).

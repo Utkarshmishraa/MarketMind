@@ -175,3 +175,28 @@ def test_review_an_operational_error_on_a_present_database_still_fails(tmp_path,
     monkeypatch.setattr(sn, "backup_sqlite", boom)
     with pytest.raises(sqlite3.OperationalError):
         sn.snapshot(src, tmp_path / "snap")
+
+
+def test_t1558_the_history_day_cache_is_left_out_and_named_in_the_manifest(tmp_path):
+    """T-1558 (lead, 25 Oct): history_days.sqlite3 (up to 256 MB) is a refetchable cache. Old: every nightly snapshot
+    copied it (and the drill verified it); now it is skipped with its WAL files, and only that file: the other
+    market-data files of the same volume, and a same-named file elsewhere, are still copied."""
+    src = tmp_path / "data"
+    ins = src / "insight-data-state"
+    ins.mkdir(parents=True)
+    cache = live_db(ins / "history_days.sqlite3")                 # live, with -wal beside it
+    _plain_db(ins / "instrument_master.sqlite3")
+    (ins / "snapshots.db").write_bytes(b"not a database")
+    (src / "replay-data").mkdir()
+    _plain_db(src / "replay-data" / "history_days.sqlite3")
+    try:
+        m = sn.snapshot(src, tmp_path / "snap")
+    finally:
+        cache.close()
+    paths = {e["path"] for e in m["files"]}
+    assert paths == {"insight-data-state/instrument_master.sqlite3", "insight-data-state/snapshots.db",
+                     "replay-data/history_days.sqlite3"}
+    assert m["excluded_files"] == ["insight-data-state/history_days.sqlite3"]
+    assert not list((tmp_path / "snap" / "data" / "insight-data-state").glob("history_days*"))
+    result = sn.drill(tmp_path / "snap", tmp_path / "scratch")
+    assert result["ok"] is True and not (tmp_path / "scratch" / "insight-data-state" / "history_days.sqlite3").exists()

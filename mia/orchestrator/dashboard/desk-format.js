@@ -25,12 +25,30 @@
   const price = v => num(v) ? NF_PRICE.format(v) : '—';
   const signedMoney = v => num(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${NF_WHOLE.format(Math.abs(v))}` : '—';
   const ist = iso => { const date = dateOf(iso); return date ? DT_IST.format(date) : '—'; };
-  const hhmm = iso => { const date = dateOf(iso); return date ? DT_HHMM.format(date) : '—'; };
+  // T-1607: HH:MM of an instant is kept like its day (dayOfMs below): the same answer, one Intl format per instant
+  const HHMM_MEMO = new Map();
+  const hhmm = iso => {
+    const date = dateOf(iso);
+    if (!date) return '—';
+    const ms = date.getTime();
+    let v = HHMM_MEMO.get(ms);
+    if (v === undefined) { if (HHMM_MEMO.size > 4000) HHMM_MEMO.clear(); v = DT_HHMM.format(date); HHMM_MEMO.set(ms, v); }
+    return v;
+  };
   const words = s => String(s || '').replaceAll('_', ' ');
   // T-254: one date/time vocabulary (IST). HH:MM today, "5 Oct 11:35" on another day; never a bare time that could
   // belong to two sessions (FT-18).
-  const istDay = iso => { const date = dateOf(iso); return date ? DT_DAY.format(date) : ''; };
-  const todayIst = nowMs => DT_DAY.format(dateOf(num(nowMs) ? nowMs : Date.now()));
+  // T-1607 (gate: Desk render median over its 4 ms budget): the IST day of a timestamp was formatted afresh for every row
+  // on every render (Intl format ~ 20 us each; istClock, expiryFacts and stampAt were a quarter of a render). The same
+  // instant always has the same IST day, so the answers are kept (bounded); output unchanged.
+  const DAY_MEMO = new Map();
+  const dayOfMs = ms => {
+    let v = DAY_MEMO.get(ms);
+    if (v === undefined) { if (DAY_MEMO.size > 4000) DAY_MEMO.clear(); v = DT_DAY.format(new Date(ms)); DAY_MEMO.set(ms, v); }
+    return v;
+  };
+  const istDay = iso => { const date = dateOf(iso); return date ? dayOfMs(date.getTime()) : ''; };
+  const todayIst = nowMs => dayOfMs(num(nowMs) ? nowMs : Date.now());
   // T-802: "today" comes from the caller's clock when it has one (the desk model's opts.now), else the wall clock.
   const stampAt = (iso, nowMs) => {
     if (!dateOf(iso)) return '—';
