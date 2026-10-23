@@ -35,7 +35,14 @@ def candle_quality(ts: datetime, o, h, l, c, v, *, interval_minutes: int = 1, ki
                    prev_close: Optional[float] = None, max_jump_pct: float = 20.0,
                    close: Optional[time] = None) -> BarQuality:
     """One candle. SUSPECT: impossible OHLC, non-positive prices, negative volume, outside the session, misaligned
-    timestamp, or a jump beyond ``max_jump_pct`` from the previous close (beyond any NSE price band)."""
+    timestamp, or a jump beyond ``max_jump_pct`` from the previous bar's close within the same day.
+
+    T-1545: ``max_jump_pct`` (20 %) is an UNCALIBRATED data-quality heuristic (settings registry
+    data.candle_max_jump_pct), NOT an exchange limit. NSE price bands do not cap moves at 20 %: futures have a dynamic
+    +/-10 % band that flexes in +5, +5, +3, +3, then +2 % steps, and options have delta-based operating ranges that
+    flex at 90 % of the range (NSE/FAOP/73928 consolidated circular sec. 1.6(A)-(C),
+    https://nsearchives.nseindia.com/content/circulars/FAOP73928.zip, retrieved 2026-10-23). It is applied only to
+    STOCK and INDEX bars (split_valid callers), never to option premiums."""
     reasons: list[str] = []
     if not _finite_positive(o, h, l, c):
         return BarQuality("SUSPECT", ("non-positive or non-finite price",))

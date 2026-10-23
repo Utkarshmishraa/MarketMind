@@ -43,7 +43,7 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     // the KPI drawer explains a figure
     await page.locator('[data-kpi="range"]').click();
     await expect(page.locator('.ui-drawer')).toHaveAttribute('data-open', 'true');
-    await expect(page.locator('.ui-drawer')).toContainText('Source: candles high / low');
+    await expect(page.locator('.ui-drawer [data-fact="source"] dd')).toHaveText('Candles high / low');   // T-1512: a fact row
     await page.keyboard.press('Escape');
     const f = await page.evaluate(() => ({
       scroll: document.scrollingElement!.scrollHeight > innerHeight + 1,

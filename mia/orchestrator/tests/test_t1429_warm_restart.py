@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
+import time
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -157,6 +159,39 @@ def test_t1429_a_failed_write_is_retried_first_so_the_file_never_has_a_hole(tmp_
     restored.install(BarCacheStore(path).load(SESSION))
     assert {k: restored.bars(*k, datetime.min.replace(tzinfo=IST)) for k in restored._bars} == \
         {k: service.cache.bars(*k, datetime.min.replace(tzinfo=IST)) for k in service.cache._bars}
+
+
+def test_code_review_5_the_fast_and_slow_pass_write_batches_in_the_order_taken(tmp_path, monkeypatch):
+    """Code review 23 Oct #5: both passes write; batch B (a later reset) taken while A's write was still running used
+    to reach the file first, then A wrote its older bars back (and a failed A was requeued behind B)."""
+    service, _, _ = _service(tmp_path, monkeypatch, tmp_path / "bars.sqlite3")
+    service.cache_day = SESSION
+    order, a_running, fails = [], threading.Event(), {"A": 1}
+
+    def write(day, ops):
+        tags = [op[1] for op in ops]
+        if tags[0] == "A":
+            a_running.set()
+            time.sleep(0.3)
+            if fails["A"]:
+                fails["A"] -= 1
+                raise OSError("disk busy")
+        order.append(tags)
+        return len(ops)
+    service.bar_store = SimpleNamespace(write=write)
+    ts = at_ist(SESSION, "10:00")
+
+    async def run():
+        service.cache._ops = [(1, "A", ts, False, [])]
+        a = asyncio.create_task(service._persist_bars(SESSION))      # the slow pass
+        await asyncio.to_thread(a_running.wait, 5)
+        service.cache._ops.append((1, "B", ts, True, []))           # the fast pass merged a reset meanwhile
+        b = asyncio.create_task(service._persist_bars(SESSION))
+        await asyncio.gather(a, b)
+        await service._persist_bars(SESSION)
+    asyncio.run(run())
+    # old code: [['B']] first, then A (requeued) after it
+    assert order == [["A", "B"]]
 
 
 def test_t1429_a_sandbox_run_never_reads_or_writes_the_store(tmp_path, monkeypatch):

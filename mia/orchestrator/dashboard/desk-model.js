@@ -246,26 +246,33 @@
   const QUOTE_BUDGET_S = 60;   // the server's quote age limit (IDEAS_QUOTE_MAX_AGE_SECONDS default): a quote older than this is no longer usable as live
   function premiumFacts(item, now) {
     const gateQ = item && item.liquidity && typeof item.liquidity === 'object' ? item.liquidity : null;
-    const disp = !gateQ && item && item.quote_display && typeof item.quote_display === 'object' ? item.quote_display : null;
-    const q = gateQ || disp;
+    // Closed-market fix: while the market is closed the server's display quote (state MARKET_CLOSED: the last premium and its time)
+    // wins over a gate quote, which can only be NO_QUOTE then
+    const shown = item && item.quote_display && typeof item.quote_display === 'object' ? item.quote_display : null;
+    const closed = Boolean(shown && shown.state === 'MARKET_CLOSED');
+    const disp = !gateQ || closed ? shown : null;
+    const q = closed ? disp : gateQ || disp;
     const lv = levelsOfItem(item);
-    const live = q ? (num(q.ask) ? q.ask : num(q.ltp) ? q.ltp : num(q.bid) ? q.bid : null) : null;
+    const live = closed ? (num(q.ltp) ? q.ltp : null) : q ? (num(q.ask) ? q.ask : num(q.ltp) ? q.ltp : num(q.bid) ? q.bid : null) : null;
     const ageS = q && q.as_of && !Number.isNaN(Date.parse(q.as_of)) ? Math.max(0, Math.round((now - Date.parse(q.as_of)) / 1000)) : null;
     const chk = (item?.risk_gate?.checks || []).find(c => c.name === 'premium_chase') || null;
     const limit = chk && num(Number(chk.limit)) ? Number(chk.limit) : null;
     const vsEntry = num(live) && num(lv.entry) && lv.entry > 0 ? (live - lv.entry) / lv.entry * 100 : null;
     const chase = (num(vsEntry) && num(limit) && vsEntry > limit) || (chk ? chk.status === 'FAIL' : false);
     const stale = Boolean(disp && disp.state === 'STALE');
-    const reason = disp && disp.state !== 'LIVE' ? String(disp.reason || '') : '';
+    const reason = disp && disp.state !== 'LIVE' && !(closed && num(live)) ? String(disp.reason || '') : '';
     // T-1445 (owner 23 Oct: "we dont want timer running everywhere"): a fresh quote shows NO age; the age (coarse, minutes, no
     // seconds) shows only once the quote is older than its stale budget, as STALE. The exact time is the tooltip (asOfText).
-    const showAge = stale || (num(ageS) && ageS > QUOTE_BUDGET_S);
+    const showAge = !closed && (stale || (num(ageS) && ageS > QUOTE_BUDGET_S));
     const ageText = num(ageS) ? `${Math.max(1, Math.round(ageS / 60))} min` : 'age UNKNOWN';
-    const text = num(live)
+    const closedAt = closed && q.as_of && !Number.isNaN(Date.parse(q.as_of)) ? F.stampAt(q.as_of, now) : 'time UNKNOWN';
+    const text = closed
+      ? (num(live) ? `last premium ₹${price(live)} at ${closedAt} (market closed)${num(vsEntry) ? ` · ${toEntryText(vsEntry)}` : ''}` : `market closed · ${reason.replace(/^market closed:\s*/, '') || 'no last premium stored'}`)
+      : num(live)
       ? `now ${price(live)}${num(vsEntry) ? ` (${vsEntry > 0 ? '+' : vsEntry < 0 ? '−' : ''}${Math.abs(vsEntry).toFixed(1)}%)` : ''}${showAge ? ` · STALE ${ageText}${stale && reason ? ` (${reason})` : ''}` : ''}`
       : `no live quote${reason ? ` (${reason})` : ''}`;
     const asOfText = q && q.as_of && !Number.isNaN(Date.parse(q.as_of)) ? `quote of ${hhmm(q.as_of)} IST` : '';
-    return {live, ageS, vsEntry, limit, chase, stale, showAge, asOfText, display: Boolean(disp), reason, basis: q ? (num(q.ask) ? 'ask' : num(q.ltp) ? 'LTP' : 'bid') : null, text};
+    return {live, ageS, vsEntry, limit, chase, stale, showAge, asOfText, display: Boolean(disp), closed, reason, basis: closed ? null : q ? (num(q.ask) ? 'ask' : num(q.ltp) ? 'LTP' : 'bid') : null, text};
   }
   // Liquidity as numbers: bid/ask, spread in ₹ and ₹ per lot (and as % of the one-lot risk), volume and OI in lots.
   function liquidityFacts(item) {
@@ -464,6 +471,10 @@
   function positionPriceWord(r) {
     const block = r && r.price && typeof r.price === 'object' ? r.price : {};
     const source = r?.price_source || block.source || null;
+    // after the close the Tracker's own label is the last price and its time ("last price 15:29 (market closed)"):
+    // never "live" (live 23 Oct 17:07: the quick view said "9.30 live · Kite stream · Closed")
+    const label = r?.price_label || block.label || '';
+    if (/\(market closed\)$/.test(label)) return label;
     if (source === 'KITE_WS_TICK') return 'live';
     if (source === 'KITE_WS_TICK_LAST') return r.price_label || (block.source === source && block.label) || LAST_TRADE_WORDS;
     if (source === 'KITE_REST_POSITIONS') return 'delayed (Kite snapshot)';
@@ -475,12 +486,12 @@
     linkedIdea = linkedIdea || r.idea || null;
     if (root && root.MIA_LIVE_PRICES) r = root.MIA_LIVE_PRICES.overlay(r, now);   // 8 Oct: live LTP from the Kite stream (desk-live-prices.js)
     const closed = Boolean((phase && phase.id === 'closed') || r.quote_state === 'MARKET_CLOSED');   // 8 Oct: after the close an old quote is the closing price, not STALE
-    const stale = Boolean(r.quote_stale) && !closed && !isLastStreamTrade(r);
+    const stale = Boolean(r.quote_stale) && !closed;   // code review 23 Oct #1: the Tracker's stale answer, never overridden by the source
     const asOf = num(r.quote_age_seconds) ? new Date(now - r.quote_age_seconds * 1000).toISOString() : null;
     const carried = r.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || !r.opened_at;
     const levels = positionLevels(r), stopNow = levels.stop;
     const priceWord = positionPriceWord(r);
-    const priceTail = `${closed ? ' · market closed' : stale ? ` · ${staleWord(r.quote_age_seconds)}` : ''}${priceWord ? ` · ${priceWord}` : ''}`;
+    const priceTail = `${closed && !/\(market closed\)$/.test(priceWord) ? ' · market closed' : closed ? '' : stale ? ` · ${staleWord(r.quote_age_seconds)}` : ''}${priceWord ? ` · ${priceWord}` : ''}`;
     const rNow = num(r.r_multiple_now) ? r.r_multiple_now : null;
     return baseRow({key: `pos:${r.key}`, lane: 'active', kind: 'position', src: r, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
       exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
@@ -575,6 +586,7 @@
     return stop < entry ? live <= stop : live >= stop;
   }
   function premiumLine(prem) {
+    if (prem && prem.closed) return prem.text;   // Closed-market fix: the last premium and its time (market closed)
     if (!prem || !num(prem.live)) return `no live quote${prem && prem.reason ? ` (${prem.reason})` : ''}`;
     // T-1445: no ticking age on a fresh quote; STALE + whole minutes once it is older than its budget
     const age = prem.showAge && num(prem.ageS) ? `${Math.max(1, Math.round(prem.ageS / 60))} min` : '';
@@ -1384,7 +1396,7 @@
     return {realised: num(day.realised) ? day.realised : null, unrealised: num(day.unrealised) ? day.unrealised : null,
       basis: day.basis || m.closed_today?.basis || null, riskDay: rd, oneR,
       kiteAge: ages.length ? Math.max(...ages) : null, staleLimit: m.config?.quote_stale_seconds ?? null, marketClosed: closed,
-      anyStale: !closed && open.some(r => r.quote_stale && r.quote_state !== 'MARKET_CLOSED' && !isLastStreamTrade(r)),
+      anyStale: !closed && open.some(r => r.quote_stale && r.quote_state !== 'MARKET_CLOSED'),
       entriesToday: num(day.entries_today) ? day.entries_today : null, openCount: open.length,
       discipline: dayStripFacts(m.closed_today?.day || null)};
   }
@@ -1794,9 +1806,13 @@
         : num(sz.lossAtStop) ? `risk to stop ${money(sz.lossAtStop)}; all-in loss UNAVAILABLE (${sz.unavailable.costs || sz.unavailable.slippage || sz.unavailable.sizing || 'charges unknown'})` : `UNAVAILABLE: ${sz.unavailable.levels || 'entry, stop or lot size missing'}`;
       const be = num(sz.beAfter) ? `${pctText(sz.beAfter)} after costs${num(sz.beBefore) ? ` (${pctText(sz.beBefore)} before)` : ''}${sz.beTarget ? ` at ${sz.beTarget}` : ''}`
         : `UNAVAILABLE: ${sz.server ? 'all-in loss or target unknown' : 'no server sizing for this row'}`;
+      // T-1120 (owner 23 Oct): the server's one plain line of account facts (risk_budget.entry_facts); never a size
+      const ef = row.src.sizing && typeof row.src.sizing.entry_facts?.text === 'string' ? row.src.sizing.entry_facts : null;
+      const factsLine = ef ? ef.text : `unknown: ${row.src?._detail === 'error' ? "the card's evidence read failed" : ['PENDING_APPROVAL', 'HELD_BACKTEST'].includes(row.src?.status) ? 'the server sent no sizing facts (its Kite cash read failed)' : 'sizing facts are built for cards waiting for your decision only'}`;
       steps.push({n: 4, id: 'risk', title: 'Risk and size', state: sz.fit === 'DOES_NOT_FIT' ? 'warn' : 'done', chip: {text: 'ADVISORY', tone: 'info'},
         // T-882 / T-887 (owner 16 Oct: no personal rules): facts only
-        lines: [kv('Open risk', rd.text, rd.ok ? '' : 'act'),
+        lines: [...(kind === 'idea' ? [kv('Sizing facts', factsLine, ef && !Object.keys(ef.unknown || {}).length ? '' : 'act')] : []),
+          kv('Open risk', rd.text, rd.ok ? '' : 'act'),
           kv('1 lot', oneLot),
           kv('Kite cash', num(budget?.live_cash) ? `${money(budget.live_cash)}${budget.capital?.live_cash_as_of ? ` (${hhmm(budget.capital.live_cash_as_of)})` : ''}` : `UNAVAILABLE (${(budget?.unavailable || {}).live_cash || 'not read'})`, num(budget?.live_cash) ? '' : 'act'),
           ...(num(sz.modelled) ? [kv('Sized on', `${sz.sizedOn || 'the larger loss'} · modelled invalidation loss ${money(sz.modelled)} (MODELLED)`)] : []),

@@ -26,7 +26,8 @@ from typing import Iterable
 from orchestrator.alerts import config as service_config
 from orchestrator.alerts.model import (DUPLICATE, ESCALATE, FIRE, NOOP, NOT_ALERT, NOTIFYING, OPEN_STATES, REFIRE,
                                        REFRESH, RESOLVE, SUPPRESS, Fact, alert_key, data_age, decide,
-                                       effective_state, expires_at, parse_time, shown_kind, split_key, IST)
+                                       effective_state, expires_at, legacy_alert_ids, parse_time, shown_kind, split_key,
+                                       IST)
 from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)
@@ -92,10 +93,10 @@ def _event(conn, alert_id, at, action, fact: Fact | None = None, reason=None, se
                   (fact.producer_ref or None) if fact else None, (reason or "")[:300] or None, severity, data_age_s))
 
 
-def _ref(conn, fact: Fact, decision: str, at: datetime) -> None:
+def _ref(conn, fact: Fact, decision: str, at: datetime, aid: str | None = None) -> None:
     if fact.producer_ref:
         conn.execute("INSERT OR IGNORE INTO alert_refs (producer_ref, alert_id, decision, at) VALUES (?,?,?,?)",
-                     (fact.producer_ref, fact.alert_id, decision, _iso(at)))
+                     (fact.producer_ref, aid or fact.alert_id, decision, _iso(at)))
 
 
 def announce(bus, type_: str, ids: list[str], **extra) -> None:
@@ -132,6 +133,12 @@ def report_in(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None,
                     "decision": DUPLICATE, "reason": f"already {seen[1]}",
                     "state": effective_state(row, now) if row else None}
     existing = get(conn, aid)
+    if existing is None:   # code review 23 Oct #9: a family member stored under its pre-IDENTITY_KIND id (same session)
+        for old in legacy_alert_ids(fact.kind, fact.subject, fact.session):
+            row = get(conn, old) if old != aid else None
+            if row is not None:
+                aid, existing = old, row
+                break
     decision, reason = decide(existing, fact, now, cfg)
     fired = now
     if decision in NOTIFYING:
@@ -188,7 +195,7 @@ def report_in(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None,
         _log.info("alert_not_raised decision=%s reason=%s kind=%s subject=%s alert_id=%s ref=%s", decision, reason,
                   fact.kind, fact.subject, aid, fact.producer_ref or "-")
     _resolve_idea_entries(conn, fact, now, cfg)
-    _ref(conn, fact, decision, now)
+    _ref(conn, fact, decision, now, aid)
     row = get(conn, aid)
     return {"alert_id": aid, "alert_key": alert_key(aid, row["fire_no"]) if row else aid, "decision": decision,
             "reason": reason, "state": effective_state(row, now) if row else None}

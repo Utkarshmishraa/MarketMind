@@ -670,6 +670,24 @@ test('T-1437: a held (backtest) row shows its premium and age from item.quote_di
   assert.equal(without.premium.live, null); assert.match(without.sub, /no live quote/);
 });
 
+// Closed-market fix, 23 Oct night (live 23 Oct night, HELD Evidence "Premium now: no live quote · chase limit not in this payload"): after the
+// close the server's display quote is MARKET_CLOSED with the last premium; it wins over a gate quote (NO_QUOTE then)
+// and the Evidence line names it with its time and the distance to entry. SIMULATED fixtures only.
+test('closed market: a MARKET_CLOSED display quote is the last premium with its time, never "no live quote" or STALE', () => {
+  const closedQ = {display_only: true, state: 'MARKET_CLOSED', bid: 108, ask: 112, ltp: 110, as_of: new Date(NOW - 3 * 3600000).toISOString(), age_s: 10800, reason: 'market closed: last premium of 13 Oct 08:30 IST'};
+  const held = qItem('H', 12, {status: 'HELD_BACKTEST', quote_display: closedQ, liquidity: {verdict: 'NO_QUOTE', reasons: ['no live quote']}});
+  const p = M.premiumFacts(held, NOW);
+  assert.equal(p.closed, true); assert.equal(p.live, 110); assert.equal(p.stale, false); assert.equal(p.showAge, false); assert.equal(p.basis, null);
+  assert.equal(p.text, `last premium ₹110.00 at ${F.hhmm(closedQ.as_of)} (market closed) · 10.0% above entry`);
+  assert.equal(M.premiumLine(p), p.text);
+  const m = monitor(); m.queue.held = [held];
+  const s = src({monitor: m});
+  const row = M.buildDesk(s, {now: NOW}).byKey.get('q:H');
+  const ev = M.caseSteps(row, s, {now: NOW}).find(x => x.id === 'evidence');
+  const line = ev.lines.find(l => l.k === 'Premium now').v;
+  assert.match(line, /^last premium ₹110\.00 at \d\d:\d\d \(market closed\) · 10\.0% above entry/); assert.doesNotMatch(line, /no live quote|STALE/);
+});
+
 // T-1327 follow-up (live 22 Oct, RELIANCE NOV 1190 PE: Desk 33.90 'delayed (Kite snapshot)' while the stream's last trade
 // was 33.45): the price word follows the source. Old code: every non-live price said "delayed (Kite snapshot)".
 test('T-1327: a position price says live, the stream last trade or the Kite snapshot by its source', () => {
@@ -680,19 +698,26 @@ test('T-1327: a position price says live, the stream last trade or the Kite snap
   assert.match(last.line2, /^LTP 110\.00 · last trade 11:20:05 · Kite stream \(no trade since\) · /);
   assert.doesNotMatch(last.line2 + last.sub, /snapshot|delayed/);
   assert.doesNotMatch(last.line2, /STALE|\d+ s\b/);                                  // T-1445: a fresh price shows no age
-  // the last trade is its own state, keyed on the source: an old last trade (server quote_stale) is not STALE / alerts paused
-  const oldLast = row({quote_stale: true, quote_age_seconds: 900, price: {ltp: 110, source: 'KITE_WS_TICK_LAST', label: 'last trade 11:05:00 · Kite stream (no trade since)', age_seconds: 900, delayed: true}});
+  // an old last trade the server calls fresh (quote_stale false: synced, the stream vouches for it) is not STALE by its age
+  const oldLast = row({quote_stale: false, quote_age_seconds: 900, price: {ltp: 110, source: 'KITE_WS_TICK_LAST', label: 'last trade 11:05:00 · Kite stream (no trade since)', age_seconds: 900, delayed: true}});
   assert.equal(oldLast.stale, false); assert.match(oldLast.line2, /^LTP 110\.00 · last trade 11:05:00 · Kite stream \(no trade since\) · /);
   assert.doesNotMatch(oldLast.line2, /STALE|snapshot/);
-  const oldSrc = src({monitor: monitor({active: [pos('px', 5, {quote_stale: true, quote_age_seconds: 900, price: {source: 'KITE_WS_TICK_LAST', age_seconds: 900}})]})});
+  const oldSrc = src({monitor: monitor({active: [pos('px', 5, {quote_stale: false, quote_age_seconds: 900, price: {source: 'KITE_WS_TICK_LAST', age_seconds: 900}})]})});
   const oldCase = M.caseSteps(M.buildDesk(oldSrc, {now: NOW}).byKey.get('pos:px'), oldSrc, {now: NOW}).find(x => x.id === 'trade');
   assert.doesNotMatch(JSON.stringify(oldCase), /alerts paused|STALE/);
-  const rest = row({price: {ltp: 110, source: 'KITE_REST_POSITIONS', label: 'delayed · Kite positions snapshot read 11:19:00', age_seconds: 20, delayed: true}});
+  // code review 23 Oct #1: when the server says stale (dead feed, sync too old), the last trade IS STALE (old code: never)
+  const deadLast = row({quote_stale: true, quote_age_seconds: 900, price: {ltp: 110, source: 'KITE_WS_TICK_LAST', label: 'last trade 11:05:00 · Kite stream (no trade since)', age_seconds: 900, delayed: true, stale: true}});
+  assert.equal(deadLast.stale, true); assert.match(deadLast.line2, /STALE · 15 min/);  const rest = row({price: {ltp: 110, source: 'KITE_REST_POSITIONS', label: 'delayed · Kite positions snapshot read 11:19:00', age_seconds: 20, delayed: true}});
   assert.match(rest.line2, /^LTP 110\.00 · delayed \(Kite snapshot\) · /);
   // the 1 s price feed overlay (price_source / price_label) wins over the older monitor block
   assert.equal(M.positionPriceWord({price_source: 'KITE_WS_TICK_LAST', price_label: 'last trade 11:29:58 · Kite stream (no trade since)',
     price: {source: 'KITE_REST_POSITIONS', label: 'delayed · snapshot'}}), 'last trade 11:29:58 · Kite stream (no trade since)');
   assert.equal(M.positionPriceWord({price_source: 'KITE_WS_TICK_LAST', price: {source: 'KITE_REST_POSITIONS', label: 'x'}}), 'last trade · Kite stream (no trade since)');
+  // live 23 Oct 17:07 ("9.30 live · Kite stream · Closed"): after the close the server's last-price label, never "live"
+  assert.equal(M.positionPriceWord({price: {source: 'KITE_WS_TICK', label: 'last price 15:29 (market closed)'}}), 'last price 15:29 (market closed)');
+  assert.equal(M.positionPriceWord({price_source: 'KITE_WS_TICK', price_label: 'live · Kite stream'}), 'live');
+  const closedRow = M.buildDesk(src({monitor: monitor({active: [pos('px', 5, {quote_state: 'MARKET_CLOSED', ltp: 9.3, price: {ltp: 9.3, source: 'KITE_WS_TICK', label: 'last price 15:29 (market closed)', age_seconds: 5800}})]})}), {now: NOW}).byKey.get('pos:px');
+  assert.match(closedRow.line2, /^LTP 9\.30 · last price 15:29 \(market closed\) · /); assert.doesNotMatch(closedRow.line2, /live/);
   // T-1445: stale shows STALE · N min (whole minutes), never a clock that ticks in seconds
   const stale = row({quote_stale: true, quote_age_seconds: 400, price: {ltp: 110, source: 'KITE_REST_POSITIONS', age_seconds: 400, delayed: true}});
   assert.match(stale.line2, /^LTP 110\.00 · STALE · 7 min · delayed \(Kite snapshot\) · /);

@@ -16,7 +16,7 @@ import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
 import {istDateWeekday} from '@/lib/ist-format';
 import {useTestMode} from '@/hooks/useTestMode';
 import {usePersonalActions, usePersonalTrades} from '@/hooks/usePersonalTrades';
-import {PageLayout} from '@/components/ui';
+import {PageLayout, useGridCols} from '@/components/ui';
 import {readLearn} from '@/components/shell/teaching';
 import {useNow} from '../dashboard/useDashboard';
 import {
@@ -197,9 +197,11 @@ export function PersonalTradesView(props) {
   const {tab = 'today', lanes, selectedId, ctx, view = 'trade', onView, performance, onImport, onImported} = props;
   const rows = [...lanes.open, ...lanes.carried, ...lanes.closedToday, ...lanes.earlier];
   const selected = rows.find(r => r.id === selectedId) || null;
-  const cards = useMemo(() => tradeCards(selected, ctx), [selected, ctx]);
+  // T-1472: the grid's column count (beside the list) sizes the Targets & stop card: 2 rows in 2 columns, 3 in 3
+  const gridCols = useGridCols(true);
+  const cards = useMemo(() => tradeCards(selected, {...ctx, gridCols}), [selected, ctx, gridCols]);
   const glossary = <section data-testid="pt-glossary"><h3>Words on this page</h3><dl>{GLOSSARY.map(([term, what, why, src]) => <div key={term}><dt>{term}</dt><dd>{plainText(what)} {plainText(why)} <span className={styles.dim} title={plainText(src) !== src ? src : undefined}>{plainText(src)}</span></dd></div>)}</dl></section>;
-  const withGlossary = cards.map(c => (c.id === 'basis' ? {...c, full: <>{c.full}{glossary}</>} : c));
+  const withGlossary = cards.map(c => (c.id === 'basis' ? {...c, detail: <>{c.detail}{glossary}</>} : c));
   const showTrade = tab === 'today' || view === 'trade';
   const top = <>
     {tab === 'history' ? <div className={styles.viewTop} role="group" aria-label="History view" data-testid="history-views">

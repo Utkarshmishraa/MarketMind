@@ -475,11 +475,15 @@ class Runner:
                     attempted.add((job.name, session))
                     sessions = state["jobs"].setdefault(job.name, {})
                     due = self.due_sessions(job, self.clock()) if force_session is None else []
+                    # code review 23 Oct #12: decided on the clock BEFORE the run, so a forced heavy job that starts
+                    # in the window and ends after it (15:20 -> 15:50) is still logged as an override
+                    override = (force_session is not None and allow_market_hours and job.kite_heavy
+                                and self.in_live_window(self.clock()))
                     outcome = self._run_one(job, session, sessions.get(session.isoformat()),
                                             guard_live=force_session is None, latest_due=due[-1] if due else session,
                                             forced=force_session is not None,
                                             hold_heavy=force_session is not None and not allow_market_hours)
-                    if force_session is not None and allow_market_hours and job.kite_heavy and self.in_live_window(self.clock()):
+                    if override:
                         self.emit("batch_market_hours_override", job=job.name, session=session.isoformat())
                     stored = sessions.get(session.isoformat()) or {}
                     if not (force_session is not None and outcome.status == DEFERRED

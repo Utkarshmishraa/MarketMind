@@ -84,6 +84,15 @@ def alert_id(kind: str, subject: str, session: str) -> str:
     return hashlib.sha256(f"{identity_kind(kind)}|{subject}|{session}".encode("utf-8")).hexdigest()[:24]
 
 
+def legacy_alert_ids(kind: str, subject: str, session: str) -> list[str]:
+    """Code review 23 Oct #9: the ids the family members of ``kind`` had BEFORE IDENTITY_KIND (each hashed under its own
+    kind). A TRAILING_STOP_HIT stored by the old build in this session is found under its old id, so a deploy inside
+    a session never fires the same stop a second time while the old row stays FIRING."""
+    base = identity_kind(kind)
+    return [hashlib.sha256(f"{member}|{subject}|{session}".encode("utf-8")).hexdigest()[:24]
+            for member, family in IDENTITY_KIND.items() if family == base]
+
+
 def alert_key(alert_id_: str, fire_no: int) -> str:
     return alert_id_ if int(fire_no or 1) <= 1 else f"{alert_id_}#{int(fire_no)}"
 

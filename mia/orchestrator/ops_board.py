@@ -162,19 +162,26 @@ def sparklines(conn: sqlite3.Connection, now: datetime) -> dict[str, list[dict[s
             for service, points in acc.items()}
 
 
-def restarts(conn: sqlite3.Connection, now: datetime) -> dict[str, int]:
-    """Process restarts per probed service in the last 24 h: the pid changes, or the process's cpu_seconds goes DOWN
-    between consecutive probe reports (T-1333, 22 Oct: in Docker every service is pid 1, so pid alone never changed and
-    the System card showed 'Restarts 0' after the decisions watchdog restart at 14:52)."""
-    rows = conn.execute("SELECT payload FROM operational_reports WHERE captured_at >= ? ORDER BY captured_at",
-                        (_iso(now - timedelta(hours=24)),)).fetchall()
+def restart_history(conn: sqlite3.Connection, now: datetime) -> tuple[dict[str, int], dict[str, int]]:
+    """(own, stack) process restarts per probed service in the last 24 h. A restart is the pid changing, or the
+    process's cpu_seconds going DOWN between consecutive probe reports (T-1333, 22 Oct: in Docker every service is pid 1,
+    so pid alone never changed and the System card showed 'Restarts 0' after the decisions watchdog restart at 14:52).
+
+    Live 23 Oct (System 'trades restarted 13 times in 24 h'): every one of the 13 was the whole stack restarting - three
+    deploys, a rollback, compose recreations and Docker restarts - with Docker's RestartCount 0, no OOM kill and the
+    process at ~80 MB of its 192 MiB limit. A restart seen by the same probe report for two or more services is a STACK
+    restart (deploy / Docker), counted apart; ``own`` holds only the restarts of that service alone."""
+    rows = conn.execute("SELECT captured_at, payload FROM operational_reports WHERE captured_at >= ? "
+                        "ORDER BY captured_at", (_iso(now - timedelta(hours=24)),)).fetchall()
     last: dict[str, Any] = {}
-    counts: dict[str, int] = {}
+    names: set[str] = set()
+    seen: list[set[str]] = []        # per report: the services whose restart it shows
     for row in rows:
         try:
-            report = json.loads(row[0])
+            report = json.loads(row[1])
         except ValueError:
             continue
+        restarted: set[str] = set()
         for item in report.get("services") or []:
             runtime = item.get("runtime") or {}
             pid, cpu = runtime.get("pid"), runtime.get("cpu_seconds")
@@ -185,10 +192,23 @@ def restarts(conn: sqlite3.Connection, now: datetime) -> dict[str, int]:
                 was_pid, was_cpu = last[name]
                 went_back = isinstance(cpu, (int, float)) and isinstance(was_cpu, (int, float)) and cpu < was_cpu
                 if was_pid != pid or went_back:
-                    counts[name] = counts.get(name, 0) + 1
+                    restarted.add(name)
             last[name] = (pid, cpu)
-            counts.setdefault(name, 0)
-    return counts
+            names.add(name)
+        if restarted:
+            seen.append(restarted)
+    own = {name: 0 for name in names}
+    stack = {name: 0 for name in names}
+    for restarted in seen:
+        bucket = stack if len(restarted) >= 2 else own
+        for name in restarted:
+            bucket[name] += 1
+    return own, stack
+
+
+def restarts(conn: sqlite3.Connection, now: datetime) -> dict[str, int]:
+    """The service's own restarts in the last 24 h (stack-wide deploy / Docker restarts excluded: restart_history)."""
+    return restart_history(conn, now)[0]
 
 
 def history(store: Any, now: datetime) -> dict[str, Any]:
@@ -197,7 +217,9 @@ def history(store: Any, now: datetime) -> dict[str, Any]:
         # SQLite's default temp files failed with 'database or disk is full' and the whole history (baseline,
         # sparklines, restarts) was empty all day
         conn.execute("PRAGMA temp_store = MEMORY")
-        return {"baseline": baseline(conn, now), "sparklines": sparklines(conn, now), "restarts": restarts(conn, now),
+        own, stack = restart_history(conn, now)
+        return {"baseline": baseline(conn, now), "sparklines": sparklines(conn, now), "restarts": own,
+                "stack_restarts": stack,
                 "computed_at": _iso(now)}
 
 
@@ -324,6 +346,7 @@ def build_card(card: str, label: str, service: str, probe_name: str | None, *, s
     runtime = (probed or {}).get("runtime") or {}
     health_parts = [PROBE_HEALTH.get((probed or {}).get("status"))] if probed else [OK if n else UNAVAILABLE]
     restarts_24h = hist.get("restarts", {}).get(probe_name) if probe_name else None
+    stack_restarts_24h = hist.get("stack_restarts", {}).get(probe_name) if probe_name else None
     if card == "decisions":
         workers = sources.get("workers") or {}
         health_parts.append(workers.get("status"))
@@ -348,6 +371,7 @@ def build_card(card: str, label: str, service: str, probe_name: str | None, *, s
         "cpu_percent": (probed or {}).get("cpu_percent_one_core"),
         "rss_bytes": runtime.get("working_set_bytes"),
         "restarts_24h": restarts_24h,
+        "stack_restarts_24h": stack_restarts_24h,   # deploys / Docker restarts of the whole stack, not this service's
         "batch_failures_24h": probe.get("batch_failures_24h") if card == "jobs" else None,
         **({"message": jobs.get("message"), "jobs_state": jobs.get("state")} if card == "jobs" and jobs else {}),
         # Hourly mean latency, oldest first; null = no request that hour. sparkline_detail has the counts too.
@@ -517,7 +541,7 @@ class OpsBoard:
             value = history(self.store, now)
         except Exception as exc:  # noqa: BLE001 - baseline missing: cards stay up, DEGRADING cannot be judged
             _log.warning("ops_board_history_failed error=%s", type(exc).__name__)
-            value = {"baseline": {}, "sparklines": {}, "restarts": {}, "error": type(exc).__name__}
+            value = {"baseline": {}, "sparklines": {}, "restarts": {}, "stack_restarts": {}, "error": type(exc).__name__}
         self._history = (self._monotonic(), value)
         return value
 

@@ -67,10 +67,13 @@ def traded_contracts(session: date, trades: dict | None, positions: dict | None)
     for item in (positions or {}).get("items") or []:
         if not isinstance(item, dict):
             continue
-        status = item.get("status")
-        if status == "CLOSED" and _ist_day(item.get("closed_at")) == day:
+        status, opened = item.get("status"), _ist_day(item.get("opened_at") or item.get("first_seen"))
+        closed = _ist_day(item.get("closed_at"))
+        # code review 23 Oct #7: a position open during the session and closed LATER (a carried leg, or a catch-up /
+        # --force-session run for an earlier day) was held that day too: its expiring bars are archived as well
+        if status == "CLOSED" and closed is not None and (opened or day) <= day <= closed:
             add(item)
-        elif status == "OPEN" and (_ist_day(item.get("opened_at") or item.get("first_seen")) or day) <= day:
+        elif status == "OPEN" and (opened or day) <= day:
             add(item)
     return found
 

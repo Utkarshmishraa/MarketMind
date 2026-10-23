@@ -190,7 +190,8 @@
       const level = levelOf(type);
       const late = Number.isFinite(at) && ageS > cfg.late_seconds;
       const positionId = str(a.position_id || (row && (row.position_id || row.key)));
-      const trail = type === 'STOP_HIT' ? trailHistory(row, a) : '';
+      // code review 23 Oct #3: the stop family (STOP_HIT and the Tracker's TRAILING_STOP_HIT, T-1115) carries the trail history
+      const trail = ev === 'STOP_HIT' ? trailHistory(row, a) : '';
       const trailLabel = trail ? TYPE_LABELS.TRAILING_STOP_HIT : '';
       // T-911: the effect id is the alert's id from the one alert service (alert_key, "#n" after a re-fire): the desk
       // groups, the server acknowledgement and the app shell use the same id. A row stored before T-911 keeps its event id.

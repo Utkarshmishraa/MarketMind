@@ -28,7 +28,7 @@ for (const [width, height] of [[1920,1080],[1366,768],[390,844]]) {
       status:'OPEN',quote_age_seconds:1,quote_stale:false,stop:null,current_stop:7.9,current_stop_source:'BROKER_GTT',
       targets:[],broker_gtt:broker,r_multiple_now:null,alerts:[],link:null};
     await page.route('**/desk-data-fixture', route => route.fulfill({contentType:'text/html',body:
-      `<html class="density-comfort"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/dashboard.css"><link rel="stylesheet" href="/ui-tokens.css"><link rel="stylesheet" href="/ui-core/ui.css"></head><body><header class="topbar">SIMULATED data regression</header><section id="triggered-ideas"></section><script>window.readMarketJson=r=>r.json();window.MIA_DESK_V2_ON=true</script>${assets.filter(a=>a.endsWith('.js')).map(a=>`<script src="/${a}"></script>`).join('')}</body></html>`}));
+      `<html class="density-comfort"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/dashboard.css"><link rel="stylesheet" href="/ui-tokens.css"><link rel="stylesheet" href="/ui-core/ui.css"></head><body><header class="topbar">SIMULATED data regression</header><section id="triggered-ideas"></section><script>window.readMarketJson=r=>r.json();window.MIA_DESK_V2_ON=true</script>${assets.filter(a=>a.endsWith('.js')).map(a=>`<script src="/${a}"></script>`).join('')}<script type="module">/* T-1473 / T-1512: as index.html loads them */ import * as P from '/ui-core/plain-words.js'; import * as FX from '/ui-core/fact-format.js'; globalThis.MIA_PLAIN = P; globalThis.MIA_FACTS = FX; if (window.MIA_DESK_V2) window.MIA_DESK_V2.render(true);</script></body></html>`}));
     for (const name of assets) await page.route(`**/${name}`, route => route.fulfill({contentType:name.endsWith('.css')?'text/css':'application/javascript',body:fs.readFileSync(path.join(DASH,name),'utf8')}));
     for (const name of templateAssets) await page.route(`**/${name}`, route => route.fulfill({contentType:name.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(path.join(DASH,name),'utf8')}));
     await page.route('**/ui-layout.js', route => route.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(UI_LIB,'ui-layout.js'),'utf8')}));
@@ -49,6 +49,7 @@ for (const [width, height] of [[1920,1080],[1366,768],[390,844]]) {
       return route.fulfill({json:{items:[],picks:[],signals:[]}});
     });
     await page.goto('/desk-data-fixture');
+    await page.waitForFunction(() => typeof (globalThis as any).MIA_FACTS?.factValue === 'function');   // T-1512: the shared formatter
     const held = page.locator('.dv-row[data-key="pos:p1"]');
     await expect(held).toBeVisible();
     // T-1401 (T-1394 section 3.4): "Waiting for entry" shows only its head ("nearest … · all") at the design width; its

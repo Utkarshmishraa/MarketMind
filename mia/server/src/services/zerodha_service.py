@@ -168,6 +168,9 @@ def _normalize_holding(item: dict) -> dict:
         quantity = _known(item.get("quantity"))
         avg_price, ltp = _known(item.get("average_price")), _known(item.get("last_price"))
         day_change_pct = _known(item.get("day_change_percentage"))
+        close = _known(item.get("close_price"))
+        if "close_price" in item and (close is None or close <= 0):
+            day_change_pct = None   # no previous close: Kite's 0 % is not a measurement (holdings_sync_service, 23 Oct)
         symbol = item.get("tradingsymbol") or item.get("instrument_token") or "UNKNOWN"
     pnl = _known(item.get("pnl"))
     if pnl is None and None not in (ltp, avg_price, quantity):

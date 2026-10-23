@@ -112,6 +112,9 @@ export function priceLadder(p = {}, {open} = {}) {
   const qty = n(p.quantity) == null ? null : Math.abs(n(p.quantity));
   const sign = sideOf(p) === 'SELL' ? -1 : 1;
   const fromEntry = v => (entry == null || qty == null || !isNum(v) ? null : sign * (Number(v) - entry) * qty);
+  // T-1472 (owner 23 Oct): each level also in rupees per lot (one lot = the exchange lot size, from the payload)
+  const lot = n(p.lot_size) != null && n(p.lot_size) > 0 ? n(p.lot_size) : null;
+  const perLot = v => (entry == null || lot == null || !isNum(v) ? null : sign * (Number(v) - entry) * lot);
   const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
   const lv = (open ? p.levels : p.levels_at_entry) || null;
   const lvOk = Boolean(lv) && (lv.status == null || lv.status === 'AVAILABLE');
@@ -132,7 +135,8 @@ export function priceLadder(p = {}, {open} = {}) {
   rungs.sort((a, b) => b.price - a.price);
   const priced = rungs.map(r => {
     const rupees = r.kind === 'entry' ? null : fromEntry(r.price);
-    return {...r, value: fmtPrice(r.price), rupees: rupees == null ? null : fmtRupees(rupees), tone: tone(rupees)};
+    const lotRs = r.kind === 'entry' ? null : perLot(r.price);
+    return {...r, value: fmtPrice(r.price), rupees: rupees == null ? null : fmtRupees(rupees), perLot: lotRs == null ? null : fmtRupees(lotRs), rupeesN: rupees, perLotN: lotRs, tone: tone(rupees)};
   });
   // the slots the rule did not fill sit beyond the targets it did (above them for a buy, below them for a sell, where
   // targets are lower prices), so the order of the rungs never changes
