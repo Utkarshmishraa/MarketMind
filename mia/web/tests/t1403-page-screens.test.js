@@ -53,7 +53,7 @@ describe('Backtest', () => {
     const v = byId(familyKpis({families: body, paper: {status: 'OK', min_n: 30, cells: [{n: 3, status: 'INSUFFICIENT_SAMPLE'}]}}));
     expect(v.families.value).toBe('3');
     expect(v.made).toMatchObject({value: '1', state: 'ok'});
-    expect(v.lost).toMatchObject({value: '1', state: 'crit'});
+    expect(v.lost).toMatchObject({value: '1', state: 'info'});   // T-1535: a past loss is a fact, not the red act-now state
     expect(v.trades).toMatchObject({value: '15', change: '2016-2026'});
     expect(v.through).toMatchObject({value: '21 Oct', change: 'current', state: 'ok'});
     expect(v.paper).toMatchObject({value: '3', unit: 'trades', change: 'minimum 30 to judge', state: 'act'});
@@ -75,7 +75,7 @@ describe('Backtest', () => {
   });
   it('one card per family and side: rupees after costs first, "Lost money in testing" (never "Unproven"), untested stays untested', () => {
     const {cards} = familyCards(body, () => '22 Oct');
-    expect(cards.map(c => [c.id, c.value, c.tone])).toEqual([['fam-A-CE', '−₹390', 'crit'], ['fam-B-PE', '+₹140', 'ok'], ['fam-C-CE', 'Not tested', 'info']]);
+    expect(cards.map(c => [c.id, c.value, c.tone])).toEqual([['fam-A-CE', '−₹390', 'loss'], ['fam-B-PE', '+₹140', 'gain'], ['fam-C-CE', 'Not tested', 'none']]);
     expect(resultWord(-1)).toBe('Lost money in testing');
     expect(shortDay('2026-10-21')).toBe('21 Oct');
   });

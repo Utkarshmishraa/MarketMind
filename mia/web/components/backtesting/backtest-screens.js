@@ -4,7 +4,8 @@
 // /api/orchestrator/paper-ledger?kind=LIVE|REPLAY (server-scored paper cells). Formatting and colour rules only: every
 // figure, verdict and state comes from the server; unknown stays unknown (never 0). Replay / paper figures are labelled
 // as such; nothing here approves, sizes or places a trade.
-import {familiesView, familyName, rupees} from './model';
+import {familiesView, familyName, pct, rupees} from './model';
+import {axisPct, niceAxis} from '@/lib/chart-scale';
 
 const list = v => (Array.isArray(v) ? v : []);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -54,7 +55,8 @@ export function familyKpis({families, paper, errors = {}}) {
     {id: 'made', label: 'Made money', value: String(made), unit: made === 1 ? 'family' : 'families', change: 'after costs', changeValue: made ? 1 : undefined, changeKind: 'money',
       state: made ? 'ok' : 'info', ...base, help: 'Families whose average modelled trade made money after modelled costs.', source: 'families[].expectancy_rs > 0'},
     {id: 'lost', label: 'Lost money', value: String(lost), unit: lost === 1 ? 'family' : 'families', change: 'held from alerts', changeValue: lost ? -1 : undefined, changeKind: 'money',
-      state: lost ? 'crit' : 'ok', ...base, help: 'Families whose average modelled trade lost money after costs; the gate holds their ideas from alerts.', source: 'families[].expectancy_rs < 0'},
+      // T-1535: a historical loss is a calm fact (the gate already holds these ideas), never the red "act now" state
+      state: 'info', ...base, help: 'Families whose average modelled trade lost money after costs; the gate holds their ideas from alerts.', source: 'families[].expectancy_rs < 0'},
     {id: 'trades', label: 'Trades tested', value: trades.toLocaleString('en-IN'), change: years.length ? `${years[0]}-${years[years.length - 1]}` : undefined, state: 'info', ...base,
       help: 'Modelled trades in the latest run, all families.', source: 'sum families[].trades, from_session / to_session'},
     {id: 'through', label: 'Results through', value: shortDay(fresh.covered_through) || (fresh.state ? 'Unknown' : null),
@@ -92,7 +94,8 @@ export function familyCards(families, istStamp) {
     const f = raw[i] || {};
     const v = num(f.expectancy_rs);
     return {id: `fam-${r.key}`, family: r.family, title: `${r.name} · ${r.side}`, value: v === null ? 'Not tested' : `${rupees(v)}`,
-      tone: v === null ? 'info' : v > 0 ? 'ok' : v < 0 ? 'crit' : 'info', word: resultWord(v),
+      // T-1535: money wears the direction colours (gain up / loss down) with its sign; the chip stays neutral, never red
+      tone: v === null ? 'none' : v > 0 ? 'gain' : v < 0 ? 'loss' : 'none', word: resultWord(v),
       line: `per trade after costs · ${r.trades} trades · Target 1 hit ${r.t1}`, sessions: r.sessions, verdict: r.verdict,
       // spec 6.7: no "Unproven" next to a figure; the holdout verdict in plain words
       certWord: r.certification === 'NOT_CERTIFIED' ? 'not certified yet' : r.verdict,
@@ -102,3 +105,33 @@ export function familyCards(families, istStamp) {
 }
 
 export {familyName};
+
+/**
+ * T-1535 (dataviz review 23 Oct, section 5): one chart of the average trade after costs across idea families, on one
+ * axis with a zero line. Rows are sorted worst first, so the family closest to profitable (or the best one) is last and
+ * named in the headline. Each row: a bar from zero (loss to the left, profit to the right), the likely range from the
+ * server (`expectancy_ci`; unknown stays unknown), trade count and Target 1 hit rate. Positions are percent of the axis.
+ */
+export function expectancyChart(families) {
+  const raw = list(families?.families);
+  const tested = raw.filter(f => num(f.expectancy_rs) !== null).map(f => {
+    const ci = Array.isArray(f.expectancy_ci) && num(f.expectancy_ci[0]) !== null && num(f.expectancy_ci[1]) !== null ? [f.expectancy_ci[0], f.expectancy_ci[1]] : null;
+    return {key: `${f.family}-${f.side}`, family: f.family, name: `${familyName(f.family)} · ${f.side}`, v: f.expectancy_rs, ci,
+      trades: Number(f.trades || 0), t1: f.t1_rate};
+  }).sort((a, b) => a.v - b.v);
+  if (!tested.length) return {rows: [], untested: raw.length, axis: null, headline: null};
+  const ends = tested.flatMap(r => [r.v, ...(r.ci || [])]);
+  const axis = niceAxis(Math.min(...ends), Math.max(...ends), {ticks: 3, zero: true, fill: 0.6});
+  const x = v => axisPct(v, axis.lo, axis.hi);
+  const zero = x(0);
+  const best = tested[tested.length - 1];
+  const rows = tested.map(r => ({
+    ...r, value: rupees(r.v), sign: r.v > 0 ? 'gain' : r.v < 0 ? 'loss' : 'none',
+    bar: {left: Math.min(zero, x(r.v)), width: Math.abs(x(r.v) - zero)},
+    band: r.ci ? {left: x(Math.min(...r.ci)), width: x(Math.max(...r.ci)) - x(Math.min(...r.ci))} : null,
+    line: `${r.trades.toLocaleString('en-IN')} trades · Target 1 hit ${pct(r.t1)} · ${r.ci ? `likely ${rupees(r.ci[0])} to ${rupees(r.ci[1])}` : 'likely range not reported'}`,
+  }));
+  const headline = best.v > 0 ? `Best: ${best.name}, ${rupees(best.v)} per trade` : `Closest to break-even: ${best.name}, ${rupees(best.v)} per trade`;
+  return {rows, zero, ticks: axis.ticks.map(t => ({v: t, x: x(t), label: t === 0 ? '₹0' : rupees(t)})), axis, headline,
+    untested: raw.length - tested.length, best: best.key};
+}
