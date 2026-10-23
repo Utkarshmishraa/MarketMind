@@ -351,7 +351,10 @@ def incidents_source(path: Path, now: Callable[[], datetime], limit: int = 5, sc
     """T-1282: the Docker watchdog's incident log (deploy/docker/watchdog.py appends one JSON line per run that found
     something: a container report / handover, disk, storage forecast, kernel memory, a failed model load), mounted
     read-only into decisions under MARKETMIND_STATE_DIR. The WSL-era .md folder is retired. "Today" = IST; a
-    ``handover`` (restart budget used up) needs a human and raises the alarm. Repeats of one problem count once."""
+    ``handover`` (restart budget used up) needs a human and raises the alarm. Repeats of one problem count once as
+    an incident, but its ``count`` is the number of watchdog runs that saw it: since T-1497 the watchdog rewrites one
+    row (``at`` = first seen, ``last_at`` = latest, ``count`` = runs) for an ongoing condition, so rows are summed by
+    their own count and placed in the day by ``last_at`` (T-1504)."""
     def read() -> dict[str, Any]:
         if not path.is_file():
             return unavailable(f"{path} is missing: the watchdog has written no incident log on this machine")
@@ -363,7 +366,10 @@ def incidents_source(path: Path, now: Callable[[], datetime], limit: int = 5, sc
         for line in lines:
             try:
                 report = json.loads(line)
-                when = datetime.strptime(report["at"], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+                began = datetime.strptime(report["at"], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+                when = datetime.strptime(report.get("last_at") or report["at"],
+                                         "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+                runs = max(1, int(report.get("count") or 1))
             except (ValueError, KeyError, TypeError):
                 continue
             if when.astimezone(IST).date() != day:
@@ -373,8 +379,8 @@ def incidents_source(path: Path, now: Callable[[], datetime], limit: int = 5, sc
             needs_human += human
             first = today.get(title)
             today[title] = {"title": title, "needs_human": human or bool(first and first["needs_human"]),
-                            "at": _iso(when), "first_at": first["first_at"] if first else _iso(when),
-                            "count": (first["count"] + 1) if first else 1}
+                            "at": _iso(when), "first_at": first["first_at"] if first else _iso(began),
+                            "count": (first["count"] if first else 0) + runs}
         latest = sorted(today.values(), key=lambda r: r["at"], reverse=True)[:limit]
         out = {"observed_at": _iso(at), "window": "today (IST)", "count_today": len(today),
                "needs_human_today": needs_human, "latest": latest, "newest_at": latest[0]["at"] if latest else None}

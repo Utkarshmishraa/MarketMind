@@ -250,6 +250,32 @@ def test_incidents_source_reads_the_docker_watchdog_log_today_ist_and_alarms_on_
     assert ss.incidents_source(tmp_path / "missing.jsonl", clock.now)()["status"] == "UNAVAILABLE"
 
 
+def _stamp(at: datetime) -> str:
+    return at.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def test_incidents_source_sums_the_watchdog_repeat_count_of_one_ongoing_row(tmp_path):
+    # T-1504: since T-1497 an ongoing condition is ONE row the watchdog rewrites with count+1 and last_at; counting
+    # rows showed 1 for a condition seen on 45 runs. A row that began yesterday but is still seen today counts today.
+    clock, log = Clock(), tmp_path / "incidents.jsonl"
+    unhealthy = [{"service": "server", "action": "report", "reason": "unhealthy"}]
+    _incident(log, NOW - timedelta(hours=2), actions=unhealthy, count=45, last_at=_stamp(NOW - timedelta(minutes=5)))
+    _incident(log, NOW - timedelta(days=1), actions=[{"service": "web", "action": "report", "reason": "down"}],
+              count=3, last_at=_stamp(NOW - timedelta(minutes=10)))
+    _incident(log, NOW - timedelta(days=1), actions=[{"service": "trades", "action": "report", "reason": "old"}],
+              count=9, last_at=_stamp(NOW - timedelta(days=1)))
+    out = ss.incidents_source(log, clock.now)()
+    by_title = {r["title"]: r for r in out["latest"]}
+    assert out["count_today"] == 2 and set(by_title) == {"server: report (unhealthy)", "web: report (down)"}
+    assert by_title["server: report (unhealthy)"]["count"] == 45
+    assert by_title["server: report (unhealthy)"]["at"] == ss._iso(NOW - timedelta(minutes=5))
+    assert by_title["server: report (unhealthy)"]["first_at"] == ss._iso(NOW - timedelta(hours=2))
+    assert by_title["web: report (down)"]["count"] == 3
+    _incident(log, NOW - timedelta(minutes=2), actions=unhealthy)   # the condition came back after a gap: new row
+    assert {r["title"]: r for r in ss.incidents_source(log, clock.now)()["latest"]}[
+        "server: report (unhealthy)"]["count"] == 46
+
+
 def test_watchdog_source_faults_when_the_last_check_is_older_than_three_runs(tmp_path):
     clock = Clock()
     status_file = tmp_path / "status.json"
