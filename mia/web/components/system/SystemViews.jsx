@@ -13,10 +13,12 @@ import Session from '@/components/session/Session';
 import Settings from '@/components/settings/Settings';
 import AccountsView from './AccountsView';
 import BatchWorkspace from '@/components/BatchWorkspace';
+import StorageView from './StorageView';
 import {SYSTEM_VIEWS} from './system-tabs';
 import styles from './SystemScreens.module.css';
 
 export default function SystemView({view, config, kiteConfig}) {
+  if (view === 'storage') return <StorageView />;   // T-1516: its own KPI strip and table on the template
   const label = SYSTEM_VIEWS.find(([id]) => id === view)?.[1] || 'System';
   return <main className={styles.screen} data-system-view={view} data-page={`system-${view}`}>
     <h1 className="ui-sr">System · {label}</h1>
