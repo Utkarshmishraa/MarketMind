@@ -32,10 +32,12 @@ for (const [w, h, bp] of SIZES) {
     await expect(page.locator('.ui-kpis')).toHaveAttribute('data-kpi-visible', String(layout.kpis));
     // every visible KPI has a value and an age (or the reason in words)
     const kpis = await page.locator('.ui-kpis [data-kpi]:not([data-kpi-hidden])').evaluateAll(els => els.map(e => ({
-      id: e.getAttribute('data-kpi'), value: e.querySelector('.ui-kpi-value')!.textContent, age: e.querySelector('.ui-kpi-age')!.textContent, state: e.getAttribute('data-age')})));
+      id: e.getAttribute('data-kpi'), value: e.querySelector('.ui-kpi-value')!.textContent, age: e.querySelector('.ui-kpi-age')!.textContent, state: e.getAttribute('data-age'), title: e.getAttribute('title') || ''})));
     for (const k of kpis) {
       expect(k.value, `${k.id} value`).not.toBe('');
-      expect(k.age, `${k.id} age`).toMatch(/\d+ (s|min)|close/);
+      // T-1445: a fresh figure shows no age chip (its exact time "updated HH:MM:SS" is the tooltip); stale / closed show a coarse chip
+      if (k.state === 'fresh') { expect(k.age, `${k.id} age`).toBe(''); expect(k.title, `${k.id} exact time`).toMatch(/updated \d\d:\d\d:\d\d/); }
+      else expect(k.age, `${k.id} age`).toMatch(/^STALE · \d+ (min|h|d)$|^Closed · \d\d:\d\d$/);
     }
     expect(kpis.find(k => k.id === 'net')!.value).toBe('−₹6,939');
     expect(kpis.find(k => k.id === 'wonlost')!.value).toBe('1 / 1trades');
@@ -141,9 +143,9 @@ test('T-1402 every Trades feature of the old page is reachable (inventory TRD-xx
   await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('pnl-contract')).toBeVisible();
   await expect(page.locator('.ui-drawer[data-open="true"]').getByTestId('pt-glossary')).toBeVisible();
   await page.keyboard.press('Escape');
-  // closed today in the list, with its outcome card
+  // closed today in the list, with its outcome (T-1472: part of the "Result and outcome" card beside Targets & stop)
   await page.getByTestId('lane-closed-today').getByTestId('trade-row').first().click();
-  await expect(page.locator('[data-card="outcome"]')).toBeVisible();
+  await expect(page.locator('[data-card="now"]').getByTestId('rule-tally')).toBeVisible();
   // the header tabs: Today · History · Holdings
   const tabs = page.getByTestId('shell-header').getByTestId('page-tabs');
   await expect(tabs.getByRole('link')).toHaveText(['Today', 'History', 'Holdings']);
@@ -167,7 +169,7 @@ test('T-1402 Trades › History: range, earlier trades, Performance and Journal 
   await page.getByTestId('history-views').getByRole('button', {name: 'Journal and import'}).click();
   await expect(page.getByTestId('history-journal')).toContainText(/tradebook/i);
   await page.locator('.ui-list').getByTestId('trade-row').last().click();
-  await expect(page.locator('[data-card="outcome"]')).toBeVisible();
+  await expect(page.locator('[data-card="now"]').getByTestId('rule-tally')).toBeVisible();   // T-1472: the outcome is in the result card
 });
 
 test('T-1402 Trades › Holdings: six KPIs (value, P&L, today, count, cash, imported) and one card per Kite holding; controls kept', async ({page}) => {

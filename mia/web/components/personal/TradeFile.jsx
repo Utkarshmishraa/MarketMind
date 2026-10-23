@@ -1,6 +1,6 @@
 'use client';
 // T-391 trade file; T-1402 (T-1394 spec 6.3): one trade's detail as the half-height cards of the one-layout template
-// (Now, At the stop, Targets, Your plan and GTT, Fills and orders, Outcome, Events, How the money is counted) and a one-line
+// (Targets & stop, Now / Result and outcome, At the stop, Your plan and GTT, Fills and orders, Events, How the money is counted) and a one-line
 // head (name, state, why, chart link F, Copy Kite symbol). Pure render from the Tracker payload, risk-day and config; the only write control is "Set my stop"
 // (PC only), which records a stop for R and the outcome and places no order.
 import {useState} from 'react';
@@ -268,16 +268,27 @@ function KeyFigures({p, ctx, open}) {
   </dl>;
 }
 
+// whole rupees in the ladder, signed, the ₹ said once in the header (the paise are in the drawer's figures), so every
+// level is one short line in the narrow card (T-1472)
+const wholeRupees = v => (isNum(v) ? `${Number(v) > 0 ? '+' : Number(v) < 0 ? '−' : ''}${Math.round(Math.abs(Number(v))).toLocaleString('en-IN')}` : '');
+
 function Ladder({p, open}) {
   const ladder = priceLadder(p, {open});
   if (!ladder) return <p className={styles.note}>Price ladder: fewer than three prices of this trade are known.</p>;
+  // T-1472 (owner 23 Oct: "no scroll in targets card"): one line per level (its note is the tooltip), with the rupees
+  // from your entry for the whole position and for one lot
   return <div className={styles.ladder} aria-label="Price ladder, highest first" data-testid="price-ladder">
-    <div className={styles.ladderHead}><span>Price ladder</span><span>{isOption(p) ? 'Premium ₹' : '₹ / unit'}</span><span title="The whole position, from your entry, before charges">Position ₹</span></div>
-    <ol>{ladder.map(r => <li key={r.key} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined} data-testid={`ladder-${r.key}`}>
+    <div className={styles.ladderHead}><span>{isOption(p) ? 'Level · premium ₹' : 'Level · ₹'}</span><span title={isOption(p) ? 'The option premium, per unit' : 'Price per unit'}>Price</span><span title="The whole position, from your entry, before charges">Position</span><span title="Rupees per lot (one exchange lot), from your entry, before charges">Per lot</span></div>
+    <ol>{ladder.map(r => <li key={r.key} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined} data-testid={`ladder-${r.key}`} title={`${r.label}: ${r.note}`}>
       <span className={styles.rung} aria-hidden="true" />
-      <span className={styles.rLabel} title={r.note}>{r.label}<small>{r.note}</small></span>
-      <span className={styles.num}>{r.value}</span>
-      <span className={styles.num} data-tone={r.tone}>{r.rupees ?? ''}</span>
+      <span className={styles.rLabel}>{r.label}</span>
+      {/* the invalidation is an underlying spot level, not a premium: it spans the three number columns, so a 5-digit
+          index level never widens the premium column */}
+      {r.kind === 'invalid' ? <span className={`${styles.num} ${styles.spanNums}`}>{r.missing ? r.value : `spot ${r.value}`}</span> : <>
+        <span className={styles.num}>{r.value}</span>
+        <span className={styles.num} data-tone={r.tone}>{wholeRupees(r.rupeesN)}</span>
+        <span className={styles.num} data-tone={r.tone} data-testid={`ladder-${r.key}-lot`}>{wholeRupees(r.perLotN)}</span>
+      </>}
     </li>)}</ol>
   </div>;
 }
@@ -308,19 +319,27 @@ export function tradeCards(row, ctx) {
   const money = open ? p.gross_since_entry : isNum(p.net_since_entry) ? p.net_since_entry : p.gross_since_entry;
   const gtt = p.broker_gtt;
   const gttOn = open && gtt && (gtt.triggers || []).length;
+  // T-1472 (owner 23 Oct): "Targets & stop" and the result card share the first row (the first two cards; targets
+  // declares the two rows its levels need), and the targets card never scrolls: every level is in its body; the rule detail is the drawer
+  const targetsBody = <div className={styles.levels}><p className={styles.note} data-testid="levels-lead">{lv.available ? `MIA's rule stop ₹${fmtPrice(lvStop?.value)}${lvT1 ? `, first target ₹${fmtPrice(lvT1.value)}` : ''} (decision support, not advice).`
+    : `MIA rule levels are ${UNAVAILABLE} for this trade.`}</p><Ladder p={p} open={open} /></div>;
+  const resultBody = <div data-testid="trade-summary">
+    <p className={styles.big} data-tone={stale ? undefined : tone(money)}>{fmtRupees(money)}<small> {open ? 'before charges' : isNum(p.net_since_entry) ? 'net after charges' : 'gross'}</small></p>
+    {/* in the card the sentence is two lines at most (its whole text is the tooltip and the drawer), so the result card
+        fits one row beside "Targets & stop" at 1366 */}
+    <p className={`${styles.lead} ${styles.clamp2}`} title={sentence} data-testid="trade-sentence">{sentence}</p>
+    {stale ? <p className={styles.warn}>Prices are STALE (last Kite read {istHM(at)}): P&amp;L is as of then and stop alerts are paused.</p> : null}
+    {reached ? <p className={styles.crit} data-testid="stop-reached">STOP REACHED: {stopReachedText(reached)}</p> : null}
+    {/* a closed trade's outcome (rule tally) is part of its result card; the full review is that card's drawer */}
+    {open ? null : <p className={styles.note} data-testid="rule-tally">{ruleTally(closedReview(p, ctx).checks)}</p>}
+  </div>;
   return [
-    {id: 'targets', title: 'Targets & stop',
-      body: <><p className={styles.lead} data-testid="levels-lead">{lv.available ? `MIA's rule stop ₹${fmtPrice(lvStop?.value)}${lvT1 ? `, first target ₹${fmtPrice(lvT1.value)}` : ''}, measured from your entry (decision support, not advice).`
-        : `MIA rule levels are ${UNAVAILABLE} for this trade.`}</p><Ladder p={p} open={open} /></>,
-      full: <><RuleLevels p={p} />{learn.idea ? <p className={styles.learnLine}>{learn.idea}</p> : null}</>},
-    {id: 'now', title: open ? 'Now' : 'Result', ...age,
-      body: <div data-testid="trade-summary">
-        <p className={styles.big} data-tone={stale ? undefined : tone(money)}>{fmtRupees(money)}<small> {open ? 'before charges' : isNum(p.net_since_entry) ? 'net after charges' : 'gross'}</small></p>
-        <p className={styles.lead} data-testid="trade-sentence">{sentence}</p>
-        {stale ? <p className={styles.warn}>Prices are STALE (last Kite read {istHM(at)}): P&amp;L is as of then and stop alerts are paused.</p> : null}
-        {reached ? <p className={styles.crit} data-testid="stop-reached">STOP REACHED: {stopReachedText(reached)}</p> : null}
-      </div>,
-      full: <KeyFigures p={p} ctx={ctx} open={open} />},
+    // two rows beside the list in two columns (1366: the 4-row grid keeps every card on screen); three in three columns
+    // (1673 and wider), where the ladder fills its column instead of leaving the cells below it empty
+    {id: 'targets', title: 'Targets & stop', h: (ctx.gridCols || 0) >= 3 ? 3 : 2, body: targetsBody,
+      detail: <>{targetsBody}<RuleLevels p={p} />{learn.idea ? <p className={styles.learnLine}>{learn.idea}</p> : null}</>},
+    {id: 'now', title: open ? 'Now' : 'Result and outcome', ...age, body: resultBody,
+      detail: <>{resultBody}<KeyFigures p={p} ctx={ctx} open={open} />{open ? null : <Review p={p} ctx={ctx} />}</>},
     {id: 'stop', title: 'At the stop', chip: open && !isNum(p.risk_now?.stop) ? <Tag tier="act">NO STOP</Tag> : null,
       body: <>
         {risk ? <p className={styles.riskLine} data-unknown={risk.unknown ? 'true' : undefined} data-testid="risk-sentence">{risk.text}</p> : null}
@@ -329,7 +348,9 @@ export function tradeCards(row, ctx) {
         {learn.risk ? <p className={styles.learnLine}>{learn.risk}</p> : null}
       </>,
       full: <Risk p={p} ctx={{...ctx, hideSetStop: true}} open={open} />},
-    {id: 'plan', title: 'Your plan and GTT', chip: open && gtt ? <Tag tier={gttOn ? 'ok' : 'info'}>{gttOn ? 'GTT ON' : 'NO GTT'}</Tag> : null,
+    // a closed trade's plan card held only its stop at entry (also in "At the stop"): it is shown only when it has a fact of
+    // its own (product reconciled), so a closed trade's cards fit the grid without hiding one behind More (T-1472)
+    ...(open || p.product_reconciliation ? [{id: 'plan', title: 'Your plan and GTT', chip: open && gtt ? <Tag tier={gttOn ? 'ok' : 'info'}>{gttOn ? 'GTT ON' : 'NO GTT'}</Tag> : null,
       body: <>
         {open && gtt ? <p className={styles.note} data-testid="broker-gtt">Broker GTT: {(gtt.triggers || []).length
           ? gtt.triggers.map(t => `${String(t.label).replaceAll('_', ' ')} ${fmtPrice(t.trigger)} · limit ${fmtPrice(t.price)} · qty ${t.quantity}${t.covers_position ? '' : ' (partial quantity)'}`).join(' / ')
@@ -341,18 +362,22 @@ export function tradeCards(row, ctx) {
         {p.product_reconciliation ? <p className={styles.note} data-testid="product-reconciliation">Product reconciled: {p.product_reconciliation.from_product} → {p.product_reconciliation.to_product}. Average and P&amp;L use the original executed fills; the execution records are unchanged.</p> : null}
         {!open ? <p className={styles.note}>{entryStop.stop != null ? `Stop at entry ₹${fmtPrice(entryStop.stop)} (${stopSourceWord(entryStop.source)}).` : `No stop was recorded at entry, so trade R is ${UNKNOWN}.`}</p> : null}
       </>,
-      full: verdict ? <p className={styles.note} title={`Tracker rule state ${verdict.reason || verdict.action}: from the MIA rule stop, trail and targets only (R-083)`}>MIA rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null},
+      full: verdict ? <p className={styles.note} title={`Tracker rule state ${verdict.reason || verdict.action}: from the MIA rule stop, trail and targets only (R-083)`}>MIA rule levels state: {verdict.headline} <span className={styles.dim}>(why: {String(verdict.reason || verdict.action).replace(/_/g, ' ').toLowerCase()}; decision support, not advice)</span></p> : null}] : []),
     {id: 'trade', title: 'Fills and orders',
       body: <p className={styles.lead} data-testid="trade-lead">{open ? `Open lots (FIFO from your fills): ${p.side || DASH} ${qtyAbs != null ? fmtInt(qtyAbs) : DASH}${qtyAbs != null && lot ? ` (${fmtInt(qtyAbs / lot)} × ${fmtInt(lot)})` : ''} at an average ₹${fmtPrice(p.avg_price)}${p.opened_at ? `, opened ${istHM(p.opened_at)}` : p.carried ? ', carried from an earlier session' : ''}.${kiteLine ? ` ${kiteLine}` : ''}`
         : `In at ${istHM(p.entry_at) || DASH}, out at ${istHM(p.exit_at) || DASH}${isNum(p.hold_minutes) ? ` (held ${fmtHold(p.hold_minutes)})` : ''}${exitSourceOf(p) ? ` · ${exitSourceOf(p).text}` : ''}.`}</p>,
       full: <>{open ? <OpenTrade p={p} ctx={ctx} /> : <ClosedTrade p={p} />}{learn.trade ? <p className={styles.learnLine}>{learn.trade}</p> : null}</>},
-    ...(open ? [] : [{id: 'outcome', title: 'Outcome and what to learn',
-      body: <p className={styles.lead} data-testid="rule-tally">{ruleTally(closedReview(p, ctx).checks)}</p>,
-      full: <Review p={p} ctx={ctx} />}]),
     {id: 'events', title: 'Events', body: <div data-testid="trade-events"><EventsList p={p} now={ctx.now} /></div>},
     {id: 'basis', title: 'How the money is counted',
-      body: <p className={styles.note} data-testid="basis-short">Profit and loss come from your own Kite fills, first in first out. Charges are estimated from MIA's rate table. MIA never places, modifies or cancels an order.</p>,
-      full: <>
+      // short facts in the card; the whole explanation (contract figures, terms, steps that do not apply, the page's
+      // glossary) is the drawer only, so this card never needs a scrollbar (it hid 1,917 px when grown)
+      body: <ul className={styles.facts} data-testid="basis-short">
+        <li>P&amp;L: your own Kite fills, first in first out</li>
+        <li>Charges: estimated from MIA&apos;s rate table</li>
+        <li>MIA never places, modifies or cancels an order</li>
+      </ul>,
+      detail: <>
+        <p className={styles.note}>Profit and loss come from your own Kite fills, first in first out. Charges are estimated from MIA&apos;s rate table. MIA never places, modifies or cancels an order.</p>
         <p className={styles.note}>Net is gross minus charges. Gross stays before charges until the trade closes.</p>
         <Details label="More">
           <PnlContractFigures items={p} testid="pnl-contract" />
