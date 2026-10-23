@@ -9,7 +9,14 @@
   background: repeating-linear-gradient(135deg, transparent 0 8px, color-mix(in srgb, var(--act) 14%, transparent) 8px 16px); }
 .line { display: block; width: 100%; margin: 0 0 var(--gap); padding: 4px 8px; text-align: left; background: var(--panel); color: var(--text);
   border: 1px solid var(--line); border-radius: var(--radius); font: inherit; font-size: var(--f12); cursor: pointer; }
-.line[data-tone="action"] { border-color: var(--act); color: var(--act); }
+.line[data-tone="action"] { border-color: var(--act); color: var(--act); animation: pulse 1s ease-in-out 0s infinite alternate; }   /* T-1348 audit / T-1607 */
+@keyframes pulse { from { opacity: 1; } to { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .line[data-tone="action"] { animation: none; } }
+/* T-1270 / T-1607: an alert on no row reads its kind at a glance: the service kind's label first; a monitoring failure (the
+   service could not watch your trades) has a dashed edge; the colour is the severity tone (desk-view.js looseTagOf) */
+.kindtag { white-space: normal; letter-spacing: 0; }
+.kindtag[data-kind="MONITORING_FAILED"] { border: 1px dashed currentColor; }
+.kindlabel { font-weight: 800; margin-right: 4px; text-transform: uppercase; letter-spacing: .04em; }
 .capline { align-self: flex-start; background: none; border: 0; padding: 2px 0; color: var(--info); font: inherit; font-size: var(--f12); cursor: pointer; text-decoration: underline; }
 .alertlist { display: flex; flex-direction: column; gap: 6px; font-size: var(--f12); }
 .alertlist p { margin: 0; }
