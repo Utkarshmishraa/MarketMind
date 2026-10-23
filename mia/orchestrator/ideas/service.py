@@ -1597,6 +1597,12 @@ class IdeasService:
         plan = index_levels("NIFTY", prev, opening, params["staged"], contracts, today)
         at = datetime.combine(today, datetime.strptime("09:30", "%H:%M").time(), IST)
         event_id = f"INDEX_PLAN:NIFTY:{today}"
+        # T-1428 (live 23 Oct 13:27-14:10): the plan is recomputed every fast pass; after a restart its inputs (ATR, the
+        # opening bars from history instead of the engine) can differ slightly, the inbox rejects a same-id row with
+        # different content and the ValueError ended the WHOLE fast pass, every pass. The 09:30 card is a fact of its
+        # moment: once recorded today it is left as it is (as the enforce path below always did).
+        if await asyncio.to_thread(self.store.inbox.get, event_id) is not None:
+            return
         if await asyncio.to_thread(backtest_gate.index_plan_policy) is None:   # off / shadow: exactly as before
             await asyncio.to_thread(lambda: self.store.inbox.accept(event_id=event_id, source="IDEAS", category="INDEX_PLAN",
                                     title="INTRADAY LEVELS · NIFTY", message=render_index_levels(plan, at),
