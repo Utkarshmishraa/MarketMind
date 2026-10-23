@@ -85,6 +85,8 @@ test('FT-33 System settings can display the human-readable database value', asyn
   await settings.getByRole('searchbox', {name: 'Search settings'}).fill('Database Size');
   await expect(settings).toContainText('225.4 MB');
   await expect(page.locator('main')).not.toContainText('236318720');
+  // the shared fixture's batch-health route may still be waiting on a frame when the checks above are done
+  await page.unrouteAll({behavior: 'ignoreErrors'});
 });
 
 test('FT-34 chart displays a rejected parameter response without crashing', async ({page}) => {

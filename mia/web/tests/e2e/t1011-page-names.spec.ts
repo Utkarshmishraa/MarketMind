@@ -3,10 +3,10 @@ import {BASE_URL} from './support/env';
 
 // Independent expected names: do not import the production map into the regression.
 // T-1399 (T-1394 one layout): [path, title name, page heading, the header page that is current, the page tab]; Insight is
-// named Options, the AI board is System › AI (/ai redirects), the Development board is System › Dev board.
+// named Options (its page heading moves with P4), the AI board is System › AI (/ai redirects), the Development board is System › Dev board.
 const PAGES = [
   ['/dashboard', 'Dashboard', 'Dashboard', 'Dashboard', ''], ['/orchestrator', 'Desk', 'Desk', 'Desk', ''],
-  ['/personal-trades', 'Trades', 'Trades', 'Trades', 'Today'], ['/market-insight', 'Options', 'Options', 'Options', ''],
+  ['/personal-trades', 'Trades', 'Trades', 'Trades', 'Today'], ['/market-insight', 'Options', 'Insight', 'Options', ''],   // the page's own h1 still says Insight until P4 moves it
   ['/chart', 'Charts', 'Charts', 'Charts', ''], ['/system?tab=ai', 'System · AI', 'System · AI', 'System', 'AI'],
   ['/backtesting', 'Backtest', 'Backtest', 'Backtest', 'Idea families'], ['/system', 'System', 'System', 'System', 'Health'],
   ['/development', 'System · Dev board', 'Development board', 'System', 'Dev board'],
