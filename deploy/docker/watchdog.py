@@ -32,6 +32,7 @@ import importlib.util
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -685,13 +686,23 @@ def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: f
     budget = max(1, _int(conf, "OWNER_RESTART_BUDGET", OWNER_RESTART_BUDGET))
     session_now = in_freeze(at, conf, schedule_fn or _load_schedule)   # the change freeze, one rule (T-1516)
     pending = data_root / REQUESTS_DIRNAME / PENDING_FILE
+    raw, not_plain = None, ""
     try:
-        raw = pending.read_bytes() if pending.is_file() else None
+        mode = os.lstat(pending).st_mode
     except OSError:
-        raw = None
+        mode = None
+    if mode is not None and not stat.S_ISREG(mode):
+        # a link would make this host process read a file of the container's choosing: refused, never followed
+        raw, not_plain = b"", "request file is not a plain file (a link or a folder), not read"
+    elif mode is not None:
+        try:
+            with open(pending, "rb") as handle:
+                raw = handle.read(REQUEST_MAX_BYTES + 1)   # bounded: parse_request refuses anything longer
+        except OSError:
+            raw = None
     action = None
     if raw is not None:
-        req, bad = parse_request(raw)
+        req, bad = (None, not_plain) if not_plain else parse_request(raw)
         if req is None:
             result = {"id": "", "service": "", "outcome": "refused", "reason": f"unreadable request: {bad}"}
         else:

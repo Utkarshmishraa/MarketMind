@@ -258,3 +258,22 @@ def test_only_decisions_gets_the_requests_folder_and_it_never_gets_docker(tmp_pa
     assert list(holders) == ["decisions"] and not holders["decisions"].get("read_only")
     watch = [v for v in compose["decisions"]["volumes"] if isinstance(v, dict) and str(v.get("source", "")).endswith("/watchdog")]
     assert watch and watch[0]["read_only"] is True    # results come from the watchdog; decisions cannot write them
+
+
+def test_a_linked_request_file_is_refused_unread(tmp_path):
+    # decisions could plant a link in its bind folder; the host watchdog must never follow it to a host file
+    secret = tmp_path / "host-secret.json"
+    secret.write_text(json.dumps({"id": "0123456789abcdef", "service": "trades", "reason": "SECRET-VALUE",
+                                  "requested_at": EVENING.astimezone(timezone.utc).isoformat()}), encoding="utf-8")
+    pending = tmp_path / wd.REQUESTS_DIRNAME / wd.PENDING_FILE
+    pending.parent.mkdir(parents=True)
+    try:
+        pending.symlink_to(secret)
+    except OSError:
+        pytest.skip("this file system cannot make symlinks")
+    docker = FakeDocker()
+    out = step(tmp_path, EVENING, docker=docker)
+    assert docker.calls == [] and secret.exists()
+    (res,) = out["body"]["results"]
+    assert res["outcome"] == "refused" and "not a plain file" in res["reason"]
+    assert "SECRET-VALUE" not in json.dumps(out)
