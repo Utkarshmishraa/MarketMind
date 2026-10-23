@@ -5,9 +5,9 @@ Orchestrator decisions/risk, tracking and UI; it calls AIAD for anything model-d
 
 ## Done (4 Oct)
 
-- MIA's **AI** and **Data** tabs removed; MIA's sidebar links to AIAD (`:3100`). Code remains in MIA history
+- MIA's **AI** and **Data** tabs removed (4 Oct; T-1225 later moved every AI screen back into MIA's AI tab and retired AIAD's own web page). Code remains in MIA history
   (`web/app/ai`, `app/data`, last present in MIA commit `fa9609a`).
-- AIAD runs in WSL next to MIA (systemd, `:8766` API, `:3100` web) and analyses watchdog incidents.
+- AIAD runs next to MIA (today the Docker service `ai`, `:8766` API inside the stack, no page) and analyses watchdog incidents.
 
 ## What still runs AI inside MIA (to move)
 
