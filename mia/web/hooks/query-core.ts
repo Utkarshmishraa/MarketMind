@@ -157,7 +157,9 @@ export function useDataHubBridge(client: QueryClient) {
     const offData = hub.onData((key: string, data: unknown, at: number) => {
       for (const q of ofKey(key)) {
         if (q.state.fetchStatus === 'fetching' || q.state.dataUpdatedAt >= at) continue;   // this tab's own read lands by itself
-        client.setQueryData(q.queryKey, data, {updatedAt: at});
+        // the hub's clock only moves forward (data-hub hubClock); React Query ages by Date.now(), so never date an answer
+        // after it (a fixed or stepped-back wall clock would otherwise keep the answer "fresh" for ever)
+        client.setQueryData(q.queryKey, data, {updatedAt: Math.min(at, Date.now())});
       }
     });
     const offEvents = hub.onEvent((type: string, ev: {stale?: string[]}) => {

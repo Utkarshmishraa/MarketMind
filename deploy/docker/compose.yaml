@@ -71,29 +71,17 @@ services:
         COPY web/ ./
         COPY config/ /opt/mia/config/
         COPY docs/ /opt/mia/docs/
-        COPY orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
-        # T-960: alerts-fx.js requires desk-format.js (one IST formatter); every module it requires is copied (tests/ops guard)
-        COPY orchestrator/dashboard/desk-format.js /opt/mia/orchestrator/dashboard/desk-format.js
-        # T-1510 / T-1574: the Charts Desk list and the React Desk import the Desk's pure modules (tests/ops guard walks the imports)
-        COPY orchestrator/dashboard/desk-model.js /opt/mia/orchestrator/dashboard/desk-model.js
-        COPY orchestrator/dashboard/desk-view.js /opt/mia/orchestrator/dashboard/desk-view.js
-        COPY orchestrator/dashboard/desk-quick-view.js /opt/mia/orchestrator/dashboard/desk-quick-view.js
-        COPY orchestrator/dashboard/desk-ai.js /opt/mia/orchestrator/dashboard/desk-ai.js
-        COPY orchestrator/dashboard/desk-review.js /opt/mia/orchestrator/dashboard/desk-review.js
-        COPY orchestrator/dashboard/desk-watch.js /opt/mia/orchestrator/dashboard/desk-watch.js
-        COPY orchestrator/dashboard/context-panel.js /opt/mia/orchestrator/dashboard/context-panel.js
-        # T-586 / T-1607: lib/data-hub.js and lib/get-json.js import the one conditional GET (desk-poll.js)
-        COPY orchestrator/dashboard/desk-poll.js /opt/mia/orchestrator/dashboard/desk-poll.js
-        COPY orchestrator/dashboard/desk-tour.js /opt/mia/orchestrator/dashboard/desk-tour.js
+        # T-1608 (24 Oct): the web app imports the Desk's shared modules (alerts-fx, desk-model, desk-view, desk-poll, ...).
+        # Copying them one by one broke the image four times (T-960, T-1510, T-1574, T-586: a new import, no COPY line), so
+        # the whole folder is copied (1.6 MB of static JS/CSS). tests/ops/test_client_image_copies_desk_modules.py checks it.
+        COPY orchestrator/dashboard/ /opt/mia/orchestrator/dashboard/
         ARG MARKETMIND_BUILD_SHA
         ARG SERVER_INTERNAL_URL=http://server:8000
         ARG ORCHESTRATOR_INTERNAL_URL=http://decisions:8001
         ARG TRACKER_INTERNAL_URL=http://trades:8002
         ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 MARKETMIND_BUILD_SHA=$${MARKETMIND_BUILD_SHA} \
             NEXT_PUBLIC_MARKETMIND_VERSION=$${MARKETMIND_BUILD_SHA} SERVER_INTERNAL_URL=$${SERVER_INTERNAL_URL} \
-            AI_BASE_URL=$${SERVER_INTERNAL_URL} ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL} \
-            ORCHESTRATOR_URL=$${ORCHESTRATOR_INTERNAL_URL} TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL} \
-            TRACKER_URL=$${TRACKER_INTERNAL_URL}
+            ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL} TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL}
         RUN npm run build
         # T-1421: the running app needs only the production packages (vitest, vite + its Go esbuild binary, playwright and
         # typescript were shipped and scanned: most of the web image's critical findings)
@@ -109,17 +97,7 @@ services:
         COPY --from=build --chown=node:node /opt/mia/web /opt/mia/web
         COPY --from=build --chown=node:node /opt/mia/config /opt/mia/config
         COPY --from=build --chown=node:node /opt/mia/docs /opt/mia/docs
-        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
-        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-format.js /opt/mia/orchestrator/dashboard/desk-format.js
-        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-model.js /opt/mia/orchestrator/dashboard/desk-model.js
-        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-view.js /opt/mia/orchestrator/dashboard/desk-view.js
-        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-quick-view.js /opt/mia/orchestrator/dashboard/desk-quick-view.js
-        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-ai.js /opt/mia/orchestrator/dashboard/desk-ai.js
-        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-review.js /opt/mia/orchestrator/dashboard/desk-review.js
-        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-watch.js /opt/mia/orchestrator/dashboard/desk-watch.js
-        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/context-panel.js /opt/mia/orchestrator/dashboard/context-panel.js
-        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-poll.js /opt/mia/orchestrator/dashboard/desk-poll.js
-        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-tour.js /opt/mia/orchestrator/dashboard/desk-tour.js
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/ /opt/mia/orchestrator/dashboard/
         RUN mkdir -p /opt/mia/web/.next/cache && chown -R node:node /opt/mia/web/.next
         USER node
         CMD ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0", "--port", "3000"]
@@ -158,11 +136,8 @@ services:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
       SERVER_INTERNAL_URL: http://server:8000
-      AI_BASE_URL: http://server:8000
       ORCHESTRATOR_INTERNAL_URL: http://decisions:8001
-      ORCHESTRATOR_URL: http://decisions:8001
       TRACKER_INTERNAL_URL: http://trades:8002
-      TRACKER_URL: http://trades:8002
       INSIGHT_DATA_INTERNAL_URL: http://market-data:8004
       COLLECTOR_INTERNAL_URL: http://live-signals:8005   # T-1141: the top bar's WS status (the engine holds the Kite stream)
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}

@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useMarketIndices } from '@/hooks/useMarketIndices';
 import s from './InsightScreen.module.css';
 import { plainText } from '@/lib/plain-words';
-import { GlyphCounts, OiTable, QUESTION_VIEWS } from './Questions';
+import { AddCutCounts, OiTable, QUESTION_VIEWS } from './Questions';
 import { crowdingWords, nearMoneyLine, optionsKpis } from './options-model';
 import { DASH, fixed, isNum, lakhs, signed, strike as fmtStrike } from './lib/format';
 import OiLadder from './OiLadder';
@@ -221,7 +221,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
       full: <p className="ui-state">{MAXPAIN_WHY}</p> },
     { id: 'atm', title: 'Near-the-money signals', ...atmAge,
       body: near ? <dl className={s.cardRows} data-testid="near-money"><div><dt>Strikes read</dt><dd>{near.strikes}</dd></div><div><dt>Puts vs calls (ATM ±2)</dt><dd>{near.pcr ?? '—'}</dd></div>
-        <div><dt>Calls</dt><dd><GlyphCounts side={counts.ce} /></dd></div><div><dt>Puts</dt><dd><GlyphCounts side={counts.pe} /></dd></div></dl> : <p className="ui-state">{data.atm?.loading ? `Loading the ATM ±2 rows for ${symbol}…` : `Not available: no ATM ±2 row for ${symbol} yet.`}</p>,
+        <div><dt>Calls</dt><dd><AddCutCounts side={counts.ce} /></dd></div><div><dt>Puts</dt><dd><AddCutCounts side={counts.pe} /></dd></div></dl> : <p className="ui-state">{data.atm?.loading ? `Loading the ATM ±2 rows for ${symbol}…` : `Not available: no ATM ±2 row for ${symbol} yet.`}</p>,
       full: near ? <p className="ui-state">{windowText}. {BUILDUP_WHY} Calls: {countsWords(counts.ce)}. Puts: {countsWords(counts.pe)}. ◆ long build-up · ▼ short build-up · ◇ short covering · △ long unwinding · □ unclassified.</p> : null,
       footer: <DrawerLauncher id="matrix" onOpen={actions.openDrawer} /> },
     { id: 'liquidity', title: 'Liquidity and cost', body: compactView('q3'), detail: view('q3') },

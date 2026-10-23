@@ -7,6 +7,7 @@ const PROXIES = ROUTES.proxies;
 const HANDLERS = ROUTES.handlers;
 const DESK_FRAME = ROUTES.desk_frame;
 const REDIRECTS = ROUTES.redirects;
+const SERVER_API = ROUTES.server_api;
 const escape = (text) => String(text).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
 /** The internal origin of one service for server-side code (route handlers, rewrites): its URL setting, else loopback
@@ -38,6 +39,21 @@ function pageRedirects() {
   return REDIRECTS.flatMap(({sources, destination}) => sources.map((source) => ({source, destination, permanent: false})));
 }
 
+/** The proxy prefix of one service: the browser's base URL for it. */
+function proxyPrefix(name) {
+  const proxy = PROXIES.find((p) => p.service === name);
+  if (!proxy) throw new Error(`No proxy prefix for MarketMind backend: ${name}`);
+  return proxy.prefix;
+}
+
+/** A browser /api/<domain>[/<rest>] call -> the server's /<domain, or its rename>[/<rest>] (server_api), else null. */
+const SERVER_API_PATH = new RegExp(`^/api/(${[...SERVER_API.domains, ...Object.keys(SERVER_API.renamed)].map(escape).join('|')})(?=/|\\?|$)`);
+function serverApiPath(input) {
+  const match = SERVER_API_PATH.exec(String(input || ''));
+  if (!match) return null;
+  return `/${SERVER_API.renamed[match[1]] || match[1]}${String(input).slice(match[0].length)}`;
+}
+
 /** /mia-backend/<name>[/<rest>] -> [name, rest] for a proxy prefix, else null. */
 const PROXY_PATH = new RegExp(`^(?:${PROXIES.map((p) => escape(p.prefix)).join('|')})(?:/|$)`);
 function proxyTarget(pathname) {
@@ -60,6 +76,6 @@ function isProxiedPath(pathname) {
 }
 
 module.exports = {
-  ROUTES, SERVICES, PROXIES, HANDLERS, DESK_FRAME, REDIRECTS,
-  serverBackend, proxyRewrites, pageRedirects, proxyTarget, isProxiedPath, DESK_PAGE_PATH, DESK_API_PATH,
+  ROUTES, SERVICES, PROXIES, HANDLERS, DESK_FRAME, REDIRECTS, SERVER_API,
+  serverBackend, proxyPrefix, serverApiPath, proxyRewrites, pageRedirects, proxyTarget, isProxiedPath, DESK_PAGE_PATH, DESK_API_PATH,
 };

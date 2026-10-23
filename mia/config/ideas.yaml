@@ -126,7 +126,17 @@ staged:
   strike_atr: 0.6
   # CONVENTION (T-878): house margin, no primary source and not calibrated; change only through a recorded replay study
   min_days_to_expiry: 6         # retained for saved runs; stock chooser now enforces the session floor below
-  stock_min_sessions_to_expiry: 5 # stock options: no new idea inside E-4; count NSE sessions (T-598)
+  # T-1592 (24 Oct 2026; was 5 = E-5, T-598 / D-22): stock options take the NEAREST monthly expiry that still has at least
+  # this many NSE trading sessions to go (entry day not counted, expiry day counted), else the next month. 3 = current
+  # month on E-4 and E-3, next month from E-2. Why: in the 21-23 Oct roll week the next-month contracts the cards named
+  # were thin (tape: 377 of 439 quoted entry cards THIN; median OI 112 lots, day volume 68 lots), while the current-month
+  # contract at the same strike traded about 23x the volume on E-4 (1-minute bars, 239 pairs) and kept OI of 790-1,220
+  # lots. Bounds from the broker (Zerodha physical-settlement policy, retrieved 24 Oct 2026): fresh long OTM stock
+  # options are blocked on E-1 and expiry day, and an ITM long carried overnight pays delivery margin from the next
+  # morning (25 % of contract value from E-1), so E-2 entries (a Friday before a Tuesday expiry) stay on the next month.
+  # Cards in the window carry EXPIRY_WEEK_NOTICE (staged.py). UNCALIBRATED: one roll week of evidence
+  # (docs/reviews/2026-10/t1592-expiry-week-contract.md); re-score in the 17-20 Nov roll week.
+  stock_min_sessions_to_expiry: 3
   # T-597 (decision D-22, user 9 Oct 2026): index options need at least this many NSE TRADING SESSIONS to expiry
   # (entry day not counted, expiry day counted, weekends + config/market_calendar.json holidays excluded;
   # market_schedule.trading_sessions_to_expiry). 3 = horizon_sessions + 1 (expert panel
