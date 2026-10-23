@@ -103,3 +103,12 @@
 /* 6 Oct: header navigation + 4/3/2/1 grid + Comfort density */
 :global(html[data-density='comfort']) .section { font-size: 15px; }
 :global(html[data-density='comfort']) .section :is(input, select, button) { min-height: 38px; font-size: 14px; }
+
+/* T-1402 (T-1394 spec 6.3): Trades › Holdings on the one-layout template; the zones size from the layout tokens. */
+.holdingsPage { height: 100%; min-height: 0; }
+.imported { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.imported .toolbar { margin: 0; gap: 6px; }
+.facts { margin: 0; display: grid; gap: 2px; }
+.facts > div { display: flex; justify-content: space-between; gap: 8px; }
+.facts dt { color: var(--muted); font-size: 12px; }
+.facts dd { margin: 0; font-variant-numeric: tabular-nums; }

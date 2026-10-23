@@ -1,0 +1,82 @@
+// T-1402 (T-1394 spec 6.3): the KPI strip of Trades › Today / History. Pure: the Tracker day block (positions payload
+// `day`), the page strip (model.stripFigures), the list lanes and risk-day's loss pattern in, the six KPIs out (layout
+// component ui/KpiStrip). Nothing is computed that the services did not send: counts of the rows on the page, and
+// formatting. Open risk at the stops is NOT here (it lives once, in the Market panel); Kite cash is on Trades › Holdings.
+import {kpiMoney, sentenceMoney} from '@/lib/ui-core/money.js';
+import {isNum} from '@/lib/personal-trades';
+import {allRows, matchesFilter} from './model';
+
+const num = v => (isNum(v) ? Number(v) : null);
+const money = v => (num(v) === null ? null : kpiMoney(num(v)));
+
+/** The loss streak from GET /api/orchestrator/risk-day `pattern` (advisory facts, D-006) and the owner's warn level. */
+export function lossStreak(riskDay) {
+  const pattern = riskDay?.pattern || null;
+  const n = num(pattern?.facts?.losses_in_a_row);
+  const check = (pattern?.checks || []).find(c => c?.name === 'loss_streak');
+  return {n, limit: num(check?.limit), text: check?.text || null, reason: pattern ? (n === null ? pattern?.note || 'the loss pattern has no facts today' : null) : null};
+}
+
+/** The rows on the page that broke a rule / have no stop (the two red chips). */
+export function ruleCounts(lanes, ctx) {
+  const rows = [...allRows(lanes), ...(lanes.closedToday || []), ...(lanes.earlier || [])];
+  return {broken: rows.filter(r => matchesFilter(r, 'broken', ctx)).length, noStop: rows.filter(r => matchesFilter(r, 'nostop', ctx)).length};
+}
+
+/**
+ * The six KPIs in priority order (the 6th shows from 1600 px; at 1366 it stays in the 5th KPI's drawer).
+ * `at` is the last successful Kite fills read (the age of every Tracker figure); `closed` = the session is over.
+ */
+export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayError, loading, error, staleAfterS = 60}) {
+  const at = strip?.lastSync || null;
+  const closed = Boolean(strip?.marketClosed);
+  const base = {asOf: at, staleAfterS, closed};
+  const why = error ? `Trade Tracker positions not readable (${error})` : !at && !loading ? 'Kite fills not synced yet' : null;
+  const na = (k) => (why && k.value === null ? {...k, reason: why} : k);
+  const net = num(day?.closed_net) ?? num(strip?.realised?.value);
+  const trades = num(day?.trades);
+  const wins = num(day?.wins), losses = num(day?.losses);
+  const open = [...(lanes?.open || []), ...(lanes?.carried || [])];
+  const unreal = num(strip?.open?.value);
+  const counts = ruleCounts(lanes || {open: [], carried: [], closedToday: [], earlier: []}, ctx || {});
+  const give = strip?.discipline?.giveBack || null;
+  const streak = lossStreak(riskDay);
+  const charges = num(day?.costs) ?? num(strip?.charges?.value);
+  const breakdown = day?.charges_breakdown && typeof day.charges_breakdown === 'object' ? Object.entries(day.charges_breakdown) : [];
+  return [
+    na({id: 'net', label: 'Net today', ...base, loading, value: money(net), change: trades === null ? '' : `${trades} trade${trades === 1 ? '' : 's'}`,
+      changeValue: net ?? undefined, changeKind: 'money', numeric: net, rules: [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}],
+      help: 'Money from the trades you closed today, after brokerage, taxes and fees.', source: 'Tracker personal/positions day.closed_net (after charges) · day.trades',
+      detail: <div data-testid="net-today-detail">
+        <p>Gross today: <b>{sentenceMoney(num(strip?.gross?.value) ?? num(day?.closed_gross))}</b> · {strip?.gross?.sub || 'Tracker pnl_today contract'}</p>
+        <p>Charges today: <b>{charges === null ? 'not available' : sentenceMoney(charges)}</b> · {strip?.charges?.sub || 'Tracker day.costs'}</p>
+        {breakdown.length ? <table className="ui-table" data-testid="charges-breakdown"><tbody>{breakdown.map(([k, v]) => <tr key={k}><th scope="row">{k.replaceAll('_', ' ')}</th><td>{sentenceMoney(num(v))}</td></tr>)}</tbody></table> : null}
+        <p>Trades opened today: {num(strip?.trades?.value) ?? '—'} (count only, no limit). {strip?.discipline?.entries?.basis || ''}</p>
+        <p>Net = gross minus charges, closed legs only; the open trades are in “Open now”.</p>
+      </div>}),
+    na({id: 'wonlost', label: 'Won / lost', ...base, loading, value: wins === null || losses === null ? null : `${wins} / ${losses}`, unit: 'trades',
+      change: wins !== null && losses !== null && wins + losses > 0 ? `${Math.round((100 * wins) / (wins + losses))} % won` : '',
+      numeric: wins !== null && losses !== null && wins + losses > 0 ? wins / (wins + losses) : null, rules: [{op: '<', value: 0.5, state: 'act'}],
+      help: 'Closed trades today that made money / lost money.', source: 'Tracker personal/positions day.wins / day.losses'}),
+    na({id: 'open', label: 'Open now', ...base, loading, value: loading ? null : String(open.length), unit: 'trades',
+      change: open.length && unreal !== null ? kpiMoney(unreal, {sign: true}) : '', changeValue: unreal ?? undefined, changeKind: 'money',
+      state: open.some(r => r.p?.stop_reached || r.p?.risk_now?.stop_reached) ? 'crit' : 'info',
+      help: 'Your open trades and their profit or loss now, before charges.', source: 'Tracker personal/positions?status=all items (OPEN) · unrealised',
+      detail: <p>{strip?.open?.sub || 'gross · open trade rows'}{strip?.livePrices ? ` · ${strip.livePrices.text}` : ''}. Your open risk at the stops is in the Market panel (one place).</p>}),
+    na({id: 'broken', label: 'Rule broken', ...base, loading, value: loading ? null : String(counts.broken), unit: 'trades', change: `no stop: ${counts.noStop}`,
+      numeric: counts.broken + counts.noStop, rules: [{op: '>', value: 0, state: 'crit'}, {op: '==', value: 0, state: 'ok'}],
+      help: 'Trades on this page that broke one of your measurable rules, and trades with no stop. The red chips in the list filter them.',
+      source: 'closed-trade rule checks (model.closedReview) · open rows without risk_now.stop'}),
+    na({id: 'giveback', label: 'Given back', ...base, loading, value: give && give.state === 'ok' ? kpiMoney(give.value) : null,
+      reason: give && give.state !== 'ok' ? give.sub : undefined,
+      change: give && give.state === 'ok' ? `peak ${kpiMoney(give.peak)}` : '', numeric: give?.value ?? null, rules: [{op: '>', value: 0, state: 'act'}],
+      help: "How much of today's best closed result you have given back since. A fact; nothing is blocked (D-006).", source: `Tracker day.given_back_from_peak · peak_realised_net (${give?.basis || 'closed legs, net'})`}),
+    {id: 'streak', label: 'Losses in a row', asOf: riskDayAt || null, staleAfterS: 180, closed,
+      loading: !riskDay && !riskDayError, value: streak.n === null ? null : String(streak.n),
+      reason: riskDayError ? `risk-day not readable (${riskDayError})` : streak.reason || undefined,
+      change: streak.limit !== null ? `warns at ${streak.limit}` : '', numeric: streak.n,
+      rules: streak.limit !== null ? [{op: '>=', value: streak.limit, state: 'act'}] : [],
+      help: 'Losing trades in a row today. Advisory: your preference warns, nothing is blocked.', source: 'GET /api/orchestrator/risk-day pattern.facts.losses_in_a_row',
+      detail: streak.text ? <p>{streak.text}</p> : null},
+  ];
+}
