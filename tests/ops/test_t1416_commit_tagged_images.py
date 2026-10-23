@@ -71,8 +71,14 @@ def test_t1422_a_deploy_never_reports_success_for_a_build_that_is_not_running():
     mm = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8-sig")
     assert "if ($svc -and $svc -notin $KnownServices)" in mm and "exit 2" in mm
     body = mm[mm.index("function DeployWithSmoke"):mm.index("switch ($Command)")]
-    assert body.index("RunningShaMismatch $sha $service") < body.index("Smoke $sha $stamp $pages")
+    assert body.index("RunningShaMismatch $sha $service $aiWasRunning") < body.index("Smoke $sha $stamp $pages")
+    assert body.index("$aiWasRunning = Test-MmAiRunning") < body.index("Deploy $sha $service")   # read before the up
     assert "if ($mismatch) { Say \"NOT DEPLOYED" in body
+    # T-1550: the same coverage rule as Run-Docker, and the image compared by content (platform manifest), not index id
     check = mm[mm.index("function RunningShaMismatch"):mm.index("function DeployWithSmoke")]
-    assert "docker inspect -f '{{.Image}}' $n" in check and '"marketmind/${svc}:$want"' in check
-    assert "$running -ne $built" in check
+    assert "Get-MmDeployServices -AllServices $KnownServices" in check and "Get-MmShaMismatch" in check
+    assert "docker image inspect -f '{{.Id}}'" not in check
+    mismatch = HELPER.split("function Get-MmShaMismatch", 1)[1].split("function Get-MmKeepShas", 1)[0]
+    assert "Get-MmImageContentId \"marketmind/${svc}:$Sha8\"" in mismatch and "is not running" in mismatch
+    content = HELPER.split("function Get-MmImageContentId", 1)[1].split("function Test-MmAiRunning", 1)[0]
+    assert "image inspect --platform $platform" in content

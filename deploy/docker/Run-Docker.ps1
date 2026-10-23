@@ -262,12 +262,7 @@ try {
     # container is retired (the AI screens are MIA pages under /ai); a full deploy's --remove-orphans removes an old one.
     $AiServices = @('ai')
     $aiProfile = @('--profile', 'ai')
-    $aiRunning = $false
-    if ($Stack -eq 'prod') {
-        foreach ($ai in $AiServices) {
-            if (& docker ps -q --filter "label=com.docker.compose.project=$Project" --filter "label=com.docker.compose.service=$ai") { $aiRunning = $true }
-        }
-    }
+    $aiRunning = $Stack -eq 'prod' -and (Test-MmAiRunning -Project $Project -AiServices $AiServices)
     if ($aiAlways) { $aiRunning = $true }
     $aiNamed = @($Service | Where-Object { $_ -in $AiServices }).Count -gt 0
     if ($Action -in @('ai-on', 'ai-off')) {
@@ -406,8 +401,10 @@ try {
                     Write-Host "Dev stack: recorded sessions copied from production into the volume $devReplay (replay data, production untouched)." -ForegroundColor Cyan
                 }
             }
-            # T-1172: AI running now (or named) -> it is redeployed with the rest; AI off stays off (a normal state)
-            if ($aiRunning -or $aiNamed) { $dockerArgs += $aiProfile }
+            # T-1172: AI running now (or named) -> it is redeployed with the rest; AI off stays off (a normal state).
+            # T-1550: the one coverage rule (DeployImages.ps1), the same one scripts/mm.ps1 checks after the deploy
+            $upServices = Get-MmDeployServices -AllServices $AllServices -Service $Service -AiAlways $aiAlways -AiRunning $aiRunning -AiServices $AiServices
+            if (@($upServices | Where-Object { $_ -in $AiServices }).Count -gt 0) { $dockerArgs += $aiProfile }
             elseif ($Stack -eq 'prod' -and $Service.Count -eq 0) { Write-Host 'AI is off (on demand): its images were rebuilt from this commit; start it with scripts\mm.ps1 ai on.' -ForegroundColor Cyan }
             if ($Service.Count -gt 0) {
                 $dockerArgs += @('up', '--detach', '--no-build', '--no-deps') + $Service
