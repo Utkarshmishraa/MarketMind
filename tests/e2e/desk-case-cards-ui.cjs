@@ -111,6 +111,17 @@ async function run() {
         assert.equal(t.crit, 0, 'no CRITICAL banner (the Alert box)');
         assert.doesNotMatch(t.text, /SHADOW|BANKNIFTY|India VIX|\bVIX\b|IN SESSION|risk ₹|\d\d:\d\d:\d\d IST|↻ \d/);
       });
+      await check(`${w}x${h}: an idea to decide: the case card shows entry, stop, target, the price now and Track this trade / Reject inside the case`, async () => {
+        await frame.evaluate(() => window.MIA_DESK_V2.select('q:25100'));
+        await frame.waitForFunction(() => document.querySelector('.dv-case')?.dataset.case === 'q:25100' && document.querySelector('.dv-casebody')?.dataset.cols);
+        const v = await frame.evaluate(() => {
+          const kase = document.querySelector('.dv-case').getBoundingClientRect();
+          const inside = n => { const r = n.getBoundingClientRect(); return r.width > 0 && r.left >= kase.left - 0.5 && r.right <= kase.right + 0.5 && r.top >= kase.top - 0.5 && r.bottom <= kase.bottom + 0.5; };
+          const f = [...document.querySelectorAll('.dv-ticket [data-field="entry"], .dv-ticket [data-field="stop"], .dv-ticket [data-field="target"], .dv-ticket [data-field="now"], .dv-ticket .dv-hdec button')];
+          return f.map(n => [n.dataset.field || n.textContent.trim(), inside(n)]);
+        });
+        for (const want of ['entry', 'stop', 'target', 'now', 'Track this trade', 'Reject']) assert.ok(v.some(([k, ok]) => k === want && ok), `${want} inside the case ${JSON.stringify(v)}`);
+      });
       if (w === LAYOUT.viewports.laptop.w) {
         await check('1366: every open trade, every idea to decide and the Waiting head are on screen without scrolling the list', async () => {
           const v = await frame.evaluate(() => {

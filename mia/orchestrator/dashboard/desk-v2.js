@@ -379,8 +379,9 @@
     layout(isPhone());
     reviewHost.hidden = ui.view !== 'review';
     setAttr(bDesk, 'aria-pressed', String(ui.view === 'desk')); setAttr(bReview, 'aria-pressed', String(ui.view === 'review'));
-    if (ui.view === 'review') { document.body.classList.remove('dv-case-open'); reviewHost.prepend(viewSeg); window.MIA_DESK_REVIEW?.show?.(reviewHost, deskApi); }
-    else { tools.prepend(viewSeg); window.MIA_DESK_REVIEW?.hide?.(); render(true); }
+    // the tools line (Desk | Review first) stays on screen in Review, over the Review sections
+    if (ui.view === 'review') { document.body.classList.remove('dv-case-open'); root.insertBefore(tools, reviewHost); window.MIA_DESK_REVIEW?.show?.(reviewHost, deskApi); }
+    else { window.MIA_DESK_REVIEW?.hide?.(); render(true); }
     if (!pop.hidden) togglePop(false);
   }
   function layout(phone) {   // T-1401: the template on every screen wider than a phone; the breakpoint is the screen's
@@ -394,7 +395,8 @@
     }
     listFoot.hidden = wide;
     // the Desk's tools: on the case column's top line; on a phone (the case opens over the list) at the top of the list
-    if (phone && tools.parentNode !== listCol) listCol.prepend(tools);
+    if (ui.view !== 'desk') { /* Review: the tools line sits over the Review sections (showView) */ }
+    else if (phone && tools.parentNode !== listCol) listCol.prepend(tools);
     else if (!phone && tools.parentNode !== caseTop && ui.view === 'desk') caseTop.appendChild(tools);
     placeLanes();
   }

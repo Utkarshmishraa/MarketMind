@@ -871,7 +871,7 @@ body.desk-v2-phone .dv-listcol > .dv-tools { margin: 0 0 6px; flex-wrap: wrap; h
 .dv-tools > .dv-pill { min-height: 22px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
 .dv-tools > [hidden] { display: none; }
 .dv-tools .dv-seg button { min-height: 24px; padding: 2px 8px; }
-.dv-review > .dv-viewseg { margin: 0 0 8px; }
+#desk-v2 > .dv-tools { margin: 0 0 6px; }   /* Review: the tools line over the Review sections */
 /* the list at the template's budget: section heads of one 20 px line, cards of --row-card with a 4 px gap */
 #desk-v2.dv-3col { --dv-row: 90px; --dv-row-gap: 4px; }   /* the pitch = --row-card (86) + the gap; desk-v2.js reads it as a number */
 #desk-v2.dv-3col .dv-list .dv-lanehead { height: 20px; min-height: 20px; padding-top: 0; padding-bottom: 0; align-items: center; font-size: 12px; }
@@ -910,3 +910,6 @@ body.desk-v2-phone .dv-listcol > .dv-tools { margin: 0 0 6px; flex-wrap: wrap; h
 #desk-v2.dv-3col .dv-listfooter > .dv-lane[data-folded="1"] > .dv-lanehead > .num { margin-left: 2px; }
 /* the drawer is placed in the Desk's box on every screen; slid out it never widens the page (phone included) */
 #desk-v2 { position: relative; overflow-x: clip; }
+/* T-1401: inside the shell the case is narrower (1366 screen: about 660 px); the case card's action line wraps rather than
+   pushing Track this trade / Reject out of sight (they keep the right end of their line) */
+#desk-v2.dv-3col .dv-ticket .dv-chl2 { flex-wrap: wrap; overflow: visible; row-gap: 4px; }
