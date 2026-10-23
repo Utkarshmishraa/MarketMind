@@ -25,8 +25,8 @@
 :is(.root, .scope) * { box-sizing: border-box; }
 /* T-1534: calls and puts are identities, not price directions, so they no longer wear up blue / down orange. Calls take the
    act family, puts the dec family. Validated with the dataviz palette validator: light act/dec pass every check; on the
-   dark panel the pure tokens are too light for fills: calls mix act 68 % into the panel (#ad8539), puts take the dec
-   family's own decL step (#8a74c9). Dark on #151a21: lightness, chroma, colour-blind ΔE 22.3, normal-vision ΔE 22.4 and
+   dark panel the pure tokens are too light for fills: calls mix act 68 % into the panel, puts take the dec
+   family's own decL step. Dark on the panel colour: lightness, chroma, colour-blind ΔE 22.3, normal-vision ΔE 22.4 and
    contrast all pass (a dec mix read grey: chroma 0.084). */
 :is(.root, .scope) { --ce: color-mix(in srgb, var(--act) 68%, var(--s1)); --pe: var(--decL); }
 :global(:root[data-theme='light']) :is(.root, .scope) { --ce: var(--act); --pe: var(--dec); }
@@ -52,7 +52,7 @@
 .ladderTrack[data-side='CE'] > span > i { background: var(--ce); }
 .ladderTrack[data-side='PE'] > span > i { background: var(--pe); }
 .ladderTrack > span > i[data-largest] { opacity: 1; box-shadow: 0 0 0 1px var(--tx); }
-.ladderTrack > span > i[data-runner] { opacity: 1; background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(0, 0, 0, 0.45) 3px 5px); }
+.ladderTrack > span > i[data-runner] { opacity: 1; background-image: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--s1) 60%, transparent) 3px 5px); }
 .ladderTrack > em { font: 400 var(--fs-meta)/16px var(--mono); font-style: normal; color: var(--dim); white-space: nowrap; }
 .ladderTrack[data-side='CE'] > em { order: 1; text-align: right; } .ladderTrack[data-side='PE'] > em { text-align: left; }
 /* T-1534: a largest-OI strike outside the ±10 rows is named at the ladder's edge, so the legend never points at a mark
@@ -69,7 +69,7 @@
 .ladderLegend { display: flex; flex-wrap: wrap; white-space: nowrap; justify-content: center; gap: 0 8px; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); }
 .ladderKey { display: inline-block; width: 12px; height: 8px; margin-right: 3px; border-radius: 2px; vertical-align: middle; background: var(--line2); }
 .ladderKey[data-largest] { box-shadow: 0 0 0 1px var(--tx); }
-.ladderKey[data-runner] { background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(0, 0, 0, 0.45) 3px 5px); }
+.ladderKey[data-runner] { background-image: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--s1) 60%, transparent) 3px 5px); }
 .ladderGone { margin: 0; font: 600 var(--fs-meta)/16px var(--sans); color: var(--crit); }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .up { color: var(--up); } .down { color: var(--down); } .mu { color: var(--mu); } .dim { color: var(--dim); }
@@ -264,7 +264,7 @@
 .mirrorTrack > i { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
 .mirrorTrack[data-side='CE'] > i { background: var(--ce); }
 .mirrorTrack[data-side='PE'] > i { background: var(--pe); }
-.mirrorTrack > i[data-dir='cut'] { opacity: 0.55; background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(0, 0, 0, 0.5) 3px 5px); }
+.mirrorTrack > i[data-dir='cut'] { opacity: 0.55; background-image: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--s1) 65%, transparent) 3px 5px); }
 /* in a drawer (~450 px) the build-up cells wrap at spaces instead of widening the table past the drawer */
 .bgrid td[data-cell] { white-space: normal; }
 .bgrid .tbl th, .bgrid .tbl td { padding: 4px 4px; }
@@ -372,7 +372,7 @@
 .costBar i[data-seg='ask'] { background: var(--act); }
 
 
-.drawerScrim { position: fixed; inset: var(--shell-header-height, 0px) 0 var(--shell-footer-height, 0px); background: rgba(0, 0, 0, 0.45); z-index: var(--z-drawer); }
+.drawerScrim { position: fixed; inset: var(--shell-header-height, 0px) 0 var(--shell-footer-height, 0px); background: color-mix(in srgb, var(--s1) 60%, transparent); z-index: var(--z-drawer); }
 .drawer { position: fixed; top: var(--top-h, var(--shell-header-height, 0px)); right: var(--rail-w, 0px); bottom: 0; width: min(1100px, calc(100vw - var(--rail-w, 0px)));   /* T-1394 3.5: left of the right rail, never over the Market panel or the Alert box */ z-index: calc(var(--z-drawer) + 1); background: var(--bg); border-left: 1px solid var(--line2); box-shadow: var(--shadow3); display: flex; flex-direction: column; }
 .drawerHead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--s1); }
 .drawerHead h2 { margin: 0; font-size: 16px; font-weight: 700; flex: 1 1 auto; }

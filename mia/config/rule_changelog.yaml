@@ -146,6 +146,18 @@ entries:
     approval_ref: lead decision (T-1581, data correctness); owner informed in the T-1581 hand-back, 24 Oct 2026
   - {<<: *stockhorizon, family: PULLBACK, from_version: equity-pullback-v1@69245e2d9d92, to_version: equity-pullback-v1@69245e2d9d92}
 
+  # ---- 24 Oct 2026: staged stock-option cards keep the current month until 3 sessions before expiry (T-1592)
+  - &expiryweek
+    family: STAGED_BREAKOUT
+    from_version: staged-v1@dffa633fb726
+    to_version: staged-v1@d7e6fb9b69d8
+    date: "2026-10-24"
+    what: ideas.yaml staged.stock_min_sessions_to_expiry 5 -> 3 NSE trading sessions (UNCALIBRATED) - a staged stock-option card keeps the current month on 4 and 3 sessions before expiry and takes the next month from 2 sessions before; cards in the last 4 sessions carry an expiry-week line (exit the same day). The intraday option family (options.min_days_to_expiry 7 calendar days) is unchanged.
+    why: 21-23 Oct every staged stock-option card named the November contract and 377 of 439 taped quotes were THIN (86 %); the October contract at the same strike was far busier (21 Oct median 1,417 vs 62 lots a day, 237 of 239 pairs; 22 Oct 943 vs 61, 84 of 87). Not 2 sessions - carried overnight that meets physical-settlement delivery margin and the broker blocks fresh OTM buys on the last day before expiry.
+    evidence: T-1592; docs/reviews/2026-10/t1592-expiry-week-contract.md; orchestrator/tests/test_t1592_expiry_week_contract.py; Zerodha physical-settlement support pages and NSE/FAOP/68747 (retrieved 24 Oct 2026, cited in settings_registry rules.staged_stock_min_sessions_to_expiry)
+    approval_ref: lead decision (T-1592, owner 24 Oct asked to fix thin contracts); owner confirmation wanted before the 17-20 Nov roll week
+  - {<<: *expiryweek, family: STAGED_BREAKDOWN}
+
   # ---- research strategies (config/research_strategies.yaml), 15 Oct 2026 (T-776)
   - &research
     family: S01_ORB

@@ -44,8 +44,9 @@ def test_client_image_copies_every_imported_desk_module_and_what_it_requires():
     names: set[str] = set()
     for start in _web_imports():
         _required(start, names)
+    # T-1608: both stages copy the whole Desk folder (per-file lines kept missing new imports); every imported module
+    # and what it requires must exist in that folder
+    assert "COPY orchestrator/dashboard/ /opt/mia/orchestrator/dashboard/" in COMPOSE, "client build stage does not copy the Desk folder"
+    assert "COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/ /opt/mia/orchestrator/dashboard/" in COMPOSE,         "client runtime stage does not copy the Desk folder"
     for name in sorted(names):
-        build = f"COPY orchestrator/dashboard/{name} /opt/mia/orchestrator/dashboard/{name}"
-        runtime = f"COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/{name} /opt/mia/orchestrator/dashboard/{name}"
-        assert build in COMPOSE, f"client build stage does not copy {name}"
-        assert runtime in COMPOSE, f"client runtime stage does not copy {name}"
+        assert (DASH / name).is_file(), f"web imports {name}, which is not in mia/orchestrator/dashboard"

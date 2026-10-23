@@ -9,7 +9,7 @@ import {useBacktestFamilies} from '@/hooks/useBacktest';
 import {usePaperLedger} from '@/hooks/usePaperLedger';
 import {istStamp} from '@/lib/ist-format';
 import PaperLedger from '@/components/paper-ledger/PaperLedger';
-import {expectancyChart, familyCards, familyKpis, paperKpi} from './backtest-screens';
+import {familyResultChart, familyCards, familyKpis, paperKpi} from './backtest-screens';
 import styles from './Backtest.module.css';
 import own from './BacktestScreens.module.css';
 
@@ -47,7 +47,7 @@ const TONE_WORD = {gain: 'MADE MONEY', loss: 'LOST MONEY', none: 'NOT TESTED'};
 
 /** T-1535: the average trade after costs of every idea family on one axis: zero line, loss left / profit right, the
  * likely range as a whisker, trades and Target 1 hit rate in words. Worst first; the headline names the best one. */
-export function ExpectancyChart({chart}) {
+export function FamilyResultChart({chart}) {
   if (!chart.rows.length) return <p className="ui-state">No family has a tested result yet.</p>;
   return <figure className={own.exp} data-viz="expectancy" data-testid="backtest-expectancy">
     <figcaption className={own.expHead}>{chart.headline}</figcaption>
@@ -95,13 +95,13 @@ export function BacktestFamilies() {
     errors: {families: families.isError, paper: paper.isError}});
   const {cards: fams, view} = familyCards(families.data, istStamp);
   const older = view?.older !== null && view?.older !== undefined;
-  const chart = expectancyChart(families.data);
+  const chart = familyResultChart(families.data);
   const cards = !view ? (families.isError ? [{id: 'families', title: 'Nightly backtest results', state: 'na', reason: families.error?.message || 'Backtest results unavailable'}] : [])
     : view.unavailable ? [{id: 'families', title: 'Nightly backtest results', state: 'na', reason: view.unavailable}]
       : [
         // T-1535: the comparison first (which family is closest to profitable), then one card per family with its examples
         ...(view.empty ? [] : [{id: 'expectancy', title: 'Average trade after costs, by idea family', h: 2, asOf: families.data?.run?.finished_at, staleAfterS: 36 * 3600,
-          body: <ExpectancyChart chart={chart} />, detail: <><ExpectancyChart chart={chart} />{view.basis ? <p className={styles.note}>{view.basis}</p> : null}</>}]),
+          body: <FamilyResultChart chart={chart} />, detail: <><FamilyResultChart chart={chart} />{view.basis ? <p className={styles.note}>{view.basis}</p> : null}</>}]),
         ...(view.empty ? [{id: 'families', title: 'Nightly backtest results', body: <p className="ui-state">The latest run has no family results.</p>}] : fams.map(c => familyCard(c, view.basis))),
         {id: 'how', title: 'How to read this', chip: <Chip tone="info">REPLAY</Chip>, body: <p className={own.line}>
           Per trade after costs, on past sessions. Not a forecast. {view.runStamp ? <span title={view.runStamp.title}>{view.runStamp.text}.</span> : null}</p>,

@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {niceAxis, niceStep, quantile} from '../lib/chart-scale';
 import {addCutWords, doiBar, ivSmileModel} from '../components/market-insight/lib/charts';
-import {expectancyChart} from '../components/backtesting/backtest-screens';
+import {familyResultChart} from '../components/backtesting/backtest-screens';
 
 // T-1534 / T-1535: the pure models behind the Options charts and the Backtest expectancy chart. Fails on the old code:
 // the smile's scale came from the whole chain (one 61 % quote flattened a 10-21 % smile), negative change-in-OI bars grew
@@ -68,7 +68,7 @@ describe('change in OI (T-1534)', () => {
 describe('Backtest expectancy chart (T-1535)', () => {
   const fam = (family, side, trades, rs, ci) => ({family, side, trades, expectancy_rs: rs, expectancy_ci: ci, t1_rate: 0.5});
   it('one axis with zero for every family, worst first, the best named, ranges and counts in words', () => {
-    const c = expectancyChart({families: [fam('INTRADAY_BREAKOUT', 'CE', 2410, -85, [-160, -10]), fam('INTRADAY_BREAKDOWN', 'PE', 46635, -390, [-520, -260]),
+    const c = familyResultChart({families: [fam('INTRADAY_BREAKOUT', 'CE', 2410, -85, [-160, -10]), fam('INTRADAY_BREAKDOWN', 'PE', 46635, -390, [-520, -260]),
       fam('STAGED_BREAKOUT', 'CE', 955, 140, null), fam('X', 'PE', 0, null, null)]});
     expect(c.rows.map(r => r.key)).toEqual(['INTRADAY_BREAKDOWN-PE', 'INTRADAY_BREAKOUT-CE', 'STAGED_BREAKOUT-CE']);
     expect(c.ticks.map(t => t.label)).toContain('₹0');
