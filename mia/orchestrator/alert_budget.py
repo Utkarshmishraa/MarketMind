@@ -68,11 +68,13 @@ def _market_open(value):
         return _hhmm(text, "risk.yaml idea_gate.market_open_ist")
     try:
         import market_schedule
+        from orchestrator import clock as clk   # T-1388 clock seam; lazy, so the file still loads on its own by path
     except ImportError:
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         import market_schedule
+        from orchestrator import clock as clk
     try:
-        resolved = market_schedule.resolve_time(value, _dt.now(_tz(_td(hours=5, minutes=30))).date())
+        resolved = market_schedule.resolve_time(value, clk.now(_tz(_td(hours=5, minutes=30))).date())
     except Exception as exc:  # noqa: BLE001 - a bad value is a config error
         raise AlertConfigError(f"risk.yaml idea_gate.market_open_ist: not HH:MM or a schedule anchor ({value!r})") from exc
     if resolved is None:

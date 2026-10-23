@@ -21,8 +21,8 @@ import asyncio
 import statistics
 from dataclasses import replace
 from datetime import timedelta, timezone
-from types import SimpleNamespace
 
+from orchestrator import clock as clk
 from orchestrator.ideas import service as service_module
 from orchestrator.ideas.equity import EquitySetup
 from orchestrator.ideas.service import PassTuning, equity_shortfall, equity_triggered
@@ -133,7 +133,7 @@ def run_session(tmp_path, monkeypatch, start: str, minutes: float):
     service.quote_limiter = service_module.RateLimiter(1.0)
     service.tuning = PassTuning()                               # production defaults
     service.last_completed_session = lambda now=None: SESSION - timedelta(days=1)
-    monkeypatch.setattr(service_module, "time", SimpleNamespace(monotonic=loop.time, time=loop.time))
+    monkeypatch.setattr(clk, "monotonic", loop.time)   # T-1388: the engine reads time only through the clock seam
 
     async def inline(func, /, *args, **kwargs):
         return func(*args, **kwargs)

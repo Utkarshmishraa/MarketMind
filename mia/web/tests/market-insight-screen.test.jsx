@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { renderToStaticMarkup } from 'react-dom/server';
+import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import MarketInsightSwitch from '../components/market-insight/MarketInsightSwitch.jsx';
 import { InsightScreenView, drawerBody, onTabKey } from '../components/market-insight/InsightScreen.jsx';
 import { bandAgeLabel } from '../components/market-insight/ContextBand.jsx';

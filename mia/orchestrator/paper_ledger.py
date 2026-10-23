@@ -36,10 +36,11 @@ import logging
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from market_observability.sqlite_pool import pooled_connection
+from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
 
@@ -262,7 +263,7 @@ def write_session(ledger: PaperLedger, session: str, rows: list[dict], costs_ver
                    "open_rows": sum(r["status"] == "OPEN" for r in rows), "fingerprint": _fingerprint(rows)}
         conn.execute("INSERT OR REPLACE INTO paper_ledger_runs (session, built_at, rows, live_rows, open_rows, fingerprint,"
                      " costs_version, tape_status) VALUES (?,?,?,?,?,?,?,?)",
-                     (session, datetime.now(timezone.utc).isoformat(), summary["rows"], summary["live_rows"],
+                     (session, clk.now().isoformat(), summary["rows"], summary["live_rows"],
                       summary["open_rows"], summary["fingerprint"], costs_version, tape_status))
     return summary
 

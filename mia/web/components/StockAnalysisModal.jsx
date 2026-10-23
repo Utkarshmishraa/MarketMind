@@ -3,13 +3,20 @@ import { backendFetch } from '@/lib/api-client';
 
 import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
-import { RSIPanel, MACDPanel, VolumePanel } from '@/components/holdings/IndicatorChart';
 import StrategyPanel from '@/components/holdings/StrategyPanel';
 import PeerTable from '@/components/holdings/PeerTable';
 import StockDecisionPanel from '@/components/StockDecisionPanel';
 import { computeIndicatorTally } from '@/lib/indicator-tally';
 
-const CandleChart = dynamic(() => import('@/components/holdings/CandleChart'), { ssr: false });
+const CandleChart = dynamic(() => import('@/components/holdings/CandleChart'), {ssr: false,
+  loading: () => <div className="candle-chart-wrap" aria-busy="true"><div className="chart-overlay-bar" aria-hidden="true"><span className="overlay-btn">EMA 9</span></div><div style={{height: 480}} /></div>});
+const indicatorPlaceholder = (label, height) => () => <div className="indicator-panel" aria-busy="true"><div className="indicator-label">{label}</div><div style={{height}} /></div>;
+const RSIPanel = dynamic(() => import('@/components/holdings/IndicatorChart').then(mod => mod.RSIPanel), {
+  ssr: false, loading: indicatorPlaceholder('RSI 14 (Daily)', 150)});
+const MACDPanel = dynamic(() => import('@/components/holdings/IndicatorChart').then(mod => mod.MACDPanel), {
+  ssr: false, loading: indicatorPlaceholder('MACD (12, 26, 9)', 150)});
+const VolumePanel = dynamic(() => import('@/components/holdings/IndicatorChart').then(mod => mod.VolumePanel), {
+  ssr: false, loading: indicatorPlaceholder('Volume', 130)});
 
 // ── small helpers ──────────────────────────────────────────────────────────
 function fmt(v, d = 2) { return Number(v || 0).toFixed(d); }

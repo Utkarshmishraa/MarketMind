@@ -306,8 +306,11 @@ def approved_plan(store, position_id) -> dict | None:
         targets = [t for t in (_num(x) for x in (idea.get("targets") or [])) if t is not None]
         if stop is None or stop <= 0 or not targets:
             return None
-        return {"stop": stop, "targets": targets, "idea_id": link["idea_id"], "link_id": link["link_id"],
+        plan = {"stop": stop, "targets": targets, "idea_id": link["idea_id"], "link_id": link["link_id"],
                 "underlying_invalidation": _num(idea.get("underlying_invalidation"))}
+        if link.get("link_basis") == "AUTO_ALERT":   # T-1338: linked automatically, never approved: said so
+            plan["link_basis"] = "AUTO_ALERT"
+        return plan
     return None
 
 
@@ -318,9 +321,16 @@ def apply_plan(out: dict, plan: dict, req: dict, *, params: dict | None = None,
     params = params or load_params()
     risk_cfg, risk_version = risk or risk_gate.load_config()
     entry = norm["entry"]
-    out.update(stop=plan["stop"], targets=list(plan["targets"]), basis="APPROVED_PLAN", idea_id=plan["idea_id"],
-               link_id=plan["link_id"], method=f"approved plan of idea {plan['idea_id']} (the levels you approved; "
-               "your own stop on the position still wins in the Tracker)")
+    if plan.get("link_basis") == "AUTO_ALERT":
+        # T-1338: the user bought the exact contract of an alerted idea without approving it; the trade is tracked on
+        # that idea's plan, labelled as an automatic link (never "approved")
+        out.update(basis="ALERTED_IDEA_PLAN", method=f"plan of MIA idea {plan['idea_id']} (linked automatically: you "
+                   "bought its exact contract after the alert, not approved on the Desk; your own stop on the "
+                   "position still wins in the Tracker)")
+    else:
+        out.update(basis="APPROVED_PLAN", method=f"approved plan of idea {plan['idea_id']} (the levels you approved; "
+                   "your own stop on the position still wins in the Tracker)")
+    out.update(stop=plan["stop"], targets=list(plan["targets"]), idea_id=plan["idea_id"], link_id=plan["link_id"])
     if plan.get("underlying_invalidation") is not None:
         out["underlying_invalidation"] = plan["underlying_invalidation"]
     if norm["kind"] == "OPTION" and entry:
@@ -337,6 +347,17 @@ def apply_plan(out: dict, plan: dict, req: dict, *, params: dict | None = None,
 
 async def levels_for(service, req: dict) -> dict:
     now = datetime.now(timezone.utc)
+    if req.get("plan_check"):
+        # T-1338: the Tracker's check whether a young leg on rule levels is linked to an idea now. No plan: a cheap
+        # NO_PLAN answer (the rule levels are not recomputed); a plan: the full answer below
+        import asyncio
+        try:
+            linked = await asyncio.to_thread(approved_plan, getattr(service, "store", None), req.get("position_id"))
+        except Exception as exc:  # noqa: BLE001 - the Tracker keeps its levels
+            log.warning("personal_levels_plan_check_failed error=%s", type(exc).__name__)
+            linked = None
+        if not linked:
+            return {"status": "NO_PLAN", "basis": None, "reasons": ["this position is not linked to an MIA idea"]}
     try:
         ctx, spot, source, notes = await gather(service, req, now)
     except Exception as exc:  # fail closed: UNAVAILABLE, never a guess

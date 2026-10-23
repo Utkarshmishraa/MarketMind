@@ -448,6 +448,8 @@ the quote age limit, or the stream is switched off, the REST snapshot stays the 
 | `PERSONAL_DAILY_LIMIT_ALERT` [true] | Tracker | Raise the DAILY_BUDGET_LOW and DAILY_BUDGET_USED information alerts (name kept) |
 | `PERSONAL_PLAN_EXIT_ALERTS` [true] | Tracker | Raise PLAN_EXIT_NEAR / PLAN_EXIT_REACHED |
 | `PERSONAL_LEVELS_RETRY_SECONDS` [300] | Tracker | Wait before asking again after UNAVAILABLE levels |
+| `PERSONAL_PLAN_RECHECK_SECONDS` [30] | Tracker | T-1338: a new leg on rule levels asks this often (`plan_check`, cheap NO_PLAN answer) whether MIA linked it to an idea; once linked it is tracked on that idea's plan |
+| `PERSONAL_PLAN_LINK_WINDOW_SECONDS` [300] | Tracker | T-1338: how long after a leg is first seen the plan check runs (never after a target, stop, trail or own stop acted) |
 | `PERSONAL_SYNC_MIN_SECONDS` [10] | Tracker | Minimum gap between manual syncs |
 | `PERSONAL_TRADES_HTTP_TIMEOUT_SECONDS` [10] | Tracker | Upstream HTTP timeout |
 | `PERSONAL_SESSION_OPEN_IST` [09:15] | Tracker | Session window start |

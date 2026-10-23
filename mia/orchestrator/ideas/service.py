@@ -9,7 +9,6 @@ import asyncio
 import csv
 import io
 import json
-import time
 import logging
 from collections import defaultdict
 from collections.abc import Callable
@@ -21,7 +20,7 @@ import httpx
 
 from orchestrator import bar_source
 from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes, fetch_zerodha_candles
-from orchestrator.ideas import backtest_gate, ban_gate, cash_short, liquidity
+from orchestrator.ideas import backtest_gate, ban_gate, cash_short, liquidity, ports
 from orchestrator.ideas.barcache import BarCache
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.evidence import compute_outcome, entry_event
@@ -41,6 +40,7 @@ from orchestrator.ideas.equity import set_instrument_ticks
 from orchestrator.watch_market import OPTION_EXCHANGES
 from orchestrator.ideas.rvol import profile_for
 from orchestrator.ideas.store import ABSENT_REASON, WITHDRAWN, IdeaStore
+from orchestrator import clock as clk
 
 UNIVERSE_SOURCE = "https://niftyindices.com/IndexConstituent/ind_niftytotalmarket_list.csv"
 LIVE_SESSIONS = {"OPENING", "ACTIVE", "LATE_SESSION", "CLOSING"}
@@ -87,15 +87,15 @@ class RateLimiter:
             self.urgent += 1
         else:
             while self.urgent:
-                if deadline is not None and time.monotonic() > deadline:
+                if deadline is not None and clk.monotonic() > deadline:
                     raise LimiterDeadline()
-                await asyncio.sleep(self.interval / 2)
+                await clk.sleep(self.interval / 2)
         try:
             async with self.lock:
-                now = time.monotonic()
+                now = clk.monotonic()
                 if now < self.next_at:
-                    await asyncio.sleep(self.next_at - now)
-                    now = time.monotonic()
+                    await clk.sleep(self.next_at - now)
+                    now = clk.monotonic()
                 # spacing counts from the actual grant: a stalled event loop can never cause a catch-up burst
                 self.next_at = now + self.interval
                 self.granted += 1
@@ -412,8 +412,8 @@ class IdeasService:
         self._staged_seen: dict[str, float] = {}
         self._stop_crossed: dict[str, str] = {}   # T-939: ACTIVE idea id -> time of the fresh quote that crossed its stop
         self._profile_fetched: set[int] = set()   # T-1339: underlyings whose 7-day 5m series the staged lane fetched today
-        self._started_at = time.monotonic()
-        self.clock = lambda: datetime.now(timezone.utc)   # injectable for tests
+        self._started_at = clk.monotonic()
+        self.clock = clk.now   # per-instance override for tests; default = the process clock (T-1388)
         self._latencies: list[dict] = []         # entry-event latencies of the current session
         self._latency_day: date | None = None
         self.last_late: list[dict] = []          # T-1249: entries the last save labelled LATE
@@ -425,7 +425,7 @@ class IdeasService:
         return load_params()
 
     def last_completed_session(self, now: datetime | None = None) -> date:
-        now_ist = (now or datetime.now(timezone.utc)).astimezone(IST)
+        now_ist = (now or clk.now()).astimezone(IST)
         day = now_ist.date()
         # T-360: today is complete once its official close is known (schedule: 15:30 pre-CAS, 15:35 CAS era)
         if self.sessions.is_market_open_today(day) and now_ist >= session_close_at(day):
@@ -439,7 +439,7 @@ class IdeasService:
         return day
 
     async def members(self) -> dict[str, dict]:
-        if self.members_cache and time.monotonic() - self.members_cache[0] < 86400:
+        if self.members_cache and clk.monotonic() - self.members_cache[0] < 86400:
             return self.members_cache[1]
         try:
             response = await self.manager.client.get(UNIVERSE_SOURCE, timeout=15, follow_redirects=True, headers={
@@ -451,7 +451,7 @@ class IdeasService:
             if cached and cached.get("members"):
                 return cached["members"]
             raise
-        self.members_cache = (time.monotonic(), members)
+        self.members_cache = (clk.monotonic(), members)
         return members
 
     async def catalogue(self) -> tuple[dict[str, int], dict[str, list[Contract]]]:
@@ -517,7 +517,13 @@ class IdeasService:
                        urgent: bool = True, deadline: float | None = None) -> list[Bar]:
         """T-1176: the one bar path (orchestrator.bar_source): the signal engine's completed 1m bars (resampled) when
         the engine holds the token and covers the window, else the insight_data history endpoint. Only the history
-        read takes a limiter slot; its typed failures (PermissionError, KiteHistoryError) are unchanged."""
+        read takes a limiter slot; its typed failures (PermissionError, KiteHistoryError) are unchanged.
+        T-1389: with a bars port installed (a Test-a-day sandbox run, orchestrator.ideas.ports) the recorded day answers
+        instead, on the clock seam (no bar after the clock; nothing recorded = ports.DataGap, a KiteHistoryError)."""
+        port = ports.bars()
+        if port is not None:
+            return to_bars(await port.candles(token, interval, start, end))
+
         async def history(token_: int, interval_: str, start_: datetime, end_: datetime):
             await self.limiter.wait(urgent, deadline)
             return await fetch_zerodha_candles(client=self.manager.client, instrument_token=token_, interval=interval_,
@@ -551,7 +557,7 @@ class IdeasService:
         async def one(index: int) -> None:
             token, interval, start = requests[index]
             async with gate:
-                if deadline is not None and time.monotonic() > deadline:
+                if deadline is not None and clk.monotonic() > deadline:
                     return
                 try:
                     await self._bars(token, interval, start, now, urgent, deadline)
@@ -632,7 +638,7 @@ class IdeasService:
 
     async def scan(self) -> dict:
         async with self.lock:
-            self.state.update(state="RUNNING", error=None, started_at=datetime.now(timezone.utc).isoformat())
+            self.state.update(state="RUNNING", error=None, started_at=clk.now().isoformat())
             try:
                 params = self.params()
                 members = await self.members()
@@ -649,18 +655,18 @@ class IdeasService:
                 contexts = await asyncio.to_thread(self._scan_contexts, symbols, target)   # T-564: off the loop
                 ranked = await asyncio.to_thread(rank_universe, contexts, members, params,
                                                  lambda s: contracts.get(s, []))
-                scan = {"scan_id": uuid4().hex, "created_at": datetime.now(timezone.utc).isoformat(),
+                scan = {"scan_id": uuid4().hex, "created_at": clk.now().isoformat(),
                         "as_of": target.isoformat(), "mode": "LIVE", "config_version": params["config_version"],
                         "algorithm_version": params["algorithm_version"],
                         "universe": {"name": "NIFTY TOTAL MARKET", "source": UNIVERSE_SOURCE, "members": len(members),
                                      "with_current_bars": len(contexts), "missing_tokens": len(members) - len(symbols)},
                         "members": members, **ranked}
                 await asyncio.to_thread(self.store.save_scan, scan)
-                self.state.update(state="IDLE", phase=None, finished_at=datetime.now(timezone.utc).isoformat())
+                self.state.update(state="IDLE", phase=None, finished_at=clk.now().isoformat())
                 return scan
             except Exception as exc:
                 self.state.update(state="FAILED", phase=None, error=f"{type(exc).__name__}: {exc}"[:300],
-                                  finished_at=datetime.now(timezone.utc).isoformat())
+                                  finished_at=clk.now().isoformat())
                 raise
 
     def _scan_contexts(self, symbols: list[str], target: date) -> dict:
@@ -691,7 +697,7 @@ class IdeasService:
             self._equity_triggers.clear()
             self._staged_seen.clear()
             self._profile_fetched.clear()
-            self._started_at = time.monotonic()
+            self._started_at = clk.monotonic()
             self.cache_day = today
 
     def _live(self, now: datetime) -> bool:
@@ -926,7 +932,7 @@ class IdeasService:
         scan = await asyncio.to_thread(self.store.latest_scan)   # T-564: off the loop
         if not scan:
             return 0
-        began = time.monotonic()
+        began = clk.monotonic()
         deadline = began + self.tuning.slow_budget_s
         # T-1249: the urgent equity sweep may not start requests in the option lane's reserved slice of the budget
         equity_deadline = began + self.tuning.slow_budget_s * (1.0 - self.tuning.option_budget_share)
@@ -979,7 +985,7 @@ class IdeasService:
             # its reserved tail (T-1249).
             head = [s for s in watch if s in active_equity or s in triggered]   # a prefix of ``watch`` (by_age)
             created = await self._equity_sweep(head, tokens, start, now, equity_deadline, params, sectors) if head else 0
-            option_began = time.monotonic()
+            option_began = clk.monotonic()
             candidates = await self._option_candidates(today, tokens, contracts, active_options, stop_first)
             option_lane = asyncio.ensure_future(
                 self._option_lane(candidates, tokens, contracts, five_start, now, deadline, params, sectors,
@@ -991,18 +997,18 @@ class IdeasService:
             if option_lane is not None and not option_lane.done():
                 option_lane.cancel()
         created += option_created
-        lane = self._option_lane_summary(candidates, done, saved, time.monotonic() - option_began)
+        lane = self._option_lane_summary(candidates, done, saved, clk.monotonic() - option_began)
         # T-568: the quiet equity symbols last, within the same budget (still visited; they cannot enter now)
         created += await self._equity_sweep(background, tokens, start, now, deadline, params, sectors)
         self.state["last_intraday_pass"] = now.isoformat()
         self.state.setdefault("timeliness", {}).update(
-            last_slow_pass_seconds=round(time.monotonic() - began, 1),
+            last_slow_pass_seconds=round(clk.monotonic() - began, 1),
             slow_symbols=len(watch) + len(background) + len(candidates),
             slow_equity_urgent=len(watch), slow_equity_quiet=len(background), slow_equity_triggered=len(triggered),
             slow_option_lane=lane)
         _log.info("idea_slow_pass seconds=%.1f equity_urgent=%d equity_quiet=%d option_candidates=%d option_reached=%d"
                   " option_skipped=%d option_entries=%d option_late=%d option_max_entry_delay_s=%s",
-                  time.monotonic() - began, len(watch), len(background), lane["candidates"], lane["reached"],
+                  clk.monotonic() - began, len(watch), len(background), lane["candidates"], lane["reached"],
                   lane["skipped"], lane["entries"], lane["late"], lane["max_entry_delay_s"])
         return created
 
@@ -1072,14 +1078,14 @@ class IdeasService:
             for index, chunk in enumerate(chunks):
                 ok = await pending
                 pending = None
-                if index + 1 < len(chunks) and time.monotonic() <= deadline:
+                if index + 1 < len(chunks) and clk.monotonic() <= deadline:
                     pending = fetch(chunks[index + 1])
                 for position, good in zip(chunk, ok):
                     if not good:
                         continue
                     done[position] = True
                     symbol, daily = candidates[position]
-                    self._slow_seen[symbol + ":opt"] = time.monotonic()
+                    self._slow_seen[symbol + ":opt"] = clk.monotonic()
                     ideas = await self._simulate_option_symbol(symbol, daily, tokens, contracts, five_start, now,
                                                                deadline, params, (held_contracts or {}).get(symbol))
                     if not ideas:
@@ -1168,7 +1174,7 @@ class IdeasService:
                 daily_of = await asyncio.to_thread(self._daily_many, ready)   # T-564
                 collected: list[Idea] = []
                 for symbol in ready:
-                    self._slow_seen[symbol] = time.monotonic()
+                    self._slow_seen[symbol] = clk.monotonic()
                     intraday = self.cache.bars(tokens[symbol], "15m", start)
                     sessions = sorted({b.session for b in intraday})[-15:]
                     collected += simulate_equity(symbol, daily_of[symbol], intraday, 15, sessions, params)
@@ -1195,7 +1201,7 @@ class IdeasService:
         scan = await asyncio.to_thread(self.store.latest_scan)   # T-564: off the loop
         if not scan:
             return 0
-        began = time.monotonic()
+        began = clk.monotonic()
         params = self.params()
         tokens, contracts = await self.catalogue()
         self._reset_day(now.astimezone(IST).date())
@@ -1209,7 +1215,7 @@ class IdeasService:
         await self.staged_pass(now, tokens, contracts, scan, commit=commit, clock=None if frozen else self.clock)
         self.state["last_intraday_pass"] = now.isoformat()
         self.state.setdefault("timeliness", {}).update(
-            last_fast_pass_seconds=round(time.monotonic() - began, 1), requests_granted=self.limiter.granted,
+            last_fast_pass_seconds=round(clk.monotonic() - began, 1), requests_granted=self.limiter.granted,
             cache=self.cache.stats(),
             bar_source=dict(self.engine_bars.counters) if self.engine_bars is not None else None)   # T-1176
         return created
@@ -1250,11 +1256,13 @@ class IdeasService:
         if not self.tuning.quote_screen or not symbols:
             return {}, set()
         prices: dict[str, float] = {}
+        port = ports.quotes()   # T-1389: a sandbox run's recorded screen; None = the live Kite batch quote
         try:
-            key, access = self.manager.zerodha_credentials()
+            key, access = (None, None) if port is not None else self.manager.zerodha_credentials()
             for start in range(0, len(symbols), 450):
-                rows = await fetch_zerodha_batch_quotes(self.manager.client, self.settings.zerodha_api_base_url, key,
-                                                        access, [f"NSE:{s}" for s in symbols[start:start + 450]])
+                names = [f"NSE:{s}" for s in symbols[start:start + 450]]
+                rows = await (port.batch_quotes(names) if port is not None else fetch_zerodha_batch_quotes(
+                    self.manager.client, self.settings.zerodha_api_base_url, key, access, names))
                 prices.update({r["symbol"]: r["last_price"] for r in rows if r.get("last_price")})
         except Exception as exc:  # noqa: BLE001 - ordering aid only
             _log.warning("idea_equity_quote_screen_failed error=%s", type(exc).__name__)
@@ -1289,11 +1297,12 @@ class IdeasService:
         distances: dict[str, float | None] = {}
         prices = None
         if self.tuning.quote_screen:
-            key, access = self.manager.zerodha_credentials()
+            port = ports.quotes()   # T-1389: a sandbox run's recorded screen; None = the live Kite batch quote
+            key, access = (None, None) if port is not None else self.manager.zerodha_credentials()
             names = {s: (quotes or {}).get(s) or f"NSE:{s}" for s, _, _ in targets}
             try:
-                rows = await fetch_zerodha_batch_quotes(self.manager.client, self.settings.zerodha_api_base_url, key,
-                                                        access, list(names.values()))
+                rows = await (port.batch_quotes(list(names.values())) if port is not None else fetch_zerodha_batch_quotes(
+                    self.manager.client, self.settings.zerodha_api_base_url, key, access, list(names.values())))
                 quoted = {r["symbol"]: r["last_price"] for r in rows if r.get("last_price")}
                 prices = {s: quoted[n.split(":", 1)[-1]] for s, n in names.items()
                           if n.split(":", 1)[-1] in quoted} or None
@@ -1391,7 +1400,7 @@ class IdeasService:
                 continue
             symbol = "NIFTY 50" if item["symbol"] == "NIFTY" else item["symbol"]
             armed[symbol] = min(armed.get(symbol, 2), 1 if item["status"] in entry_pending else 2)
-        clock = time.monotonic()
+        clock = clk.monotonic()
         stale = self.tuning.cold_refresh_s
         lane_armed, lane_screen = [], []
         for target in targets:
@@ -1473,7 +1482,7 @@ class IdeasService:
                                                    watch_open=cutoff is None or now < cutoff, index_symbols=index_syms,
                                                    stop_first=stop_first)
         head = sum(1 for symbol, _, root in lane_armed if symbol in stop_first or root in stop_first)
-        began = time.monotonic()
+        began = clk.monotonic()
         deadline = began + self.tuning.fast_budget_s
         counts = {"processed": 0, "skipped": 0}
         chunk = max(2, self.tuning.concurrency * 3)
@@ -1485,7 +1494,7 @@ class IdeasService:
             lane_ideas: list[Idea] = []
             starts = ([0] if head else []) + list(range(head, len(lane), chunk))
             for position, start in enumerate(starts):
-                if time.monotonic() > lane_deadline:
+                if clk.monotonic() > lane_deadline:
                     counts["skipped"] += len(lane) - start
                     break
                 at = clock()       # T-267: this chunk decides on the bars closed by this time (live: the real clock)
@@ -1502,7 +1511,7 @@ class IdeasService:
                     bars = self.cache.bars(token, "1m", session_start)
                     if prev is None or not bars:
                         continue
-                    self._staged_seen[symbol] = time.monotonic()
+                    self._staged_seen[symbol] = clk.monotonic()
                     profile = self._volume_profile(token, today, params)   # T-876: None = no immediate "at" entry
                     picks = []
                     if symbol == "NIFTY 50":   # the 09:30 INDEX_PLAN card stays NIFTY-only (T-591 adds ideas, not plans)
@@ -1541,10 +1550,10 @@ class IdeasService:
 
         with self.limiter.hold():
             armed_ideas = await run_lane(lane_armed, True, deadline, True, head)
-        armed_seconds = time.monotonic() - began
+        armed_seconds = clk.monotonic() - began
         screen_deadline = deadline
         if live:   # the screen lane yields to the next minute's armed lane
-            screen_deadline = min(deadline, time.monotonic()
+            screen_deadline = min(deadline, clk.monotonic()
                                   + seconds_to_next_pass(clock(), 1, self.tuning.bar_settle_s))
         screen_ideas = await run_lane(lane_screen, False, screen_deadline, True)
         self.state.setdefault("timeliness", {}).update(
@@ -1629,7 +1638,7 @@ class IdeasService:
             beat()
             while remaining > 0:
                 step = min(30.0, remaining)
-                await asyncio.sleep(step)
+                await clk.sleep(step)
                 remaining -= step
                 beat()
 
@@ -1674,7 +1683,7 @@ class IdeasService:
             # T-568: the next pass is due on the first close after this pass STARTED (+ settle), as in the fast loop:
             # a pass that overran a close starts again at once instead of skipping that close for a whole interval.
             due = next_bar_close(started, minutes) + timedelta(seconds=self.tuning.bar_settle_s)
-            await asyncio.sleep(max(0.0, (due - self.clock()).total_seconds()))
+            await clk.sleep(max(0.0, (due - self.clock()).total_seconds()))
 
 
 def bias_level_distance(side: str | None, prev, price: float | None) -> float | None:
@@ -1728,7 +1737,7 @@ def top_view(scan: dict | None, live_ideas: list[dict], top_n: int, today: date 
     `carried_cash_short` / `flag` CARRIED_CASH_SHORT when it is still ACTIVE on a later session than it opened
     (``today``, IST; default the wall clock).
     """
-    today = today or datetime.now(IST).date()
+    today = today or clk.now(IST).date()
     if not scan:
         return {"buy": [], "sell": [], "stocks": {"buy": [], "sell": []}, "fno": {"calls": [], "puts": []},
                 "as_of": None}

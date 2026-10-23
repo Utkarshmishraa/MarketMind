@@ -41,7 +41,7 @@ describe('one /monitor reader per tab', () => {
   it('the Dashboard reads the full monitor through its own query key; the shell owns acknowledgements', () => {
     expect(Object.values(POLL_PATHS).some((p) => /\/monitor|\/alerts\/acks/.test(p))).toBe(false);
     const hook = read('../components/dashboard/useDashboard.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    expect(hook).toMatch(/queryKey: \['orchestrator', DASHBOARD_MONITOR_PATH\]/);   // the key is the endpoint path
+    expect(hook).toMatch(/key: \['orchestrator', DASHBOARD_MONITOR_PATH\]/);   // the shared live-query key is the endpoint path
     expect(hook).toMatch(/DASHBOARD_MONITOR_PATH/);
     expect(hook).toMatch(/useMonitorFeed/); // acknowledgement state only
   });

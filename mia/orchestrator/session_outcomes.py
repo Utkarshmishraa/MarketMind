@@ -37,6 +37,7 @@ from orchestrator.ideas.evidence import (COUNTERFACTUAL_T1_LABEL, OTHER_EXIT_TYP
                                          entry_event, exit_reason)
 from orchestrator.ideas.level_check import levels_issue
 from orchestrator.ideas.series import IST
+from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)
 SCHEMA = "session_outcomes/1"
@@ -70,7 +71,7 @@ _SINCE = re.compile(r"(?:above|below) [^\d]*([\d,]+(?:\.\d+)?) since (\d{1,2}):(
 
 
 def today_ist() -> date:
-    return datetime.now(IST).date()
+    return clk.now(IST).date()
 
 
 def provenance(idea: dict, store_mode: str, outcome_row: dict | None) -> str:
@@ -435,7 +436,7 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
     # T-494 costs in R (05 §14.9): the 1-lot cost over the 1-lot risk
     one_r = risk * _num(lot_size) if risk and _num(lot_size) else None
     costs_r = round(money["costs_rupees_1_lot"] / one_r, 3) if money["costs_rupees_1_lot"] is not None and one_r else None
-    carry = _carry(carry_state(events, entry_ev, close_ev, plan_exit, now or datetime.now(IST)),
+    carry = _carry(carry_state(events, entry_ev, close_ev, plan_exit, now or clk.now(IST)),
                    (journal or {}).get("marks") or {}, plan_exit, entry_ev, r_at, r_multiple, settled,
                    entered and issue is None, stop, side,
                    lambda price: _rupees(idea.get("kind"), entry, price, side, lot_size, costs_cfg, charge_symbol))
@@ -853,7 +854,7 @@ def build(store, session: date | None = None, costs_cfg: dict | None = None, lim
         jr["personal_match"] = derived.get(row["idea_id"])
         jr["taken"] = personal_match.taken(jr.get("taken"), jr["personal_match"])
     rows.sort(key=lambda r: (str(r["entry_at"] or r["triggered_at"] or ""), str(r["idea_id"])))
-    return {"schema": SCHEMA, "session": iso, "as_of": datetime.now(IST).isoformat(), "mode": str(store.mode).upper(),
+    return {"schema": SCHEMA, "session": iso, "as_of": clk.now(IST).isoformat(), "mode": str(store.mode).upper(),
             "summary": summarise(rows), "items": rows, "note": NOTE,
             "journal_schema": idea_journal.SCHEMA if has_journal else None,
             "personal_match_basis": ({"status": "OK", "basis": personal_match.BASIS, "positions": len(positions)}

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time
 
+from orchestrator import clock as clk
 from orchestrator.contract_validity import (EXPIRED, INVALID_CONTRACT, UNVERIFIED, VALID, contract_check,
                                             contract_state)
 from orchestrator.ideas.lifecycle import Idea
@@ -43,13 +44,8 @@ def test_no_new_idea_on_an_expired_or_invalid_contract(tmp_path, monkeypatch):
     store = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
     store.initialize()
     store.catalogue_source = lambda: (ROWS, "2026-10-05T09:00:00+05:30")
-    import orchestrator.ideas.store as store_module
 
-    class Clock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return datetime(2026, 10, 5, 10, 31, tzinfo=IST)
-    monkeypatch.setattr(store_module, "datetime", Clock)
+    monkeypatch.setattr(clk, "_current", clk.ManualClock(datetime(2026, 10, 5, 10, 31, tzinfo=IST)))   # T-1388
     expired = _idea("expired", {**CONTRACT, "expiry": "2026-09-30"})
     invalid = _idea("invalid", {**CONTRACT, "instrument_token": 1})
     good = _idea("good", CONTRACT)
