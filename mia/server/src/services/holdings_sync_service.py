@@ -20,8 +20,6 @@ import httpx
 from src.services import broker_config_service
 from src.services import mcp_sse_client
 
-_KITE_API_BASE = "https://api.kite.trade"
-
 # Throttle: don't sync more than once every 60 seconds to prevent every page load
 # from hitting Kite/MCP and causing timeouts.
 _SYNC_CACHE: dict = {"result": None, "at": 0.0}
@@ -30,32 +28,20 @@ _SYNC_TTL_SECONDS = 60
 
 def _try_kite_api_direct() -> tuple[list | None, str]:
     """
-    Call the Kite REST API directly using stored credentials.
-    Reads from os.environ first, then falls back to .env.local on disk
-    (handles the case where the server restarted after credentials were saved).
+    GET /portfolio/holdings with the stored session (env, then .env.local), read-only.
     Returns (holdings_list, "kite_api") on success, or (None, "none") on failure.
-    No kiteconnect SDK required — uses httpx.
     """
-    from src.services.kite_auth_service import _read_env   # reads env + .env.local
-    api_key = _read_env("ZERODHA_API_KEY")
-    access_token = _read_env("ZERODHA_ACCESS_TOKEN")
-    if not api_key or not access_token:
+    # T-1520: through the server's one Kite REST reader (broker_positions._get_json: the shared kite_limiter budget,
+    # single flight, read counters). This call used to go straight to Kite with no rate budget at all.
+    from src.services import broker_positions as bp
+    try:
+        headers = bp._headers()
+    except bp.KiteUnconfigured:
         return None, "none"
     try:
-        resp = httpx.get(
-            f"{_KITE_API_BASE}/portfolio/holdings",
-            headers={
-                "Authorization": f"token {api_key}:{access_token}",
-                "X-Kite-Version": "3",
-            },
-            timeout=15,
-        )
-        if resp.status_code != 200:
-            return None, "none"
-        body = resp.json()
-        if body.get("status") != "success":
-            return None, "none"
-        return body.get("data", []), "kite_api"
+        with httpx.Client(timeout=15) as client:
+            data = bp._get_json(client, "/portfolio/holdings", headers)
+        return (data if isinstance(data, list) else []), "kite_api"
     except Exception:
         return None, "none"
 

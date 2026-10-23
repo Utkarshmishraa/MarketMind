@@ -27,7 +27,6 @@ from insight_data.tests.test_insight_data import NOW, FakeKite
 
 def _client(tmp_path, monkeypatch, acquire):
     monkeypatch.setattr(kite_mod, "credentials", lambda: ("SIMULATED-key", "SIMULATED-token"))
-    monkeypatch.setattr(kite_mod, "MIN_INTERVAL", 0.0)
     monkeypatch.setattr(kite_limiter, "acquire", acquire)
 
     def handler(request: httpx.Request):

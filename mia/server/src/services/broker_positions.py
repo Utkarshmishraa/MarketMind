@@ -94,13 +94,89 @@ def _headers() -> dict:
     return {"Authorization": f"token {key}:{token}", "X-Kite-Version": "3"}
 
 
-def _get(client: httpx.Client, path: str, headers: dict) -> httpx.Response:
-    """Read-only GET. 403 -> KiteSessionInvalid; any other failure -> KiteUnavailable (class name only)."""
+def _family(path: str) -> str:
     try:
-        _kite_wait("quote" if "/quote" in path else "historical" if "/historical" in path else "other")   # T-374
+        return _kite_limiter.family_for_path(path)          # T-1520: the one path -> endpoint-class mapping
+    except NameError:  # pragma: no cover - standalone checkout without the shared limiter
+        return "other"
+
+
+# T-1520: identical Kite reads in flight at the same time share ONE upstream call (single flight). The route handlers
+# run in the server's thread pool, so the Desk, the tracker's 3 s positions poll and a page refresh asking for
+# /portfolio/positions in the same instant used to make one Kite call each. Nothing is cached after the call ends:
+# a read that starts after the shared call finished asks Kite again (positions drive the stop alerts; no staleness).
+_flight_lock = threading.Lock()
+_in_flight: dict[tuple[str, str], "_Flight"] = {}
+READS = {"kite_calls": 0, "merged": 0, "errors": 0, "by_family": {}}
+
+
+class _Flight:
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.response: httpx.Response | None = None
+        self.error: Exception | None = None
+
+
+def read_stats() -> dict:
+    """Counters of the server's Kite REST reads since start (T-1520): upstream calls per endpoint class, reads that
+    shared an in-flight call (merged) and failed calls."""
+    with _flight_lock:
+        return {**READS, "by_family": dict(READS["by_family"]), "in_flight": len(_in_flight)}
+
+
+def _shared_error(error: Exception) -> Exception:
+    """A follower's own copy of the leader's failure (same class and message; never the same instance)."""
+    if isinstance(error, (KiteSessionInvalid, KiteUnavailable, KiteUnconfigured)):
+        return type(error)(str(error))
+    return KiteUnavailable(f"Kite unreachable ({type(error).__name__})")
+
+
+def _get(client: httpx.Client, path: str, headers: dict) -> httpx.Response:
+    """Read-only GET. 403 -> KiteSessionInvalid; any other failure -> KiteUnavailable (class name only). Identical
+    concurrent reads (same URL, same session) share one Kite call (T-1520)."""
+    import hashlib
+    key = (f"{_base()}{path}", hashlib.sha256(str(headers.get("Authorization", "")).encode()).hexdigest())
+    with _flight_lock:
+        flight = _in_flight.get(key)
+        leader = flight is None
+        if leader:
+            flight = _in_flight[key] = _Flight()
+        else:
+            READS["merged"] += 1
+    if not leader:
+        # The leader's call is bounded by the client timeout plus its limiter wait; never wait forever on it.
+        if not flight.done.wait(timeout=_timeout() * 2 + 10):
+            raise KiteUnavailable("Kite unreachable (shared read did not finish)")
+        if flight.error is not None:
+            raise _shared_error(flight.error)
+        return flight.response
+    try:
+        flight.response = _get_once(client, path, headers)
+        return flight.response
+    except Exception as exc:
+        flight.error = exc
+        raise
+    finally:
+        with _flight_lock:
+            _in_flight.pop(key, None)
+        flight.done.set()
+
+
+def _get_once(client: httpx.Client, path: str, headers: dict) -> httpx.Response:
+    family = _family(path)
+    try:
+        _kite_wait(family)   # T-374: the shared per-key budget (mia/kite_limiter.py); a caller waits, never refused
+        with _flight_lock:
+            READS["kite_calls"] += 1
+            READS["by_family"][family] = READS["by_family"].get(family, 0) + 1
         response = client.get(f"{_base()}{path}", headers=headers)
     except httpx.HTTPError as exc:
+        with _flight_lock:
+            READS["errors"] += 1
         raise KiteUnavailable(f"Kite unreachable ({type(exc).__name__})") from exc
+    if response.status_code != 200:
+        with _flight_lock:
+            READS["errors"] += 1
     if response.status_code == 403:
         raise KiteSessionInvalid(SESSION_INVALID)
     if response.status_code != 200:

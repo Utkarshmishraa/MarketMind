@@ -362,7 +362,7 @@ class Engine:
         sample = rs.pick_sample(warm, int(rc.sample), day.isoformat(), self._reconcile_slot)
         if not sample:
             return None
-        limiter = self._mods["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second, shared_family="historical")
+        limiter = self._mods["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second)
         kite: dict[str, list[Bar]] = {}
         engine: dict[str, list[Bar]] = {}
         try:
@@ -507,7 +507,7 @@ class Engine:
         self.warmup.update(state="loading history", done=0, total=len(self.runtimes), failed=0)
         sessions = self._sessions_needed()
         warm = self._mods["warmup"]
-        limiter = warm.RateLimiter(self.cfg.warmup.rest_calls_per_second, shared_family="historical")
+        limiter = warm.RateLimiter(self.cfg.warmup.rest_calls_per_second)
         restored = self.state_store.today_state(day.isoformat())
         for rt in self.runtimes.values():
             rt.state = restored.get(rt.symbol) or SymbolState(rt.symbol)
@@ -602,7 +602,7 @@ class Engine:
         if start > end:
             return                                               # the affected minute is still forming
         m = self._mods
-        limiter = m["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second, shared_family="historical")
+        limiter = m["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second)
         sessions = self._sessions_needed()
         refilled = failed = 0
         try:
