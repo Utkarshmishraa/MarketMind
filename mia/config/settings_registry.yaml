@@ -3844,8 +3844,6 @@ settings:
     universe: total_market
     min_daily_sessions: 60
     notional_rupees: 100000
-    horizon_sessions: null
-    short_intraday_only: true
   label: Backtest equity
   meaning: Equity backtest bar size, notional and universe.
   unit: block
