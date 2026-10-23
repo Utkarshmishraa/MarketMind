@@ -71,7 +71,7 @@ test('T-1403 News › Knowledge: what the AI knows, with ages; the drawer explai
   await expect(page.locator('[data-kpi="docs"]')).toContainText('1,840');
   await expect(page.locator('[data-kpi="today"]')).toContainText('64');
   await expect(page.locator('[data-kpi="ratings"]')).toContainText('None');
-  await expect(page.locator('[data-card="read"]')).toContainText('market events');   // T-1473: the collection name in words
+  await expect(page.locator('[data-card="read"]')).toContainText('Market events');   // T-1473: the collection name in words (live 23 Oct: AIAD's sourceType named, ai-screens sourceTypeLabel)
   await expect(page.locator('[data-card="where"]')).toContainText('labelled');
   await page.locator('[data-kpi="docs"]').click();
   await expect(page.locator('.ui-drawer')).toHaveAttribute('data-open', 'true');

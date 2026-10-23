@@ -50,7 +50,7 @@
 .compact-view-tabs button[aria-pressed=true] { border-color:var(--text); background:var(--surface-soft); }
 .research-segments { display:inline-flex; gap:6px; margin-left:6px; padding-left:12px; border-left:1px solid var(--border-strong); }
 .metric-help { display:inline-block; position:relative; }
-.metric-help>button { width:24px; height:24px; border:1px solid var(--border-strong); border-radius:50%; background:var(--surface-soft); color:var(--text); padding:0; font-size:14px; cursor:pointer; }
+.metric-help>[data-popover]>button { width:24px; height:24px; border:1px solid var(--border-strong); border-radius:50%; background:var(--surface-soft); color:var(--text); padding:0; font-size:14px; cursor:pointer; }
 .metric-help-popover { position:fixed; z-index:1000; top:12vh; right:24px; width:min(380px,calc(100vw - 32px)); background:var(--surface); color:var(--text); padding:18px; border:1px solid var(--border-strong); border-radius:12px; box-shadow:0 15px 50px #0009; display:grid; gap:10px; font-size:14px; line-height:1.5; }
 .metric-help-popover>span { overflow-wrap:anywhere; }
 .card-guide { display:flex; justify-content:flex-end; margin-top:6px; }
@@ -2611,7 +2611,7 @@ html[data-density='comfort'] .chip, html[data-density='comfort'] .tag, html[data
 html[data-density='comfort'] .tone-chip, html[data-density='comfort'] .pill { font-size: 13.5px; }
 html[data-density='comfort'] .empty-state, html[data-density='comfort'] .empty-state strong { font-size: 14.5px; }
 html[data-density='comfort'] .viewport-layout .page-title, html[data-density='comfort'] .viewport-layout .content-wrap main>header h1 { font-size: 24px; }
-html[data-density='comfort'] .viewport-layout :is(button, select, input:not([type='checkbox']):not([type='radio'])):not(.metric-help > button):not(.topbar-link):not(.density-toggle button):not(.statusbar-refresh):not(.section-tabs button):not([class*='ui-']) { min-height: 36px; }   /* T-1198: the :not() of retired v1 classes stay so this rule keeps its specificity (no cascade change) */
+html[data-density='comfort'] .viewport-layout :is(button, select, input:not([type='checkbox']):not([type='radio'])):not(.metric-help button):not(.topbar-link):not(.density-toggle button):not(.statusbar-refresh):not(.section-tabs button):not([class*='ui-']) { min-height: 36px; }   /* T-1198: the :not() of retired v1 classes stay so this rule keeps its specificity (no cascade change) */
 html[data-density='comfort'] .viewport-layout :is(button, select, input):not(.density-toggle button):not([class*='ui-']) { font-size: 14px; }   /* T-1398: the layout components (ui-*) take their sizes from lib/ui-core/ui.css */
 html[data-density='comfort'] .compact-view-tabs button { padding: 7px 14px; font-size: 14px; }
 html[data-density='comfort'] .compact-view-tabs { gap: 6px; margin-bottom: 10px; }

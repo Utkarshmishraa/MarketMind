@@ -5,6 +5,7 @@ import {useBatchHealth,useBatchOverview,useDailyDecisionReports} from '@/hooks/u
 import {banListHint,batchAlertLines,schedulerJobCards} from '@/lib/batch-health';
 import styles from './WorkspaceOperations.module.css';
 import PageHeader from './ui/PageHeader';
+import Popover from './ui/Popover';
 import BanListPanel from './BanListPanel';
 import {istStamp} from '@/lib/ist-format';
 import {readableValue} from './system/setting-value';
@@ -60,7 +61,7 @@ export default function BatchWorkspace(){
     <section className={styles.jobDetail} aria-label="Selected job details"><div className={styles.header}><h2>{job.name}</h2><Link href={job.href}>Open workspace ↗</Link></div><p>{plainText(job.coverage)}</p>{job.alert&&<p role="status" className={job.alert.severity==='INCIDENT'?styles.error:styles.warning}>{job.alert.severity} · {job.alert.summary}</p>}<div className={styles.stats}><span>Last run<strong>{when(job.last_run_at)}</strong></span><span>Schedule<strong>{job.interval_seconds?`Every ${job.interval_seconds}s`:'Manual / not recorded'}</strong></span><span>Duration<strong>{durationOf(job)==='—'?'Not recorded':durationOf(job)}</strong></span></div>{job.error&&<p role="alert">{job.error}</p>}
       <details open><summary>Latest result</summary><ValueLines value={job.result} empty="No result details recorded." /></details>
       <h3>Recorded runs · {job.history?.length||0}</h3>{job.history?.length?<div className={styles.runList}>{job.history.map((run,index)=><details key={`${run.at}-${index}`}><summary>{when(run.at)} · {run.status}</summary><ValueLines value={run} empty="No run details recorded." /></details>)}</div>:<p className={styles.empty}>No run history is recorded for this job.</p>}
-      <details className={styles.jobSource}><summary aria-label="Job source details">ⓘ</summary><p>Source details: {job.source||'not recorded'}</p></details></section>
+      <div className={styles.jobSource}><Popover label="Job source details" trigger="ⓘ" triggerClassName={styles.jobSourceBtn} panelClassName={styles.jobSourceText} align="end" width={360}>Source details: {job.source||'not recorded'}</Popover></div></section>
     <BanListPanel missing={Boolean(banHint)} onLoaded={()=>{healthQuery.refetch();}}/>
     <footer className={styles.footer}>No job reruns or broker requests are triggered by this page. Status refreshes every 30s.</footer></main>;
 }

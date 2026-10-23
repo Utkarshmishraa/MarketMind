@@ -98,14 +98,16 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(q4.locator('[data-viz="rules"] tr', {hasText: 'CE long build-up pattern'})).toHaveAttribute('title', /pattern: call-side confluence 72 \(not yet tested on past data\) · 25000 CE long build-up/);
     const cut = q4.getByTestId('mi-rule-cutoffs');
     await expect(cut).toBeVisible();
-    await cut.locator('summary').click();   // the cut-offs open from their chip (T-895)
+    await cut.locator('[data-info] > button').click();   // the cut-offs open from their ⓘ (T-895; the shared popover since 23 Oct)
     for (const part of ['Cut-offs not yet tested on past data', 'rule score ≥ 65', '≥ 55', 'HIGH ≥ 85', 'MEDIUM ≥ 70', 'direction ≥ 60 / ≤ 40', 'PCR votes ≥ 1.20 / ≤ 0.80']) {
       await expect(cut).toContainText(part);
     }
     await expect(q4.getByText('MEDIUM · not yet tested on past data')).toBeVisible();
     await expect(q4.locator('[data-direction]')).toHaveText('score leans bullish · not yet tested on past data');   // T-895: a small chip, never a large verdict
     await expect(cut).toContainText('Direction ≥ 60 / ≤ 40');
-    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');   // the first Esc closes the ⓘ only (shared popover, 23 Oct) ...
+    await expect(cut.locator('[data-popover-panel]:not([hidden])')).toHaveCount(0);
+    await page.keyboard.press('Escape');   // ... the second closes the Reference drawer it sits in
 
     // the full matrix drawer: patterns, never BUY / SELL; the corridor PCR words carry UNCALIBRATED
     await page.locator('[data-card="atm"] [data-drawer-launcher="matrix"] button').click();   // the card's footer launcher

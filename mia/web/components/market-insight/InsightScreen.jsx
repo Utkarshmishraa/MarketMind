@@ -245,9 +245,8 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
 export function InsightScreenView(props) {
   const { symbol, drawer, chartRequest = null, ui, actions, layoutToggle = null } = props;
   const { ctx, kpis, cards, demoView } = optionsScreen(props);
-  const rootRef = useInfoDismiss();
   return (
-    <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol} ref={rootRef}>
+    <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol}>
       <h1 className="ui-sr">Options · {symbol}</h1>
       {layoutToggle}
       {demoView.label ? <span className="ui-sr">{demoView.label}</span> : null}
@@ -261,22 +260,6 @@ export function InsightScreenView(props) {
       {ui.term ? <GlossaryCard id={ui.term} onClose={actions.closeTerm} /> : null}
     </main>
   );
-}
-
-/** T-895: Esc or a click outside closes an open ⓘ explanation (native <details data-info>), so it never lingers. */
-function useInfoDismiss() {
-  const ref = useRef(null);
-  useEffect(() => {
-    const root = ref.current;
-    if (!root) return undefined;
-    const close = except => root.querySelectorAll('details[data-info][open]').forEach(d => { if (d !== except) d.open = false; });
-    const onKey = e => { if (e.key === 'Escape') close(null); };
-    const onClick = e => close(e.target instanceof Element ? e.target.closest('details[data-info]') : null);
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('click', onClick);
-    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('click', onClick); };
-  }, []);
-  return ref;
 }
 
 /** Drawer contents; called only while that drawer is open. */

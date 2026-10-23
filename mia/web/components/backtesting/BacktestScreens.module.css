@@ -8,3 +8,16 @@
 .sub { margin: 8px 0 4px; font-size: var(--f14); }
 /* a tab whose main column is a workspace (Paper, Run a test): one scroll owner inside the content zone */
 .body { min-height: 0; height: 100%; overflow: auto; scrollbar-width: thin; }
+
+/* the example trades in a family's drawer: the full drawer width, cells wrap at spaces (never inside a figure) */
+table.examples { width: 100%; min-width: 0; }
+table.examples td, table.examples th { white-space: normal; overflow-wrap: normal; padding: 4px 4px; }
+.level { display: block; white-space: nowrap; }
+/* a narrow drawer (an 851 px window): each example is a block of its facts instead of a table wider than the drawer */
+.examplesWrap { container-type: inline-size; }
+@container (max-width: 420px) {
+  table.examples thead { display: none; }
+  table.examples, table.examples tbody, table.examples tr { display: block; width: 100%; }
+  table.examples tr { padding: 4px 0; border-bottom: 1px solid var(--border); }
+  table.examples td, table.examples th { display: inline-block; vertical-align: top; border: 0; padding: 2px 8px 2px 0; text-align: left; }
+}

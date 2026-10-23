@@ -218,6 +218,9 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13.5px; }
 .table th, .table td { text-align: left; padding: 4px 6px; border-top: 1px solid var(--line); vertical-align: top; }
 .table th { font-size: 12px; color: var(--dim); font-weight: 600; border-top: 0; }
+/* the orders-at-placement table: one fact per line inside a cell; a figure (".num") never breaks */
+.execTable .num { white-space: nowrap; }
+.cellLine { display: block; }
 .table .r, .r { text-align: right; font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
 /* 9 Oct 2026 clarity pass (tokens v1.1): one plain sentence, key figures in labelled cards, a price ladder, the words
    explained in one line each; bases, formulas, sources and UNAVAILABLE reasons sit closed under "Details". */
@@ -446,8 +449,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .headKind { font-size: 12px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .headActs { margin-left: auto; display: flex; gap: 6px; align-items: center; flex: none; }
 .headActs .btn { min-height: 24px; padding: 0 8px; font-size: 12px; }
-.head > .why { flex: none; }
-.head > .whyText { position: absolute; top: 30px; left: 0; right: 0; z-index: 5; margin: 0; }
+.head > .whyWrap { flex: none; }
 .headEmpty { margin: 0; height: 28px; line-height: 28px; font-size: 13px; color: var(--mu); flex: none; }
 .big { margin: 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .big small { font-size: 12px; font-weight: 400; color: var(--mu); }
@@ -459,6 +461,6 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .viewBody { flex: 1; min-height: 0; overflow: auto; }
 .breakdown table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .breakdown th, .breakdown td { border-top: 1px solid var(--line); padding: 3px 4px; text-align: left; vertical-align: top; }
-.lline > .reconcileButton { flex: 0 0 160px; } /* fixed: its words change once Kite answers; the pills after it never move */
+.lline > .reconcileButton { flex: 0 0 auto; min-width: 160px; } /* at least 160 px so the pills after it rarely move; never cuts its words (live 23 Oct) */
 .lline > .pill, .lline > .chip, .lline > .demo { height: 22px; min-height: 0; padding: 0 8px; font-size: 12px; line-height: 20px; box-sizing: border-box; }
 .scope :global(.ui-card-head) { min-height: 30px; }   /* CLS 0: a chip or age arriving never pushes a card body */

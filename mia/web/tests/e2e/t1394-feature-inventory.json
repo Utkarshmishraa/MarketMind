@@ -5,12 +5,13 @@
    "page": "Shell",
    "path": "/paper-ledger",
    "mock": "board",
+   "_steps": "live 23 Oct: a click outside a popover closes it (components/ui/Popover useDismiss), so the help menu and the Market panel words are both shown by opening the menu and turning Learn mode on (Learn keeps the words open)",
    "steps": [
     {
-     "click": "[data-testid=\"market-panel\"] [data-control=\"status-why\"]"
+     "click": "[data-testid=\"shell-header\"] [data-control=\"menu\"]"
     },
     {
-     "click": "[data-testid=\"shell-header\"] [data-control=\"menu\"]"
+     "click": "role=menu[name=\"Help and display\"] >> [data-control=\"learn\"]"
     }
    ],
    "items": [

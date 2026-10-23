@@ -21,6 +21,20 @@ function Kpi({label, metric, fmt, extra}) {
   </div>;
 }
 
+/** Net P&L. The Tracker (trade_tracker/analytics.py overview) sends `value` only when EVERY closed trade has its charges;
+ * otherwise value is null and the sum of the trades that do have them is `partial_value`, with `n` of them and
+ * `n_missing_costs` without (live 23 Oct: "Net P&L —" beside a win rate and an equity curve). The page read only `value`,
+ * so one trade without charges blanked the figure; now the partial sum is shown, labelled with its coverage. */
+export function NetKpi({metric}) {
+  if (isNum(metric?.value) || !isNum(metric?.partial_value)) return <Kpi label="Net P&L" metric={metric} fmt={v => fmtRupees(v)} />;
+  const missing = Number(metric.n_missing_costs) || 0, total = (Number(metric.n) || 0) + missing;
+  return <div className={styles.kpi} data-testid="net-pnl-partial" title="Sum of the closed trades whose charges are known; the others are not counted">
+    <span>Net P&amp;L</span>
+    <b className={styles.num}>{fmtRupees(metric.partial_value)}</b>
+    <small>{fmtInt(metric.n)} of {fmtInt(total)} trades with charges · {fmtInt(missing)} without charges not counted</small>
+  </div>;
+}
+
 function Buckets({buckets, open}) {
   const max = Math.max(1, ...buckets.rows.map(r => r.n));
   if (!open) return null;
@@ -116,7 +130,7 @@ export default function Performance({data, error, period, onPeriod, trades = [],
           <section className={styles.performanceCard} aria-label="Performance figures" data-content-card>
             <h3 className={styles.sub}>Results</h3>
             <div className={styles.kpis}>
-        <Kpi label="Net P&L" metric={ov.net_pnl} fmt={v => fmtRupees(v)} />
+        <NetKpi metric={ov.net_pnl} />
         <Kpi label="Win rate" metric={ov.win_rate} fmt={fmtRate} />
       </div>
       <details className={styles.performanceMore}>

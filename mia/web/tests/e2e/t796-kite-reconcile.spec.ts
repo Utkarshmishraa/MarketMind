@@ -51,7 +51,9 @@ test(`T-796 T-798 T-805 Trades shows Kite position figures with their basis and 
   });
   await page.goto('/personal-trades');
   const pill = page.getByTestId('reconcile-state');
-  await expect(pill).toHaveText('Reconcile: Kite ₹16,939 · MIA ₹16,939 · match');   // Kite re-priced at the live 189.90
+  // live 23 Oct: the pill says the verdict in its slot (the two totals were cut off); both totals lead its tooltip
+  await expect(pill).toHaveText('Reconcile: match');
+  await expect(pill).toHaveAttribute('title', /^Reconcile: Kite ₹16,939 · MIA ₹16,939 · match\. /);   // Kite re-priced at the live 189.90
   await expect(pill).toHaveAttribute('data-state', 'match');
   const before = await page.evaluate(() => document.documentElement.scrollHeight);
   await pill.click();

@@ -258,18 +258,29 @@ class SnapshotStore:
             idx = conn.execute("SELECT COUNT(*) FROM index_snapshots WHERE captured_at LIKE ?", (f"{day}%",)).fetchone()[0]
         return {"chain_snapshots": dict(snaps), "chain_rows": dict(rows), "index_snapshots": idx}
 
-    def timeline(self, symbol: str, day: str) -> list[dict]:
-        """Per-minute OI totals for one IST day, in the remote Insight `timeline` shape."""
+    def timeline(self, symbol: str, day: str, expiry: str | None = None) -> list[dict]:
+        """Per-minute OI totals for one IST day and ONE expiry, in the remote Insight `timeline` shape.
+
+        The recorder stores the two nearest expiries every minute (T-599). Before 23 Oct this read every snapshot of the
+        day, so each minute had a front-expiry and a next-expiry point: the Options OI timeline zigzagged between the two
+        totals (drawn as a flat block with spikes). `expiry` is the chain the page shows; without it the day's front
+        (earliest recorded) expiry is used, like the other default analytics."""
         with self.connect() as conn:
+            if expiry is None:
+                row = conn.execute("SELECT MIN(expiry) FROM chain_snapshots WHERE symbol = ? AND captured_at LIKE ?",
+                                   (symbol.upper(), f"{day}%")).fetchone()
+                expiry = row[0] if row else None
+            if expiry is None:
+                return []
             rows = conn.execute(
                 "SELECT s.captured_at, s.spot, s.total_ce_oi, s.total_pe_oi, s.pcr, "
                 "SUM(CASE WHEN r.side='CE' THEN r.oi_change END), SUM(CASE WHEN r.side='PE' THEN r.oi_change END) "
                 "FROM chain_snapshots s LEFT JOIN chain_rows r ON r.snapshot_id = s.id "
-                "WHERE s.symbol = ? AND s.captured_at LIKE ? GROUP BY s.id ORDER BY s.captured_at",
-                (symbol.upper(), f"{day}%")).fetchall()
+                "WHERE s.symbol = ? AND s.captured_at LIKE ? AND s.expiry = ? GROUP BY s.id ORDER BY s.captured_at",
+                (symbol.upper(), f"{day}%", str(expiry))).fetchall()
         out = []
         for at, spot, ce, pe, pcr, ce_chg, pe_chg in rows:
-            out.append({"time": at[11:16], "timestamp": at, "spot": spot, "ce_oi": ce, "pe_oi": pe,
+            out.append({"time": at[11:16], "timestamp": at, "expiry": str(expiry), "spot": spot, "ce_oi": ce, "pe_oi": pe,
                         "ce_oi_chg": ce_chg, "pe_oi_chg": pe_chg,
                         "diff_oi": (ce - pe) if ce is not None and pe is not None else None, "pcr": pcr})
         return out

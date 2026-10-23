@@ -18,12 +18,14 @@ describe('T-796 Kite reconcile', () => {
     expect(r.bySymbol.NIFTY26O1922900CE.pnl).toBeCloseTo(1859 + 130 * (198.25 - 205.2));   // 955.5
     expect(r.state).toBe('match');
     expect(r.text).toBe('Reconcile: Kite ₹18,025 · MIA ₹18,025 · match');
+    expect(r.short).toBe('Reconcile: match');
   });
 
   it('calls a real difference in fills a MISMATCH (the old 2% tolerance hid ₹1,372)', () => {
     const r = kiteReconcile(KITE, {...MIA, day: {realised: MIA.day.realised - 1372}});
     expect(r.state).toBe('mismatch');
     expect(r.text).toBe('Reconcile: Kite ₹18,025 · MIA ₹16,653 · MISMATCH (Δ ₹1,372)');
+    expect(r.short).toBe('Reconcile: Δ ₹1,372');   // the pill's words: the gap, never cut (live 23 Oct)
   });
 
   // T-825 (16 Oct 06:15 IST: "Kite ₹15,100 · MIA ₹0 · MISMATCH" before the open): only the same session is compared

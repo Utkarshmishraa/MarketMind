@@ -17,6 +17,7 @@ import {istDateWeekday} from '@/lib/ist-format';
 import {useTestMode} from '@/hooks/useTestMode';
 import {usePersonalActions, usePersonalTrades} from '@/hooks/usePersonalTrades';
 import {PageLayout, useGridCols} from '@/components/ui';
+import {useDismiss} from '@/components/ui/Popover';
 import {readLearn} from '@/components/shell/teaching';
 import {useNow} from '../dashboard/useDashboard';
 import {
@@ -110,14 +111,9 @@ function Section({title, rows, ctx, selectedId, onSelect, viewed, testid, empty}
  * changes, so they come last and nothing after them moves), DEMO. */
 function StatusPills({strip, demo, positionsError, reconcile, breakdown}) {
   const [expanded, setExpanded] = useState(false);
-  const button = useRef(null);
+  const button = useRef(null), panel = useRef(null);
   const panelId = 'kite-reconcile-breakdown';
-  useEffect(() => {
-    if (!expanded) return undefined;
-    const close = event => { if (event.key === 'Escape') { setExpanded(false); button.current?.focus(); } };
-    document.addEventListener('keydown', close);
-    return () => document.removeEventListener('keydown', close);
-  }, [expanded]);
+  useDismiss(expanded, () => setExpanded(false), [button, panel], button);   // the shared popover behaviour
   const afterClose = Boolean(strip.marketClosed);
   const syncLabel = strip.lastSync
     ? (afterClose ? `market closed · fills synced ${istHM(strip.lastSync)}` : `${strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)} (${ageText(strip.age)})`)
@@ -125,11 +121,11 @@ function StatusPills({strip, demo, positionsError, reconcile, breakdown}) {
   const syncTitle = [afterClose ? strip.marketTitle : '', strip.ageTitle || (strip.lastSync ? `Last successful Kite read ${istHMS(strip.lastSync)} IST.` : syncLabel)].filter(Boolean).join(' ');
   return <>
     <button type="button" ref={button} aria-expanded={expanded} aria-controls={panelId} onClick={() => setExpanded(value => !value)} className={`${styles.pill} ${styles.reconcileButton}`} data-testid="reconcile-state" data-state={reconcile?.state || 'unavailable'} data-tone={reconcile?.state === 'match' ? 'ok' : ['unavailable', 'mismatch'].includes(reconcile?.state) || !reconcile ? 'act' : undefined}
-      title={reconcile?.title || 'Kite positions not read yet.'}>{reconcile?.text || `Reconcile: ${UNAVAILABLE}`}</button>
+      title={reconcile?.short ? `${reconcile.text}. ${reconcile.title}` : reconcile?.title || 'Kite positions not read yet.'}>{reconcile?.short || reconcile?.text || `Reconcile: ${UNAVAILABLE}`}</button>
     <span className={styles.pill} data-testid="fills-sync" data-market={afterClose ? 'closed' : undefined} data-tone={strip.stale && !afterClose ? 'act' : undefined} title={syncTitle}>{syncLabel}</span>
     {strip.livePrices && !afterClose ? <span className={styles.pill} data-testid="live-prices" data-tone={strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined} title={strip.livePrices.title || strip.livePrices.text}>{strip.livePrices.text}</span> : null}
     {demo ? <span className={styles.demo}>DEMO DATA</span> : null}
-    {expanded ? <section id={panelId} className={`${styles.reconcilePanel} ${styles.breakdown}`} aria-label="Kite versus MIA by contract" data-testid="reconcile-breakdown">
+    {expanded ? <section id={panelId} ref={panel} className={`${styles.reconcilePanel} ${styles.breakdown}`} aria-label="Kite versus MIA by contract" data-testid="reconcile-breakdown">
       <p>{breakdown?.note || reconcile?.title || 'Kite positions not read yet.'} Press Esc to close.</p>
       <table><thead><tr><th>Contract</th><th>Kite</th><th>MIA FIFO legs</th><th>Difference</th></tr></thead>
         <tbody>{(breakdown?.rows || []).map(row => <tr key={row.symbol} data-contract={row.symbol}>
