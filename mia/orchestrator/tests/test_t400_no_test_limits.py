@@ -100,6 +100,7 @@ NUMERIC_ALLOWED = {
     "mia/web/components/desk/DeskTools.jsx": "}, 1500);",   # display-marks post debounce in ms (T-1601), not a rupee limit
     "mia/web/components/personal/CopyKiteSymbol.jsx": "setTimeout",
     "mia/web/components/shell/Shell.jsx": "Date.now() - armed",   # g-shortcut chord window (ms)
+    "mia/web/components/desk/DeskKeys.jsx": "gPending = false; }, 1500);",   # React Desk g-key chord window in ms (T-1607), not a rupee limit
     "mia/web/components/alerts-global/useGlobalAlerts.js": 'const first = setTimeout(() => { if (!s.lastPoll && coo',   # first-poll timer in ms (T-394.3; T-1181 guard), not a rupee limit
 }
 NUMERIC = re.compile(r"(?<![\d,.])(1,?500|2,?500)(?![\d,])")
