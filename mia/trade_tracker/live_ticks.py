@@ -22,7 +22,7 @@ import logging
 import os
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
 import httpx
@@ -30,6 +30,8 @@ import httpx
 log = logging.getLogger(__name__)
 UTC = timezone.utc
 WS_SOURCE, REST_SOURCE = "KITE_WS_TICK", "KITE_REST_POSITIONS"
+WS_LAST_SOURCE = "KITE_WS_TICK_LAST"   # the stream's last tick of a contract that has not traded within the quote age
+IST = timezone(timedelta(hours=5, minutes=30))
 
 
 def _env_float(name: str, default: float) -> float:
@@ -197,9 +199,28 @@ class LivePriceMixin:
             return None
         return tick
 
+    def last_tick(self, token, now: datetime) -> LiveTick | None:
+        """T-1327: the stream's last tick of `token` this IST session, however old, while the stream is connected. A
+        contract that has not traded for longer than the quote age keeps its last traded price from the stream: that IS
+        its price (with its age), not the REST positions snapshot, whose last_price is Kite's own delayed copy."""
+        feed = self.feed
+        if feed is None or token is None or not feed.connected():
+            return None
+        try:
+            tick = feed.latest.get(int(token))
+        except (TypeError, ValueError):
+            return None
+        if tick is None or tick.at.astimezone(IST).date() != now.astimezone(IST).date():
+            return None
+        return tick
+
     def _live_overlay(self, fresh: dict, now: datetime, rest_at: datetime | None) -> None:
-        """REST row -> its price source: a live tick when there is one, else the REST snapshot (labelled delayed)."""
-        tick = self.live_tick(fresh.get("instrument_token"), now)
+        """REST row -> its price source: the stream's tick when there is one today (fresh, or the last one of a contract
+        that has not traded since: T-1327), else the REST snapshot (labelled delayed). Before T-1327 a tick older than
+        the quote age lost to the REST last_price, so the stored price flipped between the tick and Kite's snapshot
+        (22 Oct RELIANCE NOV 1190 PE: Desk 33.90 'delayed (Kite snapshot)', the stream's last trade 33.45)."""
+        token = fresh.get("instrument_token")
+        tick = self.live_tick(token, now) or self.last_tick(token, now)
         if tick is not None:
             fresh.update(ltp=tick.ltp, price_source=WS_SOURCE, price_at=tick.at.isoformat())
         else:
@@ -328,6 +349,26 @@ class LivePriceMixin:
         return {"source": "KITE_REST", "stream": stream, "delayed": True,
                 "label": f"delayed · Kite positions snapshot ({why})" if base.get("state") == "LIVE" else base.get("label")}
 
+    def position_price(self, pos: dict, now: datetime) -> dict:
+        """T-1327: THE price of an open position and its age, for every reader (the 1 s price feed, the positions read,
+        the Orchestrator monitor, the Desk, Trades and charts): a fresh stream tick (live); else the stream's last tick
+        (KITE_WS_TICK_LAST: no trade since, its own exchange time as the age); else the REST snapshot (delayed)."""
+        tick = self.live_tick(pos.get("instrument_token"), now)
+        if tick is not None:
+            ltp, at, source = tick.ltp, tick.at, WS_SOURCE
+        else:
+            at = _parse(pos.get("price_at")) or self._quote_at
+            ltp, source = pos.get("ltp"), pos.get("price_source") or REST_SOURCE
+            if source == WS_SOURCE:
+                source = WS_LAST_SOURCE   # the last tick the tracker kept; the stream has none fresher
+        age = round(max(0.0, (now - at).total_seconds()), 1) if at else None
+        when = at.astimezone(IST).strftime("%H:%M:%S") if at else "time unknown"
+        label = ("live · Kite stream" if source == WS_SOURCE else
+                 f"last trade {when} · Kite stream (no trade since)" if source == WS_LAST_SOURCE else
+                 f"delayed · Kite positions snapshot read {when}")
+        return {"ltp": ltp, "price_at": at.isoformat() if at else None, "source": source, "age_seconds": age,
+                "delayed": source != WS_SOURCE, "label": label}
+
     def live_prices(self, now: datetime | None = None) -> dict:
         """Open positions' price, its source and age, P&L at that price, and the alert sequence (a new number means a
         new alert: the desk refreshes its alert list at once). One small read; no Kite call."""
@@ -338,20 +379,13 @@ class LivePriceMixin:
             seq = conn.execute("SELECT MAX(rowid) FROM personal_events").fetchone()[0] or 0
         items = []
         for pos in stored.values():
-            tick = self.live_tick(pos.get("instrument_token"), now)
-            if tick is not None:
-                ltp, at, source = tick.ltp, tick.at, WS_SOURCE
-            else:
-                at = _parse(pos.get("price_at")) or self._quote_at
-                ltp, source = pos.get("ltp"), pos.get("price_source") or REST_SOURCE
-                if source == WS_SOURCE:
-                    source = "KITE_WS_TICK_LAST"   # the last tick the tracker kept; the stream has none fresher
+            price = self.position_price(pos, now)
+            ltp = price["ltp"]
             un = self._unrealised(pos, ltp) if ltp is not None else None
             items.append({"id": pos["id"], "instrument_token": pos.get("instrument_token"),
                           "tradingsymbol": pos.get("tradingsymbol"), "exchange": pos.get("exchange"), "ltp": ltp,
-                          "price_at": at.isoformat() if at else None, "source": source,
-                          "age_seconds": round(max(0.0, (now - at).total_seconds()), 1) if at else None,
-                          "delayed": source != WS_SOURCE, "unrealised": un, "pnl": un,
+                          "price_at": price["price_at"], "source": price["source"], "age_seconds": price["age_seconds"],
+                          "delayed": price["delayed"], "price_label": price["label"], "unrealised": un, "pnl": un,
                           "leg_pnl": None if un is None or pos.get("realised") is None
                           else round(pos["realised"] + un, 2)})
         return {"as_of": now.isoformat(), "items": items, "alert_seq": seq, "quote": self.quote_state(now),

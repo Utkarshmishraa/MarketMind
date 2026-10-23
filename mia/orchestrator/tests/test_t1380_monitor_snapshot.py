@@ -202,3 +202,10 @@ def test_snapshot_aged_active_is_pure_and_keeps_market_closed():
     assert out[1]["quote_state"] == "MARKET_CLOSED" and out[1]["quote_stale"] is False and out[2] is rows[2]
     assert rows[0]["quote_age_seconds"] == 100.0                   # the snapshot itself is never changed
     assert desk_snapshot.aged_active(rows, 0, 120) is rows
+
+
+def test_t1327_the_one_price_block_ages_with_the_snapshot():
+    price = {"ltp": 33.45, "source": "KITE_WS_TICK_LAST", "age_seconds": 40.0}
+    rows = [{"key": "a", "quote_age_seconds": 2.0, "quote_state": "FRESH", "price": price}]
+    out = desk_snapshot.aged_active(rows, 5, 120)
+    assert out[0]["price"] == {**price, "age_seconds": 45.0} and price["age_seconds"] == 40.0

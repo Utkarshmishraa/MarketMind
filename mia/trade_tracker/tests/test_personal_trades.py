@@ -315,6 +315,70 @@ def test_target_and_trailing_then_close_with_net_pnl(setup):
     assert trade["levels_at_entry"]["stop"] == 42.0
 
 
+def test_t1115_a_trailed_stop_hit_is_a_trailing_stop_hit_with_its_history(setup):
+    """T-1115 (live 22 Oct NIFTY26OCT22600PE: TRAIL_MOVED 108.4 -> 147.45, then STOP_HIT 'the MIA rule stop 147.45',
+    detail {}): the stop hit after a trail is TRAILING_STOP_HIT, says so, and carries the trail (initial stop, each move)."""
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker, NOW))
+    upstream.ltp = 61.0
+    run(sync(upstream, tracker, NOW + timedelta(minutes=5)))
+    run(sync(upstream, tracker, NOW + timedelta(minutes=6)))
+    assert types(tracker)[-1] == "TRAIL_MOVED"
+    moved = upstream.inbox[-1]
+    assert moved["event_type"] == "TRAIL_MOVED" and (moved["previous_stop"], moved["new_stop"]) == (42.0, 54.25)
+    upstream.ltp = 54.0
+    run(sync(upstream, tracker, NOW + timedelta(minutes=7)))
+    run(sync(upstream, tracker, NOW + timedelta(minutes=8)))
+    assert types(tracker) == ["PERSONAL_OPENED", "TARGET_1_HIT", "TRAIL_MOVED", "TRAILING_STOP_HIT"]
+    hit = upstream.inbox[-1]
+    assert hit["event_type"] == "TRAILING_STOP_HIT"
+    assert "at or through the MIA trailing stop 54.25 (trailed from 42, last moved at 10:05 IST)" in hit["message"]
+    trail = hit["detail"]["trail"]
+    assert (trail["initial_stop"], trail["stop"], trail["moves"]) == (42.0, 54.25, 1)
+    assert [(m["from"], m["to"]) for m in trail["history"]] == [(42.0, 54.25)]
+    from orchestrator.alerts.facts import from_inbox
+    fact = from_inbox({"event_id": hit["event_id"], "status": "ALERT_ONLY", "category": "PERSONAL_TRADE",
+                       "source": "TRACKER", "payload": hit, "event_at": hit["event_timestamp"]}, None)
+    assert fact.kind == "TRAILING_STOP_HIT" and fact.detail["trail"]["initial_stop"] == 42.0
+
+
+def test_t1311_level_sources_keep_mias_sl_and_your_gtt_apart():
+    """T-1311 (live 22 Oct KALYANKJIL26OCT530PE): MIA stop 4.05 / targets 8.7, 10.85, 13.3 and the owner's GTT
+    STOP_TRIGGER 5.0 / TARGET_TRIGGER 11.0 are one block with two clearly labelled sides; SL is MIA's (trailed)."""
+    from trade_tracker.personal_trades import level_sources
+    pos = {"levels": {"status": "AVAILABLE", "stop": 4.05, "targets": [8.7, 10.85, 13.3], "method": "staged.staged_levels"},
+           "current_stop": 4.6,
+           "broker_gtt": {"status": "AVAILABLE", "as_of": "2026-10-22T06:30:00+00:00", "triggers": [
+               {"label": "STOP_TRIGGER", "trigger": 5.0, "price": 4.95, "covers_position": True},
+               {"label": "TARGET_TRIGGER", "trigger": 11.0, "price": 10.95, "covers_position": True}]},
+           "user_plan": None}
+    block = level_sources(pos)
+    assert block["mia"] == {"source": "MIA_RULE", "status": "AVAILABLE", "basis": None, "method": "staged.staged_levels",
+                            "stop": 4.6, "initial_stop": 4.05, "trailed": True, "targets": [8.7, 10.85, 13.3]}
+    assert block["yours"]["source"] == "BROKER_GTT" and (block["yours"]["gtt_stop"], block["yours"]["gtt_target"]) == (5.0, 11.0)
+    assert block["yours"]["gtt_as_of"] == "2026-10-22T06:30:00+00:00" and block["yours"]["own_stop"] is None
+    assert "never as SL" in block["rule"]
+    no_gtt = level_sources({**pos, "broker_gtt": {"status": "NO_MATCHING_ACTIVE_EXIT", "triggers": []}})
+    assert no_gtt["yours"]["gtt_stop"] is None and no_gtt["mia"]["stop"] == 4.6
+
+
+def test_t1311_the_positions_view_carries_the_level_block(setup):
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker, NOW))
+    view = tracker.positions(NOW)["items"][0]
+    assert view["level_sources"]["mia"]["stop"] == view["levels"]["current_stop"] == 42.0
+    assert view["level_sources"]["mia"]["targets"] == view["levels"]["targets"] == [60.0, 65.0, 72.0]
+
+
+def test_t1115_an_untrailed_stop_hit_stays_the_plain_stop_hit(setup):
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker, NOW))
+    upstream.ltp = 41.0
+    run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
+    hit = upstream.inbox[-1]
+    assert hit["event_type"] == "STOP_HIT" and "the MIA rule stop 42.0" in hit["message"] and "detail" not in hit
+
+
 def test_failed_read_never_closes_or_emits(setup):
     tracker, upstream, _ = setup
     run(sync(upstream, tracker, NOW))

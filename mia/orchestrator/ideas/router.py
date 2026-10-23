@@ -1824,7 +1824,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         except (httpx.HTTPError, ValueError) as exc:
             raise HTTPException(503, f"Trade Tracker unreachable: {type(exc).__name__}") from exc
         keep = ("id", "tradingsymbol", "display_name", "exchange", "instrument_token", "underlying", "kind", "option_type",
-                "strike", "expiry", "side", "quantity", "avg_price", "status", "levels")
+                "strike", "expiry", "side", "quantity", "avg_price", "status", "levels",
+                "level_sources", "price")   # T-1311 / T-1327: the one level block (MIA vs yours) and the one price
         items = [{k: p.get(k) for k in keep} for p in body.get("items") or []
                  if str(p.get("status") or "").upper() != "CLOSED" and p.get("quantity")]
         return {"as_of": body.get("as_of"), "items": items, "mode": "WATCH_ONLY"}

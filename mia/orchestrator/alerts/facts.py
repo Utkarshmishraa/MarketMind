@@ -94,7 +94,10 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
                 tradingsymbol=payload.get("tradingsymbol") or _contract(payload).get("tradingsymbol"),
                 test=bool(item.get("test")),
                 detail={"reason": INVALIDATION_REASON, "invalidation": detail.get("invalidation"),
-                        "underlying": detail.get("underlying")} if invalidated else {})
+                        "underlying": detail.get("underlying")} if invalidated
+                # T-1115: a trailed stop hit on a personal trade names the trail (initial stop, stop hit, each move)
+                else {"trail": detail["trail"]} if kind == "TRAILING_STOP_HIT" and isinstance(detail.get("trail"), dict)
+                else {})
 
 
 def _is_long(row: dict) -> bool:

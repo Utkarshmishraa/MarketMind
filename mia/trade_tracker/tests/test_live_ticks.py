@@ -222,3 +222,40 @@ def test_live_tick_respects_the_quote_age_limit():
     assert t.live_tick(5, now) is None
     t.feed.latest[5] = LiveTick(5, 10.0, now - timedelta(seconds=2), now, "KITE_EXCHANGE_TIME")
     assert t.live_tick(5, now).ltp == 10.0
+
+
+def test_t1327_one_price_the_last_stream_tick_survives_the_rest_pass_with_its_own_age(setup):
+    """T-1327 (live 22 Oct RELIANCE NOV 1190 PE: Desk 'LTP 33.90 STALE delayed (Kite snapshot)' while the stream's last
+    trade was 33.45). A contract that has not ticked within the quote age keeps the stream's last trade as its price;
+    the REST positions snapshot never replaces it while the stream is connected, and every read serves that one price."""
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker, NOW))
+    tracker.feed = connected_feed()
+    at = NOW + timedelta(seconds=5)
+    run(tracker.on_ticks(tracker.feed.apply(tick_payload(1, 53.0, at)), now=at))
+    upstream.ltp = 52.5                                                 # Kite's REST snapshot disagrees
+    later = at + timedelta(seconds=40)                                  # no trade for 40 s (quote age 30 s)
+    tracker.feed.apply({"ws": {"state": "connected", "connected": True}, "ticks": {}})   # stream heartbeat
+    run(sync(upstream, tracker, later))
+    feed = tracker.live_prices(later)["items"][0]
+    view = tracker.positions(later)["items"][0]
+    assert feed["ltp"] == view["ltp"] == view["price"]["ltp"] == 53.0
+    assert feed["source"] == view["price"]["source"] == view["price_source"] == "KITE_WS_TICK_LAST"
+    assert feed["age_seconds"] == view["price"]["age_seconds"] == 40.0
+    assert feed["price_at"] == view["price"]["price_at"] == at.astimezone(UTC).isoformat()
+    assert view["price"]["label"] == "last trade 10:00:05 · Kite stream (no trade since)"
+    assert view["pnl"] == feed["pnl"]
+
+
+def test_t1327_rest_snapshot_is_the_price_only_when_the_stream_has_no_tick(setup):
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker, NOW))
+    tracker.feed = connected_feed()
+    at = NOW + timedelta(seconds=5)
+    run(tracker.on_ticks(tracker.feed.apply(tick_payload(1, 53.0, at)), now=at))
+    tracker.feed._mark("down", error="ConnectError")
+    upstream.ltp = 52.5
+    run(sync(upstream, tracker, at + timedelta(seconds=40)))
+    view = tracker.positions(at + timedelta(seconds=41))["items"][0]
+    assert view["ltp"] == view["price"]["ltp"] == 52.5 and view["price"]["source"] == REST_SOURCE
+    assert view["price"]["delayed"] is True and view["price"]["label"].startswith("delayed · Kite positions snapshot")

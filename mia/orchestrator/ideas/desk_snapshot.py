@@ -58,6 +58,9 @@ def aged_active(rows: Any, elapsed: int, stale_limit: Any, states: dict | None =
             out.append(row)
             continue
         row = {**row, "quote_age_seconds": round(age + elapsed, 1)}
+        price = row.get("price")
+        if isinstance(price, dict) and isinstance(price.get("age_seconds"), (int, float)):   # T-1327: its age counts up too
+            row["price"] = {**price, "age_seconds": round(price["age_seconds"] + elapsed, 1)}
         state = row.get("quote_state") or (states or {}).get(str(row.get("key") or row.get("position_id")))
         if state == "FRESH" and isinstance(stale_limit, (int, float)) and row["quote_age_seconds"] > stale_limit:
             row["quote_stale"] = True
