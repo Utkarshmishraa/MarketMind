@@ -36,7 +36,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PROJECT = "marketmind-prod"   # owner 20 Oct: stacks are prod and dev
+# T-1575: production's compose project and published web port from the one list of environments
+PROD = json.loads((ROOT / "deploy" / "docker" / "environments.json").read_text(encoding="utf-8"))["environments"]["prod"]
+PROJECT = PROD["name"]
 DATA_ROOT = ROOT / "local-data" / "docker"
 STATE_DIR = DATA_ROOT / "watchdog"
 DIAG_SERVICES = {"decisions"}          # services that get a stack dump + log capture before a restart
@@ -479,7 +481,7 @@ def windows_kernel(find_top: bool = False) -> tuple[int | None, int | None, dict
 
 # 20 Oct 2026: after `wsl --shutdown` Docker Desktop kept the containers healthy but stopped forwarding their published
 # ports, so the owner's browser got "connection refused" while every health check (inside the container) passed.
-PUBLISHED = {"web": 3300}   # compose service -> 127.0.0.1 port on Windows
+PUBLISHED = {"web": int(PROD["port"])}   # compose service -> 127.0.0.1 port on Windows
 
 
 def port_open(port: int, host: str = "127.0.0.1", timeout: float = 3.0) -> bool:
