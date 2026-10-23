@@ -56,7 +56,7 @@ def test_stock_staged_contracts_use_the_trading_session_floor():
 
     assert minimum == 3
     assert [contract.expiry for contract in eligible] == [date(2026, 10, 22)]
-    assert PARAMS["options"]["exit_days_before_expiry"] == 7
+    assert "exit_days_before_expiry" not in PARAMS["options"]   # T-1610: retired (same-day exit in expiry week)
 
 
 def test_stock_option_approaching_notice_explains_physical_settlement_carry_risk():
