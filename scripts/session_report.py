@@ -655,6 +655,12 @@ def _load_alert_budget_once():
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod   # dataclass-free module, but keeps tracebacks readable
     spec.loader.exec_module(mod)
+    # T-1515: alert_budget reads its YAML through mia/config_cache.py (a top-level module of the MIA folder), which a
+    # by-path load or `python alert_budget.py` does not put on the import path: without it every read failed with
+    # ModuleNotFoundError (an ImportError) and the report said "no PyYAML" although PyYAML was installed
+    mia_dir = str(path.parents[1])
+    if mia_dir not in sys.path:
+        sys.path.append(mia_dir)
     try:
         return mod, mod.load_config(), None
     except ImportError:
@@ -662,7 +668,8 @@ def _load_alert_budget_once():
     except Exception as exc:  # noqa: BLE001 - an invalid config is reported, never fatal for the report
         return mod, None, f"alerts config invalid: {exc}"
     py = os.getenv("SESSION_MIA_PYTHON", str(path.parents[2] / ".venv" / "bin" / "python"))
-    code, lines = _run([py, str(path), "--dump-config"], 60)
+    code, lines = _run([py, "-c", "import runpy, sys; sys.path.insert(0, sys.argv[1]); sys.argv = sys.argv[2:]; "
+                        "runpy.run_path(sys.argv[0], run_name='__main__')", mia_dir, str(path), "--dump-config"], 60)
     try:
         data = json.loads("\n".join(lines))
         if "error" in data:
