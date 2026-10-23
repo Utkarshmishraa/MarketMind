@@ -122,7 +122,10 @@ describe('service origins for server-side code', () => {
   it('falls back to loopback on the port setting (the e2e builds point it at a dead port)', () => {
     expect(serverBackend('server', {})).toBe('http://127.0.0.1:8000');
     expect(serverBackend('orchestrator', { ORCHESTRATOR_PORT: '9' })).toBe('http://127.0.0.1:9');
-    expect(serverBackend('server', { AI_BASE_URL: 'http://127.0.0.1:18080' })).toBe('http://127.0.0.1:18080');
+    // T-1598: one URL setting per service; the retired aliases are not read
+    expect(serverBackend('server', { AI_BASE_URL: 'http://127.0.0.1:18080' })).toBe('http://127.0.0.1:8000');
+    expect(serverBackend('orchestrator', { ORCHESTRATOR_URL: 'http://127.0.0.1:18080' })).toBe('http://127.0.0.1:8001');
+    expect(serverBackend('tracker', { TRACKER_URL: 'http://127.0.0.1:18080' })).toBe('http://127.0.0.1:8002');
   });
 
   it('knows only the table\'s services and refuses unsafe URLs', () => {
@@ -135,7 +138,10 @@ describe('service origins for server-side code', () => {
     const compose = readFileSync(path.join(WEB, '..', '..', 'deploy', 'docker', 'compose.yaml'), 'utf8');
     const web = compose.slice(compose.indexOf('\n  web:'), compose.indexOf('\n  server:'));
     for (const [name, s] of Object.entries(ROUTES.services)) {
+      expect(s.url_env, name).toHaveLength(1);
       expect(web, name).toContain(`${s.url_env[0]}: http://${s.compose}:${s.port}`);
     }
+    // T-1598: the web image and container set no alias the web app does not read
+    expect(web).not.toMatch(/\b(?:AI_BASE_URL|ORCHESTRATOR_URL|TRACKER_URL|NEXT_PUBLIC_(?:AI_BASE|ORCHESTRATOR|TRACKER)_URL)\b/);
   });
 });

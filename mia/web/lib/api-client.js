@@ -1,4 +1,4 @@
-import { serverBaseUrl, serverStreamBaseUrl, backendUrl, createReadTransport, orchestratorBaseUrl } from './backend-transport';
+import { serverBaseUrl, backendUrl, createReadTransport, orchestratorBaseUrl } from './backend-transport';
 import { recordRequest } from './telemetry';
 
 export async function getDashboardMarket(path, params = '') {
@@ -8,9 +8,8 @@ export async function getDashboardMarket(path, params = '') {
 }
 
 
-// T-129: REST goes through this origin's /mia-backend/server proxy; streams stay direct.
+// T-129: REST and streams go through this origin's server proxy (T-771, T-1598).
 const AI_BASE_URL = serverBaseUrl();
-const AI_STREAM_URL = serverStreamBaseUrl();
 
 const _bootstrapFetch = typeof globalThis.fetch === 'function'
   ? globalThis.fetch.bind(globalThis)
@@ -373,7 +372,7 @@ export function subscribePortfolioSocket(portfolioId, onMessage, onStatus) {
   let retryMs = 1000;
   let retryTimer = null;
 
-  const wsBase = AI_STREAM_URL.replace(/^http/, 'ws');
+  const wsBase = AI_BASE_URL.replace(/^http/, 'ws');
 
   const connect = () => {
     if (closedByCaller) return;
@@ -431,7 +430,7 @@ export function subscribeScanStatusSocket(onMessage, onStatus) {
   let retryMs = 1000;
   let retryTimer = null;
 
-  const wsBase = AI_STREAM_URL.replace(/^http/, 'ws');
+  const wsBase = AI_BASE_URL.replace(/^http/, 'ws');
 
   const connect = () => {
     if (closedByCaller) return;

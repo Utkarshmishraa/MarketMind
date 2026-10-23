@@ -88,9 +88,7 @@ services:
         ARG TRACKER_INTERNAL_URL=http://trades:8002
         ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 MARKETMIND_BUILD_SHA=$${MARKETMIND_BUILD_SHA} \
             NEXT_PUBLIC_MARKETMIND_VERSION=$${MARKETMIND_BUILD_SHA} SERVER_INTERNAL_URL=$${SERVER_INTERNAL_URL} \
-            AI_BASE_URL=$${SERVER_INTERNAL_URL} ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL} \
-            ORCHESTRATOR_URL=$${ORCHESTRATOR_INTERNAL_URL} TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL} \
-            TRACKER_URL=$${TRACKER_INTERNAL_URL}
+            ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL} TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL}
         RUN npm run build
         # T-1421: the running app needs only the production packages (vitest, vite + its Go esbuild binary, playwright and
         # typescript were shipped and scanned: most of the web image's critical findings)
@@ -153,11 +151,8 @@ services:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
       SERVER_INTERNAL_URL: http://server:8000
-      AI_BASE_URL: http://server:8000
       ORCHESTRATOR_INTERNAL_URL: http://decisions:8001
-      ORCHESTRATOR_URL: http://decisions:8001
       TRACKER_INTERNAL_URL: http://trades:8002
-      TRACKER_URL: http://trades:8002
       INSIGHT_DATA_INTERNAL_URL: http://market-data:8004
       COLLECTOR_INTERNAL_URL: http://live-signals:8005   # T-1141: the top bar's WS status (the engine holds the Kite stream)
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
