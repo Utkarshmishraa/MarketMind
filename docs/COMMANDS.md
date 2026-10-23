@@ -158,7 +158,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Scan-Images.ps
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-ImageScan.ps1
 ```
 - App: http://127.0.0.1:3300 (AI screens: its AI tab, `/ai`; the AI backend runs always on this PC, on demand elsewhere: `mm ai status`) · old 3000 / 3100 / 8001 addresses are retired.
-- A full deploy builds the AI image too; it starts it always on an ai-mode always host (T-1258), else only if AI is already running (T-1172, compose profile `ai`).
+- A full deploy builds the AI image too; it starts it always on an ai-mode always host (T-1258), else only if AI is already running (T-1172, compose profile `ai`). After the up, `mm deploy|rollback|hotfix` check that every service that rule covers (`Get-MmDeployServices`, `deploy/docker/DeployImages.ps1`; one service for a hotfix) runs and runs `marketmind/<service>:<sha8>` by image content (T-1550: the platform manifest that compose compares, `docker image inspect --platform linux/amd64`, not the per-build OCI index id, which changes on every rebuild of an unchanged image); otherwise NOT DEPLOYED and the rollback.
 - Roll back = `scripts\mm.ps1 rollback [sha]` (T-1416): the commit-tagged images `marketmind/<service>:<sha8>` every
   production build also writes are retagged `:prod` and started without a build (a retag is under a second; the stack's
   start is health checks only); a missing tag rebuilds that SHA (`Run-Docker.ps1 -Action up -Ref <sha> -ReuseImages`).

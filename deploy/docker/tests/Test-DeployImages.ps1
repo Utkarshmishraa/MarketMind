@@ -7,9 +7,28 @@ $dockerDir = Split-Path $PSScriptRoot -Parent
 $global:Images = @{}      # 'repo:tag' -> image id
 $global:Calls = New-Object System.Collections.Generic.List[string]
 $global:Listing = @()     # docker images --format rows for the cleanup
+$global:Refs = @{}        # T-1550: image ref (tag or index id) -> @{ Id = OCI index id; Platform = platform manifest id }
+$global:Ctrs = @{}        # T-1550: container name -> @{ Image = index id; Running = bool; Label = com.docker.compose.image }
+$global:NoPlatform = $false   # the classic image store: no --platform inspect
 function docker {
     $global:Calls.Add(($args -join ' '))
     $global:LASTEXITCODE = 0
+    $last = "$($args[-1])"
+    if ($args[0] -eq 'version') { return 'linux/amd64' }
+    if ($args[0] -eq 'image' -and $args[1] -eq 'inspect') {
+        $r = $global:Refs[$last]; if (-not $r) { $global:LASTEXITCODE = 1; return }
+        if ($args -contains '--platform') { if ($global:NoPlatform) { $global:LASTEXITCODE = 1; return }; return $r.Platform }
+        return $r.Id
+    }
+    if ($args[0] -eq 'inspect') {
+        $c = $global:Ctrs[$last]; if (-not $c) { return }
+        if ("$($args[2])" -match 'State\.Running') { if ($c.Running) { return $c.Image }; return '' }
+        if ("$($args[2])" -match 'compose\.image') { return $c.Label }
+    }
+    if ($args[0] -eq 'ps' -and $args[1] -eq '-q') {
+        $svc = ("$($args -join ' ')" -replace '.*com\.docker\.compose\.service=(\S+).*', '$1')
+        if ($global:Ctrs["marketmind-prod-$svc"] -and $global:Ctrs["marketmind-prod-$svc"].Running) { return "cid-$svc" }; return
+    }
     if ($args[0] -eq 'image' -and $args[1] -eq 'ls') { if ($global:Images.ContainsKey("$($args[3])")) { return $global:Images["$($args[3])"] }; return }
     if ($args[0] -eq 'tag') { $global:Images["$($args[2])"] = $global:Images["$($args[1])"]; return }
     if ($args[0] -eq 'images') { return $global:Listing }
@@ -54,7 +73,70 @@ Check 'Run-Docker -ReuseImages -DryRun -Service web: REUSE' ($out -match 'REUSE'
 $out = (& (Join-Path $dockerDir 'Run-Docker.ps1') -Action up -DryRun -Service web) | Out-String
 Check 'Run-Docker -DryRun without -ReuseImages: BUILD (a deploy always builds)' ($out -match 'BUILD')
 
-# 5. good-history and the daily cleanup: the last good and the previous good commits' images stay, however old
+# 5. T-1550 (23 Oct, four deploys of 7aa6bd1a rolled back): the post-deploy check vs compose's own recreate rule.
+# The containerd store gives every build a new OCI index id (attestation), so an unchanged ai has a new "Id" while its
+# platform manifest - what compose compares - stays the same. Live: ai:7aa6bd1a, :prod and :f314c097 had three index
+# ids over one platform manifest 9a312341567e.
+$rest = @($all | Where-Object { $_ -ne 'ai' })
+function Set-Stack([string]$Sha8, [hashtable]$AiCtr) {
+    $global:Refs = @{}; $global:Ctrs = @{}
+    foreach ($s in $rest) {   # every other service: rebuilt and recreated on the new commit
+        $global:Refs["marketmind/${s}:$Sha8"] = @{ Id = "idx-$s-new"; Platform = "plat-$s-new" }; $global:Refs["idx-$s-new"] = $global:Refs["marketmind/${s}:$Sha8"]
+        $global:Ctrs["marketmind-prod-$s"] = @{ Image = "idx-$s-new"; Running = $true; Label = "plat-$s-new" }
+    }
+    $global:Refs['marketmind/ai:7aa6bd1a'] = @{ Id = 'idx-ai-0d82'; Platform = 'plat-ai-9a31' }   # this build's index
+    $global:Refs['idx-ai-0d82'] = $global:Refs['marketmind/ai:7aa6bd1a']
+    $global:Refs['idx-ai-dc69'] = @{ Id = 'idx-ai-dc69'; Platform = 'plat-ai-9a31' }              # the running one: same content
+    $global:Refs['idx-ai-old'] = @{ Id = 'idx-ai-old'; Platform = 'plat-ai-old' }                 # really an older image
+    if ($AiCtr) { $global:Ctrs['marketmind-prod-ai'] = $AiCtr }
+}
+$cover = Get-MmDeployServices -AllServices $all -AiAlways $true -AiRunning $false
+Check 'coverage: a full deploy on an ai-always host covers ai and every other service' ((@($cover) -join ',') -eq ($all -join ','))
+$cover = Get-MmDeployServices -AllServices $all -AiAlways $false -AiRunning $false
+Check 'coverage: on demand with AI off, a full deploy leaves ai out (off stays off)' ($cover -notcontains 'ai' -and $cover.Count -eq $rest.Count)
+$cover = Get-MmDeployServices -AllServices $all -AiAlways $false -AiRunning $true
+Check 'coverage: on demand with AI running, a full deploy covers ai' ($cover -contains 'ai')
+Check 'coverage: a one-service deploy covers only that service' ((@(Get-MmDeployServices -AllServices $all -Service @('web') -AiAlways $true) -join ',') -eq 'web')
+
+# 5a. attempts 2 and 3: ai running, compose kept it (same content), new index id. The old Id rule called it NOT DEPLOYED.
+Set-Stack '7aa6bd1a' @{ Image = 'idx-ai-dc69'; Running = $true; Label = 'plat-ai-9a31' }
+$legacy = (& docker inspect -f '{{if .State.Running}}{{.Image}}{{end}}' marketmind-prod-ai) -ne (& docker image inspect -f '{{.Id}}' 'marketmind/ai:7aa6bd1a')
+Check 'reproduced: the old index-id rule flags the unchanged ai (the 23 Oct false NOT DEPLOYED)' $legacy
+$m = @(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Services $all)
+Check "ai-always, ai kept with the same content: deployed ($($m -join '; '))" ($m.Count -eq 0)
+# 5b. attempt 1: ai docker-stopped by hand, compose started it (same content)
+Set-Stack '7aa6bd1a' @{ Image = 'idx-ai-dc69'; Running = $true; Label = 'plat-ai-9a31' }
+Check 'ai-always, ai stopped by hand then started by the deploy: deployed' (@(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Services $all).Count -eq 0)
+# 5c. ai really on an older image: still NOT DEPLOYED
+Set-Stack '7aa6bd1a' @{ Image = 'idx-ai-old'; Running = $true; Label = 'plat-ai-old' }
+$m = @(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Services $all)
+Check "ai on a different image: NOT DEPLOYED ($($m -join '; '))" ($m.Count -eq 1 -and $m[0] -match 'marketmind-prod-ai does not run marketmind/ai:7aa6bd1a')
+# 5d. ai-always and ai not running after the deploy: named (the old check only looked at running containers)
+Set-Stack '7aa6bd1a' @{ Image = 'idx-ai-dc69'; Running = $false; Label = 'plat-ai-9a31' }
+$m = @(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Services (Get-MmDeployServices -AllServices $all -AiAlways $true))
+Check "ai-always, ai left stopped: NOT DEPLOYED ($($m -join '; '))" ($m.Count -eq 1 -and $m[0] -match 'marketmind-prod-ai is not running')
+# 5e. on demand with AI off: ai is not covered, so a stopped or absent ai is fine
+$m = @(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Services (Get-MmDeployServices -AllServices $all -AiAlways $false -AiRunning $false))
+Check 'on demand, AI off: deployed without ai' ($m.Count -eq 0)
+# 5f. on demand with AI running before the deploy: Run-Docker's ai-running probe and the covered list agree
+Set-Stack '7aa6bd1a' @{ Image = 'idx-ai-dc69'; Running = $true; Label = 'plat-ai-9a31' }
+$was = Test-MmAiRunning -Project 'marketmind-prod'
+Check 'on demand, AI running: probe true and ai covered' ($was -and (Get-MmDeployServices -AllServices $all -AiRunning $was) -contains 'ai')
+# 5g. classic image store (no index, no --platform): the plain Id decides
+Set-Stack '7aa6bd1a' @{ Image = 'idx-ai-0d82'; Running = $true; Label = '' }
+$global:NoPlatform = $true
+Check 'classic store: the same image id is deployed' (@(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Services $all).Count -eq 0)
+$global:Ctrs['marketmind-prod-ai'].Image = 'idx-ai-dc69'
+Check 'classic store: a different image id is NOT DEPLOYED' (@(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Services $all).Count -eq 1)
+$global:NoPlatform = $false
+# 5h. the commit image missing altogether
+Set-Stack '7aa6bd1a' @{ Image = 'idx-ai-dc69'; Running = $true; Label = 'plat-ai-9a31' }
+$global:Refs.Remove('marketmind/web:7aa6bd1a')
+$m = @(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Services $all)
+Check "a missing commit image: NOT DEPLOYED ($($m -join '; '))" ($m.Count -eq 1 -and $m[0] -match 'marketmind/web:7aa6bd1a is missing')
+$global:Refs = @{}; $global:Ctrs = @{}
+
+# 6. good-history and the daily cleanup: the last good and the previous good commits' images stay, however old
 $smoke = Join-Path ([IO.Path]::GetTempPath()) "mm-deployimages-test-$PID"
 New-Item -ItemType Directory -Force -Path $smoke | Out-Null
 try {

@@ -73,10 +73,14 @@ def test_a_deploy_builds_the_ai_images_and_redeploys_ai_only_when_it_is_running(
     up = text.split("        'up' {", 1)[1].split("        'down'", 1)[0]
     assert "$buildProfile = if ($Stack -eq 'prod' -and ($Service.Count -eq 0 -or $aiNamed)) { $aiProfile } else { @() }" in up
     assert "& docker @dockerArgs @buildProfile build @Service" in up
-    assert "if ($aiRunning -or $aiNamed) { $dockerArgs += $aiProfile }" in up
+    # T-1550: the one coverage rule (DeployImages.ps1 Get-MmDeployServices) decides the ai profile; mm.ps1 checks the same list
+    assert "Get-MmDeployServices -AllServices $AllServices -Service $Service -AiAlways $aiAlways -AiRunning $aiRunning" in up
+    assert "if (@($upServices | Where-Object { $_ -in $AiServices }).Count -gt 0) { $dockerArgs += $aiProfile }" in up
     assert up.index("$dockerArgs += $aiProfile") < up.index("@('up', '--detach', '--no-build', '--remove-orphans')")
     # AI running is read from the live project before the deploy changes anything
-    assert '--filter "label=com.docker.compose.service=$ai"' in text
+    helper = (RUNNER.parent / "DeployImages.ps1").read_text(encoding="utf-8-sig")
+    assert '--filter "label=com.docker.compose.service=$ai"' in helper.split("function Test-MmAiRunning", 1)[1]
+    assert "Test-MmAiRunning -Project $Project" in text
     assert text.index("$aiRunning = $true") < text.index("        'up' {")
     # the one-time switch from the old project, down, build, ps and logs include the AI services
     assert "--file compose.yaml --profile ai down --remove-orphans" in text

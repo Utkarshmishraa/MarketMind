@@ -127,29 +127,23 @@ function AiStatus {
 }
 . (Join-Path $repo 'deploy\docker\Services.ps1')   # T-1495: the one service list, deploy/docker/services.json
 $KnownServices = Get-MmServices
-function RunningShaMismatch([string]$sha, [string]$service) {
+function RunningShaMismatch([string]$sha, [string]$service, [bool]$aiWasRunning) {
     # 23 Oct 00:15 (T-1422): 'mm deploy <sha> -DryRun' took -DryRun as a service, deployed nothing and said DEPLOYED (the
-    # smoke of a non-web deploy does not read the build stamp). Every running container of the deploy must run the image
-    # this SHA built (T-1416 tags each build marketmind/<service>:<sha8>); a mismatch fails the deploy like a failed smoke.
-    $want = $sha.Substring(0, [Math]::Min(8, $sha.Length))
-    $names = @(& docker ps --filter 'label=com.docker.compose.project=marketmind-prod' --format '{{.Names}}' 2>$null)
-    if ($service) { $names = @($names | Where-Object { $_ -eq "marketmind-prod-$service" }) }
-    $bad = @()
-    foreach ($n in $names) {
-        $svc = $n -replace '^marketmind-prod-', ''
-        $running = (& docker inspect -f '{{.Image}}' $n 2>$null)
-        $built = (& docker image inspect -f '{{.Id}}' "marketmind/${svc}:$want" 2>$null)
-        if (-not $built -or $running -ne $built) { $bad += "$n does not run marketmind/${svc}:$want" }
-    }
-    if (-not $names) { $bad += "no running container for $(if ($service) { $service } else { 'the stack' })" }
-    return $bad
+    # smoke of a non-web deploy does not read the build stamp). Every service the deploy covers must run the image this
+    # SHA built (T-1416 tags each build marketmind/<service>:<sha8>); a mismatch fails the deploy like a failed smoke.
+    # T-1550: the services come from Run-Docker's own rule (Get-MmDeployServices: ai on an always host, or when it ran
+    # before the deploy), and the image is compared by content (Get-MmImageContentId), as compose decides a recreate.
+    $aiHost = AiHostMode
+    $covered = Get-MmDeployServices -AllServices $KnownServices -Service @($service | Where-Object { $_ }) -AiAlways ($aiHost -and $aiHost.Mode -eq 'always') -AiRunning $aiWasRunning
+    return @(Get-MmShaMismatch -Sha8 (Get-MmSha8 $sha) -Services $covered -Prefix 'marketmind-prod')
 }
 function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [switch]$Reuse) {
     $prev = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
+    $aiWasRunning = Test-MmAiRunning -Project 'marketmind-prod'   # T-1550: read before the up, as Run-Docker reads it
     Deploy $sha $service -Reuse:$Reuse
     for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' marketmind-prod-web 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }   # T-972 name
     $stamp = if (-not $service -or $service -eq 'web') { $sha } else { 'none' }
-    $mismatch = @(RunningShaMismatch $sha $service)
+    $mismatch = @(RunningShaMismatch $sha $service $aiWasRunning)
     $deployExit = $script:RunDockerExit
     if ($mismatch) { Say "NOT DEPLOYED: $($mismatch -join '; ')"; Record $sha $service "NOT DEPLOYED (Run-Docker exit $deployExit): $($mismatch -join '; ')" }
     else {
