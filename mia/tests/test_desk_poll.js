@@ -197,6 +197,11 @@ test('wiring: index.html loads desk-poll.js before the pollers; the consumers su
     const src = fs.readFileSync(path.join(dashboard, name), 'utf8');
     assert.match(src, /DESK_POLL\.subscribe\(/, name);
     assert.doesNotMatch(src, /whileHidden/, name);       // these pause while the tab is hidden
+    // T-586 follow-up: no second poll loop or GET of its own (in the web shell's frame every read is the browser's one)
+    assert.doesNotMatch(src, /setInterval\((refresh|loadMode|loadHistory|loadCap)|fetch\([^)]*cache: 'no-store'/, name);
+  }
+  for (const name of ['release-ui.js', 'desk-v2.js']) {
+    assert.doesNotMatch(fs.readFileSync(path.join(dashboard, name), 'utf8'), /await fetch\([^)]*(\/release|\/inbox\/)/, name);
   }
   const routes = fs.readFileSync(path.join(__dirname, '../web/lib/orchestrator-routes.cjs'), 'utf8');
   assert.match(routes, /'desk-poll\.js'/);

@@ -2,9 +2,18 @@
 
 Server side shipped 9 Oct 2026 (T-586). Desk client 17 Oct 2026: `desk-poll.js` holds the page's ONE stream
 (`MIA_DESK_POLL.events`; `new EventSource('/api/orchestrator/events')` from trade-alarm.js gets a facade on it) and a
-250 ms coalescer; desk-v2.js maps each `change` type to its sources (`desk-model.js` `CHANGE_SOURCES`) and re-reads them
-with `refreshNow`, `resync` with `refreshAll`. The poll cadence is unchanged (no slow-down while the stream is healthy yet).
-Tests: `mia/tests/test_t586_desk_push.js`, `tests/e2e/desk-v2-a-ui.cjs` (T-586 case; Desk cases in `tests/e2e/desk-v2-cases.cjs`). Polling stays
+250 ms coalescer; desk-v2.js re-reads the URLs a `change` names (`desk-poll.js` `CHANGE_PATHS`, the one type -> URL map
+of the Desk and the web app) with `refreshNow`, `resync` with `refreshAll`.
+
+One stream per BROWSER (24 Oct 2026, T-586 follow-up): the web app's tabs elect one leader tab
+(`mia/web/lib/data-hub.js`, BroadcastChannel heartbeat; the oldest visible tab). Only the leader opens this stream and
+fetches the shared reads; it relays every frame to the other tabs and to the framed Desk (`desk-poll.js` `createBridge`,
+postMessage), and drops the answers a `change` names in every tab, so the next read is one request for the browser.
+Push first: while the stream is open, a read an event covers polls only every `PUSH_SAFETY_MS` (120 s); when it is not,
+the normal cadence comes back. A hidden tab polls nothing while the stream is open (a `whileHidden` alert source is woken
+by its event instead). The list reads answer deltas (`since=<cursor>`, `http_perf.DELTA_READS`, T-1565).
+Tests: `mia/tests/test_t586_desk_push.js`, `mia/web/tests/t586-data-hub.test.js`, `mia/web/tests/e2e/t586-one-poller.spec.ts`,
+`tests/e2e/desk-v2-a-ui.cjs` (T-586 case; Desk cases in `tests/e2e/desk-v2-cases.cjs`). Polling stays
 the fallback and the source of the data: an event only says *what changed*, never *what it now is*.
 
 Code: `mia/orchestrator/events.py` (bus, store hooks), `mia/orchestrator/api.py` (`/api/orchestrator/events`),
@@ -110,7 +119,7 @@ Replay (`mode=replay`) stores never publish. Replay data stays out of the live s
 ## Client rules (desk v2 after the rebuild, Next.js)
 
 ```js
-const es = new EventSource('/api/orchestrator/events');          // one per tab
+const es = new EventSource('/api/orchestrator/events');          // one per browser: the hub's leader tab
 es.addEventListener('change', e => { const c = JSON.parse(e.data); POLL.refreshNow(SOURCES[c.type]); });
 es.addEventListener('resync', () => POLL.refreshAll());
 es.onerror = () => { /* EventSource reconnects by itself with Last-Event-ID; keep the polls running */ };
