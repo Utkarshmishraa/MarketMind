@@ -17,6 +17,11 @@ def test_a_good_deploy_runs_the_cleanup():
     assert "Daily-Cleanup.ps1" in _success_branch()
 
 
+def test_after_a_good_deploy_only_one_rollback_commit_is_kept():
+    # owner 24 Oct: "still seeing duplicated images" - keep the running images + one earlier good commit (history counts the deployed one first, so 2), no age grace
+    assert "-KeepRollbackShas 2" in _success_branch() and "-KeepImageHours 0" in _success_branch()
+
+
 def test_a_failed_deploy_does_not_clean_up():
     failed = MM[MM.index('"SMOKE FAILED'):MM.index("ROLLBACK after")]
     assert "Daily-Cleanup" not in failed

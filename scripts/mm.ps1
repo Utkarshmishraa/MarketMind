@@ -154,7 +154,9 @@ function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [s
             # right after every good deploy. It keeps the running images and the rollback images of last-good and the newest
             # smoke-passed commits, never touches volumes, and skips itself in market hours and while a gate runs.
             Say 'post-deploy cleanup (images, build cache, old build contexts)'
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') | Out-Host
+            # after a good deploy keep only what a rollback needs: the running images and ONE earlier smoke-passed commit;
+            # builds of commits that never passed a smoke (e.g. a rolled-back deploy) go at once, whatever their age
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') -KeepRollbackShas 2 -KeepImageHours 0 | Out-Host
             return 0
         }
         Record $sha $service "SMOKE FAILED (smoke exit $code, Run-Docker exit $deployExit)" (LatestSmoke)
