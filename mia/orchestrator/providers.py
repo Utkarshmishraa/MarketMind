@@ -175,7 +175,7 @@ class ProviderManager:
             Source.ZERODHA: ZerodhaAdapter(),
         }
         self._configured = {
-            Source.FYERS: True,   # the Insight data service always has an address (INSIGHT_DATA_BASE_URL or :8004)
+            Source.INSIGHT: True,   # the Insight data service always has an address (INSIGHT_DATA_BASE_URL or :8004)
             Source.ZERODHA: bool(
                 settings.zerodha_api_key and settings.zerodha_access_token
             ),
@@ -252,7 +252,9 @@ class ProviderManager:
             raise ValueError("Insight API paths must be local absolute paths")
         return f"{insight_data_base(self.settings)}{path}"
 
-    async def fetch_fyers_indices(self) -> Mapping[str, Any]:
+    async def _insight_market(self) -> tuple[Mapping[str, Any], CanonicalMarketSnapshot]:
+        """The Insight data service's (Kite-built, :8004) index payload and its snapshot; any *_LIVE upstream label
+        is accepted (the service reports KITE_LIVE), anything else is not a live feed. One check for both callers."""
         payload = await self._get_json(
             self._insight_url(self.settings.insight_market_path)
         )
@@ -268,6 +270,11 @@ class ProviderManager:
                 f"Insight market source '{upstream}' is not a live feed",
                 DataStatus.INVALID,
             )
+        return payload, snapshot
+
+    async def fetch_insight_indices(self) -> Mapping[str, Any]:
+        payload, snapshot = await self._insight_market()
+        upstream = snapshot.metadata.upstream_source or ""
         age = (
             datetime.now(timezone.utc)
             - snapshot.metadata.observed_at.astimezone(timezone.utc)
@@ -294,7 +301,7 @@ class ProviderManager:
         return {
             **normalized_payload,
             "orchestrator": {
-                "provider": Source.FYERS.value,
+                "provider": Source.INSIGHT.value,
                 "status": status.value,
                 "mode": snapshot.metadata.mode.value,
                 "observed_at": utc_iso(snapshot.metadata.observed_at),
@@ -306,7 +313,7 @@ class ProviderManager:
         """T-213: index levels, India VIX and breadth from MIA's Kite-built Insight data service
         (INSIGHT_DATA_BASE_URL, :8004) for the dashboard strip.
 
-        Unlike the FYERS cross-check (fetch_fyers_indices) a closed-market payload is returned, but labelled:
+        Unlike the Insight cross-check (fetch_insight_indices) a closed-market payload is returned, but labelled:
         `orchestrator.status` is VALID only for a *_LIVE source with a source timestamp inside the freshness
         limit; `observed_at` is the newest source timestamp or null, never the receipt time."""
         base = insight_data_base(self.settings)
@@ -394,11 +401,11 @@ class ProviderManager:
             raise ProviderError(f"Insight option chain failed: {exc}", DataStatus.DELAYED) from exc
         return payload
 
-    async def fetch_fyers_status(self) -> dict[str, Any]:
-        payload = await self._get_json(self._insight_url("/api/fyers/status"))   # the service's own route name
+    async def fetch_insight_status(self) -> dict[str, Any]:
+        payload = await self._get_json(self._insight_url("/api/provider/status"))
         token_valid = payload.get("token_valid")
         return {
-            "provider": Source.FYERS.value,
+            "provider": Source.INSIGHT.value,
             "configured": bool(
                 payload.get("is_configured", payload.get("configured", False))
             ),
@@ -667,27 +674,12 @@ class ProviderManager:
             await asyncio.to_thread(self.repository.record_observation, snapshot)
         return quotes
 
-    async def _fetch_fyers(self) -> CanonicalMarketSnapshot:
-        # fetch_fyers_indices() already validates that upstream source ends with _LIVE.
-        # Project Insight's API reports "NSE_LIVE" (not "FYERS_LIVE"), so we accept any
-        # *_LIVE label — the live-feed check in fetch_fyers_indices is authoritative.
-        payload = await self.fetch_fyers_indices()
-        try:
-            snapshot = self.adapters[Source.INSIGHT].normalize_market(payload)
-        except (ValueError, TypeError, KeyError) as exc:
-            raise ProviderError(
-                f"Insight market payload rejected: {exc}", DataStatus.INVALID
-            ) from exc
-        upstream = snapshot.metadata.upstream_source or ""
-        if not upstream.upper().endswith("_LIVE"):
-            raise ProviderError(
-                f"Insight market source '{upstream}' is not a live feed",
-                DataStatus.INVALID,
-            )
+    async def _fetch_insight(self) -> CanonicalMarketSnapshot:
+        _payload, snapshot = await self._insight_market()   # the one *_LIVE check (_insight_market)
         metadata = replace(
             snapshot.metadata,
-            source=Source.FYERS,
-            upstream_source=f"INSIGHT / {upstream}",
+            source=Source.INSIGHT,
+            upstream_source=f"INSIGHT / {snapshot.metadata.upstream_source or ''}",
         )
         return replace(snapshot, metadata=metadata)
 
@@ -762,7 +754,7 @@ class ProviderManager:
     async def refresh(self) -> list[dict[str, Any]]:
         fetchers = {
             Source.ZERODHA: self._fetch_zerodha,
-            Source.FYERS: self._fetch_fyers,
+            Source.INSIGHT: self._fetch_insight,
         }
         results = await asyncio.gather(
             *(self._fetch_one(source, fetcher) for source, fetcher in fetchers.items())

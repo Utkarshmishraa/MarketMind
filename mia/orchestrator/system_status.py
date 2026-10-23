@@ -296,7 +296,7 @@ def kite_source(read_state: Callable[[], dict[str, Any]], witness: Callable[[], 
 
 def data_source(provider_rows: Callable[[], list[dict]], latest_decision: Callable[[], dict | None],
                 freshness_seconds: float, trading_active: Callable[[datetime], bool],
-                now: Callable[[], datetime], canonical: frozenset = frozenset({"ZERODHA", "FYERS"})) -> SourceFn:
+                now: Callable[[], datetime], canonical: frozenset = frozenset({"ZERODHA", "INSIGHT"})) -> SourceFn:
     """Ages of the market data the Orchestrator holds: canonical provider last success + the latest decision.
     Stale data only counts while the market trades (outside it, old quotes are expected and labelled so)."""
     def read() -> dict[str, Any]:

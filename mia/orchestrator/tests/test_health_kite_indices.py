@@ -218,6 +218,6 @@ def test_reference_pass_through_without_timestamp_is_not_verified_live(app_facto
     app, _ = app_factory(_upstreams(indices={"source": "NSE_LIVE", "indices": [{"symbol": "NIFTY", "last": 24600.0, "timestamp": ""}],
                                              "breadth": {"advances": 32, "declines": 18, "ratio": 1.78}}))
     with TestClient(app) as client:
-        body = client.get("/api/providers/fyers/market/indices").json()
+        body = client.get("/api/providers/insight/market/indices").json()
     assert body["orchestrator"]["observed_at"] is None and body["orchestrator"]["label_verified"] is False
     assert body["orchestrator"]["status"] != "VALID"

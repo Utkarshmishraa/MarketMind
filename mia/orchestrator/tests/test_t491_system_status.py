@@ -214,11 +214,11 @@ def test_kite_source_reports_state_only_redacts_detail_and_alarms_when_expired()
 def test_data_source_counts_stale_quotes_only_while_the_market_trades():
     clock = Clock()
     rows = [{"source": "ZERODHA", "status": "VALID", "last_success_at": (NOW - timedelta(seconds=200)).isoformat()},
-            {"source": "FYERS", "status": "UNCONFIGURED", "last_success_at": None},
+            {"source": "INSIGHT", "status": "UNCONFIGURED", "last_success_at": None},
             {"source": "OTHER", "status": "VALID", "last_success_at": None}]
     decision = {"created_at": (NOW - timedelta(seconds=90)).isoformat()}
     trading = ss.data_source(lambda: rows, lambda: decision, 60, lambda _: True, clock.now)()
-    assert trading["status"] == "WARN" and [p["source"] for p in trading["providers"]] == ["ZERODHA", "FYERS"]
+    assert trading["status"] == "WARN" and [p["source"] for p in trading["providers"]] == ["ZERODHA", "INSIGHT"]
     assert trading["providers"][0]["stale"] is True and trading["providers"][1]["stale"] is False
     assert trading["latest_decision_age_seconds"] == 90.0
     closed = ss.data_source(lambda: rows, lambda: None, 60, lambda _: False, clock.now)()
