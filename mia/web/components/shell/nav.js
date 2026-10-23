@@ -22,10 +22,14 @@ export const PAGES = Object.freeze([
 // `localOnly` = only on this PC (the Development board). A page with fewer than two tabs shows none.
 export const PAGE_TABS = Object.freeze({
   trades: [{href: '/personal-trades', label: 'Today'}, {href: '/portfolio', label: 'Holdings'}],
-  backtest: [{href: '/backtesting', label: 'Idea families'}, {href: '/paper-ledger', label: 'Paper'}],
-  news: [{href: '/news', label: 'Stories'}, {href: '/news?tab=knowledge', label: 'Knowledge', title: 'What the local AI knows, when it last learned, how often its answers pass'}],
+  // T-1403 P6 / P7 (spec 3.1): Backtest Idea families · Paper · Test a day · Run a test; News India · World · Knowledge
+  backtest: [{href: '/backtesting', label: 'Idea families'}, {href: '/paper-ledger', label: 'Paper'},
+    {href: '/backtesting?tab=test-day', label: 'Test a day', title: 'One recorded day through the real idea lanes (not wired yet)'},
+    {href: '/backtesting?tab=run', label: 'Run a test', title: 'Daily engine runs, saved runs, Replay a day, My strategies'}],
+  news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'},
+    {href: '/news?tab=knowledge', label: 'Knowledge', title: 'What the local AI knows, when it last learned, how often its answers pass'}],
   system: [
-    {href: '/system', label: 'Health', title: 'Kite login, readiness, services, nightly jobs and every setting'},
+    {href: '/system', label: 'Health', title: 'Kite login, services, nightly jobs and every setting'},
     {href: '/system?view=checks', label: 'Checks', title: 'Each check with why, the fix and its action; notes'},
     {href: '/system?view=settings', label: 'Kite', title: 'Kite connection, account facts, rules and data sources'},
     {href: '/system?view=jobs', label: 'Jobs', title: 'Every nightly job with schedule, result and history'},

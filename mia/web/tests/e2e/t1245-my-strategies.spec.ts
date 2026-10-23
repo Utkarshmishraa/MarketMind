@@ -82,11 +82,11 @@ async function mockBackend(page: import('@playwright/test').Page, {refuse = fals
 }
 
 async function openTab(page: import('@playwright/test').Page) {
-  await page.goto('/backtesting');
-  const tab = page.getByRole('tab', {name: 'My strategies'});
-  await expect(page.getByRole('tab', {name: 'Nightly results'})).toHaveAttribute('aria-selected', 'true');
-  await tab.click();
-  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  // T-1403 P6: My strategies is a card of Backtest › Run a test (the results tabs became header tabs)
+  await page.goto('/backtesting?tab=run');
+  // on a phone the grid shows four rows and the rest sits behind "More (n)" (layoutCards), which opens the drawer
+  await expect(page.locator('[data-card="mine"], [data-card="more"]').first()).toBeVisible({timeout: 30_000});
+  if (!(await page.locator('[data-card="mine"]').count())) await page.locator('[data-card="more"]').click();
   return page.getByTestId('my-strategies');
 }
 

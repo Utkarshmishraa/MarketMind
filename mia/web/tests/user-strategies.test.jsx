@@ -2,7 +2,6 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import MyStrategies, {blankSpec, conditionText, steps, timeSteps} from '../components/backtesting/MyStrategies.jsx';
-import BacktestTabs from '../components/backtesting/BacktestTabs.jsx';
 import {StrategyRefused, USER_STRATEGY_KEYS, postUserStrategy} from '../hooks/useUserStrategies';
 
 // T-1245: the user's own strategies on the Backtest page. Fixture data only (shape of
@@ -106,13 +105,6 @@ describe('My strategies shows the server state', () => {
     expect(text(render(<MyStrategies />, {catalogue: CAT, list: {...LIST, strategies: [], active: 0}, results: {runs: []}})))
       .toContain('No strategies saved yet');
     expect(text(render(<MyStrategies />, {}))).toContain('Loading the strategy builder');
-  });
-
-  it('the Backtest results column opens on the nightly results tab', () => {
-    const html = render(<BacktestTabs nightly={<p>NIGHTLY</p>} />);
-    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Nightly results/);
-    expect(text(html)).toContain('NIGHTLY');
-    expect(text(html)).not.toContain('Build a strategy');
   });
 });
 
