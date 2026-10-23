@@ -148,7 +148,8 @@ describe('one time window and one crosshair for the pair', () => {
       timeScale: () => ({subscribeVisibleLogicalRangeChange: h => handlers.range.push(h), unsubscribeVisibleLogicalRangeChange: () => {},
         setVisibleLogicalRange: () => {}, getVisibleRange: () => null, options: () => ({barSpacing: 6})}),
       subscribeCrosshairMove: h => handlers.cross.push(h), unsubscribeCrosshairMove: () => {},
-      setCrosshairPosition(value, time) { chart.set.push([value, time]); handlers.cross.forEach(h => h({time})); },   // programmatic: no sourceEvent
+      // programmatic, no sourceEvent; on a whitespace bar lightweight-charts reports no time (seen in the quick view)
+      setCrosshairPosition(value, time) { chart.set.push([value, time]); const p = data.find(d => d.time === time); handlers.cross.forEach(h => h(p && p.close === undefined ? {} : {time})); },
       clearCrosshairPosition() { chart.cleared += 1; handlers.cross.forEach(h => h({})); },
       move: param => handlers.cross.forEach(h => h(param))};
     return {chart, series: {data: () => data}};

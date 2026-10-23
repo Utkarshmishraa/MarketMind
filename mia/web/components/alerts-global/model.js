@@ -8,6 +8,8 @@ export const MONITOR_PATH = '/api/orchestrator/monitor?mode=live&view=alerts';
 // T-1269: the Dashboard's full monitor read (its own React Query key). Both /monitor URLs live in this one module, the
 // owner of GET /monitor in the web app (docs/architecture/owners.yaml monitor_poll).
 export const DASHBOARD_MONITOR_PATH = '/api/orchestrator/monitor?mode=live';
+// T-1510: the Desk's own list read (desk-v2.js polls the same URL), so the Charts list is the Desk's list
+export const DESK_MONITOR_PATH = '/api/orchestrator/monitor?mode=live&view=desk';
 export const ACKS_PATH = '/api/orchestrator/alerts/acks';
 export const ACK_PATH = '/api/orchestrator/alerts/ack';
 export const DAY_POLICY_PATH = '/api/orchestrator/desk/day-policy';

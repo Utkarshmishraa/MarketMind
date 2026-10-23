@@ -36,6 +36,7 @@ export function createTimeSync({ now = () => Date.now() } = {}) {
   const charts = new Map();   // chart -> {leader, quietUntil, activeUntil}
   let shared = null;          // the window the pair shows now
   let syncing = false;        // true while this sync moves another chart's crosshair
+  let clearing = false;       // true while this sync clears the pair's crosshairs
   // T-1510: both price axes take the widest one's width (a NIFTY axis is wider than a premium axis), so the plots are
   // equally wide and one bar index is one x on both
   const axisWidth = () => {
@@ -53,6 +54,9 @@ export function createTimeSync({ now = () => Date.now() } = {}) {
       st.element.dataset.visibleFrom = String(range.from);
       st.element.dataset.visibleTo = String(range.to);
       st.element.dataset.barSpacing = String(chart.timeScale().options?.().barSpacing ?? '');
+      // T-1510: the bar-index window (a time range reports only the real bars, so a sparse option's ends differ)
+      const logical = chart.timeScale().getVisibleLogicalRange?.();
+      if (logical) { st.element.dataset.logicalFrom = Number(logical.from).toFixed(2); st.element.dataset.logicalTo = Number(logical.to).toFixed(2); }
     }
   };
   const apply = (chart, st, range) => {
@@ -73,7 +77,7 @@ export function createTimeSync({ now = () => Date.now() } = {}) {
     reset() { shared = null; for (const st of charts.values()) { st.quietUntil = 0; st.activeUntil = 0; } },
     reapply(chart) { const st = charts.get(chart); if (st && shared && !st.leader) apply(chart, st, shared); },
     add(chart, { leader = false, element = null, series = null } = {}) {
-      const st = { leader, element, series, quietUntil: 0, activeUntil: 0, hovering: false, synced: null };
+      const st = { leader, element, series, quietUntil: 0, activeUntil: 0, synced: null };
       const ts = chart.timeScale();
       const mark = () => { st.activeUntil = now() + ACTIVE_MS; };
       INPUT.forEach(type => element?.addEventListener(type, mark, { passive: true }));
@@ -97,21 +101,25 @@ export function createTimeSync({ now = () => Date.now() } = {}) {
       const onCross = param => {
         const time = param?.time;
         // a crosshair this sync set (lightweight-charts reports it like a pointer move, without a sourceEvent)
-        if (time !== undefined && time !== null && (syncing || time === st.synced)) { stamp(st, time); return; }
-        if (time === undefined || time === null) {   // the pointer left the chart the trader was hovering
-          st.synced = null;
-          if (!st.hovering) return;
-          st.hovering = false;
-          stamp(st, null);
-          for (const [other, os] of charts) {
-            if (other === chart) continue;
-            os.synced = null;
-            try { other.clearCrosshairPosition(); } catch { /* old API */ }
-            stamp(os, null);
-          }
+        if (syncing) { if (time !== undefined && time !== null) stamp(st, time); return; }   // a crosshair this sync is setting (on a whitespace bar the library reports no time)
+        if (time !== undefined && time !== null && time === st.synced) { stamp(st, time); return; }
+        if (time === undefined || time === null) {
+          // a follower being cleared by this sync, or a chart nobody hovers: only its own stamp goes
+          if (clearing || st.synced !== null) { st.synced = null; stamp(st, null); return; }
+          // the pointer left the chart the trader was hovering: every chart of the pair clears
+          clearing = true;
+          try {
+            stamp(st, null);
+            for (const [other, os] of charts) {
+              if (other === chart) continue;
+              os.synced = null;
+              try { other.clearCrosshairPosition(); } catch { /* old API */ }
+              stamp(os, null);
+            }
+          } finally { clearing = false; }
           return;
         }
-        st.hovering = true;
+        st.synced = null;   // this chart is the one the trader hovers now
         stamp(st, time);
         for (const [other, os] of charts) {
           if (other === chart || !os.series) continue;
@@ -120,9 +128,8 @@ export function createTimeSync({ now = () => Date.now() } = {}) {
           const value = valueAt(points, time);
           if (value === null) continue;
           os.synced = time;
-          os.hovering = false;
           syncing = true;
-          try { other.setCrosshairPosition(value, time, os.series); stamp(os, time); } catch { /* time outside that chart */ }
+          try { other.setCrosshairPosition(value, time, os.series); stamp(os, time); } catch { os.synced = null; /* time outside that chart */ }
           finally { syncing = false; }
         }
       };

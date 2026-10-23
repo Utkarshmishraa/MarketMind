@@ -1,4 +1,5 @@
 import {test, expect} from './support/test';
+import {mockDeskList, openDeskRow} from './support/chart-fixtures';
 
 const NOW = '2026-10-22T06:32:00Z'; // 12:02 IST
 const OPEN = Date.parse('2026-10-22T03:45:00Z') / 1000;
@@ -27,14 +28,13 @@ for (const [width, height] of [[1366, 768], [1568, 950]]) {
         open: base + i * .01, high: base + 1, low: base - 1, close: base + i * .01, volume: 1000}));
       return route.fulfill({json: {symbol: query.get('symbol'), source: 'SIMULATED', as_of: NOW, candles, levels: {}}});
     });
+    await mockDeskList(page, {ideas: [idea]});   // T-1510: the Charts list is the Desk list
     await page.goto('/chart');
-    const ideas = page.locator('[data-rail="ideas"]');
-    await expect(ideas).toBeVisible();
-    if (!(await ideas.evaluate(element => (element as HTMLDetailsElement).open))) await ideas.locator(':scope > summary').click();
-    await ideas.getByRole('button').filter({hasText: 'LICHSGFIN NOV 500 PE'}).click();
+    await openDeskRow(page, 'LICHSGFIN NOV 500 PE');
     const pair = page.getByTestId('paired-chart');
-    const main = pair.getByTestId('paired-chart-underlying');
-    const follower = pair.getByTestId('paired-chart-contract');
+    // T-1510: the option (the Desk row's contract) is the main chart below; its underlying reads its own candles on top
+    const main = pair.getByTestId('paired-chart-contract');
+    const follower = pair.getByTestId('paired-chart-underlying');
     for (const timeframe of ['5minute', '15minute', '5minute']) {
       await page.getByTestId('live-chart-timeframe').selectOption(timeframe);
       await expect(main).toHaveAttribute('data-timeframe', timeframe);
@@ -47,7 +47,7 @@ for (const [width, height] of [[1366, 768], [1568, 950]]) {
         mainLast: String(OPEN + (timeframe === '15minute' ? 10 * 900 : 32 * 300)),
         followerLast: String(OPEN + (timeframe === '15minute' ? 10 * 900 : 32 * 300))});
       const canvas = main.locator('.liveChartCanvas');
-      const followerCanvas = follower.getByRole('img', {name: 'LICHSGFIN NOV 500 PE (fixture) candles', exact: true});
+      const followerCanvas = follower.getByRole('img', {name: 'LICHSGFIN candles', exact: true});
       await expect.poll(async () => {
         const a = await canvas.evaluate(element => ({...element.dataset}));
         const b = await followerCanvas.evaluate(element => ({...element.dataset}));
@@ -60,17 +60,17 @@ for (const [width, height] of [[1366, 768], [1568, 950]]) {
       });
       expect(overflow, 'the complete follower canvas and time axis fit inside the panel').toEqual({outside: false, clipped: false});
     }
-    await expect(follower).toHaveAttribute('data-levels', '5'); // T-1310: exact idea entry, stop and three targets
+    await expect(main).toHaveAttribute('data-levels', '5'); // T-1310: exact idea entry, stop and three targets (on the premium pane)
     await expect(page.getByTestId('live-chart-last-price')).toHaveAttribute('data-age', 'DELAYED'); // T-1331: no tick means snapshot, never LIVE
     await expect(page.getByTestId('live-chart-last-price')).toContainText('SNAPSHOT');
     await expect(follower.getByTestId('paired-chart-meta')).toContainText('last closed candle · SIMULATED');
-    const show = page.getByTestId('live-chart-overlay-menu');
-    await show.locator('summary').click();
-    await show.locator('[data-show="ideas"]').click();
-    await expect(follower).toHaveAttribute('data-levels', '0');
-    await show.locator('[data-show="ideas"]').click();
-    await expect(follower).toHaveAttribute('data-levels', '5');
-    await show.locator('summary').click();
+    const show = page.getByTestId('live-chart-quick');   // T-1510: MIA levels is a toolbar switch
+
+    await show.locator('[data-quick="ideas"]').click();
+    await expect(main).toHaveAttribute('data-levels', '0');
+    await show.locator('[data-quick="ideas"]').click();
+    await expect(main).toHaveAttribute('data-levels', '5');
+
     await expect(pair).toHaveScreenshot(`t1309-sparse-pair-${width}.png`);
   });
 }

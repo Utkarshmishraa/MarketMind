@@ -2,7 +2,9 @@
 import { useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
 import AtmSignalsTable from './AtmSignalsTable';
-import CandlesChart, { cleanCandles } from './CandlesChart';
+import { cleanCandles } from './CandlesChart';
+import PairedChart from '@/components/chart/PairedChart';
+import { underlyingIdentity } from '@/components/chart/pairing';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, BuildupPill, DataStateBar, Empty, Panel, Pill, Stat } from './ui';
 import { DASH, fixed, isNum, lakhs, rupees, strike as fmtStrike } from './lib/format';
@@ -80,7 +82,13 @@ export function OptionChartView({ symbol, setSymbol, optionType, setOptionType, 
         </div>
         <DataStateBar data={candles.data ? { provider: meta.provider, source: meta.source } : null}
           error={candles.error} loading={candles.loading} session={session} now={now} />
-        {bars.length ? <CandlesChart candles={bars} volume contractKey={`${symbol}|${strike}|${optionType}`} height={400} label={`${label} candles`} />
+        {/* T-1510 (owner 23 Oct: "chart should always show underlying and option charts together"): the option's own
+            Insight candles below, its index on top (the paired chart: one time window, one crosshair, the same bar times) */}
+        {bars.length ? <PairedChart pair={{mode: 'pair', underlying: underlyingIdentity(symbol),
+          contract: {symbol: meta.tradingsymbol || label, exchange: 'NFO', label, kind: 'option', freezeKind: null}}}
+          range="1D" timeframe="5minute" paneHeight={240}
+          panes={{contract: {key: `${symbol}|${strike}|${optionType}`, closed: bars, candles: bars, label: `${label} candles`, title: label,
+            meta: <p className={s.tiny}>Insight 5-minute candles{meta.source ? ` · ${meta.source}` : ''}</p>}}} />
           : <Empty>Awaiting 5-minute candle data for {label}…</Empty>}
       </Panel>
       <Panel title="Option premium ADX & DMI momentum (5-min)">

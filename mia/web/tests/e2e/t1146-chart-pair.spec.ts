@@ -1,5 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {BASE_URL} from './support/env';
+import {mockDeskList, openDeskRow} from './support/chart-fixtures';
 
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
@@ -42,6 +43,7 @@ async function mockChart(page: Page, requests: Array<{symbol: string; interval: 
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json({items: []})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => route.fulfill(json({mode: 'LIVE', items: [optionIdea]})));
   await page.route('**/api/orchestrator/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));
+  await mockDeskList(page, {ideas: [optionIdea]});   // T-1510: the Charts list is the Desk list
   await page.route('**/mia-backend/server/zerodha/candles/history*', route => {
     const query = new URL(route.request().url()).searchParams;
     const symbol = query.get('symbol') || 'NIFTY';
@@ -60,9 +62,7 @@ test('T-1146 range round-trip keeps underlying history and 15m pair data aligned
   await mockChart(page, requests);
   await page.goto('/chart');
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
-  const ideas = page.locator('[data-rail="ideas"]');
-  if (!(await ideas.evaluate(el => (el as HTMLDetailsElement).open))) await ideas.locator(':scope > summary').click();
-  await ideas.getByRole('button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
+  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');
 
   const pair = page.getByTestId('paired-chart');
   const underlying = pair.getByTestId('paired-chart-underlying');
@@ -72,6 +72,7 @@ test('T-1146 range round-trip keeps underlying history and 15m pair data aligned
   await expect(underlying).toHaveAttribute('data-range', '1D');
   await expect.poll(async () => Number(await underlying.getAttribute('data-candle-count'))).toBeGreaterThan(1);
 
+  await page.getByTestId('live-chart-more-menu').locator('summary').click();   // T-1510: the range sits in More
   const range = page.getByTestId('live-chart-range');
   await range.selectOption('5D');
   await expect.poll(() => requests.some(r => r.symbol === 'NIFTY' && r.range === '5D' && r.interval === '5minute')).toBe(true);

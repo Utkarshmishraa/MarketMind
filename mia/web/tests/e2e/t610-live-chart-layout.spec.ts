@@ -20,7 +20,7 @@ import {BASE_URL} from './support/env';
 // toolbar controls and the chart (timeframe reasons, legend, freeze line); its chart root scrolled 8369 > 569 px.
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
-import {AT, D, sec, iso, BEFORE, candles, POSITIONS, JOURNAL, IDEAS, mockBackends} from './support/chart-fixtures';
+import {AT, D, sec, iso, BEFORE, candles, POSITIONS, JOURNAL, IDEAS, deskMonitor, mockBackends, openDeskRow} from './support/chart-fixtures';
 
 test('retired chart=v1 URLs still open v2 and expose the index rail', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
@@ -37,41 +37,42 @@ test('retired chart=v1 URLs still open v2 and expose the index rail', async ({pa
   await expect(page.getByRole('link', {name: 'Back to the current chart'})).toHaveCount(0);
 });
 
-test('idea rail groups active, approaching and watch-only rows with clearly labeled IST timestamps', async ({page}) => {
+// T-1510 (owner 23 Oct 22:30: "make sure the list of Desk is available in the charts, same; both should get the same
+// data"): the rail after the indices is the Desk's list: the Desk's row model run on the same fixture gives the same lanes,
+// rows and order. Fails on the old code (its own Ideas / My trades sections from another ideas read).
+test('T-1510 the Charts list equals the Desk list (same lanes, same rows, same order)', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
   await page.goto('/chart');
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
-  const ideas = page.locator('[data-rail="ideas"]');
-  await ideas.locator(':scope > summary').click();
-
-  const active = ideas.locator('[data-idea-group="active"]');
-  const approaching = ideas.locator('[data-idea-group="approaching"]');
-  const watch = ideas.locator('[data-idea-group="watch"]');
-  await expect(active).toContainText('Active');
-  await expect(active).toContainText('NIFTY');
-  await expect(active).toContainText('Triggered 8 Oct 2026, 11:35 IST');
-  await expect(ideas.locator('[data-idea-group="other"]')).toContainText('HDFCBANK');
-  await approaching.locator('summary').click();
-  await expect(approaching).toContainText('RELIANCE');
-  await expect(approaching).toContainText('Approaching since 8 Oct 2026, 11:30 IST');
-  await watch.locator('summary').click();
-  await expect(watch).toContainText('DABUR');
-  await expect(watch).toContainText('Watching since 8 Oct 2026, 11:20 IST');
-  await expect(watch).not.toContainText('OLDWATCH');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const M = require('../../../orchestrator/dashboard/desk-model.js');
+  const desk = M.buildDesk({monitor: deskMonitor({positions: POSITIONS, ideas: IDEAS}), ideas: IDEAS, history: [], session: {mode: 'LIVE'}, limits: {}},
+    {now: Date.parse(AT)});
+  const want = desk.lanes.map((l: any) => ({lane: `desk-${l.id}`, keys: l.rows.map((r: any) => r.key)}));
+  await expect(page.locator('nav[aria-label="Symbols"] details[data-rail="desk-active"] li')).not.toHaveCount(0);
+  const got = await page.locator('nav[aria-label="Symbols"] details[data-rail^="desk-"]').evaluateAll(els => els.map(el => ({
+    lane: el.getAttribute('data-rail'), keys: [...el.querySelectorAll('li[data-desk-key]')].map(li => li.getAttribute('data-desk-key'))})));
+  expect(got).toEqual(want);
+  expect(want.find((l: any) => l.lane === 'desk-active').keys).toEqual(['pos:P1']);   // your open leg; closed legs are not on the Desk
+  expect(want.find((l: any) => l.lane === 'desk-decide').keys).toHaveLength(1);       // the option idea to decide
+  await expect(page.locator('nav[aria-label="Symbols"]')).not.toContainText('OLDWATCH');   // yesterday's watch is not listed
+  // the lane order is the Desk's, after the indices
+  expect(await page.locator('nav[aria-label="Symbols"] details').evaluateAll(els => els.map(el => el.getAttribute('data-rail'))))
+    .toEqual(['indices', ...M.LANES.map((l: any) => `desk-${l.id}`)]);
 });
 
-test('idea rail reports when the current-session ideas feed cannot refresh', async ({page}) => {
+test('the Charts list says so when the ideas feed cannot refresh', async ({page}) => {
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
   await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route =>
     route.fulfill({status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'unavailable'})}));
   await page.goto('/chart');
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
-  await expect(page.getByTestId('live-chart-ideas-error')).toHaveText('Idea refresh failed; listed rows may be stale.');
-  await expect(page.locator('[data-rail="ideas"] > summary')).toContainText(/Ideas\s*0/i);
+  await expect(page.getByTestId('live-chart-list-error')).toHaveText('Idea refresh failed; listed rows may be stale.');
 });
+
 
 test('chart subscribes to Kite WebSocket ticks and paints the live forming bar', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
@@ -93,7 +94,7 @@ test('chart subscribes to Kite WebSocket ticks and paints the live forming bar',
   expect(streams.map((url: string) => new URL(url, BASE_URL).searchParams.get('symbols'))).toContain('NFO:NIFTY26O1325200CE');
 });
 
-test('indices stay above collapsible ideas and trades; an option idea shows both charts inline', async ({page}) => {
+test('indices stay above the Desk list; an option idea shows both charts inline', async ({page}) => {
   const requestedHistory: Array<{symbol: string | null; exchange: string | null}> = [];
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date(AT));
@@ -102,23 +103,17 @@ test('indices stay above collapsible ideas and trades; an option idea shows both
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
 
   const indices = page.locator('[data-rail="indices"]');
-  const ideas = page.locator('[data-rail="ideas"]');
-  const trades = page.locator('[data-rail="trades"]');
   await expect.poll(() => indices.evaluate(el => (el as HTMLDetailsElement).open)).toBe(true);
-  await expect.poll(() => ideas.evaluate(el => (el as HTMLDetailsElement).open)).toBe(false);
-  await expect.poll(() => trades.evaluate(el => (el as HTMLDetailsElement).open)).toBe(false);
   for (const [label, heading] of [['NIFTY 50', 'NIFTY 50'], ['Bank NIFTY', 'Bank NIFTY'], ['Fin NIFTY', 'Fin NIFTY'], ['Midcap NIFTY', 'Midcap NIFTY']]) {
     await indices.getByRole('button', {name: label, exact: true}).click();
     await expect(page.getByRole('heading', {name: heading, exact: true})).toBeVisible();
   }
-  expect(await indices.evaluate(el => Boolean(el.compareDocumentPosition(document.querySelector('[data-rail="ideas"]')) & Node.DOCUMENT_POSITION_FOLLOWING))).toBeTruthy();
-  expect(await ideas.evaluate(el => Boolean(el.compareDocumentPosition(document.querySelector('[data-rail="trades"]')) & Node.DOCUMENT_POSITION_FOLLOWING))).toBeTruthy();
-  await ideas.locator(':scope > summary').click();
+  expect(await indices.evaluate(el => Boolean(el.compareDocumentPosition(document.querySelector('[data-rail="desk-active"]')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBeTruthy();
 
-  const overlays = page.getByTestId('live-chart-overlay-menu');
-  await overlays.locator('summary').click();
-  const tradesToggle = overlays.getByRole('button', {name: 'My trades', exact: true});
-  const ideasToggle = overlays.getByRole('button', {name: 'Ideas', exact: true});
+  const overlays = page.getByTestId('live-chart-quick');   // T-1510: MIA levels and Your levels are toolbar switches
+
+  const tradesToggle = overlays.getByRole('button', {name: 'Your levels', exact: true});
+  const ideasToggle = overlays.getByRole('button', {name: 'MIA levels', exact: true});
   await expect(tradesToggle).toHaveAttribute('aria-pressed', 'true');
   await expect(ideasToggle).toHaveAttribute('aria-pressed', 'true');
   await tradesToggle.click();
@@ -126,7 +121,7 @@ test('indices stay above collapsible ideas and trades; an option idea shows both
   await ideasToggle.click();
   await expect(ideasToggle).toHaveAttribute('aria-pressed', 'false');
 
-  await page.locator('[data-rail="ideas"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
+  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');   // T-1510: the idea's row in the Desk list (Decide now)
   const frame = page.getByTestId('live-chart-frame');
   const pair = frame.getByTestId('paired-chart');
   const underlyingPane = pair.getByTestId('paired-chart-underlying');
@@ -164,8 +159,8 @@ test('T-1146 the second chart of a pair follows the toolbar timeframe', async ({
   const requestedHistory: Array<{symbol: string | null; exchange: string | null; interval?: string | null}> = [];
   await mockBackends(page, requestedHistory);
   await page.goto('/chart');
-  await page.locator('[data-rail="ideas"] > summary').click();
-  await page.locator('[data-rail="ideas"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
+
+  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');   // T-1510: the idea's row in the Desk list (Decide now)
   await expect(page.getByTestId('paired-chart-contract')).toBeVisible({timeout: 60_000});
   const option = (interval: string) => requestedHistory.some(x => x.symbol === 'NIFTY26O1325200CE' && x.interval === interval);
   await expect.poll(() => option('5minute')).toBe(true);
@@ -199,11 +194,11 @@ test('the chart toolbar does not move when the data arrives', async ({page}) => 
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
   await page.goto('/chart', {waitUntil: 'commit'});
-  const summary = page.getByTestId('live-chart-overlay-menu').locator('summary');
+  const summary = page.getByTestId('live-chart-more-menu').locator('summary');
   await summary.waitFor();
   const first = await summary.boundingBox();
   await expect(page.getByTestId('live-chart-last-price')).not.toHaveAttribute('data-age', 'loading');
-  await expect(page.getByTestId('live-chart-indicators-menu')).toBeVisible();
+  await expect(page.getByTestId('live-chart-quick')).toBeVisible();
   const loaded = await summary.boundingBox();
   // a 1 px row-height settle is allowed (cannot move a click off the control); the 287 px jump is not
   expect(Math.abs(loaded.x - first.x)).toBeLessThanOrEqual(2);
@@ -211,7 +206,7 @@ test('the chart toolbar does not move when the data arrives', async ({page}) => 
 });
 
 // T-1147 (owner 20 Oct: scrolling back "fills up with session ... button to turn it off"): a Sessions switch in Show.
-test('T-1147 the Show menu has a Sessions switch that is remembered', async ({page}) => {
+test('T-1147 the More menu has a Sessions switch that is remembered', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
@@ -219,16 +214,16 @@ test('T-1147 the Show menu has a Sessions switch that is remembered', async ({pa
   // T-1403: a click on the server-drawn menu before React hydrates does nothing (root cause of this test failing on the
   // one-layout shell, whose header renders first): wait until the app shell has hydrated
   await expect(page.locator('[data-shell="app"]:not([data-local="unknown"])')).toBeAttached({timeout: 30_000});
-  const show = page.getByTestId('live-chart-overlay-menu');
+  const show = page.getByTestId('live-chart-more-menu');
   await show.locator('summary').click();
   const sessions = show.getByRole('button', {name: 'Sessions', exact: true});
   await expect(sessions).toHaveAttribute('aria-pressed', 'true');
   await sessions.click();
   await expect(sessions).toHaveAttribute('aria-pressed', 'false');
-  await expect(show.locator('summary')).toContainText('1 off');
+
   await page.reload();
-  await page.getByTestId('live-chart-overlay-menu').locator('summary').click();
-  await expect(page.getByTestId('live-chart-overlay-menu').getByRole('button', {name: 'Sessions', exact: true})).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId('live-chart-more-menu').locator('summary').click();
+  await expect(page.getByTestId('live-chart-more-menu').getByRole('button', {name: 'Sessions', exact: true})).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('clicking a level focuses the chart price scale on that level', async ({page}) => {
@@ -363,11 +358,8 @@ for (const [width, height] of VISUAL_SIZES) {
     await page.clock.setFixedTime(new Date(AT));
     await mockBackends(page);
     await page.goto('/chart');
-    const ideas = page.locator('[data-rail="ideas"]');
     await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
-    await expect.poll(() => ideas.evaluate(el => (el as HTMLDetailsElement).open)).toBe(false);
-    await ideas.locator(':scope > summary').click();
-    await page.locator('[data-rail="ideas"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
+    await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');
     const pair = page.getByTestId('paired-chart');
     const frame = page.getByTestId('live-chart-frame');
     await expect(pair).toBeVisible();
@@ -412,7 +404,7 @@ for (const [width, height] of [[1720, 800], [1366, 768], [1280, 720]] as const) 
     // loaded chart, as the visual test does, so the panel layout is final before any note is opened.
     await expect(page.getByTestId('live-chart-legend')).toContainText('closed', {timeout: 30_000});
     let total = 0;
-    for (const where of ['aside', 'indicators', 'levels']) {
+    for (const where of ['aside', 'more']) {
       if (where !== 'aside') await page.getByTestId(`live-chart-${where}-menu`).locator('summary').click();
       const context = where === 'aside' ? page.locator('aside[data-side="context"]') : page.getByTestId(`live-chart-${where}-menu`).locator(':scope > div');
       const buttons = context.getByRole('button', {name: /^why\? /});
@@ -458,12 +450,10 @@ test('T-840 a slow option candle read still draws the suggested-option chart', a
   });
   await page.goto('/chart');
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
-  const ideas = page.locator('[data-rail="ideas"]');
-  if (!(await ideas.evaluate(el => (el as HTMLDetailsElement).open))) await ideas.locator(':scope > summary').click();
-  await page.locator('[data-rail="ideas"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
-  const optionPane = page.getByTestId('paired-chart-contract');
-  await expect(optionPane.getByTestId('paired-chart-meta')).toContainText('fixture', {timeout: 20_000});
-  await expect(optionPane).not.toContainText('timed out');
+  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');   // T-1510: the idea's row in the Desk list (Decide now)
+  const optionPane = page.getByTestId('paired-chart-contract');   // T-1510: the option is the main chart now
+  await expect.poll(async () => Number(await optionPane.getAttribute('data-candle-count')), {timeout: 20_000}).toBeGreaterThan(0);
+  await expect(page.getByTestId('live-chart-frame')).not.toContainText('timed out');
 });
 
 // T-843 (owner 16 Oct: "my trades are not showing two charts as requested"): an option trade opens its premium chart
@@ -484,9 +474,7 @@ test('T-843/T-844 an option trade opens premium + underlying; a slow history rea
   });
   await page.goto('/chart');
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
-  const trades = page.locator('[data-rail="trades"]');
-  if (!(await trades.evaluate(el => (el as HTMLDetailsElement).open))) await trades.locator(':scope > summary').click();
-  await trades.locator('button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).first().click();
+  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE', 'desk-active');   // T-1510: your leg in the Desk list (My trades)
   const empty = page.getByTestId('live-chart-empty');
   await expect(empty).toContainText('Loading candle history');
   await expect(page.getByText(/No candles in this window/)).toHaveCount(0);
@@ -505,9 +493,7 @@ test('T-853 the underlying chart of a trade shows indicators and levels', async 
   await mockBackends(page);
   await page.goto('/chart');
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
-  const trades = page.locator('[data-rail="trades"]');
-  if (!(await trades.evaluate(el => (el as HTMLDetailsElement).open))) await trades.locator(':scope > summary').click();
-  await trades.locator('button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).first().click();
+  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE', 'desk-active');   // T-1510: your leg in the Desk list (My trades)
   const under = page.getByTestId('paired-chart-underlying');
   await expect(under).toBeVisible({timeout: 20_000});
   await expect.poll(async () => Number(await under.getAttribute('data-overlays'))).toBeGreaterThan(0);
@@ -526,9 +512,7 @@ test('T-1107 the underlying chart of a trade follows live ticks', async ({page})
   }, new Date(AT).toISOString());
   await page.goto('/chart');
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
-  const trades = page.locator('[data-rail="trades"]');
-  if (!(await trades.evaluate(el => (el as HTMLDetailsElement).open))) await trades.locator(':scope > summary').click();
-  await trades.locator('button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).first().click();
+  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE', 'desk-active');   // T-1510: your leg in the Desk list (My trades)
   const under = page.getByTestId('paired-chart-underlying');
   await expect(under).toBeVisible({timeout: 20_000});
   await expect(under.getByTestId('paired-chart-meta')).toContainText('live · Kite stream');

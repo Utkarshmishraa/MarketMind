@@ -84,7 +84,9 @@ function PaneFrame({role, identity, word, title, timeframe, range, closed, lines
       data-candle-count={closed.length} data-first-candle={closed[0]?.time ?? undefined} data-last-candle={closed.at(-1)?.time ?? undefined}
       data-bars={bars.length} data-last-bar={bars.at(-1)?.time ?? undefined} data-levels={lines.length} data-level-keys={levelKeys(lines)} data-overlays={overlays}
       data-live-candle={live || undefined} data-compact={compact ? 'true' : undefined}>
-      {role !== 'single' || title ? <h2 className={styles.head}>{title || identity?.label}{word ? <span className={styles.word}> · {word}</span> : null}</h2> : null}
+      {/* the unit of the price axis is named (dataviz review 23 Oct: premium in ₹, an index in points, a stock in ₹) */}
+      {role !== 'single' || title ? <h2 className={styles.head}>{title || identity?.label}{word ? <span className={styles.word}> · {word}</span> : null}
+        <span className={styles.word} data-testid="paired-chart-unit"> · {identity?.index ? 'index points' : '₹'}</span></h2> : null}
       {meta}
       {children}
     </section>

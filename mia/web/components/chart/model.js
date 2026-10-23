@@ -1,4 +1,4 @@
-import {ageLabel, ageReading, istClock, istDateKey, istDateTimeLong} from '@/lib/ist-format';
+import {ageLabel, ageReading, istClock, istDateKey} from '@/lib/ist-format';
 // T-398 Live chart: pure view model (no DOM, no network) so every rule is unit-tested.
 // Sources: candles  GET {server}/zerodha/candles/history (Kite, cached by the server)
 //          trades   GET {tracker}/api/tracker/personal/positions?status=all (legs on the FILLS_FIFO_V1 basis)
@@ -29,37 +29,6 @@ export const istHMS = sec => { const d = Number.isFinite(Number(sec)) ? new Date
 export const istDate = sec => { const d = Number.isFinite(Number(sec)) ? new Date(Number(sec) * 1000) : null; return d ? istDateKey(d) : null; };
 const toSec = v => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) ? Math.floor(t / (typeof v === 'number' && v < 1e11 ? 1 : 1000)) : null; };
 const midnightIst = iso => Math.floor(Date.parse(`${iso}T00:00:00+05:30`) / 1000);
-const ideaTimeText = (label, sec) => `${label} ${sec === null ? 'time unavailable' : `${istDateTimeLong(sec * 1000)} IST`}`;
-
-function ideaWhen(idea, status) {
-  const events = (Array.isArray(idea?.events) ? idea.events : []).filter(e => e && !e.void_reason);
-  const typeOf = event => String(event?.type || '').toUpperCase();
-  let event = null, label = 'Updated';
-  const fired = events.find(e => ['ACTIVATED', 'NEW_IDEA'].includes(typeOf(e)));
-  if (fired || status === 'ACTIVE' || ['T1_HIT', 'T2_HIT', 'T3_HIT', 'STOP_HIT', 'EXPIRED', 'INVALID_CONTRACT'].includes(status)) {
-    event = fired;
-    label = 'Triggered';
-  } else if (status === 'APPROACHING') {
-    event = [...events].reverse().find(e => typeOf(e) === 'APPROACHING');
-    label = 'Approaching since';
-  } else if (['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(status)) {
-    event = events.find(e => /^(WATCHLIST|WATCH|WATCH_ONLY|PLAN)$/.test(typeOf(e)));
-    label = 'Watching since';
-  } else if (status === 'PENDING') {
-    event = events.find(e => typeOf(e) === 'IDEA');
-    label = 'Trigger set';
-  } else event = events.at(-1) || null;
-  const raw = event?.at || (status === 'ACTIVE' || ['T1_HIT', 'T2_HIT', 'T3_HIT', 'STOP_HIT', 'EXPIRED', 'INVALID_CONTRACT'].includes(status) ? idea?.entry_at : ['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(status) ? idea?.first_seen || idea?.created_at : null);
-  const sec = raw === undefined || raw === null || raw === '' ? null : toSec(raw);
-  return { sortAt: sec ?? Number.NEGATIVE_INFINITY, text: ideaTimeText(label, sec) };
-}
-
-function ideaGroup(status) {
-  if (status === 'ACTIVE') return 'active';
-  if (status === 'APPROACHING') return 'approaching';
-  if (['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(status)) return 'watch';
-  return 'other';
-}
 
 // ── the rail: indices first, then collapsible ideas and personal trades ─────────────────────────────────────────
 
@@ -72,60 +41,15 @@ export function contractLabel(p) {
 
 export const isOptionTrade = p => p?.kind === 'OPTION' || p?.option_type === 'CE' || p?.option_type === 'PE';
 
-function pnlText(p) {
-  const v = num(p.status === 'OPEN' ? p.pnl : (p.realised ?? p.leg_pnl));
-  if (v === null) return 'P&L unknown';
-  const sign = v > 0 ? '+' : v < 0 ? '−' : '';
-  return `${sign}₹${Math.abs(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })} gross, before charges`;
-}
-
-const TERMINAL_IDEA = new Set(['CANCELLED', 'WITHDRAWN', 'EXPIRED', 'CLOSED', 'LAPSED', 'INVALIDATED', 'REJECTED', 'DONE', 'STOPPED']);
-
-export function railModel({ positions = [], ideas = [] } = {}) {
-  const items = Array.isArray(positions) ? positions : [];
-  const open = items.filter(p => p.status === 'OPEN').sort((a, b) => String(b.opened_at || '').localeCompare(String(a.opened_at || '')));
-  const closed = items.filter(p => p.status === 'CLOSED').sort((a, b) => String(b.closed_at || '').localeCompare(String(a.closed_at || '')));
-  const trades = [...open, ...closed].map(p => ({
-    key: `trade:${p.id}`, kind: 'trade', id: p.id, label: contractLabel(p),
-    sub: `${p.side || ''} ${fmtQty(p.quantity)} · ${p.status === 'OPEN' ? 'open' : 'closed today'}`.trim(),
-    pnl: pnlText(p), status: p.status,
-  }));
-  const seen = new Set();
-  const ideaRows = [];
-  // The Orchestrator sends `contract` as an object ({display_name, label, tradingsymbol, ...}); never print it raw.
-  const ideaContractText = idea => {
-    const c = idea.contract && typeof idea.contract === 'object' ? idea.contract : {};
-    const text = [idea.contract_display, c.display_name, c.label, idea.tradingsymbol, c.tradingsymbol,
-      typeof idea.contract === 'string' ? idea.contract : null].find(v => typeof v === 'string' && v.trim());
-    return text || 'option';
-  };
-  for (const idea of Array.isArray(ideas) ? ideas : []) {
-    const status = String(idea?.status || 'UNKNOWN').toUpperCase();
-    if (TERMINAL_IDEA.has(status)) continue;
-    const symbol = String(idea?.underlying || idea?.symbol || '').toUpperCase().replace(/^NSE:/, '');
-    if (!symbol) continue;
-    // The Orchestrator's live wire contract calls this idea_id. Accept `id` too
-    // for older fixtures, but never collapse separate contracts to the first row.
-    const id = idea.id ?? idea.idea_id;
-    const key = `idea:${id ?? symbol}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const contract = idea.kind === 'OPTION' ? ideaContractText(idea) : 'stock';
-    const when = ideaWhen(idea, status);
-    ideaRows.push({ key, kind: 'idea', id, symbol, label: symbol, status, group: ideaGroup(status), sortAt: when.sortAt,
-      timeText: when.text, sub: `${contract} · ${status.toLowerCase()}`.trim() });
-  }
-  ideaRows.sort((a, b) => b.sortAt - a.sortAt || a.symbol.localeCompare(b.symbol) || String(a.id).localeCompare(String(b.id)));
-  const ideaGroups = [
-    {id: 'active', title: 'Active', items: ideaRows.filter(i => i.group === 'active')},
-    {id: 'approaching', title: 'Approaching', items: ideaRows.filter(i => i.group === 'approaching')},
-    {id: 'watch', title: 'Watch only', items: ideaRows.filter(i => i.group === 'watch')},
-    {id: 'other', title: 'Other live', items: ideaRows.filter(i => i.group === 'other')},
-  ];
+/**
+ * The symbol rail: the indices, then the Desk's own lanes (desk-list.deskSections: My trades, Decide now, Waiting for
+ * entry, Done today, Hard to exit, Held by backtest), in the Desk's order with the Desk's rows. T-1510: the Charts page
+ * built its own trades and ideas lists (another read with other filters, another grouping) and is now the Desk's list.
+ */
+export function railModel({ desk = [] } = {}) {
   return [
-    { id: 'indices', title: 'Indices', items: INDICES.map(i => ({ key: `index:${i.symbol}`, kind: 'index', symbol: i.symbol, label: i.label })) },
-    { id: 'ideas', title: 'Ideas', items: ideaRows, groups: ideaGroups, empty: 'No open ideas.' },
-    { id: 'trades', title: 'My trades', items: trades, empty: 'No personal trades today (Trade Tracker).' },
+    { id: 'indices', title: 'Indices', open: true, items: INDICES.map(i => ({ key: `index:${i.symbol}`, kind: 'index', symbol: i.symbol, label: i.label })) },
+    ...(Array.isArray(desk) ? desk : []),
   ];
 }
 
@@ -158,7 +82,7 @@ export function resolveView(selection, positions) {
   }
   const symbol = String(sel.symbol || 'NIFTY').toUpperCase();
   const idx = isIndexSymbol(symbol);
-  const label = INDICES.find(i => i.symbol === symbol)?.label || symbol;
+  const label = INDICES.find(i => i.symbol === symbol)?.label || (typeof sel.label === 'string' && sel.label.trim() ? sel.label.trim().slice(0, 120) : symbol);   // T-1510: a Desk row keeps its name
   // T-1475: a contract opened from the quick view keeps its exchange (an NFO / BFO option's candles need it); no CAS freeze
   const exchange = !idx && HISTORY_EXCHANGES.includes(String(sel.exchange || '').toUpperCase()) ? String(sel.exchange).toUpperCase() : null;
   if (exchange && exchange !== 'NSE') return { chartSymbol: symbol, title: label, trade: null, option: false, basis: 'contract', indexSeries: false, freezeKind: null, ideasSymbol: symbol, exchange };

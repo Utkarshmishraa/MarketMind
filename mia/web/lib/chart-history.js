@@ -31,6 +31,10 @@ export const allowedTimeframes = range => RANGE_TIMEFRAMES[range] || RANGE_TIMEF
 export const isValidCombo = (range, timeframe) => allowedTimeframes(range).includes(timeframe);
 // Keep the user's timeframe when the new range allows it, otherwise the range's default.
 export const timeframeForRange = (range, current) => (isValidCombo(range, current) ? current : DEFAULT_TIMEFRAME[range] || '5minute');
+// T-1510: the timeframe is the one switch on the toolbar: keep the range when it offers that timeframe, else the
+// shortest range that does (1D candles -> 5D, 1W -> 3M).
+export const rangeForTimeframe = (timeframe, current) => (isValidCombo(current, timeframe) ? current
+  : RANGES.map(r => r.id).find(id => isValidCombo(id, timeframe)) || current);
 // The server speaks Kite intervals; a week is aggregated from day candles here.
 export const serverInterval = timeframe => (timeframe === 'week' ? 'day' : timeframe);
 

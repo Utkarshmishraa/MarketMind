@@ -10,17 +10,21 @@ import { chartInteractionOptions, wireChartInteraction, wireTouchPan, stepCrossh
 import {createLineSeriesAdder} from '@/lib/chart-line-series';
 import {loadMergedPreference} from '@/lib/load-merged-preference';
 import {
-  LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, timeframeForRange, seriesPoints,
+  LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, rangeForTimeframe, timeframeForRange, seriesPoints,
 } from '@/lib/chart-history';
 import { deriveChart } from './derive';
 import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, emptyState, defaultSelection, fmtPrice, historyRequest, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
-import { pairForIdea, pairForTrade, paneLevels, resolvePair, timesSignature, withWhitespace } from './pairing';
+import { pairForTrade, paneLevels, resolvePair, timesSignature, withWhitespace } from './pairing';
+import { DESK_HISTORY_PATH, DESK_IDEAS_PATH, DESK_SESSION_PATH, deskSections } from './desk-list';
+import { DESK_MONITOR_PATH } from '@/components/alerts-global/model';
+import { useLiveQuery } from '@/lib/use-live-query';
+import { coarseDuration } from '@/lib/ui-core/age.js';
 import { createVisibilityPoller } from './poller';
 import { PRICE_AXIS_PX, RIGHT_OFFSET, createTimeSync } from './time-sync';
 import { nextLiveCandle, liveIntervalSeconds } from './live-candle';
 import { PERSONAL_POLL_ACTIVE_MS } from '@/lib/personal-trades';
 import { LiveChartView } from './LiveChartView';
-import { SHOW_DEFAULT, drawnLines, drawnMarkers, effectiveIndicators, sessionDividers, loadShow, paintPriceLines, parseChartLink, parseReplayLink, replayLines, replayNote, saveShow } from './display';
+import { SHOW_DEFAULT, drawnLines, drawnMarkers, sessionDividers, loadShow, paintPriceLines, parseChartLink, parseReplayLink, replayLines, replayNote, saveShow } from './display';
 import { CHART_INDICATORS as INDICATORS, CHART_INDICATORS_DEFAULT as INDICATORS_DEFAULT, SUPERTREND_UP, SUPERTREND_DOWN } from './catalogue';
 
 const PANES = ['rsi14', 'atr14', 'adx14'];
@@ -74,7 +78,8 @@ export function startIdeasPoll(onIdeas, { doc, fetcher = getJson, base = orchest
     const session = sessionDate();
     if (requestedSession !== null && requestedSession !== session) onIdeas([]);
     requestedSession = session;
-    fetcher(`${base}/api/orchestrator/ideas?mode=live&limit=100&session=${encodeURIComponent(session)}`)
+    // T-1510: the Desk's own ideas read (same filters), so the Charts list and the Desk see the same ideas
+    fetcher(`${base}${DESK_IDEAS_PATH}`)
       .then(b => { onIdeas(Array.isArray(b) ? b : (b?.ideas || b?.items || [])); onError(null); })
       .catch(error => { if (!stopped) onError(error); });
   };
@@ -97,10 +102,10 @@ export function startIdeasPoll(onIdeas, { doc, fetcher = getJson, base = orchest
 }
 
 export default function LiveChart({ config }) {
-  const SERVER = serverBaseUrl(), TRACKER = trackerBaseUrl();
+  const SERVER = serverBaseUrl(), TRACKER = trackerBaseUrl(), ORCH = orchestratorBaseUrl();
   const containerRef = useRef(null), chartRef = useRef(null), seriesRef = useRef({}), linesRef = useRef([]), markersRef = useRef(null);
   const stockRef = useRef(null), requestRef = useRef(null), cacheRef = useRef(new Map()), armedRef = useRef(false);
-  const olderRef = useRef({ loading: false, exhausted: false }), loadOlderRef = useRef(() => {}), fitKeyRef = useRef('');
+  const olderRef = useRef({ loading: false, exhausted: false }), loadOlderRef = useRef(() => {}), fitKeyRef = useRef(''), alignFitRef = useRef('');
   const autoHistoryKeyRef = useRef('');
   const derivedRef = useRef(null), crossRef = useRef(null), visibleRef = useRef(null);
   // T-1051: panning/zooming re-derives the trend lines for the swings in view (the ref alone never repainted)
@@ -108,7 +113,7 @@ export default function LiveChart({ config }) {
   const visibleTimer = useRef(null);
   const [ready, setReady] = useState(false);
   const [selection, setSelection] = useState(null);
-  const [compareIdeaId, setCompareIdeaId] = useState(null);
+
   const [focusedLevel, setFocusedLevel] = useState(null);
   const timeSync = useMemo(() => createTimeSync(), []);   // T-1146: the chart pair shares one time window
   const pendingFocusRef = useRef(null);
@@ -199,15 +204,17 @@ export default function LiveChart({ config }) {
   useEffect(() => startIdeasPoll(setIdeas, { onError: error => setIdeasError(error ? 'Idea refresh failed; listed rows may be stale.' : '') }), []);
 
   const view = useMemo(() => resolveView(selection, positions), [selection, positions]);
-  // T-1510: every chart that can be paired is: an option idea (its underlying is the main chart, the contract below), a
-  // leg or a contract symbol (the main chart is the contract, its underlying on top). A plain stock or index is one pane.
-  const comparisonIdea = compareIdeaId === null ? null : ideas.find(i => String(i.id ?? i.idea_id) === String(compareIdeaId)) || null;
+  // T-1510: every chart that can be paired is: a leg or a contract (an idea's option from the Desk list, a typed or linked
+  // symbol) is the main chart with its underlying on top. A plain stock or index is one pane.
   const pair = useMemo(() => {
-    const fromIdea = pairForIdea(comparisonIdea);
-    if (fromIdea && fromIdea.underlying.symbol === view.chartSymbol) return { ...fromIdea, main: 'underlying', source: 'idea' };
     const own = view.trade ? pairForTrade(view.trade) : resolvePair({ symbol: view.chartSymbol, exchange: view.exchange });
-    return own?.mode === 'pair' ? { ...own, main: 'contract', source: view.trade ? 'trade' : 'symbol' } : null;
-  }, [comparisonIdea, view]);
+    return own?.mode === 'pair' ? { ...own, main: 'contract', source: view.trade ? 'trade' : selection?.ideaId ? 'idea' : 'symbol' } : null;
+  }, [view, selection?.ideaId]);
+  // T-1510: the Desk's list, from the Desk's reads and the Desk's row model (desk-list.js)
+  const deskMonitor = useLiveQuery({ key: ['charts-desk-monitor'], url: `${ORCH}${DESK_MONITOR_PATH}`, intervalMs: 15_000 });
+  const deskHistory = useLiveQuery({ key: ['charts-desk-history'], url: `${ORCH}${DESK_HISTORY_PATH}`, intervalMs: 60_000 });
+  const deskSession = useLiveQuery({ key: ['charts-desk-session'], url: `${ORCH}${DESK_SESSION_PATH}`, intervalMs: 30_000 });
+  const listError = ideasError || (deskMonitor.error ? `Desk list refresh failed (${deskMonitor.error}); rows may be stale.` : '');
   const tradeId = view.trade?.id || null;
   // a new fill on the selected leg (quantity, status or fill count changed) re-reads the fills at once, not after 120 s
   const tradeFills = view.trade ? `${view.trade.quantity}:${view.trade.status}:${(view.trade.fill_list || []).length}` : null;
@@ -219,7 +226,11 @@ export default function LiveChart({ config }) {
   }, [SERVER, tradeId, tradeFills]);
 
   // ── the one chart instance ─────────────────────────────────────────────────────────────────────────────────
+  // T-1510: created once the first selection is known, so the page never draws one pane and then splits it into a pair
+  // (a 0.12 layout shift on load: the contract pane moved under the arriving underlying pane)
+  const decided = selection !== null;
   useEffect(() => {
+    if (!decided) return undefined;
     let disposed = false, cleanup = null;
     (async () => {
       let mod;
@@ -298,7 +309,7 @@ export default function LiveChart({ config }) {
       if (disposed) cleanup();
     })();
     return () => { disposed = true; requestRef.current?.abort(); cleanup?.(); };
-  }, []);
+  }, [decided]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── candles ────────────────────────────────────────────────────────────────────────────────────────────────
   const symbol = view.chartSymbol;
@@ -443,7 +454,11 @@ export default function LiveChart({ config }) {
     if (derived.age?.tone === 'CLOSED' || derived.age?.tone === 'FROZEN') return { ...derived, lastPrice: liveTick.ltp };
     const priceAge = clampAge(nowSec - liveTick.received);
     const tone = liveTick.connected && priceAge < (config?.staleSeconds || 120) ? 'LIVE' : 'STALE';
-    return { ...derived, lastPrice: liveTick.ltp, age: { tone, text: `${tone} · Kite WebSocket · ${priceAge} s ago`, secs: priceAge, title: sourceClockSkewTitle(nowSec - liveTick.at) } };
+    // T-1445 / T-1510: no ticking seconds on the pill; a fresh price says LIVE, a stale one its age in whole minutes; the
+    // exact age is the tooltip
+    const words = tone === 'LIVE' ? 'LIVE · Kite WebSocket' : `STALE · Kite WebSocket · ${coarseDuration(priceAge)}`;
+    return { ...derived, lastPrice: liveTick.ltp, age: { tone, text: words, secs: priceAge,
+      title: [`${priceAge} s since the last tick`, sourceClockSkewTitle(nowSec - liveTick.at)].filter(Boolean).join(' · ') } };
   },
     [payload, key, timeframe, nowSec, receivedSec, config, view, journal, ideas, groupsOn, error, retryAt, liveTick, symbol, exchange, visibleTick, replayLink]); // eslint-disable-line react-hooks/exhaustive-deps
   derivedRef.current = { ...d, timeframe, raw: payload?.__key === key ? payload.candles : [] };
@@ -459,7 +474,7 @@ export default function LiveChart({ config }) {
     const s = seriesRef.current, chart = chartRef.current;
     if (!s.candle || !chart) return;
     const dd = d;
-    const on = effectiveIndicators(indOn, show);   // T-521 "Show: Indicators" off hides every indicator series
+    const on = indOn;
     const frozenStyle = c => (inFreeze(c, dd.zones) ? { color: 'rgba(0,0,0,0)', borderColor: FROZEN_EDGE, wickColor: FROZEN_EDGE } : {});
     // T-1510: in a pair the main chart carries the other pane's bar times too (whitespace), so the candles line up
     s.candle.setData(withWhitespace(dd.closed, pairAlign).map(c => (c.whitespace ? { time: c.time }
@@ -485,12 +500,15 @@ export default function LiveChart({ config }) {
       PANES.forEach((id, n) => panes[n + 1]?.setStretchFactor(on[id] && other ? 1 : 0.0001));
     } catch { /* panes API absent */ }
     for (const id of ['trend_support', 'trend_resist', 'trend_main_support', 'trend_main_resist']) {
-      const t = show.levels === false ? null : (dd.trend?.lines || []).find(l => l.id === id);
+      const t = (dd.trend?.lines || []).find(l => l.id === id);
       s[id]?.setData(t ? t.points : []);
     }
     linesRef.current = paintPriceLines(s.candle, linesRef.current, dd.lines, show, dd.closed.at(-1)?.close);
     markersRef.current?.setMarkers([...drawnMarkers(dd.markers, show), ...sessionDividers(dd.closed, istDate, show, timeframe)]);
     if (fitKeyRef.current !== key && dd.closed.length) { chart.timeScale().fitContent(); fitKeyRef.current = key; }
+    // T-1510: the pair's shared bar times arrive after the first paint; the first time they do, the chart fits them (else
+    // it kept the window of its own bars and opened half-way into the session)
+    else if (pairAlign && alignFitRef.current !== key && dd.closed.length) { chart.timeScale().fitContent(); alignFitRef.current = key; }
     if (replayLink && !replayScrolled.current && dd.closed.length && dd.closed[0].time <= replayLink.at && dd.closed.at(-1).time >= replayLink.at) {
       replayScrolled.current = true;
       try { chart.timeScale().setVisibleRange({ from: replayLink.at - 2 * 3600, to: replayLink.at + 3 * 3600 }); } catch { /* range outside the data */ }
@@ -534,24 +552,27 @@ export default function LiveChart({ config }) {
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
-  const sections = useMemo(() => railModel({ positions, ideas }), [positions, ideas]);
+  const nowMinute = Math.floor(nowSec / 60);
+  const sections = useMemo(() => railModel({ desk: deskSections({ monitor: deskMonitor.data, ideas, history: deskHistory.data, session: deskSession.data },
+    { now: (nowMinute || Math.floor(Date.now() / 60000)) * 60000 }) }), [deskMonitor.data, ideas, deskHistory.data, deskSession.data, nowMinute]);
   // T-1510: the other pane's idea and trade lines from the same rule as the main chart's (pairing.paneLevels). On an
-  // idea's pair your open leg on that contract (if any) adds its MIA levels vs YOUR GTT to the contract pane.
+  // idea's contract your open leg on it (if any) adds its MIA levels vs YOUR GTT.
   const peerRole = pair ? (pair.main === 'underlying' ? 'contract' : 'underlying') : null;
   const peerTrade = pair ? (view.trade || positions.find(p => p.status === 'OPEN' && String(p.tradingsymbol || '').toUpperCase() === pair.contract.symbol) || null) : null;
   const journalOk = journal?.status === 'AVAILABLE';
   const peerLevels = useMemo(() => (pair ? { [peerRole]: paneLevels({ role: peerRole, symbol: pair[peerRole].symbol, trade: peerTrade, fills: d.fills, journalOk, ideas }).lines } : {}),
     [pair, peerRole, peerTrade, d.fills, journalOk, ideas]);
-  const selectedKey = selection ? (selection.kind === 'trade' ? `trade:${selection.id}` : selection.kind === 'idea' ? `idea:${selection.id}` : `index:${selection.symbol}`) : '';
+  const selectedKey = selection ? (selection.key || (selection.kind === 'trade' ? `trade:${selection.id}` : `index:${selection.symbol}`)) : '';
   const symbolIdeas = useMemo(() => ideas.filter(i => String(i?.underlying || i?.symbol || '').toUpperCase() === String(view.ideasSymbol || view.underlying || '').toUpperCase()), [ideas, view]);
   const onSelect = it => {
-    if (it.kind === 'trade') { setCompareIdeaId(null); setSelection({ kind: 'trade', id: it.id }); }
-    else if (it.kind === 'idea') {
-      setSelection({ kind: 'idea', id: it.id, symbol: it.symbol });
-      const selected = ideas.find(idea => String(idea.id ?? idea.idea_id) === String(it.id));
-      setCompareIdeaId(String(selected?.kind || '').toUpperCase() === 'OPTION' ? it.id : null);
+    if (it.kind === 'trade') setSelection({ kind: 'trade', id: it.id, key: it.key });
+    else if (it.kind === 'desk') {
+      // a Desk row opens its own contract (an option idea: the option with its underlying on top) or stock
+      if (!it.symbol) return;
+      const exchange = String(it.exchange || '').toUpperCase();
+      setSelection({ kind: 'stock', symbol: String(it.symbol).toUpperCase(), label: it.label, key: it.key, ideaId: it.ideaId || null, ...(exchange && exchange !== 'NSE' ? { exchange } : {}) });
     }
-    else { setCompareIdeaId(null); setSelection({ kind: 'index', symbol: it.symbol }); }
+    else setSelection({ kind: 'index', symbol: it.symbol, key: it.key });
   };
   const focusLevel = useCallback(level => {
     const price = Number(level?.price);
@@ -565,12 +586,12 @@ export default function LiveChart({ config }) {
 
   return (
     <LiveChartView
-      d={d} view={view} sections={sections} ideasError={ideasError} selectedKey={selectedKey} range={range} timeframe={timeframe}
+      d={d} view={view} sections={sections} listError={listError} listLoading={!deskMonitor.data && !deskMonitor.error} selectedKey={selectedKey} range={range} timeframe={timeframe}
       liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time} staleSeconds={config?.staleSeconds ?? null}
       sessionDividerDate={(() => { const dates = [...new Set(d.closed.map(c => istDate(c.time)))]; return dates.length > 1 ? dates[0] : undefined; })()}
       trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
-      comparisonIdea={comparisonIdea} pair={pair} peerLevels={peerLevels} onFocusLevel={focusLevel} timeSync={timeSync}
+      pair={pair} peerLevels={peerLevels} decided={decided} onFocusLevel={focusLevel} timeSync={timeSync}
       onAligned={times => setAlignTimes(prev => (prev?.key === `${key}|${pairKey}` && timesSignature(prev.times) === timesSignature(times) ? prev : { key: `${key}|${pairKey}`, times }))}
       historyStart={d.closed[0]?.time} nowMs={nowSec * 1000} marketClosed={marketShut}
       stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)}
@@ -580,10 +601,10 @@ export default function LiveChart({ config }) {
         if (!sym) return;
         // T-1510: a typed option / future symbol opens on its exchange, paired with its underlying
         const typed = resolvePair({ symbol: sym });
-        setCompareIdeaId(null);
+
         setSelection({ kind: 'stock', symbol: sym, ...(typed?.mode === 'pair' ? { exchange: typed.contract.exchange } : {}) });
       }}
-      onSelect={onSelect} onRange={id => { setTimeframe(tf => timeframeForRange(id, tf)); setRange(id); }} onTimeframe={setTimeframe}
+      onSelect={onSelect} onRange={id => { setTimeframe(tf => timeframeForRange(id, tf)); setRange(id); }} onTimeframe={tf => { setRange(r => rangeForTimeframe(tf, r)); setTimeframe(tf); }}
       onRefresh={() => fetchCandles()} onToggleTable={() => setShowTable(v => !v)}
       onToggleInd={id => setIndOn(prev => ({ ...prev, [id]: !prev[id] }))} onAllOff={() => setIndOn(Object.fromEntries(INDICATORS.map(i => [i.id, false])))}
       onToggleGroup={id => setGroupsOn(prev => ({ ...prev, [id]: !prev[id] }))}

@@ -3,14 +3,15 @@
 // (remembered per browser); turning a group off removes its series data / price lines without refetching anything.
 
 export const SHOW_KEY = 'mia.chart.v2.show';
+// T-1510 (owner 23 Oct 22:30: "simplify the selectors and other indicators on chart", no duplicate controls): the old
+// master switches "Levels" and "Indicators" duplicated the per-group and per-indicator switches and are gone. MIA levels
+// (ideas) and Your levels (mine) are toolbar switches; Labels and Sessions sit in the More menu.
 export const SHOW_GROUPS = [
-  { id: 'levels', label: 'Levels', title: 'Level lines: previous day, opening range, swing and 20-day / 52-week highs and lows, idea levels' },
-  { id: 'indicators', label: 'Indicators', title: 'Indicator overlays and panes (EMA, VWAP, Supertrend, Bollinger, volume average, RSI, ATR, ADX)' },
   { id: 'labels', label: 'Labels', title: 'Text on the price lines and fill markers (the price box on the axis stays)' },
   // T-1147 (owner 20 Oct: "when we scroll the chart, it fills up with session ... can we have button to turn it off")
   { id: 'sessions', label: 'Sessions', title: 'A SESSION marker at the first candle of each earlier day (scrolling back adds one per day)' },
 ];
-export const SHOW_DEFAULT = Object.freeze({ levels: true, ideas: true, mine: true, indicators: true, labels: true, sessions: true });
+export const SHOW_DEFAULT = Object.freeze({ ideas: true, mine: true, labels: true, sessions: true });
 
 /** Reads the remembered choice; anything missing or unreadable falls back to the default (all on). */
 export function loadShow(storage) {
@@ -27,10 +28,10 @@ export function saveShow(show, storage) {
 
 /**
  * The lines that reach the canvas. T-1510: "MIA levels" (show.ideas) switches MIA's lines, the idea levels and your leg's
- * rule stop / targets; "Your levels" (show.mine) your fills, own stop and GTT; "Levels" the market levels.
+ * rule stop / targets; "Your levels" (show.mine) your fills, own stop and GTT; a market level follows its own group.
  */
 export function drawnLines(lines, show = SHOW_DEFAULT) {
-  return (lines || []).filter(l => (l.group === 'mine' ? (l.owner === 'mia' ? show.ideas : show.mine) : l.group === 'idea' ? show.ideas : show.levels));
+  return (lines || []).filter(l => (l.group === 'mine' ? (l.owner === 'mia' ? show.ideas : show.mine) : l.group === 'idea' ? show.ideas : true));
 }
 /** Fill markers follow "My trades"; "Labels" off keeps the arrow and drops its text. */
 export function drawnMarkers(markers, show = SHOW_DEFAULT) {
@@ -73,10 +74,6 @@ export function sessionDividers(closed, dateOf, show = SHOW_DEFAULT, timeframe =
     prev = k.key;
   });
   return out;
-}
-/** "Indicators" off switches every indicator off for painting, without touching the per-indicator choices. */
-export function effectiveIndicators(indOn, show = SHOW_DEFAULT) {
-  return show.indicators ? indOn : Object.fromEntries(Object.keys(indOn || {}).map(k => [k, false]));
 }
 // T-1051 (owner 18 Oct: labels "hide the chart itself and become too crowded"): every level used to carry an axis label
 // and a long title on the canvas. Now only idea / my-trade lines and the AXIS_LABELS levels nearest the last price get an

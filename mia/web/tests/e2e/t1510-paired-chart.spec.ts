@@ -1,5 +1,5 @@
 import {test, expect, type Page, type Locator} from './support/test';
-import {mockBackends} from './support/chart-fixtures';
+import {mockBackends, mockDeskList, openDeskRow} from './support/chart-fixtures';   // mockDeskList: t1309-style own mocks
 import {NOW, OPEN_A, POSITIONS, mockTrades} from './support/trades-fixtures';
 
 // T-1510 (owner 23 Oct 22:05: "chart should always show underlying and option charts together... a generic component";
@@ -49,9 +49,7 @@ async function paneState(p: Locator) {
 async function openOptionIdea(page: Page) {
   await page.goto('/chart');
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
-  const ideas = page.locator('[data-rail="ideas"]');
-  if (!(await ideas.evaluate(el => (el as HTMLDetailsElement).open))) await ideas.locator(':scope > summary').click();
-  await ideas.locator('button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
+  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE');   // the idea's row in the Desk list (Decide now)
   await expect(page.getByTestId('paired-chart')).toHaveAttribute('data-mode', 'pair');
 }
 async function expectAligned(page: Page) {
@@ -60,11 +58,12 @@ async function expectAligned(page: Page) {
     const [a, b] = [await paneState(under), await paneState(contract)];
     return {sameTimeframe: a.timeframe === b.timeframe, sameLast: Boolean(a.last) && a.last === b.last, sameBars: Boolean(a.bars) && a.bars === b.bars, both: a.count > 0 && b.count > 0};
   }, {timeout: 20_000}).toEqual({sameTimeframe: true, sameLast: true, sameBars: true, both: true});
-  // the drawn bar spacing and window are the same on both canvases: a candle stands under the underlying's candle of its time
+  // the same bar spacing and the same bar-index window on both canvases (both carry the same bar times): a candle stands
+  // under the underlying's candle of its time
   await expect.poll(async () => {
     const a = await canvasOf(under).evaluate(e => ({...(e as HTMLElement).dataset}));
     const b = await canvasOf(contract).evaluate(e => ({...(e as HTMLElement).dataset}));
-    return Boolean(a.barSpacing) && a.barSpacing === b.barSpacing && a.visibleFrom === b.visibleFrom && a.visibleTo === b.visibleTo;
+    return Boolean(a.barSpacing && a.logicalFrom) && a.barSpacing === b.barSpacing && a.logicalFrom === b.logicalFrom && a.logicalTo === b.logicalTo;
   }, {timeout: 20_000}).toBe(true);
 }
 async function hoverSync(page: Page, from: Locator, to: Locator) {
@@ -100,7 +99,7 @@ test.describe('T-1510 Charts: an option idea', () => {
       await expect(under).toHaveAttribute('data-timeframe', timeframe);
       await expect(contract).toHaveAttribute('data-timeframe', timeframe);
       await expectAligned(page);
-      await expect(contract.getByTestId('paired-chart-meta')).not.toContainText('unavailable');
+      await expect(under.getByTestId('paired-chart-meta')).not.toContainText('unavailable');   // the pane that reads its own candles
     }
     // back on 5m the same idea lines, once each: nothing stale from 15m / 1W, nothing missing
     const keys = (s: string | null) => (s || '').split('|').filter(k => /INVALIDATION|ENTRY|STOP|T\d|TRIGGER/.test(k));
@@ -116,9 +115,7 @@ test('T-1510 Charts: an option trade shows its underlying on top with the trade 
   await candleRoute(page, {today: '2026-10-08', nowHm: '11:41'});
   await page.goto('/chart');
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
-  const trades = page.locator('[data-rail="trades"]');
-  if (!(await trades.evaluate(el => (el as HTMLDetailsElement).open))) await trades.locator(':scope > summary').click();
-  await trades.locator('button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).first().click();
+  await openDeskRow(page, 'NIFTY 13th w OCT 25200 CE', 'desk-active');   // T-1510: your leg in the Desk list (My trades)
   const under = pane(page, 'underlying'), contract = pane(page, 'contract');
   await expect(page.getByTestId('paired-chart')).toHaveAttribute('data-mode', 'pair');
   await expect(under).toHaveAttribute('data-symbol', 'NIFTY');

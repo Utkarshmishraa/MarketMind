@@ -1,5 +1,6 @@
 import {test, expect} from './support/test';
 import {BASE_URL} from './support/env';
+import {mockDeskList} from './support/chart-fixtures';
 import * as F from '../market-insight-fixtures.js';
 
 const NOW = new Date('2026-10-19T07:30:00+05:30');
@@ -65,6 +66,9 @@ async function mockBackends(page: import('@playwright/test').Page) {
     opened_session: '2026-10-19', entry_at: AT,
     contract: {display_name: 'NIFTY OCT CONTRACT NAME THAT STAYS LONG ON A PHONE WIDTH', tradingsymbol: 'NIFTY26OCT25200CE', exchange: 'NFO'}}]})));
   await page.route('**/api/tracker/personal/positions*', route => route.fulfill(json({items: [POSITION]})));
+  // T-1510: the Charts list is the Desk list (the idea is a Decide now card, the leg a My trades row)
+  await mockDeskList(page, {positions: [POSITION], ideas: [{idea_id: 'phone-idea', status: 'ACTIVE', underlying: 'NIFTY', symbol: 'NIFTY', kind: 'OPTION', entry_at: AT,
+    contract: {display_name: 'NIFTY OCT CONTRACT NAME THAT STAYS LONG ON A PHONE WIDTH', tradingsymbol: 'NIFTY26OCT25200CE', exchange: 'NFO'}}]});
   await page.route('**/broker/kite/trade-journal*', route => route.fulfill(json({status: 'SIMULATED', as_of: AT, items: []})));
   await page.route('**/zerodha/candles/history*', route => route.fulfill(json({source: 'SIMULATED', candles: []})));
 }
@@ -140,14 +144,13 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await expectNoDocumentOverflow(page, 'Backtest');
 
   await page.goto('/chart');
-  await page.locator('[data-rail="ideas"] > summary').click();
-  const activeGroup = page.locator('[data-idea-group="active"]');
-  await expect(activeGroup).toBeVisible();
-  await expect(activeGroup.locator('summary')).toContainText('Active');
-  await activeGroup.scrollIntoViewIfNeeded();
-  await expectInViewport(page, '[data-idea-group="active"] > summary', 'Chart active idea group');
-  await expectScrollableBox(page, '[data-side="rail"]', 'Chart idea groups');
-  await expect(activeGroup.locator('button')).toBeVisible();
-  await expectInViewport(page, '[data-idea-group="active"] button > small:last-of-type', 'Chart idea contract details');
+  const decide = page.locator('[data-rail="desk-decide"]');   // T-1510: the Desk list's Decide now lane
+  await expect(decide).toBeVisible();
+  await expect(decide.locator(':scope > summary')).toContainText('Decide now');
+  await decide.scrollIntoViewIfNeeded();
+  await expectInViewport(page, '[data-rail="desk-decide"] > summary', 'Chart Decide now lane');
+  await expectScrollableBox(page, '[data-side="rail"]', 'Chart Desk list');
+  await expect(decide.locator('button').first()).toBeVisible();
+  await expectInViewport(page, '[data-rail="desk-decide"] button > small:last-of-type', 'Chart idea row details');
   await expectNoDocumentOverflow(page, 'Charts');
 });

@@ -5,7 +5,7 @@
 import {buildLevelLines, seriesPoints} from '@/lib/chart-history';
 import {computeIndicators} from './indicators';
 import {CHART_INDICATORS} from './catalogue';
-import {SHOW_DEFAULT, drawnLines, effectiveIndicators} from './display';
+import {SHOW_DEFAULT, drawnLines} from './display';
 import {ltpFreshness, quickLtp} from './quick-view-model';
 import {fmtPrice} from './model';
 
@@ -58,7 +58,7 @@ export function paneDrawing(candles, levels, {indOn = {}, groupsOn = {}, show = 
   const drawn = drawnLines([...lines, ...mine], show)
     .map(l => ({id: l.id, group: l.group, price: l.price, title: show.labels === false ? '' : l.title, color: l.color, lineWidth: l.lineWidth, lineStyle: l.lineStyle}));
   if (!list.length) return {overlays: [], lines: drawn};
-  const on = effectiveIndicators(indOn, show);
+  const on = indOn || {};
   const ind = computeIndicators(list, {index, intraday: true});
   const overlays = [];
   for (const def of CHART_INDICATORS) {
