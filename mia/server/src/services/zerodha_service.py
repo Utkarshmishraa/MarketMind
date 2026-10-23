@@ -100,7 +100,7 @@ def _normalize_mutual_funds(raw: list) -> list[dict]:
             "navPrice": nav,
             "currentValue": current_value,
             "pnl": pnl,
-            "dayChangePct": float(item.get("dayChangePct", 0) or 0),
+            "dayChangePct": _known(item.get("dayChangePct")),   # review 23 Oct: unknown stays None, never 0 %
             "category": str(item.get("category", "Equity")),
             "broker": str(item.get("broker", "zerodha")),
         })
@@ -192,8 +192,11 @@ def _normalize_holding(item: dict) -> dict:
 
 
 def _holding_signal(holding: dict) -> str:
-    """Return today's direction from dayChangePct (not overall cost-basis PnL)."""
-    day_pct = float(holding.get("dayChangePct", 0) or 0)
+    """Return today's direction from dayChangePct (not overall cost-basis PnL). Review 23 Oct (T-1438 rule): a day
+    change the broker did not send is "unknown", never read as 0 % (flat) or replaced by the cost-basis return."""
+    day_pct = _known(holding.get("dayChangePct"))
+    if day_pct is None:
+        return "unknown"
     if day_pct >= 2.0:
         return "bullish"
     if day_pct <= -2.0:
@@ -235,7 +238,7 @@ def _default_analysis(holdings: list[dict]) -> dict:
         avg_price = float(holding.get("avgPrice", 0) or 0)
         last_price = float(holding.get("ltp", 0) or 0)
         pnl = float(holding.get("pnl", 0) or 0)
-        day_pct = float(holding.get("dayChangePct", 0) or 0)
+        day_pct = _known(holding.get("dayChangePct"))   # None = unknown (T-1438), never 0 %
         portfolio_weight = 0.0 if total_value <= 0 else round((last_price * quantity) / total_value * 100, 2)
         pnl_pct = 0.0 if avg_price <= 0 else round(((last_price / avg_price) - 1) * 100, 2)
         drawdown_from_high = 0.0
@@ -251,8 +254,9 @@ def _default_analysis(holdings: list[dict]) -> dict:
             momentum_score = 0.5
 
         direction_word = "Up" if trend in ("bullish", "up") else "Down" if trend in ("bearish", "down") else "Flat"
+        today = "Day change unknown" if day_pct is None else f"{direction_word} {abs(day_pct):.2f}% today"
         summary = (
-            f"{direction_word} {abs(day_pct):.2f}% today; overall return vs cost {pnl_pct:+.2f}%; "
+            f"{today}; overall return vs cost {pnl_pct:+.2f}%; "
             f"{portfolio_weight:.2f}% of portfolio."
         )
 
@@ -261,7 +265,7 @@ def _default_analysis(holdings: list[dict]) -> dict:
                 "symbol": holding.get("symbol", "UNKNOWN"),
                 "title": f"{holding.get('symbol', 'UNKNOWN')} live holding scan",
                 "summary": summary,
-                "confidence": round(max(0.45, min(0.90, 0.55 + trend_score * 0.35 + abs(day_pct) * 0.005)),  2),
+                "confidence": round(max(0.45, min(0.90, 0.55 + trend_score * 0.35 + abs(day_pct or 0.0) * 0.005)),  2),
                 "sourceCount": 3,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
                 "technical": {

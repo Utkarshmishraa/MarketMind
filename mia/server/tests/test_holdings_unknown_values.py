@@ -41,3 +41,21 @@ def test_snapshot_round_trip_keeps_unknowns_and_reports_partial(tmp_path, monkey
     csv_row = zerodha_service._normalize_holding({"symbol": "CCC", "avgPrice": 10, "ltp": None, "quantity": 3})
     assert csv_row["ltp"] is None and csv_row["pnl"] is None and csv_row["dataComplete"] is False
 
+
+def test_review_an_unknown_day_change_is_unknown_in_the_signal_the_insight_and_mutual_funds():
+    """Review 23 Oct (T-1438 rule, honest data): _holding_signal, the holding insight and the MF path turned a None
+    dayChangePct into 0 % ("Flat 0.00% today", a cost-basis 'up' as today's direction, MF 0.0)."""
+    from src.dto.zerodha_dto import MutualFundDTO
+    from src.services import zerodha_service as zs
+    row = {"symbol": "AAA", "quantity": 10, "avgPrice": 100, "ltp": 130, "pnl": 300, "dayChangePct": None,
+           "sector": "IT"}
+    assert zs._holding_signal(row) == "unknown"                          # old: "up" from the cost basis
+    insight = zs._default_analysis([row])["holdingInsights"][0]
+    assert insight["summary"].startswith("Day change unknown;") and insight["technical"]["trend"] == "unknown"
+    known = zs._default_analysis([{**row, "dayChangePct": -2.5}])["holdingInsights"][0]
+    assert known["summary"].startswith("Down 2.50% today") and known["technical"]["trend"] == "bearish"
+    funds = zs._normalize_mutual_funds([{"symbol": "MF1", "units": 2, "navPrice": 10},
+                                        {"symbol": "MF2", "units": 2, "navPrice": 10, "dayChangePct": 0}])
+    assert funds[0]["dayChangePct"] is None and funds[1]["dayChangePct"] == 0.0   # 0 sent stays a real 0
+    assert MutualFundDTO(**funds[0]).dayChangePct is None
+
