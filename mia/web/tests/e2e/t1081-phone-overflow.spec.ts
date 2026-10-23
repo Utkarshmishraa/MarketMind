@@ -146,7 +146,7 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await page.goto('/chart');
   const decide = page.locator('[data-rail="desk-decide"]');   // T-1510: the Desk list's Decide now lane
   await expect(decide).toBeVisible();
-  await expect(decide.locator(':scope > summary')).toContainText('Decide now');
+  await expect(decide.locator(':scope > summary')).toContainText('Ready to take');   // T-1580: the Desk's lane title
   await decide.scrollIntoViewIfNeeded();
   await expectInViewport(page, '[data-rail="desk-decide"] > summary', 'Chart Decide now lane');
   await expectScrollableBox(page, '[data-side="rail"]', 'Chart Desk list');
