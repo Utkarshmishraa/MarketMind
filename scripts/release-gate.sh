@@ -548,19 +548,34 @@ for t in test-session-export test-signal-engine-installer; do
   [ -f "$WORK/scripts/$t.sh" ] && job "$t" 1 "" "$t" run "$t" "$WORK" bash "scripts/$t.sh"
 done
 # T-1531: the Windows deploy scripts' behaviour tests (stubbed docker, temp folders; tests/ops checks only their wiring)
-# ran in no gate. They run on Windows PowerShell through WSL interop, on this commit's export, one after another.
+# ran in no gate. They run on Windows PowerShell through WSL interop, one after another, on this commit's deploy/,
+# scripts/ and mia/config/ extracted to a Windows temp folder: run from \\wsl.localhost their $PSScriptRoot is
+# provider-qualified and the scripts they start with -File refuse it ("The given path's format is not supported").
 win_script_tests() {
-  local ps="${GATE_POWERSHELL:-/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe}" log="$LOGS/windows-script-tests.log" f n=0 bad=0
+  local ps="${GATE_POWERSHELL:-/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe}" log="$LOGS/windows-script-tests.log"
+  local f n=0 bad=0 want wtmp wdir=""
   if [ ! -x "$ps" ] || ! command -v wslpath >/dev/null 2>&1; then
     echo "[FAIL] Windows script tests — powershell.exe or wslpath not reachable ($ps): the gate needs WSL interop"; fail "windows-script-tests"; return 0
   fi
+  wtmp="$("$ps" -NoProfile -NonInteractive -Command '[IO.Path]::GetTempPath()' </dev/null 2>/dev/null | tr -d '\r')"
+  [ -n "$wtmp" ] && wdir="$(mktemp -d "$(wslpath -u "$wtmp")/mm-gate-ps.XXXXXX" 2>/dev/null)"
+  # a one-commit git repo: Run-Docker.ps1 (Test-DeployImages) reads the commit id of the folder it runs from
+  if [ -z "$wdir" ] || ! tar -C "$WORK" -cf - deploy scripts mia/config | tar -x -C "$wdir" \
+     || ! { git -C "$wdir" init -q && git -C "$wdir" add -A \
+            && git -C "$wdir" -c user.name=gate -c user.email=gate@localhost commit -qm "gate copy of $sha"; } >/dev/null 2>&1; then
+    echo "[FAIL] Windows script tests — could not extract the commit to a Windows temp folder (${wtmp:-no TEMP})"; fail "windows-script-tests"
+    [ -n "$wdir" ] && rm -rf "$wdir"; return 0
+  fi
   : >"$log"
-  for f in "$WORK"/deploy/docker/tests/Test-*.ps1; do
+  for f in "$wdir"/deploy/docker/tests/Test-*.ps1; do
     n=$((n + 1)); echo "== $(basename "$f")" >>"$log"
     timeout 300 "$ps" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(wslpath -w "$f")" </dev/null >>"$log" 2>&1 \
       || { bad=$((bad + 1)); echo "  $(basename "$f") failed" ; }
   done
-  if [ "$n" = 0 ]; then echo "[FAIL] Windows script tests — no deploy/docker/tests/Test-*.ps1 in this commit"; fail "windows-script-tests"
+  rm -rf "$wdir"
+  want=$(ls "$WORK"/deploy/docker/tests/Test-*.ps1 2>/dev/null | wc -l)
+  if [ "$n" = 0 ] || [ "$n" != "$want" ]; then
+    echo "[FAIL] Windows script tests — ran $n of the commit's $want deploy/docker/tests/Test-*.ps1"; fail "windows-script-tests"
   elif [ "$bad" = 0 ]; then echo "[PASS] Windows script tests — $n scripts passed"
   else echo "[FAIL] Windows script tests — $bad of $n scripts failed"; tail -25 "$log"; fail "windows-script-tests"; fi
 }

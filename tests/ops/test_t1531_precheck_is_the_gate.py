@@ -170,7 +170,8 @@ def test_every_shell_and_powershell_test_is_run_by_the_gate():
     assert sorted(shell) == sorted(f"scripts/{t}.sh" for t in loop.group(1).split()), shell
     ps = [f for f in _git_files() if re.search(r"(^|/)Test-[^/]+\.ps1$", f)]
     assert ps and all(f.startswith("deploy/docker/tests/") for f in ps), ps
-    assert 'for f in "$WORK"/deploy/docker/tests/Test-*.ps1; do' in GATE
+    assert 'for f in "$wdir"/deploy/docker/tests/Test-*.ps1; do' in GATE
+    assert 'want=$(ls "$WORK"/deploy/docker/tests/Test-*.ps1' in GATE   # every one of the commit's scripts must run
 
 
 def test_every_node_test_file_is_run_by_the_gate():
