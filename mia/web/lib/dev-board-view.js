@@ -5,6 +5,9 @@
 // and by area of the app. Pure functions (no DOM, no fetch), unit-tested in tests/t1612-dev-board-view.test.js.
 // Display only: it never changes a ticket; the task database stays the one source (no second goal store: the goal and
 // area are derived from the ticket's own words by the rules below, first match wins).
+// T-1625: ages come from the day the task database recorded for the ticket's stage (row.dates: created, started,
+// built, done, from scripts/tasks.py); only when that day is unknown is the latest date in the ticket's text used, and
+// the row says so in words ("date unknown").
 import {plainText} from './plain-words.js';
 
 /** Tunable numbers of the view in one place (the UI tests read behaviour, not these values). */
@@ -22,6 +25,8 @@ export const STAGES = Object.freeze([
   {id: 'live', label: 'Live-checked', help: 'Checked on the live machine and closed', states: ['DONE']},
 ]);
 const STAGE_OF = Object.fromEntries(STAGES.flatMap(s => s.states.map(state => [state, s.id])));
+/** The recorded date (row.dates key, T-1625) that says since when a ticket is in each stage. */
+export const STAGE_DATE = Object.freeze({idea: 'created', building: 'started', built: 'built', live: 'done'});
 
 /** The app area a ticket changes (first match on the title, then on the details). */
 export const AREAS = Object.freeze([
@@ -73,10 +78,18 @@ export function latestDate(text, now) {
 /** Whole days between a day and today (IST). */
 export const daysSince = (day, now) => (day === null ? null : Math.round((istDay(now) - day) / DAY_MS));
 
-/** "today", "yesterday", "3 days", "no date". */
-export function ageText(days) {
-  if (days === null || days === undefined) return 'no date';
-  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days`;
+/** "today", "yesterday", "3 days", "date unknown"; a day guessed from the ticket text reads "about 3 days". */
+export function ageText(days, guessed = false) {
+  if (days === null || days === undefined) return 'date unknown';
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  return guessed ? `about ${days} days` : `${days} days`;
+}
+
+/** A recorded YYYY-MM-DD day (an IST calendar day) as epoch ms of its UTC midnight, like latestDate; else null. */
+export function recordedDay(value) {
+  const m = /^(20\d\d)-(\d\d)-(\d\d)$/.exec(String(value || ''));
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null;
 }
 
 /** "24 Oct" for a day from latestDate. */
@@ -132,14 +145,20 @@ const looksLive = row => /\b(deployed|live)\b/i.test(row.reported_status || '') 
 
 /** One row with everything the view shows (stage, ages, area, goal, plain words). */
 export function viewRow(row, now) {
-  const day = latestDate([row.title, row.reported_status, row.scope].join(' \n '), now);
-  const days = daysSince(day, now);
   const stage = STAGE_OF[row.state] || null;
+  const recorded = stage ? recordedDay((row.dates || {})[STAGE_DATE[stage]]) : null;
+  const day = recorded ?? latestDate([row.title, row.reported_status, row.scope].join(' \n '), now);
+  const dateSource = recorded !== null ? 'recorded' : day !== null ? 'ticket text' : null;
+  const days = daysSince(day, now);
+  const stageLabel = (STAGES.find(s => s.id === stage) || {}).label;
   const limit = stage ? VIEW.stuckDays[stage] : undefined;
   return {
     id: row.id, raw: row, stage, state: row.state, owner: row.owner || 'Unassigned',
     title: plainTitle(row.title), status: plainTitle(row.reported_status || ''),
-    area: areaOf(row), goal: goalOf(row), day, days, age: ageText(days), dayText: dayText(day),
+    area: areaOf(row), goal: goalOf(row), day, days, age: ageText(days, dateSource === 'ticket text'),
+    dayText: dayText(day), dateSource,
+    dateNote: dateSource === 'recorded' ? `${stageLabel} since ${dayText(day)}`
+      : dateSource ? `Date unknown; the ticket last mentions ${dayText(day)}` : 'Date unknown',
     blocked: row.state === 'BLOCKED',
     stuck: row.state === 'BLOCKED' || (limit !== undefined && days !== null && days > limit),
     live: looksLive(row),

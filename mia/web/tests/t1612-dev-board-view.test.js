@@ -1,7 +1,7 @@
 // T-1612 (owner 24 Oct 2026: the Development board means something to a trader, not a Jira table): the view logic in
 // lib/dev-board-view.js. Fixed clock; board rows shaped like GET /development/board items.
 import {describe, expect, it} from 'vitest';
-import {boardView, latestDate, daysSince, plainTitle, areaOf, goalOf, recommendation, viewRow, ageText} from '../lib/dev-board-view.js';
+import {boardView, latestDate, daysSince, plainTitle, areaOf, goalOf, recommendation, viewRow, ageText, recordedDay} from '../lib/dev-board-view.js';
 import {internalTokens} from '../lib/ui-core/plain-words.js';
 
 const NOW = Date.parse('2026-10-24T12:00:00+05:30');
@@ -14,7 +14,8 @@ describe('dates and ages', () => {
     expect(new Date(day).toISOString().slice(0, 10)).toBe('2026-10-23');
     expect(daysSince(day, NOW)).toBe(1);
     expect(latestDate('no date here', NOW)).toBeNull();
-    expect(ageText(null)).toBe('no date');
+    expect(ageText(null)).toBe('date unknown');
+    expect(ageText(5, true)).toBe('about 5 days');
     expect(ageText(0)).toBe('today');
     expect(ageText(5)).toBe('5 days');
   });
@@ -103,5 +104,37 @@ describe('the board view', () => {
   it('every shown title reads in plain words', () => {
     for (const r of view.rows) expect(internalTokens(r.title)).toEqual([]);
     expect(viewRow(row('T-1', 'TODO', 'Fix risk.yaml option_quality.min_option_oi (T-99)'), NOW).title).not.toMatch(/_|T-99/);
+  });
+});
+
+// T-1625: the task database records the day each ticket changed status (row.dates from GET /development/board); the
+// view ages, "stuck", "what changed" and the flow use it, and fall back to the ticket text only when it is unknown.
+describe('recorded status dates (T-1625)', () => {
+  it('a recorded day wins over the dates in the ticket text', () => {
+    const r = viewRow(row('T-20', 'IN PROGRESS', 'Desk work', {reported_status: 'IN PROGRESS; note 24 Oct', dates: {created: '2026-10-10', started: '2026-10-15'}}), NOW);
+    expect(r).toMatchObject({dateSource: 'recorded', days: 9, age: '9 days', stuck: true, dateNote: 'Building since 15 Oct'});
+    expect(recordedDay('2026-10-15')).toBe(Date.UTC(2026, 9, 15));
+    expect(recordedDay('15 Oct')).toBeNull();
+  });
+  it('each stage reads its own date: idea created, built built, live done', () => {
+    const dates = {created: '2026-10-01', started: '2026-10-05', built: '2026-10-20', done: '2026-10-23'};
+    expect(viewRow(row('T-21', 'TODO', 'x', {dates}), NOW).days).toBe(23);
+    expect(viewRow(row('T-22', 'IN REVIEW', 'x', {dates}), NOW).days).toBe(4);
+    expect(viewRow(row('T-23', 'DONE', 'x', {dates}), NOW).days).toBe(1);
+  });
+  it('unknown: the text guess says so in words, and no date at all reads "date unknown"', () => {
+    const guessed = viewRow(row('T-24', 'IN PROGRESS', 'x', {scope: 'Owner 15 Oct', dates: {created: '2026-10-14'}}), NOW);
+    expect(guessed).toMatchObject({dateSource: 'ticket text', days: 9, age: 'about 9 days', dateNote: 'Date unknown; the ticket last mentions 15 Oct'});
+    const none = viewRow(row('T-25', 'IN PROGRESS', 'x'), NOW);
+    expect(none).toMatchObject({dateSource: null, days: null, age: 'date unknown', dateNote: 'Date unknown', stuck: false});
+  });
+  it('what changed for you counts the recorded live-check day, not a date the text mentions', () => {
+    const view = boardView([
+      row('T-30', 'DONE', 'Old fix noted again', {reported_status: 'DONE; verified 23 Oct', dates: {done: '2026-10-02'}}),
+      row('T-31', 'DONE', 'Desk cards fixed', {reported_status: 'DONE; verified 2 Oct', dates: {done: '2026-10-22'}}),
+      row('T-32', 'DONE', 'Chart fix', {reported_status: 'DONE; verified 23 Oct'}),     // unknown: text fallback
+    ], NOW);
+    expect(view.changed.flatMap(g => g.items.map(r => r.id)).sort()).toEqual(['T-31', 'T-32']);
+    expect(view.flow.find(s => s.id === 'live').oldest).toBe(22);
   });
 });
