@@ -29,19 +29,19 @@ test('T-1286 System owns the operations header and seven non-AI service cards', 
   const reads = await mockPlatform(page);
   await page.goto('/system');
 
-  await expect(page.getByTestId('board-overall')).toContainText('DEGRADED');
-  await expect(page.getByTestId('board-kite')).toContainText('NEAR LIMIT');
-  await expect(page.getByTestId('board-watchdog')).toContainText('checked 40 s ago');
-  await expect(page.getByTestId('board-incidents')).toContainText('2 today');
+  // T-1403: the header tiles became System › Health KPIs (Overall, Kite API use, Incidents today); the Watchdog is the
+  // drawer of Overall; one card per service from the board, with its server-given name and data age
+  await expect(page.locator('[data-kpi="overall"]')).toContainText('Slow');
+  await expect(page.locator('[data-kpi="kiteuse"]')).toContainText('Near limit');
+  await expect(page.locator('[data-kpi="incidents"]')).toContainText('2');
   for (const id of PLATFORM) await expect(page.getByTestId(`system-card-${id}`)).toBeVisible();
-  await expect(page.locator('#system-market-data [data-state="STALE"]')).toContainText('data 95 s old');
+  await expect(page.getByTestId('system-card-market-data')).toContainText('data 95 s old');
   await expect(page.locator('[data-testid^="system-card-"]')).toHaveCount(PLATFORM.length);
   await expect(page.getByTestId('system-card-ai')).toHaveCount(0);
-  await expect(page.getByRole('group', {name: 'Platform service cards'})).toBeVisible();
-  await expect(page.getByText('GET /api/operations/board · as of 11:00 IST')).toBeVisible();
-  await expect(page.locator('[data-system-section="jobs"]')).toBeVisible();
-  await page.locator('#system-web').scrollIntoViewIfNeeded();
-  await expect.poll(() => page.locator('[data-system-page]').evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await expect(page.locator('[data-card="jobs"]')).toBeVisible();
+  await page.locator('[data-kpi="overall"]').click();
+  await expect(page.getByTestId('board-watchdog')).toContainText('checked 40 s ago');
+  await page.keyboard.press('Escape');
   expect(reads().boardReads).toBe(1);
   expect(reads().retiredProbeReads).toBe(0);
 });

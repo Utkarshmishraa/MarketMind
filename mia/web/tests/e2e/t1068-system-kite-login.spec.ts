@@ -41,7 +41,7 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]] as const) {
 
     const kite = page.locator('[data-system-section="kite"]');
     await expect(kite.getByRole('heading', {name: /Zerodha Kite login/})).toBeVisible();
-    await expect(kite, 'the card opens by itself when Kite needs a login').toHaveAttribute('open', '');
+    await expect(kite, 'T-1403: the card says it needs attention when Kite needs a login').toHaveAttribute('data-open', 'true');
     const login = kite.getByRole('link', {name: 'Open Kite login'});
     await expect(login).toBeVisible();
     await expect(login).toHaveAttribute('href', '/api/broker/kite/login');
@@ -72,7 +72,7 @@ test('T-1068 a connected session keeps the Kite card folded, with its state in t
   await page.goto('/system');
   const kite = page.locator('[data-system-section="kite"]');
   await expect(kite.getByRole('heading', {name: /Zerodha Kite login\s*CONNECTED/})).toBeVisible();
-  await expect(kite).not.toHaveAttribute('open', '');
+  await expect(kite).toHaveAttribute('data-open', 'false');
 });
 
 test('T-1069 block settings read as field lines and lists by name, never as JSON', async ({page}) => {
@@ -80,7 +80,9 @@ test('T-1069 block settings read as field lines and lists by name, never as JSON
   await page.clock.setFixedTime(FIXED_NOW);
   await mockSystem(page, {connected: true, hasApiKey: true, hasAccessToken: true});
   await page.goto('/system');
-  const settings = page.locator('[data-system-section="settings"]');
+  // T-1403: every setting opens in the drawer of the "Every setting" card (read only then)
+  await page.getByRole('button', {name: 'Search every setting'}).click();
+  const settings = page.getByTestId('system-settings');
   await expect(settings.locator('details > summary').filter({hasText: 'rules'}), 'T-1072: groups start folded, with a count').toContainText('3');
   await settings.getByRole('searchbox', {name: 'Search settings'}).fill('r');   // a search opens the matching groups
   const trailing = settings.locator('dl > div').filter({hasText: 'Trailing stop'});
@@ -98,11 +100,15 @@ test('T-1071 the folded pages are System tabs with their controls', async ({page
   await page.clock.setFixedTime(FIXED_NOW);
   await mockSystem(page, {connected: false, hasApiKey: true, hasAccessToken: false, tokenExpired: true});
   await page.goto('/system');
-  const tabs = page.getByRole('navigation', {name: 'System views'});
-  for (const name of ['Overview', 'Checks and notes', 'Kite, rules and data', 'Accounts and imports', 'Job details']) {
-    await expect(tabs.getByRole('link', {name})).toBeVisible();
+  // T-1403: the System tabs are in the header (Health · Checks · Kite · Jobs · AI · Dev board); Accounts is a link of the
+  // Health page's Kite card and of the Kite tab (owner decision pending on the tab list)
+  const tabs = page.getByTestId('page-tabs');
+  for (const name of ['Health', 'Checks', 'Kite', 'Jobs', 'AI']) {
+    await expect(tabs.getByRole('link', {name, exact: true})).toBeVisible();
   }
-  await tabs.getByRole('link', {name: 'Checks and notes'}).click();
+  await expect(page.getByRole('link', {name: /Broker accounts and imports/}).first()).toHaveAttribute('href', '/system?view=accounts');
+  await expect(page.locator('[data-shell="app"]:not([data-local="unknown"])')).toBeAttached({timeout: 30_000});
+  await tabs.getByRole('link', {name: 'Checks', exact: true}).click();
   await expect(page).toHaveURL(/\/system\?view=checks$/);
   await expect(page.getByRole('region', {name: 'Notes for the evening review'})).toBeVisible();
   await expect(page.getByText(/Add screenshot \(Liquide\)/)).toBeVisible();
@@ -137,7 +143,7 @@ for (const [width, height] of [[1920, 911], [1366, 768], [390, 844]] as const) {
     const jobs = Array.from({length: 30}, (_, i) => ({job: `fixture_job_${String(i + 1).padStart(2, '0')}`, status: 'SUCCESS', finished_at: '2026-10-18T11:00:00Z'}));
     await page.route('**/api/orchestrator/batch-health', route => route.fulfill({json: {observed_at: '2026-10-19T01:59:00Z', alerts: [], jobs}}));
     await page.goto('/system');
-    const last = page.locator('[data-system-section="jobs"]').getByText('fixture job 30', {exact: true});
+    const last = page.locator('[data-card="jobs"]').getByText('fixture job 30', {exact: true});
     await last.scrollIntoViewIfNeeded();
     await expect(last).toBeInViewport({ratio: 1});
     const onTop = await last.evaluate(el => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return Boolean(hit && (hit === el || el.contains(hit))); });

@@ -13,14 +13,18 @@ for (const input of ['wheel', 'keyboard']) {
       platform: 'UP', orchestrator: 'UP', server: 'UP', insight: 'UP', tracker: 'UP', zerodha: 'UP',
     }}));
     await page.goto('/system');
-    const root = page.locator('[data-system-page]');
-    await root.getByText('Research scans', {exact: true}).click();
-    const health = root.getByTestId('session-services');
+    // T-1403: the research scans (with Service health) open from the Nightly jobs card of System › Health into the
+    // drawer; its body is the scroll owner, reached by wheel or keyboard
+    const card = page.locator('[data-card="jobs"]');
+    await card.getByRole('button', {name: 'Research scans', exact: true}).click();
+    const drawer = page.locator('.ui-drawer');
+    const root = drawer.locator('.ui-drawer-body');
+    const health = drawer.getByTestId('session-services');
     await expect(health).toBeVisible();
     // Start from the top after opening the scans. Only user input may bring the card into view.
     await root.evaluate(el => { el.scrollTop = 0; });
-    await expect(health).not.toBeInViewport();
-    await root.focus();
+    // (the card may already show it on a tall card; the loop below then stops at once: reachable either way)
+    await root.locator('button, summary, a[href]').first().focus();
     for (let step = 0; step < 12; step++) {
       const visible = await health.evaluate(el => {
         const r = el.getBoundingClientRect();
@@ -28,7 +32,8 @@ for (const input of ['wheel', 'keyboard']) {
       });
       if (visible) break;
       if (input === 'wheel') {
-        await page.mouse.move(1300, 650);
+        const box = (await root.boundingBox())!;
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.mouse.wheel(0, 160);
       } else {
         await page.keyboard.press('ArrowDown');

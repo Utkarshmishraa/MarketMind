@@ -203,8 +203,10 @@
       {"id": "SYS-09", "sel": "[data-system-section=\"kite\"]"},
       {"id": "SYS-12", "sel": "details[aria-label=\"Load F&O ban list\"]"},
       {"id": "SYS-13", "sel": "[data-card=\"kite\"] a[href=\"/system?view=checks\"]"},
-      {"id": "SYS-15", "sel": "[data-card=\"jobs\"]"},
-      {"id": "SYS-16", "sel": "[data-card=\"jobs\"] summary:has-text(\"Research scans\")"}
+      {"id": "SYS-15", "sel": "[data-card=\"jobs\"]"}
+    ]},
+    {"page": "System research scans", "path": "/system", "mock": "board", "steps": [{"click": "[data-card=\"jobs\"] >> role=button[name=\"Research scans\"]"}], "items": [
+      {"id": "SYS-16", "sel": "data-testid=system-research-scans"}
     ]},
     {"page": "System watchdog", "path": "/system", "mock": "board", "steps": [{"click": "[data-kpi=\"overall\"]"}], "items": [
       {"id": "SYS-08", "sel": "data-testid=board-watchdog"}

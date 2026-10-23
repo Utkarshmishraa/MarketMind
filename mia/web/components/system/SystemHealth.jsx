@@ -23,11 +23,14 @@ import styles from './SystemScreens.module.css';
 
 const HEALTH_TONE = {OK: 'ok', WARN: 'act', FAULT: 'crit'};
 
-/** KiteLoginSection draws its own folding section on the old page; inside a card the card is the frame. */
-function Bare({id, children}) { return <div data-system-section={id}>{children}</div>; }
+/** KiteLoginSection draws its own folding section on the old page; inside a card the card is the frame: its title and
+ * state tag ("Zerodha Kite login CONNECTED") stay as the first line, and `data-open` says whether it needs attention. */
+function Bare({id, title, children, open = false}) {
+  return <div data-system-section={id} data-open={open ? 'true' : 'false'}><h3 className={styles.sub}>{title}</h3>{children}</div>;
+}
 
 function Rows({rows}) {
-  return <dl className={styles.rows}>{rows.map(r => <div key={r.key || r.id || r.name} className={styles.row} data-row={r.id || r.key}>
+  return <dl className={styles.rows}>{rows.map(r => <div key={r.key || r.id || r.name} className={styles.row} data-row={r.id || r.key} data-family={r.id || undefined} title={r.title || r.ranTitle || undefined}>
     <dt title={r.title || r.ranTitle || r.name}>{r.name}</dt><dd data-tone={r.tone} title={r.title || r.ranTitle || undefined}>{r.text ?? r.status}{r.ran ? ` · ${r.ran.replace('Last run ', '')}` : ''}</dd>
   </div>)}</dl>;
 }
@@ -51,6 +54,13 @@ export function SettingsSearch() {
       </details>)
       : <p role="status" className="ui-state">{rows.length ? 'No settings match this search.' : 'No settings were returned.'}</p>}
   </div>;
+}
+
+/** Opens the research scans in the drawer (they read the ideas and scan status only then). */
+function OpenScans() {
+  const drawer = useDrawer();
+  return <button type="button" className={styles.btn} onClick={() => drawer.open({id: 'card:scans', title: 'Research scans',
+    body: <div data-testid="system-research-scans"><ResearchOperations now={Date.now()} /></div>})}>Research scans</button>;
 }
 
 /** Opens every setting in the drawer (the list is read and drawn only then). */
@@ -106,7 +116,7 @@ export default function SystemHealth({config, kiteConfig = null}) {
   const missingBan = Boolean(banListHint(batch.data));
 
   const cards = [
-    {id: 'kite', title: 'Kite login and ban list', chip: missingBan ? <Chip tone="crit">ban list missing</Chip> : null, body: <>
+    {id: 'kite', title: 'Kite and ban list', chip: missingBan ? <Chip tone="crit">ban list missing</Chip> : null, body: <>
       <KiteLoginSection config={kiteConfig || config} Section={Bare} />
       {/* owner 20 Oct: the F&O ban-list load is a morning action like the Kite login, so it sits right under it */}
       <BanListPanel missing={missingBan} onLoaded={() => batch.refetch()} />
@@ -118,7 +128,8 @@ export default function SystemHealth({config, kiteConfig = null}) {
         {jobs.staleBacktest ? <p className={styles.warn} role="status" title={jobs.staleBacktest.title}>{jobs.staleBacktest.text}</p> : null}
         {batch.isPending ? <p role="status" className="ui-state">Checking nightly jobs…</p> : batch.isError ? null : <Rows rows={jobs.rows} />}
       </>,
-      full: <details><summary>Research scans</summary><ResearchOperations now={Date.now()} /></details>},
+      // the research scans (run a scan, its progress, service health) need room: they open in the drawer
+      footer: <OpenScans />},
     ...(board.data ? services.map(svc => ({id: svc.id, title: svc.title, chip: <Chip tone={HEALTH_TONE[svc.health] || 'act'}>{svc.health}</Chip>,
       asOf: boardAt, staleAfterS: 120, body: <ServiceBody svc={svc} />, full: serviceFull(svc), footer: svc.footer}))
       : [{id: 'services', title: 'Services', state: board.isError ? 'na' : 'ok', reason: board.isError ? 'the operations board did not answer' : undefined,
