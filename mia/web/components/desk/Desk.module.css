@@ -1,6 +1,6 @@
 /* T-1574: the React Desk's own styles on the app tokens (app/ui-tokens.css); the page zones, cards, chips, buttons and fact
    rows are the shared ui-core classes. Sizes come from tokens (--row-card, --f12 ...), never per-page literals. */
-.switchbar { display: flex; align-items: center; gap: var(--space); font-size: var(--f12); color: var(--muted); }
+.switchbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space); font-size: var(--f12); color: var(--muted); }
 .lists { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; overflow: auto; padding-right: 2px; }
 .lane { display: flex; flex-direction: column; gap: 4px; }
 .lanehead { display: flex; align-items: baseline; gap: var(--space); width: 100%; background: none; border: 0; padding: 2px 0; color: var(--text);

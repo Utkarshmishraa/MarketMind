@@ -21,6 +21,12 @@ import DeskCase from './DeskCase';
 import {caseCards} from './deskCards';
 import ReviewDrawer from './ReviewDrawer';
 import styles from './Desk.module.css';
+// T-1601 (part B): TEST replay, the alert cap / flood line, the chart, the phone and the in-page Desk's sound
+import {useDeskTest} from './useDeskTest';
+import {AlertLine, CapLine, TestBanner, TestSwitch, useAlertMarks} from './DeskTools';
+import {DeskChartKeys} from './DeskChart';
+import {PhoneTabs, usePhoneBack, usePhoneTab} from './DeskPhone';
+import {useDeskInPage} from '@/components/alerts-global/desk-presence';
 
 function RowButtons({rows, empty, extra, onSelect}) {
   const drawer = useDrawer();
@@ -81,6 +87,9 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
   const [selected, setSelected] = useState(null);
   const selectedKind = useRef(null);
   const reads = useDeskReads({outcomes: phase === 'closed' || selectedKind.current === 'closed'});
+  const test = useDeskTest();
+  const phoneTab = usePhoneTab();
+  useDeskInPage();
   const [env, setEnv] = useState({readOnly: true, bp: '1366', phone: false});
   useEffect(() => {
     const read = () => { const bp = breakpointFor(window.innerWidth, LAYOUT); setEnv({readOnly: deskReadOnly(window), bp, phone: bp === 'phone'}); };
@@ -97,10 +106,10 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
   const acks = useMemo(() => ackState(reads.acks, now), [reads.acks, now]);
   const isAcked = useCallback(g => acks.isAcked(g) || actions.localAcks.has(String(g?.id)), [acks, actions.localAcks]);
   const thin = useRef(new Map());
-  const src = useMemo(() => M.srcBundle(reads), [reads]);
+  const src = useMemo(() => M.srcBundle({...reads, testQueue: test.queue}), [reads, test.queue]);
   const desk = useMemo(() => M.buildDesk(src, {now, isAcked, isSnoozed: acks.isSnoozed,
-    thinShown: (key, raw) => M.stickyVerdict(thin.current, key, raw, reads.at.monitor || 0), loading: !reads.monitor && !reads.monitorError}),
-  [src, now, isAcked, acks, reads.at.monitor, reads.monitor, reads.monitorError]);
+    thinShown: (key, raw) => M.stickyVerdict(thin.current, key, raw, reads.at.monitor || 0), loading: !reads.monitor && !reads.monitorError, ...test.opts}),
+  [src, now, isAcked, acks, reads.at.monitor, reads.monitor, reads.monitorError, test.on, test.cap, test.capOpen, test.loading, test.error]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setPhase(desk.phase?.id || null); }, [desk.phase?.id]);
   useEffect(() => { aiCore.observeRows(desk.rows); }, [desk.rows, aiCore]);
 
@@ -135,10 +144,17 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
   const openIdea = useCallback(ideaId => { const hit = desk.rows.find(r => r.ideaId === ideaId && r.key !== selected); if (hit) setSelected(hit.key); }, [desk, selected]);
 
   const steps = row ? M.caseSteps(row, src, {now, isAcked, isSnoozed: acks.isSnoozed, readOnly: env.readOnly}) : null;
-  const T = row && !env.phone ? V.ticketOf(row, steps, src, now) : null;
+  const T = row ? V.ticketOf(row, steps, src, now) : null;   // T-1601: the phone opens the same case (full width, ‹ Back)
   const head = row && T ? V.caseHead(row, steps, T, src, {now, phase: desk.phase}) : null;
   const kpis = M.deskKpiFacts(desk, reads, now).map(k => ({...k, detail: kpiDetail(k, desk, reads, now, setSelected)}));
   const loading = !reads.monitor && !reads.monitorError;
+  const back = useCallback(() => setSelected(null), []);
+  usePhoneBack(env.phone && Boolean(row), back);
+  useAlertMarks(desk, {test: test.on, readOnly: env.readOnly});
+  const offQueueRow = () => setSelected(s => (s && /^q:/.test(s) ? null : s));   // a live / TEST idea row leaves with its data
+  // T-1601: on a phone the tabs and the list sit under the Desk's tools; a tapped row's case replaces them (‹ Back)
+  const list = <DeskList desk={env.phone ? phoneTab.list(desk) : desk} selected={selected} glossary={glossary} onSelect={setSelected} bp={env.bp} phone={env.phone}
+    isAcked={isAcked} laneFoot={lane => <CapLine lane={lane} test={test} />} />;
   const top = (
     <>
       <div className={styles.switchbar} data-testid="desk-switch">
@@ -147,17 +163,22 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
           onChange={e => { setByDefault(e.target.checked); onSaveNew?.(e.target.checked); }} /> Open the new Desk by default</label>
         <button type="button" className="ui-btn" onClick={onUseOld}>Back to the current Desk</button>
         <ReviewButton src={src} now={now} />
+        <TestSwitch test={test} onChange={offQueueRow} />
         {reads.monitorError ? <span className={styles.note} role="alert">Orchestrator not answering ({reads.monitorError}); rows may be stale.</span> : null}
       </div>
-      {row && head ? <DeskCase row={row} head={head} steps={steps} readOnly={env.readOnly} actions={actions} />
-        : <p className={styles.empty} data-testid="desk-case-empty">{loading ? 'Loading desk…' : 'Select a row'}</p>}
+      <TestBanner test={test} />
+      <AlertLine desk={desk} isAcked={isAcked} actions={actions} readOnly={env.readOnly} onSelect={setSelected} />
+      <DeskChartKeys row={row} test={test.on} />
+      {env.phone && !row ? <><PhoneTabs desk={desk} tab={phoneTab.tab} onTab={phoneTab.setTab} />{list}</> : null}
+      {row && head ? <DeskCase row={row} head={head} steps={steps} readOnly={env.readOnly} actions={actions} test={test.on} onBack={env.phone ? back : null} />
+        : env.phone ? null : <p className={styles.empty} data-testid="desk-case-empty">{loading ? 'Loading desk…' : 'Select a row'}</p>}
       {row && row.src?._detail === 'error' ? <p className={styles.note} title={`GET /inbox/${row.src.event_id}: ${row.src._detail_reason || 'network'}`}>Evidence read failed · retrying</p> : null}
     </>
   );
-  const cards = row && T ? caseCards(row, {T, steps, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore}) : undefined;
+  const cards = row && T ? caseCards(row, {T, steps, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, test: test.on}) : undefined;
   return (
-    <div data-testid="react-desk" data-case={row ? row.key : ''} data-pending={row?.src?._detail === 'loading' ? 'detail' : ''}>
-      <PageLayout label="Desk" kpis={kpis} list={<DeskList desk={desk} selected={selected} glossary={glossary} onSelect={setSelected} bp={env.bp} phone={env.phone} isAcked={isAcked} />}
+    <div data-testid="react-desk" data-case={row ? row.key : ''} data-test={test.on ? 'true' : undefined} data-phone={env.phone ? 'true' : undefined} data-pending={row?.src?._detail === 'loading' ? 'detail' : ''}>
+      <PageLayout label="Desk" kpis={kpis} list={env.phone ? null : list}
         top={top} cards={cards}>{cards ? null : <span />}</PageLayout>
     </div>
   );

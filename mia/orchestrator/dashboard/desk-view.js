@@ -389,5 +389,103 @@
   // stop and money, evidence and the four questions, the idea's details, outcome, market context, this row's events)
   const CARD_ORDER=Object.freeze(['levels','decision','alert','trade','risk','money','evidence','plain','ai','idea','outcome','context','events','score']);
   const CARD_NAMES=Object.freeze({ai:'AI note',events:"This row's events",context:'Market context',score:'How it was ranked'});
-  return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount,phraseCut,caseHead,kindLabel,WARN_RANK,levelsCardOf,CARD_ORDER,CARD_NAMES});
+  // ── T-1601 (part B): the rules both Desks draw for the chart, TEST data, the alert cap / flood line and the phone ──
+  // The chart of a row (desk-v2 openChart, React DeskChart): a live watch row by its Kite token, otherwise the idea's own
+  // stored candles (mode=replay for TEST rows: a recorded session, never live). null = no chart for this row.
+  function chartSourceOf(row){
+    if(!row)return null;
+    const token=Number(row.token);
+    if(token>0&&!row.test)return {kind:'watch',token};
+    if(row.ideaId)return {kind:'idea',ideaId:row.ideaId,instrument:row.symbol&&row.exchange==='NFO'?'contract':'underlying'};
+    return null;
+  }
+  // the chart's entry / stop / targets of a row (the lines drawn on it and the chips over it)
+  function chartLevelsOf(row){
+    const s=(row&&row.src)||{};
+    if(!row)return {};
+    if(row.kind==='position')return {entry:s.avg_price,stop:s.current_stop??s.stop,targets:s.targets||[]};
+    if(row.kind==='idea'){const l=M.levelsOfItem(s,row.idea);return {entry:l.entry,stop:l.stop,targets:l.targets||[]};}
+    if(row.kind==='waiting')return {entry:s.idea&&s.idea.entry,stop:s.idea&&s.idea.stop,targets:(s.idea&&s.idea.targets)||[]};
+    if(row.kind==='pick')return {entry:s.levels&&s.levels.entry,stop:s.levels&&s.levels.stop,targets:(s.levels&&s.levels.targets)||[]};
+    if(row.kind==='paper')return {entry:s.entry,stop:s.stop,targets:s.targets||[]};
+    return {};
+  }
+  // [{key: 'Entry' | 'SL' | 'T1'.., price, tone}] of chartLevelsOf (at most three targets; unknown levels left out)
+  function chartLevelList(row){
+    const lv=chartLevelsOf(row),out=[];
+    if(numeric(lv.entry)&&lv.entry>0)out.push({key:'Entry',price:lv.entry,tone:'info'});
+    if(numeric(lv.stop)&&lv.stop>0)out.push({key:'SL',price:lv.stop,tone:'crit'});
+    (lv.targets||[]).slice(0,3).forEach((t,i)=>{if(numeric(t)&&t>0)out.push({key:`T${i+1}`,price:t,tone:'dec'});});
+    return out;
+  }
+  // the chart's timeframes: [label, watch timeframe, idea timeframe (1m is not stored for an idea)]
+  const CHART_TFS=Object.freeze([['1m','1m',null],['5m','5m','5m'],['15m','15m','15m'],['1h','60m','60m'],['1D','day','day']]);
+  // the timeframe a chart opens on: an NSE stock / index watch row on 15m, everything else on 5m
+  const chartDefaultTf=(row,src)=>(src&&src.kind==='watch'&&row&&row.exchange==='NSE'?'15m':'5m');
+  // the read of one chart (apiBase: '/api/orchestrator'): {url, tf, note}; a TEST row reads its recorded session (mode=replay)
+  function chartRequest(apiBase,src,tfLabel,test){
+    const spec=CHART_TFS.find(t=>t[0]===tfLabel)||CHART_TFS[1];
+    if(src.kind==='watch')return {url:`${apiBase}/watch/chart?instrument_token=${src.token}&timeframe=${spec[1]}`,tf:spec[0],note:''};
+    const tf=spec[2]||'5m',note=spec[2]?'':' · 1m is not stored for this idea, showing 5m';
+    return {url:`${apiBase}/ideas/${encodeURIComponent(src.ideaId)}/chart?mode=${test?'replay':'live'}&instrument=${src.instrument}&timeframe=${tf}`,tf:spec[0],note};
+  }
+  // the chart's one status line: reference only, closed candles, the last candle's time, and TEST DATA on a replayed row
+  function chartStatus(row,tf,lastSec,note){
+    return `Reference only · ${tf} closed candles${numeric(lastSec)?` · last ${F.hhmm(new Date(lastSec*1000).toISOString())} IST`:' · none yet'}${row&&row.stale?' · LTP stale':''}${row&&row.test?' · TEST DATA':''}${note||''}`;
+  }
+  // TEST data: the one state line while the Desk shows replayed rows (testMode = GET /test-mode)
+  function testBanner(testMode){
+    const t=testMode||{};
+    return `TEST DATA · ${t.label||'replay'} (${((t.replay&&t.replay.default_sessions)||[]).join(', ')}) · never forwarded, never approvable · your live trades stay on top · press Live to return`;
+  }
+  // R-101: the daily cap line under To decide ("+N more today (cap reached)"; open: "Hide the N capped ideas")
+  function capLineOf(lane,cap,open){
+    const n=lane&&lane.capped;
+    if(!n)return null;
+    return {text:open?`Hide the ${n} capped idea${n===1?'':'s'} (cap ${cap} reached)`:`+${n} more today (cap reached)`,
+      title:`Your daily cap of ${cap} new-idea alerts (Alerts/day, saved for every device) is reached: later ideas fold here and stay in Review → Alert history. Alerts about your own trades are never capped.`};
+  }
+  // T-1270: an alert on no row. A service kind gets its own label, its plain line and the colour of its severity.
+  function looseTagOf(g){
+    const a=(g&&g.latest)||{},kind=M.alertKindOf(a),def=M.SERVICE_ALERT_KINDS[kind],line=M.serviceAlertText(a);
+    const tail=`${F.hhmm(a.event_at)}${g.count>1?` ×${g.count}`:''}`;
+    if(!def||!line)return {kind:null,label:'',text:`${F.words(a.event_type).toLowerCase()} ${tail}`,tone:g.tier==='critical'?'crit':'act',css:`t-${g.tier==='critical'?'crit':'act'}`};
+    return {kind,label:def.label,text:` ${line} ${tail}`,tone:g.tier==='critical'?'crit':g.tier==='action'?'act':'info',css:`${M.severityTone(g.tier)} ${def.css}`};
+  }
+  // the row an alert on no row is acknowledged under (its name in the ack record)
+  const looseAckRow=g=>({name:(g&&g.latest&&(g.latest.tradingsymbol||g.latest.symbol||g.latest.title))||'alert not on a row'});
+  // Flood mode (monitor.alert_stats.flood) and the alerts on no row: the one state line over the case and its list (drawer).
+  // null when there is nothing to say. Nothing is dropped: CRITICAL stays on its row, every alert stays in the history.
+  function alertLineOf(d){
+    const fl=d&&d.flood,lo=(d&&d.looseOpen)||[];
+    if(!fl&&!lo.length)return null;
+    const events=fl?fl.groups.reduce((n,g)=>n+g.events,0):0;
+    return {button:fl?`Flood mode · ${events} alerts grouped · show`:`${lo.length} alert${lo.length===1?'':'s'} not on a row · show`,
+      tone:lo.some(g=>g.tier==='action')?'action':'',
+      flood:fl?{head:'Flood mode',text:` more than ${fl.threshold??'?'} alerts in ${fl.windowMinutes??'?'} min: ACTION grouped by type, CRITICAL unchanged, nothing dropped. `,
+        groups:fl.groups.map(g=>({type:g.type,text:`${F.words(g.type).toLowerCase()} ×${g.events}${g.rows?` on ${g.rows} row${g.rows===1?'':'s'}`:''}`,firstKey:g.firstKey||null,
+          title:g.firstKey?'Select the first row with this alert':'Not tied to a row: see Review → Alert history'}))}:null,
+      loose:lo.length?{head:`${lo.length} alert${lo.length===1?'':'s'} not on a row:`,tags:lo.slice(0,4).map(looseTagOf),
+        more:lo.length>4?` +${lo.length-4} more (Review → Alert history)`:'',canAck:lo.some(g=>g.tier==='action'),
+        ackTitle:'Acknowledge the ACTION alerts not on a row (Shift+A); CRITICAL alerts one by one'}:null};
+  }
+  // R-101: which alerts the Desk showed, grouped (flood) or capped, for the alert history's marks (POST /alerts/history/marks)
+  function displayMarks(d){
+    const shown=[],collapsed=[],capped=[];
+    for(const lane of (d&&d.lanes)||[]){
+      if(lane.id==='decide'){capped.push(...(lane.cappedEvents||[]).map(String));lane.rows.filter(r=>r.kind==='idea'&&!r.capped&&r.src&&r.src.event_id).forEach(r=>shown.push(String(r.src.event_id)));}
+    }
+    for(const r of (d&&d.rows)||[])(r.alerts||[]).forEach(g=>{if(g.tier==='critical'||(g.tier==='action'&&!d.flood))shown.push(...g.ids.map(String));else if(g.tier==='action')collapsed.push(...g.ids.map(String));});
+    return {shown,collapsed,capped};
+  }
+  // T-1348: the phone's two tabs: your trades, and every idea section (To decide, waiting, Hard to exit, Held, Ended)
+  const PHONE_TABS=Object.freeze([['active','Trades'],['ideas','Ideas']]);
+  const phoneTabOf=laneId=>(laneId==='active'?'active':'ideas');
+  function phoneTabCounts(lanes){
+    const n={active:0,ideas:0};
+    (lanes||[]).forEach(l=>{n[phoneTabOf(l.id)]+=l.total||0;});
+    return PHONE_TABS.map(([id,label])=>({id,label,count:n[id],text:`${label} ${n[id]}`}));
+  }
+  return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount,phraseCut,caseHead,kindLabel,WARN_RANK,levelsCardOf,CARD_ORDER,CARD_NAMES,
+    chartSourceOf,chartLevelsOf,chartLevelList,chartStatus,CHART_TFS,chartDefaultTf,chartRequest,testBanner,capLineOf,looseTagOf,looseAckRow,alertLineOf,displayMarks,PHONE_TABS,phoneTabOf,phoneTabCounts});
 });
