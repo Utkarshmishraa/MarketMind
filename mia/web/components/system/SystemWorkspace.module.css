@@ -82,6 +82,8 @@ details.settingsGroup[open] > summary { margin-bottom: 5px; }
 .kiteCompact p { margin: 0; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .kiteCompact a { color: var(--up); font-size: 12px; }
 .kiteCompact a.kiteLogin { justify-self: start; padding: 7px 14px; border-radius: 7px; background: var(--up); color: var(--page-bg, #0e1116); font-size: 14px; font-weight: 700; text-decoration: none; }
+/* T-1483: while Kite is connected 'Log in again' is secondary (outlined, text colour), never the page's filled main action */
+.kiteCompact a.kiteLogin[data-emphasis='secondary'] { background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 600; padding: 6px 13px; }
 .kiteCompact .kiteWarn { color: var(--act); }
 /* T-1561: the cash line holds its two lines from the first paint ("reading…" and the answer or its reason, which can wrap),
    so the links under it never move when the risk-budget read settles (System CLS) */

@@ -146,7 +146,7 @@ export function KiteConnection({state, status, redirect, cashLine, learn, onChan
             {state.step2 ? (
               <>
                 <p className={styles.note}>Opens the Kite login; Kite returns to this PC and the connection completes. {KITE_TEXT.noToken}</p>
-                <div><a className={`${styles.btn} ${styles.pri}`} href={KITE_LOGIN_PATH} aria-disabled={!status?.hasApiKey}>{state.login}</a></div>
+                <div><a className={state.primary ? `${styles.btn} ${styles.pri}` : styles.btn} data-emphasis={state.primary ? 'primary' : 'secondary'} href={KITE_LOGIN_PATH} aria-disabled={!status?.hasApiKey}>{state.login}</a></div>
               </>
             ) : (
               <Banner tone="warn" word="DEVELOPMENT PC">Never log in here: step 2 is hidden. A login here logs the live machine out.</Banner>
