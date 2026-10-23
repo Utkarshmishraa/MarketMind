@@ -279,20 +279,26 @@ function Ladder({p, open}) {
   const ladder = priceLadder(p, {open});
   if (!ladder) return <p className={styles.note}>Price ladder: fewer than three prices of this trade are known.</p>;
   // T-1472 (owner 23 Oct: "no scroll in targets card"): one line per level (its note is the tooltip), with the rupees
-  // from your entry for the whole position and for one lot
+  // from your entry for the whole position and for one lot. T-1537: one unit per column; the invalidation is an
+  // underlying level (index points or a share price), so it sits in its own section under its own unit, never under
+  // the premium header
+  const rung = r => <li key={r.key} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined} data-testid={`ladder-${r.key}`} title={`${r.label}: ${r.note}`}>
+    <span className={styles.rung} aria-hidden="true" />
+    <span className={styles.rLabel}>{r.label}</span>
+    {r.kind === 'invalid' ? <span className={`${styles.num} ${styles.spanNums}`}>{r.value}</span> : <>
+      <span className={styles.num}>{r.value}</span>
+      <span className={styles.num} data-tone={r.tone}>{wholeRupees(r.rupeesN)}</span>
+      <span className={styles.num} data-tone={r.tone} data-testid={`ladder-${r.key}-lot`}>{wholeRupees(r.perLotN)}</span>
+    </>}
+  </li>;
+  const invalid = ladder.find(r => r.kind === 'invalid');
   return <div className={styles.ladder} aria-label="Price ladder, highest first" data-testid="price-ladder">
     <div className={styles.ladderHead}><span>{isOption(p) ? 'Level · premium ₹' : 'Level · ₹'}</span><span title={isOption(p) ? 'The option premium, per unit' : 'Price per unit'}>Price</span><span title="The whole position, from your entry, before charges">Position</span><span title="Rupees per lot (one exchange lot), from your entry, before charges">Per lot</span></div>
-    <ol>{ladder.map(r => <li key={r.key} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined} data-testid={`ladder-${r.key}`} title={`${r.label}: ${r.note}`}>
-      <span className={styles.rung} aria-hidden="true" />
-      <span className={styles.rLabel}>{r.label}</span>
-      {/* the invalidation is an underlying spot level, not a premium: it spans the three number columns, so a 5-digit
-          index level never widens the premium column */}
-      {r.kind === 'invalid' ? <span className={`${styles.num} ${styles.spanNums}`}>{r.missing ? r.value : `spot ${r.value}`}</span> : <>
-        <span className={styles.num}>{r.value}</span>
-        <span className={styles.num} data-tone={r.tone}>{wholeRupees(r.rupeesN)}</span>
-        <span className={styles.num} data-tone={r.tone} data-testid={`ladder-${r.key}-lot`}>{wholeRupees(r.perLotN)}</span>
-      </>}
-    </li>)}</ol>
+    <ol data-testid="ladder-premium">{ladder.filter(r => r.kind !== 'invalid').map(rung)}</ol>
+    {invalid ? <>
+      <div className={`${styles.ladderHead} ${styles.ladderUnder}`} data-testid="ladder-underlying-head"><span title={invalid.note}>{`${invalid.underlying} level · ${invalid.unit}`}</span></div>
+      <ol data-testid="ladder-underlying">{rung(invalid)}</ol>
+    </> : null}
   </div>;
 }
 
