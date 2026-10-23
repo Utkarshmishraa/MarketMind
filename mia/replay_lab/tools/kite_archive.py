@@ -109,8 +109,12 @@ def collect(day: str) -> dict:
     out["oi_chain_rows"] = _sql(snapshots, "SELECT r.* FROM chain_rows r JOIN chain_snapshots s ON s.id = r.snapshot_id "
                                            "WHERE substr(s.captured_at, 1, 10) = ?", (day,))
     out["index_snapshots"] = _sql(snapshots, "SELECT * FROM index_snapshots WHERE substr(captured_at, 1, 10) = ?", (day,))
-    for path in sorted(INSIGHT.glob(f"instruments-*-{day}.csv.gz")):
-        out[f"instruments_{path.name.split('-')[1]}"] = path
+    # T-1453 follow-up: the day's list is plain .csv the same evening and .csv.gz once the next day's list arrived
+    from market_contracts.instrument_dump import day_dump
+    for exchange in sorted({p.name.split("-")[1] for p in INSIGHT.glob(f"instruments-*-{day}.csv*")}):
+        path = day_dump(INSIGHT, exchange, day)
+        if path is not None:
+            out[f"instruments_{exchange}"] = path
     out["account_positions"] = _sql(TRACKER_DB, "SELECT * FROM personal_positions WHERE substr(COALESCE(opened_at, ''), 1, 10) = ? "
                                                 "OR substr(COALESCE(closed_at, ''), 1, 10) = ?", (day, day))
     out["account_orders"] = _sql(TRACKER_DB, "SELECT * FROM broker_orders WHERE session = ?", (day,))
@@ -141,9 +145,18 @@ def write_day(day: str, outbox: Path = OUTBOX, data: dict | None = None) -> dict
             files.append({"dataset": name, "rows": 0, "missing": True})
             continue
         if isinstance(value, Path):
+            # T-1453 follow-up: a raw instrument list is stored gzip whatever it arrived as (judged by its content)
+            from market_contracts.instrument_dump import GZIP_MAGIC, open_dump
             path = tmp / f"{name}.csv.gz"
-            shutil.copyfile(value, path)
-            with gzip.open(path, "rt", encoding="utf-8", errors="replace") as handle:
+            with value.open("rb") as src:
+                compressed = src.read(2) == GZIP_MAGIC
+            if compressed:
+                shutil.copyfile(value, path)
+            else:
+                with value.open("rb") as src, open(path, "wb") as raw:
+                    with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as dst:
+                        shutil.copyfileobj(src, dst)
+            with open_dump(path) as handle:
                 rows = max(sum(1 for _ in handle) - 1, 0)
         else:
             path = tmp / f"{name}.parquet"
