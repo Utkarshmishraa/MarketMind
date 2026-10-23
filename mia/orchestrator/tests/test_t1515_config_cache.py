@@ -94,6 +94,53 @@ def test_config_cache_shared_reader_parses_once_per_content(monkeypatch, tmp_pat
     assert config_cache.load_yaml(source) == {"a": [9]} and len(parsed) == 3
 
 
+def test_config_cache_alert_service_and_engine_settings_parse_once_per_content(monkeypatch, tmp_path):
+    """Gate aaab946c (24 Oct): a warm Desk refresh parsed alerts.yaml (orchestrator/alerts/config.load, behind only a
+    30 s clock window in the alert service, which a loaded gate outlived) and signal_engine.yaml (signal_router.
+    engine_settings, read on every Observed-signals view). Old code: one parse per call."""
+    from orchestrator import signal_router
+    from orchestrator.alerts import config as alert_config
+    alerts, engine = tmp_path / "alerts.yaml", tmp_path / "signal_engine.yaml"
+    alerts.write_bytes(alert_config.ALERTS_CONFIG.read_bytes())
+    engine.write_bytes(signal_router.DEFAULT_CONFIG.read_bytes())
+    parsed = []
+    real = yaml.safe_load
+    monkeypatch.setattr(yaml, "safe_load", lambda raw: parsed.append(1) or real(raw))
+    first = alert_config.load(alerts)
+    assert first["error"] is None and alert_config.load(alerts) == first
+    engine_once = signal_router.engine_settings(engine)
+    assert signal_router.engine_settings(engine) == engine_once and engine_once["error"] is None
+    assert len(parsed) == 2, f"{len(parsed)} parses for two reads of each file (once per content)"
+    alerts.write_text("service: {}\n", encoding="utf-8")   # an edit applies on the next read (fails toward safe values)
+    assert alert_config.load(alerts)["error"] and len(parsed) == 3
+
+
+def test_config_cache_live_gate_version_is_the_full_hash_and_rehashes_on_an_edit(monkeypatch, tmp_path):
+    """T-1515: the gate version (~45 files hashed, the gate source parsed: ~35 ms) ran on every annotated inbox read.
+    live_gate_version gives the same value and hashes again only when an input file's size or mtime changed."""
+    from orchestrator.ideas import backtest_gate
+    from replay_lab.backtest import gate_store
+    config_cache.clear()
+    calls = []
+    real = gate_store.gate_config_version
+    monkeypatch.setattr(gate_store, "gate_config_version", lambda: calls.append(1) or real())
+    assert backtest_gate.live_gate_version() == real() and backtest_gate.live_gate_version() == real()
+    assert len(calls) == 1
+    folder = tmp_path / "config"
+    folder.mkdir()
+    for name in gate_store.VERSIONED_CONFIG:
+        if (gate_store.CONFIG_DIR / name).is_file():
+            (folder / name).write_bytes((gate_store.CONFIG_DIR / name).read_bytes())
+    monkeypatch.setattr(gate_store, "CONFIG_DIR", folder)
+    backtest_gate.live_gate_version()
+    assert len(calls) == 2   # another input set
+    risk = folder / "risk.yaml"
+    risk.write_bytes(risk.read_bytes() + b"\n# edited\n")
+    backtest_gate.live_gate_version()
+    assert len(calls) == 3, "an edited input must be hashed again"
+    config_cache.clear()
+
+
 def test_config_cache_shared_reader_keeps_the_errors_of_a_plain_read(tmp_path):
     with pytest.raises(OSError):
         config_cache.load_yaml(tmp_path / "missing.yaml")

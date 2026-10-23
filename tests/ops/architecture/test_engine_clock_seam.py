@@ -38,6 +38,10 @@ NOT_ENGINE = {
     "mia/orchestrator/aiad_text.py": "AIAD text client over the network",
     "mia/orchestrator/side_stores.py": "side-store maintenance (migration chunk pacing and duration)",
     "mia/orchestrator/stage_timing.py": "per-request stage timers: measurement only, nothing is decided from them",
+    "mia/orchestrator/supervisor.py": "T-1002: worker supervision (restart back-off, heartbeats, failure-streak timers "
+                                      "for one Operations incident): process health only, nothing is decided from it; "
+                                      "liquidity reports its quote batch through report_process, a no-op where no "
+                                      "supervisor runs (a sandbox run)",
 }
 
 # (file, enclosing function, read) -> reason. Real time on purpose; nothing is decided from these.
