@@ -64,8 +64,8 @@ def test_kite_plus_kite_built_insight_is_single_source_not_disagreement(tmp_path
 def test_two_independent_sources_agree_or_disagree(tmp_path):
     now = datetime.now(UTC)
     settings = make_settings(tmp_path / "s.db")                         # tolerance 0.1 %
-    near = [_result(Source.ZERODHA, "KITE_API", 25000.0, now), _result(Source.FYERS, "FYERS_LIVE", 25010.0, now)]
-    far = [_result(Source.ZERODHA, "KITE_API", 25000.0, now), _result(Source.FYERS, "FYERS_LIVE", 25100.0, now)]
+    near = [_result(Source.ZERODHA, "KITE_API", 25000.0, now), _result(Source.INSIGHT, "FYERS_LIVE", 25010.0, now)]
+    far = [_result(Source.ZERODHA, "KITE_API", 25000.0, now), _result(Source.INSIGHT, "FYERS_LIVE", 25100.0, now)]
     assert provider_source_state(near, settings, now)["state"] == "AGREE"
     assert provider_source_state(far, settings, now)["state"] == "DISAGREE"
     assert provider_source_state([], settings, now)["state"] == "NONE"
@@ -108,7 +108,7 @@ def test_single_source_cycle_is_context_and_never_says_disagree(tmp_path):
 
 def test_real_disagreement_records_no_context(tmp_path):
     now = datetime.now(UTC)
-    far = [_result(Source.ZERODHA, "KITE_API", 25000.0, now), _result(Source.FYERS, "FYERS_LIVE", 25100.0, now)]
+    far = [_result(Source.ZERODHA, "KITE_API", 25000.0, now), _result(Source.INSIGHT, "FYERS_LIVE", 25100.0, now)]
     decision, _ = _decide(tmp_path, far, _analysis())
     assert decision["decision"] == "NO_TRADE"
     assert any("disagree" in r for r in decision["reasons"])
@@ -126,7 +126,7 @@ def test_nifty_engine_has_no_alert_path(tmp_path, mode, state):
              "1", "option_type": "CE", "expiry": (now + timedelta(days=1)).isoformat(), "triggered_at":
              now.isoformat(), "entry": 100, "stop": 90, "target_1": 120, "target_2": 140,
              "underlying_invalidation": 24900, "lot_size": 65}
-    agree = [_result(Source.ZERODHA, "KITE_API", 25000.0, now), _result(Source.FYERS, "FYERS_LIVE", 25001.0, now)]
+    agree = [_result(Source.ZERODHA, "KITE_API", 25000.0, now), _result(Source.INSIGHT, "FYERS_LIVE", 25001.0, now)]
     analysis = _analysis(state, "ALLOWED", trade_setup=setup,
                          underlying_candles={"5m": [{"open_time": now.isoformat(), "close": 25000}]})
     analysis["forecast"]["forecast_id"] = "f"

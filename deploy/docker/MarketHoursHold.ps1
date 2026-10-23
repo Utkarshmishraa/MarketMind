@@ -15,7 +15,25 @@
   scripts\Backup-MarketMindData.ps1) calls Get-ChangeFreezeHold, which reads FREEZE_START / FREEZE_END and CALENDAR_FILE
   from deploy\ops.conf, the same file and rules as scripts/market_hours_guard.py (scripts/mm_policy.py load_conf and
   freeze_window). An ops.conf without a valid window holds the whole trading day (fail safe).
+  T-1613: a special session in session_schedule.yaml (next to the calendar file) makes its otherwise closed day a
+  trading day, held over the session's own session_span (Muhurat Sun 8 Nov 2026: 14:05-15:50) instead of
+  Start/End. Only that one line is read here; mia/market_schedule.py checks that it equals the session's windows.
 #>
+
+function Get-SpecialSessionSpan {
+    param([Parameter(Mandatory)] [string]$ScheduleFile, [Parameter(Mandatory)] [string]$Day)
+    # the [start, end] of the special_sessions row dated $Day, or $null (no file, no row, no span line)
+    try { $text = Get-Content -LiteralPath $ScheduleFile -Raw -ErrorAction Stop } catch { return $null }
+    $at = $text.IndexOf("`nspecial_sessions:")
+    if ($at -lt 0) { return $null }
+    foreach ($row in ($text.Substring($at) -split "`n  - ")) {
+        if ($row -match "(?m)^\s*date:\s*`"$([regex]::Escape($Day))`"" -and
+            $row -match '(?m)^\s*session_span:\s*\[\s*"(\d{2}:\d{2})"\s*,\s*"(\d{2}:\d{2})"\s*\]') {
+            return @($Matches[1], $Matches[2])
+        }
+    }
+    return $null
+}
 
 function Read-MmOpsConf {
     # deploy\ops.conf KEY=VALUE lines -> hashtable, the rules of scripts/mm_policy.py load_conf (bash `. file`): a quoted
@@ -70,7 +88,8 @@ function Get-ChangeFreezeHold {
 }
 
 function Get-MarketHoursHold {
-    param([string]$Now = '', [Parameter(Mandatory)] [string]$CalendarFile, [string]$Start = '08:45', [string]$End = '15:45')
+    param([string]$Now = '', [Parameter(Mandatory)] [string]$CalendarFile, [string]$Start = '08:45', [string]$End = '15:45',
+          [string]$ScheduleFile = '')
     $nowUtc = if ($Now) { [DateTimeOffset]::Parse($Now, [Globalization.CultureInfo]::InvariantCulture).UtcDateTime } else { [DateTime]::UtcNow }
     $ist = $nowUtc.AddMinutes(330)
     $istDay = $ist.ToString('yyyy-MM-dd')
@@ -86,6 +105,13 @@ function Get-MarketHoursHold {
     }
     $clock = $ist.TimeOfDay
     $tradingDay = $weekday -and -not $holiday
+    if (-not $ScheduleFile) { $ScheduleFile = Join-Path (Split-Path -Parent $CalendarFile) 'session_schedule.yaml' }
+    $span = Get-SpecialSessionSpan -ScheduleFile $ScheduleFile -Day $istDay
+    if ($span) {
+        $tradingDay = $true
+        $Start, $End = $span[0], $span[1]
+        $calendarNote = "special session $Start-$End (session_schedule.yaml)"
+    }
     $held = $tradingDay -and $clock -ge [TimeSpan]$Start -and $clock -lt [TimeSpan]$End
     return [pscustomobject]@{
         Held     = [bool]$held

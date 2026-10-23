@@ -182,7 +182,7 @@ def atm_buildup(chain: Any, atm: Any, cfg: dict) -> dict | None:
     if not rows or not _real(atm):
         return None
     n = int(cfg["buildup"]["atm_strikes_each_side"])
-    from insight_data.options import atm_from_strikes   # T-964: the one ATM tie rule (equidistant -> higher strike)
+    from market_contracts.strikes import atm_from_strikes   # T-964: the one ATM tie rule (equidistant -> higher strike)
 
     centre_strike = atm_from_strikes(atm, [r["strikePrice"] for r in rows])
     centre = next(i for i, r in enumerate(rows) if float(r["strikePrice"]) == centre_strike)

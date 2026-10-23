@@ -732,7 +732,7 @@ side; only line colours on the chart canvases changed, no layout moved:
   `act` / `dec` / `muted` / `lineStrong` tones at 1 px (VWAP was a 2 px yellow line); idea entry is `dec`; the session
   divider marker is `faint`, not the up-candle blue. Candles, your trade lines, labels and every panel are unchanged.
 
-### 24 Oct 2026: release-gate leftovers on develop ed31fa29 (gate 5ea53ab9 follow-up), 23 baselines re-taken
+### 24 Oct 2026: release-gate leftovers on develop ed31fa29 (gate 5ea53ab9 follow-up), 22 baselines re-taken
 
 Linux Chromium 1194 (Playwright 1.56.1) in a disposable `git archive` copy of the merged worktree, fixture data only,
 fixed clock, 2 workers at low load, `--update-snapshots=changed` (exactly these 23 files changed). Each old/new pair was
@@ -741,7 +741,8 @@ compared region by region (a script lists every differing pixel outside the allo
 - Rail footer only (T-1616, bf77d00d: "Checked" now fills the rail foot, so "About this page" sits at the right edge
   instead of after the text; 300-330 px in the bottom-right 280x32 corner, nothing else): `session-research-tools`
   1366x768 and 1673x908, `t1100-light-theme` dashboard / trades / system 1366x768, `t610-live-chart-layout`
-  live-chart-1366x768 and live-chart-option-pair-1366x768, `t629-one-screen-pages` system-page and market-news 1366x768.
+  live-chart-1366x768 and live-chart-option-pair-1366x768, `t629-one-screen-pages` market-news 1366x768 (system-page:
+  develop's own T-1623 / T-1624 re-take below, which already has the moved button, was kept at the merge).
 - Options (T-1609, 87c4a69a; plus that footer): `t608-market-insight-layout` market-insight-v2 1366x768 and 1673x908,
   `t1087-main-text-token` insight-1366x768: the "Change in open interest today" card puts its facts and the ATM +-2
   rows side by side with a one-line key, and the ladder's "spot" label sits beside the strike column, off the CE value.
@@ -760,3 +761,15 @@ compared region by region (a script lists every differing pixel outside the allo
 - `t1085-system-service-labels` t1085-service-labels-and-reasons: restored, not new. The new file is byte-identical to the
   image before 9095f979; the T-1562 re-take (1 px shorter, 425x344) was not reproducible: the gate on 5ea53ab9 and this
   run both render 425x345 (6 runs alone, repeat-each, same result), so that re-take came from a different environment.
+
+### 24 Oct 2026: the rail's data word fits its slot (T-1624) and System health tiles agree with the cards (T-1623)
+
+- `t452-layout-audit` chart-phone-status (T-1624): the status row's data word read "Data: stre" (cut) for a stopped Kite
+  stream; it now reads "No feed", whole (full words in its tooltip). Nothing else moved.
+- `t629-one-screen-pages` system-page-one-screen-1366x768 (T-1623 + T-1624): the rail's "Data: st…" is now "No feed";
+  the Overall tile names the slow part ("Market data", was "1 part slow"); the Nightly jobs tile is amber like the Jobs
+  card's WARN (was green beside it) and the Nightly jobs card carries the same WARN chip. Cards, sizes and the other
+  tiles are unchanged. The old image passes on the base 404ecbcc. Re-taken after merging develop 39f94a73: develop's
+  T-1562 card-head rule moved the panel footer's "About this page" button (410 px, that region only). The t452
+  /development audit, t1087, t1100, t608, t629 Development / News and phone-data-first images fail on develop alone
+  too (not touched here).

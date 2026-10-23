@@ -48,7 +48,9 @@ export function statusView(status, now, phase) {
   // "Data 2 s": the age of the shell's last good status read; WS folds into it (its detail is behind "?")
   const dataAge = Number.isFinite(status?.at) && Number.isFinite(now) ? Math.max(0, Math.round((now - status.at) / 1000)) : null;
   const wsDown = ws.tone === 'critical';
-  const dataWord = data ? data.text : wsDown ? 'Data: stream down' : dataAge === null ? 'Data …' : `Data ${ageText(dataAge)}`;
+  // T-1624 (live: "Data: st…"): the data slot is about 60 px at 1366 (the rail's fixed slots), so its word fits it whole:
+  // a non-Kite source by its name ("REPLAY"), a stopped Kite stream "No feed"; the full words are the tooltip and "?"
+  const dataWord = data ? data.label : wsDown ? 'No feed' : dataAge === null ? 'Data …' : `Data ${ageText(dataAge)}`;
   const dataTone = data || wsDown ? 'act' : 'info';
   return {
     // a mode the server did not report reads "Mode —" here (the full words are its title); a reported mode is shown as is

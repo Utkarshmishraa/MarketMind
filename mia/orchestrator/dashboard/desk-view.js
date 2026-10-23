@@ -542,7 +542,32 @@
     if((waiting||[]).every(n=>answered.has(n)))return 'ready';
     return timedOut?'timeout':'hold';
   }
+  // owner 23 Oct ("cards are disappearing"): the line under an idea section when cards wait below the list's edge (both
+  // Desks); '' when nothing waits below. BELOW_LANES = the sections that carry it.
+  const BELOW_LANES=Object.freeze(['decide','care','entry','watch','done']);
+  const belowText=(shown,total,below)=>(below>0?`Showing ${shown} of ${total} · ${below} more below ↓`:'');
+  // T-1607: the Decide KPI drawer's pointer to the rows that left the Desk (both Desks)
+  const DECIDE_NOTE="Today's plan, picks and observed signals: Review › Watching. Earlier days: Review › Results by day.";
+  // T-1607: the Desk's own state lines over the case, urgent first, one line each with the full sentence as the title
+  // (both Desks): Orchestrator down (rows stay the last known), positions unknown, option quotes unavailable, prices
+  // stale, the quiet opening window. TEST data is testBanner; CRITICAL / URGENT are the web shell's Alert box.
+  // ctx: {desk (buildDesk), monitor, monitorError, src (srcBundle), now}. -> [{key, tone: 'bad'|'warn'|'info', text, title}]
+  function stateLines(ctx){
+    const c=ctx||{},d=c.desk||{},mon=c.monitor||null,out=[];
+    const down=monitorDownLine(mon,c.monitorError);
+    if(down)out.push({key:'mon',tone:'bad',text:down.text,title:down.title});
+    else if(d.trackerDown){const t=`Positions UNKNOWN since ${F.hhmm(mon&&mon.as_of)}: Trade Tracker unavailable (${(mon&&mon.active_reason)||'no reason given'}).`;out.push({key:'tracker',tone:'warn',text:t,title:t});}
+    const qf=mon&&mon.quote_feed;
+    if(!c.monitorError&&qf&&qf.state==='UNAVAILABLE'){const t=`Option quotes unavailable: ${qf.detail}. Option ideas cannot pass the liquidity checks (shown NO QUOTE) until Kite answers again; nothing is approved or ordered.`;out.push({key:'quotes',tone:'bad',text:t,title:t});}
+    const phase=(d.phase&&d.phase.id)||'unknown';
+    const sf=c.src?M.stripFacts(c.src,c.now):null;
+    const ageTxt=v=>(typeof v==='number'&&Number.isFinite(v)?fmtAge(v):'?');
+    if(sf&&sf.anyStale&&['live','last','opening'].includes(phase))out.push({key:'stale',tone:'warn',text:`⏸ Prices STALE ${ageTxt(sf.kiteAge)} (limit ${ageTxt(sf.staleLimit)}) · stop/target alerts paused`,
+      title:`Prices ${Math.round(sf.kiteAge)} s old (limit ${sf.staleLimit ?? '?'} s): stops and targets are not watched; stop/target alerts are paused until quotes are fresh.`});
+    if(phase==='opening'){const t=`${d.phase.label}: new ideas are collected silently; CRITICAL on your trades still interrupts.`;out.push({key:'quiet',tone:'info',text:t,title:t});}
+    return out;
+  }
   return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount,phraseCut,caseHead,kindLabel,WARN_RANK,levelsCardOf,CARD_ORDER,CARD_NAMES,
     chartSourceOf,chartLevelsOf,chartLevelList,chartStatus,CHART_TFS,chartDefaultTf,chartRequest,testBanner,monitorDownLine,capLineOf,looseTagOf,looseAckRow,alertLineOf,displayMarks,PHONE_TABS,phoneTabOf,phoneTabCounts,
-    STEP_IDS,KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase});
+    STEP_IDS,KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase,BELOW_LANES,belowText,DECIDE_NOTE,stateLines});
 });

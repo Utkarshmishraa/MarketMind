@@ -161,7 +161,8 @@ def _trading_day(day: date) -> bool:
         from orchestrator.session import MarketSessionEngine
         calendar = MarketSessionEngine().calendar
         _HOLIDAYS = set(calendar.get("holidays") or []) | set(calendar.get("special_sessions_pending_times") or [])
-    return day.weekday() < 5 and day.isoformat() not in _HOLIDAYS
+    import market_schedule
+    return market_schedule.may_be_session(day, _HOLIDAYS)   # T-1613: the one counting rule (special sessions count)
 
 
 def stock_cutoff(event_at: datetime, cfg: dict) -> datetime:

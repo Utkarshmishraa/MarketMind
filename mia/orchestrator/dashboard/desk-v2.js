@@ -566,12 +566,12 @@
     pLoad.title = s ? `Alert load: ${s.current_window} alerts in the last ${s.window_minutes} minutes (${s.level}); flood mode groups ACTION alerts by type above ${s.flood_threshold ?? '?'}` : 'Alert load not known yet';
     pLoad.hidden = !s || s.level === 'green';
     hide(pRO, !readOnly());
-    const insDot = document.getElementById('dot-fyers'), insSt = document.getElementById('pstatus-fyers');
+    const insDot = document.getElementById('dot-insight'), insSt = document.getElementById('pstatus-insight');
     const insTone = insDot ? (/dot-green/.test(insDot.className) ? 'ok' : /dot-red/.test(insDot.className) ? 'bad' : 'warn') : '';
     const ins = M.insightPill(insSt ? insSt.textContent : '', insTone, deskModel.phase);   // T-589: amber after the close reads 'market closed'
     pInsight.dataset.tone = ins.tone;
     setText(pInsight, ins.text);
-    pInsight.title = ins.title || document.getElementById('provider-fyers')?.title || 'Insight market-data status from the last decision cycle';
+    pInsight.title = ins.title || document.getElementById('provider-insight')?.title || 'Insight market-data status from the last decision cycle';
     hide(pInsight, !insDot || ins.tone === 'ok' || ins.tone === '' || /NO DATA YET/i.test(ins.text));
     // T-978: the night backtest run did not finish (laptop asleep / failed): old results are never shown as current
     const bt = data.dayPolicy?.backtest_results;
@@ -650,7 +650,7 @@
     }
     const info = el('p', 'dv-notice', d.info ? `${d.info} ` : 'No info alerts today. ');
     info.appendChild(btn('Alert history', 'dv-btn-small', () => { if (drawer) drawer.close(); showView('review'); window.MIA_DESK_REVIEW?.open?.('alerts'); }, 'Review → Alert history: every alert today'));
-    box.append(info, el('p', 'dv-notice', "Today's plan, picks and observed signals: Review › Watching. Earlier days: Review › Results by day."));
+    box.append(info, el('p', 'dv-notice', V.DECIDE_NOTE));
     return box;
   }
   // T-1320 / T-1321 (owner 22 Oct 2026): the advisory loss warning from the risk-day read; it never blocks (D-006)
@@ -755,18 +755,11 @@
   function renderBanners(now) {
     const want = [];
     if (ui.test) want.push(bannerLine('test', 'is-test', n => setText(n, V.testBanner(data.testMode))));
-    // T-886 spec 3: "Orchestrator DOWN · rows as of 11:29 · retrying"; the full sentence (with the reason) is the title
-    const down = V.monitorDownLine(data.monitor, data.monitorError);   // T-1607: one builder, both Desks
-    if (down) want.push(bannerLine('mon', 'is-bad', n => { setText(n, down.text); n.title = down.title; }));
-    else if (deskModel.trackerDown) want.push(bannerLine('tracker', 'is-warn', n => setText(n, `Positions UNKNOWN since ${hhmm(data.monitor?.as_of)}: Trade Tracker unavailable (${data.monitor?.active_reason || 'no reason given'}).`)));
-    // T-826: one banner for the shared cause instead of a BLOCKED chip on every option idea
-    const qf = data.monitor?.quote_feed;
-    if (!data.monitorError && qf && qf.state === 'UNAVAILABLE') want.push(bannerLine('quotes', 'is-bad', n => setText(n, `Option quotes unavailable: ${qf.detail}. Option ideas cannot pass the liquidity checks (shown NO QUOTE) until Kite answers again; nothing is approved or ordered.`)));
-    const sf = M.stripFacts(srcBundle(), now);
-    // T-886 spec 3: "⏸ Prices STALE 47 min (limit 2 min) · stop/target alerts paused"; the full sentence is the title
-    const ageTxt = s => (num(s) ? (V ? V.fmtAge(s) : `${Math.round(s)}s`) : '?');
-    if (sf.anyStale && ['live', 'last', 'opening'].includes(deskModel.phase.id)) want.push(bannerLine('stale', 'is-warn', n => { setText(n, `⏸ Prices STALE ${ageTxt(sf.kiteAge)} (limit ${ageTxt(sf.staleLimit)}) · stop/target alerts paused`); n.title = `Prices ${Math.round(sf.kiteAge)} s old (limit ${sf.staleLimit ?? '?'} s): stops and targets are not watched; stop/target alerts are paused until quotes are fresh.`; }));
-    if (deskModel.phase.id === 'opening') want.push(bannerLine('quiet', 'is-info', n => setText(n, `${deskModel.phase.label}: new ideas are collected silently; CRITICAL on your trades still interrupts.`)));
+    // T-1607: the state lines are desk-view.js stateLines (one builder with the React Desk): DOWN, positions unknown, option
+    // quotes unavailable, prices STALE, the quiet opening window; the full sentence is the title
+    const CLS = {bad: 'is-bad', warn: 'is-warn', info: 'is-info'};
+    for (const ln of V.stateLines({desk: deskModel, monitor: data.monitor, monitorError: data.monitorError, src: srcBundle(), now}))
+      want.push(bannerLine(ln.key, CLS[ln.tone] || 'is-info', n => { setText(n, ln.text); n.title = ln.title; }));
     const keep = new Set(want);
     bannerNodes.forEach((n, k) => { if (!keep.has(n)) { n.remove(); bannerNodes.delete(k); } });
     want.push(looseBtn);
@@ -880,7 +873,7 @@
       if (capView) L.capLine.title = capView.title;
       rows.forEach(r => lastRows.set(r.key, r));
       deferred += patchLane(L, rows, frozen);
-      if (['decide', 'care', 'entry', 'watch', 'done'].includes(lane.id)) belowLine(L, rows);   // owner 23 Oct: "Showing N of M · K more below"
+      if (V.BELOW_LANES.includes(lane.id)) belowLine(L, rows);   // owner 23 Oct: "Showing N of M · K more below"
     }
     for (const t of V.phoneTabCounts(deskModel.lanes)) { setText(phoneTabs[t.id], t.text); setAttr(phoneTabs[t.id], 'aria-pressed', String(ui.phoneTab === t.id)); }
     stats.deferred = deferred;
@@ -952,7 +945,7 @@
     }
     const shown = Math.max(0, rows.length - below);
     hide(L.below, !below);
-    if (below) setText(L.below, `Showing ${shown} of ${rows.length} · ${below} more below ↓`);   // writes only on a change (T-883)
+    if (below) setText(L.below, V.belowText(shown, rows.length, below));   // writes only on a change (T-883); T-1607: one wording
   }
   function patchLane(L, rows, frozen) {
     let deferred = 0;

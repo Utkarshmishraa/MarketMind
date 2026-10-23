@@ -7,7 +7,8 @@ The window is deploy/ops.conf FREEZE_START / FREEZE_END (scripts/mm_policy.py fr
 PowerShell entries read the same file through deploy/docker/MarketHoursHold.ps1 Get-ChangeFreezeHold). A trading day is
 a weekday that is not a holiday in ops.conf CALENDAR_FILE; a calendar that is missing, unreadable or for another year
 counts every weekday, and an ops.conf without a valid window holds the whole trading day (fail safe: hold more, never
-less); IST is UTC+05:30 all year.
+less); IST is UTC+05:30 all year. T-1613: a served special session of mia/config/session_schedule.yaml (Muhurat
+Sun 8 Nov 2026) is held over its own span (14:05-15:50), read through mm_policy.special_session_span.
 
     python3 scripts/market_hours_guard.py "release gate"     # exit 0 = go on, 2 = refused (message on stderr)
     python3 scripts/market_hours_guard.py --held             # exit 0 = inside the freeze now, 1 = not (no output)
@@ -50,6 +51,12 @@ def hold(now: datetime, calendar_file: Path, freeze: tuple[str, str] | None = No
     start, end = freeze or window()
     ist = now.astimezone(IST)
     day = ist.strftime("%Y-%m-%d")
+    # T-1613: a served special session (session_schedule.yaml, Muhurat Sun 8 Nov 2026) holds its own span instead
+    span = policy.special_session_span(ist.date(), Path(calendar_file).resolve().parents[2])
+    if span is not None:
+        clock = ist.strftime("%H:%M")
+        first, last = span[0].strftime("%H:%M"), span[1].strftime("%H:%M")
+        return first <= clock < last, f"{day} {clock} IST, special session {first}-{last} (session_schedule.yaml)"
     note = "calendar verified"
     holiday = False
     try:

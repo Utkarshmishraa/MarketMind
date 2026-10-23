@@ -39,6 +39,7 @@ from datetime import date, datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import market_schedule
 from batch_scheduler.jobs import load_loop_schedule
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -75,7 +76,9 @@ class LoopState:
 
 
 def _weekday(day: date) -> bool:
-    return day.weekday() < 5
+    """Mon-Fri, or a served special session on an otherwise closed day (T-1613: Muhurat Sun 8 Nov 2026 gets the day
+    hold, the after-close batch slots, the ban list and the recorder like a weekday session)."""
+    return day.weekday() < 5 or market_schedule.load().special_session(day) is not None
 
 
 def earliest_retry(state_file: Path) -> datetime | None:

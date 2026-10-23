@@ -36,7 +36,7 @@ from typing import Any, Callable, Iterable
 
 import market_rates
 import market_schedule
-from insight_data.options import atm_strike
+from market_contracts.strikes import atm_strike
 from orchestrator.ideas.equity import DailyContext, daily_contexts
 from orchestrator.ideas.lifecycle import time_limit_sessions
 from orchestrator.ideas.options import (Contract, bs_price, choose_contract, find_intraday_signal, premium_levels,
