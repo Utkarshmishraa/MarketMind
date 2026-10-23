@@ -7,10 +7,12 @@ import { PROBE_MS, probeOrchestrator, unreachableText } from '@/lib/orchestrator
 import { ALERT_FOCUS_EVENT, focusFromSearch } from '@/components/alerts-global/alert-count';
 import {useLiveQuery} from '@/lib/use-live-query';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
+import {useContractQuickView} from '@/components/chart/ContractQuickView';
 
 export default function OrchestratorPage() {
   // Keep a gesture that arrives before the lazy frame loads; deliver it once after its receiver can listen.
   const frameRef = useRef(null);
+  const {open: openQuickView} = useContractQuickView();
   const gestureSeen = useRef(false), frameReady = useRef(false), gestureSent = useRef(false);
   const forwardGesture = useCallback(() => {
     const target = frameRef.current?.contentWindow;
@@ -55,10 +57,15 @@ export default function OrchestratorPage() {
     const onMessage = (ev) => {
       if (ev.origin !== window.location.origin || ev.source !== frameRef.current?.contentWindow) return;
       if (ev.data && ev.data.mm === 'desk-refreshed' && Number.isFinite(Number(ev.data.at))) markRefreshed(Number(ev.data.at));
+      // T-1475: the Desk's "Quick view" opens the shell's one Contract quick view (the Desk draws no drawer of its own);
+      // on close, focus returns to the frame and the Desk puts it back on the button that asked
+      if (ev.data && ev.data.mm === 'desk-quick-view' && ev.data.v === 1) {
+        openQuickView(ev.data.contract, {onClosed: () => frameRef.current?.contentWindow?.postMessage({mm: 'shell-quick-view-closed', v: 1}, window.location.origin)});
+      }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, []);
+  }, [openQuickView]);
 
   // The desk is direct on loopback and served through this origin when reached over Tailscale.
   const [url, setUrl] = useState('');

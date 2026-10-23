@@ -38,7 +38,7 @@ export function panelOverlays(candles, levels, { indOn = {}, groupsOn = {}, show
 }
 import styles from './LiveChart.module.css';
 
-function cleanHistory(body) {
+export function cleanHistory(body) {
   return (Array.isArray(body?.candles) ? body.candles : []).map(c => {
     const timestamp = c.time ?? c.timestamp ?? c.sec;
     const time = typeof timestamp === 'number' ? Math.floor(timestamp) : Math.floor(Date.parse(timestamp) / 1000);

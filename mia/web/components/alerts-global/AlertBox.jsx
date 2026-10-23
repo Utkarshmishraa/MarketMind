@@ -16,6 +16,7 @@ import {useSoundToggle} from './sound-toggle';
 import fx from './fx';
 import Icon from '../ui/Icon';
 import {useNow} from '../ui/use-now';
+import {ContractLink} from '../chart/ContractQuickView';
 import styles from './AlertBox.module.css';
 
 const storage = () => { try { return window.localStorage; } catch { return null; } };
@@ -43,7 +44,7 @@ function Item({item, now, readOnly, onSeen}) {
   return (
     <li className={styles.item} data-tier={item.tier} data-alert={item.id} data-event={item.event}>
       <div className={styles.itemHead}><b>{item.word}</b><span title={item.at ? timestampAge(item.at, now).title || undefined : undefined}>{item.at ? `${hm(item.at)} · ${ago(item.at, now)}` : ''}</span></div>
-      {item.contract ? <div className={styles.contract}>{item.contract}</div> : null}
+      {item.contract ? <div className={styles.contract}>{item.quick ? <ContractLink contract={item.quick} data-testid="alert-quick-view">{item.contract}</ContractLink> : item.contract}</div> : null}
       <div className={styles.line}>{item.line}</div>
       <div className={styles.actions}>
         {item.desk ? <Link href={alertsHref(item.focus || item.id)} prefetch={false} onClick={focus} className={styles.btn}>Open on Desk</Link> : <span />}

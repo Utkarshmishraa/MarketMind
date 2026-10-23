@@ -42,6 +42,8 @@ export interface StoryView {
   publishedTitle: string;
   outlets: string;
   tickers: string | null;
+  /** T-1475: the NSE symbols the story is matched to (each chip opens the Contract quick view) */
+  symbols: string[];
   summary: string;
   context: Array<{key: string; label: string; text: string}>;
   india: boolean;
@@ -63,6 +65,9 @@ export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
     publishedTitle: timestampAge(item.publishedAt, now).title || 'Publication time, not time fetched. Older context is not a live update.',
     outlets: reportedOutletsText(item),
     tickers: Array.isArray(item.tickers) && item.tickers.length ? item.tickers.map(tickerMatchText).join(' · ') : null,
+    symbols: [...new Set((Array.isArray(item.tickers) ? item.tickers : [])
+      .map((t) => String(typeof t === 'string' ? t : (t as {symbol?: string})?.symbol || '').trim().toUpperCase())
+      .filter((s) => /^[A-Z0-9&_.-]{1,30}$/.test(s)))].slice(0, 4),
     summary: item.description || 'No summary was provided by the source.',
     context: (item.indiaImpact || []).map((c, i) => ({key: `${c.channel}-${i}`, label: indiaImpactLabel(c), text: c.interpretation || ''})),
     india: Boolean(item.indiaImpact?.length),

@@ -19,7 +19,7 @@ import { createTimeSync } from './time-sync';
 import { nextLiveCandle, liveIntervalSeconds } from './live-candle';
 import { PERSONAL_POLL_ACTIVE_MS } from '@/lib/personal-trades';
 import { LiveChartView } from './LiveChartView';
-import { SHOW_DEFAULT, drawnLines, drawnMarkers, effectiveIndicators, sessionDividers, loadShow, paintPriceLines, parseReplayLink, replayLines, replayNote, saveShow } from './display';
+import { SHOW_DEFAULT, drawnLines, drawnMarkers, effectiveIndicators, sessionDividers, loadShow, paintPriceLines, parseChartLink, parseReplayLink, replayLines, replayNote, saveShow } from './display';
 import { CHART_INDICATORS as INDICATORS, CHART_INDICATORS_DEFAULT as INDICATORS_DEFAULT, SUPERTREND_UP, SUPERTREND_DOWN } from './catalogue';
 
 const PANES = ['rsi14', 'atr14', 'adx14'];
@@ -169,7 +169,12 @@ export default function LiveChart({ config }) {
   const pickedDefault = useRef(false);
   useEffect(() => {
     const link = parseReplayLink(window.location.search);
-    if (!link) return;
+    if (!link) {
+      // T-1475: the quick view's "Open full chart" (/chart?trade= or ?symbol=[&exchange=]) opens on that contract
+      const open = parseChartLink(window.location.search);
+      if (open) { pickedDefault.current = true; setSelection(open); }
+      return;
+    }
     pickedDefault.current = true;
     setReplayLink(link);
     setSelection({ kind: link.kind, symbol: link.symbol });
