@@ -142,7 +142,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 "kite_login_timing": login_timing(session_saved_at()) if token else None,   # T-826
                 "historical_cache": cache.stats() if (cache := getattr(data.kite, "candle_cache", None)) else None,
                 # T-1520: Kite calls this process was granted per endpoint class (one queue each, shared limiter)
-                "kite_calls_by_family": dict(getattr(data.kite, "queue_granted", {}) or {})}
+                "kite_calls_by_family": dict(getattr(data.kite, "queue_granted", {}) or {}),
+                # T-1148: /quotes instruments answered by the stream (live / quiet) vs Kite REST vs still pending
+                "quotes_answered_by": dict(getattr(data, "quote_counts", {}) or {})}
 
     @app.get("/api/market/session")
     async def session():
@@ -193,10 +195,14 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @app.get("/api/market/quotes")
     async def market_quotes(symbols: list[str] = Query(min_length=1, max_length=50)):
-        """Shared bounded NSE quote batch; account data and option quotes use their dedicated routes (T-287)."""
+        """Shared bounded NSE quote batch; account data and option quotes use their dedicated routes (T-287).
+        T-1148: answered from the engine's Kite WebSocket for every instrument it holds (``feeds``: KITE_WEBSOCKET, each
+        body's ``stream`` block says LIVE or "last trade HH:MM"); Kite REST only for the rest, in the background
+        (``pending``: still being fetched, ask again). Body shape per instrument: Kite /quote."""
         if len(symbols) > 50 or any(not re.fullmatch(r"NSE:[A-Z0-9 &._-]{1,60}", symbol) for symbol in symbols):
             raise KiteError("Quotes accept at most 50 NSE instruments", "INVALID")
-        return {"quotes": await data.kite.quote(symbols), "provider": "KITE", "mode": "MONITOR_ONLY"}
+        result = await data.quotes(symbols)
+        return {**result, "provider": "KITE", "mode": "MONITOR_ONLY"}
 
     @app.get("/api/market/historical/{instrument_token}/{interval}")
     async def market_historical(instrument_token: int, interval: str,

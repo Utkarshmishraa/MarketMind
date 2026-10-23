@@ -556,7 +556,12 @@ class ProviderManager:
             age = (now - observed_at.astimezone(timezone.utc)).total_seconds()
             status = DataStatus.VALID
             error = None
-            if age > self.settings.freshness_seconds:
+            # T-1148 (owner 24 Oct; the T-1327 rule): market-data answered from the Kite stream, which is connected,
+            # holds the instrument and got no trade or book update since (stream_quote QUIET): the last price stands,
+            # labelled "last trade HH:MM", never STALE. Its timestamp stays the last update's own exchange time.
+            stream = quote.get("stream") if isinstance(quote.get("stream"), Mapping) else {}
+            quiet = stream.get("state") == "QUIET"
+            if age > self.settings.freshness_seconds and not quiet:
                 status = DataStatus.STALE
                 error = "Quote is older than the configured freshness limit"
             elif age < -5:
@@ -635,6 +640,9 @@ class ProviderManager:
                     "timestamp": observed_at.isoformat(),
                     "status": status.value,
                     "error": error,
+                    # T-1148: which feed answered (KITE_WEBSOCKET / KITE_REST) and the stream's own label
+                    "feed": quote.get("feed"),
+                    "price_label": stream.get("label"),
                 }
             )
             snapshot = self.adapters[Source.ZERODHA].normalize_market(
