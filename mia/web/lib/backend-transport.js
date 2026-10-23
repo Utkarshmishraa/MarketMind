@@ -79,17 +79,21 @@ export function createReadTransport(fetcher, maxEntries = 100) {
     const key = String(url);
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < 15000) return hit.response.clone();
-    if (!pending.has(key)) {
+    // T-1564: a conditional read (If-None-Match) shares an in-flight request only with reads naming the same tag, so a
+    // 304 never reaches a caller that holds no body to reuse
+    const inm = typeof init.headers?.get === 'function' ? init.headers.get('if-none-match') : init.headers?.['If-None-Match'];
+    const flight = inm ? `${key}\u0000${inm}` : key;
+    if (!pending.has(flight)) {
       const task = fetcher(url, init).then(response => {
         if (response.ok && typeof response.clone === 'function' && (response.headers?.get('content-type') || '').includes('application/json')) {
           cache.set(key, {at: Date.now(), response: response.clone()});
           while (cache.size > maxEntries) cache.delete(cache.keys().next().value);
         }
         return response;
-      }).finally(() => pending.delete(key));
-      pending.set(key, task);
+      }).finally(() => pending.delete(flight));
+      pending.set(flight, task);
     }
-    const response = await pending.get(key);
+    const response = await pending.get(flight);
     return typeof response.clone === 'function' ? response.clone() : response;
   };
 }

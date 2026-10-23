@@ -224,22 +224,117 @@ def desk_row(item: dict) -> dict:
     return out
 
 
+# T-1563 (data-architecture review 24 Oct: view=desk 719 KB, of which ~440 KB was the held cards' backtest records; 125
+# held cards of 3 families each carried a 2.4 KB backtest_gate and a 0.9 KB backtest_hold): in view=desk a held card keeps
+# only the backtest fields a Desk reader uses (desk-model.js backtestHoldLine, ideaRow's held approval, the case file's
+# "Backtest gate" line and the family name), and the values its family's held cards share are sent ONCE in the body's
+# `backtest_families` map. The card names its family in payload.backtest_family; desk-model.js joinBacktestFamilies puts
+# the card back together ({...family part, ...card part}, exact for these keys). The full records (reasons, regime,
+# older-version figures, cache keys) stay on GET /api/orchestrator/inbox/{event_id}, which the case file reads on open
+# (T-602), and on the default /monitor body.
+DESK_HELD_BACKTEST_KEYS = {
+    "backtest_gate": ("verdict", "code", "reason", "mode", "routing", "family", "cell", "view"),
+    # T-1357 contract: the held card carries its compact figures (payload.backtest_hold.figures)
+    "backtest_hold": ("family", "code", "reason", "status", "gate", "mode", "figures", "n", "t1_rate",
+                      "break_even_rate", "expectancy_after_costs", "stressed", "as_of"),
+}
+
+
+def _family_of(payload: dict) -> str | None:
+    for part in ("backtest_hold", "backtest_gate"):
+        block = payload.get(part)
+        if isinstance(block, dict) and isinstance(block.get("family"), str) and block["family"]:
+            return block["family"]
+    return payload.get("family") if isinstance(payload.get("family"), str) and payload.get("family") else None
+
+
+def _shared(blocks: list[dict]) -> dict:
+    """The values every block has equal; for a key whose value is a mapping in every block, the shared part of those
+    mappings one level down (a card then keeps only its own sub-keys). Exactly what desk-model.js joinBacktestFamilies
+    undoes: {...family, ...card}, and for a mapping on both sides {...family[k], ...card[k]}."""
+    first, out = blocks[0], {}
+    for k, v in first.items():
+        if not all(k in b for b in blocks[1:]):
+            continue
+        if all(b[k] == v for b in blocks[1:]):
+            out[k] = v
+        elif all(isinstance(b[k], dict) for b in blocks):
+            part = {sk: sv for sk, sv in v.items() if all(sk in b[k] and b[k][sk] == sv for b in blocks[1:])}
+            if part:
+                out[k] = part
+    return out
+
+
+def _residue(block: dict, shared: dict) -> dict:
+    out = {}
+    for k, v in block.items():
+        if k not in shared:
+            out[k] = v
+        elif shared[k] != v and isinstance(v, dict) and isinstance(shared[k], dict):
+            out[k] = {sk: sv for sk, sv in v.items() if sk not in shared[k]}
+    return out
+
+
+def backtest_families(rows: list) -> tuple[list, dict]:
+    """T-1563: the held lane of view=desk with each card's backtest records cut to DESK_HELD_BACKTEST_KEYS and the
+    values shared by all held cards of one family (two or more cards) moved into one map entry. Returns (rows,
+    families); a card with no family, or alone in its family, keeps its cut records whole. Pure: the input rows are not
+    changed."""
+    cut, groups = [], {}
+    for row in rows:
+        pay = row.get("payload") if isinstance(row, dict) else None
+        if not isinstance(pay, dict) or not any(isinstance(pay.get(p), dict) for p in DESK_HELD_BACKTEST_KEYS):
+            cut.append(row)
+            continue
+        pay = dict(pay)
+        for part, keys in DESK_HELD_BACKTEST_KEYS.items():
+            if isinstance(pay.get(part), dict):
+                pay[part] = {k: pay[part][k] for k in keys if k in pay[part]}
+        family = _family_of(pay)
+        out = {**row, "payload": pay}
+        cut.append(out)
+        if family:
+            groups.setdefault(family, []).append(out)
+    families: dict[str, dict] = {}
+    for family, members in groups.items():
+        if len(members) < 2:
+            continue
+        entry = {}
+        for part in DESK_HELD_BACKTEST_KEYS:
+            blocks = [m["payload"].get(part) for m in members]
+            if not all(isinstance(b, dict) for b in blocks):
+                continue
+            shared = _shared(blocks)
+            if shared:
+                entry[part] = shared
+                for m in members:
+                    m["payload"][part] = _residue(m["payload"][part], shared)
+        for m in members:
+            m["payload"]["backtest_family"] = family
+        families[family] = entry
+    return cut, families
+
+
 def desk_view(result: dict) -> dict:
     """T-602: the /monitor body for view=desk. The entry-card lists (items, blocked, held) leave out their evidence
     (DESK_DETAIL_KEYS); T-566: those and the watch rows also leave out DESK_LIST_TRIM. Positions, waiting links, alerts
-    and counts are the default body's, so a field the desk reads elsewhere is kept."""
+    and counts are the default body's, so a field the desk reads elsewhere is kept. T-1563: the held cards' backtest
+    records are cut and shared per family (backtest_families above)."""
     queue = dict(result.get("queue") or {})
     # T-1348: hard_to_exit = the thin-only cards (footer); T-1356: notices = the APPROACHING cards (Waiting for entry)
     for lane in ("items", "blocked", "hard_to_exit", "held", "notices"):
         queue[lane] = [desk_row(i) for i in queue.get(lane) or []]
+    queue["held"], families = backtest_families(queue["held"])
     if isinstance(queue.get("watch"), list):
         queue["watch"] = [desk_trim(i) for i in queue["watch"]]
-    return {**result, "queue": queue, "view": "desk",
+    return {**result, "queue": queue, "view": "desk", "backtest_families": families,
             "detail": {"path": "/api/orchestrator/inbox/{event_id}", "omitted": list(DESK_DETAIL_KEYS),
                        "lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held", "queue.notices"],
                        "trimmed": [f"{where}.{k}" for where, keys in DESK_LIST_TRIM.items() for k in keys],
                        "trimmed_lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held",
-                                         "queue.notices", "queue.watch"]}}
+                                         "queue.notices", "queue.watch"],
+                       "backtest_families": {"lane": "queue.held", "ref": "payload.backtest_family",
+                                             "kept": {p: list(k) for p, k in DESK_HELD_BACKTEST_KEYS.items()}}}}
 
 
 # T-1269 contract: view=alerts carries, under the FULL body's own key names, only the fields the app shell's global

@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
+import os
 import time
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
@@ -78,14 +80,88 @@ def etag_matches(if_none_match: str | None, etag: str | None) -> bool:
     return False
 
 
+# T-1564 (data-architecture review 24 Oct: the Desk's 60 s list reads re-sent 0.3-1 MB bodies whose weak body-hash ETag
+# changed on every read, because each body carries its read instant): these reads get a strong ETag over the body WITHOUT
+# the fields that only restate the read instant, so an unchanged list is a 304. Left out of the hash: the top-level
+# `as_of` and, inside a row's display quote, its age (`age_s`, `cache_age_s`: seconds since a timestamp the body also
+# carries, which the Desk counts from itself) and the cache-read word (`read`, which only feeds `state`, still hashed).
+# Every other byte is hashed, so a changed row, state, price or count is a 200.
+VERSIONED_READS = {"/api/orchestrator/ideas": "ideas", "/api/orchestrator/inbox": "inbox",
+                   "/api/orchestrator/alerts/history": "alerts-history",
+                   "/api/orchestrator/session-outcomes": "outcomes"}
+READ_INSTANT_KEYS = ("as_of",)
+QUOTE_AGE_KEYS = ("age_s", "cache_age_s", "read")
+# T-1564: a repeat read naming the last ETag is answered 304 WITHOUT running the handler while the store's write
+# version (app.state.read_version: the change-bus sequence plus the SQLite file's size and mtime, so a write by another
+# process counts too) is unchanged and the last full answer is younger than this window. Technical window (no trading
+# value), the T-570 /monitor idle window: what changes without a write (a Tracker position, a quote) shows at most this
+# late, and after it the handler runs again and the body hash decides.
+READ_REVALIDATE_SECONDS = 30.0
+_READ_MEMO_MAX = 256
+
+
+def _without_read_instant(value, top: bool = True):
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            if top and k in READ_INSTANT_KEYS:
+                continue
+            if k == "quote_display" and isinstance(v, dict):
+                out[k] = {qk: qv for qk, qv in v.items() if qk not in QUOTE_AGE_KEYS}
+                continue
+            out[k] = _without_read_instant(v, False)
+        return out
+    if isinstance(value, list):
+        return [_without_read_instant(v, False) for v in value]
+    return value
+
+
+def read_etag(name: str, body: bytes) -> str:
+    """T-1564: the strong ETag of a VERSIONED_READS body (see above); a body that is not JSON hashes as bytes."""
+    try:
+        canonical = json.dumps(_without_read_instant(json.loads(body)), separators=(",", ":"), sort_keys=True,
+                               ensure_ascii=False).encode("utf-8")
+    except ValueError:
+        canonical = body
+    return f'"{name}-{hashlib.blake2b(canonical, digest_size=12).hexdigest()}"'
+
+
+def sqlite_version(path) -> tuple:
+    """T-1564: (size, mtime_ns) of a SQLite file and its WAL; any commit by any process changes one of them."""
+    out = []
+    for p in (str(path), f"{path}-wal"):
+        try:
+            st = os.stat(p)
+            out.append((st.st_size, st.st_mtime_ns))
+        except OSError:
+            out.append(None)
+    return tuple(out)
+
+
 class JsonETag:
     """T-570 (desk polling load): a weak ETag on every 200 ``application/json`` GET under ``/api/`` and a 304 with no
     body when If-None-Match names it. The handler still runs (this saves bytes and browser JSON parsing, not server
     work; GET /monitor has its own cheaper path and sets its own ETag, which is left alone). Event streams, other
-    media types, non-GET methods and responses that already carry an ETag pass through untouched."""
+    media types, non-GET methods and responses that already carry an ETag pass through untouched.
+    T-1564: the VERSIONED_READS paths get the strong read ETag instead, and a repeat inside READ_REVALIDATE_SECONDS
+    with an unchanged store version is a 304 before the handler runs."""
 
-    def __init__(self, app, prefix: str = "/api/"):
+    def __init__(self, app, prefix: str = "/api/", versioned: dict | None = None):
         self.app, self.prefix = app, prefix
+        self.versioned = VERSIONED_READS if versioned is None else versioned
+        self.memo: OrderedDict = OrderedDict()   # (path, query) -> (etag, version, monotonic at)
+        self.stats = {"read_304_fast": 0, "read_304_hash": 0, "read_200": 0}
+
+    @staticmethod
+    def _version(scope):
+        app = scope.get("app")
+        fn = getattr(getattr(app, "state", None), "read_version", None)
+        if not callable(fn):
+            return None
+        try:
+            return fn()
+        except Exception:   # an unreadable version never answers 304 from memory
+            return None
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope.get("method") != "GET" or not scope.get("path", "").startswith(self.prefix):
@@ -96,6 +172,20 @@ class JsonETag:
             if key == b"if-none-match":
                 inm = value.decode("latin-1")
                 break
+        name = self.versioned.get(scope.get("path", ""))
+        memo_key = (scope.get("path", ""), scope.get("query_string", b""))
+        # the replay store is another SQLite file (test mode): its reads always run the handler; the hash still 304s
+        replay = b"mode=replay" in memo_key[1]
+        version = self._version(scope) if name and not replay else None
+        if name and inm and version is not None:
+            hit = self.memo.get(memo_key)
+            if (hit is not None and hit[1] == version and time.monotonic() - hit[2] < READ_REVALIDATE_SECONDS
+                    and etag_matches(inm, hit[0])):
+                self.stats["read_304_fast"] += 1
+                await send({"type": "http.response.start", "status": 304,
+                            "headers": [(b"etag", hit[0].encode("latin-1")), (b"cache-control", b"no-cache")]})
+                await send({"type": "http.response.body", "body": b""})
+                return
         start: dict | None = None
         chunks: list[bytes] = []
         passthrough = False
@@ -119,9 +209,20 @@ class JsonETag:
                 if message.get("more_body", False):
                     return
                 body = b"".join(chunks)
-                etag = 'W/"' + hashlib.blake2b(body, digest_size=12).hexdigest() + '"'
+                if name:
+                    etag = await asyncio.to_thread(read_etag, name, body)   # 1 MB parse + hash off the event loop
+                    if version is not None:
+                        self.memo[memo_key] = (etag, version, time.monotonic())
+                        self.memo.move_to_end(memo_key)
+                        while len(self.memo) > _READ_MEMO_MAX:
+                            self.memo.popitem(last=False)
+                else:
+                    etag = 'W/"' + hashlib.blake2b(body, digest_size=12).hexdigest() + '"'
                 headers = [(k, v) for k, v in start.get("headers", []) if k.lower() != b"content-length"]
                 headers.append((b"etag", etag.encode("latin-1")))
+                if name:
+                    headers = [(k, v) for k, v in headers if k.lower() != b"cache-control"] + [(b"cache-control", b"no-cache")]
+                    self.stats["read_304_hash" if etag_matches(inm, etag) else "read_200"] += 1
                 if etag_matches(inm, etag):
                     keep = [(k, v) for k, v in headers if k.lower() != b"content-type"]
                     await send({"type": "http.response.start", "status": 304, "headers": keep})

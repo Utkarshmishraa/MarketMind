@@ -1175,6 +1175,41 @@
     return {family, underlying: c.underlying || idea.symbol || s.payload?.symbol || null};
   }
 
+  // T-1563: GET /monitor?view=desk sends the backtest values that a family's held cards share ONCE (body.backtest_families
+  // {family: {backtest_gate, backtest_hold}}); each held card names its family in payload.backtest_family and keeps only
+  // its own values. This puts every held card back together ({...family part, ...card part}, and for a mapping on both
+  // sides, e.g. backtest_hold.figures, {...family[k], ...card[k]}: exact, the server moved only values every card of the
+  // family had equal; ideas/router.py _shared). A body without the map (replay queue, older server) is returned as it
+  // is. Pure; one join per body object (memo), the body itself is never changed.
+  const joinedBodies = new WeakMap();
+  function joinBacktestFamilies(body) {
+    if (!body || typeof body !== 'object') return body;
+    const fams = body.backtest_families;
+    const held = body.queue && Array.isArray(body.queue.held) ? body.queue.held : null;
+    if (!fams || typeof fams !== 'object' || !held) return body;
+    if (joinedBodies.has(body)) return joinedBodies.get(body);
+    const joinRow = item => {
+      const p = item && item.payload;
+      const fam = p && typeof p.backtest_family === 'string' ? fams[p.backtest_family] : null;
+      if (!fam || typeof fam !== 'object') return item;
+      const pay = {...p};
+      for (const part of ['backtest_gate', 'backtest_hold']) {
+        if (!fam[part] || typeof fam[part] !== 'object') continue;
+        const own = p[part] && typeof p[part] === 'object' ? p[part] : {};
+        const joined = {...fam[part], ...own};
+        for (const k of Object.keys(own)) {
+          const a = fam[part][k], b = own[k];
+          if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) joined[k] = {...a, ...b};
+        }
+        pay[part] = joined;
+      }
+      return {...item, payload: pay};
+    };
+    const out = {...body, queue: {...body.queue, held: held.map(joinRow)}};
+    joinedBodies.set(body, out);
+    return out;
+  }
+
   // src = {monitor, testQueue, picks, observed, plan, ideas, history, budget, session, limits}; opts = {now, filter, segment,
   // test, isAcked(group), isSnoozed(groupId)}
   // T-1510 (owner 23 Oct 22:30: "the list of Desk ... in the charts, same; both should get the same data"): today's
@@ -1201,7 +1236,7 @@
     // T-612 (Q2 / Q4): open positions only; a closed (or closing) leg leaves the desk for Personal trades
     (m.active || []).filter(r => !r.closing).forEach(r => rows.push(positionRow(r, m.config || {}, now, phase, ideasById.get(r.link?.idea_id))));
     (m.waiting || []).forEach(w => rows.push(waitingRow(w, ideasById)));
-    const q = o.test ? src.testQueue : m.queue;
+    const q = o.test ? src.testQueue : joinBacktestFamilies(m).queue;   // T-1563: held cards with their family's backtest values
     const tctx = {...ctx, test: Boolean(o.test)};
     const seen = new Set();
     // T-1356: queue.notices = the server's APPROACHING cards (one card per idea; listed under Waiting for entry by ideaRow)
@@ -2596,7 +2631,7 @@
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,
     carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText, familyEvidence, VERDICT_WORDS, CHANGE_SOURCES, changeSources,
-    ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf});
+    ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf, joinBacktestFamilies});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.MIA_DESK_MODEL = api;
 })(typeof window !== 'undefined' ? window : null);

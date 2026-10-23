@@ -383,8 +383,10 @@ def create_app(
 
     # T-250 V5: gzip JSON/JS/CSS/HTML (history 530 KB -> ~15 KB). Added last = outermost. The SSE stream and PNG
     # evidence images bypass it: compression would buffer the event stream.
-    from orchestrator.http_perf import ChartCache, SelectiveGZip
+    from orchestrator.http_perf import ChartCache, SelectiveGZip, sqlite_version
     app.add_middleware(SelectiveGZip, minimum_size=1024)
+    # T-1564: the live store's write version for the list reads' 304 (every announced change + any commit to the file)
+    app.state.read_version = lambda: (decision_events.seq, sqlite_version(config.database_path))
 
     # T-442: a GET / HEAD never writes. While one is answered the kept contract check (contract_validity memory) is
     # only read; the background lapse sweep and the write paths keep it current. Pure ASGI, so the flag reaches the

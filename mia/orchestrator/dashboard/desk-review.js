@@ -845,11 +845,8 @@
       body.replaceChildren(items.length ? table(['Time', 'Tier', 'Type', 'Symbol', 'Shown as', 'Summary'],
         items.map(r => [F.hhmm(r.event_at), r.tier, F.words(r.event_type).toLowerCase(), r.name || r.tradingsymbol || r.symbol || '—', shownAs(r), r.summary || ''])) : el('p', 'dv-empty', 'No alerts recorded today yet.'));
     };
-    const load = async () => {
-      const r = await fetch(`${a.API}/alerts/history?date=${encodeURIComponent(F.todayIst())}`, {cache: 'no-store', headers: {Accept: 'application/json'}});
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.json();
-    };
+    // T-1564: the poller's conditional GET (If-None-Match; a 304 reuses the last body)
+    const load = () => a.POLL.getJson(`${a.API}/alerts/history?date=${encodeURIComponent(F.todayIst())}`);
     const stop = a.POLL.subscribe(`${a.API}/alerts/history`, 60000, paint, e => { status.textContent = `Alert history unavailable (${e?.message || 'network'}).`; }, {load});
     a.POLL.refreshNow(`${a.API}/alerts/history`);
     return stop;
