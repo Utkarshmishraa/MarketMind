@@ -100,6 +100,18 @@ entries:
     approval_ref: not required (no behaviour change; candidates off)
   - {<<: *stagedcand, family: STAGED_BREAKDOWN}
 
+  # ---- 23 Oct 2026: APPROACHING notice root cause (T-1428, live NIFTY 22700 CE)
+  - &approachfix
+    family: STAGED_BREAKOUT
+    from_version: staged-v1@e9f6b4170535
+    to_version: staged-v1@dffa633fb726
+    date: "2026-10-23"
+    what: APPROACHING notice only (never approvable, entries unchanged) - no notice once the session has traded through the level and been pushed back, none on a price moving away (window close vs the close one window earlier); the notice ends on a close beyond the opposite previous-day level (Reversed) or after entry_timing.approaching.away_minutes (15) closes more than away_atr (1.0 ATR, UNCALIBRATED) away; stored notices the corrected rule no longer finds are withdrawn with the reason; an index notice no longer claims a volume ratio.
+    why: Live 23 Oct NIFTY touched 22,787.25 at 09:16 against the 22,785 previous-day high and fell; the notice fired at 09:30 on the way down, stayed APPROACHING after NIFTY closed below the previous-day low at 10:08 and put a false CONFLICT label on the live PE idea.
+    evidence: T-1428 board row; NIFTY 1m candles 23 Oct (Kite history via decisions); test_t1428_approaching_moves_away.py
+    approval_ref: owner chat 23 Oct 2026 ("find root cause", NIFTY26N0322700CE)
+  - {<<: *approachfix, family: STAGED_BREAKDOWN}
+
   # ---- 22 Oct 2026: risk-free rate refreshed from RBI (T-1255, owner approved 22 Oct)
   - &rfrate
     family: INTRADAY_BREAKOUT

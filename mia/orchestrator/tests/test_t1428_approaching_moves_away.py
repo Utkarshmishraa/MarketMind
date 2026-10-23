@@ -12,6 +12,7 @@ from orchestrator.ideas.series import Bar
 from orchestrator.ideas.staged import (APPROACHING_AWAY_REASON, APPROACHING_EXPIRED_REASON, simulate_staged,
                                        staged_defaults)
 from orchestrator.tests.test_staged_alerts import CONTRACTS, PREV, at
+from orchestrator.tests.test_t361_closed_bar_staged import FLAT
 
 PARAMS = staged_defaults()
 RULE = PARAMS["entry_timing"]["approaching"]
@@ -67,3 +68,69 @@ def test_approaching_away_rule_off_falls_back_to_the_cutoff():
     params = {**PARAMS, "entry_timing": {**PARAMS["entry_timing"], "approaching": {**RULE, "away_atr": None}}}
     idea = ce(spot_bars("15:29"), params=params)
     assert idea.events[-1].detail["reason"] == APPROACHING_EXPIRED_REASON
+
+
+# ── root cause (live 23 Oct NIFTY): the notice was raised after the level had traded and been rejected, on a falling
+# price, and nothing ended it when price reversed through the previous-day low ─────────────────────────────────────
+
+def path(points: dict[str, float], end: str = "11:29", surge: str = "10:00") -> list[Bar]:
+    """Closes held from each 'HH:MM' key until the next; volume surge in the 5 minutes from ``surge``."""
+    keys = sorted(points)
+    bars, clock = [], at("09:15")
+    while clock <= at(end):
+        price = points[max(k for k in keys if at(k) <= clock)]
+        volume = 6000 if at(surge) <= clock < at(surge) + timedelta(minutes=5) else 1000
+        bars.append(Bar(clock, price, price + 0.02, price - 0.02, price, volume))
+        clock += timedelta(minutes=1)
+    return bars
+
+
+def ce_ideas(bars, now) -> list[Idea]:
+    return [i for i in simulate_staged("X", PREV, bars, CONTRACTS, lambda c: [], PARAMS, now=now)
+            if i.contract["option_type"] == "CE"]
+
+
+def test_approaching_after_a_rejected_touch_of_the_level_is_no_notice():
+    bars = path({"09:15": 97.0, "10:00": 99.5})
+    bars[1] = Bar(bars[1].ts, 99.0, 100.1, 98.9, 99.0, 1000)          # 09:16 trades through 100, closes back below
+    assert ce_ideas(bars, at("11:30")) == []                           # old: APPROACHING at 10:05
+
+
+def test_approaching_on_a_price_moving_away_is_no_notice():
+    bars = path({"09:15": 99.9, "10:00": 99.5})                        # within 0.25 ATR but falling from 99.9
+    assert ce_ideas(bars, at("11:30")) == []                           # old: APPROACHING at 10:05
+
+
+def test_approaching_reversal_through_the_other_level_ends_the_notice_and_says_so():
+    bars = path({"09:15": 97.0, "10:00": 99.5, "11:00": 89.0})         # previous-day low 90
+    (idea,) = ce_ideas(bars, at("11:30"))
+    end = idea.events[-1]
+    assert idea.status == "EXPIRED" and end.type == "IDEA_EXPIRED"     # old: APPROACHING until 15:00
+    assert end.at == at("11:01")                                       # first close below 90, before the away rule
+    assert end.detail["reason"] == "Reversed: price closed below the previous-day low 90.00, so this notice no longer applies"
+    from orchestrator.ideas.messages import render
+    assert "Reversed: price closed below the previous-day low 90.00" in render(idea, end)
+
+
+def test_approaching_index_notice_claims_no_volume():
+    from orchestrator.ideas.messages import render
+    from orchestrator.ideas.staged import find_approaching
+    bars = path({"09:15": 97.0, "10:00": 99.5}, end="10:10")
+    hit = find_approaching(PREV, bars, "CE", RULE, PARAMS, "NIFTY 50")
+    assert hit is not None and hit[3] is None                          # old: a ratio for an index with no volume
+    (idea,) = ce_ideas(bars, at("10:11"))
+    idea.events[0].detail["volume_ratio"] = hit[3]                     # the index notice's detail
+    text = render(idea, idea.events[0])
+    assert "rising volume" not in text and "volume not checked" in text and "not moving away from it" in text
+
+
+def test_approaching_stored_notice_the_corrected_rule_no_longer_finds_is_withdrawn():
+    from orchestrator.ideas.service import IdeasService
+    bars = path({"09:15": 97.0, "10:00": 99.5})
+    bars[1] = Bar(bars[1].ts, 99.0, 100.1, 98.9, 99.0, 1000)
+    stored = [{"idea_id": "n1", "symbol": "X", "family": "STAGED_BREAKOUT", "status": "APPROACHING"},
+              {"idea_id": "n2", "symbol": "X", "family": "STAGED_BREAKOUT", "status": "ACTIVE"}]
+    gone = IdeasService._vanished_approaches("X", "X", PREV, bars, PARAMS, at("11:30"), stored, profile=FLAT)
+    assert gone == ["n1"]                                              # old: no path ended it (APPROACHING all day)
+    assert IdeasService._vanished_approaches("X", "X", PREV, path({"09:15": 97.0, "10:00": 99.5}), PARAMS,
+                                            at("11:30"), stored, profile=FLAT) == []
