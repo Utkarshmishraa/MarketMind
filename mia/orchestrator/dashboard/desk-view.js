@@ -20,11 +20,12 @@
   function fmtAge(seconds){
     return numeric(seconds) ? F.ageLabel(seconds) : UNKNOWN;
   }
+  const NF_R0=new Intl.NumberFormat('en-IN',{minimumFractionDigits:0,maximumFractionDigits:0}),NF_R2=new Intl.NumberFormat('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
   function fmtRupees(value,signed=false){
     if(!numeric(value))return UNKNOWN;
     const digits=Math.abs(value)>=100?0:2;
     const sign=value<0?'−':signed&&value>0?'+':'';
-    return `${sign}₹${Math.abs(value).toLocaleString('en-IN',{minimumFractionDigits:digits,maximumFractionDigits:digits})}`;
+    return `${sign}₹${(digits?NF_R2:NF_R0).format(Math.abs(value))}`;   // T-1607: kept formatters (same output as toLocaleString)
   }
   function fmtPct(value,signed=false,digits=1){
     if(!numeric(value))return UNKNOWN;

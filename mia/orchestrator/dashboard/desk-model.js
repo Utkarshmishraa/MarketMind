@@ -392,7 +392,7 @@
   const istClock = (now, hm) => {   // epoch ms of today's HH:MM IST
     const m = /^(\d{2}):(\d{2})$/.exec(String(hm || ''));
     if (!m) return null;
-    const day = new Date(now).toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'});
+    const day = F.todayIst(now);   // T-1607: the one kept IST-day formatter (same en-CA YYYY-MM-DD)
     const t = Date.parse(`${day}T${m[1]}:${m[2]}:00+05:30`);
     return Number.isNaN(t) ? null : t;
   };
@@ -424,7 +424,7 @@
   // EXPIRES TODAY with a countdown to the F&O close of the schedule (no broker auto-exit time is shown).
   function expiryFacts(expiryIso, phase, now) {
     if (!expiryIso) return null;
-    const today = new Date(now).toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'});
+    const today = F.todayIst(now);   // T-1607: kept per instant
     const day = String(expiryIso).slice(0, 10);
     const daysLeft = Math.round((Date.parse(`${day}T00:00:00+05:30`) - Date.parse(`${today}T00:00:00+05:30`)) / 86400e3);
     if (!Number.isFinite(daysLeft)) return null;
