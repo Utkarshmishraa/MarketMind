@@ -21,6 +21,7 @@ ws:
   reconnect_interval_s: 5
   reconnect_tries: 50
   stale_after_s: 10
+  symbol_live_after_s: 180   # review 23 Oct: one symbol counts as still ticking when it ticked this recently (idle minutes)
   watch_max: 1000            # T-1314: leased contracts on top of the universe; Kite allows 3000 per connection
 service:
   host: 127.0.0.1             # loopback only

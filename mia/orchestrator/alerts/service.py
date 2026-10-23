@@ -26,7 +26,7 @@ from typing import Iterable
 from orchestrator.alerts import config as service_config
 from orchestrator.alerts.model import (DUPLICATE, ESCALATE, FIRE, NOOP, NOT_ALERT, NOTIFYING, OPEN_STATES, REFIRE,
                                        REFRESH, RESOLVE, SUPPRESS, Fact, alert_key, data_age, decide,
-                                       effective_state, expires_at, parse_time, split_key, IST)
+                                       effective_state, expires_at, parse_time, shown_kind, split_key, IST)
 from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)
@@ -153,13 +153,17 @@ def report_in(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None,
             sets = {**common, "state": "FIRING", "fire_no": int(existing["fire_no"]) + 1, "acked_at": None,
                     "acked_by": None, "resolved_at": None, "resolve_reason": None,
                     "reports": int(existing["reports"]) + 1}
+            kind = shown_kind(existing.get("kind"), fact.kind)
+            if kind != str(fact.kind).upper():   # a less specific family member: keep the stored kind's own text
+                sets.update(title=existing.get("title"), detail_json=existing.get("detail_json"))
+            sets["kind"] = kind
             conn.execute(f"UPDATE alerts SET {','.join(f'{k}=?' for k in sets)} WHERE alert_id=?",
                          (*sets.values(), aid))
         _event(conn, aid, now, decision, fact, reason, fact.severity, common["data_age_s"])
         for lower in cfg["supersedes"].get(fact.kind, ()):
             from orchestrator.alerts.model import alert_id as make_id
             other = get(conn, make_id(lower, fact.subject, fact.session))
-            if other and effective_state(other, now) in OPEN_STATES:
+            if other and other["alert_id"] != aid and effective_state(other, now) in OPEN_STATES:
                 _resolve(conn, other["alert_id"], now, "SUPERSEDED", f"by {fact.kind}")
         _notify(conn, bus, "alert_raised", [aid], kind=fact.kind)
         _log.info("alert_fired kind=%s subject=%s severity=%s decision=%s producer=%s alert_id=%s", fact.kind,
@@ -170,6 +174,10 @@ def report_in(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None,
         conn.execute("UPDATE alerts SET last_seen_at=?, reports=reports+1, producer=?, producer_ref=COALESCE(?, producer_ref),"
                      " expires_at=? WHERE alert_id=?",
                      (_iso(now), fact.producer, fact.producer_ref or None, _iso(keep), aid))
+        kind = shown_kind(existing.get("kind"), fact.kind)
+        if kind != str(existing.get("kind") or "").upper():   # the more specific stop (trailing) names the alert
+            conn.execute("UPDATE alerts SET kind=?, title=COALESCE(?, title), detail_json=? WHERE alert_id=?",
+                         (kind, fact.title, _json(fact.detail), aid))
         if fact.producer_ref:   # a repeat with its own evidence is in the audit trail; a bare re-check is not
             _event(conn, aid, now, REFRESH, fact, reason, fact.severity)
     elif decision == RESOLVE:
