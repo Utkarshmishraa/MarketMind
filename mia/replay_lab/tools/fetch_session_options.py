@@ -35,12 +35,13 @@ def index_chain_contracts(session: date, state: Path = INSIGHT_STATE, width: int
     """T-1066 (owner 19 Oct: data lost for a month; expired option bars cannot be fetched again): every session also
     records the index option chains, not only the contracts of that day's ideas. Per index: the nearest expiry and the
     closing ATM from that day's chain snapshots (insight snapshots.db), and the listed strikes within ``width`` steps
-    of it from that day's Kite instrument list; calls and puts. Read-only; {} when either source is missing."""
+    of it from that day's Kite instrument list; calls and puts. Read-only; {} when either source is missing.
+    T-1453: the list is found plain (the same evening) or compressed (later) and opened by content, not by name."""
     import csv
-    import gzip
     import sqlite3
-    db, listing = Path(state) / "snapshots.db", Path(state) / f"instruments-NFO-{session.isoformat()}.csv.gz"
-    if not db.is_file() or not listing.is_file():
+    from market_contracts.instrument_dump import day_dump, open_dump
+    db, listing = Path(state) / "snapshots.db", day_dump(state, "NFO", session)
+    if not db.is_file() or listing is None:
         return {}
     with sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=30) as conn:
         rows = conn.execute("SELECT symbol, expiry, atm, captured_at FROM chain_snapshots WHERE captured_at LIKE ? "
@@ -52,7 +53,7 @@ def index_chain_contracts(session: date, state: Path = INSIGHT_STATE, width: int
             if cur is None or expiry <= cur[0]:
                 last[symbol] = (expiry, float(atm))
     by_key: dict[tuple, list[dict]] = {}
-    with gzip.open(listing, "rt", encoding="utf-8") as handle:
+    with open_dump(listing) as handle:
         for row in csv.DictReader(handle):
             if row.get("instrument_type") in ("CE", "PE") and row.get("name") in last and row.get("expiry") == last[row["name"]][0]:
                 by_key.setdefault((row["name"], row["instrument_type"]), []).append(row)
