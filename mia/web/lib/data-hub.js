@@ -25,6 +25,12 @@ import {MIA_REFRESH_EVENT} from './mia-refresh';
 export const HUB_CHANNEL = 'mm-data-hub-v1';
 // the one event map and safety interval (desk-poll.js) for the web's polls
 export const {pushCovered, PUSH_SAFETY_MS} = deskPoll;
+/** Push first (T-586): the period of a poll of `url` now: while this browser's event stream is open, a read an event
+ * covers polls only every PUSH_SAFETY_MS (its event re-reads it at once); otherwise its own period. */
+export function pollPeriod(url, ms) {
+  const hub = getDataHub();
+  return hub && hub.streamOpen() && pushCovered(String(url)) ? Math.max(ms, PUSH_SAFETY_MS) : ms;
+}
 export const BEAT_MS = 1000;         // heartbeat period (technical value)
 export const PEER_TTL_MS = 3500;     // a tab silent this long has gone
 export const JOIN_MS = 150;          // a new tab listens this long for older tabs before it opens the event stream

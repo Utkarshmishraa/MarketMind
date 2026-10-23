@@ -26,7 +26,7 @@ param(
     [Parameter(ParameterSetName = 'Backup')][switch]$IncludeSecrets,
     # For a second internal disk folder or tests; a backup on the source drive does not survive that drive failing.
     [Parameter(ParameterSetName = 'Backup')][switch]$AllowSameDrive,
-    [Parameter(ParameterSetName = 'Backup')][string]$ProjectName = 'marketmind-prod',
+    [Parameter(ParameterSetName = 'Backup')][string]$ProjectName = '',   # T-1575: default = production's name (deploy/docker/environments.json)
     [Parameter(ParameterSetName = 'Backup')][switch]$Yes,
     [Parameter(ParameterSetName = 'Verify', Mandatory = $true)][string]$Verify
 )
@@ -131,6 +131,7 @@ if ($drive.Free -lt $needed) {
     Fail ("Not enough space on {0}: {1:N1} GB free, {2:N1} GB needed." -f $drive.Name, ($drive.Free / 1GB), ($needed / 1GB))
 }
 
+if (-not $ProjectName) { . (Join-Path $PSScriptRoot '..\deploy\docker\Environments.ps1'); $ProjectName = (Get-MmEnvironment prod).name }
 $running = @(Get-RunningContainers $ProjectName)
 if ($running.Count) {
     if (Test-MarketHours) { Fail 'MarketMind is running during market hours (08:15-15:45 IST). Back up after the close.' }

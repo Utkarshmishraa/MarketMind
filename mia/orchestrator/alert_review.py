@@ -20,8 +20,10 @@ successor chain (orchestrator.ideas.store.successor_id), the archived 1-minute b
 (``<minute dir>/minute/<SYMBOL>.json``, parsed by orchestrator.ideas.series.bars_from_kite, resampled to 5 minutes by
 orchestrator.bar_source.resample, ATR from market_contracts.indicators.atr), the session's quote tape
 (orchestrator.session_outcomes.session_tape) and the Trade Tracker's closed trades
-(orchestrator.personal_summary_router.fetch_past_day, matched by orchestrator.ideas.personal_match: SESSION_MATCH,
-because the stored trade links are broken, T-1044). No market-data client and no broker client is used: a session
+(orchestrator.personal_summary_router.fetch_past_day). T-1587: an idea's own trade is its recorded idea-position link
+first (idea_position_links ENTERED / CLOSED with a Tracker position id: a Desk approval, or the automatic AUTO_ALERT link
+of a buy made in Kite), joined to the Tracker trade of that id for the fill; only ideas without one fall back to the
+orchestrator.ideas.personal_match SESSION_MATCH. No market-data client and no broker client is used: a session
 whose bars are not archived yet is DEFERRED, never fetched.
 
 Storage: two tables in the paper-ledger side file (``<db stem>-paper-ledger.sqlite3``, the paper_replay precedent), no
@@ -426,9 +428,11 @@ def tag_chased(ev, ctx, cuts) -> dict:
     if match["state"] == "NONE":
         return _row(tag, CLEAR, {"match": "NONE", "basis": match.get("basis")})
     if match["state"] != "MATCHED":
-        return _missing(tag, f"own trade match ambiguous ({match.get('reason')}); stored links are broken (T-1044)")
+        return _missing(tag, f"own trade match ambiguous ({match.get('reason')}) and no recorded idea-position link")
     row = ev["row"]
     fill, entry = _num(match.get("entry_price")), _num(row.get("card_entry"))
+    if fill is None and match.get("reason"):
+        return _missing(tag, match["reason"])
     if fill is None or not entry:
         return _missing(tag, "matched trade has no entry price, or the idea no entry")
     sign = 1 if str(row.get("side") or "BUY").upper() == "BUY" else -1
@@ -599,18 +603,63 @@ def read_session(store, session: str, ledger_ids: list[str]) -> dict:
             for r in conn.execute(f"SELECT * FROM idea_alert_snapshots WHERE mode=? AND idea_id IN ({marks}) "
                                   f"ORDER BY first_shown_at", (LIVE, *sorted(ids))):
                 snapshots.setdefault(r["idea_id"], dict(r))
-    return {"ids": ids, "events": events, "payloads": payloads, "notify": notify, "snapshots": snapshots}
+        links: dict[str, dict] = {}
+        if _table(conn, "idea_position_links"):   # T-1587: the latest recorded link of the idea (journal.load order)
+            for r in conn.execute(f"SELECT idea_id, link_id, state, link_basis, position_id, approved_at, entered_at "
+                                  f"FROM idea_position_links WHERE idea_id IN ({marks}) "
+                                  f"ORDER BY COALESCE(approved_at, ''), link_id", tuple(sorted(ids))):
+                links[r["idea_id"]] = dict(r)
+    return {"ids": ids, "events": events, "payloads": payloads, "notify": notify, "snapshots": snapshots,
+            "links": links}
 
 
-def trade_matches(rows: list[dict], found: dict, session: date, trades: list[dict] | None) -> dict[str, dict] | None:
-    """{idea_id: personal_match result} for the ideas whose entry alert was shown; NOT_SHOWN for the others."""
-    if trades is None:
+RECORDED = "RECORDED_LINK"
+TAKEN_STATES = ("ENTERED", "CLOSED")
+
+
+def recorded_match(link: dict | None, by_id: dict[str, dict] | None, trades_reason: str | None) -> dict | None:
+    """T-1587: the match a recorded idea-position link gives (orchestrator.ideas.store idea_position_links): the Desk
+    approval link or the automatic AUTO_ALERT link of a buy made in Kite. An ENTERED / CLOSED link with a Tracker
+    position id is MATCHED on that position (the fill price is the Tracker trade with that id; ``entry_price`` None when
+    the Tracker read failed or did not list it). Any other link gives None: the session match decides (a lapsed or
+    skipped approval does not prove the owner did not buy it in Kite later)."""
+    if not link or link.get("state") not in TAKEN_STATES or not link.get("position_id"):
         return None
-    from orchestrator.ideas import personal_match
-    positions = [{"id": t.get("id"), "tradingsymbol": t.get("tradingsymbol"), "side": t.get("side"),
-                  "opened_at": t.get("entry_at"), "entry_price": t.get("entry_price")} for t in trades]
-    shown, out = [], {}
+    pid = str(link["position_id"])
+    basis = f"{RECORDED} ({link.get('link_basis') or 'UNKNOWN'})"
+    trade = (by_id or {}).get(pid)
+    reason = None
+    if trade is None:
+        reason = (f"the linked Tracker position {pid} was not in the Tracker read" if by_id is not None
+                  else f"the fill of the linked Tracker position {pid} was not read ({trades_reason or 'no Tracker read'})")
+    return {"state": "MATCHED", "position_id": pid, "basis": basis, "link_basis": link.get("link_basis"),
+            "entry_price": (trade or {}).get("entry_price"), "reason": reason}
+
+
+def trade_matches(rows: list[dict], found: dict, session: date, trades: list[dict] | None,
+                  trades_reason: str | None = None) -> dict[str, dict] | None:
+    """{idea_id: match} for the session's rows. T-1587: a recorded link (``recorded_match``) wins, for a shown or an
+    unshown alert alike (the owner bought a held card in Kite on 23 Oct); otherwise the personal_match SESSION_MATCH for
+    ideas whose entry alert was shown, NOT_SHOWN for the others. Without a Tracker read only the recorded links are
+    known; None when there is neither."""
+    links = found.get("links") or {}
+    by_id = None if trades is None else {str(t.get("id")): t for t in trades}
+    out: dict[str, dict] = {}
     for row in rows:
+        recorded = recorded_match(links.get(row["idea_id"]), by_id, trades_reason)
+        if recorded is not None:
+            out[row["idea_id"]] = recorded
+    if trades is None:
+        return out or None
+    from orchestrator.ideas import personal_match
+    linked = {m["position_id"] for m in out.values()}
+    positions = [{"id": t.get("id"), "tradingsymbol": t.get("tradingsymbol"), "side": t.get("side"),
+                  "opened_at": t.get("entry_at"), "entry_price": t.get("entry_price")} for t in trades
+                 if str(t.get("id")) not in linked]   # a position a recorded link holds is never matched twice
+    shown = []
+    for row in rows:
+        if row["idea_id"] in out:
+            continue
         events = found["events"].get(row["idea_id"], [])
         entry = entry_event(events)
         if entry is None or not found["notify"].get(entry["event_id"]):
@@ -650,7 +699,7 @@ def tag_session(rows: list[dict], found: dict, session: date, cuts: dict, bars_o
         entry = entry_event(found["events"].get(idea_id, []))
         shown_entry[idea_id] = bool(entry and found["notify"].get(entry["event_id"]))
     chain_of = chains(set(found["ids"]) | {r["idea_id"] for r in live}, shown_entry)
-    matches = trade_matches(live, found, session, trades)
+    matches = trade_matches(live, found, session, trades, trades_reason)
     again = reentries(found)
     out = []
     for row in sorted(live, key=lambda r: (str(r.get("entry_at") or ""), r["idea_id"])):
@@ -747,7 +796,8 @@ def board(tag_rows: list[dict], ledger_by_id: dict[str, dict], cfg: dict | None 
     return out
 
 
-def board_view(ledger: PaperLedger, weeks: int = 1, cuts: dict | None = None, cfg: dict | None = None) -> dict:
+def board_view(ledger: PaperLedger, weeks: int = 1, cuts: dict | None = None, cfg: dict | None = None,
+               feedback=None) -> dict:
     """GET body: the flaw board of the current tag version over the last ``weeks`` weeks of tagged sessions (anchored
     on the newest tagged session). Read only: never creates the ledger file or a table."""
     cuts = cuts or load_cuts()
@@ -772,13 +822,52 @@ def board_view(ledger: PaperLedger, weeks: int = 1, cuts: dict | None = None, cf
         ledger_by_id = {r["idea_id"]: dict(r) for r in conn.execute(
             f"SELECT * FROM paper_ledger WHERE provenance=? AND session IN ({marks})", (LIVE, *window))} \
             if _table(conn, "paper_ledger") else {}
+        held_rows = ([dict(r) for r in conn.execute(f"SELECT * FROM paper_held_track WHERE session IN ({marks}) "
+                                                    f"ORDER BY session, entry_at, idea_id", window)]
+                     if _table(conn, "paper_held_track") else None)
     from orchestrator.paper_scores import _settings
     cfg = cfg or _settings()
     tags = board(tag_rows, ledger_by_id, cfg)
     return _envelope(status="OK", tag_version=version, weeks=int(weeks), sessions=window,
+                     owner_feedback=owner_feedback(feedback, window),
                      ideas=len({r["idea_id"] for r in tag_rows}), chains=len({r["chain_id"] for r in tag_rows}),
                      min_n=int(cfg["min_n"]), min_n_source="config/validation.yaml reporting.min_n",
-                     multiple_comparisons=MULTIPLE.format(m=len(tags)), cuts=cuts, tags=tags)
+                     multiple_comparisons=MULTIPLE.format(m=len(tags)), cuts=cuts, tags=tags,
+                     held_track=held_block(held_rows), your_takes=takes_block(list(ledger_by_id.values())))
+
+
+def held_block(rows: list[dict] | None) -> dict:
+    """T-1588: the held-idea counterfactual track of the board's sessions, per family x market type (held_track.score)."""
+    from orchestrator import held_track
+    if rows is None:
+        return {"status": "UNAVAILABLE", "reason": "no held track stored yet (nightly batch job paper_ledger)"}
+    return {"status": "OK", "label": "HELD (counterfactual) / PAPER", "note": held_track.NOTE,
+            **held_track.score(rows, held_track.promotion_rule())}
+
+
+def takes_block(rows: list[dict]) -> dict:
+    """T-1587: how many of the board's entered ideas carry the owner's own take from a recorded idea-position link (the
+    paper ledger's taken / take_basis), and the paper net of the taken ones. Counts only; a missing link is unknown."""
+    if not rows or "taken" not in rows[0]:
+        return {"status": "UNAVAILABLE", "reason": "the paper ledger rows carry no take yet (rebuilt by the next run)"}
+    taken = [r for r in rows if r.get("taken") == 1]
+    priced = [r for r in taken if _num(r.get("net_rupees_1_lot")) is not None]
+    return {"status": "OK", "ideas": len(rows), "taken": len(taken),
+            "skipped": sum(r.get("taken") == 0 for r in rows), "no_link": sum(r.get("taken") is None for r in rows),
+            "by_basis": dict(sorted(Counter(r.get("take_basis") for r in taken).items(), key=lambda kv: str(kv[0]))),
+            "taken_paper_net_rupees_1_lot": round(sum(float(r["net_rupees_1_lot"]) for r in priced), 2) if priced else None,
+            "note": "Paper net at the card's entry, not your fills; your fills are in the Trade Tracker."}
+
+
+def owner_feedback(feedback, sessions: list[str]) -> dict:
+    """T-1594: the owner's own Day review marks over the board's sessions, per idea family (counts only). Evidence for
+    the review beside the tags; it never changes a tag, an outcome or a rule."""
+    if feedback is None or not sessions:
+        return {"status": "UNAVAILABLE", "reason": "no Day review marks read", "reviewed": 0, "families": {}}
+    from orchestrator import day_review
+    rows = feedback.between(sessions[0], sessions[-1])
+    return {"status": "OK", "reviewed": len(rows), "families": day_review.family_counts(rows),
+            "basis": "your Day review marks (worked / did not work / right to skip, fixed tags), counts only"}
 
 
 # -- the batch job ---------------------------------------------------------------------------------------------------
@@ -836,8 +925,7 @@ def main(argv=None) -> int:
     parser.add_argument("--ledger", default=None, help="default: <db stem>-paper-ledger.sqlite3 next to --db")
     parser.add_argument("--minute-dir", default=None, help=f"archived bars root (default {MINUTE_DIR_ENV} or "
                                                            "replay_lab/data/minute_history)")
-    parser.add_argument("--tapes", nargs="*", default=None, help="quote tape roots (default ORCH_QUOTE_TAPE_DIR / "
-                                                                  "INSIGHT_QUOTE_TAPE_DIR)")
+    parser.add_argument("--tapes", nargs="*", default=None, help="quote tape roots (default MIA_QUOTE_TAPE_DIR)")
     parser.add_argument("--tracker-url", default=None, help="Trade Tracker (default TRADE_TRACKER_URL or "
                                                             "http://127.0.0.1:8002)")
     parser.add_argument("--no-tracker", action="store_true", help="do not read the owner's trades (CHASED_FILL "

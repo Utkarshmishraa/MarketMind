@@ -240,6 +240,30 @@ DESK_HELD_BACKTEST_KEYS = {
 }
 
 
+# T-1578: the approval line of a HELD_BACKTEST card (approval_decision). Plain words first, then the hold's own figures
+# (payload.backtest_hold, backtest_gate.hold_record); a missing figure is left out, never invented.
+HELD_PREFIX = "Held by the backtest gate"
+
+
+def held_override_reason(hold: dict) -> str:
+    from orchestrator.ideas.backtest_gate import NEGATIVE_EXPECTANCY_HOLD, finite
+    figures = hold.get("figures") if isinstance(hold.get("figures"), dict) else {}
+    why = hold.get("reason") or hold.get("code") or "no reason recorded"
+    if hold.get("code") != NEGATIVE_EXPECTANCY_HOLD:
+        return f"{HELD_PREFIX}: {why} (approve only with a written reason)"
+    ex, st = finite(figures.get("expectancy")), finite(figures.get("stressed_expectancy"))
+    t1, be = finite(figures.get("t1_rate")), finite(figures.get("break_even_t1_rate"))
+    parts = [f"expectancy {ex:,.0f} rupees per lot after costs" if ex is not None else None,
+             f"stressed {st:,.0f}" if st is not None else None,
+             f"n {figures['n']}" if figures.get("n") is not None else None,
+             f"T1 {t1:.0%} vs break-even {be:.0%}" if t1 is not None and be is not None else None,
+             f"as of {str(figures['as_of'])[:10]}" if figures.get("as_of") else None]
+    detail = ", ".join(p for p in parts if p) or why
+    older = (hold.get("older_version") or {}).get("label") if isinstance(hold.get("older_version"), dict) else None
+    return (f"{HELD_PREFIX}: the backtest loses money after costs ({detail}"
+            + (f"; {older}" if older else "") + "); approve only with a written reason")
+
+
 def _family_of(payload: dict) -> str | None:
     for part in ("backtest_hold", "backtest_gate"):
         block = payload.get(part)
@@ -1050,7 +1074,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
 
         async def fetch() -> tuple[dict | None, str | None]:
             try:
-                async with httpx.AsyncClient(timeout=5) as client:
+                from orchestrator.loopback_url import service_client   # T-1568: shared TLS context
+                async with service_client(5) as client:
                     response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions",
                                                 params={"status": "all"})
                 response.raise_for_status()
@@ -1138,6 +1163,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     never.append("Strategy eligibility evidence is missing or not ELIGIBLE; risk overrides cannot release it")
                 elif not live_gate_version or evidence.get("config_version") != live_gate_version:
                     never.append("Strategy eligibility belongs to an unavailable or obsolete configuration")
+            if item.get("status") == HELD_BACKTEST:
+                # T-1578 (owner 22 Oct 2026, docs/DECISIONS.md): a held card is approvable with a written reason when
+                # risk.yaml backtest_gate.allow_override is true (the approve route's HELD_BACKTEST path); the reason
+                # names the hold and its figures. Without this a held card that passed the risk gate came back OK and
+                # the Desk showed "not approvable".
+                hold = pay.get("backtest_hold") if isinstance(pay.get("backtest_hold"), dict) else {}
+                if policy.get("allow_override") is True:
+                    override.insert(0, held_override_reason(hold))
+                else:
+                    never.append(f"{HELD_PREFIX}: {hold.get('reason') or hold.get('code') or 'no reason recorded'}; "
+                                 "risk.yaml backtest_gate.allow_override is false, so a held idea cannot be approved")
             if mode == "live" and item.get("status") == "PENDING_APPROVAL" and _option_entry(item, gate):
                 quote = item.get("liquidity")
                 if not isinstance(quote, dict):
@@ -1572,6 +1608,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     item["approval"] = {"state": "REFUSED", "never": ["the risk gate could not run"], "override": [],
                                         "min_override_chars": 10, "why": ["the risk gate could not run"]}
 
+    # T-1579: the worker pass records each new entry card's quote and gate verdict with this same annotation
+    from orchestrator.ideas import journal as _journal
+
+    async def _annotate_for_journal(items: list[dict]) -> None:
+        await annotate_gate(live, items, "live", full=lambda _item: True, use_cache=True)
+    _journal.set_card_annotator(_annotate_for_journal)
+
     og_cache: dict[str, Any] = {"cfg": None}
 
     async def _attach_card_facts(item: dict, subject: dict, idea: dict | None, sizing_budget: tuple, now,
@@ -1714,9 +1757,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 if len(reason) < minimum:
                     raise HTTPException(409, "; ".join(decision["override"]) + f". Approving needs an override reason "
                                              f"(at least {minimum} characters) that says what you checked yourself.")
-                note = (f"OVERRIDE ({' | '.join(decision['override'])}): {reason}"
-                        + (f" | {body.note}" if body.note else ""))
-                body = Decision(note=note[:500], override_reason=body.override_reason)
+                # T-1578: the held line is already in the HELD_BACKTEST note above (session_report reads that form)
+                others = [o for o in decision["override"] if not o.startswith(HELD_PREFIX)]
+                if others:
+                    note = (f"OVERRIDE ({' | '.join(others)}): {reason}" + (f" | {body.note}" if body.note else ""))
+                    body = Decision(note=note[:500], override_reason=body.override_reason)
         snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=also_from,
                                      risk_version=risk_version, gate_version=live_gate_version) if annotated else None
         extra = None
@@ -1922,8 +1967,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         url = getattr(config, "trade_tracker_url", None)
         if not url:
             raise HTTPException(503, "Trade Tracker URL not configured")
+        from orchestrator.loopback_url import service_client   # T-1568: shared TLS context
         try:
-            async with httpx.AsyncClient(timeout=5) as client:
+            async with service_client(5) as client:
                 response = await client.get(f"{url.rstrip('/')}/api/tracker/personal/positions")
             response.raise_for_status()
             body = response.json()

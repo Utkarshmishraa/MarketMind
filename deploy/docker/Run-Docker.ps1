@@ -24,7 +24,7 @@ param(
     [switch]$AllowInSession,
     [string]$Now = '',
     # T-1137 (owner 20 Oct: "localhost for you and production docker build for me to debug"): 'dev' is a second, separate
-    # stack: project marketmind-dev, web on 127.0.0.1:3400, data in local-data\docker-dev, image tag 'dev' (never
+    # stack (T-1575: its project, port, data folder and image tag come from deploy/docker/environments.json; never
     # production's images), MARKETMIND_ROLE=dev so the server refuses Kite login/keys/token exchange (T-490), no jobs service
     # and no AIAD. Its market data is REPLAY by default (owner decision 20 Oct; no second Kite key).
     [ValidateSet('prod', 'dev')]
@@ -50,7 +50,11 @@ $AllServices = Get-MmServices
 $DevServices = Get-MmServices -Kind dev
 $unknownServices = @($Service | Where-Object { $_ -notin $AllServices })
 if ($unknownServices) { throw "-Service $($unknownServices -join ', '): not a service ($($AllServices -join ', '); deploy/docker/services.json)" }
-$Project = if ($Stack -eq 'dev') { 'marketmind-dev' } else { 'marketmind-prod' }   # owner 20 Oct: stacks are prod and dev
+# T-1575: the stack's identity (project = container/volume prefix, port, image tag, data folder) from the one list
+. (Join-Path $PSScriptRoot 'Environments.ps1')
+$StackEnv = Get-MmEnvironment $Stack
+$ProdEnv = Get-MmEnvironment prod
+$Project = $StackEnv.name
 
 $ErrorActionPreference = 'Stop'
 # T-1416: commit-tagged images (marketmind/<service>:<sha8>) for a rollback without a build
@@ -168,8 +172,7 @@ Get-ChildItem -LiteralPath $contextBase -Directory | Where-Object { $_.Name -ne 
 
 $env:MARKETMIND_DOCKER_CONTEXT = "./.docker-context/$sha"
 $env:MARKETMIND_BUILD_SHA = $sha.Substring(0, 8)
-$dataRoot = Join-Path $repoRoot 'local-data\docker'
-if ($Stack -eq 'dev') { $dataRoot = Join-Path $repoRoot 'local-data\docker-dev' }   # T-1137: never production's data
+$dataRoot = Join-Path $repoRoot ($StackEnv.data_dir.Replace('/', '\'))   # T-1137: the dev stack never uses production's data
 New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
 $dataRoot = (Resolve-Path -LiteralPath $dataRoot).Path
 # T-917 (owner 17 Oct: Settings showed "Machine role not set" on the live PC): a container's hostname is its id, so the
@@ -197,21 +200,22 @@ $aiHost = if ($Stack -eq 'dev') { [pscustomobject]@{ Mode = 'on-demand'; NewsWri
 $env:MARKETMIND_AI_MODE = $aiHost.Mode
 $env:MARKETMIND_NEWS_WRITER = $aiHost.NewsWriter
 Write-Host "AI mode: $($aiHost.Mode); news writer: $($aiHost.NewsWriter)." -ForegroundColor Cyan
-# T-1137: the stack's identity: separate images, port, role and market-data source for the dev stack
+# T-1137: the stack's identity: separate images, port, role and market-data source for the dev stack (T-1575: values
+# from deploy/docker/environments.json; T-972: containers <name>-web, -decisions, ...)
+$env:MARKETMIND_NAME_PREFIX = $StackEnv.name
+$env:MARKETMIND_IMAGE_TAG = $StackEnv.image_tag
+$env:MARKETMIND_WEB_PORT = [string]$StackEnv.port
+$env:MARKETMIND_MARKET_SOURCE = $StackEnv.market_source
+if (-not $StackEnv.kite_login) { $env:MARKETMIND_ROLE = 'dev' }   # T-490: the server refuses Kite login, keys and token exchange
 if ($Stack -eq 'dev') {
-    $env:MARKETMIND_NAME_PREFIX = 'marketmind-dev'   # T-972: containers marketmind-dev-web, -decisions, ...
-    $env:MARKETMIND_ROLE = 'dev'; $env:MARKETMIND_IMAGE_TAG = 'dev'; $env:MARKETMIND_WEB_PORT = '3400'; $env:MARKETMIND_MARKET_SOURCE = 'replay'
     if ($Action -in @('up', 'build') -and $Service.Count -eq 0) { $Service = $DevServices }
     if (@($Service | Where-Object { $_ -notin $DevServices })) { throw "T-1137: the dev stack runs only $($DevServices -join ', ')" }
-} else {
-    $env:MARKETMIND_NAME_PREFIX = 'marketmind-prod'  # T-972: containers marketmind-prod-web, -server, -decisions, -trades, ...
-    $env:MARKETMIND_IMAGE_TAG = 'prod'; $env:MARKETMIND_WEB_PORT = '3300'; $env:MARKETMIND_MARKET_SOURCE = 'kite'
 }
 # T-946: only the folders compose still bind-mounts (secrets, host-written and hand-edited files); the live data is in
 # the named volumes of deploy/docker/data-volumes.json, prepared by Initialize-MmDataVolumes before 'up'.
 $requiredDataDirs = @(
     'server-state', 'server-candles\config', 'server-candles\tickers', 'insight-session', 'orchestrator-state\morning-check',
-    'aiad-client', 'archive-outbox', 'secrets', 'watchdog'
+    'aiad-client', 'archive-outbox', 'secrets', 'watchdog', 'restart-requests'
 )
 . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
 foreach ($name in $requiredDataDirs) {
@@ -248,7 +252,7 @@ Push-Location $PSScriptRoot
 try {
     $dockerArgs = @('compose', '--project-name', $Project, '--file', 'compose.yaml')
     if ($Stack -eq 'dev' -and $Mirror) {
-        if (-not (& docker network ls --filter 'name=^marketmind-prod_backend$' --format '{{.Name}}')) { throw 'T-1137: -Mirror needs the production stack running (network marketmind-prod_backend)' }
+        if (-not (& docker network ls --filter "name=^$($ProdEnv.name)_backend`$" --format '{{.Name}}')) { throw "T-1137: -Mirror needs the production stack running (network $($ProdEnv.name)_backend)" }
         $dockerArgs += @('--file', 'compose.dev-mirror.yaml')
         Write-Host 'Dev stack market data: MIRRORED read-only from production (no Kite key here).' -ForegroundColor Cyan
     }
@@ -371,17 +375,6 @@ try {
                 if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
                 if ($Stack -eq 'prod') { Save-MmShaTags -Services $imageServices -Sha8 $sha8 -Tag $env:MARKETMIND_IMAGE_TAG }
             }
-            # Owner 20 Oct ("we should have prod and dev"): the first production deploy under the new name stops the old
-            # 'marketmind-local' project (built first, so the gap is only the restart; data folders are bind mounts and
-            # unchanged, nothing is deleted), then starts 'marketmind-prod'. A one-service hotfix waits for that deploy.
-            if ($Stack -eq 'prod') {
-                $legacy = @(& docker ps -aq --filter 'label=com.docker.compose.project=marketmind-local')
-                if ($legacy) {
-                    if ($Service.Count -gt 0) { throw "The old 'marketmind-local' stack is still running: do one full deploy (no -Service) outside market hours to switch to 'marketmind-prod'." }
-                    Write-Host "Switching from the old 'marketmind-local' project to 'marketmind-prod' (same data folders)." -ForegroundColor Yellow
-                    & docker compose --project-name marketmind-local --file compose.yaml --profile ai down --remove-orphans 2>&1 | Out-Null
-                }
-            }
             # T-946: every data volume exists with its service owner; refused when a volume is still empty while its D:
             # folder holds data (Migrate-ToVolumes.ps1 has not run). The dev stack starts empty volumes (replay seeded below).
             Initialize-MmDataVolumes -Prefix $env:MARKETMIND_NAME_PREFIX -Project $Project -Image "marketmind/decisions:$($env:MARKETMIND_IMAGE_TAG)" -DataRoot $dataRoot -AllowEmpty:($Stack -eq 'dev')
@@ -391,7 +384,7 @@ try {
             # T-946: from production's replay volume into the dev stack's own (from the D: folder before the migration).
             if ($Stack -eq 'dev') {
                 $devReplay = "$($env:MARKETMIND_NAME_PREFIX)-replay-data"
-                $prodVolume = 'marketmind-prod-replay-data'
+                $prodVolume = "$($ProdEnv.name)-replay-data"
                 $prodSource = if (@(& docker volume ls -q) -contains $prodVolume) { $prodVolume } else { (Join-Path $repoRoot 'local-data\docker\replay-data').Replace('\', '/') }
                 $seeded = (& docker run --rm --network none -v "${devReplay}:/dev-replay:ro" "marketmind/decisions:$($env:MARKETMIND_IMAGE_TAG)" sh -c 'test -d /dev-replay/live_sessions && echo yes') -eq 'yes'
                 if ($ReseedReplay -or -not $seeded) {
@@ -424,9 +417,11 @@ try {
     if ($Action -eq 'up' -and $maintenance) { Remove-Item -LiteralPath $maintenance -ErrorAction SilentlyContinue }
     if ($composeExit -ne 0) { throw "docker compose $Action failed with exit code $composeExit" }
     if ($Action -eq 'up') {
-        if ($Stack -eq 'dev') { Write-Host "Docker dev stack URL: http://localhost:3400 ($(if ($Mirror) { 'live market data mirrored read-only from production' } else { 'replay data' }); Kite login refused; production untouched)" -ForegroundColor Green }
-        else { Write-Host 'Docker/main URL: http://localhost:3300 (develop remains on localhost:3000)' -ForegroundColor Green }
-        Write-Host 'Tailnet URL: run tailscale serve --bg http://127.0.0.1:3300, then tailscale serve status.' -ForegroundColor Cyan
+        if ($Stack -eq 'dev') { Write-Host "Docker dev stack URL: $($StackEnv.url) ($(if ($Mirror) { 'live market data mirrored read-only from production' } else { 'replay data' }); Kite login refused; production untouched)" -ForegroundColor Green }
+        else {
+            Write-Host "Production URL: $($StackEnv.url)" -ForegroundColor Green
+            Write-Host "Tailnet URL: run tailscale serve --bg $($StackEnv.url), then tailscale serve status." -ForegroundColor Cyan
+        }
         # T-1063 (found live 19 Oct): a deploy can change the backtest gate version; the cache is then stale until it is
         # rebuilt. Check it now and, outside 08:15-15:45 IST on trading days, start the rebuild in the jobs service (detached;
         # log in the replay data folder). Inside that window the nightly backtest_run rebuilds it.

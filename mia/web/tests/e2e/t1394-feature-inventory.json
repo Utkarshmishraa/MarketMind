@@ -85,7 +85,7 @@
     },
     {
      "id": "SHELL-19",
-     "sel": "role=button[name=\"Explain this information\"]"
+     "sel": "role=button[name=\"About this page\"]"
     },
     {
      "id": "SHELL-20",

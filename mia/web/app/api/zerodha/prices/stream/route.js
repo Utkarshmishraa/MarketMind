@@ -1,4 +1,4 @@
-import { serverBackend } from '@/lib/server-backends.js';
+import { serverBackend } from '@/lib/front-door.cjs';
 /**
  * SSE proxy: forwards /zerodha/prices/stream from the AI backend to the browser.
  * Next.js 14 App Router supports streaming responses natively.

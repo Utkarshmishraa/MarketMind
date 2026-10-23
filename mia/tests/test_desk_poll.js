@@ -203,8 +203,8 @@ test('wiring: index.html loads desk-poll.js before the pollers; the consumers su
   for (const name of ['release-ui.js', 'desk-v2.js']) {
     assert.doesNotMatch(fs.readFileSync(path.join(dashboard, name), 'utf8'), /await fetch\([^)]*(\/release|\/inbox\/)/, name);
   }
-  const routes = fs.readFileSync(path.join(__dirname, '../web/lib/orchestrator-routes.cjs'), 'utf8');
-  assert.match(routes, /'desk-poll\.js'/);
+  const routes = fs.readFileSync(path.join(__dirname, '../web/lib/front-door-routes.json'), 'utf8');
+  assert.match(routes, /"desk-poll\.js"/);
   const src = fs.readFileSync(path.join(dashboard, 'desk-poll.js'), 'utf8');
   assert.doesNotMatch(src, /method:\s*['"](POST|PUT|DELETE)|place_order|modify_order|cancel_order|innerHTML|localStorage/);
 });

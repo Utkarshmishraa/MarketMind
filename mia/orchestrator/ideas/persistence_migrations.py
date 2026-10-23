@@ -69,7 +69,19 @@ _MIGRATIONS = [Migration(1, "journal and alert history", sql=(
     "CREATE INDEX IF NOT EXISTS alert_refs_alert ON alert_refs(alert_id)",
 )), Migration(3, "alert service backfill (T-911)", apply=lambda conn: _backfill_alerts(conn)),
     Migration(4, "idea links: automatic alert-match basis, approval time optional (T-1338)",
-              apply=lambda conn: _links_auto_alert(conn))]
+              apply=lambda conn: _links_auto_alert(conn)),
+    # T-1579: each entry card's live quote and risk-gate verdict when it was first seen pending / held / refused
+    # (journal.record_card_verdict, first write wins; bounded by journal.CHECKS_MAX / REASONS_MAX / TEXT_MAX)
+    Migration(5, "entry-card quote and gate verdict at queue time (T-1579)", sql=(
+        """CREATE TABLE IF NOT EXISTS idea_card_verdicts (
+          event_id TEXT PRIMARY KEY, idea_id TEXT NOT NULL, mode TEXT NOT NULL, session TEXT, event_type TEXT,
+          inbox_status TEXT, received_at TEXT, recorded_at TEXT NOT NULL, quote_verdict TEXT, bid REAL, ask REAL,
+          ltp REAL, spread_pct REAL, volume_lots REAL, oi_lots REAL, quote_as_of TEXT, quote_age_s REAL,
+          quote_source TEXT, quote_missing_reason TEXT, risk_verdict TEXT, risk_checks_json TEXT NOT NULL DEFAULT '[]',
+          approval_state TEXT, approval_reasons_json TEXT NOT NULL DEFAULT '[]')""",
+        "CREATE INDEX IF NOT EXISTS idea_card_verdicts_idea ON idea_card_verdicts(idea_id)",
+        "CREATE INDEX IF NOT EXISTS idea_card_verdicts_session ON idea_card_verdicts(session, inbox_status)",
+    ))]
 
 
 def _backfill_alerts(conn) -> None:

@@ -8,7 +8,7 @@
 import {useEffect} from 'react';
 import {useQuery, type QueryClient, type UseQueryResult} from '@tanstack/react-query';
 import {orchestratorBaseUrl, serverBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
-import {canonicalKey, getDataHub, pushCovered, PUSH_SAFETY_MS} from '@/lib/data-hub';
+import {canonicalKey, getDataHub, pollPeriod} from '@/lib/data-hub';
 import {getJson} from '@/lib/get-json';
 import {personalPollMs} from '@/lib/personal-trades';
 import {LIVE_PRICES_MS} from '@/components/personal/live-prices';
@@ -22,6 +22,7 @@ export const QUERY_KEYS = {
   dashboardMarket: (resource: string, params = '') => ['server', `/broker/kite/dashboard/${resource}`, params] as const,
   systemStatus: ['system-status'] as const,
   opsBoard: ['ops-board'] as const,
+  serviceRestart: ['orchestrator', '/api/system/restart'] as const,   // T-1519: System › Health Restart (hooks/useServiceRestart.ts)
   paperLedger: (kind: 'LIVE' | 'REPLAY') => ['orchestrator', '/api/orchestrator/paper-ledger', kind] as const,
   aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)
   news: (params: Record<string, string | number | boolean>) => ['news', params] as const,
@@ -114,9 +115,7 @@ export const SHARE_OF_PERIOD = 0.8;
 function periodOf(name: DatasetName, data: unknown): number | false {
   const def: Dataset = DATASETS[name];
   const ms = typeof def.intervalMs === 'function' ? def.intervalMs(data) : def.intervalMs;
-  if (!ms) return false;
-  const hub = getDataHub();
-  return hub && hub.streamOpen() && pushCovered(def.path) ? Math.max(ms, PUSH_SAFETY_MS) : ms;
+  return ms ? pollPeriod(def.path, ms) : false;
 }
 
 /** Reads one dataset: an answer any tab of this browser fetched within SHARE_OF_PERIOD of its period is reused (pass

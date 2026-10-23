@@ -29,7 +29,11 @@ MARKETMIND_HOME="${MARKETMIND_HOME:-/srv/marketmind}"
 DATA_ROOT="${MARKETMIND_DATA_ROOT:-$MARKETMIND_HOME/data}"
 CONTEXT_BASE="${MARKETMIND_CONTEXT_BASE:-$MARKETMIND_HOME/contexts}"
 DEPLOY_STATE="${MARKETMIND_DEPLOY_STATE:-$MARKETMIND_HOME/deploy}"
-PROJECT="marketmind-prod"   # owner 20 Oct: stacks are prod and dev
+# T-1575: production's identity (compose project = container/volume prefix, web port, URL) from the one list of
+# environments, deploy/docker/environments.json; this Linux runner deploys only production
+prod_env() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["environments"]["prod"][sys.argv[2]])' "$SCRIPT_DIR/environments.json" "$1"; }
+PROJECT="$(prod_env name)"
+PROD_URL="$(prod_env url)"
 
 PYTHON_UID=10001
 CLIENT_UID=1000
@@ -38,7 +42,7 @@ DATA_MODE=0750
 # live data is in named volumes (DATA_VOLUMES, the list of deploy/docker/data-volumes.json); the binds left are secrets,
 # host-written and hand-edited files.
 PYTHON_DIRS=(server-state server-candles/config server-candles/tickers insight-session orchestrator-state/morning-check
-             aiad-client archive-outbox secrets watchdog)
+             aiad-client archive-outbox secrets watchdog restart-requests)
 CLIENT_DIRS=()
 # T-946: <volume key>:<uid>:<old host folder> (tests/ops/test_t946_volumes.py keeps it equal to data-volumes.json)
 DATA_VOLUMES=(orchestrator-state:10001:orchestrator-state tracker-state:10001:tracker-state
@@ -214,6 +218,7 @@ export_env() {  # compose variables for one commit
     export MARKETMIND_BUILD_SHA="${sha:0:8}"
     export MARKETMIND_IMAGE_TAG="${sha:0:12}"
     export MARKETMIND_DATA_ROOT="$DATA_ROOT"
+    export MARKETMIND_NAME_PREFIX="$PROJECT" MARKETMIND_WEB_PORT="$(prod_env port)"   # T-1575
     export MARKETMIND_ROLE="$(machine_role)"   # resolved on the host: a container's hostname is its id
     export MARKETMIND_KITE_REDIRECT_URL="$(cat "$DEPLOY_STATE/kite-redirect-url" 2>/dev/null || true)"
     ai_host_mode
@@ -315,7 +320,7 @@ case "$ACTION" in
             # shellcheck disable=SC2086  # ai_profile prints zero or two words
             compose $profile up --detach --no-build --remove-orphans
             record_deploy "$SHA"
-            echo "MarketMind ${SHA:0:12} is up on http://127.0.0.1:3300 (remote: tailscale serve --bg http://127.0.0.1:3300)"
+            echo "MarketMind ${SHA:0:12} is up on $PROD_URL (remote: tailscale serve --bg $PROD_URL)"
             [[ -n "$MARKETMIND_KITE_REDIRECT_URL" ]] || echo "Kite redirect not set: Settings shows NOT CONFIGURED (run: $0 kite-redirect URL)"
         fi
         ;;

@@ -1,4 +1,4 @@
-import { serverBackend } from '@/lib/server-backends.js';
+import { serverBackend } from '@/lib/front-door.cjs';
 import { insightRelayPath } from '@/components/market-insight/lib/relay-paths.js';
 import {
   insightRelayBadBodyDto,

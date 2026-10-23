@@ -48,8 +48,6 @@
 .content { position: relative; flex: 1; min-height: 0; }
 /* a page on the one-layout template (ui/PageLayout) fills the area itself: no extra padding, no scroll of its own */
 .content:has(:global(.ui-page)) { padding: 0 !important; overflow: hidden !important; overflow: clip !important; }   /* clip: never scrolled sideways by a focus move (ui.css .ui-page) */
-/* the page's floating card guide sits left of the rail, never over the Alert box */
-.root :global(.page-learning-help) { right: calc(var(--rail-w) + 16px); }
 
 /* Page name rule (in the shell): the header names the page, so a page's own visible h1 is kept for screen readers only. */
 .hideTitle :global(main h1) { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
@@ -118,6 +116,13 @@
 .sheetClose, .sheetLink { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--panel2); color: var(--text); font: inherit; text-decoration: none; cursor: pointer; }
 .sheetSub { margin-left: 16px; color: var(--muted); }
+
+/* T-1561: a page with many tabs (Strip.jsx TIGHT_HEADER_TABS; System since Storage) at the 1366 breakpoint: the links and
+   tabs keep every word and lose side padding, so the header stays one line and no tab is hidden */
+@media (min-width: 780px) and (max-width: 1599px) {
+  .bar[data-fit='tight'] .link { padding: 4px 2px; }
+  .bar[data-fit='tight'] :global(.ui-tab) { padding: 4px 3px; }
+}
 
 /* ---- narrow desktops / tablets: the page links move into the page menu (the header stays one line) ---- */
 @media (min-width: 780px) and (max-width: 1279px) {

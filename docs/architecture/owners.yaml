@@ -435,6 +435,15 @@ domains:
     gap: "-"
     checks: []
 
+  - id: service_restart
+    table: false
+    domain: "Owner restart requests from System > Health (T-1519): decisions records ONE request file; only the host watchdog runs the allow-listed `docker restart`"
+    owner: {service: decisions, modules: [mia/orchestrator/service_restart.py]}
+    store: "data root restart-requests/pending.json (decisions writes) -> watchdog/restarts.json + incidents.jsonl (host watchdog writes, read-only in decisions)"
+    writers: [mia/orchestrator/service_restart.py, deploy/docker/watchdog.py]
+    readers: "web System > Health (hooks/useServiceRestart.ts)"
+    checks: []
+
   - id: http_routes
     table: false
     domain: "HTTP routes: a route prefix is served by its owning service only (services.*.routes)"
@@ -448,10 +457,12 @@ domains:
   - id: monitor_poll
     table: false
     domain: "GET /monitor is polled from one module per browser app (T-602: one shared request)"
-    owner: {service: web, modules: [mia/web/components/alerts-global/model.js, mia/orchestrator/dashboard/desk-v2.js]}
+    # T-1574: the Desk's one /monitor URL lives in desk-model.js SOURCES (the pure source list both Desks read: desk-v2.js
+    # and the React Desk under mia/web/components/desk); desk-v2.js polls it from there
+    owner: {service: web, modules: [mia/web/components/alerts-global/model.js, mia/orchestrator/dashboard/desk-model.js]}
     checks:
       - fact: monitor_url
-        allowed: [mia/web/components/alerts-global/model.js, mia/orchestrator/dashboard/desk-v2.js]
+        allowed: [mia/web/components/alerts-global/model.js, mia/orchestrator/dashboard/desk-model.js]
         exceptions:
           - {path: mia/orchestrator/dashboard/alerts-fx.js, reason: "second copy of the Desk's /monitor URL (same url so the shared poller sends one request, T-602)", ticket: T-1251}
           - {path: mia/orchestrator/dashboard/desk-live-prices.js, reason: "third copy of the Desk's /monitor URL (same url so the shared poller sends one request, T-602)", ticket: T-1251}
@@ -507,6 +518,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/replay_ideas.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/replay_ideas.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/sandbox/ports.py, imports: orchestrator, reason: "Test a day: the replay bars / quotes ports implement orchestrator.ideas.ports on the clock seam so the sandbox runs the live engine on a recorded day", ticket: T-1389}
+    - {path: mia/replay_lab/sandbox/ports.py, imports: signal_engine, reason: "Stage 3 proof: an option contract's stream bars are rebuilt from its recorded tick tape by the engine's own lease code (signal_engine.leases.ContractRuntime), never a second bar builder", ticket: T-1552}
     - {path: mia/replay_lab/sandbox/run_day.py, imports: orchestrator, reason: "Test a day: the driver runs the live IdeasService passes, idea store, inbox and alert service on a sandbox copy of the day on the simulated clock", ticket: T-1390}
     - {path: mia/replay_lab/sandbox/report.py, imports: orchestrator, reason: "Test a day: the report measures the sandbox copy and a read-only copy of the live day with the live outcome, paper-ledger, alert-review and score code (one engine per job)", ticket: T-1391}
     - {path: mia/replay_lab/selection/dataset.py, imports: orchestrator, reason: *JO, ticket: T-1250}

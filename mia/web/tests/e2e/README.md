@@ -641,3 +641,51 @@ inspected; only fixture data is shown.
   the Range select and the Indicators / Levels / Show menus; the symbol search sits beside the indices.
 - `t1309-sparse-pair-sync` t1309-sparse-pair-1366 and -1568: the underlying pane is on top and the option below
   (was the reverse), each title names its price unit, the sparse option carries the same bar times as the index.
+
+T-1561 (the fail-closed release gate on the merged UI) re-takes five System baselines, last, after the header and Kite
+card fixes and their behaviour tests (t1394-shell, t1394-system, t1515) passed. Linux Chromium on a clean copy of the
+commit with the gate's node_modules, fixture data only, fixed clock; each diff showed only the regions below.
+
+- `t629-one-screen-pages` system-page-one-screen-1366x768 and development-board-one-screen-1366x768,
+  `t1100-light-theme` t1100-light-system-1366x768, `session-research-tools` session-research-tools-1366x768 and
+  -1673x908: System's seven header tabs (Storage added by T-1516) no longer overflow the 1366 header: the page links and
+  tabs draw with tighter side padding on a page with 7+ tabs, so "AI" and "Dev board" are visible again (before: cut).
+- the same, except the Dev board (System › Health only): the Kite card's "Start-of-day cash" line keeps two lines from the first paint, so
+  the links under it sit a few px lower and no longer jump when the risk-budget answer arrives (t1394-system CLS).
+
+## 24 Oct 2026: System › Health Restart… (T-1519), baseline re-taken
+
+Linux Chromium, fixture data only, fixed clock; the new PNG and its diff against develop's (T-1561 header and Kite card) were opened:
+
+- `t629-one-screen-pages` system-page-one-screen-1366x768: the failing service cards of the fixture (Market data WARN, Jobs WARN, Web FAULT) carry a red `Restart…` button beside their state chip (T-1519, owner 23 Oct: a failing service gets restart details or a button). Nothing else changed.
+
+T-1576 / T-1577 (lead decision 24 Oct, last web gate failure: t595 Holdings at 1673 had a 13.6 % empty band) re-takes 38
+fixture baselines, last, after the code and the behaviour tests (t1576-page-help-rail, t595, t1394-trades, global-alerts)
+were final. Two shared changes reach almost every capture: the floating page "?" over the bottom-right of every page is
+gone (the page explanation is now "About this page" in the right rail foot beside "Checked HH:MM", so the rail's foot
+line changes on every desktop capture), and the 56 px every template page reserved under its cards for that button is
+gone (cards grow by 56 px at the bottom; a scrolled phone page sits 56 px higher). Linux Chromium on a disposable copy of
+the merged commit, fixture data only, fixed clock; each old / new diff was checked to touch only those regions, except
+the two Portfolio pairs below.
+
+- `t595-portfolio-single-screen` portfolio-1366x768 and -1673x908, `t1057-shared-palette` portfolio-1366x768 and
+  -1673x908: with nothing imported, Imported list, Insights and Portfolio summary take one row each; at 1673 the Kite
+  holdings card spans all four rows with a larger allocation chart beside its legend; at 1366 cash joins the holding
+  cards and Insights has its own card (was in "More (1)", with a blank cell under it). The summary is one sentence
+  ("Totals appear after you add or upload holdings.", was "Portfolio summary" three times); Insights says "in the
+  Imported list" (was "in the Holdings view"). Rail foot as above.
+- `t552-dashboard-single-screen` dashboard-v2-1366x768 and -1673x908, `t1087-main-text-token` dashboard-1366x768 and
+  insight-1366x768, `t608-market-insight-layout` market-insight-v2-1366x768 and -1673x908, `t1100-light-theme`
+  t1100-light-dashboard, -insight, -system and -trades 1366x768, `t607-personal-trades-fit` personal-trades-v2-1366x768
+  and -1673x908, `t629-one-screen-pages` system-page-, development-board- and market-news-one-screen-1366x768,
+  `session-research-tools` session-research-tools-1366x768 and -1673x908, `t1329-ai-status` t1329-ai-idle, -loaded and
+  -unavailable: the bottom cards are 56 px taller (no reserve), no floating "?", the rail foot shows "About this page".
+- `t1018-trades-tab` performance-tab-1366x768 and -1673x908, `t1019-ui` performance-columns-1366x768 and -1673x908,
+  `t610-live-chart-layout` live-chart-1366x768, -1673x908, live-chart-option-pair-1366x768 and -1673x908: no floating
+  "?" over the page's bottom-right; the rail foot shows "About this page".
+- `t1018-trades-tab` performance-tab-390x844, `t1019-ui` performance-columns-390x844: the phone page has no 56 px band
+  at its end, so the scrolled view shows the list 56 px higher; the "?" over the Alerts bar is gone.
+- `phone-data-first` dashboard-phone-data-first, `t452-layout-audit` chart-phone-status: the "?" over the phone's
+  Alerts bar is gone (on the phone the page explanation is in the Alerts sheet's foot).
+- `t757-broker-risk` broker-risk-1366 and broker-risk-1920: the plan card is 14 / 42 px taller (the grid's rows share
+  the 56 px the reserve used to take).

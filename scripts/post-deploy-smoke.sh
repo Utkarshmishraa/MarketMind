@@ -6,7 +6,9 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 SHA="${1:-}"
 export PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin TMPDIR=/dev/shm
 export NODE_PATH=/opt/marketmind/mia/web/node_modules
-BASE="${2:-${SMOKE_BASE:-http://127.0.0.1:3300}}"   # T-1137: the dev stack passes http://127.0.0.1:3400
+# T-1575: production's URL from the one list of environments (deploy/docker/environments.json); the dev stack passes its own
+PROD_URL="$(node -p 'require(process.argv[1]).environments.prod.url' "$REPO/deploy/docker/environments.json")"
+BASE="${2:-${SMOKE_BASE:-$PROD_URL}}"
 # T-1459 (22 Oct: a deploy rolled itself back and the rollback's smoke of the same SHA overwrote the failed attempt's
 # evidence): one folder per attempt, <UTC stamp>-<sha8>, never reused; latest.txt names the newest one.
 DIR="$REPO/local-data/deploy-smoke"
@@ -26,7 +28,7 @@ printf 'exit\t%s\nended\t%s\n' "$code" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$OUT/
 # T-1416 (23 Oct: in-session deploys smoked here directly never reached the history, so the cleanup dropped their
 # rollback images): a passed smoke of the live stack puts its commit at the top of good-history.txt (dedup, newest 20).
 # last-good.txt stays mm.ps1's (the hotfix lane's base is the last FULL deploy).
-if [ "$code" -eq 0 ] && [ -n "$SHA" ] && [ "$BASE" = "http://127.0.0.1:3300" ]; then
+if [ "$code" -eq 0 ] && [ -n "$SHA" ] && [ "$BASE" = "$PROD_URL" ]; then
   hist="$DIR/good-history.txt"
   { echo "$SHA8"; [ -f "$hist" ] && tr -d '\r' <"$hist" | grep -vx "$SHA8"; } | grep -E '^[0-9a-f]{7,40}$' | head -20 >"$hist.tmp" && mv "$hist.tmp" "$hist"
 fi

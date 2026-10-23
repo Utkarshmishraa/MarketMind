@@ -24,8 +24,8 @@ from typing import Iterable
 from replay_lab import baseline
 from replay_lab.backtest import load_config
 from replay_lab.outcomes import load_costs
-from replay_lab.splits import (SPLIT_RULE, calibration_sessions, embargo_sessions, embargoed_split,
-                               load_validation, walk_forward)
+from replay_lab.splits import (SPLIT_RULE, calibration_sessions, embargo_sessions, embargoed_split, horizon_embargo,
+                               load_validation, walk_forward, widen_embargo)
 
 SCHEMA = 1
 LABELLED = {"T1_BEFORE_STOP", "STOP_FIRST", "NEITHER"}
@@ -50,11 +50,20 @@ def group_key(trade: dict) -> str:
     return f"{trade['family']}|{trade['side']}"
 
 
+def horizon_closed(trade: dict) -> bool:
+    """T-1596: the trade's whole labelling horizon (its real holding period, T-1581) lies inside the data. A trade
+    cut short by the end of the data is only marked at the last close: it is still open and never counts towards a
+    verdict figure. The one rule for the summaries (:func:`summarise`) and the gate cells (:func:`known_as_of`)."""
+    return bool(trade.get("horizon_complete", True))
+
+
 def summarise(rows: Iterable[dict]) -> dict:
+    """Verdict figures over the labelled trades whose horizon closed; ``still_open`` counts labelled trades whose
+    holding window has not closed yet (shown separately, never in n, rates, rupees or drawdown)."""
     rows = sorted(rows, key=lambda r: r["entry_at"])
-    labelled = [r for r in rows if r.get("outcome") in {"T1_BEFORE_STOP", "STOP_FIRST", "NEITHER"}
-                and r.get("net_rupees") is not None]
-    out = {"n": len(labelled), "no_data": len(rows) - len(labelled)}
+    scored = [r for r in rows if r.get("outcome") in LABELLED and r.get("net_rupees") is not None]
+    labelled = [r for r in scored if horizon_closed(r)]
+    out = {"n": len(labelled), "still_open": len(scored) - len(labelled), "no_data": len(rows) - len(scored)}
     if not labelled:
         return out
     nets = [float(r["net_rupees"]) for r in labelled]
@@ -106,15 +115,19 @@ def build(trades: list[dict], config: dict, meta: dict | None = None, holdout_fr
     # one global calendar split (F9-3): never per layer, so no layer's development is another layer's holdout
     split_result = embargoed_split(sorted({t["session"] for t in trades}), holdout_fraction, calibration, embargo)
     all_dev, all_gap, all_hold = (split_result["development"], split_result["embargo"], split_result["holdout"])
-    all_dev_set, all_gap_set, all_hold_set = set(all_dev), set(all_gap), set(all_hold)
     layers, symbols, universe, regime = {}, defaultdict(dict), defaultdict(dict), defaultdict(dict)
     for key, rows in sorted(by_layer.items()):
+        # T-1581: the layer's gap is at least its longest labelling horizon (the stock layer holds up to 10 sessions)
+        layer_split = widen_embargo(split_result, horizon_embargo(rows, validation))
+        all_dev_set, all_gap_set, all_hold_set = (set(layer_split["development"]), set(layer_split["embargo"]),
+                                                  set(layer_split["holdout"]))
         present = sorted({r["session"] for r in rows})
         dev = [s for s in present if s in all_dev_set]
         gap = [s for s in present if s in all_gap_set]
         hold = [s for s in present if s in all_hold_set]
         dev_set, hold_set = set(dev), set(hold)
         layers[key] = {"trades": len(rows), "sessions": len(dev) + len(gap) + len(hold),
+                       "embargo_sessions": layer_split["embargo_sessions"],
                        "development": {"from": dev[0] if dev else None, "to": dev[-1] if dev else None,
                                        "sessions": len(dev)},
                        "embargo": {"from": gap[0] if gap else None, "to": gap[-1] if gap else None,
@@ -163,7 +176,7 @@ def write(stats: dict, path: Path) -> None:
 def known_as_of(trade: dict, as_of: date | str | None) -> bool:
     """A trade counts for a decision on ``as_of`` only when its whole labelling horizon closed strictly before that
     session (and the horizon was not cut short by the end of the data)."""
-    if not trade.get("horizon_complete", True):
+    if not horizon_closed(trade):
         return False
     if as_of is None:
         return True
@@ -305,6 +318,12 @@ def gate_cells(trades: list[dict], config: dict, as_of: date | str | None = None
     dev, gap, hold = split_result["development"], split_result["embargo"], split_result["holdout"]
     dev_set = set(dev) if gate.get("development_only", True) else set(dev) | set(hold)
     rows = [t for t in visible if t["session"] in dev_set and t.get("regime_key") and known_as_of(t, as_of)]
+    layer_rows: dict[str, list[dict]] = defaultdict(list)
+    for t in rows:
+        layer_rows[layer_key(t)].append(t)
+    # T-1581: each layer's walk-forward folds keep a gap of at least its longest labelling horizon
+    folds_by_layer = {layer: month_folds(dev, min_train, horizon_embargo(items, validation))
+                      for layer, items in layer_rows.items()}
     folds = month_folds(dev, min_train, embargo)
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for t in rows:
@@ -315,7 +334,8 @@ def gate_cells(trades: list[dict], config: dict, as_of: date | str | None = None
             groups[("SECTOR", f"SECTOR:{t['sector']}") + tail].append(t)
         if t.get("vol_bucket"):
             groups[("BUCKET", f"BUCKET:{t['vol_bucket']}") + tail].append(t)
-    metrics = {g: cell_metrics(items, gate, "|".join(g[1:]), folds) for g, items in groups.items()}
+    metrics = {g: cell_metrics(items, gate, "|".join(g[1:]), folds_by_layer.get(g[-1], folds))
+               for g, items in groups.items()}
     peer_cfg = gate.get("peer") or {}
     min_peers, k = int(peer_cfg.get("min_peers", 5)), float(peer_cfg.get("shrinkage_k", 30))
     cells = []

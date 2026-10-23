@@ -151,9 +151,9 @@ test('static checks: no HTML string building, no Notification API, no order call
   assert.ok(!/fetch\([^)]*method:\s*['"](POST|PUT|DELETE)/.test(js));   // read-only GETs; the acknowledge goes through alert-acks.js
 });
 test('wiring: routes and allowlists carry both new files', () => {
-  const routes = fs.readFileSync(path.join(__dirname, '../web/lib/orchestrator-routes.cjs'), 'utf8');
-  assert.match(routes, /'alerts-fx\.js'/);
-  assert.match(routes, /'alerts-fx\.css'/);
+  const routes = fs.readFileSync(path.join(__dirname, '../web/lib/front-door-routes.json'), 'utf8');
+  assert.match(routes, /"alerts-fx\.js"/);
+  assert.match(routes, /"alerts-fx\.css"/);
   const api = fs.readFileSync(path.join(__dirname, '../orchestrator/api.py'), 'utf8');
   assert.match(api, /'alerts-fx'/);
   assert.match(api, /"\/alerts-fx\.css"/);

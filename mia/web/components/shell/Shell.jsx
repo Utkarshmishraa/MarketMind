@@ -2,7 +2,7 @@
 // The one app shell (T-394, T-1198; T-1399 = T-1394 section 2, owner froze it 22 Oct ~20:50), rendered by app/layout.jsx
 // on every page. One layout: a top-h header over the page content (content width only), and a full-height right rail
 // with the Market & status panel on top (session, SHADOW, Kite, data age, open risk, the index prices: always visible)
-// and the one Alert box under it. No footer: every footer item has a home (owner 22 Oct 19:05): the status pills are in
+// and the one Alert box under it (its foot: "Checked HH:MM" and the page's "About this page"). No footer: every footer item has a home (owner 22 Oct 19:05): the status pills are in
 // the Market panel; the clock, Refresh + refreshed time, Help, Tour, Learn, Density and version are at the header's right
 // end and in its ? menu; the Other pages links are page tabs (Trades > Holdings, Backtest > Paper, System > AI / Dev
 // board). Also here: the page name rule, keyboard (skip link, `g` shortcuts, ? help), the UI preferences (density,
@@ -16,7 +16,7 @@ import {MARKETMIND_VERSION} from '@/lib/version';
 import {SHELL_POLL_MS, useShellStatus} from '@/lib/use-shell-status';
 import {useDataset} from '@/hooks/query-core';
 import GlobalAlerts from '../alerts-global/GlobalAlerts';
-import CardGuide from '../CardGuide';
+import CardGuide, {PageHelp} from '../CardGuide';
 import styles from './Shell.module.css';
 import Strip from './Strip';
 import MarketPanel from './MarketPanel';
@@ -153,7 +153,8 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       </div>
       <div className={styles.rail} data-testid="shell-rail">
         <MarketPanel status={status} now={now} risk={risk} learn={learn} />
-        <GlobalAlerts pathname={pathname} readOnly={status.context?.readOnly} risk={openRiskView(risk.data, risk)} />
+        <GlobalAlerts pathname={pathname} readOnly={status.context?.readOnly} risk={openRiskView(risk.data, risk)}
+          help={(className) => <PageHelp pathname={pathname} className={className} />} />
       </div>
       {pageMenuOpen ? (
         <div id="shell-pages" className={styles.pageMenu} role="dialog" aria-modal="true" aria-label="Pages">

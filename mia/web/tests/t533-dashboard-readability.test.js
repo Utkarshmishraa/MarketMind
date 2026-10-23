@@ -29,8 +29,8 @@ describe('T-533 Dashboard v2 readability at 1366 and 1920', () => {
     expect(dashboard).toMatch(/\.tileSym\s*\{[^}]*font-size:\s*13px/);
   });
 
-  it('keeps the fixed help control outside the last row of each main scroller', () => {
-    expect(globalCss).toMatch(/\.page-learning-help\s*\{[^}]*right:\s*16px;\s*bottom:\s*16px/);
-    expect(globalCss).toMatch(/\.viewport-layout:has\(\.page-learning-help\)[^{]*\.content-wrap\s*>\s*main\s*\{[^}]*padding-bottom:\s*56px/);
+  it('reserves no bottom band for a floating help control (T-1576: the page help is in the right rail foot)', () => {
+    expect(globalCss).not.toMatch(/page-learning-help/);
+    expect(globalCss).not.toMatch(/\.content-wrap\s*>\s*main\s*\{[^}]*padding-bottom:\s*56px/);
   });
 });

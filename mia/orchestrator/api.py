@@ -38,21 +38,20 @@ _UI_SCRIPTS = frozenset({"ui-kpi", "ui-grid", "ui-drawer"})
 def web_desk_url(request: Request) -> str:
     """T-1401: where a top-level visit to the Desk page goes: the web app's Desk page. Behind the web app's proxy (it sets
     x-forwarded-host) that is the same origin's /orchestrator; a direct visit to this service goes to MARKETMIND_WEB_URL
-    (the web app's origin; default the same host on the live web port 3300)."""
+    (the web app's origin; default the same host on MARKETMIND_WEB_PORT, which compose sets from the stack's published
+    port in deploy/docker/environments.json, T-1603)."""
     if request.headers.get("x-forwarded-host"):
         return "/orchestrator"
     base = os.environ.get("MARKETMIND_WEB_URL", "").strip().rstrip("/")
     if not base:
         host = request.url.hostname or "127.0.0.1"
-        base = f"{request.url.scheme}://{'[' + host + ']' if ':' in host else host}:3300"
+        port = os.environ.get("MARKETMIND_WEB_PORT", "").strip() or "4000"
+        base = f"{request.url.scheme}://{'[' + host + ']' if ':' in host else host}:{port}"
     return f"{base}/orchestrator"
 _CANONICAL_PROVIDERS = {"ZERODHA", "FYERS"}
 _INSTRUMENT_PATTERN = re.compile(
     r"^(NSE|BSE):([A-Z0-9][A-Z0-9&_-]*(?: [A-Z0-9&_-]+)*)$"
 )
-_DOCUMENTATION = {
-    "readme": _PROJECT_ROOT / "README.md",   # case matters on the Linux deploy
-}
 
 
 import logging as _logging
@@ -511,6 +510,7 @@ def create_app(
     from orchestrator.desk_watch_router import build_router as build_desk_watch_router; app.include_router(build_desk_watch_router(repo, idea_store, config, ideas_service))   # 9 Oct demo: stable NIFTY bias, rule's contract + checks, morning watchlist, read-only
     from orchestrator.personal_closed_router import build_router as build_personal_closed_router; app.include_router(build_personal_closed_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: full closed-leg records for the desk Review card, read-only
     from orchestrator.personal_summary_router import build_router as build_personal_summary_router; app.include_router(build_personal_summary_router(getattr(config, "trade_tracker_url", None)))   # review S6 (8 Oct): compact read-only personal-trades summary for AIAD's trade desk
+    from orchestrator.service_restart import build_router as build_service_restart_router; app.include_router(build_service_restart_router())   # T-1519: System › Health Restart button: records ONE request for the host watchdog (no Docker here)
     from orchestrator.personal_day_review import build_router as build_day_review_router; app.include_router(build_day_review_router(getattr(config, "trade_tracker_url", None), idea_store, config.database_path))   # T-1323 evening review: your trades vs MIA's paper ideas, facts only, read-only
     from orchestrator.personal_prices_router import build_router as build_personal_prices_router; app.include_router(build_personal_prices_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: live position prices (Kite stream) for the desk, read-only
     from orchestrator.desk_ai_router import build_router as build_desk_ai_router; app.include_router(build_desk_ai_router(repo, idea_store, getattr(config, "trade_tracker_url", None)))   # 9 Oct demo: desk AI assistant (AIAD explain / ask / debrief), advisory, read-only
@@ -522,6 +522,7 @@ def create_app(
     from orchestrator.quote_tape_router import build_router as build_quote_tape_router; app.include_router(build_quote_tape_router())   # T-977 recorded book at a moment (Tracker execution facts), read-only
     from orchestrator.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only
     from orchestrator.alert_review_router import build_router as build_alert_review_router; app.include_router(build_alert_review_router(config.database_path))   # T-1343 nightly alert review flaw board (PAPER / SIMULATED), read-only
+    from orchestrator.day_review_router import build_router as build_day_review_feedback_router; app.include_router(build_day_review_feedback_router(idea_store, config.database_path, getattr(config, "trade_tracker_url", None)))   # T-1594 Day review: the session's cards after the close + the owner's marks (PAPER / SIMULATED)
     from orchestrator.strategy_register import build_router as build_strategy_register_router; app.include_router(build_strategy_register_router(config.database_path, idea_store))   # owner 22 Oct: rules and strategies with their results and changelog, read-only
     from orchestrator.backtest_summary import build_router as build_backtest_summary_router; app.include_router(build_backtest_summary_router())   # T-1021 Backtest page: per-family results, read-only
     from orchestrator.replay_check import build_router as build_replay_check_router; app.include_router(build_replay_check_router())
@@ -850,13 +851,6 @@ def create_app(
             media_type="text/javascript",
         )
 
-    @app.get("/documentation/{document_id}", include_in_schema=False)
-    async def documentation(document_id: str) -> FileResponse:
-        document = _DOCUMENTATION.get(document_id)
-        if document is None:
-            raise HTTPException(status_code=404, detail="Documentation not found")
-        return FileResponse(document, media_type="text/markdown")
-
     health_probe_cache: dict[str, Any] = {}   # T-374 (M-008): outbound probe results shared for a few seconds
 
     @app.get("/health/live")
@@ -891,7 +885,7 @@ def create_app(
                 "as_of": datetime.now(timezone.utc).isoformat()}
         return JSONResponse(status_code=200 if ready else 503, content=body)
 
-    # T-585: the same aggregate under the proxied prefix. The desk page is served behind the client (Docker :3300), which
+    # T-585: the same aggregate under the proxied prefix. The desk page is served behind the client (the published web port), which
     # proxies /api/orchestrator/* but not /health, so the old health bar's /health read was a 404 there (every service red).
     @app.get("/api/orchestrator/health")
     @app.get("/health")
@@ -1088,6 +1082,7 @@ def create_app(
                 row["interpretation"] = "Market closed: no fresh quotes are expected (not an outage)"
             else:
                 row["interpretation"] = "Provider failing during market hours: check the last error"
+        from orchestrator import loop_watchdog
         return {
             "service": "market-orchestrator",
             "status": "ready",
@@ -1097,6 +1092,7 @@ def create_app(
             "latest_decision": await asyncio.to_thread(repo.latest_decision),
             "scheduler": decision_scheduler.status(),   # T-250: last_run_at / next_run_at / last_error
             "risk_today": risk_engine.risk_today(),     # T-340 polish: top-bar daily loss / trades meter (read-only)
+            "event_loop": loop_watchdog.stats(),        # T-1568: how often the loop woke late since the start
         }
 
     @app.get("/api/orchestrator/contract-facts")

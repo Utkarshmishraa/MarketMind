@@ -1,7 +1,7 @@
 'use client';
 import {useQuery, replaceEqualDeep} from '@tanstack/react-query';
 import {getJson} from './get-json';
-import {canonicalKey} from './data-hub';
+import {canonicalKey, pollPeriod} from './data-hub';
 
 /**
  * @typedef {Object} LiveQueryOptions
@@ -26,7 +26,8 @@ export function liveQueryOptions({key, url = undefined, queryFn = undefined, int
   return {
     queryKey: key, queryFn: queryFn || (() => getJson(url, {maxAgeMs: Math.floor(intervalMs * 0.8)})), enabled, select,
     ...(url && !queryFn ? {meta: {hub: canonicalKey(url)}} : {}),
-    refetchInterval: intervalMs > 0 ? intervalMs : false,
+    // push first: an event-covered url polls at the safety interval while the stream is open
+    refetchInterval: intervalMs > 0 ? (url ? () => pollPeriod(url, intervalMs) : intervalMs) : false,
     refetchIntervalInBackground: false, refetchOnWindowFocus: true,
     retry: false, staleTime,
     // Custom retention (e.g. Insight's empty strike list) still shares unchanged JSON recursively.

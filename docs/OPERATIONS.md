@@ -27,7 +27,7 @@ describe the retired WSL layout and are kept as history until each section is re
 2. `docker ps`: every `marketmind-prod-*` container `(healthy)`; then the read-only smoke (`scripts/mm.ps1 smoke`).
 3. MIA → **Session control**: the checks should turn PASS (recorder shows PASS after 09:00).
 4. The morning go/no-go (`scripts/go_no_go.py`, T-1211) runs by itself Mon-Fri 08:30 IST (`deploy/docker/Install-MorningCheck.ps1`):
-   Docker health and every service through 127.0.0.1:3300; a NO-GO shows on the Desk pre-market checklist.
+   Docker health and every service through 127.0.0.1:4000; a NO-GO shows on the Desk pre-market checklist.
 
 ## 2. Everyday checks
 
@@ -42,6 +42,7 @@ describe the retired WSL layout and are kept as history until each section is re
 | Symptom | Do this |
 |---|---|
 | A container is unhealthy | Wait 2 minutes (the Docker watchdog restarts it at most `RESTART_BUDGET` times an hour), then check `docker logs`. Outside market hours redeploy the last good SHA; inside them use the hotfix lane (`scripts/mm.ps1 hotfix`) |
+| A service card on System › Health is WARN / FAULT / UNAVAILABLE (T-1519) | Its header has **Restart…**: the drawer says why (the board's verdict, its reasons and what the watchdog saw), what a restart does and costs (`deploy/docker/services.json` `restart`), the command to run by hand (docs/COMMANDS.md) with a Copy button, and a Restart button behind a confirm dialog. The button only asks: decisions records one request, the **host watchdog** decides and runs it on its next run (about a minute) and the answer shows on the card (`Restart · done / refused / failed`, the reason in the drawer). Rules the watchdog enforces itself: the name must be in services.json and have a container; live-signals, jobs and decisions are refused 08:15-15:45 IST on a trading day unless you ticked the in-session cost; at most `OWNER_RESTART_BUDGET` (deploy/ops.conf, 2) per service per hour; one request at a time; a request older than 10 minutes, or one during a deploy, is refused. Every decision is one `owner-restart` row in `local-data\docker\watchdog\incidents.jsonl`; the last results are in `watchdogestarts.json`. No watchdog report for 10 minutes = the button is off and the page says to run the command by hand |
 | "Kite session expired" / prices stale / Insight empty | MIA → Settings → Connect Zerodha again. No restart needed: Insight data reads the new token on its next request (`insight_data/kite.py` `credentials()`) |
 | Snapshots not recording after 09:15 | the snapshots status endpoint → read `last_error`; usually Kite login (log in again; the next snapshot picks the token up by itself) |
 | Every decision says NO_TRADE | Normal. Read the reasons in the Orchestrator. `DAILY_RISK_STATE_UNAVAILABLE` → the tracker container; `OPTION_*_UNAVAILABLE` → Kite login / before 09:15 |
@@ -64,15 +65,9 @@ after 15:45 (inside the freeze: the hotfix lane). Do not deploy during market ho
 
 ## 6. Services, ports and where data lives
 
-| Service (unit) | Port | Purpose |
-|---|---|---|
-| `mia-server` | 8000 | Kite session, quotes, news, portfolio |
-| `mia-orchestrator` | 8001 | Decisions, risk, ideas, approval inbox (dashboard at /dashboard) |
-| `mia-tracker` | 8002 | Trade lifecycle and the daily risk state |
-| `mia-client` | 3000 | MIA dashboard (Session control, System links, News, Settings) |
-| `mia-insight-data` | 8004 | Option chain / OI analytics / instruments from Kite; minute snapshots |
-| `aiad-api` | 8766 | AI backend (advisory only; its screens are the MIA web app's AI tab, T-1225) |
-| Ollama (Windows app) | 11434 | Local AI models |
+The services, their ports (only the web app publishes one: 127.0.0.1:4000 live, 127.0.0.1:3000 for the local copy)
+and every route from the browser to a service: [routes and environments](architecture/routes-and-environments.md).
+Ollama (local AI models) runs on the PC itself, port 11434.
 
 Data (T-946, owner 22 Oct 2026): the live data is in **Docker named volumes** (ext4 inside the Docker VM, on the Docker
 Desktop disk), not on D:. T-841 measured the D: bind 100-200x slower per SQLite commit (22 Oct: 1000 commits 2852 ms vs
@@ -308,6 +303,13 @@ constrained by the lock; a failure only warns). Without them `/health` says `DIS
 6. After 15:40: `market_minds/bars_1m/` and `market_minds/ticks/` (under `replay_lab/data/`) hold today's partitions.
 
 **Where data lives.** `replay_lab/data/market_minds/{spool,ticks,bars_1m,state}`; the SQLite state is excluded from `marketmind data export`.
+
+**Tick spool clean-up (T-1551).** One owner, one setting: the engine's `clean_spool` runs once a day on every day (after
+the close and the day's end of day on a trading day, any time on a weekend or holiday) and keeps `data.spool_keep_days`
+(`mia/config/signal_engine.yaml`) days before today. A past day without a `.compacted` marker is turned into Parquet ticks
+first (verified), then removed; a day whose compaction fails stays and is named in `spool/cleanup.json`, the record that
+System > Storage shows as "Last clean-up" (older than 36 h, failed or missing = Check). Nothing else (batches, jobs,
+watchdog, Daily-Cleanup.ps1) deletes the spool.
 
 ## Change freeze, morning check, self-healing and drills (T-255, R-078)
 

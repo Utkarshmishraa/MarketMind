@@ -73,7 +73,8 @@ export const useKiteUsage = (o?: ReadOptions) => useQuery<Json>({
 });
 
 /** Kite session status from the MarketMind server (the shell's kiteStatus dataset). Never read on the dev PC (enabled: false there). */
-export const useKiteStatus = (o: ReadOptions = {}) => useQuery<Json>(datasetQuery('kiteStatus', {enabled: o.enabled ?? true}) as any);
+// T-1561: a failed read is not re-read by each card that mounts after it (retryOnMount: false); the poll reads it again
+export const useKiteStatus = (o: ReadOptions = {}) => useQuery<Json>({...datasetQuery('kiteStatus', {enabled: o.enabled ?? true}), retryOnMount: false} as any);
 export const useRiskBudget = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.riskBudget, queryFn: () => orch('/api/orchestrator/risk-budget', 10_000), ...opts(o)});
 /** Owner 22 Oct: every rule and strategy with its results (GET /api/orchestrator/strategy-register). */
 export const useStrategyRegister = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.strategyRegister, queryFn: () => orch(REGISTER_PATH, 15_000), ...opts(o)});

@@ -72,6 +72,9 @@ test('T-1516 System › Storage: a store opens its details in the drawer; the co
   await expect(detail).toContainText('Set bysignal engine settings: spool keep days');
   await expect(detail).toContainText('Whyholds 7 days but its rule keeps 3: the clean-up may not be running');
   await expect(detail).toContainText('Wherereplay and candle data (replay-data)');
+  // T-1551: the store's last clean-up time (old app: no such line, the stale run was invisible)
+  await expect(detail).toContainText('Last clean-up16 Oct 16:00: 1 day(s) removed');
+  await expect(detail).toContainText('Whyholds 7 days but its rule keeps 3: the clean-up may not be running; the last clean-up was 174 h ago');
   expect(internalTokens(await drawer.innerText())).toEqual([]);
 
   await page.locator('[data-kpi="backups"]').click();

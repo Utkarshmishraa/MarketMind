@@ -25,8 +25,7 @@ Read the repository-root `CLAUDE.md`, `docs/COLLABORATION.md` and the task datab
 | Server API | 8000 | Claude | Import Orchestrator packages; expose tokens to browser |
 | Orchestrator | 8001 | Claude | Place orders; call Server DB directly; import Server packages |
 | Trade Tracker | 8002 | Claude | Make trading decisions; approve signals |
-| web client | 3000 | Codex | Call broker APIs directly from JS; store sensitive data in localStorage |
-| Project Insight | 4173 | Claude | Call broker APIs from the browser; take credentials |
+| web client | 4000 live / 3000 local (container 3000, the only published port) | Codex | Call broker APIs directly from JS; store sensitive data in localStorage |
 | Insight data (Kite) | 8004 | Claude | Place orders; count as independent of Kite |
 
 ## Communication topology
