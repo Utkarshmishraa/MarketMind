@@ -15,6 +15,7 @@ const iso = minAgo => new Date(T0 - minAgo * 60000).toISOString();
 
 function createServer() {
 const posts = [], requests = [];
+let entries = false;   // T-1607: /history/latest lists its SIMULATED entry alerts only when a spec asks (/__fixture/entries?on=1)
 let slowMonitor = false, riskDayMode = 'ok';
 // T-602: /monitor?view=desk leaves each entry card's evidence out (server ideas/router.py DESK_DETAIL_KEYS); the case file
 // reads it from GET /inbox/{event_id}. detailMode 'ok' | 'slow' (1.5 s) | 'fail' (503); detailCalls records each read.
@@ -333,6 +334,32 @@ document.getElementById('shell').style.gridTemplateColumns='minmax(0,1fr) '+L.bp
   if (p === '/api/orchestrator/alerts/history/marks') return json(res, {ok: true});
   if (p === '/api/orchestrator/session-outcomes') return json(res, {session: 'SIMULATED', as_of: iso(0), note: 'SIMULATED fixture', summary: {counts: {triggered: 1, t1_before_stop: 1, entered: 1}, win_rate: 1, net_rupees_1_lot: 900, rupees_known: 1, by_family: {ORB: {t1: 1, stop_first: 0, expired: 0, open: 0}}, by_reason: {}, excluded_from_live: {SIMULATED: 1}},
     items: [{idea_id: 'oc1', tradingsymbol: 'NIFTY26OCT25100CE', symbol: 'NIFTY', family: 'ORB', entry: 100, stop: 80, targets: [130], outcome: 'T1_BEFORE_STOP', r_multiple: 1.5, net_rupees_1_lot: 900, gross_rupees_1_lot: 950, costs_rupees_1_lot: 50, provenance: 'SIMULATED', entry_at: iso(90)}]});
+  // T-1607: Review › Diagnostics (decision audit trail), Markets (entry alerts), Operations and Day replay (SIMULATED)
+  if (p === '/api/orchestrator/history') return json(res, {items: [
+    {decision_id: 'SIM-d2', created_at: iso(5), decision: 'CONTEXT', data_confidence: 'HIGH', data_conflict: false, reasons: ['SIMULATED EMA stack bullish', 'SIMULATED above VWAP'], methodology_version: 'sim-1'},
+    {decision_id: 'SIM-d1', created_at: iso(20), decision: 'NO_TRADE', data_confidence: 'PARTIAL', data_conflict: true, reasons: ['SIMULATED providers disagree'], methodology_version: 'sim-1'}], limit: 20, offset: 0, view: 'list'});
+  if (p === '/__fixture/entries') { entries = u.searchParams.get('on') === '1'; return json(res, {entries}); }
+  // off by default: the old Desk's trade-alarm.js reads the same URL and would raise its entry alarm in every suite
+  if (p === '/api/orchestrator/history/latest') return json(res, {latest_id: entries ? 'SIM-e1' : null, poll_seconds: 30, items: !entries ? [] : [
+    {decision_id: 'SIM-e1', created_at: iso(12), decision: 'ALERT_CE', mode: 'PAPER', risk: {status: 'ALLOWED'},
+      trade_setup: {provider_symbol: 'NIFTY26OCT25200CE', display_name: 'SIMULATED NIFTY 28 OCT 25200 CE', underlying: 'NIFTY', option_type: 'CE', strike: 25200, expiry: '2026-10-28',
+        entry_trigger_level: 25210, underlying_invalidation: 25120, instrument_token: 111}},
+    {decision_id: 'SIM-e0', created_at: iso(40), decision: 'CONTEXT', mode: 'SHADOW', risk: {status: 'ALLOWED'}, trade_setup: null}]});   // T-1607
+  if (p === '/api/orchestrator/release') return json(res, {mode: 'SHADOW', status: 'BLOCKED', sample: {market_session: 'ACTIVE'}, observation: {status: 'OBSERVING', detail: 'SIMULATED observation'},
+    gates: [{code: 'MARKET_DATA_FRESH', passed: true, detail: 'SIMULATED quotes fresh'}, {code: 'SESSION_SIGN_OFF', passed: false, detail: 'SIMULATED owner sign-off missing'}], warning: 'SIMULATED: no alert is released.'});
+  if (p === '/api/orchestrator/health') return json(res, {orchestrator: 'healthy', server: 'healthy', insight: 'disabled', tracker: 'unavailable'});
+  if (p === '/api/orchestrator/batch-health') return json(res, {alerts: [{severity: 'WARNING', job: 'SIMULATED bhavcopy', at: iso(600), attempts: 2, message: 'SIMULATED source late'}]});
+  if (p === '/api/operations/summary') return json(res, {latest_batch: {services: [{service: 'decisions', status: 'UP', probe_ms: 12, runtime: {working_set_bytes: 104857600}, cpu_percent_one_core: 3}, {service: 'notifier', status: 'NOT_DEPLOYED'}]},
+    request_metrics: {decisions: {sample_size: 40, p50_ms: 5, p95_ms: 30, p99_ms: 60, errors: 0}}});
+  if (p === '/api/operations/events') return json(res, {items: [{at: iso(1), service: 'decisions', path: '/monitor', ms: 6, status: 200}]});
+  if (p === '/api/orchestrator/replay/kite' && req.method === 'POST') {
+    const bar = (m, o) => ({timestamp: new Date(Date.parse('2026-10-23T03:45:00Z') + m * 60000).toISOString(), spot: o + 2, regime: 'TREND_UP', trade_eligibility: 'CONTEXT_ONLY', blocks: ['SIMULATED option history'],
+      broader_context: {'15m': {trend: 'UP'}}, recorded_decisions: m === 10 ? [{decision: 'CONTEXT'}] : [],
+      candle: {open_time: new Date(Date.parse('2026-10-23T03:45:00Z') + m * 60000).toISOString(), open: o, high: o + 5, low: o - 3, close: o + 2}});
+    return json(res, {session_date: '2026-10-23', timeline: [bar(0, 25100), bar(5, 25102), bar(10, 25104), bar(15, 25106)],
+      summary: {candles_replayed: 4, recorded_alerts: 1}, limitations: ['SIMULATED candles.']});
+  }
+  if ((p === '/api/orchestrator/replay/ideas' || p === '/api/operations/batch') && req.method === 'POST') { posts.push({path: p}); return json(res, {ok: true, sessions: ['2026-10-05']}); }   // T-1607 (SIMULATED)
   if (p === '/api/orchestrator/replay/ideas/report') return json(res, {sessions: ['2026-10-05'], symbols_with_data: 3, new_ideas_per_session: {'2026-10-05': 4}, outcomes: {T1: 2}, reference_comparison: [{reproduced: true}], validation: {}});
   if (p === '/api/orchestrator/signal-engine') return json(res, {health: {status: 'READY', last_tick_age_s: 1.2, symbols: {ticking: 50, subscribed: 50}, signals_today: {observed: 1, submitted: 0}, mode: 'observe'},
     signals: {mode: 'observe', signals: [{bar_open: iso(30), symbol: 'NIFTY', side: 'CE', status: 'observed', trigger_close: 25150, invalidation: 25100, signal_id: 's1', conditions: [{id: 'c1', label: 'SIMULATED condition', ok: true}]}]}});

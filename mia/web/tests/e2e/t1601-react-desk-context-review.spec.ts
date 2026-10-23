@@ -195,7 +195,8 @@ async function sectionFacts(page: Page, sel: {root: string; skip?: string}): Pro
 }
 const filled = (f: Facts) => f.kv.length + f.rows.length + f.sums.length + f.heads.length > 0 || f.status.some(s => s.length > 3);
 
-const SECTIONS = ['summary', 'outcomes', 'quiet', 'flaws', 'alerts', 'watching', 'paper', 'scanner', 'diagnostics', 'map'];
+// T-1607: TEST runs and Operations too (one view each with the old Desk); Day replay and Markets: t1607-react-desk-review.spec.ts
+const SECTIONS = ['summary', 'outcomes', 'quiet', 'flaws', 'alerts', 'watching', 'paper', 'scanner', 'diagnostics', 'test', 'operations', 'map'];
 test('T-1601 Review: every ported section shows the old Desk\'s headings, facts, table rows and status (same fixture, same clock)', async ({browser}) => {
   test.setTimeout(300_000);
   const {oldPage, newPage, close} = await twoDesks(browser);
