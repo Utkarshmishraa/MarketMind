@@ -14,6 +14,14 @@ removed routes stay removed) and `tests/ops/test_t1575_routes_and_environments.p
 app port or stack in code or live docs, compose defaults equal production, this page names every route).
 Commands to start, stop and test: [COMMANDS.md](../COMMANDS.md); the owner's one page: [OWNER-GUIDE.md](../OWNER-GUIDE.md).
 
+Ports (T-1603, owner 24 Oct 2026): the live app is http://127.0.0.1:4000 and the local copy http://localhost:3000; the
+web app listens on 3000 inside its container in both stacks. A port changes only in `environments.json` (plus the
+compose defaults the guard compares with it). Bound to the live port outside this repository: Tailscale Serve (rerun
+`tailscale serve --bg http://127.0.0.1:4000` after the first deploy on a new port) and browser bookmarks. The Kite
+redirect URL on this PC is the Tailscale HTTPS address with no port, so a port change does not touch it (an
+`http://127.0.0.1:<port>/kite-callback` redirect would have to change in `local-data/docker/kite-redirect-url` and the
+Kite developer console together). The Desk's top-level redirect reads the published port from `MARKETMIND_WEB_PORT`.
+
 ## Why the web app is the only front door
 
 The services (server, decisions, trades, market-data, live-signals, ai) sit on Docker's internal network
@@ -27,8 +35,8 @@ CORS and no service address ever appears in a page. The web server also checks t
 
 | Environment | Address | Start / stop | Data | Kite login | Status |
 |---|---|---|---|---|---|
-| **prod** (the owner's live app), project `marketmind-prod` | http://127.0.0.1:3300 (tailnet: Tailscale Serve to it) | `scripts\mm.ps1 deploy <sha>` (rollback: `mm rollback`) | Docker volumes `marketmind-prod-*`, binds in `local-data/docker` | yes, the only one | NEEDED |
-| **local** (try a change), project `marketmind-dev` | http://localhost:3400 | `scripts\mm.ps1 dev up` / `dev down` | replay copy of production's recordings, or `-Mirror` = production's market data read-only; own volumes `marketmind-dev-*`, binds in `local-data/docker-dev` | refused (role dev) | NEEDED |
+| **prod** (the owner's live app), project `marketmind-prod` | http://127.0.0.1:4000 (tailnet: Tailscale Serve to it) | `scripts\mm.ps1 deploy <sha>` (rollback: `mm rollback`) | Docker volumes `marketmind-prod-*`, binds in `local-data/docker` | yes, the only one | NEEDED |
+| **local** (try a change), project `marketmind-dev` | http://localhost:3000 | `scripts\mm.ps1 dev up` / `dev down` | replay copy of production's recordings, or `-Mirror` = production's market data read-only; own volumes `marketmind-dev-*`, binds in `local-data/docker-dev` | refused (role dev) | NEEDED |
 | prod overlay `compose.ai-always.yaml` | - | added by Run-Docker on an ai-mode always host | - | - | NEEDED (part of prod) |
 | local overlay `compose.dev-mirror.yaml` | - | `mm dev up -Mirror` | - | - | NEEDED (part of local) |
 | Linux runner `deploy/docker/run-docker.sh` | prod's address | Linux host (cloud move paused until 15 Nov) | - | - | NEEDED (prod on another host; reads the same list) |
@@ -42,7 +50,7 @@ CORS and no service address ever appears in a page. The web server also checks t
 
 | Service (compose) | Port | Published? |
 |---|---|---|
-| web | 3000 inside the container | **yes, the only one**: `127.0.0.1:3300` (prod) / `127.0.0.1:3400` (local), from `environments.json` through `MARKETMIND_WEB_PORT` |
+| web | 3000 inside the container | **yes, the only one**: `127.0.0.1:4000` (prod) / `127.0.0.1:3000` (local), from `environments.json` through `MARKETMIND_WEB_PORT` |
 | server | 8000 | no (internal network) |
 | decisions | 8001 | no |
 | trades | 8002 | no |
@@ -79,4 +87,5 @@ Left for other owners (their files are being changed by other work tonight):
   `NEXT_PUBLIC_ORCHESTRATOR_URL`, `NEXT_PUBLIC_TRACKER_URL` (a browser call straight to a service, set nowhere) plus a
   `http://127.0.0.1:8001` fallback: it should read `lib/front-door.cjs`; then compose's alias variables can go.
 - The services' CORS middleware for `http://127.0.0.1:3000` (orchestrator, insight_data, server, trade_tracker): no
-  browser calls a service cross-origin any more; one change across the four services.
+  browser calls a service cross-origin any more (since T-1603 that address is the local copy, which also never calls a
+  service directly); one change across the four services.
