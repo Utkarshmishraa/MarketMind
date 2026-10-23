@@ -181,7 +181,7 @@ test('review 4: idea rows show live premium vs entry with its age, CHASE beyond 
   const desk = M.buildDesk(src({monitor: m}), {now: NOW});
   const a = desk.byKey.get('q:A'), b = desk.byKey.get('q:B');
   assert.equal(a.premium.chase, true); assert.ok(a.flags.includes('CHASE 12.0% past'));     // 112 is 12% above 100 > limit 10 (T-1348: how far)
-  assert.match(a.sub, /now 112\.00 \(\+12\.0%\) · 4 s/);
+  assert.match(a.sub, /now 112\.00 \(\+12\.0%\)$/);   // T-1445: a fresh quote shows no age (the exact time is the tooltip)
   assert.equal(b.premium.chase, false); assert.ok(!b.flags.some(f => /^CHASE/.test(f)));
   const none = M.premiumFacts({...m.queue.items[0], risk_gate: {verdict: 'PASS', checks: []}}, NOW);
   assert.equal(none.chase, false); assert.equal(none.limit, null);              // no limit in the payload: no invented number
@@ -582,7 +582,7 @@ test('T-1348 audit: a contract watch row shows the live premium with its age and
   const desk = M.buildDesk(base, {now: NOW});
   const row = desk.byKey.get('watch:WC');
   assert.equal(row.lane, 'entrywait');
-  assert.match(row.line2, /^premium 31\.80 · 30 s · ask/);   // live premium, its age and basis
+  assert.match(row.line2, /^premium 31\.80 · ask/);   // live premium and basis; T-1445: no age while the quote is fresh
   assert.match(row.line2, /DRREDDY 1,270\.00 at 09:20 \(event spot, 2 h 10 min old\)/);   // never shown as a live spot
   assert.match(row.dist, /to trigger \(from the 09:20 spot\)$/);
   const lines = M.caseSteps(row, base, {now: NOW}).find(s => s.id === 'idea').lines;
@@ -628,7 +628,7 @@ test('T-1288: an APPROACHING option row reads the display quote with its age and
     quote_display: {display_only: true, state: 'LIVE', bid: 15.5, ask: null, ltp: 16, as_of: new Date(NOW - 12000).toISOString(), age_s: 12, reason: null}});
   const p = M.premiumFacts(appr, NOW);
   assert.equal(p.live, 16); assert.equal(p.basis, 'LTP'); assert.equal(p.ageS, 12); assert.equal(p.stale, false); assert.equal(p.display, true);
-  assert.match(p.text, /^now 16\.00 · 12 s$/);
+  assert.match(p.text, /^now 16\.00$/);   // T-1445: fresh, so no age text
   const stale = M.premiumFacts({...appr, quote_display: {...appr.quote_display, state: 'STALE', as_of: new Date(NOW - 300000).toISOString(), reason: 'the quote is 300s old (limit 60s)'}}, NOW);
   assert.equal(stale.stale, true); assert.match(stale.text, /now 16\.00 · STALE 5 min \(the quote is 300s old/);
   const none = M.premiumFacts({...appr, quote_display: {display_only: true, state: 'UNAVAILABLE', reason: 'the live quote is being fetched in the background (shown on the next refresh)'}}, NOW);
@@ -649,7 +649,7 @@ test('T-1288: an APPROACHING option row reads the display quote with its age and
   const idea = steps.find(x => x.id === 'idea');
   assert.match(idea.lines.find(l => l.k === 'Entry condition').v, /not set yet/);
   const ev = steps.find(x => x.id === 'evidence');
-  assert.match(ev.lines.find(l => l.k === 'Premium now').v, /now 16\.00 · 12 s \(LTP\)/);
+  assert.match(ev.lines.find(l => l.k === 'Premium now').v, /now 16\.00 \(LTP\)|now 16\.00$/);
 });
 
 // T-1437 (live 23 Oct 14:10: 11 of 41 rows, all in the "held by backtest" section, read "no live quote · trigger set 14:08"):
@@ -662,7 +662,7 @@ test('T-1437: a held (backtest) row shows its premium and age from item.quote_di
   const mk = q => { const m = monitor(); m.queue.held = [qItem('H', 12, {status: 'HELD_BACKTEST', ...(q ? {quote_display: q} : {}), payload: {...qItem('H', 12).payload, backtest_hold: {code: 'NEG_EXPECTANCY', reason: 'negative expectancy'}}})]; return M.buildDesk(src({monitor: m}), {now: NOW}).byKey.get('q:H'); };
   const withQ = mk(quote);
   assert.equal(withQ.premium.live, 16.5); assert.equal(withQ.premium.ageS, 20);
-  assert.match(M.premiumLine(withQ.premium), /^16\.50 · 20 s/);
+  assert.match(M.premiumLine(withQ.premium), /^16\.50 · ask$/);   // fresh (20 s): no age chip text (T-1445)
   assert.doesNotMatch(withQ.sub, /no live quote/); assert.match(withQ.sub, /now 16\.50/);
   const without = mk(null);
   assert.equal(without.premium.live, null); assert.match(without.sub, /no live quote/);

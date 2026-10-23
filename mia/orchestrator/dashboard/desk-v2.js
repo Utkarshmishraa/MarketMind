@@ -221,7 +221,10 @@
   viewSeg.append(bDesk, bReview);
   const tourSlot = el('span', 'dv-tourslot');   // desk-tour.js: "Tour after the close" chip while the session runs
   const tools = el('div', 'dv-tools'); tools.setAttribute('aria-label', 'Desk view and tools');
-  tools.append(viewSeg, liveSeg, pRO, pLoad, pInsight, pBt, pDisc, el('span', 'dv-grow'), tourSlot, helpBtn);
+  // T-1445 (owner 23 Oct: no ticking timers on cards): the ONE freshness note of the Desk, whole minutes, redrawn when the
+  // minute changes (never a seconds counter): when the Desk last read /monitor
+  const pUpd = el('span', 'dv-updated num', ''); pUpd.dataset.testid = 'desk-updated'; pUpd.hidden = true;
+  tools.append(viewSeg, liveSeg, pRO, pLoad, pInsight, pBt, pDisc, el('span', 'dv-grow'), pUpd, tourSlot, helpBtn);
   // the drawer of the Desk (ui-drawer.js, one at a time, Esc closes): the KPIs' basis, the NIFTY side, the waiting list
   let drawer = null, UI = null;
   // T-409 / U1 (user 8 Oct 2026): the NIFTY market-context card, READ-ONLY. T-1401: it is the "NIFTY side" KPI (the bias
@@ -580,6 +583,9 @@
   // T-1401: the Desk's own tools line (Desk | Review, Live | TEST, the alert load, the backtest freshness, the advisory
   // entry count) and the tab title. Session, clock, indices, Kite, SHADOW, data age and open risk are the web shell's.
   function renderTools() {
+    const monAt = data.at && data.at.monitor;
+    pUpd.hidden = !monAt;
+    if (monAt) { setText(pUpd, `Updated ${F.hhmm(monAt)}`); pUpd.title = `The Desk last read the monitor at ${F.hhmm(monAt)} IST`; }
     const sf = M.stripFacts(srcBundle(), Date.now(), deskModel.phase);
     // user 8 Oct 2026 (second risk opinion): entries vs the advisory limit, a plain fact from the Tracker day block (D-006:
     // nothing blocked); shown only when the advisory entry count is reached
@@ -688,7 +694,7 @@
     if (!UI || !UI.strip || ui.view !== 'desk') return;
     const list = deskKpis(now);
     // the strip is redrawn only when a text or an age changes; a focused KPI keeps the focus
-    const sig = JSON.stringify(list.map(x => [x.id, x.value, x.unit, x.change, x.state, x.reason, x.loading, x.asOf ? Math.floor((now - x.asOf) / 1000) : null]));
+    const sig = JSON.stringify(list.map(x => [x.id, x.value, x.unit, x.change, x.state, x.reason, x.loading, x.asOf ? Math.floor((now - x.asOf) / 60000) : null]));
     if (sig === kpiSig) return;
     kpiSig = sig;
     const focused = document.activeElement && kpiHost.contains(document.activeElement) ? document.activeElement.dataset.kpi : null;
@@ -1261,6 +1267,7 @@
     if (T) {   // T-886: age / freshness first on line 2 (spec 4: dot + age, pause + STALE, CLOSED; never colour only)
       const age = el('span', 'dv-age num', T.age); age.dataset.field = 'age'; age.dataset.state = T.ageState;
       age.title = {fresh: 'Quote age (fresh)', ageing: 'Quote age: over half the stale limit (presentation cue only)', stale: 'Quote STALE: stop / target alerts are paused until quotes are fresh', closed: 'Market closed: the last price of the session', unknown: 'Quote time not in this record'}[T.ageState] || '';
+      if (!T.age) { age.hidden = true; age.title = T.ageTitle || age.title; }   // T-1445: a fresh card shows no age chip; the exact time is its tooltip
       l2.appendChild(age);
       if (readOnly()) { const ro = tag('READ-ONLY', 'mute'); ro.title = 'This screen is read-only (phone or LAN): no acknowledge, snooze, approve or reject here; act on the desk PC.'; l2.appendChild(ro); }
     }
@@ -1379,7 +1386,7 @@
     line('stop', T.stop.label, T.stop.value, T.stop.sub === 'current stop' ? '' : T.stop.sub, 'act');
     (T.allTargets || []).forEach(t => line(t.label, t.label, t.value, t.sub));
     c.appendChild(ul);
-    c.appendChild(el('p', 'dv-plainlabel', `${lad.unit === 'premium' ? 'option premium' : 'price'} in ₹ · ₹ per lot where the lot is known`));
+    c.appendChild(el('p', 'dv-plainlabel', `${lad.unit === 'premium' ? 'option premium' : 'price'} in ₹, per lot where known`));
     return c;
   }
   // T-1361 spec 2.1 card 2: money in rupees (per lot at the stop and the targets, the lots your cash allows); never points
@@ -2291,7 +2298,7 @@
   });
 
   // age labels and the clock: text only, once a second
-  setInterval(() => { if (!document.hidden && deskModel) renderKpis(Date.now()); }, 1000);   // the KPI ages
+  setInterval(() => { if (!document.hidden && deskModel) renderKpis(Date.now()); }, 60000);   // T-1445: the KPI ages move once a minute, never every second
   window.addEventListener('resize', () => schedule());
   // The API desk-review.js and desk-tour.js use (read-only views of the state; every write stays a click on this page).
   const deskApi = {API, POLL, F, M, readOnly, copyText, symbolBits, setTest, showView, openChart, select: (key, o) => { showView('desk'); select(key, o || {scroll: true}); },

@@ -147,7 +147,10 @@
     const ageState=closed?'closed':stale?'stale':!numeric(seconds)?'unknown':ageing?'ageing':'fresh';
     const detected=isIdea&&s.event_at?` · detected ${F.stamp(s.event_at).replace(/ IST$/,'')}`:'';
     const age=closed?`CLOSED · last ${src?.monitor?.as_of?F.stamp(src.monitor.as_of).replace(/ IST$/,''):'UNKNOWN'}`:
-      stale?`⏸ STALE ${fmtAge(seconds)} · alerts paused`:numeric(seconds)?`● ${fmtAge(seconds)}${detected}`:isIdea&&premium?.display&&premium.reason?`no quote · ${premium.reason}`:'UNKNOWN · quote time missing';
+      stale?`⏸ STALE · ${Math.max(1,Math.round(seconds/60))} min · alerts paused`:numeric(seconds)?'':isIdea&&premium?.display&&premium.reason?`no quote · ${premium.reason}`:'UNKNOWN · quote time missing';
+    /* T-1445 (owner 23 Oct: no timers running on cards): a fresh card shows NO age chip; the exact time is its tooltip.
+       The chip shows only when the card is stale, closed or has no data, in whole minutes. */
+    const ageTitle=numeric(seconds)&&!closed&&!stale?`Quote of ${F.stamp(new Date(now-seconds*1000).toISOString()).replace(/ IST$/,'')}${detected}`:'';
     const why=M.whyLine(r);
     const reason=(s.payload?.detail?.reasons||idea?.reasons||[])[0]||why.text||'Information only';
     const basis=isPosition?(s.link?'From MIA idea':'Your trade'):isIdea?reason:'Information only · UNPROVEN';
@@ -157,7 +160,7 @@
     const nowSub=isIdea&&numeric(premium?.vsEntry)?fmtPct(premium.vsEntry,true):isIdea&&premium?.display?(numeric(premium.live)?`${premium.basis} · ${premium.stale?'STALE':'live'}`:premium.reason||'no quote'):isPosition?'Kite quote':plain?.cards?.find(c=>/Distance/.test(c.label))?.value||'';
     const noSide=!isIdea&&!isPosition&&side==='UNKNOWN';
     return {instrument:r.name||UNKNOWN,direction:noSide?'— no side':`${/bearish|SELL|PE/.test(sideLabel)?'▼':'▲'} ${sideLabel}`,glyph:noSide?'':/bearish|SELL|PE/.test(sideLabel)?'▼':'▲',sideLabel,horizonTip:rawHorizon,status:isIdea||isPosition?r.chip?.text||UNKNOWN:'INFORMATION ONLY',
-      horizon,age:short(age),ageState,test:Boolean(r.test),gone:Boolean(r.gone),kind,
+      horizon,age:age?short(age):'',ageTitle,ageState,test:Boolean(r.test),gone:Boolean(r.gone),kind,
       entry:appr?{label:'TRIGGER',value:numeric(appr.trigger)?price(appr.trigger):UNKNOWN,sub:`${appr.underlying} ${appr.dir} · entry not set yet`}:{label:isPosition?'AVG':isIdea?`ENTRY ${side==='SELL'?'≤':'≥'}`:'TRIGGER',value:price(entry),sub:unit},
       stop:{label:isPosition?'CURRENT STOP':'STOP',value:numeric(stop)?price(stop):appr?'not set yet':'none set',sub:isPosition?(s.stop_trailed&&numeric(s.initial_stop)?`initial ${price(s.initial_stop)}`:'current stop'):appr&&!numeric(stop)?'set with the entry':perLot('SL')},
       targets:(targets||[]).filter(numeric).slice(0,3).map((v,i)=>({label:`T${i+1}`,value:price(v),sub:perLot(`T${i+1}`)})),

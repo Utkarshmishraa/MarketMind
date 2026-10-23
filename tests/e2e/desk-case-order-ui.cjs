@@ -57,13 +57,13 @@ const fourTargets = body => { for (const lane of ['items', 'blocked', 'held']) f
         });
       }
     }
-    await check('T-1437: a held row shows its premium and age from the server display quote', async () => {
+    await check('T-1437: a held row shows its premium from the server display quote (no ticking age while fresh)', async () => {
       const {ctx, page} = await open({width: 1366, height: 768}, body => {
         for (const i of body.queue?.held || []) { delete i.liquidity; } for (const i of body.queue?.held || []) i.quote_display = {display_only: true, state: 'LIVE', bid: 21.5, ask: 22.5, ltp: 22, as_of: new Date(T0 - 20000).toISOString(), age_s: 20, reason: null};
       });
       const text = await page.evaluate(() => document.querySelector('#desk-v2 .dv-row[data-key="q:25250"]')?.textContent || '');
       assert.match(text, /22\.50/, `the held row shows the premium: ${text}`);
-      assert.match(text, /20 s/, `and its age: ${text}`);
+      assert.doesNotMatch(text, /\d+ s/, `a fresh quote shows no seconds counter (T-1445): ${text}`);
       assert.doesNotMatch(text, /no live quote/, text);
       await ctx.close();
     });

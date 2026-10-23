@@ -13,7 +13,7 @@ test('money and percent follow the Desk formatting contract',()=>{
 });
 test('idea ticket preserves model levels, direction, horizon and rule basis',()=>{
  const t=V.ticketOf(row,[],src,NOW);
- assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'80.00');assert.equal(t.stop.sub,'−₹1,300/lot');assert.deepEqual(t.targets.map(t=>t.value),['130.00','150.00']);assert.equal(t.targets[0].sub,'+₹1,950/lot');assert.equal(t.instrument,row.name);assert.match(t.direction,/▲ BUY CE/);assert.match(t.horizon,/OPTION/);assert.equal(t.status,'DECIDE');assert.match(t.age,/● 17 s/);assert.match(t.basis.text,/SIMULATED rule basis/);assert.equal(t.test,true);
+ assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'80.00');assert.equal(t.stop.sub,'−₹1,300/lot');assert.deepEqual(t.targets.map(t=>t.value),['130.00','150.00']);assert.equal(t.targets[0].sub,'+₹1,950/lot');assert.equal(t.instrument,row.name);assert.match(t.direction,/▲ BUY CE/);assert.match(t.horizon,/OPTION/);assert.equal(t.status,'DECIDE');assert.equal(t.age,'');assert.match(t.ageTitle,/^Quote of /);   /* T-1445: a fresh card has no age chip, the exact time is the tooltip */assert.match(t.basis.text,/SIMULATED rule basis/);assert.equal(t.test,true);
  // T-886 step 8: the model's carry horizon reads as the short ticket chip; the full model text is its tooltip
  assert.equal(t.horizon,'OPTION · may carry');assert.match(t.horizonTip,/^OPTION/);assert.equal(t.glyph,'▲');
 });
@@ -28,7 +28,7 @@ test('T-902: a broker-GTT position ticket ladder uses the same target as the car
 });
 test('position ticket uses current stop, source quote age and no open P&L',()=>{
  const p={kind:'position',name:'SIMULATED position',chip:{text:'STOP REACHED'},product:'NRML',src:{side:'BUY',quantity:65,lot_size:65,avg_price:100,current_stop:90,targets:[130],ltp:89.5,quote_stale:true,quote_age_seconds:2800,pnl:-682.5}};
- const t=V.ticketOf(p,[],src,NOW);assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'90.00');assert.equal(t.now.value,'89.50');assert.match(t.direction,/BUY 65 \(1 lot\)/);assert.match(t.age,/⏸ STALE 47 min/);assert.equal(t.ageState,'stale');assert.equal(t.basis.text,'Your trade');assert.doesNotMatch(JSON.stringify(t),/pnl|682|profit/i);
+ const t=V.ticketOf(p,[],src,NOW);assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'90.00');assert.equal(t.now.value,'89.50');assert.match(t.direction,/BUY 65 \(1 lot\)/);assert.match(t.age,/⏸ STALE · 47 min/);assert.doesNotMatch(t.age,/\d+ s/);assert.equal(t.ageState,'stale');assert.equal(t.basis.text,'Your trade');assert.doesNotMatch(JSON.stringify(t),/pnl|682|profit/i);
  assert.match(V.ticketOf(p,[],{...src,session:{mode:'CLOSED'}},NOW).age,/CLOSED/);
 });
 test('waiting and watch tickets preserve their own known levels and unknowns',()=>{
@@ -99,7 +99,7 @@ test('T-1288: APPROACHING option ticket reads the display quote and names the tr
   quote_display:{display_only:true,state:'LIVE',bid:15.5,ltp:16,as_of:new Date(NOW-12000).toISOString(),age_s:12,reason:null}};
  const r={key:'q:P',kind:'idea',name:'SIMULATED SIMJUB PE',src:appr,idea:null,chip:{text:'APPROACHING'},flags:[],test:true};
  const t=V.ticketOf(r,[],src,NOW);
- assert.equal(t.now.value,'16.00');assert.match(t.age,/● 12 s/);assert.equal(t.ageState,'fresh');assert.match(t.now.sub,/LTP · live/);
+ assert.equal(t.now.value,'16.00');assert.equal(t.age,'');assert.match(t.ageTitle,/^Quote of /);assert.equal(t.ageState,'fresh');assert.match(t.now.sub,/LTP · live/);
  assert.equal(t.entry.label,'TRIGGER');assert.match(t.entry.value,/1,?010\.00/);assert.match(t.entry.sub,/SIMJUB below · entry not set yet/);
  assert.equal(t.stop.value,'not set yet');assert.equal(t.stop.sub,'set with the entry');assert.equal(t.ladder.entry,null);
  const old=V.ticketOf({...r,src:{...appr,quote_display:{...appr.quote_display,state:'STALE',as_of:new Date(NOW-300000).toISOString(),reason:'the quote is 300s old (limit 60s)'}}},[],src,NOW);

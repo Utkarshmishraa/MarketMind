@@ -1097,7 +1097,7 @@ C('T-863', async () => {
         assert.match(await page.locator('.dv-row[data-key="q:25100"]').getAttribute('aria-label'), /DECIDE/, 'T-852: an informational UNAVAILABLE check never relabels a PASS card');
         // T-1348 card: the price line shows the live premium and its age; the full sentence (vs the entry) is its title
         assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-rsub').getAttribute('title'), /now 112\.00 \(\+12\.0%\)/);
-        assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-rsub').textContent(), /^112\.00 · \d+ s/);
+        assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-rsub').textContent(), /^112\.00 · ask/);
         assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-tags').textContent(), /CHASE 12\.0% past/);
         // T-882: checked up to the rupees per lot (no 1R; the R wording is a reported code issue)
         assert.match(await page.locator('.dv-step[data-step="idea"]').textContent(), /SL 80\.00 \(−20\.00 = −₹1,300\/lot/);
