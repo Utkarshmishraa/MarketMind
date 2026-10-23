@@ -1,5 +1,10 @@
 name: marketmind-prod   # owner 20 Oct: stacks are prod and dev
 
+# T-1602: the ONE quote-tape folder (quote_tape.TAPE_DIR_ENV). Every service that writes or reads the tape (decisions,
+# market-data, jobs) sets MIA_QUOTE_TAPE_DIR from this anchor and mounts replay-data at /opt/mia/replay_lab/data; 23 Oct
+# the jobs container lacked the reader's variable and every nightly paper-ledger / alert-review run saw no tape.
+x-quote-tape-dir: &quote-tape-dir /opt/mia/replay_lab/data/live_sessions
+
 # T-1201 (owner 21 Oct: names say the work): every service and its image carry the role name (marketmind/<role>:<tag>);
 # the four API services share this build, so their images are the same layers under four names.
 x-python-defaults: &python-defaults
@@ -115,7 +120,7 @@ services:
         ORCHESTRATOR_INTERNAL_URL: http://decisions:8001
         TRACKER_INTERNAL_URL: http://trades:8002
     ports:
-      - "127.0.0.1:${MARKETMIND_WEB_PORT:-3300}:3000"   # T-1137: 3400 for the dev stack
+      - "127.0.0.1:${MARKETMIND_WEB_PORT:-4000}:3000"   # T-1603: environments.json prod port; the dev stack sets its own
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,uid=1000,gid=1000,mode=1770
@@ -301,7 +306,7 @@ services:
       INSIGHT_DATA_BASE_URL: http://market-data:8004
       TRACKER_URL: http://trades:8002
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
-      ORCH_QUOTE_TAPE_DIR: /opt/mia/replay_lab/data/live_sessions   # T-827: quotes the liquidity gate used, for the REPLAY
+      MIA_QUOTE_TAPE_DIR: *quote-tape-dir   # T-827: quotes the liquidity gate used, for the REPLAY
       SIGNAL_ENGINE_URL: http://live-signals:8005
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       AIAD_URL: http://ai:8766
@@ -314,6 +319,7 @@ services:
       MARKETMIND_STATE_DIR: /var/lib/mia/watchdog
       MARKETMIND_RESTART_REQUESTS_DIR: /var/lib/mia/restart-requests   # T-1519: the one file decisions writes for the watchdog
       MARKETMIND_AI_MODE: ${MARKETMIND_AI_MODE:-on-demand}
+      MARKETMIND_WEB_PORT: ${MARKETMIND_WEB_PORT:-4000}   # T-1603: the published web port, for the Desk redirect (api.py web_desk_url)
     networks: [backend, kite-egress]
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
@@ -455,7 +461,7 @@ services:
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
-      INSIGHT_QUOTE_TAPE_DIR: /opt/mia/replay_lab/data/live_sessions   # T-827: live option quotes for the off-hours replay
+      MIA_QUOTE_TAPE_DIR: *quote-tape-dir   # T-827: live option quotes for the off-hours replay
       SIGNAL_ENGINE_URL: http://live-signals:8005   # T-1314: option quotes from the engine's live ticks first, REST fallback
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
@@ -610,8 +616,9 @@ services:
       INSIGHT_DATA_BASE_URL: http://market-data:8004
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
-      # T-831: the nightly paper ledger and its REPLAY read the recorded quote tape (without this every fill was FALLBACK)
-      ORCH_QUOTE_TAPE_DIR: /opt/mia/replay_lab/data/live_sessions
+      # T-831: the nightly paper ledger, its REPLAY and the alert review read the recorded quote tape (without this every
+      # fill was FALLBACK and every tape check UNAVAILABLE)
+      MIA_QUOTE_TAPE_DIR: *quote-tape-dir
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
       MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
       SIGNAL_ENGINE_URL: http://live-signals:8005

@@ -2,7 +2,7 @@
 // backtest records): the server now sends each family's shared backtest values once (body.backtest_families) and each held
 // card only its own values plus payload.backtest_family; desk-model.js joinBacktestFamilies puts the cards back together.
 // This loads the Desk twice in a real browser on the SIMULATED fixture with a fixed clock (11:30 IST): once with the old
-// full records on every held card, once with the family map form, and checks the Held by backtest section and each
+// full records on every held card, once with the family map form, and checks the Take with care section (T-1580; was Held by backtest) and each
 // held card's case file read exactly the same. Fails on the old Desk: without the join the family-map cards lose their
 // family name and figures ("family not stated · backtest numbers not in this answer").
 // Run (WSL): node tests/e2e/desk-held-families-ui.cjs   env: PLAYWRIGHT_MODULE. Exit 0 = passed.
@@ -95,9 +95,9 @@ async function open(form) {
     await route.fulfill({json: {mode: 'LIVE', view: 'full', item: full.find(c => c.event_id === id)}});
   });
   await page.goto(`${base}?desk=v2`);
-  await page.waitForSelector('.dv-lane[data-lane="held"]', {state: 'attached', timeout: 30000});
-  await page.waitForFunction(() => window.MIA_DESK_V2?.model().lanes.find(l => l.id === 'held')?.rows.length === 6, null, {timeout: 15000});
-  await page.locator('.dv-lane[data-lane="held"] .dv-lanefold').click();
+  // T-1580: held cards are listed under Take with care (lane id care), never folded
+  await page.waitForSelector('.dv-lane[data-lane="care"]', {state: 'attached', timeout: 30000});
+  await page.waitForFunction(() => window.MIA_DESK_V2?.model().lanes.find(l => l.id === 'care')?.rows.length === 6, null, {timeout: 15000});
   const rows = [], cases = [];
   for (let i = 0; i < 6; i++) {
     const row = page.locator(`.dv-row[data-key="q:heldfam${i}"]`);
@@ -107,7 +107,7 @@ async function open(form) {
     await page.waitForFunction(k => document.querySelector('.dv-case')?.dataset.case === k && document.querySelector('.dv-case')?.dataset.pending === '', `q:heldfam${i}`, {timeout: 10000});
     cases.push(await page.locator('.dv-case').innerText());
   }
-  const lines = await page.evaluate(() => window.MIA_DESK_V2.model().lanes.find(l => l.id === 'held').rows.map(r => window.MIA_DESK_MODEL.backtestHoldLine(r.src)));
+  const lines = await page.evaluate(() => window.MIA_DESK_V2.model().lanes.find(l => l.id === 'care').rows.map(r => window.MIA_DESK_MODEL.backtestHoldLine(r.src)));
   await ctx.close();
   return {rows, cases, lines, errors};
 }
@@ -128,7 +128,7 @@ async function open(form) {
     });
     await check('every held case file reads the same (its full records come from the case-file read)', async () => {
       assert.deepEqual(now.cases, old.cases);
-      assert.ok(old.cases.every(t => /HELD/.test(t)), 'each case file says HELD');
+      assert.ok(old.cases.every(t => /BACKTEST SAYS THIS LOSES/i.test(t) && /Held back/.test(t)), 'each case file says the backtest holds it (T-1580 chip)');
     });
     await check('no page error on either form', async () => { assert.deepEqual([...old.errors, ...now.errors], []); });
   } finally { await browser.close(); f.server.close(); }

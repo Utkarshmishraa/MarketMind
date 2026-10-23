@@ -36,7 +36,7 @@ test('T-650 frame fills the shell and Orchestrator help moves into the ? menu', 
     expect(frameBox!.y - (shell!.y + shell!.height)).toBeLessThanOrEqual(40);
     expect(frameBox!.height).toBeGreaterThan(height - shell!.height - 80);
 
-    await page.getByRole('button', {name: 'Explain this information'}).click();
+    await page.getByRole('button', {name: 'About this page'}).click();
     await expect(page.getByText(/Where trade ideas are checked by the rules and you decide\./)).toBeVisible();
     await expect(page.getByRole('note').getByRole('link', {name: 'Open Orchestrator standalone'})).toHaveCount(0);
   }

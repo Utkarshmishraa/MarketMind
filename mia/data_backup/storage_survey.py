@@ -203,6 +203,28 @@ def _volumes(spec) -> list[str]:
     return list(spec) if isinstance(spec, list) else [spec]
 
 
+def last_cleanup(spec: dict | None, root: Path, vols: list[str]) -> dict | None:
+    """T-1551: the store's clean-up record (a small JSON file its owner writes after every run, e.g. the live-signals
+    engine's spool/cleanup.json), read-only. None when the store declares no record; state 'none' when it is not there."""
+    if not spec or not spec.get("file"):
+        return None
+    base = {"expected_hours": spec.get("expected_hours"), "by": spec.get("by")}
+    path = next((root / v / spec["file"] for v in vols if (root / v / spec["file"]).is_file()), None)
+    if path is None:
+        return {**base, "state": "none", "at": None}
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return {**base, "state": "unreadable", "at": None, "error": type(exc).__name__}
+    if not isinstance(body, dict):
+        return {**base, "state": "unreadable", "at": None, "error": "not an object"}
+    failed = body.get("failed") if isinstance(body.get("failed"), list) else []
+    return {**base, "state": "ok" if body.get("ok") is True else "failed", "at": body.get("at"),
+            "removed": len(body.get("removed") or []), "compacted_late": len(body.get("compacted_late") or []),
+            "kept_uncompacted": list(body.get("kept_uncompacted") or [])[:20],
+            "failed": [{"day": str(f.get("day")), "error": str(f.get("error"))[:160]} for f in failed[:10] if isinstance(f, dict)]}
+
+
 def measure_store(store: dict, root: Path, listing: dict[str, list], config_dir: Path | None, today: str) -> dict:
     vols = _volumes(store.get("volume"))
     out = {"id": store["id"], "name": store.get("name", store["id"]), "holds": store.get("holds", ""), "volumes": vols,
@@ -211,6 +233,11 @@ def measure_store(store: dict, root: Path, listing: dict[str, list], config_dir:
         out["retention"] = retention(store.get("retention"), config_dir)
     except Exception as exc:  # noqa: BLE001
         out["retention"] = {"text": f"rule unreadable ({type(exc).__name__})", "setting": None, "value": None, "forever": False}
+    if store.get("cleanup"):
+        try:
+            out["cleanup"] = last_cleanup(store.get("cleanup"), root, vols)
+        except Exception as exc:  # noqa: BLE001 - the record's failure is shown, never the store's
+            out["cleanup"] = {"state": "unreadable", "at": None, "error": type(exc).__name__}
     try:
         missing = [v for v in vols if listing.get(v) is None]
         if len(missing) == len(vols):

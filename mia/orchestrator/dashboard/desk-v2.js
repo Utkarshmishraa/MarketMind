@@ -58,8 +58,8 @@
   // The last /monitor row of each position this page saw while it was open (memory only, never stored): the after-close
   // review reads its stop, link and early-exit evidence, which the closed-trade rows do not carry.
   const seen = new Map();
-  // T-1348: the footer sections Hard to exit · skipped and Held by backtest fold on every layout; the choice is remembered on
-  // this browser only ({lane id: true when folded}); without storage they render folded (M.FOLDED_BY_DEFAULT)
+  // T-1348 / T-1580: the footer section Expired folds on every layout (Take with care never folds); the choice is remembered
+  // on this browser only ({lane id: true when folded}); without storage it renders folded (M.FOLDED_BY_DEFAULT)
   const FOLD_PREF = 'mia-dv-folds';
   const savedFolds = (() => { try { const v = JSON.parse(localStorage.getItem(FOLD_PREF) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } })();
   const ui = {folds: Object.fromEntries(M.FOLDABLE_LANES.map(id => [id, typeof savedFolds[id] === 'boolean' ? savedFolds[id] : M.FOLDED_BY_DEFAULT.includes(id)])), selected: null, test: false,
@@ -311,9 +311,9 @@
   for (let i = 0; i < 5; i += 1) skeleton.appendChild(el('div', 'dv-skeleton-row'));
   // T-1261 (owner 22 Oct): "No active alerts" when the shell's Alerts button opened the Desk and nothing is waiting
   const focusNote = el('p', 'dv-focusnote', 'No active alerts'); focusNote.hidden = true; focusNote.setAttribute('role', 'status'); focusNote.dataset.testid = 'focus-note';
-  // T-1348 / T-1401: Done today, Hard to exit and Held by backtest sit in a footer under the list, folded by default; each
+  // T-1348 / T-1401 / T-1580: Expired (the ideas that ended today) sits in a footer under the list, folded by default; it
   // expands in place (the footer then scrolls inside, capped height)
-  const listFooter = el('div', 'dv-listfooter'); listFooter.setAttribute('aria-label', 'Done today, hard to exit and held ideas');
+  const listFooter = el('div', 'dv-listfooter'); listFooter.setAttribute('aria-label', 'Ideas that ended today');
   listCol.append(tabs, focusNote, newPill, skeleton, list, listFooter, listFoot);
   // T-1348 (owner 22 Oct 15:13: "we can increase the width of left section"): a drag handle on the list's right edge sets
   // the width (wide desk only; arrows step 20 px, double-click resets to the layout's list width); remembered per viewer
@@ -436,7 +436,7 @@
     const keys = el('div', 'dv-keys');
     [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['1 … 7', "bring that step's card into view (flash)"], ['Esc', 'clear the flash · back to the list · close the chart or a popover'],
       ['a', 'acknowledge the selected row\'s alert'], ['Shift+A', 'acknowledge all ACTION alerts (never CRITICAL)'], ['s', 'snooze the selected ACTION alert 15 min (never CRITICAL)'],
-      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['g then 1-6', 'jump to a section: 1 My trades, 2 Decide now, 3 Waiting for entry, 4 Done today, 5 Hard to exit, 6 Held by backtest'], ['?', 'this sheet']]
+      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['g then 1-6', 'jump to a section: 1 My trades, 2 Ready to take, 3 Take with care, 4 Waiting for entry price, 5 Watch only, 6 Expired'], ['?', 'this sheet']]
       .forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
     const settings = el('div');
     const oldTools = document.querySelector('.topbar-tools');   // alerts/day, density and Learn from the hidden #app
@@ -833,7 +833,7 @@
   // C list: lanes, fixed 64 px rows (T-531: name, sub, levels) patched in place, hover freeze with an "N new" pill, virtualisation above 60 rows
   list.addEventListener('mouseenter', () => { ui.hover = true; });
   list.addEventListener('mouseleave', () => { ui.hover = false; schedule(); });
-  list.addEventListener('scroll', () => { if ([...laneEls.values()].some(l => l.virtual)) schedule(); else { for (const id of ['decide', 'entry', 'done']) { const L = laneEls.get(id); if (L && L.below) belowLine(L, L.data || []); } } }, {passive: true});
+  list.addEventListener('scroll', () => { if ([...laneEls.values()].some(l => l.virtual)) schedule(); else { for (const id of ['decide', 'care', 'entry', 'watch', 'done']) { const L = laneEls.get(id); if (L && L.below) belowLine(L, L.data || []); } } }, {passive: true});
   // T-1359: the one glossary (day-policy `glossary`, else desk-model's local copy) and its '?' mark: the one-line meaning as
   // the title, and a click shows it in place (no new floating box)
   const plainGlossary = () => (data.dayPolicy && typeof data.dayPolicy.glossary === 'object' ? data.dayPolicy.glossary : null);
@@ -937,7 +937,7 @@
       if (capView) L.capLine.title = capView.title;
       rows.forEach(r => lastRows.set(r.key, r));
       deferred += patchLane(L, rows, frozen);
-      if (['decide', 'entry', 'done'].includes(lane.id)) belowLine(L, rows);   // owner 23 Oct: "Showing N of M · K more below"
+      if (['decide', 'care', 'entry', 'watch', 'done'].includes(lane.id)) belowLine(L, rows);   // owner 23 Oct: "Showing N of M · K more below"
     }
     for (const t of V.phoneTabCounts(deskModel.lanes)) { setText(phoneTabs[t.id], t.text); setAttr(phoneTabs[t.id], 'aria-pressed', String(ui.phoneTab === t.id)); }
     stats.deferred = deferred;
@@ -1066,7 +1066,7 @@
     if (!key) return;
     // T-606 / T-1348: a row inside a folded section (banner Show, flood group, j / k) unfolds that section
     const target = deskModel && deskModel.byKey.get(key);
-    const lane = target && M.SECTION_OF[target.lane];
+    const lane = target && M.sectionOf(target);   // T-1580: the section follows the row's approval
     if (lane && ui.folds[lane]) toggleFold(lane, true);
     const changed = ui.selected !== key;
     ui.selected = key;

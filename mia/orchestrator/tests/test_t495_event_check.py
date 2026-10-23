@@ -159,6 +159,22 @@ def test_window_by_card_kind_and_horizon():
                                   horizon_sessions=sessions, holidays=set())[:2] == (date(2026, 12, 4), date(2026, 12, 4))
 
 
+def test_t1597_default_horizon_sessions_come_from_the_live_time_limit(tmp_path):
+    """T-1597: without an explicit horizon_sessions the window uses ideas.yaml equity.flash / equity.short_term
+    max_sessions through lifecycle.time_limit_sessions. The old top-level params.get("flash") read gave 0, so a Flash
+    card's window shrank to today and a results day two sessions out was missed."""
+    from orchestrator.ideas.lifecycle import time_limit_sessions
+    from orchestrator.ideas.params import load_params
+    params = load_params()
+    got = event_check.shared_inputs(events_dir=tmp_path, calendar_path=tmp_path / "none.yaml",
+                                    catalogue_path=tmp_path / "none.json", holidays=set())
+    expected = {h: time_limit_sessions(h, params) for h in ("FLASH", "SHORT_TERM")}
+    assert got["horizon_sessions"] == expected and expected["FLASH"] > 1 and expected["SHORT_TERM"] > expected["FLASH"]
+    start, end, basis = event_check.window_for(now=NOW, horizon="FLASH", kind="EQUITY", expiry=None,
+                                               horizon_sessions=got["horizon_sessions"], holidays=set())
+    assert end > start and "FLASH" in basis
+
+
 def test_for_card_reads_files_and_reports_bad_store(tmp_path):
     (tmp_path / "rbi_mpc.json").write_text(json.dumps(_rbi("2026-12-04", "2027-02-05")), encoding="utf-8")
     (tmp_path / "nse_board_meetings.json").write_text("{not json", encoding="utf-8")
