@@ -31,6 +31,11 @@ for (const [w, h, bp] of SIZES) {
         const box = rail.getBoundingClientRect();
         return {hdrH: hdr.getBoundingClientRect().height, overflow: hdr.scrollWidth > hdr.clientWidth + 1, railW: box.width, railH: box.height,
           clockIn: clock.right <= hdr.getBoundingClientRect().right && clock.width > 0, endIn: end.right <= hdr.getBoundingClientRect().right + 1,
+          // T-1561: every page tab is drawn in full inside the header (a fit that hid or clipped a tab would pass the line check)
+          tabsCut: [...hdr.querySelectorAll<HTMLElement>('[data-testid="page-tabs"] .ui-tab')].filter(t => {
+            const r = t.getBoundingClientRect();
+            return r.width === 0 || r.right > end.left + 1 || t.scrollWidth > t.clientWidth + 1;
+          }).map(t => t.textContent),
           footers: document.querySelector('[data-shell="app"]')!.querySelectorAll(':scope > footer, :scope > div > footer, [data-testid="shell-strip"]').length,
           mktH: (document.querySelector('[data-testid="market-panel"]') as HTMLElement).getBoundingClientRect().height,
           alertTop: (document.querySelector('[data-testid="alert-box"]') as HTMLElement).getBoundingClientRect().top};
@@ -38,6 +43,7 @@ for (const [w, h, bp] of SIZES) {
       expect(f.hdrH, `${path}: header is top-h`).toBeCloseTo(LAYOUT.topH, 0);
       expect(f.overflow, `${path}: the header fits on one line`).toBe(false);
       expect(f.clockIn && f.endIn, `${path}: clock, Refresh and ? are visible`).toBe(true);
+      expect(f.tabsCut, `${path}: every page tab is visible in full`).toEqual([]);
       expect(Math.abs(f.railW - LAYOUT.bp[bp].box), `${path}: rail width`).toBeLessThanOrEqual(1);
       expect(f.railH, `${path}: rail is full height`).toBeGreaterThanOrEqual(h - 1);
       expect(f.mktH, `${path}: Market panel at least mkt-h`).toBeGreaterThanOrEqual(LAYOUT.mktH - 1);

@@ -78,10 +78,12 @@ export const useKiteUsage = (o?: ReadOptions) => useQuery<Json>({
   queryKey: SYSTEM_KEYS.operationsSummary, queryFn: () => orch('/api/operations/summary'), select: kiteUsageOf, ...opts(o),
 });
 
-/** Kite session status from the MarketMind server. Never read on the dev PC (enabled: false there). */
-export const useKiteStatus = (o?: ReadOptions) => useQuery<Json>({
-  queryKey: SYSTEM_KEYS.kiteStatus, queryFn: () => getJson(`${serverBaseUrl()}/broker/kite/status`, 10_000), ...opts(o),
-});
+/** The one Kite status read (T-1561): the shell's 15 s status poll (lib/use-shell-status) fetches this same cache entry,
+ *  so System reads GET /broker/kite/status once on load instead of once for the shell and once (or twice) for the page. */
+export const kiteStatusQuery = {queryKey: SYSTEM_KEYS.kiteStatus, queryFn: () => getJson(`${serverBaseUrl()}/broker/kite/status`, 10_000)};
+/** Kite session status from the MarketMind server. Never read on the dev PC (enabled: false there). A failed read is not
+ *  re-read by each card that mounts after it (retryOnMount: false); the shell's poll reads it again every 15 s. */
+export const useKiteStatus = (o?: ReadOptions) => useQuery<Json>({...kiteStatusQuery, ...opts(o), retryOnMount: false});
 export const useRiskBudget = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.riskBudget, queryFn: () => orch('/api/orchestrator/risk-budget', 10_000), ...opts(o)});
 /** Owner 22 Oct: every rule and strategy with its results (GET /api/orchestrator/strategy-register). */
 export const useStrategyRegister = (o?: ReadOptions) => useQuery<Json>({queryKey: SYSTEM_KEYS.strategyRegister, queryFn: () => orch(REGISTER_PATH, 15_000), ...opts(o)});

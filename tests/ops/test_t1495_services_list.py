@@ -23,8 +23,12 @@ READERS = ["deploy/docker/Run-Docker.ps1", "scripts/mm.ps1", "scripts/go_no_go.p
 def test_services_list_rows_are_well_formed():
     assert len(NAMES) == len(set(NAMES)) and NAMES
     for s in SERVICES:
-        assert set(s) == {"name", "tier", "capture", "dev"}, s
+        assert set(s) == {"name", "tier", "capture", "dev", "restart"}, s
         assert s["tier"] in (1, 3) and isinstance(s["capture"], bool) and isinstance(s["dev"], bool)
+        # T-1519: what a restart does and costs, shown on System > Health before the owner restarts the service
+        assert isinstance(s["restart"], str) and 20 <= len(s["restart"]) <= 300, s["name"]
+        if s["capture"]:
+            assert s["restart"].startswith("Capture service:") and "lost" in s["restart"], s["name"]
 
 
 def test_services_list_and_compose_agree():
