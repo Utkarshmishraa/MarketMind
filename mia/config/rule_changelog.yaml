@@ -146,6 +146,18 @@ entries:
     approval_ref: lead decision (T-1581, data correctness); owner informed in the T-1581 hand-back, 24 Oct 2026
   - {<<: *stockhorizon, family: PULLBACK, from_version: equity-pullback-v1@69245e2d9d92, to_version: equity-pullback-v1@69245e2d9d92}
 
+  # ---- 24 Oct 2026: stock price tick fallback from NSE's price bands (T-1548); rule hash unchanged (code, not config)
+  - &tickbands
+    family: BREAKOUT
+    from_version: equity-breakout-v1@1f3eb15ee1f3
+    to_version: equity-breakout-v1@1f3eb15ee1f3
+    date: "2026-10-24"
+    what: When a stock's tick_size is not in the loaded Kite catalogue (replay, hand-built contexts), stock idea levels (trigger-based target, stop) are rounded to NSE's price-band tick of the stock's close (below Rs 250 0.01, 250-1,000 0.05, above 1,000 0.10, above 5,000 0.50, above 10,000 1.00, above 20,000 5.00) instead of a flat 0.05. Live ideas with a catalogue tick are unchanged.
+    why: The flat 0.05 put levels of stocks above Rs 1,000 off their real tick (for example 1025.05 on a 0.10 tick), and the code comment claiming it never could was wrong.
+    evidence: https://nsearchives.nseindia.com/content/circulars/CMTR67133.pdf (NSE/CMTR/67133, 13 Mar 2025, retrieved 24 Oct 2026); orchestrator/tests/test_t876_unsourced_values.py; T-1548
+    approval_ref: lead decision (T-1548, data correctness against a primary source)
+  - {<<: *tickbands, family: PULLBACK, from_version: equity-pullback-v1@69245e2d9d92, to_version: equity-pullback-v1@69245e2d9d92}
+
   # ---- 24 Oct 2026: staged stock-option cards keep the current month until 3 sessions before expiry (T-1592)
   - &expiryweek
     family: STAGED_BREAKOUT
