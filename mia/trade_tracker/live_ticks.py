@@ -31,6 +31,10 @@ log = logging.getLogger(__name__)
 UTC = timezone.utc
 WS_SOURCE, REST_SOURCE = "KITE_WS_TICK", "KITE_REST_POSITIONS"
 WS_LAST_SOURCE = "KITE_WS_TICK_LAST"   # the stream's last tick of a contract that has not traded within the quote age
+# Code review 23 Oct #1: a stored stream tick the stream can no longer vouch for (stream down, contract not held, or not
+# from today's session): a delayed price with its own tick age, never "no trade since"
+WS_OLD_SOURCE = "KITE_WS_TICK_OLD"
+TICK_SOURCES = (WS_SOURCE, WS_LAST_SOURCE)
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
@@ -48,6 +52,9 @@ def live_ticks_enabled() -> bool:
 # The tick path re-checks a position at most this often (coalesced: the newest tick is always the one checked, none is
 # dropped). A load control, not a market number.
 TICK_EVAL_MIN_SECONDS = _env_float("PERSONAL_TICK_EVAL_MIN_SECONDS", 0.25)
+# Code review 23 Oct #2: the engine's "still subscribed" keeps an old tick over a REST price that differs for at most
+# this many quote ages. A safety bound, not a market number.
+LAST_TICK_HELD_MAX_AGE = _env_float("PERSONAL_LAST_TICK_HELD_MAX_AGE", 4)
 
 
 @dataclass(frozen=True)
@@ -206,13 +213,30 @@ class LivePriceMixin:
             return None
         return tick
 
-    def last_tick(self, token, now: datetime, rest_ltp=None) -> LiveTick | None:
+    def _held(self, tok: int) -> bool:
+        """The stream can vouch for `tok` now: connected, the token leased, and (when the engine reports its subscribed
+        set) still subscribed on the engine's socket."""
+        feed = self.feed
+        return (feed is not None and feed.connected() and tok in feed.tokens
+                and (feed.subscribed is None or tok in feed.subscribed))
+
+    def _in_session_today(self, at: datetime, now: datetime) -> bool:
+        from trade_tracker.personal_trades import session_bounds
+        local = at.astimezone(IST)
+        if local.date() != now.astimezone(IST).date():
+            return False
+        bounds = session_bounds(self.cfg, local.date())
+        return bounds is not None and bounds[0] <= local.time() <= bounds[1]
+
+    def last_tick(self, token, now: datetime, rest_ltp=None, rest_at: datetime | None = None) -> LiveTick | None:
         """T-1327: the stream's last tick of `token` this IST session, older than the quote age, while the stream is
         connected. A contract that has not traded since keeps its last traded price from the stream: that IS its price
         (with its age), not the REST positions snapshot, whose last_price is Kite's own delayed copy.
-        Review 23 Oct: an old tick is only proof of "no trade since" when the REST last_price agrees with it, or the
-        engine confirms the token is still subscribed. Otherwise the subscription may have gone silent
-        (`pinned_subscription_missing`) and a frozen tick would hide a stop: REST wins."""
+        Review 23 Oct: an old tick is only proof of "no trade since" when the REST last_price agrees with it.
+        Code review 23 Oct #2: a REST last_price that DIFFERS and was read after the tick means a trade happened since
+        (the subscription may have gone silent while the engine still lists the token): REST wins, so a frozen tick can
+        never hide a stop or a target. The engine's "still subscribed" counts only when the REST read is older than the
+        tick, and then only for a tick within LAST_TICK_HELD_MAX_AGE x the quote age."""
         feed = self.feed
         if feed is None or token is None or not feed.connected():
             return None
@@ -223,9 +247,12 @@ class LivePriceMixin:
         tick = feed.latest.get(tok)
         if tick is None or tick.at.astimezone(IST).date() != now.astimezone(IST).date():
             return None
-        same = rest_ltp is not None and abs(float(rest_ltp) - tick.ltp) < 1e-9
+        if rest_ltp is not None and abs(float(rest_ltp) - tick.ltp) < 1e-9:
+            return tick
+        rest_older = rest_at is not None and rest_at < tick.at
+        young = (now - tick.at).total_seconds() <= LAST_TICK_HELD_MAX_AGE * self.cfg.quote_max_age_seconds
         held = feed.subscribed is not None and tok in feed.subscribed
-        return tick if same or held else None
+        return tick if held and rest_older and young else None
 
     def _live_overlay(self, fresh: dict, now: datetime, rest_at: datetime | None) -> None:
         """REST row -> its price source: the stream's tick when there is one today (fresh, or the last one of a contract
@@ -233,14 +260,18 @@ class LivePriceMixin:
         the quote age lost to the REST last_price, so the stored price flipped between the tick and Kite's snapshot
         (22 Oct RELIANCE NOV 1190 PE: Desk 33.90 'delayed (Kite snapshot)', the stream's last trade 33.45)."""
         token = fresh.get("instrument_token")
-        tick = self.live_tick(token, now) or self.last_tick(token, now, fresh.get("ltp"))
+        tick = self.live_tick(token, now)
         if tick is not None:
             fresh.update(ltp=tick.ltp, price_source=WS_SOURCE, price_at=tick.at.isoformat())
+        elif (tick := self.last_tick(token, now, fresh.get("ltp"), rest_at)) is not None:
+            # Code review 23 Oct #10: an old tick is stored as the stream's last trade, so an alert raised on it says
+            # "no trade since" (its latency measured from that trade), never "a live tick, alerted N minutes late"
+            fresh.update(ltp=tick.ltp, price_source=WS_LAST_SOURCE, price_at=tick.at.isoformat())
         else:
             fresh.update(price_source=REST_SOURCE, price_at=rest_at.isoformat() if rest_at else None)
 
     def _price_time(self, pos: dict) -> tuple[datetime | None, str]:
-        if pos.get("price_source") == WS_SOURCE and pos.get("price_at"):
+        if pos.get("price_source") in TICK_SOURCES and pos.get("price_at"):
             return _parse(pos["price_at"]), "KITE_TICK_TIME"
         # The REST positions read has no quote time; this is the server's fetch time (T-253), not the Kite tick time.
         return self._quote_at, "SERVER_FETCH_TIME"
@@ -365,22 +396,44 @@ class LivePriceMixin:
     def position_price(self, pos: dict, now: datetime) -> dict:
         """T-1327: THE price of an open position and its age, for every reader (the 1 s price feed, the positions read,
         the Orchestrator monitor, the Desk, Trades and charts): a fresh stream tick (live); else the stream's last tick
-        (KITE_WS_TICK_LAST: no trade since, its own exchange time as the age); else the REST snapshot (delayed)."""
+        (KITE_WS_TICK_LAST: no trade since, its own exchange time as the age); else the REST snapshot (delayed).
+        Code review 23 Oct #1: "no trade since" only while the stream can vouch for it (connected, the token held, the
+        tick inside today's session); a stored tick it cannot vouch for is KITE_WS_TICK_OLD, delayed with its own age.
+        `stale` is the server's one answer for every reader (the Desk follows it): in the session, a price older than
+        the quote age, or any price not live while the last positions sync is older than it (the staleness ceiling).
+        After the close the label is the last price and its time (market closed), never live or stale."""
+        from trade_tracker.personal_trades import market_open
         tick = self.live_tick(pos.get("instrument_token"), now)
+        why = None
         if tick is not None:
             ltp, at, source = tick.ltp, tick.at, WS_SOURCE
         else:
             at = _parse(pos.get("price_at")) or self._quote_at
             ltp, source = pos.get("ltp"), pos.get("price_source") or REST_SOURCE
-            if source == WS_SOURCE:
-                source = WS_LAST_SOURCE   # the last tick the tracker kept; the stream has none fresher
+            if source in TICK_SOURCES:   # the last tick the tracker kept; the stream has none fresher
+                tok, feed = _int(pos.get("instrument_token")), self.feed
+                why = ("live stream not running" if feed is None else "live stream down" if not feed.connected()
+                       else "contract not held on the stream" if tok is None or not self._held(tok)
+                       else "tick not from today's session" if at is None or not self._in_session_today(at, now)
+                       else None)
+                source = WS_OLD_SOURCE if why else WS_LAST_SOURCE
         age = round(max(0.0, (now - at).total_seconds()), 1) if at else None
         when = at.astimezone(IST).strftime("%H:%M:%S") if at else "time unknown"
-        label = ("live · Kite stream" if source == WS_SOURCE else
-                 f"last trade {when} · Kite stream (no trade since)" if source == WS_LAST_SOURCE else
-                 f"delayed · Kite positions snapshot read {when}")
+        open_, market = market_open(now, self.cfg)
+        limit = self.cfg.quote_max_age_seconds
+        sync = getattr(self, "_quote_at", None)
+        sync_old = sync is None or (now - sync).total_seconds() > limit
+        too_old = age is None or age > limit
+        stale = bool(open_ and source != WS_SOURCE and (sync_old or (source != WS_LAST_SOURCE and too_old)))
+        if not open_ and market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY"):
+            label = f"last price {at.astimezone(IST).strftime('%H:%M') if at else 'time unknown'} (market closed)"
+        else:
+            label = ("live · Kite stream" if source == WS_SOURCE else
+                     f"last trade {when} · Kite stream (no trade since)" if source == WS_LAST_SOURCE else
+                     f"delayed · last Kite stream tick {when} ({why})" if source == WS_OLD_SOURCE else
+                     f"delayed · Kite positions snapshot read {when}")
         return {"ltp": ltp, "price_at": at.isoformat() if at else None, "source": source, "age_seconds": age,
-                "delayed": source != WS_SOURCE, "label": label}
+                "delayed": source != WS_SOURCE, "stale": stale, "label": label}
 
     def live_prices(self, now: datetime | None = None) -> dict:
         """Open positions' price, its source and age, P&L at that price, and the alert sequence (a new number means a
@@ -398,7 +451,8 @@ class LivePriceMixin:
             items.append({"id": pos["id"], "instrument_token": pos.get("instrument_token"),
                           "tradingsymbol": pos.get("tradingsymbol"), "exchange": pos.get("exchange"), "ltp": ltp,
                           "price_at": price["price_at"], "source": price["source"], "age_seconds": price["age_seconds"],
-                          "delayed": price["delayed"], "price_label": price["label"], "unrealised": un, "pnl": un,
+                          "delayed": price["delayed"], "stale": price["stale"], "price_label": price["label"],
+                          "unrealised": un, "pnl": un,
                           "leg_pnl": None if un is None or pos.get("realised") is None
                           else round(pos["realised"] + un, 2)})
         return {"as_of": now.isoformat(), "items": items, "alert_seq": seq, "quote": self.quote_state(now),

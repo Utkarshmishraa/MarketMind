@@ -64,6 +64,16 @@ def test_a_null_stop_or_no_target_stays_unknown():
     assert q["colour"] == "GREY" and q["answer_text"] == "Unknown: levels missing"
 
 
+def test_code_review_6_levels_on_the_wrong_side_are_unknown_never_green():
+    """Code review 23 Oct #6: per_target uses distances only, so a long premium with its stop ABOVE the entry (30 vs 36:
+    T2 42 is 12 / 6 = 2.0) or targets BELOW it (12: 18 / 9 = 2.0) answered "Yes" in green on a card no gate checked."""
+    for row in (_row(stop=36.0), _row(targets=(20.0, 12.0))):
+        q = _gain(row)
+        assert q["colour"] == "GREY" and q["answer_text"] == "Unknown: levels inconsistent", q
+        assert "wrong side of the entry 30 for a BUY" in q["basis"]
+    assert _gain(_row(stop=30.0))["answer_text"] == "Unknown: levels inconsistent"      # stop at the entry: no risk
+
+
 def test_the_gate_check_still_wins_when_it_ran():
     row = _row()
     row["risk_gate"]["checks"] = [{"name": "risk_reward", "status": "PASS", "value": 2.4, "limit": 1.5}]

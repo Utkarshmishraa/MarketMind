@@ -464,6 +464,10 @@
   function positionPriceWord(r) {
     const block = r && r.price && typeof r.price === 'object' ? r.price : {};
     const source = r?.price_source || block.source || null;
+    // after the close the Tracker's own label is the last price and its time ("last price 15:29 (market closed)"):
+    // never "live" (live 23 Oct 17:07: the quick view said "9.30 live · Kite stream · Closed")
+    const label = r?.price_label || block.label || '';
+    if (/\(market closed\)$/.test(label)) return label;
     if (source === 'KITE_WS_TICK') return 'live';
     if (source === 'KITE_WS_TICK_LAST') return r.price_label || (block.source === source && block.label) || LAST_TRADE_WORDS;
     if (source === 'KITE_REST_POSITIONS') return 'delayed (Kite snapshot)';
@@ -475,12 +479,12 @@
     linkedIdea = linkedIdea || r.idea || null;
     if (root && root.MIA_LIVE_PRICES) r = root.MIA_LIVE_PRICES.overlay(r, now);   // 8 Oct: live LTP from the Kite stream (desk-live-prices.js)
     const closed = Boolean((phase && phase.id === 'closed') || r.quote_state === 'MARKET_CLOSED');   // 8 Oct: after the close an old quote is the closing price, not STALE
-    const stale = Boolean(r.quote_stale) && !closed && !isLastStreamTrade(r);
+    const stale = Boolean(r.quote_stale) && !closed;   // code review 23 Oct #1: the Tracker's stale answer, never overridden by the source
     const asOf = num(r.quote_age_seconds) ? new Date(now - r.quote_age_seconds * 1000).toISOString() : null;
     const carried = r.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || !r.opened_at;
     const levels = positionLevels(r), stopNow = levels.stop;
     const priceWord = positionPriceWord(r);
-    const priceTail = `${closed ? ' · market closed' : stale ? ` · ${staleWord(r.quote_age_seconds)}` : ''}${priceWord ? ` · ${priceWord}` : ''}`;
+    const priceTail = `${closed && !/\(market closed\)$/.test(priceWord) ? ' · market closed' : closed ? '' : stale ? ` · ${staleWord(r.quote_age_seconds)}` : ''}${priceWord ? ` · ${priceWord}` : ''}`;
     const rNow = num(r.r_multiple_now) ? r.r_multiple_now : null;
     return baseRow({key: `pos:${r.key}`, lane: 'active', kind: 'position', src: r, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
       exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
@@ -1376,7 +1380,7 @@
     return {realised: num(day.realised) ? day.realised : null, unrealised: num(day.unrealised) ? day.unrealised : null,
       basis: day.basis || m.closed_today?.basis || null, riskDay: rd, oneR,
       kiteAge: ages.length ? Math.max(...ages) : null, staleLimit: m.config?.quote_stale_seconds ?? null, marketClosed: closed,
-      anyStale: !closed && open.some(r => r.quote_stale && r.quote_state !== 'MARKET_CLOSED' && !isLastStreamTrade(r)),
+      anyStale: !closed && open.some(r => r.quote_stale && r.quote_state !== 'MARKET_CLOSED'),
       entriesToday: num(day.entries_today) ? day.entries_today : null, openCount: open.length,
       discipline: dayStripFacts(m.closed_today?.day || null)};
   }
@@ -1786,9 +1790,13 @@
         : num(sz.lossAtStop) ? `risk to stop ${money(sz.lossAtStop)}; all-in loss UNAVAILABLE (${sz.unavailable.costs || sz.unavailable.slippage || sz.unavailable.sizing || 'charges unknown'})` : `UNAVAILABLE: ${sz.unavailable.levels || 'entry, stop or lot size missing'}`;
       const be = num(sz.beAfter) ? `${pctText(sz.beAfter)} after costs${num(sz.beBefore) ? ` (${pctText(sz.beBefore)} before)` : ''}${sz.beTarget ? ` at ${sz.beTarget}` : ''}`
         : `UNAVAILABLE: ${sz.server ? 'all-in loss or target unknown' : 'no server sizing for this row'}`;
+      // T-1120 (owner 23 Oct): the server's one plain line of account facts (risk_budget.entry_facts); never a size
+      const ef = row.src.sizing && typeof row.src.sizing.entry_facts?.text === 'string' ? row.src.sizing.entry_facts : null;
+      const factsLine = ef ? ef.text : `unknown: ${row.src?._detail === 'error' ? "the card's evidence read failed" : ['PENDING_APPROVAL', 'HELD_BACKTEST'].includes(row.src?.status) ? 'the server sent no sizing facts (its Kite cash read failed)' : 'sizing facts are built for cards waiting for your decision only'}`;
       steps.push({n: 4, id: 'risk', title: 'Risk and size', state: sz.fit === 'DOES_NOT_FIT' ? 'warn' : 'done', chip: {text: 'ADVISORY', tone: 'info'},
         // T-882 / T-887 (owner 16 Oct: no personal rules): facts only
-        lines: [kv('Open risk', rd.text, rd.ok ? '' : 'act'),
+        lines: [...(kind === 'idea' ? [kv('Sizing facts', factsLine, ef && !Object.keys(ef.unknown || {}).length ? '' : 'act')] : []),
+          kv('Open risk', rd.text, rd.ok ? '' : 'act'),
           kv('1 lot', oneLot),
           kv('Kite cash', num(budget?.live_cash) ? `${money(budget.live_cash)}${budget.capital?.live_cash_as_of ? ` (${hhmm(budget.capital.live_cash_as_of)})` : ''}` : `UNAVAILABLE (${(budget?.unavailable || {}).live_cash || 'not read'})`, num(budget?.live_cash) ? '' : 'act'),
           ...(num(sz.modelled) ? [kv('Sized on', `${sz.sizedOn || 'the larger loss'} · modelled invalidation loss ${money(sz.modelled)} (MODELLED)`)] : []),

@@ -801,13 +801,15 @@ body.desk-v2-on .dv-rnever > summary { cursor: pointer; color: var(--dv-mu); fon
 
 /* T-1348 (owner 22 Oct 15:40: "reduce the size of cards, keep them of same height, 10 cards at max in 2 rows"): under the
    compact case header ONE grid of equal-height cards (steps, AI, events, context, score), at most two rows that fill the
-   pane; desk-v2.js layoutFacts sets --dv-ccols and --dv-cardh. A card's content scrolls inside it. */
+   pane; desk-v2.js layoutFacts sets --dv-ccols and --dv-cardh. T-1513: a collapsed card never scrolls inside (the shared rule,
+   /ui-core/card-scroll.js + ui.css): what does not fit is behind its "Show details"; an opened card and a config list card scroll. */
 #desk-v2.dv-3col .dv-case .dv-ticket ~ .dv-casebody, #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { display: grid; grid-template-columns: repeat(var(--dv-ccols, 4), minmax(0, 1fr)); grid-template-rows: none;
   grid-auto-rows: var(--dv-cardh, 220px); gap: var(--dv-card-gap); align-content: start; overflow: auto; padding: var(--dv-card-gap); }
 #desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-flow, #desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-flow > .dv-fcols,
 #desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-side { display: contents; }
 #desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-side > *, #desk-v2 .dv-case .dv-ticket ~ .dv-casebody .dv-factcard {
-  height: auto; min-height: 0; margin: 0; overflow: auto; overscroll-behavior: contain; }
+  height: auto; min-height: 0; margin: 0; overflow: hidden; overscroll-behavior: contain; }
+#desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-side > [data-scroll="list"], #desk-v2 .dv-case .dv-ticket ~ .dv-casebody .dv-factcard[data-scroll="list"] { overflow: auto; }
 #desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-flow > .dv-fstate { grid-column: 1 / -1; }
 #desk-v2 .dv-case .dv-ticket ~ .dv-casebody .dv-boxstore { display: none; }
 body.desk-v2-phone #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; }

@@ -11,6 +11,7 @@ import {kpiMoney, sentenceMoney, MINUS, NO_VALUE} from '@/lib/ui-core/money.js';
 import {ageOf, durationText} from '@/lib/ui-core/age.js';
 import {kpiState, changeTone} from '@/lib/ui-core/kpi-state.js';
 import {breakpointFor, kpiCount, gridCols} from '@/lib/ui-core/breakpoint.js';
+import {clipCard, isListCard} from '@/lib/ui-core/card-scroll.js';
 
 const CORE = fileURLToPath(new URL('../../lib/ui-core/', import.meta.url));
 const cards = (n, extra = {}) => Array.from({length: n}, (_, i) => ({id: `c${i + 1}`, ...extra}));
@@ -199,8 +200,9 @@ describe('breakpoints from the one layout config', () => {
 describe('the core is loadable by the Desk as plain static ES modules', () => {
   it('has no imports (but a sibling core file), no DOM, no network and no bundler-only syntax', () => {
     const files = readdirSync(CORE).filter(f => f.endsWith('.js'));
-    // T-1473: + the shared plain words; T-1512: + the card-detail formatter (it imports its sibling plain-words.js)
-    expect(files.sort()).toEqual(['age.js', 'breakpoint.js', 'fact-format.js', 'kpi-state.js', 'layout-cards.js', 'money.js', 'plain-words.js']);
+    // T-1473: + the shared plain words; T-1513: + the no-inner-scroll rule; T-1512: + the card-detail formatter (it imports
+    // its sibling plain-words.js)
+    expect(files.sort()).toEqual(['age.js', 'breakpoint.js', 'card-scroll.js', 'fact-format.js', 'kpi-state.js', 'layout-cards.js', 'money.js', 'plain-words.js']);
     for (const f of files) {
       const src = readFileSync(join(CORE, f), 'utf8');
       // the one import form a static Desk page can load: a sibling file of this folder by its relative path
@@ -250,5 +252,60 @@ describe('layoutCards content awareness (grow before scroll)', () => {
   });
   it('no need given: the plain layout', () => {
     expect(layoutCards(cards([undefined, undefined]), 1, L).map((p) => p.h)).toEqual([1, 1]);
+  });
+});
+describe('card-scroll: the one no-inner-scroll rule (T-1513)', () => {
+  // a minimal element: scroll / client heights, attributes, computed overflow-y, children (node: no DOM here)
+  const box = (sh, ch, oy = 'visible', kids = [], attrs = {}) => {
+    const a = new Map(Object.entries(attrs));
+    const el = {scrollHeight: sh, clientHeight: ch, oy, kids,
+      hasAttribute: (k) => a.has(k), setAttribute: (k, v) => a.set(k, String(v)), removeAttribute: (k) => a.delete(k), getAttribute: (k) => a.get(k) ?? null,
+      querySelectorAll: (sel) => {
+        const all = [];
+        const walk = (n) => n.kids.forEach((k) => { all.push(k); walk(k); });
+        walk(el);
+        return sel === '*' ? all : all.filter((k) => k.hasAttribute('data-noscroll'));
+      }};
+    return el;
+  };
+  const win = {getComputedStyle: (el) => ({overflowY: el.oy})};
+  it('the list ids come from the config only', () => {
+    expect(isListCard('heat', {listCards: {ids: ['heat']}})).toBe(true);
+    expect(isListCard('heat', {listCards: {ids: []}})).toBe(false);
+    expect(isListCard('heat', {})).toBe(false);
+    expect(Array.isArray(LAYOUT.listCards.ids)).toBe(true);
+  });
+  it('a collapsed card: a scrolling box inside is marked (ui.css clips it) and the card says it cuts content', () => {
+    const inner = box(300, 100, 'auto');
+    const card = box(200, 200, 'hidden', [box(200, 200, 'hidden', [inner], {'data-card-body': ''})]);
+    expect(clipCard(card, false, win)).toBe(true);
+    expect(card.getAttribute('data-scroll')).toBe('clip');
+    expect(inner.hasAttribute('data-noscroll')).toBe(true);
+  });
+  it('the card body cut by its slot means "Show details"; a one-line ellipsis box does not', () => {
+    const cut = box(200, 200, 'hidden', [box(260, 180, 'hidden', [], {'data-card-body': ''})]);
+    expect(clipCard(cut, false, win)).toBe(true);
+    const fits = box(200, 200, 'hidden', [box(180, 180, 'hidden', [box(20, 16, 'hidden')], {'data-card-body': ''})]);
+    expect(clipCard(fits, false, win)).toBe(false);
+  });
+  it('a list card (or a Desk card opened in place) keeps its scroll: the marks are removed', () => {
+    const inner = box(300, 100, 'auto');
+    const card = box(200, 200, 'hidden', [inner]);
+    clipCard(card, false, win);
+    expect(clipCard(card, true, win)).toBe(false);
+    expect(card.getAttribute('data-scroll')).toBe('list');
+    expect(inner.hasAttribute('data-noscroll')).toBe(false);
+  });
+  it('web CardGrid, the Desk case cards and the Desk grid twin all apply it (parity)', () => {
+    for (const rel of ['../../components/ui/CardGrid.tsx', '../../../orchestrator/dashboard/desk-v2.js', '../../../orchestrator/dashboard/ui-grid.js']) {
+      const src = readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+      expect(src, rel).toMatch(/card-scroll\.js/);
+      expect(src, rel).toMatch(/clipCard\(/);
+      expect(src, rel).toMatch(/isListCard\(/);
+    }
+    // the shared stylesheet holds the rule; a card body no longer scrolls by default
+    const css = readFileSync(join(CORE, 'ui.css'), 'utf8');
+    expect(css).toMatch(/\[data-scroll="clip"\] \[data-noscroll\] \{ overflow-y: hidden !important; \}/);
+    expect(css).toMatch(/\.ui-card-body \{[^}]*overflow: hidden;/);
   });
 });

@@ -83,6 +83,19 @@ def test_a_traded_contract_outside_the_universe_is_archived(tmp_path, monkeypatc
     assert again["already"] == 4 and client.tokens == []
 
 
+def test_code_review_7_a_position_held_through_the_session_and_closed_later_is_archived():
+    """Code review 23 Oct #7: open on the session day, CLOSED now with closed_at after it (catch-up or --force-session
+    for an earlier day): matched neither branch, so its expiring option bars were never archived."""
+    positions = {"items": [
+        {"tradingsymbol": "CARRY26OCT200CE", "instrument_token": 777, "kind": "OPTION", "status": "CLOSED",
+         "opened_at": "2026-10-22T04:00:00+00:00", "closed_at": "2026-10-26T05:00:00+00:00"},   # held over the 23rd
+        {"tradingsymbol": "AFTER26OCT300CE", "instrument_token": 888, "kind": "OPTION", "status": "CLOSED",
+         "opened_at": "2026-10-26T04:00:00+00:00", "closed_at": "2026-10-26T05:00:00+00:00"},   # only after it
+        {"tradingsymbol": "BEFORE26OCT400CE", "instrument_token": 999, "kind": "OPTION", "status": "CLOSED",
+         "opened_at": "2026-10-20T04:00:00+00:00", "closed_at": "2026-10-22T05:00:00+00:00"}]}  # only before it
+    assert set(tool.traded_contracts(SESSION, {"items": []}, positions)) == {"CARRY26OCT200CE"}
+
+
 def test_no_trade_is_a_success_and_an_unreadable_tracker_fails(tmp_path, monkeypatch):
     none, _ = _run(tmp_path, monkeypatch, _reader(trades={"items": []}, positions={"items": []}))
     assert none["contracts"] == 0 and tool.verdict(none) == (0, "no contracts traded this session")

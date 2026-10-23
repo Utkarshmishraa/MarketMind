@@ -240,14 +240,18 @@ def write(ledger: PaperLedger, candidate: Candidate, session: str, rows: list[di
 
 
 def replay_session(store, ledger: PaperLedger, session: date, candidates: list[Candidate], costs_cfg: dict | None,
-                   tape_roots=None, contexts: Callable[[date], tuple[list, str]] | None = None) -> list[dict]:
+                   tape_roots=None, contexts: Callable[[date], tuple[list, str]] | None = None,
+                   tally: dict | None = None) -> list[dict]:
     """Replay every candidate over one recorded session. Only LIVE source ideas are replayed; a session with no
-    entered LIVE idea writes nothing."""
+    entered LIVE idea writes nothing. ``tally`` counts the sessions with entered ideas and the rows they owe."""
     from orchestrator.paper_ledger import entered_items
     entered, tape, tape_basis = entered_items(store, session, costs_cfg, tape_roots)
     entered = [r for r in entered if (r.get("provenance") or "") == LIVE]
     if not entered:
         return []
+    if tally is not None:
+        tally["sessions"] = tally.get("sessions", 0) + 1
+        tally["expected"] = tally.get("expected", 0) + len(entered) * len(candidates)
     timeline, context_status = ([], "NOT_NEEDED")
     if any(c.needs_context for c in candidates):
         timeline, context_status = (contexts(session) if contexts else ([], "UNAVAILABLE: no context source"))
@@ -268,12 +272,26 @@ def run(store, ledger: PaperLedger, sessions: list[date], candidate_ids: list[st
     candidates = [CANDIDATES[c] for c in candidate_ids]
     for candidate in candidates:
         check_preregistration(candidate, repo)
-    written = []
+    written, tally = [], {"sessions": 0, "expected": 0}
     for session in sessions:
-        written += replay_session(store, ledger, session, candidates, costs_cfg, tape_roots, contexts)
+        written += replay_session(store, ledger, session, candidates, costs_cfg, tape_roots, contexts, tally)
     from orchestrator import paper_scores
     scores = paper_scores.replay_scores_view(ledger, candidate_ids, [s.isoformat() for s in sessions])
-    return {"written": written, "scores": scores}
+    return {"written": written, "scores": scores, "sessions_asked": len(sessions),
+            "sessions_with_ideas": tally["sessions"], "expected_rows": tally["expected"]}
+
+
+def job_counts(result: dict, label: str) -> tuple[int, int, int, str]:
+    """Code review 23 Oct #11: (produced, present, expected, detail) for the batch runner. ``expected`` is the rows the
+    sessions' entered LIVE ideas owe (one per idea and rule version), counted apart from what was written, and the
+    detail says how many sessions had any, so "nothing to replay" (0 of N sessions, expected 0: OK) is told apart from
+    "the replay wrote nothing" (expected > 0, present 0: FAILED). Before, produced = present = expected = rows."""
+    rows = sum(int(w.get("rows", 0)) for w in result["written"])
+    with_ideas, asked = result.get("sessions_with_ideas", 0), result.get("sessions_asked", 0)
+    detail = (f"paper replay (REPLAY / SIMULATED) {label}: {len(result['written'])} rule-version run(s), {rows} rows; "
+              f"{with_ideas} of {asked} session(s) had entered LIVE ideas"
+              + ("" if with_ideas else ": nothing to replay"))
+    return rows, rows, int(result.get("expected_rows", 0)), detail
 
 
 def parse_sessions(text: str) -> list[date]:
@@ -323,11 +341,9 @@ def main(argv=None) -> int:
     ledger = PaperLedger(Path(args.ledger) if args.ledger else ledger_path(db))
     result = run(store, ledger, sessions, list(dict.fromkeys(args.rule_version)), costs_cfg, args.tapes,
                  context_timeline(db))
-    rows = sum(int(w.get("rows", 0)) for w in result["written"])
-    detail = (f"paper replay (REPLAY / SIMULATED) {args.sessions}: {len(result['written'])} rule-version run(s), "
-              f"{rows} rows")
+    produced, present, expected, detail = job_counts(result, args.sessions)
     from orchestrator.paper_ledger import report_job
-    report_job(rows, rows, rows, detail=detail)   # T-831: the batch runner's result file (the nightly paper_replay job)
+    report_job(produced, present, expected, detail=detail)   # T-831: the batch runner's result file (nightly job)
     text = json.dumps(result, indent=1, default=str)
     if args.json:
         Path(args.json).write_text(text, encoding="utf-8")

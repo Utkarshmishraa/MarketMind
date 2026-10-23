@@ -6,7 +6,8 @@
 //  2. T-1437: a row in "held by backtest" shows its premium with its age when the server sends item.quote_display, and says why
 //     when it does not (it read "no live quote" for every held card because the server sent no display quote for them).
 //  3. T-1311 / T-1327: a position row and its Levels card take SL and T1 from level_sources.mia, show your GTT apart (never as
-//     a T level), and name the stream's last trade instead of "delayed (Kite snapshot)", never STALE / alerts paused.
+//     a T level), and name the stream's last trade instead of "delayed (Kite snapshot)"; it is STALE only when the server says
+//     so (code review 23 Oct #1: a dead feed used to stay fresh forever).
 // Run (WSL): node tests/e2e/desk-case-order-ui.cjs
 const assert = require('node:assert/strict');
 const {createServer, T0} = require('./desk-fixture.cjs');
@@ -72,8 +73,8 @@ const fourTargets = body => { for (const lane of ['items', 'blocked', 'held']) f
     await check('T-1311 / T-1327: a position row and its Levels card use MIA levels, your GTT apart, and name the stream last trade', async () => {
       const {ctx, page} = await open({width: 1366, height: 768}, body => {
         const p = (body.active || []).find(x => x.key === 'p3');
-        // an old last trade (900 s, the server's quote_stale set): its own state, never STALE / alerts paused
-        Object.assign(p, {current_stop: 92, current_stop_source: 'MIA_RULE', targets: [125, 140], quote_stale: true, quote_age_seconds: 900,
+        // an old last trade (900 s) the server calls fresh (synced, the stream vouches for it): never STALE by its age alone
+        Object.assign(p, {current_stop: 92, current_stop_source: 'MIA_RULE', targets: [125, 140], quote_stale: false, quote_age_seconds: 900,
           level_sources: {mia: {source: 'MIA_RULE', stop: 92, initial_stop: 90, targets: [125, 140]}, yours: {source: 'BROKER_GTT', gtt_stop: 85, gtt_target: 150, own_stop: null}},
           broker_gtt: {status: 'AVAILABLE', triggers: [{label: 'STOP_TRIGGER', trigger: 85, price: 84.9, quantity: 65, covers_position: true}, {label: 'TARGET_TRIGGER', trigger: 150, price: 149.9, quantity: 65, covers_position: true}]},
           price: {ltp: 110, source: 'KITE_WS_TICK_LAST', label: 'last trade 11:20:05 · Kite stream (no trade since)', age_seconds: 900, delayed: true}});
@@ -93,6 +94,16 @@ const fourTargets = body => { for (const lane of ['items', 'blocked', 'held']) f
       assert.match(at('T1'), /125\.00/, `T1 is MIA's first target, never the GTT target: ${JSON.stringify(card)}`);
       assert.match(at('yours'), /^Your GTT.*SL 85\.00 \/ T 150\.00/, JSON.stringify(card));
       assert.ok(!card.some(([l, t]) => /^T\d/.test(l) && /150\.00/.test(t)), `the GTT target is no T level: ${JSON.stringify(card)}`);
+      await ctx.close();
+    });
+    await check('code review 23 Oct #1: a last-trade price the server calls stale (dead feed) shows STALE, never frozen fresh', async () => {
+      const {ctx, page} = await open({width: 1366, height: 768}, body => {
+        const p = (body.active || []).find(x => x.key === 'p3');
+        Object.assign(p, {quote_stale: true, quote_state: 'STALE', quote_age_seconds: 900,
+          price: {ltp: 110, source: 'KITE_WS_TICK_LAST', label: 'last trade 11:20:05 · Kite stream (no trade since)', age_seconds: 900, delayed: true, stale: true}});
+      });
+      const row = await page.evaluate(() => document.querySelector('#desk-v2 .dv-row[data-key="pos:p3"]')?.textContent || '');
+      assert.match(row, /STALE · 15 min/, `the server's stale answer is shown (old code hid it for a last trade): ${row}`);
       await ctx.close();
     });
     await check('T-1437: a held row with no display quote still says why instead of a bare price', async () => {

@@ -108,6 +108,22 @@ def test_allow_market_hours_runs_a_forced_heavy_job_and_logs_it(tmp_path):
     assert [o.status for o in outcomes] == [SUCCESS] and "batch_market_hours_override" in events
 
 
+def test_code_review_12_an_override_that_ends_after_the_window_is_still_logged(tmp_path):
+    """Code review 23 Oct #12: the window was checked AFTER the job, so a forced heavy job that started 15:20 with
+    --allow-market-hours and ended 15:50 was never logged as an override."""
+    from batch_scheduler.runner import Runner
+    s = settings_for(tmp_path, jobs())
+    clock, events = [at(date(2026, 10, 6), "15:20")], []
+
+    def slow_exec(job_, argv, timeout):
+        clock[0] = at(date(2026, 10, 6), "15:50")              # the job ran for 30 minutes
+        return 0, None
+    r = Runner(s, executor=slow_exec, module_check=lambda m: (True, None), sleep=lambda x: None,
+               clock=lambda: clock[0], emit=lambda e, **f: events.append(e))
+    _, outcomes, _ = r.run(only={"heavy"}, force_session=date(2026, 10, 5), allow_market_hours=True)
+    assert [o.status for o in outcomes] == [SUCCESS] and "batch_market_hours_override" in events
+
+
 def test_parse_marks_and_defaults(tmp_path):
     s = settings_for(tmp_path, jobs())
     assert [j.kite_heavy for j in s.jobs] == [False, True]

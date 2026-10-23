@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sqlite3
 from datetime import timezone
+
+import pytest
 
 from orchestrator.ideas.service import PassTuning
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
@@ -80,3 +83,33 @@ def test_a_symbol_whose_commit_raises_is_dropped_alone(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "_commit", original)
     asyncio.run(service.fast_pass(at_ist(SESSION, "11:01").astimezone(UTC)))
     assert service.state["card_errors"] == {}
+
+
+def test_code_review_4_a_failure_of_every_card_is_the_pass_failing_and_reports_degraded(tmp_path, monkeypatch):
+    """Code review 23 Oct #4: when every per-symbol retry fails (a bug in the budget rule, a store error), the pass used
+    to return normally, so P4 reset its failure count and never said DEGRADED while nothing was saved."""
+    service, _, _ = _service(tmp_path, monkeypatch)
+
+    async def commit(*_args, **_kwargs):
+        raise RuntimeError("budget rule bug")
+    monkeypatch.setattr(service, "_commit", commit)
+    at = at_ist(SESSION, "11:00").astimezone(UTC)
+    monkeypatch.setattr(service, "clock", lambda: at)
+    for _ in range(service.tuning.degraded_after):
+        with pytest.raises(RuntimeError, match="budget rule bug"):
+            asyncio.run(service._run_fast())
+    degraded = service.fast_pass_degraded(at)
+    assert degraded is not None and degraded["consecutive_failures"] == service.tuning.degraded_after
+
+
+def test_code_review_4_a_database_error_is_raised_without_a_retry_per_symbol(tmp_path, monkeypatch):
+    service, _, _ = _service(tmp_path, monkeypatch)
+    calls = []
+
+    async def commit(*_args, **_kwargs):
+        calls.append(1)
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(service, "_commit", commit)
+    with pytest.raises(sqlite3.OperationalError):
+        asyncio.run(service.fast_pass(at_ist(SESSION, "11:00").astimezone(UTC)))
+    assert len(calls) == 1                                       # the batch only: no N extra transactions

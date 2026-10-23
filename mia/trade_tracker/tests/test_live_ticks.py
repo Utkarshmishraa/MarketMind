@@ -233,9 +233,9 @@ def test_t1327_one_price_the_last_stream_tick_survives_the_rest_pass_with_its_ow
     tracker.feed = connected_feed()
     at = NOW + timedelta(seconds=5)
     run(tracker.on_ticks(tracker.feed.apply(tick_payload(1, 53.0, at)), now=at))
-    upstream.ltp = 52.5                                                 # Kite's REST snapshot disagrees
+    upstream.ltp = 53.0                                   # REST agrees: no trade since (a REST that differs wins: #2)
     later = at + timedelta(seconds=40)                                  # no trade for 40 s (quote age 30 s)
-    # stream heartbeat; the engine confirms the token is still subscribed (review 23 Oct: required when REST disagrees)
+    # stream heartbeat; the engine confirms the token is still subscribed
     tracker.feed.apply({"ws": {"state": "connected", "connected": True}, "ticks": {}, "subscribed": [1]})
     run(sync(upstream, tracker, later))
     feed = tracker.live_prices(later)["items"][0]
@@ -296,3 +296,125 @@ def test_review_old_tick_kept_only_while_rest_agrees_when_subscription_is_unrepo
     run(sync(upstream, tracker, later + timedelta(seconds=3)))
     view = tracker.positions(later + timedelta(seconds=3))["items"][0]
     assert view["ltp"] == 52.5 and view["price"]["source"] == REST_SOURCE
+
+
+# ── code review 23 Oct 2026 (local-data/plugin-reviews/code-review-2026-10-23.md) ──
+HEARTBEAT = {"ws": {"state": "connected", "connected": True}, "ticks": {}}
+
+
+def test_code_review_1_a_dead_feed_is_never_no_trade_since_and_turns_stale(setup):
+    """#1 HIGH: the stream drops and the positions read fails (the T-1467 outage pattern). The kept row still says
+    KITE_WS_TICK; before, every read then said "last trade · Kite stream (no trade since)" and the Desk forced it
+    fresh. Now it is a delayed stream tick with its own age, and stale."""
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker, NOW))
+    tracker.feed = connected_feed()
+    at = NOW + timedelta(seconds=5)
+    run(tracker.on_ticks(tracker.feed.apply(tick_payload(1, 53.0, at)), now=at))     # stored as the stream's tick
+    tracker.feed._mark("down", error="ConnectError")
+    upstream.server_status = 503
+    later = at + timedelta(seconds=60)
+    run(sync(upstream, tracker, later))                                               # failed: last good rows kept
+    item = tracker.live_prices(later)["items"][0]
+    assert item["source"] == live_ticks.WS_OLD_SOURCE and item["delayed"] is True and item["stale"] is True
+    assert item["ltp"] == 53.0 and item["age_seconds"] == 60.0
+    assert item["price_label"] == "delayed · last Kite stream tick 10:00:05 (live stream down)"
+    view = tracker.positions(later)["items"][0]
+    assert view["price"]["source"] == live_ticks.WS_OLD_SOURCE and view["price"]["stale"] is True
+
+
+def test_code_review_1_no_trade_since_only_while_held_and_stale_once_the_sync_is_old(setup):
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker, NOW))
+    tracker.feed = connected_feed()
+    at = NOW + timedelta(seconds=5)
+    run(tracker.on_ticks(tracker.feed.apply(tick_payload(1, 53.0, at)), now=at))
+    upstream.ltp = 53.0                                                               # truly no trade since
+    later = at + timedelta(seconds=40)
+    run(sync(upstream, tracker, later))
+    item = tracker.live_prices(later)["items"][0]
+    assert item["source"] == live_ticks.WS_LAST_SOURCE and item["stale"] is False
+    upstream.server_status = 503                                                      # the positions read fails now
+    run(sync(upstream, tracker, later + timedelta(seconds=31)))
+    item = tracker.live_prices(later + timedelta(seconds=31))["items"][0]
+    assert item["source"] == live_ticks.WS_LAST_SOURCE and item["stale"] is True      # the ceiling: sync 31 s old
+    tracker.feed.apply({**HEARTBEAT, "subscribed": []})                               # the engine dropped the token
+    item = tracker.live_prices(later + timedelta(seconds=32))["items"][0]
+    assert item["source"] == live_ticks.WS_OLD_SOURCE and "(contract not held on the stream)" in item["price_label"]
+
+
+def test_code_review_1_a_tick_outside_todays_session_is_not_no_trade_since():
+    class T(live_ticks.LivePriceMixin):
+        cfg = personal_trades.PersonalConfig()
+        _quote_at = None
+    t = T()
+    t.feed = connected_feed((5,))
+    now = NOW + timedelta(minutes=30)
+    pos = {"instrument_token": 5, "ltp": 10.0, "price_source": WS_SOURCE}
+    assert t.position_price({**pos, "price_at": (now - timedelta(days=1)).isoformat()}, now)["source"] == "KITE_WS_TICK_OLD"
+    pre_open = datetime(2026, 10, 5, 9, 0, tzinfo=personal_trades.IST).isoformat()
+    price = t.position_price({**pos, "price_at": pre_open}, now)
+    assert price["source"] == "KITE_WS_TICK_OLD" and "(tick not from today's session)" in price["label"]
+    assert t.position_price({**pos, "price_at": (now - timedelta(minutes=5)).isoformat()}, now)["source"] == "KITE_WS_TICK_LAST"
+
+
+def test_code_review_1_after_the_close_the_label_is_the_last_price_never_live():
+    class T(live_ticks.LivePriceMixin):
+        cfg = personal_trades.PersonalConfig()
+        _quote_at = None
+    t = T()
+    t.feed = connected_feed((5,))
+    close = datetime(2026, 10, 5, 15, 29, 58, tzinfo=personal_trades.IST)
+    evening = datetime(2026, 10, 5, 17, 7, tzinfo=personal_trades.IST)
+    price = t.position_price({"instrument_token": 5, "ltp": 9.3, "price_source": WS_SOURCE,
+                              "price_at": close.isoformat()}, evening)
+    assert price["label"] == "last price 15:29 (market closed)" and price["stale"] is False and price["ltp"] == 9.3
+
+
+def test_code_review_2_a_held_old_tick_never_hides_a_rest_price_through_the_stop(setup):
+    """#2 HIGH: long option, stop 42. The last tick is 42.10; the socket goes quiet while the engine still lists the
+    token; REST then shows 38.50. Before, `held` alone kept 42.10, so no STOP_HIT."""
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker, NOW))
+    tracker.feed = connected_feed()
+    at = NOW + timedelta(seconds=5)
+    run(tracker.on_ticks(tracker.feed.apply(tick_payload(1, 42.10, at)), now=at))
+    tracker.feed.apply({**HEARTBEAT, "subscribed": [1]})                              # still listed, but quiet
+    upstream.ltp = 38.50
+    later = at + timedelta(seconds=40)
+    run(sync(upstream, tracker, later))
+    view = tracker.positions(later)["items"][0]
+    assert view["ltp"] == 38.50 and view["price"]["source"] == REST_SOURCE
+    assert "STOP_HIT" in types(tracker)
+
+
+def test_code_review_2_held_counts_only_when_rest_is_older_than_a_young_tick():
+    class T(live_ticks.LivePriceMixin):
+        cfg = personal_trades.PersonalConfig()
+    t = T()
+    t.feed = connected_feed((5,))
+    t.feed.apply({**HEARTBEAT, "subscribed": [5]})
+    now = NOW + timedelta(minutes=1)
+    tick = LiveTick(5, 10.0, now - timedelta(seconds=40), now, "KITE_EXCHANGE_TIME")
+    t.feed.latest[5] = tick
+    assert t.last_tick(5, now, rest_ltp=10.0, rest_at=now) is tick                       # REST agrees
+    assert t.last_tick(5, now, rest_ltp=9.0, rest_at=now) is None                        # REST newer and differs
+    assert t.last_tick(5, now, rest_ltp=9.0, rest_at=tick.at - timedelta(seconds=1)) is tick   # REST older
+    old = LiveTick(5, 10.0, now - timedelta(seconds=121), now, "KITE_EXCHANGE_TIME")
+    t.feed.latest[5] = old
+    assert t.last_tick(5, now, rest_ltp=9.0, rest_at=old.at - timedelta(seconds=1)) is None    # bounded: 4 x 30 s
+
+
+def test_code_review_10_a_stop_on_the_last_tick_is_recorded_as_no_trade_since(setup):
+    """#10 LOW: a STOP_HIT raised on an old last tick said price_source KITE_WS_TICK (a live tick alerted late)."""
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker, NOW))                                                 # stop 42
+    tracker.feed = connected_feed()
+    at = NOW + timedelta(seconds=5)
+    tracker.feed.apply(tick_payload(1, 41.5, at))                                     # not checked on the tick path
+    upstream.ltp = 41.5                                                               # REST agrees: no trade since
+    later = at + timedelta(seconds=40)
+    run(sync(upstream, tracker, later))
+    hit = [e for e in upstream.inbox if e["event_type"] == "STOP_HIT"][0]
+    assert hit["price_source"] == live_ticks.WS_LAST_SOURCE and hit["quote_basis"] == "KITE_TICK_TIME"
+    assert hit["latency_seconds"] == 40.0
