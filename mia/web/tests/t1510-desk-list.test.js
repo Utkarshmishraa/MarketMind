@@ -5,7 +5,6 @@
 // Every payload below is SIMULATED.
 import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
-import {readFileSync} from 'node:fs';
 import {deskSections} from '../components/chart/desk-list.js';
 import {DATASETS} from '../hooks/query-core';
 import {railModel} from '../components/chart/model.js';
@@ -58,9 +57,10 @@ describe('T-1510 the Charts list is the Desk list', () => {
   it("the ideas read is the Desk's (same filters), and today's history uses the Desk's one rule", () => {
     expect(DATASETS.deskIdeas.path).toBe('/api/orchestrator/ideas?mode=live&limit=400&notified_only=true');
     expect(DATASETS.deskInbox.path).toBe('/api/orchestrator/inbox?mode=live&limit=200');
-    const v2 = readFileSync(new URL('../../orchestrator/dashboard/desk-v2.js', import.meta.url), 'utf8');   // the Desk's own URLs
-    expect(v2).toContain('ideas: `${API}/ideas?mode=live&limit=400&notified_only=true`');
-    expect(v2).toContain('history: `${API}/inbox?mode=live&limit=200`');
+    // the Desk's own URLs (desk-model.js SOURCES, T-1574): the Charts list reads exactly what the Desk reads
+    expect(DATASETS.deskIdeas.path).toBe(M.SOURCES.ideas.url);
+    expect(DATASETS.deskInbox.path).toBe(M.SOURCES.history.url);
+    expect(DATASETS.monitorDesk.path).toBe(M.SOURCES.monitor.url);
     const items = [{event_id: 'a', status: 'APPROVED', category: 'IDEA', decided_at: at('10:00'), payload: {event_type: 'ACTIVATED'}},
       {event_id: 'b', status: 'PENDING_APPROVAL', category: 'IDEA', decided_at: at('10:00'), payload: {event_type: 'ACTIVATED'}},
       {event_id: 'c', status: 'APPROVED', category: 'IDEA', decided_at: '2026-10-07T10:00:00+05:30', payload: {event_type: 'ACTIVATED'}}];
