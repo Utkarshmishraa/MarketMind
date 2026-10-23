@@ -106,9 +106,22 @@ def test_volume_pace_session_length_is_read_from_the_schedule(monkeypatch):
 def test_stock_levels_use_the_instrument_tick_and_label_the_fallback():
     target, stop = flash_levels("BUY", 1000.03, ctx(atr=13.37, tick_size=0.1), PARAMS)
     assert (target, stop) == (1025.0, 980.0)                                  # raw 1025.03 / 979.975 on the 0.1 tick
-    assert flash_levels("BUY", 1000.03, ctx(atr=13.37), PARAMS) == (1025.05, 980.0)   # 0.05 fallback (the old literal)
+    # T-1548: no catalogue tick -> NSE's price-band tick of the close (NSE/CMTR/67133), not a flat 0.05
+    assert flash_levels("BUY", 1000.03, ctx(atr=13.37, close=999.0), PARAMS) == (1025.05, 980.0)     # 250-1,000: 0.05
+    assert flash_levels("BUY", 1000.03, ctx(atr=13.37, close=1200.0), PARAMS) == (1025.0, 980.0)     # >1,000: 0.10
     assert any("fallback" in r for r in find_setups(ctx(), PARAMS)[0].reasons)
     assert not any("fallback" in r for r in find_setups(ctx(tick_size=0.05), PARAMS)[0].reasons)
+
+
+def test_the_tick_fallback_follows_the_nse_cm_price_bands():
+    """T-1548: NSE/CMTR/67133 (13 Mar 2025, effective 15 Apr 2025). The old flat 0.05 put a Rs 1,200 stock's levels
+    off its 0.10 tick (e.g. 1025.05)."""
+    bands = [(249.99, 0.01), (250.0, 0.05), (1000.0, 0.05), (1000.05, 0.10), (5000.0, 0.10), (5000.5, 0.50),
+             (10000.0, 0.50), (10001.0, 1.00), (20000.0, 1.00), (20005.0, 5.00)]
+    assert [(p, eq.nse_equity_tick(p)) for p, _ in bands] == bands
+    assert eq.round_level(1025.03, ctx(close=1200.0)) == 1025.0
+    assert eq.round_level(1025.03, ctx(close=1200.0, tick_size=0.05)) == 1025.05   # the catalogue tick always wins
+    assert eq.round_level(101.234, ctx(close=101.0)) == 101.23
 
 
 def test_catalogue_tick_reaches_the_daily_context():

@@ -21,8 +21,9 @@ T-1357 (``mode: enforce_negative``, owner 22 Oct 2026, the committed setting): o
 carries a backtest expectancy after costs below zero is held (``HELD_BACKTEST``, the same holding path, approvable
 with a written reason when ``allow_override``); every other entry, the index plan and the release gates stay
 exactly as in shadow. T-1358 (owner, 22 Oct 2026): while the cache is built for an older config version, an entry
-whose cell had a negative expectancy in that last complete run is held too, labelled 'built for older version <v>
-(as of <date>)'; an old figure never releases an entry or makes anything ELIGIBLE.
+whose cell had a negative expectancy in that last complete run is held too, labelled 'previous build <v> (as of
+<date>)'; an old figure never releases an entry or makes anything ELIGIBLE. Every such verdict (any mode) also names
+that previous-build figure in its reason, so a card shows the last figure instead of a bare version mismatch.
 
 Approval never waits on a backtest: the cache is opened read-only (an indexed SQLite lookup) and an absent cache
 file is HOLD ``NO_CACHE``. Decision support only: nothing here sizes, approves, routes or places an order.
@@ -308,15 +309,25 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
     # T-1358 (owner, 22 Oct 2026): on a version mismatch, the same cells of the LAST COMPLETE run (built for the older
     # version) are evaluated by the same rules and attached as ``older_version``. Information and the enforce_negative
     # hold only: this verdict stays HOLD CONFIG_VERSION_MISMATCH and carries no figure of its own, so an old figure
-    # never releases an entry or makes anything ELIGIBLE.
+    # never releases an entry or makes anything ELIGIBLE. P02 (live 23 Oct: every card read only "cache <v> vs live
+    # <v>" all afternoon after in-session deploys, because the figure sat in older_version, which no card view
+    # carries): the mismatch reason and the verdict's reason name that figure, labelled 'previous build <v>'.
     prior = cache_row.get("prior")
     old_version = (run or {}).get("config_version")
     if (isinstance(prior, dict) and old_version and prior.get("live_config_version") == old_version
             and any(r["code"] == "CONFIG_VERSION_MISMATCH" for r in reasons)):
         old = evaluate(idea, event, regime_today, {**prior, "prior": None}, config)
         if finite(old.get("expectancy")) is not None:
-            out["older_version"] = {**hold_figures(old), "config_version": old_version, "verdict": old.get("verdict"),
-                                    "code": old.get("code")}
+            older = {**hold_figures(old), "config_version": old_version, "verdict": old.get("verdict"),
+                     "code": old.get("code")}
+            older["label"] = older_version_label(older)
+            out["older_version"] = older
+            line = previous_build_text(older)
+            for r in reasons:
+                if r["code"] == "CONFIG_VERSION_MISMATCH":
+                    r["detail"] = f"{r['detail']}; {line}"
+            out["reason"] = (reasons[0]["detail"] if reasons[0]["code"] == "CONFIG_VERSION_MISMATCH"
+                             else f"{out['reason']}; {line}")
     return out
 
 
@@ -781,31 +792,48 @@ def older_negative_expectancy(verdict: dict | None) -> float | None:
 
 
 def older_version_label(older: dict) -> str:
-    """'built for older version <v> (as of <date>)': stated on every hold that uses an older run's figure."""
-    return f"built for older version {older.get('config_version')} (as of {older.get('as_of') or 'unknown'})"
+    """'previous build <v> (as of <date>)': stated on every verdict and hold that shows an older run's figure."""
+    return f"previous build {older.get('config_version')} (as of {older.get('as_of') or 'unknown'})"
+
+
+def _rate_text(figures: dict) -> str:
+    """', T1 59% vs break-even 71%' when both rates are numbers, else ''."""
+    t1, be = finite(figures.get("t1_rate")), finite(figures.get("break_even_t1_rate"))
+    return f", T1 {t1:.0%} vs break-even {be:.0%}" if t1 is not None and be is not None else ""
+
+
+def previous_build_text(older: dict) -> str:
+    """P02: the previous-build figure as the verdict states it (its label, n, expectancy after costs, stressed, T1
+    vs break-even), and that it never releases anything. A missing figure is left out, never invented."""
+    ex, st = finite(older.get("expectancy")), finite(older.get("stressed_expectancy"))
+    parts = f"n {older.get('n')}" if older.get("n") is not None else ""
+    if ex is not None:
+        parts += (", " if parts else "") + f"expectancy after costs {ex:,.0f} rupees per lot"
+    if st is not None:
+        parts += f" (stressed {st:,.0f})"
+    return (f"{older.get('label') or older_version_label(older)}: {parts}{_rate_text(older)}; "
+            "not yet rebuilt for the running code, so this figure never releases an idea")
 
 
 def hold_record(entry_event_id: str, verdict: dict, mode: str = "enforce") -> dict:
     """The payload.backtest_hold record of a held event. In mode enforce_negative (T-1357) its code and reason name
     the rule that held it (NEGATIVE_EXPECTANCY_AFTER_COSTS, with the figure), not the verdict's first HOLD reason.
     T-1358: when the hold rests on the older version's figure (the cache is not yet rebuilt for the running code),
-    the figures are that run's, and the reason and ``older_version`` carry 'built for older version <v> (as of <d>)'."""
+    the figures are that run's, and the reason and ``older_version`` carry 'previous build <v> (as of <d>)'."""
     record = {"gate": "BACKTEST", "status": HELD_BACKTEST, "held_by_event_id": entry_event_id, "mode": mode,
               "code": verdict.get("code"), "reason": verdict.get("reason"), "figures": hold_figures(verdict)}
     value, label = negative_expectancy(verdict), None
     if mode == "enforce_negative" and value is None and older_negative_expectancy(verdict) is not None:
         older = verdict["older_version"]
-        value, label = older_negative_expectancy(verdict), older_version_label(older)
-        record["figures"] = {k: v for k, v in older.items() if k not in ("verdict", "code")}
+        value, label = older_negative_expectancy(verdict), older.get("label") or older_version_label(older)
+        record["figures"] = {k: v for k, v in older.items() if k not in ("verdict", "code", "label")}
         record["older_version"] = {"config_version": older.get("config_version"), "as_of": older.get("as_of"),
                                    "label": label}
     if mode == "enforce_negative" and value is not None:
         figures = record["figures"]
-        t1, be = finite(figures.get("t1_rate")), finite(figures.get("break_even_t1_rate"))
-        rate = f", T1 {t1:.0%} vs break-even {be:.0%}" if t1 is not None and be is not None else ""
         record.update(code=NEGATIVE_EXPECTANCY_HOLD,
                       reason=f"backtest expectancy after costs {value:,.0f} rupees per lot is negative "
-                             f"(n {figures.get('n')}{rate})" + (f"; {label}" if label else ""))
+                             f"(n {figures.get('n')}{_rate_text(figures)})" + (f"; {label}" if label else ""))
     return record
 
 

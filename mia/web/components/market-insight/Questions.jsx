@@ -93,8 +93,10 @@ function AnswerCard({ id, ctx, facts, chips = null, drawers = [], extra = null, 
 }
 
 /** Two columns of cards: the answer card with one side card under it | the main detail card(s). */
-function View({ ctx, answer, glance = null, side, children }) {
-  if (ctx.compact) return <>{answer}{glance}</>;
+function View({ ctx, answer, glance = null, side, children, split = false }) {
+  // T-1609: a wide one-row card (change in OI, 1366 x 768: a 124 px body) puts the facts and the picture side by side;
+  // stacked, the ATM +-2 rows fell below the body (it hides overflow) and the third strike row was cut
+  if (ctx.compact) return split ? <div className={s.cardSplit} data-card-split>{answer}{glance}</div> : <>{answer}{glance}</>;
   return <><div className={s.colA}>{answer}{side}</div><div className={s.detail} data-testid="mi-visual">{children}</div></>;
 }
 
@@ -245,7 +247,7 @@ export function Q2View({ ctx }) {
     </td>
   );
   return (
-    <View ctx={ctx} glance={<MirrorBars rows={rows.map(r => ({ strike: r.strike, atm: r.strike === entry?.atm_strike, ce: r.call?.oi_chg, pe: r.put?.oi_chg }))} />} answer={<AnswerCard id="q2" ctx={ctx} facts={facts} drawers={['lab', 'smartOi']} query={data.atm} />} side={
+    <View ctx={ctx} split glance={<MirrorBars compact={Boolean(ctx.compact)} rows={rows.map(r => ({ strike: r.strike, atm: r.strike === entry?.atm_strike, ce: r.call?.oi_chg, pe: r.put?.oi_chg }))} />} answer={<AnswerCard id="q2" ctx={ctx} facts={facts} drawers={['lab', 'smartOi']} query={data.atm} />} side={
       <MiCard name="share" className={s.grow1} title="Share of open OI" st={cardState(data.oi, ctx)} data={data.oi?.data} staleAfter={ctx.staleAfter}
         info="Share of open OI over the recorded ATM ±20 window; OI does not show who wrote or holds a contract. Strike PCR = put OI ÷ call OI at one strike, on a 0.5 to 1.5 scale; 1.00 = parity, not a signal.">
         <div className={s.share} data-viz="share">
@@ -308,7 +310,8 @@ export function ScaleRows({ title, rows, lo, hi, marks = [], format }) {
 
 /** T-1534: change in OI per strike as two-way bars. Each side's track has its zero line in the middle: OI added grows
  * away from the strike column, OI cut grows toward it (a lighter, hatched step), and the value carries its sign. */
-export function MirrorBars({ rows }) {
+const MIRROR_KEY = 'outward = OI added · ▨ toward the strike = OI cut';
+export function MirrorBars({ rows, compact = false }) {
   if (!rows.length) return <p className={s.dim}>no ATM ±2 rows</p>;
   const max = Math.max(1, ...rows.flatMap(r => [Math.abs(r.ce || 0), Math.abs(r.pe || 0)]));
   const value = v => formatOiLakh(v, { sign: true }).replace(/^-/, '−');
@@ -328,7 +331,8 @@ export function MirrorBars({ rows }) {
           <span className={s.num}>{value(r.pe)}</span>
         </div>
       ))}
-      <div className={s.legend}><span className={s.keyCe}>■ calls</span><span className={s.keyPe}>■ puts</span><span>outward = OI added · ▨ toward the strike = OI cut · lakh units</span></div>
+      {/* T-1609: in a card the key is one short line (the whole key is its tooltip and in the drawer), never cut */}
+      <div className={s.legend} title={`${MIRROR_KEY} · lakh units`}><span className={s.keyCe}>■ calls</span><span className={s.keyPe}>■ puts</span><span>{compact ? 'outward = added · ▨ inward = cut' : `${MIRROR_KEY} · lakh units`}</span></div>
     </div>
   );
 }

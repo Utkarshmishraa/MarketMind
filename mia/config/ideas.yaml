@@ -81,11 +81,22 @@ options:                      # D-001: carry is allowed; cards show overnight/we
   min_bar_volume_ratio: 3.0   # T-876: trigger 5m bar volume / the same 5-minute slot's average over earlier sessions
                               # (relative_volume below; was / the mean of earlier bars in the session). Unknown = no
                               # signal. UNCALIBRATED under the new definition (T-869 replay)
-  min_days_to_expiry: 7       # CONVENTION (T-878): house margin, no primary source and not calibrated; change only through a recorded replay study
+  # T-1610 (24 Oct 2026; was min_days_to_expiry 7 CALENDAR days, CONVENTION T-878): the nearest expiry that still has at
+  # least this many NSE trading sessions to go (entry day not counted, expiry day counted; options.session_eligible, the
+  # one floor helper the staged cards use too), else the next one. 3 = the current month on E-4 and E-3, the next month
+  # from E-2, as staged.stock_min_sessions_to_expiry (T-1592). Why: 21-23 Oct 2026 all 55 cards of this family named the
+  # November contract and 52 were THIN (docs/reviews/2026-10/t1592-expiry-week-contract.md s. 9). Also the watchlist scan's
+  # contract to watch and the signal router's contract. UNCALIBRATED: one roll week; re-score in the 17-20 Nov roll week.
+  min_sessions_to_expiry: 3
   min_risk_pct: 17.5          # premium stop is at least this far below entry (noise floor)
   targets_r: [1.0, 1.5, 2.33]
   risk_free_rate: 0.0552      # = config/market_rates.yaml (RBI 91-day T-bill cut-off 5.5199 %, 30 Sep 2026)
-  exit_days_before_expiry: 7   # calendar-day safety cutoff; exits conservatively before the E-4 session window
+  # Expiry exit (T-1610, replaces exit_days_before_expiry 7 calendar days, which closed a current-month idea at its next
+  # bar): in the expiry week (E-4 on) an idea is not carried; it exits at that session's F&O close (FO.close, the last
+  # 5-minute bar ending by it), because a carried ITM long pays delivery margin from E-4 and 25 % of contract value on
+  # E-1 (NSE Clearing circular 109/2018; Zerodha physical-settlement policy, retrieved 24 Oct 2026). An E-5 idea may be
+  # carried one night and exits at the E-4 close. A market rule, not a setting: options.same_day_exit_due /
+  # EXPIRY_WEEK_SESSIONS (the staged cards' expiry-week window). The card says so (options.expiry_week_notice).
 
 ranking:
   top_n: 6                   # display shortlist only; notification budgets below are unchanged
