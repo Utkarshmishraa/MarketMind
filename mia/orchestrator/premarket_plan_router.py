@@ -9,6 +9,8 @@ import time
 from datetime import datetime, timedelta
 
 import yaml
+
+from config_cache import load_yaml
 from fastapi import APIRouter
 
 from orchestrator import premarket_plan as pp
@@ -19,7 +21,7 @@ OUTCOMES_CACHE_S = 120.0   # T-1194: how long one session-outcomes report serves
 
 def _yaml(path) -> dict:
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        data = load_yaml(path) or {}   # T-1515: parsed once per file content
         return data if isinstance(data, dict) else {}
     except (OSError, yaml.YAMLError):
         return {}

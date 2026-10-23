@@ -60,7 +60,8 @@ def test_gate_market_hours_override_needs_a_reason_and_is_logged(tmp_path):
                                env=_env(MM_NOW=TRADING_NOON, GATE_IN_SESSION="1"), timeout=60)
     assert no_reason.returncode == 2 and not (root / "ran").exists()
     ok = subprocess.run(["bash", str(root / "scripts" / "run-gate.sh")], capture_output=True, text=True,
-                        env=_env(MM_NOW=TRADING_NOON, GATE_IN_SESSION="1", GATE_IN_SESSION_REASON="hotfix proof"),
+                        env=_env(MM_NOW=TRADING_NOON, GATE_IN_SESSION="1", GATE_IN_SESSION_REASON="hotfix proof",
+                                 GATE_RUNS=str(tmp_path / "runs")),   # T-1561: its own lock, not a running gate's
                         timeout=60)
     assert ok.returncode == 0 and (root / "ran").exists(), ok.stdout + ok.stderr
     assert "IN-SESSION OVERRIDE" in ok.stderr

@@ -9,6 +9,7 @@ from datetime import date as Date
 from fastapi import APIRouter, HTTPException, Query
 
 from orchestrator import session_outcomes
+from orchestrator.http_perf import json_body
 
 _log = logging.getLogger(__name__)
 
@@ -40,8 +41,9 @@ def build_router(store, tracker_url: str | None = None) -> APIRouter:
     async def session_outcomes_view(date: Date | None = Query(default=None), limit: int = Query(default=500, ge=1, le=2000)):
         positions, reason = await _positions(tracker_url)
         try:
-            return await asyncio.to_thread(session_outcomes.build, store, date, _costs(), limit,
-                                           positions=positions, positions_reason=reason)
+            # T-1515: the cost YAML, the build and the 1 MB encode all in a worker thread (they held the event loop)
+            return await asyncio.to_thread(lambda: json_body(session_outcomes.build(
+                store, date, _costs(), limit, positions=positions, positions_reason=reason)))
         except Exception as exc:
             _log.warning("session_outcomes_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Session outcomes unavailable; check Operations.") from exc

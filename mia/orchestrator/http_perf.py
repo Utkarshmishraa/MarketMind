@@ -3,11 +3,14 @@
 * `SelectiveGZip` - gzip for JSON / JS / CSS / HTML, never for the decision SSE stream or binary images.
 * `JsonETag` - (T-570) an ETag on every 200 JSON GET under /api/ and 304 Not Modified when the request's
   If-None-Match names it, so an unchanged poll sends no body. SelectiveGZip wraps it (hash of the plain body).
+* `json_body` / `json_off_loop` - (T-1515) a large JSON body encoded the way FastAPI encodes a returned dict, but
+  in a worker thread, so a 1 MB list read does not hold the event loop while every other read waits.
 * `ChartCache` - candle cache whose lifetime follows the bar interval, keeps the last good result for stale
   serving when Kite fails (marked stale, never fabricated).
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import time
 from collections import OrderedDict
@@ -15,6 +18,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse, Response
 from starlette.middleware.gzip import GZipMiddleware
 
 import market_schedule
@@ -46,6 +51,19 @@ class SelectiveGZip:
             await self.gzip(scope, receive, send)
             return
         await self.app(scope, receive, send)
+
+
+def json_body(content: Any) -> Response:
+    """``content`` rendered exactly as FastAPI renders a returned dict (jsonable_encoder, then JSONResponse). Call it
+    from a sync (threadpool) handler; an async handler awaits ``json_off_loop``."""
+    return Response(content=JSONResponse(jsonable_encoder(content)).body, media_type="application/json")
+
+
+async def json_off_loop(content: Any) -> Response:
+    """T-1515 (owner 23 Oct 2026: every page too slow): FastAPI encodes a returned dict ON the event loop, also for a
+    sync handler. The Desk's list reads (inbox 0.8 MB, ideas 0.85 MB, session outcomes 1 MB live) each held the loop
+    0.2-0.7 s, so the Desk's ~40 parallel load reads queued behind them (3-6 s each). Same bytes, worker thread."""
+    return await asyncio.to_thread(json_body, content)
 
 
 def etag_matches(if_none_match: str | None, etag: str | None) -> bool:

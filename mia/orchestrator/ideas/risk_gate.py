@@ -22,6 +22,7 @@ from pathlib import Path
 
 import yaml
 
+from config_cache import load_yaml, parse_yaml
 from orchestrator import reward_risk
 from orchestrator.ideas.series import IST
 from orchestrator.risk import _RISK_CONFIG as RISK_CONFIG  # one path for the RiskEngine and the idea gate
@@ -45,8 +46,9 @@ IDEAS_CONFIG = Path(__file__).resolve().parents[2] / "config" / "ideas.yaml"
 def load_config(path: Path | None = None) -> tuple[dict, str | None]:
     """risk.yaml and a short content hash; ({}, None) when unreadable (every check then reports UNAVAILABLE)."""
     try:
-        raw = Path(path or RISK_CONFIG).read_bytes()
-        data = yaml.safe_load(raw) or {}
+        source = Path(path or RISK_CONFIG)
+        raw = source.read_bytes()
+        data = parse_yaml(raw, str(source)) or {}   # T-1515 / T-1509: parsed once per file content, a copy per call
         return (data if isinstance(data, dict) else {}), sha256(raw).hexdigest()[:12]
     except (OSError, yaml.YAMLError):
         return {}, None
@@ -56,7 +58,7 @@ def approval_quote_config(path: Path | None = None) -> dict:
     """ideas.yaml `approval_quote` (T-362): how the live quote fetched at approval is compared with the card.
     {} when unreadable: the comparison then reports UNAVAILABLE (fail closed), never PASS."""
     try:
-        data = yaml.safe_load(Path(path or IDEAS_CONFIG).read_text(encoding="utf-8")) or {}
+        data = load_yaml(path or IDEAS_CONFIG) or {}
         block = data.get("approval_quote") if isinstance(data, dict) else None
         return block if isinstance(block, dict) else {}
     except (OSError, yaml.YAMLError):

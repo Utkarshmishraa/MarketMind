@@ -7,6 +7,8 @@ from pathlib import Path
 
 import yaml
 
+from config_cache import load_yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS_PATH = ROOT / "replay_lab" / "settings.yaml"
 _LIVE_SESSIONS = {"PRE_MARKET", "OPENING", "ACTIVE", "LATE_SESSION", "CLOSING", "CLOSING_AUCTION", "UNKNOWN"}
@@ -20,7 +22,7 @@ _REASON_TEXT = {
 
 def load_settings(path: Path = SETTINGS_PATH) -> dict:
     try:
-        return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        return load_yaml(path) or {}   # T-1515: parsed once per file content
     except (OSError, yaml.YAMLError):
         return {}
 

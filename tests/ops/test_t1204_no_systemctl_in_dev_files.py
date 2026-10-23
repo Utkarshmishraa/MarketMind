@@ -16,8 +16,12 @@ CALL = re.compile(r"systemctl\s+(restart|start|stop|enable|disable|is-active|sho
 
 def tracked() -> list[str]:
     out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                         capture_output=True, check=True).stdout
-    return [p for p in out.decode("utf-8").split("\0") if p]
+                         capture_output=True)
+    if out.returncode == 0:
+        return [p for p in out.stdout.decode("utf-8").split("\0") if p]
+    # T-1561: the release gate runs this on a `git archive` export (no .git): every file of the export is the commit
+    return [p.relative_to(ROOT).as_posix() for p in ROOT.rglob("*")
+            if p.is_file() and not ({"node_modules", ".git", ".next"} & set(p.relative_to(ROOT).parts))]
 
 
 def test_no_tracked_runtime_file_calls_systemctl():
