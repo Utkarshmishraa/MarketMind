@@ -1,46 +1,46 @@
 'use client';
-// The one app shell (T-394, T-1198; owner 21 Oct "one purpose one component"), rendered by app/layout.jsx on every page:
-// navigation by job (page tabs, footer links, the phone page menu), one status strip with one shared status hook
-// (T-394.2), the page name rule, keyboard and targets (skip link, `g` shortcuts, ? help), the UI preferences (density,
-// trusted location) and the CRITICAL banner (T-394.3), mounted once here for every page.
+// The one app shell (T-394, T-1198; T-1399 = T-1394 section 2, owner froze it 22 Oct ~20:50), rendered by app/layout.jsx
+// on every page. One layout: a top-h header over the page content (content width only), and a full-height right rail
+// with the Market & status panel on top (session, SHADOW, Kite, data age, open risk, the index prices: always visible)
+// and the one Alert box under it. No footer: every footer item has a home (owner 22 Oct 19:05): the status pills are in
+// the Market panel; the clock, Refresh + refreshed time, Help, Tour, Learn, Density and version are at the header's right
+// end and in its ? menu; the Other pages links are page tabs (Trades > Holdings, Backtest > Paper, System > AI / Dev
+// board). Also here: the page name rule, keyboard (skip link, `g` shortcuts, ? help), the UI preferences (density,
+// trusted location). The phone (< 780 px) shows the index ticker under the header and the Alert box as a bottom bar.
 import Link from 'next/link';
-import {usePathname, useRouter} from 'next/navigation';
-import {useCallback, useEffect, useState} from 'react';
+import {usePathname, useRouter, useSearchParams} from 'next/navigation';
+import {Suspense, useCallback, useEffect, useState} from 'react';
+import {useQuery} from '@tanstack/react-query';
 import {isTrustedAppLocation} from '@/lib/app-access';
 import {requestRefresh, MIA_REFRESHED_EVENT} from '@/lib/mia-refresh';
 import {MARKETMIND_VERSION} from '@/lib/version';
-import {useShellStatus} from '@/lib/use-shell-status';
+import {SHELL_POLL_MS, useShellStatus} from '@/lib/use-shell-status';
+import {riskDayQuery} from '@/hooks/usePersonalTrades';
 import GlobalAlerts from '../alerts-global/GlobalAlerts';
 import CardGuide from '../CardGuide';
 import styles from './Shell.module.css';
-import Strip, {HeaderStatus} from './Strip';
+import Strip from './Strip';
+import MarketPanel from './MarketPanel';
+import {openRiskView} from './market-panel';
 import {tabTitle} from './model';
-import {SHORTCUTS, documentTitleFor, isActive, isTypingTarget, footerItems, namedInNav, pageMenuItems, pageNameFor, pageTabItems} from './nav';
-import {readLearn, writeLearn} from './teaching';
+import {PAGES, SHORTCUTS, documentTitleFor, isTypingTarget, pageFor, pageMenuItems, pageTabs} from './nav';
+import {TOUR, readLearn, writeLearn} from './teaching';
 
 const DENSITY_KEY = 'mia.density';   // UI preference only (comfort | compact); nothing sensitive. The Desk reads the same key.
 
 // Pages whose own heading is the content (a stand-alone status page), so their h1 stays visible.
 const KEEP_TITLE = new Set(['/kite-callback']);
 
-// Desktop tabs use the compact visible label and retain the full page name for assistive technology.
-const navText = (item) => item.short || item.label;
+const HELP = [['g h', 'Dashboard'], ['g d', 'Desk'], ['g t', 'Trades'], ['g i', 'Options'], ['g c', 'Charts'], ['g n', 'News'],
+  ['g b', 'Backtest'], ['g s', 'System'], ['g a', 'System › AI'], ['?', 'this help'], ['Esc', 'close']];
 
-function NavItem({item, pathname, className, onNavigate, short = true}) {
-  const named = short && item.short ? {'aria-label': item.label, title: item.label} : {};
-  const text = short ? navText(item) : item.label;
-  if (item.external) {
-    return <a href={item.href} className={className} target="_blank" rel="noopener noreferrer" onClick={onNavigate} {...named}>{text}</a>;
-  }
-  const active = isActive(pathname, item.href);
-  return (
-    <Link href={item.href} prefetch={false} aria-current={active ? 'page' : undefined} onClick={onNavigate} {...named}
-      className={active ? `${className} ${styles.active}` : className}>{text}</Link>
-  );
+/** The query string after mount (the tabs mark the active view); a Suspense boundary keeps static pages static. */
+function SearchReader({onSearch}) {
+  const params = useSearchParams();
+  const search = params ? params.toString() : '';
+  useEffect(() => { onSearch(search); }, [search, onSearch]);
+  return null;
 }
-
-const HELP = [['g d', 'Desk'], ['g t', 'Trades'], ['g i', 'Insight'], ['g h', 'Dashboard'],
-  ['g c', 'Charts'], ['g a', 'AI'], ['g n', 'News'], ['?', 'this help'], ['Esc', 'close']];
 
 /**
  * `pathname` and `local` default to the current route and to this browser's location (known after mount); tests pass
@@ -50,19 +50,25 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const router = useRouter();
   const routePath = usePathname();
   const pathname = pathnameProp ?? routePath;
+  const [search, setSearch] = useState('');
   const [trusted, setTrusted] = useState(null);   // null until known: no Log out flash on this PC
   const local = localProp ?? trusted;
   const [density, setDensity] = useState('comfort');
   const status = useShellStatus(statusFetchers, pathname);
+  // open risk for the Market panel: the Trades page's own risk-day read (one React Query key, shared)
+  const riskQuery = useQuery(riskDayQuery(true));
+  const risk = {data: riskQuery.data ?? null, loading: riskQuery.isPending, error: riskQuery.error ? riskQuery.error.message : ''};
   const [now, setNow] = useState(null);
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const [help, setHelp] = useState(false);
+  const [tour, setTour] = useState(false);
   const [learn, setLearn] = useState(false);
   const [refreshedAt, setRefreshedAt] = useState(null);
-  const pageName = pageNameFor(pathname);
-  const documentName = documentTitleFor(pathname);
-  const tabs = pageTabItems(local === true);
-  const links = footerItems(local === true);
+  const page = pageFor(pathname);
+  const documentName = documentTitleFor(pathname, search);
+  const pages = PAGES.map((p) => ({href: p.href, label: p.label, active: page?.id === p.id}));
+  // the this-PC-only tabs are drawn until the location says otherwise, so the header never grows after load on this PC
+  const tabs = pageTabs(pathname, search, local !== false);
   const menuItems = pageMenuItems(local === true);
 
   useEffect(() => setTrusted(isTrustedAppLocation(window.location)), []);
@@ -85,20 +91,20 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
     return () => { clearInterval(tick); window.removeEventListener(MIA_REFRESHED_EVENT, onRefreshed); };
   }, []);
   useEffect(() => { document.title = tabTitle(documentName); }, [documentName]);
-  useEffect(() => { setPageMenuOpen(false); setHelp(false); }, [pathname]);
+  useEffect(() => { setPageMenuOpen(false); setHelp(false); setTour(false); }, [pathname]);
 
-  // Esc closes the phone page menu / help (focus returns to the trigger).
+  // Esc closes the phone page menu / help / tour (focus returns to the trigger).
   useEffect(() => {
-    if (!pageMenuOpen && !help) return undefined;
+    if (!pageMenuOpen && !help && !tour) return undefined;
     const onKey = (event) => {
       if (event.key !== 'Escape') return;
-      const trigger = document.querySelector('[data-page-menu]');
-      setPageMenuOpen(false); setHelp(false);
+      const trigger = document.querySelector(pageMenuOpen ? '[data-page-menu]' : '[data-control="menu"]');
+      setPageMenuOpen(false); setHelp(false); setTour(false);
       trigger?.focus?.();
     };
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('keydown', onKey); };
-  }, [pageMenuOpen, help]);
+  }, [pageMenuOpen, help, tour]);
 
   // `g` + key go-to shortcuts and `?` help; ignored while typing or with a modifier key (review must-fix 7).
   useEffect(() => {
@@ -126,38 +132,24 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   return (
     <div className={`app-shell viewport-layout ${styles.root}${pathname === '/orchestrator' ? ' orchestrator-layout' : ''}`} data-shell="app"
       data-local={local === null ? 'unknown' : String(local === true)}>   {/* T-1051 gate 18 Oct: the nav settles once this is known */}
+      <Suspense fallback={null}><SearchReader onSearch={setSearch} /></Suspense>
       <a href="#shell-content" className={styles.skip}>Skip to content</a>
-      <header className={styles.bar}>
-        <div className={styles.row}>
-          {/* T-1141 (owner 20 Oct): product name and the page tabs on the left; status on the right (HeaderStatus) */}
-          <b className={styles.brand} data-testid="shell-brand">MarketMind</b>
-          <nav className={styles.nav} aria-label="Page tabs">
-            {tabs.map((item) => <NavItem key={item.href} item={item} pathname={pathname} className={styles.link} />)}
-          </nav>
-          <HeaderStatus status={status} now={now} />
-          <button type="button" className={styles.pageMenuButton} data-page-menu aria-expanded={pageMenuOpen}
-            aria-controls="shell-pages" aria-label="Open page menu" onClick={() => setPageMenuOpen((open) => !open)}>Pages</button>
+      <div className={styles.main}>
+        <Strip pages={pages} tabs={tabs} now={now} refreshedAt={refreshedAt} statusAt={status.at} pollMs={SHELL_POLL_MS} busy={status.busy}
+          onRefresh={() => requestRefresh('shell')} learn={learn} onLearn={toggleLearn} density={density} onDensity={chooseDensity}
+          onHelp={() => setHelp((open) => !open)} onTour={() => setTour((open) => !open)} version={MARKETMIND_VERSION}
+          pageMenuOpen={pageMenuOpen} onPageMenu={() => setPageMenuOpen((open) => !open)} />
+        <div className={`app-content ${styles.appContent}`}>
+          <div id="shell-content" tabIndex={-1} data-page-title={hideTitle ? 'strip' : 'page'} className={`content-wrap ${styles.content}${hideTitle ? ` ${styles.hideTitle}` : ''}`}>
+            {children}
+          </div>
+          <CardGuide pathname={pathname} />
         </div>
-      </header>
-
-      <div className="app-content">
-        <GlobalAlerts pathname={pathname} readOnly={status.context?.readOnly} />
-        <div id="shell-content" tabIndex={-1} data-page-title={hideTitle ? 'strip' : 'page'} className={`content-wrap ${styles.content}${hideTitle ? ` ${styles.hideTitle}` : ''}`}>
-          {children}
-        </div>
-        <CardGuide pathname={pathname} />
       </div>
-
-      <footer className={styles.footer}>
-        <Strip pageName={pageName} pageInNav={namedInNav(pathname, local === true)} status={status} now={now} learn={learn} onLearn={toggleLearn} density={density}
-          onDensity={chooseDensity} onRefresh={() => requestRefresh('shell')} refreshedAt={refreshedAt} onHelp={() => setHelp((open) => !open)} />
-        <div className={styles.footerMeta}>
-          <span className={styles.version} aria-label={`Version ${MARKETMIND_VERSION}`} title={`Version ${MARKETMIND_VERSION}`} data-testid="marketmind-version">{MARKETMIND_VERSION}</span>
-          <nav className={styles.footerLinks} aria-label="Other pages">
-            {links.map((item) => <NavItem key={item.href} item={item} pathname={pathname} className={styles.footerLink} short={false} />)}
-          </nav>
-        </div>
-      </footer>
+      <div className={styles.rail} data-testid="shell-rail">
+        <MarketPanel status={status} now={now} risk={risk} learn={learn} />
+        <GlobalAlerts pathname={pathname} readOnly={status.context?.readOnly} risk={openRiskView(risk.data, risk)} />
+      </div>
       {pageMenuOpen ? (
         <div id="shell-pages" className={styles.pageMenu} role="dialog" aria-modal="true" aria-label="Pages">
           <div className={styles.sheetHead}>
@@ -165,7 +157,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
             <button type="button" className={styles.sheetClose} onClick={close}>Close</button>
           </div>
           <ul className={styles.moreItems}>
-            {menuItems.map((item) => <li key={item.href}><NavItem item={item} pathname={pathname} className={styles.sheetLink} onNavigate={close} short={false} /></li>)}
+            {menuItems.map((item) => <li key={item.href}><Link href={item.href} prefetch={false} className={item.sub ? `${styles.sheetLink} ${styles.sheetSub}` : styles.sheetLink} onClick={close}>{item.label}</Link></li>)}
           </ul>
         </div>
       ) : null}
@@ -173,8 +165,15 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
         <div className={styles.help} role="dialog" aria-label="Keyboard shortcuts">
           <strong>Keyboard</strong>
           <dl>{HELP.map(([k, d]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{d}</dd></div>)}</dl>
-          <p className={styles.dim}>Shortcuts are ignored while you type in a field. They do not reach inside the Orchestrator frame.</p>
+          <p className={styles.dim}>Shortcuts are ignored while you type in a field. They do not reach inside the Desk frame.</p>
           <button type="button" className={styles.btn} onClick={() => setHelp(false)}>Close</button>
+        </div>
+      ) : null}
+      {tour ? (
+        <div className={styles.help} role="dialog" aria-label="Tour of the screen">
+          <strong>Tour of the screen</strong>
+          <ol className={styles.tour}>{TOUR.map(([h, text]) => <li key={h}><b>{h}.</b> {text}</li>)}</ol>
+          <button type="button" className={styles.btn} onClick={() => setTour(false)}>Close</button>
         </div>
       ) : null}
     </div>

@@ -1,8 +1,9 @@
 'use client';
-// T-1223 (owner 22 Oct): News under AI at /ai/news, the base for AI over stored news (RAG). Container only: useNews
+// T-1223 (owner 22 Oct): News, the base for AI over stored news (RAG). T-1403: at /news again; what the AI knows is the
+// Knowledge tab (components/ai/AiScreens NewsKnowledge). Container only: useNews
 // pages (GET /api/news) and the board's AI slice (useOpsBoard) -> ./model -> components/ui. While AI is off the
 // stored headlines still show, labelled STALE, and the Knowledge (RAG) card says UNAVAILABLE.
-import {useMemo, useState} from 'react';
+import {useState} from 'react';
 import {useQueries, useQueryClient} from '@tanstack/react-query';
 import {Card, EmptyState, ErrorState, IconButton, Loading, PageGrid, PageHeader, Section, StatusChip} from '@/components/ui';
 import {getMarketNews} from '@/lib/api-client';
@@ -11,9 +12,6 @@ import type {NewsPageBody} from '@/hooks/useNews';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import type {OpsBoard} from '@/hooks/useOpsBoard';
 import {QUERY_KEYS} from '@/hooks/query-core';
-import AiTabs from '../AiTabs';
-import {KnowledgeCard} from '../AiBoardParts';
-import {mapKnowledge} from '../model';
 import {mapFeed, NEWS_PAGE_SIZE, WINDOWS} from './model';
 import type {StoryView} from './model';
 import styles from '../AiBoard.module.css';
@@ -57,7 +55,6 @@ export default function NewsBoard() {
   const ai = useOpsBoard(selectAi);
   const bodies = pages.map((p) => p.data as NewsPageBody | undefined);
   const feed = mapFeed(bodies, {region, linkedOnly, search});   // a few hundred stories at most: cheap per render
-  const knowledge = useMemo(() => mapKnowledge(ai.data), [ai.data]);
   const aiOff = ai.data ? ai.data.state !== 'OK' : false;
   const first = pages[0];
   const loadingMore = pages.some((p) => p.isFetching);
@@ -83,7 +80,6 @@ export default function NewsBoard() {
     <main className={`container ${styles.page} ${styles.newsPage}`} data-page="ai-news">
       <PageHeader title="News" meta="India & global · India effects are context, not trade calls"
         purpose="Headlines that may move the market, kept with the AI so its answers can search them. Read the newest first; tags show which stocks or sectors a story touches."
-        status={<AiTabs current="/ai/news" />}
         actions={<IconButton icon="refresh" label={refreshing || feed.refreshing ? 'Refreshing feed…' : 'Refresh news'}
           busy={refreshing || feed.refreshing} disabled={first.isPending} onClick={refresh} />} />
 
@@ -101,8 +97,8 @@ export default function NewsBoard() {
 
       {/* T-629: one scroll owner for the stories; the header and filters stay put. */}
       <div className={styles.newsScroll} role="region" aria-label="News feed" tabIndex={0}>
-      <Section title="Feed & knowledge" meta={`${feed.loaded} unique stories loaded · ${feed.total} source records in selected window`}>
-        <PageGrid label="Feed and knowledge" column="md">
+      <Section title="Feed" meta={`${feed.loaded} unique stories loaded · ${feed.total} source records in selected window`}>
+        <PageGrid label="Feed" column="md">
           <Card id="news-feed" title="Feed status" state={feedState} meta={feed.status}>
             <div data-testid="news-feed-state" data-ai={aiOff ? 'off' : ai.data ? 'on' : 'unknown'}>
               {aiOff ? <p className={styles.note}>AI is off (on demand; trading never waits on it). These are the stored headlines; nothing new is analysed until AI starts.</p> : null}
@@ -122,7 +118,6 @@ export default function NewsBoard() {
               ) : null}
             </div>
           </Card>
-          <KnowledgeCard knowledge={knowledge} />
         </PageGrid>
       </Section>
 

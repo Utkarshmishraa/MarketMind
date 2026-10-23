@@ -42,14 +42,15 @@ async function mockLedger(page: Page) {
   });
 }
 
-test('T-1096 paper results and footer nav identify the current page', async ({page}) => {
+test('T-1096 / T-1399 paper results and the header (Backtest › Paper tab) identify the current page', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date('2026-10-17T04:15:00.000Z'));
   await mockLedger(page);
   await page.goto(`${BASE_URL}/paper-ledger`);
 
   await expect(page.getByRole('heading', {name: 'Paper ledger'})).toBeVisible();
-  const navLedger = page.getByRole('navigation', {name: 'Other pages'}).getByRole('link', {name: 'Paper ledger'});
+  await expect(page.getByTestId('shell-header').getByRole('link', {name: 'Backtest'})).toHaveAttribute('aria-current', 'page');
+  const navLedger = page.getByTestId('page-tabs').getByRole('link', {name: 'Paper'});
   await expect(navLedger).toBeVisible();
   await expect(navLedger).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('paper-ledger-banner')).toContainText('PAPER / SIMULATED');

@@ -42,12 +42,13 @@ test('FT-29 and FT-39 native Insight reads computed routes and labels Kite', asy
   expect(statuses.map(s => s.status)).toEqual([200, 200, 200, 200]);
 });
 
-test('FT-31 Chat lands on the in-app News & knowledge page on a phone (T-1225: no separate AIAD app)', async ({page}) => {
+test('FT-31 Chat lands on the in-app News › Knowledge page on a phone (T-1225: no separate AIAD app)', async ({page}) => {
   await setup(page);
   await page.setViewportSize({width: 390, height: 844});
   const response = await page.request.get('/chat', {maxRedirects: 0});
   expect(response.status()).toBe(307);
-  expect(new URL(response.headers()['location'], 'http://x').pathname).toBe('/ai/news');
+  const location = new URL(response.headers()['location'], 'http://x');
+  expect(location.pathname + location.search).toBe('/news?tab=knowledge');   // T-1403
 });
 
 test('FT-32 and FT-50 Batches uses IST and a working manual ban-list form', async ({page}) => {

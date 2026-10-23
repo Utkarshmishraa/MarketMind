@@ -1,0 +1,62 @@
+import {describe, expect, it} from 'vitest';
+import {knowledgeCards, knowledgeKpis, loadedModel, plainTask, systemAiCards, systemAiKpis} from '../components/ai/ai-screens';
+import {BOARD_AI_OFF, BOARD_AI_ON} from './e2e/support/ops-board-fixture';
+
+// T-1403 (T-1394 section 6.9): System › AI and News › Knowledge KPIs and cards from the board's AI slice. SIMULATED.
+const on = BOARD_AI_ON.ai as any, off = BOARD_AI_OFF.ai as any;
+const byId = (list: {id: string}[]) => Object.fromEntries(list.map((k) => [k.id, k])) as Record<string, any>;
+
+describe('System › AI', () => {
+  it('six KPIs in the spec order with values, units, ages and colour rules from real fields', () => {
+    const k = systemAiKpis(on);
+    expect(k.map((x) => x.label)).toEqual(['AI', 'Answer time', 'Slowest answers', 'Errors, 24 h', 'Answers that pass', 'GPU memory free']);
+    const v = byId(k);
+    expect(v.ai).toMatchObject({value: 'Ready', change: 'qwen2.5 7b', state: 'ok', asOf: on.fetched_at});
+    expect(v.p50).toMatchObject({value: '2.1', unit: 's'});
+    expect(v.p95).toMatchObject({value: '6.4', numeric: 6.4});
+    expect(v.errors).toMatchObject({value: '2.1', unit: '%', change: '2 of 96'});
+    expect(v.pass).toMatchObject({value: '88', unit: '%'});
+    expect(v.gpu).toMatchObject({value: '4.5', unit: 'GB', change: 'of 12.0 GB'});
+    for (const x of k) expect(String(x.change ?? '').length, `${x.id} change`).toBeLessThanOrEqual(12);
+    for (const x of k) expect(String(x.value).length, x.id).toBeLessThanOrEqual(10);   // KPI text budget
+  });
+  it('AI off: the AI KPI says Off (on demand), every other KPI says why, cards say what still works', () => {
+    const k = byId(systemAiKpis(off));
+    expect(k.ai).toMatchObject({value: 'Off', change: 'on demand'});
+    for (const id of ['p50', 'p95', 'errors', 'pass', 'gpu']) expect(k[id]).toMatchObject({value: null, reason: off.message});
+    const cards = systemAiCards(off);
+    expect(cards.map((c) => c.id)).toEqual(['off', 'tasks']);
+    expect(cards[1]).toMatchObject({state: 'na', reason: off.message});
+  });
+  it('board not read yet: no number is invented', () => {
+    expect(systemAiKpis(undefined).every((k) => k.value === null && k.loading === true)).toBe(true);
+  });
+  it('cards: model and GPU, queue, what it does, checked answers, jobs, where each task runs (plain task words)', () => {
+    const c = byId(systemAiCards(on));
+    expect(Object.keys(c)).toEqual(['model', 'queue', 'tasks', 'checked', 'jobs', 'admission']);
+    expect(c.model.rows[0]).toEqual({label: 'Loaded', value: 'qwen2.5:7b-instruct'});
+    expect(c.tasks.rows[0]).toEqual({label: 'alert explain', value: '41 calls · 2 failed'});
+    expect(plainTask('market-explain-decision')).toBe('Explaining an idea');
+    expect(loadedModel(on)).toBe('qwen2.5:7b-instruct');
+    expect(loadedModel(off)).toBe(null);
+  });
+});
+
+describe('News › Knowledge', () => {
+  it('six KPIs: documents, added today, last update, answers that pass, explaining ideas, your ratings', () => {
+    const k = knowledgeKpis(on);
+    expect(k.map((x) => x.label)).toEqual(['Documents', 'Added today', 'Last update', 'Answers that pass', 'Explaining ideas', 'Your ratings']);
+    const v = byId(k);
+    expect(v.docs.value).toBe('1,840');
+    expect(v.today.value).toBe('64');
+    expect(v.last).toMatchObject({value: '2', unit: 'min ago'});
+    expect(v.explain).toMatchObject({value: null, reason: 'no idea explanation was checked'});   // the fixture has no market-explain-decision
+    expect(v.ratings).toMatchObject({value: 'None', change: 'not collected'});
+  });
+  it('AI off: every KPI says why; cards are not available with the reason, the rest still explains', () => {
+    expect(knowledgeKpis(off).every((k) => k.value === null && k.reason === off.message)).toBe(true);
+    const c = byId(knowledgeCards(off));
+    expect(c.read).toMatchObject({state: 'na', reason: off.message});
+    expect(c.where.rows.map((r: any) => r.value)).toEqual(['labelled', 'labelled', 'labelled']);
+  });
+});

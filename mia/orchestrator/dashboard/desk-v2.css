@@ -1019,3 +1019,35 @@ body.desk-v2-phone #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { grid-template-c
 #desk-v2 ::-webkit-scrollbar-track, #desk-v2 ::-webkit-scrollbar-corner { background: var(--dv-s1); }
 #desk-v2 ::-webkit-scrollbar-thumb { background: var(--dv-line-strong); border: 2px solid var(--dv-s1); border-radius: 8px; }
 #desk-v2 ::-webkit-scrollbar-thumb:hover { background: var(--dv-mu); }
+
+/* T-1399 (T-1394 section 2.1): the stand-alone Desk's Market & status panel (ui-market.js), the same sizes and colours as the
+   web shell's panel (mia/web/components/shell/Shell.module.css .mkt*), on the generated tokens (ui-tokens.css). Inside the
+   web app the Desk never renders it (the shell's panel is the one place). */
+.ui-mkt { position: relative; min-height: var(--mkt-h); box-sizing: border-box; padding: 6px 10px; border-bottom: 1px solid var(--line);
+  background: var(--panel); color: var(--text); font-family: var(--font-sans); font-size: var(--f12); line-height: 1.4; }
+.ui-mkt *, .ui-mkt *::before, .ui-mkt *::after { box-sizing: border-box; }
+.ui-mkt-head { display: flex; align-items: center; height: 24px; white-space: nowrap; min-width: 0; }
+.ui-mkt-head > span { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.ui-mkt-status { position: relative; display: flex; align-items: center; gap: 5px; height: 20px; padding-right: 20px; white-space: nowrap; min-width: 0; overflow: hidden; color: var(--muted); }
+.ui-mkt-status > span { overflow: hidden; text-overflow: ellipsis; flex: none; }
+.ui-mkt-mode { min-width: 56px; } .ui-mkt-kite { min-width: 100px; } .ui-mkt-data { flex: 1 1 auto !important; min-width: 0; }
+.ui-mkt-mode::after, .ui-mkt-kite::after { content: ' ·'; color: var(--faint); }
+.ui-mkt-why { position: absolute; right: 0; top: 3px; padding: 0; background: none; }
+.ui-mkt-risk { display: flex; align-items: center; height: 24px; margin: 4px 0 2px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-control);
+  color: var(--text); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui-mkt-risk[data-tone='crit'] { border-color: var(--critL); }
+.ui-mkt-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--f12); }
+.ui-mkt-table th, .ui-mkt-table td { height: 20px; padding: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
+.ui-mkt-table th { text-align: left; color: var(--text); }
+.ui-mkt-cname { width: 33%; } .ui-mkt-clast { width: 28%; } .ui-mkt-cchg { width: 24%; } .ui-mkt-cage { width: 15%; }
+.ui-mkt-num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); }
+.ui-mkt-num.ui-tone[data-tone='up'] { color: var(--up); } .ui-mkt-num.ui-tone[data-tone='down'] { color: var(--down); }
+.ui-mkt-age { text-align: right; color: var(--faint); }
+.ui-mkt:is([data-state='stale'], [data-state='unreadable']) .ui-mkt-num, .ui-mkt-table tr[data-age-state='stale'] .ui-mkt-num { color: var(--faint); }
+.ui-mkt-table tr[data-age-state='stale'] .ui-mkt-age { color: var(--act); }
+.ui-mkt-table .ui-mkt-age[data-age-tone='crit'] { color: var(--crit); }
+.ui-mkt-warn { margin: 4px 0 0; padding: 2px 6px; border: 1px solid var(--actL); border-radius: var(--r-control); background: var(--actBg); color: var(--act); }
+.ui-mkt-warn[data-tone='crit'] { border-color: var(--critL); background: var(--critBg); color: var(--crit); }
+.ui-mkt-whytext { position: absolute; left: 6px; right: 6px; top: calc(100% - 2px); z-index: 50; display: grid; gap: 4px; padding: 8px 10px;
+  background: var(--panel); border: 1px solid var(--lineStrong); border-radius: var(--radius); }
+.ui-mkt-whytext p { margin: 0; }

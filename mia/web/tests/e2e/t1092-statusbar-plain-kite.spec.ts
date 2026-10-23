@@ -31,14 +31,16 @@ for (const state of ['connected', 'expired'] as const) {
     await mockShell(page, state);
     await page.goto('/dashboard');
 
-    const strip = page.getByTestId('shell-header-status');   // T-1141: Kite is in the top bar now
+    const strip = page.getByTestId('market-status');   // T-1399: Kite is in the Market panel, one plain word, full words in its title
     const kite = strip.locator('[data-chip="kite"]');
     if (state === 'connected') {
-      await expect(kite).toContainText('Kite connected · 07:05');
+      await expect(kite).toHaveText('Kite OK');
+      await expect(kite).toHaveAttribute('title', /Kite connected · 07:05/);
       await expect(kite).toHaveAttribute('data-tone', 'ok');
     } else {
-      await expect(kite).toContainText('Kite: log in (expired 06:00)');
-      await expect(kite).toHaveAttribute('data-tone', 'critical');
+      await expect(kite).toHaveText('Kite logged out');
+      await expect(kite).toHaveAttribute('title', /Kite token expired at 06:00/);
+      await expect(kite).toHaveAttribute('data-tone', 'crit');
     }
     const chips = strip.locator('[data-chip]:visible');
     for (const chip of await chips.all()) {

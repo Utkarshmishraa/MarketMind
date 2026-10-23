@@ -228,7 +228,15 @@
   const tourSlot = el('span', 'dv-tourslot');   // desk-tour.js: "Tour after the close" chip while the session runs
   // T-612.7 (user Q3, 9 Oct ~20:05: no P&L or trade bookkeeping on the desk): the P&L pill is not in the strip; the
   // risk pill keeps the day budget used and the open risk (inputs to approving), with no P&L figure
-  strip.append(phaseEl, qNifty, qBank, qVix, pRO, pKite, pInsight, pMode, pRisk, pDisc, pLoad, pBt, el('span', 'dv-grow'), viewSeg, liveSeg, refreshBtn, refreshed, tourSlot, helpBtn);
+  // T-1399 B4b (T-1394 section 2.2; owner 22 Oct "no repeated displays of the same fact"): inside the web app the shell's
+  // Market & status panel shows the session + time, the clock (header), the index prices, Kite, SHADOW, the data age and
+  // the open risk once, so the framed Desk does not build its copies at all (they are still updated, detached, so the
+  // stand-alone Desk and its tests are unchanged). The NIFTY market-context line (a bias, not a price) stays.
+  const framed = document.body.classList.contains('embedded-workspace');
+  const shellOwns = new Set([phaseEl, qNifty, qBank, qVix, pKite, pInsight, pMode, pRisk, refreshed]);
+  strip.append(...[phaseEl, qNifty, qBank, qVix, pRO, pKite, pInsight, pMode, pRisk, pDisc, pLoad, pBt, el('span', 'dv-grow'), viewSeg, liveSeg, refreshBtn, refreshed, tourSlot, helpBtn]
+    .filter(n => !framed || !shellOwns.has(n)));
+  if (framed) strip.dataset.framed = 'shell';
   // 8 Oct (live): the alerts-fx sound control lives in #app, which v2 hides; it is moved into this group (same node,
   // listeners intact, never duplicated). T-909 (owner 17 Oct): ONE sound on / off button. Framed by the app, it is the
   // shell's top-bar button and the desk shows no sound group at all; stand-alone, alerts-fx's single button sits here.
@@ -401,14 +409,17 @@
   // T-546 / T-1348: at 1200 px and wider the list on the left and, beside it, the header rows (day line, context, chips)
   // and banners over the case file; .dv-right and .dv-top are display:contents below 1200 px (one stacked column).
   const topBox = el('div', 'dv-top');
-  topBox.append(hdrRow, ctxWhy, ctxPanel, fxBanners, banners);
+  topBox.append(hdrRow, ctxWhy, ctxPanel, ...(framed ? [] : [fxBanners, banners]));   // T-1399: framed, no banner slots
   const rightCol = el('div', 'dv-right'); rightCol.setAttribute('aria-label', 'Day line, market context and alerts');
   rightCol.append(topBox);
   const bootMask = el('div', 'dv-bootmask'); bootMask.setAttribute('role', 'status'); bootMask.setAttribute('aria-label', 'Loading desk');   // T-937
   bootMask.appendChild(el('p', 'dv-bootmask-text', 'Loading desk…'));
   for (let i = 0; i < 6; i += 1) bootMask.appendChild(el('div', 'dv-skeleton-row'));
   root.append(strip, rightCol, desk, reviewHost, bootMask);
-  root.insertBefore(alertBar, rightCol);
+  // T-1399 B4b (T-1361 R1 "one alert place"): framed, the web shell's Alert box is the one alert place, so the Desk does
+  // not mount its alert bar or banner slots (alerts-fx.js still runs: its sound plays through the shell, its banner nodes
+  // are adopted into these detached slots and never shown).
+  if (!framed) root.insertBefore(alertBar, rightCol);
   document.body.append(root, overlay, pop, criticalDialog);
   adoptFx(); setTimeout(adoptFx, 1500); window.addEventListener('load', adoptFx);
   function showView(v) {
@@ -425,9 +436,10 @@
     const three = !phone && ui.view !== 'review' && window.innerWidth >= 1200;
     cls(root, 'dv-3col', three);
     // T-886: desktop alerts occupy a full-width auto-height row, outside scrolling panes.
-    if (three && fxBanners.parentNode !== alertBar) alertBar.append(fxBanners, banners);
+    if (framed) { if (fxBanners.parentNode) fxBanners.remove(); if (banners.parentNode) banners.remove(); }   // T-1399: the shell's Alert box
+    else if (three && fxBanners.parentNode !== alertBar) alertBar.append(fxBanners, banners);
     else if (!three && fxBanners.parentNode !== topBox) topBox.append(fxBanners, banners);
-    alertBar.hidden = !three;
+    alertBar.hidden = framed || !three;
     listFoot.hidden = three;
     placeLanes();
   }

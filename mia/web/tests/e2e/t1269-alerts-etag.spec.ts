@@ -30,24 +30,26 @@ test('shell revalidates the compact alerts view while Dashboard keeps its full m
   const pageErrors: string[] = [];
   page.on('pageerror', error => pageErrors.push(error.message));
 
+  // T-1399: the alert shows as an item in the one Alert box (rail), which links to its card on the Desk
+  const item = page.getByTestId('alert-box').locator('[data-alert="T1269-STOP"]');
   await page.goto('/dashboard');
   await page.clock.runFor(2_000);
   expect(pageErrors).toEqual([]);
   expect(fullRequests.length).toBeGreaterThan(0);
   expect(compactRequests.length).toBeGreaterThan(0);
-  await expect(page.getByTestId('global-alert-visible-text')).toContainText('BANKNIFTY 56500 PE (fixture)');
+  await expect(item).toContainText('BANKNIFTY 56500 PE (fixture)');
   await expect.poll(() => fullRequests.length).toBe(1);
   await expect.poll(() => compactRequests.length).toBe(1);
   expect(new URL(fullRequests[0]).searchParams.get('view')).toBeNull();
   expect(new URL(compactRequests[0].url).searchParams.get('view')).toBe('alerts');
   expect(compactRequests[0].etag).toBeUndefined();
-  await expect(page.locator('[data-chip="alerts"]')).toHaveAttribute('data-focus-id', 'T1269-STOP');
+  await expect(item.getByRole('link', {name: 'Open on Desk'})).toHaveAttribute('href', '/orchestrator?focus=T1269-STOP');
 
   await page.clock.runFor(16_000);
   await expect.poll(() => compactRequests.length).toBe(2);
   expect(compactRequests[1].etag).toBe('"alerts-fixture-v1"');
-  await expect(page.getByTestId('global-alert-visible-text')).toContainText('BANKNIFTY 56500 PE (fixture)');
+  await expect(item).toContainText('BANKNIFTY 56500 PE (fixture)');
   expect(fullRequests.length).toBeGreaterThanOrEqual(2); // its query keeps polling independently of the global 304 cycle
   expect(fullRequests.every(url => new URL(url).searchParams.get('view') === null)).toBe(true);
-  await expect(page.locator('[data-chip="alerts"]')).toHaveAttribute('data-focus-id', 'T1269-STOP');
+  await expect(item.getByRole('link', {name: 'Open on Desk'})).toHaveAttribute('href', '/orchestrator?focus=T1269-STOP');
 });

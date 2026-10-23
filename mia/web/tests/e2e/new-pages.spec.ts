@@ -218,8 +218,9 @@ test('backtesting flow can run a strategy and show results', async ({ page }) =>
   await expect(page.getByRole('region', {name: 'Backtest result'})).toContainText('1.58');
 });
 
-test('old /chat links go to the in-app News & knowledge page (T-1225: the AIAD web app is retired)', async ({ page }) => {
+test('old /chat links go to the in-app News › Knowledge page (T-1225: the AIAD web app is retired)', async ({ page }) => {
   const response = await page.request.get('/chat?symbol=RELIANCE', { maxRedirects: 0 });
   expect([307, 308]).toContain(response.status());
-  expect(new URL(response.headers()['location'], 'http://x').pathname).toBe('/ai/news');
+  const location = new URL(response.headers()['location'], 'http://x');
+  expect(location.pathname + location.search).toBe('/news?tab=knowledge');   // T-1403
 });

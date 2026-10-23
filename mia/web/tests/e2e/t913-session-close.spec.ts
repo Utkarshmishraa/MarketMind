@@ -20,10 +20,11 @@ test('T-913 after the close the Kite pill names the schedule\'s F&O close (15:40
   await page.clock.setFixedTime(new Date('2026-10-08T16:05:00+05:30'));   // Thursday, a trading day, after the F&O close
   await mockStrip(page, {mode: 'CLOSED', session: 'POST_MARKET', trading_day: true, calendar_verified: true, label: 'Market closed'});
   await page.goto('/system-links');
-  const kite = page.getByTestId('shell-header-status').locator('[data-chip="kite"]');
-  await expect(kite).toHaveAttribute('aria-label', 'Kite logged in · closed · last 15:40', {timeout: 30_000});
-  await expect(kite).toHaveAttribute('data-tone', 'info');                 // muted, never an amber stale age
-  await expect(page.getByTestId('shell-header-status')).not.toContainText('15:30');
+  // T-1399: Kite is shown once, in the Market panel; its full words are its title
+  const kite = page.getByTestId('market-panel').locator('[data-chip="kite"]');
+  await expect(kite).toHaveAttribute('title', 'Kite logged in · closed · last 15:40', {timeout: 30_000});
+  await expect(kite).not.toHaveAttribute('data-tone', 'act');              // never an amber stale age after the close
+  await expect(page.getByTestId('market-panel')).not.toContainText('15:30');
 });
 
 // T-1198: the classic (v1) header and its clock fallback are retired; the one session check is covered by

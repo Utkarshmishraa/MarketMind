@@ -24,25 +24,25 @@ async function mock(page: Page, board: unknown) {
   });
 }
 
-test('T-1223 old /news links land on /ai/news, under the AI tab', async ({page}) => {
+test('T-1223 / T-1403 old /ai/news links land on /news, the News page of the one header, with its Knowledge tab', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await mock(page, BOARD_AI_ON);
-  await page.goto('/news');
-  await expect(page).toHaveURL(/\/ai\/news$/);
+  await page.goto('/ai/news');
+  await expect(page).toHaveURL(/\/news$/);
   await expect(page).toHaveTitle('News · MarketMind');
   await expect(page.getByRole('heading', {name: 'News', level: 1, exact: true})).toHaveCount(1);
-  const tabs = page.getByRole('navigation', {name: 'Page tabs'});
-  await expect(tabs.getByRole('link', {name: 'AI', exact: true})).toHaveAttribute('aria-current', 'page');
-  await expect(tabs.getByRole('link', {name: 'News', exact: true})).toHaveCount(0);
-  await expect(page.getByRole('navigation', {name: 'AI pages'}).getByRole('link', {name: 'News & knowledge'})).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('navigation', {name: 'Other pages'}).getByRole('link', {name: 'News', exact: true})).toHaveCount(0);
+  const pages = page.getByRole('navigation', {name: 'Pages'});
+  await expect(pages.getByRole('link', {name: 'News', exact: true})).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByTestId('page-tabs').getByRole('link', {name: 'Stories'})).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByTestId('page-tabs').getByRole('link', {name: 'Knowledge'})).toHaveAttribute('href', '/news?tab=knowledge');
+  await expect(page.getByRole('navigation', {name: 'AI pages'})).toHaveCount(0);   // the old AI tabs are retired
 });
 
 for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {width: 390, height: 844}]] as const) {
-  test(`T-1223 News renders stories with their labels and the Knowledge (RAG) card (${name})`, async ({page}) => {
+  test(`T-1223 News renders stories with their labels; knowledge is its own tab (${name})`, async ({page}) => {
     await page.setViewportSize(size);
     await mock(page, BOARD_AI_ON);
-    await page.goto('/ai/news');
+    await page.goto('/news');
     const feed = page.getByRole('region', {name: 'News feed'});
     await expect(feed.locator('article:has([data-testid="news-story"]) h3'))
       .toHaveText(['RELIANCE · name match · Rates and currency update (fixture)']);
@@ -51,12 +51,7 @@ for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {
     await expect(page.locator('#news-feed')).toContainText('4 of 7 feeds responded');
     await expect(page.getByTestId('news-feed-state')).toHaveAttribute('data-ai', 'on');
     await expect(page.locator('#news-feed [data-state="STALE"]')).toHaveCount(0);
-    const knowledge = page.getByTestId('knowledge-card');
-    await expect(knowledge).toHaveCount(1);
-    await expect(knowledge).toHaveAttribute('data-state', 'LIVE');
-    await expect(page.locator('#knowledge')).toContainText('1,840');
-    await expect(page.locator('#knowledge')).toContainText('9,120');
-    await expect(page.locator('#knowledge')).toContainText('news · market_event · orchestrator_evidence');
+    await expect(page.getByTestId('knowledge-card')).toHaveCount(0);   // T-1403: News › Knowledge (t1394-ai.spec.ts)
     await page.getByLabel('Region').selectOption('Global');
     await expect(page.getByLabel('NSE-linked stories')).not.toBeChecked();
     await expect(feed.locator('article:has([data-testid="news-story"]) h3'))
@@ -65,10 +60,10 @@ for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {
   });
 }
 
-test('T-1223 while AI is off the stored headlines show, labelled STALE, and Knowledge is UNAVAILABLE', async ({page}) => {
+test('T-1223 while AI is off the stored headlines show, labelled STALE, and Knowledge says the AI is off', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await mock(page, BOARD_AI_OFF);
-  await page.goto('/ai/news');
+  await page.goto('/news');
   const feed = page.getByRole('region', {name: 'News feed'});
   await expect(feed.locator('article:has([data-testid="news-story"])')).toHaveCount(1);
   await expect(page.getByTestId('news-feed-state')).toHaveAttribute('data-ai', 'off');
@@ -76,6 +71,7 @@ test('T-1223 while AI is off the stored headlines show, labelled STALE, and Know
   await expect(stale).toBeVisible();
   await expect(stale).toContainText('Stored headlines');
   await expect(page.locator('#news-feed')).toContainText('AI is off (on demand; trading never waits on it)');
-  await expect(page.getByTestId('knowledge-card')).toHaveCount(1);
-  await expect(page.getByTestId('knowledge-card')).toHaveAttribute('data-state', 'UNAVAILABLE');
+  await page.goto('/news?tab=knowledge');
+  await expect(page.locator('[data-card="read"]')).toHaveAttribute('data-state', 'na');
+  await expect(page.locator('[data-ai-label="off"]')).toHaveText('AI is off (on demand)');
 });

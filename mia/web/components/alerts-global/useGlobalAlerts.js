@@ -10,7 +10,6 @@
 //     browser's audio gesture; on / off is saved (mia-fx-prefs) and told to the Desk frame; sounds play at full level.
 // Read-only GETs, plus one POST /alerts/ack when the user presses Acknowledge (= seen; never offered on a read-only session).
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {newestAlertId, publishAlertCount} from './alert-count';
 import {publishMonitor, publishMonitorAcks, publishMonitorUnchanged, setMonitorRequester} from './monitor-feed';
 import {orchestratorBaseUrl, orchestratorDashboardUrl} from '@/lib/backend-transport';
 import fx from './fx';
@@ -55,7 +54,6 @@ export function useGlobalAlerts(pathname, readOnly) {
   const show = useCallback((list) => {
     s.items = list;
     setItems(list);
-    publishAlertCount(list.length, newestAlertId(list));   // T-1141: the top bar's Alerts button (T-1261: and its target)
     const fresh = list.find((i) => !s.announced.has(i.id));
     list.forEach((i) => s.announced.add(i.id));
     if (fresh) setAnnounce(`Critical: ${bannerLine(fresh)}`);   // announced once per new alert, not on a route change
@@ -250,8 +248,10 @@ export function useGlobalAlerts(pathname, readOnly) {
       coord.tick();
       publish();   // T-909: the button follows the browser suspending or resuming audio
       const now = Date.now();
-      if (coord.deskConnected()) { if (s.items.length) show([]); }
-      else if (coord.shouldPoll(document.hidden) && now - s.lastPoll >= ALERTS_POLL_MS) poll();
+      if (coord.deskConnected() && s.items.length) show([]);
+      // T-1399: the shell's Alert box is the one alert list on every page, the Desk too: while the Desk frame is connected
+      // (it plays the sounds) the compact alerts view is still read for the box while this tab is visible (ETag, cheap)
+      if ((coord.shouldPoll(document.hidden) || (coord.deskConnected() && !document.hidden)) && now - s.lastPoll >= ALERTS_POLL_MS) poll();
       for (const [id, rep] of s.repeats) {   // the bounded repeats of a CRITICAL event (alerts-fx repeat rule)
         if (!coord.shellPlays() || readDaySet(storage(), ACKED_KEY, today()).has(id) || s.serverAcked.has(id)) { s.repeats.delete(id); continue; }
         if (now >= rep.next && rep.plays < rep.eff.repeat.times) {

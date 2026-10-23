@@ -27,8 +27,8 @@ const AUDIO_STUB = `(() => {
   window.AudioContext = Ctx; window.webkitAudioContext = Ctx;
 })();`;
 
-// RECURRING (T-618/T-627): the visible copy duplicated the assertive live-region text in the accessibility tree.
-// Keep it visible for sighted users and aria-hidden; the live region is the single announced copy.
+// RECURRING (T-618/T-627): one assertive live region is the single announced copy. T-1399: the visible copy is the item in
+// the one Alert box (a plain list item, not a live region), so it is never announced twice.
 test('two tabs + the desk frame: one STOP_HIT sounds exactly once', async ({ context }) => {
   await context.addInitScript(AUDIO_STUB);
   await context.route('**/api/orchestrator/monitor**', (route) => route.fulfill(json((route.request().url().includes('view=alerts') ? {...MONITOR, view: 'alerts'} : MONITOR))));   // T-1269: view=alerts
@@ -45,9 +45,11 @@ test('two tabs + the desk frame: one STOP_HIT sounds exactly once', async ({ con
   const news = await context.newPage();
   await news.clock.setFixedTime(new Date(NOW));
   await news.goto('/ai/news');
-  const alertText = news.locator('[data-global-alert] [data-testid="global-alert-visible-text"]');
-  await expect(alertText).toBeVisible();
-  await expect(alertText).toHaveAttribute('aria-hidden', 'true');
+  const alertItem = news.getByTestId('alert-box').locator('[data-alert="E2E-STOP-1"]');
+  await expect(alertItem).toBeVisible({timeout: 20000});
+  await expect(alertItem).toHaveAttribute('data-tier', 'crit');
+  await expect(alertItem.locator('[aria-live]')).toHaveCount(0);   // the item is not a second live region
+  await expect(news.getByTestId('alert-box').locator('[aria-live="assertive"]'), 'one announced copy of the alert').toHaveCount(1);
   const announcer = news.getByTestId('global-alert-announcer');
   await expect(announcer).toHaveCount(1);
   await expect(announcer).toHaveAttribute('aria-live', 'assertive');
@@ -64,7 +66,7 @@ test('two tabs + the desk frame: one STOP_HIT sounds exactly once', async ({ con
   expect(frame, 'desk frame loaded').toBeTruthy();
   await frame!.locator('body').click({position: {x: 4, y: 4}});
   // the frame says hello, gets its verdict, polls; the news tab is not the owner (a desk tab is open)
-  await expect(news.locator('[data-global-alert]').getByText('rule stop 184.00 reached')).toBeVisible({ timeout: 20000 });
+  await expect(news.getByTestId('alert-box').locator('[data-alert="E2E-STOP-1"]')).toContainText('Stop level reached', { timeout: 20000 });
   await desk.waitForTimeout(6000);
 
   const counts = {

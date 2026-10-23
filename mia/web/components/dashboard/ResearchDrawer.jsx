@@ -5,6 +5,7 @@ import {timestampAge} from '@/lib/ist-format';
 // drawn or requested here (charts on demand).
 import {useEffect, useRef, useState} from 'react';
 import {askResearch} from '@/lib/api-client';
+import AiLabel from '@/components/ui/AiLabel';
 import styles from './Dashboard.module.css';
 import {ageSeconds, ageText, istClockSeconds, isNum, price, signedPct} from './model';
 
@@ -25,7 +26,8 @@ export function DrawerBody({symbol, item, indexName, now, research, error}) {
       <h3 className={styles.h3}>Research summary (cited sources)</h3>
       {!research && !error && <p role="status" className={styles.from}>Looking up indexed sources…</p>}
       {error && <p role="alert" className={styles.unavailable}>{error}</p>}
-      {research && <p>{research.answer || 'No research summary was returned.'}</p>}
+      {/* T-1403: every AI answer names its provider and says not advice (the shared AiLabel) */}
+      {research && <p>{research.answer ? <><AiLabel model={research.model || research.provider_model || null} provider={research.provider || null} local={research.local === true ? true : undefined} /> {research.answer}</> : 'No research summary was returned.'}</p>}
       {research && (
         <ul className={styles.sources}>
           {!sources.length && <li>No supporting documents returned for this lookup.</li>}
@@ -38,7 +40,7 @@ export function DrawerBody({symbol, item, indexName, now, research, error}) {
       <p className={styles.from}>Research evidence is context; it does not approve a trade or validate a risk check.</p>
       <div className={styles.actions}>
         <a className={`${styles.btn} ${styles.primary}`} href={liveChartHref(symbol)}>Open in Live chart</a>
-        <a className={styles.btn} href="/ai/news">More in News &amp; knowledge</a>
+        <a className={styles.btn} href="/news?tab=knowledge">More in News › Knowledge</a>
       </div>
     </>
   );

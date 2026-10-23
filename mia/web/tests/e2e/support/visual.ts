@@ -12,10 +12,11 @@ export function linuxOnly() {
   test.skip(process.platform !== 'linux', 'visual baselines are rendered by Linux Chromium (the release gate)');
 }
 
-/** T-1330: the footer System pill reads the operations board (retry 1, ~1.2 s to an error on an unmocked fixture); a
- *  whole-page shot waits until that first read has settled instead of racing "System …" against its result. */
+/** T-1399: a whole-page shot waits until the shell's first reads have settled (the Market & status panel's index read
+ *  and the Alert box's first alerts read, answered or refused) instead of racing their loading words. */
 export async function shellSettled(page: Page) {
-  await expect(page.locator('[data-chip="system"][data-short="System …"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="market-panel"]:not([data-state="loading"])')).toHaveCount(1, {timeout: 15_000});
+  await expect(page.locator('[data-testid="alert-box"]:not([data-state="loading"])')).toHaveCount(1, {timeout: 15_000});
 }
 
 /** Wait until the page is still (fonts loaded, no hover, no dev overlay), then compare the viewport with the baseline. */
@@ -27,5 +28,6 @@ export async function expectScreen(page: Page, name: string) {
   // T-1070 (RECURRING flake, root cause): a live number underlines for 400 ms when its value changes (LiveNumber
   // data-flash); a screenshot taken inside that window differed by one underline. Wait for the settled state.
   await expect(page.locator('[data-flash]')).toHaveCount(0);
-  await expect(page).toHaveScreenshot(`${name}.png`, {mask: [page.getByTestId('marketmind-version')]});
+  // the header clock and the panel's ages move with the fixture clock only; the version is in the closed ? menu
+  await expect(page).toHaveScreenshot(`${name}.png`);
 }

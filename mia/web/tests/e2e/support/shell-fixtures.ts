@@ -1,0 +1,69 @@
+// T-1399: SIMULATED backends for the one shell (header, Market & status panel, Alert box). Every read the shell makes is
+// answered here; anything else gets the safety net's 503 (support/test.ts). Fixed values shaped like the real payloads.
+import type {Page, Request} from '@playwright/test';
+import {BASE_URL} from './env';
+
+export const SHELL_NOW = new Date('2026-10-23T12:03:00+05:30');
+const json = (body: unknown, headers: Record<string, string> = {}) => ({status: 200, contentType: 'application/json', headers, body: JSON.stringify(body)});
+const iso = (msAgo: number) => new Date(SHELL_NOW.getTime() - msAgo).toISOString();
+
+export const indicesBody = ({ageMs = 7000, missing = false} = {}) => missing ? {status: 'UNAVAILABLE', detail: 'Kite session expired', indices: []} : ({
+  status: 'OK', source: 'KITE_LIVE (SIMULATED)', orchestrator: {status: 'VALID', observed_at: iso(ageMs)},
+  indices: [
+    {symbol: 'NIFTY', last: 22687.65, change: -123.7, percent_change: -0.54, open: 22800, high: 22785, low: 22554.85, previous_close: 22811.35, timestamp: iso(ageMs)},
+    {symbol: 'BANKNIFTY', last: 54925.7, change: -49.4, percent_change: -0.09, open: 55000, high: 55134.45, low: 54459.3, previous_close: 54975.1, timestamp: iso(ageMs)},
+    {symbol: 'FINNIFTY', last: 24657.7, change: -34.5, percent_change: -0.14, timestamp: iso(ageMs)},
+    {symbol: 'MIDCPNIFTY', last: 13315.2, change: -51.9, percent_change: -0.39, timestamp: iso(ageMs)},
+  ],
+  vix: {current: 15.76, change: 0.08, percent_change: 0.51}, breadth: {advances: 14, declines: 36, constituents_quoted: 50}});
+
+export const RISK_DAY = {open_risk: 16394, realised_net: -42264, used: 58658, legs: [{name: 'A'}, {name: 'B'}, {name: 'C'}], unavailable: {}};
+
+export const ALERTS_VIEW = {mode: 'live', as_of: iso(2000), view: 'alerts',
+  alerts: [
+    {event_id: 'e-stop', alert_key: 'k-stop', event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE', event_at: iso(40_000), position_id: 'p1', name: 'AXISBANK NOV 1200 PE (SIMULATED)', tradingsymbol: 'AXISBANK25NOV1200PE'},
+    {event_id: 'e-t1', alert_key: 'k-t1', event_type: 'TARGET_HIT', tier: 'action', category: 'PERSONAL_TRADE', event_at: iso(240_000), position_id: 'p2', name: 'KALYANKJIL OCT 530 PE (SIMULATED)', tradingsymbol: 'KALYANKJIL25OCT530PE'},
+  ],
+  alerts_derived: [], active: [{position_id: 'p1', name: 'AXISBANK NOV 1200 PE (SIMULATED)', tradingsymbol: 'AXISBANK25NOV1200PE', current_stop: 23.2, ltp: 23.1},
+    {position_id: 'p2', name: 'KALYANKJIL OCT 530 PE (SIMULATED)', tradingsymbol: 'KALYANKJIL25OCT530PE', current_stop: 4.05, ltp: 8.8}],
+  queue: {items: [{event_id: 'i-bharti', status: 'PENDING', category: 'FNO', tradingsymbol: 'BHARTIARTL25NOV1880CE', symbol: 'BHARTIARTL'}]},
+  alerts_policy: {}, alert_stats: {flood: false}};
+
+export interface ShellMockOptions {
+  session?: Record<string, unknown> | null;
+  kite?: Record<string, unknown> | null;
+  indices?: unknown;
+  riskDay?: unknown;
+  alerts?: unknown;
+  context?: Record<string, unknown>;
+  onRequest?: (request: Request) => void;
+}
+
+/** Mocks every backend read of the shell. `onRequest` sees every backend request (to count the indices reads). */
+export async function mockShell(page: Page, o: ShellMockOptions = {}) {
+  const appOrigin = new URL(BASE_URL).origin;
+  const session = o.session === undefined ? {mode: 'LIVE', session: 'ACTIVE', trading_day: true, closes_in_seconds: 11940, label: 'In session'} : o.session;
+  const kite = o.kite === undefined ? {connected: true, hasCredentials: true, tokenExpired: false, tokenUnverified: false, connectedSince: '2026-10-23T03:35:00Z'} : o.kite;
+  await page.route('**/*', async route => {
+    const request = route.request(), url = new URL(request.url());
+    if (url.origin === appOrigin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.fallback();
+    o.onRequest?.(request);
+    if (request.method() === 'POST' && url.pathname.endsWith('/api/orchestrator/alerts/ack')) return route.fulfill(json({ok: true}));
+    if (request.method() !== 'GET') return route.abort();
+    const p = url.pathname;
+    if (p.endsWith('/api/shell/context')) return route.fulfill(json({readOnly: false, machine: 'live', staleSeconds: 60, ...(o.context || {})}));
+    if (p.endsWith('/api/shell/stream')) return route.fulfill(json({state: 'connected', connected: true, subscribed: 212, lastTickAgeS: 1}));
+    if (p.endsWith('/api/orchestrator/session/mode')) return session ? route.fulfill(json(session)) : route.fulfill({status: 503, body: '{}'});
+    if (p.endsWith('/broker/kite/status')) return kite ? route.fulfill(json(kite)) : route.fulfill({status: 503, body: '{}'});
+    if (p.endsWith('/session/today')) return route.fulfill(json({checks: [{name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'}]}));
+    if (p.endsWith('/api/market/indices')) return route.fulfill(json(o.indices === undefined ? indicesBody() : o.indices));
+    if (p.endsWith('/api/data-sources')) return route.fulfill(json({selection: {indices: 'KITE', option_chain: 'KITE'}}));
+    if (p.endsWith('/api/orchestrator/settings-overview')) return route.fulfill(json({settings: [{id: 'rules.trading_mode', value: 'SHADOW'}]}));
+    if (p.endsWith('/api/operations/board')) return route.fulfill(json({schema: 'mm.operations_board.v1', header: {overall: 'OK', incidents_today: {count: 0}}, computed_at: iso(5000)}));
+    if (p.endsWith('/api/orchestrator/risk-day')) return route.fulfill(json(o.riskDay === undefined ? RISK_DAY : o.riskDay));
+    if (p.endsWith('/api/orchestrator/monitor') && url.searchParams.get('view') === 'alerts') return route.fulfill(json(o.alerts === undefined ? ALERTS_VIEW : o.alerts, {ETag: '"fixture-1"'}));
+    if (p.endsWith('/api/orchestrator/alerts/acks')) return route.fulfill(json({acks: []}));
+    if (p.endsWith('/api/orchestrator/desk/day-policy')) return route.fulfill(json({}));
+    return route.fulfill({status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'shell fixture: not mocked'})});
+  });
+}

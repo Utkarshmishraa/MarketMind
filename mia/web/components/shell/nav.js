@@ -1,75 +1,100 @@
-// T-394.1 navigation by job (docs/designs/T-394-app-shell.md section 2, user-approved v1, with the trader/UX review's
-// must-fix 4 "no page lost"). Every route the old shell links (its PRIMARY_GROUPS + MORE_ITEMS, removed by T-1198)
-// is linked here too. User, 8 Oct: the Orchestrator tab is named "Desk"; /fno, /signals and /analysis (no page) are
-// removed and redirect to the Dashboard (next.config.js).
+// T-1399 (T-1394 section 2, T-1361 section 1.2; owner froze the layout 22 Oct ~20:50): the ONE navigation. Eight pages in
+// the header, each with its own tabs after a divider (the page bar of the first draft, merged into the header). Every
+// route the old bar and footer linked is reachable here: Insight is Options, Portfolio is Trades > Holdings, Paper
+// ledger is Backtest > Paper, AI and the Development board are System tabs (owner 22 Oct 19:05: "lose nothing from the
+// footer"). Old routes keep working: a tab links its existing route until its page ticket (P1-P8) moves the body.
 import {PAGE_NAMES} from '../../lib/page-names';
 
-// T-983: the top bar contains the nine primary page tabs; remaining pages stay linked in the footer.
-export const HOME = {href: '/dashboard', label: PAGE_NAMES['/dashboard'], key: 'h'};
-export const NAV = [
-  {href: '/orchestrator', label: PAGE_NAMES['/orchestrator'], key: 'd'},
-  {href: '/personal-trades', label: PAGE_NAMES['/personal-trades'], key: 't'},
-  {href: '/market-insight', label: PAGE_NAMES['/market-insight'], key: 'i'},
-  {href: '/chart', label: PAGE_NAMES['/chart'], key: 'c'},
-  {href: '/ai', label: PAGE_NAMES['/ai'], key: 'a'},   // T-1217: the AI board, where the News tab was
-  {href: '/portfolio', label: 'Portfolio'},
-  {href: '/backtesting', label: PAGE_NAMES['/backtesting']},
-  {href: '/paper-ledger', label: 'Paper ledger'},
-  {href: '/system', label: PAGE_NAMES['/system']},
-  {href: '/development', label: PAGE_NAMES['/development'], short: 'Dev board', localOnly: true},   // T-1141: room for the top-bar status
-];
-
-// Pages reached outside the bar (links, redirects). Names only, so the strip can name them; routes are untouched.
-export const OTHER_PAGES = {
-  '/': 'Dashboard', '/ai/news': PAGE_NAMES['/ai/news'], '/kite-callback': 'Kite login', '/paper-ledger': 'Paper ledger',
-};
-
-// T-983: only these nine high-use pages appear in the top bar; remaining pages stay reachable as footer links.
-export const TAB_HREFS = new Set([
-  HOME.href, '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/ai', '/backtesting', '/system', '/development',
+/** The eight pages, in header order. `key` = the `g` + key shortcut; `match` = the routes that belong to the page. */
+export const PAGES = Object.freeze([
+  {id: 'dashboard', href: '/dashboard', label: PAGE_NAMES['/dashboard'], key: 'h', match: ['/dashboard', '/']},
+  {id: 'desk', href: '/orchestrator', label: PAGE_NAMES['/orchestrator'], key: 'd', match: ['/orchestrator']},
+  {id: 'trades', href: '/personal-trades', label: PAGE_NAMES['/personal-trades'], key: 't', match: ['/personal-trades', '/portfolio']},
+  {id: 'options', href: '/market-insight', label: PAGE_NAMES['/market-insight'], key: 'i', match: ['/market-insight', '/insight']},
+  {id: 'charts', href: '/chart', label: PAGE_NAMES['/chart'], key: 'c', match: ['/chart']},
+  {id: 'news', href: '/news', label: PAGE_NAMES['/news'], key: 'n', match: ['/news', '/ai/news']},
+  {id: 'backtest', href: '/backtesting', label: PAGE_NAMES['/backtesting'], key: 'b', match: ['/backtesting', '/paper-ledger']},
+  {id: 'system', href: '/system', label: PAGE_NAMES['/system'], key: 's', match: ['/system', '/ai', '/development', '/kite-callback', '/settings']},
 ]);
 
-/** Hide this-PC-only items unless the page is open on this PC (`local` true; null = not known yet = hidden). */
-export const visibleItems = (items, local) => items.filter((item) => !item.localOnly || local === true);
+// Each page's tabs (short labels so the header fits at 1366; System has six, its Accounts view stays one click away in
+// the System page's own view links until P5 moves it). `href` may carry a query (a view of the same route);
+// `localOnly` = only on this PC (the Development board). A page with fewer than two tabs shows none.
+export const PAGE_TABS = Object.freeze({
+  trades: [{href: '/personal-trades', label: 'Today'}, {href: '/portfolio', label: 'Holdings'}],
+  backtest: [{href: '/backtesting', label: 'Idea families'}, {href: '/paper-ledger', label: 'Paper'}],
+  news: [{href: '/news', label: 'Stories'}, {href: '/news?tab=knowledge', label: 'Knowledge', title: 'What the local AI knows, when it last learned, how often its answers pass'}],
+  system: [
+    {href: '/system', label: 'Health', title: 'Kite login, readiness, services, nightly jobs and every setting'},
+    {href: '/system?view=checks', label: 'Checks', title: 'Each check with why, the fix and its action; notes'},
+    {href: '/system?view=settings', label: 'Kite', title: 'Kite connection, account facts, rules and data sources'},
+    {href: '/system?view=jobs', label: 'Jobs', title: 'Every nightly job with schedule, result and history'},
+    {href: '/system?tab=ai', label: 'AI', title: 'Is the local AI ready and how fast it answers'},
+    {href: '/development', label: 'Dev board', localOnly: true, title: 'Development board (this PC only)'},
+  ],
+});
 
-/** The bar's items for this viewer (this-PC-only items hidden off this PC). */
-export const navItems = (local) => visibleItems(NAV, local);
+const routeOf = (href) => String(href || '').split(/[?#]/)[0];
+const queryOf = (href) => { const i = String(href || '').indexOf('?'); return i < 0 ? '' : String(href).slice(i + 1); };
 
-export const pageTabItems = (local = true) => [HOME, ...navItems(local).filter((item) => TAB_HREFS.has(item.href))];
-export const footerItems = (local = true) => navItems(local).filter((item) => !TAB_HREFS.has(item.href));
-export const pageMenuItems = (local = true) => [HOME, ...navItems(local)];
-
-/** Every link the shell offers (the logo's Dashboard + the bar), for this PC when `local` is true. */
-export function allLinks(local = true) {
-  return [HOME, ...navItems(local)];
+/** The page a route belongs to (null for a route outside the eight, e.g. /ui-fixture). */
+export function pageFor(pathname) {
+  const route = routeOf(pathname);
+  if (route === '/') return PAGES[0];
+  // the longest matching route wins (/ai/news is News, /ai is System)
+  let best = null, len = -1;
+  for (const page of PAGES) {
+    for (const m of page.match) {
+      if (m === '/') continue;
+      if ((route === m || route.startsWith(`${m}/`)) && m.length > len) { best = page; len = m.length; }
+    }
+  }
+  return best;
 }
 
-/** The one page name shown in the strip. */
-export function pageNameFor(pathname) {
-  const all = allLinks(true).filter((item) => !item.external);
-  const exact = all.find((item) => item.href === pathname);
-  if (exact) return exact.label;
-  if (OTHER_PAGES[pathname]) return OTHER_PAGES[pathname];
-  const prefix = all.find((item) => pathname && pathname.startsWith(`${item.href}/`));
-  return prefix ? prefix.label : '';
+/** The tabs of the page `pathname` belongs to, for this viewer, with the active one marked. `search` = location.search. */
+export function pageTabs(pathname, search = '', local = true) {
+  const page = pageFor(pathname);
+  const tabs = (page && PAGE_TABS[page.id] || []).filter((t) => !t.localOnly || local === true);
+  const route = routeOf(pathname);
+  const params = new URLSearchParams(String(search || '').replace(/^\?/, ''));
+  const active = tabs.find((t) => routeOf(t.href) === route && queryOf(t.href) && queryOf(t.href).split('&').every((kv) => { const [k, v] = kv.split('='); return params.get(k) === v; }))
+    || tabs.find((t) => routeOf(t.href) === route && !queryOf(t.href))
+    || tabs.find((t) => route.startsWith(`${routeOf(t.href)}/`));
+  return tabs.map((t) => ({...t, active: t === active}));
+}
+
+/** The one page name (the header highlights it; the browser tab title uses it): "Trades · Holdings", "System · AI". */
+export function pageNameFor(pathname, search = '') {
+  const page = pageFor(pathname);
+  if (!page) return routeOf(pathname) === '/kite-callback' ? 'Kite login' : '';
+  const tabs = pageTabs(pathname, search, true);
+  const active = tabs.find((t) => t.active);
+  return active && active !== tabs[0] ? `${page.label} · ${active.label}` : page.label;
 }
 
 // T-1011: titles use the same page name as navigation and initial server metadata.
-export function documentTitleFor(pathname) {
-  if (pathname === '/insight') return PAGE_NAMES['/market-insight'];
-  return pageNameFor(pathname);
+export const documentTitleFor = (pathname, search = '') => pageNameFor(pathname, search);
+
+export const isActive = (pathname, href) => {
+  const page = pageFor(pathname);
+  return Boolean(page && page.href === routeOf(href));
+};
+
+/** Every link the shell offers: the eight pages and every tab (for this PC when `local` is true). */
+export function allLinks(local = true) {
+  return [...PAGES.map(({href, label}) => ({href, label})),
+    ...Object.values(PAGE_TABS).flat().filter((t) => !t.localOnly || local === true).map(({href, label}) => ({href, label}))];
 }
 
-/** True when a bar item names the page (highlighted), so the strip need not repeat the name on wide screens. */
-export const namedInNav = (pathname, local = true) => pageTabItems(local).some((item) => !item.external && isActive(pathname, item.href));
+/** The phone page menu: the eight pages, then each page's tabs under it. */
+export function pageMenuItems(local = true) {
+  return PAGES.flatMap((p) => [{href: p.href, label: p.label},
+    ...(PAGE_TABS[p.id] || []).filter((t) => t.href !== p.href && (!t.localOnly || local === true)).map((t) => ({href: t.href, label: `${p.label} · ${t.label}`, sub: true}))]);
+}
 
-export const isActive = (pathname, href) => pathname === href || Boolean(pathname && pathname.startsWith(`${href}/`));
-
-/** `g` + key shortcuts: g d desk, g t trades, g i insight, g h dashboard, g c chart, g a AI, g n news. */
-export const SHORTCUTS = Object.fromEntries([
-  ...[HOME, ...NAV].filter((i) => i.key).map((i) => [i.key, i.href]),
-  ['n', '/ai/news'],
-]);
+/** `g` + key shortcuts: g h Dashboard, g d Desk, g t Trades, g i Options, g c Charts, g n News, g b Backtest, g s System, g a AI. */
+export const SHORTCUTS = Object.freeze(Object.fromEntries([...PAGES.map((p) => [p.key, p.href]), ['a', '/system?tab=ai']]));
 
 /** True when a key event comes from a place where the user types (shortcuts are ignored there). */
 export function isTypingTarget(target) {

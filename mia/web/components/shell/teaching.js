@@ -67,10 +67,11 @@ export const WHY = {
 };
 
 export const TOUR = [
-  ['Page name and phase', 'The page name appears once, here. The phase comes from the exchange calendar, with the next boundary.'],
-  ['Kite and quote age', `Whether Kite is logged in and how old the oldest index quote is. The token ends at ${KITE_TOKEN.expiresAt} every day.`],
+  ['Header', 'The eight pages, the tabs of this page, the IST clock (hover: when the data was last refreshed), Refresh and this ? menu.'],
+  ['Market & status panel', 'Top right, on every page: the session and time left, SHADOW, Kite, the data age, your open risk at the stops (never P&L) and the index prices with their ages.'],
+  ['Kite', `Whether Kite is logged in. The token ends at ${KITE_TOKEN.expiresAt} every day; log in on the live PC.`],
+  ['Alert box', 'Under the panel: what needs you, newest first, a stop on your money pinned on top. Seen moves an alert to Seen today.'],
   ['Mode', 'SHADOW, no orders: read-only on purpose. It never changes from a browser.'],
-  ['Controls', 'Learn shows the explanations, Refresh re-reads this page\'s data (read-only), density changes text size.'],
 ];
 
 export const LEARN_KEY = 'mia.shell.learn';

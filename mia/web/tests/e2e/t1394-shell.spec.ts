@@ -1,0 +1,259 @@
+import {test, expect, type Page} from './support/test';
+import {LAYOUT} from '../../lib/ui-layout.js';
+import {SHELL_NOW, indicesBody, mockShell} from './support/shell-fixtures';
+
+// T-1399 (T-1394 section 2; owner froze the layout 22 Oct ~20:50; owner 22 Oct 19:05 "keep the time in the header, and lose
+// nothing from the footer"): the one shell. SIMULATED backends (support/shell-fixtures), fixed clock, layout numbers from
+// mia/config/ui/layout.json. FUNCTIONAL: indices, session, Kite, data age and open risk in the Market panel with ages and
+// honest states; one /api/market/indices request per poll for the whole app; the Alert box lists, pins and acknowledges;
+// every old footer item has a home. UX: one header line that never overflows, the clock always in the header, the rail
+// always visible at 1366 and 1920, nothing shifts. Fails on the old shell: footer, status pills in the header, no panel.
+const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/portfolio', '/system?tab=ai', '/news?tab=knowledge', '/ui-fixture'];
+const SIZES = [[LAYOUT.viewports.laptop.w, LAYOUT.viewports.laptop.h, '1366'], [LAYOUT.viewports.desktop.w, LAYOUT.viewports.desktop.h, '1920']] as const;
+const shell = (page: Page) => page.locator('[data-shell="app"]');
+const panel = (page: Page) => page.getByTestId('market-panel');
+
+for (const [w, h, bp] of SIZES) {
+  test(`T-1399 every page at ${w}x${h}: one header line with the clock, the rail with the Market panel and the Alert box, no footer`, async ({page}) => {
+    test.setTimeout(180_000);
+    await page.clock.setFixedTime(SHELL_NOW);
+    await mockShell(page);
+    await page.setViewportSize({width: w, height: h});
+    for (const path of PAGES) {
+      await page.goto(path);
+      await expect(panel(page).locator('tr[data-index="NIFTY 50"] td').first(), `${path}: NIFTY price`).toHaveText('22,687.65', {timeout: 30_000});
+      await expect(page.locator('[data-chip="clock"]'), `${path}: the clock is in the header`).toHaveText('12:03');
+      const f = await page.evaluate(() => {
+        const hdr = document.querySelector('[data-testid="shell-header"]') as HTMLElement;
+        const rail = document.querySelector('[data-testid="shell-rail"]') as HTMLElement;
+        const clock = document.querySelector('[data-chip="clock"]')!.getBoundingClientRect();
+        const end = document.querySelector('[data-testid="shell-header-end"]')!.getBoundingClientRect();
+        const box = rail.getBoundingClientRect();
+        return {hdrH: hdr.getBoundingClientRect().height, overflow: hdr.scrollWidth > hdr.clientWidth + 1, railW: box.width, railH: box.height,
+          clockIn: clock.right <= hdr.getBoundingClientRect().right && clock.width > 0, endIn: end.right <= hdr.getBoundingClientRect().right + 1,
+          footers: document.querySelector('[data-shell="app"]')!.querySelectorAll(':scope > footer, :scope > div > footer, [data-testid="shell-strip"]').length,
+          mktH: (document.querySelector('[data-testid="market-panel"]') as HTMLElement).getBoundingClientRect().height,
+          alertTop: (document.querySelector('[data-testid="alert-box"]') as HTMLElement).getBoundingClientRect().top};
+      });
+      expect(f.hdrH, `${path}: header is top-h`).toBeCloseTo(LAYOUT.topH, 0);
+      expect(f.overflow, `${path}: the header fits on one line`).toBe(false);
+      expect(f.clockIn && f.endIn, `${path}: clock, Refresh and ? are visible`).toBe(true);
+      expect(Math.abs(f.railW - LAYOUT.bp[bp].box), `${path}: rail width`).toBeLessThanOrEqual(1);
+      expect(f.railH, `${path}: rail is full height`).toBeGreaterThanOrEqual(h - 1);
+      expect(f.mktH, `${path}: Market panel at least mkt-h`).toBeGreaterThanOrEqual(LAYOUT.mktH - 1);
+      expect(f.alertTop, `${path}: the Alert box is on screen`).toBeLessThan(h - 100);
+      expect(f.footers, `${path}: no footer`).toBe(0);
+    }
+  });
+}
+
+test('T-1399 Market panel: session, SHADOW · Kite · data age, open risk (never P&L) and four indices + VIX with ages', async ({page}) => {
+  await page.clock.setFixedTime(SHELL_NOW);
+  await mockShell(page);
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.goto('/backtesting');
+  const p = panel(page);
+  await expect(p.locator('[data-chip="phase"]')).toHaveText(/^IN SESSION · 3 h 1\d min left$/);
+  await expect(p.locator('[data-chip="mode"]')).toHaveText('SHADOW');
+  await expect(p.locator('[data-chip="kite"]')).toHaveText('Kite OK');
+  await expect(p.locator('[data-chip="data"]')).toHaveText(/^Data \d+ s$/);
+  await expect(p.getByTestId('open-risk')).toHaveText('Open 3 · risk ₹16,394 at stops');
+  await expect(p.getByTestId('open-risk')).toHaveAttribute('href', '/personal-trades');
+  await expect(p).not.toContainText(/P&L|42,264|realised/i);
+  const rows = await p.locator('tr[data-index]').evaluateAll(trs => trs.map(tr => [...tr.children].map(c => c.textContent)));
+  expect(rows).toEqual([
+    ['NIFTY 50', '22,687.65', '▼ −0.54%', '7 s'], ['BANK NIFTY', '54,925.70', '▼ −0.09%', '7 s'], ['FIN NIFTY', '24,657.70', '▼ −0.14%', '7 s'],
+    ['MIDCAP', '13,315.20', '▼ −0.39%', '7 s'], ['India VIX', '15.76', '▲ +0.51%', '7 s']]);
+  expect(await p.locator('text=SENSEX').count(), 'no SENSEX for now (owner)').toBe(0);
+  // "?" shows each part in full words, including the Kite stream and the system health that left the footer
+  await p.locator('[data-control="status-why"]').click();
+  await expect(p.getByTestId('market-why')).toContainText('Kite stream connected');
+  await expect(p.getByTestId('market-why').locator('[data-chip="system"]')).toContainText('System OK');
+});
+
+test('T-1399 Market panel honest states: stale prices, prices not readable, market closed, Kite logged out', async ({page}) => {
+  await page.clock.setFixedTime(SHELL_NOW);
+  await page.setViewportSize({width: 1366, height: 768});
+  await mockShell(page, {indices: indicesBody({ageMs: 180_000})});
+  await page.goto('/backtesting');
+  await expect(panel(page)).toHaveAttribute('data-state', 'stale');
+  await expect(panel(page).getByTestId('market-warn')).toHaveText('Prices 3 min old: stops still watched');
+  await expect(panel(page).getByTestId('market-warn')).toHaveAttribute('title', 'Index prices 3 min old: stops are still checked from the trade feed');
+  await expect(panel(page).locator('tr[data-index="NIFTY 50"]')).toHaveAttribute('data-age-state', 'stale');
+
+  await page.unrouteAll({behavior: 'ignoreErrors'});
+  await mockShell(page, {indices: indicesBody({missing: true})});
+  await page.goto('/backtesting');
+  await expect(panel(page)).toHaveAttribute('data-state', 'unreadable');
+  await expect(panel(page).getByTestId('market-warn')).toHaveText('Prices not readable yet');
+  await expect(panel(page).getByTestId('market-warn')).toHaveAttribute('title', 'Index prices not readable: Kite session expired');
+
+  await page.unrouteAll({behavior: 'ignoreErrors'});
+  await mockShell(page, {session: {mode: 'CLOSED', session: 'POST_MARKET', trading_day: true, opens_in_seconds: 62000}, indices: indicesBody({ageMs: 3_600_000})});
+  await page.goto('/backtesting');
+  await expect(panel(page)).toHaveAttribute('data-state', 'closed');
+  await expect(panel(page).locator('tr[data-index="NIFTY 50"] td').last()).toHaveText('close');
+  await expect(panel(page).getByTestId('market-warn')).toHaveCount(0);
+
+  await page.unrouteAll({behavior: 'ignoreErrors'});
+  await mockShell(page, {kite: {connected: false, hasCredentials: true, tokenExpired: true, tokenUnverified: false}});
+  await page.goto('/backtesting');
+  await expect(panel(page).locator('[data-chip="kite"]')).toHaveText('Kite logged out');
+  await expect(panel(page).locator('[data-chip="kite"]')).toHaveAttribute('data-tone', 'crit');
+  await expect(panel(page).getByTestId('kite-warn').getByRole('link', {name: 'System › Kite'})).toHaveAttribute('href', '/system?view=settings');
+  // the panel keeps its height in every state, so the Alert box under it never moves
+  expect(Math.round((await panel(page).boundingBox())!.height)).toBe(LAYOUT.mktH);
+  const cut = await panel(page).locator('[data-testid="kite-warn"], [data-chip]').evaluateAll(els => els.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent));
+  expect(cut, 'nothing in the panel is cut off').toEqual([]);
+});
+
+test('T-1399 one /api/market/indices request per poll for the whole app (pages read the shell copy)', async ({page}) => {
+  test.setTimeout(120_000);
+  const hits: number[] = [];
+  await page.clock.install({time: SHELL_NOW});
+  await mockShell(page, {onRequest: r => { if (new URL(r.url()).pathname.endsWith('/api/market/indices')) hits.push(Date.now()); }});
+  await page.setViewportSize({width: 1366, height: 768});
+  for (const path of ['/dashboard', '/system', '/backtesting']) {
+    hits.length = 0;
+    await page.goto(path);
+    await expect(panel(page).locator('tr[data-index="NIFTY 50"] td').first()).toHaveText('22,687.65', {timeout: 30_000});
+    await page.clock.runFor(2_000);
+    expect(hits.length, `${path}: one read on load`).toBe(1);
+    for (let poll = 1; poll <= 3; poll++) {
+      await page.clock.runFor(15_000);
+      await expect.poll(() => hits.length, {message: `${path}: poll ${poll}`}).toBe(1 + poll);
+    }
+  }
+});
+
+test('T-1399 every old footer item has its new place (owner 22 Oct 19:05: lose nothing)', async ({page}) => {
+  await page.clock.setFixedTime(SHELL_NOW);
+  await mockShell(page);
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.goto('/personal-trades');
+  const hdr = page.getByTestId('shell-header');
+  // status pills of the old footer / top bar -> the Market panel
+  for (const chip of ['phase', 'mode', 'kite', 'data']) await expect(panel(page).locator(`[data-chip="${chip}"]`), chip).toHaveCount(1);
+  await panel(page).locator('[data-control="status-why"]').click();
+  for (const chip of ['ws', 'system']) await expect(panel(page).locator(`[data-chip="${chip}"]`), chip).toHaveCount(1);
+  // clock, Refresh + refreshed time -> header right end
+  await expect(hdr.locator('[data-chip="clock"]')).toHaveAttribute('title', /12:03 IST · .* · refreshed \d+ s ago/);
+  await expect(hdr.locator('[data-control="refresh"]')).toHaveAttribute('title', /refreshed \d+ s ago/);
+  // Help, Tour, Learn, Density, version -> the ? menu
+  await hdr.locator('[data-control="menu"]').click();
+  const menu = page.getByRole('menu', {name: 'Help and display'});
+  for (const control of ['help', 'tour', 'learn', 'density']) await expect(menu.locator(`[data-control="${control}"]`), control).toHaveCount(1);
+  await expect(menu.getByTestId('marketmind-version')).toContainText('Version');
+  await menu.getByRole('button', {name: 'Compact'}).click();
+  await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
+  await menu.locator('[data-control="learn"]').click();
+  await expect(panel(page).getByTestId('market-why'), 'Learn mode explains the panel').toContainText('SHADOW: signals are recorded');
+  await menu.locator('[data-control="help"]').click();
+  await expect(page.getByRole('dialog', {name: 'Keyboard shortcuts'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  // Other pages links -> page tabs (Portfolio = Trades › Holdings, Paper ledger = Backtest › Paper, AI / Dev board = System)
+  await expect(hdr.getByTestId('page-tabs').getByRole('link', {name: 'Holdings'})).toHaveAttribute('href', '/portfolio');
+  await page.goto('/paper-ledger');
+  await expect(hdr.getByRole('link', {name: 'Backtest'})).toHaveAttribute('aria-current', 'page');
+  await expect(hdr.getByTestId('page-tabs').getByRole('link', {name: 'Paper'})).toHaveAttribute('aria-current', 'page');
+  await page.goto('/ai');
+  await expect(hdr.getByRole('link', {name: 'System'})).toHaveAttribute('aria-current', 'page');
+  await expect(hdr.getByTestId('page-tabs').getByRole('link', {name: 'AI'})).toHaveAttribute('aria-current', 'page');
+  // the 8 pages, in order
+  await expect(hdr.getByRole('navigation', {name: 'Pages'}).getByRole('link')).toHaveText(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'System']);
+});
+
+test('T-1399 no price, session, Kite or open risk outside the Market panel (shell level)', async ({page}) => {
+  await page.clock.setFixedTime(SHELL_NOW);
+  await mockShell(page);
+  await page.setViewportSize({width: 1366, height: 768});
+  for (const path of ['/backtesting', '/system', '/ai/news']) {
+    await page.goto(path);
+    await expect(panel(page).locator('tr[data-index="NIFTY 50"] td').first()).toHaveText('22,687.65', {timeout: 30_000});
+    const outside = await page.evaluate(() => {
+      const panelEl = document.querySelector('[data-testid="market-panel"]')!;
+      const chips = [...document.querySelectorAll('[data-chip="phase"],[data-chip="kite"],[data-chip="ws"],[data-chip="mode"],[data-chip="data"]')]
+        .filter(el => !panelEl.contains(el)).map(el => el.getAttribute('data-chip'));
+      const hdr = (document.querySelector('[data-testid="shell-header"]') as HTMLElement).innerText;
+      return {chips, hdrMoney: /₹|Rs|risk|NIFTY|SENSEX|VIX|SHADOW|Kite (OK|logged|STALE)|IN SESSION|CLOSED/i.test(hdr)};
+    });
+    expect(outside.chips, `${path}: status chips only in the panel`).toEqual([]);
+    expect(outside.hdrMoney, `${path}: no status, prices or money in the header`).toBe(false);
+  }
+});
+
+test('T-1399 Alert box: stop pinned on top, then newest first; new idea to decide; Seen acknowledges and folds it', async ({page}) => {
+  await page.clock.setFixedTime(SHELL_NOW);
+  const posts: string[] = [];
+  await mockShell(page, {onRequest: r => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); }});
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.goto('/backtesting');
+  const box = page.getByTestId('alert-box');
+  await expect(box.locator('[data-alert]').first(), 'the poll starts within 1.5 s').toBeVisible({timeout: 20_000});
+  const items = await box.getByTestId('alert-list').locator('[data-alert]').evaluateAll(els => els.map(e => [(e as HTMLElement).dataset.tier, e.querySelector('b')!.textContent]));
+  expect(items[0], 'the stop on your money is pinned on top').toEqual(['crit', 'YOUR STOP']);
+  expect(items.map(i => i[1])).toEqual(expect.arrayContaining(['TARGET', 'NEW IDEA']));
+  await expect(box.getByTestId('alert-count')).toHaveText(String(items.length));
+  const stop = box.locator('[data-alert="k-stop"]');
+  await expect(stop).toContainText('AXISBANK25NOV1200PE');
+  await expect(stop).toContainText('12:02 · 40 s');
+  await expect(stop.getByRole('link', {name: 'Open on Desk'})).toHaveAttribute('href', '/orchestrator?focus=k-stop');
+  await stop.getByRole('button', {name: 'Seen'}).click();
+  await expect(box.locator('[data-alert="k-stop"]')).toHaveCount(0);
+  await expect(box.locator('[data-fold="seen"]')).toHaveText('▸ Seen today (1)');
+  await expect.poll(() => posts.filter(p => p.endsWith('/alerts/ack')).length).toBe(1);
+  await expect(box.getByTestId('alert-checked')).toHaveText(/^Checked 12:0\d:\d\d · \d+ s$/);
+});
+
+test('T-1399 no layout shift from the shell across load and three polls', async ({page}) => {
+  test.setTimeout(90_000);
+  await page.clock.install({time: SHELL_NOW});
+  await mockShell(page);
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.addInitScript(() => {
+    (window as any).__shifts = [];
+    new PerformanceObserver(list => { for (const e of list.getEntries() as any[]) (window as any).__shifts.push({v: e.value,
+      shell: e.sources.some((s: any) => s.node && s.node.closest && s.node.closest('[data-testid="shell-header"],[data-testid="shell-rail"]'))}); })
+      .observe({type: 'layout-shift', buffered: true});
+  });
+  await page.goto('/ui-fixture');
+  await expect(panel(page).locator('tr[data-index="NIFTY 50"] td').first()).toHaveText('22,687.65', {timeout: 30_000});
+  for (let i = 0; i < 3; i++) await page.clock.runFor(15_000);
+  const shifts = await page.evaluate(() => (window as any).__shifts);
+  const total = shifts.reduce((s: number, x: {v: number}) => s + x.v, 0);
+  expect(total, 'CLS on the one-layout page with the shell').toBeLessThanOrEqual(0.001);
+});
+
+test('T-1399 phone: the index ticker under the header and the Alert box as a bottom bar', async ({page}) => {
+  await page.clock.setFixedTime(SHELL_NOW);
+  await mockShell(page);
+  await page.setViewportSize({width: LAYOUT.viewports.phone.w, height: LAYOUT.viewports.phone.h});
+  await page.goto('/backtesting');
+  await expect(panel(page).locator('tr[data-index="NIFTY 50"] td').first()).toHaveText('22,687.65', {timeout: 30_000});
+  const f = await page.evaluate(() => {
+    const mkt = document.querySelector('[data-testid="market-panel"]')!.getBoundingClientRect();
+    const bar = document.querySelector('[data-testid="alert-bar"]')!.getBoundingClientRect();
+    return {mktTop: mkt.top, mktH: mkt.height, barBottom: bar.bottom, barH: bar.height, docW: document.documentElement.scrollWidth};
+  });
+  expect(f.mktTop).toBeLessThanOrEqual(50);
+  expect(f.mktH).toBeLessThanOrEqual(40);
+  expect(f.barH).toBeGreaterThanOrEqual(44);
+  expect(Math.abs(f.barBottom - LAYOUT.viewports.phone.h)).toBeLessThanOrEqual(1);
+  expect(f.docW, 'no sideways page scroll').toBeLessThanOrEqual(LAYOUT.viewports.phone.w);
+  await page.getByTestId('alert-bar').click();
+  await expect(page.getByTestId('alert-list')).toBeVisible();
+});
+
+
+test('T-1399 page titles use the navigation names (T-678 / T-1011), sub-pages name their tab', async ({page}) => {
+  await page.clock.setFixedTime(SHELL_NOW);
+  await mockShell(page);
+  await page.setViewportSize({width: 1366, height: 768});
+  for (const [route, title] of [['/personal-trades', 'Trades'], ['/market-insight', 'Options'], ['/insight', 'Options'], ['/chart', 'Charts'],
+    ['/orchestrator', 'Desk'], ['/backtesting', 'Backtest'], ['/system', 'System'], ['/portfolio', 'Trades · Holdings'],
+    ['/paper-ledger', 'Backtest · Paper'], ['/ai', 'System · AI'], ['/ai/news', 'News']] as const) {
+    const response = await page.goto(route, {waitUntil: 'domcontentloaded'});
+    expect(response?.status(), `${route} document response`).toBeLessThan(400);
+    await expect(page, route).toHaveTitle(`${title} · MarketMind`);
+  }
+});

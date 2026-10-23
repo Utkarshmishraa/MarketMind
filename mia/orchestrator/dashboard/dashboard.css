@@ -523,6 +523,8 @@ body,button,input,select { font-family:'IBM Plex Sans',system-ui,sans-serif; }
 .embedded-workspace .topbar-quote,
 .embedded-workspace .compact-topbar .clock,
 .embedded-workspace .compact-topbar .countdown { display:none; }
+/* T-1399 B4b: framed, the web shell's Market & status panel owns the session, Kite / data providers, SHADOW and the refresh time */
+.embedded-workspace .compact-topbar :is(#session-slot, #mode-badge, .provider-badges, #refreshed-ago) { display:none; }
 .embedded-workspace .compact-topbar { flex-wrap:nowrap; gap:8px; min-height:42px; }
 .embedded-workspace .topbar-tabs { flex:1; min-width:0; overflow-x:auto; }
 .embedded-workspace .topbar-tabs .workspace-tabs { width:max-content; }

@@ -4,17 +4,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 // T-1261 (owner 22 Oct: "when i click alerts i goto desk but nothing shows -- card should flash which has alert"): the
 // top-bar Alerts button opens the Desk on the newest unacknowledged alert (?focus=<id>), 'latest' when the shell holds none.
 vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useRouter: () => ({ push: () => {} }) }));
-const { alertsHref, focusFromSearch, newestAlertId, publishAlertCount } = await import('../components/alerts-global/alert-count');
-const { AlertsButton } = await import('../components/shell/Strip.jsx');
+const { alertsHref, focusFromSearch } = await import('../components/alerts-global/alert-count');
+const { alertBox } = await import('../components/alerts-global/alert-box');
 
 describe('Alerts button focus link (T-1261)', () => {
-  it('picks the newest banner alert (smallest age), the first when no age is known', () => {
-    expect(newestAlertId([{ id: 'a', ageS: 90 }, { id: 'b', ageS: 5 }, { id: 'c', ageS: 40 }])).toBe('b');
-    expect(newestAlertId([{ id: 'x' }, { id: 'y' }])).toBe('x');
-    expect(newestAlertId([])).toBeNull();
-    expect(newestAlertId(null)).toBeNull();
-  });
-
   it('builds /orchestrator?focus=<id>, latest when none, and reads it back', () => {
     expect(alertsHref('al:p3 STOP')).toBe('/orchestrator?focus=al%3Ap3%20STOP');
     expect(alertsHref(null)).toBe('/orchestrator?focus=latest');
@@ -22,11 +15,10 @@ describe('Alerts button focus link (T-1261)', () => {
     expect(focusFromSearch('')).toBeNull();
   });
 
-  it('the button links to the alerted card, not the bare Desk', () => {
-    publishAlertCount(2, 'al-crit');
-    // server rendering reads the server snapshot (no alert), so the link asks the Desk for its newest alert
-    const html = renderToStaticMarkup(<AlertsButton />);
-    expect(html).toContain('href="/orchestrator?focus=latest"');
-    expect(html).not.toMatch(/href="\/orchestrator"/);
+  it('T-1399: each Alert box item carries the id the Desk focuses (alert key, or the idea id for a new idea)', () => {
+    const now = Date.parse('2026-10-23T12:03:00+05:30');
+    const box = alertBox({now, monitor: {alerts: [], active: [], alerts_derived: [], queue: {items: [{event_id: 'i-1', tradingsymbol: 'X25NOV100CE'}]}}});
+    expect(box.items).toHaveLength(1);
+    expect(alertsHref(box.items[0].focus || box.items[0].id)).toBe('/orchestrator?focus=i-1');
   });
 });

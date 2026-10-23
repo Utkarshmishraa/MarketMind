@@ -9,7 +9,7 @@ import styles from './Dashboard.module.css';
 import PnlContractFigures from '../personal/PnlContractFigures';
 import LiveValue from './LiveValue';
 import {
-  LOADING, UNAVAILABLE, dir, fromOpen, indexName, indexPercentText, isNum, price, rupees, signedPct, signedPts,
+  LOADING, UNAVAILABLE, dir, fromOpen, indexName, isNum, price, rupees, signedPct, signedPts,
 } from './model';
 import {GLOSSARY, WHY} from './teaching';
 
@@ -33,13 +33,12 @@ export function GlossaryPanel({onClose}) {
   );
 }
 
-// ── top bar: the index price age and Help (T-1141: session, Kite and System readiness live once, in the app shell) ──
-export function TopBar({kiteAge, onGlossary}) {
+// ── top bar: Help (T-1399: the index price age, session, Kite and readiness live once, in the Market & status panel) ──
+export function TopBar({onGlossary}) {
   return (
     <header className={styles.top}>
       <h1 className={styles.srOnly}>Dashboard</h1>
-      <span className={styles.pill} data-tone={kiteAge.stale ? 'action' : kiteAge.closed ? 'info' : 'ok'} data-testid="kite-age" title={kiteAge.title}>
-        Index prices · {kiteAge.text}</span>
+      {/* T-1399: the index price age is in the Market & status panel (no repeat here) */}
       <span className={styles.grow} />
       <details className={styles.help}>
         <summary role="button" className={styles.btn}>Help</summary>
@@ -115,10 +114,10 @@ export function IndexTile({row, phase, selected, can, onSelect, stale, rowAge, s
     && (Number(row.high) > Number(row.low) || !['EARLY', 'PREOPEN'].includes(phase?.id));
   const body = (
     <>
-      <span className={styles.idxName} title={name}>{name}</span>
-      <LiveValue className={`${styles.idxLast} ${styles.num}`} value={row.last}>{price(row.last)}</LiveValue>
+      {/* T-1399 (T-1394 section 2.2): the index price and its change are shown once, in the Market & status panel; this
+          tile keeps what the panel does not show: today's shape, range and move from the open */}
+      <span className={styles.idxName} title={name}>{name} today</span>
       {row.move_label ? <small className={styles.idxMoveLabel}>{row.move_label}</small> : null}
-      <LiveValue className={`${styles.idxChg} ${styles.num}`} value={row.change} direction={dir(row.change)}>{signedPts(row.change)} · {indexPercentText(row)}</LiveValue>
       <IndexSpark symbol={row.symbol} closes={spark} previous={row.previous_close} />
       <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} />
       <span className={`${styles.idxRange} ${styles.num}`} title="Today's low and high"><span>L {rangeAvailable ? price(row.low) : '—'}</span><span>H {rangeAvailable ? price(row.high) : '—'}</span></span>
@@ -186,7 +185,7 @@ export function MarketLine({rows, loading, kpis, breadth, phase, fresh, frozen, 
           })}
         {rows.length > 0 && <span className={styles.idxWhy}><Why id="nifty" label="NIFTY 50" text={k.nifty?.why} open={why === 'nifty'} onToggle={onWhy} /></span>}
       </div>
-      {kpiTile('vix')}
+      {/* T-1399: India VIX is in the Market & status panel (no repeat here) */}
       {kpiTile('breadth', <BreadthBar breadth={breadth} />)}
       {kpiTile('needs')}
       {kpiTile('day')}

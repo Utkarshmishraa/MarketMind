@@ -7,7 +7,7 @@ import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightI
 import {LIVE_PHASES, useIndexSparks} from './IndexSpark';
 import styles from './Dashboard.module.css';
 import {
-  breadthView, closeWording, openRiskView, deskSummary, eventsView, freezeNote, freshness, gapFor, indexName,
+  breadthView, openRiskView, deskSummary, eventsView, freezeNote, freshness, gapFor, indexName,
   movers, newestStamp, prevDayRange, price, PROVIDER, sectorStats, signedPct, signedPts, indexPercentText, UNAVAILABLE,
   vixView, yourDayView, ageSeconds, ageText, isLoading, LOADING,
 } from './model';
@@ -102,7 +102,6 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
   const openRisk = monitorLoading || isLoading(riskDay)
     ? {...openRiskView(null, {riskDay: {}}), value: null, main: LOADING, loading: true, reason: 'waiting for /api/orchestrator/risk-day'}
     : openRiskView(monitor?.data, {monitorError: monitor?.error, riskDay: riskDay?.data, riskDayError: riskDay?.error});
-  const closeLabel = indexFresh.preopen ? '' : closeWording(phase);
 
   const kpis = [
     {id: 'nifty', label: 'NIFTY 50', main: nifty ? price(nifty.last) : UNAVAILABLE, tone: nifty ? (Number(nifty.change) > 0 ? 'up' : Number(nifty.change) < 0 ? 'down' : 'flat') : undefined,
@@ -110,8 +109,6 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
       stale: indexFresh.stale || Boolean(indexFrozen), why: WHY.nifty},
     {id: 'needs', label: 'Needs you', href: '/orchestrator', main: desk.available ? `${desk.critical} critical · ${desk.toDecide} to decide` : desk.loading ? LOADING : UNAVAILABLE,
       tone: desk.available && desk.critical ? 'critical' : undefined, sub: desk.available ? 'on the desk' : desk.reason, why: WHY.needs},
-    {id: 'vix', label: 'India VIX', main: vix.main, sub: vix.sub, tone: vix.preopen ? undefined : (Number(vix.change) > 0 ? 'up' : Number(vix.change) < 0 ? 'down' : 'flat'),
-      stale: indexFresh.stale, why: WHY.vix},
     {id: 'day', label: 'Your day', main: yourDay.main, sub: yourDay.sub, tone: yourDay.tone, why: WHY.day},
     {id: 'breadth', label: 'Breadth', main: breadth.main, sub: `${breadth.sub}${frozen ? ' · frozen (auction)' : indexFresh.preopen ? ` · ${indexFresh.text}` : ''}`, stale: Boolean(frozen) || indexFresh.stale, why: WHY.breadth},
     {id: 'sectors', label: 'Best / worst sector', main: best ? `${best.name}${worst ? ` / ${worst.name}` : ''}` : '—',
@@ -127,7 +124,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
     falling: moverLists.falling.map(row => ({...row, displayMove: signedPct(row.move)}))};
 
   return {
-    phase, kiteAge: {...indexFresh, text: indexFrozen || closeLabel ? `${indexFrozen || closeLabel} · ${indexFresh.text}` : indexFresh.text}, indexRows, indexFresh,
+    phase, indexRows, indexFresh,
     indexLoading: !insight?.data && !insight?.error, indexFrozen,
     vix, kpis, groups, choices, more, selectable, heatFresh, frozen, sectors, breadth, desk, yourDay, openRisk,
     gaps, prevRanges, events, showPre: PRE_PHASES.has(phase.id), plan: plan?.data, planError: plan?.error || '',
@@ -148,7 +145,7 @@ export function DashboardView({view, ui, set, universe, now, sparks = {}}) {
   // that takes the rest of the height, every panel stretches to its cell and scrolls inside only when it overflows.
   return (
     <main className={`${styles.root} ${styles.screen}`} data-phase={phase.id} data-tab={ui.phoneTab} data-layout="one-screen">
-      <TopBar kiteAge={view.kiteAge} onGlossary={() => set.glossary(!ui.glossary)} />
+      <TopBar onGlossary={() => set.glossary(!ui.glossary)} />
       {ui.glossary && <GlossaryPanel onClose={() => set.glossary(false)} />}
       {view.showPre && view.plan?.morning_brief && <MorningBrief plan={view.plan} leaders={view.sectorLeaders} laggards={view.sectorLaggards} movers={view.briefMovers}
         source={view.dashboardSource} asOf={view.dashboardAsOf} stale={view.dashboardStale} loading={view.dashboardLoading} error={view.planError} />}

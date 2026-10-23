@@ -3,9 +3,9 @@
 // The watchdog loads the model on trading days 08:55-15:45 IST; outside that window (or after an unload) this button
 // loads it on need, and it unloads by itself later (bounded keep-alive). The state word and the check time come from
 // AIAD (hooks/useAiModel.ts); this card only shows them. Loading a model never approves, sizes or places a trade.
-import {Card, StatusChip} from '@/components/ui';
+import {StatusChip} from '@/components/ui';
 import type {ChipState} from '@/components/ui';
-import {type AiModelState, useAiModel, useStartAi} from '@/hooks/useAiModel';
+import type {AiModelState} from '@/hooks/useAiModel';
 import {fmtIst} from './model';
 import styles from './AiBoard.module.css';
 
@@ -14,6 +14,7 @@ const CHIP: Record<string, {state: ChipState; label: string}> = {
   idle: {state: 'OFF', label: 'Idle'},
   loading: {state: 'DELAYED', label: 'Loading'},
   unavailable: {state: 'UNAVAILABLE', label: 'Unavailable'},
+  checking: {state: 'DELAYED', label: 'Checking'},   // T-1403: the first read has not answered yet
 };
 
 export function modelChip(word: unknown): {state: ChipState; label: string} {
@@ -22,28 +23,32 @@ export function modelChip(word: unknown): {state: ChipState; label: string} {
 
 export interface AiModelViewProps {
   model: AiModelState | null;
+  /** the first read has not answered yet */
+  pending?: boolean;
   readError?: string;
   starting?: boolean;
   startError?: string;
   onStart?: () => void;
 }
 
-export function AiModelView({model, readError, starting = false, startError, onStart}: AiModelViewProps) {
-  const word = starting ? 'loading' : readError ? 'unavailable' : model?.state || 'unavailable';
+/** The model state, why, the details and Start AI, without a frame: System › AI draws it inside its "Local model" card. */
+export function AiModelBody({model, pending = false, readError, starting = false, startError, onStart}: AiModelViewProps) {
+  const word = starting ? 'loading' : readError ? 'unavailable' : pending && !model ? 'checking' : model?.state || 'unavailable';
   const chip = modelChip(word);
   const checked = fmtIst(model?.checked_at);
   const canStart = word === 'idle' && !starting;
   const names = (model?.models || []).map((m) => m.name).filter(Boolean).join(', ');
   const why = word === 'loaded' ? 'The model is loaded.'
     : word === 'loading' ? 'Loading the model; this takes up to a minute.'
-      : word === 'unavailable' ? 'The AI status check did not answer. It may be off or taking too long to respond.'
-        : 'The model is not loaded. Start it now; it unloads by itself later.';
+      : word === 'checking' ? 'Checking the model state.'
+        : word === 'unavailable' ? 'The AI status check did not answer. It may be off or taking too long to respond.'
+          : 'The model is not loaded. Start it now; it unloads by itself later.';
   return (
-    <Card title="Local model" id="ai-start"
-      state={<StatusChip state={chip.state} label={chip.label} detail={checked ? `checked ${checked}` : 'not checked yet'} />}
-      meta="On by itself on trading days 08:55-15:45 IST; outside those hours start it here when you need it.">
-      <p className={styles.note} data-testid="ai-start-why">{why}</p>
-      {names ? <p className={styles.note}>Model: {names}</p> : null}
+    <div data-testid="ai-start" data-state={word}>
+      <StatusChip state={chip.state} label={chip.label} detail={checked ? `checked ${checked}` : 'not checked yet'} />
+      {/* two lines reserved for the reason, so the button never moves when the state changes */}
+      <p className={`${styles.note} ${styles.why2}`} data-testid="ai-start-why">{why}</p>
+      <p className={styles.note}>Model: {names || '—'}</p>
       {(model?.detail || readError || model?.last_start?.status === 'error') ? <details>
         <summary>Show details</summary>
         {model?.detail || readError ? <p>{readError || model?.detail}</p> : null}
@@ -55,16 +60,6 @@ export function AiModelView({model, readError, starting = false, startError, onS
         </button>
         {startError ? <span className={styles.note} role="alert">{startError}</span> : null}
       </div>
-    </Card>
-  );
-}
-
-export default function AiModelCard() {
-  const query = useAiModel();
-  const start = useStartAi();
-  return (
-    <AiModelView model={query.data ?? null} readError={query.error instanceof Error ? query.error.message : undefined}
-      starting={start.isPending} startError={start.error instanceof Error ? start.error.message : undefined}
-      onStart={() => start.mutate()} />
+    </div>
   );
 }

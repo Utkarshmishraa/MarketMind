@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const DASH = path.resolve(__dirname, '../../mia/orchestrator/dashboard');
 const LIB = path.resolve(__dirname, '../../mia/orchestrator/dashboard/vendor/lightweight-charts.js');
+const UI_LIB = path.resolve(__dirname, '../../mia/web/lib');   // T-1398: /ui-core/* and /ui-layout.js
 // 8 Oct 2026: the page clock is FROZEN (Playwright clock.setFixedTime) so the result never depends on the time of day the
 // run happens (the strip once wrapped only after 15:15 IST). T0 = today 11:30 IST, in session; the post-close and the
 // closing-auction cases below freeze the clock at their own times. Fixture times are relative to T0.
@@ -178,6 +179,10 @@ function handle(req, res) {
   if (p === '/__fixture/latency') { try { latency = JSON.parse(u.searchParams.get('ms') || '{}') || {}; } catch { latency = {}; } arrivals.length = 0; return json(res, {latency}); }
   if (p === '/') { res.writeHead(200, {'content-type': 'text/html'}); return res.end(fs.readFileSync(path.join(DASH, 'index.html'))); }
   if (p === '/chart-library.js') { res.writeHead(200, {'content-type': 'text/javascript'}); return res.end(fs.readFileSync(LIB)); }
+  // T-1398: the shared one-layout core and the layout numbers (ONE copy in mia/web/lib), as the Orchestrator serves them
+  const core = /^\/ui-core\/([a-z][a-z0-9-]*\.(js|css))$/.exec(p);
+  if (core && fs.existsSync(path.join(UI_LIB, 'ui-core', core[1]))) { res.writeHead(200, {'content-type': core[2] === 'js' ? 'text/javascript' : 'text/css'}); return res.end(fs.readFileSync(path.join(UI_LIB, 'ui-core', core[1]))); }
+  if (p === '/ui-layout.js') { res.writeHead(200, {'content-type': 'text/javascript'}); return res.end(fs.readFileSync(path.join(UI_LIB, 'ui-layout.js'))); }
   const m = /^\/([a-z0-9-]+\.(js|css|json))$/.exec(p);
   if (m && fs.existsSync(path.join(DASH, m[1]))) { res.writeHead(200, {'content-type': m[2] === 'js' ? 'text/javascript' : m[2] === 'css' ? 'text/css' : 'application/json'}); return res.end(fs.readFileSync(path.join(DASH, m[1]))); }
   // a stand-in for the web page (localhost:3000/orchestrator framing 127.0.0.1:8001): a cross-site parent with a fixed-size frame (T-937: w / h set its size, default 1200 x 640)

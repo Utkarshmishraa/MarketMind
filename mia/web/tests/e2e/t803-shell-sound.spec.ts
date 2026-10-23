@@ -120,7 +120,7 @@ test('T-803 a shell click before hydration unlocks sound and reaches the Desk on
 });
 
 // T-909: the Desk's own Enable sound / Sound test are gone; the shell's ONE top-bar button shows the state instead.
-const shellSound = (page: Page) => page.getByTestId('shell-header-status').locator('[data-control="sound"]');   // T-1141: top bar
+const shellSound = (page: Page) => page.getByTestId('alert-box').locator('[data-control="sound"]');   // T-1399: the Alert box header
 
 test('T-803 a shell click unlocks the real Desk sounds without Enable sound', async ({page}) => {
   await setup(page);

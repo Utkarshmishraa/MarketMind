@@ -1,8 +1,8 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createElement} from 'react';
-import {AI_OFF_TEXT, healthChip, mapBoard, mapHeader, mapKnowledge, mapSystemCard} from '../components/ai/model';
-import {KnowledgeCard, SystemCard} from '../components/ai/AiBoardParts';
+import {AI_OFF_TEXT, healthChip, mapBoard, mapHeader, mapSystemCard} from '../components/ai/model';
+import {SystemCard} from '../components/ai/AiBoardParts';
 import {mapFeed, formatPublishedAt} from '../components/ai/news/model';
 import type {OpsBoard, OpsSystemCard} from '../hooks/useOpsBoard';
 import {BOARD_AI_OFF, BOARD_AI_ON, NEWS_BODY} from './e2e/support/ops-board-fixture';
@@ -73,19 +73,6 @@ describe('AI board mapper (T-1217)', () => {
     expect(out).toContain('data-degrading="true"');
     expect(out).toContain('over 1.5x the 7-day same-hour baseline');
   });
-
-  it('AI on: model, VRAM, queue, answers, usefulness, where AI helped, jobs and knowledge', () => {
-    const ai = mapBoard(on).ai;
-    expect(ai.on).toBe(true);
-    expect(ai.runtime).toMatchObject({state: 'OK', label: 'READY', models: 'qwen2.5:7b-instruct'});
-    expect(ai.runtime.gpus[0]).toMatchObject({label: 'RTX 5070 VRAM free', value: '4.5 GB', unit: 'of 12.0 GB'});
-    expect(Object.fromEntries(ai.answers.map((s) => [s.key, s.value]))).toEqual({requests: '96', p50: '2.1 s', p95: '6.4 s', errors: '2.1 %'});
-    expect(ai.usefulness).toMatchObject({rate: '88 %', judged: '50'});
-    expect(ai.helped.rows[0]).toEqual({task: 'alert_explain', calls: '41', ok: '39', failed: '2'});
-    expect(ai.jobs[0]).toMatchObject({name: 'Decision evidence intake', status: 'OK', every: '2 min'});
-    expect(Object.fromEntries(ai.knowledge.stats.map((s) => [s.key, s.value]))).toEqual({documents: '1,840', chunks: '9,120', today: '64', last: '2 min'});
-    expect(ai.knowledge.state).toBe('LIVE');
-  });
 });
 
 describe('System platform board mapper (T-1286)', () => {
@@ -100,26 +87,14 @@ describe('System platform board mapper (T-1286)', () => {
     const view = mapPlatformBoard(on);
     expect(view.cards.some(card => card.id === 'ai')).toBe(false);
     expect(mapBoard(on).cards.find(card => card.id === 'ai')?.health).toBe('OK');
-    expect(mapBoard(on).ai.on).toBe(true);
   });
 });
 
 describe('AI off (T-1219)', () => {
-  it('the AI section is UNAVAILABLE with the plain message; system cards still map', () => {
+  it('the AI card says the plain message; system cards still map (T-1403: AI figures are on System › AI)', () => {
     const view = mapBoard(off);
-    expect(view.ai).toMatchObject({on: false, message: AI_OFF_TEXT});
-    expect(view.ai.runtime.state).toBe('UNAVAILABLE');
-    expect(view.ai.answers.every((s) => s.value === null)).toBe(true);
     expect(view.cards.find((c) => c.id === 'ai')).toMatchObject({health: 'UNAVAILABLE', message: AI_OFF_TEXT});
     expect(view.cards.filter((c) => c.id !== 'ai').every((c) => c.stats.length > 0)).toBe(true);
-    expect(mapKnowledge(off.ai)).toMatchObject({state: 'UNAVAILABLE', reason: AI_OFF_TEXT});
-  });
-
-  it('the Knowledge (RAG) card says UNAVAILABLE with dashes while AI is off', () => {
-    const out = html(createElement(KnowledgeCard, {knowledge: mapKnowledge(off.ai)}));
-    expect(out).toContain('Knowledge (RAG)');
-    expect(out).toContain('data-state="UNAVAILABLE"');
-    expect(out).toContain('aria-label="unavailable"');
   });
 });
 

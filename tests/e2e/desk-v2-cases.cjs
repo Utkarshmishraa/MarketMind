@@ -674,13 +674,16 @@ C('T-937', async () => {
     await fr.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     const v = await fr.evaluate(() => ({cls: window.__cls937, shifts: window.__cls937e, boot: document.getElementById('desk-v2').dataset.boot,
       phone: document.body.classList.contains('desk-v2-phone'), mask: document.querySelectorAll('.dv-bootmask').length,
-      shown: ['.dv-strip', '.dv-hdrrow', '.dv-banners', '.dv-list'].map(q => [q, getComputedStyle(document.querySelector(q)).visibility]),
+      // T-1399: framed, the web shell's Alert box is the one alert place, so the Desk has no banner slot at all
+      shown: ['.dv-strip', '.dv-hdrrow', ...(document.body.classList.contains('embedded-workspace') ? [] : ['.dv-banners']), '.dv-list'].map(q => [q, getComputedStyle(document.querySelector(q)).visibility]),
+      banners: document.querySelectorAll('.dv-banners, .dv-alertbar, .dv-fxbanners').length,
       rows: document.querySelectorAll('#desk-v2 .dv-row').length, sw: document.documentElement.scrollWidth, iw: innerWidth}));
     measures[`${tag} boot CLS`] = v.cls;
     assert.ok(v.cls < 0.001, `${tag}: boot CLS ${v.cls} ${JSON.stringify(v.shifts)}`);
     assert.equal(v.boot, 'ready', `${tag}: shown once every first answer landed, not on the timeout`);
     assert.ok(v.phone && v.mask === 0 && v.rows > 10 && v.sw <= v.iw, `${tag}: phone desk shown, mask gone, no page scroll ${JSON.stringify(v)}`);
     assert.deepEqual(v.shown.filter(([, s]) => s !== 'visible'), [], `${tag}: every region visible after the boot`);
+    if (framed) assert.equal(v.banners, 0, `${tag}: framed, no Desk banner or alert bar (T-1399)`);
     await page.screenshot({path: path.join(SHOTS, `v2-${framed ? 'framed-' : ''}390-boot.png`)});
     await ctx.close();
   }

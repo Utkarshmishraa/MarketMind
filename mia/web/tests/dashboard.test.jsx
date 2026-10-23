@@ -65,8 +65,7 @@ describe('schedule and config are read, not hard-coded', () => {
 
 describe('Dashboard live feel', () => {
   it('does not mark the private remote owner view read-only', () => {
-    const markup = renderToStaticMarkup(<TopBar phaseText="CLOSED" phaseTone="info" kiteAge={{ stale: false, closed: true, text: 'closed' }}
-      learn={false} onLearn={noop} onTour={noop} onGlossary={noop} readiness={null} />);
+    const markup = renderToStaticMarkup(<TopBar onGlossary={noop} />);
     expect(markup).not.toContain('Read-only (remote)');
   });
   it('flashes only numeric changes and rate-limits each cell to one cue per second', () => {
@@ -171,8 +170,8 @@ describe('pre-open honesty (must-fix 1)', () => {
     })});
     expect(view.indexRows[0]).toMatchObject({last: 22811.35, change: -77.6, percent_change: -0.34, move_label: 'last session · 2026-10-07'});
     expect(html).toContain('last session · 2026-10-07');
-    expect(html).toContain('−77.60');
-    expect(html).toContain('−0.34%');
+    // T-1399: the price and its move are shown once, in the Market & status panel (tests/shell.test.jsx: last session too)
+    expect(html).not.toContain('−77.60');
   });
 
   it('shows a short start-time label before F&O pre-open prices arrive', () => {
@@ -251,7 +250,8 @@ describe('closing auction freeze (must-fix 4)', () => {
     expect(view.indexFrozen).toBe('index frozen 15:15–15:35 · official close after 15:35');
     const t = text(html);
     expect(view.phase.id).toBe('AUCTION');
-    expect(t).toContain('index frozen 15:15–15:35 · official close after 15:35');
+    // T-1399: the index freeze is said once, by the Market & status panel's session (AUCTION, cash and index frozen)
+    expect(t).not.toContain('index frozen 15:15–15:35');
     expect(html).toMatch(/data-testid="heat-age"[^>]*>auction 15:15–15:35/);
     expect(html).toContain('data-frozen="true"');
     expect(html).toContain('frozen in the closing auction. Open research.');
@@ -315,7 +315,7 @@ describe('UNAVAILABLE paths', () => {
     // T-1141: readiness is shown once, in the app shell footer; the Dashboard no longer repeats it or polls for it
     const html = page(ist(D, '11:00:00')).html;
     expect(html).not.toMatch(/data-testid="readiness"|readinessReserve|System \d+\/\d+/);
-    expect(html).toContain('Index prices · ');
+    expect(html).not.toContain('Index prices · ');   // T-1399: the index price age is in the Market & status panel
     expect(html).not.toContain('Kite indices');
     expect(Object.keys(POLL_PATHS)).not.toContain('sessionToday');
     expect(breadthView({ data: {} }).main).toBe('UNAVAILABLE');
@@ -418,11 +418,12 @@ describe('teaching and phone', () => {
 
 
 describe('plain dashboard toolbar and session wording', () => {
-  it('shows close details once, keeps quote age and offers one Help entry', () => {
+  it('repeats no session, close or price age (T-1399: the Market & status panel has them) and offers one Help entry', () => {
     const {html} = page(ist(D, '20:00:00'));
-    expect((text(html).match(/index close 15:35/g) || [])).toHaveLength(1);
+    expect((text(html).match(/index close 15:35/g) || []).length).toBeLessThanOrEqual(1);
     expect(html).not.toContain('data-testid="phase-pill"');
-    expect(html).toContain('data-testid="kite-age"');
+    expect(html).not.toContain('data-testid="kite-age"');
+    expect(html).not.toContain('data-kpi="vix"');
     expect(text(html)).toContain('Help');
     expect(text(html)).not.toMatch(/Learn OFF|Tour|\b[DT]-\d{3}\b/);
   });

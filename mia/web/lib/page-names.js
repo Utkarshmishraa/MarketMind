@@ -3,13 +3,14 @@ export const PAGE_NAMES = Object.freeze({
   '/dashboard': 'Dashboard',
   '/orchestrator': 'Desk',
   '/personal-trades': 'Trades',
-  '/market-insight': 'Insight',
+  '/market-insight': 'Options',   // T-1399 (T-1394 section 2): Insight is named Options
   '/chart': 'Charts',
-  '/ai': 'AI',
-  '/ai/news': 'News',   // T-1223: News moved under AI (/news redirects here)
+  '/news': 'News',   // T-1403: News is a page again (/ai/news redirects here)
   '/backtesting': 'Backtest',
   '/system': 'System',
   '/development': 'Development board',
+  '/portfolio': 'Holdings',   // T-1399: Trades > Holdings
+  '/paper-ledger': 'Paper',   // T-1399: Backtest > Paper
 });
 
 export const pageMetadata = pathname => ({title: `${PAGE_NAMES[pathname]} · MarketMind`});

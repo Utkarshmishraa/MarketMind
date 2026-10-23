@@ -44,7 +44,7 @@ for (const state of [
   {name: 'open', marketOpen: true, source: 'LIVE DATA'},
   {name: 'closed', marketOpen: false, source: 'RECORDED DATA'},
 ]) {
-  // T-1141 (owner 20 Oct): Kite and the session are shown once, in the app shell's top bar; the page keeps only its data source
+  // T-1141 / T-1399: Kite and the session are shown once, in the shell's Market & status panel; the page keeps only its data source
   test(`T-628 Market insight has one Kite status for ${state.name} data`, async ({page}) => {
     await page.setViewportSize({width: 1366, height: 768});
     await page.clock.setFixedTime(new Date(F.NOW));
@@ -52,7 +52,8 @@ for (const state of [
     await page.goto('/market-insight');
     const status = page.getByTestId('market-insight-source');
     await expect(status).toHaveText(state.source);
-    await expect(page.getByTestId('shell-header-status').locator('[data-chip="kite"]')).toHaveCount(1);
+    await expect(page.getByTestId('market-panel').locator('[data-chip="kite"]')).toHaveCount(1);
+    await expect(page.locator('[data-chip="kite"]'), 'Kite is shown once on the whole screen').toHaveCount(1);
     await expect(page.getByTestId('market-insight-screen')).not.toContainText(/KITE ACTIVE|SESSION UNKNOWN| IST/);
     await expect(page.getByText('KITE_CLOSED', {exact: true})).toHaveCount(0);
     if (!state.marketOpen) {

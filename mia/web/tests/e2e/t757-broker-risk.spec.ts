@@ -1,5 +1,4 @@
 import {test, expect} from './support/test';
-import {shellSettled} from './support/visual';
 
 const AT = '2026-10-14T04:35:00Z';
 const position = {id:'p1',status:'OPEN',tradingsymbol:'SYNTHETIC_CE',display_name:'SYNTHETIC CE',underlying:'SYNTHETIC',
@@ -38,15 +37,7 @@ for (const [width,height] of [[1920,1080],[1366,768],[390,844]]) {
     await expect(summary).toContainText('STOP TRIGGER 8');
     await expect(summary).toContainText('no stop recorded at entry');
     await expect(summary).not.toContainText('no stop set');
-    // T-788: at 390 px the sticky shell header (with the build version, a new value on every commit) overlaps the card;
-    // the version is not under test here (T-630 checks it), so it is masked at a fixed width across builds.
-    const version = page.getByTestId('marketmind-version');
-    await version.evaluate(el => {
-      for (const [property, value] of [['width', '70px'], ['min-width', '70px'], ['max-width', '70px'], ['box-sizing', 'border-box'], ['overflow', 'hidden']]) {
-        (el as HTMLElement).style.setProperty(property, value, 'important');
-      }
-    });
-    await shellSettled(page);   // the phone summary capture reaches the footer System pill (T-1330)
-    await expect(summary).toHaveScreenshot(`broker-risk-${width}-linux.png`, {mask: [version]});
+    // T-1399: the build version is no longer in the header (it is in the ? menu), so nothing in the shell overlaps the card
+    await expect(summary).toHaveScreenshot(`broker-risk-${width}-linux.png`);
   });
 }

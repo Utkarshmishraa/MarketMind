@@ -430,10 +430,11 @@ for (const state of [
     await page.route('**/api/shell/context', route => route.continue());
     await page.goto('/dashboard');
     const main = page.locator('main[data-layout="one-screen"]');
-    await expect(main.getByTestId('kite-age')).toContainText('Index prices');
+    // T-1399: the index price age and the session close are shown once, in the Market & status panel
+    await expect(main.getByTestId('kite-age')).toHaveCount(0);
     await expect(main.getByTestId('phase-pill')).toHaveCount(0);
     await expect(main).not.toContainText(/\b[DT]-\d{3}\b/);
-    if (state.close) await expect(main.getByText(state.close)).toHaveCount(1);
+    if (state.close) await expect(main.getByText(state.close)).toHaveCount(0);
     await expect(main.getByRole('button', {name: /^Learn|^Tour$/})).toHaveCount(0);
     await main.getByRole('button', {name: 'Help', exact: true}).click();
     await main.getByRole('button', {name: 'Glossary', exact: true}).click();

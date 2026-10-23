@@ -15,7 +15,7 @@ const modules = [
   'chart/LiveChart.module.css',
   'session/Session.module.css',
   'settings/Settings.module.css',
-  'shell/Shell.module.css',
+  // T-1399: the shell reads the generated layout tokens (app/ui-tokens.css from mia/config/ui; tests/ops/test_ui_tokens.py)
   'market-insight/InsightScreen.module.css',
 ];
 const variables = (block) => Object.fromEntries(
