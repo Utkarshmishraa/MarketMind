@@ -132,7 +132,10 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     async def daily():   # T-772: the stored closed daily candles of the indices (no network, no Kite call)
         return {s: await asyncio.to_thread(idea_store.daily_bars, name) for s, name in pp.DAILY_SYMBOLS.items()}
 
-    service = pp.PremarketPlanService({"contexts": contexts, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
+    async def index_plans():   # T-1448: the day's NIFTY plan by its event id (never the paged inbox feed)
+        return await asyncio.to_thread(pp.read_index_plans, idea_store.inbox, datetime.now(IST).date())
+
+    service = pp.PremarketPlanService({"contexts": contexts, "index_plans": index_plans, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
                                       "mode": mode, "kite_state": kite_state, "go_no_go": go_no_go, "regime": regime, "ban": ban,
                                       "outcomes": outcomes, "static": static},
                                      serve_while_rebuilding_seconds=120.0)   # T-966: the Desk polls this every 60 s
