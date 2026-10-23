@@ -1,0 +1,164 @@
+'use client';
+// T-1574 (owner 24 Oct 2026: merge the Desk into the web app, staged): the Desk as a React page on the one page template
+// (components/ui/PageLayout: KPI strip, list column, the case header over the card grid, the one drawer). Every row,
+// lane, step, fact, word and number comes from the Desk's own pure logic (desk-core.js imports desk-model.js,
+// desk-view.js, desk-format.js, desk-ai.js, desk-review.js); the reads and writes are the old Desk's endpoints. Shown at
+// /orchestrator?desk=new (or the saved choice) while the framed Desk stays the default. Decision support only:
+// nothing is ordered; Track / Reject record a decision.
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import PageLayout from '@/components/ui/PageLayout';
+import {useDrawer} from '@/components/ui/Drawer';
+import {LAYOUT} from '@/lib/ui-layout.js';
+import {breakpointFor} from '@/lib/ui-core/breakpoint.js';
+import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
+import {ALERT_FOCUS_EVENT, focusFromSearch} from '@/components/alerts-global/alert-count';
+import {M, V, ackState, deskReadOnly} from './desk-core';
+import {useCaseDetail, useDeskNow, useDeskReads, useDeskRefresh} from './useDeskReads';
+import {useDeskActions} from './useDeskActions';
+import {useAiCore} from './AiNote';
+import DeskList from './DeskList';
+import DeskCase from './DeskCase';
+import {caseCards} from './deskCards';
+import ReviewDrawer from './ReviewDrawer';
+import styles from './Desk.module.css';
+
+function RowButtons({rows, empty, extra, onSelect}) {
+  const drawer = useDrawer();
+  if (!rows.length) return <p className={styles.state}>{empty}</p>;
+  return <ul className={styles.drawlist}>{rows.map(r => <li key={r.key}>
+    <button type="button" className="ui-btn" data-key={r.key} title="Select this row" onClick={() => { drawer.close(); onSelect(r.key); }}>
+      {`${r.name}${extra ? ` · ${extra(r)}` : r.chip ? ` · ${r.chip.text}` : ''}`}</button></li>)}</ul>;
+}
+
+function kpiDetail(k, desk, reads, now, onSelect) {
+  const lane = id => desk.lanes.find(l => l.id === id) || {rows: [], total: 0};
+  if (k.id === 'open') return <RowButtons rows={lane('active').rows} empty="No open trades." onSelect={onSelect} />;
+  if (k.id === 'waiting') return <RowButtons rows={lane('entry').rows} empty="No idea is waiting for its entry." extra={r => r.dist || r.chip?.text || ''} onSelect={onSelect} />;
+  if (k.id === 'decide') {
+    const d = M.dayLine(desk, reads.monitor), s = reads.monitor?.alert_stats;
+    return <div><RowButtons rows={lane('decide').rows} empty="Nothing to decide now." onSelect={onSelect} /><h3>Today</h3><p className={styles.notice}>{d.text}</p>
+      {s ? <p className={styles.notice}>{`Alert load: ${s.current_window} alerts in the last ${s.window_minutes} min (${String(s.level).toUpperCase()})`}</p> : null}
+      {d.details.map((l, i) => <p key={i} className={styles.notice}>{l.text}</p>)}
+      {d.details.length ? <p className={styles.state}>{d.details[0].why}</p> : null}
+      {d.kept.rows.length ? <div><p className={styles.state}>{`Kept for review (not sent to you): ${d.kept.rows.length}${d.kept.more ? ` newest of ${d.kept.rows.length + d.kept.more}` : ''}`}</p>
+        {d.kept.rows.map((r, i) => <p key={i} className={styles.notice}>{r.text}</p>)}</div> : null}
+      <p className={styles.notice}>{d.info ? d.info : 'No info alerts today.'}</p></div>;
+  }
+  if (k.id === 'losses') {
+    const loss = k.loss;
+    return <div data-testid="loss-warning" data-state={loss?.state} title={loss?.tip}>{loss
+      ? <><p className={styles.notice}>{`⚠ ${loss.head || (loss.state === 'WARN' ? 'Loss warning' : 'Loss check unknown')}: ${loss.text}`}</p><p className={styles.advisory}>{loss.advisory}</p></>
+      : <><p className={styles.notice}>No loss warning today.</p><p className={styles.advisory}>{M.ADVISORY_TEXT}</p></>}</div>;
+  }
+  if (k.id === 'nifty') {
+    const card = M.niftyContextCard(reads.niftyCtx, {now, receivedAt: reads.at.niftyCtx || null, error: reads.niftyCtxError, phase: desk.phase});
+    return <div data-testid="nifty-context" data-state={card.state}>
+      <p className={styles.notice}>{card.line}</p>
+      {card.notice ? <p className={styles.note}>{card.notice.text}</p> : null}
+      {card.detail ? <p className={styles.state}>{card.detail}</p> : null}
+      {card.sections.map(s => <section key={s.id} data-section={s.id}><h4>{s.title}</h4>
+        <dl className="ui-facts">{s.rows.map(([key, v, tone], i) => <div key={i} className="ui-fact"><dt>{key}</dt><dd className="ui-tone" data-tone={tone || 'calm'}>{v}</dd></div>)}</dl>
+        {(s.notes || []).map((n, i) => <p key={i} className={styles.state}>{n}</p>)}</section>)}
+      <p className={styles.state}>Read-only context. Single live source: Kite. Nothing here places an order, raises an alert or changes an idea.</p>
+    </div>;
+  }
+  if (k.id === 'done') {
+    const done = lane('done');
+    return <div><p className={styles.notice}>{done.summary || 'No idea has ended today.'}</p><RowButtons rows={done.rows} empty="No idea has ended today." onSelect={onSelect} /></div>;
+  }
+  return null;
+}
+
+function ReviewButton({src, now}) {
+  const drawer = useDrawer();
+  return <button type="button" className="ui-btn" data-testid="desk-review-open" onClick={() => drawer.open({id: 'desk-review', title: 'Review', body: <ReviewDrawer src={src} now={now} />})}>Review</button>;
+}
+
+export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
+  const [byDefault, setByDefault] = useState(Boolean(savedNew));
+  const now = useDeskNow();
+  const [phase, setPhase] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const selectedKind = useRef(null);
+  const reads = useDeskReads({outcomes: phase === 'closed' || selectedKind.current === 'closed'});
+  const [env, setEnv] = useState({readOnly: true, bp: '1366', phone: false});
+  useEffect(() => {
+    const read = () => { const bp = breakpointFor(window.innerWidth, LAYOUT); setEnv({readOnly: deskReadOnly(window), bp, phone: bp === 'phone'}); };
+    read();
+    window.addEventListener('resize', read);
+    return () => window.removeEventListener('resize', read);
+  }, []);
+  const actions = useDeskActions(env.readOnly);
+  const refresh = useDeskRefresh();
+  const aiCore = useAiCore();
+  useMiaRefresh(() => refresh());
+  useEffect(() => { if (reads.at.monitor) markRefreshed(reads.at.monitor); }, [reads.at.monitor]);
+
+  const acks = useMemo(() => ackState(reads.acks, now), [reads.acks, now]);
+  const isAcked = useCallback(g => acks.isAcked(g) || actions.localAcks.has(String(g?.id)), [acks, actions.localAcks]);
+  const thin = useRef(new Map());
+  const src = useMemo(() => M.srcBundle(reads), [reads]);
+  const desk = useMemo(() => M.buildDesk(src, {now, isAcked, isSnoozed: acks.isSnoozed,
+    thinShown: (key, raw) => M.stickyVerdict(thin.current, key, raw, reads.at.monitor || 0), loading: !reads.monitor && !reads.monitorError}),
+  [src, now, isAcked, acks, reads.at.monitor, reads.monitor, reads.monitorError]);
+  useEffect(() => { setPhase(desk.phase?.id || null); }, [desk.phase?.id]);
+  useEffect(() => { aiCore.observeRows(desk.rows); }, [desk.rows, aiCore]);
+
+  // the load-time choice waits for /monitor (or its failure), so a faster source never pre-empts the CRITICAL row
+  const lastRows = useRef(new Map());
+  desk.rows.forEach(r => lastRows.current.set(r.key, r));
+  useEffect(() => {
+    if (env.phone || !(reads.monitor || reads.monitorError)) return;
+    if (!selected || (!desk.byKey.has(selected) && !lastRows.current.has(selected))) setSelected(M.defaultSelection(desk));
+  }, [desk, selected, env.phone, reads.monitor, reads.monitorError]);
+
+  // T-1261: the Alerts button's focus request (?focus= on arrival, or its event while the page is open)
+  const [focusReq, setFocusReq] = useState(null);
+  useEffect(() => {
+    setFocusReq(focusFromSearch(window.location.search));
+    const onFocus = ev => setFocusReq(String(ev?.detail?.id || 'latest'));
+    window.addEventListener(ALERT_FOCUS_EVENT, onFocus);
+    return () => window.removeEventListener(ALERT_FOCUS_EVENT, onFocus);
+  }, []);
+  useEffect(() => {
+    if (!focusReq || !reads.monitor) return;
+    const hit = M.focusTarget(desk, focusReq, isAcked);
+    if (hit) setSelected(hit.key);
+    setFocusReq(null);
+  }, [focusReq, desk, reads.monitor, isAcked]);
+
+  const base = selected ? desk.byKey.get(selected) || lastRows.current.get(selected) || null : null;
+  selectedKind.current = base?.kind || null;
+  const detail = useCaseDetail(M.caseDetailNeeded(base, reads.monitor?.view) ? base.src.event_id : null);
+  const row = base ? {...M.withCaseDetail(base, detail, reads.monitor?.view), gone: !desk.byKey.has(base.key)} : null;
+  const glossary = reads.dayPolicy && typeof reads.dayPolicy.glossary === 'object' ? reads.dayPolicy.glossary : null;
+  const openIdea = useCallback(ideaId => { const hit = desk.rows.find(r => r.ideaId === ideaId && r.key !== selected); if (hit) setSelected(hit.key); }, [desk, selected]);
+
+  const steps = row ? M.caseSteps(row, src, {now, isAcked, isSnoozed: acks.isSnoozed, readOnly: env.readOnly}) : null;
+  const T = row && !env.phone ? V.ticketOf(row, steps, src, now) : null;
+  const head = row && T ? V.caseHead(row, steps, T, src, {now, phase: desk.phase}) : null;
+  const kpis = M.deskKpiFacts(desk, reads, now).map(k => ({...k, detail: kpiDetail(k, desk, reads, now, setSelected)}));
+  const loading = !reads.monitor && !reads.monitorError;
+  const top = (
+    <>
+      <div className={styles.switchbar} data-testid="desk-switch">
+        <span>New Desk (trial)</span>
+        <label><input type="checkbox" checked={byDefault} data-testid="desk-new-default"
+          onChange={e => { setByDefault(e.target.checked); onSaveNew?.(e.target.checked); }} /> Open the new Desk by default</label>
+        <button type="button" className="ui-btn" onClick={onUseOld}>Back to the current Desk</button>
+        <ReviewButton src={src} now={now} />
+        {reads.monitorError ? <span className={styles.note} role="alert">Orchestrator not answering ({reads.monitorError}); rows may be stale.</span> : null}
+      </div>
+      {row && head ? <DeskCase row={row} head={head} steps={steps} readOnly={env.readOnly} actions={actions} />
+        : <p className={styles.empty} data-testid="desk-case-empty">{loading ? 'Loading desk…' : 'Select a row'}</p>}
+      {row && row.src?._detail === 'error' ? <p className={styles.note} title={`GET /inbox/${row.src.event_id}: ${row.src._detail_reason || 'network'}`}>Evidence read failed · retrying</p> : null}
+    </>
+  );
+  const cards = row && T ? caseCards(row, {T, steps, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore}) : undefined;
+  return (
+    <div data-testid="react-desk" data-case={row ? row.key : ''} data-pending={row?.src?._detail === 'loading' ? 'detail' : ''}>
+      <PageLayout label="Desk" kpis={kpis} list={<DeskList desk={desk} selected={selected} glossary={glossary} onSelect={setSelected} bp={env.bp} phone={env.phone} isAcked={isAcked} />}
+        top={top} cards={cards}>{cards ? null : <span />}</PageLayout>
+    </div>
+  );
+}

@@ -8,8 +8,34 @@ import { ALERT_FOCUS_EVENT, focusFromSearch } from '@/components/alerts-global/a
 import {useLiveQuery} from '@/lib/use-live-query';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
 import {useContractQuickView} from '@/components/chart/ContractQuickView';
+import DeskApp from '@/components/desk/DeskApp';
+import {deskChoice, saveNewDesk, savedNewDesk} from '@/components/desk/desk-switch';
 
+// T-1574 (owner 24 Oct 2026): the React Desk is tried behind a switch. /orchestrator keeps the framed Desk by default;
+// ?desk=new, or the saved choice ("Open the new Desk by default" on the new Desk), shows the React Desk; ?desk=old and
+// "Back to the current Desk" show the framed one. The first render is the framed Desk (the server render too); the choice
+// read in the first effect replaces it in the same commit as the frame's own first effect, so a new-Desk visit never loads
+// the frame.
 export default function OrchestratorPage() {
+  const [choice, setChoice] = useState('old');
+  useEffect(() => setChoice(deskChoice(window.location.search, savedNewDesk())), []);
+  if (choice === 'new') {
+    const backToOld = () => {
+      saveNewDesk(false);
+      const u = new URL(window.location.href); u.searchParams.delete('desk'); window.history.replaceState(null, '', u);
+      setChoice('old');
+    };
+    return (
+      <main className="insight-embed-page orchestrator-full-bleed" data-testid="orchestrator-desk-page" data-desk="new">
+        <PageHeader title="Desk" />
+        <DeskApp onUseOld={backToOld} onSaveNew={on => saveNewDesk(on)} savedNew={savedNewDesk()} />
+      </main>
+    );
+  }
+  return <FramedDesk />;
+}
+
+function FramedDesk() {
   // Keep a gesture that arrives before the lazy frame loads; deliver it once after its receiver can listen.
   const frameRef = useRef(null);
   const {open: openQuickView} = useContractQuickView();
