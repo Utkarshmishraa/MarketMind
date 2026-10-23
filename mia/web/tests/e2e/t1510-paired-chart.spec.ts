@@ -210,4 +210,8 @@ test('T-1510 the chart toolbar: one timeframe, six switches, one More popover th
   // picking 1W on a 1D range switches the range instead of refusing the timeframe
   await page.getByTestId('live-chart-timeframe').selectOption('week');
   await expect(page.getByTestId('live-chart-range')).toHaveValue('3M');
+  // a phone wraps the switches inside the screen (they ran past the edge on one line)
+  await page.setViewportSize({width: 390, height: 844});
+  const quick = (await bar.getByTestId('live-chart-quick').boundingBox())!;
+  expect(quick.x + quick.width, 'the switches end inside the phone screen').toBeLessThanOrEqual(391);
 });
