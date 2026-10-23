@@ -58,7 +58,7 @@ export default function MarketPanel({status, now, risk, learn = false}) {
               {/* a new price cues up / down for 400 ms (the Dashboard tiles' tick, T-584) */}
               <LiveValue as="td" className={styles.num} value={r.lastValue}>{r.last}</LiveValue>
               <td className={`${styles.num} ui-tone`} data-tone={r.tone}>{r.change}</td>
-              <td className={styles.age} data-age-tone={r.ageTone}>{r.age}</td>
+              <td className={styles.age} data-age-tone={r.ageTone} title={r.ageTitle || undefined}>{r.age}</td>
             </tr>
           ))}
         </tbody>

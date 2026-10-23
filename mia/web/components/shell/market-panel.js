@@ -101,6 +101,7 @@ export function indicesView(status, now, phase) {
       change: Number.isFinite(p) ? `${p > 0 ? '▲' : p < 0 ? '▼' : '•'} ${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p).toFixed(2)}%` : '—',
       tone: changeTone(p, 'price'), age: age.text === 'Not available' ? '—' : age.state === 'stale' ? age.text.replace('STALE ', '') : age.text,
       ageState: age.state, ageTone: age.tone,
+      ageTitle: prev ? `last session · ${prev.date || ''}`.trim() : timestampAge(asOf, now).title || '',   // T-806: the age explains a source clock ahead of ours
       // the move in points and the basis are the row's title (the Dashboard tiles showed them before T-1399)
       title: [ptsText, prev ? `last session · ${prev.date || ''}`.trim() : timestampAge(asOf, now).title || ''].filter(Boolean).join(' · ')};   // T-806: a source clock ahead of ours is explained
   };
