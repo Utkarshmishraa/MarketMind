@@ -15,6 +15,7 @@ import {orchestratorBaseUrl, orchestratorDashboardUrl} from '@/lib/backend-trans
 import fx from './fx';
 import {createShellSound} from './coordinator';
 import {deskAudioRequest} from './desk-audio';
+import {deskInPage, onDeskInPage} from './desk-presence';
 import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, DAY_POLICY_PATH, FIRED_KEY, MONITOR_PATH, PREFS_KEY, ackBody, bannerItems,
   bannerLine, criticalAlertKeys, evaluate, readAlertsView, readDaySet, readPrefs, soundsToPlay, writeDaySet, writePrefs} from './model';
 import {isSoundToggleEvent, soundToggle} from './sound-toggle';
@@ -194,6 +195,7 @@ export function useGlobalAlerts(pathname, readOnly) {
     const coord = createShellSound({
       isPhone: () => { try { return window.matchMedia('(pointer: coarse) and (max-width: 779px)').matches; } catch { return false; } },
       storage: storage(),
+      deskInPage,   // T-1601: the React Desk in this page (no frame): the shell plays the Desk's sounds itself
       id: `s-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`,
       post: (target, msg, origin) => target.postMessage(msg, origin),
       originAllowed: (o) => allowed.has(o),
@@ -231,6 +233,8 @@ export function useGlobalAlerts(pathname, readOnly) {
     // the first gesture anywhere unlocks audio; the sound button's own click is left to the button (it acts on what it showed)
     const unlock = (ev) => { if (!isSoundToggleEvent(ev)) enableSound(); };
     const detach = soundToggle.attach(toggleSound);
+    // T-1601: the React Desk mounting / leaving re-runs the election at once (a desk tab owns sound) and reads alerts now
+    const offDesk = onDeskInPage(() => { coord.tick(); if (coord.shouldPoll(document.hidden) && Date.now() - s.lastPoll >= ALERTS_POLL_MS) poll(); });
     publish();
     const onHide = () => coord.leave();
     window.addEventListener('message', onMessage);
@@ -275,7 +279,7 @@ export function useGlobalAlerts(pathname, readOnly) {
       document.removeEventListener('visibilitychange', onVisible);
       document.removeEventListener('pointerdown', unlock, true);
       document.removeEventListener('keydown', unlock, true);
-      detach();
+      detach(); offDesk();
       coord.stop(); s.coord = null;
       setMonitorRequester(null);
       if (s.savedTitle !== null) { document.title = s.savedTitle; s.savedTitle = null; }

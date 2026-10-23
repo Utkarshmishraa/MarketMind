@@ -11,15 +11,21 @@ const TELL_EVERY_MS = 5000;
 export const DESK_WAIT_MS = 10000;
 
 /**
- * env = {storage, now, id, post(target, message, origin), originAllowed(origin), onFired(ids), onChange(owner)}.
+ * env = {storage, now, id, post(target, message, origin), originAllowed(origin), onFired(ids), onChange(owner), deskInPage()}.
  * T-909: the desk no longer sends its sound preference; the shell's top-bar button owns it.
+ * T-1601: `deskInPage()` is true while the React Desk is drawn in this page (desk-presence.js): no frame to wait for, the
+ * tab is a desk tab in the election (a desk tab owns sound before any other tab) and the shell itself plays its sounds.
  */
 export function createShellSound(env = {}) {
   const now = env.now || (() => Date.now());
   let path = '', desk = null, focusedAt = 0, toldAt = 0, beatAt = 0, deskSince = 0, deskFlag = false;
   const deskConnected = () => Boolean(path === '/orchestrator' && desk && now() - desk.at <= fx.DESK_STALE_MS);
-  const deskPending = () => path === '/orchestrator' && !deskConnected() && now() - deskSince < DESK_WAIT_MS;
-  const deskTab = () => deskConnected() || deskPending();
+  const inPage = () => Boolean(env.deskInPage?.());
+  const deskPending = () => path === '/orchestrator' && !deskConnected() && !inPage() && now() - deskSince < DESK_WAIT_MS;
+  // a desk frame plays (or is about to): the shell stays quiet and does not read alerts itself
+  const frameTab = () => deskConnected() || deskPending();
+  // the election's desk flag: a desk frame, or the React Desk in this page
+  const deskTab = () => frameTab() || inPage();
   function tell() {
     if (!deskConnected()) return;
     toldAt = now();
@@ -62,11 +68,11 @@ export function createShellSound(env = {}) {
     onStorage(ev) { owner.onStorage(ev); },
     isOwner: () => owner.isOwner(),
     deskConnected, deskPending,
-    /** This shell plays sound itself: it owns sound and no desk frame plays for this tab. */
+    /** This shell plays sound itself: it owns sound and no desk frame plays for this tab (the React Desk: the shell plays). */
     // T-394 §7: the phone never sounds (it is a read-only companion); the banner still shows there.
-    shellPlays: () => !env.isPhone?.() && owner.isOwner() && !deskTab(),
+    shellPlays: () => !env.isPhone?.() && owner.isOwner() && !frameTab(),
     /** The shell reads /monitor unless the desk frame does; while hidden only the owner keeps reading. */
-    shouldPoll: (hidden) => !deskTab() && (!hidden || owner.isOwner()),
+    shouldPoll: (hidden) => !frameTab() && (!hidden || owner.isOwner()),
     leave: () => owner.leave(),
     stop: () => owner.stop(),
   };

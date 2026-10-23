@@ -198,8 +198,8 @@ test('wiring: index.html loads desk-poll.js before the pollers; the consumers su
     assert.match(src, /DESK_POLL\.subscribe\(/, name);
     assert.doesNotMatch(src, /whileHidden/, name);       // these pause while the tab is hidden
   }
-  const routes = fs.readFileSync(path.join(__dirname, '../web/lib/orchestrator-routes.cjs'), 'utf8');
-  assert.match(routes, /'desk-poll\.js'/);
+  const routes = fs.readFileSync(path.join(__dirname, '../web/lib/front-door-routes.json'), 'utf8');
+  assert.match(routes, /"desk-poll\.js"/);
   const src = fs.readFileSync(path.join(dashboard, 'desk-poll.js'), 'utf8');
   assert.doesNotMatch(src, /method:\s*['"](POST|PUT|DELETE)|place_order|modify_order|cancel_order|innerHTML|localStorage/);
 });

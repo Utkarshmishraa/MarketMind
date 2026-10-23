@@ -424,6 +424,28 @@ def test_scheduler_runs_the_timer_jobs_privately_with_capped_resources():
     assert "127.0.0.1" not in str(env) and "localhost" not in str(env)
 
 
+def test_t1602_every_quote_tape_service_gets_the_one_folder_variable_and_its_volume():
+    """T-1602: 23 Oct the nightly paper ledger and alert review (jobs) saw no quote tape although it was on disk: the
+    reader's variable was set per service and the jobs service lacked it. One anchor, one variable, the volume mounted."""
+    compose = load_compose()
+    folder = compose["x-quote-tape-dir"]
+    assert COMPOSE.read_text(encoding="utf-8").count(folder) == 1   # the path is written once (the anchor)
+    source = (ROOT / "mia" / "quote_tape.py").read_text(encoding="utf-8")
+    assert 'TAPE_DIR_ENV = "MIA_QUOTE_TAPE_DIR"' in source           # the variable the code reads
+    services = compose["services"]
+    users = {name for name, s in services.items() if "MIA_QUOTE_TAPE_DIR" in (s.get("environment") or {})}
+    # decisions (desk tape writer + closed-market reader), market-data (option tape writer), jobs (nightly readers)
+    assert users == {"decisions", "market-data", "jobs"}
+    for name in users:
+        assert services[name]["environment"]["MIA_QUOTE_TAPE_DIR"] == folder, name
+        mounts = [m for m in services[name]["volumes"] if isinstance(m, dict) and m.get("source") == "replay-data"]
+        assert any(folder.startswith(m["target"].rstrip("/") + "/") and not m.get("read_only") for m in mounts), name
+    retired = ("ORCH_QUOTE_TAPE_DIR", "INSIGHT_QUOTE_TAPE_DIR")
+    for path in [COMPOSE, *(p for p in (ROOT / "mia").rglob("*.py") if "node_modules" not in p.parts)]:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        assert not any(name in text for name in retired), path
+
+
 def test_orchestrator_default_data_path_is_its_persistent_state():
     """T-762: market events and other orchestrator/data defaults were read-only in the image."""
     services = load_compose()["services"]

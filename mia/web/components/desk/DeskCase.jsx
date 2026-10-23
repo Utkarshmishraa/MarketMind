@@ -7,22 +7,23 @@
 // decision through the same endpoints as the old Desk; nothing is ordered.
 import {useState} from 'react';
 import CopyKiteSymbol from '@/components/personal/CopyKiteSymbol';
-import {useContractQuickView} from '@/components/chart/ContractQuickView';
 import {contractOf} from './desk-core';
+import {hasChart, useDeskChartOpen} from './DeskChart';
 import {Chip} from './DeskList';
 import StepActions from './StepActions';
 import styles from './Desk.module.css';
 
-export default function DeskCase({row, head, steps, readOnly, actions}) {
-  const {open: openQuickView} = useContractQuickView();
+export default function DeskCase({row, head, steps, readOnly, actions, test = false, onBack = null}) {
+  const openChart = useDeskChartOpen(test);   // T-1601: the quick view, or the drawer chart for a TEST row / a row with no contract
   const [whyOpen, setWhyOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const decision = steps.find(s => s.id === 'decision');
-  const qv = contractOf(row);
+  const qv = !row.test && !test ? contractOf(row) : null;
   return (
     <section className={styles.case} role="region" aria-label={`Selected: ${head.name}`} data-testid="desk-case" data-case={row.key}
       data-age={head.age.state} data-gone={head.gone || undefined} data-test={head.test || undefined}>
       <div className={styles.l1} data-testid="case-line1">
+        {onBack ? <button type="button" className="ui-btn" data-testid="desk-phone-back" onClick={onBack}>‹ Back</button> : null}
         <h2 data-field="instrument">{head.name}</h2>
         {head.side ? <span className={styles.side} data-field="direction" data-side={head.side.side}>{head.side.glyph} <strong>{head.side.label}</strong></span>
           : <span data-field="direction">{head.direction}</span>}
@@ -53,8 +54,8 @@ export default function DeskCase({row, head, steps, readOnly, actions}) {
         {head.symbol ? <CopyKiteSymbol symbol={head.symbol} exchange={head.exchange} /> : null}
         {head.kite ? <a className="ui-btn" href="https://kite.zerodha.com/" target="_blank" rel="noopener noreferrer" aria-label="Open Kite (you place the order)"
           title="Opens Kite in a new tab, where YOU place the order. Nothing is pre-filled; MarketMind places no orders.">Open Kite</a> : null}
-        {qv ? <button type="button" className="ui-btn" data-quick-view="desk" title="Contract quick view in the app: chart, price, MIA and your levels (Esc closes)"
-          onClick={ev => { ev.stopPropagation(); openQuickView(qv); }}>Quick view</button> : null}
+        {hasChart(row) ? <button type="button" className="ui-btn" data-quick-view="desk" title={qv ? 'Contract quick view in the app: chart, price, MIA and your levels (key F; Esc closes)' : 'Chart (key F), reference only: opens in the drawer; Esc closes it'}
+          onClick={ev => { ev.stopPropagation(); openChart(row); }}>{qv ? 'Quick view' : 'Chart'}</button> : null}
         {head.why ? <button type="button" className="ui-btn" aria-expanded={whyOpen} title={head.why.label} aria-label={head.why.label} onClick={() => setWhyOpen(o => !o)}>why?</button> : null}
         {head.measured ? <Chip text={head.measured.text} tone={head.measured.tone} title={head.measured.tip} aria-label={head.measured.label} data-field="measured" data-verdict={head.measured.verdict} /> : null}
         {decision && decision.actions.length ? <span className={styles.decision} role="group" aria-label="Your decision (recorded only; nothing is ordered)" data-testid="case-decision">

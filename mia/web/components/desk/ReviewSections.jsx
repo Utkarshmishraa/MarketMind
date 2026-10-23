@@ -8,10 +8,10 @@ import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/hooks/query-core';
 import {ALERT_CAP_PATH} from '@/lib/session-controls';
-import {useContractQuickView} from '@/components/chart/ContractQuickView';
 import {useDrawer} from '@/components/ui/Drawer';
 import alertFx from '@/components/alerts-global/fx';
-import {M, F, REVIEW, contractOf} from './desk-core';
+import {M, F, REVIEW} from './desk-core';
+import {useDeskChartOpen} from './DeskChart';
 import {DESK_KEY} from './useDeskReads';
 import {useDeskLive} from './DeskLive';
 import ReviewBlocks from './ReviewBlocks';
@@ -91,7 +91,7 @@ function Watching() {
 
 function Paper() {
   const live = useDeskLive();
-  const {open: openQuickView} = useContractQuickView();
+  const openChart = useDeskChartOpen(false);
   const [st, setSt] = useState({segment: 'FNO', untracked: false, shorts: false, history: false});
   const ideas = useQuery(poll('paper-ideas', REVIEW.paperIdeasUrl(API, st.untracked), 60000));
   const top = useQuery(poll('paper-top', `${API}/ideas/top?n=10`, 60000));
@@ -102,10 +102,9 @@ function Paper() {
   const profiles = new Map(Object.entries(prof.data?.profiles || {}));
   want.forEach(s => { if (prof.data && !profiles.has(s)) profiles.set(s, null); });
   const v = prof.data ? REVIEW.paperView({...base, profiles}, M, live.reads.dayPolicy?.calendar || null, live.now) : first;
-  const chart = c => {
-    const qv = contractOf({symbol: c.idea.contract?.tradingsymbol || c.idea.symbol, exchange: c.idea.contract ? 'NFO' : 'NSE', ideaId: c.idea.idea_id, src: c.idea, segment: c.idea.contract ? 'FNO' : 'STOCK'});
-    return qv ? <button type="button" className="ui-btn" title="Reference only: opens the contract quick view (on demand)" onClick={() => openQuickView(qv)}>{c.text}</button> : null;
-  };
+  // the old Desk's openChart row for a paper idea (desk-review.js chartBtn), opened by the Desk's one chart opener
+  const chart = c => <button type="button" className="ui-btn" title="Reference only: opens the chart (on demand)" onClick={() => openChart({key: `paper:${c.idea.idea_id}`, kind: 'paper', name: c.name,
+    ideaId: c.idea.idea_id, symbol: c.idea.contract?.tradingsymbol || c.idea.symbol, exchange: c.idea.contract ? 'NFO' : 'NSE', segment: c.idea.contract ? 'FNO' : 'STOCK', src: c.idea, test: false})}>{c.text}</button>;
   const toggle = (key, label, title) => <label title={title}><input type="checkbox" checked={st[key]} onChange={e => setSt(s => ({...s, [key]: e.target.checked}))} /> {label}</label>;
   return <>
     <div className={styles.tools}>
