@@ -11,10 +11,14 @@
 import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
 import Drawer from '@/components/ui/Drawer';
 import {useAgeNow} from '@/components/ui/use-now';
-import CandlesChart from '@/components/market-insight/CandlesChart';
-import {useContractQuickViewData} from '@/hooks/useContractQuickView';
+import {QUICK_VIEW_RANGE, QUICK_VIEW_TIMEFRAME, useContractQuickViewData} from '@/hooks/useContractQuickView';
 import {quickContract} from './quick-view-model';
+import PairedChart from './PairedChart';
+import {paneLevels, resolvePair} from './pairing';
 import styles from './ContractQuickView.module.css';
+
+// the underlying pane of the quick view draws the market levels a trader reads first (previous day, opening range)
+const QUICK_VIEW_GROUPS = Object.freeze({prev: true, orb: true});
 
 export const QUICK_VIEW_DRAWER_ID = 'quick-view';
 const QuickViewContext = createContext({open: () => false, close: () => {}, current: null});
@@ -113,8 +117,18 @@ function Levels({levels}) {
 export function ContractQuickView({contract}) {
   const now = useAgeNow();
   const {staleSeconds, closed} = useContractQuickView();
-  const {view, candles, chart} = useContractQuickViewData(contract, {nowMs: now ?? Date.now(), staleSeconds, closed});
-  const lines = useMemo(() => view.levels.lines.map(l => ({price: l.price, title: l.title, color: l.color, lineWidth: l.lineWidth, lineStyle: l.lineStyle})), [view.levels.lines]);
+  const {view, candles, closedBars, position, idea, target, liveTime, chart} = useContractQuickViewData(contract, {nowMs: now ?? Date.now(), staleSeconds, closed});
+  const levelSig = view.levels.lines.map(l => `${l.title}@${l.price}`).join('|');
+  const lines = useMemo(() => view.levels.lines.map(l => ({id: l.id, group: l.group, price: l.price, title: l.title, color: l.color, lineWidth: l.lineWidth, lineStyle: l.lineStyle})),
+    [levelSig]); // eslint-disable-line react-hooks/exhaustive-deps
+  // T-1510 (owner 23 Oct 22:05: "chart should always show underlying and option charts together"): an option or future
+  // shows its underlying on top (the paired chart, compact); a stock or index stays one pane
+  const pair = useMemo(() => resolvePair({symbol: target?.symbol || contract.symbol, exchange: target?.exchange || contract.exchange,
+    kind: position?.kind || contract.kind, underlying: position?.underlying || contract.underlying, label: view.title}),
+  [target?.symbol, target?.exchange, contract.symbol, contract.exchange, contract.kind, contract.underlying, position?.kind, position?.underlying, view.title]);
+  const underSymbol = pair?.mode === 'pair' ? pair.underlying.symbol : null;
+  const underLines = useMemo(() => (underSymbol ? paneLevels({role: 'underlying', symbol: underSymbol, trade: position, ideas: idea ? [idea] : []}).lines : []),
+    [underSymbol, position, idea]);
   // A price line does not widen the price scale, so a stop below today's range was off the chart: two invisible series
   // at the lowest and highest level stretch the scale over every level (nothing is drawn for them).
   const t0 = candles[0]?.time, t1 = candles.at(-1)?.time;
@@ -132,8 +146,12 @@ export function ContractQuickView({contract}) {
         {view.ltp.chip ? <span className="ui-age" data-state={view.ltp.state} data-testid="quick-view-ltp-age">{view.ltp.chip}</span> : null}
       </div>
       <div className={styles.chart} data-testid="quick-view-chart" data-state={chart.loading ? 'loading' : chart.error ? 'error' : candles.length ? 'ok' : 'empty'}>
-        {candles.length ? <CandlesChart candles={candles} contractKey={`qv:${contract.key}`} height={280} label={`${view.title}: today, 5-minute candles`} lines={lines} overlays={reach} />
-          : <p className="ui-state" role="status">{chart.loading ? 'Loading today’s 5-minute candles…' : chart.error ? `Chart unavailable: ${chart.error}` : 'No candles today yet.'}</p>}
+        {pair ? <PairedChart pair={pair} range={QUICK_VIEW_RANGE} timeframe={QUICK_VIEW_TIMEFRAME} compact paneHeight={pair.mode === 'pair' ? 190 : 280}
+          nowMs={now ?? Date.now()} staleSeconds={staleSeconds} marketClosed={closed} levels={{underlying: underLines}}
+          groupsOn={QUICK_VIEW_GROUPS} words={pair.mode === 'pair' ? {} : undefined}
+          panes={{[pair.mode === 'pair' ? 'contract' : 'single']: {key: `qv:${contract.key}`, closed: closedBars, candles, lines, overlays: reach, liveTime,
+            title: pair.mode === 'pair' ? view.title : '', label: `${view.title}: today, 5-minute candles`,
+            emptyText: chart.loading ? 'Loading today’s 5-minute candles…' : chart.error ? `Chart unavailable: ${chart.error}` : 'No candles today yet.'}}} /> : null}
         <p className={styles.dim}>Today · 5-minute candles{chart.count ? ` · ${chart.count} closed` : ''}</p>
       </div>
       <Levels levels={view.levels} />

@@ -25,8 +25,8 @@ test('T-1101 index VWAP and Volume chips give one-line reason without repeated p
   await mockIndexChart(page);
   await page.goto('/chart');
 
-  await page.getByTestId('live-chart-indicators-menu').locator('summary').click();   // T-1142: indicators open from the toolbar
-  const indicators = page.getByRole('region', {name: 'Indicators closed candles only'});
+  // T-1510: VWAP and Volume are toolbar switches (the rest of the indicators sit in More)
+  const indicators = page.getByTestId('live-chart-quick');
   await expect(indicators).toBeVisible();
   for (const id of ['vwap', 'volume']) {
     const chip = indicators.locator(`[data-ind="${id}"]`);

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  SHOW_DEFAULT, SHOW_GROUPS, SHOW_KEY, drawnLines, drawnMarkers, effectiveIndicators, sessionDividers, dividerUnit, labelledLineIds, loadShow, paintPriceLines, priceLineOptions, saveShow,
+  SHOW_DEFAULT, SHOW_GROUPS, SHOW_KEY, drawnLines, drawnMarkers, sessionDividers, dividerUnit, labelledLineIds, loadShow, paintPriceLines, priceLineOptions, saveShow,
 } from '../components/chart/display.js';
 import { fillMarkers } from '../components/chart/model.js';
 
@@ -54,15 +54,16 @@ describe('T-1147 Sessions switch (owner 20 Oct: scrolling back fills the chart w
 });
 
 describe('T-521 "Show:" toggles', () => {
-  it('keeps base levels in Show and exposes trades and idea lines in the overlay menu', () => {
-    expect(SHOW_GROUPS.map(g => g.label)).toEqual(['Levels', 'Indicators', 'Labels', 'Sessions']);
-    expect(SHOW_DEFAULT).toEqual({ levels: true, ideas: true, mine: true, indicators: true, labels: true, sessions: true });
+  it('T-1510: Show keeps only Labels and Sessions (the Levels / Indicators master switches duplicated the groups)', () => {
+    expect(SHOW_GROUPS.map(g => g.label)).toEqual(['Labels', 'Sessions']);
+    expect(SHOW_DEFAULT).toEqual({ ideas: true, mine: true, labels: true, sessions: true });
   });
-  it('trade and idea visibility can be toggled independently of base levels', () => {
-    expect(drawnLines(LINES, SHOW_DEFAULT).map(l => l.id)).toEqual(LINES.map(l => l.id));
-    expect(drawnLines(LINES, { ...SHOW_DEFAULT, ideas: false }).map(l => l.id)).toEqual(['pdh', 'orh', 'mine:avg', 'mine:t1']);
-    expect(drawnLines(LINES, { ...SHOW_DEFAULT, mine: false }).map(l => l.id)).toEqual(['pdh', 'orh', 'idea']);
-    expect(drawnLines(LINES, { ...SHOW_DEFAULT, levels: false, ideas: false, mine: false })).toEqual([]);
+  it('T-1510: MIA levels (ideas + the rule levels of your trade) and Your levels switch apart; market levels follow their groups', () => {
+    const lines = [...LINES, { id: 'mine:stop', group: 'mine', owner: 'mia', title: 'MIA STOP AT ENTRY 200', price: 200 }];
+    expect(drawnLines(lines, SHOW_DEFAULT).map(l => l.id)).toEqual(lines.map(l => l.id));
+    expect(drawnLines(lines, { ...SHOW_DEFAULT, ideas: false }).map(l => l.id)).toEqual(['pdh', 'orh', 'mine:avg', 'mine:t1']);
+    expect(drawnLines(lines, { ...SHOW_DEFAULT, mine: false }).map(l => l.id)).toEqual(['pdh', 'orh', 'idea', 'mine:stop']);
+    expect(drawnLines(lines, { ...SHOW_DEFAULT, ideas: false, mine: false }).map(l => l.id)).toEqual(['pdh', 'orh']);
   });
   it('My trades off removes the fill markers; Labels off keeps the arrows without text', () => {
     expect(drawnMarkers(MARKERS, SHOW_DEFAULT)).toEqual(MARKERS);
@@ -71,14 +72,6 @@ describe('T-521 "Show:" toggles', () => {
     expect(bare).toHaveLength(1);
     expect(bare[0]).toMatchObject({ shape: 'arrowUp', price: 247.35, text: '' });
     expect(MARKERS[0].text).not.toBe('');   // the input is not mutated
-  });
-  it('Indicators off paints every indicator off without forgetting the per-indicator choices', () => {
-    const indOn = { ema9: true, ema20: false, vwap: true, supertrend: true, rsi14: true, volume: true };
-    expect(effectiveIndicators(indOn, SHOW_DEFAULT)).toBe(indOn);
-    const off = effectiveIndicators(indOn, { ...SHOW_DEFAULT, indicators: false });
-    expect(Object.values(off).every(v => v === false)).toBe(true);
-    expect(Object.keys(off)).toEqual(Object.keys(indOn));
-    expect(indOn.ema9).toBe(true);
   });
   it('T-1051: market levels draw no title on the canvas; idea and my-trade lines keep theirs unless Labels is off', () => {
     expect(priceLineOptions(LINES[0], SHOW_DEFAULT)).toMatchObject({ price: 400, title: '', axisLabelVisible: true });
@@ -96,9 +89,11 @@ describe('T-521 "Show:" toggles', () => {
     const store = new Map();
     const storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
     expect(loadShow(storage)).toEqual(SHOW_DEFAULT);
-    saveShow({ ...SHOW_DEFAULT, levels: false, labels: false }, storage);
-    expect(JSON.parse(store.get(SHOW_KEY))).toEqual({ levels: false, ideas: true, mine: true, indicators: true, labels: false, sessions: true });
-    expect(loadShow(storage)).toEqual({ levels: false, ideas: true, mine: true, indicators: true, labels: false, sessions: true });
+    saveShow({ ...SHOW_DEFAULT, labels: false }, storage);
+    expect(JSON.parse(store.get(SHOW_KEY))).toEqual({ ideas: true, mine: true, labels: false, sessions: true });
+    expect(loadShow(storage)).toEqual({ ideas: true, mine: true, labels: false, sessions: true });
+    store.set(SHOW_KEY, JSON.stringify({ levels: false, indicators: false }));   // a retired switch stored earlier is ignored
+    expect(loadShow(storage)).toEqual(SHOW_DEFAULT);
     store.set(SHOW_KEY, '{not json');
     expect(loadShow(storage)).toEqual(SHOW_DEFAULT);
     store.set(SHOW_KEY, JSON.stringify({ levels: 'no', mine: false }));
@@ -125,10 +120,10 @@ describe('T-521 price lines do not accumulate or double across repaints', () => 
   it('toggling a group off and on again removes and restores exactly its lines, without refetching', () => {
     const s = mockSeries();
     let handles = paintPriceLines(s, [], LINES, SHOW_DEFAULT);
-    handles = paintPriceLines(s, handles, LINES, { ...SHOW_DEFAULT, levels: false });
-    expect(s.live.map(h => h.opts.title)).toEqual(['IDEA ENTRY 250', 'MY OPEN AVG 250.95', 'MY T1 205.00']);   // personal lines keep titles
-    handles = paintPriceLines(s, handles, LINES, { ...SHOW_DEFAULT, levels: false, ideas: false, mine: false });
-    expect(s.live).toEqual([]);
+    handles = paintPriceLines(s, handles, LINES, { ...SHOW_DEFAULT, ideas: false, mine: false });
+    expect(s.live.map(h => h.opts.price)).toEqual(LINES.filter(l => !['idea', 'mine'].includes(l.group)).map(l => l.price));   // market lines only
+    handles = paintPriceLines(s, handles, LINES, SHOW_DEFAULT);
+    expect(s.live.map(h => h.opts.title).filter(Boolean)).toEqual(['IDEA ENTRY 250', 'MY OPEN AVG 250.95', 'MY T1 205.00']);   // personal lines keep titles
     handles = paintPriceLines(s, handles, LINES, { ...SHOW_DEFAULT, labels: false });
     expect(s.live).toHaveLength(LINES.length);
     expect(s.live.every(h => h.opts.title === '')).toBe(true);
