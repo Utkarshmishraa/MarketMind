@@ -29,7 +29,14 @@ const selectAi = (board: OpsBoard) => board.ai;
 const ROW_PX = 62;      // one story row: headline on up to 2 lines + one meta line (own.storyRow)
 const PER_CARD = 8;     // stories a card lists (the rest of the window goes to the next card; a card shows as many as fit)
 
-const tagOf = (story: StoryView) => story.tickers || (story.india ? 'India effect' : story.region === 'IN' ? 'India' : story.region);
+/** the story's place (drawer): India effect, India or its region; its stocks are chips, never a text prefix (T-1485) */
+const placeOf = (story: StoryView) => (story.india ? 'India effect' : story.region === 'IN' ? 'India' : story.region);
+
+/** T-1475 / T-1485: one chip per matched NSE symbol, each opens the Contract quick view. */
+function SymbolChips({story}: {story: StoryView}) {
+  return story.symbols.length ? <span className={own.rowSyms}>{story.symbols.map((sym) => <ContractLink key={sym} contract={{symbol: sym, exchange: 'NSE', kind: 'EQUITY'}} className="ui-chip" data-testid="news-symbol-chip"
+    title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}</span> : null;
+}
 
 /** The full text of one story (the drawer): headline, outlets, summary, India context, original link, time. */
 function StoryFull({story}: {story: StoryView}) {
@@ -37,12 +44,12 @@ function StoryFull({story}: {story: StoryView}) {
     ? <a className={styles.storyLink} href={story.url} target="_blank" rel="noopener noreferrer">{story.title}</a> : story.title;
   return <section className={styles.story} data-story-full={story.key}>
     <p className={own.headline}>{headline}</p>
-    <p className={styles.storyMeta}>{tagOf(story)} · {story.attribution}</p>
+    <p className={styles.storyMeta}>{story.published} · {story.attribution} · {placeOf(story)}</p>
+    {story.symbols.length ? <p className={styles.storyMeta}><SymbolChips story={story} /></p> : null}
     <p className={styles.storyMeta}>{story.outlets}</p>
     <p className={own.text}>{story.summary}</p>
     {story.context.map((c) => <p key={c.key} className={own.text}><strong>{c.label}</strong> {c.text}</p>)}
     {story.url ? <a className={styles.sourceLink} href={story.url} target="_blank" rel="noopener noreferrer">Read original source</a> : null}
-    <p className={styles.storyMeta}>{story.published}</p>
   </section>;
 }
 
@@ -76,13 +83,13 @@ function StoryList({id, title, stories, detail}: {id: string; title: string; sto
         <p className={own.rowHead}>
           {story.url ? <a className={styles.storyLink} href={story.url} target="_blank" rel="noopener noreferrer" title={story.title}>{story.title}</a> : story.title}
         </p>
-        <p className={own.rowMeta}>
-          {/* a pinned row sits in the card titled Pinned, so it carries no Pinned chip of its own: its date keeps the room */}
-          {!pinned && story.india ? <span className="ui-chip" data-tone="info">India effect</span> : null}
-          {story.symbols.length ? <span className={own.rowSyms}>{story.symbols.map((sym) => <ContractLink key={sym} contract={{symbol: sym, exchange: 'NSE', kind: 'EQUITY'}} className="ui-chip" data-testid="news-symbol-chip"
-            title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}</span> : null}
-          <span className={own.rowSrc} title={`${tagOf(story)} · ${story.attribution}`}>{tagOf(story)} · {story.attribution}</span>
+        {/* T-1485 (design review 23 Oct): headline first, then time and outlet, then the stock chips; no tag text as the title */}
+        <p className={own.rowMeta} data-testid="news-story-meta">
           <time className={own.rowTime} title={story.publishedTitle} dateTime={story.publishedAt || undefined}>{story.published}</time>
+          <span className={own.rowSrc} title={story.attribution}>{story.outlet}</span>
+          {/* a pinned row sits in the card titled Pinned, so it carries no chip of its own: its date keeps the room */}
+          {!pinned && story.india ? <span className="ui-chip" data-tone="info">India effect</span> : null}
+          <SymbolChips story={story} />
         </p>
       </article>
     ))}
