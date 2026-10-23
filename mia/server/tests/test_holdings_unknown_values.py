@@ -59,3 +59,24 @@ def test_review_an_unknown_day_change_is_unknown_in_the_signal_the_insight_and_m
     assert funds[0]["dayChangePct"] is None and funds[1]["dayChangePct"] == 0.0   # 0 sent stays a real 0
     assert MutualFundDTO(**funds[0]).dayChangePct is None
 
+
+def test_live_23_oct_kite_zero_percentage_without_a_previous_close_is_unknown(tmp_path, monkeypatch):
+    """Live 23 Oct (f314c097): SHIPWAVES read "+0.00 %" and Today "Rs 0 . 0.00 %" after T-1438. Kite always sends
+    day_change_percentage; T-1438 treated close_price 0 as unknown only when the percentage was missing, so Kite's 0
+    (no previous close to measure from, Kite Connect v3 portfolio docs) stayed a real 0 %."""
+    import json
+    from src.services import zerodha_service
+    base = {"tradingsymbol": "SHIPWAVES", "exchange": "BSE", "quantity": 100, "average_price": 4, "last_price": 3.1,
+            "day_change": 0, "day_change_percentage": 0}
+    unknown = _normalize_holdings([{**base, "close_price": 0}], "zerodha")[0]
+    assert unknown["dayChangePct"] is None and unknown["dayChangeBasis"] is None and unknown["closePrice"] == 0
+    flat = _normalize_holdings([{**base, "close_price": 3.1}], "zerodha")[0]          # a real unchanged price stays 0
+    assert flat["dayChangePct"] == 0 and flat["dayChangeBasis"] == "BROKER_PERCENTAGE"
+    moved = _normalize_holdings([{**base, "close_price": 3.0, "day_change_percentage": 3.3333}], "zerodha")[0]
+    assert moved["dayChangePct"] == 3.3333
+    snap = tmp_path / "holdings_snapshot.json"
+    snap.write_text(json.dumps({"holdings": [unknown]}), encoding="utf-8")
+    monkeypatch.setattr(zerodha_service, "_snapshot_path", lambda: snap)
+    assert zerodha_service._load_snapshot_holdings()[0]["dayChangePct"] is None   # the route sends null, not 0
+    assert zerodha_service._normalize_holding({**base, "close_price": 0})["dayChangePct"] is None
+

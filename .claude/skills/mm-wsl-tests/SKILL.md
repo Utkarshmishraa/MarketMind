@@ -18,6 +18,10 @@ that section first; this skill is the order of work and the traps, not a second 
 5. Report pass/fail counts with the exact command.
 
 ## Traps
+- Never run test suites or builds straight from `/mnt/d` or `/mnt/c` when several run at once: WSL reads the Windows
+  drive through `wslservice`, and on 23 Oct parallel runs held the disk at 97 % (~425 MB/s) while CPUs sat half idle.
+  Copy the tree to `/dev/shm` or `/var/tmp` (tar without node_modules/.next, link `/opt/marketmind/...` node_modules),
+  run there, delete the copy after.
 - A Windows-created worktree (`.claude/worktrees/...`, Codex worktrees): WSL git cannot read its `.git` pointer.
   Pytest on plain files still works by path; anything that needs git (precheck, cleanup-check) uses the bridge in
   COMMANDS.md ("Windows-native task worktree") or runs from the main checkout after the merge.
