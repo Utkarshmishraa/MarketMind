@@ -7,13 +7,14 @@
 (function (root) {
   const VERSION = 'desk-v2-tour-1';
   const STORE = 'mia.desk.tour';
+  // T-1607: `part` = what the step explains (both Desks share the steps; the React Desk maps a part to its own element)
   const STEPS = Object.freeze([
-    {target: '.dv-kpis', title: 'Key figures', text: 'Open trades (red when one is at its stop), ideas to decide now, ideas waiting for their entry with the nearest, losing trades in a row, the NIFTY side and what is done today. Each says how old it is; a click opens its basis. Session, index prices, Kite, SHADOW and the open risk are in the Market panel on the right.'},
-    {target: '.dv-listcol', title: 'Every idea at its stage', text: 'My trades first, then Ready to take (a plain Approve; a chip on each card says its phase: DECIDE, ENTRY REACHED, TRACKED; a stop already passed before entry is red and last), then Take with care (approving needs a written reason; the chip says why: HARD TO EXIT or BACKTEST SAYS THIS LOSES; these never chime), then Waiting for entry price with the nearest named, then Watch only. At the foot, folded: Finished (expired, target or stop). Every card reads the same: contract and side, the live price with its age, the distance to the entry, then E / SL / T1, and four coloured dots for the four questions. Nothing moves by itself. The shape is the tier: square critical, triangle action, diamond needs your decision, circle info.'},
-    {target: '.dv-case', title: 'One case file', text: 'Selecting a row opens its ticket at the top: entry, stop, targets, the price now and its age, and Approve / Reject. Under it the fact cards show every step that applies as label and value; the ⓘ on a card holds its notes and sources. Press 1-7 to flash a card, Esc to clear it. Press "why?" for the rule behind a state.'},
-    {target: '.dv-case', title: 'Your decision, your order', text: 'Track this trade and Reject are click-only and only record your decision. "Open Kite" opens Kite, where you place the order. Charts are reference only: press F.'},
-    {target: '.dv-viewseg', title: 'Review', text: 'Session outcomes, your closed trades (what happened, what to learn), the alert history with CSV, day replay, TEST runs, diagnostics and operations.'},
-    {target: '.dv-help', title: 'The ? menu', text: 'Keys, the glossary, Learn mode, sound and the alert cap, and this tour again. Done.'},
+    {part: 'kpis', target: '.dv-kpis', title: 'Key figures', text: 'Open trades (red when one is at its stop), ideas to decide now, ideas waiting for their entry with the nearest, losing trades in a row, the NIFTY side and what is done today. Each says how old it is; a click opens its basis. Session, index prices, Kite, SHADOW and the open risk are in the Market panel on the right.'},
+    {part: 'list', target: '.dv-listcol', title: 'Every idea at its stage', text: 'My trades first, then Ready to take (a plain Approve; a chip on each card says its phase: DECIDE, ENTRY REACHED, TRACKED; a stop already passed before entry is red and last), then Take with care (approving needs a written reason; the chip says why: HARD TO EXIT or BACKTEST SAYS THIS LOSES; these never chime), then Waiting for entry price with the nearest named, then Watch only. At the foot, folded: Finished (expired, target or stop). Every card reads the same: contract and side, the live price with its age, the distance to the entry, then E / SL / T1, and four coloured dots for the four questions. Nothing moves by itself. The shape is the tier: square critical, triangle action, diamond needs your decision, circle info.'},
+    {part: 'case', target: '.dv-case', title: 'One case file', text: 'Selecting a row opens its ticket at the top: entry, stop, targets, the price now and its age, and Approve / Reject. Under it the fact cards show every step that applies as label and value; the ⓘ on a card holds its notes and sources. Press 1-7 to flash a card, Esc to clear it. Press "why?" for the rule behind a state.'},
+    {part: 'case', target: '.dv-case', title: 'Your decision, your order', text: 'Track this trade and Reject are click-only and only record your decision. "Open Kite" opens Kite, where you place the order. Charts are reference only: press F.'},
+    {part: 'review', target: '.dv-viewseg', title: 'Review', text: 'Session outcomes, your closed trades (what happened, what to learn), the alert history with CSV, day replay, TEST runs, diagnostics and operations.'},
+    {part: 'help', target: '.dv-help', title: 'The ? menu', text: 'Keys, the glossary, Learn mode, sound and the alert cap, and this tour again. Done.'},
   ]);
   const SESSION_PHASES = new Set(['opening', 'live', 'last']);
   // 'start' = offer now (outside the session, not seen); 'chip' = wait as a strip chip; 'none' = seen this version
@@ -22,7 +23,7 @@
     if (!phaseId || phaseId === 'unknown' || SESSION_PHASES.has(phaseId)) return 'chip';
     return 'start';
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = {VERSION, STEPS, decide, SESSION_PHASES}; return; }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = {VERSION, STORE, STEPS, decide, SESSION_PHASES}; return; }
   if (!root || !root.document) return;
   const read = () => { try { return root.localStorage.getItem(STORE); } catch { return null; } };
   const mark = () => { try { root.localStorage.setItem(STORE, VERSION); } catch { /* preference only */ } };

@@ -355,12 +355,6 @@ def create_app(
     @app.exception_handler(ProviderError)
     async def provider_failure(_, exc: ProviderError):
         return JSONResponse(status_code=503, content={"detail": str(exc), "status": exc.status.value})
-    from fastapi.middleware.cors import CORSMiddleware
-    app.add_middleware(CORSMiddleware, allow_origins=['http://127.0.0.1:3000', 'http://localhost:3000'],
-        allow_methods=['GET', 'POST'],
-        # The server's tracedFetch adds correlation headers; without them preflights fail with HTTP 400.
-        allow_headers=['Content-Type', 'X-Request-Id', 'X-Correlation-Id', 'X-Client-Page', 'X-Client-Action',
-                       'Last-Event-ID'])   # T-586: EventSource resume from :3000
     app.add_middleware(RequestTelemetry, client=telemetry)
     from market_observability.web_guard import install_cross_site_guard
     install_cross_site_guard(app)  # T-089: foreign sites cannot POST to approve, toggle or refresh

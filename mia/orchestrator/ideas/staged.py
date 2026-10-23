@@ -41,6 +41,27 @@ STOCK_OPTION_CARRY_NOTICE = (
     "Stock options are physically settled. Avoid carrying through E-4: NSE Clearing circular 109/2018 starts "
     "delivery margins four trading days before expiry."
 )
+# T-1592: shown on a stock-option card whose contract is inside the E-4 window (current month in expiry week, allowed by
+# staged.stock_min_sessions_to_expiry 3). Zerodha physical-settlement policy (retrieved 24 Oct 2026,
+# https://support.zerodha.com/category/trading-and-markets/margin-leverage-and-product-and-order-types/articles/policy-on-physical-settlement):
+# delivery margin at the start of each day from E-4 on an ITM long (25 % of contract value on E-1), fresh OTM buys
+# blocked on E-1 and expiry day.
+EXPIRY_WEEK_SESSIONS = 4
+
+
+def expiry_week_notice(sessions_left: int) -> str:
+    return (f"Expiry week: {sessions_left} trading sessions to expiry (E-{sessions_left}). Exit the same day: an "
+            "in-the-money position carried overnight needs physical-delivery margin from the next morning (25 % of "
+            "the contract value from E-1 at Zerodha), and fresh out-of-the-money buys are blocked on E-1 and expiry "
+            "day. Premium moves and time decay are faster this close to expiry.")
+
+
+def stock_card_notices(contract: Contract, session: date) -> list[str]:
+    """The physical-settlement reasons a stock-option card carries: always the E-4 carry notice, and the expiry-week
+    notice when the contract has EXPIRY_WEEK_SESSIONS or fewer NSE trading sessions left (T-1592)."""
+    left = market_schedule.trading_sessions_to_expiry(session, contract.expiry,
+                                                      holidays=market_schedule.load().holidays)
+    return [STOCK_OPTION_CARRY_NOTICE] + ([expiry_week_notice(left)] if left <= EXPIRY_WEEK_SESSIONS else [])
 
 
 def staged_defaults() -> dict:
@@ -209,14 +230,17 @@ def expiry_eligible(contracts: list[Contract], side: str, session: date, params:
     Index (T-597, D-22): at least ``index_min_sessions(params)`` trading sessions to expiry, counted by
     ``market_schedule.trading_sessions_to_expiry`` (entry day not counted, expiry day counted, weekends and NSE
     holidays excluded): with 3, a Friday entry on a Tuesday weekly (Mon + Tue = 2) moves to the next weekly.
-    Stock options (T-598): at least five trading sessions to expiry, so no new ideas inside E-4. NSE Clearing circular
-    109/2018 (4 Sep 2018, https://nsearchives.nseindia.com/content/circulars/CMPT38807.pdf) starts delivery margins on
-    potential ITM long options four trading days before expiry. The archive URL was attempted on 9 Oct 2026 but was
-    inaccessible from this environment; the circular text was corroborated by the indexed NSE Clearing reproduction.
+    Stock options (T-1592, was T-598's five): at least ``staged.stock_min_sessions_to_expiry`` trading sessions (3):
+    the current month on E-4 and E-3, the next month from E-2. In the 21-23 Oct 2026 roll week the next-month
+    contracts were thin while the current month traded about 23x the volume (docs/reviews/2026-10/
+    t1592-expiry-week-contract.md). NSE Clearing circular 109/2018 (4 Sep 2018,
+    https://nsearchives.nseindia.com/content/circulars/CMPT38807.pdf) starts delivery margins on potential ITM long
+    options four trading days before expiry, so a card inside that window says so (``stock_card_notices``). A missing
+    key fails (no code default).
     """
     holidays = market_schedule.load().holidays
     if not index:
-        minimum = int(params.get("stock_min_sessions_to_expiry", 5))
+        minimum = int(params["stock_min_sessions_to_expiry"])
         left = {expiry: market_schedule.trading_sessions_to_expiry(session, expiry, holidays=holidays)
                 for expiry in {c.expiry for c in contracts if c.option_type == side and c.expiry >= session}}
         return [c for c in contracts if c.option_type == side and left.get(c.expiry, -1) >= minimum], minimum
@@ -673,8 +697,8 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
         contract = choose_staged_contract(contracts, setup.spot_at_watch, side, setup.session, prev.atr, params, index)
         if contract is None:
             continue
-        if not index and STOCK_OPTION_CARRY_NOTICE not in setup.reasons:
-            setup.reasons.append(STOCK_OPTION_CARRY_NOTICE)
+        if not index:
+            setup.reasons += [n for n in stock_card_notices(contract, setup.session) if n not in setup.reasons]
         setup.contract = contract
         premium = option_bars(contract)
         watch_premium = spot_at(premium, setup.watch_at)
@@ -857,7 +881,7 @@ def _approaching_only(root: str, side: str, prev: DailyContext, session: date, a
     idea = Idea(idea_id=stable_id("STAGED", root, side, session, 1), kind="OPTION", symbol=root, side="BUY",
                 family="STAGED_BREAKOUT" if side == "CE" else "STAGED_BREAKDOWN", horizon="OPTION", entry=0.0,
                 entry_at=approach[0], stop=0.0, targets=[],
-                reasons=[] if index else [STOCK_OPTION_CARRY_NOTICE], opened_session=session,
+                reasons=[] if index else stock_card_notices(contract, session), opened_session=session,
                 contract=contract_payload(contract), underlying_invalidation=None, status="APPROACHING")
     _emit_approaching(idea, prev, side, approach)
     expiry = datetime.combine(session, time.fromisoformat(params["idea_expiry"]), IST)

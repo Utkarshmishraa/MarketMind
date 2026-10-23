@@ -46,16 +46,16 @@ def test_contract_choice_is_first_out_of_the_money_on_nearest_eligible_expiry():
     assert (pe.strike, pe.expiry, ce.strike) == (2140.0, date(2026, 10, 27), 2160.0)
 
 
-def test_stock_staged_contracts_use_e5_trading_session_floor():
-    # NSE holiday on 20 Oct makes the E-4 expiry seven calendar days away while only four sessions remain.
-    # This distinguishes the required exchange-session rule from the old six-calendar-day approximation.
-    e5 = Contract("X26OCT100CE", 1, "X", date(2026, 10, 26), 100.0, "CE", 1)
-    e4 = Contract("X26OCT100CE", 2, "X", date(2026, 10, 23), 100.0, "CE", 1)
+def test_stock_staged_contracts_use_the_trading_session_floor():
+    # T-1592 floor 3 sessions. The NSE holiday on 20 Oct makes 21 Oct five calendar days from 16 Oct while only two
+    # sessions remain (19, 21): refused; 22 Oct has three sessions (19, 21, 22): kept.
+    e3 = Contract("X26OCT100CE", 1, "X", date(2026, 10, 22), 100.0, "CE", 1)
+    e2 = Contract("X26OCT100CE", 2, "X", date(2026, 10, 21), 100.0, "CE", 1)
     entry_day = date(2026, 10, 16)
-    eligible, minimum = expiry_eligible([e5, e4], "CE", entry_day, PARAMS["staged"], False)
+    eligible, minimum = expiry_eligible([e3, e2], "CE", entry_day, PARAMS["staged"], False)
 
-    assert minimum == 5
-    assert [contract.expiry for contract in eligible] == [date(2026, 10, 26)]
+    assert minimum == 3
+    assert [contract.expiry for contract in eligible] == [date(2026, 10, 22)]
     assert PARAMS["options"]["exit_days_before_expiry"] == 7
 
 

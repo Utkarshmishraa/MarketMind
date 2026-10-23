@@ -52,7 +52,8 @@ export default function NiftyDrawer() {
   const {reads, desk, now} = live;
   const card = M.niftyContextCard(reads.niftyCtx, {now, receivedAt: reads.at.niftyCtx || null, error: reads.niftyCtxError, phase: desk.phase});
   const age = card.age ? (card.age.closed ? card.age.text : `${card.age.text} old${card.age.stale ? ' · STALE' : ''}`) : '';
-  const watch = reads.watch === null && reads.err.watch ? WATCH.errorView(reads.err.watch) : WATCH.view(reads.watch);
+  // T-1607: a failed refresh keeps the last answer, marked "last answer (refresh failed)" (desk-watch.js afterFailure)
+  const watch = reads.err.watch ? (reads.watch ? WATCH.view(WATCH.afterFailure(reads.watch, reads.err.watch)) : WATCH.errorView(reads.err.watch)) : WATCH.view(reads.watch);
   return (
     <div className={styles.sec} data-testid="nifty-context" data-state={card.state}>
       <p data-testid="nifty-context-line" title={`${card.line}${card.detail ? ` · ${card.detail}` : ''} (read-only; context, not a signal)`}>

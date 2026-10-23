@@ -11,6 +11,7 @@
 //   - T-909: owns the ONE sound on / off button of the app (shown in the top bar through sound-toggle.js). Its click is the
 //     browser's audio gesture; on / off is saved (mia-fx-prefs) and told to the Desk frame; sounds play at full level.
 // Read-only GETs, plus one POST /alerts/ack when the user presses Acknowledge (= seen; never offered on a read-only session).
+import {setTitleFlash} from './tab-title';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {publishMonitor, publishMonitorAcks, publishMonitorUnchanged, setMonitorRequester} from './monitor-feed';
 import {orchestratorBaseUrl, orchestratorDashboardUrl} from '@/lib/backend-transport';
@@ -52,7 +53,7 @@ export function useGlobalAlerts(pathname, readOnly) {
   if (r.current === null) {
     r.current = {coord: null, monitor: null, policy: null, policyAt: 0, audio: null, budget: {}, coal: {}, ideaState: {},
       repeats: new Map(), pending: new Map(), serverAcked: new Set(), lastPoll: 0, polling: false, announced: new Set(),
-      savedTitle: null, items: []};
+      items: []};
   }
   const s = r.current;
   const soundReady = () => Boolean(s.audio && s.audio.state === 'running');
@@ -278,10 +279,7 @@ export function useGlobalAlerts(pathname, readOnly) {
       }
       // Hidden-tab title for a CRITICAL alert, only in the tab that owns sound (alerts-fx does the same on the desk).
       const crit = coord.shellPlays() && document.hidden ? s.items.filter((i) => i.severity === 'critical') : [];
-      if (crit.length) {
-        if (s.savedTitle === null) s.savedTitle = document.title;
-        document.title = `(!) ${crit[0].label} · ${crit[0].contract}`;
-      } else if (s.savedTitle !== null) { document.title = s.savedTitle; s.savedTitle = null; }
+      setTitleFlash(crit.length ? `(!) ${crit[0].label} · ${crit[0].contract}` : null);   // T-1607: the one title writer (tab-title.js)
     }, 1000);
     return () => {
       clearTimeout(first); clearInterval(tick); offEvents?.();
@@ -295,7 +293,7 @@ export function useGlobalAlerts(pathname, readOnly) {
       detach(); offDesk();
       coord.stop(); s.coord = null;
       setMonitorRequester(null);
-      if (s.savedTitle !== null) { document.title = s.savedTitle; s.savedTitle = null; }
+      setTitleFlash(null);
     };
   }, [s, poll, ingest, show, enableSound, playEffect, publish, tellFrames, toggleSound]);
 

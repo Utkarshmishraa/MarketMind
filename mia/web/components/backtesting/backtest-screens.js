@@ -112,7 +112,7 @@ export {familyName};
  * named in the headline. Each row: a bar from zero (loss to the left, profit to the right), the likely range from the
  * server (`expectancy_ci`; unknown stays unknown), trade count and Target 1 hit rate. Positions are percent of the axis.
  */
-export function expectancyChart(families) {
+export function familyResultChart(families) {
   const raw = list(families?.families);
   const tested = raw.filter(f => num(f.expectancy_rs) !== null).map(f => {
     const ci = Array.isArray(f.expectancy_ci) && num(f.expectancy_ci[0]) !== null && num(f.expectancy_ci[1]) !== null ? [f.expectancy_ci[0], f.expectancy_ci[1]] : null;

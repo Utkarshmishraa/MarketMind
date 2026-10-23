@@ -360,7 +360,7 @@ def test_windows_client_image_includes_shared_orchestrator_module_and_build_urls
     assert "COPY web/ ./" in dockerfile
     assert "COPY config/ /opt/mia/config/" in dockerfile
     assert "COPY --from=build --chown=node:node /opt/mia/config /opt/mia/config" in dockerfile
-    assert "COPY orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js" in dockerfile
+    assert "COPY orchestrator/dashboard/ /opt/mia/orchestrator/dashboard/" in dockerfile   # T-1608: the whole Desk folder (alerts-fx.js and the shared Desk modules)
     assert "SERVER_INTERNAL_URL=$${SERVER_INTERNAL_URL}" in dockerfile
     assert "ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL}" in dockerfile
     assert "TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL}" in dockerfile

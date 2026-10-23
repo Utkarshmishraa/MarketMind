@@ -2246,8 +2246,9 @@
   }
   // Tab title: alerts-fx owns the flashing "(!)" title while a CRITICAL event flashes in a hidden tab; the desk then only
   // updates the base title alerts-fx restores afterwards (fx.setBaseTitle), instead of overwriting the flash.
-  function composeTitle(critCount, fx) {
-    const title = critCount ? `(${critCount}) Orchestrator desk` : 'Orchestrator desk';
+  // T-1607: `base` = the page's own name (the React Desk: the app's "Desk · MarketMind"; its fx = alerts-global/tab-title.js)
+  function composeTitle(critCount, fx, base = 'Orchestrator desk') {
+    const title = critCount ? `(${critCount}) ${base}` : base;
     let flashing = false;
     try { flashing = Boolean(fx && typeof fx.titleFlashing === 'function' && fx.titleFlashing()); } catch { flashing = false; }
     if (flashing && typeof fx.setBaseTitle === 'function') { fx.setBaseTitle(title); return {title, write: false}; }

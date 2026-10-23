@@ -80,12 +80,5 @@ CORS and no service address ever appears in a page. The web server also checks t
 | `/documentation/:id` | decisions | DEAD (no page or Desk file linked it), **removed** with the Orchestrator's README endpoint |
 | Redirects `/fno`, `/signals`, `/analysis`, `/settings`, `/session`, `/batches`, `/audit`, `/ledger-maintenance`, `/ai`, `/ai/news`, `/chat` | pages | LEGACY bookmarks, kept (cheap; in the route table) |
 | Server-side service lookup `lib/server-backends.js` (with the unused `aiad` backend and the `AI_SERVICE_URL`, `NEXT_PUBLIC_AI_BASE_URL`, `COLLECTOR_URL` aliases) | - | DUPLICATE of next.config.js's own lookup, **removed**: both now use `lib/front-door.cjs` |
-
-Left for other owners (their files are being changed by other work tonight):
-- `mia/web/lib/backend-transport.js` keeps its own copy of the three prefixes, its `DOMAINS` list, the
-  `AI_BASE_URL` / `ORCHESTRATOR_URL` / `TRACKER_URL` fallbacks and the browser opt-ins `NEXT_PUBLIC_AI_BASE_URL`,
-  `NEXT_PUBLIC_ORCHESTRATOR_URL`, `NEXT_PUBLIC_TRACKER_URL` (a browser call straight to a service, set nowhere) plus a
-  `http://127.0.0.1:8001` fallback: it should read `lib/front-door.cjs`; then compose's alias variables can go.
-- The services' CORS middleware for `http://127.0.0.1:3000` (orchestrator, insight_data, server, trade_tracker): no
-  browser calls a service cross-origin any more (since T-1603 that address is the local copy, which also never calls a
-  service directly); one change across the four services.
+| Browser transport `lib/backend-transport.js`: its own copy of the three prefixes, the `/api/<domain>` list, the `AI_BASE_URL` / `ORCHESTRATOR_URL` / `TRACKER_URL` fallbacks, the browser opt-ins `NEXT_PUBLIC_AI_BASE_URL` / `NEXT_PUBLIC_ORCHESTRATOR_URL` / `NEXT_PUBLIC_TRACKER_URL` (set nowhere) and a `http://127.0.0.1:8001` frame fallback | - | DUPLICATE, **removed** (T-1598): it reads `lib/front-door.cjs`; the `/api/<domain>` list is the table's `server_api`; compose's web aliases `AI_BASE_URL`, `ORCHESTRATOR_URL`, `TRACKER_URL` are gone (one URL setting per service) |
+| CORS middleware for `http://127.0.0.1:3000` in decisions, market-data, server and trades | - | DEAD (no browser calls a service cross-origin), **removed** (T-1599); `tests/ops/test_t1599_no_cors_middleware.py` keeps it out |

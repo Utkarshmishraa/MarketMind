@@ -35,6 +35,10 @@ const nextConfig = {
     ];
   },
   webpack: (config, { dev }) => {
+    // T-1607: a named import the module does not export fails the build. Without it webpack only warns and the
+    // import is undefined at run time (T-586 moved getJson out of hooks/query-core; four Desk files kept importing
+    // it from there, so the TEST switch, alert cap, chart, Market context and Review reads threw silently).
+    config.module = {...config.module, strictExportPresence: true};
     if (dev) {
       config.watchOptions = {
         ...config.watchOptions,

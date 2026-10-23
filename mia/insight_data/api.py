@@ -76,9 +76,6 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     app = FastAPI(title="MIA Insight data (Kite)", lifespan=lifespan)
     app.state.data, app.state.store, app.state.recorder, app.state.sources = data, store, recorder, sources
 
-    from fastapi.middleware.cors import CORSMiddleware
-    app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:3000", "http://localhost:3000"],   # T-1144: the :4173 Insight UI is retired
-                       allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
     from market_observability.client import configure, RequestTelemetry
     telemetry = configure("INSIGHT_DATA")
     data.kite.request_observer = lambda **fields: telemetry.emit(

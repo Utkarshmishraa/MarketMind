@@ -8,7 +8,7 @@
 // is the app's one shared read (hooks/useTestMode).
 import {useCallback, useEffect, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
-import {getJson} from '@/hooks/query-core';
+import {getJson} from '@/lib/get-json';
 import {useTestMode} from '@/hooks/useTestMode';
 import {M, F} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
@@ -21,8 +21,7 @@ const read = (name, enabled = true) => ({queryKey: [DESK_KEY, name], queryFn: ()
 export function useDeskTest() {
   const [want, setWant] = useState(false);
   const [capOpen, setCapOpen] = useState(false);
-  const {status} = useTestMode();   // the app's one shared /test-mode read (a failed read closes the gate)
-  const gate = F.testGate(status ?? null);
+  const {status, gate} = useTestMode();   // the app's one shared /test-mode read and THE gate (a failed read closes it)
   const on = Boolean(want && gate.available);   // 8 Oct: never during the live session; off again when the gate closes
   useEffect(() => { if (want && !gate.available) setWant(false); }, [want, gate.available]);
   const tq = useQuery(read('testQueue', on));
@@ -34,6 +33,7 @@ export function useDeskTest() {
   const loading = Boolean(on && !tq.data && !tq.error);
   const set = useCallback(next => setWant(Boolean(next)), []);
   const toggleCap = useCallback(() => setCapOpen(o => !o), []);
-  return {on, set, gate, mode: status ?? null, queue, loading, error, cap, capOpen, toggleCap,
+  const capAnswered = Boolean(capQ.dataUpdatedAt || capQ.errorUpdatedAt);   // T-1607: the phone boot hold waits for it
+  return {on, set, gate, mode: status ?? null, queue, loading, error, cap, capOpen, toggleCap, capAnswered,
     opts: {test: on, alertCap: cap, capOpen, testLoading: loading, testError: error}};
 }
