@@ -5,6 +5,10 @@
     python -m replay_lab.sandbox.run_day --date 2026-10-22 --out <dir> --start 09:15 --end 10:15 --speed 60
     python -m replay_lab.sandbox.run_day --date 2026-10-22 --out <dir2> --resume-from <dir> --start 13:00 --end 15:30
 
+``--option-bars stream`` (T-1552 stage 3): option contracts' session bars as the stream path builds them from their
+recorded tick tapes (replay_lab.sandbox.ports.TapeOptionBars); default ``kite_history`` = the recorded Kite bars.
+replay_lab.tools.stage3_compare runs a day both ways and compares them.
+
 ``--resume-from`` (T-1492): a restart mid-session. The run continues an earlier run of the same day over a copy of
 that run's sandbox store as it stopped (no rewind), with a fresh service (empty caches, as after a restart or deploy).
 
@@ -517,7 +521,8 @@ def run(args) -> dict:
     from orchestrator.watch_market import WatchMarket
     from quote_tape import TapeReplay
     from replay_lab.sandbox import guard
-    from replay_lab.sandbox.ports import RecordedBars, ReplayBars, ReplayCatalogue, ReplayQuotes
+    from replay_lab.sandbox.ports import RecordedBars, ReplayBars, ReplayCatalogue, ReplayQuotes, TapeOptionBars
+    option_bars = getattr(args, "option_bars", None) or "kite_history"
     code_commit = provenance.code_commit()
 
     gate_db = data_dir / "backtest" / "gate.sqlite3"
@@ -540,7 +545,12 @@ def run(args) -> dict:
     clock = SimClock(start, session)
     clk.install(clock)
     catalogue = ReplayCatalogue(data_dir, session)
-    bars = ReplayBars(RecordedBars(data_dir, session), catalogue.names())
+    names = catalogue.names()
+    if option_bars == "stream":   # T-1552: arm B of the stage-3 comparison
+        recorded = TapeOptionBars(data_dir, session, {r["tradingsymbol"] for r in catalogue.nfo() if r.get("tradingsymbol")})
+    else:
+        recorded = RecordedBars(data_dir, session)
+    bars = ReplayBars(recorded, names)
     tape_dir = data_dir / "live_sessions" / session.isoformat()
     tapes = [p for p in (tape_dir / "option_quotes.ndjson", tape_dir / "desk_quotes.ndjson") if p.is_file()]
     tape = TapeReplay(tapes) if tapes else None
@@ -593,6 +603,8 @@ def run(args) -> dict:
         "status": "ABORTED" if aborted else "DATA_GAP" if gaps else "CLEAR", "aborted": aborted,
         "inputs": {"orchestrator_db": str(source_db), "data_dir": str(data_dir), "gate_cache": str(gate_db),
                    "tapes": [str(p) for p in tapes], "catalogue": catalogue.source},
+        "option_bars": {"source": option_bars,
+                        "stream": dict(sorted(getattr(recorded, "stream", {}).items()))},   # T-1552
         "versions": {"code_commit": code_commit, "clock": clock.label, "ports": LABEL,
                      "config": "as-is (the checkout's config files at run time)"},
         "lanes_run": ["fast_pass (staged option lane, stop watch, NIFTY index plan)",
@@ -638,6 +650,9 @@ def main(argv=None) -> int:
     parser.add_argument("--resume-from", metavar="RUN",
                         help="T-1492 restart: continue an earlier run of the same day from where it stopped, over a copy "
                              "of its sandbox store (no rewind) with a fresh service; --start at or after its end")
+    parser.add_argument("--option-bars", choices=("kite_history", "stream"), default="kite_history",
+                        help="T-1552: option contracts' bars from the recorded Kite history (default) or rebuilt from "
+                             "their recorded tick tapes as the stream path builds them")
     parser.add_argument("--allow-during-freeze", action="store_true",
                         help="tests and tiny fixture runs only: skip the 08:15-15:45 trading-day refusal")
     args = parser.parse_args(argv)

@@ -182,6 +182,10 @@ class Engine:
         self._reconcile_at = 0.0
         self._reconcile_slot = 0
         self._warm_cred_missing = False  # R-095: start_session ran with no usable Kite credential; re-warm once on login
+        # T-1552 / T-1553 stage 3: option contracts leased into the stream (signal_engine/leases.py), by token / symbol
+        self.contracts: dict = {}
+        self.contract_symbols: dict = {}
+        self.lease_counts = {"started": 0, "ended": 0, "backfills": 0, "backfill_failed": 0, "backfill_bars": 0}
 
     # -- lifecycle ------------------------------------------------------------------------------------------------
     async def start(self) -> None:
@@ -244,6 +248,7 @@ class Engine:
             kwargs["credentials"] = self.credentials
         kwargs.update(self.collector_kwargs)      # tests: clock, poll_s, in_session
         self.collector = collector.Collector(self.cfg, self.port, self.spool, universe, **kwargs)
+        self.collector.on_bar_lease_end = self._on_bar_lease_end
         emit("engine_started", symbols=len(self.runtimes), backend=self.indicator_backend, mode=self.cfg.gateway.mode)
 
     def run_background(self) -> None:
@@ -251,7 +256,8 @@ class Engine:
             return
         self.tasks = [asyncio.create_task(self._session_loop(), name="session"),
                       asyncio.create_task(self._collector_task(), name="collector"),
-                      asyncio.create_task(self._tick_loop(), name="ticks")]
+                      asyncio.create_task(self._tick_loop(), name="ticks"),
+                      asyncio.create_task(self._lease_loop(), name="leases")]
 
     async def _collector_task(self) -> None:
         while True:
@@ -570,6 +576,8 @@ class Engine:
             for rt in self.runtimes.values():
                 if rt.today:
                     self.parquet.write_bars(rt.symbol, day, list(rt.today))
+            for contract in list(self.contracts.values()):   # T-1552: leased contracts' bars kept with the engine's
+                self._write_contract_bars(contract, day)
         try:
             await asyncio.to_thread(write)
             self.store_error = None
@@ -664,6 +672,9 @@ class Engine:
     def _on_gap(self, event) -> None:
         emit("gap_detected", symbols=len(event.symbols), minutes=len(event.minutes), seconds=round(event.seconds, 1),
              cause=getattr(event, "cause", "ws_outage"))
+        event = self._gap_contracts(event)
+        if event is None:
+            return
         if event.minutes:
             from . import bars_read
             # T-1176: until a refill makes them whole, these minutes are missing or partial in the served 1m series. A
@@ -705,8 +716,156 @@ class Engine:
             except RuntimeError:
                 pass
 
+    # -- leased option contracts (T-1552 / T-1553 stage 3) -----------------------------------------------------------
+    def lease_contracts(self, contracts: dict, ttl_s: float | None = None, tier: str = "C") -> dict:
+        """``POST /leases``: lease ``{token: tradingsymbol}`` into the stream (renewal = the same call again). A started
+        lease gets a ContractRuntime (FO-session 1m builder); its ticks are spooled (tick tape) by the collector."""
+        from .leases import ContractRuntime
+        result = self.collector.lease_bars(contracts, ttl_s, tier)
+        now = self.collector._clock()
+        lcfg = self.cfg.leases
+        for token in result["started"]:
+            symbol = self.collector._bar_symbol[token]
+            stale = self.contracts.pop(token, None)
+            if stale is not None:
+                self.contract_symbols.pop(stale.symbol, None)
+            rt = ContractRuntime(token, symbol, tier, now, self.cfg.sessions.close_grace_seconds,
+                                 lcfg.backfill_sessions, bool(lcfg.backfill and self.auto_backfill))
+            self.contracts[token] = rt
+            self.contract_symbols[symbol] = rt
+            self.collector.clear_gap([symbol])      # a gap of an earlier lease of this contract is not this series'
+            self.lease_counts["started"] += 1
+        return {"started": result["started"], "renewed": result["renewed"],
+                "refused": {str(k): v for k, v in result["refused"].items()},
+                "leased": len(self.contracts), "cap": self.collector.bar_lease_max,
+                "ttl_s": min(float(ttl_s if ttl_s is not None else lcfg.ttl_s), lcfg.max_ttl_s)}
+
+    def _on_bar_lease_end(self, token: int, symbol: str, reason: str) -> None:
+        rt = self.contracts.pop(int(token), None)
+        if rt is None:
+            return
+        self.contract_symbols.pop(rt.symbol, None)
+        self.lease_counts["ended"] += 1
+        if self.parquet is None:
+            return
+        day = self._today()
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:                   # no loop (tests calling the collector directly): write inline
+            self._write_contract_bars(rt, day)
+            return
+        task = loop.create_task(asyncio.to_thread(self._write_contract_bars, rt, day))
+        self.delivery_tasks.add(task)
+        task.add_done_callback(self.delivery_tasks.discard)
+
+    def _write_contract_bars(self, rt, day: date) -> None:
+        bars = [b for b in rt.stack.series("1m") if b.ts_open.astimezone(IST).date() == day]
+        if not bars or self.parquet is None:
+            return
+        try:
+            self.parquet.write_bars(rt.symbol, day, bars)
+        except Exception as exc:
+            emit("contract_bars_flush_failed", symbol=rt.symbol, error=type(exc).__name__)
+
+    def _gap_contracts(self, event):
+        """T-1552: a WebSocket outage touches every leased contract, a queue overflow the listed ones: their minutes
+        become a hole (covers_from moves past it; no REST refill: a stream read reaching into it falls through to
+        history). Returns the event without contract symbols (None when only contracts were in it)."""
+        from dataclasses import replace
+        from . import bars_read
+        cause = getattr(event, "cause", "ws_outage")
+        mine = [c for c in self.contracts.values() if cause != "queue_overflow" or c.symbol in event.symbols]
+        if event.minutes:
+            first, last = min(event.minutes), max(event.minutes) + timedelta(minutes=1)
+            for c in mine:
+                bars_read.mark_hole(c, first, last)
+        contract_syms = [s for s in event.symbols if s not in self.runtimes and s not in self.fut_symbols]
+        if contract_syms and self.collector is not None:
+            self.collector.clear_gap(contract_syms)
+        if not contract_syms:
+            return event
+        rest = tuple(s for s in event.symbols if s not in contract_syms)
+        if not rest and cause == "queue_overflow":
+            return None
+        return replace(event, symbols=rest)
+
+    async def _fetch_contract(self, token: int, symbol: str, start: datetime, end: datetime) -> list[Bar]:
+        if self.fetch is not None:
+            return await self.fetch(token, symbol, start, end)
+        import httpx
+        base = os.environ.get(INSIGHT_DATA_BASE_ENV, INSIGHT_DATA_BASE_DEFAULT)
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            return await self._mods["warmup"].fetch_today_minutes(client, base, "", token, symbol, start, end, None,
+                                                                  segment="FO")
+
+    async def backfill_contracts(self) -> int:
+        """Once per lease: the closed minutes before its stream started, from market-data (its day cache). Paced by
+        the engine's own spacing; a failure keeps the hole (fail closed). Returns how many back-fills ran."""
+        now = self.now()
+        grace = self.cfg.sessions.close_grace_seconds
+        due = [c for c in list(self.contracts.values()) if c.backfill_due(now, grace)]
+        if not due:
+            return 0
+        limiter = self._mods["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second)
+        ran = failed = 0
+        for c in due:
+            first = c.stream_from.date()
+            for _ in range(c.sessions - 1):
+                first = self._prev_trading_day(first) or first
+            start, end = c.backfill_window(first)
+            c.backfill = "running"
+            await limiter.acquire()
+            ran += 1
+            self.lease_counts["backfills"] += 1
+            try:
+                bars = await self._fetch_contract(c.token, c.symbol, start, end)
+            except Exception as exc:
+                c.backfill = "failed"
+                failed += 1
+                self.lease_counts["backfill_failed"] += 1
+                emit("contract_backfill_failed", symbol=c.symbol, error=type(exc).__name__)
+                if getattr(exc, "session_invalid", False):
+                    emit("kite_session_invalid", where="contract_backfill")
+                    break
+                continue
+            if self.contracts.get(c.token) is c:      # still leased
+                self.lease_counts["backfill_bars"] += c.merge_backfill(bars, start)
+        for c in due:                                 # a round cut short by an invalid session: try again later
+            if c.backfill == "running":
+                c.backfill = "waiting"
+        emit("contract_backfill", ran=ran, failed=failed)   # spec 16: one line per round
+        return ran
+
+    async def _lease_loop(self) -> None:
+        while True:
+            try:
+                if self.contracts:
+                    await self.backfill_contracts()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                emit("lease_loop_error", error=type(exc).__name__)
+            await asyncio.sleep(1.0)
+
+    def lease_summary(self) -> dict:
+        c = self.collector
+        states: dict = {}
+        for rt in self.contracts.values():
+            states[rt.backfill] = states.get(rt.backfill, 0) + 1
+        return {"leased": len(self.contracts), "cap": c.bar_lease_max if c is not None else 0,
+                "enabled": bool(self.cfg.leases.enabled), "backfill_states": states, **self.lease_counts}
+
+    def leases_view(self) -> dict:
+        base = self.collector.bar_lease_view() if self.collector is not None else {"leases": []}
+        return {**base, "contracts": [rt.view() for rt in self.contracts.values()], "summary": self.lease_summary()}
+
     # -- tick path ------------------------------------------------------------------------------------------------
     def on_tick(self, t) -> None:
+        contract = self.contract_symbols.get(t.symbol)
+        if contract is not None:              # T-1552: a leased option contract (spooled already: the tick tape)
+            if not self.recovering:            # a replayed spool tick belongs to an earlier lease, never this series
+                contract.on_tick(t)
+            return
         held = self.runtimes.get(t.symbol)
         if held is not None and t.ltp and t.ltp > 0:   # T-791: display price even while warm-up holds the bar path
             held.last_tick = (float(t.ltp), t.ts_exchange or t.ts_recv)
@@ -893,6 +1052,8 @@ class Engine:
                             rt.fut_vol[bar.ts_open] = bar.v
                         self._release_join(rt)
                     self._dispatch(rt, rt.stack.flush(now, self.cfg.sessions.close_grace_seconds))
+                for contract in list(self.contracts.values()):   # T-1552: quiet minutes of leased contracts close too
+                    contract.flush(now)
             await asyncio.sleep(TICK_LOOP_S)
 
     # -- reporting ------------------------------------------------------------------------------------------------
@@ -960,6 +1121,7 @@ class Engine:
         out["session_schedule"] = {**current_schedule().health(now), "data_check": self.schedule_check}  # T-360
         out["signal_readiness"] = self.signal_readiness()                                          # T-410
         out["subscriptions"] = (self.collector.stats().get("subscriptions") if self.collector else None)   # DF-4 / T-808
+        out["bar_leases"] = self.lease_summary()                                                   # T-1552
         return out
 
     # -- scanner / per-stock indicators (R-088; display only) -------------------------------------------------------
@@ -1091,7 +1253,7 @@ class Engine:
 
 # --- FastAPI app ---------------------------------------------------------------------------------------------------
 def create_app(engine: "Engine | None", config_error: str | None = None):
-    from fastapi import FastAPI, Query
+    from fastapi import Body, FastAPI, Query
     app = FastAPI(title="Market Minds signal engine", docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.get("/health")
@@ -1144,9 +1306,12 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         return view
 
     @app.get("/bars/{token}")
-    async def bars_1m(token: int, since: str | None = Query(default=None, max_length=64)):
+    async def bars_1m(token: int, since: str | None = Query(default=None, max_length=64),
+                      leased: bool = Query(default=False)):
         """T-1176: CLOSED 1m bars of one instrument for the Orchestrator (contract: orchestrator/bar_source.py).
-        Read-only, no Kite call; on the event-loop thread on purpose (it reads the live bar deques the loop mutates)."""
+        Read-only, no Kite call; on the event-loop thread on purpose (it reads the live bar deques the loop mutates).
+        T-1552: ``leased=true`` also answers for a leased option contract (decisions ask only behind
+        ideas.option_bars_source = stream); without it a contract is UNKNOWN_TOKEN, as before stage 3."""
         from fastapi.responses import JSONResponse
         from . import bars_read
         if engine is None or engine.disabled:
@@ -1154,7 +1319,7 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         when = bars_read.parse_since(since) if since is not None else None
         if since is not None and when is None:
             return JSONResponse(status_code=422, content={"error": "INVALID_SINCE", "detail": "ISO-8601 with an offset"})
-        rt = bars_read.find_runtime(engine, token)
+        rt = bars_read.find_runtime(engine, token, leased=leased)
         if rt is None:
             return JSONResponse(status_code=404, content={"error": "UNKNOWN_TOKEN", "token": token})
         return bars_read.bars_view(engine, rt, when, engine.now())
@@ -1170,6 +1335,73 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
 
     def _unavailable(reason: str) -> dict:
         return {"ws": {"state": "unavailable", "connected": False, "reason": reason}, "ticks": {}}
+
+    # -- T-1552 / T-1553 stage 3: bar leases. Loopback / private network only; market data only, no account data.
+    @app.post("/leases")
+    async def leases_post(body: dict = Body(...)):
+        """``{"contracts": [{"token": int, "symbol": "NIFTY26OCT24500CE"}, ...], "tier": "C"|"D", "ttl_s": 300}``:
+        lease (or renew) option contracts into the stream: subscribed, tick tape recorded, 1m bars built."""
+        from fastapi.responses import JSONResponse
+        rows = body.get("contracts") if isinstance(body, dict) else None
+        tier = str((body or {}).get("tier") or "C").upper() if isinstance(body, dict) else "C"
+        ttl = (body or {}).get("ttl_s") if isinstance(body, dict) else None
+        if not isinstance(rows, list) or len(rows) > 200 or tier not in ("C", "D") or (
+                ttl is not None and (isinstance(ttl, bool) or not isinstance(ttl, (int, float)) or not 1 <= ttl <= 3600)):
+            return JSONResponse(status_code=422, content={"error": "INVALID_LEASE"})
+        contracts = {}
+        for row in rows:
+            token = row.get("token") if isinstance(row, dict) else None
+            symbol = row.get("symbol") if isinstance(row, dict) else None
+            if isinstance(token, bool) or not isinstance(token, int) or not 0 < token < 10 ** 12 \
+                    or not isinstance(symbol, str) or not symbol:
+                return JSONResponse(status_code=422, content={"error": "INVALID_LEASE"})
+            contracts[token] = symbol
+        if engine is None or engine.disabled or getattr(engine, "collector", None) is None:
+            return JSONResponse(status_code=503, content={"error": "ENGINE_UNAVAILABLE"})
+        return engine.lease_contracts(contracts, float(ttl) if ttl is not None else None, tier)
+
+    @app.get("/leases")
+    async def leases_get():
+        if engine is None or engine.disabled or getattr(engine, "collector", None) is None:
+            return {"leases": [], "contracts": [], "state": "unavailable"}
+        return engine.leases_view()
+
+    # -- T-1552 item 5: Kite WebSocket order updates of the logged-in user, passed through READ-ONLY for the trade
+    # tracker (docs/architecture/market-data-owner.md "Order updates"). Allowed fields only, memory only, never logged.
+    @app.get("/orders/updates")
+    async def order_updates(after: int = Query(default=0, ge=0), limit: int = Query(default=200, ge=1, le=500)):
+        c = getattr(engine, "collector", None) if engine is not None else None
+        if c is None:
+            return {"seq": 0, "first_seq": 1, "missed": False, "updates": [],
+                    "ws": _unavailable("collector not started")["ws"], "source": "KITE_WEBSOCKET_ORDER_UPDATE"}
+        return c.order_updates(after, limit)
+
+    @app.get("/orders/stream")
+    async def order_stream(after: int = Query(default=0, ge=0), heartbeat_s: float = Query(default=15.0, ge=0.5, le=60),
+                           once: bool = Query(default=False)):
+        """Server-sent events: one ``data:`` line per batch of new order updates (``seq`` > ``after``) and a heartbeat
+        with the socket state; ``once=true`` sends one event and ends (diagnostics, tests)."""
+        from fastapi.responses import StreamingResponse
+
+        async def events():
+            seq = after
+            while True:
+                c = getattr(engine, "collector", None) if engine is not None else None
+                if c is None:
+                    yield f"data: {json.dumps({'seq': seq, 'updates': [], 'ws': _unavailable('collector not started')['ws']})}\n\n"
+                    if once:
+                        return
+                    await asyncio.sleep(heartbeat_s)
+                    continue
+                await c.wait_orders(seq, heartbeat_s)
+                view = c.order_updates(seq, 500)
+                seq = max([seq] + [r["seq"] for r in view["updates"]])
+                yield f"data: {json.dumps(view)}\n\n"
+                if once:
+                    return
+
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     @app.get("/ticks/latest")
     async def ticks_latest(tokens: str = Query(default=""), tier: str = Query(default="D", pattern="^[CDVcdv]$")):
