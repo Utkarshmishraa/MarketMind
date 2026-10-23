@@ -415,23 +415,17 @@ C('T-612', async () => {
         });
         await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
         await page.waitForSelector('#desk-v2 .dv-row[data-key="pos:p3"]');
-        await page.waitForSelector('.dv-banner.is-crit');
-        const s1 = await page.evaluate(() => ({banners: [...document.querySelectorAll('.dv-banner.is-crit')].map(n => n.textContent), title: document.title,
+        // T-1401: the CRITICAL lines, their Acknowledge and the siren are the web shell's Alert box; the Desk keeps the
+        // CRITICAL set (built from the alert groups, never from a lane), the tab-title count and the row flash
+        await page.waitForFunction(() => (window.MIA_DESK_V2?.model()?.critical || []).length >= 2);
+        const s1 = await page.evaluate(() => ({crit: window.MIA_DESK_V2.model().critical.map(c => `${c.row?.name || c.closed?.name || c.group?.latest?.tradingsymbol || ''} · ${c.closed ? 'CLOSED' : ''}`), title: document.title,
           lane: window.MIA_DESK_V2.model().byKey.get('pos:p3')?.lane, personal: window.MIA_DESK_V2.model().byKey.get('pos:p3')?.src.source}));
         assert.equal(s1.lane, 'active'); assert.equal(s1.personal, 'PERSONAL');
-        assert.ok(s1.banners.some(t => /CRITICAL.*SIMULATED NIFTY 13th w OCT 25150 CE · stop hit/.test(t)), `safety: the personal position's stop alert raises the CRITICAL banner ${JSON.stringify(s1.banners)}`);
-        assert.ok(s1.banners.some(t => /CRITICAL.*SIMULATED NIFTY 13th w OCT 24900 PE · stop hit.*· CLOSED/.test(t))   /* T-886 spec 3: the closed-position sentence is the CLOSED chip; the banner itself must still show */, `safety: a stop alert on a position that closed still banners ${JSON.stringify(s1.banners)}`);
+        assert.ok(s1.crit.some(t => /25150 CE/.test(t)), `safety: the personal position's stop alert is CRITICAL ${JSON.stringify(s1.crit)}`);
+        assert.ok(s1.crit.some(t => /24900 PE · CLOSED/.test(t)), `safety: a stop alert on a position that closed stays CRITICAL ${JSON.stringify(s1.crit)}`);
         assert.match(s1.title, /^\(2\) Orchestrator desk$/, `safety: the tab title counts both CRITICAL alerts (${s1.title})`);
-        await page.locator('#fx-ctl .fx-sound').click();   // "Enable sound": the browser's one gesture; the stop siren then plays
-        await sleep(1500);
-        const osc = await page.evaluate(() => window.__osc.slice());
-        assert.ok(osc.length >= 4 && osc.some(o => o.f === 620 && o.type === 'sawtooth'), `safety: the stop siren played (${osc.length} tones ${JSON.stringify(osc.slice(0, 2))})`);
-        assert.match(await page.locator('.dv-row[data-key="pos:p3"]').getAttribute('class'), /fx-critical/, 'safety: the personal position row flashes as CRITICAL');
-        // acknowledge the closed position's alert: its banner and its count go, the open position's stay
-        const closedBanner = page.locator('.dv-banner.is-crit', {hasText: '24900 PE'});
-        await closedBanner.locator('button', {hasText: 'Acknowledge'}).click();
-        await page.waitForFunction(() => document.title === '(1) Orchestrator desk');
-        assert.ok(await page.evaluate(() => window.MIA_DESK_V2.model().critical.some(c => /25150/.test(c.row?.name || c.group?.latest?.tradingsymbol || ''))), 'safety: the open position keeps its CRITICAL (the shell Alert box line; T-1401)');
+        assert.equal(await page.locator('#desk-v2 .dv-banner.is-crit').count(), 0, 'no CRITICAL banner of its own (the shell Alert box)');
+        await page.waitForFunction(() => /fx-critical/.test(document.querySelector('.dv-row[data-key="pos:p3"]')?.className || ''), null, {timeout: 10000});
         await ctx.close();
       }
       {   // T-1401: at 1180 px the template too (wider than a phone); the sections keep their order; only the footer folds
