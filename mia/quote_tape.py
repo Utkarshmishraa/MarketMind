@@ -6,7 +6,7 @@ is appended, once per new timestamp/book per contract, to ``<root>/<YYYY-MM-DD>/
 tapes what it fetches from Kite (option_quotes.ndjson); the Orchestrator tapes every quote its liquidity gate used,
 whichever source answered (desk_quotes.ndjson), so the replay sees what the live gate saw. The replay serves the latest body
 received at or before the replay clock, relabelled KITE_REPLAY with the recorded session date: it never contacts Kite
-and never presents a recorded quote as live. Recording is off unless INSIGHT_QUOTE_TAPE_DIR is set, and it never
+and never presents a recorded quote as live. Recording is off unless MIA_QUOTE_TAPE_DIR is set, and it never
 raises into the quote path (a full disk loses tape lines, not quotes). Market data only: no token, no account data."""
 from __future__ import annotations
 
@@ -27,6 +27,16 @@ TAPE_FILES = (TAPE_FILE, DESK_TAPE_FILE)
 LIVE_SOURCES = frozenset({"KITE_LIVE", "KITE_WS_LIVE"})
 REPLAY_SOURCE = "KITE_REPLAY"
 MAX_LINES_PER_DAY = 400_000   # ~100 MB at ~250 B a line: a runaway loop stops the tape, never fills the disk
+# T-1602: the ONE setting naming the tape folder, read by every writer (Insight, the liquidity gate) and every reader
+# (session outcomes, paper ledger, alert review, HELD track). 23 Oct: the jobs container did not have the reader's
+# variable (two names, set per service), so every nightly run said the tape was unavailable although it was on disk.
+TAPE_DIR_ENV = "MIA_QUOTE_TAPE_DIR"
+
+
+def tape_dir() -> Path | None:
+    """The quote-tape root (``<root>/<YYYY-MM-DD>/<file>``) from MIA_QUOTE_TAPE_DIR, or None when it is not set."""
+    value = os.getenv(TAPE_DIR_ENV, "").strip()
+    return Path(value) if value else None
 
 
 class QuoteTape:
@@ -38,8 +48,8 @@ class QuoteTape:
         self.last_error: str | None = None
 
     @classmethod
-    def from_env(cls, var: str = "INSIGHT_QUOTE_TAPE_DIR", filename: str = TAPE_FILE) -> "QuoteTape":
-        return cls(os.getenv(var, "").strip() or None, filename)
+    def from_env(cls, filename: str = TAPE_FILE) -> "QuoteTape":
+        return cls(tape_dir(), filename)
 
     @property
     def enabled(self) -> bool:

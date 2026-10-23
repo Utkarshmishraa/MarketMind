@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 import threading
 from collections import OrderedDict
@@ -63,7 +62,6 @@ STOP_TAPE_WINDOW_S = 60
 STOP_SLIPPAGE_LABEL = ("RESEARCH: R and rupees (1 lot) the stop exit filled beyond the planned stop. TAPE = the recorded "
                        "bid (ask for a short) nearest the stop bar within 60 s; CANDLE = the candle model's fill. Report "
                        "only: no stop rule is changed by it")
-TAPE_DIR_VARS = ("ORCH_QUOTE_TAPE_DIR", "INSIGHT_QUOTE_TAPE_DIR")
 # T-860: staged ideas (WATCHLIST -> IDEA -> ACTIVATED); the level cross is the hold start the staged engine writes in
 # its reason ("above previous-day high 846.05 since 13:25 IST", orchestrator/ideas/staged.find_watch)
 STAGED_FAMILIES = ("STAGED_BREAKOUT", "STAGED_BREAKDOWN")
@@ -792,12 +790,17 @@ def _load_tape(files: tuple[str, ...]):
 
 
 def session_tape(session: date, roots=_UNSET) -> tuple[object | None, dict]:
-    """T-859: the recorded quote tape of ``session`` (quote_tape files under ORCH_QUOTE_TAPE_DIR / INSIGHT_QUOTE_TAPE_DIR,
-    ``<root>/<YYYY-MM-DD>/``), read only, or (None, why). T-1194: one cached reader per file set that reads only the
+    """T-859: the recorded quote tape of ``session`` (quote_tape files under MIA_QUOTE_TAPE_DIR, ``<root>/<YYYY-MM-DD>/``,
+    or the given roots), read only, or (None, why). T-1602: a reader with no tape folder configured says so (23 Oct the
+    jobs container lacked it and the reason read like a missing tape). T-1194: one cached reader per file set that reads only the
     lines appended since its last read (a live tape grows); it holds an index, not the quotes."""
+    from quote_tape import TAPE_DIR_ENV, TAPE_FILES, tape_dir
     if roots is _UNSET:
-        roots = [os.getenv(var, "").strip() for var in TAPE_DIR_VARS]
-    from quote_tape import TAPE_FILES
+        root = tape_dir()
+        if root is None:
+            return None, {"status": "UNAVAILABLE", "reason": f"no quote tape folder configured ({TAPE_DIR_ENV} is not set)",
+                          "files": 0}
+        roots = [str(root)]
     files, seen = [], set()
     for root in [r for r in roots or [] if r]:
         for name in TAPE_FILES:
@@ -810,8 +813,7 @@ def session_tape(session: date, roots=_UNSET) -> tuple[object | None, dict]:
                 seen.add(path.resolve())
                 files.append(str(path))
     if not files:
-        return None, {"status": "UNAVAILABLE", "reason": "no quote tape for this session (ORCH_QUOTE_TAPE_DIR / "
-                                                         "INSIGHT_QUOTE_TAPE_DIR)", "files": 0}
+        return None, {"status": "UNAVAILABLE", "reason": "no quote tape for this session", "files": 0}
     try:
         tape = _load_tape(tuple(sorted(files)))
     except (OSError, ValueError) as exc:

@@ -912,8 +912,7 @@ def main(argv=None) -> int:
     parser.add_argument("--ledger", default=None, help="default: <db stem>-paper-ledger.sqlite3 next to --db")
     parser.add_argument("--minute-dir", default=None, help=f"archived bars root (default {MINUTE_DIR_ENV} or "
                                                            "replay_lab/data/minute_history)")
-    parser.add_argument("--tapes", nargs="*", default=None, help="quote tape roots (default ORCH_QUOTE_TAPE_DIR / "
-                                                                  "INSIGHT_QUOTE_TAPE_DIR)")
+    parser.add_argument("--tapes", nargs="*", default=None, help="quote tape roots (default MIA_QUOTE_TAPE_DIR)")
     parser.add_argument("--tracker-url", default=None, help="Trade Tracker (default TRADE_TRACKER_URL or "
                                                             "http://127.0.0.1:8002)")
     parser.add_argument("--no-tracker", action="store_true", help="do not read the owner's trades (CHASED_FILL "
