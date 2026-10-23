@@ -20,6 +20,8 @@ import DeskList from './DeskList';
 import DeskCase from './DeskCase';
 import {caseCards} from './deskCards';
 import ReviewDrawer from './ReviewDrawer';
+import NiftyDrawer from './NiftyDrawer';
+import {DeskLiveProvider} from './DeskLive';
 import styles from './Desk.module.css';
 
 function RowButtons({rows, empty, extra, onSelect}) {
@@ -50,18 +52,7 @@ function kpiDetail(k, desk, reads, now, onSelect) {
       ? <><p className={styles.notice}>{`⚠ ${loss.head || (loss.state === 'WARN' ? 'Loss warning' : 'Loss check unknown')}: ${loss.text}`}</p><p className={styles.advisory}>{loss.advisory}</p></>
       : <><p className={styles.notice}>No loss warning today.</p><p className={styles.advisory}>{M.ADVISORY_TEXT}</p></>}</div>;
   }
-  if (k.id === 'nifty') {
-    const card = M.niftyContextCard(reads.niftyCtx, {now, receivedAt: reads.at.niftyCtx || null, error: reads.niftyCtxError, phase: desk.phase});
-    return <div data-testid="nifty-context" data-state={card.state}>
-      <p className={styles.notice}>{card.line}</p>
-      {card.notice ? <p className={styles.note}>{card.notice.text}</p> : null}
-      {card.detail ? <p className={styles.state}>{card.detail}</p> : null}
-      {card.sections.map(s => <section key={s.id} data-section={s.id}><h4>{s.title}</h4>
-        <dl className="ui-facts">{s.rows.map(([key, v, tone], i) => <div key={i} className="ui-fact"><dt>{key}</dt><dd className="ui-tone" data-tone={tone || 'calm'}>{v}</dd></div>)}</dl>
-        {(s.notes || []).map((n, i) => <p key={i} className={styles.state}>{n}</p>)}</section>)}
-      <p className={styles.state}>Read-only context. Single live source: Kite. Nothing here places an order, raises an alert or changes an idea.</p>
-    </div>;
-  }
+  if (k.id === 'nifty') return <NiftyDrawer />;   // T-1601: bias, session plan and context (reads the live Desk)
   if (k.id === 'done') {
     const done = lane('done');
     return <div><p className={styles.notice}>{done.summary || 'No idea has ended today.'}</p><RowButtons rows={done.rows} empty="No idea has ended today." onSelect={onSelect} /></div>;
@@ -154,11 +145,14 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
       {row && row.src?._detail === 'error' ? <p className={styles.note} title={`GET /inbox/${row.src.event_id}: ${row.src._detail_reason || 'network'}`}>Evidence read failed · retrying</p> : null}
     </>
   );
+  const live = useMemo(() => ({desk, reads, src, now, select: setSelected}), [desk, reads, src, now]);   // T-1601: what drawers read
   const cards = row && T ? caseCards(row, {T, steps, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore}) : undefined;
   return (
     <div data-testid="react-desk" data-case={row ? row.key : ''} data-pending={row?.src?._detail === 'loading' ? 'detail' : ''}>
+      <DeskLiveProvider value={live}>
       <PageLayout label="Desk" kpis={kpis} list={<DeskList desk={desk} selected={selected} glossary={glossary} onSelect={setSelected} bp={env.bp} phone={env.phone} isAcked={isAcked} />}
         top={top} cards={cards}>{cards ? null : <span />}</PageLayout>
+      </DeskLiveProvider>
     </div>
   );
 }

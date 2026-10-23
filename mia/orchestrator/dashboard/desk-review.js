@@ -356,7 +356,261 @@
     const dur = finite(mins) && mins >= 0 ? (mins >= 60 ? `${Math.floor(mins / 60)} h ${Math.round(mins % 60)} min` : `${Math.round(mins)} min`) : null;
     return [a ? F.hhmm(a) : null, b ? `→ ${F.hhmm(b)}` : '→ still open', dur].filter(Boolean).join(' ');
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = {SECTIONS, MAP, momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref}; return; }
+  // ── T-1601: the Review sections as pure views, one builder for both Desks (the BUILDERS below draw them with
+  // renderBlocks; the React Desk's ReviewDrawer draws the same blocks). A view is {status, blocks}; a block is one of
+  //   {t: 'h3' | 'note' | 'empty' | 'banner', text}   {t: 'kv', rows: [{k, v, tone}]}   {t: 'list', items: [text]}
+  //   {t: 'table', headers, rows: [[cell]]}   {t: 'details', summary: [cell], blocks}   {t: 'fold', summary, items: [details]}
+  //   {t: 'cards', items: [{title, tag: [text, tone], blocks}]}   {t: 'cols', items: [{blocks}]}
+  // and a cell is a string, {text, strong, num} | {tag, tone} | {href, text} | {select: rowKey, text} | {action, text}.
+  // Every testid the old Review carried rides on the block (`testid`, `kind`). Words only from the service and the model.
+  const sRupeesV = v => (isNum(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${fix(Math.abs(v))}` : '—');
+  const cnt = v => (isNum(v) ? String(v) : '—');
+  function summaryView(sm, today) {
+    if (!sm || !sm.available) return {status: sm ? sm.text : '', blocks: []};
+    const b = [{t: 'h3', text: 'Alerts today'}];
+    if (sm.alerts.unavailable) b.push({t: 'empty', text: sm.alerts.unavailable});
+    else {
+      b.push({t: 'table', headers: ['Segment', 'Alerted', 'Failed a gate (kept for review)', 'Duplicates', 'Held back'],
+        rows: [...sm.alerts.segments.map(r => [r.segment === 'FNO' ? 'F&O' : 'Stocks', r.alerted, r.gateFailed, r.duplicates, r.heldBack]),
+          ['Total', sm.alerts.total.alerted, sm.alerts.total.gateFailed, sm.alerts.total.duplicates, sm.alerts.total.heldBack]]});
+      b.push({t: 'note', text: sm.alerts.note});
+    }
+    b.push({t: 'h3', text: `Paper ideas by rank tier (${sm.paper.label})`});
+    if (sm.paper.unavailable) b.push({t: 'empty', text: sm.paper.unavailable});
+    else b.push({t: 'table', headers: ['Tier', 'Ideas', 'Entered', 'T1 hit', 'Stop hit', 'Open', 'Time exit', 'Gross ₹ 1 lot'],
+      rows: sm.paper.tiers.map(t => [t.title, t.ideas, t.entered, t.t1, t.stop, t.open, t.timeExit, t.gross === null ? '—' : `${sRupeesV(t.gross)}${t.grossMissing ? ` (${t.grossMissing} without a figure)` : ''}`])});
+    b.push({t: 'note', text: `${sm.paper.rankNote} ${sm.paper.basis}`});
+    b.push({t: 'h3', text: 'Your trades today (Trade Tracker, from your Kite fills)'});
+    if (sm.mine.unavailable) b.push({t: 'empty', text: sm.mine.unavailable});
+    else {
+      const mi = sm.mine;
+      b.push({t: 'kv', rows: [{k: 'Counting basis', v: mi.basis ? mi.basis.text : '—'},
+        {k: 'Entries today', v: cnt(mi.entries)}, {k: 'Completed legs', v: cnt(mi.completed)}, {k: 'Open legs', v: cnt(mi.openLegs)},
+        {k: 'Wins / losses', v: `${cnt(mi.wins)} / ${cnt(mi.losses)} (${mi.basis ? mi.basis.winsBasis : 'completed legs'})`},
+        {k: 'Carried legs closed today', v: mi.basis && mi.basis.carried !== null ? (mi.basis.carriedNames.length ? mi.basis.carriedNames.join(', ') : String(mi.basis.carried)) : 'UNKNOWN (no closed-leg records)'},
+        {k: 'Gross (completed legs)', v: sRupeesV(mi.gross)}, {k: 'Charges', v: isNum(mi.charges) ? `₹${mi.charges.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '—'},
+        {k: 'Net (gross − charges)', v: sRupeesV(mi.net), tone: isNum(mi.net) ? (mi.net < 0 ? 'crit' : 'info') : ''}]});
+      b.push({t: 'note', text: mi.source});
+    }
+    b.push({t: 'h3', text: 'Advisory rules broken'});
+    // T-887: no "Above 1R" row (no per-trade personal limit exists, T-882)
+    b.push({t: 'kv', rows: [{k: 'Late entries', v: sm.rules.late.text}, {k: 'Over the trades-per-day limit', v: sm.rules.overLimit.text}]});
+    b.push({t: 'note', text: sm.rules.note});
+    return {status: `Today's summary · ${today} · from ${sm.from} IST · read-only, nothing is sent outside the app.`, blocks: b};
+  }
+
+  // Results by day (GET /session-outcomes?date=)
+  const OUTCOME = {T1_BEFORE_STOP: ['T1 before stop', 'info'], STOP_FIRST: ['Stop first', 'crit'], EXPIRED: ['Expired', 'act'], OPEN: ['Open', 'mute'], NOT_ENTERED: ['Not entered', 'mute']};
+  const OUTCOME_INDEX = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']);
+  function outcomesView(d, day) {
+    const s = d.summary || {}, k = s.counts || {};
+    const signed = (v, dd, u) => (isNum(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('en-IN', {minimumFractionDigits: dd, maximumFractionDigits: dd})}${u || ''}` : '—');
+    const ex = Object.entries(s.excluded_from_live || {});
+    const b = [];
+    if (ex.length) b.push({t: 'banner', kind: 'test', text: `${ex.map(([p, n]) => `${n} ${p}`).join(' · ')} row(s) below are NOT live and are excluded from the totals.`});
+    b.push({t: 'kv', rows: [{k: 'Triggered', v: String(k.triggered || 0)}, {k: 'T1 before stop', v: String(k.t1_before_stop || 0)}, {k: 'Stop first', v: String(k.stop_first || 0)},
+      {k: 'Expired', v: String(k.expired || 0)}, {k: 'Open', v: String(k.open || 0)}, {k: 'Not entered', v: String(k.not_entered || 0)},
+      {k: 'Win rate', v: isNum(s.win_rate) ? `${Math.round(s.win_rate * 100)}%` : '—'},
+      {k: 'Net ₹ 1 lot (after costs)', v: isNum(s.net_rupees_1_lot) ? `${signed(s.net_rupees_1_lot, 0)} (known for ${s.rupees_known ?? '?'} of ${k.entered ?? '?'})` : '—'},
+      ...counterfactualSummary(s)]});
+    const fam = Object.entries(s.by_family || {}), why = Object.entries(s.by_reason || {});
+    b.push({t: 'kv', rows: [{k: 'By family', v: fam.length ? fam.map(([f, x]) => `${F.words(f)}: ${x.t1} T1 · ${x.stop_first} stop · ${x.expired} expired · ${x.open} open`).join(' | ') : 'none yet'},
+      {k: 'Failures by reason', v: why.length ? why.map(([c, n]) => `${F.words(c)}: ${n}`).join(' · ') : 'none'}]});
+    const items = Array.isArray(d.items) ? d.items : [];
+    if (!items.length) b.push({t: 'empty', text: 'No ideas triggered on this session.'});
+    // owner 19 Oct ("sensible at a glance", live check): the ideas that traded lead in time order; ideas that never
+    // reached an entry fold into one line at the end instead of opening the list with dozens of "not entered" rows
+    const item = r => {
+      const out = OUTCOME[r.outcome] || [F.words(r.outcome), 'mute'];
+      const triggeredAt = r.triggered_at || r.entry_at;
+      const sum = [{text: triggeredAt ? `Triggered ${F.stamp(triggeredAt)} IST` : 'Triggered · time unavailable', num: true}, {text: r.tradingsymbol || r.symbol || '—', strong: true}, F.words(r.family) || '—',
+        {text: r.outcome === 'NOT_ENTERED' ? 'not entered' : spanText(r, F), num: true},
+        {text: isNum(r.entry) && r.entry > 0 ? `${F.price(r.entry)} / ${F.price(r.stop)} / ${F.price((r.targets || [])[0])}` : 'levels set at entry', num: true}, {tag: out[0], tone: out[1]}, {text: signed(r.r_multiple, 2, ' R'), num: true},
+        {text: isNum(r.net_rupees_1_lot) ? `₹ ${signed(r.net_rupees_1_lot, 0)}` : '₹ —', num: true}];
+      if (r.exit_reason && r.outcome === 'T1_BEFORE_STOP') sum.push({tag: r.exit_reason, tone: 'mute'});
+      if (isNum(r.mfe_r)) sum.push({text: `best ${signed(r.mfe_r, 2, ' R')}`, num: true});
+      const href = momentHref(r);
+      if (href) sum.push({href, text: r.tradingsymbol && r.tradingsymbol !== r.symbol && OUTCOME_INDEX.has(r.symbol) ? 'Price vs OI at entry ↗' : 'Chart at entry ↗'});
+      if (r.provenance && r.provenance !== 'LIVE') sum.push({tag: r.provenance, tone: 'test'});
+      const g = r.gates || {};
+      return {t: 'details', summary: sum, blocks: [{t: 'kv', rows: [{k: 'Regime', v: F.words(r.regime_label || r.regime?.market_regime) || 'not recorded'},
+        {k: 'Backtest gate', v: g.backtest ? [g.backtest.verdict, g.backtest.code, g.backtest.mode && `(${g.backtest.mode})`].filter(Boolean).join(' ') : 'not recorded'},
+        {k: 'Risk gate at entry', v: g.risk ? [g.risk.verdict, (g.risk.failed || []).length ? `failed ${g.risk.failed.join(', ')}` : null].filter(Boolean).join(' · ') : 'not recorded'},
+        {k: 'Targets · lot', v: `${(r.targets || []).map(F.price).join(' / ') || '—'} · lot ${isNum(r.lot_size) ? r.lot_size : '—'}`},
+        {k: 'Excursion (paper)', v: `best ${signed(r.mfe_r, 2, ' R')} · worst ${signed(r.mae_r, 2, ' R')}`},
+        ...outcomeExitLines(r),
+        ...(r.failure_code ? [{k: 'Why it failed', v: `${F.words(r.failure_code)}: ${r.failure_reason || ''}`, tone: 'act'}] : []),
+        {k: 'Rupees, 1 lot', v: isNum(r.net_rupees_1_lot) ? `gross ${signed(r.gross_rupees_1_lot, 2)} − costs ${F.price(r.costs_rupees_1_lot)} = ${signed(r.net_rupees_1_lot, 2)}` : 'not computable from the stored evidence'}]}]};
+    };
+    const entered = items.filter(r => r.outcome !== 'NOT_ENTERED'), never = items.filter(r => r.outcome === 'NOT_ENTERED');
+    if (items.length) {
+      const list = entered.map(item);
+      if (never.length) list.push({t: 'fold', testid: 'never-entered', summary: `${never.length} idea${never.length === 1 ? '' : 's'} never reached an entry (no result)`, items: never.map(item)});
+      b.push({t: 'rlist', items: list});
+    }
+    return {status: `Session ${d.session || day} · updated ${F.hhmm(d.as_of)} IST · ${d.note || ''} Decision support · outcome record · not orders.`, blocks: b};
+  }
+  const outcomesFail = e => (/404/.test(String(e && e.message)) ? 'Session outcomes not available in this build.' : `Could not refresh session outcomes (${(e && e.message) || 'network'}); the last data stays shown.`);
+
+  // Why no alert, per idea family (GET /ideas/why-quiet?session=)
+  function quietView(d, day) {
+    if (d.state === 'UNAVAILABLE') return {status: null, blocks: [{t: 'empty', text: `Why-no-alert summary unavailable: ${d.reason || 'no reason given'}`}]};
+    const gateText = g => (!g ? 'not recorded' : [g.verdict, g.code, g.mode && `(${g.mode})`].filter(Boolean).join(' ') || 'not recorded');
+    const rows = Array.isArray(d.families) ? d.families : [];
+    return {status: `Session ${d.session || day} · updated ${F.hhmm(d.as_of)} IST · ${d.basis || ''}`,
+      blocks: rows.length ? [{t: 'table', testid: 'why-quiet', head: true, headers: ['Idea family', 'Ideas', 'Alerted', 'Held back', 'Backtest gate', 'Why'],
+        rowData: rows.map(r => ({family: r.family})), rows: rows.map(r => [F.words(r.family), String(r.ideas || 0), String(r.alerted || 0), String(r.held || 0), r.gate_text || gateText(r.gate), r.verdict || ''])}]
+        : [{t: 'empty', text: 'No idea family produced anything on this session yet.'}]};
+  }
+  const quietFail = e => (/404/.test(String(e && e.message)) ? 'Why-no-alert summary not available in this build.' : `Could not refresh (${(e && e.message) || 'network'}); the last data stays shown.`);
+
+  // Alert flaws & tuning (GET /alert-review/board?weeks=)
+  const FLAW_TITLES = {WICK_ACTIVATION: 'Wick entry', PREMIUM_ONLY_TRIGGER: 'Premium-only trigger', LEVELS_OUT_OF_SCALE: 'Levels out of scale',
+    RR_FAIL_SHOWN: 'Shown with failed reward:risk', REGIME_UNMAPPED: 'Unknown market regime', LATE: 'Seen late', VERY_OLD_ENTRY: 'Very old entry',
+    REPEAT_ALERT: 'Repeat alert', REENTRY_AFTER_STOP: 'Re-entry after stop', STALE_INPUT: 'Stale input', CHASED_FILL: 'Chased fill', EXIT_DETECTED_LATE: 'Exit seen late', EXIT_ILLIQUID: 'Illiquid exit'};
+  const FLAW_KIND = {TUNABLE: ['tunable', 'info'], SELECTION: ['which alerts reach you', 'mute'], DEFECT: ['defect to fix', 'act']};
+  function flawOutcome(c) {
+    if (!c || !c.n) return 'no decided paper outcome yet';
+    const counts = `${c.n} decided: ${c.hits} target 1 first · ${c.stops} stop first${c.expired ? ` · ${c.expired} expired` : ''}`;
+    if (c.status !== 'OK') return `${counts} — too few for a rate (minimum ${c.min_n})`;
+    const pc = v => `${Math.round(v * 100)}%`;
+    const ci = Array.isArray(c.hit_rate_ci) ? `, ${Math.round(c.ci_level * 100)}% range ${pc(c.hit_rate_ci[0])}–${pc(c.hit_rate_ci[1])}` : '';
+    return `${counts} (${pc(c.hit_rate)}${ci})${c.net_rupees_1_lot == null ? '' : ` · net ${F.signedMoney(c.net_rupees_1_lot)} (1 lot, paper)`}`;
+  }
+  function flawsView(d) {
+    if (d.status !== 'OK') return {status: '', blocks: [{t: 'empty', text: `Not available yet: ${d.reason || 'no alert review stored'}`}]};
+    const first = d.sessions[0], last = d.sessions[d.sessions.length - 1];
+    const card = x => {
+      const kind = FLAW_KIND[x.kind] || [x.kind, 'mute'];
+      const checked = x.chains.TAGGED + x.chains.CLEAR;
+      const blocks = [{t: 'note', text: x.meaning}, {t: 'kv', rows: [{k: 'Alerts with this flaw', v: `${x.chains.TAGGED} of ${checked} checked`, tone: x.chains.TAGGED ? 'act' : ''},
+        {k: 'Could not check', v: String(x.chains.UNAVAILABLE)}, {k: 'Flagged alerts ended (paper)', v: flawOutcome(x.tagged)}, {k: 'Other alerts ended (paper)', v: flawOutcome(x.untagged)}]}];
+      if (x.unavailable_reasons.length) blocks.push({t: 'list', kind: 'unavailable', testid: `flaw-${x.tag}-unavailable`, items: x.unavailable_reasons.map(u => `${u.n} × ${u.reason}`)});
+      return {testid: `flaw-${x.tag}`, kind: x.kind, title: FLAW_TITLES[x.tag] || F.words(x.tag), tag: kind, blocks};
+    };
+    const items = d.tags.map(card);
+    items.push({testid: 'flaw-candidates', title: 'Tuning candidates', tag: ['not built', 'mute'], blocks: [{t: 'note', text: d.candidates?.note || 'phase 2: not built yet'}]});
+    return {status: `${d.label} · ${first === last ? first : `${first} to ${last}`} · ${d.chains} alerts (repeats counted once)`,
+      blocks: [{t: 'cards', testid: 'flaw-cards', items}, {t: 'note', text: d.multiple_comparisons}, {t: 'note', text: d.note}]};
+  }
+
+  // Alert history (GET /alerts/history?date=): every alert today with how it was shown
+  const shownAs = r => [r.shown && 'shown', r.collapsed && 'collapsed', r.capped && 'capped', r.acked && 'acked', r.snoozed && 'snoozed'].filter(Boolean).join(' · ') || 'recorded';
+  function alertsView(d, cap) {
+    const items = (d && d.items) || [];
+    return {capText: `Alerts/day cap: ${cap ? cap : 'no cap'} (change it in the ? menu; your own-trade alerts are never capped)`,
+      status: `Today: ${d?.count ?? items.length} · critical ${d?.by_tier?.critical ?? 0} · action ${d?.by_tier?.action ?? 0} · info ${d?.by_tier?.info ?? 0}. Study data: every alert generated today.`,
+      blocks: [items.length ? {t: 'table', headers: ['Time', 'Tier', 'Type', 'Symbol', 'Shown as', 'Summary'],
+        rows: items.map(r => [F.hhmm(r.event_at), r.tier, F.words(r.event_type).toLowerCase(), r.name || r.tradingsymbol || r.symbol || '—', shownAs(r), r.summary || ''])}
+        : {t: 'empty', text: 'No alerts recorded today yet.'}]};
+  }
+  const alertsCsvHref = (api, day) => `${api}/alerts/history.csv?date=${encodeURIComponent(day)}`;
+
+  // Watching (the Desk model's reviewRows: plan, picks, observed; a name opens that row's case file)
+  const WATCH_KIND = {plan: "Today's plan", pick: 'Pick', observed: 'Observed'};
+  function watchingView(rows) {
+    const list = rows || [];
+    if (!list.length) return {blocks: [{t: 'empty', text: 'Nothing on watch: no plan, picks or observed signals today (or their answers have not arrived).'}]};
+    return {blocks: [{t: 'table', cls: 'dv-watchtable', headers: ['Kind', 'Name', 'Detail', 'Value', 'State'],
+      rows: list.map(r => [WATCH_KIND[r.kind] || r.kind, {select: r.key, text: r.name}, r.sub, r.metric || '—', [r.chip ? r.chip.text : '', ...(r.flags || [])].filter(Boolean).join(' · ')])}]};
+  }
+
+  // Paper ideas (GET /ideas, /ideas/top, /ideas/stock-profiles). st = {segment, untracked, shorts, history, ideas, top,
+  // profiles: Map, err}; M = the Desk model (displayName, carryFacts); cal = the NSE calendar of the day policy.
+  const paperSegment = i => i.segment || (i.kind === 'OPTION' ? 'FNO' : 'STOCK');
+  const paperTriggered = i => (i.events || []).some(e => e.type === 'ACTIVATED' || e.type === 'NEW_IDEA');
+  const paperShortStock = i => i.kind !== 'OPTION' && String(i.side || '').toUpperCase() === 'SELL';
+  const paperIdeasUrl = (api, untracked) => `${api}/ideas?mode=live&limit=400&notified_only=${!untracked}`;
+  function paperView(st, M, cal, now) {
+    if (st.err && !st.ideas) return {blocks: [{t: 'empty', text: `Paper ideas unavailable (${st.err}).`}], symbols: []};
+    if (!st.ideas) return {blocks: [{t: 'empty', text: 'Loading…'}], symbols: []};
+    const all = st.ideas.filter(i => paperSegment(i) === st.segment && (st.shorts || !paperShortStock(i)));
+    const trig = all.filter(paperTriggered), pend = all.filter(i => !paperTriggered(i));
+    const live = trig.filter(i => i.status === 'ACTIVE'), hist = trig.filter(i => i.status !== 'ACTIVE');
+    const hiddenShorts = st.ideas.filter(i => paperSegment(i) === st.segment && paperShortStock(i)).length;
+    const nameOf = i => M.displayName(i.contract, i.symbol);
+    const stock = st.segment === 'STOCK';
+    const row = i => {
+      const p = st.profiles && st.profiles.get(String(i.symbol || '').toUpperCase());
+      return [paperIdeaTime(i, F), nameOf(i), i.kind === 'OPTION' ? 'BUY' : (i.side || '—'), F.words(i.status), `${F.price(i.entry)} / ${F.price(i.stop)} / ${F.price((i.targets || [])[0])}`,
+        F.words(i.family) || '—', stock ? `${p?.industry || 'sector —'} · ${p?.cap_bucket ? `${p.cap_bucket} cap` : 'cap bucket unknown'}` : (i.contract_reason || F.words(i.events?.at(-1)?.type) || '—'),
+        {action: 'chart', idea: i, name: nameOf(i), text: 'Chart'}];
+    };
+    const headers = ['Trigger / state time', 'Instrument', 'Side', 'Status', 'Entry / Stop / T1', 'Family', stock ? 'Sector · cap' : 'Last event', ''];
+    const b = [{t: 'note', text: 'Recorded ideas, not broker executions and not your trades. UNPROVEN rule matches.'},
+      {t: 'h3', text: `Triggered (paper) · ${live.length} open`}, live.length ? {t: 'table', headers, rows: live.map(row)} : {t: 'empty', text: 'No open paper ideas in this segment.'}];
+    // 8 Oct 2026 (user: overnight carry allowed): every carried option idea says the gap / weekend risk and trading days to expiry
+    const carried = live.map(i => ({i, c: M.carryFacts ? M.carryFacts(i, cal, now) : null})).filter(x => x.c);
+    if (carried.length) b.push({t: 'h3', text: `Carried overnight · ${carried.length}`}, {t: 'list', cls: 'dv-carry-list', items: carried.map(({i, c}) => `${nameOf(i)} (opened ${c.openedSession}): ${c.notes.join(' ')}`)});
+    if (st.history) b.push({t: 'h3', text: `History (paper) · ${hist.length}`}, hist.length ? {t: 'table', headers, rows: hist.map(row)} : {t: 'empty', text: 'No paper ideas in history.'});
+    b.push({t: 'h3', text: `Watchlist & pending (paper) · ${pend.length}`}, pend.length ? {t: 'table', headers, rows: pend.map(row)} : {t: 'empty', text: 'Nothing pending on watch.'});
+    const appr = ['buy', 'sell'].flatMap(k => (st.top?.stocks?.[k] || []).filter(r => r.status === 'APPROACHING'));
+    if (stock) b.push({t: 'h3', text: `Daily scan: approaching · ${appr.length}${st.top?.scan?.as_of ? ` (scan ${F.stamp(st.top.scan.as_of)})` : ''}`},
+      appr.length ? {t: 'table', headers: ['Symbol', 'Side', 'Status', 'Scan time', 'Level', 'Why'], rows: appr.map(r => [r.symbol, r.side || '—', F.words(r.status), r.as_of ? `${F.stamp(r.as_of)} IST` : 'time unavailable', F.price(r.trigger ?? r.level ?? r.entry), (r.reasons || []).slice(0, 2).join(' · ')])}
+        : {t: 'empty', text: st.top ? 'No approaching setups in the last daily scan.' : 'Daily scan unavailable.'});
+    if (hiddenShorts && !st.shorts) b.push({t: 'note', text: `${hiddenShorts} short (SELL) stock idea(s) hidden: tick "Short stock ideas" to show.`});
+    return {blocks: b, symbols: stock ? all.map(i => String(i.symbol || '').toUpperCase()) : []};
+  }
+
+  // Scanner (GET /scanner, /indicators/{symbol}): UNPROVEN, watch only
+  const SCAN_TAG = {BREAKOUT_PDH: 'Breakout PDH', BREAKDOWN_PDL: 'Breakdown PDL', ORB_UP: 'ORB up', ORB_DOWN: 'ORB down', INSIDE: 'Inside day', GAP_UP: 'Gap up', GAP_DOWN: 'Gap down'};
+  const scanTags = r => (Array.isArray(r.tags) ? r.tags : r.tag ? [r.tag] : []);
+  const SCAN_FILTERS = Object.freeze([['all', 'All', () => true], ['breakouts', 'Breakouts', r => scanTags(r).some(t => t === 'BREAKOUT_PDH' || t === 'ORB_UP')],
+    ['breakdowns', 'Breakdowns', r => scanTags(r).some(t => t === 'BREAKDOWN_PDL' || t === 'ORB_DOWN')], ['gapup', 'Gap up', r => scanTags(r).includes('GAP_UP')], ['gapdown', 'Gap down', r => scanTags(r).includes('GAP_DOWN')]]);
+  const SCAN_NOTE = 'UNPROVEN · watch only · not alerts. Rising / falling = change from the previous close; the thresholds are settings not yet tested on past data.';
+  const scanPct = (v, d = 2) => (isNum(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}%` : '—');
+  function scannerView(data, filter) {
+    const test = (SCAN_FILTERS.find(f => f[0] === filter) || SCAN_FILTERS[0])[2];
+    const c = data.counts || {};
+    const status = data.engine === 'UNREACHABLE' ? 'Signal engine unreachable: no scan is running; nothing below is live.'
+      : `${data.stale ? 'STALE · ' : data.session_open === false ? 'MARKET CLOSED · ' : ''}as of ${F.hhmm(data.as_of)} IST · ${data.ticking ?? '—'} of ${data.universe ?? '—'} stocks ticking · rising ${c.rising ?? '—'} · falling ${c.falling ?? '—'} · breakouts ${c.breakout ?? '—'} · breakdowns ${c.breakdown ?? '—'}`;
+    const side = key => {
+      const rows = (data[key] || []).filter(r => r && r.symbol && test(r));
+      return {blocks: [{t: 'h3', text: `${key === 'rising' ? 'Rising' : 'Falling'} · ${rows.length}`}, rows.length ? {t: 'table', headers: ['Symbol', 'LTP', '% chg', 'Gap', 'vs PDH / PDL', 'Tag', 'Rel vol', ''],
+        rows: rows.map(r => [r.symbol, F.price(r.ltp), scanPct(r.change_pct), scanPct(r.gap_pct, 1),
+          isNum(r.ltp) && isNum(r.pdh) && r.ltp > r.pdh ? `▲ PDH ${scanPct((r.ltp / r.pdh - 1) * 100, 1)}` : isNum(r.ltp) && isNum(r.pdl) && r.ltp < r.pdl ? `▼ PDL ${scanPct((r.ltp / r.pdl - 1) * 100, 1)}` : isNum(r.pdh) ? 'inside range' : '—',
+          r.tag ? (SCAN_TAG[r.tag] || F.words(r.tag)) : '—', isNum(r.rel_volume) ? `${r.rel_volume.toFixed(1)}×` : '—', {action: 'indicators', symbol: r.symbol, text: 'Indicators'}])} : {t: 'empty', text: `No ${key} stock matches.`}]};
+    };
+    const t = data.thresholds;
+    return {status, blocks: [{t: 'cols', items: [side('rising'), side('falling')]}],
+      note: t ? `Rising ≥ +${t.min_move_pct}% / falling ≤ −${t.min_move_pct}% · strong ≥ ${t.strong_move_pct}% · gap ≥ ${t.gap_min_pct}% · opening range ${t.orb_minutes} min · top ${t.top_n} each side. default settings not yet tested on past data, not alerts.` : ''};
+  }
+  const scannerFail = e => (/404|501/.test(String(e && e.message)) ? 'Scanner not available in this build.' : `The Orchestrator could not be reached (${e && e.message}); the last data, if any, is not current.`);
+  function indicatorsView(d, sym) {
+    const tfs = ['5m', '15m', '60m'], rowsDef = [['Close', 'close'], ['EMA 9', 'ema9'], ['EMA 21', 'ema21'], ['EMA 44', 'ema44'], ['EMA 200', 'ema200'], ['RSI 14', 'rsi14'], ['ATR 14', 'atr14'], ['VWAP (session)', 'vwap']];
+    const p = d.price || {};
+    const rules = ['ce', 'pe'].map(s => { const r = (d.rules || {})[s] || {}; return {k: `${s.toUpperCase()} rule ${r.state ? F.words(r.state) : '—'}`, v: (r.conditions || []).map(c => `${c.ok === true ? '✓' : c.ok === false ? '✗' : '?'} ${c.label || c.id}`).join(' · ') || 'no conditions reported'}; });
+    return [{t: 'h3', text: `Indicators · ${d.symbol || sym} · as of ${F.hhmm(d.as_of)} IST`},
+      {t: 'kv', rows: [{k: 'LTP · PDC · PDH · PDL', v: `${F.price(p.ltp)} · ${F.price(p.pdc)} · ${F.price(p.pdh)} · ${F.price(p.pdl)}`}, {k: '% chg · gap', v: `${scanPct(p.change_pct)} · ${scanPct(p.gap_pct, 1)}`}, ...rules]},
+      {t: 'table', headers: ['', ...tfs.map(tf => ((d.warm || {})[tf] === false ? `${tf} · warming up` : tf))], rows: rowsDef.map(([label, key]) => [label, ...tfs.map(tf => { const v = ((d.tf || {})[tf] || {})[key]; return isNum(v) ? (key === 'rsi14' ? v.toFixed(1) : F.price(v)) : '—'; })])},
+      {t: 'note', text: 'Values from closed bars only. Display only: the rule conditions are the signal engine\'s.'}];
+  }
+
+  // Diagnostics: the signal engine (GET /signal-engine) and its observed hit rate (GET /observed-signals)
+  const ENGINE_DOWN = {health: {status: 'DISABLED', reason: 'ORCHESTRATOR_UNREACHABLE'}};
+  const OBSERVED_FAIL = [{k: 'Observed hit rate', v: 'could not be read; the last value stays unknown', tone: 'act'}];
+  function engineView(d) {
+    const h = d?.health || {}, s = h.signals_today || {}, sig = d?.signals || {};
+    const observe = (h.mode || sig.mode) !== 'submit';
+    const rows = (sig.signals || []).map(r => ({t: 'details', summary: [`${F.hhmm(r.bar_open)} · ${r.symbol} ${r.side} · ${String(r.status).toUpperCase()} · trigger ${F.price(r.trigger_close)} · invalidation ${F.price(r.invalidation)}`],
+      blocks: [{t: 'kv', rows: [...(r.reason ? [{k: 'Reason', v: r.reason}] : []), ...(r.would_be ? [{k: 'If submit were on', v: `${r.would_be.status}${r.would_be.reason ? `: ${r.would_be.reason}` : ''}`}] : []),
+        ...(r.conditions || []).map(c => ({k: c.label || c.id, v: `${c.ok === true ? '✓ met' : c.ok === false ? '✗ not met' : '? unknown'}${c.value != null ? ` (value ${c.value}, threshold ${c.threshold})` : ''}`, tone: c.ok === false ? 'crit' : c.ok === true ? 'ok' : 'act'})),
+        {k: 'Config · signal', v: `${r.config_hash || '—'} · ${r.signal_id}`}]}]}));
+    return [{t: 'kv', rows: [{k: 'Status', v: `${h.status || 'DISABLED'}${h.reason ? ` · ${h.reason}` : ''}`, tone: h.status === 'READY' ? '' : 'act'},
+      {k: 'Last tick · symbols', v: `${isNum(h.last_tick_age_s) ? `${h.last_tick_age_s.toFixed(1)} s` : '—'} · ${h.symbols?.ticking ?? 0}/${h.symbols?.subscribed ?? 0}`},
+      {k: 'Signals today', v: `${s.observed ?? 0} observed · ${s.submitted ?? 0} submitted · mode ${observe ? 'OBSERVE' : 'SUBMIT'} · ${observe ? 'UNPROVEN · watch only' : 'UNPROVEN · UNCALIBRATED'}`}]},
+    ...(rows.length ? rows : [{t: 'empty', text: 'No signals yet today. No alert is better than a false alarm.'}])];
+  }
+
+  // Where things moved (the mapping table); `title(where)` names the place
+  const mapTitle = id => (id === 'desk' ? 'Desk' : id === 'shell' ? 'Web app shell' : `Review › ${SECTIONS.find(s => s.id === id)?.title || id}`);
+  function mapView() {
+    return {blocks: [{t: 'table', headers: ['Old layout', 'Desk v2', 'How'], rows: MAP.map(([old, where, how]) => [old, where === 'desk' || where === 'shell' ? mapTitle(where) : {open: where, text: mapTitle(where)}, how])},
+      {t: 'note', text: 'The old layout is retired (21 Oct): this table only says where each old panel now lives.'}]};
+  }
+  const VIEWS = {summaryView, outcomesView, outcomesFail, quietView, quietFail, flawOutcome, flawsView, FLAW_TITLES, FLAW_KIND, shownAs, alertsView, alertsCsvHref,
+    watchingView, paperView, paperIdeasUrl, scannerView, scannerFail, SCAN_FILTERS, SCAN_NOTE, indicatorsView, engineView, ENGINE_DOWN, OBSERVED_FAIL, mapView, mapTitle};
+  if (typeof module !== 'undefined' && module.exports) { module.exports = {SECTIONS, MAP, momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref, ...VIEWS}; return; }
   if (!root) return;
 
   const KEY = 'mia.desk.review';   // last opened section: a per-viewer convenience only
@@ -390,6 +644,60 @@
     c.hidden = false; c.removeAttribute('id');
     c.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
     return c;
+  }
+
+  // T-1601: the old Desk's drawing of the shared Review views (the React Desk draws the same blocks in ReviewDrawer).
+  // ctx: {select(rowKey), open(sectionId), action(cell) -> Node | null} for the cells that act.
+  function cellNode(c, ctx, inSummary) {
+    if (c instanceof Node) return c;
+    if (c === null || c === undefined || typeof c !== 'object') return inSummary ? el('span', null, c == null ? '—' : String(c)) : null;
+    if (c.tag !== undefined) return tag(c.tag, c.tone);
+    if (c.href) { const go = el('a', 'dv-link', c.text); go.href = c.href; go.target = '_top'; go.rel = 'noreferrer'; go.addEventListener('click', e => e.stopPropagation()); return go; }
+    if (c.select !== undefined) { const b = btn(c.text, 'dv-link', () => ctx.select && ctx.select(c.select), 'Open its case file on the Desk'); b.dataset.key = c.select; return b; }
+    if (c.open !== undefined) return btn(c.text, 'dv-btn-small dv-link', () => ctx.open && ctx.open(c.open));
+    if (c.action) return ctx.action ? ctx.action(c) : el('span', null, '');
+    return el(c.strong ? 'strong' : 'span', c.num ? 'num' : null, c.text);
+  }
+  function tableOf(b, ctx) {
+    const wrap = el('div', 'dv-rtablewrap'), t = el('table', `dv-rtable ${b.cls || ''}`.trim()), th = el('thead'), tr = el('tr');
+    if (b.testid) t.dataset.testid = b.testid;
+    b.headers.forEach(h => tr.appendChild(el('th', null, h)));
+    th.appendChild(tr);
+    const tb = el('tbody');
+    b.rows.forEach((r, i) => {
+      const row = el('tr');
+      Object.entries((b.rowData || [])[i] || {}).forEach(([k, v]) => { row.dataset[k] = v; });
+      r.forEach((c, j) => {
+        const td = el(b.head && j === 0 ? 'th' : 'td');
+        const n = cellNode(c, ctx, false);
+        if (n) td.appendChild(n); else { const s = c == null ? '—' : String(c), v = F.plainText(s); td.textContent = v; if (v !== s) td.title = s; }
+        row.appendChild(td);
+      });
+      tb.appendChild(row);
+    });
+    t.append(th, tb); wrap.appendChild(t);
+    return wrap;
+  }
+  function renderBlocks(blocks, ctx) {
+    return (blocks || []).map(b => {
+      if (b.t === 'h3') return el('h3', 'dv-rh3', b.text);
+      if (b.t === 'note') return el('p', 'dv-note', b.text);
+      if (b.t === 'empty') return el('p', 'dv-empty', b.text);
+      if (b.t === 'banner') return el('p', `dv-banner${b.kind === 'test' ? ' is-test' : ''}`, b.text);
+      if (b.t === 'kv') return kvList(b.rows);
+      if (b.t === 'table') return tableOf(b, ctx);
+      if (b.t === 'list') { const ul = el('ul', b.cls || 'dv-drlist'); if (b.kind) ul.dataset.kind = b.kind; if (b.testid) ul.dataset.testid = b.testid; b.items.forEach(x => ul.appendChild(el('li', b.cls === 'dv-carry-list' ? 'dv-carry' : null, x))); return ul; }
+      if (b.t === 'details') { const det = el('details', 'dv-ritem'), sum = el('summary'); b.summary.forEach(c => sum.appendChild(cellNode(c, ctx, true))); det.append(sum, ...renderBlocks(b.blocks, ctx)); return det; }
+      if (b.t === 'fold') { const det = el('details', 'dv-rnever'); if (b.testid) det.dataset.testid = b.testid; det.appendChild(el('summary', null, b.summary)); det.append(...renderBlocks(b.items, ctx)); return det; }
+      if (b.t === 'rlist') { const d = el('div', 'dv-rlist'); d.append(...renderBlocks(b.items, ctx)); return d; }
+      if (b.t === 'cols') { const d = el('div', 'dv-rcols'); b.items.forEach(x => { const s = el('section'); s.append(...renderBlocks(x.blocks, ctx)); d.appendChild(s); }); return d; }
+      if (b.t === 'cards') {
+        const d = el('div', 'dv-drcards'); if (b.testid) d.dataset.testid = b.testid;
+        b.items.forEach(x => { const n = el('section', 'dv-drcard'); if (x.testid) n.dataset.testid = x.testid; if (x.kind) n.dataset.kind = x.kind; const h = el('h3', null, x.title); if (x.tag) h.appendChild(tag(x.tag[0], x.tag[1])); n.append(h, ...renderBlocks(x.blocks, ctx)); d.appendChild(n); });
+        return d;
+      }
+      return el('p', 'dv-empty', '');
+    });
   }
 
   let host = null, api = null, nav = null, pane = null, current = null, stopCurrent = null;
@@ -435,7 +743,6 @@
       const list = subject.direction === 'SELL' ? ranking?.sell : ranking?.buy;
       return {top: (ranking?.index_underlyings || []).map(x => String(x).toUpperCase()).includes(subject.symbol) || (list || []).some(r => String(r.symbol).toUpperCase() === subject.symbol)};
     };
-    const n = v => (num(v) ? String(v) : '—');
     function paint() {
       const d = a.data();
       const src = {monitor: d.monitor, outcomes, closed, budget: d.budget, limits: d.limits || {}, riskDay: d.riskDay};
@@ -443,38 +750,9 @@
       const s2 = JSON.stringify(sm);
       if (s2 === sig) return;
       sig = s2;
-      if (!sm.available) { status.textContent = sm.text; body.replaceChildren(); return; }
-      status.textContent = `Today's summary · ${a.F.todayIst()} · from ${sm.from} IST · read-only, nothing is sent outside the app.`;
-      const kids = [el('h3', 'dv-rh3', 'Alerts today')];
-      if (sm.alerts.unavailable) kids.push(el('p', 'dv-empty', sm.alerts.unavailable));
-      else {
-        kids.push(table(['Segment', 'Alerted', 'Failed a gate (kept for review)', 'Duplicates', 'Held back'],
-          [...sm.alerts.segments.map(r => [r.segment === 'FNO' ? 'F&O' : 'Stocks', r.alerted, r.gateFailed, r.duplicates, r.heldBack]),
-            ['Total', sm.alerts.total.alerted, sm.alerts.total.gateFailed, sm.alerts.total.duplicates, sm.alerts.total.heldBack]]));
-        kids.push(el('p', 'dv-note', sm.alerts.note));
-      }
-      kids.push(el('h3', 'dv-rh3', `Paper ideas by rank tier (${sm.paper.label})`));
-      if (sm.paper.unavailable) kids.push(el('p', 'dv-empty', sm.paper.unavailable));
-      else kids.push(table(['Tier', 'Ideas', 'Entered', 'T1 hit', 'Stop hit', 'Open', 'Time exit', 'Gross ₹ 1 lot'],
-        sm.paper.tiers.map(t => [t.title, t.ideas, t.entered, t.t1, t.stop, t.open, t.timeExit, t.gross === null ? '—' : `${sRupees(t.gross)}${t.grossMissing ? ` (${t.grossMissing} without a figure)` : ''}`])));
-      kids.push(el('p', 'dv-note', `${sm.paper.rankNote} ${sm.paper.basis}`));
-      kids.push(el('h3', 'dv-rh3', 'Your trades today (Trade Tracker, from your Kite fills)'));
-      if (sm.mine.unavailable) kids.push(el('p', 'dv-empty', sm.mine.unavailable));
-      else {
-        const mi = sm.mine;
-        kids.push(kvList([{k: 'Counting basis', v: mi.basis ? mi.basis.text : '—'},
-          {k: 'Entries today', v: n(mi.entries)}, {k: 'Completed legs', v: n(mi.completed)}, {k: 'Open legs', v: n(mi.openLegs)},
-          {k: 'Wins / losses', v: `${n(mi.wins)} / ${n(mi.losses)} (${mi.basis ? mi.basis.winsBasis : 'completed legs'})`},
-          {k: 'Carried legs closed today', v: mi.basis && mi.basis.carried !== null ? (mi.basis.carriedNames.length ? mi.basis.carriedNames.join(', ') : String(mi.basis.carried)) : 'UNKNOWN (no closed-leg records)'},
-          {k: 'Gross (completed legs)', v: sRupees(mi.gross)}, {k: 'Charges', v: num(mi.charges) ? `₹${mi.charges.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '—'},
-          {k: 'Net (gross − charges)', v: sRupees(mi.net), tone: num(mi.net) ? (mi.net < 0 ? 'crit' : 'info') : ''}]));
-        kids.push(el('p', 'dv-note', mi.source));
-      }
-      kids.push(el('h3', 'dv-rh3', 'Advisory rules broken'));
-      // T-887: no "Above 1R" row (no per-trade personal limit exists, T-882)
-      kids.push(kvList([{k: 'Late entries', v: sm.rules.late.text}, {k: 'Over the trades-per-day limit', v: sm.rules.overLimit.text}]));
-      kids.push(el('p', 'dv-note', sm.rules.note));
-      body.replaceChildren(...kids);
+      const v = summaryView(sm, a.F.todayIst());
+      status.textContent = v.status;
+      body.replaceChildren(...renderBlocks(v.blocks, {}));
     }
     const stops = [
       a.POLL.subscribe(`${a.API}/session-outcomes`, 60000, d => { outcomes = d; paint(); }, () => { outcomes = null; paint(); }),
@@ -486,8 +764,7 @@
     return () => { clearInterval(t); stops.forEach(f => f()); };
   };
 
-  // ── Session outcomes (outcomes-panel.js endpoint: GET /session-outcomes?date=) ────────────────────────────────────────
-  const OUTCOME = {T1_BEFORE_STOP: ['T1 before stop', 'info'], STOP_FIRST: ['Stop first', 'crit'], EXPIRED: ['Expired', 'act'], OPEN: ['Open', 'mute'], NOT_ENTERED: ['Not entered', 'mute']};
+  // ── Session outcomes (GET /session-outcomes?date=; desk-review outcomesView) ─────────────────────────────────────────
   BUILDERS.outcomes = (box, a) => {
     const {F} = a;
     const tools = el('div', 'dv-rtools'), date = el('input'); date.type = 'date'; date.value = F.todayIst(); date.setAttribute('aria-label', 'Session date');
@@ -495,58 +772,8 @@
     const status = el('p', 'dv-note'); status.setAttribute('role', 'status');
     const body = el('div');
     let stop = null, url = null;
-    const signed = (v, d, u) => (num(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('en-IN', {minimumFractionDigits: d, maximumFractionDigits: d})}${u || ''}` : '—');
-    const paint = d => {
-      const s = d.summary || {}, k = s.counts || {};
-      const ex = Object.entries(s.excluded_from_live || {});
-      const kids = [];
-      if (ex.length) kids.push(el('p', 'dv-banner is-test', `${ex.map(([p, n]) => `${n} ${p}`).join(' · ')} row(s) below are NOT live and are excluded from the totals.`));
-      kids.push(kvList([{k: 'Triggered', v: String(k.triggered || 0)}, {k: 'T1 before stop', v: String(k.t1_before_stop || 0)}, {k: 'Stop first', v: String(k.stop_first || 0)},
-        {k: 'Expired', v: String(k.expired || 0)}, {k: 'Open', v: String(k.open || 0)}, {k: 'Not entered', v: String(k.not_entered || 0)},
-        {k: 'Win rate', v: num(s.win_rate) ? `${Math.round(s.win_rate * 100)}%` : '—'},
-        {k: 'Net ₹ 1 lot (after costs)', v: num(s.net_rupees_1_lot) ? `${signed(s.net_rupees_1_lot, 0)} (known for ${s.rupees_known ?? '?'} of ${k.entered ?? '?'})` : '—'},
-        ...counterfactualSummary(s)]));
-      const fam = Object.entries(s.by_family || {}), why = Object.entries(s.by_reason || {});
-      kids.push(kvList([{k: 'By family', v: fam.length ? fam.map(([f, b]) => `${F.words(f)}: ${b.t1} T1 · ${b.stop_first} stop · ${b.expired} expired · ${b.open} open`).join(' | ') : 'none yet'},
-        {k: 'Failures by reason', v: why.length ? why.map(([c, n]) => `${F.words(c)}: ${n}`).join(' · ') : 'none'}]));
-      const items = Array.isArray(d.items) ? d.items : [];
-      if (!items.length) kids.push(el('p', 'dv-empty', 'No ideas triggered on this session.'));
-      // owner 19 Oct ("sensible at a glance", live check): the ideas that traded lead in time order; ideas that never
-      // reached an entry fold into one line at the end instead of opening the list with dozens of "not entered" rows
-      const entered = items.filter(r => r.outcome !== 'NOT_ENTERED'), never = items.filter(r => r.outcome === 'NOT_ENTERED');
-      const list = el('div', 'dv-rlist'), neverBox = el('details', 'dv-rnever');
-      if (never.length) { neverBox.dataset.testid = 'never-entered'; neverBox.appendChild(el('summary', null, `${never.length} idea${never.length === 1 ? '' : 's'} never reached an entry (no result)`)); }
-      [...entered, ...never].forEach(r => {
-        const det = el('details', 'dv-ritem'); const sum = el('summary');
-        const out = OUTCOME[r.outcome] || [F.words(r.outcome), 'mute'];
-        const triggeredAt = r.triggered_at || r.entry_at;
-        sum.append(el('span', 'num', triggeredAt ? `Triggered ${F.stamp(triggeredAt)} IST` : 'Triggered · time unavailable'), el('strong', null, r.tradingsymbol || r.symbol || '—'), el('span', null, F.words(r.family) || '—'),
-          el('span', 'num dv-span', r.outcome === 'NOT_ENTERED' ? 'not entered' : spanText(r, F)),
-          el('span', 'num', num(r.entry) && r.entry > 0 ? `${F.price(r.entry)} / ${F.price(r.stop)} / ${F.price((r.targets || [])[0])}` : 'levels set at entry'), tag(out[0], out[1]), el('span', 'num', signed(r.r_multiple, 2, ' R')),
-          el('span', 'num', num(r.net_rupees_1_lot) ? `₹ ${signed(r.net_rupees_1_lot, 0)}` : '₹ —'));
-        if (r.exit_reason && r.outcome === 'T1_BEFORE_STOP') sum.appendChild(tag(r.exit_reason, 'mute'));
-        if (num(r.mfe_r)) sum.appendChild(el('span', 'num', `best ${signed(r.mfe_r, 2, ' R')}`));
-        const href = momentHref(r);
-        if (href) { const go = el('a', 'dv-link', r.tradingsymbol && r.tradingsymbol !== r.symbol && INDEX_ROOTS.has(r.symbol) ? 'Price vs OI at entry ↗' : 'Chart at entry ↗'); go.href = href; go.target = '_top'; go.rel = 'noreferrer'; go.addEventListener('click', e => e.stopPropagation()); sum.appendChild(go); }
-        if (r.provenance && r.provenance !== 'LIVE') sum.appendChild(tag(r.provenance, 'test'));
-        det.appendChild(sum);
-        const g = r.gates || {};
-        det.appendChild(kvList([{k: 'Regime', v: F.words(r.regime_label || r.regime?.market_regime) || 'not recorded'},
-          {k: 'Backtest gate', v: g.backtest ? [g.backtest.verdict, g.backtest.code, g.backtest.mode && `(${g.backtest.mode})`].filter(Boolean).join(' ') : 'not recorded'},
-          {k: 'Risk gate at entry', v: g.risk ? [g.risk.verdict, (g.risk.failed || []).length ? `failed ${g.risk.failed.join(', ')}` : null].filter(Boolean).join(' · ') : 'not recorded'},
-          {k: 'Targets · lot', v: `${(r.targets || []).map(F.price).join(' / ') || '—'} · lot ${num(r.lot_size) ? r.lot_size : '—'}`},
-          {k: 'Excursion (paper)', v: `best ${signed(r.mfe_r, 2, ' R')} · worst ${signed(r.mae_r, 2, ' R')}`},
-          ...outcomeExitLines(r),
-          ...(r.failure_code ? [{k: 'Why it failed', v: `${F.words(r.failure_code)}: ${r.failure_reason || ''}`, tone: 'act'}] : []),
-          {k: 'Rupees, 1 lot', v: num(r.net_rupees_1_lot) ? `gross ${signed(r.gross_rupees_1_lot, 2)} − costs ${F.price(r.costs_rupees_1_lot)} = ${signed(r.net_rupees_1_lot, 2)}` : 'not computable from the stored evidence'}]));
-        (r.outcome === 'NOT_ENTERED' ? neverBox : list).appendChild(det);
-      });
-      if (never.length) list.appendChild(neverBox);
-      kids.push(list);
-      body.replaceChildren(...kids);
-      status.textContent = `Session ${d.session || date.value} · updated ${F.hhmm(d.as_of)} IST · ${d.note || ''} Decision support · outcome record · not orders.`;
-    };
-    const fail = e => { status.textContent = /404/.test(String(e?.message)) ? 'Session outcomes not available in this build.' : `Could not refresh session outcomes (${e?.message || 'network'}); the last data stays shown.`; };
+    const paint = d => { const v = outcomesView(d, date.value); body.replaceChildren(...renderBlocks(v.blocks, {})); status.textContent = v.status; };
+    const fail = e => { status.textContent = outcomesFail(e); };
     const sub = () => { if (stop) stop(); url = `${a.API}/session-outcomes?date=${encodeURIComponent(date.value || F.todayIst())}`; stop = a.POLL.subscribe(url, 30000, paint, fail); };
     date.addEventListener('change', sub);
     tools.append(el('label', null, 'Session '), date, btn('Refresh', 'dv-btn-small', () => a.POLL.refreshNow(url)), ledger);
@@ -562,26 +789,8 @@
     const status = el('p', 'dv-note'); status.setAttribute('role', 'status');
     const body = el('div');
     let stop = null, url = null;
-    const gateText = g => (!g ? 'not recorded' : [g.verdict, g.code, g.mode && `(${g.mode})`].filter(Boolean).join(' ') || 'not recorded');
-    const paint = d => {
-      if (d.state === 'UNAVAILABLE') { body.replaceChildren(el('p', 'dv-empty', `Why-no-alert summary unavailable: ${d.reason || 'no reason given'}`)); return; }
-      const rows = Array.isArray(d.families) ? d.families : [];
-      if (!rows.length) { body.replaceChildren(el('p', 'dv-empty', 'No idea family produced anything on this session yet.')); }
-      else {
-        const t = el('table', 'dv-rtable'); t.setAttribute('data-testid', 'why-quiet');
-        const head = el('tr'); ['Idea family', 'Ideas', 'Alerted', 'Held back', 'Backtest gate', 'Why'].forEach(h => head.appendChild(el('th', null, h)));
-        t.appendChild(head);
-        rows.forEach(r => {
-          const tr = el('tr'); tr.dataset.family = r.family;
-          tr.append(el('th', null, F.words(r.family)), el('td', 'num', String(r.ideas || 0)), el('td', 'num', String(r.alerted || 0)), el('td', 'num', String(r.held || 0)),
-            el('td', null, r.gate_text || gateText(r.gate)), el('td', null, r.verdict || ''));
-          t.appendChild(tr);
-        });
-        body.replaceChildren(t);
-      }
-      status.textContent = `Session ${d.session || date.value} · updated ${F.hhmm(d.as_of)} IST · ${d.basis || ''}`;
-    };
-    const fail = e => { status.textContent = /404/.test(String(e?.message)) ? 'Why-no-alert summary not available in this build.' : `Could not refresh (${e?.message || 'network'}); the last data stays shown.`; };
+    const paint = d => { const v = quietView(d, date.value); body.replaceChildren(...renderBlocks(v.blocks, {})); if (v.status !== null) status.textContent = v.status; };
+    const fail = e => { status.textContent = quietFail(e); };
     const sub = () => { if (stop) stop(); url = `${a.API}/ideas/why-quiet?session=${encodeURIComponent(date.value || F.todayIst())}`; stop = a.POLL.subscribe(url, 60000, paint, fail); };
     date.addEventListener('change', sub);
     tools.append(el('label', null, 'Session '), date, btn('Refresh', 'dv-btn-small', () => a.POLL.refreshNow(url)));
@@ -650,18 +859,6 @@
   // ── Alert flaws & tuning (T-1343 phase 1, owner 22 Oct 2026): GET /alert-review/board?weeks=, read once when the
   // section opens, when the week span changes or on Refresh (no polling). One card per flaw tag in vertical columns; the
   // server computes every count and rate (counts only below the minimum sample). Candidates are phase 2 (T-1346).
-  const FLAW_TITLES = {WICK_ACTIVATION: 'Wick entry', PREMIUM_ONLY_TRIGGER: 'Premium-only trigger', LEVELS_OUT_OF_SCALE: 'Levels out of scale',
-    RR_FAIL_SHOWN: 'Shown with failed reward:risk', REGIME_UNMAPPED: 'Unknown market regime', LATE: 'Seen late', VERY_OLD_ENTRY: 'Very old entry',
-    REPEAT_ALERT: 'Repeat alert', REENTRY_AFTER_STOP: 'Re-entry after stop', STALE_INPUT: 'Stale input', CHASED_FILL: 'Chased fill', EXIT_DETECTED_LATE: 'Exit seen late', EXIT_ILLIQUID: 'Illiquid exit'};
-  const FLAW_KIND = {TUNABLE: ['tunable', 'info'], SELECTION: ['which alerts reach you', 'mute'], DEFECT: ['defect to fix', 'act']};
-  function flawOutcome(c, F) {
-    if (!c || !c.n) return 'no decided paper outcome yet';
-    const counts = `${c.n} decided: ${c.hits} target 1 first · ${c.stops} stop first${c.expired ? ` · ${c.expired} expired` : ''}`;
-    if (c.status !== 'OK') return `${counts} — too few for a rate (minimum ${c.min_n})`;
-    const pc = v => `${Math.round(v * 100)}%`;
-    const ci = Array.isArray(c.hit_rate_ci) ? `, ${Math.round(c.ci_level * 100)}% range ${pc(c.hit_rate_ci[0])}–${pc(c.hit_rate_ci[1])}` : '';
-    return `${counts} (${pc(c.hit_rate)}${ci})${c.net_rupees_1_lot == null ? '' : ` · net ${F.signedMoney(c.net_rupees_1_lot)} (1 lot, paper)`}`;
-  }
   BUILDERS.flaws = (box, a) => {
     const bar = el('div', 'dv-drhead'), status = el('span', 'dv-note'); status.setAttribute('role', 'status');
     const body = el('div');
@@ -669,32 +866,11 @@
     const spans = [1, 2, 4].map(w => { const b = btn(`${w} week${w > 1 ? 's' : ''}`, 'dv-btn-small', () => { weeks = w; load(); }, `Review the last ${w} week(s)`); b.dataset.weeks = String(w); return b; });
     bar.append(el('label', 'dv-note', 'Span'), ...spans, btn('Refresh', 'dv-btn-small', () => load(), 'Read the review again'), status);
     box.append(bar, body);
-    const card = b => {
-      const n = el('section', 'dv-drcard'); n.dataset.testid = `flaw-${b.tag}`; n.dataset.kind = b.kind;
-      const h = el('h3', null, FLAW_TITLES[b.tag] || a.F.words(b.tag)); const k = FLAW_KIND[b.kind] || [b.kind, 'mute'];
-      h.appendChild(tag(k[0], k[1])); n.appendChild(h);
-      n.appendChild(el('p', 'dv-note', b.meaning));
-      const checked = b.chains.TAGGED + b.chains.CLEAR;
-      n.appendChild(kvList([{k: 'Alerts with this flaw', v: `${b.chains.TAGGED} of ${checked} checked`, tone: b.chains.TAGGED ? 'act' : ''},
-        {k: 'Could not check', v: String(b.chains.UNAVAILABLE)},
-        {k: 'Flagged alerts ended (paper)', v: flawOutcome(b.tagged, a.F)},
-        {k: 'Other alerts ended (paper)', v: flawOutcome(b.untagged, a.F)}]));
-      if (b.unavailable_reasons.length) {
-        const ul = el('ul', 'dv-drlist'); ul.dataset.kind = 'unavailable'; ul.dataset.testid = `flaw-${b.tag}-unavailable`;
-        b.unavailable_reasons.forEach(u => ul.appendChild(el('li', null, `${u.n} × ${u.reason}`))); n.appendChild(ul);
-      }
-      return n;
-    };
     function paint(d) {
       spans.forEach(s => s.setAttribute('aria-pressed', String(s.dataset.weeks === String(weeks))));
-      if (d.status !== 'OK') { status.textContent = ''; body.replaceChildren(el('p', 'dv-empty', `Not available yet: ${d.reason || 'no alert review stored'}`)); return; }
-      const first = d.sessions[0], last = d.sessions[d.sessions.length - 1];
-      status.textContent = `${d.label} · ${first === last ? first : `${first} to ${last}`} · ${d.chains} alerts (repeats counted once)`;
-      const cards = el('div', 'dv-drcards'); cards.dataset.testid = 'flaw-cards'; d.tags.forEach(b => cards.appendChild(card(b)));
-      const cand = el('section', 'dv-drcard'); cand.dataset.testid = 'flaw-candidates';
-      const ch = el('h3', null, 'Tuning candidates'); ch.appendChild(tag('not built', 'mute')); cand.append(ch, el('p', 'dv-note', d.candidates?.note || 'phase 2: not built yet'));
-      cards.appendChild(cand);
-      body.replaceChildren(cards, el('p', 'dv-note', d.multiple_comparisons), el('p', 'dv-note', d.note));
+      const v = flawsView(d);
+      status.textContent = v.status;
+      body.replaceChildren(...renderBlocks(v.blocks, {}));
     }
     async function load() {
       const mine = ++seq;
@@ -829,21 +1005,17 @@
   // ── Alert history (alert-acks.js endpoint and CSV; the same source key, so no second poll) ─────────────────────────────
   BUILDERS.alerts = (box, a) => {
     const {F} = a;
-    const day = F.todayIst();
-    const csv = el('a', 'dv-btn dv-btn-small', 'Download CSV'); csv.href = `${a.API}/alerts/history.csv?date=${encodeURIComponent(day)}`; csv.setAttribute('download', '');
+    const csv = el('a', 'dv-btn dv-btn-small', 'Download CSV'); csv.href = alertsCsvHref(a.API, F.todayIst()); csv.setAttribute('download', '');
     const cap = el('span', 'dv-note');
     const status = el('p', 'dv-note'); status.setAttribute('role', 'status');
     const body = el('div');
     const tools = el('div', 'dv-rtools'); tools.append(csv, cap);
     box.append(tools, status, body);
-    const shownAs = r => [r.shown && 'shown', r.collapsed && 'collapsed', r.capped && 'capped', r.acked && 'acked', r.snoozed && 'snoozed'].filter(Boolean).join(' · ') || 'recorded';
     const paint = d => {
-      const items = d?.items || [];
-      const c = a.alertCap();
-      cap.textContent = `Alerts/day cap: ${c ? c : 'no cap'} (change it in the ? menu; your own-trade alerts are never capped)`;
-      status.textContent = `Today: ${d?.count ?? items.length} · critical ${d?.by_tier?.critical ?? 0} · action ${d?.by_tier?.action ?? 0} · info ${d?.by_tier?.info ?? 0}. Study data: every alert generated today.`;
-      body.replaceChildren(items.length ? table(['Time', 'Tier', 'Type', 'Symbol', 'Shown as', 'Summary'],
-        items.map(r => [F.hhmm(r.event_at), r.tier, F.words(r.event_type).toLowerCase(), r.name || r.tradingsymbol || r.symbol || '—', shownAs(r), r.summary || ''])) : el('p', 'dv-empty', 'No alerts recorded today yet.'));
+      const v = alertsView(d, a.alertCap());
+      cap.textContent = v.capText;
+      status.textContent = v.status;
+      body.replaceChildren(...renderBlocks(v.blocks, {}));
     };
     // T-1564: the poller's conditional GET (If-None-Match; a 304 reuses the last body)
     const load = () => a.POLL.getJson(`${a.API}/alerts/history?date=${encodeURIComponent(F.todayIst())}`);
@@ -927,23 +1099,19 @@
   BUILDERS.watching = (box, a) => {
     const body = el('div'); box.appendChild(body);
     let sig = '';
-    const KIND = {plan: "Today's plan", pick: 'Pick', observed: 'Observed'};
     function paint() {
       const rows = (a.model() && a.model().reviewRows) || [];
       const s2 = JSON.stringify(rows.map(r => [r.key, r.sub, r.metric, r.chip && r.chip.text, r.flags]));
       if (s2 === sig) return;
       sig = s2;
-      if (!rows.length) { body.replaceChildren(el('p', 'dv-empty', 'Nothing on watch: no plan, picks or observed signals today (or their answers have not arrived).')); return; }
       // a name opens that row's case file on the Desk (the same case file the old Watching row opened)
-      const open = r => { const b = btn(r.name, 'dv-link', () => a.select(r.key), 'Open its case file on the Desk'); b.dataset.key = r.key; return b; };
-      body.replaceChildren(table(['Kind', 'Name', 'Detail', 'Value', 'State'], rows.map(r => [KIND[r.kind] || r.kind, open(r), r.sub, r.metric || '—', [r.chip ? r.chip.text : '', ...(r.flags || [])].filter(Boolean).join(' · ')]), 'dv-watchtable'));
+      body.replaceChildren(...renderBlocks(watchingView(rows).blocks, {select: key => a.select(key)}));
     }
     paint();
     const t = setInterval(() => { if (!document.hidden) paint(); }, 5000);
     return () => clearInterval(t);
   };
   BUILDERS.paper = (box, a) => {
-    const {F} = a;
     const st = {segment: 'FNO', untracked: false, shorts: false, history: false, ideas: null, top: null, profiles: new Map(), err: null};
     try { st.shorts = localStorage.getItem('ideas-show-shorts') === '1'; } catch { /* preference only */ }
     const tools = el('div', 'dv-rtools'), body = el('div');
@@ -954,12 +1122,8 @@
       check('Short stock ideas', 'SELL ideas on stocks mean short selling (intraday only, unlimited risk if the price rises). Hidden by default.', 'shorts', () => { try { localStorage.setItem('ideas-show-shorts', st.shorts ? '1' : '0'); } catch { /* preference only */ } paint(); }),
       check('History', 'Closed, target, stop, expired and invalid-contract ideas, with the reason', 'history', () => paint()));
     box.append(tools, body);
-    const seg0 = i => i.segment || (i.kind === 'OPTION' ? 'FNO' : 'STOCK');
-    const triggered = i => (i.events || []).some(e => e.type === 'ACTIVATED' || e.type === 'NEW_IDEA');
-    const shortStock = i => i.kind !== 'OPTION' && String(i.side || '').toUpperCase() === 'SELL';
-    const nameOf = i => a.M.displayName(i.contract, i.symbol);
-    const chartBtn = i => btn('Chart', 'dv-btn-small', () => a.openChart({key: `paper:${i.idea_id}`, kind: 'paper', name: nameOf(i), ideaId: i.idea_id, symbol: i.contract?.tradingsymbol || i.symbol,
-      exchange: i.contract ? 'NFO' : 'NSE', src: i, test: false}), 'Reference only: opens the chart overlay (on demand)');
+    const chartBtn = c => btn('Chart', 'dv-btn-small', () => a.openChart({key: `paper:${c.idea.idea_id}`, kind: 'paper', name: c.name, ideaId: c.idea.idea_id, symbol: c.idea.contract?.tradingsymbol || c.idea.symbol,
+      exchange: c.idea.contract ? 'NFO' : 'NSE', src: c.idea, test: false}), 'Reference only: opens the chart overlay (on demand)');
     async function profiles(symbols) {
       const want = [...new Set(symbols)].filter(s => s && !st.profiles.has(s)).slice(0, 150);
       if (!want.length) return;
@@ -967,43 +1131,17 @@
     }
     function paint() {
       [...seg.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === st.segment)));
-      if (st.err && !st.ideas) { body.replaceChildren(el('p', 'dv-empty', `Paper ideas unavailable (${st.err}).`)); return; }
-      if (!st.ideas) { body.replaceChildren(el('p', 'dv-empty', 'Loading…')); return; }
-      const all = st.ideas.filter(i => seg0(i) === st.segment && (st.shorts || !shortStock(i)));
-      const trig = all.filter(triggered), pend = all.filter(i => !triggered(i));
-      const live = trig.filter(i => i.status === 'ACTIVE'), hist = trig.filter(i => i.status !== 'ACTIVE');
-      const hiddenShorts = st.ideas.filter(i => seg0(i) === st.segment && shortStock(i)).length;
-      const row = i => {
-        const p = st.profiles.get(String(i.symbol || '').toUpperCase());
-        return [paperIdeaTime(i, F), nameOf(i), i.kind === 'OPTION' ? 'BUY' : (i.side || '—'), F.words(i.status), `${F.price(i.entry)} / ${F.price(i.stop)} / ${F.price((i.targets || [])[0])}`,
-          F.words(i.family) || '—', st.segment === 'STOCK' ? `${p?.industry || 'sector —'} · ${p?.cap_bucket ? `${p.cap_bucket} cap` : 'cap bucket unknown'}` : (i.contract_reason || F.words(i.events?.at(-1)?.type) || '—'), chartBtn(i)];
-      };
-      const headers = ['Trigger / state time', 'Instrument', 'Side', 'Status', 'Entry / Stop / T1', 'Family', st.segment === 'STOCK' ? 'Sector · cap' : 'Last event', ''];
-      const kids = [el('p', 'dv-note', 'Recorded ideas, not broker executions and not your trades. UNPROVEN rule matches.'),
-        el('h3', 'dv-rh3', `Triggered (paper) · ${live.length} open`), live.length ? table(headers, live.map(row)) : el('p', 'dv-empty', 'No open paper ideas in this segment.')];
-      // 8 Oct 2026 (user: overnight carry allowed): every carried option idea says the gap / weekend risk and trading days to expiry
       const cal = a.data().dayPolicy?.calendar || window.MIA_ALERT_FX?.dayPolicy?.()?.calendar || null;
-      const carried = live.map(i => ({i, c: a.M.carryFacts ? a.M.carryFacts(i, cal, Date.now()) : null})).filter(x => x.c);
-      if (carried.length) {
-        const ul = el('ul', 'dv-carry-list');
-        carried.forEach(({i, c}) => { const li = el('li', 'dv-carry', `${nameOf(i)} (opened ${c.openedSession}): ${c.notes.join(' ')}`); li.dataset.low = String(c.dteLow); ul.appendChild(li); });
-        kids.push(el('h3', 'dv-rh3', `Carried overnight · ${carried.length}`), ul);
-      }
-      if (st.history) kids.push(el('h3', 'dv-rh3', `History (paper) · ${hist.length}`), hist.length ? table(headers, hist.map(row)) : el('p', 'dv-empty', 'No paper ideas in history.'));
-      kids.push(el('h3', 'dv-rh3', `Watchlist & pending (paper) · ${pend.length}`), pend.length ? table(headers, pend.map(row)) : el('p', 'dv-empty', 'Nothing pending on watch.'));
-      const appr = ['buy', 'sell'].flatMap(k => (st.top?.stocks?.[k] || []).filter(r => r.status === 'APPROACHING'));
-      if (st.segment === 'STOCK') kids.push(el('h3', 'dv-rh3', `Daily scan: approaching · ${appr.length}${st.top?.scan?.as_of ? ` (scan ${F.stamp(st.top.scan.as_of)})` : ''}`),
-        appr.length ? table(['Symbol', 'Side', 'Status', 'Scan time', 'Level', 'Why'], appr.map(r => [r.symbol, r.side || '—', F.words(r.status), r.as_of ? `${F.stamp(r.as_of)} IST` : 'time unavailable', F.price(r.trigger ?? r.level ?? r.entry), (r.reasons || []).slice(0, 2).join(' · ')])) : el('p', 'dv-empty', st.top ? 'No approaching setups in the last daily scan.' : 'Daily scan unavailable.'));
-      if (hiddenShorts && !st.shorts) kids.push(el('p', 'dv-note', `${hiddenShorts} short (SELL) stock idea(s) hidden: tick "Short stock ideas" to show.`));
-      body.replaceChildren(...kids);
-      if (st.segment === 'STOCK') profiles(all.map(i => String(i.symbol || '').toUpperCase()));
+      const v = paperView(st, a.M, cal, Date.now());
+      body.replaceChildren(...renderBlocks(v.blocks, {action: c => (c.action === 'chart' ? chartBtn(c) : null)}));
+      if (v.symbols.length) profiles(v.symbols);
     }
     let stopIdeas = null;
     function resub() {
       if (stopIdeas) stopIdeas();
       st.ideas = null; paint();
       // with Untracked off this is the SAME source key the desk already polls (no extra request)
-      stopIdeas = a.POLL.subscribe(`${a.API}/ideas?mode=live&limit=400&notified_only=${!st.untracked}`, 60000, d => { st.ideas = d?.items || []; st.err = null; paint(); }, e => { st.err = e?.message || 'network'; paint(); });
+      stopIdeas = a.POLL.subscribe(paperIdeasUrl(a.API, st.untracked), 60000, d => { st.ideas = d?.items || []; st.err = null; paint(); }, e => { st.err = e?.message || 'network'; paint(); });
     }
     const stopTop = a.POLL.subscribe(`${a.API}/ideas/top?n=10`, 60000, d => { st.top = d; paint(); }, () => { st.top = null; });
     const onPolicy = () => paint();   // the NSE calendar for carried ideas arrives with the day policy
@@ -1014,51 +1152,25 @@
 
   // ── Scanner (scanner-panel.js endpoints: /scanner, /indicators/{symbol}) ──────────────────────────────────────────────
   BUILDERS.scanner = (box, a) => {
-    const {F} = a;
-    const TAG = {BREAKOUT_PDH: 'Breakout PDH', BREAKDOWN_PDL: 'Breakdown PDL', ORB_UP: 'ORB up', ORB_DOWN: 'ORB down', INSIDE: 'Inside day', GAP_UP: 'Gap up', GAP_DOWN: 'Gap down'};
-    const tagsOf = r => (Array.isArray(r.tags) ? r.tags : r.tag ? [r.tag] : []);
-    const FILTERS = [['all', 'All', () => true], ['breakouts', 'Breakouts', r => tagsOf(r).some(t => t === 'BREAKOUT_PDH' || t === 'ORB_UP')],
-      ['breakdowns', 'Breakdowns', r => tagsOf(r).some(t => t === 'BREAKDOWN_PDL' || t === 'ORB_DOWN')], ['gapup', 'Gap up', r => tagsOf(r).includes('GAP_UP')], ['gapdown', 'Gap down', r => tagsOf(r).includes('GAP_DOWN')]];
     let filter = 'all', data = null, sym = null, stopInd = null;
-    const pct = (v, d = 2) => (num(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}%` : '—');
     const status = el('p', 'dv-note'); status.setAttribute('role', 'status');
-    const chips = el('div', 'dv-rtools'), lists = el('div', 'dv-rcols'), ind = el('div'), note = el('p', 'dv-note');
-    FILTERS.forEach(([id, label]) => { const b = el('button', 'dv-chip', label); b.type = 'button'; b.dataset.id = id; b.addEventListener('click', () => { filter = id; paint(); }); chips.appendChild(b); });
-    box.append(el('p', 'dv-note', 'UNPROVEN · watch only · not alerts. Rising / falling = change from the previous close; the thresholds are settings not yet tested on past data.'), status, chips, lists, note, ind);
+    const chips = el('div', 'dv-rtools'), lists = el('div'), ind = el('div'), note = el('p', 'dv-note');
+    SCAN_FILTERS.forEach(([id, label]) => { const b = el('button', 'dv-chip', label); b.type = 'button'; b.dataset.id = id; b.addEventListener('click', () => { filter = id; paint(); }); chips.appendChild(b); });
+    box.append(el('p', 'dv-note', SCAN_NOTE), status, chips, lists, note, ind);
     function paint() {
       [...chips.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === filter)));
       if (!data) return;
-      const test = FILTERS.find(f => f[0] === filter)[2];
-      const c = data.counts || {};
-      status.textContent = data.engine === 'UNREACHABLE' ? 'Signal engine unreachable: no scan is running; nothing below is live.'
-        : `${data.stale ? 'STALE · ' : data.session_open === false ? 'MARKET CLOSED · ' : ''}as of ${F.hhmm(data.as_of)} IST · ${data.ticking ?? '—'} of ${data.universe ?? '—'} stocks ticking · rising ${c.rising ?? '—'} · falling ${c.falling ?? '—'} · breakouts ${c.breakout ?? '—'} · breakdowns ${c.breakdown ?? '—'}`;
-      const side = key => {
-        const rows = (data[key] || []).filter(r => r && r.symbol && test(r));
-        const sec = el('section'); sec.appendChild(el('h3', 'dv-rh3', `${key === 'rising' ? 'Rising' : 'Falling'} · ${rows.length}`));
-        sec.appendChild(rows.length ? table(['Symbol', 'LTP', '% chg', 'Gap', 'vs PDH / PDL', 'Tag', 'Rel vol', ''], rows.map(r => [r.symbol, F.price(r.ltp), pct(r.change_pct), pct(r.gap_pct, 1),
-          num(r.ltp) && num(r.pdh) && r.ltp > r.pdh ? `▲ PDH ${pct((r.ltp / r.pdh - 1) * 100, 1)}` : num(r.ltp) && num(r.pdl) && r.ltp < r.pdl ? `▼ PDL ${pct((r.ltp / r.pdl - 1) * 100, 1)}` : num(r.pdh) ? 'inside range' : '—',
-          r.tag ? (TAG[r.tag] || F.words(r.tag)) : '—', num(r.rel_volume) ? `${r.rel_volume.toFixed(1)}×` : '—', btn('Indicators', 'dv-btn-small', () => pick(r.symbol))])) : el('p', 'dv-empty', `No ${key} stock matches.`));
-        return sec;
-      };
-      lists.replaceChildren(side('rising'), side('falling'));
-      const t = data.thresholds;
-      note.textContent = t ? `Rising ≥ +${t.min_move_pct}% / falling ≤ −${t.min_move_pct}% · strong ≥ ${t.strong_move_pct}% · gap ≥ ${t.gap_min_pct}% · opening range ${t.orb_minutes} min · top ${t.top_n} each side. default settings not yet tested on past data, not alerts.` : '';
-    }
-    function paintInd(d) {
-      const tfs = ['5m', '15m', '60m'], rowsDef = [['Close', 'close'], ['EMA 9', 'ema9'], ['EMA 21', 'ema21'], ['EMA 44', 'ema44'], ['EMA 200', 'ema200'], ['RSI 14', 'rsi14'], ['ATR 14', 'atr14'], ['VWAP (session)', 'vwap']];
-      const p = d.price || {};
-      const rules = ['ce', 'pe'].map(s => { const r = (d.rules || {})[s] || {}; return {k: `${s.toUpperCase()} rule ${r.state ? F.words(r.state) : '—'}`, v: (r.conditions || []).map(c => `${c.ok === true ? '✓' : c.ok === false ? '✗' : '?'} ${c.label || c.id}`).join(' · ') || 'no conditions reported'}; });
-      ind.replaceChildren(el('h3', 'dv-rh3', `Indicators · ${d.symbol || sym} · as of ${F.hhmm(d.as_of)} IST`),
-        kvList([{k: 'LTP · PDC · PDH · PDL', v: `${F.price(p.ltp)} · ${F.price(p.pdc)} · ${F.price(p.pdh)} · ${F.price(p.pdl)}`}, {k: '% chg · gap', v: `${pct(p.change_pct)} · ${pct(p.gap_pct, 1)}`}, ...rules]),
-        table(['', ...tfs.map(tf => ((d.warm || {})[tf] === false ? `${tf} · warming up` : tf))], rowsDef.map(([label, key]) => [label, ...tfs.map(tf => { const v = ((d.tf || {})[tf] || {})[key]; return num(v) ? (key === 'rsi14' ? v.toFixed(1) : F.price(v)) : '—'; })])),
-        el('p', 'dv-note', 'Values from closed bars only. Display only: the rule conditions are the signal engine\'s.'));
+      const v = scannerView(data, filter);
+      status.textContent = v.status;
+      lists.replaceChildren(...renderBlocks(v.blocks, {action: c => btn(c.text, 'dv-btn-small', () => pick(c.symbol))}));
+      note.textContent = v.note;
     }
     function pick(s) {
       sym = s; if (stopInd) stopInd();
       ind.replaceChildren(el('p', 'dv-note', `Loading indicators for ${s}…`));
-      stopInd = a.POLL.subscribe(`${a.API}/indicators/${encodeURIComponent(s)}`, 15000, paintInd, e => { ind.replaceChildren(el('p', 'dv-empty', `No indicator data for ${s} (${e?.message || 'network'}).`)); });
+      stopInd = a.POLL.subscribe(`${a.API}/indicators/${encodeURIComponent(s)}`, 15000, d => ind.replaceChildren(...renderBlocks(indicatorsView(d, sym), {})), e => { ind.replaceChildren(el('p', 'dv-empty', `No indicator data for ${s} (${e?.message || 'network'}).`)); });
     }
-    const stop = a.POLL.subscribe(`${a.API}/scanner`, 15000, d => { data = d; paint(); }, e => { status.textContent = /404|501/.test(String(e?.message)) ? 'Scanner not available in this build.' : `The Orchestrator could not be reached (${e?.message}); the last data, if any, is not current.`; });
+    const stop = a.POLL.subscribe(`${a.API}/scanner`, 15000, d => { data = d; paint(); }, e => { status.textContent = scannerFail(e); });
     paint();
     return () => { stop(); if (stopInd) stopInd(); };
   };
@@ -1075,27 +1187,12 @@
 
   // ── Diagnostics: signal engine (engine-strip.js source), evidence cards and audit trail (dashboard.js keeps filling them) ─
   BUILDERS.diagnostics = (box, a) => {
-    const {F} = a;
     const eng = el('div'), obs = el('div'), cards = el('div', 'dv-rcopy');
     box.append(el('h3', 'dv-rh3', 'Signal engine'), eng, obs, el('h3', 'dv-rh3', 'Decision engine evidence and audit trail'), cards);
     const stopObs = a.POLL.subscribe(`${a.API}/observed-signals`, 30000, d => obs.replaceChildren(kvList(observedHitRateLines(d))),
-      () => obs.replaceChildren(kvList([{k: 'Observed hit rate', v: 'could not be read; the last value stays unknown', tone: 'act'}])));
-    const paintEngine = d => {
-      const h = d?.health || {}, s = h.signals_today || {}, sig = d?.signals || {};
-      const observe = (h.mode || sig.mode) !== 'submit';
-      const rows = (sig.signals || []).map(r => {
-        const det = el('details', 'dv-ritem'), sum = el('summary', null, `${F.hhmm(r.bar_open)} · ${r.symbol} ${r.side} · ${String(r.status).toUpperCase()} · trigger ${F.price(r.trigger_close)} · invalidation ${F.price(r.invalidation)}`);
-        det.append(sum, kvList([...(r.reason ? [{k: 'Reason', v: r.reason}] : []), ...(r.would_be ? [{k: 'If submit were on', v: `${r.would_be.status}${r.would_be.reason ? `: ${r.would_be.reason}` : ''}`}] : []),
-          ...(r.conditions || []).map(c => ({k: c.label || c.id, v: `${c.ok === true ? '✓ met' : c.ok === false ? '✗ not met' : '? unknown'}${c.value != null ? ` (value ${c.value}, threshold ${c.threshold})` : ''}`, tone: c.ok === false ? 'crit' : c.ok === true ? 'ok' : 'act'})),
-          {k: 'Config · signal', v: `${r.config_hash || '—'} · ${r.signal_id}`}]));
-        return det;
-      });
-      eng.replaceChildren(kvList([{k: 'Status', v: `${h.status || 'DISABLED'}${h.reason ? ` · ${h.reason}` : ''}`, tone: h.status === 'READY' ? '' : 'act'},
-        {k: 'Last tick · symbols', v: `${num(h.last_tick_age_s) ? `${h.last_tick_age_s.toFixed(1)} s` : '—'} · ${h.symbols?.ticking ?? 0}/${h.symbols?.subscribed ?? 0}`},
-        {k: 'Signals today', v: `${s.observed ?? 0} observed · ${s.submitted ?? 0} submitted · mode ${observe ? 'OBSERVE' : 'SUBMIT'} · ${observe ? 'UNPROVEN · watch only' : 'UNPROVEN · UNCALIBRATED'}`}]),
-      ...(rows.length ? rows : [el('p', 'dv-empty', 'No signals yet today. No alert is better than a false alarm.')]));
-    };
-    const stopEng = a.POLL.subscribe('/api/orchestrator/signal-engine', 30000, paintEngine, () => paintEngine({health: {status: 'DISABLED', reason: 'ORCHESTRATOR_UNREACHABLE'}}));
+      () => obs.replaceChildren(kvList(OBSERVED_FAIL)));
+    const paintEngine = d => eng.replaceChildren(...renderBlocks(engineView(d), {}));
+    const stopEng = a.POLL.subscribe('/api/orchestrator/signal-engine', 30000, paintEngine, () => paintEngine(ENGINE_DOWN));
     const copy = () => {
       const app = document.getElementById('app');
       const nodes = [app?.querySelector('.intel-grid'), app?.querySelector('.setup-panel'), app?.querySelector('.audit-section')].map(copyOf).filter(Boolean);
@@ -1134,16 +1231,11 @@
 
   // ── Where things moved (the mapping table) ───────────────────────────────────────────────────────────────────────────
   BUILDERS.map = box => {
-    const title = id => (id === 'desk' ? 'Desk' : `Review › ${SECTIONS.find(s => s.id === id)?.title || id}`);
-    box.appendChild(table(['Old layout', 'Desk v2', 'How'], MAP.map(([old, where, how]) => {
-      const go = where === 'desk' || where === 'shell' ? (where === 'shell' ? 'Web app shell' : title(where)) : btn(title(where), 'dv-btn-small dv-link', () => open(where));
-      return [old, go, how];
-    })));
-    box.appendChild(el('p', 'dv-note', 'The old layout is retired (21 Oct): this table only says where each old panel now lives.'));
+    box.append(...renderBlocks(mapView().blocks, {open: id => open(id)}));
     return null;
   };
 
-  const reviewApi = {show, hide, open: id => open(id), SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref};
+  const reviewApi = {show, hide, open: id => open(id), SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref, ...VIEWS};
   if (root) root.MIA_DESK_REVIEW = reviewApi;
   if (typeof module !== 'undefined' && module.exports) module.exports = reviewApi;
 })(typeof window !== 'undefined' ? window : null);
