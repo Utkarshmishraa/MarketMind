@@ -16,6 +16,14 @@ async function open(page: Page, path: string) {
   await page.goto(path);
 }
 const chip = (page: Page) => page.getByTestId('market-panel').locator('[data-chip="kite"]');
+// 24 Oct: "Kite OK" alone is also the chip before the index quotes arrive (quote age unavailable, no limit needed), so a
+// spec that stopped there passed early and then raced the slow context read. The end state is the OK chip WITH the quote
+// age judged against the limit ("Kite connected · ... quotes 22 s").
+async function endsOnKiteOk(page: Page) {
+  await expect(chip(page)).toHaveAttribute('title', /^Kite connected .*quotes 22 s/, {timeout: 25_000});
+  await expect(chip(page)).toHaveText('Kite OK');
+  await expect(chip(page)).not.toHaveAttribute('title', /limit unavailable/);
+}
 
 test('T-1431 a context read that fails is read again within 10 s; the chip ends on Kite OK, never stays on the unavailable limit', async ({page}) => {
   let calls = 0;
@@ -24,8 +32,7 @@ test('T-1431 a context read that fails is read again within 10 s; the chip ends 
   await page.route('**/api/shell/context', (route) => (++calls <= 1 ? route.fulfill({status: 503, body: 'busy'}) : route.fulfill(json(CONTEXT))));
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/market-insight');
-  await expect(chip(page)).toHaveText('Kite OK', {timeout: 25_000});
-  await expect(chip(page)).not.toHaveAttribute('title', /limit unavailable/);
+  await endsOnKiteOk(page);
   expect(calls).toBeGreaterThanOrEqual(2);
 });
 
@@ -39,8 +46,7 @@ test('T-1431 a context read slower than the old 6 s limit still lands (Options u
   });
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/chart');
-  await expect(chip(page)).toHaveText('Kite OK', {timeout: 25_000});
-  await expect(chip(page)).not.toHaveAttribute('title', /limit unavailable/);
+  await endsOnKiteOk(page);
 });
 
 test('T-1431 a later failed re-read keeps the limit already known (tab hidden then shown)', async ({page}) => {

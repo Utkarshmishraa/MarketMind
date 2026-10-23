@@ -9,7 +9,7 @@ import {useBacktestFamilies} from '@/hooks/useBacktest';
 import {usePaperLedger} from '@/hooks/usePaperLedger';
 import {istStamp} from '@/lib/ist-format';
 import PaperLedger from '@/components/paper-ledger/PaperLedger';
-import {familyCards, familyKpis, paperKpi} from './backtest-screens';
+import {expectancyChart, familyCards, familyKpis, paperKpi} from './backtest-screens';
 import styles from './Backtest.module.css';
 import own from './BacktestScreens.module.css';
 
@@ -43,16 +43,40 @@ export function Examples({rows}) {
   </table></div>;
 }
 
-const TONE_WORD = {ok: 'MADE MONEY', crit: 'LOST MONEY', info: 'NOT TESTED'};
+const TONE_WORD = {gain: 'MADE MONEY', loss: 'LOST MONEY', none: 'NOT TESTED'};
+
+/** T-1535: the average trade after costs of every idea family on one axis: zero line, loss left / profit right, the
+ * likely range as a whisker, trades and Target 1 hit rate in words. Worst first; the headline names the best one. */
+export function ExpectancyChart({chart}) {
+  if (!chart.rows.length) return <p className="ui-state">No family has a tested result yet.</p>;
+  return <figure className={own.exp} data-viz="expectancy" data-testid="backtest-expectancy">
+    <figcaption className={own.expHead}>{chart.headline}</figcaption>
+    <ol className={own.expRows}>
+      {chart.rows.map(r => <li key={r.key} className={own.expRow} data-family={r.key} data-sign={r.sign} data-best={r.key === chart.best || undefined}
+        title={`${r.name}: ${r.value} per trade after costs · ${r.line}`}>
+        <span className={own.expName}>{r.name}</span><span className={own.expValue} data-sign={r.sign}>{r.value}</span>
+        <span className={own.expTrack} role="img" aria-label={`${r.name}: ${r.value} per trade after costs`}>
+          {chart.ticks.map(t => <b key={t.v} className={own.expTick} data-zero={t.v === 0 || undefined} style={{left: `${t.x}%`}} />)}
+          <i className={own.expBar} data-sign={r.sign} style={{left: `${r.bar.left}%`, width: `${r.bar.width}%`}} />
+          {r.band ? <i className={own.expBand} data-band style={{left: `${r.band.left}%`, width: `${r.band.width}%`}} /> : null}
+        </span>
+        <span className={own.expLine}>{r.line}</span>
+      </li>)}
+    </ol>
+    <div className={own.expAxis} aria-hidden="true">{chart.ticks.map(t => <span key={t.v} style={{left: `${t.x}%`}}>{t.label}</span>)}</div>
+    <p className={own.line}>Per trade after costs, on past sessions. Left of ₹0 lost money, right of it made money; the whisker is the likely range.{chart.untested ? ` ${chart.untested} not tested yet.` : ''}</p>
+  </figure>;
+}
 
 function familyCard(c, basis) {
   return {
-    id: c.id, title: c.title, chip: <Chip tone={c.tone}>{TONE_WORD[c.tone] || c.word}</Chip>,
+    id: c.id, title: c.title, chip: <Chip tone="info">{TONE_WORD[c.tone] || c.word}</Chip>,
     body: <div data-family={c.family} data-testid="backtest-family">
       <p className={own.big} data-tone={c.tone}>{c.value}</p>
       <p className={own.line}>{c.word} · {c.line}</p>
+      {/* T-1535: the chart takes the free cells a family card used to grow into, so its sessions and examples sit in the body */}
+      <p className={own.line}>Sessions {c.sessions} · certification: {c.certWord} · {c.examplesLabel}</p>
     </div>,
-    full: <p className={own.line}>Sessions {c.sessions} · certification: {c.certWord} · {c.examplesLabel}</p>,
     detail: <>
       <p className={own.big} data-tone={c.tone}>{c.value} <span className={own.line}>per trade after costs</span></p>
       <p className={own.line}>{c.word} · {c.line} · sessions {c.sessions} · certification: {c.certWord}</p>
@@ -71,9 +95,13 @@ export function BacktestFamilies() {
     errors: {families: families.isError, paper: paper.isError}});
   const {cards: fams, view} = familyCards(families.data, istStamp);
   const older = view?.older !== null && view?.older !== undefined;
+  const chart = expectancyChart(families.data);
   const cards = !view ? (families.isError ? [{id: 'families', title: 'Nightly backtest results', state: 'na', reason: families.error?.message || 'Backtest results unavailable'}] : [])
     : view.unavailable ? [{id: 'families', title: 'Nightly backtest results', state: 'na', reason: view.unavailable}]
       : [
+        // T-1535: the comparison first (which family is closest to profitable), then one card per family with its examples
+        ...(view.empty ? [] : [{id: 'expectancy', title: 'Average trade after costs, by idea family', h: 2, asOf: families.data?.run?.finished_at, staleAfterS: 36 * 3600,
+          body: <ExpectancyChart chart={chart} />, detail: <><ExpectancyChart chart={chart} />{view.basis ? <p className={styles.note}>{view.basis}</p> : null}</>}]),
         ...(view.empty ? [{id: 'families', title: 'Nightly backtest results', body: <p className="ui-state">The latest run has no family results.</p>}] : fams.map(c => familyCard(c, view.basis))),
         {id: 'how', title: 'How to read this', chip: <Chip tone="info">REPLAY</Chip>, body: <p className={own.line}>
           Per trade after costs, on past sessions. Not a forecast. {view.runStamp ? <span title={view.runStamp.title}>{view.runStamp.text}.</span> : null}</p>,

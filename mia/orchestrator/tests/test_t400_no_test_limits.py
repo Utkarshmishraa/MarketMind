@@ -96,6 +96,8 @@ NUMERIC_ALLOWED = {
     "aiad/src/aiad/intelligence/text.py": "max_tokens",
     "mia/orchestrator/candles.py": ("bars", "MAX_SIZE"),
     "mia/orchestrator/operations.py": "[:1500]",
+    "mia/orchestrator/market_context.py": "analytics + confluence 400s a session",   # a count of failed requests (T-1573 comment)
+    "mia/web/components/desk/DeskTools.jsx": "}, 1500);",   # display-marks post debounce in ms (T-1601), not a rupee limit
     "mia/web/components/personal/CopyKiteSymbol.jsx": "setTimeout",
     "mia/web/components/shell/Shell.jsx": "Date.now() - armed",   # g-shortcut chord window (ms)
     "mia/web/components/alerts-global/useGlobalAlerts.js": 'const first = setTimeout(() => { if (!s.lastPoll && coo',   # first-poll timer in ms (T-394.3; T-1181 guard), not a rupee limit

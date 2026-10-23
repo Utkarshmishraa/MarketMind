@@ -33,6 +33,11 @@ function _pageName() {
 
 const directTransport = createReadTransport((input, init) => _resolveFetch()(input, init));
 
+/** Window event after a write (any method but GET / HEAD) the backend accepted; the data hub then drops its kept
+ * answers (lib/data-hub.js), so a page's re-read after its write is a request, not the answer from before the write. */
+export const BACKEND_WRITE_EVENT = 'mm-backend-write';
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 async function tracedFetch(input, init = {}) {
   const method = (init?.method || 'GET').toUpperCase();
   const url = backendUrl(typeof input === 'string' ? input : String(input?.url || ''), AI_BASE_URL);
@@ -49,6 +54,7 @@ async function tracedFetch(input, init = {}) {
     const res = await directTransport(url, { ...init, headers });
     const elapsed = Date.now() - started;
     recordRequest({path:url,method,status:res.status,duration_ms:elapsed,request_id:rid});
+    if (res.ok && !READ_METHODS.has(method) && typeof window !== 'undefined') window.dispatchEvent(new Event(BACKEND_WRITE_EVENT));
     return res;
   } catch (err) {
     const elapsed = Date.now() - started;
