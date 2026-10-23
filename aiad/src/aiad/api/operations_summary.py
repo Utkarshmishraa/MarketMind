@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import math
 import sqlite3
+import threading
+import time
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
@@ -37,6 +39,56 @@ def _parse(value: str | None) -> datetime | None:
     except ValueError:
         return None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+RUNTIME_MAX_AGE_SECONDS = 15.0     # T-1296: the GPU / Ollama / knowledge facts are re-read in the background
+FIRST_READ_WAIT_SECONDS = 2.0      # the very first summary waits this long for the first read, never longer
+
+
+class CachedView:
+    """T-1296 (live 22 Oct: News said 'AI is off' while the model answered): the summary blocked on the GPU probe,
+    Ollama and the knowledge store while the model was busy, so MIA's 8 s status read timed out. Now the summary
+    answers at once from the last facts read; a read older than max_age starts ONE background refresh. The value
+    carries `checked_at` and `age_seconds`, so a caller can say how old the facts are. Only the very first call waits,
+    at most first_wait seconds; without any facts yet the state is CHECKING."""
+
+    def __init__(self, compute: Callable[[], dict[str, Any]], *, max_age: float = RUNTIME_MAX_AGE_SECONDS,
+                 first_wait: float = FIRST_READ_WAIT_SECONDS, clock: Callable[[], float] = time.monotonic,
+                 wall: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+        self._compute, self.max_age, self.first_wait = compute, max_age, first_wait
+        self._clock, self._wall = clock, wall
+        self._lock = threading.Lock()
+        self._value: dict[str, Any] | None = None
+        self._mark = 0.0
+        self._at: datetime | None = None
+        self._running: threading.Event | None = None
+
+    def _refresh(self, done: threading.Event) -> None:
+        try:
+            value = self._compute()
+        except Exception as exc:  # noqa: BLE001 - a failed read is a state; the last good facts stay served
+            value = {"state": "UNKNOWN", "reason": type(exc).__name__}
+        with self._lock:
+            self._value, self._mark, self._at, self._running = value, self._clock(), self._wall(), None
+        done.set()
+
+    def get(self) -> dict[str, Any]:
+        with self._lock:
+            due = self._value is None or self._clock() - self._mark >= self.max_age
+            running = self._running
+            if due and running is None:
+                running = self._running = threading.Event()
+                threading.Thread(target=self._refresh, args=(running,), name="aiad-summary-refresh", daemon=True).start()
+            first = self._value is None
+        if first and running is not None:
+            running.wait(self.first_wait)
+        with self._lock:
+            if self._value is None:
+                return {"state": "CHECKING", "reason": "the first status read is still running",
+                        "checked_at": None, "age_seconds": None, "refreshing": True}
+            return {**self._value, "checked_at": self._at.isoformat() if self._at else None,
+                    "age_seconds": round(max(0.0, self._clock() - self._mark), 1),
+                    "refreshing": self._running is not None}
 
 
 def requests_view(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:

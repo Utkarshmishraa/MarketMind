@@ -4,7 +4,7 @@
 // remembered on this browser, as the old Desk does) and it reads only while it is shown. Ported on the old Desk's own
 // builders: "Your closed trades" (GET /personal/closed, desk-review.js closedTrackerReview), "Your day vs MIA"
 // (GET /personal/day-review, desk-model.js dayReviewView) and, T-1601, every section in ReviewSections.jsx on the shared
-// desk-review.js views. The rest say where they still are. Read-only: nothing here approves, orders or hides anything.
+// desk-review.js views (T-1607: all of them: TEST runs, Day replay, Markets, Operations too). Read-only: nothing here approves, orders or hides anything.
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import FactRows from '@/components/ui/FactRows';
@@ -51,14 +51,6 @@ function DayReview() {
   <p className={styles.state}>{v.label}</p></>;
 }
 
-// the sections that live elsewhere until they are ported (said in words, with the way there)
-const ELSEWHERE = {
-  replay: <>Not in the new Desk yet: <a href="/orchestrator?desk=old">open the current Desk</a> › Review › Day replay.</>,
-  test: <>Not in the new Desk yet: <a href="/orchestrator?desk=old">open the current Desk</a> › Review › TEST runs.</>,
-  markets: <>Manual watch charts: <a href="/chart">open Charts</a>. The option-alert workspace is still in <a href="/orchestrator?desk=old">the current Desk</a> › Review › Markets.</>,
-  operations: <>Release readiness and service health: <a href="/system">open System</a>. After-close batches and service performance are still in <a href="/orchestrator?desk=old">the current Desk</a> › Review › Operations.</>,
-};
-
 export default function ReviewDrawer({src, now}) {
   const live = useDeskLive();
   const [id, setId] = useState(() => { const p = readPref(); return REVIEW.SECTIONS.some(s => s.id === p) ? p : 'outcomes'; });
@@ -75,7 +67,7 @@ export default function ReviewDrawer({src, now}) {
         <h2>{s.title}</h2>
         <p className={styles.state}>{s.blurb}</p>
         {id === 'closed' ? <ClosedTrades src={liveSrc} now={liveNow} /> : id === 'dayreview' ? <DayReview />
-          : Ported && live ? <Ported onOpen={open} /> : <p className={styles.state}>{ELSEWHERE[id] || 'Not in the new Desk yet.'}</p>}
+          : Ported && live ? <Ported onOpen={open} now={liveNow} /> : null}
       </section>
     </div>
   );

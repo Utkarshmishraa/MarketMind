@@ -23,7 +23,8 @@ from orchestrator.ideas.equity import DailyContext
 from orchestrator.ideas.evidence import entry_evidence
 from orchestrator.ideas.lifecycle import Idea, IdeaEvent, stable_id, step_option
 from orchestrator.ideas.messages import DERIVATION_KEY
-from orchestrator.ideas.options import Contract, bs_price, implied_vol
+from orchestrator.ideas.options import (EXPIRY_WEEK_SESSIONS, Contract, bs_price, expiry_week_notice, implied_vol,
+                                        session_eligible, sessions_to_expiry)
 from orchestrator.ideas.rvol import SlotProfile, relative_volume, slot_of
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.simulate import contract_payload
@@ -41,26 +42,11 @@ STOCK_OPTION_CARRY_NOTICE = (
     "Stock options are physically settled. Avoid carrying through E-4: NSE Clearing circular 109/2018 starts "
     "delivery margins four trading days before expiry."
 )
-# T-1592: shown on a stock-option card whose contract is inside the E-4 window (current month in expiry week, allowed by
-# staged.stock_min_sessions_to_expiry 3). Zerodha physical-settlement policy (retrieved 24 Oct 2026,
-# https://support.zerodha.com/category/trading-and-markets/margin-leverage-and-product-and-order-types/articles/policy-on-physical-settlement):
-# delivery margin at the start of each day from E-4 on an ITM long (25 % of contract value on E-1), fresh OTM buys
-# blocked on E-1 and expiry day.
-EXPIRY_WEEK_SESSIONS = 4
-
-
-def expiry_week_notice(sessions_left: int) -> str:
-    return (f"Expiry week: {sessions_left} trading sessions to expiry (E-{sessions_left}). Exit the same day: an "
-            "in-the-money position carried overnight needs physical-delivery margin from the next morning (25 % of "
-            "the contract value from E-1 at Zerodha), and fresh out-of-the-money buys are blocked on E-1 and expiry "
-            "day. Premium moves and time decay are faster this close to expiry.")
-
-
 def stock_card_notices(contract: Contract, session: date) -> list[str]:
     """The physical-settlement reasons a stock-option card carries: always the E-4 carry notice, and the expiry-week
-    notice when the contract has EXPIRY_WEEK_SESSIONS or fewer NSE trading sessions left (T-1592)."""
-    left = market_schedule.trading_sessions_to_expiry(session, contract.expiry,
-                                                      holidays=market_schedule.load().holidays)
+    notice (options.expiry_week_notice, shared with the intraday option family) when the contract has
+    EXPIRY_WEEK_SESSIONS or fewer NSE trading sessions left (T-1592)."""
+    left = sessions_to_expiry(session, contract.expiry)
     return [STOCK_OPTION_CARRY_NOTICE] + ([expiry_week_notice(left)] if left <= EXPIRY_WEEK_SESSIONS else [])
 
 
@@ -238,17 +224,8 @@ def expiry_eligible(contracts: list[Contract], side: str, session: date, params:
     options four trading days before expiry, so a card inside that window says so (``stock_card_notices``). A missing
     key fails (no code default).
     """
-    holidays = market_schedule.load().holidays
-    if not index:
-        minimum = int(params["stock_min_sessions_to_expiry"])
-        left = {expiry: market_schedule.trading_sessions_to_expiry(session, expiry, holidays=holidays)
-                for expiry in {c.expiry for c in contracts if c.option_type == side and c.expiry >= session}}
-        return [c for c in contracts if c.option_type == side and left.get(c.expiry, -1) >= minimum], minimum
-    minimum = index_min_sessions(params)
-    left: dict[date, int] = {}
-    for expiry in {c.expiry for c in contracts if c.option_type == side and c.expiry >= session}:
-        left[expiry] = market_schedule.trading_sessions_to_expiry(session, expiry, holidays=holidays)
-    return [c for c in contracts if c.option_type == side and left.get(c.expiry, -1) >= minimum], minimum
+    minimum = index_min_sessions(params) if index else int(params["stock_min_sessions_to_expiry"])
+    return session_eligible(contracts, side, session, minimum), minimum   # T-1610: the one floor helper (options.py)
 
 
 def choose_staged_contract(contracts: list[Contract], spot: float, side: str, session: date, atr: float,

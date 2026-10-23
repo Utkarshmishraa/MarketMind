@@ -9,7 +9,7 @@ back before expiry (long premium, intraday or a few sessions). Used by `mia/repl
 |---|---|---|---|
 | Brokerage | Rs 20 per executed order | buy and sell (2 orders per round trip) | zerodha.com/charges |
 | STT | **0.15 % of premium** (was 0.10 % from 1 Oct 2024; raised by Union Budget 2026-27 from 1 Apr 2026) | sell only | zerodha.com/charges; ICICI Direct, Outlook Money budget notes |
-| STT on exercise | 0.15 % of intrinsic value | buyer, only if exercised | zerodha.com/charges — not applied (MIA exits before expiry, `options.exit_days_before_expiry`) |
+| STT on exercise | 0.15 % of intrinsic value | buyer, only if exercised | zerodha.com/charges — not applied (MIA exits before expiry: intraday option ideas at the F&O close in expiry week, `options.same_day_exit_due`, T-1610) |
 | NSE transaction charge | 0.03553 % of premium | both | zerodha.com/charges; "true to label" revision effective 1 Oct 2024 (Zerodha Z-Connect) |
 | IPFT | Rs 0.01 per crore of premium (+ GST) | both | zerodha.com/charges — negligible |
 | SEBI turnover fee | Rs 10 per crore | both | zerodha.com/charges |

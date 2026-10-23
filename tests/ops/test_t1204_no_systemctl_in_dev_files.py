@@ -1,6 +1,6 @@
 """T-1204: the WSL/systemd runtime is retired. The dev helper scripts and the VS Code tasks that restarted the old
-mia-* units were the last tracked files outside the kept report tools that call systemctl. They are deleted, and this keeps them from coming back. (T-1526: scripts/session_report.py
-is deleted.)"""
+mia-* units were the last tracked files that called systemctl. They are deleted, and this keeps them from coming back. (T-1526: scripts/session_report.py
+is deleted; P19: mm_logs.py, session_bundle.py and session_transfer.py too, so no exception is left.)"""
 from __future__ import annotations
 
 import re
@@ -8,8 +8,6 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# kept on purpose (imported by mia tests; their journald/systemctl probes degrade when absent), ticketed separately
-KEPT = {"scripts/mm_logs.py", "scripts/session_bundle.py"}
 SUFFIXES = {".py", ".sh", ".ps1", ".cmd", ".json", ".yaml", ".yml"}
 CALL = re.compile(r"systemctl\s+(restart|start|stop|enable|disable|is-active|show)")
 
@@ -28,7 +26,7 @@ def test_no_tracked_runtime_file_calls_systemctl():
     bad = []
     for rel in tracked():
         path = ROOT / rel
-        if (rel in KEPT or Path(rel).suffix not in SUFFIXES or not path.is_file()
+        if (Path(rel).suffix not in SUFFIXES or not path.is_file()
                 or rel.startswith(("docs/", "evidence/", "aiad/docs/", "tests/", "mia/evidence/"))
                 or "/tests/" in rel or "node_modules" in rel):
             continue

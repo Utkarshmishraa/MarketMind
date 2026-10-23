@@ -392,7 +392,7 @@
   const istClock = (now, hm) => {   // epoch ms of today's HH:MM IST
     const m = /^(\d{2}):(\d{2})$/.exec(String(hm || ''));
     if (!m) return null;
-    const day = new Date(now).toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'});
+    const day = F.todayIst(now);   // T-1607: the one kept IST-day formatter (same en-CA YYYY-MM-DD)
     const t = Date.parse(`${day}T${m[1]}:${m[2]}:00+05:30`);
     return Number.isNaN(t) ? null : t;
   };
@@ -424,7 +424,7 @@
   // EXPIRES TODAY with a countdown to the F&O close of the schedule (no broker auto-exit time is shown).
   function expiryFacts(expiryIso, phase, now) {
     if (!expiryIso) return null;
-    const today = new Date(now).toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'});
+    const today = F.todayIst(now);   // T-1607: kept per instant
     const day = String(expiryIso).slice(0, 10);
     const daysLeft = Math.round((Date.parse(`${day}T00:00:00+05:30`) - Date.parse(`${today}T00:00:00+05:30`)) / 86400e3);
     if (!Number.isFinite(daysLeft)) return null;
@@ -2134,7 +2134,7 @@
     'EARLY EXIT': ['An early-exit condition fired on this trade before its stop. Review the position; it is not a stop.', 'early_exit.yaml (T-331)', 'Early-exit warning'],
     'NO STOP': ['No stop is set for this position, so its risk is UNKNOWN and no stop alert can fire.', 'Tracker levels (T-335)', 'Stop and trail'],
     'TIME EXIT': ['The plan\'s time rule for this trade was reached. Your decision; its tier is unchanged until you decide (Q3).', 'ideas.yaml exits / alerts.yaml', 'Alert tiers'],
-    'EXPIRY EXIT': ['The contract is near its expiry rule. Your decision; its tier is unchanged until you decide (Q3).', 'ideas.yaml options.exit_days_before_expiry', 'Alert tiers'],
+    'EXPIRY EXIT': ['The contract is near its expiry rule. Your decision; its tier is unchanged until you decide (Q3).', 'ideas.yaml options (expiry week: exit at the F&O close, T-1610)', 'Alert tiers'],
     'CONTRACT?': ['The contract you hold is not listed as valid any more. It is still shown because you hold it.', 'contract_validity.py', 'UNAVAILABLE / fail-closed'],
     DECIDE: ['A rule matched and every risk check ran without a block, so it waits for your decision. No sound.', 'risk.yaml idea_gate', 'Rule match (unproven)'],
     UNAVAILABLE: ['At least one risk check could not run, so the verdict is not PASS. Approving is possible; read step 3 first.', 'risk_gate.py (fail-closed)', 'UNAVAILABLE / fail-closed'],
