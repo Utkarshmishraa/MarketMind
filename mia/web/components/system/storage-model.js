@@ -76,6 +76,9 @@ export function storeRows(view, now = Date.now()) {
         ['Growth a day', growth === null ? `unknown (${plainText(s.growth_basis || 'no measurement yet')})` : `${sizeText(growth)} (${plainText(s.growth_basis || '')})`],
         ['Kept', plainText(s.retention || '—')],
         ['Set by', s.retention_setting ? plain(s.retention_setting).text : 'no setting: nothing removes it'],
+        // T-1551: when the store's own clean-up last ran (the service words it and flags an old, failed or missing run)
+        ...(s.last_cleanup ? [['Last clean-up', plainText(s.last_cleanup.text || 'never recorded')],
+          ...(s.last_cleanup.by ? [['Cleaned by', plainText(s.last_cleanup.by)]] : [])] : []),
         ...(s.why ? [['Why', plainText(s.why)]] : []),
       ],
       settingTitle: s.retention_setting || undefined,

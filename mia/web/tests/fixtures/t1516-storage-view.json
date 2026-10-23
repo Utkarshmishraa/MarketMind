@@ -97,6 +97,7 @@
    "id": "news",
    "kept_days": 30,
    "kept_forever": false,
+   "last_cleanup": null,
    "last_day": "2026-10-23",
    "level": "check",
    "name": "News (AI service)",
@@ -122,6 +123,16 @@
    "id": "spool",
    "kept_days": 3,
    "kept_forever": false,
+   "last_cleanup": {
+    "at": "2026-10-16T10:30:00+00:00",
+    "by": "the live-signals engine, once a day after the close (every day, weekends too)",
+    "compacted_late": 0,
+    "failed": [],
+    "kept_uncompacted": [],
+    "removed": 1,
+    "state": "ok",
+    "text": "16 Oct 16:00: 1 day(s) removed"
+   },
    "last_day": "2026-10-23",
    "level": "check",
    "name": "Tick spool",
@@ -133,7 +144,7 @@
    "where": [
     "replay-data"
    ],
-   "why": "holds 7 days but its rule keeps 3: the clean-up may not be running"
+   "why": "holds 7 days but its rule keeps 3: the clean-up may not be running; the last clean-up was 174 h ago (16 Oct 16:00); it runs once a day"
   },
   {
    "bytes": 94371840,
@@ -147,6 +158,7 @@
    "id": "decisions",
    "kept_days": null,
    "kept_forever": true,
+   "last_cleanup": null,
    "last_day": "2026-10-23",
    "level": "ok",
    "name": "Decisions, ideas and alerts",
@@ -172,6 +184,7 @@
    "id": "tapes",
    "kept_days": null,
    "kept_forever": true,
+   "last_cleanup": null,
    "last_day": "2026-10-23",
    "level": "ok",
    "name": "Quote tapes (live sessions)",
@@ -197,6 +210,7 @@
    "id": "backtest",
    "kept_days": null,
    "kept_forever": true,
+   "last_cleanup": null,
    "last_day": "2026-10-22",
    "level": "ok",
    "name": "Backtest cache",
