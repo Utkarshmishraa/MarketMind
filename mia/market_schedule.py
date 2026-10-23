@@ -261,6 +261,9 @@ def _parse_era(raw: dict) -> Era:
                 seg[key] = _hm(body[key])
         seg["close_method"] = body.get("close_method")
         seg["auction_phases"] = {k: _window(v) for k, v in (body.get("auction_phases") or {}).items()}
+        # T-1543: the F&O futures pre-open call auction phases (order entry, limit only, random close, matching,
+        # buffer) from 7 Sep 2026 (NSE/FAOP/74970); absent in older eras
+        seg["preopen_phases"] = {k: _window(v) for k, v in (body.get("preopen_phases") or {}).items()}
         parsed[name] = seg
     missing = set(SEGMENTS) - set(parsed)
     if missing:

@@ -3,11 +3,13 @@
 // the same class names, attributes and text (parity: mia/web/tests/e2e/t1394-ui-parity.spec.ts). LAYOUT.rows equal
 // half-height rows fill the grid; at most LAYOUT.maxCards with a "More (n)" card; each card grows down into free cells;
 // "more" grows a card one row in place when the cell below is free, else opens the drawer; the title opens the drawer.
+// T-1513: the same no-inner-scroll rule (/ui-core/card-scroll.js): a card that cuts content shows "Show details" (drawer).
 // Plain browser ES module; P1 wires it into the Desk. Also on window.MMUI.
 import {LAYOUT} from '/ui-layout.js';
 import {layoutCards} from '/ui-core/layout-cards.js';
 import {gridCols} from '/ui-core/breakpoint.js';
 import {ageChip} from '/ui-core/age.js';
+import {clipCard, isListCard} from '/ui-core/card-scroll.js';
 import {h} from '/ui-drawer.js';
 
 const line = (kind, head, reason, lastGood) => h('p', {class: 'ui-state', 'data-kind': kind, role: 'status'},
@@ -42,7 +44,7 @@ function cardView(p, {now, grown, onMore, drawer}) {
   const tall = p.h >= 2 || grown;
   const open = () => drawer && drawer.open({id: `card:${c.id}`, title: c.title, state: chipNode(c.chip),
     body: content(c.detail) || [content(c.body), content(c.full), c.footer ? h('p', {class: 'ui-state'}, content(c.footer)) : null]});
-  return h('article', {class: 'ui-card', 'data-card': c.id, 'data-state': state, 'data-rows': p.h, 'data-cols': p.w, style: span(p)},
+  return h('article', {class: 'ui-card', 'data-card': c.id, 'data-state': state, 'data-scroll': isListCard(c.id, LAYOUT) ? 'list' : 'clip', 'data-rows': p.h, 'data-cols': p.w, style: span(p)},
     h('header', {class: 'ui-card-head'},
       h('button', {type: 'button', class: 'ui-card-title', title: age && age.exact ? `Open the details · ${age.exact}` : 'Open the details', onClick: open}, c.title),
       // drawn only when it has something (as CardGrid.tsx): a chip that arrives later is inserted, never shifts a box
@@ -51,7 +53,7 @@ function cardView(p, {now, grown, onMore, drawer}) {
         age && age.chip ? h('span', {class: 'ui-age', 'data-state': age.state, 'data-tone': age.tone}, age.chip) : null,
         c.full && !tall ? h('button', {type: 'button', class: 'ui-btn', 'data-card-more': true, onClick: () => onMore(c.id)}, 'more') : null,
         c.full && grown ? h('button', {type: 'button', class: 'ui-btn', 'data-card-more': true, onClick: () => onMore(c.id)}, 'less') : null) : null),
-    h('div', {class: 'ui-card-body'},
+    h('div', {class: 'ui-card-body', 'data-card-body': ''},
       state === 'na' ? unavailableState(c.reason || 'no answer from its source', c.lastGood) : [content(c.body), tall && c.full ? content(c.full) : null]),
     c.footer ? h('footer', {class: 'ui-card-foot'}, content(c.footer)) : null);
 }
@@ -89,6 +91,24 @@ export function renderCardGrid(el, cards, {hasList = false, now = Date.now(), dr
     el.setAttribute('data-grid-cols', String(cols));
     el.style.setProperty('--cols', String(cols));
     el.replaceChildren(...placed.map((p) => (p.card.more ? moreCard(p, drawer) : cardView(p, {now: at, grown: grown === p.card.id, onMore, drawer}))));
+    clip(placed);
+  };
+  // T-1513 (as CardGrid.tsx): content cut by the card's slot is one click away in the drawer ("more" already offers it)
+  const clip = (placed) => {
+    for (const p of placed) {
+      const c = p.card;
+      const node = c.more ? null : el.querySelector(`:scope > [data-card="${CSS.escape(c.id)}"]`);
+      if (!node) continue;
+      const list = isListCard(c.id, LAYOUT);
+      const tall = p.h >= 2 || grown === c.id;
+      if (!clipCard(node, list, win) || list || (c.full && !tall)) continue;
+      node.setAttribute('data-clipped', 'true');
+      let right = node.querySelector('.ui-card-right');
+      if (!right) { right = h('span', {class: 'ui-card-right'}); node.querySelector('.ui-card-head').appendChild(right); }
+      const title = node.querySelector('.ui-card-title');
+      right.appendChild(h('button', {type: 'button', class: 'ui-btn', 'data-card-details': '', title: 'Show details: the whole card in the drawer',
+        'aria-label': `Show details of ${c.title}`, onClick: () => title.click()}, 'more'));
+    }
   };
   win.addEventListener('resize', () => paint(true));
   const api = {element: el, update(next, nextNow = Date.now()) { list = next || []; at = nextNow; grown = null; paint(true); }};

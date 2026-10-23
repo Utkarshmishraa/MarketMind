@@ -140,7 +140,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 "kite_logged_in": state == "VALID", "kite_token_present": bool(api_key and token),
                 "kite_token_state": state, "kite_token_detail": detail, "last_error": data.kite.last_error,
                 "kite_login_timing": login_timing(session_saved_at()) if token else None,   # T-826
-                "historical_cache": cache.stats() if (cache := getattr(data.kite, "candle_cache", None)) else None}   # T-1173
+                "historical_cache": cache.stats() if (cache := getattr(data.kite, "candle_cache", None)) else None,
+                # T-1520: Kite calls this process was granted per endpoint class (one queue each, shared limiter)
+                "kite_calls_by_family": dict(getattr(data.kite, "queue_granted", {}) or {})}
 
     @app.get("/api/market/session")
     async def session():
@@ -200,8 +202,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     async def market_historical(instrument_token: int, interval: str,
                                 from_: str = Query(alias="from", min_length=19, max_length=19),
                                 to: str = Query(min_length=19, max_length=19), oi: bool = False):
-        """Bounded historical candles through the shared, rate-limited Kite client (T-287); completed windows are
-        served from the T-1173 candle cache, identical concurrent reads share one Kite call (counters on /health)."""
+        """Bounded historical candles through the shared, rate-limited Kite client (T-287); held days are served from
+        the T-1520 day-piece cache, identical concurrent misses share one Kite call (counters on /health)."""
         from datetime import datetime
         if interval not in {"minute", "3minute", "5minute", "10minute", "15minute", "30minute", "60minute", "day"}:
             raise KiteError("Unsupported historical interval", "INVALID")
@@ -213,6 +215,12 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             raise KiteError("Historical range start must not follow end", "INVALID")
         candles = await data.kite.historical(instrument_token, interval, start, end, oi=oi)
         return {"candles": candles, "provider": "KITE", "mode": "MONITOR_ONLY"}
+
+    @app.get("/api/market/option-chain-symbols")
+    async def option_chain_symbols():
+        """T-1566: the underlyings this service builds an option chain for (config/instruments.yaml rows with an
+        option_root); any other symbol is answered 400 "Unknown symbol", so callers ask only for these."""
+        return {"symbols": sorted(data.symbols), "provider": KITE}
 
     @app.get("/api/market/option-chain/{symbol}")
     async def option_chain(symbol: str, expiry: str | None = None):
@@ -244,7 +252,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         result = await sources.oi_analytics(symbol)
         day = (result.get("timestamp") or datetime.now(IST).isoformat())[:10]
         if result.get("provider") == KITE:   # recorded snapshots are Kite's; never attach them to another source
-            result["timeline"] = await asyncio.to_thread(store.timeline, symbol, day)
+            # one expiry: the chain this payload shows (the recorder keeps the two nearest; mixing them zigzagged)
+            result["timeline"] = await asyncio.to_thread(store.timeline, symbol, day, result.get("expiry"))
             previous = await asyncio.to_thread(store.previous_chain_oi, symbol, datetime.now(IST).date().isoformat(),
                                                 result.get("expiry"))
             if previous:

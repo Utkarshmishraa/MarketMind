@@ -8,8 +8,11 @@
 .ui-page, .ui-page *, .ui-page *::before, .ui-page *::after { box-sizing: border-box; }
 
 /* ---- page template: KPI strip, then content (optional list column + main) ---- */
+/* overflow: clip (not only hidden): a hidden box is still a scroll container, so moving focus into the drawer while it slid
+   in from the right scrolled the whole page sideways and left it there (live 23 Oct, Dashboard / Backtest at 851 px). A
+   clipped box cannot be scrolled, so opening a drawer, a toggle or a popover never moves the page. */
 .ui-page { position: relative; height: 100%; min-height: 0; min-width: 0; display: grid; grid-template-rows: var(--kpi-h) minmax(0, 1fr);
-  row-gap: var(--gap); padding: var(--pad); box-sizing: border-box; overflow: hidden; font-family: var(--font-sans); font-size: var(--f14); line-height: 1.4; color: var(--text); }
+  row-gap: var(--gap); padding: var(--pad); box-sizing: border-box; overflow: hidden; overflow: clip; font-family: var(--font-sans); font-size: var(--f14); line-height: 1.4; color: var(--text); }
 .ui-page[data-kpis="none"] { grid-template-rows: minmax(0, 1fr); }
 .ui-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); min-height: 0; min-width: 0; }
 .ui-content[data-list="list"] { grid-template-columns: var(--list-w) minmax(0, 1fr); }
@@ -27,10 +30,11 @@
 .ui-kpi:focus-visible, .ui-card-title:focus-visible, .ui-card-more:focus-visible, .ui-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .ui-kpi-l1, .ui-kpi-l2 { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; white-space: nowrap; min-width: 0; }
 .ui-kpi-label { font-size: var(--f12); line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.ui-kpi-age { font-size: var(--f12); line-height: 16px; color: var(--faint); flex: none; }
-.ui-kpi-value { font-size: var(--f20); line-height: 26px; font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* live 23 Oct at 851 px ("S.", "0.."): the age chip and the change words give way first; the number is never cut */
+.ui-kpi-age { font-size: var(--f12); line-height: 16px; color: var(--faint); flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ui-kpi-value { font-size: var(--f20); line-height: 26px; font-weight: 700; font-variant-numeric: tabular-nums; flex: none; white-space: nowrap; }
 .ui-kpi-unit { font-size: var(--f12); font-weight: 400; color: var(--muted); margin-left: 3px; }
-.ui-kpi-change { font-size: var(--f12); line-height: 16px; flex: none; color: var(--muted); }
+.ui-kpi-change { font-size: var(--f12); line-height: 16px; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 .ui-kpi[data-state="ok"] { border-left-color: var(--ok); }
 .ui-kpi[data-state="act"] { border-left-color: var(--act); }
 .ui-kpi[data-state="crit"] { border-left-color: var(--crit); }
@@ -39,6 +43,12 @@
 .ui-kpi[data-age="stale"] .ui-kpi-age { color: var(--act); }
 .ui-kpi[data-age="stale"][data-age-tone="crit"] .ui-kpi-age { color: var(--crit); }
 .ui-kpi[data-age="unavailable"] .ui-kpi-value { font-size: var(--f14); font-weight: 600; color: var(--muted); }
+/* a narrow KPI (live 23 Oct: five KPIs in an 851 px window, "S." and "0.."): the value steps down a size so it stays whole */
+.ui-kpi { container-type: inline-size; }
+@container (max-width: 120px) {
+  .ui-kpi-value { font-size: var(--f14); }
+  .ui-kpi[data-age="unavailable"] .ui-kpi-value { font-size: var(--f12); }
+}
 .ui-q { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--line); font-size: var(--f12);
   color: var(--muted); margin-left: 3px; line-height: 1; vertical-align: 1px; cursor: help; }
 
@@ -61,7 +71,17 @@
   overflow: hidden; text-overflow: ellipsis; min-width: 0; text-align: left; cursor: pointer; }
 .ui-card-title:hover { text-decoration: underline; }
 .ui-card-right { margin-left: auto; display: flex; gap: 4px; align-items: center; flex: none; }
-.ui-card-body { position: relative; padding: 2px 10px 6px; font-size: var(--f14); overflow: auto; flex: 1; min-height: 0; scrollbar-width: thin; }
+.ui-card-body { position: relative; padding: 2px 10px 6px; font-size: var(--f14); overflow: hidden; flex: 1; min-height: 0; scrollbar-width: thin; }
+/* T-1513: the one no-inner-scroll rule (lib/ui-core/card-scroll.js) for web and Desk: a collapsed card never scrolls inside;
+   only a list card of the config (layout.json listCards) does, and a box a component makes scroll inside a collapsed card
+   (marked data-noscroll by clipCard) is clipped here; !important so no component stylesheet can opt out */
+.ui-card[data-scroll="list"] .ui-card-body { overflow: auto; }
+[data-scroll="clip"][data-noscroll], [data-scroll="clip"] [data-noscroll] { overflow-y: hidden !important; }
+/* a card that cuts content fades its last line (absolute: appears after the first paint without moving anything) and
+   shows "more" (Show details: the drawer) in its header, never taller than the title line, so nothing below moves (CLS 0) */
+.ui-card[data-clipped] .ui-card-body::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 20px;
+  background: linear-gradient(to bottom, transparent, var(--panel)); pointer-events: none; }
+.ui-card-right .ui-btn[data-card-details] { line-height: 16px; }
 .ui-card-foot { padding: 0 10px 6px; font-size: var(--f12); color: var(--faint); display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; flex: none; }
 .ui-card[data-state="stale"] .ui-card-title { color: var(--muted); }
 .ui-card[data-state="stale"] .ui-card-body { color: var(--faint); }
@@ -99,6 +119,8 @@
 .ui-drawer-close { margin-left: auto; }
 .ui-drawer-body { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
   padding: 10px; font-size: var(--f14); }
+/* the drawer is the whole view: a one-line state there wraps instead of being cut (live 23 Oct, Options Near-the-money) */
+.ui-drawer-body .ui-state { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .ui-drawer, .ui-drawer[data-open="true"] { transition: none; } }
 
 /* ---- header page tabs (section 3.1): the current page's tabs after a divider, plus at most one control ---- */
@@ -126,3 +148,12 @@
 .ui-card[data-tight] .ui-card-head { padding-top: 3px; }
 .ui-card[data-tight] .ui-card-body { padding-top: 0; padding-bottom: 0; }
 .ui-card[data-tight] .ui-card-foot { padding-bottom: 2px; }
+/* T-1512: fact rows (lib/ui-core/fact-format.js): label | value in the normal font, aligned columns, tabular figures;
+   the KPI drawer (web KpiStrip and Desk ui-kpi.js) and card drawers that list facts (components/ui/FactRows) */
+.ui-facts { display: grid; margin: 8px 0 0; min-width: 0; }
+.ui-fact { display: grid; grid-template-columns: minmax(88px, 34%) minmax(0, 1fr); gap: 2px 12px; align-items: baseline; padding: 4px 0; border-top: 1px solid var(--line); min-width: 0; }
+.ui-fact:first-child { border-top: 0; }
+.ui-fact dt { margin: 0; font-size: var(--f12); line-height: 16px; color: var(--muted); }
+.ui-fact dd { margin: 0; font-size: var(--f14); line-height: 18px; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; }
+.ui-fact dd[data-tone="calm"] { color: var(--text); }
+.ui-factlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--f14); line-height: 18px; font-variant-numeric: tabular-nums; }

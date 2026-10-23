@@ -1,7 +1,7 @@
 # Commands: the one list (Claude, Codex, owner)
 
 This is the only place commands live. Other docs link here instead of copying them (R-109, one source). Every command
-below was run successfully on the live PC (`utkarsh-1`, checkout `D:\MarketMind`). **Last verified: 23 Oct 2026.**
+below was run successfully on the live PC (`utkarsh-1`, checkout `D:\MarketMind`). **Last verified: 24 Oct 2026.**
 When a command stops working or a better one replaces it, edit or delete it here in the same commit, and bump the date.
 `tests/ops/test_commands_doc.py` fails when a script named here no longer exists or another doc grows its own copy.
 
@@ -46,6 +46,12 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | 10 | After `wsl --shutdown` the app at 127.0.0.1:3300 refuses connections although every container is healthy | Docker Desktop stops forwarding published ports | restart the container (`docker restart marketmind-prod-web`); the watchdog now does it within a minute |
 | 8 | `mm gate` refused on an NSE holiday morning | the runner checked weekdays only | it uses `deploy/docker/MarketHoursHold.ps1` (exchange calendar) |
 | 7 | Test results gone after a long WSL run | WSL shuts down when idle and `/dev/shm` is lost | copy results to a Windows path inside the same run |
+| 13 | Disk 97 % busy, CPUs half idle, tests crawl while several agents test at once (23 Oct) | every suite read straight from `/mnt/d` / `/mnt/c` goes through WSL's Windows-drive bridge (`wslservice` ~425 MB/s) | copy the tree to `/dev/shm` or `/var/tmp` (`git archive <sha> \| tar -x -C /var/tmp/x`, or tar without node_modules/.next), link `/opt/marketmind/...` node_modules, run there, delete after. Single small test files from `/mnt/d` are fine |
+| 14 | A deploy rolled back with "<svc> does not run marketmind/<svc>:<sha8>" although the deploy was fine (23 Oct, ai) | Docker's containerd store gives each build a new index id even for identical images; the check compared ids, not content | fixed (T-1550): `mm.ps1` compares image content with one coverage rule. Still: don't `docker stop` production containers by hand before a deploy |
+| 15 | `mm ai off` to free memory, then the AI stays off for the rest of the day and deploys skip it | `mm ai off` writes today's manual-off marker on purpose | to free memory only, unload the model: `ollama stop <model>` (check with `ollama ps`); use `mm ai off` only when AI should stay off today |
+| 16 | `scripts/collaboration-targeted-playwright.sh` exits "no targeted Playwright specs supplied" | it needs the spec paths after the client dir | pass them: `bash scripts/collaboration-targeted-playwright.sh "$PWD/mia/web" tests/e2e/<spec>.spec.ts ...` (all: `$(cd mia/web && ls tests/e2e/*.spec.ts)`) |
+| 17 | A gate "passed" while suites failed (d37fdbf2, 23 Oct) | its work folder in shared `/tmp` was deleted mid-run by another gate / `rm -rf /tmp/release-gate.*` | fixed (T-1561): one gate at a time, own folder under `/var/tmp/marketmind-gate-runs`, missing result = FAIL. Clean up only with `bash scripts/run-gate.sh --cleanup` |
+| 12 | An agent says "No python on Windows" and edits by hand instead of running `scripts/tasks.py` or a test | `python3` on Windows is the Microsoft Store alias stub (`WindowsApps\python3.exe`), which runs nothing | on Windows always call `python` (Python 3.10, `C:\Users\utkar\AppData\Local\Programs\Python\Python310`) or `.venv-win\Scripts\python.exe`; never `python3`. Tests still run in WSL (`/opt/marketmind/mia/.venv/bin/python`) |
 | 11 | A good deploy reports exit code 127 in Git Bash (255 / -1 in PowerShell) when Run-Docker.ps1 is called as `powershell.exe -Command "& ...; exit $LASTEXITCODE"` | not a missing command: `& docker ... \| Select-Object -First 1` cuts the pipe, so PowerShell 5.1 sets `$LASTEXITCODE = -1`, and the wrapper exits with it | Run-Docker.ps1 takes `@(& docker ...)[0]` and ends with `exit 0`; `mm.ps1` runs it with `-File` and was never affected; guard `tests/ops/test_t1468_native_exit_code.py` |
 
 ## Which shell runs what
@@ -73,6 +79,14 @@ Rules that keep tripping agents:
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests/test_t911_alert_service.py'
 # Ops / Docker / policy tests (repository root)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops'
+# T-1515 page speed: endpoint budgets (mia/config/ui/perf-budget.json apiP95Ms / pages.desk.refreshP95Ms), the list
+# reads encoded off the event loop, no config YAML re-parsed on a warm Desk refresh, the config caches
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests/test_t1515_endpoint_budget.py orchestrator/tests/test_t1515_config_cache.py'
+# T-1515: /news with AIAD off (deadline + retry window); the smoke's page timing (node tests, no live stack)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia/server && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t1515_news_aiad_down.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && PATH=/opt/node/bin:$PATH node --test scripts/page-timing.test.cjs'
+# T-1515 mocked page-load budget spec: mia/web/tests/e2e/t1515-page-load-budget.spec.ts (run it with the targeted
+# Playwright runner in an isolated Linux copy, "T-1434" bullet below; the gate's client e2e runs it too)
 # Architecture guards (ownership, imports, UI maths, citations; T-1233..T-1241, also run by every develop push)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/architecture'
 # Regenerate docs/ARCHITECTURE.md section 2 after editing docs/architecture/owners.yaml (Git Bash; --check to compare)
@@ -95,6 +109,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
 # T-1494: run-gate.sh and `precheck.sh client|all` refuse 08:15-15:45 IST on trading days themselves (exit 2,
 # scripts/market_hours_guard.py, the same calendar rule as `mm gate`); override only with GATE_IN_SESSION=1
 # GATE_IN_SESSION_REASON="why" (logged in local-data/gate-logs/in-session.tsv). Single test files are never refused.
+# T-1561: fails CLOSED (a missing result, a [FAIL] line or a job that never reported fails it; "Jobs reported: N of N");
+# work dir in /var/tmp/marketmind-gate-runs/run.* (never /tmp), one gate at a time (exit 3 when another runs).
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
 ```
 - **Screenshots changed on purpose?** Put this in a script file and run it with `wsl.exe -d Ubuntu-22.04 -u root -- bash <script>`:
@@ -159,7 +175,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Scan-Images.ps
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-ImageScan.ps1
 ```
 - App: http://127.0.0.1:3300 (AI screens: its AI tab, `/ai`; the AI backend runs always on this PC, on demand elsewhere: `mm ai status`) · old 3000 / 3100 / 8001 addresses are retired.
-- A full deploy builds the AI image too; it starts it always on an ai-mode always host (T-1258), else only if AI is already running (T-1172, compose profile `ai`).
+- A full deploy builds the AI image too; it starts it always on an ai-mode always host (T-1258), else only if AI is already running (T-1172, compose profile `ai`). After the up, `mm deploy|rollback|hotfix` check that every service that rule covers (`Get-MmDeployServices`, `deploy/docker/DeployImages.ps1`; one service for a hotfix) runs and runs `marketmind/<service>:<sha8>` by image content (T-1550: the platform manifest that compose compares, `docker image inspect --platform linux/amd64`, not the per-build OCI index id, which changes on every rebuild of an unchanged image); otherwise NOT DEPLOYED and the rollback.
 - Roll back = `scripts\mm.ps1 rollback [sha]` (T-1416): the commit-tagged images `marketmind/<service>:<sha8>` every
   production build also writes are retagged `:prod` and started without a build (a retag is under a second; the stack's
   start is health checks only); a missing tag rebuilds that SHA (`Run-Docker.ps1 -Action up -Ref <sha> -ReuseImages`).
@@ -199,6 +215,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps
 # What is in the volumes / the safety copies
 docker volume ls --filter name=marketmind-prod-
 docker run --rm -v marketmind-prod-safety:/s:ro marketmind/decisions:prod ls -la /s
+# T-1516 what each store holds, days, size, growth, retention, the copies, disk left: System > Storage
+# (GET /api/operations/storage). The watchdog writes local-data\docker\watchdog\storage.json every run and measures the
+# volumes (read-only container, mia/data_backup/storage_survey.py) every 6 h outside 08:15-15:45 IST; the store list and
+# the urgency limits are mia/config/storage_stores.json. Measure now: delete "survey_attempt_at" from that file, then
+python deploy\docker\watchdog.py
 # Window tests (fixed clock, no Docker)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-VolumeMigrationHold.ps1
 ```
@@ -287,5 +308,5 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
 # Docker build cache down to 6 GB (keeps recent layers, so the next deploy stays quick)
 docker builder prune -f --max-used-space 6gb
 # Leftover gate folders in WSL
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'rm -rf /tmp/release-gate.* /dev/shm/gate-*.log'
+wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh --cleanup   # never touches a running gate (T-1561)
 ```

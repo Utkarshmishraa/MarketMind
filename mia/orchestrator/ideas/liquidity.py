@@ -39,8 +39,8 @@ from datetime import date, datetime
 
 from orchestrator.ideas import ports
 from orchestrator.numeric import finite_number as _num
-from quote_tape import DESK_TAPE_FILE, QuoteTape
-from orchestrator import clock as clk
+from quote_tape import DESK_TAPE_FILE, TAPE_FILES, QuoteTape, TapeReplay
+from orchestrator import chain_symbols, clock as clk
 from market_observability.incidents import IncidentLog
 from orchestrator.inbox import HELD_BACKTEST
 
@@ -88,16 +88,20 @@ def _client(timeout: float):
     return service_client(timeout)
 
 
-async def _get_json(factory, timeout: float, url: str, lenient: bool = False) -> tuple[int, object]:
+async def _get_json(factory, timeout: float, url: str, lenient: bool = False,
+                    error_detail: bool = False) -> tuple[int, object]:
     """T-1349: one GET with a TOTAL deadline (loopback_url.within), returning (status, body). Default: the body is read
     only on a 200 and an unreadable 200 body raises (the caller's failure path, as before); ``lenient``: the body of
-    any status is read and a non-JSON body is None (the batch's rule, as before)."""
+    any status is read and a non-JSON body is None (the batch's rule, as before). ``error_detail`` (T-1566): the body
+    of a non-200 answer is its ``detail`` text (None when unreadable), so the chain read can tell an "Unknown symbol"."""
     from orchestrator.loopback_url import within
 
     async def call() -> tuple[int, object]:
         async with factory(timeout) as client:
             response = await client.get(url)
             if not lenient:
+                if error_detail and response.status_code != 200:
+                    return response.status_code, chain_symbols.detail_of(response)
                 return response.status_code, response.json() if response.status_code == 200 else None
             try:
                 return response.status_code, response.json()
@@ -135,15 +139,21 @@ async def fetch_chain(symbol: str, expiry: str | None, client_factory=None) -> d
     """The Insight chain (loopback), cached for the TTL, one in-flight request per (symbol, expiry). None on any
     trouble (also cached for the TTL, so a recovered Insight is seen within one TTL). T-1389: with a quotes port
     installed (a sandbox run) there is no chain (none is recorded): None, and option_quote reads the contract's own
-    recorded quote instead."""
+    recorded quote instead. T-1566: an underlying market-data builds no chain for (a stock) is never asked: that
+    request was always a 400 "Unknown symbol", so the answer (None) is the same without it (orchestrator.chain_symbols)."""
     if ports.quotes() is not None:
         return None
-    key = f"{_base()}|{symbol}|{expiry or ''}"
+    base, factory = _base(), client_factory or _client
+    if not chain_symbols.may_ask(symbol, base, factory):
+        return None
+    key = f"{base}|{symbol}|{expiry or ''}"
 
     async def load() -> dict | None:
-        url = f"{_base()}/api/market/option-chain/{symbol}" + (f"?expiry={expiry}" if expiry else "")
+        url = f"{base}/api/market/option-chain/{symbol}" + (f"?expiry={expiry}" if expiry else "")
         try:
-            status, body = await _get_json(client_factory or _client, _env_float("IDEAS_QUOTE_TIMEOUT_SECONDS", 3.0), url)
+            status, body = await _get_json(factory, _env_float("IDEAS_QUOTE_TIMEOUT_SECONDS", 3.0), url,
+                                           error_detail=True)
+            chain_symbols.note_answer(symbol, base, status, body)
             chain = body if status == 200 else None
         except Exception as exc:   # noqa: BLE001 - upstream trouble is NO_QUOTE, never an error
             _CHAIN_INCIDENTS.failed(symbol, type(exc).__name__)   # T-1290: one WARN per incident, not one per TTL
@@ -811,34 +821,175 @@ def display_quote(answer, now: datetime, max_age_s: float | None = None) -> dict
     return out
 
 
-def _display_contract(item: dict) -> dict | None:
+def _display_contract(item: dict, closed: bool = False) -> dict | None:
+    """The contract of an option row that gets a display quote. In session: APPROACHING / WATCHLIST / HELD_BACKTEST rows
+    without a gate quote. Closed-market fix, 23 Oct night (``closed``): while the market is closed, EVERY option idea row of the build."""
     pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
     option = item.get("category") == "OPTION_IDEA" or pay.get("kind") == "OPTION"
     contract = pay.get("contract")
-    shown = pay.get("event_type") in DISPLAY_QUOTE_EVENTS or item.get("status") in DISPLAY_QUOTE_STATUSES
-    if (not option or not shown or isinstance(item.get("liquidity"), dict)
-            or not isinstance(contract, dict) or not isinstance(contract.get("tradingsymbol"), str)):
+    shown = closed or ((pay.get("event_type") in DISPLAY_QUOTE_EVENTS or item.get("status") in DISPLAY_QUOTE_STATUSES)
+                       and not isinstance(item.get("liquidity"), dict))
+    if not option or not shown or not isinstance(contract, dict) or not isinstance(contract.get("tradingsymbol"), str):
         return None
     return contract
+
+
+# Closed-market fix, 23 Oct night (live 23 Oct night: after the close every idea card said "NOW UNKNOWN · distance to entry unknown (no live
+# price)" and HELD Evidence "Premium now: no live quote", although each contract had traded that day). Root cause: the
+# display quote had no closed-market state: the no-wait read answers only inside the gate's 60 s quote budget, so after
+# the close every card fell to UNAVAILABLE (and a card with a gate quote got no display quote at all). Outside the F&O
+# continuous session (market_schedule, the answer the monitor and the Tracker use) every option idea card now gets state
+# MARKET_CLOSED with the contract's LAST stored premium and its own time: the newest live quote this process kept (in
+# memory), else the newest line of the recorded quote tape (ORCH_QUOTE_TAPE_DIR: desk_quotes.ndjson and Insight's
+# option_quotes.ndjson in the latest session folders). Nothing is fetched (no Kite, no Insight) while closed. Display
+# only, never a gate input.
+MARKET_CLOSED = "MARKET_CLOSED"
+TAPE_LOOKBACK_SESSIONS = 3          # session folders searched for a contract's last premium (newest first)
+_TAPE_READERS: dict[str, tuple[tuple[str, ...], TapeReplay]] = {}   # session folder -> (its tape files, index reader)
+_SESSION_DIR = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def market_closed(now: datetime) -> bool:
+    """True only when the F&O continuous session is KNOWN not to be running at ``now``: a weekend / holiday, or a
+    trading day before its open or after its close (market_schedule). An unverified day is not closed (unknown)."""
+    try:
+        import market_schedule
+        sched = market_schedule.load()
+        state = sched.status(now.astimezone(market_schedule.IST).date()).state
+        if state in ("HOLIDAY", "WEEKEND"):
+            return True
+        return state == "OPEN" and not sched.in_continuous(now, "FO")
+    except Exception:  # noqa: BLE001 - unknown is never read as closed: the in-session rules then apply
+        return False
+
+
+def _tape_reader(folder) -> TapeReplay | None:
+    files = tuple(str(folder / name) for name in TAPE_FILES if (folder / name).is_file())
+    if not files:
+        return None
+    hit = _TAPE_READERS.get(str(folder))
+    try:
+        if hit is not None and hit[0] == files:
+            return hit[1].refresh()   # only the bytes appended since the last read
+        reader = TapeReplay(list(files))
+    except OSError:
+        _TAPE_READERS.pop(str(folder), None)
+        return None
+    _TAPE_READERS[str(folder)] = (files, reader)
+    return reader
+
+
+def _tape_quotes(symbols: list[str], now: datetime) -> dict[str, dict]:
+    """The newest taped body per symbol at or before ``now`` in the latest TAPE_LOOKBACK_SESSIONS session folders
+    (blocking file reads: run in a thread). One index reader per folder (T-1194: index only), dropped once older."""
+    root = _TAPE.root
+    if root is None or not symbols:
+        return {}
+    try:
+        today = now.astimezone(clk.IST).date().isoformat()
+        folders = sorted((p for p in root.iterdir() if p.is_dir() and _SESSION_DIR.match(p.name) and p.name <= today),
+                         key=lambda p: p.name, reverse=True)[:TAPE_LOOKBACK_SESSIONS]
+    except OSError:
+        return {}
+    for key in set(_TAPE_READERS) - {str(f) for f in folders}:
+        _TAPE_READERS.pop(key, None)
+    out: dict[str, dict] = {}
+    for folder in folders:
+        left = [s for s in symbols if s not in out]
+        reader = _tape_reader(folder) if left else None
+        for s in left if reader is not None else []:
+            body = reader.quote_at(s, now, relabel=False)
+            if isinstance(body, dict):
+                out[s] = body
+    return out
+
+
+def _newer(a: dict | None, b: dict | None) -> dict | None:
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return a if isinstance(a, dict) else b if isinstance(b, dict) else None
+    sa, sb = _stamp(a.get("timestamp")), _stamp(b.get("timestamp"))
+    return b if sa is None or (sb is not None and sb > sa) else a
+
+
+async def last_stored_quotes(symbols: list[str], now: datetime) -> dict[str, dict]:
+    """Closed-market fix: the last stored quote body per contract with no network call: the newest of the live quote this process
+    kept and the taped one. Never raises."""
+    try:
+        taped = await asyncio.to_thread(_tape_quotes, symbols, now)
+    except Exception:  # noqa: BLE001 - display only: the card then says no last premium is stored
+        _log.warning("idea_closed_quote_tape_read_failed", exc_info=True)
+        taped = {}
+    out = {}
+    for s in symbols:
+        entry = CACHE.get(_live_key(s))
+        best = _newer(entry[1] if entry and isinstance(entry[1], dict) else None, taped.get(s))
+        if best is not None:
+            out[s] = best
+    return out
+
+
+def _entry_of(item: dict) -> float | None:
+    pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+    if str(pay.get("event_type") or "").upper() == "APPROACHING":   # no premium entry yet (staged.py stores 0.0)
+        return None
+    entry = _num(pay.get("price"))
+    return entry if entry is not None and entry > 0 else None
+
+
+def closed_display_quote(quote: dict | None, now: datetime, entry: float | None = None) -> dict:
+    """Closed-market fix, 23 Oct night (pure): the display block of an option card while the market is closed: state MARKET_CLOSED, the last
+    premium (the stored quote's last traded price) with its own time, and the distance to the entry from it. No stored
+    quote: MARKET_CLOSED with no price and the reason. Never a verdict."""
+    out = {"display_only": True, "state": MARKET_CLOSED, "bid": None, "ask": None, "ltp": None, "as_of": None,
+           "age_s": None, "source": None, "read": None, "cache_age_s": None, "last_premium": None,
+           "last_premium_at": None, "vs_entry_pct": None,
+           "reason": "market closed: no stored quote for this contract (nothing is fetched while closed)"}
+    leg = quote.get("leg") if isinstance(quote, dict) and isinstance(quote.get("leg"), dict) else None
+    if leg is None:
+        return out
+    bid, ask, ltp = (_num(leg.get(k)) for k in ("bidprice", "askPrice", "lastPrice"))
+    taped = isinstance(quote.get("replay"), dict)
+    stamp = _stamp(quote.get("timestamp")) or (_stamp(quote["replay"].get("recorded_at")) if taped else None)
+    out.update(bid=bid if bid and bid > 0 else None, ask=ask if ask and ask > 0 else None,
+               ltp=ltp if ltp and ltp > 0 else None, source=quote.get("source"), read="TAPE" if taped else "LAST_LIVE")
+    if stamp is not None:
+        out.update(as_of=stamp.isoformat(), age_s=round(max(0.0, (now - stamp).total_seconds()), 1))
+    if out["ltp"] is None:
+        out["reason"] = "market closed: the last stored quote has no last traded price"
+        return out
+    when = stamp.astimezone(clk.IST).strftime("%d %b %H:%M IST") if stamp else "an unknown time"
+    out.update(last_premium=out["ltp"], last_premium_at=out["as_of"], reason=f"market closed: last premium of {when}")
+    if entry is not None:
+        out["vs_entry_pct"] = round((out["ltp"] - entry) / entry * 100, 2)
+    return out
 
 
 async def attach_display_quotes(items: list[dict], statuses, now: datetime | None = None) -> int:
     """T-1288: item["quote_display"] (display_quote) on every APPROACHING / WATCHLIST (T-1437: or HELD_BACKTEST) option
     row in ``statuses`` that has no gate quote, from ONE no-wait read for all of them (prefetch_contract_quotes
-    wait=False: WebSocket, the TTL cache, a labelled stale cache copy; misses start the one shared background batch). Never waits for Kite and never touches
+    wait=False: WebSocket, the TTL cache, a labelled stale cache copy; misses start the one shared background batch).
+    Closed-market fix: while the market is closed (market_closed) EVERY option idea row in ``statuses`` gets closed_display_quote
+    from the last stored quote instead, and nothing is fetched. Never waits for Kite and never touches
     item["liquidity"], blocked_by, hard_to_exit or any field a gate, approval, alert or journal reads. Returns the number
     of rows annotated. Never raises."""
+    at = now or clk.now()
+    closed = market_closed(at)
     wanted = [(item, c) for item in items or [] if item.get("status") in statuses
-              for c in [_display_contract(item)] if c is not None]
+              for c in [_display_contract(item, closed)] if c is not None]
     if not wanted:
         return 0
+    if closed:
+        stored = await last_stored_quotes(list(dict.fromkeys(c["tradingsymbol"].upper() for _, c in wanted)), at)
+        for item, contract in wanted:
+            item["quote_display"] = closed_display_quote(stored.get(contract["tradingsymbol"].upper()), at,
+                                                         _entry_of(item))
+        return len(wanted)
     try:
         answers = await prefetch_contract_quotes([c for _, c in wanted], wait=False)
     except Exception:   # noqa: BLE001 - display only: the card then says no quote, with this reason
         _log.warning("idea_display_quote_read_failed", exc_info=True)
         answers = None
     answers = answers if isinstance(answers, dict) else {}
-    at = now or clk.now()
     for item, contract in wanted:
         answer = answers.get(contract["tradingsymbol"].upper())
         item["quote_display"] = display_quote(answer if answer is not None else

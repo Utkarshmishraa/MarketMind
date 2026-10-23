@@ -184,6 +184,12 @@ def test_t599_recorder_stores_two_nearest_expiries_without_mixing_history(monkey
     day, heads, by_id, expiry, _ = _load(store, "NIFTY", "2026-10-05")
     assert day == "2026-10-05" and expiry == "2026-10-06"
     assert len(heads) == 1 and len(by_id) == 1
+    # live 23 Oct (Options OI timeline drawn as a flat block with spikes): the timeline is ONE expiry per minute, never
+    # both recorded chains interleaved; the default is the front expiry, and the page's expiry can be asked for.
+    line = store.timeline("NIFTY", "2026-10-05")
+    assert [(p["time"], p["expiry"]) for p in line] == [("11:00", "2026-10-06")]
+    assert [p["expiry"] for p in store.timeline("NIFTY", "2026-10-05", "2026-10-13")] == ["2026-10-13"]
+    assert store.timeline("NIFTY", "2026-10-04") == []
 
 
 def test_t599_migrates_existing_snapshot_key_without_losing_rows(tmp_path):
@@ -227,6 +233,20 @@ def test_snapshot_status_route(tmp_path):
     app = create_app(data=InsightData(FakeKite(), ttl=0), store=SnapshotStore(tmp_path / "s.db"), record=False)
     body = TestClient(app).get("/api/snapshots/status?date=2026-10-05").json()
     assert body["recording"] is False and body["symbols"] == {} and body["keep_days"] == 0   # T-1066: 0 = keep every day
+
+
+def test_t1566_option_chain_symbols_route_lists_exactly_what_the_chain_route_serves(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from insight_data.api import create_app
+    from insight_data.snapshots import SnapshotStore
+    data = InsightData(FakeKite(), ttl=0)
+    client = TestClient(create_app(data=data, store=SnapshotStore(tmp_path / "s.db"), record=False))
+    body = client.get("/api/market/option-chain-symbols").json()
+    assert body == {"symbols": sorted(data.symbols), "provider": "KITE"}
+    assert "NIFTY" in body["symbols"] and "BANKNIFTY" in body["symbols"] and "RELIANCE" not in body["symbols"]
+    refused = client.get("/api/market/option-chain/RELIANCE")
+    assert refused.status_code == 400 and refused.json()["detail"].startswith("Unknown symbol")   # chain_symbols reads this
 
 
 def test_per_strike_timestamp_carries_the_ist_offset():

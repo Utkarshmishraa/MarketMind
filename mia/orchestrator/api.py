@@ -383,8 +383,10 @@ def create_app(
 
     # T-250 V5: gzip JSON/JS/CSS/HTML (history 530 KB -> ~15 KB). Added last = outermost. The SSE stream and PNG
     # evidence images bypass it: compression would buffer the event stream.
-    from orchestrator.http_perf import ChartCache, SelectiveGZip
+    from orchestrator.http_perf import ChartCache, SelectiveGZip, sqlite_version
     app.add_middleware(SelectiveGZip, minimum_size=1024)
+    # T-1564: the live store's write version for the list reads' 304 (every announced change + any commit to the file)
+    app.state.read_version = lambda: (decision_events.seq, sqlite_version(config.database_path))
 
     # T-442: a GET / HEAD never writes. While one is answered the kept contract check (contract_validity memory) is
     # only read; the background lapse sweep and the write paths keep it current. Pure ASGI, so the flag reaches the
@@ -577,6 +579,8 @@ def create_app(
     # T-216: after-close batch failures, UNAVAILABLE event sources and a missing F&O ban list, read-only.
     from orchestrator.batch_health import build_router as build_batch_health_router
     app.include_router(build_batch_health_router(ban_list_store, operations, idea_store))
+    from orchestrator.storage_view import build_router as build_storage_router   # T-1516 System > Storage, read-only
+    app.include_router(build_storage_router())
     from orchestrator.market_context import router as market_context_router   # R-089 / T-314: Insight analytics, information only
     app.include_router(market_context_router())
     from orchestrator.option_guide_router import build_router as option_guide_router; app.include_router(option_guide_router(config.insight_data_url))   # R-092 / T-316: information-only option guide

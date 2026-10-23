@@ -149,7 +149,7 @@ async function run() {
           await frame.click('.ui-kpi[data-kpi="losses"]');
           const d = frame.locator('.ui-drawer[data-open="true"]');
           await d.waitFor({timeout: 3000});
-          assert.match(await d.innerText(), /Losses in a row[\s\S]*Source: GET \/risk-day[\s\S]*3 losing trades in a row/);
+          assert.match(await d.innerText(), /Losses in a row[\s\S]*Source\s+GET \/risk-day[\s\S]*3 losing trades in a row/);   // T-1512: the source is a fact row
           await page.keyboard.press('Escape');
           await frame.waitForSelector('.ui-drawer[data-open="false"]', {state: 'attached', timeout: 3000});
           await frame.click('.ui-kpi[data-kpi="nifty"]');

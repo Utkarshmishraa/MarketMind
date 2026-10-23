@@ -24,7 +24,7 @@ export function Drawer({content, onClose}: {content: DrawerContent | null; onClo
   useEffect(() => {
     if (!open) return undefined;
     opener.current = document.activeElement;
-    const frame = requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('[data-drawer-close]')?.focus());
+    const frame = requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('[data-drawer-close]')?.focus({preventScroll: true}));   // never scrolls the page
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.stopPropagation(); onClose(); return; }
       if (event.key !== 'Tab' || !ref.current) return;   // focus stays inside while open
@@ -39,7 +39,7 @@ export function Drawer({content, onClose}: {content: DrawerContent | null; onClo
       cancelAnimationFrame(frame);
       document.removeEventListener('keydown', onKey);
       const back = opener.current as HTMLElement | null;
-      if (back && typeof back.focus === 'function' && document.contains(back)) back.focus();
+      if (back && typeof back.focus === 'function' && document.contains(back)) back.focus({preventScroll: true});
     };
   }, [open, onClose]);
   return (

@@ -31,6 +31,8 @@ from typing import Any, Iterable
 
 import yaml
 
+from config_cache import load_yaml
+
 import market_schedule
 
 log = logging.getLogger(__name__)
@@ -101,7 +103,7 @@ def window_for(*, now: datetime, horizon: str | None, kind: str | None, expiry: 
 def read_calendar(path: Path) -> tuple[list[dict] | None, str | None]:
     """config/event_calendar.yaml entries; (None, reason) when the file is missing or unreadable."""
     try:
-        data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+        data = load_yaml(path)   # T-1515: parsed once per file content
     except OSError as exc:
         return None, f"config/event_calendar.yaml not readable ({type(exc).__name__})"
     except yaml.YAMLError:

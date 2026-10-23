@@ -1093,7 +1093,8 @@ def _market_open(now: datetime, kind: str | None) -> bool | None:
 
 def _quote_state(position: dict, age, cfg: dict, now: datetime, cache: dict) -> dict:
     """``quote_stale`` + ``quote_state`` (FRESH | STALE | MARKET_CLOSED) for one monitor row."""
-    old = age is None or age > cfg["quote_stale_seconds"]
+    # code review 23 Oct #1: the Tracker's own price block says stale (a stored tick the stream no longer vouches for)
+    old = age is None or age > cfg["quote_stale_seconds"] or (position.get("price") or {}).get("stale") is True
     tracker = str(((position.get("quote") or {}).get("state")) or "").upper()
     if tracker == "MARKET_CLOSED":
         closed = True

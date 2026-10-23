@@ -829,6 +829,113 @@ def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: f
     return decision
 
 
+# ── T-1516: the storage survey behind System > Storage ───────────────────────────────────────────────────────────────
+# Every run refreshes the backup results and the backup drive's free space in <state>/storage.json (cheap: two small
+# result files); every STORAGE_SURVEY_EVERY_S, outside the 08:15-15:45 IST freeze on a trading day, a throwaway
+# container of the running decisions image mounts every data volume READ-ONLY and measures the stores
+# (mia/data_backup/storage_survey.py, at nice 19 / idle I/O, no network). Decisions reads the file read-only.
+SURVEY_MODULE = ROOT / "mia" / "data_backup" / "storage_survey.py"
+VOLUMES_FILE = ROOT / "deploy" / "docker" / "data-volumes.json"
+STORAGE_SURVEY_EVERY_S = 6 * 3600     # sizes change slowly; four measurements a day give the daily growth sample
+STORAGE_SURVEY_TIMEOUT_S = 300
+SNAPSHOT_KEEP = 1                     # Snapshot-Retention.ps1 -Keep default (T-907: keep ONE verified snapshot)
+
+
+def _load_survey(path: Path = SURVEY_MODULE):
+    spec = importlib.util.spec_from_file_location("mm_storage_survey", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def in_freeze(now: datetime, conf: dict, schedule_fn=_load_schedule) -> bool:
+    """Inside FREEZE_START-FREEZE_END IST on a weekday that may be a session (an unreadable calendar counts as one)."""
+    local = now.astimezone(timezone(timedelta(hours=5, minutes=30)))
+    start = _hhmm(conf.get("FREEZE_START", "08:15")) or (8, 15)
+    end = _hhmm(conf.get("FREEZE_END", "15:45")) or (15, 45)
+    if local.weekday() >= 5 or not start <= (local.hour, local.minute) < end:
+        return False
+    schedule = schedule_fn()
+    try:
+        return schedule is None or bool(schedule.may_be_session(local.date()))
+    except Exception:   # noqa: BLE001 - unknown day: treat it as a session (no load)
+        return True
+
+
+def data_volume_keys(path: Path = VOLUMES_FILE) -> tuple[list[str], dict]:
+    """The data volumes to measure (data-volumes.json; the disposable copy:false cache is left out) and the file."""
+    body = json.loads(path.read_text(encoding="utf-8"))
+    return [v["key"] for v in body.get("volumes", []) if v.get("copy", True) is not False], body
+
+
+def run_survey(image: str, keys: list[str], docker=None) -> tuple[dict | None, str | None]:
+    """(survey body, None) or (None, why): the survey in a throwaway container, every volume mounted read-only."""
+    docker = docker or _docker
+    mounts = [arg for key in keys for arg in ("-v", f"{PROJECT}-{key}:/v/{key}:ro")]
+    try:
+        out = docker("run", "--rm", "--network", "none", "--user", "0", "--cpus", "1", *mounts, image,
+                     "nice", "-n", "19", "ionice", "-c", "3", "python", "-m", "data_backup.storage_survey",
+                     "--root", "/v", "--catalogue", "/opt/mia/config/storage_stores.json",
+                     "--config-dir", "/opt/mia/config", timeout=STORAGE_SURVEY_TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, f"the survey container did not finish: {type(exc).__name__}"
+    line = next((ln for ln in reversed((out.stdout or "").splitlines()) if ln.startswith("{")), None)
+    try:
+        body = json.loads(line) if line else None
+    except ValueError:
+        body = None
+    if out.returncode != 0 or not isinstance(body, dict) or body.get("error"):
+        why = (body or {}).get("error") or redact((out.stderr or "").strip()[-200:]) or "no output"
+        return None, f"the survey failed (exit {out.returncode}): {why}"
+    return body, None
+
+
+def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, allow_survey: bool = True, docker=None,
+                 survey_mod=None, schedule_fn=_load_schedule, volumes_file: Path = VOLUMES_FILE) -> dict:
+    """Refresh <state>/storage.json: the backups and backup drive every run, the volume survey when due."""
+    docker = docker or _docker
+    mod = survey_mod or _load_survey()
+    path = data_root / "watchdog" / "storage.json"
+    local = data_root.parent            # local-data: volume-backup (after-close + safety results) and snapshots
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        previous = {}
+    try:
+        last = datetime.fromisoformat(str(previous.get("survey_attempt_at")).replace("Z", "+00:00"))
+    except ValueError:
+        last = None
+    due = last is None or (now - last).total_seconds() >= STORAGE_SURVEY_EVERY_S
+    survey_body, error = None, None
+    try:
+        keys, volumes = data_volume_keys(volumes_file)
+    except (OSError, ValueError, KeyError) as exc:
+        keys, volumes, error = [], {}, f"data-volumes.json unreadable: {type(exc).__name__}"
+    if not dry_run and allow_survey and due and keys and not in_freeze(now, conf, schedule_fn):
+        image = docker("inspect", "--format", "{{.Config.Image}}", f"{PROJECT}-decisions", timeout=30)
+        if image.returncode != 0 or not image.stdout.strip():
+            error = f"the {PROJECT}-decisions container is not there: no image to measure with"
+        else:
+            survey_body, error = run_survey(image.stdout.strip(), keys, docker)
+    backup_folder = local / "volume-backup"
+    rows = mod.backups(backup_folder / "copies.jsonl", local / "snapshots" / "nightly.jsonl")
+    try:
+        usage = shutil.disk_usage(backup_folder if backup_folder.exists() else local)
+        host_disk = {"total_bytes": usage.total, "free_bytes": usage.free, "measured_on": "backup drive"}
+    except OSError:
+        host_disk = None
+    policy = {"after_close_keep_days": (volumes.get("after_close") or {}).get("keep_days"), "snapshot_keep": SNAPSHOT_KEEP,
+              "safety_keep": (volumes.get("safety") or {}).get("keep"),
+              "disk_warn_gb": float(conf.get("DISK_WARN_GB", 20)), "disk_fail_gb": float(conf.get("DISK_FAIL_GB", 10))}
+    body = mod.host_body(previous, survey_body, error, rows, host_disk, policy, now)
+    if not dry_run:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name("storage.json.tmp")   # whole file or none: the reader never sees half a write
+        tmp.write_text(json.dumps(body), encoding="utf-8")
+        os.replace(tmp, path)
+    return {"surveyed": survey_body is not None, "error": error}
+
+
 def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -> dict:
     conf = ops_conf()
     now = time.time()
@@ -904,10 +1011,15 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
             fh.write(json.dumps(sample) + "\n")
     storage = storage_budget(samples, usage.free)
     model_load = warm_step(rows, state, new_state, conf, now, dry_run=dry_run or paused, data_root=data_root)
+    try:   # T-1516: the storage file never breaks a watchdog run; a deploy (paused) or a Docker stall skips the survey
+        storage_note = storage_step(data_root, conf, datetime.now(timezone.utc), dry_run=dry_run,
+                                    allow_survey=not (paused or stalled) and data_root == DATA_ROOT)   # tests: no Docker
+    except Exception as exc:   # noqa: BLE001
+        storage_note = {"surveyed": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
     report = {"at": stamp, "dry_run": dry_run, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
               "ai_mode": ai_host["mode"], "news_writer": ai_host["news_writer"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
-              "disk": disk, "storage": storage, "kernel": kernel}
+              "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note}
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)
         if not paused:

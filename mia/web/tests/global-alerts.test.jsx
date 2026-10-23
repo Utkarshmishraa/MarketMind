@@ -48,6 +48,14 @@ describe('model: the desk rules decide what is CRITICAL (alerts-fx.js, imported,
     expect(bannerLine(items[0])).not.toContain('rule stop');
   });
 
+  it('code review 23 Oct #3: a TRAILING_STOP_HIT carries the trail history to the banner (old code: no trail)', () => {
+    const trailed = { ...held, current_stop: 147.45, alerts: [{ type: 'TRAIL_MOVED', at: new Date(NOW - 60000).toISOString(), detail: { previous_stop: 108.4, new_stop: 147.45 } }] };
+    const m = { alerts: [{ ...stopHit, event_id: 'E-TSTOP-1', event_type: 'TRAILING_STOP_HIT' }], active: [trailed] };
+    const items = bannerItems(evaluate({ monitor: m, now: NOW }).effects, m, NOW);
+    expect(items[0].trail).toMatch(/Trail history: 108\.40 → 147\.45 at \d\d:\d\d/);
+    expect(bannerLine(items[0])).toMatch(/^NIFTY26OCT24500CE · Trailing stop reached: your plan says exit · Trail history: 108\.40 → 147\.45/);
+  });
+
   it('a stop approaching (derived from the held row) is on the banner; a target reached is not (coins, desk only banner)', () => {
     const near = { ...held, ltp: 186 };
     const { effects } = evaluate({ monitor: { alerts: [], active: [near] }, now: NOW });

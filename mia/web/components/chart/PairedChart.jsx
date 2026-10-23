@@ -1,0 +1,218 @@
+'use client';
+// T-1510 (owner 23 Oct 22:05: "chart should always show underlying and option charts together... maybe build a generic
+// component for that"; 22:10: "the charts level and timeframe are not getting synced properly"): the ONE paired chart.
+// Given a pair (pairing.resolvePair: option or future -> its underlying; a plain stock or index -> one pane) it draws the
+// underlying on top and the contract below with:
+// - ONE timeframe and range (props): every pane reads its candles through model.historyRequest and splits / builds them
+//   with model.closedCandles, so both panes sit on the same bucket boundaries (1W included) and none stays on an old one;
+// - ONE time window and ONE crosshair (time-sync.js): scroll / zoom on either moves both, hovering one shows the same time
+//   on the other;
+// - the same bar times on both panes (pairing.withWhitespace), so a sparse option's candles stand under the underlying's;
+// - levels from ONE rule (pairing.paneLevels, passed in per role): MIA levels vs YOUR GTT / own stop on the contract, the
+//   idea's invalidation / trigger and your invalidation on the underlying.
+// A pane is either handed in (`panes[role]`: the Charts page's main chart as `node`, or candles the caller already reads)
+// or reads its own history here (Kite candles via the server, the Kite stream for the forming bar). Read-only.
+import {useEffect, useMemo, useRef, useState} from 'react';
+import CandlesChart from '@/components/market-insight/CandlesChart';
+import {serverBaseUrl} from '@/lib/backend-transport';
+import {getJson} from '@/lib/get-json';
+import {subscribeLivePricesStream} from '@/lib/api-client';
+import {mergeCandles} from '@/lib/chart-history';
+import {useQuery} from '@tanstack/react-query';
+import {liveQueryOptions} from '@/lib/use-live-query';
+import {liveIntervalSeconds, nextLiveCandle} from './live-candle';
+import {HISTORY_TIMEOUT_MS, INTERVAL_SECONDS, closeKnownMinFor, closedCandles, historyRequest, historyRetryDelay} from './model';
+import {SHOW_DEFAULT} from './display';
+import {alignedTimes, levelKeys, timesSignature, withWhitespace} from './pairing';
+import {cleanHistory, paneDrawing, panePrice, tickFor, withLiveCandle} from './pane-data';
+import {createTimeSync} from './time-sync';
+import styles from './PairedChart.module.css';
+
+const ROLE_WORD = {underlying: 'underlying', option: 'option', future: 'future', single: ''};
+
+/** The pane's own candle history: the toolbar's range and timeframe, back to `historyStart` when the other pane has more. */
+function usePaneHistory({identity, range, timeframe, historyStart, enabled}) {
+  const {symbol, exchange} = identity || {};
+  const dataKey = `${symbol}|${exchange || ''}|${range}|${timeframe}`;
+  // T-1510 (live f314c097: the NIFTY pane said "timed out", its read answered 503): a failed read is retried twice with
+  // the Charts back-off (5 s, 10 s) before the pane says so, and the pane offers Retry; the last good candles stay drawn.
+  const q = useQuery({...liveQueryOptions({key: ['paired-pane-history', symbol, exchange, range, timeframe, historyStart], enabled: Boolean(enabled && symbol),
+    intervalMs: 60_000, queryFn: async ({signal}) => {
+      const body = await getJson(`${serverBaseUrl()}/zerodha/candles/history?${historyRequest(identity, {timeframe, range})}`, signal, HISTORY_TIMEOUT_MS);
+      let candles = cleanHistory(body);
+      if (Number.isFinite(historyStart) && candles.length && historyStart < candles[0].time) {
+        const older = await getJson(`${serverBaseUrl()}/zerodha/candles/history?${historyRequest(identity, {timeframe, range: 'MAX',
+          before: candles[0].time, days: Math.max(1, Math.ceil((candles[0].time - historyStart) / 86400))})}`, signal, HISTORY_TIMEOUT_MS);
+        candles = mergeCandles(cleanHistory(older), candles);
+      }
+      return {key: dataKey, candles, levels: body?.levels || null, index: Boolean(body?.is_index), error: body?.error || '',
+        source: body?.source || body?.provider || 'source unavailable'};
+    }}), retry: 2, retryDelay: n => historyRetryDelay(n)});
+  const error = q.error ? q.error.message || 'unavailable' : '';
+  const data = q.data && q.data.key === dataKey ? q.data : null;
+  return {data, loading: !data && !error, error: data ? data.error : error, refreshError: data ? error : '',
+    retrying: q.isFetching && q.failureCount > 0, refetch: () => q.refetch()};
+}
+
+/** T-1107: the forming bar of this pane from the same Kite stream as the main chart (day and week take none). */
+function useLiveBar({identity, timeframe, staleSeconds, closedRef}) {
+  const {symbol, exchange} = identity || {};
+  const [live, setLive] = useState({candle: null, tick: null});
+  const liveSeconds = liveIntervalSeconds(timeframe);
+  useEffect(() => {
+    setLive({candle: null, tick: null});
+    if (!symbol || !liveSeconds) return undefined;
+    const market = exchange || 'NSE';
+    let active = true;
+    const subscription = subscribeLivePricesStream(packet => {
+      if (!active) return;
+      const tick = tickFor(packet, symbol, market, staleSeconds ?? 0);
+      if (!tick) return;
+      setLive(prev => ({candle: nextLiveCandle(prev.candle, tick, liveSeconds, closedRef.current), tick}));
+    }, [`${market}:${symbol}`]);
+    return () => { active = false; subscription.close(); };
+  }, [symbol, exchange, liveSeconds, staleSeconds, closedRef]);
+  return live;
+}
+
+const ORDER = {underlying: 0, contract: 1, single: 0};
+
+function PaneFrame({role, identity, word, title, timeframe, range, closed, lines, live, bars, overlays, meta, children, compact}) {
+  return (
+    <section className={styles.pane} style={{order: ORDER[role]}} aria-label={role === 'underlying' ? 'Underlying chart' : role === 'single' ? 'Price chart' : 'Contract chart'}
+      data-testid={`paired-chart-${role}`} data-pane={role} data-symbol={identity?.symbol} data-timeframe={timeframe} data-range={range}
+      data-candle-count={closed.length} data-first-candle={closed[0]?.time ?? undefined} data-last-candle={closed.at(-1)?.time ?? undefined}
+      data-bars={bars.length} data-last-bar={bars.at(-1)?.time ?? undefined} data-levels={lines.length} data-level-keys={levelKeys(lines)} data-overlays={overlays}
+      data-live-candle={live || undefined} data-compact={compact ? 'true' : undefined}>
+      {/* the unit of the price axis is named (dataviz review 23 Oct: premium in ₹, an index in points, a stock in ₹) */}
+      {role !== 'single' || title ? <h2 className={styles.head}>{title || identity?.label}{word ? <span className={styles.word}> · {word}</span> : null}
+        <span className={styles.word} data-testid="paired-chart-unit"> · {identity?.index ? 'index points' : '₹'}</span></h2> : null}
+      {meta}
+      {children}
+    </section>
+  );
+}
+
+/** A pane that reads its own candles (the other pane of the Charts page, either pane of the quick view). */
+function LoadedPane({role, identity, word, title, range, timeframe, historyStart, staleSeconds, times, nowMs, marketClosed, own,
+  indOn, groupsOn, show, timeSync, align, onTimes, paneHeight, compact}) {
+  const hist = usePaneHistory({identity, range, timeframe, historyStart, enabled: true});
+  const nowSec = Math.floor((nowMs ?? Date.now()) / 1000);
+  const closeKnownMin = closeKnownMinFor(identity?.freezeKind ?? null, times);
+  const closed = useMemo(() => (hist.data ? closedCandles(hist.data.candles, timeframe, nowSec, {closeKnownMin}).closed : []),
+    // the minute clock only matters when a bar closes; nowSec / 60 keeps this from re-running every second
+    [hist.data, timeframe, Math.floor(nowSec / 60), closeKnownMin]); // eslint-disable-line react-hooks/exhaustive-deps
+  const closedRef = useRef(closed);
+  closedRef.current = closed;
+  const live = useLiveBar({identity, timeframe, staleSeconds, closedRef});
+  const sig = timesSignature(closed.map(c => c.time));
+  useEffect(() => { onTimes(role, closed.map(c => c.time)); }, [sig, role]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onTimes(role, null), [role]); // eslint-disable-line react-hooks/exhaustive-deps
+  const drawn = useMemo(() => paneDrawing(closed, hist.data?.levels, {indOn: indOn || {}, groupsOn: groupsOn || {}, show: show || SHOW_DEFAULT,
+    index: Boolean(hist.data?.index || identity?.index), own}), [closed, hist.data, indOn, groupsOn, show, own, identity]);
+  const shown = useMemo(() => withWhitespace(withLiveCandle(closed, live.candle), align), [closed, live.candle, align]);
+  const price = panePrice({tick: live.tick, lastCandle: closed.at(-1) || null, intervalS: INTERVAL_SECONDS[timeframe] || 300,
+    source: hist.data?.source, nowMs: nowMs ?? Date.now(), staleSeconds, closed: marketClosed});
+  const meta = (
+    <p className={styles.meta} data-testid="paired-chart-meta" data-state={hist.loading ? 'loading' : hist.error ? 'error' : price.state}
+      title={price.exact || undefined}>
+      {hist.loading ? (hist.retrying ? 'Loading candles… (retrying)' : 'Loading candles…') : hist.error ? <>
+        <span role="alert">{`${identity.label} chart unavailable: ${hist.error}`}</span>
+        <button type="button" className={styles.retry} onClick={hist.refetch} data-testid="paired-chart-retry">Retry</button></> : <>
+        <b className={styles.ltp}>{price.text}</b> <span>{price.source}</span>
+        {price.chip ? <span className="ui-age" data-state={price.state} data-testid="paired-chart-age"> {price.chip}</span> : null}</>}
+      {hist.refreshError ? <span data-stale="true">{` · refresh failed (${hist.refreshError}) · showing the last candles read`}</span> : null}
+    </p>
+  );
+  return (
+    <PaneFrame role={role} identity={identity} word={word} title={title} timeframe={timeframe} range={range} closed={closed} lines={drawn.lines}
+      live={live.candle?.time} bars={withWhitespace(closed, align)} overlays={drawn.overlays.length} meta={meta} compact={compact}>
+      {shown.length ? <CandlesChart candles={shown} contractKey={`paired:${role}:${identity.symbol}|${identity.exchange || ''}|${range}|${timeframe}`}
+        height={paneHeight === 'fill' ? '100%' : paneHeight} volume={!compact} label={`${identity.label} candles`} overlays={drawn.overlays} lines={drawn.lines} timeSync={timeSync} />
+        : !hist.loading && !hist.error ? <p className={styles.state} role="status">No candles in this range.</p> : null}
+    </PaneFrame>
+  );
+}
+
+/** A pane whose candles the caller reads (the quick view's contract): drawn with the shared bar times and lines. */
+function GivenPane({role, identity, word, title, range, timeframe, spec, timeSync, align, onTimes, paneHeight, compact}) {
+  const closed = spec.closed || [];
+  const sig = timesSignature(closed.map(c => c.time));
+  useEffect(() => { onTimes(role, closed.map(c => c.time)); }, [sig, role]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = useMemo(() => withWhitespace(spec.candles || closed, align), [spec.candles, closed, align]);
+  const lines = spec.lines || [];
+  return (
+    <PaneFrame role={role} identity={identity} word={word} title={title} timeframe={timeframe} range={range} closed={closed} lines={lines}
+      live={spec.liveTime} bars={withWhitespace(closed, align)} overlays={(spec.overlays || []).length} meta={spec.meta} compact={compact}>
+      {shown.length ? <CandlesChart candles={shown} contractKey={`paired:${role}:${spec.key || identity.symbol}|${range}|${timeframe}`} height={paneHeight === 'fill' ? '100%' : paneHeight}
+        volume={!compact} label={spec.label || `${identity.label} candles`} lines={lines} overlays={spec.overlays || null} timeSync={timeSync} />
+        : <p className={styles.state} role="status">{spec.emptyText || 'No candles yet.'}</p>}
+    </PaneFrame>
+  );
+}
+
+/**
+ * Props: pair (pairing.resolvePair), range, timeframe, panes ({underlying?, contract?, single?}: a handed-in pane is
+ * {node, closed, lines} (the Charts page's main chart; it is told the shared bar times through onAligned) or {closed,
+ * candles, lines, meta} (candles the caller reads); a role without one reads its own), levels ({underlying, contract}:
+ * pairing.paneLevels lines for the panes read here), historyStart, times (session times), nowMs, staleSeconds,
+ * marketClosed, indOn / groupsOn / show (the Charts toolbar), words ({underlying, contract}: the pane titles' second
+ * word), paneHeight ('fill' | px), compact, timeSync (the caller's, when its own chart is one of the panes).
+ */
+export default function PairedChart({pair, range = '1D', timeframe = '5minute', panes = {}, levels = {}, historyStart = null, times = null,
+  nowMs = null, staleSeconds = null, marketClosed = false, indOn = null, groupsOn = null, show = null, words = {}, paneHeight = 'fill',
+  compact = false, timeSync = null, testId = 'paired-chart'}) {
+  const ownSync = useMemo(() => createTimeSync(), []);
+  const sync = timeSync || ownSync;
+  const [peerTimes, setPeerTimes] = useState({});
+  const onTimes = useRef((role, list) => setPeerTimes(prev => {
+    const next = {...prev};
+    if (list === null) delete next[role]; else next[role] = list;
+    return timesSignature(prev[role]) === timesSignature(next[role]) && (role in prev) === (role in next) ? prev : next;
+  })).current;
+  const mode = pair?.mode || 'single';
+  const roles = mode === 'pair' ? ['underlying', 'contract'] : ['single'];
+  // handed-in panes report their own times here, read ones through onTimes
+  const handedTimes = roles.map(r => (panes[r]?.node ? (panes[r].closed || []).map(c => c.time) : null));
+  const handedSig = handedTimes.map(timesSignature).join('/');
+  const allTimes = roles.map((r, i) => handedTimes[i] || peerTimes[r] || []);
+  const allSig = allTimes.map(timesSignature).join('/');
+  const align = useMemo(() => (mode === 'pair' ? alignedTimes(...allTimes.map(ts => ts.map(time => ({time})))) : null),
+    [mode, allSig]); // eslint-disable-line react-hooks/exhaustive-deps
+  const alignSig = timesSignature(align);
+  useEffect(() => {
+    for (const r of roles) panes[r]?.onAligned?.(align);
+  }, [alignSig, handedSig]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a new range or timeframe is a new window: the pair forgets the old one (the leading chart fits the new candles)
+  useEffect(() => { if (!timeSync) ownSync.reset(); }, [range, timeframe, pair?.underlying?.symbol, pair?.contract?.symbol, timeSync, ownSync]);
+
+  const identityOf = r => (r === 'single' ? pair?.single : pair?.[r]);
+  const wordOf = r => words[r] ?? (r === 'underlying' ? ROLE_WORD.underlying : r === 'contract' ? ROLE_WORD[pair?.contract?.kind] || 'contract' : '');
+  return (
+    <div className={styles.root} data-testid={testId} data-mode={mode} data-timeframe={timeframe} data-range={range}
+      data-bars={align ? align.length : undefined} data-compact={compact ? 'true' : undefined}>
+      {/* a handed-in chart (the Charts page's one chart instance) is always the first child with the same key, so moving
+          between one pane and a pair, or between pairs, never remounts it; CSS order puts the underlying on top */}
+      {[...roles].sort((a, b) => Number(!panes[a]?.node) - Number(!panes[b]?.node)).map(r => {
+        const identity = identityOf(r);
+        const spec = panes[r];
+        if (!identity) return null;
+        if (spec?.node) {
+          const closed = spec.closed || [];
+          return (
+            <PaneFrame key="main" role={r} identity={identity} word={wordOf(r)} title={spec.title} timeframe={timeframe} range={range} closed={closed}
+              lines={spec.lines || []} live={spec.liveTime} bars={withWhitespace(closed, align)}
+              overlays={spec.overlays} meta={spec.meta} compact={compact}>
+              {spec.node}
+            </PaneFrame>
+          );
+        }
+        if (spec) return <GivenPane key={r} role={r} identity={identity} word={wordOf(r)} title={spec.title} range={range} timeframe={timeframe}
+          spec={spec} timeSync={sync} align={align} onTimes={onTimes} paneHeight={paneHeight} compact={compact} />;
+        return <LoadedPane key={`${r}:${identity.symbol}`} role={r} identity={identity} word={wordOf(r)} range={range} timeframe={timeframe}
+          historyStart={historyStart} staleSeconds={staleSeconds} times={times} nowMs={nowMs} marketClosed={marketClosed} own={levels[r] || []}
+          indOn={indOn} groupsOn={groupsOn} show={show} timeSync={sync} align={align} onTimes={onTimes} paneHeight={paneHeight} compact={compact} />;
+      })}
+    </div>
+  );
+}

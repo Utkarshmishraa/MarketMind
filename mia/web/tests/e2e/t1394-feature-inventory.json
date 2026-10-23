@@ -5,12 +5,13 @@
    "page": "Shell",
    "path": "/paper-ledger",
    "mock": "board",
+   "_steps": "live 23 Oct: a click outside a popover closes it (components/ui/Popover useDismiss), so the help menu and the Market panel words are both shown by opening the menu and turning Learn mode on (Learn keeps the words open)",
    "steps": [
     {
-     "click": "[data-testid=\"market-panel\"] [data-control=\"status-why\"]"
+     "click": "[data-testid=\"shell-header\"] [data-control=\"menu\"]"
     },
     {
-     "click": "[data-testid=\"shell-header\"] [data-control=\"menu\"]"
+     "click": "role=menu[name=\"Help and display\"] >> [data-control=\"learn\"]"
     }
    ],
    "items": [
@@ -725,15 +726,15 @@
     },
     {
      "id": "CHART-05",
-     "sel": "data-testid=live-chart-indicators-menu"
+     "sel": "data-testid=live-chart-quick"
     },
     {
      "id": "CHART-06",
-     "sel": "data-testid=live-chart-levels-menu"
+     "sel": "data-testid=live-chart-more-menu"
     },
     {
      "id": "CHART-07",
-     "sel": "data-testid=live-chart-overlay-menu"
+     "sel": "[data-quick=\"ideas\"]"
     },
     {
      "id": "CHART-08",
@@ -745,11 +746,11 @@
     },
     {
      "id": "CHART-11",
-     "sel": "[data-rail=\"ideas\"]"
+     "sel": "[data-rail=\"desk-decide\"]"
     },
     {
      "id": "CHART-11b",
-     "sel": "[data-rail=\"trades\"]"
+     "sel": "[data-rail=\"desk-active\"]"
     },
     {
      "id": "CHART-12",

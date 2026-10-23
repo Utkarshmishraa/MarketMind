@@ -127,34 +127,38 @@ function AiStatus {
 }
 . (Join-Path $repo 'deploy\docker\Services.ps1')   # T-1495: the one service list, deploy/docker/services.json
 $KnownServices = Get-MmServices
-function RunningShaMismatch([string]$sha, [string]$service) {
+function RunningShaMismatch([string]$sha, [string]$service, [bool]$aiWasRunning) {
     # 23 Oct 00:15 (T-1422): 'mm deploy <sha> -DryRun' took -DryRun as a service, deployed nothing and said DEPLOYED (the
-    # smoke of a non-web deploy does not read the build stamp). Every running container of the deploy must run the image
-    # this SHA built (T-1416 tags each build marketmind/<service>:<sha8>); a mismatch fails the deploy like a failed smoke.
-    $want = $sha.Substring(0, [Math]::Min(8, $sha.Length))
-    $names = @(& docker ps --filter 'label=com.docker.compose.project=marketmind-prod' --format '{{.Names}}' 2>$null)
-    if ($service) { $names = @($names | Where-Object { $_ -eq "marketmind-prod-$service" }) }
-    $bad = @()
-    foreach ($n in $names) {
-        $svc = $n -replace '^marketmind-prod-', ''
-        $running = (& docker inspect -f '{{.Image}}' $n 2>$null)
-        $built = (& docker image inspect -f '{{.Id}}' "marketmind/${svc}:$want" 2>$null)
-        if (-not $built -or $running -ne $built) { $bad += "$n does not run marketmind/${svc}:$want" }
-    }
-    if (-not $names) { $bad += "no running container for $(if ($service) { $service } else { 'the stack' })" }
-    return $bad
+    # smoke of a non-web deploy does not read the build stamp). Every service the deploy covers must run the image this
+    # SHA built (T-1416 tags each build marketmind/<service>:<sha8>); a mismatch fails the deploy like a failed smoke.
+    # T-1550: the services come from Run-Docker's own rule (Get-MmDeployServices: ai on an always host, or when it ran
+    # before the deploy), and the image is compared by content (Get-MmImageContentId), as compose decides a recreate.
+    $aiHost = AiHostMode
+    $covered = Get-MmDeployServices -AllServices $KnownServices -Service @($service | Where-Object { $_ }) -AiAlways ($aiHost -and $aiHost.Mode -eq 'always') -AiRunning $aiWasRunning
+    return @(Get-MmShaMismatch -Sha8 (Get-MmSha8 $sha) -Services $covered -Prefix 'marketmind-prod')
 }
 function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [switch]$Reuse) {
     $prev = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
+    $aiWasRunning = Test-MmAiRunning -Project 'marketmind-prod'   # T-1550: read before the up, as Run-Docker reads it
     Deploy $sha $service -Reuse:$Reuse
     for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' marketmind-prod-web 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }   # T-972 name
     $stamp = if (-not $service -or $service -eq 'web') { $sha } else { 'none' }
-    $mismatch = @(RunningShaMismatch $sha $service)
+    $mismatch = @(RunningShaMismatch $sha $service $aiWasRunning)
     $deployExit = $script:RunDockerExit
     if ($mismatch) { Say "NOT DEPLOYED: $($mismatch -join '; ')"; Record $sha $service "NOT DEPLOYED (Run-Docker exit $deployExit): $($mismatch -join '; ')" }
     else {
         $code = Smoke $sha $stamp $pages
-        if ($code -eq 0) { Record $sha $service "DEPLOYED, smoke passed (Run-Docker exit $deployExit)" (LatestSmoke); Say "DEPLOYED $sha and smoke PASSED"; return 0 }
+        if ($code -eq 0) {
+            Record $sha $service "DEPLOYED, smoke passed (Run-Docker exit $deployExit)" (LatestSmoke); Say "DEPLOYED $sha and smoke PASSED"
+            # T-1569 (owner 24 Oct: "docker images keep getting accumulated, do cleanup on every deploy"): the daily cleanup
+            # right after every good deploy. It keeps the running images and the rollback images of last-good and the newest
+            # smoke-passed commits, never touches volumes, and skips itself in market hours and while a gate runs.
+            Say 'post-deploy cleanup (images, build cache, old build contexts)'
+            # after a good deploy keep only what a rollback needs: the running images and ONE earlier smoke-passed commit;
+            # builds of commits that never passed a smoke (e.g. a rolled-back deploy) go at once, whatever their age
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') -KeepRollbackShas 2 -KeepImageHours 0 | Out-Host
+            return 0
+        }
         Record $sha $service "SMOKE FAILED (smoke exit $code, Run-Docker exit $deployExit)" (LatestSmoke)
     }
     if ($prev -and $prev -ne $sha) {
@@ -165,7 +169,15 @@ function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [s
 }
 
 switch ($Command) {
-    'gate' { if (MarketHours) { Say 'refused: no gate 08:15-15:45 IST on trading days (use hotfix)'; exit 2 }; exit (InWsl 'scripts/run-gate.sh') }
+    'gate' {
+        if (MarketHours) { Say 'refused: no gate 08:15-15:45 IST on trading days (use hotfix)'; exit 2 }
+        $gateExit = InWsl 'scripts/run-gate.sh'
+        # T-1569 root cause: the cleanup skips itself while a gate runs, and on 23 Oct gates ran back to back all
+        # evening, so the gate's image builds and build cache piled up (19.9 GB cache). Clean once the gate is done.
+        Say 'post-gate cleanup (gate images, build cache)'
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') | Out-Host
+        exit $gateExit
+    }
     'precheck' { exit (InWsl 'scripts/precheck.sh' @($Rest[0])) }
     'test-js' { exit (InWsl 'scripts/test-js.sh') }
     'smoke' { exit (Smoke ($Rest | Select-Object -First 1)) }
@@ -218,6 +230,11 @@ switch ($Command) {
         if ($Rest -contains '-Mirror') { $a += '-Mirror' }
         Say "dev stack $act$(if ($Rest -contains '-Mirror') { ' (live mirror)' })"
         & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Removed|Error|error:|refus|Could not|FAIL|URL|MIRROR|smoke' } | ForEach-Object { Write-Host "  $_" }
+        if ($act -eq 'down') {
+            # T-1569: the dev stack builds its own marketmind/<service>:dev set (~8 GB of tags); it goes with the stack
+            $devImages = @(& docker images --format '{{.Repository}}:{{.Tag}}' 2>$null | Where-Object { $_ -match '^marketmind/[a-z-]+:dev$' })
+            if ($devImages) { & docker rmi $devImages 2>&1 | Out-Null; Say "removed $($devImages.Count) dev-stack images" }
+        }
         exit 0
     }
     'ai' {

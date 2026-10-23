@@ -210,7 +210,8 @@ def test_json_reads_get_an_etag_and_304_and_writes_are_untouched(realistic):
     seed(store, lapsed=3, pending=0)
     first = c.get(INBOX, params={"mode": "live", "limit": 50})
     etag = first.headers.get("etag")
-    assert first.status_code == 200 and etag and etag.startswith('W/"')
+    # T-1564: the list reads carry a strong read ETag (http_perf.read_etag: the body without its read instant)
+    assert first.status_code == 200 and etag and etag.startswith('"inbox-')
     again = c.get(INBOX, params={"mode": "live", "limit": 50}, headers={"If-None-Match": etag})
     assert again.status_code == 304 and again.content == b""
     other = c.get(INBOX, params={"mode": "live", "limit": 50}, headers={"If-None-Match": 'W/"nope"'})

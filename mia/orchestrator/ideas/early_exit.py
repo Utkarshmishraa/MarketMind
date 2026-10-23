@@ -69,9 +69,9 @@ def _number(block: dict, key: str, name: str, *, integer: bool = False, minimum:
 
 def load_config(path: Path | None = None) -> dict:
     """The validated early-exit config. Raises EarlyExitConfigError (never guesses)."""
-    import yaml
+    from config_cache import load_yaml
     try:
-        raw = yaml.safe_load(Path(path or CONFIG_PATH).read_text(encoding="utf-8")) or {}
+        raw = load_yaml(path or CONFIG_PATH) or {}   # T-1515: parsed once per file content
     except (OSError, ValueError) as exc:
         raise EarlyExitConfigError(f"early-exit config unreadable: {exc}") from exc
     if not isinstance(raw, dict):

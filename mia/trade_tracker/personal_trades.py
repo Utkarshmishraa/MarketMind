@@ -512,8 +512,10 @@ def level_sources(pos: dict) -> dict:
 
     def gtt(label: str) -> float | None:
         values = [_num(t.get("trigger")) for t in triggers if t.get("label") == label and t.get("covers_position")]
-        values = [v for v in values if v is not None]
-        return values[0] if len(values) == 1 else None   # two different covering triggers: no single GTT level
+        distinct = {v for v in values if v is not None}
+        # two DIFFERENT covering triggers: no single GTT level; code review 23 Oct #8: two equal ones (a duplicate
+        # left by a modify) are one level
+        return distinct.pop() if len(distinct) == 1 else None
     user = pos.get("user_plan") or {}
     return {"rule": LEVEL_RULE,
             "mia": {"source": "MIA_RULE", "status": levels.get("status"), "basis": levels.get("basis"),

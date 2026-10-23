@@ -158,7 +158,8 @@ build_context() {  # unpack mia/ plus the UI's runtime docs at $sha into $CONTEX
         # before that file falls back to the list it would have used
         spec="$(git -C "$REPO_ROOT" show "$sha:deploy/docker/context-paths.txt" 2>/dev/null \
             || printf '%s\n' mia aiad/src aiad/pyproject.toml 're:^docs/BOARD\.md$' 're:^docs/designs/ux-register\.json$' \
-                're:^docs/designs/[^/]+\.md$' 're:^docs/designs/design-system/tokens\.json$')"
+                're:^docs/designs/[^/]+\.md$' 're:^docs/designs/design-system/tokens\.json$' \
+                're:^docs/reviews/[^/]+/[^/]*prereg[^/]*\.md$')"
         paths="$(printf '%s\n' "$spec" | grep -vE '^[[:space:]]*(#|$)' | grep -v '^re:' || true)"
         pattern="$(printf '%s\n' "$spec" | sed -n 's/^re://p' | paste -sd'|' -)"
         docs="$(git -C "$REPO_ROOT" ls-tree -r --name-only "$sha" -- docs | grep -E "${pattern:-^$}" || true)"
@@ -167,6 +168,8 @@ build_context() {  # unpack mia/ plus the UI's runtime docs at $sha into $CONTEX
         mkdir -p "$root/mia/docs"
         [[ ! -f "$root/docs/BOARD.md" ]] || cp "$root/docs/BOARD.md" "$root/mia/docs/"
         [[ ! -d "$root/docs/designs" ]] || cp -R "$root/docs/designs" "$root/mia/docs/"
+        # T-831 follow-up: the replay jobs refuse a candidate whose pre-registration is missing, so they ship with the code
+        [[ ! -d "$root/docs/reviews" ]] || cp -R "$root/docs/reviews" "$root/mia/docs/"
         [[ -f "$root/mia/docs/designs/ux-register.json" ]] || die "Docker context is missing the committed UX register"
         printf '%s' "$sha" > "$root/.source-sha"
     fi
