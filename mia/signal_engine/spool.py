@@ -18,11 +18,11 @@ import shutil
 import threading
 import time
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time as dtime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterable, Iterator, List, Optional, Tuple
 
-from .bars import IST
+from .bars import IST, current_schedule
 from .types import Tick
 
 log = logging.getLogger("signal_engine.spool")
@@ -231,6 +231,34 @@ class SpoolWriter:
                 self._fh.close()
                 self._fh = None
                 self._path = None
+
+
+# --- when ticks are spooled (T-1606) -----------------------------------------------------------------------------------
+def tape_window(day: date, schedule=None) -> Optional[Tuple[dtime, dtime]]:
+    """[earliest phase start, latest phase end) of ``day``'s schedule era over every segment and phase (pre-open,
+    continuous, closing auction, post-close: 09:00-16:00 IST in the CAS era), or None when the day is no session.
+
+    A session day is a verified trading day (``Schedule.is_trading_day``) or, when the calendar does not know the day
+    (UNKNOWN), a weekday that is not a known closed day (``may_be_session``): ticks of a day that may be a session are
+    evidence and are kept. Weekends, holidays and special sessions with pending timings spool nothing."""
+    sched = schedule if schedule is not None else current_schedule()
+    answer = sched.is_trading_day(day)
+    if answer is False or (answer is None and not sched.may_be_session(day)):
+        return None
+    era = sched.era_for(day)
+    if era is None:
+        return None
+    windows = [w for seg in era.segments.values() for w in seg.values()
+               if isinstance(w, tuple) and len(w) == 2 and all(isinstance(x, dtime) for x in w)]
+    return (min(w[0] for w in windows), max(w[1] for w in windows)) if windows else None
+
+
+def tape_open(epoch: float, schedule=None) -> bool:
+    """T-1606: a tick received at ``epoch`` belongs to the day's tick tape (inside that IST day's ``tape_window``).
+    Before, every tick the socket delivered was spooled: folders for weekends and files for 00-01 h and 22-23 h."""
+    local = datetime.fromtimestamp(epoch, IST)
+    w = tape_window(local.date(), schedule)
+    return w is not None and w[0] <= local.time().replace(tzinfo=None) < w[1]
 
 
 def _ends_with_newline(path: Path) -> bool:
