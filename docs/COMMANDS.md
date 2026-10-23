@@ -81,6 +81,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
 # T-1515 page speed: endpoint budgets (mia/config/ui/perf-budget.json apiP95Ms / pages.desk.refreshP95Ms), the list
 # reads encoded off the event loop, no config YAML re-parsed on a warm Desk refresh, the config caches
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests/test_t1515_endpoint_budget.py orchestrator/tests/test_t1515_config_cache.py'
+# T-1549 backtest rebuild resumes after a jobs restart (byte-identical result); T-1568 decisions event-loop hot paths
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider replay_lab/tests/test_t1549_rebuild_resume.py orchestrator/tests/test_t1568_loop_stalls.py'
 # T-1515: /news with AIAD off (deadline + retry window); the smoke's page timing (node tests, no live stack)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia/server && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t1515_news_aiad_down.py'
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && PATH=/opt/node/bin:$PATH node --test scripts/page-timing.test.cjs'
