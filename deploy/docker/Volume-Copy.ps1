@@ -45,10 +45,10 @@ if ($Mode -eq 'safety') {
     $window = Get-MarketHoursHold -Now $Now -CalendarFile $CalendarFile -Start $settings.Safety.window_ist[0] -End $settings.Safety.window_ist[1]
     if (-not $window.Held -and -not $Force) { exit 0 }   # outside the session: nothing to do (not an error)
 } else {
-    $freeze = Get-MarketHoursHold -Now $Now -CalendarFile $CalendarFile -Start '08:15' -End '15:45'
+    $freeze = Get-ChangeFreezeHold -Now $Now -CalendarFile $CalendarFile   # T-1521: the window from deploy\ops.conf
     $window = $freeze
     if ($freeze.Held -and -not $Force) {
-        Write-Host "T-946: after-close copy refused at $($freeze.Clock) IST on trading day $($freeze.Day): it runs after 15:45 IST." -ForegroundColor Yellow
+        Write-Host "T-946: after-close copy refused at $($freeze.Clock) IST on trading day $($freeze.Day): it runs after $($freeze.End) IST." -ForegroundColor Yellow
         exit 3
     }
 }

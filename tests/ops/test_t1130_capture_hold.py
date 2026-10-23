@@ -12,7 +12,7 @@ def test_the_capture_hold_runs_before_the_lock_and_any_build():
     hold = RUN.index("T-1130: market data capture keeps running")
     assert hold < RUN.index("Enter-RunDockerLock") < RUN.index("git -C $repoRoot archive")
     block = RUN[hold:RUN.index("# T-897")]
-    assert "Get-MarketHoursHold" in block and "market_calendar.json" in block   # the one hold rule, holiday-aware
+    assert "Get-ChangeFreezeHold -Now $Now" in block   # the one hold rule, holiday-aware (T-1521: ops.conf window)
     assert "$CaptureServices = Get-MmServices -Kind capture" in block   # T-1495: services.json
     for refusal in ("'down' refused", "a full '$Action' refused", "capture market data and are not rebuilt"):
         assert refusal in block

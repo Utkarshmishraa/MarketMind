@@ -34,8 +34,11 @@ def compose_data_dirs() -> set[str]:
     return found
 
 
+OFF_HOURS = "2026-10-24T12:00:00+05:30"   # T-1521: a Saturday, so the change-freeze guard never decides these cases
+
+
 def run(*args, env=None, cwd=None):
-    full_env = {**os.environ, **(env or {})}
+    full_env = {**os.environ, "MM_NOW": OFF_HOURS, **(env or {})}
     return subprocess.run([BASH, str(RUNNER), *args], capture_output=True, text=True, env=full_env, cwd=cwd,
                           timeout=60)
 
@@ -80,7 +83,10 @@ def test_build_refuses_committed_credential_or_database_paths(tmp_path):
     shutil.copy(RUNNER, repo / "deploy" / "docker" / "run-docker.sh")
     shutil.copy(COMPOSE, repo / "deploy" / "docker" / "compose.yaml")
     shutil.copy(RUNNER.parent / "environments.json", repo / "deploy" / "docker" / "environments.json")   # T-1575
-    (repo / "mia").mkdir()
+    for rel in ("scripts/market_hours_guard.py", "scripts/mm_policy.py", "deploy/ops.conf",
+                "mia/config/market_calendar.json"):   # T-1521: build is refused without the change-freeze guard
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / rel, repo / rel)
     (repo / "mia" / "app.py").write_text("print('x')\n")
     (repo / "mia" / "state.sqlite3").write_text("not really a database\n")
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
@@ -88,7 +94,8 @@ def test_build_refuses_committed_credential_or_database_paths(tmp_path):
     subprocess.run([*git, "add", "-A"], check=True)
     subprocess.run([*git, "commit", "-q", "-m", "fixture"], check=True)
     result = subprocess.run([BASH, str(repo / "deploy" / "docker" / "run-docker.sh"), "build"], capture_output=True,
-                            text=True, timeout=60, env={**os.environ, "MARKETMIND_HOME": str(tmp_path / "home")})
+                            text=True, timeout=60, env={**os.environ, "MARKETMIND_HOME": str(tmp_path / "home"),
+                                                        "MM_NOW": OFF_HOURS})
     assert result.returncode != 0 and "refusing to build" in result.stderr
     assert not (tmp_path / "home" / "contexts").exists() or not any((tmp_path / "home" / "contexts").iterdir())
 

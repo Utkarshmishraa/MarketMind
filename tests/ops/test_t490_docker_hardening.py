@@ -45,6 +45,7 @@ def test_restart_error_in_the_incident_row_is_redacted():
 def test_capture_is_withheld_when_the_shared_redaction_cannot_load(monkeypatch, tmp_path):
     assert wd._load_redactor(tmp_path / "missing-redact.py") is None
     monkeypatch.setattr(wd, "_load_redactor", lambda path=None: None)
+    monkeypatch.setattr(wd, "_REDACTOR", [])   # T-1532: the redactor is loaded once per process
     assert wd.redact(RAW_LOG) == wd.WITHHELD
 
 

@@ -299,6 +299,10 @@ case "$ROLE" in ""|live|dev) ;; *) die "--role must be live or dev" ;; esac
 case "$AI_MODE" in ""|always|on-demand) ;; *) die "--ai-mode must be always or on-demand" ;; esac
 case "$NEWS_WRITER" in ""|aiad|server) ;; *) die "--news-writer must be aiad or server" ;; esac
 [[ -z "$REF" || "$ACTION" == context ]] || die "--ref is only for: context"
+# T-1521: build, up, rollback and down are refused in the change freeze like every other deploy entry: the one guard
+# (scripts/market_hours_guard.py, the deploy/ops.conf window, holiday-aware; GATE_IN_SESSION=1 + a reason overrides,
+# logged). A missing guard refuses too (python3 exits 2), never lets the deploy through.
+freeze_guard() { python3 "$REPO_ROOT/scripts/market_hours_guard.py" "run-docker $ACTION" || die "refused in the change freeze (above)"; }
 
 case "$ACTION" in
     plan) plan ;;
@@ -309,6 +313,7 @@ case "$ACTION" in
         echo "$CONTEXT_BASE/$SHA"
         ;;
     build|up)
+        freeze_guard
         [[ "$ACTION" == build ]] || { check_data_dirs; ensure_service_token; }
         SHA="$(head_sha)"
         build_context "$SHA"
@@ -325,6 +330,7 @@ case "$ACTION" in
         fi
         ;;
     rollback)
+        freeze_guard
         check_data_dirs
         ensure_service_token
         [[ -f "$DEPLOY_STATE/previous" ]] || die "no previous deployment recorded in $DEPLOY_STATE"
@@ -338,6 +344,7 @@ case "$ACTION" in
         echo "Rolled back to ${SHA:0:12}"
         ;;
     down|ps|logs|status)
+        [[ "$ACTION" != down ]] || freeze_guard
         SHA="$(cat "$DEPLOY_STATE/current" 2>/dev/null || head_sha)"
         export_env "$SHA"
         case "$ACTION" in
