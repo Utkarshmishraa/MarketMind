@@ -262,7 +262,7 @@ declare -A PYSHARDS=([orch]="$GATE_ORCH_SHARDS")
 # gate (exit 2): it can never drop silently out of a precheck.
 area_of() {
   case "$1" in
-    clientbuild|cliente2e|vitest|djs|nodetest|smoke|uiagg|ui-*) echo client ;;
+    clientbuild|cliente2e|vitest|djs|nodetest|smoke|e2enode|uiagg|ui-*) echo client ;;
     orch|orch-plan|orch-s[0-9]*|server|mia[0-9]*|insight|restart|replay|aiad|adr8|mutation) echo python ;;
     ops|dockerimg|winps|test-session-export|test-signal-engine-installer) echo ops ;;
     *) echo none ;;
@@ -541,6 +541,10 @@ smoke_missing() { echo "[FAIL] browser smoke — tests/e2e/run-smoke.sh missing 
 if [ -f "$WORK/tests/e2e/run-smoke.sh" ]; then
   job smoke 1 "" "browser smoke (Orchestrator dashboard)" run "browser smoke (Orchestrator dashboard)" "$WORK" env MIA_PY="$MIA_PY" bash tests/e2e/run-smoke.sh "$WORK/mia"
 else job smoke 0 "" "browser smoke" smoke_missing; fi
+# T-1531: the node tests beside the browser scripts (tests/e2e/*.test.cjs: the post-deploy smoke's 5xx and speed-budget
+# checks with a fake app on a local port, the browser-smoke policy); Playwright from the client's node_modules
+e2e_node=("$WORK"/tests/e2e/*.test.cjs)
+[ "${#e2e_node[@]}" -gt 0 ] && job e2enode 1 "" "e2e node tests (tests/e2e/*.test.cjs)" run "e2e node tests (tests/e2e/*.test.cjs)" "$WORK" env NODE_PATH="$CLIENT_NM" timeout 600 node --test "${e2e_node[@]}"
 if [ "$UI_ON" = 1 ]; then job uiagg 0 "$ui_deps" "browser panels (e2e)" ui_aggregate "$ui_n"
 else job uiagg 0 "" "browser panels (e2e)" echo "[SKIP] browser panels (e2e) — Playwright/Chromium not found ($PW_MOD)"; fi
 # O-07: shell tests on temp trees (no root, no network, no machine changes).

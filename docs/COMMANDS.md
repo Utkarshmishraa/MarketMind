@@ -109,7 +109,8 @@ python scripts/ui_tokens.py --check
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && /opt/node/bin/node tests/test_t911_alert_ids.js'
 # Precheck before any push (client | python | ops | all); push only on PRECHECK PASSED. T-1531: it is
 # `release-gate.sh --area <area> HEAD`, the gate's own suites of that area (area_of in the gate; all = the full gate):
-# client = vitest, next build, client e2e + visual, dashboard JS, node --test, browser smoke, desk panels;
+# client = vitest, next build, client e2e + visual, dashboard JS, node --test (mia/tests, tests/e2e/*.test.cjs),
+# browser smoke, desk panels;
 # python = every mia/ and aiad/ pytest suite incl. replay_lab; ops = tests/ops, shell tests, Windows deploy-script tests
 # (powershell.exe through WSL interop), docker images; ops/all also run cleanup-check.sh
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm bash scripts/precheck.sh all'

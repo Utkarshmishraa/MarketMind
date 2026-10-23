@@ -79,7 +79,7 @@ def test_every_gate_job_has_exactly_one_area_and_every_area_has_suites():
     assert [i for i, a in areas.items() if a not in ("client", "python", "ops")] == [], areas
     assert {a for a in areas.values()} == {"client", "python", "ops"}
     # the area split the precheck modes promise (scripts/precheck.sh header)
-    assert areas["vitest"] == areas["cliente2e"] == areas["uiagg"] == areas["ui-desk-v2-a-ui"] == "client"
+    assert areas["vitest"] == areas["cliente2e"] == areas["uiagg"] == areas["ui-desk-v2-a-ui"] == areas["e2enode"] == "client"
     assert areas["orch"] == areas["orch-s1"] == areas["aiad"] == areas["replay"] == areas["restart"] == "python"
     assert areas["ops"] == areas["dockerimg"] == areas["winps"] == "ops"
 
@@ -178,9 +178,12 @@ def test_every_node_test_file_is_run_by_the_gate():
     files = _git_files()
     ops = "\n".join((ROOT / f).read_text(encoding="utf-8", errors="replace") for f in files
                     if f.startswith("tests/ops/") and f.endswith(".py"))
-    # *.test.cjs outside mia/web (Vitest owns mia/web/tests): each is run by a tests/ops file with node --test
-    for f in [f for f in files if f.endswith(".test.cjs") and not f.startswith("mia/web/")]:
+    # tests/e2e/*.test.cjs: the gate's "e2e node tests" job; other *.test.cjs outside mia/web (Vitest owns
+    # mia/web/tests): each is run by a tests/ops file with node --test
+    assert 'e2e_node=("$WORK"/tests/e2e/*.test.cjs)' in GATE and 'node --test "${e2e_node[@]}"' in GATE
+    for f in [f for f in files if f.endswith(".test.cjs") and not f.startswith(("mia/web/", "tests/e2e/"))]:
         assert f'"node", "--test", "{f}"' in ops, f"{f}: no gate suite runs it"
+    assert [f for f in files if f.endswith(".test.cjs") and f.startswith("tests/e2e/") and f.count("/") != 2] == []
     # tests/e2e/*.cjs: the *-ui.cjs scripts are the gate's browser panels (glob); every other file is a helper some
     # file requires or imports, or the browser smoke that run-smoke.sh starts
     assert 'for f in "$WORK"/tests/e2e/desk-v2-*-ui.cjs "$WORK"/tests/e2e/*-ui.cjs; do' in GATE
