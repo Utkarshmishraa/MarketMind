@@ -496,7 +496,7 @@ export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = nu
               </small>}
             </td>
             <td style={{ textAlign: 'right', padding: 9 }}>
-              {holdingNumber(row.displayQuantity)} shares
+              {row.sharesText}
               {row.t1Visible && <small style={{ display: 'block', color: 'var(--muted)' }}>T1 {holdingNumber(row.t1Quantity)}</small>}
               {row.pledgedVisible && <small style={{ display: 'block', color: 'var(--muted)' }}>pledged {holdingNumber(row.pledgedQuantity)}</small>}
             </td>
@@ -1329,22 +1329,27 @@ export default function PortfolioPage() {
   // at 4 columns the Kite card spans all four rows beside them (its allocation chart grows, its table has room for a
   // long list), at 3 columns cash sits with the holding cards and the summary and insights stack beside the Kite card.
   // With imported rows the list, summary and insights keep their 2 x 2 slots (unchanged).
+  // T-1604: more than two holding cards fill the first row, so the Kite card cannot span all four rows (it was squeezed to
+  // one row at 1920 with three holdings): it takes the three rows under them with a smaller chart (three columns wide
+  // with three holding cards, so the one-line cards fill the last column instead of growing into empty cells), and the
+  // one-line cards narrow to one column beside it. (At 3 columns a longer Kite table than fits 2 x 2 goes to its drawer.)
   const noImport = rows.length === 0;
   const fourCols = (gridCols ?? 0) >= 4;
   const kiteTall = noImport && fourCols;
-  const kiteCard = {id: 'kite', title: 'Kite holdings', asOf: kite ? kiteAt : undefined, staleAfterS: 300, w: 2, h: kiteTall ? 4 : 2,   // wide (spec 3.3 R3: a table): its 6 columns never fit one column (t1095)
+  const tiles = holdingCards(kite, {showRupees, kiteAt});
+  const crowded = kiteTall && tiles.length > 2;
+  const kiteCard = {id: 'kite', title: 'Kite holdings', asOf: kite ? kiteAt : undefined, staleAfterS: 300, w: crowded && tiles.length === 3 ? 3 : 2, h: kiteTall ? (crowded ? 3 : 4) : 2,   // wide (spec 3.3 R3: a table): its 6 columns never fit one column (t1095)
     ...(kite ? {} : {state: kiteReason ? 'na' : undefined, reason: kiteReason || undefined}),
     chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{kite ? 'read-only' : 'not read'}</span>,
-    body: <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} tall={kiteTall} />};
+    body: <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} tall={kiteTall ? (crowded ? 'short' : 'full') : undefined} />};
   const cashCard = {id: 'cash', title: 'Cash and margin', asOf: account?.live_cash_as_of || undefined, staleAfterS: 900,
     body: <dl className={styles.facts}>
       <div><dt>Cash in Kite</dt><dd>{showRupees && isFinite(Number(account?.live_cash)) ? fmtCur(account.live_cash) : showRupees ? cashReason || 'reading…' : HIDDEN}</dd></div>
       <div><dt>Day start</dt><dd>{showRupees && isFinite(Number(account?.opening_balance)) ? fmtCur(account.opening_balance) : '—'}</dd></div>
     </dl>};
-  const importedCard = {id: 'imported', title: 'Imported list', w: 2, h: noImport ? 1 : 2, chip: rows.length ? <span className="ui-chip">{rows.length} stocks</span> : null, body: importedBody};
-  const insightsCard = {id: 'insights', title: 'Insights', w: noImport && !fourCols ? 1 : 2, h: noImport ? 1 : 2, body: insightsBody};   // wide beside the 2-wide Imported list: no blank cell at 4 columns (t595)
+  const importedCard = {id: 'imported', title: 'Imported list', w: crowded ? 1 : 2, h: noImport ? 1 : 2, chip: rows.length ? <span className="ui-chip">{rows.length} stocks</span> : null, body: importedBody};
+  const insightsCard = {id: 'insights', title: 'Insights', w: crowded || (noImport && !fourCols) ? 1 : 2, h: noImport ? 1 : 2, body: insightsBody};   // wide beside the 2-wide Imported list: no blank cell at 4 columns (t595)
   const summaryCard = {id: 'summary', title: 'Portfolio summary', body: summaryBody};
-  const tiles = holdingCards(kite, {showRupees, kiteAt});
   const cards = !noImport ? [...tiles, kiteCard, cashCard, importedCard, insightsCard, summaryCard]
     : fourCols ? [...tiles, kiteCard, cashCard, summaryCard, importedCard, insightsCard]
     : [...tiles, cashCard, kiteCard, summaryCard, importedCard, insightsCard];
@@ -1358,9 +1363,10 @@ export default function PortfolioPage() {
 }
 
 /** The Kite holdings card: the broker state in words, the allocation and the holdings table (read-only, from Kite). */
-export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, checkedAt = null, tall = false}) {
+export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, checkedAt = null, tall = undefined}) {
   const kite = kiteFigures(rows);
-  // tall (the card spans the grid's height, T-1576): the allocation chart is larger and the parts share the height
+  // tall (the card spans the grid's height, T-1576: 'full'; three rows under the holding cards, T-1604: 'short'): the
+  // allocation chart is larger and the parts share the height
   return <section aria-label="Kite holdings overview" className={styles.kiteBody} data-tall={tall || undefined}>
     {broker ? <p className="ui-state" role="status" data-state={broker.state} title={broker.detail}>{broker.title}{showRupees ? '' : ' · P&L values hidden on this host'}</p> : null}
     {kite.valued.length ? <>

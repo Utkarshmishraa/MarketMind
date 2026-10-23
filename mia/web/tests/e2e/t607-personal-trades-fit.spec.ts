@@ -97,7 +97,10 @@ async function open(page: Page, width: number, height: number, path = '/personal
   if (selectLong && path === '/personal-trades') {
     const longOpen = page.getByTestId('trade-row').filter({hasText: '71500 PE'});
     await expect(longOpen).toBeVisible({timeout: 30_000});
-    await longOpen.click();
+    // select the row on its last line: since T-1479 the long name wraps to two lines and a click on the name itself
+    // opens its quick view (T-1475), which this test does not want
+    const rowBox = await longOpen.boundingBox();
+    await longOpen.click({position: {x: 12, y: (rowBox?.height ?? 40) - 8}});
   }
   await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});   // dev-only error overlay
 }
