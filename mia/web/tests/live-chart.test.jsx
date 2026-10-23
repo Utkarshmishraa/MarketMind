@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { renderToStaticMarkup } from 'react-dom/server';
+import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import { parseYamlSubset } from '../components/dashboard/schedule.js';
 import { sectionValue } from '../components/dashboard/server-config.js';
 import ChartSwitch from '../components/chart/ChartSwitch.jsx';

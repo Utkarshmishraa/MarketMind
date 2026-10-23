@@ -30,6 +30,9 @@ _DASHBOARD_DIR = Path(__file__).resolve().parent / "dashboard"
 _CHART_INTERVALS = {'1m', '3m', '5m', '15m', '60m', 'day', 'minute', '3minute', '5minute', '15minute', '30minute',
                     '60minute', 'week', 'month'}
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_UI_LIB_DIR = _PROJECT_ROOT / "web" / "lib"   # T-1398: shared one-layout core (copied into every python image with mia/)
+_UI_CORE_NAME = re.compile(r"[a-z][a-z0-9-]*\.(js|css)")
+_UI_SCRIPTS = frozenset({"ui-kpi", "ui-grid", "ui-drawer", "ui-market"})
 _CANONICAL_PROVIDERS = {"ZERODHA", "FYERS"}
 _INSTRUMENT_PATTERN = re.compile(
     r"^(NSE|BSE):([A-Z0-9][A-Z0-9&_-]*(?: [A-Z0-9&_-]+)*)$"
@@ -644,10 +647,31 @@ def create_app(
     async def replay_view_script():
         return FileResponse(_DASHBOARD_DIR / 'replay-view.js', media_type='text/javascript')
 
+    # T-1398 (T-1394 section 5): the one-layout components. The shared core (mia/web/lib/ui-core: layoutCards, ages, KPI
+    # state, breakpoints, ui.css) and the layout numbers (mia/web/lib/ui-layout.js) are ONE copy for web and Desk; the
+    # Desk loads them from here as static files. Read-only, allow-listed names only (no path from the request).
+    @app.get('/ui-tokens.css', include_in_schema=False)
+    async def ui_tokens_css():
+        return FileResponse(_DASHBOARD_DIR / 'ui-tokens.css', media_type='text/css')
+
+    @app.get('/ui-layout.js', include_in_schema=False)
+    async def ui_layout_script():
+        return FileResponse(_UI_LIB_DIR / 'ui-layout.js', media_type='text/javascript')
+
+    @app.get('/ui-core/{name}', include_in_schema=False)
+    async def ui_core_file(name: str):
+        match = _UI_CORE_NAME.fullmatch(name)
+        path = _UI_LIB_DIR / 'ui-core' / name
+        if not match or not path.is_file():
+            raise HTTPException(404, 'File unavailable')
+        return FileResponse(path, media_type='text/css' if match.group(1) == 'css' else 'text/javascript')
+
     @app.get('/{name}.js', include_in_schema=False)
     async def operational_script(name: str):
         if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'context-panel', 'alert-acks', 'alerts-fx', 'coach',
-                        'desk-live-prices', 'desk-poll', 'desk-format', 'desk-model', 'desk-v2', 'desk-review', 'desk-tour', 'desk-ai', 'desk-watch', 'desk-view'}:   # T-389 shared poller + desk v2 (+ Review view, tour); T-886 desk-view
+                        'desk-live-prices', 'desk-poll', 'desk-format', 'desk-model', 'desk-v2', 'desk-review', 'desk-tour', 'desk-ai', 'desk-watch', 'desk-view'} and name not in _UI_SCRIPTS:   # T-389 shared poller + desk v2 (+ Review view, tour); T-886 desk-view
+            raise HTTPException(404, 'Script unavailable')
+        if not (_DASHBOARD_DIR / f'{name}.js').is_file():   # T-1398: ui-market.js arrives with B4
             raise HTTPException(404, 'Script unavailable')
         return FileResponse(_DASHBOARD_DIR / f'{name}.js', media_type='text/javascript')
 

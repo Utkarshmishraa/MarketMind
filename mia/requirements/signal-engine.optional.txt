@@ -1,7 +1,8 @@
 # Optional packages of the Market Minds signal engine (R-084, T-240..T-247). NOT part of runtime.lock.txt.
 # Installed best-effort by bootstrap-wsl.sh AFTER the lock step, constrained by the lock (-c runtime.lock.txt) so a
 # conflict makes this install fail (a warning, the engine reports DISABLED MISSING_PACKAGE) and can never move a
-# locked pin or fail an Update. Exact pins: the cp310 manylinux wheels verified on 5 Oct 2026.
+# locked pin or fail an Update. Exact pins: the cp310 manylinux wheels verified on 5 Oct 2026; the same versions as cp311
+# manylinux wheels verified on 23 Oct 2026 (T-1423).
 pyarrow==25.0.1
 polars==1.44.2
 duckdb==1.5.6

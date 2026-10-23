@@ -28,6 +28,7 @@ from typing import Any, Callable
 
 from market_contracts.indicators import ema
 from orchestrator.ideas.series import IST, Bar, session_vwap
+from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
 CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "early_exit.yaml"
@@ -98,7 +99,7 @@ def load_config(path: Path | None = None) -> dict:
                       "confirm_bars": _number(raw["index_alignment"], "confirm_bars", "index_alignment", integer=True)},
             "time_stop": {"enabled": flag("time_stop"),
                           # T-873: 'HH:MM' or a session-schedule anchor ('INDEX.close'), resolved per day
-                          "last_exit": last_exit_on(raw["time_stop"]["last_exit_ist"], datetime.now(IST).date()),
+                          "last_exit": last_exit_on(raw["time_stop"]["last_exit_ist"], clk.now(IST).date()),
                           "last_exit_spec": raw["time_stop"]["last_exit_ist"],
                           "minutes_before": _number(raw["time_stop"], "minutes_before", "time_stop")},
             "near_stop": {"enabled": flag("near_stop"),
@@ -379,7 +380,7 @@ def evaluate_detailed(trade_or_subject: dict, bars: list[Bar] | None, context: d
     ``not_evaluated`` maps a cause id to why it could not be judged (no bars, no level): never silently "no warning"."""
     context = context or {}
     cfg = context.get("cfg") or load_config()
-    now = _time(context.get("now")) or datetime.now(timezone.utc)
+    now = _time(context.get("now")) or clk.now()
     trade = trade_or_subject if "sign" in trade_or_subject and "risk" in trade_or_subject \
         else trade_from(trade_or_subject, context.get("raw"))
     if not cfg["enabled"] or trade is None:
@@ -645,7 +646,7 @@ async def run_once(store, tracker_url: str | None, now: datetime | None = None, 
         _running = False
 
 
-async def worker(store, tracker_url: str | None, interval_seconds: float | None = None, sleep=asyncio.sleep) -> None:
+async def worker(store, tracker_url: str | None, interval_seconds: float | None = None, sleep=clk.sleep) -> None:
     """Supervised loop (api.py spawns it like the other workers): one pass every ``worker_interval_seconds``. A failing pass
     is logged and retried on the next tick; the supervisor restarts the loop itself if it ever dies."""
     while True:
@@ -659,6 +660,6 @@ async def worker(store, tracker_url: str | None, interval_seconds: float | None 
         except Exception as exc:   # noqa: BLE001 - one failed pass never stops the loop
             _log.warning("early_exit_pass_failed error=%s", type(exc).__name__)
             from orchestrator.ideas import monitor   # T-1187: a failed pass is a monitoring failure (in-app alert)
-            await asyncio.to_thread(monitor.report_monitoring, store, None, None, datetime.now(timezone.utc),
+            await asyncio.to_thread(monitor.report_monitoring, store, None, None, clk.now(),
                                     causes=["PASS_FAILED"])
         await sleep(wait)

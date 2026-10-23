@@ -9,6 +9,7 @@ from datetime import date, datetime, time as dtime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote as _url_quote
+from orchestrator import clock as clk
 
 try:
     import yaml  # type: ignore[import-untyped]
@@ -329,7 +330,7 @@ class ContractFactsStore:
         facts = self._facts.get(symbol.upper())
         if facts is None:
             return None, "CONTRACT_FACTS_MISSING"
-        now_ist = _aware(now or datetime.now(timezone.utc)).astimezone(IST)
+        now_ist = _aware(now or clk.now()).astimezone(IST)
         as_of = facts.as_of.astimezone(IST)
         if as_of.date() != now_ist.date() or date.fromisoformat(facts.nearest_expiry) < now_ist.date():
             return None, "CONTRACT_FACTS_STALE"
@@ -350,7 +351,7 @@ class ContractFactsStore:
     def due(self, symbols: Iterable[str], *, now: datetime | None = None) -> list[str]:
         """Symbols needing a (re)load: not fresh, and not attempted within retry_seconds — except that an
         attempt made before today's 08:35 boundary never delays the post-08:35 replacement."""
-        now = _aware(now or datetime.now(timezone.utc))
+        now = _aware(now or clk.now())
         boundary = self._boundary(now.astimezone(IST))
         out = []
         for symbol in symbols:
@@ -370,7 +371,7 @@ class ContractFactsStore:
         config_for = config_for or (lambda s: get_registry().config_for_root(s))
         results: dict[str, str] = {}
         for symbol in [s.upper() for s in symbols]:
-            stamp = _aware(now or datetime.now(timezone.utc))
+            stamp = _aware(now or clk.now())
             self._attempted[symbol] = stamp
             try:
                 payload = await fetch(symbol)
@@ -414,11 +415,11 @@ async def contract_facts_worker(fetch: FactsFetch, *, store: ContractFactsStore 
     store = store or get_contract_facts()
     symbols = symbols or (lambda: get_registry().option_roots())
     while True:
-        now = clock() if clock else datetime.now(timezone.utc)
+        now = clock() if clock else clk.now()
         due = store.due(symbols(), now=now)
         if due:
             await store.refresh(fetch, due, now=now)
-        await asyncio.sleep(poll_seconds)
+        await clk.sleep(poll_seconds)
 
 
 def insight_contract_fetch(manager: Any) -> FactsFetch:

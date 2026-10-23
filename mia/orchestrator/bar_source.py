@@ -27,11 +27,11 @@ from __future__ import annotations
 
 import logging
 import os
-import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 
 from orchestrator.candles import IST, UTC, Candle
+from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)
 
@@ -130,7 +130,7 @@ def parse_engine_bars(payload) -> tuple[list[Candle], datetime | None, datetime]
 class EngineBars:
     """Reads the signal engine's completed 1m bars. Holds only back-off state; the HTTP client is the caller's."""
 
-    def __init__(self, base: str | None = None, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, base: str | None = None, clock: Callable[[], float] = clk.monotonic) -> None:
         self._base = base
         self._clock = clock
         self._down_until = 0.0

@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from orchestrator import clock as clk
 from orchestrator.ideas import liquidity, monitor, ws_quotes
 from orchestrator.ideas import router as ideas_router
 from orchestrator.tests.test_monitor_links import at, position
@@ -42,7 +43,7 @@ def slow_insight(monkeypatch):
     async def load_batch(symbols, client_factory):
         calls.append(list(symbols))
         await asyncio.sleep(2.0)
-        now = liquidity.time.monotonic()
+        now = clk.monotonic()
         answers = {s: (_quote(s), None) for s in symbols}
         for s, answer in answers.items():
             liquidity.CACHE[liquidity._quote_key(s)] = (now, answer)
@@ -74,7 +75,7 @@ def test_no_wait_read_answers_at_once_and_starts_one_background_refresh(slow_ins
 
 def test_no_wait_read_labels_cached_and_stale_cached_quotes_with_their_age(slow_insight, monkeypatch):
     clock = {"t": 1000.0}
-    monkeypatch.setattr(liquidity, "time", SimpleNamespace(monotonic=lambda: clock["t"]))
+    monkeypatch.setattr(clk, "monotonic", lambda: clock["t"])   # T-1388: the clock seam
     liquidity.CACHE[liquidity._quote_key("IEX26OCT107PE")] = (1000.0, (_quote(), None))
 
     async def read():
@@ -127,7 +128,7 @@ def test_monitor_get_with_an_open_leg_never_waits_for_the_quote_and_labels_it(re
 def test_monitor_get_serves_a_stale_cached_exit_quote_marked_stale(realistic, slow_insight, monkeypatch):  # noqa: F811
     c, _store = realistic
     _open_leg(monkeypatch)
-    liquidity.CACHE[liquidity._quote_key("IEX26OCT107PE")] = (liquidity.time.monotonic() - 30.0, (_quote(), None))
+    liquidity.CACHE[liquidity._quote_key("IEX26OCT107PE")] = (clk.monotonic() - 30.0, (_quote(), None))
     exit_value = c.get(MONITOR).json()["active"][0]["exit_value"]
     assert exit_value["basis"] == "BEST_BID" and exit_value["price"] == 1.99
     assert exit_value["stale"] is True and exit_value["quote_read"]["read"] == "STALE_CACHE"

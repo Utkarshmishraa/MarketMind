@@ -27,6 +27,7 @@ import threading
 from datetime import date, datetime, time, timedelta, timezone
 
 from orchestrator.ideas.series import IST
+from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
 SCHEMA = "idea_journal/1"
@@ -47,7 +48,7 @@ class JournalError(ValueError):
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return clk.now().isoformat()
 
 
 def _num(value) -> float | None:
@@ -104,7 +105,7 @@ def record_first_shown(store, item: dict, now: datetime | None = None) -> bool:
     missing = None if two_sided else (
         "no live quote fetched for this card (only live option entry cards fetch one)" if quote is None
         else f"live quote verdict {quote.get('verdict')}: " + "; ".join(str(r) for r in quote.get("reasons") or []))
-    shown_at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
+    shown_at = (now or clk.now()).astimezone(timezone.utc).isoformat()
     with store.connect() as conn:
         cursor = conn.execute(
             "INSERT OR IGNORE INTO idea_alert_snapshots (event_id, idea_id, mode, session, event_type, received_at,"

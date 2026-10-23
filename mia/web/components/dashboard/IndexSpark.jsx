@@ -3,7 +3,7 @@
 // history the Charts page reads; one source), with the previous close as a dashed reference. The tile part is pure
 // (props in, markup out, like parts.jsx); useIndexSparks does the reading at the page level. Overlaid beside the price (no
 // layout height), so the tile never shifts when the line arrives; no data draws nothing, never a flat line.
-import { useEffect, useState } from 'react';
+import {useLiveQuery} from '@/lib/use-live-query';
 import { serverBaseUrl } from '@/lib/backend-transport';
 import styles from './Dashboard.module.css';
 
@@ -14,37 +14,18 @@ export const LIVE_PHASES = ['OPENING', 'SESSION', 'AUCTION', 'POSTAUCTION'];
 // T-1145: the lines are kept for SPARK_TTL_MS across mounts, so re-opening a page or tab draws them at once instead of
 // fetching and redrawing every time (the late redraw was the visible 'reload'). A live refresh still replaces them.
 const SPARK_TTL_MS = 5 * 60_000;
-const sparkCache = new Map();   // key -> {at, sparks}
 export function useIndexSparks(symbols, live) {
-  const key = (symbols || []).filter(Boolean).join(',');
-  const [sparks, setSparks] = useState(() => sparkCache.get(key)?.sparks || {});
-  useEffect(() => {
-    const list = key ? key.split(',') : [];
-    if (!list.length) return undefined;
-    let active = true, timer = null;
-    const load = async () => {
-      const got = await Promise.all(list.map(async symbol => {
-        try {
-          const q = new URLSearchParams({symbol, interval: '5minute', range: '1D'}).toString();
-          const res = await fetch(`${serverBaseUrl()}/zerodha/candles/history?${q}`, {cache: 'no-store'});
-          const body = res.ok ? await res.json() : null;
-          return [symbol, (Array.isArray(body?.candles) ? body.candles : []).map(c => Number(c?.close)).filter(Number.isFinite)];
-        } catch { return [symbol, []]; }
-      }));
-      if (!active) return;
-      const next = Object.fromEntries(got);
-      sparkCache.set(key, {at: Date.now(), sparks: next});
-      setSparks(next);
-      if (live) timer = setTimeout(load, 300_000);
-    };
-    const cached = sparkCache.get(key);
-    if (cached && Date.now() - cached.at < SPARK_TTL_MS) {   // fresh enough: draw now, refresh on the live timer
-      setSparks(cached.sparks);
-      if (live) timer = setTimeout(load, Math.max(1000, SPARK_TTL_MS - (Date.now() - cached.at)));
-    } else load();
-    return () => { active = false; clearTimeout(timer); };
-  }, [key, live]);
-  return sparks;
+  const list = (symbols || []).filter(Boolean);
+  const read = useLiveQuery({key: ['index-sparks', list], enabled: list.length > 0,
+    intervalMs: live ? SPARK_TTL_MS : 0, staleTime: SPARK_TTL_MS,
+    queryFn: async () => Object.fromEntries(await Promise.all(list.map(async symbol => {
+      const q = new URLSearchParams({symbol, interval: '5minute', range: '1D'}).toString();
+      const res = await fetch(`${serverBaseUrl()}/zerodha/candles/history?${q}`, {cache: 'no-store'});
+      if (!res.ok) throw new Error(`Index history HTTP ${res.status}`);
+      const body = await res.json();
+      return [symbol, (Array.isArray(body?.candles) ? body.candles : []).map(c => Number(c?.close)).filter(Number.isFinite)];
+    }))) });
+  return read.data || {};
 }
 
 export default function IndexSpark({symbol, closes, previous, className = styles.idxSpark}) {

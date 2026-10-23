@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timedelta, timezone
 
+from orchestrator import clock as clk
 from orchestrator.ideas import service as service_module
 from orchestrator.ideas.service import PassTuning
 from orchestrator.tests.fake_kite import SESSION, at_ist, build_service
@@ -119,7 +120,6 @@ def test_latency_is_kept_from_the_close_with_the_bar_start_alongside():
 
 import selectors
 import statistics
-from types import SimpleNamespace
 
 
 class _VirtualSelector:
@@ -164,7 +164,7 @@ def run_worker_virtually(tmp_path, monkeypatch, start: str, minutes: float, *, s
     service.quote_limiter = service_module.RateLimiter(1.0)
     service.tuning = PassTuning()                               # production defaults
     service.last_completed_session = lambda now=None: SESSION - timedelta(days=1)   # the fake scan's as_of
-    monkeypatch.setattr(service_module, "time", SimpleNamespace(monotonic=loop.time, time=loop.time))
+    monkeypatch.setattr(clk, "monotonic", loop.time)   # T-1388: the engine reads time only through the clock seam
 
     async def inline(func, /, *args, **kwargs):                 # SQLite work costs no virtual time, deterministic
         return func(*args, **kwargs)
@@ -238,7 +238,7 @@ def test_a_slow_request_gives_up_at_its_pass_deadline_instead_of_waiting_for_the
         limiter = RateLimiter(100.0)
         with limiter.hold():                                    # the fast lane holds the limiter
             try:
-                await limiter.wait(urgent=False, deadline=service_module.time.monotonic() + 0.05)
+                await limiter.wait(urgent=False, deadline=clk.monotonic() + 0.05)
             except LimiterDeadline:
                 return True
         return False

@@ -155,8 +155,10 @@ def test_pending_to_approved_to_tracked_to_closed(demo):
     # the staged idea's ACTIVATED is a second entry row of the SAME approved idea: it says so (desk: no Approve,
     # "already approved"), and approving it anyway never creates a second link
     activated_row = next(i for i in body["queue"]["items"] + body["queue"]["blocked"] if i["event_id"] == activated_id)
+    # T-1338: + the link basis (AUTO_ALERT = bought without approving, approved_at None)
     assert activated_row["already_approved"] == {"link_id": link["link_id"], "state": "ENTERED",
-                                                 "approved_at": link["approved_at"], "inbox_event_id": event_id}
+                                                 "approved_at": link["approved_at"], "inbox_event_id": event_id,
+                                                 "basis": "AUTO_SYMBOL"}
     desk_queue = _desk_rows(body, at("10:12"))
     dup = next(r for r in desk_queue["queue"] if r["key"] == f"q:{activated_id}")
     assert dup["approvable"] is False and dup["chip"]["text"] == "APPROVED" and "already approved" in dup["reason"]

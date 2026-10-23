@@ -6,7 +6,9 @@ new kind of fact is collected in one place and a guard can never quietly scan a 
 
 Facts per Python file: imports, Kite calls (kiteconnect, KiteConnect / KiteTicker, api.kite.trade URLs, the historical
 endpoint), SQLite opens (sqlite3.connect, connect_db, Repository(...)) and the SQLite file names the file names, route
-decorators, schedulers (scheduler libraries, `while True` loops that sleep or wait) and function definitions.
+decorators, schedulers (scheduler libraries, `while True` loops that sleep or wait), function definitions, wall-clock
+reads (T-1388: datetime.now / date.today / time.time / time.monotonic / asyncio.sleep ..., aliases resolved) and the
+modules a file loads (``loads``: absolute names, ``from x import y`` as x and x.y, relative imports resolved).
 Facts per browser file: function declarations / arrow constants and the /monitor URLs it fetches.
 Each file is assigned to the service (or the shared set) of docs/architecture/owners.yaml by longest path prefix.
 """
@@ -49,6 +51,12 @@ JS_MONITOR = re.compile(r"[\"'`](?:\$\{[^}]*\}|/api/orchestrator)?/monitor(?:\?|
 CONFIG_DIR = "mia/config"
 CONFIG_NOT_SCANNED = {"settings_registry.yaml"}   # documents the other files' defaults; not a schedule of its own
 CONFIG_SCHEDULE_KEY = re.compile(r"^(loop|cron|crontab|at_ist)$|_slots_ist$")
+# T-1388: the wall-clock reads the engine path makes only through orchestrator.clock
+WALL_CLOCK_READS = {"datetime.datetime.now", "datetime.datetime.utcnow", "datetime.datetime.today", "datetime.date.today",
+                    "time.time", "time.time_ns", "time.monotonic", "time.monotonic_ns", "time.perf_counter",
+                    "time.perf_counter_ns", "time.sleep", "asyncio.sleep"}
+# shared helpers that read the wall clock when called with no time argument (a call with one is a conversion)
+WALL_CLOCK_HELPERS = {"market_contracts.session_date.ist_today", "orchestrator.ban_list.ist_today"}
 JS_LINE_COMMENT = re.compile(r"^\s*(//|\*|/\*)|\s//\s.*$")
 
 
@@ -70,6 +78,8 @@ class PyFile:
     schedulers: list[tuple[int, str, str]] = field(default_factory=list)  # (line, kind, enclosing function)
     defs: list[tuple[int, str]] = field(default_factory=list)          # every def, nested ones included
     notifier: list[tuple[int, str]] = field(default_factory=list)      # (line, enclosing function) T-1182 sends
+    clock_reads: list[tuple[int, str, str]] = field(default_factory=list)  # (line, read, enclosing function) T-1388
+    loads: set[str] = field(default_factory=set)                       # modules imported anywhere (T-1388 closure)
 
 
 @dataclass
@@ -166,9 +176,93 @@ def _mentions_notifier(node: ast.AST) -> bool:
     return False
 
 
+def module_name(rel: str) -> str | None:
+    """mia/orchestrator/ideas/service.py -> orchestrator.ideas.service (a package's __init__ -> the package)."""
+    for prefix in ("mia/", "aiad/src/", ""):
+        if rel.startswith(prefix) and rel.endswith(".py"):
+            mod = rel[len(prefix):-3].replace("/", ".")
+            return mod[:-len(".__init__")] if mod.endswith(".__init__") else mod
+    return None
+
+
+def _loads(tree: ast.AST, rel: str) -> set[str]:
+    me = module_name(rel) or ""
+    package = me if rel.endswith("__init__.py") else me.rpartition(".")[0]
+    out: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            out |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:
+                parts = package.split(".") if package else []
+                parts = parts[:len(parts) - node.level + 1]
+                base = ".".join([*parts, base] if base else parts)
+            if base:
+                out.add(base)
+                out |= {f"{base}.{a.name}" for a in node.names if a.name != "*"}
+    return out
+
+
+def _clock_reads(tree: ast.AST) -> list[tuple[int, str, str]]:
+    """T-1388: every reference to a wall-clock read, with import aliases resolved (``import time as _time``,
+    ``from time import monotonic``, ``import datetime as dt``); ``asyncio.sleep(0)`` (a yield, not a wait) is not one."""
+    alias: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                alias[(a.asname or a.name).split(".")[0]] = a.name if a.asname else a.name.split(".")[0]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            for a in node.names:
+                full = f"{node.module}.{a.name}"
+                if node.module in {"time", "datetime", "asyncio"} or any(
+                        h == full or h.startswith(full + ".") for h in WALL_CLOCK_HELPERS):
+                    alias[a.asname or a.name] = full
+    parents: dict[int, ast.AST] = {}
+    funcs: dict[int, str] = {}
+
+    def walk(node: ast.AST, func: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            parents[id(child)] = node
+            name = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else func
+            funcs[id(child)] = func if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else name
+            walk(child, name)
+
+    walk(tree, "<module>")
+
+    def dotted(node: ast.AST) -> str | None:
+        if isinstance(node, ast.Name):
+            return alias.get(node.id)
+        if isinstance(node, ast.Attribute):
+            base = dotted(node.value)
+            return f"{base}.{node.attr}" if base else None
+        return None
+
+    out = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Name, ast.Attribute)) or isinstance(getattr(node, "ctx", None), ast.Store):
+            continue
+        if isinstance(node, ast.Name) and isinstance(parents.get(id(node)), ast.Attribute):
+            continue   # the head of a chain: the chain itself is checked
+        name = dotted(node)
+        call = parents.get(id(node))
+        if name in WALL_CLOCK_HELPERS:
+            if not (isinstance(call, ast.Call) and call.func is node and not call.args and not call.keywords):
+                continue
+        elif name not in WALL_CLOCK_READS:
+            continue
+        if (name == "asyncio.sleep" and isinstance(call, ast.Call) and call.func is node and call.args
+                and isinstance(call.args[0], ast.Constant) and call.args[0].value == 0):
+            continue
+        out.append((node.lineno, name, funcs.get(id(node), "<module>")))
+    return sorted(out)
+
+
 def scan_python(rel: str, text: str, service: str | None) -> PyFile:
     tree = ast.parse(text, filename=rel)
     out = PyFile(rel, service)
+    out.clock_reads = _clock_reads(tree)
+    out.loads = _loads(tree, rel)
     docstrings = _docstring_ids(tree)
     for number, line in enumerate(text.splitlines(), 1):
         if KITE_HISTORY_LINE.search(line):

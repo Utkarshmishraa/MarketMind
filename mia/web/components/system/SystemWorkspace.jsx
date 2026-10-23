@@ -54,7 +54,7 @@ export default function SystemWorkspace({config, kiteConfig = null}) {
   const usage = done.kiteUse && !kiteUse.isError ? kiteUse.data ?? null : null;
   const usageSummary = kiteUsageSummary(usage, errors.kiteUse);
 
-  return <main className={styles.page} data-system-page>
+  return <main className={styles.page} data-system-page tabIndex={0}>
     <header className={styles.header}>
       <div><h1>System</h1><p>Platform health, readiness, nightly jobs, and settings.</p></div>
       <span className={styles.readOnly}>Read-only (except the Kite login)</span>

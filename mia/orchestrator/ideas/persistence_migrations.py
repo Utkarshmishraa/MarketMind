@@ -67,13 +67,38 @@ _MIGRATIONS = [Migration(1, "journal and alert history", sql=(
     """CREATE TABLE IF NOT EXISTS alert_refs (
       producer_ref TEXT PRIMARY KEY, alert_id TEXT, decision TEXT NOT NULL, at TEXT NOT NULL)""",
     "CREATE INDEX IF NOT EXISTS alert_refs_alert ON alert_refs(alert_id)",
-)), Migration(3, "alert service backfill (T-911)", apply=lambda conn: _backfill_alerts(conn))]
+)), Migration(3, "alert service backfill (T-911)", apply=lambda conn: _backfill_alerts(conn)),
+    Migration(4, "idea links: automatic alert-match basis, approval time optional (T-1338)",
+              apply=lambda conn: _links_auto_alert(conn))]
 
 
 def _backfill_alerts(conn) -> None:
     """T-911: the alert service reports the last 72 h of inbox rows (orchestrator/alerts/service.backfill_in)."""
     from orchestrator.alerts import service
     service.backfill_in(conn)
+
+
+def _links_auto_alert(conn) -> None:
+    """T-1338: rebuild idea_position_links with link_basis AUTO_ALERT allowed and approved_at nullable (an automatic
+    link was never approved). Every row and column is copied as it is; a database without the table is left alone
+    (IdeaStore.initialize creates it with the current schema)."""
+    from orchestrator.ideas.store import _LINKS_INDEXES, _LINKS_TABLE
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='idea_position_links'").fetchone()
+    if row is None or "AUTO_ALERT" in (row[0] or ""):
+        return
+    old = [r[1] for r in conn.execute("PRAGMA table_info(idea_position_links)")]
+    conn.execute(_LINKS_TABLE.replace("CREATE TABLE IF NOT EXISTS idea_position_links",
+                                      "CREATE TABLE idea_position_links_t1338"))
+    new = {r[1] for r in conn.execute("PRAGMA table_info(idea_position_links_t1338)")}
+    missing = [c for c in old if c not in new]
+    if missing:   # never drop data: a column this code does not know stops the migration (rolled back)
+        raise RuntimeError(f"idea_position_links has columns this migration does not know: {missing}")
+    columns = ", ".join(old)
+    conn.execute(f"INSERT INTO idea_position_links_t1338 ({columns}) SELECT {columns} FROM idea_position_links")
+    conn.execute("DROP TABLE idea_position_links")
+    conn.execute("ALTER TABLE idea_position_links_t1338 RENAME TO idea_position_links")
+    for statement in _LINKS_INDEXES:
+        conn.execute(statement)
 
 
 def ensure_persistence_schema(database_path: str | Path):

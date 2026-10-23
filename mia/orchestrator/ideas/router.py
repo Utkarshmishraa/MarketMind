@@ -2122,8 +2122,12 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if mode != "live":
             raise HTTPException(409, "Links are live-only")
         note = (body or LinkNote()).note
+        link = await asyncio.to_thread(link_or_404, link_id)
+        # T-1338: an automatic alert link was never approved, so undoing it never leaves an "approved, waiting" idea:
+        # it ends SKIPPED (the idea is then never auto-linked again)
+        to = "SKIPPED" if link.get("link_basis") == "AUTO_ALERT" else "WAITING_ENTRY"
         return await asyncio.to_thread(lambda: link_transition(   # T-564: SQLite write off the loop
-            link_id, "WAITING_ENTRY", ("ENTERED",), "unlinked by user" + (f": {note}" if note else ""),
+            link_id, to, ("ENTERED",), "unlinked by user" + (f": {note}" if note else ""),
             clear_position=True))
 
     return router

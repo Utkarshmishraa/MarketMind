@@ -34,12 +34,13 @@ import contextvars
 import logging
 import os
 import re
-import time
 from urllib.parse import quote as _url_quote
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 
+from orchestrator.ideas import ports
 from orchestrator.numeric import finite_number as _num
 from quote_tape import DESK_TAPE_FILE, QuoteTape
+from orchestrator import clock as clk
 
 _TAPE = QuoteTape.from_env("ORCH_QUOTE_TAPE_DIR", DESK_TAPE_FILE)   # T-827: off unless the variable is set
 
@@ -80,7 +81,7 @@ class IncidentLog:
     def failed(self, key: str, error: str) -> None:
         state = self.open.get(key)
         if state is None:
-            self.open[key] = {"since": time.monotonic(), "count": 1}
+            self.open[key] = {"since": clk.monotonic(), "count": 1}
             self.logger.warning("%s %serror=%s (repeats are counted until it recovers)", self.event,
                                 f"symbol={key} " if key else "", error)
             return
@@ -91,7 +92,7 @@ class IncidentLog:
         state = self.open.pop(key, None)
         if state is not None:
             self.logger.info("%s_recovered %sfailures=%d over_s=%.0f", self.event, f"symbol={key} " if key else "",
-                             state["count"], time.monotonic() - state["since"])
+                             state["count"], clk.monotonic() - state["since"])
 
 
 _CHAIN_INCIDENTS = IncidentLog(_log, "idea_quote_chain_failed")
@@ -140,7 +141,7 @@ def _expiry_iso(contract: dict) -> str | None:
 async def _shared(key: str, load) -> object:
     """TTL cache + one in-flight request per key (the chain and the single-contract quote share this pattern)."""
     hit = CACHE.get(key)
-    if hit and time.monotonic() - hit[0] < _ttl():
+    if hit and clk.monotonic() - hit[0] < _ttl():
         return hit[1]
     task = _INFLIGHT.get(key)
     if task is not None and task.get_loop() is not asyncio.get_running_loop():
@@ -153,7 +154,11 @@ async def _shared(key: str, load) -> object:
 
 async def fetch_chain(symbol: str, expiry: str | None, client_factory=None) -> dict | None:
     """The Insight chain (loopback), cached for the TTL, one in-flight request per (symbol, expiry). None on any
-    trouble (also cached for the TTL, so a recovered Insight is seen within one TTL)."""
+    trouble (also cached for the TTL, so a recovered Insight is seen within one TTL). T-1389: with a quotes port
+    installed (a sandbox run) there is no chain (none is recorded): None, and option_quote reads the contract's own
+    recorded quote instead."""
+    if ports.quotes() is not None:
+        return None
     key = f"{_base()}|{symbol}|{expiry or ''}"
 
     async def load() -> dict | None:
@@ -163,11 +168,11 @@ async def fetch_chain(symbol: str, expiry: str | None, client_factory=None) -> d
             chain = body if status == 200 else None
         except Exception as exc:   # noqa: BLE001 - upstream trouble is NO_QUOTE, never an error
             _CHAIN_INCIDENTS.failed(symbol, type(exc).__name__)   # T-1290: one WARN per incident, not one per TTL
-            CACHE[key] = (time.monotonic(), None)
+            CACHE[key] = (clk.monotonic(), None)
             return None
         _CHAIN_INCIDENTS.recovered(symbol)
         chain = chain if isinstance(chain, dict) and chain.get("symbol") in (None, symbol) else None
-        CACHE[key] = (time.monotonic(), chain)   # a failure is cached too: Insight down costs one timeout per TTL
+        CACHE[key] = (clk.monotonic(), chain)   # a failure is cached too: Insight down costs one timeout per TTL
         return chain
     return await _shared(key, load)
 
@@ -184,7 +189,7 @@ def _quote_key(tradingsymbol: str) -> str:
 
 def _fresh_quote(tradingsymbol: str):
     hit = CACHE.get(_quote_key(tradingsymbol))
-    return hit[1] if hit and time.monotonic() - hit[0] < _ttl() else None
+    return hit[1] if hit and clk.monotonic() - hit[0] < _ttl() else None
 
 
 def _store(tradingsymbol: str, now: float, answer: tuple[dict | None, str | None]) -> None:
@@ -211,9 +216,9 @@ def _last_live(tradingsymbol: str) -> dict | None:
     entry = CACHE.get(_live_key(tradingsymbol))
     quote = entry[1] if entry and isinstance(entry[1], dict) else None
     at = _stamp(quote.get("timestamp")) if quote else None
-    if at is None or (datetime.now(timezone.utc) - at).total_seconds() > _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0):
+    if at is None or (clk.now() - at).total_seconds() > _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0):
         return None
-    return _with_read(quote, "LAST_LIVE", time.monotonic() - entry[0])
+    return _with_read(quote, "LAST_LIVE", clk.monotonic() - entry[0])
 
 
 def _older(quote: dict, than: dict) -> bool:
@@ -239,9 +244,9 @@ async def fetch_contract_quote(tradingsymbol: str, client_factory=None) -> tuple
     if last is not None:
         return last, None
     note = (_QSTATE.get("pending") or {}).get(tradingsymbol)
-    if note and time.monotonic() - note[0] < _ttl():
+    if note and clk.monotonic() - note[0] < _ttl():
         return None, note[1]
-    left = (_QSTATE.get("backoff_until") or 0.0) - time.monotonic()
+    left = (_QSTATE.get("backoff_until") or 0.0) - clk.monotonic()
     if left > 0:
         return None, f"Insight option-quotes paused for {left:.0f}s after a failed read ({_QSTATE.get('backoff_reason')})"
     return None, "no live quote was fetched for this contract in this read"
@@ -278,6 +283,9 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
     symbols = list(dict.fromkeys(s.upper() for s in (i.get("tradingsymbol") if isinstance(i, dict) else i
                                                      for i in tradingsymbols or [])
                                  if isinstance(s, str) and _TRADINGSYMBOL.match(s.upper())))
+    port = ports.quotes()
+    if port is not None:
+        return await _from_port(port, symbols, contracts)
     if not wait:
         return await read_without_waiting(symbols, contracts, client_factory, ws_factory)
     got: dict = {}
@@ -287,7 +295,7 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
         ws_quotes.LAST_FAILURE.set(None)
         streamed = await ws_quotes.fetch({s: contracts[s] for s in symbols if s in contracts}, ws_factory)
         ws_failed = ws_quotes.LAST_FAILURE.get()
-        now = time.monotonic()
+        now = clk.monotonic()
         for s, quote in streamed.items():
             got[s] = (quote, None)
             _store(s, now, got[s])
@@ -299,6 +307,18 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
     for quote, _reason in snapshot.values():   # T-827: tape what the gate used (WebSocket or REST) for the REPLAY
         if quote:
             _TAPE.record(quote)
+    return snapshot
+
+
+async def _from_port(port, symbols: list[str], contracts: dict[str, dict]) -> dict:
+    """T-1389: this read's answers from the installed quotes port (a sandbox run: the recorded tape at the clock),
+    cached and kept for the read exactly like live answers; a contract with nothing recorded is (None, "DATA_GAP: ..."),
+    which the gate judges NO_QUOTE (fail closed). Nothing is taped (the tape is the live record)."""
+    snapshot = await port.option_quotes(symbols, contracts) if symbols else {}
+    now = clk.monotonic()
+    for s, answer in snapshot.items():
+        _store(s, now, answer)
+    _READ.set(snapshot)
     return snapshot
 
 
@@ -337,11 +357,11 @@ async def read_without_waiting(symbols: list[str], contracts: dict[str, dict], c
         from orchestrator.ideas import ws_quotes
         streamed = await ws_quotes.fetch({s: contracts[s] for s in symbols if s in contracts}, ws_factory,
                                          timeout=WS_NOWAIT_TIMEOUT)
-        now = time.monotonic()
+        now = clk.monotonic()
         for s, quote in streamed.items():
             _store(s, now, (quote, None))
             got[s] = (_with_read(quote, "WEBSOCKET", 0.0), None)
-    now, misses = time.monotonic(), []
+    now, misses = clk.monotonic(), []
     for s in symbols:
         if s in got:
             continue
@@ -356,7 +376,7 @@ async def read_without_waiting(symbols: list[str], contracts: dict[str, dict], c
             got[s] = (_with_read(answer[0], "STALE_CACHE", age), None)
     if misses:
         _refresh_in_background(misses, client_factory)
-        left = (_QSTATE.get("backoff_until") or 0.0) - time.monotonic()
+        left = (_QSTATE.get("backoff_until") or 0.0) - clk.monotonic()
         why = (f"Insight option-quotes paused for {left:.0f}s after a failed read ({_QSTATE.get('backoff_reason')})"
                if left > 0 else "the live quote is being fetched in the background (shown on the next refresh)")
         for s in misses:
@@ -367,7 +387,7 @@ async def read_without_waiting(symbols: list[str], contracts: dict[str, dict], c
 def _refresh_in_background(symbols: list[str], client_factory) -> None:
     """T-1267: start ONE Insight batch for these symbols unless a flight is already running on this loop or the backoff
     holds (the same single flight _prefetch shares, so a waiting reader joins it instead of sending another)."""
-    if time.monotonic() < (_QSTATE.get("backoff_until") or 0.0):
+    if clk.monotonic() < (_QSTATE.get("backoff_until") or 0.0):
         return
     loop = asyncio.get_running_loop()
     flight = _QSTATE.get("flight")
@@ -385,7 +405,7 @@ async def _prefetch(symbols: list[str], client_factory) -> dict:
             if s not in got and (hit := _fresh_quote(s)) is not None:
                 got[s] = hit
         misses = [s for s in symbols if s not in got]
-        if not misses or time.monotonic() < (_QSTATE.get("backoff_until") or 0.0):
+        if not misses or clk.monotonic() < (_QSTATE.get("backoff_until") or 0.0):
             break
         flight, mine = _QSTATE.get("flight"), False
         if flight is None or flight.done() or flight.get_loop() is not loop:
@@ -408,7 +428,7 @@ async def _load_batch(symbols: list[str], client_factory) -> dict:
 
     def fail(reason: str) -> None:
         backoff = _env_float("IDEAS_QUOTE_BACKOFF_SECONDS", 30.0)
-        _QSTATE["backoff_until"], _QSTATE["backoff_reason"] = time.monotonic() + backoff, reason
+        _QSTATE["backoff_until"], _QSTATE["backoff_reason"] = clk.monotonic() + backoff, reason
         _log.warning("idea_quote_batch_failed symbols=%d error=%s backoff_s=%.0f", len(symbols), reason, backoff)
     try:
         # T-789: encode each symbol; a raw '&' (GVT&D, M&M) split the query and every later contract read as
@@ -427,7 +447,7 @@ async def _load_batch(symbols: list[str], client_factory) -> dict:
     quotes = body.get("quotes") if isinstance(body.get("quotes"), dict) else {}
     invalid = {i.get("tradingsymbol"): i.get("reason") for i in body.get("invalid") or [] if isinstance(i, dict)}
     pending = {s for s in body.get("pending") or [] if isinstance(s, str)}
-    now, answers = time.monotonic(), {}
+    now, answers = clk.monotonic(), {}
     for s in symbols:
         quote = quotes.get(s)
         if isinstance(quote, dict) and quote.get("tradingsymbol") == s and isinstance(quote.get("leg"), dict):
@@ -536,7 +556,7 @@ def _judge(chain: dict | None, contract: dict | None, limits: dict, now: datetim
     out["source"], out["as_of"] = chain.get("source"), chain.get("timestamp")
     if chain.get("source") not in _LIVE:
         return no(f"option chain is not a live feed (source {chain.get('source')})")
-    now = now or datetime.now(timezone.utc)
+    now = now or clk.now()
     try:
         age = (now - datetime.fromisoformat(str(chain.get("timestamp")).replace("Z", "+00:00"))).total_seconds()
     except (ValueError, TypeError):
@@ -627,7 +647,7 @@ async def quote_feed_state(client_factory=None) -> dict:
     the reason and the login time are given) | UNKNOWN (Insight not answering or the token not yet checked). Never raises."""
     key = f"{_base()}|health"
     hit = CACHE.get(key)
-    if hit and time.monotonic() - hit[0] < QUOTE_FEED_TTL_SECONDS:
+    if hit and clk.monotonic() - hit[0] < QUOTE_FEED_TTL_SECONDS:
         body = hit[1]
     else:
         try:
@@ -635,7 +655,7 @@ async def quote_feed_state(client_factory=None) -> dict:
             body = body if status == 200 else None
         except Exception:   # noqa: BLE001 - unknown is an answer
             body = None
-        CACHE[key] = (time.monotonic(), body)
+        CACHE[key] = (clk.monotonic(), body)
     if not isinstance(body, dict):
         return {"state": "UNKNOWN", "token_state": None, "detail": "Insight data service not answering", "login": None}
     token = str(body.get("kite_token_state") or "").upper()
@@ -835,7 +855,7 @@ async def attach_display_quotes(items: list[dict], statuses, now: datetime | Non
         _log.warning("idea_display_quote_read_failed", exc_info=True)
         answers = None
     answers = answers if isinstance(answers, dict) else {}
-    at = now or datetime.now(timezone.utc)
+    at = now or clk.now()
     for item, contract in wanted:
         answer = answers.get(contract["tradingsymbol"].upper())
         item["quote_display"] = display_quote(answer if answer is not None else
