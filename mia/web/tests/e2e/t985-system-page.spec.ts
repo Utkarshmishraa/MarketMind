@@ -49,8 +49,8 @@ for (const [width, height] of [[390, 844], [720, 1024], [1366, 768], [1673, 908]
     const jobs = system.locator('[data-card="jobs"]');
     await expect(system.locator('.ui-kpis')).toBeVisible();
     await expect(jobs.getByText('Backtest results are from 7 Oct 2026')).toBeVisible();
-    // on a phone the grid shows four rows and the rest is behind "More (n)" (layoutCards): open it to reach them
-    if (width < 780) await system.locator('[data-card="more"]').click();
+    // on a phone every card is stacked in one column at its natural height (spec 3.6), so there is no "More (n)" card
+    if (width < 780) await expect(system.locator('[data-card="more"]')).toHaveCount(0);
     await expect(page.getByText('the operations board did not answer').first(), 'the board did not answer: one line says so').toBeVisible();
     await page.getByRole('button', {name: 'Search every setting'}).first().click();
     const settings = page.getByTestId('system-settings');

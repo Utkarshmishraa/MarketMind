@@ -256,7 +256,12 @@
    names stay for screen readers (role=group aria-label), only the visible words go, and the title is shorter */
 @media (min-width: 1181px) and (max-width: 1535px) {
   .segLabel { display: none; }
-  .symbol { flex: 0 1 150px; }
+  /* T-1394 (t610 "the chart toolbar does not move when the data arrives", 49-58 px at 1366): root cause: the option's
+     Price switch (Premium / Underlying) appears only once the data says the chart is an option; the one-row toolbar then
+     overflowed and the only shrinkable item before Show was the title, so the title shrank and Range ... Show slid left.
+     The title keeps its width now; the late status at the END of the row (the last-price pill) gives up the room. */
+  .symbol { flex: 0 0 150px; }
+  .toolbar > [data-testid='live-chart-last-price'] { flex: 0 1 auto; min-width: 0; }
   .toolbar { gap: 4px; }
 }
 @media (min-width: 1181px) and (max-width: 1365px) { .toolbar { flex-wrap: wrap; } }   /* below 1366 px a second toolbar row beats a sideways page scroll */

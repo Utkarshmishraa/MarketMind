@@ -6,9 +6,9 @@ import {BASE_URL} from './support/env';
 // named Options (its page heading moves with P4), the AI board is System › AI (/ai redirects), the Development board is System › Dev board.
 const PAGES = [
   ['/dashboard', 'Dashboard', 'Dashboard', 'Dashboard', ''], ['/orchestrator', 'Desk', 'Desk', 'Desk', ''],
-  ['/personal-trades', 'Trades', 'Trades', 'Trades', 'Today'], ['/market-insight', 'Options', 'Insight', 'Options', ''],   // the page's own h1 still says Insight until P4 moves it
+  ['/personal-trades', 'Trades', 'Trades · Today', 'Trades', 'Today'], ['/market-insight', 'Options', 'Options · NIFTY', 'Options', ''],   // T-1402: the page h1 names the open tab
   ['/chart', 'Charts', 'Charts', 'Charts', ''], ['/system?tab=ai', 'System · AI', 'System · AI', 'System', 'AI'],
-  ['/backtesting', 'Backtest', 'Backtest', 'Backtest', 'Idea families'], ['/system', 'System', 'System', 'System', 'Health'],
+  ['/backtesting', 'Backtest', 'Backtest · Idea families', 'Backtest', 'Idea families'], ['/system', 'System', 'System · Health', 'System', 'Health'],
   ['/development', 'System · Dev board', 'Development board', 'System', 'Dev board'],
 ] as const;
 
@@ -64,5 +64,5 @@ test('T-1011 Trades keeps its page name in the alternative trade-file view', asy
   await mockPages(page);
   await page.goto('/personal-trades');
   await expect(page).toHaveTitle('Trades · MarketMind');
-  await expect(page.getByRole('heading', {name: 'Trades', level: 1, exact: true})).toHaveCount(1);
+  await expect(page.getByRole('heading', {name: 'Trades · Today', level: 1, exact: true})).toHaveCount(1);   // T-1402: the h1 names the tab
 });

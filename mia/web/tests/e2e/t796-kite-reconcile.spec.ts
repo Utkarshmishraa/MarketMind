@@ -1,5 +1,16 @@
 import {test, expect} from './support/test';
 
+// T-1394: on a phone the template grid has 1 column x LAYOUT.rows slots, so the later cards sit behind the "More (n)" card;
+// open it and read the card's section there (data-more-item), else the card itself.
+async function cardLocator(page: import('@playwright/test').Page, id: string) {
+  const card = page.locator(`[data-card="${id}"]`);
+  const more = page.locator('[data-card="more"]');
+  await expect(card.or(more).first()).toBeVisible({timeout: 30_000});
+  if (await card.count()) return card;
+  await more.click();
+  return page.locator(`.ui-drawer[data-open="true"] [data-more-item="${id}"]`);
+}
+
 // T-796 (user 15 Oct 12:50 "Trades values are completely mismatching"): Kite's Positions tab averages every buy of the
 // day and its P&L includes lots already sold; MIA shows the open leg (FIFO). The page must show Kite's own figures with
 // their basis and reconcile the day total, never present MIA's leg average as "what Kite shows". SIMULATED data.
@@ -64,13 +75,16 @@ test(`T-796 T-798 T-805 Trades shows Kite position figures with their basis and 
   await expect(average).toContainText('182.03');
   await expect(average).toContainText('Kite 169.40');
   await expect(average.getByText('Kite 169.40')).toHaveAttribute('title', /all of today's buys; includes 65 sold today/);
-  const r = row.getByRole('listitem').filter({has: page.getByText('R', {exact: true})});
+  // T-1394 port: the row's level items are one text each ("· R —"), so the R item is found by its label text
+  const r = row.getByRole('listitem').filter({hasText: /(^|·\s*)R\s/});
   const box = await r.boundingBox();
   expect(box).not.toBeNull();
   expect(box!.height).toBeLessThanOrEqual(20);
   expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  const file = page.getByTestId('trade-file');
-  await expect(file).toContainText('Open lots (FIFO from your fills): BUY 130 at an average ₹182.03');
+  // T-1394 port: the trade file's fills step is the "Fills and orders" card (its lead line now also names the lots: 2 × 65)
+  const file = await cardLocator(page, 'trade');
+  await expect(file).toContainText('Open lots (FIFO from your fills): BUY 130');
+  await expect(file).toContainText('at an average ₹182.03');
   await expect(file).toContainText("Kite position: average ₹169.40, P&L −₹130.00 at the live price (all of today's buys; includes 65 sold today)");
   await expect(file).not.toContainText('As Kite shows it');
 });

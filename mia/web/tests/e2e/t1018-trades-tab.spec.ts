@@ -102,16 +102,25 @@ async function open(page: Page, width: number, height: number, path = '/personal
   await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});   // dev-only error overlay
 }
 
+// T-1394 port (spec 6.3): Performance is a view of Trades › History (header tab History, then the "Performance" view
+// button); the realised node is the KPI "Net today" of the strip. Kept: switching views keeps the page box, the same KPI
+// node at the same place, no sideways scroll, and switching back shows the selected trade's cards again.
 for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
   test(`T-1018 FUNCTIONAL and UX: stable tab geometry and realised node at ${width}`, async ({page}) => {
-    await open(page, width, height);
+    await open(page, width, height, '/personal-trades?tab=history');
     const root = page.getByTestId('pt-page');
-    const realised = page.getByTestId('strip-realised');
-    await expect(realised).toBeVisible();
+    const realised = page.locator('[data-kpi="net"]');
+    await expect(realised).toBeVisible({timeout: 30_000});
+    await expect(realised.locator('.ui-kpi-value')).not.toHaveText('…');
     const original = await realised.elementHandle();
     const before = await root.boundingBox();
-    const stripBefore = await realised.boundingBox();
-    await page.getByRole('button', {name: 'Performance', exact: true}).click();
+    // the KPI's box relative to the page root: on a phone the shell's content box scrolls to reach the view buttons under
+    // the list column, so viewport coordinates move with that scroll; its place in the page must not
+    const pageBox = () => realised.evaluate(el => { const r = el.getBoundingClientRect(), o = el.closest('[data-testid="pt-page"]')!.getBoundingClientRect();
+      return {x: Math.round(r.x - o.x), y: Math.round(r.y - o.y), width: Math.round(r.width), height: Math.round(r.height)}; });
+    const stripBefore = await pageBox();
+    const views = page.getByTestId('history-views');
+    await views.getByRole('button', {name: 'Performance', exact: true}).click();
     await expect(root).toHaveAttribute('data-view', 'performance');
     await expect(page.getByTestId('coverage')).toContainText('1 closed');
     await expect(realised).toBeVisible();
@@ -120,20 +129,20 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
     expect(after!.width).toBeCloseTo(before!.width, 0);
     expect(after!.height).toBeCloseTo(before!.height, 0);
     expect(after!.x).toBeCloseTo(before!.x, 0);
-    expect(await realised.boundingBox()).toEqual(stripBefore);
-    await expect(page.getByRole('button', {name: 'Trades', exact: true})).toBeVisible();
+    expect(await pageBox()).toEqual(stripBefore);
+    await expect(views.getByRole('button', {name: 'Selected trade', exact: true})).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.getByRole('button', {name: 'Trades', exact: true}).click();
-    await expect(page.getByTestId('pt-grid')).toBeVisible();
+    await views.getByRole('button', {name: 'Selected trade', exact: true}).click();
+    await expect(root.locator('.ui-grid')).toBeVisible();
     expect(await realised.evaluate((node, old) => node === old, original)).toBe(true);
   });
 }
 for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
   test(`T-1018 stable summary after switching at ${width}`, VISUAL, async ({page}) => {
     linuxOnly();
-    await open(page, width, height);
-    await expect(page.getByTestId('strip-realised')).toBeVisible();
-    await page.getByRole('button', {name: 'Performance', exact: true}).click();
+    await open(page, width, height, '/personal-trades?tab=history');   // T-1394: Performance is a view of History
+    await expect(page.locator('[data-kpi="net"]')).toBeVisible({timeout: 30_000});
+    await page.getByTestId('history-views').getByRole('button', {name: 'Performance', exact: true}).click();
     await expect(page.getByTestId('coverage')).toContainText('1 closed');
     await expectScreen(page, `performance-tab-${width}x${height}`);
   });

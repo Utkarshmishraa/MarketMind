@@ -77,8 +77,14 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   const { config, catalogue, session, oi, atm, smartMoney, chain, decision } = reads;
   // T-1402: the index day facts (Index move) read the shell's ONE /api/market/indices copy; this page reads none of its own
   const shellIndices = useMarketIndices();
-  const indices = useMemo(() => ({ data: shellIndices.data ?? null, error: shellIndices.error ? shellIndices.error.message : '', loading: shellIndices.isPending,
-    reload: () => shellIndices.refetch() }), [shellIndices.data, shellIndices.error, shellIndices.isPending]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // T-1139 (gate 23 Oct, t1139): the shell's read has no "keep the last good list" of its own, so an empty refresh
+  // ({indices: []}) replaced the day range with "day range not reported" and back (nodes torn down each poll). This page
+  // keeps the last answer that had index rows; an empty answer never blanks the "<index> today" card.
+  const lastIndices = useRef(null);
+  if (Array.isArray(shellIndices.data?.indices) && shellIndices.data.indices.length) lastIndices.current = shellIndices.data;
+  const indicesData = Array.isArray(shellIndices.data?.indices) && shellIndices.data.indices.length ? shellIndices.data : lastIndices.current ?? shellIndices.data ?? null;
+  const indices = useMemo(() => ({ data: indicesData, error: shellIndices.error ? shellIndices.error.message : '', loading: shellIndices.isPending,
+    reload: () => shellIndices.refetch() }), [indicesData, shellIndices.error, shellIndices.isPending]);   // eslint-disable-line react-hooks/exhaustive-deps
   // the header tabs (NIFTY · BANKNIFTY) and the other-index buttons both set ?index=; the page follows the URL
   const urlIndex = useSearchParams()?.get('index')?.toUpperCase() || null;
   const firstUrl = useRef(true);
@@ -114,13 +120,19 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   // A stable request for the option chart drawer (OptionChartTab re-applies its request whenever the object changes).
   const strikeKey = strike ? `${strike.strike}${strike.type}` : '';
   const { status: testStatus } = useTestMode();   // 8 Oct: demo-flagged data only outside market hours
+  // T-1145 (gate 23 Oct, t1145): the grid waits for the first OI / ATM / session answers (CLS 0), but it waited again on
+  // every index switch (the new index's OI is a new query, so `pending` was true again): the cards were removed and
+  // re-placed, and the ladder lost the last drawn index it shows, labelled, while the next one loads. Once placed, the grid
+  // stays; a later load shows in the cards (the ladder says "loading BANKNIFTY…").
+  const placed = useRef(false);
+  if (!placed.current && [oi, atm, session].every(x => !x || x.data || x.error)) placed.current = true;
   const optionRequest = useMemo(() => chartRequest
     || (strike ? { symbol, strike: strike.strike, optionType: strike.type, at: 0 } : { symbol, strike: null, optionType: 'CE', at: 0 }),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [chartRequest, symbol, strikeKey]);
   return (
     <StaleAfterContext.Provider value={staleAfter}>
-      <InsightScreenView {...{ symbol, symbols, pair, q, strike, drawer, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle }} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
+      <InsightScreenView {...{ symbol, symbols, pair, q, strike, drawer, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle }} placed={placed.current} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
         data={{ config, catalogue, session, indices, oi, atm, smartMoney, chain, decision }} testStatus={testStatus} />
     </StaleAfterContext.Provider>
   );
@@ -130,7 +142,7 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
  * Everything the page shows, from the polled queries (pure; the tests render the cards' contents with fixtures): the
  * shared ctx of the question views, the six KPIs and the cards in reading order.
  */
-export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null, pvoLink = null }) {
+export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null, pvoLink = null, placed = false }) {
   const { sess, cfg, entry, lotSize, frozen, baselineText, useLastSessionOi, windowText, expiry, walls, source, demoView, optionDated } =
     insightScreenModel({ data, symbol, testStatus });
   const tourTarget = ui.tour ? TOUR[ui.tour - 1].target : null;
@@ -179,7 +191,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   </>;
   const view = id => { const V = QUESTION_VIEWS[id]; return <div className={s.cardQ} data-question={id}><V ctx={ctx} /></div>; };
   // CLS 0: the grid area is reserved and filled once the OI and ATM ±2 reads (what every card is drawn from) have answered
-  const pending = [data.oi, data.atm, data.session].some(x => x && !x.data && !x.error);
+  const pending = !placed && [data.oi, data.atm, data.session].some(x => x && !x.data && !x.error);
   const cards = pending ? [] : !demoView.show ? [
     { id: 'nolive', title: 'No live data', w: 3, body: <p className="ui-state" role="status" data-testid="no-live-data">NO LIVE DATA: {demoView.empty}</p> },
   ] : [
@@ -187,7 +199,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
       body: <OiLadder ctx={ctx} />, detail: <>{notices}<OiTable ctx={ctx} /></> },
     { id: 'change', title: 'Change in open interest today', w: 2, ...atmAge, body: view('q2') },
     { id: 'means', title: 'What this means', ...age,
-      body: words ? <><p className={s.cardLead}>{words.lead}</p><p className="ui-state" title={words.caveat}>{words.caveat}</p></> : <p className="ui-state">Needs the OI read: largest put and call open interest.</p>,
+      body: words ? <><p className={s.cardLead}>{words.lead}</p><p className={s.cardNote}>{words.caveat}</p></> : <p className="ui-state">Needs the OI read: largest put and call open interest.</p>,
       full: view('q1') },
     { id: 'pain', title: 'Max pain', ...age,
       body: <><p className="ui-kpi-value">{isNum(oi?.max_pain) ? fmtStrike(oi.max_pain) : '—'}</p><p className="ui-state">{isNum(oi?.max_pain) ? (frozen.frozen ? 'distance n/a' : pts(oi.max_pain)) : 'not in the OI payload'} · descriptive only; not a forecast.</p></>,
@@ -206,7 +218,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
         <Seg label="Index pair" value={pair} onChange={actions.setPair} options={Object.entries(PAIRS).map(([k, v]) => [k, v.label])} />
         <Seg label="Context index" value={symbol} onChange={actions.setSymbol} options={symbols.map(x => [x, x])} />
         <span className={s.cardLaunchers}>{Object.keys(DRAWERS).map(id => <DrawerLauncher key={id} id={id} onOpen={actions.openDrawer} />)}</span>
-        <p className="ui-state"><Term id="kite" onOpen={actions.openTerm}>Kite-derived</Term> · {DECISION_SUPPORT}</p>
+        <p className={s.cardNote}><Term id="kite" onOpen={actions.openTerm}>Kite-derived</Term> · {DECISION_SUPPORT}</p>
       </div>,
       detail: <p>{PROVIDER_NOTE} OI is reported by Kite in units and shown in lots too; every PCR names its strike window. The Desk reads the same Insight data with the same stale limit ({cfg?.stale_source || 'market_context.yaml'}). Context, never confirmation: nothing on this page is counted by a gate or an approval. {DECISION_SUPPORT}</p> },
   ];

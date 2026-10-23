@@ -396,23 +396,13 @@ C('T-612', async () => {
       }
       await fetchFixture('/__fixture/acks?reset=1');
       {   // SAFETY (T-612.3, the expert's named acceptance): a stop alert on a PERSONAL open position still raises the CRITICAL
-        // banner, the tab-title count and the siren; a stop alert whose position has closed still banners and counts. This
-        // fails on a naive removal of the old My-trades lane (the banner and the title were built from that lane's rows).
+        // set, the tab-title count and the row flash; a stop alert whose position has closed still counts. This fails on a naive
+        // removal of the old My-trades lane (the set and the title were built from that lane's rows). T-1401: the siren moved
+        // with the CRITICAL lines to the web shell's Alert box (tested there: mia/web/tests/e2e/t909-sound-button.spec.ts,
+        // global-alert-sound.spec.ts), so the Desk's oscillator recorder was deleted with it.
         const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
         const page = await ctx.newPage();
         page.on('pageerror', e => errors.push(`T-612 safety: ${e}`));
-        await page.addInitScript(() => {   // records every oscillator (alerts-fx.js plays the siren through Web Audio)
-          window.__osc = [];
-          class FakeCtx {
-            constructor() { this.state = 'suspended'; this.currentTime = 0; this.destination = {}; }
-            resume() { if (window.__gesture) this.state = 'running'; return Promise.resolve(); }
-            createGain() { return {gain: {setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, value: 1}, connect() {}}; }
-            createOscillator() { const o = {type: 'sine', frequency: {value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}}, connect() {}, start() { window.__osc.push({f: o.frequency.value, type: o.type}); }, stop() {}}; return o; }
-            createDynamicsCompressor() { const p = () => ({value: 0, setValueAtTime() {}}); return {threshold: p(), knee: p(), ratio: p(), attack: p(), release: p(), connect() {}}; }
-          }
-          window.AudioContext = FakeCtx; window.webkitAudioContext = FakeCtx;
-          addEventListener('pointerdown', () => { window.__gesture = true; }, true);
-        });
         await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
         await page.waitForSelector('#desk-v2 .dv-row[data-key="pos:p3"]');
         // T-1401: the CRITICAL lines, their Acknowledge and the siren are the web shell's Alert box; the Desk keeps the
@@ -426,6 +416,7 @@ C('T-612', async () => {
         assert.match(s1.title, /^\(2\) Orchestrator desk$/, `safety: the tab title counts both CRITICAL alerts (${s1.title})`);
         assert.equal(await page.locator('#desk-v2 .dv-banner.is-crit').count(), 0, 'no CRITICAL banner of its own (the shell Alert box)');
         await page.waitForFunction(() => /fx-critical/.test(document.querySelector('.dv-row[data-key="pos:p3"]')?.className || ''), null, {timeout: 10000});
+        assert.match(await page.locator('.dv-row[data-key="pos:p3"]').getAttribute('class'), /fx-critical/, 'safety: the personal position row flashes as CRITICAL');
         await ctx.close();
       }
       {   // T-1401: at 1180 px the template too (wider than a phone); the sections keep their order; only the footer folds
@@ -496,7 +487,8 @@ C('T-527', async () => {
         await page.waitForFunction(() => document.querySelector('.dv-casebody')?.dataset.more !== '0');
       }
       // and two cards open their detail area (T-1377), so the grid is taller than the pane
-      for (let i = 0; i < 2; i += 1) await page.locator('.dv-casebody [data-testid="card-open"][aria-expanded="false"]').first().click();
+      // T-1401: the template's case pane is taller than the old one, so a third card opens its detail (the file must scroll)
+      for (let i = 0; i < 3 && await page.locator('.dv-casebody [data-testid="card-open"][aria-expanded="false"]').count(); i += 1) await page.locator('.dv-casebody [data-testid="card-open"][aria-expanded="false"]').first().click();
       // T-886: the facts grid fills the pane; the side cards (AI, events, context) under it make the case body scroll
       // T-892: cards keep their content height, so the DOM-last card (Decision) need not be the lowest: scroll past the lowest card
       const scroller = await page.evaluate(() => { const b = document.querySelector('.dv-case .dv-casebody'); return b && b.scrollHeight > b.clientHeight + 20 ? '.dv-case .dv-casebody' : '.dv-case'; });

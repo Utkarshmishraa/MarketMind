@@ -31,7 +31,7 @@ async function mockPortfolio(page: Page) {
 
 async function emptyAreaRatio(page: Page) {
   return page.evaluate(() => {
-    const root = document.querySelector('main.framed-workspace') as HTMLElement;
+    const root = document.querySelector('main[data-testid="portfolio-page"]') as HTMLElement;   // T-1394: Trades › Holdings
     const r = root.getBoundingClientRect(), step = 8;
     const cols = Math.ceil(r.width / step), rows = Math.ceil(r.height / step);
     const grid = Array.from({length: rows}, () => new Uint8Array(cols));
@@ -78,12 +78,15 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
     const calls = await mockPortfolio(page);
     await page.goto('/portfolio');
+    // T-1394 port (spec 6.3): Portfolio is Trades › Holdings; the Kite holdings table is the "Kite holdings" card (each
+    // holding also has its own card); the link to the trades page is "Trades › Today" (the old link carried a ticket id)
     await expect(page.getByTestId('kite-holding-tiles')).toBeVisible({timeout: 30_000});
     await expect(page.getByRole('img', {name: /Allocation of 2 Kite holdings/})).toBeVisible();
-    await expect(page.getByTestId('kite-holding-tile').filter({hasText: 'RELIANCE'})).toContainText('3 shares');
-    await expect(page.getByTestId('kite-holding-tile').filter({hasText: 'RELIANCE'})).toContainText('T1 1');
-    await expect(page.getByTestId('kite-holding-tile').filter({hasText: 'RELIANCE'})).toContainText('pledged 1');
-    await expect(page.getByRole('link', {name: 'Personal trades (T-391)'})).toBeVisible();
+    const reliance = page.getByTestId('kite-holdings-table').getByTestId('kite-holding-tile').filter({hasText: 'RELIANCE'});
+    await expect(reliance).toContainText('3 shares');
+    await expect(reliance).toContainText('T1 1');
+    await expect(reliance).toContainText('pledged 1');
+    await expect(page.locator('[data-card="kite"]').getByRole('link', {name: 'Trades › Today'})).toHaveAttribute('href', '/personal-trades');
     expect(calls.status, 'Kite status uses the fixture route').toBeGreaterThan(0);
     expect(calls.holdings, 'holdings use the fixture route after backend transport').toBeGreaterThan(0);
   });
@@ -94,7 +97,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
     await mockPortfolio(page);
     await page.goto('/portfolio');
-    const root = page.locator('main.framed-workspace');
+    const root = page.locator('main[data-testid="portfolio-page"]');
     await expect(page.getByTestId('kite-holding-tiles')).toBeVisible({timeout: 30_000});
     await expect(page.getByRole('img', {name: /Allocation of 2 Kite holdings/})).toBeVisible();
     await expect(page.getByText('No imported holdings yet. Kite holdings stay separate.')).toBeVisible();
@@ -104,7 +107,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await info.attach(`portfolio-${width}`, {body: shot, contentType: 'image/png'});
     const facts = await page.evaluate(() => ({
       pageScroll: document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1,
-      root: document.querySelector('main.framed-workspace')?.getBoundingClientRect().toJSON(),
+      root: document.querySelector('main[data-testid="portfolio-page"]')?.getBoundingClientRect().toJSON(),
     }));
     expect(facts.pageScroll, 'the page itself must remain on one screen').toBe(false);
     expect(facts.root && facts.root.bottom).toBeLessThanOrEqual(height + 1);

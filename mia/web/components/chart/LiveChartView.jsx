@@ -207,7 +207,9 @@ function LevelGroups({ groupsOn, onToggle, why }) {
 
 function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, why, trendReason = '' }) {
   return (
-    <section className={styles.card} aria-labelledby="live-chart-lv">
+    // T-1394 (t617 axe "scrollable-region-focusable"): in the context column this card scrolls (overflow-y auto) and,
+    // with no level drawn, holds no button, so a keyboard user could not scroll it; the card itself takes focus
+    <section className={styles.card} aria-labelledby="live-chart-lv" tabIndex={0}>
       <h2 id="live-chart-lv" className={styles.cardHead}>Levels <span className={styles.dim}>read-only · groups in the Levels menu</span></h2>
       <ul className={styles.levelList} aria-label="Levels drawn">
         {lines.length === 0 && <li className={styles.dim}>No levels drawn. Switch a level group on in the Levels menu.</li>}

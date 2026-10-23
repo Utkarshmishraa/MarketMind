@@ -72,7 +72,8 @@ export function kpiView(kpi: Kpi, now: number | null) {
     age, ageState,
     state: st.state as KpiStateName, word: st.word,
     value: missing ? 'Not available' : kpi.value as string,
-    ageText: missing ? (kpi.lastGood ? `last ${kpi.lastGood}` : '') : age.text,
+    // a value with no stamp (e.g. "No trades") shows no age, not "Not available" beside a real value (t607 T-1012)
+    ageText: missing ? (kpi.lastGood ? `last ${kpi.lastGood}` : '') : age.state === 'unavailable' ? '' : age.text,
     tone: Number.isFinite(kpi.changeValue) ? changeTone(kpi.changeValue, kpi.changeKind || 'price') : 'info',
   };
 }

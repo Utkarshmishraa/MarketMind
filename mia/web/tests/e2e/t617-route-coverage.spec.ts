@@ -179,8 +179,11 @@ test('T-985 settings are searchable on the unified System page', async ({page}) 
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date('2026-10-08T10:00:00+05:30'));
   await page.goto('/system', {waitUntil: 'domcontentloaded'});
-  const settings = page.locator('[data-system-section="settings"]');
-  await expect(settings, 'T-1022: sections start open').toHaveAttribute('open', '');
+  // T-1394 port (T-1403): the folded settings section became the "Every setting" card; its title opens every setting,
+  // searchable, in the drawer (the read starts on open, not on page load)
+  await page.locator('[data-card="settings"] .ui-card-title').click({timeout: 30_000});
+  const settings = page.locator('.ui-drawer[data-open="true"]');
+  await expect(settings.getByTestId('system-settings')).toBeVisible();
   await settings.getByRole('searchbox', {name: 'Search settings'}).fill('SIMULATED');
   await expect(settings.getByText('SIMULATED', {exact: true})).toBeVisible();
   await expect(settings.getByText('MARKET_DATA_MODE', {exact: true})).toHaveCount(0);

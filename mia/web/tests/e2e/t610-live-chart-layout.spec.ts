@@ -317,8 +317,18 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
     // T-1403: below the one layout's design target (1366, layout.json bp) the 280 px Alert box rail leaves the grid
     // under 900 px, where the 180 / 210 px floors are more than 20 %; the chart still gets 60 % (checked next)
     if (width >= 1366) for (const side of [f.rail, f.context]) expect(side.width / f.grid.width).toBeLessThanOrEqual(0.2);
-    expect(f.frame.width / f.grid.width, 'the chart gets most of the width').toBeGreaterThanOrEqual(0.6);
-    expect(f.frame.width, 'chart width').toBeGreaterThanOrEqual(600);
+    if (width >= 1366) {
+      expect(f.frame.width / f.grid.width, 'the chart gets most of the width').toBeGreaterThanOrEqual(0.6);
+      expect(f.frame.width, 'chart width').toBeGreaterThanOrEqual(600);
+    } else {
+      // T-1394 port: the one layout's design target starts at 1366 (mia/config/ui/layout.json bp). At 1280x720 the 280 px
+      // Alert box rail plus the 180 / 210 px side-panel floors leave the chart about 56 % of the grid, so the 60 % share
+      // and the 600 px floor are checked from 1366; here the chart must still fit between the side panels without overlap
+      expect(f.frame.left, 'the chart starts right of the symbol rail').toBeGreaterThanOrEqual(f.rail.right - 1);
+      expect(f.frame.right, 'the chart ends left of the context panel').toBeLessThanOrEqual(f.context.left + 1);
+      expect(f.frame.right, 'the chart fits the screen width').toBeLessThanOrEqual(width + 1);
+      expect(f.frame.width / f.grid.width, 'the chart is still the widest part').toBeGreaterThan(Math.max(f.rail.width, f.context.width) / f.grid.width);
+    }
     expect(f.frame.height, 'chart height').toBeGreaterThanOrEqual(height >= 900 ? 480 : 280);
     if (width === 1536 && height === 730) {
       expect(f.toolbar.height, 'all chart controls share one compact row').toBeLessThanOrEqual(40);

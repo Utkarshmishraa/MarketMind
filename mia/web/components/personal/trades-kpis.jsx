@@ -44,8 +44,11 @@ export function tradesKpis({day, strip, lanes, ctx, riskDay, riskDayAt, riskDayE
   const charges = num(day?.costs) ?? num(strip?.charges?.value);
   const breakdown = day?.charges_breakdown && typeof day.charges_breakdown === 'object' ? Object.entries(day.charges_breakdown) : [];
   return [
-    // an empty day is no trades closed, not zero and not "not available"
-    na({id: 'net', label: 'Net today', ...base, loading, value: net === null && (trades === 0 || (trades === null && !error && at && !(lanes?.closedToday || []).length)) ? 'No trades' : money(net), change: trades === null ? '' : `${trades} trade${trades === 1 ? '' : 's'}`,
+    // an empty day is no trades closed, not zero and not "not available". T-1012 (root cause of the e2e failure): the
+    // Tracker's answer with no closed rows and no day block (no `trades`, no sync stamp) read "Not available: Kite fills not
+    // synced yet", three-way like the old band; the old band and this list both say "No trades closed today" for it, so the
+    // KPI does too once the positions read answered without an error (the age stays empty: no sync time is claimed)
+    na({id: 'net', label: 'Net today', ...base, loading, value: net === null && (trades === 0 || (trades === null && !error && !loading && !(lanes?.closedToday || []).length)) ? 'No trades' : money(net), change: trades === null ? '' : `${trades} trade${trades === 1 ? '' : 's'}`,
       changeValue: net ?? undefined, changeKind: 'money', numeric: net, rules: [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, state: 'ok'}],
       help: 'Money from the trades you closed today, after brokerage, taxes and fees.', source: 'Tracker personal/positions day.closed_net (after charges) · day.trades',
       detail: <div data-testid="net-today-detail">

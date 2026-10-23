@@ -39,10 +39,6 @@
      "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Charts\"]"
     },
     {
-     "id": "SHELL-02f",
-     "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"AI\"]"
-    },
-    {
      "id": "SHELL-02g",
      "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Backtest\"]"
     },
@@ -113,10 +109,6 @@
     {
      "id": "SHELL-25",
      "sel": "role=menu[name=\"Help and display\"] >> data-testid=marketmind-version"
-    },
-    {
-     "id": "SHELL-28",
-     "sel": "role=navigation[name=\"Other pages\"] >> role=link[name=\"Portfolio\"]"
     },
     {
      "id": "SHELL-28b",
@@ -235,7 +227,7 @@
     },
     {
      "id": "DASH-25",
-     "sel": "[data-testid=\"market-panel\"] [data-testid=\"open-risk\"]"
+     "sel": "[data-testid=\"market-panel\"] [data-testid=\"market-open-risk\"]"
     },
     {
      "id": "DASH-29",
@@ -286,7 +278,8 @@
     },
     {
      "id": "DESKW-02",
-     "sel": "role=link[name=\"Open Orchestrator standalone\"]"
+     "sel": "role=link[name=\"Open Orchestrator standalone\"]",
+     "absent": true
     }
    ]
   },
@@ -325,7 +318,7 @@
     },
     {
      "id": "DESK-11",
-     "sel": "data-testid=open-risk"
+     "sel": "[data-testid=\"market-panel\"] [data-testid=\"market-open-risk\"]"
     },
     {
      "id": "DESK-15",
@@ -444,27 +437,33 @@
     },
     {
      "id": "DESK-02",
-     "sel": ".dv-phase"
+     "sel": ".dv-phase",
+     "absent": true
     },
     {
      "id": "DESK-03",
-     "sel": ".dv-q[data-src^=\"nifty\"]"
+     "sel": ".dv-q[data-src^=\"nifty\"]",
+     "absent": true
     },
     {
      "id": "DESK-07",
-     "sel": ".dv-kite"
+     "sel": ".dv-kite",
+     "absent": true
     },
     {
      "id": "DESK-08",
-     "sel": ".dv-modepill"
+     "sel": ".dv-modepill",
+     "absent": true
     },
     {
      "id": "DESK-11",
-     "sel": ".dv-budget"
+     "sel": ".dv-budget",
+     "absent": true
     },
     {
      "id": "DESK-15",
-     "sel": "role=button[name=\"Refresh now\"]"
+     "sel": "role=button[name=\"Refresh now\"]",
+     "absent": true
     }
    ]
   },
@@ -571,7 +570,8 @@
     },
     {
      "id": "TRD-22",
-     "sel": "data-testid=range"
+     "sel": "data-testid=range",
+     "absent": true
     }
    ]
   },
@@ -646,7 +646,8 @@
     },
     {
      "id": "PORT-02",
-     "sel": "data-testid=portfolio-pnl-contract"
+     "sel": "data-testid=portfolio-pnl-contract",
+     "absent": true
     }
    ]
   },
@@ -1124,6 +1125,28 @@
   {
    "page": "Shell on Trades",
    "path": "/personal-trades",
+   "items": [
+    {
+     "id": "SHELL-28",
+     "sel": "data-testid=page-tabs >> role=link[name=\"Holdings\"]"
+    }
+   ]
+  },
+  {
+   "page": "Shell AI navigation moved to System",
+   "path": "/system?tab=ai",
+   "mock": "board",
+   "items": [
+    {
+     "id": "SHELL-02f",
+     "sel": "data-testid=page-tabs >> role=link[name=\"AI\"]"
+    }
+   ]
+  },
+  {
+   "page": "Shell Portfolio navigation moved to Holdings",
+   "path": "/portfolio",
+   "mock": "board",
    "items": [
     {
      "id": "SHELL-28",

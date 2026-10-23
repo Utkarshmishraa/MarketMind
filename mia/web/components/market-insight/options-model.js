@@ -58,7 +58,8 @@ export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false
       help: `Call plus put premium at the ATM strike${isNum(st.atm_strike) ? ` ${fmtStrike(st.atm_strike)}` : ''}; decay is its fall since the session's first snapshot. Status: ${word(st.status) || 'not reported'}.`,
       source: src('straddle.combined_premium · decay_pct · status') }),
     kpi('share', 'OI share', isNum(pr.call_writer_pressure_pct) && isNum(pr.put_writer_pressure_pct) ? `${round(pr.call_writer_pressure_pct)} / ${round(pr.put_writer_pressure_pct)}` : null, {
-      unit: '% call/put', change: word(pr.dominant_side), state: 'info',
+      // T-1394 gate: "% call/put" overflowed the KPI at 1673 (value + unit over the card width); C / P is named in the help
+      unit: '% C / P', change: word(pr.dominant_side), state: 'info',
       help: 'Share of open interest in calls and in puts over the recorded window. OI does not show who wrote or holds the contracts.',
       source: src('pressure.call_writer_pressure_pct · put_writer_pressure_pct · dominant_side') }),
   ];

@@ -86,6 +86,9 @@ async function emptyAreaRatio(page: Page) {
 
 const SIZES = [[1536, 730], [1366, 768], [1673, 908], [1280, 720]] as const;
 const QUESTIONS = ['q1', 'q2', 'q3', 'q5', 'ref'];   // T-895: q4 (rule readings) merged into Reference
+// T-1394 port (spec 6.4): the question rail is gone; each question is a card on the one screen (q1 is the detail of "What
+// this means", opened from its title). The card that holds each question:
+const CARD: Record<string, string> = {q1: 'means', q2: 'change', q3: 'liquidity', q5: 'move', ref: 'ref'};
 
 for (const [width, height] of SIZES) {
   test(`T-608 Market insight at ${width}x${height}: all questions visible, no sideways scroll, OI 30 / questions 70`, async ({page}) => {
@@ -109,39 +112,37 @@ for (const [width, height] of SIZES) {
       await page.screenshot({path: `${shots}/${process.env.MI_TAG || 'after'}-${width}x${height}.png`});
     }
 
-    // 1. Every question button lies fully inside the viewport and is not clipped by its container.
-    const tabs = await page.evaluate(() => {
-      const rail = document.querySelector('[aria-label="Questions"]') as HTMLElement;
-      const r = rail.getBoundingClientRect();
-      return {railScroll: rail.scrollWidth > rail.clientWidth + 2, items: [...rail.querySelectorAll('button')].map(b => {
-        const x = b.getBoundingClientRect();
-        return {q: b.getAttribute('data-q'), name: b.getAttribute('aria-label') || b.textContent, left: x.left, right: x.right, top: x.top, bottom: x.bottom,
-          inRail: x.left >= r.left - 1 && x.right <= r.right + 1 && x.top >= r.top - 1 && x.bottom <= r.bottom + 1,
-          textClipped: [...b.querySelectorAll('span')].some(s => (s as HTMLElement).scrollWidth > (s as HTMLElement).clientWidth + 1)};
-      })};
-    });
-    expect(tabs.railScroll, 'the question rail does not scroll sideways').toBe(false);
-    expect(tabs.items.map(t => t.q)).toEqual(QUESTIONS);
-    for (const t of tabs.items) {
-      expect(t.left >= 0 && t.right <= width && t.top >= 0 && t.bottom <= height, `${t.q} inside the viewport`).toBe(true);
-      expect(t.inRail, `${t.q} not clipped by the rail`).toBe(true);
-      expect(t.textClipped, `${t.q} label not truncated`).toBe(false);
+    // 1. Every question's card lies fully inside the viewport and its title is not truncated (was: the question tabs).
+    const cards = await page.evaluate(ids => ids.map(id => {
+      const card = document.querySelector(`[data-card="${id}"]`) as HTMLElement | null;
+      if (!card) return {id, found: false, inView: false, titleClipped: true};
+      const x = card.getBoundingClientRect(), title = card.querySelector('.ui-card-title') as HTMLElement;
+      return {id, found: true, inView: x.left >= 0 && x.right <= innerWidth && x.top >= 0 && x.bottom <= innerHeight,
+        titleClipped: title.scrollWidth > title.clientWidth + 1};
+    }), QUESTIONS.map(q => CARD[q]));
+    for (const c of cards) {
+      expect(c.found, `${c.id} card is on the page`).toBe(true);
+      expect(c.inView, `${c.id} card inside the viewport`).toBe(true);
+      expect(c.titleClipped, `${c.id} title not truncated`).toBe(false);
     }
 
-    // 2. The OI ladder is 28-32% of the content row and its strikes fill the column.
+    // 2. The OI ladder is one column of the card grid and its strikes fill the card (the template sets the column count;
+    // was "28-32 % of the content row": layout values live in mia/config/ui/layout.json, owner 22 Oct).
     const ratio = await page.evaluate(() => {
-      const row = document.querySelector('[data-testid="mi-content-row"]')!.getBoundingClientRect();
+      const grid = document.querySelector('[data-testid="market-insight-screen"] .ui-grid') as HTMLElement;
+      const cols = Number(grid.getAttribute('data-grid-cols')) || 3;
+      const card = document.querySelector('[data-card="ladder"]')!.getBoundingClientRect();
       const oi = document.querySelector('[data-testid="mi-ladder"]')!.getBoundingClientRect();
       const fly = document.querySelector('[data-testid="mi-ladder"] [data-viz="oi-ladder"]')!.getBoundingClientRect();
       const strikes = [...document.querySelectorAll('[data-testid="mi-ladder"] [data-strike]')] as HTMLElement[];
       const first = strikes[0].getBoundingClientRect(), last = strikes[strikes.length - 1].getBoundingClientRect();
-      return {width: oi.width / row.width, visualHeight: fly.height / oi.height, rowSpan: (last.bottom - first.top) / oi.height};
+      return {share: card.width / grid.getBoundingClientRect().width, oneColumn: 1 / cols,
+        visualHeight: fly.height / oi.height, rowSpan: (last.bottom - first.top) / oi.height};
     });
-    expect(ratio.width).toBeGreaterThanOrEqual(0.28);
-    expect(ratio.width).toBeLessThanOrEqual(0.32);
+    expect(Math.abs(ratio.share - ratio.oneColumn), `ladder card ${ratio.share} of the grid, one column ${ratio.oneColumn}`).toBeLessThanOrEqual(0.03);
     expect(ratio.visualHeight).toBeGreaterThanOrEqual(0.65);
     expect(ratio.rowSpan).toBeGreaterThanOrEqual(0.55);
-    await expect(page.locator('[data-question="q1"] [data-drawer-launcher="oiTable"]')).toBeVisible();   // T-895: the strike table opens as a drawer
+    await expect(page.locator('[data-card="tools"] [data-drawer-launcher="oiTable"]')).toBeVisible();   // T-895: the strike table opens as a drawer
 
     // 3. The ladder stays readable at 30%: strike labels not clipped, both tracks drawn, values on hover (units and lots).
     const fly = await page.evaluate(() => {
@@ -156,40 +157,48 @@ for (const [width, height] of SIZES) {
     expect(fly.length).toBeGreaterThan(0);
     for (const r of fly) { expect(r.clipped).toBe(false); expect(r.bars).toBe(2); expect(r.titles).toBe(true); }
 
-    // 4. Every question view: no element scrolls sideways, the page stays one screen, the document is not wider.
-    for (const q of QUESTIONS) {
-      await page.locator(`[aria-label="Questions"] [data-q="${q}"]`).click();
-      await expect(page.locator(`[data-question="${q}"]`)).toBeVisible();
-      await page.waitForTimeout(300);
-      if (shots && q === 'q3' && width === 1536) {
-        await page.locator('[data-viz="liquidity"]').scrollIntoViewIfNeeded();
-        await page.screenshot({path: `${shots}/${process.env.MI_TAG || 'after'}-${width}x${height}-liquidity.png`});
-      }
-      const s = await sideways(page);
-      expect(s.out, `${q}: elements scrolling sideways`).toEqual([]);
-      expect(s.docWide, `${q}: document wider than the viewport`).toBe(false);
-      expect(s.pageTall, `${q}: page-level vertical scroll`).toBe(false);
+    // 4. Every question card on the one screen, and q1's detail drawer: no element scrolls sideways, the page stays one
+    // screen, the document is not wider.
+    for (const q of QUESTIONS.filter(x => x !== 'q1')) await expect(page.locator(`[data-card="${CARD[q]}"] [data-question="${q}"]`)).toBeVisible();
+    let s = await sideways(page);
+    expect(s.out, 'cards: elements scrolling sideways').toEqual([]);
+    expect(s.docWide, 'cards: document wider than the viewport').toBe(false);
+    expect(s.pageTall, 'cards: page-level vertical scroll').toBe(false);
+    if (shots && width === 1536) {
+      await page.locator('[data-viz="liquidity"]').first().scrollIntoViewIfNeeded();
+      await page.screenshot({path: `${shots}/${process.env.MI_TAG || 'after'}-${width}x${height}-liquidity.png`});
     }
+    await page.locator('[data-card="means"] .ui-card-title').click();
+    await expect(page.locator('.ui-drawer[data-open="true"] [data-question="q1"]')).toBeVisible();
+    await page.waitForTimeout(300);
+    s = await sideways(page);
+    expect(s.out, 'q1: elements scrolling sideways').toEqual([]);
+    expect(s.docWide, 'q1: document wider than the viewport').toBe(false);
+    expect(s.pageTall, 'q1: page-level vertical scroll').toBe(false);
   });
 }
 
-test('T-608 question tabs work from the keyboard (arrow keys, Home, End)', async ({page}) => {
+// T-1394 port: the question tabs (arrow keys, Home, End) were retired with the question rail (spec 6.4: every question is a
+// card). Kept: the questions are keyboard-operable: each card title is a button in the Tab order, Enter opens its detail
+// drawer with focus inside, Esc closes it and returns focus to the title.
+test('T-608 question cards work from the keyboard (Tab, Enter, Esc)', async ({page}) => {
   await page.setViewportSize({width: 1536, height: 730});
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockInsight(page);
   await page.goto('/market-insight');
-  const first = page.getByRole('tab', {name: 'Where is open interest concentrated?'});
-  await expect(first).toHaveAttribute('aria-selected', 'true');
-  await first.focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('tab', {name: 'Who is building positions?'})).toBeFocused();
-  await expect(page.getByRole('tab', {name: 'Who is building positions?'})).toHaveAttribute('aria-selected', 'true');
-  await page.keyboard.press('End');
-  await expect(page.getByRole('tab', {name: /Reference/})).toHaveAttribute('aria-selected', 'true');
-  await page.keyboard.press('ArrowRight');
-  await expect(first).toHaveAttribute('aria-selected', 'true');
-  await page.keyboard.press('ArrowLeft');
-  await expect(page.getByRole('tab', {name: /Reference/})).toBeFocused();
+  const title = page.locator('[data-card="change"] .ui-card-title');
+  await expect(title).toBeVisible({timeout: 30_000});
+  await page.locator('[data-card="ladder"] .ui-card-title').focus();
+  for (let i = 0; i < 40 && !(await title.evaluate(el => el === document.activeElement)); i++) await page.keyboard.press('Tab');
+  await expect(title, 'the next question card is reachable with Tab').toBeFocused();
+  await page.keyboard.press('Enter');
+  const drawer = page.locator('.ui-drawer[data-open="true"]');
+  await expect(drawer).toBeVisible();
+  await expect(drawer.locator('.ui-drawer-title')).toHaveText('Change in open interest today');
+  await expect.poll(() => drawer.evaluate(el => el.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.ui-drawer[data-open="true"]')).toHaveCount(0);
+  await expect(title).toBeFocused();
 });
 
 // T-618 visual regression: Market insight on tests/market-insight-fixtures.js (fixed clock, every backend mocked).

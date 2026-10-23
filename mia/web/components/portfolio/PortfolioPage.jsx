@@ -1334,7 +1334,7 @@ export default function PortfolioPage() {
         <div><dt>Day start</dt><dd>{showRupees && isFinite(Number(account?.opening_balance)) ? fmtCur(account.opening_balance) : '—'}</dd></div>
       </dl>},
     {id: 'imported', title: 'Imported list', w: 2, h: 2, chip: rows.length ? <span className="ui-chip">{rows.length} stocks</span> : null, body: importedBody},
-    {id: 'insights', title: 'Insights', h: 2, body: insightsBody},
+    {id: 'insights', title: 'Insights', w: 2, h: 2, body: insightsBody},   // wide: beside the 2-wide Imported list it fills the bottom rows at 4 columns (no blank cell, t595)
     {id: 'summary', title: 'Portfolio summary', body: summaryBody},
   ];
   return (

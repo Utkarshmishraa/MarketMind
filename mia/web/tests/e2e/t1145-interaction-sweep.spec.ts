@@ -40,34 +40,50 @@ async function mockInsight(page: Page) {
   await page.route('**/api/market-insight/confluence/**', r => r.fulfill(json(F.CONFLUENCE)));
 }
 
-test('T-1145 Index move: late index lines, index clicks back and forth and a tab round trip move nothing', async ({page}) => {
+// T-1394 port (Options on the one-layout template, T-1402): the "Index move" question's "All indices" list (with its
+// late 5-minute lines) moved to the Market & status panel (prices, no lines), and the question tabs became cards. Kept:
+// switching the index back and forth while its OI arrives late leaves the last ladder drawn and saying what it loads,
+// and no card or the ladder changes size (the FINNIFTY / MIDCAP pair has no OI: its 503 must not re-flow the page).
+// Replaced: the index-row clicks are the "Context index" / "Index pair" switches of the tools card; the question-tab
+// round trip is a drawer round trip of the "Change in open interest today" card (the cards stay put).
+test('T-1145 Index move: index switches back and forth and a drawer round trip move nothing', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockInsight(page);
   await page.goto('/market-insight');
   await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
-  await page.getByRole('tab', {name: /Index move/}).click();
-  await expect(page.locator('[data-mi-card="indices"]')).toBeVisible();
-  await installProbe(page, '[data-mi-card], [data-testid="mi-ladder"], [data-testid="mi-panel"]');   // before the late lines land
-  await expect(page.locator('[data-mi-card="indices"] svg[data-testid="idx-spark"]').first()).toBeVisible({timeout: 10_000});
-  const rows = page.locator('[data-mi-card="indices"] li');
   const ladder = page.getByTestId('mi-ladder');
-  for (const i of [1, 0, 2, 0, 3, 0]) {   // there and back, each index, letting its (late) OI land before the next click
-    await rows.nth(i).click();
+  await expect(ladder.locator('[data-strike]').first()).toBeVisible({timeout: 30_000});
+  // the moved list: the index prices are rows of the Market panel, not a card of this page
+  await expect(page.locator('[data-mi-card="indices"]')).toHaveCount(0);
+  await expect(page.getByTestId('market-panel').locator('tr[data-index="FIN NIFTY"]')).toBeVisible();
+  await installProbe(page, '[data-card], [data-testid="mi-ladder"]');
+  const tools = page.getByTestId('mi-tools');
+  const context = tools.getByRole('group', {name: 'Context index'});
+  for (const name of ['BANKNIFTY', 'NIFTY', 'BANKNIFTY', 'NIFTY']) {   // there and back, letting its (late) OI land before the next click
+    await context.getByRole('button', {name, exact: true}).click();
     // while the next index's OI loads (700 ms in this fixture), the last ladder stays drawn and says what it is loading
     await expect(ladder).toHaveAttribute('data-switching', /.+/);
     await expect(ladder.locator('[data-strike]').first()).toBeVisible();
     await expect(ladder).not.toHaveAttribute('data-switching', /.+/, {timeout: 5000});
   }
+  const pair = tools.getByRole('group', {name: 'Index pair'});
+  await pair.getByRole('button', {name: 'FINNIFTY & MIDCAP', exact: true}).click();   // no OI for this pair (503)
+  await expect(page.getByTestId('market-insight-screen')).toHaveAttribute('data-symbol', 'FINNIFTY');
+  await expect(ladder).not.toHaveAttribute('data-switching', /.+/, {timeout: 5000});
+  await pair.getByRole('button', {name: 'NIFTY & BANKNIFTY', exact: true}).click();
+  await expect(ladder.locator('[data-strike]').first()).toBeVisible({timeout: 5000});
+  await expect(ladder).not.toHaveAttribute('data-switching', /.+/, {timeout: 5000});
   const clicks = await readProbe(page);
-  console.log('T-1145 Index move probe (index clicks):', JSON.stringify(clicks).slice(0, 600));
-  expect(clicks.jumps, 'no card, the ladder or the question panel changed size (T-1145 RECURRING)').toEqual({});
-  expect(clicks.cls, 'layout shift while clicking the indices').toBeLessThan(0.05);
-  // a tab round trip: the index lines are drawn at once (cached), so the All indices card comes back at the same height
-  const card = page.locator('[data-mi-card="indices"]');
+  console.log('T-1145 Index move probe (index switches):', JSON.stringify(clicks).slice(0, 600));
+  expect(clicks.jumps, 'no card or the ladder changed size (T-1145 RECURRING)').toEqual({});
+  expect(clicks.cls, 'layout shift while switching the index').toBeLessThan(0.05);
+  // a drawer round trip: the cards come back at the same height
+  const card = page.locator('[data-card="change"]');
   const before = (await card.boundingBox())!.height;
-  await page.getByRole('tab', {name: /OI concentration/}).click();
-  await page.getByRole('tab', {name: /Index move/}).click();
-  await expect(card.locator('svg[data-testid="idx-spark"]').first()).toBeVisible();
-  expect(Math.round((await card.boundingBox())!.height), 'All indices card height after a tab round trip').toBe(Math.round(before));
+  await card.locator('.ui-card-title').click();
+  await expect(page.locator('.ui-drawer[data-open="true"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.ui-drawer[data-open="true"]')).toHaveCount(0);
+  expect(Math.round((await card.boundingBox())!.height), 'card height after a drawer round trip').toBe(Math.round(before));
 });

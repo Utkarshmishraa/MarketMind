@@ -72,7 +72,9 @@ function CardView({p, now, grown, onMore}: {p: {card: GridCard; r0: number; c0: 
           {c.full && grown ? <button type="button" className="ui-btn" data-card-more="" onClick={() => onMore(c.id)}>less</button> : null}
         </span> : null}
       </header>
-      <div className="ui-card-body">
+      {/* a card body scrolls inside (spec 3.3): it takes keyboard focus so a body with no control of its own can still be
+          scrolled from the keyboard (axe scrollable-region-focusable, t617 on Trades › Holdings) */}
+      <div className="ui-card-body" tabIndex={0} role="region" aria-label={typeof c.title === 'string' ? c.title : 'Card'}>
         {state === 'na' ? <UnavailableState reason={c.reason || 'no answer from its source'} lastGood={c.lastGood} /> : <>{c.body}{tall && c.full ? c.full : null}</>}
       </div>
       {c.footer ? <footer className="ui-card-foot">{c.footer}</footer> : null}
@@ -111,7 +113,10 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
   const drawer = useDrawer();
   const [grown, setGrown] = useState<string | null>(null);
   // a card that is empty for the whole session is left out by the page; here every given card is placed
-  const base = useMemo(() => (cols ? layoutCards(cards.map((c) => ({...c, w: c.w || 1, h: c.h || 1})), cols, LAYOUT) as unknown as Placed[] : []), [cards, cols]);
+  // spec 3.6: on a phone (one column) every card is stacked at its natural height; the 4-row capacity and the More card
+  // are the desktop grid's (they hid every Trades card after the third behind More on a phone)
+  const base = useMemo(() => (cols === 1 ? cards.map((c, i) => ({card: {...c, w: 1, h: 1}, r0: i, c0: 0, w: 1, h: 1})) as unknown as Placed[]
+    : cols ? layoutCards(cards.map((c) => ({...c, w: c.w || 1, h: c.h || 1})), cols, LAYOUT) as unknown as Placed[] : []), [cards, cols]);
   const placed = useMemo(() => (grown ? growOneRow(base, grown, LAYOUT.rows) || base : base), [base, grown]);
   const onMore = (id: string) => {
     if (grown === id) { setGrown(null); return; }

@@ -14,7 +14,7 @@ import INVENTORY from './t1394-feature-inventory.json';
 // Run: bash scripts/client-e2e.sh <built client dir> t1394-feature-inventory   (or PLAYWRIGHT_BASE_URL=... npx playwright test t1394-feature-inventory)
 
 type Step = {click?: string; press?: string};
-type Item = {id: string; sel: string};
+type Item = {id: string; sel: string; absent?: boolean};
 type Entry = {page: string; path: string; mock?: 'board' | 'dashboard' | 'trades'; desk?: boolean; steps?: Step[]; url?: string; items: Item[]};
 
 const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
@@ -70,6 +70,10 @@ for (const entry of INVENTORY.pages as Entry[]) {
     if (entry.url) await expect(page).toHaveURL(new RegExp(`${entry.url.replace(/[?]/g, '\\?')}(\\?|#|$)`), {timeout: 30_000});
     let first = true;
     for (const item of entry.items) {
+      if (item.absent) {
+        await expect.soft(locate(page, item.sel), `${item.id} left its old home on ${entry.page}`).toHaveCount(0);
+        continue;
+      }
       await expect.soft(locate(page, item.sel).first(), `${item.id} (${item.sel}) is on ${entry.page}`).toBeAttached({timeout: first ? 30_000 : 10_000});
       first = false;
     }

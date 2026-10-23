@@ -57,7 +57,12 @@ for(const route of ['/dashboard','/market-insight','/chart','/personal-trades','
     await expect(niftyAge).toHaveAttribute('title',TITLE);
     // T-1394 port: the Dashboard's index cards carry the clamped age; the skew explanation is on the panel row (above)
     if(route==='/dashboard') {await expect(page.locator('[data-card="n50"] .ui-card-head .ui-age')).toHaveText('0 s');}
-    if(route==='/market-insight') {await expect(page.locator('[data-card="pcr"] [title]').filter({hasText:/0 s/}).first()).toHaveAttribute('title',TITLE);}
+    // T-1394 port: the PCR card became the "Puts vs calls" KPI (its age clamps, no title); the page's own source ages are
+    // the freshness chips of its cards (OI ladder, change in OI), which keep the clamped "0 s" and the skew explanation
+    if(route==='/market-insight') {
+      await expect(page.locator('[data-kpi="pcr"] .ui-kpi-age')).not.toContainText('-');
+      await expect(page.locator('.ui-grid [data-fresh][title]').filter({hasText:/0 s/}).first()).toHaveAttribute('title',new RegExp(TITLE),{timeout:30_000});   // the cards are placed once the OI / ATM / session reads answer (CLS 0)
+    }
     if(route==='/chart') {await expect(page.getByTestId('live-chart-last-price')).toHaveAttribute('title',TITLE);await expect(page.getByTestId('live-chart-last-price')).toContainText('0 s');}
     if(route === '/personal-trades') {await expect(page.getByTestId('pt-status').locator('span').first()).toHaveAttribute('title',TITLE);await expect(page.getByTestId('row-underlying-spot')).toHaveAttribute('title',TITLE);}
     if(route==='/system?view=checks') {   // T-1072: the full checks tab
@@ -65,7 +70,9 @@ for(const route of ['/dashboard','/market-insight','/chart','/personal-trades','
       await expect(dataCheck).toHaveAttribute('title',TITLE);
       await expect(dataCheck).toContainText('Kite quote age 0 s');
     }
-    if(route==='/ai/news') {await page.getByLabel('Region').selectOption('All');   // T-1097: the default is India + NSE-linked
+    // T-1394 port (T-1403): /ai/news redirects to News › India; the Region select became the India · World header tabs.
+    // The fixture story has no region (Global), so it is on World
+    if(route==='/ai/news') {await page.getByTestId('page-tabs').getByRole('link',{name:'World',exact:true}).click();
       await expect(page.locator('article time[title]').filter({hasText:/0 s ago/})).toHaveAttribute('title',TITLE);}
     await expect(page.locator('body')).not.toContainText(/(?:^|[·\s])-[0-9]+(?:\.[0-9]+)? s(?: ago| old)?/);
   });

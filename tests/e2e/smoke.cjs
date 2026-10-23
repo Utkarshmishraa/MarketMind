@@ -41,6 +41,11 @@ const monitor = (version, reverse = false) => ({
   await context.route('**/*', route => {
     const url = route.request().url();
     if (!/^(http:\/\/127\.0\.0\.1|data:|about:|blob:)/.test(url)) { notes.push(`blocked external request ${url}`); return route.abort(); }
+    // T-1401: the parent page that frames the Desk is served from the Orchestrator's own origin: the Desk's CSP
+    // frame-ancestors allows only itself and the web app's origins, so an about:blank parent was refused (gate on cfcd0612)
+    if (url === `${ORCH}/__smoke-shell`) {
+      return route.fulfill({status: 200, contentType: 'text/html', body: `<!doctype html><body style="margin:0"><iframe id="f" src="${ORCH}/" title="Market Orchestrator dashboard" style="width:100vw;height:100vh;border:0;display:block" allow="autoplay"></iframe></body>`});
+    }
     if (/\/api\/orchestrator\/monitor\b/.test(url)) {
       return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(monitorBody)});
     }
@@ -65,7 +70,7 @@ const monitor = (version, reverse = false) => ({
   // browser's top-level visit is sent to the web app's Desk page. So the smoke frames it too, like /orchestrator does.
   const top = await page.request.get(`${ORCH}/`, {headers: {'Sec-Fetch-Dest': 'document'}, maxRedirects: 0});
   check(top.status() === 302 && /\/orchestrator$/.test(top.headers().location || ''), `a top-level visit goes to the web app's Desk (${top.status()} ${top.headers().location || ''})`);
-  await page.setContent(`<!doctype html><body style="margin:0"><iframe id="f" src="${ORCH}/" title="Market Orchestrator dashboard" style="width:100vw;height:100vh;border:0;display:block" allow="autoplay"></iframe></body>`);
+  await page.goto(`${ORCH}/__smoke-shell`);
   const desk = await (await page.waitForSelector('#f')).contentFrame();   // 21 Oct: the Desk is the only layout (no ?desk=v1)
   await desk.waitForSelector('#desk-v2 .dv-lane', {timeout: 30000}).catch(() => {});
   await sleep(6000);

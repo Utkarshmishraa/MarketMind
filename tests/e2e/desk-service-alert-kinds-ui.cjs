@@ -74,8 +74,30 @@ async function check(label, fn) {
       await ctx.close();
     });
     await check('UX: the two kinds read apart at a glance (different label, the failure has a dashed edge) and fit at 1366 and 390 px', async () => {
-      for (const [w, h] of [[1366, 768], [390, 844]]) {
+      // T-1401 / T-1394 spec 3.6: on a phone (390) the Desk hides its loose-alerts button; the alert lines are the shell's Alert
+      // bottom bar and sheet there, so the phone case asserts the Desk keeps them out of its own page and adds no sideways
+      // scroll; the tag geometry is measured at 1366 where the Desk shows them (its drawer)
+      {
+        const ctx = await browser.newContext({viewport: {width: 390, height: 844}, timezoneId: 'Asia/Kolkata'});
+        await ctx.clock.setFixedTime(new Date(T0));
+        const p = await ctx.newPage();
+        await p.route('**/api/orchestrator/monitor?**', async r => {
+          const resp = await r.fetch(); const j = await resp.json();
+          j.alerts = [...(j.alerts || []), INVALIDATED, MONITORING];
+          await r.fulfill({response: resp, json: j});
+        });
+        await p.goto(`${base}?desk=v2`);
+        await p.waitForSelector('[data-testid="loose-alerts"]', {state: 'attached', timeout: 15000});
+        await p.waitForSelector('.ui-kpis', {state: 'attached', timeout: 15000});
+        assert.equal(await p.locator('[data-testid="loose-alerts"]').isVisible(), false, '390px: the Desk shows no loose-alerts button on a phone');
+        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, '390px: no sideways scroll');
+        await ctx.close();
+      }
+      for (const [w, h] of [[1366, 768]]) {
         const {ctx, p} = await page(w, h);
+        // T-1401: the alert line lives in the drawer page() opened; the tags are measured once its 0.2 s slide-in has ended
+        // (measured mid-slide they sat right of the window: the gate's "a tag is cut off" at 1366 on cfcd0612)
+        await p.waitForFunction(() => { const d = document.querySelector('.ui-drawer[data-open="true"]'); return d && getComputedStyle(d).transform === 'none' && d.getBoundingClientRect().right <= innerWidth + 1; });
         const s = await p.evaluate(() => {
           const inv = document.querySelector('.dv-alertline [data-kind="SIGNAL_INVALIDATED"]');
           const mon = document.querySelector('.dv-alertline [data-kind="MONITORING_FAILED"]');
