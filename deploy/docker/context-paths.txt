@@ -9,3 +9,4 @@ re:^docs/BOARD\.md$
 re:^docs/designs/ux-register\.json$
 re:^docs/designs/[^/]+\.md$
 re:^docs/designs/design-system/tokens\.json$
+re:^docs/reviews/[^/]+/[^/]*prereg[^/]*\.md$

@@ -51,6 +51,9 @@ NOTE = ("REPLAY / SIMULATED: a candidate rule version replayed over recorded ses
         "the card's entry, stop and targets under the idea's recorded exit. Never mixed into LIVE scores. Decision "
         "support only: no order was or will be placed, modified or cancelled; no live rule changes.")
 REPO = Path(__file__).resolve().parents[2]
+# In the Docker image the code lives at /opt/mia and the build context ships the pre-registrations under mia/docs/reviews
+# (deploy/docker/context-paths.txt); in a checkout they are at the repository's docs/reviews.
+MIA = Path(__file__).resolve().parents[1]
 EXIT_CONFIG_ERROR = 2
 CONTEXT_STALE_S = 60.0      # orchestrator/config.py freshness_seconds default: the live NIFTY context card's stale rule
 EXTRA = ("rule_version_id", "source_rule_version", "source_provenance", "admitted", "replay_reason")
@@ -156,13 +159,14 @@ CANDIDATES = {c.id: c for c in (
 )}
 
 
-def check_preregistration(candidate: Candidate, repo: Path = REPO) -> None:
+def check_preregistration(candidate: Candidate, repo: Path = REPO, mia: Path = MIA) -> None:
     """Refuse a candidate whose pre-registration file is missing or does not state its id and parameters."""
     if candidate.preregistration is None:
         if candidate.id != CURRENT:
             raise ValueError(f"{candidate.id}: no pre-registration document")
         return
-    path = repo / candidate.preregistration
+    path = next((p for p in (repo / candidate.preregistration, mia / candidate.preregistration) if p.is_file()),
+                repo / candidate.preregistration)
     if not path.is_file():
         raise ValueError(f"{candidate.id}: pre-registration {candidate.preregistration} not found (write it first)")
     if candidate.spec() not in path.read_text(encoding="utf-8"):
