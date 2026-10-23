@@ -1213,7 +1213,7 @@
     const steps = M.caseSteps(row, srcBundle(), {now, isAcked, isSnoozed, readOnly: readOnly()});
     // T-886 step 8: the ticket (spec 2.5) on the desk; the phone keeps its layout (spec 2.2)
     const T = V && !isPhone() ? V.ticketOf(row, steps, srcBundle(), now) : null;
-    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T, row.familyEvidence?.text || null, M.weakEntryOf(row.src)?.text || null, M.guardWarnings(row.src)]);   // T-870: the measured chip; T-1322 the warnings
+    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T, row.familyEvidence?.text || null, M.weakEntryOf(row.src)?.text || null, M.guardWarnings(row.src), M.chaseOf(row.src)?.text || null]);   // T-870: the measured chip; T-1322 the warnings; T-1337 the chase
     if (!force && sig === ui.caseSig) return;
     if (typing && ui.caseSig && JSON.parse(ui.caseSig)[0] === row.key) return;   // never rebuild under a half-typed reason
     ui.caseSig = sig;
@@ -1230,6 +1230,9 @@
     const guards = row.kind === 'idea' ? M.guardWarnings(row.src) : [];
     if (weak) { const w = tag(weak.text, 'crit'); w.classList.add('dv-weakchip'); w.dataset.testid = 'weak-entry'; w.title = weak.tip; l1.appendChild(w); }
     for (const g of guards) { const w = tag(g.chip, 'act'); w.classList.add('dv-guardchip'); w.dataset.testid = `guard-${g.name}`; w.title = `${g.text}. ${M.ADVISORY_TEXT}.`; l1.appendChild(w); }
+    // T-1337: how far the price (entry card) or your fill (own trade) is past MIA's entry; a label, never a gate (D-006)
+    const chase = row.kind === 'idea' || row.kind === 'position' ? M.chaseOf(row.src) : null;
+    if (chase) { const w = tag(chase.short, chase.tone); w.classList.add('dv-guardchip'); w.dataset.testid = 'chase-warning'; w.dataset.state = chase.state; w.title = chase.tip; l1.appendChild(w); }
     const tags = el('span', 'dv-tags');
     const c = row.kind === 'idea' ? M.levelsOfItem(row.src, row.idea).c : row.kind === 'waiting' ? row.src.idea?.contract : null;
     // T-652: an idea's kind names its traded side first ("BUY PE · bearish idea"), never SELL for a long put; inside the kind
@@ -1268,6 +1271,11 @@
     if (guards.length) {
       const note = el('p', 'dv-guardnote'); note.dataset.testid = 'guard-note'; note.setAttribute('role', 'status');
       note.append(el('strong', null, '⚠ '), document.createTextNode(`${guards.map(g => g.text).join(' · ')} · `), el('span', 'dv-advisory', M.ADVISORY_TEXT));
+      head.appendChild(note);
+    }
+    if (chase) {
+      const note = el('p', 'dv-guardnote'); note.dataset.testid = 'chase-note'; note.dataset.tone = chase.tone; note.setAttribute('role', 'status');
+      note.append(el('strong', null, chase.tone === 'act' ? '⚠ ' : ''), document.createTextNode(`${chase.text} · `), el('span', 'dv-advisory', M.ADVISORY_TEXT));
       head.appendChild(note);
     }
     // 8 Oct 2026: a carried option idea (opened in an earlier session, still open): gap, weekend / holiday, trading days to expiry

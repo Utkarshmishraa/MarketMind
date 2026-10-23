@@ -2462,6 +2462,35 @@
     return {text, short: num(c.value) ? `Weak R:R ${c.value.toFixed(2)}` : 'Weak R:R', value: num(c.value) ? c.value : null, limit: num(c.limit) ? c.limit : null, source: g ? 'guardrails' : src.risk_gate?.checks?.includes(c) ? 'risk_gate' : 'levels',
       tip: `${text}: at entry the reward to the first target was under the minimum reward:risk (risk.yaml entry.min_risk_reward).${why ? ` ${why}.` : ''} ${ADVISORY_TEXT}.`};
   }
+  // T-1337: the chase warning. An entry card carries plain.chase (detail read) or plain.ch (list form, ideas/chase.py
+  // compact); your own trade linked or matched to an idea carries chase (your average fill vs MIA's entry). Shown only
+  // when the price is past MIA's entry, or when the quote is too old to say (never a fresh-looking number). Rupees, not
+  // points. A label only: nothing is blocked (D-006).
+  const CHASE_KEYS = Object.freeze(['state', 'price', 'entry', 'moved', 'per_lot', 'pct', 'share_of_t1', 'rr_t1', 'rr_t2', 'tone', 'basis', 'age_s']);
+  function chaseOf(src) {
+    if (!src || typeof src !== 'object') return null;
+    const p = src.plain || src.payload?.plain || null;
+    let c = p && typeof p === 'object' ? (p.chase || (Array.isArray(p.ch) ? Object.fromEntries(CHASE_KEYS.map((k, i) => [k, p.ch[i]])) : null)) : null;
+    if (!c && src.chase && typeof src.chase === 'object') c = src.chase;
+    if (!c || typeof c !== 'object') return null;
+    const inr = v => `₹${Math.abs(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+    const whole = v => `₹${Math.round(Math.abs(v)).toLocaleString('en-IN')}`;
+    if (c.state === 'STALE') {
+      const age = num(c.age_s) ? `Price ${Math.round(c.age_s)} s old` : 'Price age unknown';
+      const text = `${age}: how far it is past MIA's entry${num(c.entry) ? ` ${inr(c.entry)}` : ''} is not worked out from an old price`;
+      return {state: 'STALE', tone: 'info', text, short: age, tip: `${text}. ${ADVISORY_TEXT}.`};
+    }
+    if (c.state !== 'PAST_ENTRY' || !num(c.moved) || !num(c.price) || !num(c.entry)) return null;
+    const mine = c.basis === 'your average fill';
+    const what = mine ? `Your average fill ${inr(c.price)}` : `Live buy price ${inr(c.price)}${num(c.age_s) ? ` (${Math.round(c.age_s)} s old)` : ''}`;
+    const parts = [`${what} is ${inr(c.moved)} past MIA's entry ${inr(c.entry)}`];
+    if (num(c.per_lot)) parts.push(`${whole(c.per_lot)} per lot`);
+    if (num(c.share_of_t1)) parts.push(`${Math.round(c.share_of_t1)}% of the way to T1`);
+    const rr = [num(c.rr_t1) && `${c.rr_t1.toFixed(2)} to T1`, num(c.rr_t2) && `${c.rr_t2.toFixed(2)} to T2`].filter(Boolean);
+    const text = `${parts.join(' · ')}${rr.length ? ` · reward:risk from ${mine ? 'your fill' : 'here'} ${rr.join(', ')} (MIA's stop)` : ''}`;
+    const short = num(c.per_lot) ? `Chased ${whole(c.per_lot)}/lot` : `Chased ${inr(c.moved)}`;
+    return {state: 'PAST_ENTRY', tone: c.tone === 'act' ? 'act' : 'info', text, short, mine, perLot: num(c.per_lot) ? c.per_lot : null, tip: `${text}. ${ADVISORY_TEXT}.`};
+  }
   // The card's other advisory rows that WARN (flip, losing streak, cool-down, ...): amber chips and one note on the case file
   const GUARD_CHIP = Object.freeze({flip: 'Flip', loss_streak: 'Losing streak', cooldown: 'Cool-down', trades_today: 'Trades today'});
   function guardWarnings(src) {
@@ -2499,7 +2528,7 @@
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,
     carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText, familyEvidence, VERDICT_WORDS, CHANGE_SOURCES, changeSources,
-    ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView});
+    ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.MIA_DESK_MODEL = api;
 })(typeof window !== 'undefined' ? window : null);

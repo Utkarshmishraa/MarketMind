@@ -891,6 +891,8 @@ body.desk-v2-on .dv-rnever > summary { cursor: pointer; color: var(--dv-mu); fon
 .dv-weakchip[hidden] { display: none; }
 .dv-chl1 .dv-weakchip, .dv-chl1 .dv-guardchip { flex: none; }
 .dv-guardnote { margin: 4px 0 0; padding: 3px 10px; border: 1px solid var(--dv-act-l); background: var(--dv-act-bg); color: var(--dv-act); border-radius: 6px; font-size: 14px; line-height: 20px; }
+/* T-1337: a chase note within the gate's limits (or a quote too old to say) is plain information, not amber */
+.dv-guardnote[data-tone="info"] { border-color: var(--dv-line2); background: var(--dv-info-bg); color: var(--dv-tx); }
 .dv-drhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0 0; }
 #desk-v2 .dv-drhead input { font: inherit; font-size: 14px; color: var(--dv-tx); background: var(--dv-s2); border: 1px solid var(--dv-line); border-radius: 4px; padding: 0 4px; }
 .dv-drcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; margin: 10px 0 0; align-items: start; }

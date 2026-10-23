@@ -22,6 +22,7 @@ import re
 from datetime import datetime
 
 from orchestrator.guardrails import _rs
+from orchestrator.ideas import chase as chase_facts
 from orchestrator.ideas.risk_gate import approval_quote_config, event_time, load_config
 from orchestrator.numeric import finite_number as _num
 
@@ -358,12 +359,31 @@ def plain_block(item: dict, lim: dict | None = None, now: datetime | None = None
         questions = [q_made_money(item, lim), q_gain_vs_loss(item, f, rupees, lim), q_exit_easily(item, f),
                      q_on_time(item, f, live, lim)]
         nxt = next_text(item, f, live)
+        chase = chase_block(item, f, live, lim)
     except Exception as exc:  # noqa: BLE001 - display only; never a guessed colour
         questions = [_unknown(qid, "could not be worked out", f"plain facts failed ({type(exc).__name__})")
                      for qid, _ in QUESTIONS]
         nxt, rupees = "No next step is recorded for this card.", {"at_stop": None, "at_t1": None, "at_t2": None,
                                                                   "lots_cash_allows": None, "per": None}
-    return {"questions": questions, "next_text": nxt, "rupees": rupees, "label": LABEL}
+        chase = None
+    return {"questions": questions, "next_text": nxt, "rupees": rupees, "label": LABEL, "chase": chase}
+
+
+def chase_block(item: dict, f: dict, live: dict, lim: dict) -> dict | None:
+    """T-1337: how far the live buy price is past the card's entry (rupees per lot, share of the way to T1, reward:risk
+    from here), from the quote the card already carries with its age; a stale quote says so (no figure). Only on an
+    open card with an entry level; a label, never a gate (ideas/chase.py)."""
+    if f["entry"] is None or _ended(f, item) or f["status"] in ("APPROVED", "REJECTED", "LAPSED"):
+        return None
+    if f["event"] == MISSED_EVENT or isinstance(f["detail"].get(MISSED_KEY), dict):
+        return None
+    if live["buy"] is None:
+        return None
+    # an unknown quote age is never shown as fresh: it reads like a stale quote ("price age unknown")
+    stale = bool(live["stale"]) or live["age_s"] is None
+    return chase_facts.chase_fact(entry=f["entry"], stop=f["stop"], targets=f["targets"], price=live["buy"],
+                                  lot=f["lot"], side=f["side"], basis="live buy price", age_s=live["age_s"],
+                                  stale=stale, chase_limit_pct=lim.get("chase_pct"), min_rr=lim.get("min_rr"))
 
 
 def compact(block: dict) -> dict:
@@ -374,7 +394,8 @@ def compact(block: dict) -> dict:
     r = block.get("rupees") or {}
     whole = [None if r.get(k) is None else round(r[k]) for k in ("at_stop", "at_t1", "at_t2")]
     return {"q": [[q["colour"], q["answer_text"]] for q in block.get("questions") or []],
-            "next": block.get("next_text"), "rs": [*whole, r.get("lots_cash_allows")]}
+            "next": block.get("next_text"), "rs": [*whole, r.get("lots_cash_allows")],
+            "ch": chase_facts.compact(block.get("chase"))}
 
 
 def _idea_row(item) -> bool:
