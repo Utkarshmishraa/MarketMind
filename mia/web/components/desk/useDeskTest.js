@@ -21,8 +21,7 @@ const read = (name, enabled = true) => ({queryKey: [DESK_KEY, name], queryFn: ()
 export function useDeskTest() {
   const [want, setWant] = useState(false);
   const [capOpen, setCapOpen] = useState(false);
-  const {status} = useTestMode();   // the app's one shared /test-mode read (a failed read closes the gate)
-  const gate = F.testGate(status ?? null);
+  const {status, gate} = useTestMode();   // the app's one shared /test-mode read and THE gate (a failed read closes it)
   const on = Boolean(want && gate.available);   // 8 Oct: never during the live session; off again when the gate closes
   useEffect(() => { if (want && !gate.available) setWant(false); }, [want, gate.available]);
   const tq = useQuery(read('testQueue', on));
