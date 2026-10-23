@@ -23,6 +23,7 @@ import {LEARN, WHY} from './teaching';
 import {positionPriceStatus} from './live-prices';
 import {executionOf} from './execution';
 import {istEventTime} from '@/lib/ist-format';
+import {ContractLink} from '@/components/chart/ContractQuickView';
 import styles from './PersonalTrades.module.css';
 
 const IN = v => Number(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -235,7 +236,7 @@ export function TradeHead({row, ctx}) {
   const product = p.product ? String(p.product).toUpperCase() : null;
   const where = open ? (p.carried ? 'Open · carried' : 'Open now') : istDay(p.exit_at) === istDay(ctx.now) ? 'Closed today' : `Closed ${shortIstDay(p.exit_at) || DASH}`;
   return <div className={styles.head} data-testid="trade-head">
-    <h2 className={styles.headName} title={name}>{name}</h2>
+    <h2 className={styles.headName} title={name}><ContractLink contract={{...p, positionId: p.id, label: name}} data-testid="trade-head-quick-view">{name}</ContractLink></h2>
     <span className={styles.headKind} title={`${where}${product ? ` · ${product}` : ''}${expiry ? ` · expiry ${expiry}` : ''} · not linked to an MIA idea`}>
       {where}{product ? <> · <Tag tier="info">{product}</Tag></> : ` · product ${UNKNOWN}`}{expiry ? ` · expiry ${expiry}` : ''}</span>
     <Tag tier={chip.tier}>{chip.word}</Tag>

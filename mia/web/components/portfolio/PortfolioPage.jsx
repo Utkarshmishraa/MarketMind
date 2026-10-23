@@ -16,6 +16,7 @@ import { useHoldings } from '@/hooks/useHoldings';
 import QuoteAge from './QuoteAge';
 import { mapPortfolioView, mapPortfolioReadState, dayGainPercentage, applyLivePrices, buildManualHolding, mapKiteHoldings, holdingValue, portfolioDecisionFields, livePriceState, livePriceCounts } from './model';
 import {PageGrid, PageLayout, Card, StatTile, StatusChip, DataTable, EmptyState, ErrorState, Loading, KeyValueRows, Sparkline} from '@/components/ui';
+import {ContractLink} from '@/components/chart/ContractQuickView';
 
 const StockAnalysisModal = dynamic(() => import('@/components/StockAnalysisModal'), {
   ssr: false,
@@ -490,7 +491,7 @@ export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = nu
           </tr></thead>
           <tbody>{mappedRows.map((row, i) => <tr data-testid="kite-holding-tile" key={`${row.symbol || row.tradingsymbol || 'holding'}-${i}`}>
             <td style={{ textAlign: 'left', padding: 9 }}>
-              {row.symbol || row.tradingsymbol || 'UNKNOWN'}
+              <ContractLink contract={{symbol: row.symbol || row.tradingsymbol, exchange: row.exchange || 'NSE', kind: 'EQUITY'}} data-testid="holding-quick-view">{row.symbol || row.tradingsymbol || 'UNKNOWN'}</ContractLink>
               {showRupees && <small data-testid="kite-market-value" style={{ display: 'block', color: 'var(--muted)' }}>
                 Market value {holdingRupees(row.marketValue)}
               </small>}

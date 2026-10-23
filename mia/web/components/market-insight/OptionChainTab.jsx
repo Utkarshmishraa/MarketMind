@@ -5,6 +5,20 @@ import { actionLabel } from './AtmSignalsTable';
 import { BtnGroup, BuildupPill, DataStateBar, Empty, Panel, Pill } from './ui';
 import { DASH, fixed, isNum, lakhs, oiChangePct, price, strike as fmtStrike } from './lib/format';
 import { MODEL_IV_LABEL, OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, modelIvNote } from './lib/labels';
+import { ContractLink } from '@/components/chart/ContractQuickView';
+
+/** T-1475: one chain leg as the Contract quick view's contract (the chain's own snapshot facts: price, OI, IV, bid / ask). */
+export function chainLegContract(c, k, leg, side) {
+  return { symbol: leg?.tradingsymbol, exchange: 'NFO', kind: 'OPTION', underlying: c?.symbol, strike: k, optionType: side, expiry: c?.expiry,
+    label: `${c?.symbol || ''} ${fmtStrike(k)} ${side}${c?.expiry ? ` · exp ${c.expiry}` : ''}`.trim(),
+    facts: { ltp: leg?.lastPrice, ltpAt: c?.timestamp, ltpSource: 'option chain snapshot', oi: leg?.openInterest, iv: leg?.impliedVolatility,
+      bid: leg?.bidprice, ask: leg?.askPrice, volume: leg?.totalTradedVolume } };
+}
+
+/** A chain cell that opens its leg's quick view (plain text when the chain has no Kite symbol for the leg). */
+function LegLink({ c, k, leg, side, children }) {
+  return <ContractLink contract={chainLegContract(c, k, leg, side)} data-leg={`${k}${side}`} title={`${fmtStrike(k)} ${side}: contract quick view (Esc closes)`}>{children}</ContractLink>;
+}
 
 // Original chain_table.js (OPTION CHAIN MATRIX): pair symbol switch, range (ATM ± 2 / ±10 / ±15 / ALL), spot, ATM, PCR,
 // max pain, ATM ± 2 buying / selling counts, source badge; the 13-column table (CE buildup, volume, OI chg %, OI with
@@ -114,11 +128,11 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
                     <td className={ci} style={{ background: heat(ce.totalTradedVolume, maxCeV) ? `rgba(241,128,116,${heat(ce.totalTradedVolume, maxCeV)})` : undefined }}>{lakhs(ce.totalTradedVolume)}</td>
                     <td className={ci}>{isNum(cc) ? `${cc >= 0 ? '+' : ''}${cc}%` : DASH}</td>
                     <OiCell leg={ce} max={maxCe} side="CE" />
-                    <td className={ci}><Ltp leg={ce} deep={deepC} /></td>
+                    <td className={ci}><LegLink c={c} k={k} leg={ce} side="CE"><Ltp leg={ce} deep={deepC} /></LegLink></td>
                     <td className="center"><strong>{fmtStrike(k)}</strong>{k === mp ? <div><Pill tone="cover">Max Pain</Pill></div> : null}</td>
                     <td className="center"><SignalTag sig={sigs.byStrike.get(k)} inCorridor={inCorr(k)} /></td>
                     <td className="center">{fixed(ce.impliedVolatility, 1)} / {fixed(pe.impliedVolatility, 1)}</td>
-                    <td className={pi}><Ltp leg={pe} deep={deepP} /></td>
+                    <td className={pi}><LegLink c={c} k={k} leg={pe} side="PE"><Ltp leg={pe} deep={deepP} /></LegLink></td>
                     <OiCell leg={pe} max={maxPe} side="PE" />
                     <td className={pi}>{isNum(pc) ? `${pc >= 0 ? '+' : ''}${pc}%` : DASH}</td>
                     <td className={pi} style={{ background: heat(pe.totalTradedVolume, maxPeV) ? `rgba(198,242,119,${heat(pe.totalTradedVolume, maxPeV)})` : undefined }}>{lakhs(pe.totalTradedVolume)}</td>
@@ -150,12 +164,12 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
                   const deepC = isNum(spot) && isNum(step) && spot - k >= 3 * step, deepP = isNum(spot) && isNum(step) && k - spot >= 3 * step;
                   const oiTxt = leg => { const p = oiChangePct(leg.openInterest, leg.changeinOpenInterest); return `${lakhs(leg.openInterest)} (${isNum(p) ? `${p >= 0 ? '+' : ''}${p}%` : DASH})`; };
                   if (side === 'PUTS') return <tr key={k} className={k === atmStrike ? s.atmRow : undefined}><td className="center"><strong>{fmtStrike(k)}</strong> {tags}</td>
-                    <td className="left"><SignalTag sig={sig} inCorridor={corr} /> <BuildupPill value={pe.buildup} side="PE" /></td><td>{oiTxt(pe)}</td><td><Ltp leg={pe} deep={deepP} /></td></tr>;
-                  if (side === 'CALLS') return <tr key={k} className={k === atmStrike ? s.atmRow : undefined}><td><Ltp leg={ce} deep={deepC} /></td><td>{oiTxt(ce)}</td>
+                    <td className="left"><SignalTag sig={sig} inCorridor={corr} /> <BuildupPill value={pe.buildup} side="PE" /></td><td>{oiTxt(pe)}</td><td><LegLink c={c} k={k} leg={pe} side="PE"><Ltp leg={pe} deep={deepP} /></LegLink></td></tr>;
+                  if (side === 'CALLS') return <tr key={k} className={k === atmStrike ? s.atmRow : undefined}><td><LegLink c={c} k={k} leg={ce} side="CE"><Ltp leg={ce} deep={deepC} /></LegLink></td><td>{oiTxt(ce)}</td>
                     <td className="left"><SignalTag sig={sig} inCorridor={corr} /> <BuildupPill value={ce.buildup} side="CE" /></td><td className="center"><strong>{fmtStrike(k)}</strong> {tags}</td></tr>;
-                  return <tr key={k} className={k === atmStrike ? s.atmRow : undefined}><td>{metricCell(metric, ce, sig, corr, deepC, 'CE')}</td>
+                  return <tr key={k} className={k === atmStrike ? s.atmRow : undefined}><td><LegLink c={c} k={k} leg={ce} side="CE">{metricCell(metric, ce, sig, corr, deepC, 'CE')}</LegLink></td>
                     <td className="center"><strong>{fmtStrike(k)}</strong> {tags}{corr && sig ? <div><SignalTag sig={sig} inCorridor /></div> : null}</td>
-                    <td className="left">{metricCell(metric, pe, sig, corr, deepP, 'PE')}</td></tr>;
+                    <td className="left"><LegLink c={c} k={k} leg={pe} side="PE">{metricCell(metric, pe, sig, corr, deepP, 'PE')}</LegLink></td></tr>;
                 })}
               </tbody>
             </table>

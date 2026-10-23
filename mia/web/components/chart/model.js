@@ -187,6 +187,9 @@ export function resolveView(selection, positions, basis = 'premium') {
   const symbol = String(sel.symbol || 'NIFTY').toUpperCase();
   const idx = isIndexSymbol(symbol);
   const label = INDICES.find(i => i.symbol === symbol)?.label || symbol;
+  // T-1475: a contract opened from the quick view keeps its exchange (an NFO / BFO option's candles need it); no CAS freeze
+  const exchange = !idx && HISTORY_EXCHANGES.includes(String(sel.exchange || '').toUpperCase()) ? String(sel.exchange).toUpperCase() : null;
+  if (exchange && exchange !== 'NSE') return { chartSymbol: symbol, title: label, trade: null, option: false, basis: 'contract', indexSeries: false, freezeKind: null, ideasSymbol: symbol, exchange };
   return { chartSymbol: symbol, title: label, trade: null, option: false, basis: 'spot', indexSeries: idx, freezeKind: idx ? 'index' : 'cas', ideasSymbol: symbol };
 }
 

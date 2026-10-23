@@ -1279,6 +1279,13 @@
       acts.appendChild(k);
     }
     if (chartSource(row)) acts.appendChild(btn('Chart', 'dv-btn-small', () => openChart(), 'Chart (key F), reference only: opens over the case file; Esc closes it'));
+    // T-1475: inside the app shell, the contract's quick view opens in the shell's one drawer (no drawer here)
+    const QV = window.MIA_DESK_QUICK_VIEW;
+    if (QV && QV.framed() && QV.contractOf(row)) {
+      const qb = btn('Quick view', 'dv-btn-small', ev => { ev.stopPropagation(); QV.request(row, ev.currentTarget); }, 'Contract quick view in the app: chart, price, MIA and your levels (Esc closes)');
+      qb.dataset.quickView = 'desk';
+      acts.appendChild(qb);
+    }
     l2.appendChild(acts);
     const why = M.whyLine(row);
     let whyText = null;
