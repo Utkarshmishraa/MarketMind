@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from orchestrator import stage_timing
 from orchestrator import test_mode
 from orchestrator.candles import Candle
-from orchestrator.http_perf import etag_matches
+from orchestrator.http_perf import etag_matches, json_body, json_off_loop
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.service import IdeasService, idea_segment, top_view
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
@@ -724,8 +724,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             annotate_ideas(items)
         if notified_only and events == "compact":
             desk_events(items)   # T-927: the desk list's event shape (events=full keeps every event field)
-        return {"mode": mode.upper(), "items": items, "test": mode == "replay", "offset": offset, "events": events,
-                "label": test_mode.status()["label"] if mode == "replay" else None, "disclaimer": DISCLAIMER}
+        return json_body({"mode": mode.upper(), "items": items, "test": mode == "replay", "offset": offset,   # T-1515
+                          "events": events, "label": test_mode.status()["label"] if mode == "replay" else None,
+                          "disclaimer": DISCLAIMER})
 
     def annotate_ideas(items: list[dict]) -> None:
         """T-229 2.5: contract_state on each live idea, a display status (an ACTIVE / PENDING idea on an EXPIRED or
@@ -895,10 +896,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     counts.pop("PENDING_APPROVAL")
             if not quarantined and row.get("segment") in pending:
                 pending[row["segment"]] = max(0, pending[row["segment"]] - 1)
-        return {"mode": mode.upper(), "test": mode == "replay", "items": items,
-                "counts": counts, "pending_by_segment": pending,
-                "view": "full" if full else "list",
-                "label": test_mode.status()["label"] if mode == "replay" else None}
+        return await json_off_loop({"mode": mode.upper(), "test": mode == "replay", "items": items,   # T-1515
+                                    "counts": counts, "pending_by_segment": pending,
+                                    "view": "full" if full else "list",
+                                    "label": test_mode.status()["label"] if mode == "replay" else None})
 
     @router.get("/api/orchestrator/inbox/{event_id}")
     async def inbox_item(event_id: str, mode: str = "live", fresh: bool = False):
@@ -928,7 +929,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         result = {"mode": mode.upper(), "test": mode == "replay", "item": items[0], "view": "full",
                   "computed_at": datetime.now(timezone.utc).isoformat(),
                   "label": test_mode.status()["label"] if mode == "replay" else None}
-        body = await asyncio.to_thread(lambda: JSONResponse(jsonable_encoder(result)).body)
+        body = (await json_off_loop(result)).body
         if cacheable:
             with detail_lock:
                 if detail_state["epoch"] == epoch:   # nothing changed while it was computed
