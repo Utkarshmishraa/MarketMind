@@ -18,6 +18,7 @@ import {QUERY_KEYS} from '@/hooks/query-core';
 import {mapFeed, NEWS_PAGE_SIZE, WINDOWS} from './model';
 import type {StoryView} from './model';
 import {newsKpis} from './news-screens';
+import {aiStatus} from '../model';
 import styles from '../AiBoard.module.css';
 import own from './News.module.css';
 import {plain, plainText} from '@/lib/plain-words';
@@ -28,7 +29,14 @@ const selectAi = (board: OpsBoard) => board.ai;
 const ROW_PX = 62;      // one story row: headline on up to 2 lines + one meta line (own.storyRow)
 const PER_CARD = 8;     // stories a card lists (the rest of the window goes to the next card; a card shows as many as fit)
 
-const tagOf = (story: StoryView) => story.tickers || (story.india ? 'India effect' : story.region === 'IN' ? 'India' : story.region);
+/** the story's place (drawer): India effect, India or its region; its stocks are chips, never a text prefix (T-1485) */
+const placeOf = (story: StoryView) => (story.india ? 'India effect' : story.region === 'IN' ? 'India' : story.region);
+
+/** T-1475 / T-1485: one chip per matched NSE symbol, each opens the Contract quick view. */
+function SymbolChips({story}: {story: StoryView}) {
+  return story.symbols.length ? <span className={own.rowSyms}>{story.symbols.map((sym) => <ContractLink key={sym} contract={{symbol: sym, exchange: 'NSE', kind: 'EQUITY'}} className="ui-chip" data-testid="news-symbol-chip"
+    title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}</span> : null;
+}
 
 /** The full text of one story (the drawer): headline, outlets, summary, India context, original link, time. */
 function StoryFull({story}: {story: StoryView}) {
@@ -36,12 +44,12 @@ function StoryFull({story}: {story: StoryView}) {
     ? <a className={styles.storyLink} href={story.url} target="_blank" rel="noopener noreferrer">{story.title}</a> : story.title;
   return <section className={styles.story} data-story-full={story.key}>
     <p className={own.headline}>{headline}</p>
-    <p className={styles.storyMeta}>{tagOf(story)} · {story.attribution}</p>
+    <p className={styles.storyMeta}>{story.published} · {story.attribution} · {placeOf(story)}</p>
+    {story.symbols.length ? <p className={styles.storyMeta}><SymbolChips story={story} /></p> : null}
     <p className={styles.storyMeta}>{story.outlets}</p>
     <p className={own.text}>{story.summary}</p>
     {story.context.map((c) => <p key={c.key} className={own.text}><strong>{c.label}</strong> {c.text}</p>)}
     {story.url ? <a className={styles.sourceLink} href={story.url} target="_blank" rel="noopener noreferrer">Read original source</a> : null}
-    <p className={styles.storyMeta}>{story.published}</p>
   </section>;
 }
 
@@ -75,13 +83,13 @@ function StoryList({id, title, stories, detail}: {id: string; title: string; sto
         <p className={own.rowHead}>
           {story.url ? <a className={styles.storyLink} href={story.url} target="_blank" rel="noopener noreferrer" title={story.title}>{story.title}</a> : story.title}
         </p>
-        <p className={own.rowMeta}>
-          {/* a pinned row sits in the card titled Pinned, so it carries no Pinned chip of its own: its date keeps the room */}
-          {!pinned && story.india ? <span className="ui-chip" data-tone="info">India effect</span> : null}
-          {story.symbols.length ? <span className={own.rowSyms}>{story.symbols.map((sym) => <ContractLink key={sym} contract={{symbol: sym, exchange: 'NSE', kind: 'EQUITY'}} className="ui-chip" data-testid="news-symbol-chip"
-            title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}</span> : null}
-          <span className={own.rowSrc} title={`${tagOf(story)} · ${story.attribution}`}>{tagOf(story)} · {story.attribution}</span>
+        {/* T-1485 (design review 23 Oct): headline first, then time and outlet, then the stock chips; no tag text as the title */}
+        <p className={own.rowMeta} data-testid="news-story-meta">
           <time className={own.rowTime} title={story.publishedTitle} dateTime={story.publishedAt || undefined}>{story.published}</time>
+          <span className={own.rowSrc} title={story.attribution}>{story.outlet}</span>
+          {/* a pinned row sits in the card titled Pinned, so it carries no chip of its own: its date keeps the room */}
+          {!pinned && story.india ? <span className="ui-chip" data-tone="info">India effect</span> : null}
+          <SymbolChips story={story} />
         </p>
       </article>
     ))}
@@ -118,7 +126,12 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
   const ai = useOpsBoard(selectAi);
   const bodies = pages.map((p) => p.data as NewsPageBody | undefined);
   const feed = mapFeed(bodies, {region: tab === 'india' ? 'IN' : 'WORLD', linkedOnly, search});
-  const aiOff = ai.data ? ai.data.state !== 'OK' : false;
+  // T-1296: a slow AI status read is 'AI busy' with the age of the last good read, never 'AI is off'
+  const lastOk = useRef<string | null>(null);
+  if (ai.data?.state === 'OK') lastOk.current = ai.data.fetched_at || new Date().toISOString();
+  const aiState = aiStatus(ai.data, lastOk.current);
+  const aiOff = aiState.kind === 'off';
+  const aiBusy = aiState.kind === 'busy' ? aiState.text : '';
   const first = pages[0];
   const loadingMore = pages.some((p) => p.isFetching);
 
@@ -135,12 +148,13 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
     }
   };
 
-  const kpis = newsKpis(bodies, {tab, aiOff, failed: first.isError});
+  const kpis = newsKpis(bodies, {tab, aiOff, aiBusy, failed: first.isError});
   const feedKpi = kpis.find((k) => k.id === 'feed');
   if (feedKpi) {
-    (feedKpi as {detail?: ReactNode}).detail = <div data-testid="news-feed-state" data-ai={aiOff ? 'off' : ai.data ? 'on' : 'unknown'}>
+    (feedKpi as {detail?: ReactNode}).detail = <div data-testid="news-feed-state" data-ai={aiState.kind}>
       <p className={own.text}>{feed.status}</p>
-      {aiOff ? <p className={own.text}>AI is off (on demand; trading never waits on it). These are the stored headlines; nothing new is analysed until AI starts.</p> : null}
+      {aiOff ? <p className={own.text}>{aiState.text}. These are the stored headlines; nothing new is analysed until AI starts.</p> : null}
+      {aiBusy ? <p className={own.text}>{aiBusy}: AI is running and busy answering, so its status read was slow. Stories keep coming in; trading never waits on it.</p> : null}
       {feed.errors.length ? <><p className={own.text}>{feed.errors.length} source{feed.errors.length === 1 ? '' : 's'} failed in the last read:</p>
         <ul data-testid="news-failed-sources">{feed.errors.map((e, i) => <li key={`${e.source}-${i}`} data-failed-source={e.source}><strong>{e.source}</strong>: <span title={plain(e.error).title}>{plainText(e.error)}</span>{e.at ? <> · <span>{istDateTime(e.at)}</span></> : null}</li>)}</ul></> : <p className={own.text}>No source failed.</p>}
     </div>;

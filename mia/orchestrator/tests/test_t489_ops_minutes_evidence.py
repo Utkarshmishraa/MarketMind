@@ -1,11 +1,10 @@
-"""T-489: Operations events get one-minute aggregates and are pruned only after the session bundle verifies;
-decision evidence is stored compressed, with the immutability triggers unchanged.
+"""T-489: pruned Operations events are folded into one-minute aggregates; decision evidence is stored compressed,
+with the immutability triggers unchanged. (T-1204: the session-bundle prune gate is retired with the WSL bundle.)
 
-Every test fails on the pre-T-489 code: there was no operational_minutes table or fold, archive_operations pruned
-raw events with no bundle check, and evidence was stored as plain TEXT. Temp databases and folders only.
+Every test fails on the pre-T-489 code: there was no operational_minutes table or fold, and evidence was
+stored as plain TEXT. Temp databases and folders only.
 """
 import gzip
-import hashlib
 import json
 import random
 import sqlite3
@@ -13,7 +12,6 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from market_observability import archive as arch
 from market_observability import settings
 from market_observability.ops_minutes import minute_stats
 from orchestrator import side_stores
@@ -22,28 +20,14 @@ from orchestrator.storage import Repository
 
 NOW = datetime(2026, 10, 10, 12, 0, tzinfo=timezone.utc)   # cutoff for a 14-day window: 2026-09-26
 TUE = '2026-09-22'      # NSE session (Tuesday); its UTC day also holds the first 05:30 h of Wed 2026-09-23
-SAT = '2026-09-19'      # weekend: no bundle is expected for Sat 19 / Sun 20
-SUN_BEFORE_HOLIDAY = '2026-09-13'   # Mon 2026-09-14 is an NSE holiday in mia/config/market_calendar.json
 
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch, tmp_path):
     monkeypatch.setenv('MIA_ARCHIVE_ROOT', str(tmp_path / 'archive'))
     settings.reload()
-    arch._BUNDLE_PASSED.clear()
     yield
     settings.reload()
-
-
-def _bundle(root, day, ops_status='ok'):
-    folder = arch.bundle_folder(root, day)
-    folder.mkdir(parents=True)
-    body = f'events of {day}'.encode()
-    (folder / 'ops_events.jsonl.gz').write_bytes(body)
-    (folder / 'manifest.json').write_text(json.dumps({
-        'session_date': day, 'operations_events': {'status': ops_status},
-        'files': [{'path': 'ops_events.jsonl.gz', 'sha256': hashlib.sha256(body).hexdigest(), 'bytes': len(body)}]}))
-    return folder
 
 
 def _ops(tmp_path):
@@ -82,8 +66,6 @@ def _stats(ops, day):
 # ── 1. one-minute aggregates ──────────────────────────────────────────────────
 def test_pruned_events_are_folded_into_minutes_and_the_totals_do_not_change(tmp_path):
     repo, ops = _ops(tmp_path)
-    _bundle(tmp_path / 'archive', TUE)
-    _bundle(tmp_path / 'archive', '2026-09-23')
     _add_events(ops, TUE)
     before = _stats(ops, TUE)
     result = ops.prune(now=NOW)
@@ -101,8 +83,6 @@ def test_pruned_events_are_folded_into_minutes_and_the_totals_do_not_change(tmp_
 
 def test_a_late_arrival_is_added_to_the_folded_minute_not_replacing_it(tmp_path):
     repo, ops = _ops(tmp_path)
-    _bundle(tmp_path / 'archive', TUE)
-    _bundle(tmp_path / 'archive', '2026-09-23')
     _add_events(ops, TUE)
     ops.prune(now=NOW)
     _add_events(ops, TUE, n=1, prefix='late')          # same day and minute, arrives after the day was pruned
@@ -113,8 +93,6 @@ def test_a_late_arrival_is_added_to_the_folded_minute_not_replacing_it(tmp_path)
 
 def test_the_fold_and_the_delete_commit_together(tmp_path):
     repo, ops = _ops(tmp_path)
-    _bundle(tmp_path / 'archive', TUE)
-    _bundle(tmp_path / 'archive', '2026-09-23')
     _add_events(ops, TUE)
     with ops.store.connect() as conn:
         conn.execute("CREATE TRIGGER block_delete BEFORE DELETE ON operational_events "
@@ -126,56 +104,7 @@ def test_the_fold_and_the_delete_commit_together(tmp_path):
             'the fold survived a failed delete: those rows would be counted twice'
 
 
-# ── 2. raw events wait for a verified session bundle ─────────────────────────
-def test_nothing_is_pruned_before_any_session_bundle_exists(tmp_path):
-    repo, ops = _ops(tmp_path)
-    _add_events(ops, TUE)
-    result = ops.prune(now=NOW)
-    assert _raw(ops) == 6 and result['events']['pruned_rows'] == 0
-    assert 'no session bundle exists yet' in result['events']['held'][TUE]
-    assert not list((tmp_path / 'archive').glob('*/*/ops-events-*.jsonl.gz'))
-
-
-def test_a_bundle_that_does_not_verify_holds_the_day(tmp_path):
-    repo, ops = _ops(tmp_path)
-    _bundle(tmp_path / 'archive', TUE)
-    tampered = _bundle(tmp_path / 'archive', '2026-09-23')
-    (tampered / 'ops_events.jsonl.gz').write_bytes(b'changed after the manifest')
-    _add_events(ops, TUE)
-    result = ops.prune(now=NOW)
-    assert _raw(ops) == 6
-    assert 'bundle-2026-09-23 does not verify' in result['events']['held'][TUE]
-
-
-def test_a_bundle_without_the_operations_events_holds_the_day(tmp_path):
-    repo, ops = _ops(tmp_path)
-    _bundle(tmp_path / 'archive', TUE, ops_status='missing')
-    _bundle(tmp_path / 'archive', '2026-09-23')
-    _add_events(ops, TUE)
-    assert 'does not hold the Operations events' in ops.prune(now=NOW)['events']['held'][TUE]
-    assert _raw(ops) == 6
-
-
-def test_a_missing_session_bundle_holds_but_weekends_and_holidays_need_none(tmp_path):
-    repo, ops = _ops(tmp_path)
-    _bundle(tmp_path / 'archive', '2026-09-01')           # bundles exist on this machine since 1 Sep
-    for day in (TUE, SAT, SUN_BEFORE_HOLIDAY):
-        _add_events(ops, day)
-    result = ops.prune(now=NOW)
-    assert result['events']['held'] == {TUE: f'no session bundle for session {TUE}'}
-    assert _raw(ops, TUE) == 6 and _raw(ops, SAT) == 0 and _raw(ops, SUN_BEFORE_HOLIDAY) == 0
-    assert len(list((tmp_path / 'archive').glob('*/*/ops-events-*.jsonl.gz'))) == 2
-
-
-def test_the_gate_is_on_by_default_for_every_caller_of_archive_operations(tmp_path):
-    """scripts/mm_logs.py `logs archive-ops` calls archive_operations without a gate argument."""
-    repo, ops = _ops(tmp_path)
-    _add_events(ops, TUE)
-    result = arch.archive_operations(ops.store, tmp_path / 'archive', 14, 14, NOW)
-    assert TUE in result['held'] and _raw(ops) == 6
-
-
-# ── 3. decision evidence stored compressed, still immutable ──────────────────
+# ── 2. decision evidence stored compressed, still immutable ──────────────────
 def _candles(seed, n=300):
     rnd, price, out = random.Random(seed), 25000.0, []
     start = datetime(2026, 10, 9, 3, 45, tzinfo=timezone.utc)

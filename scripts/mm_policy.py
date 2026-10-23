@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """MarketMind operations policy (T-255): trading-day calendar, F&O session window, machine role. Standard library only.
 
-A library for the morning go/no-go (scripts/go_no_go.py) and the nightly session bundle (scripts/session_bundle.py),
-read from deploy/ops.conf and the exchange calendar. The change freeze itself is checked by scripts/market_hours_guard.py
+A library for the morning go/no-go (scripts/go_no_go.py), read from deploy/ops.conf and the exchange calendar. The change freeze itself is checked by scripts/market_hours_guard.py
 (T-1526: this file's own command line had no caller and is deleted).
 """
 from __future__ import annotations

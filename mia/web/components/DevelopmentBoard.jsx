@@ -59,7 +59,7 @@ function Tags({row, showArea = true}) {
   return <span className={styles.tags}>
     {row.stuck && <span className={styles.stuck} data-stuck-tag>{row.blocked ? 'Blocked' : 'Stuck'}</span>}
     {showArea && <span className={styles.tag}>{row.area}</span>}
-    <span className={styles.tag} title={row.dayText ? `Last dated ${row.dayText}` : 'No date in the ticket'}>{row.age}</span>
+    <span className={styles.tag} title={row.dateNote} data-date-source={row.dateSource || 'unknown'}>{row.age}</span>
   </span>;
 }
 
@@ -104,7 +104,7 @@ function Flow({flow, onStage}) {
       <button type="button" onClick={() => onStage(stage.id)} title={`${stage.help}. Opens the list of these tickets.`}>
         <span className={styles.flowLabel}>{stage.label}</span>
         <b className={styles.flowCount}>{stage.count}</b>
-        <span className={styles.flowMeta}>{stage.oldest !== null ? `oldest ${stage.oldest === 0 ? 'today' : `${stage.oldest} days`}` : 'no dates'}</span>
+        <span className={styles.flowMeta}>{stage.oldest !== null ? `oldest ${stage.oldest === 0 ? 'today' : `${stage.oldest} days`}` : 'date unknown'}</span>
         {stage.stuck > 0 && <span className={styles.stuck}>{stage.stuck} stuck</span>}
       </button>
     </li>)}
@@ -228,7 +228,7 @@ export default function DevelopmentBoard({initialView = 'overview'}){
     <footer className={styles.footer}><span>Source: {data?.source||'docs/BOARD.md'} · Saved {savedTime(data?.updated_at)}</span><span>{error&&data?'Retained snapshot · ':''}Last read {savedTime(fetchedAt)} · checks every 30 s while visible</span></footer>
     {selected&&selectedRow&&<div className={styles.backdrop} onClick={close}><section className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby="task-title" onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==='Escape')close();}}>
       <header className={styles.header}><h2 id="task-title">{selectedRow.title}</h2><button autoFocus onClick={close} aria-label="Close task details" title="Close">×</button></header>
-      <p className={styles.meaning}>{selectedRow.stage?STAGE_LABEL[selectedRow.stage]:'Reference'} · {selectedRow.goal} · {selectedRow.area} · last dated {selectedRow.dayText||'never'}{selectedRow.stuck?` · ${selectedRow.blocked?'blocked':'stuck'}`:''} · ticket {selectedRow.id}</p>
+      <p className={styles.meaning}>{selectedRow.stage?STAGE_LABEL[selectedRow.stage]:'Reference'} · {selectedRow.goal} · {selectedRow.area} · {selectedRow.dateNote}{selectedRow.stuck?` · ${selectedRow.blocked?'blocked':'stuck'}`:''} · ticket {selectedRow.id}</p>
       <dl><dt>Where it stands</dt><dd>{selectedRow.status||'No status written'}</dd><dt>Owner</dt><dd>{selectedRow.raw.owner}</dd><dt>Reviewer</dt><dd>{selectedRow.raw.reviewer}</dd>
         <dt>Files, acceptance and dependencies</dt><dd>{selectedRow.raw.scope||'See linked tracker section; scope must be claimed before implementation.'}</dd><dt>Section</dt><dd>{selectedRow.raw.section}</dd></dl>
       <button onClick={copyHandoff}>{copied?'Copied':'Copy agent handoff'}</button></section></div>}

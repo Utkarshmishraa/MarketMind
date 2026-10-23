@@ -11,7 +11,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import settings_overview as cli  # noqa: E402
-import session_bundle  # noqa: E402
 
 FAKE = "kite-TOP-SECRET-token-0123456789abcdef"
 
@@ -73,18 +72,6 @@ def test_the_morning_check_ends_with_the_limits_block(monkeypatch, capsys):
     assert out.rstrip().splitlines()[-2].strip().startswith("Last entry time") or "YOUR LIMITS AT A GLANCE" in out
     assert out.index("MARKETMIND MORNING CHECK") < out.index("YOUR LIMITS AT A GLANCE")
     assert FAKE not in out
-
-
-def test_session_bundle_carries_the_days_settings(tmp_path):
-    data = tmp_path / "orch"
-    (data / "settings_daily").mkdir(parents=True)
-    (data / "settings_daily" / "settings-2026-10-06.json").write_text("{}", encoding="utf-8")
-    (data / "settings_snapshot.json").write_text("{}", encoding="utf-8")
-    cfg = {"databases": {"orchestrator.sqlite3": data / "orchestrator.sqlite3"}}
-    dst = tmp_path / "bundle" / "settings"
-    assert session_bundle.copy_settings("2026-10-06", cfg, dst) == ["settings-2026-10-06.json", "settings_snapshot.json"]
-    assert sorted(p.name for p in dst.iterdir()) == ["settings-2026-10-06.json", "settings_snapshot.json"]
-    assert session_bundle.copy_settings("2026-10-07", {"databases": {"orchestrator.sqlite3": tmp_path / "none" / "x.sqlite3"}}, tmp_path / "e") == []
 
 
 def test_glance_shows_live_one_r_or_unavailable_never_a_typed_rupee_limit(tmp_path):
