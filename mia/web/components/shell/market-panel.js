@@ -85,10 +85,12 @@ export function indicesView(status, now, phase) {
   const observed = body?.orchestrator?.observed_at || null;
   // pre-open honesty (the Dashboard's review must-fix 1): before the first tick of the day the row shows the last
   // session's close and move, labelled, never a 0.00 % "change" of today
+  // (also when the session is not known and today has no move yet: a 0.00 % is not a fact about today)
   const preOpen = Boolean(phase && (phase.id === 'EARLY' || phase.id === 'PREOPEN'));
+  const unknownToday = (r) => (!phase || phase.id === 'UNVERIFIED') && !num(r?.change) && !num(r?.percent_change);
   const lastSession = (r) => {
     const p = r?.last_session;
-    return preOpen && p && [p.close, p.change_pct].every((v) => Number.isFinite(num(v))) ? p : null;
+    return (preOpen || unknownToday(r)) && p && [p.close, p.change_pct].every((v) => Number.isFinite(num(v))) ? p : null;
   };
   const make = (name, last, pct, asOf, prev = null, points = null) => {
     const age = ageOf({asOf, now, staleAfterS, closed: closed || Boolean(prev)});

@@ -9,7 +9,7 @@ import Link from 'next/link';
 import {useEffect, useRef, useState} from 'react';
 import {marketPanelView} from './market-panel';
 import LiveValue from '../dashboard/LiveValue';
-import {systemHealthLine} from './system-health';
+import {systemHealthLine, systemPillText} from './system-health';
 import {WHY, phaseWhy, quoteWhy} from './teaching';
 import styles from './Shell.module.css';
 
@@ -37,7 +37,7 @@ export default function MarketPanel({status, now, risk, learn = false}) {
         <span className="ui-chip" data-tone={v.session.tone} data-chip="phase" data-phase={v.session.id} title={v.session.title}>{v.session.text}</span>
         {/* the platform health, always visible (the old footer's System pill, owner 23 Oct: no feature removed); opens System */}
         <Link href="/system" prefetch={false} className={`ui-chip ${styles.sys}`} data-chip="system" data-tone={HEALTH_TONE[sys.tone] || 'info'}
-          data-short={sys.short} title={sys.text} aria-label={`${sys.text}: open System`}>{sys.short.replace(/^System /, '')}</Link>
+          data-short={sys.short} title={sys.text} aria-label={`${sys.text}: open System`}>{systemPillText(sys.short)}</Link>
       </div>
       <div className={styles.mktStatus} data-testid="market-status">
         {/* fixed slots, so a word that changes length (Kite …, Kite OK; Data 2 s, Data 12 s) never moves its neighbours */}

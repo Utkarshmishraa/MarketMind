@@ -62,7 +62,7 @@
 .mktHead { display: flex; align-items: center; height: 24px; white-space: nowrap; min-width: 0; }
 .mktHead { justify-content: space-between; gap: 6px; }
 .mktHead > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.sys { flex: none; text-decoration: none; }
+.sys { flex: none; box-sizing: border-box; width: 32px; padding: 0; text-align: center; text-decoration: none; } /* one width: systemPillText */
 .mktStatus { display: flex; align-items: center; gap: 4px; height: 20px; white-space: nowrap; min-width: 0; overflow: hidden; }
 .mktStatus { position: relative; padding-right: 20px; }
 .mktStatus > span { overflow: hidden; text-overflow: ellipsis; flex: none; }
@@ -133,7 +133,7 @@
 @media (max-width: 779px) {
   .root, .root:global(.viewport-layout) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: 100dvh; }
   .rail { order: -1; display: contents; }
-  .main { grid-row: 1; grid-template-rows: 44px auto minmax(0, 1fr); }
+  .main { grid-row: 1; grid-template-rows: 44px minmax(0, 1fr); }
   .bar { height: 44px; }
   .nav, .brand { display: none; }
   .pageMenuButton { display: inline-flex; align-items: center; min-height: 40px; padding: 4px 12px; border: 1px solid var(--lineStrong); border-radius: 7px;

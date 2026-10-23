@@ -108,7 +108,8 @@
 
 /* ---- phone (layout.json bp.phone.maxWidth = 779): KPIs scroll sideways, cards stack at their natural height ---- */
 @media (max-width: 779px) {
-  .ui-page { height: auto; overflow: visible; grid-template-rows: auto auto; }
+  /* the rows keep their natural height: stretched auto rows grew the KPI strip while the cards loaded (T-452 CLS 0.13) */
+  .ui-page { height: auto; overflow: visible; grid-template-rows: auto auto; align-content: start; }
   .ui-kpis { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: var(--kpi-w); height: auto; overflow-x: auto; overflow-y: hidden; }
   .ui-content, .ui-content[data-list] { grid-template-columns: minmax(0, 1fr); }
   .ui-list { border-right: 0; padding-right: 0; overflow: visible; }
