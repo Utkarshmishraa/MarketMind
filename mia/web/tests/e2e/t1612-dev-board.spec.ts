@@ -119,15 +119,20 @@ test('T-1612 by goal: tickets grouped by what they are for, stuck goals first', 
   await expect(root.locator('[data-goal="Faster pages"]')).toContainText('Options strike list opens faster');
 });
 
-test('T-1612 Architecture view: target diagrams and the current-architecture slot', async ({page}) => {
+test('T-1612 Architecture view: target diagrams, then the five current drawings and the plain-words parts list', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   const root = await open(page, '/development?view=architecture');
   await expect(root.getByRole('tab', {name: 'Architecture'})).toHaveAttribute('aria-selected', 'true');
   await expect(root.getByTestId('dev-architecture').getByRole('link', {name: '1 System'})).toHaveAttribute('href', '/architecture/01-system-architecture.png');
-  // the slot shows the view once components/development/architecture/ArchitectureView exists, a note until then
-  await expect(root.locator('[data-architecture-slot]')).toHaveCount(1);
-  const slot = await root.locator('[data-architecture-slot]').getAttribute('data-architecture-slot');
-  if (slot === 'missing') await expect(root.locator('[data-architecture-slot]')).toContainText('Architecture view not built yet');
+  // T-1611's view, mounted here: the generated architecture.json the app serves (repository files, not live data)
+  const view = root.getByTestId('architecture-view');
+  for (const id of ['1-containers', '2-market-data-flow', '3-stores', '4-batches', '5-environments'])
+    await expect(view.getByTestId(`arch-${id}`).locator('svg')).toBeVisible();
+  const parts = view.getByTestId('arch-parts');
+  await expect(parts.getByRole('heading', {name: 'What each part does'})).toBeVisible();
+  expect(await parts.locator('[data-testid^="arch-part-"]').count()).toBeGreaterThan(3);
+  await expect(parts.locator('[data-testid^="arch-part-"]').first()).toContainText('If it restarts:');
+  expect(internalTokens(await parts.innerText())).toEqual([]);
 });
 
 test('T-1612 an unavailable board says so and the views still open', async ({page}) => {

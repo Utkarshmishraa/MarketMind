@@ -3,7 +3,7 @@
 // jira"): the Development page reads as what the work means for the owner, not as a ticket table. First view: what waits
 // on you, what changed for you, what is in the next release and what is being built, above the flow Idea -> Building ->
 // Built -> Live-checked with counts and ages (stuck items say so in words). Second: the same tickets grouped by goal.
-// Third: the full searchable list. Fourth: the architecture (target diagrams + the current-architecture slot).
+// Third: the full searchable list. Fourth: the architecture (target diagrams + the current architecture, T-1611).
 // Every derived word comes from lib/dev-board-view.js; the task database (scripts/tasks.py -> docs/BOARD.md) stays
 // the one source and this page is read-only.
 import {useEffect, useMemo, useState} from 'react';
@@ -15,7 +15,7 @@ import PageHeader from './ui/PageHeader';
 import IconButton from './ui/IconButton';
 import {useAgeNow} from './ui/use-now';
 import {istDateTime} from '@/lib/ist-format';
-import DevelopmentArchitectureSlot from './DevelopmentArchitectureSlot';
+import ArchitectureView from './development/architecture/ArchitectureView';
 
 // T-467 (T-403 MF6): the repository, branch and freeze window named in the copied handoff (CLAUDE.md, deploy/ops.conf).
 export const HANDOFF_WHERE = 'Work in C:\\DONOTDELETE\\MarketMind on branch product-review-2026-10 (pushed to develop and main).';
@@ -185,8 +185,8 @@ function Architecture() {
     <nav className={styles.architecture} aria-label="Target architecture" data-testid="dev-architecture"><b title="Owner 21 Oct 2026: cross-check every ticket and review against these">Target architecture</b>
       {ARCHITECTURE.map(([label,file])=><a key={file} href={`/architecture/${file}`} target="_blank" rel="noopener noreferrer">{label}</a>)}
       <details><summary>Detail views</summary>{ARCHITECTURE_DETAIL.map(([label,file])=><a key={file} href={`/architecture/${file}`} target="_blank" rel="noopener noreferrer">{label}</a>)}</details></nav>
-    {/* T-1612 slot: the current-architecture view (T-1611) mounts here when its component exists */}
-    <section className={styles.panel} data-panel="current-architecture" aria-label="Current architecture"><DevelopmentArchitectureSlot /></section>
+    {/* the current architecture as it runs now (T-1611), generated from the repository files */}
+    <ArchitectureView />
   </div>;
 }
 
