@@ -481,8 +481,12 @@ class Runner:
                                             hold_heavy=force_session is not None and not allow_market_hours)
                     if force_session is not None and allow_market_hours and job.kite_heavy and self.in_live_window(self.clock()):
                         self.emit("batch_market_hours_override", job=job.name, session=session.isoformat())
-                    sessions[session.isoformat()] = {k: v for k, v in asdict(outcome).items()
-                                                     if k not in ("job", "session")}
+                    stored = sessions.get(session.isoformat()) or {}
+                    if not (force_session is not None and outcome.status == DEFERRED
+                            and stored.get("status") == SUCCESS):
+                        # Review 23 Oct: a forced run refused in market hours never replaces that session's SUCCESS
+                        sessions[session.isoformat()] = {k: v for k, v in asdict(outcome).items()
+                                                         if k not in ("job", "session")}
                     self._prune(state, today)
                     self.state.save(state)
                     outcomes.append(outcome)
