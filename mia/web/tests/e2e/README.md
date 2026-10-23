@@ -522,3 +522,16 @@ T-1329 on System › AI (23 Oct 2026, ui/t1394-port): new baselines t1329-ai-{lo
 one-layout template. When the activity report does not answer, the AI KPI follows the model's own check, an "Activity
 figures not available" card says so, and when the model check does not answer either no "AI off" label or "Off" KPI is
 shown. Fixture data only, fixed clock.
+
+## 23 Oct 2026 evening: baselines re-taken on the one-layout UI (cards grow before they scroll, T-1445 no ticking ages)
+
+Linux Chromium, fixture data only, fixed clock; each PNG was opened and only the intended regions differ. One line per spec:
+
+- `phone-data-first` dashboard-phone-data-first: the one-layout phone page (header with "Updated 11:41", KPI row, bottom alert bar); card ages read "STALE · 4 h" (coarse words, no seconds).
+- `t1085-system-service-labels` t1085-service-labels-and-reasons: the services are System › Health cards in the one layout (the old services block is gone).
+- `t1100-light-theme` light dashboard / insight / system / trades at 1366x768: the light palette on the one-layout pages (header with page tabs, KPI strip, Market panel and Alert box rail).
+- `t1324-standalone-link` t1324-desk-shell-1366 and -1920: the Desk framed under the one header (page tabs, "Updated" stamp, rail).
+- `t1329-ai-status` t1329-ai-loaded, -idle, -unavailable: System › AI cards after T-1445 (a fresh KPI shows no ticking age) and grow-to-fill.
+- `t452-layout-audit` chart-phone-status: Charts on the phone in the one layout (KPI row, header "Updated").
+- `t629-one-screen-pages` system-page, market-news and development-board one-screen: the three screens on the one layout; short cards take the rows their content needs instead of scrolling.
+- `session-research-tools` 1366x768 and 1673x908: System › Health with the research-scans drawer; the spec now steps its paused clock until the shell's refused first reads settle (it used to time out waiting for the Market panel and the Alert box).
