@@ -270,7 +270,8 @@ def load(store, idea_ids: list[str], event_ids: list[str] | None = None) -> dict
             "at_alert": ({"idea_price": snap.get("idea_price"), "bid": snap.get("bid"), "ask": snap.get("ask"),
                           "ltp": snap.get("ltp"), "spread_pct": snap.get("spread_pct"),
                           "quote_as_of": snap.get("quote_as_of"), "quote_source": snap.get("quote_source"),
-                          "quote_missing_reason": snap.get("quote_missing_reason")} if snap else None),
+                          "quote_missing_reason": snap.get("quote_missing_reason"),
+                          "quote_verdict": snap.get("quote_verdict")} if snap else None),   # T-1594 Day review
             "status": card["status"], "acted_at": card["decided_at"],
             "minutes_to_act": _minutes(card["received_at"], card["decided_at"]),
             "override": override, "override_reason": note if override else None})
