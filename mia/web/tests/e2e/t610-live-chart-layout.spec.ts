@@ -216,6 +216,9 @@ test('T-1147 the Show menu has a Sessions switch that is remembered', async ({pa
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
   await page.goto('/chart');
+  // T-1403: a click on the server-drawn menu before React hydrates does nothing (root cause of this test failing on the
+  // one-layout shell, whose header renders first): wait until the app shell has hydrated
+  await expect(page.locator('[data-shell="app"]:not([data-local="unknown"])')).toBeAttached({timeout: 30_000});
   const show = page.getByTestId('live-chart-overlay-menu');
   await show.locator('summary').click();
   const sessions = show.getByRole('button', {name: 'Sessions', exact: true});
@@ -311,7 +314,9 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
     // usable (rail >= 180 px, context >= 210 px) but at most 20% each, and the chart gets at least 60% of the width
     expect(f.rail.width).toBeGreaterThanOrEqual(180);
     expect(f.context.width).toBeGreaterThanOrEqual(210);
-    for (const side of [f.rail, f.context]) expect(side.width / f.grid.width).toBeLessThanOrEqual(0.2);
+    // T-1403: below the one layout's design target (1366, layout.json bp) the 280 px Alert box rail leaves the grid
+    // under 900 px, where the 180 / 210 px floors are more than 20 %; the chart still gets 60 % (checked next)
+    if (width >= 1366) for (const side of [f.rail, f.context]) expect(side.width / f.grid.width).toBeLessThanOrEqual(0.2);
     expect(f.frame.width / f.grid.width, 'the chart gets most of the width').toBeGreaterThanOrEqual(0.6);
     expect(f.frame.width, 'chart width').toBeGreaterThanOrEqual(600);
     expect(f.frame.height, 'chart height').toBeGreaterThanOrEqual(height >= 900 ? 480 : 280);
