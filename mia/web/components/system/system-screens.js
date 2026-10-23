@@ -22,6 +22,52 @@ const DATA = {SYNCED: ['Synced', 'ok'], PARTIAL: ['Partial', 'act'], NOT_SYNCED:
 const isSuccess = s => /^(SUCCESS|OK|PASS)/i.test(String(s || ''));
 const isFailure = s => /FAIL|ERROR/i.test(String(s || ''));
 
+/** T-1623: the ONE colour of a service health answer (OK / WARN / FAULT); the KPI tiles and the cards both use it. */
+export const HEALTH_TONE = Object.freeze({OK: 'ok', WARN: 'act', FAULT: 'crit'});
+export const healthTone = health => HEALTH_TONE[String(health || '').toUpperCase()] || 'act';
+
+/**
+ * T-1623 (live 23 Oct: the Nightly jobs tile was red while the Jobs card said WARN): the one answer for the nightly
+ * jobs. The operations board's Jobs card health decides (the server judges it from the scheduler's own job records:
+ * WARN when a job's latest round failed, otherwise OK); only when the board has no Jobs card is the same rule applied
+ * to the batch-health rows. The tile and both job cards read this, so they never disagree.
+ */
+export function jobsHealth(board, batch) {
+  const card = list(board?.cards).find(c => c?.id === 'jobs');
+  if (card && HEALTH_TONE[String(card.health || '').toUpperCase()]) return String(card.health).toUpperCase();
+  return list(batch?.jobs).some(j => isFailure(j.status)) ? 'WARN' : 'OK';
+}
+
+/**
+ * T-1623: what the incidents tile shows: red only while an incident still needs you (the watchdog's restart budget
+ * is used up); incidents the watchdog already handled are information (grey), not a warning; none is green.
+ */
+export function incidentsState(count, needsHuman) {
+  if (needsHuman) return 'crit';
+  return count ? 'info' : 'ok';
+}
+
+/**
+ * T-1623 (live: "Overall Slow · 1 part slow" named no part): the parts the Overall tile names. The slowing cards
+ * (header.degrading, as card labels) first; when the board is not OK but no card is slowing, the cards whose health is
+ * not OK (the AI card is System › AI). The drawer lists them all.
+ */
+export function overallParts(board) {
+  const cards = list(board?.cards);
+  const labels = Object.fromEntries(cards.map(c => [c?.id, c?.label || c?.id]));
+  const slow = list(rec(board?.header).degrading).map(id => labels[id] || String(id));
+  if (slow.length) return {names: slow, word: 'slow'};
+  const failing = cards.filter(c => c?.id !== 'ai' && ['WARN', 'FAULT'].includes(String(c?.health || '').toUpperCase()));
+  return {names: failing.map(c => c.label || c.id), word: 'to check'};
+}
+
+/** The Overall tile's change line: the part's name ("Market data"; more: "Market data +2"), fitting its 12 characters. */
+export function overallChange(board) {
+  const {names} = overallParts(board);
+  if (!names.length) return rec(board?.header).overall === 'OK' ? 'all parts OK' : 'no part named';
+  return `${names[0]}${names.length > 1 ? ` +${names.length - 1}` : ''}`;
+}
+
 /** "06:00" + "tomorrow" / "today": when today's Kite login ends (Kite Connect: the token expires at 06:00 the next day). */
 export function kiteGoodUntil(kite, now) {
   const until = sessionValidUntil(now);   // "06:00 tomorrow" | "06:00 today"
@@ -43,10 +89,9 @@ export function healthKpis({board, batch, kite, errors = {}, dev = false, now = 
     : {id, label, value: null, loading: true, help, source});
 
   const overall = board ? OVERALL[header.overall] : null;
-  const degrading = list(header.degrading);
   const kpiOverall = board ? {
     id: 'overall', label: 'Overall', value: overall ? overall[0] : 'Unknown', state: overall ? overall[1] : 'act',
-    change: overall ? (degrading.length ? `${degrading.length} part${degrading.length === 1 ? '' : 's'} slow` : 'all parts OK') : 'not reported',
+    change: overall ? overallChange(board) : 'not reported',
     asOf: boardAt, staleAfterS: SYSTEM_STALE_AFTER_S,
     help: 'Is every part of MarketMind running: the worst of the service cards below.', source: 'operations/board header.overall',
   } : wait('overall', 'Overall', 'Is every part of MarketMind running.', 'operations/board header.overall', errors.board, 'the operations board did not answer');
@@ -73,7 +118,7 @@ export function healthKpis({board, batch, kite, errors = {}, dev = false, now = 
   const kpiJobs = batch ? {
     id: 'jobs', label: 'Nightly jobs', value: jobs.length ? `${done} / ${jobs.length}` : 'None', unit: jobs.length ? 'done' : undefined,
     change: failed ? `${failed} failed` : jobs.length - done ? `${jobs.length - done} not done` : jobs.length ? 'all done' : 'none recorded',
-    state: failed ? 'crit' : jobs.length - done ? 'act' : 'ok', asOf: batchAt, staleAfterS: 600,
+    state: healthTone(jobsHealth(board, batch)), asOf: batchAt, staleAfterS: 600,
     help: 'The nightly and morning jobs that finished with success, of all recorded jobs.', source: 'batch-health jobs[].status',
   } : wait('jobs', 'Nightly jobs', 'The nightly and morning jobs that finished with success.', 'batch-health jobs[].status', errors.batch, 'nightly job status did not answer');
 
@@ -82,7 +127,7 @@ export function healthKpis({board, batch, kite, errors = {}, dev = false, now = 
   const kpiIncidents = board ? {
     id: 'incidents', label: 'Incidents today', value: count === null ? null : String(count), reason: count === null ? 'the board has no incident count' : undefined,
     change: human ? `${human} need${human === 1 ? 's' : ''} you` : count ? 'none need you' : 'none',
-    state: human ? 'crit' : count ? 'act' : 'ok', asOf: boardAt, staleAfterS: SYSTEM_STALE_AFTER_S,
+    state: incidentsState(count, human), asOf: boardAt, staleAfterS: SYSTEM_STALE_AFTER_S,
     help: 'Incidents recorded today; those that need you are named in the drawer.', source: 'operations/board header.incidents_today',
     detail: list(inc.latest).length ? list(inc.latest).map(l => `${l.title || 'incident'}${fmtIst(l.at) ? ` · ${fmtIst(l.at)}` : ''}${l.needs_human ? ' · needs you' : ''}`).join('\n') : undefined,
   } : wait('incidents', 'Incidents today', 'Incidents recorded today.', 'operations/board header.incidents_today', errors.board, 'the operations board did not answer');
@@ -126,10 +171,11 @@ export function serviceCards(board) {
   });
 }
 
-/** The nightly jobs card: rows, the stale-backtest warning and whether the ban list is missing. */
-export function jobsCard(batch) {
+/** The nightly jobs card: its health answer (the same as the tile's), rows and the stale-backtest warning. */
+export function jobsCard(batch, board = null) {
   const stale = list(batch?.alerts).find(a => a.kind === 'BACKTEST_RESULTS_STALE');
   return {
+    health: jobsHealth(board, batch),
     rows: list(batch?.jobs).map(jobRow),
     staleBacktest: stale ? {text: stale.summary || 'Backtest results are stale.', title: stale.message || undefined} : null,
   };
