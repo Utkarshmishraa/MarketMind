@@ -366,8 +366,8 @@
   // T-1401: the layout numbers of the one config (mia/config/ui/layout.json via /ui-layout.js), the KPI strip and the
   // drawer components. The breakpoint is the SCREEN's (the web shell's window), never the frame's own width.
   const screenW = () => { try { if (window.top !== window && window.top.innerWidth > 0) return window.top.innerWidth; } catch { /* another origin */ } return window.innerWidth; };
-  Promise.all([import('/ui-layout.js'), import('/ui-kpi.js'), import('/ui-drawer.js'), import('/ui-core/breakpoint.js')]).then(([lay, kpi, dr, bp]) => {
-    UI = {LAYOUT: lay.LAYOUT, h: dr.h, breakpointFor: bp.breakpointFor, gridCols: bp.gridCols, strip: null};
+  Promise.all([import('/ui-layout.js'), import('/ui-kpi.js'), import('/ui-drawer.js'), import('/ui-core/breakpoint.js'), import('/ui-core/card-scroll.js')]).then(([lay, kpi, dr, bp, cs]) => {
+    UI = {LAYOUT: lay.LAYOUT, h: dr.h, breakpointFor: bp.breakpointFor, gridCols: bp.gridCols, clipCard: cs.clipCard, isListCard: cs.isListCard, strip: null};
     drawer = dr.createDrawer(root);
     UI.strip = kpi.renderKpiStrip(kpiHost, [], {now: Date.now(), drawer, label: 'Desk key figures'});
     kpiHost.classList.add('dv-kpis');
@@ -1595,8 +1595,21 @@
   // questions, money, the step cards, the AI assistant, this row's events, market context, the score) is one cell of ONE
   // grid of equal-height cards in --dv-card-rows rows that fill the pane, as many columns as fit at --dv-card-min-w (at most
   // --dv-card-max-cols); the cards past those rows sit behind a "More (n)" card that opens them in place. The phone keeps
-  // one column of natural height. A card never grows: its content scrolls inside it.
-  let factsRO = null;
+  // one column of natural height. T-1513: a collapsed card never scrolls inside (the shared rule, /ui-core/card-scroll.js):
+  // what does not fit is behind its "Show details" (the card opens in place); only the config's list cards scroll.
+  let factsRO = null, factsMO = null, clipQueued = false;
+  // the rule on every case card; re-run when a card's content changes after the layout (the AI note, a late read)
+  function clipFacts() {
+    clipQueued = false;
+    const body = factCtx && factCtx.host.isConnected ? factCtx.host.closest('.dv-casebody') : null;
+    if (!body || !UI || !UI.clipCard) return;
+    for (const n of body.querySelectorAll(':scope > .dv-flow > .dv-factcard, :scope > .dv-flow > .dv-fcols > .dv-factcard, :scope > .dv-side > *')) {
+      if (n.hidden || n.classList.contains('dv-morecard')) continue;
+      const cut = UI.clipCard(n, Boolean(n.dataset.open) || UI.isListCard(n.dataset.card, UI.LAYOUT), window);
+      if (cut) n.dataset.clipped = '1'; else delete n.dataset.clipped;
+    }
+  }
+  const queueClip = () => { if (!clipQueued) { clipQueued = true; requestAnimationFrame(clipFacts); } };
   // T-1348 (owner rule 22 Oct ~16:00): the grid sizes are desk-v2.css variables (--dv-card-min-w, --dv-card-max-cols,
   // --dv-card-rows, --dv-card-gap), read here, never repeated
   // owner 23 Oct: the Levels card (entry, stop, every target) first, then by priority: what to do now (decision, alert, my trade),
@@ -1616,8 +1629,8 @@
     // T-1048: a card that carries its own action (a personal trade's idea card: "Track with this plan") ranks right after
     // Levels, so the action is never hidden behind "More (n)"
     const rank = n => { const k = cardKey(n), i = CARD_ORDER.indexOf(k); return n.dataset.actionable === 'true' && k !== 'levels' ? 0.5 : i < 0 ? CARD_ORDER.length : i; };
-    cards.sort((x, y) => rank(x) - rank(y)).forEach((n, i) => { n.style.order = String(i); n.classList.remove('is-more'); });
-    if (isPhone()) { body.style.removeProperty('--dv-ccols'); body.style.removeProperty('--dv-cardh'); return; }
+    cards.sort((x, y) => rank(x) - rank(y)).forEach((n, i) => { n.style.order = String(i); n.classList.remove('is-more'); n.dataset.card = cardKey(n); });
+    if (isPhone()) { body.style.removeProperty('--dv-ccols'); body.style.removeProperty('--dv-cardh'); clipFacts(); return; }
     const cs = getComputedStyle(body);
     const FACT_GAP = cssPx(body, '--dv-card-gap', 8), CARD_MIN_W = cssPx(body, '--dv-card-min-w', 300);
     const CARD_MAX_COLS = cssPx(body, '--dv-card-max-cols', 3), CARD_ROWS = UI ? UI.LAYOUT.rows : cssPx(body, '--dv-card-rows', 2), SHARE = UI ? 1 / UI.LAYOUT.rows : cssPx(body, '--dv-card-h-share', 0.25);
@@ -1679,6 +1692,11 @@
         if (b && (b.clientWidth !== f.width || b.clientHeight !== f.hostH)) layoutFacts();
       });
       factsRO.disconnect(); factsRO.observe(body);
+    }
+    clipFacts();
+    if (typeof MutationObserver === 'function') {
+      if (!factsMO) factsMO = new MutationObserver(queueClip);
+      factsMO.disconnect(); factsMO.observe(body, {childList: true, subtree: true, characterData: true});
     }
   }
   function flashCard(id) {

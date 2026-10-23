@@ -1,0 +1,114 @@
+// T-1513: the ONE list of app pages and their views with the SIMULATED mocks each needs (shapes as the page specs that own
+// them). Every app-wide sweep reads it: T-1473 (no internal codes on screen), T-1513 (no inner scrollbar in a collapsed
+// card). The routes come from the one navigation (components/shell/nav.js) so a new page or tab is swept, or
+// support/sweep-pages.ts fails its coverage check until it is listed here.
+import type {Page} from './test';
+import {SHELL_NOW, mockShell} from './shell-fixtures';
+import {BOARD_AI_ON} from './ops-board-fixture';
+import {AT as DASH_AT, MONITOR, mockBackends as mockDashboard} from './dashboard-fixtures';
+import {AT as CHART_AT, mockBackends as mockChart} from './chart-fixtures';
+import {mockTrades} from './trades-fixtures';
+import {REGISTER} from './strategy-register-fixture';
+import * as F from '../../market-insight-fixtures.js';
+
+const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
+const iso = (msAgo: number) => new Date(SHELL_NOW.getTime() - msAgo).toISOString();
+
+// ---- page mocks (SIMULATED; shapes as the page specs that own them) ----
+const NEWS = {items: [
+  {id: 'rates', title: 'Rates and currency update (fixture)', url: 'https://publisher.test/rates', source: 'Google News RSS | The Economic Times', publishedAt: iso(20 * 60_000),
+    region: 'IN', tickers: ['RELIANCE'], verification: {sourceCount: 3}, indiaImpact: [{channel: 'Rates / currency / capital flows', interpretation: 'Global rates may affect the rupee.'}]},
+  {id: 'bank', title: 'Bank results beat estimates (fixture)', url: 'https://publisher.test/bank', source: 'Wire | Publisher', publishedAt: iso(50 * 60_000), region: 'IN', tickers: ['SBIN'], verification: {sourceCount: 1}},
+  {id: 'global', title: 'Global markets steady (fixture)', url: 'https://publisher.test/global', source: 'Wire | Publisher', publishedAt: iso(3 * 3600_000), region: 'Global', verification: {sourceCount: 1}},
+], total: 3, page: {hasMore: false, nextOffset: null}, fetchedAt: iso(60_000),
+  ingestion: {sourceCount: 4, activeSources: 5, sourcesCompleted: 5, refreshing: false, errors: [{source: 'Reuters India RSS (fixture)', error: 'fetch_timeout_cancelled'}]}};
+const JOBS = ['backtest_run', 'fetch_history', 'certify', 'ban_list', 'market_events', 'snapshot', 'reports', 'retention']
+  .map((job, i) => ({job, module: `batch.${job}`, session: '2026-10-22', status: i === 2 ? 'FAILED' : 'SUCCESS', started_at: iso(30_000_000), finished_at: iso(29_000_000)}));
+const BATCH = {observed_at: iso(20_000), alerts: [{severity: 'WARNING', kind: 'BACKTEST_RESULTS_STALE', job: 'backtest_run', at: iso(3600_000)}], jobs: JOBS,
+  minute_history_data: {session: '2026-10-22', state: 'SYNCED', files_with_session: 235, files_total: 235}, backtest_results: {state: 'CURRENT', stale: false}};
+const OPS_BATCHES = {observed_at: iso(20_000), jobs: [
+  {id: 'decision-report', name: 'Daily decision report', owner: 'MIA batch scheduler', status: 'NO_RECORDED_REPORTS', href: '/system', history: []},
+  {id: 'worker', name: 'Minute recorder', owner: 'MIA batch scheduler', status: 'WORKER_RUNNING', href: '/system', last_run_at: iso(60_000), duration_ms: 1500, interval_seconds: 60, history: []},
+]};
+const fam = (family: string, side: string, trades: number, rs: number | null) => ({family, side, trades, expectancy_rs: rs, t1_rate: 0.5,
+  from_session: '2016-10-21', to_session: '2026-10-01', certification: 'NOT_CERTIFIED'});
+const FAMILIES = {state: 'OK', config_version: 'e19781d65813', run: {run_id: 'r1', started_at: iso(16 * 3600_000), finished_at: iso(15 * 3600_000), status: 'COMPLETE'},
+  freshness: {state: 'CURRENT', stale: false, covered_through: '2026-10-21', message: 'Backtest results are current (through Wed 21 Oct).'},
+  basis: 'Modelled trades on the development sessions, net rupees per trade after modelled costs. Replay data, not live results.',
+  families: [fam('INTRADAY_BREAKDOWN', 'PE', 46635, -390), fam('STAGED_BREAKOUT', 'CE', 955, 140)]};
+const PAPER = (kind: string) => ({status: 'OK', kind, live_rows: 198, min_n: 30, freshness: {stale: false}, sessions: ['2026-10-21', '2026-10-22'], runs: [{built_at: iso(3600_000)}],
+  cells: [{family: kind === 'LIVE' ? 'STAGED_BREAKOUT' : 'REPLAY_BREAKOUT', rule_version: 'r3', gate_verdict: 'PASS', split: kind === 'LIVE' ? 'HOLDOUT' : 'REPLAY', status: 'INSUFFICIENT_SAMPLE', n: 3, hits: 2, min_n: 30}]});
+
+export async function mockSystem(page: Page) {
+  await mockShell(page);
+  await page.route('**/api/operations/board', r => r.fulfill(json({...BOARD_AI_ON, computed_at: iso(5_000)})));
+  await page.route('**/api/orchestrator/batch-health', r => r.fulfill(json(BATCH)));
+  await page.route('**/operations/batches', r => r.fulfill(json(OPS_BATCHES)));
+  await page.route('**/batch/daily', r => r.fulfill(json({items: []})));
+  await page.route('**/system/links', r => r.fulfill(json({items: [{name: 'Orchestrator', status: 'UP', ms: 12}], observed_at: iso(20_000)})));
+  await page.route('**/api/orchestrator/strategy-register*', r => r.fulfill(json(REGISTER)));
+  await page.route('**/ai/model', r => r.fulfill(json({state: 'loaded', checked_at: iso(30_000), models: [{name: 'qwen2.5:7b-instruct'}]})));
+  await page.route('**/api/orchestrator/settings-overview', r => r.fulfill(json({generated_at: iso(1000), settings: [
+    {key: 'rules.trading_mode', label: 'Trading mode', value: 'SHADOW', group: 'Safety'},
+    {key: 'ideas.monitoring.quote_stale_seconds', label: 'Quote stale after', value: '60', group: 'Alerts'}]})));
+}
+
+export async function mockOptions(page: Page) {
+  await mockShell(page);
+  await page.route('**/api/market-insight/context*', r => r.fulfill(json(F.CONTEXT_CONFIG)));
+  await page.route('**/api/market-insight/market/session*', r => r.fulfill(json(F.OPEN)));
+  await page.route('**/api/market-insight/oi/analytics/*', r => r.fulfill(json(F.OI)));
+  await page.route('**/api/market-insight/signals/atm-signals*', r => r.fulfill(json(F.ATM)));
+  await page.route('**/api/market-insight/signals/smart-money/*', r => r.fulfill(json(F.SMART_MONEY)));
+  await page.route('**/api/market-insight/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
+  await page.route('**/api/market-insight/signals/decision/*', r => r.fulfill(json(F.DECISION)));
+  await page.route('**/api/market-insight/confluence/*', r => r.fulfill(json(F.CONFLUENCE)));
+}
+
+export const PAGES: {name: string; path: string; when: Date | string | number; mock: (page: Page) => Promise<void>}[] = [
+  {name: 'Dashboard', path: '/dashboard', when: DASH_AT, mock: async page => { await mockDashboard(page, MONITOR); await page.route('**/api/news*', r => r.fulfill(json(NEWS))); }},
+  {name: 'Trades › Today', path: '/personal-trades', when: SHELL_NOW, mock: page => mockTrades(page)},
+  {name: 'Trades › History', path: '/personal-trades?tab=history', when: SHELL_NOW, mock: page => mockTrades(page)},
+  {name: 'Holdings', path: '/portfolio', when: SHELL_NOW, mock: page => mockTrades(page)},
+  {name: 'Options', path: '/market-insight', when: F.NOW, mock: mockOptions},
+  {name: 'Charts', path: '/chart', when: CHART_AT, mock: page => mockChart(page)},
+  {name: 'News › India', path: '/news', when: SHELL_NOW, mock: async page => {
+    await mockShell(page);
+    await page.route('**/api/operations/board', r => r.fulfill(json(BOARD_AI_ON)));
+    await page.route(u => /\/(api|mia-backend\/server)\/news$/.test(u.pathname), r => r.fulfill(json(NEWS)));
+  }},
+  {name: 'News › World', path: '/news?tab=world', when: SHELL_NOW, mock: async page => {
+    await mockShell(page);
+    await page.route('**/api/operations/board', r => r.fulfill(json(BOARD_AI_ON)));
+    await page.route(u => /\/(api|mia-backend\/server)\/news$/.test(u.pathname), r => r.fulfill(json(NEWS)));
+  }},
+  {name: 'News › Knowledge', path: '/news?tab=knowledge', when: SHELL_NOW, mock: mockSystem},
+  ...['/backtesting', '/backtesting?tab=test-day', '/backtesting?tab=run', '/paper-ledger'].map(path => ({name: `Backtest ${path}`, path, when: SHELL_NOW, mock: async (page: Page) => {
+    await mockShell(page);
+    await page.route('**/api/orchestrator/backtest/families*', r => r.fulfill(json(FAMILIES)));
+    await page.route(u => u.pathname.endsWith('/api/orchestrator/paper-ledger'), r => r.fulfill(json(PAPER(new URL(r.request().url()).searchParams.get('kind') || 'LIVE'))));
+    await page.route('**/api/orchestrator/replay/alert-check*', r => r.fulfill(json({days: ['2026-10-21'], seconds_per_day: 211, label: 'TEST / HISTORICAL REPLAY'})));
+  }})),
+  ...['/system', '/system?view=checks', '/system?view=settings', '/system?view=jobs', '/system?view=accounts', '/system?tab=ai']
+    .map(path => ({name: `System ${path}`, path, when: SHELL_NOW, mock: mockSystem})),
+  {name: 'Desk (framed)', path: '/orchestrator', when: SHELL_NOW, mock: async page => {
+    await mockShell(page);
+    await page.route('**/orchestrator-ui**', r => r.fulfill({status: 200, contentType: 'text/html', body: '<!doctype html><html lang="en"><body><main>SIMULATED Desk</main></body></html>'}));
+  }},
+];
+
+// the Development board (System › Dev board, this PC only): a full board of SIMULATED rows, as t629 mocks it
+const BOARD_STATES = ['TODO', 'IN PROGRESS', 'IN REVIEW', 'READY TO DEPLOY', 'BLOCKED', 'DONE', 'UNKNOWN'];
+const DEV_BOARD = {items: BOARD_STATES.flatMap(state => Array.from({length: 6}, (_, i) => ({id: `${state.replaceAll(' ', '-')}-${i + 1}`,
+  title: `${state} task ${i + 1}`, owner: 'Claude', reviewer: 'Codex', priority: 'P2', state, category: 'TASK',
+  reported_status: 'Fixture status. Review pending.', scope: 'Mock board row (SIMULATED).'}))), task_count: 42, done_count: 6,
+  source: 'fixture', updated_at: iso(60_000), completion_basis: 'fixture'};
+
+/** Views the T-1473 list does not hold yet (T-1513 sweeps them too). */
+export const MORE_VIEWS: typeof PAGES = [
+  {name: 'Options › BANKNIFTY', path: '/market-insight?index=BANKNIFTY', when: F.NOW, mock: mockOptions},
+  {name: 'System › Dev board', path: '/development', when: SHELL_NOW, mock: async page => {
+    await mockSystem(page);
+    await page.route('**/development/board', r => r.fulfill(json(DEV_BOARD)));
+  }},
+];

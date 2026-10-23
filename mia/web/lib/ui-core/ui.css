@@ -61,7 +61,17 @@
   overflow: hidden; text-overflow: ellipsis; min-width: 0; text-align: left; cursor: pointer; }
 .ui-card-title:hover { text-decoration: underline; }
 .ui-card-right { margin-left: auto; display: flex; gap: 4px; align-items: center; flex: none; }
-.ui-card-body { position: relative; padding: 2px 10px 6px; font-size: var(--f14); overflow: auto; flex: 1; min-height: 0; scrollbar-width: thin; }
+.ui-card-body { position: relative; padding: 2px 10px 6px; font-size: var(--f14); overflow: hidden; flex: 1; min-height: 0; scrollbar-width: thin; }
+/* T-1513: the one no-inner-scroll rule (lib/ui-core/card-scroll.js) for web and Desk: a collapsed card never scrolls inside;
+   only a list card of the config (layout.json listCards) does, and a box a component makes scroll inside a collapsed card
+   (marked data-noscroll by clipCard) is clipped here; !important so no component stylesheet can opt out */
+.ui-card[data-scroll="list"] .ui-card-body { overflow: auto; }
+[data-scroll="clip"][data-noscroll], [data-scroll="clip"] [data-noscroll] { overflow-y: hidden !important; }
+/* a card that cuts content fades its last line (absolute: appears after the first paint without moving anything) and
+   shows "more" (Show details: the drawer) in its header, never taller than the title line, so nothing below moves (CLS 0) */
+.ui-card[data-clipped] .ui-card-body::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 20px;
+  background: linear-gradient(to bottom, transparent, var(--panel)); pointer-events: none; }
+.ui-card-right .ui-btn[data-card-details] { line-height: 16px; }
 .ui-card-foot { padding: 0 10px 6px; font-size: var(--f12); color: var(--faint); display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; flex: none; }
 .ui-card[data-state="stale"] .ui-card-title { color: var(--muted); }
 .ui-card[data-state="stale"] .ui-card-body { color: var(--faint); }
