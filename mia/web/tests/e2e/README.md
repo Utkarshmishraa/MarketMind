@@ -689,3 +689,12 @@ the two Portfolio pairs below.
   Alerts bar is gone (on the phone the page explanation is in the Alerts sheet's foot).
 - `t757-broker-risk` broker-risk-1366 and broker-risk-1920: the plan card is 14 / 42 px taller (the grid's rows share
   the 56 px the reserve used to take).
+
+### 24 Oct 2026: Charts list lanes follow the Desk's new lanes (T-1580)
+
+- `t610-live-chart-layout` live-chart-1366x768, -1673x908, live-chart-option-pair-1366x768 and -1673x908: the Charts
+  list mirrors the Desk's lanes (T-1510), and T-1580 (lead decision 24 Oct, merge 94e06a5b, commit 4bd00f8e) renamed
+  them: "Decide now" is now "Ready to take", and "Take with care" (never folded, every card that needs a written reason)
+  sits directly below it, so "Waiting for entry price" moves further down the left rail. Only the left rail's lane
+  headings and rows changed; the chart panes, toolbar, side panel and header are pixel-identical. Linux Chromium on a
+  disposable copy of the fix commit, fixture data only, fixed clock; the old/new diff was checked to touch only the rail.
