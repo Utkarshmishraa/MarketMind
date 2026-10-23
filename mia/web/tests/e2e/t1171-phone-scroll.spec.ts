@@ -34,7 +34,7 @@ for (const [width, height] of SIZES) {
         // on the phone the ticker (Market panel) and the Alert bottom bar are the other two fixed zones
         const ticker = phone ? document.querySelector('[data-testid="market-panel"]')!.getBoundingClientRect().height : 0;
         const alertBar = phone ? document.querySelector('[data-testid="alert-bar"]')!.getBoundingClientRect().height : 0;
-        const help = document.querySelector('.page-learning-help')?.getBoundingClientRect();
+        const help = document.querySelector('[data-testid="alert-box"] [aria-label="About this page"]')?.getBoundingClientRect();   // T-1576: in the rail foot
         return {bar: bar.height + ticker, alertBar, content: content.getBoundingClientRect().height,
           footers: document.querySelectorAll('[data-shell="app"] > footer, [data-shell="app"] > div > footer').length,
           docW: document.documentElement.scrollWidth, helpBottom: help ? help.bottom : 0};
