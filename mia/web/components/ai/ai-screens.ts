@@ -78,7 +78,7 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
       ({...offKpi(id, label, help, source, ai), ...(activityWhy ? {reason: activityWhy, loading: false} : {})});
     return [
       aiKpi,
-      off('p50', 'Answer time', 'How long a typical answer takes', 'ai.latency.p50_seconds', ai),
+      off('p50', 'Answer time', 'How long a typical answer takes', 'ai.latency.p50_seconds'),
       off('p95', 'Slowest answers', 'The slowest 1 in 20 answers', 'ai.latency.p95_seconds'),
       off('errors', 'Errors, 24 h', 'Share of AI requests that failed in the last 24 h', 'ai.errors.error_rate'),
       off('pass', 'Answers that pass', 'Share of checked answers whose numbers match their evidence, 7 days', 'ai.usefulness.validation.pass_rate'),
