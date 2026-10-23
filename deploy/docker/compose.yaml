@@ -301,6 +301,7 @@ services:
       # T-1276: the host watchdog (deploy/docker/watchdog.py) writes local-data/docker/watchdog/status.json every run;
       # the Watchdog card (orchestrator system_status) reads it here, read-only. The AI card words follow this host's AI mode.
       MARKETMIND_STATE_DIR: /var/lib/mia/watchdog
+      MARKETMIND_RESTART_REQUESTS_DIR: /var/lib/mia/restart-requests   # T-1519: the one file decisions writes for the watchdog
       MARKETMIND_AI_MODE: ${MARKETMIND_AI_MODE:-on-demand}
     networks: [backend, kite-egress]
     volumes:
@@ -353,6 +354,14 @@ services:
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/watchdog
         target: /var/lib/mia/watchdog
         read_only: true
+        bind:
+          create_host_path: true
+      # T-1519: System > Health's Restart button. decisions writes ONE request file here (pending.json) and nothing else;
+      # the host watchdog reads it as untrusted data and runs the allow-listed `docker restart` itself. No container
+      # gets the Docker socket; the outcome comes back through the read-only watchdog folder above (restarts.json).
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/restart-requests
+        target: /var/lib/mia/restart-requests
         bind:
           create_host_path: true
       - type: volume

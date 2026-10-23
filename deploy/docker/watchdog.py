@@ -13,6 +13,9 @@ container gets the Docker socket. Each run:
 3. Checks free space on the drive that holds the Docker data root (DISK_WARN_GB / DISK_FAIL_GB, deploy/ops.conf).
 4. T-1497: records a recreated container (new id: a deploy) as "recreated" with its image, a Docker that does not
    answer as one "docker" row, and an ongoing condition as one incidents.jsonl row whose count rises each run.
+5. T-1519: runs at most one restart the owner asked for on System > Health (restart-requests/pending.json, written by
+   decisions), under its own rules (allow-list, in-session guard, hourly budget), and publishes the outcome in
+   restarts.json plus one incidents.jsonl audit row.
 
 Never deletes data, never touches Kite, orders, credentials or trading rules. A maintenance flag
 (<state>/maintenance, written by a deploy, expires after 2 hours) pauses healing.
@@ -29,6 +32,7 @@ import importlib.util
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -224,7 +228,7 @@ INCIDENT_ACTIONS = ("handover", "report", "recreated")
 def incident_key(report: dict) -> str:
     """What makes two incident rows the same condition: the actions and the levels, never times or byte counts."""
     acts = sorted((a.get("service", ""), a.get("action", ""), a.get("reason", "")) for a in report.get("actions") or []
-                  if a.get("action") in INCIDENT_ACTIONS + ("restart",))
+                  if a.get("action") in INCIDENT_ACTIONS + ("restart", "owner-restart"))
     load_failed = str((report.get("ai_warm") or {}).get("result", "")).startswith("load failed")
     return json.dumps([acts, (report.get("disk") or {}).get("level"), (report.get("storage") or {}).get("state"),
                        (report.get("kernel") or {}).get("level"), load_failed])
@@ -555,6 +559,201 @@ def maintenance_active(flag: Path, now: float) -> bool:
         return False
 
 
+# ── T-1519: restarts the owner asks for on System › Health ─────────────────────────────────────────────────────────
+# Owner 23 Oct: "if any service is failing user should get details on how to restart it or just a button for it". The
+# button never reaches Docker: decisions only validates the request and writes ONE file, <data root>/restart-requests/
+# pending.json (the only folder it may write outside its own stores). This host watchdog, which already runs docker,
+# reads that file as untrusted data each run, re-checks every rule itself and runs only `docker restart
+# marketmind-prod-<service>` for a name in services.json whose container it sees. Nothing from the file reaches argv
+# except that matched name. The outcome is published in <state>/restarts.json (decisions mounts it read-only) with the
+# allow-list, each service's cost (services.json "restart") and the command, and audited as one incidents.jsonl row.
+REQUESTS_DIRNAME = "restart-requests"
+PENDING_FILE = "pending.json"
+TAKEN_FILE = "taken.json"          # the last decided request, kept for a look by hand
+RESTARTS_FILE = "restarts.json"
+REQUEST_MAX_BYTES = 4096
+REQUEST_MAX_AGE_S = 600            # a request the watchdog did not see within 10 minutes is refused, never run late
+OWNER_RESTART_BUDGET = 2           # deploy/ops.conf OWNER_RESTART_BUDGET: per service per rolling hour
+RESULTS_KEPT = 20
+FREEZE = ("08:15", "15:45")        # deploy/ops.conf FREEZE_START / FREEZE_END (the change freeze, CLAUDE.md)
+SESSION_GUARDED_EXTRA = {"decisions"}   # besides the capture services: in session its cold caches delay ideas and alerts
+OWNER_RESTART_ACTION = "owner-restart"
+
+
+def restart_command(service: str) -> str:
+    """The exact command a person runs by hand for the same restart (docs/COMMANDS.md, PowerShell on the PC)."""
+    return f"docker restart {PROJECT}-{service}"
+
+
+def session_guarded(service: str) -> bool:
+    return any(s["name"] == service and s["capture"] for s in SERVICES) or service in SESSION_GUARDED_EXTRA
+
+
+def _parse_iso(raw) -> datetime | None:
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+def parse_request(raw: bytes | None) -> tuple[dict | None, str]:
+    """The pending file as untrusted data -> (request, '') or (None, why). Only these fields are kept, each checked."""
+    import re
+    if raw is None:
+        return None, ""
+    if len(raw) > REQUEST_MAX_BYTES:
+        return None, f"request file is over {REQUEST_MAX_BYTES} bytes"
+    try:
+        body = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None, "request file is not JSON"
+    if not isinstance(body, dict):
+        return None, "request file is not a JSON object"
+    rid, service = body.get("id"), body.get("service")
+    if not isinstance(rid, str) or not re.fullmatch(r"[0-9a-f]{16,32}", rid):
+        return None, "request id is missing or malformed"
+    if not isinstance(service, str) or service not in {s["name"] for s in SERVICES}:
+        return None, "service is not in deploy/docker/services.json"
+    at = _parse_iso(body.get("requested_at"))
+    if at is None:
+        return None, "requested_at is missing or not a time"
+    confirmed = body.get("confirm_in_session", False)
+    if not isinstance(confirmed, bool):
+        return None, "confirm_in_session is not true or false"
+    reason = body.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        return None, "reason is missing"
+    reason = " ".join(redact(reason[:200]).split())
+    return {"id": rid, "service": service, "requested_at": at.astimezone(timezone.utc).isoformat(), "reason": reason,
+            "confirm_in_session": confirmed, "by": "owner (System > Health)"}, ""
+
+
+def owner_restart_decision(req: dict, now: datetime, *, in_session: bool, recent: list[datetime],
+                           budget: int, present: set[str], blocked: str = "", freeze: tuple[str, str] = FREEZE) -> dict:
+    """Pure. {"outcome": "restart" | "refused", "reason"}. ``in_session``: inside the freeze window on a day that is or
+    may be a session (in_freeze: an unreadable calendar counts as one, so a guarded restart then needs the
+    confirmation). ``recent``: this service's owner restarts (done or failed)
+    in the last hour; ``present``: services with a container; ``blocked``: why nothing may run now (a deploy, Docker
+    not answering, the watchdog restarted it this run), '' when free."""
+    svc = req["service"]
+    age = (now - _parse_iso(req["requested_at"])).total_seconds()
+    if age > REQUEST_MAX_AGE_S:
+        return {"outcome": "refused", "reason": f"expired: asked {int(age // 60)} min ago, the limit is "
+                                                f"{REQUEST_MAX_AGE_S // 60} min (the watchdog did not run); ask again"}
+    if blocked:
+        return {"outcome": "refused", "reason": blocked}
+    if svc not in present:
+        return {"outcome": "refused", "reason": f"no {PROJECT}-{svc} container: a restart cannot start it (run a deploy)"}
+    if session_guarded(svc) and in_session and not req["confirm_in_session"]:
+        return {"outcome": "refused", "reason": f"{svc} is not restarted {freeze[0]}-{freeze[1]} IST on a trading day "
+                                                f"without the owner's in-session confirmation of the cost"}
+    window = [t for t in recent if (now - t).total_seconds() < HOUR]
+    if len(window) >= budget:
+        return {"outcome": "refused", "reason": f"restart budget used: {len(window)} owner restarts of {svc} in the "
+                                                f"last hour (limit {budget}); look at its log before another"}
+    return {"outcome": "restart", "reason": "all rules passed"
+            + (" (in-session cost confirmed by the owner)" if req["confirm_in_session"] else "")}
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+        return body if isinstance(body, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_atomic(path: Path, body: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(body), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def owner_restart_step(rows: list[dict], actions: list[dict], conf: dict, now: float, *, dry_run: bool, blocked: str,
+                       data_root: Path = DATA_ROOT, docker=None, schedule_fn=None, sleep=time.sleep) -> dict:
+    """Side effects around owner_restart_decision. Returns {"action": incident action or None, "body": the restarts.json
+    body}. The pending file is consumed (renamed to taken.json) once decided, so a request runs at most once; a dry run reads only."""
+    docker = docker or _docker
+    at = datetime.fromtimestamp(now, timezone.utc)
+    state_dir = data_root / "watchdog"
+    previous = _read_json(state_dir / RESTARTS_FILE)
+    results = [r for r in previous.get("results") or [] if isinstance(r, dict)][-RESULTS_KEPT:]
+    freeze = (conf.get("FREEZE_START", FREEZE[0]), conf.get("FREEZE_END", FREEZE[1]))
+    budget = max(1, _int(conf, "OWNER_RESTART_BUDGET", OWNER_RESTART_BUDGET))
+    session_now = in_freeze(at, conf, schedule_fn or _load_schedule)   # the change freeze, one rule (T-1516)
+    pending = data_root / REQUESTS_DIRNAME / PENDING_FILE
+    raw, not_plain = None, ""
+    try:
+        mode = os.lstat(pending).st_mode
+    except OSError:
+        mode = None
+    if mode is not None and not stat.S_ISREG(mode):
+        # a link would make this host process read a file of the container's choosing: refused, never followed
+        raw, not_plain = b"", "request file is not a plain file (a link or a folder), not read"
+    elif mode is not None:
+        try:
+            with open(pending, "rb") as handle:
+                raw = handle.read(REQUEST_MAX_BYTES + 1)   # bounded: parse_request refuses anything longer
+        except OSError:
+            raw = None
+    action = None
+    if raw is not None:
+        req, bad = (None, not_plain) if not_plain else parse_request(raw)
+        if req is None:
+            result = {"id": "", "service": "", "outcome": "refused", "reason": f"unreadable request: {bad}"}
+        else:
+            svc = req["service"]
+            recent = [t for r in results if r.get("service") == svc and r.get("outcome") in ("done", "failed")
+                      for t in [_parse_iso(r.get("decided_at"))] if t]
+            healed = any(a.get("service") == svc and a.get("action") == "restart" for a in actions)
+            decision = owner_restart_decision(
+                req, at, in_session=session_now, recent=recent, budget=budget,
+                present={r["service"] for r in rows if r.get("name") == f"{PROJECT}-{r.get('service')}"},
+                blocked=blocked or ("the watchdog restarted it this run" if healed else ""), freeze=freeze)
+            result = {**{k: v for k, v in req.items() if k != "reason"}, "reason_given": req["reason"],
+                      "outcome": decision["outcome"], "reason": decision["reason"]}
+            if decision["outcome"] == "restart" and not dry_run:
+                name = f"{PROJECT}-{svc}"
+                if svc in DIAG_SERVICES:
+                    result["diagnostics"] = str(diagnose(name, state_dir / "diagnostics",
+                                                         at.strftime("%Y%m%dT%H%M%SZ"), docker=docker, sleep=sleep))
+                done = docker("restart", name, timeout=120)
+                result["outcome"] = "done" if done.returncode == 0 else "failed"
+                result["reason"] = (f"restarted ({decision['reason']})" if done.returncode == 0
+                                    else f"docker restart failed: {redact(done.stderr.strip()[:200])}")
+        result["decided_at"] = at.isoformat()
+        if dry_run:
+            result["skipped"] = "dry run"
+        else:
+            results = (results + [result])[-RESULTS_KEPT:]
+            try:   # consumed by a rename, never deleted (this watchdog deletes nothing): it can never run twice
+                os.replace(pending, pending.with_name(TAKEN_FILE))
+            except OSError:
+                pass
+        # the audit row: who asked, why, what was decided (the reason text is redacted and cut in parse_request)
+        action = {"service": result.get("service") or "restart-request", "action": OWNER_RESTART_ACTION,
+                  "request_id": result.get("id", ""), "outcome": result["outcome"],
+                  "confirm_in_session": bool(result.get("confirm_in_session")),
+                  "reason": f"owner restart {result['outcome']} (request {result.get('id') or '?'}): {result['reason']}"
+                            + (f"; asked because: {result['reason_given']}" if result.get("reason_given") else "")}
+    interval = 60 * max(1, _int(conf, "WIN_WATCHDOG_INTERVAL_MINUTES", 2))
+    seen = {a.get("service"): a.get("reason") for a in actions if a.get("action") in ("report", "handover", "restart", "wait")}
+    body = {
+        "schema": "mm.owner_restarts.v1", "checked_at": at.isoformat(), "interval_seconds": interval,
+        "services": [{"name": s["name"], "capture": s["capture"], "tier": s["tier"], "cost": s.get("restart", ""),
+                      "command": restart_command(s["name"]), "session_guarded": session_guarded(s["name"]),
+                      "watchdog_saw": seen.get(s["name"]) or ""} for s in SERVICES],
+        "rules": {"budget_per_hour": budget, "freeze_ist": f"{freeze[0]}-{freeze[1]}",
+                  "in_session_now": session_now, "request_max_age_seconds": REQUEST_MAX_AGE_S},
+        "results": results,
+    }
+    return {"action": action, "body": body}
+
+
 # ── side effects ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def _docker(*args: str, timeout: float = 60) -> subprocess.CompletedProcess:
     # T-1031: on Windows a console child (docker.exe) opens its own window unless told not to
@@ -582,11 +781,12 @@ def inspect_project() -> list[dict] | None:
         return None
 
 
-def diagnose(name: str, diag_dir: Path, stamp: str) -> Path:
+def diagnose(name: str, diag_dir: Path, stamp: str, *, docker=None, sleep=time.sleep) -> Path:
     """SIGUSR1 (faulthandler dump of every thread, T-793), then the last 10 minutes of the log to a file."""
-    _docker("kill", "-s", "USR1", name, timeout=15)
-    time.sleep(3)
-    logs = _docker("logs", "--since", "10m", name, timeout=60)
+    docker = docker or _docker
+    docker("kill", "-s", "USR1", name, timeout=15)
+    sleep(3)
+    logs = docker("logs", "--since", "10m", name, timeout=60)
     diag_dir.mkdir(parents=True, exist_ok=True)
     path = diag_dir / f"{stamp}-{name}.log"
     path.write_text(redact(logs.stdout + logs.stderr), encoding="utf-8")   # T-490: never raw
@@ -784,6 +984,12 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
         result = _docker("restart", a["name"], timeout=120)
         a["result"] = "restarted" if result.returncode == 0 else f"restart failed: {redact(result.stderr.strip()[:200])}"
         done.append(a)
+    # T-1519: one owner restart request from System › Health, after the healing above (never the same service twice)
+    blocked = (f"Docker is not answering ({stalled}); run the command by hand once it does" if stalled
+               else "a deploy is running (maintenance flag): ask again after it" if paused else "")
+    owner = owner_restart_step(rows, actions, conf, now, dry_run=dry_run, blocked=blocked, data_root=data_root)
+    if owner["action"]:
+        actions.append(owner["action"])
     # T-810: one size sample per IST day, then the measured 7-day budget against the free space
     sizes_file = state_dir / "sizes.jsonl"
     try:
@@ -818,7 +1024,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
         tmp = state_dir / "status.json.tmp"   # whole file or none: the reader never sees half a write
         tmp.write_text(json.dumps(status_body(report, interval_seconds=interval)), encoding="utf-8")
         os.replace(tmp, state_dir / "status.json")
-        if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or any(a["action"] in INCIDENT_ACTIONS for a in actions):
+        _write_atomic(state_dir / RESTARTS_FILE, owner["body"])   # T-1519: allow-list, rules and results for System
+        if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or any(a["action"] in INCIDENT_ACTIONS + (OWNER_RESTART_ACTION,) for a in actions):
             write_incident(state_dir / "incidents.jsonl", report)   # T-1497: a repeat raises the last row's count
     return report
 

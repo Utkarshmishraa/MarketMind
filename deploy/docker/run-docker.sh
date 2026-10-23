@@ -38,7 +38,7 @@ DATA_MODE=0750
 # live data is in named volumes (DATA_VOLUMES, the list of deploy/docker/data-volumes.json); the binds left are secrets,
 # host-written and hand-edited files.
 PYTHON_DIRS=(server-state server-candles/config server-candles/tickers insight-session orchestrator-state/morning-check
-             aiad-client archive-outbox secrets watchdog)
+             aiad-client archive-outbox secrets watchdog restart-requests)
 CLIENT_DIRS=()
 # T-946: <volume key>:<uid>:<old host folder> (tests/ops/test_t946_volumes.py keeps it equal to data-volumes.json)
 DATA_VOLUMES=(orchestrator-state:10001:orchestrator-state tracker-state:10001:tracker-state
