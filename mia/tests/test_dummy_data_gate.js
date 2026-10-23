@@ -44,7 +44,14 @@ test('desk v2: the TEST switch is driven by the gate (disabled + reason in marke
   assert.match(s, /ui\.test = Boolean\(on && F\.testGate\(data\.testMode\)\.available\)/);
   assert.match(s, /if \(!F\.testGate\(d\)\.available && ui\.test\) setTest\(false\)/);
   assert.doesNotMatch(s, /ui\.test = Boolean\(on && data\.testMode\?\.enabled\)/);   // the old "enabled is enough" rule
-  assert.match(s, /TEST DATA · /);   // the banner label while TEST is on
+  // T-1607: the banner words live in ONE shared builder (desk-view.js testBanner); both Desks call it, none copies it
+  assert.match(s, /V\.testBanner\(data\.testMode\)/);
+  assert.doesNotMatch(s, /TEST DATA · /);
+  const V = require('../orchestrator/dashboard/desk-view.js');
+  const line = V.testBanner({label: 'TEST / HISTORICAL REPLAY', replay: {default_sessions: ['2026-10-20']}});
+  assert.match(line, /^TEST DATA · TEST \/ HISTORICAL REPLAY \(2026-10-20\) · never forwarded, never approvable/);
+  assert.match(V.testBanner(null), /^TEST DATA · replay \(\)/);   // no status: still labelled TEST DATA
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'web', 'components', 'desk', 'DeskTools.jsx'), 'utf8'), /V\.testBanner\(test\.mode\)/);
 });
 
 test('Review: the gate, never "enabled" alone', () => {

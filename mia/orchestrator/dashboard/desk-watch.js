@@ -103,8 +103,12 @@
   }
   // T-1601: the bias block of the NIFTY drawer for a failed read with no earlier answer (both Desks say the same)
   const errorView = error => ({bias: {text: `NIFTY bias unavailable (${error})`, tone: 'mute', state: 'ERROR', why: 'The Desk watch could not be read; nothing is inferred.', sub: ''}, contract: null, checks: ''});
+  // T-1607: a failed refresh after an earlier answer keeps that answer, marked (both Desks say the same); no earlier answer
+  // = errorView. Pure: returns the payload to draw.
+  const afterFailure = (payload, error) => (payload && typeof payload === 'object'
+    ? {...payload, bias: {...(payload.bias || {}), state: 'STALE', text: 'NIFTY bias: last answer (refresh failed)', reason: error || 'unavailable'}} : null);
   const WATCH_NOTE = 'Read-only: the NIFTY bias from the Desk watch. Nothing here places an order, raises an alert or changes an idea.';
-  const api = {view, errorView, biasView, contractView, insightView, checksLine, chipChecksText, indexNoneView, sessionPlanView, WATCH_NOTE};
+  const api = {view, errorView, afterFailure, biasView, contractView, insightView, checksLine, chipChecksText, indexNoneView, sessionPlanView, WATCH_NOTE};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   if (root) root.MIA_DESK_WATCH = api;
   if (typeof document === 'undefined') return;
@@ -169,7 +173,7 @@
     if (openPop) paintPop(v);
   }
   const onData = d => { payload = d && typeof d === 'object' ? d : null; error = null; paint(); };
-  const onErr = e => { error = (e && e.message) || 'unavailable'; if (payload) payload = {...payload, bias: {...(payload.bias || {}), state: 'STALE', text: 'NIFTY bias: last answer (refresh failed)', reason: error}}; paint(); };
+  const onErr = e => { error = (e && e.message) || 'unavailable'; if (payload) payload = afterFailure(payload, error); paint(); };
   function start() {
     if (!mount()) return false;
     const POLL = root.MIA_DESK_POLL;

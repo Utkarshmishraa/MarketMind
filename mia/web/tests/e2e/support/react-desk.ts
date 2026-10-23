@@ -27,7 +27,7 @@ export async function startDeskFixture(): Promise<DeskFixture> {
 }
 const isDeskMonitor = (u: URL) => u.pathname.endsWith('/api/orchestrator/monitor') && u.searchParams.get('view') === 'desk';
 const frozen = (fx: DeskFixture) => ({status: 200, contentType: 'application/json', body: JSON.stringify(fx.snapshot)});
-type Override = (u: URL) => unknown | undefined;
+type Override = (u: URL) => unknown | undefined | Promise<unknown | undefined>;   // T-1607: a Promise answers later (a slow source)
 
 /** The old Desk, stand-alone from the fixture server (the page the shell frames). */
 export async function openOld(page: Page, fx: DeskFixture) {
@@ -42,7 +42,7 @@ export async function openNew(page: Page, fx: DeskFixture, {query = '?desk=new',
   await mockShell(page);
   await page.route('**/api/orchestrator/**', async route => {
     const u = new URL(route.request().url());
-    const own = override ? override(u) : undefined;
+    const own = override ? await override(u) : undefined;
     if (own !== undefined) return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(own)});
     if (isDeskMonitor(u)) return route.fulfill(frozen(fx));
     // the app reads the Orchestrator same-origin (/api/orchestrator/...) or through its proxy prefix (/mia-backend/orchestrator/...)
