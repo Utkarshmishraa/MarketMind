@@ -19,12 +19,12 @@ def test_dev_stack_has_its_own_project_data_images_port_and_role():
                  "if (-not $StackEnv.kite_login) { $env:MARKETMIND_ROLE = 'dev' }", "$StackEnv.data_dir"):
         assert want in RUN, want
     # role dev: the server refuses Kite login, keys and token exchange (T-490); own image tag, own port, replay data
-    assert ENVS["dev"] == {**ENVS["dev"], "name": "marketmind-dev", "image_tag": "dev", "port": 3400, "kite_login": False,
+    assert ENVS["dev"] == {**ENVS["dev"], "name": "marketmind-dev", "image_tag": "dev", "port": 3000, "kite_login": False,
                            "market_source": "replay", "data_dir": "local-data/docker-dev"}
     assert ENVS["prod"]["data_dir"] != ENVS["dev"]["data_dir"] and ENVS["prod"]["image_tag"] != ENVS["dev"]["image_tag"]
     assert "$DevServices = Get-MmServices -Kind dev" in RUN   # T-1495: services.json; no jobs, no ai in dev
     assert not {s["name"] for s in SERVICES if s["dev"]} & {"jobs", "ai"}
-    assert "${MARKETMIND_IMAGE_TAG:-prod}" in COMPOSE and "127.0.0.1:${MARKETMIND_WEB_PORT:-3300}:3000" in COMPOSE
+    assert "${MARKETMIND_IMAGE_TAG:-prod}" in COMPOSE and "127.0.0.1:${MARKETMIND_WEB_PORT:-4000}:3000" in COMPOSE
 
 
 def test_production_keeps_the_capture_hold_and_dev_never_finds_production_containers():

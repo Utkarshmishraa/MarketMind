@@ -21,7 +21,7 @@ The user compares it against a commercial alert app ("Liquide", see `LIQUIDE_PLA
 Everything runs inside WSL Ubuntu-22.04 on a Windows PC, as systemd services from one clone in `/opt/marketmind`.
 
 - **Server** (`:8000`, Python/FastAPI) owns the Kite session, quotes, portfolio, news and research services.
-- **The web client** (`:3000`, Next.js) is the main UI. It has a dashboard, an Orchestrator tab, personal
+- **The web client** (Next.js; `:3000` inside its container, published on 127.0.0.1:4000 live) is the main UI. It has a dashboard, an Orchestrator tab, personal
   trades, portfolio, live charts, Market Insight, session control and settings.
 - **The Orchestrator** (`:8001`) is the only decision authority. It runs the NIFTY decision pipeline, the
   idea engine (staged/equity/intraday-option families), risk and alert-quality gates, the approval inbox, alert

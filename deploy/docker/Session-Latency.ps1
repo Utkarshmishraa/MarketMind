@@ -2,7 +2,7 @@
 .SYNOPSIS
   T-1134 (owner 20 Oct 2026: "improve system performance so it becomes resilient and durable during market hours"):
   measure, during the live session, how fast the pages and data feeds the trader uses answer. Read-only GETs against
-  the production web app (127.0.0.1:3300); no Kite call of its own, nothing written to the app. One JSON line per run in
+  the production web app (127.0.0.1:4000); no Kite call of its own, nothing written to the app. One JSON line per run in
   local-data\latency\<IST date>.jsonl: {at, endpoint, ms, status}. Runs only inside the trading-day window of MarketHoursHold.ps1
   (holiday-aware); -Force runs it any time (a test). Scheduled every 5 minutes by
   Install-SessionLatency.ps1. Targets read back afterwards: Desk monitor p95 < 1 s, market context p95 < 1.5 s,
