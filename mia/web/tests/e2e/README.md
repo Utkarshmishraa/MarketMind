@@ -739,5 +739,7 @@ side; only line colours on the chart canvases changed, no layout moved:
 - `t629-one-screen-pages` system-page-one-screen-1366x768 (T-1623 + T-1624): the rail's "Data: st…" is now "No feed";
   the Overall tile names the slow part ("Market data", was "1 part slow"); the Nightly jobs tile is amber like the Jobs
   card's WARN (was green beside it) and the Nightly jobs card carries the same WARN chip. Cards, sizes and the other
-  tiles are unchanged. The old image passes on the base 404ecbcc. The t452 /development audit, t1087, t1100 and t608
-  images fail on the base too (not touched here).
+  tiles are unchanged. The old image passes on the base 404ecbcc. Re-taken after merging develop 39f94a73: develop's
+  T-1562 card-head rule moved the panel footer's "About this page" button (410 px, that region only). The t452
+  /development audit, t1087, t1100, t608, t629 Development / News and phone-data-first images fail on develop alone
+  too (not touched here).
