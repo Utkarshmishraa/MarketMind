@@ -841,6 +841,8 @@ settings:
       within_atr: 0.25
       volume_window_minutes: 5
       volume_ratio: 1.5
+      away_atr: 1.0
+      away_minutes: 15
   label: Entry timing variants
   meaning: Replay experiments (retest entry, approaching notice). Retest is off. The APPROACHING notice is ON since 9 Oct
     2026 (user decision for the live demo) - a staged row nearing its previous-day level flashes on the desk and plays the

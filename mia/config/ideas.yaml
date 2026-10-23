@@ -239,6 +239,8 @@ entry_timing:
     within_atr: 0.25            # underlying close within this many ATR short of the previous-day level
     volume_window_minutes: 5    # rising volume: last window's volume ≥ volume_ratio × the session's earlier windows
     volume_ratio: 1.5
+    away_atr: 1.0               # T-1428: the notice ends (EXPIRED, "price moved away") once the close stays more than
+    away_minutes: 15            # this many ATR short of the level for this many minutes in a row (UNCALIBRATED)
 
 # T-229 (R-074) monitoring focus: approval-queue lapse, idea<->position links and the /api/orchestrator/monitor read
 # model (orchestrator/ideas/monitor.py). User decisions 5 Oct 2026: D1 the defaults below, D2 auto-link only for
