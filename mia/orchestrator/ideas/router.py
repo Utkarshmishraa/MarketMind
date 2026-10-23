@@ -1174,7 +1174,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 else:
                     never.append(f"{HELD_PREFIX}: {hold.get('reason') or hold.get('code') or 'no reason recorded'}; "
                                  "risk.yaml backtest_gate.allow_override is false, so a held idea cannot be approved")
-            if mode == "live" and item.get("status") == "PENDING_APPROVAL" and _option_entry(item, gate):
+            if mode == "live" and item.get("status") in FULL_STATUSES and _option_entry(item, gate):
+                # T-1605: a HELD_BACKTEST option card is approvable (with a reason, T-1578), so it needs the same
+                # fresh live quote as a pending one; before, a held card went through on the reason alone
                 quote = item.get("liquidity")
                 if not isinstance(quote, dict):
                     never.append("no live option quote was fetched for this card (the gate could not run): approval "
@@ -1412,7 +1414,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     wanted = []
                     for item in items:
                         pay = item.get("payload") or {}
-                        if item.get("status") != "PENDING_APPROVAL" or not pay.get("idea_id") \
+                        if item.get("status") not in FULL_STATUSES or not pay.get("idea_id") \
                                 or not _option_entry(item, gate) or not is_full(item):
                             continue
                         contract = pay.get("contract")
@@ -1503,14 +1505,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     t = time.monotonic()
                     item["backtest"] = await asyncio.to_thread(idea_backtest, item, idea, backtest_shared)   # its own 60 s stats cache
                     _lap("annotate.row.backtest", t)
+                    # T-1605: every approvable row (PENDING_APPROVAL, HELD_BACKTEST) is judged at the approval / read
+                    # instant with its live quote; before, a held card got neither (no quote, time checks at event time)
                     pending = item.get("status") == "PENDING_APPROVAL"
+                    approvable = item.get("status") in FULL_STATUSES
                     subject = risk_gate.subject_from_item(item, idea)
-                    when = now if (now is not None and pending) else None
+                    when = now if (now is not None and approvable) else None
                     ban_day = when.date() if when else day
                     context = {"idea": idea, "config_version": version, "backtest": item["backtest"],
                                "ban": await once(("ban", ban_day), lambda: asyncio.to_thread(ban_status, ban_day)),
                                "now": when, "approval_quote": quote_cfg, "schedule": schedule}
-                    if mode == "live" and pending and _option_entry(item, gate):
+                    if mode == "live" and approvable and _option_entry(item, gate):
                         # T-278/T-318 (R-092) + T-362 (Q-002): the live quote is fetched at approval AND compared with
                         # the card (quote_vs_levels, premium_chase, spread/volume/OI checks in the gate).
                         from orchestrator.ideas import liquidity
@@ -1759,7 +1764,12 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                              f"(at least {minimum} characters) that says what you checked yourself.")
                 # T-1578: the held line is already in the HELD_BACKTEST note above (session_report reads that form)
                 others = [o for o in decision["override"] if not o.startswith(HELD_PREFIX)]
-                if others:
+                if others and also_from == HELD_BACKTEST:
+                    # T-1605: a held option card now also carries its quote / gate overrides; the held line (which
+                    # already holds the reason) stays first so the 500-character cut never removes it
+                    note = f"{body.note} | OVERRIDE ({' | '.join(others)})"
+                    body = Decision(note=note[:500], override_reason=body.override_reason)
+                elif others:
                     note = (f"OVERRIDE ({' | '.join(others)}): {reason}" + (f" | {body.note}" if body.note else ""))
                     body = Decision(note=note[:500], override_reason=body.override_reason)
         snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=also_from,
