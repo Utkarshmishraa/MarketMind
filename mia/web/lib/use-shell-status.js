@@ -142,7 +142,7 @@ export function useShellStatus(fetchers = null, path = '') {
   // T-1561: the Kite read goes through the query cache entry System's cards read (hooks/useSystem kiteStatusQuery), so a
   // page that shows the Kite status shares this request instead of sending its own; the strip still keeps four booleans
   const client = useQueryClient();
-  const fetchKiteShared = () => client.fetchQuery({...kiteStatusQuery, staleTime: SHELL_POLL_MS - 1000}).then(kiteBooleans, () => null);
+  const fetchKiteShared = () => client.fetchQuery({...kiteStatusQuery, staleTime: SHELL_POLL_MS - 1000, retry: false}).then(kiteBooleans, () => null);
   const f = {fetchStream, fetchToday, ...(fetchers || {fetchSessionMode, fetchKite: fetchKiteShared, fetchSelection})};
 
   const load = useCallback(async (why = 'poll') => {
