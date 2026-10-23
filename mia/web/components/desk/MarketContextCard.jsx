@@ -8,7 +8,7 @@
 // no decision, alert, approval or order.
 import {useEffect, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
-import {getJson} from '@/hooks/query-core';
+import {getJson} from '@/lib/get-json';
 import {CTX, F, M} from './desk-core';
 import {DESK_KEY} from './useDeskReads';
 import styles from './Review.module.css';

@@ -440,6 +440,13 @@
     const t=testMode||{};
     return `TEST DATA · ${t.label||'replay'} (${((t.replay&&t.replay.default_sessions)||[]).join(', ')}) · never forwarded, never approvable · your live trades stay on top · press Live to return`;
   }
+  // T-1607: the Orchestrator-down line over the case (both Desks): the rows stay the last known, never blanked or inferred
+  function monitorDownLine(monitor,error){
+    if(!error)return null;
+    const at=monitor&&monitor.as_of?F.hhmm(monitor.as_of):'';
+    return {text:`Orchestrator DOWN · rows as of ${at||'UNKNOWN'} · retrying`,
+      title:`Orchestrator not answering (${error}); retrying. Rows are the last known${at?` (${at})`:''}; nothing is inferred.`};
+  }
   // R-101: the daily cap line under To decide ("+N more today (cap reached)"; open: "Hide the N capped ideas")
   function capLineOf(lane,cap,open){
     const n=lane&&lane.capped;
@@ -488,6 +495,50 @@
     (lanes||[]).forEach(l=>{n[phoneTabOf(l.id)]+=l.total||0;});
     return PHONE_TABS.map(([id,label])=>({id,label,count:n[id],text:`${label} ${n[id]}`}));
   }
+  // T-1607: the Desk's keys, ONE map for both Desks (spec 9 + trader review; no key approves or rejects). deskKeyOf(key,
+  // gPending) -> {id, ...} or null; the help sheet's lines are KEY_HELP. Ack / snooze targets: the selected row's first
+  // unacknowledged CRITICAL or ACTION alert (snooze: ACTION only, never CRITICAL); Shift+A = every ACTION alert, never CRITICAL.
+  const STEP_IDS=Object.freeze(['alert','idea','evidence','risk','decision','trade','outcome']);
+  const KEY_HELP=Object.freeze([['j / ↓, k / ↑','next / previous row'],['Enter','into the case file'],['1 … 7',"bring that step's card into view (flash)"],['Esc','clear the flash · back to the list · close the chart or a popover'],
+    ['a','acknowledge the selected row\'s alert'],['Shift+A','acknowledge all ACTION alerts (never CRITICAL)'],['s','snooze the selected ACTION alert 15 min (never CRITICAL)'],
+    ['c','copy the Kite symbol'],['f','open the chart (reference only)'],['g then 1-6','jump to a section: 1 My trades, 2 Ready to take, 3 Take with care, 4 Waiting for entry price, 5 Watch only, 6 Finished'],['?','this sheet']]);
+  const SNOOZE_KEY_MIN=15;
+  const typingIn=t=>Boolean(t&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')||t.isContentEditable));
+  function deskKeyOf(k,gPending){
+    if(gPending&&/^[1-6]$/.test(k))return {id:'lane',n:Number(k)};
+    if(/^[1-7]$/.test(k))return {id:'step',n:Number(k),step:STEP_IDS[Number(k)-1]};
+    if(k==='j'||k==='ArrowDown')return {id:'move',dir:1};
+    if(k==='k'||k==='ArrowUp')return {id:'move',dir:-1};
+    if(k==='Enter')return {id:'enter'};
+    if(k==='a')return {id:'ack'};
+    if(k==='A')return {id:'ackAll'};
+    if(k==='s')return {id:'snooze',minutes:SNOOZE_KEY_MIN};
+    if(k==='c')return {id:'copy'};
+    if(k==='f'||k==='F')return {id:'chart'};
+    if(k==='g')return {id:'g'};
+    if(k==='?')return {id:'help'};
+    return null;
+  }
+  const ackTargetOf=(row,isAcked)=>(row&&row.alerts||[]).find(x=>!isAcked(x)&&(x.tier==='critical'||x.tier==='action'))||null;
+  const snoozeTargetOf=(row,isAcked)=>(row&&row.alerts||[]).find(x=>!isAcked(x)&&x.tier==='action')||null;
+  function ackAllTargets(d,isAcked){
+    const out=[];
+    ((d&&d.rows)||[]).forEach(r=>(r.alerts||[]).filter(g=>g.tier==='action'&&!isAcked(g)).forEach(g=>out.push({g,row:r})));
+    ((d&&d.looseOpen)||[]).filter(g=>g.tier==='action'&&!isAcked(g)).forEach(g=>out.push({g,row:looseAckRow(g),loose:true}));
+    return out;
+  }
+  /** The section (lane) of key g then n: numbered in display order (T-606). */
+  const laneOfKey=(d,n)=>M.lanesInOrder(d,M.laneOrder())[n-1]||null;
+  // T-937 / T-1607: the phone boot hold, both Desks. On a phone the Desk is drawn hidden under a loading mask until every
+  // source it reads at load answered once (data or error), then shown in one frame at its settled geometry; wider screens
+  // never hold ('off'); BOOT_HOLD_MAX_MS bounds a source that never answers ('timeout': shown as it is).
+  const BOOT_HOLD_MAX_MS=8000;
+  function bootPhase({phone,waiting,answered,timedOut}){
+    if(!phone)return 'off';
+    if((waiting||[]).every(n=>answered.has(n)))return 'ready';
+    return timedOut?'timeout':'hold';
+  }
   return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount,phraseCut,caseHead,kindLabel,WARN_RANK,levelsCardOf,CARD_ORDER,CARD_NAMES,
-    chartSourceOf,chartLevelsOf,chartLevelList,chartStatus,CHART_TFS,chartDefaultTf,chartRequest,testBanner,capLineOf,looseTagOf,looseAckRow,alertLineOf,displayMarks,PHONE_TABS,phoneTabOf,phoneTabCounts});
+    chartSourceOf,chartLevelsOf,chartLevelList,chartStatus,CHART_TFS,chartDefaultTf,chartRequest,testBanner,monitorDownLine,capLineOf,looseTagOf,looseAckRow,alertLineOf,displayMarks,PHONE_TABS,phoneTabOf,phoneTabCounts,
+    STEP_IDS,KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase});
 });

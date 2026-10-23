@@ -133,7 +133,7 @@
   // then shown in one frame at its settled geometry: data-boot hold -> ready. BOOT_HOLD_MAX_MS bounds a source that never
   // answers (data-boot="timeout": shown as it is). Wider screens never hold (data-boot="off"): their rows are fixed-height
   // and their late regions have reserved boxes (T-546 / T-612.5 / T-886).
-  const BOOT_HOLD_MAX_MS = 8000;
+  const BOOT_HOLD_MAX_MS = V.BOOT_HOLD_MAX_MS;   // T-1607: one bound for both Desks (desk-view.js bootPhase)
   root.dataset.boot = 'hold';
   const bootWait = new Set(), bootSeen = new Set(), bootUnsub = [];
   let bootRaf = 0;
@@ -406,10 +406,7 @@
   }
   function buildPop() {
     const keys = el('div', 'dv-keys');
-    [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['1 … 7', "bring that step's card into view (flash)"], ['Esc', 'clear the flash · back to the list · close the chart or a popover'],
-      ['a', 'acknowledge the selected row\'s alert'], ['Shift+A', 'acknowledge all ACTION alerts (never CRITICAL)'], ['s', 'snooze the selected ACTION alert 15 min (never CRITICAL)'],
-      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['g then 1-6', 'jump to a section: 1 My trades, 2 Ready to take, 3 Take with care, 4 Waiting for entry price, 5 Watch only, 6 Finished'], ['?', 'this sheet']]
-      .forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
+    V.KEY_HELP.forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
     const settings = el('div');
     const oldTools = document.querySelector('.topbar-tools');   // alerts/day, density and Learn from the hidden #app
     settings.appendChild(el('p', 'dv-note', "Sound: one on / off button in the app's header (loudness = your system volume)."));
@@ -759,7 +756,8 @@
     const want = [];
     if (ui.test) want.push(bannerLine('test', 'is-test', n => setText(n, V.testBanner(data.testMode))));
     // T-886 spec 3: "Orchestrator DOWN · rows as of 11:29 · retrying"; the full sentence (with the reason) is the title
-    if (data.monitorError) want.push(bannerLine('mon', 'is-bad', n => { setText(n, `Orchestrator DOWN · rows as of ${data.monitor?.as_of ? hhmm(data.monitor.as_of) : 'UNKNOWN'} · retrying`); n.title = `Orchestrator not answering (${data.monitorError}); retrying. Rows are the last known${data.monitor?.as_of ? ` (${hhmm(data.monitor.as_of)})` : ''}; nothing is inferred.`; }));
+    const down = V.monitorDownLine(data.monitor, data.monitorError);   // T-1607: one builder, both Desks
+    if (down) want.push(bannerLine('mon', 'is-bad', n => { setText(n, down.text); n.title = down.title; }));
     else if (deskModel.trackerDown) want.push(bannerLine('tracker', 'is-warn', n => setText(n, `Positions UNKNOWN since ${hhmm(data.monitor?.as_of)}: Trade Tracker unavailable (${data.monitor?.active_reason || 'no reason given'}).`)));
     // T-826: one banner for the shared cause instead of a BLOCKED chip on every option idea
     const qf = data.monitor?.quote_feed;
@@ -1398,7 +1396,7 @@
   // buttons) stays in a hidden store inside its card: Approve / Reject and the card's action mirrors CLICK those buttons
   // (one handler, one in-flight guard); a step whose action opens an input (override reason, "I took this") shows it there.
   let factCtx = null;   // the facts grid on screen: {host, row, cards: Map(step id -> card), stores: Map(step id -> store)}
-  const STEP_IDS = ['alert', 'idea', 'evidence', 'risk', 'decision', 'trade', 'outcome'];
+  const STEP_IDS = V.STEP_IDS;
   function factGrid(steps, row, host, T) {
     host.setAttribute('role', 'group'); host.setAttribute('aria-label', 'Case facts');
     const byId = new Map(steps.map(s => [s.id, s])), cards = new Map(), stores = new Map();
@@ -2213,7 +2211,7 @@
   }
 
   // ── keyboard (spec 9 + trader review: filter on t, chart on f/F; no key approves) ───────────────────────────────
-  const typingIn = t => t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
+  const typingIn = V.typingIn;   // T-1607: shared with the React Desk
   document.addEventListener('keydown', ev => {
     if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || typingIn(ev.target)) return;
     const k = ev.key;
@@ -2228,35 +2226,36 @@
     }
     if (!overlay.hidden) return;   // while the chart is open, only Esc acts
     if (ui.view === 'review') { if (k === '?') { togglePop(); ev.preventDefault(); } return; }   // desk keys act on the Desk only
-    if (ui.gPending && /^[1-6]$/.test(k)) {
+    const act = V.deskKeyOf(k, ui.gPending);   // T-1607: the ONE key map (desk-view.js), shared with the React Desk
+    if (act && act.id === 'lane') {
       ui.gPending = false;
-      const lane = M.lanesInOrder(deskModel, navOrder())[Number(k) - 1];   // T-606: numbered in display order
+      const lane = V.laneOfKey(deskModel, act.n);   // T-606: numbered in display order
       if (lane && ui.folds[lane.id]) toggleFold(lane.id, true);
       const first = lane?.rows[0]; if (first) select(first.key, {scroll: true});
       ev.preventDefault(); return;
     }
     ui.gPending = false;
-    if (/^[1-7]$/.test(k) && factCtx && caseCol.contains(factCtx.host)) {   // T-886: keys 1-7 bring that step's card into view and flash it
-      if (flashCard(STEP_IDS[Number(k) - 1])) ev.preventDefault();
+    if (act && act.id === 'step' && factCtx && caseCol.contains(factCtx.host)) {   // T-886: keys 1-7 bring that step's card into view and flash it
+      if (flashCard(act.step)) ev.preventDefault();
       return;
     }
-    if (/^[1-7]$/.test(k) && boxCtx && caseCol.contains(boxCtx.grid)) {   // T-611.2: keys 1-7 open / close that step of the case file
-      const st = boxCtx.faces.has(['alert', 'idea', 'evidence', 'risk', 'decision', 'trade', 'outcome'][Number(k) - 1]) ? ['alert', 'idea', 'evidence', 'risk', 'decision', 'trade', 'outcome'][Number(k) - 1] : null;
-      if (st) { toggleBox(st); ev.preventDefault(); }
+    if (act && act.id === 'step' && boxCtx && caseCol.contains(boxCtx.grid)) {   // T-611.2: keys 1-7 open / close that step of the case file
+      if (boxCtx.faces.has(act.step)) { toggleBox(act.step); ev.preventDefault(); }
       return;
     }
+    if (!act) return;
     const row = ui.selected ? deskModel.byKey.get(ui.selected) : null;
     const handled = () => ev.preventDefault();
-    if (k === 'j' || k === 'ArrowDown') { if (document.activeElement === list || !caseCol.contains(document.activeElement)) { select(M.neighbour(deskModel, ui.selected, 1, navOrder()), {scroll: true}); handled(); } }
-    else if (k === 'k' || k === 'ArrowUp') { if (document.activeElement === list || !caseCol.contains(document.activeElement)) { select(M.neighbour(deskModel, ui.selected, -1, navOrder()), {scroll: true}); handled(); } }
-    else if (k === 'Enter' && (document.activeElement === list || document.activeElement === document.body)) { caseCol.querySelector('.dv-ticket .dv-hdec button:not([disabled]), .dv-ticket .dv-acts button, .dv-boxhead, .dv-boxchip')?.focus(); handled(); }   // T-886: the ticket's first action
-    else if (k === 'a' && row) { const g = row.alerts.find(x => !isAcked(x) && (x.tier === 'critical' || x.tier === 'action')); if (g) ackCritical(g, row); handled(); }
-    else if (k === 'A') { deskModel.rows.forEach(r => r.alerts.filter(g => g.tier === 'action' && !isAcked(g)).forEach(g => doAck(g, r))); ackLoose(); handled(); }   // never CRITICAL
-    else if (k === 's' && row) { const g = row.alerts.find(x => !isAcked(x) && x.tier === 'action'); if (g) doSnooze(g, 15, row); handled(); }
-    else if (k === 'c' && row?.symbol) { copyText(row.symbol, () => {}); handled(); }
-    else if ((k === 'f' || k === 'F') && row) { openChart(); handled(); }
-    else if (k === 'g') { ui.gPending = true; setTimeout(() => { ui.gPending = false; }, 1500); }
-    else if (k === '?') { togglePop(); handled(); }
+    const inList = document.activeElement === list || !caseCol.contains(document.activeElement);
+    if (act.id === 'move') { if (inList) { select(M.neighbour(deskModel, ui.selected, act.dir, navOrder()), {scroll: true}); handled(); } }
+    else if (act.id === 'enter' && (document.activeElement === list || document.activeElement === document.body)) { caseCol.querySelector('.dv-ticket .dv-hdec button:not([disabled]), .dv-ticket .dv-acts button, .dv-boxhead, .dv-boxchip')?.focus(); handled(); }   // T-886: the ticket's first action
+    else if (act.id === 'ack' && row) { const g = V.ackTargetOf(row, isAcked); if (g) ackCritical(g, row); handled(); }
+    else if (act.id === 'ackAll') { V.ackAllTargets(deskModel, isAcked).forEach(t => doAck(t.g, t.row)); handled(); }   // never CRITICAL
+    else if (act.id === 'snooze' && row) { const g = V.snoozeTargetOf(row, isAcked); if (g) doSnooze(g, act.minutes, row); handled(); }
+    else if (act.id === 'copy' && row?.symbol) { copyText(row.symbol, () => {}); handled(); }
+    else if (act.id === 'chart' && row) { openChart(); handled(); }
+    else if (act.id === 'g') { ui.gPending = true; setTimeout(() => { ui.gPending = false; }, 1500); }
+    else if (act.id === 'help') { togglePop(); handled(); }
   });
 
   // age labels and the clock: text only, once a second

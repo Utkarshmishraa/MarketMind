@@ -1,7 +1,7 @@
 // T-1574 (owner 24 Oct 2026: the Desk moves into the web app, staged): the React Desk runs the Desk's OWN pure logic,
 // imported, never copied: the row model and case steps (desk-model.js), the ticket and fact-card builders (desk-view.js),
 // the formatters (desk-format.js), the quick-view contract (desk-quick-view.js), the AI-note queue (desk-ai.js), the
-// Review sections (desk-review.js), the NIFTY drawer's bias and session plan (desk-watch.js) and the case file's Market
+// Review sections (desk-review.js), the tour (desk-tour.js), the NIFTY drawer's bias and session plan (desk-watch.js) and the case file's Market
 // context (context-panel.js). Only the React rendering lives in this folder. Every module here is a UMD file whose
 // pure part runs under a bundler (module.exports); deploy/docker/compose.yaml copies each one into the web image
 // (tests/ops/test_client_image_copies_desk_modules.py walks these imports).
@@ -13,6 +13,7 @@ import deskAi from '../../../orchestrator/dashboard/desk-ai.js';
 import deskReview from '../../../orchestrator/dashboard/desk-review.js';
 import deskWatch from '../../../orchestrator/dashboard/desk-watch.js';
 import contextPanel from '../../../orchestrator/dashboard/context-panel.js';
+import deskTour from '../../../orchestrator/dashboard/desk-tour.js';
 import {isLoopbackHostname} from '@/lib/backend-transport';
 
 export const M = deskModel;
@@ -23,6 +24,7 @@ export const AI = deskAi;
 export const REVIEW = deskReview;
 export const WATCH = deskWatch;
 export const CTX = contextPanel;
+export const TOUR = deskTour;   // T-1607: the first-run tour's steps and its offer rule
 
 /** The acknowledged / snoozed alert groups from GET /alerts/acks (the answer alert-acks.js reads). */
 export function ackState(body, now) {
