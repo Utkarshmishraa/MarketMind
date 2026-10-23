@@ -2,7 +2,8 @@ import {DrawerProvider, KpiStrip} from '@/components/ui';
 import {chartKpis} from './chart-kpis';
 // T-398 Live chart: the presentational layer (no effects, no network), so the server renderer and the tests can
 // render every state. The chart canvas itself is passed in as `chartSlot` by LiveChart.
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import Popover from '@/components/ui/Popover';
 import styles from './LiveChart.module.css';
 import { RANGES, LEVEL_GROUPS, TIMEFRAMES, rangeForTimeframe } from '@/lib/chart-history';
 import { CHART_INDICATORS as INDICATORS } from './catalogue';
@@ -92,35 +93,15 @@ export const QUICK_SWITCHES = [
 ];
 const QUICK_IDS = new Set(QUICK_SWITCHES.map(s => s.id));
 
-/** Closes an open toolbar menu on Esc or a click outside it (live f314c097: the Levels popover stayed open). */
-function useMenuDismiss(ref) {
-  useEffect(() => {
-    const openMenus = () => [...(ref.current?.querySelectorAll('details[open][data-menu]') || [])];
-    const onDown = e => openMenus().forEach(m => { if (!m.contains(e.target)) m.removeAttribute('open'); });
-    const onKey = e => {
-      if (e.key !== 'Escape') return;
-      const open = openMenus();
-      if (!open.length) return;
-      open.forEach(m => { m.removeAttribute('open'); m.querySelector('summary')?.focus(); });
-      e.stopPropagation();
-    };
-    document.addEventListener('pointerdown', onDown, true);
-    document.addEventListener('keydown', onKey, true);
-    return () => { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey, true); };
-  }, [ref]);
-}
-
 function Toolbar({ view, d, liveStatus, range, onRange, timeframe, onTimeframe, loading, onRefresh, show = SHOW_DEFAULT, onToggleShow,
   indOn, onToggleInd, onAllOff, groupsOn, onToggleGroup, why }) {
-  const ref = useRef(null);
-  useMenuDismiss(ref);
   const unavailable = id => (d && (id === 'vwap' || id === 'volume') && d.indexSeries ? 'indices have no traded volume' : '');
   const pressed = s => (s.kind === 'ind' ? !!indOn?.[s.id] && !unavailable(s.id) : s.kind === 'group' ? !!groupsOn?.[s.id] : !!show[s.id]);
   const toggle = s => (s.kind === 'ind' ? onToggleInd?.(s.id) : s.kind === 'group' ? onToggleGroup?.(s.id) : onToggleShow?.(s.id));
   const moreOn = (indOn ? INDICATORS.filter(i => !QUICK_IDS.has(i.id) && indOn[i.id]).length : 0)
     + (groupsOn ? LEVEL_GROUPS.filter(g => g.id !== 'idea' && !QUICK_IDS.has(g.id) && groupsOn[g.id]).length : 0);
   return (
-    <div className={styles.toolbar} data-testid="live-chart-toolbar" ref={ref}>
+    <div className={styles.toolbar} data-testid="live-chart-toolbar">
       <h2 className={styles.symbol} title={view.title}>{view.title}</h2>
       <label className={styles.segWrap}><span className={styles.segLabel}>Timeframe</span>
         <select className={styles.select} aria-label="Timeframe" value={timeframe} onChange={e => onTimeframe(e.target.value)} data-testid="live-chart-timeframe">
@@ -139,9 +120,13 @@ function Toolbar({ view, d, liveStatus, range, onRange, timeframe, onTimeframe, 
         Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
         : <span className={styles.pill} data-age="loading" data-testid="live-chart-last-price" title="Loading the chart data">Last — · loading</span>}
       <span className={styles.grow} />
-      <details className={`${styles.overlayMenu} ${styles.toolMenu}`} data-testid="live-chart-more-menu" data-menu="more">
-        <summary>More{moreOn ? <span className={styles.menuCount}> {moreOn} on</span> : null}</summary>
-        <div className={styles.toolPanel}>
+      {/* the shared Popover (ui/Popover.jsx): Esc closes it and returns focus, a press outside closes it, it floats above
+          the cards (live f314c097: the old Levels menu stayed open). keepMounted: its controls stay in the page */}
+      <Popover label="More chart settings" title="Range, the other indicators and level groups, labels, sessions, refresh"
+        trigger={<>More{moreOn ? <span className={styles.menuCount}> {moreOn} on</span> : null}</>} triggerClassName={styles.moreBtn}
+        wrapClassName={styles.moreWrap} wrapProps={{'data-testid': 'live-chart-more-menu'}} panelClassName={styles.morePanel}
+        role="group" align="end" width={380} keepMounted>
+        <span className={styles.toolPanel}>
           <section className={styles.card} aria-label="Range">
             <label className={styles.segWrap}><span className={styles.segLabel}>Range</span>
               <select className={styles.select} aria-label="Range" value={range} onChange={e => onRange(e.target.value)} data-testid="live-chart-range">
@@ -159,8 +144,8 @@ function Toolbar({ view, d, liveStatus, range, onRange, timeframe, onTimeframe, 
               </ul>
             </section>
           )}
-        </div>
-      </details>
+        </span>
+      </Popover>
     </div>
   );
 }

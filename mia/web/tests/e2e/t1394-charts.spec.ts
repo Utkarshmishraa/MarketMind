@@ -38,7 +38,7 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     const order = await page.getByTestId('live-chart-toolbar').evaluate(t => [...t.querySelectorAll('[data-testid]')].map(e => e.getAttribute('data-testid')));
     // T-1510: timeframe, the quick switches, the price, then ONE More menu (range, other indicators and levels, refresh)
     expect(order.slice(0, 4)).toEqual(['live-chart-timeframe', 'live-chart-quick', 'live-chart-last-price', 'live-chart-more-menu']);
-    await page.getByTestId('live-chart-more-menu').locator('summary').click();
+    await page.getByTestId('live-chart-more-menu').getByRole('button', {name: 'More chart settings'}).click();
     await expect(page.getByTestId('live-chart-toolbar').getByRole('button', {name: /Refresh|Loading/})).toBeVisible();
     // the KPI drawer explains a figure
     await page.locator('[data-kpi="range"]').click();

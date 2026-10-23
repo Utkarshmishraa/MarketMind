@@ -4,7 +4,7 @@ import {alignedTimes, levelKeys, pairForIdea, pairForTrade, paneLevels, parseKit
 import {closedCandles, closeKnownMinFor, historyRequest} from '../components/chart/model.js';
 import {paneDrawing, panePrice} from '../components/chart/pane-data.js';
 import {createTimeSync, valueAt} from '../components/chart/time-sync.js';
-import {drawableCandles} from '../components/market-insight/CandlesChart.jsx';
+import {drawableCandles, liveOnlyChange} from '../components/market-insight/CandlesChart.jsx';
 
 describe('resolvePair: any symbol -> its pair', () => {
   it.each([
@@ -64,6 +64,12 @@ describe('aligned bars: a sparse option shares the underlying bar times', () => 
     expect(withWhitespace(under, null)).toBe(under);
     expect(timesSignature(times)).toBe(timesSignature([...times]));
     expect(timesSignature(times)).not.toBe(timesSignature([300, 600]));
+  });
+  it('a pane that drew only whitespace repaints in full when its candles arrive (never a one-bar tick update)', () => {
+    const blank = [300, 600, 900].map(time => ({time, whitespace: true}));
+    const filled = withWhitespace([bar(300), bar(900)], [300, 600, 900]);
+    expect(liveOnlyChange(blank, filled)).toBe(false);
+    expect(liveOnlyChange(filled, [...filled.slice(0, -1), bar(900, 2)])).toBe(true);   // a tick on the last bar still is one
   });
   it('whitespace bars reach the chart as a time without prices; broken bars still never do (T-1124)', () => {
     expect(drawableCandles([bar(60), {time: 120, whitespace: true}, {time: 180, open: 1, high: 1, low: 1, close: null}]).map(c => c.time)).toEqual([60, 120]);
@@ -165,6 +171,8 @@ describe('one time window and one crosshair for the pair', () => {
     expect(b.chart.set).toEqual([[112, 600]]);   // the option has no trade at 600: its last price
     expect(a.chart.set).toEqual([]);             // never copied back
     expect([ea.dataset.hoverTime, eb.dataset.hoverTime]).toEqual(['600', '600']);
+    b.chart.move({});   // the library re-reports the placed crosshair later without a time (whitespace bar): it stays
+    expect(eb.dataset.hoverTime).toBe('600');
     a.chart.move({});
     expect(b.chart.cleared).toBe(1);
     expect([ea.dataset.hoverTime, eb.dataset.hoverTime]).toEqual([undefined, undefined]);

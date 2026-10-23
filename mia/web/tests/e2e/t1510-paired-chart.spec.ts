@@ -181,3 +181,33 @@ test('T-1510 quick view: an option shows its underlying on top in compact height
   await hoverSync(page, under, contract);
   await expect(under.getByTestId('paired-chart-meta')).not.toContainText(/\d+ s ago/);   // T-1445: no ticking age
 });
+
+// T-1510 (owner 22:30: "simplify the selectors"; live f314c097: the Levels menu stayed open on Esc and an outside click):
+// one row (timeframe, six switches, the price) and ONE More popover (the shared ui/Popover) that Esc and an outside
+// press close. Fails on the old toolbar: Range / Indicators / Levels / Show were four menus that ignored both.
+test('T-1510 the chart toolbar: one timeframe, six switches, one More popover that Esc and an outside press close', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
+  await mockBackends(page);
+  await page.goto('/chart');
+  await expect(page.locator('[data-shell="app"]:not([data-local="unknown"])')).toBeAttached({timeout: 30_000});
+  const bar = page.getByTestId('live-chart-toolbar');
+  await expect(bar.getByTestId('live-chart-quick').getByRole('button')).toHaveText(['VWAP', 'EMA 20', 'Volume', 'Prev day H/L', 'MIA levels', 'Your levels']);
+  for (const gone of ['live-chart-indicators-menu', 'live-chart-levels-menu', 'live-chart-overlay-menu']) await expect(page.getByTestId(gone)).toHaveCount(0);
+  const more = page.getByTestId('live-chart-more-menu');
+  const button = more.getByRole('button', {name: 'More chart settings'});
+  const panel = more.locator('[data-popover-panel]');
+  await button.click();
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('combobox', {name: 'Range'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(button).toBeFocused();
+  await button.click();
+  await expect(panel).toBeVisible();
+  await page.getByTestId('live-chart-frame').click({position: {x: 40, y: 40}});
+  await expect(panel).toBeHidden();
+  // picking 1W on a 1D range switches the range instead of refusing the timeframe
+  await page.getByTestId('live-chart-timeframe').selectOption('week');
+  await expect(page.getByTestId('live-chart-range')).toHaveValue('3M');
+});

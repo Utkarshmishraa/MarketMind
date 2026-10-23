@@ -194,7 +194,7 @@ test('the chart toolbar does not move when the data arrives', async ({page}) => 
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
   await page.goto('/chart', {waitUntil: 'commit'});
-  const summary = page.getByTestId('live-chart-more-menu').locator('summary');
+  const summary = page.getByTestId('live-chart-more-menu').getByRole('button', {name: 'More chart settings'});
   await summary.waitFor();
   const first = await summary.boundingBox();
   await expect(page.getByTestId('live-chart-last-price')).not.toHaveAttribute('data-age', 'loading');
@@ -215,14 +215,14 @@ test('T-1147 the More menu has a Sessions switch that is remembered', async ({pa
   // one-layout shell, whose header renders first): wait until the app shell has hydrated
   await expect(page.locator('[data-shell="app"]:not([data-local="unknown"])')).toBeAttached({timeout: 30_000});
   const show = page.getByTestId('live-chart-more-menu');
-  await show.locator('summary').click();
+  await show.getByRole('button', {name: 'More chart settings'}).click();
   const sessions = show.getByRole('button', {name: 'Sessions', exact: true});
   await expect(sessions).toHaveAttribute('aria-pressed', 'true');
   await sessions.click();
   await expect(sessions).toHaveAttribute('aria-pressed', 'false');
 
   await page.reload();
-  await page.getByTestId('live-chart-more-menu').locator('summary').click();
+  await page.getByTestId('live-chart-more-menu').getByRole('button', {name: 'More chart settings'}).click();
   await expect(page.getByTestId('live-chart-more-menu').getByRole('button', {name: 'Sessions', exact: true})).toHaveAttribute('aria-pressed', 'false');
 });
 
@@ -405,8 +405,8 @@ for (const [width, height] of [[1720, 800], [1366, 768], [1280, 720]] as const) 
     await expect(page.getByTestId('live-chart-legend')).toContainText('closed', {timeout: 30_000});
     let total = 0;
     for (const where of ['aside', 'more']) {
-      if (where !== 'aside') await page.getByTestId(`live-chart-${where}-menu`).locator('summary').click();
-      const context = where === 'aside' ? page.locator('aside[data-side="context"]') : page.getByTestId(`live-chart-${where}-menu`).locator(':scope > div');
+      if (where !== 'aside') await page.getByTestId(`live-chart-${where}-menu`).getByRole('button', {name: 'More chart settings'}).click();
+      const context = where === 'aside' ? page.locator('aside[data-side="context"]') : page.getByTestId(`live-chart-${where}-menu`).locator('[data-popover-panel]');
       const buttons = context.getByRole('button', {name: /^why\? /});
       const count = await buttons.count();
       total += count;
@@ -428,7 +428,7 @@ for (const [width, height] of [[1720, 800], [1366, 768], [1280, 720]] as const) 
         expect(await button.evaluate(b => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }), `${where} why ${i} is clickable`).toBe(true);
         await button.click();   // close it again
       }
-      if (where !== 'aside') await page.getByTestId(`live-chart-${where}-menu`).locator('summary').click();
+      if (where !== 'aside') await page.keyboard.press('Escape');   // T-1510: the More popover closes on Esc
     }
     expect(total).toBeGreaterThan(2);
   });

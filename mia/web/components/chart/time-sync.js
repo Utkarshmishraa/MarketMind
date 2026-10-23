@@ -105,7 +105,10 @@ export function createTimeSync({ now = () => Date.now() } = {}) {
         if (time !== undefined && time !== null && time === st.synced) { stamp(st, time); return; }
         if (time === undefined || time === null) {
           // a follower being cleared by this sync, or a chart nobody hovers: only its own stamp goes
-          if (clearing || st.synced !== null) { st.synced = null; stamp(st, null); return; }
+          if (clearing) { st.synced = null; stamp(st, null); return; }
+          // a follower this sync placed: the library may report it again later without a time (a whitespace bar); it
+          // stays until the chart the trader hovers is left
+          if (st.synced !== null) return;
           // the pointer left the chart the trader was hovering: every chart of the pair clears
           clearing = true;
           try {

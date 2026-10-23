@@ -70,18 +70,18 @@
 .symbol { margin: 0; font-size: 17px; font-weight: 700; flex: 0 1 auto; overflow-wrap: anywhere; }
 .segWrap { display: flex; align-items: center; gap: 6px; }   /* T-610: label beside the group, one row tall */
 .segLabel { font-size: 12px; color: var(--dim); letter-spacing: .04em; }
-.overlayMenu { position: relative; flex: none; }
-.overlayMenu > summary { list-style: none; cursor: pointer; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; min-height: 28px; background: var(--s2); color: var(--mu); font-size: 12px; }
-.overlayMenu > summary::-webkit-details-marker { display: none; }
-.overlayMenu > summary::after { content: ' ▾'; }
-.overlayMenu[open] > summary { color: var(--tx); border-color: var(--line2); }
-.overlayMenu > div { flex-wrap: wrap; max-width: min(420px, 90vw); position: absolute; z-index: 12; right: 0; top: calc(100% + 4px); display: flex; gap: 4px; min-width: max-content; padding: 6px; background: var(--s2); border: 1px solid var(--line2); border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
-.overlayMenu button { border: 1px solid var(--line); border-radius: 999px; padding: 4px 9px; background: var(--bg); color: var(--mu); cursor: pointer; min-height: 30px; }
-/* T-1142: range and timeframe dropdowns; indicator and level menus open under the toolbar, over the chart */
+/* T-1142 / T-1510: the timeframe dropdown; the More popover (ui/Popover) floats over the chart */
+.moreWrap { position: relative; flex: none; }
+.moreBtn { cursor: pointer; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; min-height: 28px; background: var(--s2); color: var(--mu); font-size: 12.5px; }
+.moreBtn::after { content: " ▾"; }
+.moreBtn[aria-expanded="true"] { color: var(--tx); border-color: var(--line2); }
+.morePanel:not([hidden]) { display: block; }
+.morePanel { padding: 0; background: var(--s2); border: 1px solid var(--line2); border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+.morePanel button { border: 1px solid var(--line); border-radius: 999px; padding: 4px 9px; background: var(--bg); color: var(--mu); cursor: pointer; min-height: 30px; }
+.morePanel button[aria-pressed="true"] { color: var(--tx); background: var(--s3); border-color: var(--decL); }
+.toolPanel { display: block; }
 .select { min-height: 28px; padding: 2px 6px; border: 1px solid var(--line2); border-radius: 6px; background: var(--s2); color: var(--tx); font-size: 12.5px; }
 .select option:disabled { color: var(--dim); }
-.toolbar > [data-testid='live-chart-last-price'] { flex: 0 1 auto; min-width: 0; max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
-.toolMenu > summary { font-size: 12.5px; }
 .menuCount { color: var(--dec); font-weight: 600; }
 .toolPanel .whyWrap { position: static; }
 .toolPanel .whyText { position: static; display: block; width: auto; margin: 4px 0 0; flex-basis: 100%; }   /* flows in the menu: never covers its own button */
@@ -89,12 +89,10 @@
 .toolPanel li:has(.whyText) .whyWrap { display: contents; }   /* the open note drops onto its own line under the indicator */
 .toolPanel .card { position: relative; }
 @media (max-width: 1799px) { .toolbar label.segWrap > .segLabel { display: none; } }   /* T-1142: the selects keep their names (aria-label) */
-.overlayMenu > .toolPanel { display: block; min-width: 0; left: auto; right: 0; width: min(360px, 90vw); padding: 0; }   /* no inner scroll: a note never ends up clipped */
 .toolPanel .card { border: 0; background: transparent; }
 .toolPanel button { border-radius: 999px; }
 .kv dd[data-dir='up'] { color: var(--up); }
 .kv dd[data-dir='down'] { color: var(--down); }
-.overlayMenu button[aria-pressed='true'] { color: var(--tx); background: var(--s3); border-color: var(--decL); }
 .tfWhy { display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: var(--dim); }
 
 .banner { border-radius: 6px; padding: 7px 10px; font-size: 14px; border: 1px solid var(--line2); background: var(--s2); color: var(--mu); }
@@ -196,7 +194,7 @@
   .btn, .railItem, .chip { min-height: 44px; }
   .context { grid-template-columns: minmax(0, 1fr); }
 }
-@media (pointer: coarse) { .overlayMenu button { min-height: 44px; } }
+@media (pointer: coarse) { .moreBtn, .morePanel button { min-height: 44px; } }
 
 
 /* T-1020 (owner 18 Oct): "too old-fashioned, controls and indicators take too much space, the chart shows a scroll bar".

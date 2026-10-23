@@ -26,7 +26,11 @@ export function liveOnlyChange(prev, next) {
   const stable = Math.min(prev.length, next.length) - (next.length === prev.length ? 1 : 0);
   if (stable < 1) return false;
   const a = prev[stable - 1], b = next[stable - 1];
-  return a.time === b.time && a.close === b.close && a.high === b.high && a.low === b.low;
+  // T-1510: whitespace bars (a pair's shared bar times) carry no prices, so two lists can match at one bar and still
+  // differ everywhere else (all-whitespace before the candles arrive): a changed whitespace count is a full repaint
+  const gaps = list => list.reduce((n, c) => n + (c.whitespace ? 1 : 0), 0);
+  if (gaps(prev) !== gaps(next)) return false;
+  return a.time === b.time && a.close === b.close && a.high === b.high && a.low === b.low && Boolean(a.whitespace) === Boolean(b.whitespace);
 }
 
 export default function CandlesChart({ candles, contractKey, height = 380, volume = false, label, overlays = null, lines = null, timeSync = null }) {
@@ -36,6 +40,7 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
   const fitted = useRef(false);
   const libRef = useRef(null);
   const priceLines = useRef([]);
+  const applyRef = useRef(() => {});
 
   useEffect(() => {
     let disposed = false;
@@ -71,7 +76,10 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
       ro = new ResizeObserver(() => c.applyOptions({ width: el.clientWidth,
         height: typeof height === 'number' ? height : el.clientHeight }));
       ro.observe(el);
-      apply();
+      // T-1510 root cause (quick view: the contract drew whitespace only until the next refetch): the chart is created
+      // after an async import; props that changed meanwhile were lost because this closure's apply() saw the first
+      // render's candles. The latest render's apply() paints.
+      applyRef.current();
     })();
     return () => {
       disposed = true;
@@ -122,6 +130,7 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
     timeSync?.reapply?.(chart.current);
   }
 
+  applyRef.current = apply;
   useEffect(() => { apply(); });   // every render with new candles (a tick-only change updates the last bar alone)
 
   return <div ref={box} className={s.chartBox} style={{ height, ...(typeof height !== 'number' ? {flex: '1 1 0', minHeight: 0} : {}) }} role="img" aria-label={label || 'Candlestick chart'} />;
