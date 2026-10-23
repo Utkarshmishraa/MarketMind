@@ -23,6 +23,13 @@
   --learnBg: #e4f4ec; --learnL: #a8d8c2; --shadow2: 0 6px 18px rgba(0, 0, 0, 0.12); --shadow3: 0 16px 48px rgba(0, 0, 0, 0.2);
 }
 :is(.root, .scope) * { box-sizing: border-box; }
+/* T-1534: calls and puts are identities, not price directions, so they no longer wear up blue / down orange. Calls take the
+   act family, puts the dec family. Validated with the dataviz palette validator: light act/dec pass every check; on the
+   dark panel the pure tokens are too light for fills: calls mix act 68 % into the panel (#ad8539), puts take the dec
+   family's own decL step (#8a74c9). Dark on #151a21: lightness, chroma, colour-blind ΔE 22.3, normal-vision ΔE 22.4 and
+   contrast all pass (a dec mix read grey: chroma 0.084). */
+:is(.root, .scope) { --ce: color-mix(in srgb, var(--act) 68%, var(--s1)); --pe: var(--decL); }
+:global(:root[data-theme='light']) :is(.root, .scope) { --ce: var(--act); --pe: var(--dec); }
 :is(.root, .scope) button, :is(.root, .scope) a, :is(.root, .scope) select { font: inherit; color: inherit; }
 :is(.root, .scope) button:focus-visible, :is(.root, .scope) a:focus-visible, :is(.root, .scope) [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* T-895 OI ladder: ATM ±10, calls left / puts right, markers on the strike axis, the spot line at its true place */
@@ -37,20 +44,32 @@
 .ladderRow[data-atm] > b { color: var(--focus); outline: 1px solid var(--line2); background: var(--s2); }
 .ladderRow[data-maxpain] > b { color: var(--dec); }
 .ladderRow:hover > b, .ladderRow:focus-within > b { color: var(--tx); }
-.ladderTrack { position: relative; display: flex; height: 12px; min-width: 0; }
-.ladderTrack[data-side='CE'] { justify-content: flex-end; }
-.ladderTrack > i { display: block; height: 100%; border-radius: 2px; opacity: 0.6; }
-.ladderTrack[data-side='CE'] > i { background: var(--down); }
-.ladderTrack[data-side='PE'] > i { background: var(--up); }
-.ladderTrack > i[data-largest] { opacity: 1; box-shadow: 0 0 0 1px var(--tx); }
-.ladderTrack > i[data-runner] { opacity: 1; background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(0, 0, 0, 0.45) 3px 5px); }
-.ladderTrack > em { position: absolute; top: -2px; font: 400 var(--fs-meta)/16px var(--mono); font-style: normal; color: var(--dim); }
-.ladderTrack[data-side='CE'] > em { left: 0; } .ladderTrack[data-side='PE'] > em { right: 0; }
-.ladder[data-stale] .ladderTrack > i { opacity: 0.35; }
+.ladderTrack { display: grid; grid-template-columns: minmax(0, 1fr) 4.5ch; align-items: center; gap: 4px; height: 12px; min-width: 0; }
+.ladderTrack[data-side='CE'] { grid-template-columns: 4.5ch minmax(0, 1fr); }
+.ladderTrack > span { display: flex; height: 100%; min-width: 0; }
+.ladderTrack[data-side='CE'] > span { justify-content: flex-end; order: 2; }
+.ladderTrack > span > i { display: block; height: 100%; border-radius: 2px; opacity: 0.6; }
+.ladderTrack[data-side='CE'] > span > i { background: var(--ce); }
+.ladderTrack[data-side='PE'] > span > i { background: var(--pe); }
+.ladderTrack > span > i[data-largest] { opacity: 1; box-shadow: 0 0 0 1px var(--tx); }
+.ladderTrack > span > i[data-runner] { opacity: 1; background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(0, 0, 0, 0.45) 3px 5px); }
+.ladderTrack > em { font: 400 var(--fs-meta)/16px var(--mono); font-style: normal; color: var(--dim); white-space: nowrap; }
+.ladderTrack[data-side='CE'] > em { order: 1; text-align: right; } .ladderTrack[data-side='PE'] > em { text-align: left; }
+/* T-1534: a largest-OI strike outside the ±10 rows is named at the ladder's edge, so the legend never points at a mark
+   that is not drawn (live 23 Oct: the largest call 23500 sat above the window and the runner-up looked like the largest) */
+/* the edge line takes one text line: the 21 rows give it back (1 px each), so the ladder still fits its card */
+.ladder[data-edge] .ladderRow, .ladder[data-edge] .ladderRow > b, .ladder[data-edge] .ladderTrack > em { min-height: 15px; line-height: 15px; }
+.ladder[data-edge='2'] .ladderRow, .ladder[data-edge='2'] .ladderRow > b, .ladder[data-edge='2'] .ladderTrack > em { min-height: 14px; line-height: 14px; }
+.ladderEdge { margin: 0; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ladder[data-stale] .ladderTrack > span > i { opacity: 0.35; }
 .ladderSwitching { flex: none; font-size: var(--fs-meta); color: var(--act); white-space: nowrap; }
 .spotLine { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--tx); pointer-events: none; }
 .spotLine > span { position: absolute; left: 0; top: -8px; font: 600 var(--fs-meta)/16px var(--mono); color: var(--tx); background: var(--s1); padding: 0 4px; border-radius: 3px; }
-.ladderLegend { display: flex; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; justify-content: center; gap: 2px 8px; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); }
+/* T-1534: the legend wraps rather than cutting its last key (1673 px: "┄ spo"); each key stays whole */
+.ladderLegend { display: flex; flex-wrap: wrap; white-space: nowrap; justify-content: center; gap: 0 8px; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); }
+.ladderKey { display: inline-block; width: 12px; height: 8px; margin-right: 3px; border-radius: 2px; vertical-align: middle; background: var(--line2); }
+.ladderKey[data-largest] { box-shadow: 0 0 0 1px var(--tx); }
+.ladderKey[data-runner] { background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(0, 0, 0, 0.45) 3px 5px); }
 .ladderGone { margin: 0; font: 600 var(--fs-meta)/16px var(--sans); color: var(--crit); }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .up { color: var(--up); } .down { color: var(--down); } .mu { color: var(--mu); } .dim { color: var(--dim); }
@@ -104,7 +123,8 @@
 .win { font: 600 var(--fs-meta)/16px var(--mono); color: var(--dim); }
 .bandSub { display: flex; align-items: center; gap: 6px; font-size: var(--fs-meta); line-height: 16px; color: var(--mu); white-space: nowrap; min-width: 0; }
 .bandAge { display: flex; align-items: center; min-width: 0; }
-.glyphRow { display: inline-flex; align-items: baseline; gap: 4px; font: 600 var(--fs-body)/26px var(--mono); }
+.glyphRow { display: inline-flex; flex-wrap: wrap; min-width: 0; white-space: normal; align-items: baseline; gap: 4px; font: 600 var(--fs-body)/20px var(--sans); }   /* T-1534: build-up in words; sans, and it wraps in a narrow drawer */
+.cardRows .glyphRow { flex-wrap: nowrap; white-space: nowrap; }   /* a compact card row is one line (fixed height, CLS 0) */
 .side { font: 600 var(--fs-meta)/16px var(--sans); color: var(--dim); }
 .glyphCount { cursor: help; }
 .glyphCount + .side { margin-left: 6px; }
@@ -196,7 +216,7 @@
 .toolBtn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: var(--r-md); padding: 2px 6px; min-height: 28px; font-size: var(--fs-meta); cursor: pointer; text-decoration: none; white-space: nowrap; }
 .toolBtn:hover { background: var(--s3); }
 .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); }
-.keyCe { color: var(--down); } .keyPe { color: var(--up); }
+.keyCe { color: var(--ce); } .keyPe { color: var(--pe); }
 .cutChip { font: 600 var(--fs-meta)/16px var(--sans); color: var(--act); border: 1px solid var(--actL); background: var(--actBg); border-radius: var(--r-sm); padding: 0 6px; }
 .glyph { font: 600 var(--fs-body)/20px var(--mono); }
 /* ΔOI paired columns from a zero line */
@@ -207,8 +227,8 @@
 .doiCol { position: relative; flex: 1 1 0; cursor: help; }
 .doiCol[data-atm] { background: var(--s2); }
 .doiCol > i { position: absolute; width: 40%; border-radius: 1px; }
-.doiCol > i[data-side='CE'] { left: 8%; background: var(--down); }
-.doiCol > i[data-side='PE'] { left: 52%; background: var(--up); }
+.doiCol > i[data-side='CE'] { left: 8%; background: var(--ce); }
+.doiCol > i[data-side='PE'] { left: 52%; background: var(--pe); }
 .doiAxis { grid-column: 2; display: flex; gap: 2px; font: 400 var(--fs-meta)/16px var(--mono); color: var(--dim); }
 .doiAxis > span { flex: 1 1 0; text-align: center; white-space: nowrap; overflow: visible; min-width: 0; display: flex; justify-content: center; }
 .doiAxis > span[data-atm] { color: var(--focus); }
@@ -239,31 +259,42 @@
 .mirrorRow[data-atm] > b { color: var(--focus); }
 .mirrorRow > .num { font-size: var(--fs-meta); color: var(--dim); }
 .mirrorRow > .num:first-child { text-align: right; }
-.mirrorTrack { display: flex; height: 60%; min-height: 12px; max-height: 28px; background: var(--s2); border-radius: 2px; }
-.mirrorTrack[data-side='CE'] { justify-content: flex-end; }
-.mirrorTrack > i { display: block; height: 100%; border-radius: 2px; }
-.mirrorTrack[data-side='CE'] > i { background: var(--down); }
-.mirrorTrack[data-side='PE'] > i { background: var(--up); }
-.mirrorTrack > i[data-neg] { background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(0, 0, 0, 0.5) 3px 5px); }
+.mirrorTrack { position: relative; height: 60%; min-height: 12px; max-height: 28px; background: var(--s2); border-radius: 2px; }
+.mirrorTrack::after { content: ''; position: absolute; top: -2px; bottom: -2px; left: 50%; border-left: 1px solid var(--line2); }
+.mirrorTrack > i { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
+.mirrorTrack[data-side='CE'] > i { background: var(--ce); }
+.mirrorTrack[data-side='PE'] > i { background: var(--pe); }
+.mirrorTrack > i[data-dir='cut'] { opacity: 0.55; background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(0, 0, 0, 0.5) 3px 5px); }
 /* in a drawer (~450 px) the build-up cells wrap at spaces instead of widening the table past the drawer */
 .bgrid td[data-cell] { white-space: normal; }
 .bgrid .tbl th, .bgrid .tbl td { padding: 4px 4px; }
 .bgrid .tbl th { white-space: normal; }
 .share { display: flex; align-items: center; gap: 8px; }
 .shareBar { display: flex; flex: 1 1 auto; height: 12px; border-radius: 3px; overflow: hidden; background: var(--s3); }
-.shareBar > i[data-side='CE'] { background: var(--down); opacity: 0.75; }
-.shareBar > i[data-side='PE'] { background: var(--up); opacity: 0.75; }
+.shareBar > i[data-side='CE'] { background: var(--ce); }
+.shareBar > i[data-side='PE'] { background: var(--pe); }
 .share > .num { font-size: var(--fs-meta); white-space: nowrap; }
 /* model IV by strike */
 .smile { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-height: 0; }
 .smileHead { display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-meta); }
-.smilePlot { position: relative; display: flex; gap: 2px; flex: 1 1 72px; min-height: 40px; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.smileFrame { display: grid; grid-template-columns: 4ch minmax(0, 1fr); grid-template-rows: minmax(56px, 1fr) 16px; column-gap: 4px; flex: 1 1 88px; min-height: 72px; }
+.smileY { position: relative; font: 400 var(--fs-meta)/1 var(--mono); color: var(--dim); }
+.smileY > span { position: absolute; right: 0; transform: translateY(50%); white-space: nowrap; }
+.smileX { position: relative; font: 400 var(--fs-meta)/16px var(--mono); color: var(--dim); }
+.smileX > span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.smileX > span:first-child { transform: none; } .smileX > span:last-child { transform: translateX(-100%); }
+.smileX > span[data-atm] { color: var(--focus); }
+.smilePlot { position: relative; display: flex; gap: 2px; min-height: 0; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.smileGrid { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); pointer-events: none; }
 .smileCol { position: relative; flex: 1 1 0; cursor: help; }
 .smileCol[data-atm] { background: var(--s2); }
 .smileCol[data-picked] { outline: 1px dashed var(--line2); }
 .smileCol > i { position: absolute; width: 8px; height: 8px; border-radius: 50%; transform: translate(-50%, 50%); }
-.smileCol > i[data-side='CE'] { left: 38%; background: var(--down); }
-.smileCol > i[data-side='PE'] { left: 62%; background: var(--up); }
+.smileCol > i[data-side='CE'] { left: 38%; background: var(--ce); }
+.smileCol > i[data-side='PE'] { left: 62%; background: var(--pe); }
+.smileCol > i[data-clip] { width: auto; height: auto; border-radius: 0; background: none; font: 400 10px/1 var(--sans); }
+.smileCol > i[data-clip='top'] { transform: translate(-50%, 100%); } .smileCol > i[data-clip='bottom'] { transform: translate(-50%, 0); }
+.smileCol > i[data-clip][data-side='CE'] { color: var(--ce); } .smileCol > i[data-clip][data-side='PE'] { color: var(--pe); }
 /* day range and breadth */
 .range { display: flex; flex-direction: column; justify-content: center; gap: 4px; flex: 1 1 auto; }
 .rangeTrack { position: relative; display: block; height: 10px; border-radius: 5px; background: var(--s3); margin: 4px 0; }
@@ -308,8 +339,8 @@
 .tbl tr[data-atm='true'] td { background: var(--s3); }
 .tbl td.wrap { white-space: normal; min-width: 200px; }
 .tbl th.wrapHead, .tbl td.wrapCell { white-space: normal; min-width: 90px; }
-.shadeCe { background: linear-gradient(to left, color-mix(in srgb, var(--down) 22%, transparent) var(--w, 0%), transparent var(--w, 0%)); }
-.shadePe { background: linear-gradient(to right, color-mix(in srgb, var(--up) 22%, transparent) var(--w, 0%), transparent var(--w, 0%)); }
+.shadeCe { background: linear-gradient(to left, color-mix(in srgb, var(--ce) 22%, transparent) var(--w, 0%), transparent var(--w, 0%)); }
+.shadePe { background: linear-gradient(to right, color-mix(in srgb, var(--pe) 22%, transparent) var(--w, 0%), transparent var(--w, 0%)); }
 
 .picker { display: flex; flex-wrap: wrap; gap: 4px; }
 .chip { border: 1px solid var(--line); background: var(--s2); color: var(--mu); border-radius: 999px; padding: 0 8px; font-size: 12px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; min-height: 24px; }
