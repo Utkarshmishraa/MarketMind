@@ -643,7 +643,9 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     const row = html.split('</button>').find(r => r.includes('data-row-kind="open"') && r.includes('25200 CE')) || '';   // T-1402: rows are money-at-risk first
     expect(text(row)).toMatch(/BUY · 1 lot · Premium 131\.60 · last exchange update 10 s ago · stream live .*Avg 118\.20 · Stop 104\.00 · T1 — · R \+1\.31/);
     expect(html).toMatch(/data-testid="row-underlying-spot" title="BANKNIFTY spot: underlying price, not the option premium · SIGNAL_ENGINE/);
-    expect(text(html)).toMatch(/BANKNIFTY spot ₹56,712\.40 · 55 s ago/);
+    // the full spot sentence is on the selected trade's Now card ("more"): the cards draw after mount, so render them here
+    const e1 = renderToStaticMarkup(<TradeFile row={lanes.open.find(r => r.id === 'E1')} ctx={ctxFor({ strip, priceQuote: {stream: {connected: true}} })} />);
+    expect(text(e1)).toMatch(/BANKNIFTY spot ₹56,712\.40 · 55 s ago/);
     expect(html).toMatch(/aria-label="Status and filters" data-testid="pt-status"/);
   });
   it('default selection: the newest open trade, never a closed history row', () => {

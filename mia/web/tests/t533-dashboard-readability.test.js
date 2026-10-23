@@ -15,10 +15,8 @@ describe('T-533 Dashboard v2 readability at 1366 and 1920', () => {
     expect(dashboard).not.toMatch(/\.scrollX\s*\{/);   // no horizontal scroller to hide a column behind
   });
 
-  it('stretches the heatmap to its cell instead of a 28vh scroll box (T-552 board grid)', () => {
-    expect(dashboard).toMatch(/\.board\s*\{[^}]*align-items:\s*stretch/);
-    expect(dashboard).toMatch(/\.fillBody\s*\{[^}]*flex:\s*1 1 0[^}]*min-height:\s*0/);
-    expect(parts).toMatch(/styles\.heatScroll\}\s*\$\{styles\.fillBody\}/);
+  it('the heatmap is a wide card of the template grid: its body scrolls inside, never a 28vh box (T-1402)', () => {
+    expect(read('../components/dashboard/Dashboard.jsx')).toMatch(/id: 'heat'.*w: 2, h: 2/);
     expect(dashboard).not.toMatch(/\.heatScroll\s*\{[^}]*height:\s*28vh/);
   });
 
