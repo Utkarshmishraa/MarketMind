@@ -109,23 +109,16 @@ def _load_redactor(path: Path = REDACT_MODULE):
         return None
 
 
+_REDACTOR: list = []   # T-1532: [redact_text or None] after the first load; loaded once per process, not per call
+
+
 def redact(text: str, redactor=None) -> str:
     """Credential redaction for anything this watchdog writes to disk (incident rows, diagnostics logs)."""
-    redactor = redactor or _load_redactor()
+    if redactor is None:
+        if not _REDACTOR:
+            _REDACTOR.append(_load_redactor())
+        redactor = _REDACTOR[0]
     return WITHHELD if redactor is None else redactor(text)
-
-
-def ops_conf(path: Path = ROOT / "deploy" / "ops.conf") -> dict[str, str]:
-    out: dict[str, str] = {}
-    try:
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, _, value = line.partition("=")
-                out[key.strip()] = value.split("#", 1)[0].strip().strip('"')
-    except OSError:
-        pass
-    return out
 
 
 def _int(conf: dict, key: str, default: int) -> int:
@@ -523,7 +516,12 @@ def port_actions(rows: list[dict], probe=port_open) -> list[dict]:
 
 # P4: the decisions service's own readiness body, read inside its container (no published port): "degraded" names a loop
 # that is alive but not doing its work (e.g. ideas_fast_pass). Reported as an incident, never a restart.
-READY_SERVICE, READY_URL = "decisions", "http://127.0.0.1:8001/health/ready"
+# T-1532: its port from the services.json row (compose.yaml's --port is checked against it).
+READY_SERVICE = "decisions"
+READY_URL = f"http://127.0.0.1:{next(s['port'] for s in SERVICES if s['name'] == READY_SERVICE)}/health/ready"
+# T-1532: a body with no degraded loop is trusted for this long for the same container, so a healthy minute costs no
+# `docker exec` (one every 5 runs); a degraded body is read again every run, so its recovery shows within a minute.
+READY_PROBE_EVERY_S = 300
 _READY_READ = ("import sys, urllib.request as u, urllib.error as e\n"
                "try:\n b = u.urlopen(sys.argv[1], timeout=5).read()\n"
                "except e.HTTPError as x:\n b = x.read()\n"
@@ -548,6 +546,29 @@ def read_ready(name: str) -> dict | None:
         return json.loads(out.stdout) if out.returncode == 0 and out.stdout.strip() else None
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
+
+
+def cached_ready_reader(state: dict, new_state: dict, ids: dict, now: float, reader=read_ready):
+    """T-1532: ``reader`` behind a cache in state.json (``ready_probe``: container id + time of the last body that named
+    no degraded loop). The same container within READY_PROBE_EVERY_S -> no probe; a new container (deploy, restart),
+    an older entry, a degraded or unreadable body -> probe now."""
+    def read(name: str) -> dict | None:
+        cid = (ids.get(READY_SERVICE) or {}).get("id", "")
+        last = state.get("ready_probe") or {}
+        try:
+            fresh = bool(cid) and last.get("id") == cid and 0 <= now - float(last.get("at") or 0) < READY_PROBE_EVERY_S
+        except (TypeError, ValueError):
+            fresh = False
+        if fresh:
+            new_state["ready_probe"] = last
+            return {"ready": True, "degraded": []}
+        body = reader(name)
+        if body is not None and not degraded_actions(READY_SERVICE, body) and cid:
+            new_state["ready_probe"] = {"id": cid, "at": now}
+        else:
+            new_state.pop("ready_probe", None)
+        return body
+    return read
 
 
 def ready_actions(rows: list[dict], reader=read_ready) -> list[dict]:
@@ -946,7 +967,7 @@ def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, a
 
 
 def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -> dict:
-    conf = ops_conf()
+    conf = POLICY.load_conf()   # T-1532: the one ops.conf parser (scripts/mm_policy.py)
     now = time.time()
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     state_dir = data_root / "watchdog"
@@ -974,8 +995,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None) -
         if os.name == "nt":   # the forwarded ports are only seen from the Windows side
             already = {a.get("name") for a in actions}
             actions += [a for a in port_actions(rows) if a["name"] not in already]
-        actions += ready_actions(rows, ready_reader or read_ready)   # P4: degraded loops become an incident row
         ids = container_ids(raw)
+        # P4: degraded loops become an incident row; T-1532: probed at most every READY_PROBE_EVERY_S while healthy
+        actions += ready_actions(rows, cached_ready_reader(state, new_state, ids, now, ready_reader or read_ready))
         actions += lifecycle_actions(ids, prev_ids, _flag_text(state_dir / "maintenance") if paused else "")
         # a container a deploy has removed but not yet replaced keeps its last identity, so its recreation is still seen
         known = {s["name"] for s in SERVICES}
