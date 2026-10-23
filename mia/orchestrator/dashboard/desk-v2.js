@@ -34,22 +34,31 @@
   const CADENCE = {monitor: 15000, picks: 10000, observed: 10000, plan: 60000, session: 30000, budget: 60000, ideas: 60000, config: 300000,
     history: 60000, testMode: 60000, testQueue: 15000, outcomes: 60000, alertHistory: 60000, riskDay: 30000, dayPolicy: 300000,
     niftyCtx: 30000, familyEvidence: 600000, watch: 15000};
-  const LOADERS = {alertHistory: async () => {
-    const r = await fetch(`${API}/alerts/history?date=${encodeURIComponent(F.todayIst())}`, {cache: 'no-store', headers: {Accept: 'application/json'}});
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return r.json();
-  }};
+  // T-1564: through the poller's conditional GET (If-None-Match with the last ETag; a 304 reuses the last body)
+  const LOADERS = {alertHistory: () => POLL.getJson(`${API}/alerts/history?date=${encodeURIComponent(F.todayIst())}`)};
 
   // ── poller: the shared desk-poll.js when present, else a small adapter with the same subscribe() shape ─────────────
   const POLL = window.MIA_DESK_POLL || (() => {
-    const subs = new Map();
+    const subs = new Map(), tags = new Map();
+    // T-1564: the same conditional GET as desk-poll.js (last ETag + body per url; a 304 reuses the body)
+    const getJson = async (url) => {
+      const memo = tags.get(url), headers = {Accept: 'application/json'};
+      if (memo) headers['If-None-Match'] = memo.etag;
+      const r = await fetch(url, {cache: 'no-store', headers});
+      if (r.status === 304 && memo) return memo.data;
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json(), etag = r.headers.get('ETag');
+      if (etag) tags.set(url, {etag, data: d}); else tags.delete(url);
+      return d;
+    };
     const tick = async (url) => {
       const s = subs.get(url); if (!s || s.busy || document.hidden) return;
       s.busy = true;
-      try { const r = await fetch(url, {cache: 'no-store', headers: {Accept: 'application/json'}}); if (!r.ok) throw new Error(`HTTP ${r.status}`); const d = await r.json(); s.fns.forEach(f => f.onData(d)); }
+      try { const d = await getJson(url); s.fns.forEach(f => f.onData(d)); }
       catch (e) { s.fns.forEach(f => f.onError && f.onError(e)); } finally { s.busy = false; }
     };
     return {
+      getJson,
       subscribe(url, ms, onData, onError) {
         let s = subs.get(url);
         if (!s) { s = {fns: new Set(), busy: false, timer: setInterval(() => tick(url), Math.max(1000, ms))}; subs.set(url, s); }
@@ -1214,6 +1223,12 @@
     if (now?.body) {
       const merged = {...s, _detail: 'ok'};
       for (const k of DETAIL_KEYS) if (k in now.body) merged[k] = now.body[k];
+      // T-1563: a held card's full backtest records (the list carries only the fields the cards read) come with the detail
+      const dp = now.body.payload;
+      if (s.payload && typeof s.payload.backtest_family === 'string' && dp && typeof dp === 'object') {
+        merged.payload = {...s.payload};
+        for (const k of ['backtest_gate', 'backtest_hold']) if (dp[k] && typeof dp[k] === 'object') merged.payload[k] = dp[k];
+      }
       return {...row, src: merged};
     }
     return {...row, src: {...s, _detail: now?.state || 'loading', _detail_reason: now?.reason || null}};
