@@ -4,6 +4,7 @@ import AtmSignalsTable from './AtmSignalsTable';
 import { DataStateBar, Dial, Panel, Pill } from './ui';
 import { DASH, isNum, price } from './lib/format';
 import { AGREEMENT_LABEL, AGREEMENT_NOTE, DECISION_SUPPORT, RULE_MATCH, UNCALIBRATED } from './lib/labels';
+import { plainText } from '@/lib/plain-words';
 
 // Original signal_radar.js (SIGNAL RADAR & TRADE GUIDE): the ATM ± 2 table on top, then per symbol: regime banner,
 // confluence score dial, direction, state and four factor bars (T-898: the strategy tabs and cards are removed). T-372 wording: the banner's "CERTAINTY %" is the service's agreement index
@@ -32,9 +33,9 @@ export function SignalBlock({ symbol, sig, spot, error, loading, session, now })
         <span className={`${s.mono} ${s.small}`}>SPOT: {price(spot, 1)}</span>
       </div>
       <DataStateBar data={sig} error={error} loading={loading} session={session} now={now} />
-      <Panel title={d.regime_title || 'Readings not reported'}
+      <Panel title={d.regime_title ? plainText(d.regime_title) : 'Readings not reported'}
         actions={<Pill tone="watch" title={d.agreement_note || AGREEMENT_NOTE}>{AGREEMENT_LABEL}: {agreement === null ? DASH : `${Math.round(agreement)} / 100`}</Pill>}>
-        <p className={s.small}>{d.regime_description || DASH}</p>
+        <p className={s.small}>{d.regime_description ? plainText(d.regime_description) : DASH}</p>
         <p className={s.caveat}>{d.agreement_note || AGREEMENT_NOTE}</p>
       </Panel>
       <Panel title={`Confluence score & radar (${UNCALIBRATED})`}>

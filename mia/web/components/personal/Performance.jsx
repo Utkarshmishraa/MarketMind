@@ -56,7 +56,7 @@ export function FixList({fixes, findings}) {
 }
 
 export function TradingCalendar({months, holidays, cells}) {
-  if (!holidays) return <p className={styles.warn}>{unavailableText('market_calendar.json is not readable, so trading days and holidays cannot be marked')}</p>;
+  if (!holidays) return <p className={styles.warn}>{unavailableText('the holiday calendar is not readable, so trading days and holidays cannot be marked')}</p>;
   return <div className={styles.calendars}>
     {months.map(month => {
       const weeks = tradingMonth(month, holidays, cells);

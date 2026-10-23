@@ -20,6 +20,7 @@ import type {StoryView} from './model';
 import {newsKpis} from './news-screens';
 import styles from '../AiBoard.module.css';
 import own from './News.module.css';
+import {plain, plainText} from '@/lib/plain-words';
 
 const selectAi = (board: OpsBoard) => board.ai;
 
@@ -137,7 +138,7 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
       <p className={own.text}>{feed.status}</p>
       {aiOff ? <p className={own.text}>AI is off (on demand; trading never waits on it). These are the stored headlines; nothing new is analysed until AI starts.</p> : null}
       {feed.errors.length ? <><p className={own.text}>{feed.errors.length} source{feed.errors.length === 1 ? '' : 's'} failed in the last read:</p>
-        <ul data-testid="news-failed-sources">{feed.errors.map((e, i) => <li key={`${e.source}-${i}`} data-failed-source={e.source}><strong>{e.source}</strong>: {e.error}{e.at ? <> · <span>{istDateTime(e.at)}</span></> : null}</li>)}</ul></> : <p className={own.text}>No source failed.</p>}
+        <ul data-testid="news-failed-sources">{feed.errors.map((e, i) => <li key={`${e.source}-${i}`} data-failed-source={e.source}><strong>{e.source}</strong>: <span title={plain(e.error).title}>{plainText(e.error)}</span>{e.at ? <> · <span>{istDateTime(e.at)}</span></> : null}</li>)}</ul></> : <p className={own.text}>No source failed.</p>}
     </div>;
   }
 

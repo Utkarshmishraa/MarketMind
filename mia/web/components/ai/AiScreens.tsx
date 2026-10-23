@@ -11,6 +11,7 @@ import {useAiModel, useStartAi} from '@/hooks/useAiModel';
 import {AiModelBody} from './AiModelCard';
 import {aiIsOn, knowledgeCards, knowledgeKpis, loadedModel, modelKnown, systemAiCards, systemAiKpis, type AiCardSpec, type AiKpi, type ModelCheck} from './ai-screens';
 import styles from './AiScreens.module.css';
+import {plain, plainText} from '@/lib/plain-words';
 
 const selectAi = (board: OpsBoard) => board.ai;
 
@@ -20,8 +21,8 @@ function Rows({rows}: {rows: NonNullable<AiCardSpec['rows']>}) {
     <dl className={styles.rows}>
       {rows.map((r, i) => (
         <div key={`${r.label}-${i}`} className={styles.row} data-row={r.label}>
-          <dt title={r.label}>{r.label}</dt>
-          <dd className="ui-tone" data-tone={r.tone || 'info'}>{r.value}</dd>
+          <dt title={r.label}>{plainText(r.label)}</dt>
+          <dd className="ui-tone" data-tone={r.tone || 'info'} title={plain(r.value).title}>{typeof r.value === 'string' ? plainText(r.value) : r.value}</dd>
         </div>
       ))}
     </dl>

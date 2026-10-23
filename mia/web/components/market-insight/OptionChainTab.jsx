@@ -88,7 +88,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
         <span title={OI_ANALYTICS_PCR_WINDOW}>PCR ({OI_ANALYTICS_PCR_WINDOW}): <strong>{fixed(c.pcr, 2)}</strong></span>
         <span title={OI_ANALYTICS_PCR5_WINDOW}>PCR ({OI_ANALYTICS_PCR5_WINDOW}): <strong>{fixed(c.pcr_atm_5, 2)}</strong></span>
         <span>MAX PAIN: <strong>{fmtStrike(mp)}</strong></span>
-        <span>ATM ± 2: <strong>{sigs.available ? `${sigs.buying} long build-up` : DASH}</strong> | <strong>{sigs.available ? `${sigs.selling} short build-up` : DASH}</strong> patterns (UNCALIBRATED)</span>
+        <span>ATM ± 2: <strong>{sigs.available ? `${sigs.buying} long build-up` : DASH}</strong> | <strong>{sigs.available ? `${sigs.selling} short build-up` : DASH}</strong> patterns (not yet tested on past data)</span>
         <span className={s.tiny}>Expiry {c.expiry || DASH} · lot {c.lot_size ?? DASH} · step {step ?? DASH}</span>
       </div>
       <DataStateBar data={chain.data} error={chain.error} loading={chain.loading} session={session} now={now}

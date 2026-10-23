@@ -263,7 +263,7 @@
     }
     const pe = o.plan && /^\d{2}:\d{2}$/.test(String(o.plan.last_exit_ist || '')) ? o.plan.last_exit_ist : null;
     if (!closedMs) rule('plan exit', 'Exit before the plan exit', 'unavailable', 'no close time in the Tracker record');
-    else if (!pe) rule('plan exit', 'Exit before the plan exit', 'unavailable', o.plan?.reason || o.planReason || 'the plan exit time (early_exit.yaml time_stop) was not served');
+    else if (!pe) rule('plan exit', 'Exit before the plan exit', 'unavailable', o.plan?.reason || o.planReason || 'the plan exit time (exit-time settings) was not served');
     else { const ok = istHm(closedMs) <= pe; rule('plan exit', `Exit before the plan exit ${pe}`, ok ? 'kept' : 'broken', `${ok ? 'yes' : 'no'} · ${istHm(closedMs)} (${o.plan.source || 'early_exit.yaml time_stop.last_exit_ist'})`); }
     kv('Alert vs your entry', idea ? 'linked MIA idea: see the case file on the desk' : 'no MIA alert: personal trade');
     kv('Rules broken', broken.length ? broken.join(', ') : `none${unchecked.length ? ` (${unchecked.length} not checked: UNAVAILABLE)` : ''}`, broken.length ? 'crit' : '');
@@ -368,7 +368,8 @@
   const setPref = v => { try { localStorage.setItem(KEY, v); } catch { /* preference only */ } };
   function kvList(pairs) {
     const dl = el('dl', 'dv-kv');
-    pairs.forEach(p => { const d = el('div'); const dd = el('dd', null, p.v); dd.dataset.tone = p.tone || ''; d.append(el('dt', null, p.k), dd); dl.appendChild(d); });
+    // T-1473: server and config text in words (F.plainText = /ui-core/plain-words.js); the raw text stays in the tooltip
+    pairs.forEach(p => { const d = el('div'); const v = F.plainText(p.v); const dd = el('dd', null, v); if (v !== p.v) dd.title = p.v; dd.dataset.tone = p.tone || ''; d.append(el('dt', null, p.k), dd); dl.appendChild(d); });
     return dl;
   }
   function table(headers, rows, cls) {
@@ -376,7 +377,7 @@
     headers.forEach(h => tr.appendChild(el('th', null, h)));
     th.appendChild(tr);
     const tb = el('tbody');
-    rows.forEach(r => { const row = el('tr'); r.forEach(c => { const td = el('td'); if (c instanceof Node) td.appendChild(c); else td.textContent = c == null ? '—' : String(c); row.appendChild(td); }); tb.appendChild(row); });
+    rows.forEach(r => { const row = el('tr'); r.forEach(c => { const td = el('td'); if (c instanceof Node) td.appendChild(c); else { const s = c == null ? '—' : String(c), v = F.plainText(s); td.textContent = v; if (v !== s) td.title = s; } row.appendChild(td); }); tb.appendChild(row); });
     t.append(th, tb); wrap.appendChild(t);
     return wrap;
   }
@@ -1026,7 +1027,7 @@
     const status = el('p', 'dv-note'); status.setAttribute('role', 'status');
     const chips = el('div', 'dv-rtools'), lists = el('div', 'dv-rcols'), ind = el('div'), note = el('p', 'dv-note');
     FILTERS.forEach(([id, label]) => { const b = el('button', 'dv-chip', label); b.type = 'button'; b.dataset.id = id; b.addEventListener('click', () => { filter = id; paint(); }); chips.appendChild(b); });
-    box.append(el('p', 'dv-note', 'UNPROVEN · watch only · not alerts. Rising / falling = change from the previous close; thresholds are UNCALIBRATED configuration values.'), status, chips, lists, note, ind);
+    box.append(el('p', 'dv-note', 'UNPROVEN · watch only · not alerts. Rising / falling = change from the previous close; the thresholds are settings not yet tested on past data.'), status, chips, lists, note, ind);
     function paint() {
       [...chips.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === filter)));
       if (!data) return;
@@ -1044,7 +1045,7 @@
       };
       lists.replaceChildren(side('rising'), side('falling'));
       const t = data.thresholds;
-      note.textContent = t ? `Rising ≥ +${t.min_move_pct}% / falling ≤ −${t.min_move_pct}% · strong ≥ ${t.strong_move_pct}% · gap ≥ ${t.gap_min_pct}% · opening range ${t.orb_minutes} min · top ${t.top_n} each side. UNCALIBRATED defaults, not alerts.` : '';
+      note.textContent = t ? `Rising ≥ +${t.min_move_pct}% / falling ≤ −${t.min_move_pct}% · strong ≥ ${t.strong_move_pct}% · gap ≥ ${t.gap_min_pct}% · opening range ${t.orb_minutes} min · top ${t.top_n} each side. default settings not yet tested on past data, not alerts.` : '';
     }
     function paintInd(d) {
       const tfs = ['5m', '15m', '60m'], rowsDef = [['Close', 'close'], ['EMA 9', 'ema9'], ['EMA 21', 'ema21'], ['EMA 44', 'ema44'], ['EMA 200', 'ema200'], ['RSI 14', 'rsi14'], ['ATR 14', 'atr14'], ['VWAP (session)', 'vwap']];

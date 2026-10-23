@@ -17,6 +17,7 @@ import { BuildupPill } from './ui';
 import { DASH, clamp, fixed, isNum, lakhs, price, rupees, signed, strike as fmtStrike } from './lib/format';
 import { formatOiLakh } from './oi-format';
 import { AGREEMENT_NOTE, MODEL_IV_LABEL, PCR_BAND, RULE_MATCH, SCORE_NOTE, UNCALIBRATED, modelIvNote, patternName, patternText } from './lib/labels';
+import { CODES } from '@/lib/plain-words';
 
 // T-392.3 questions, T-895 redesign (owner 17 Oct: cards in columns, no lengthy text, self-explanatory). Each question view is
 // two columns of self-contained cards: the ANSWER card (the question, its key facts stacked, its freshness chip, an ⓘ with
@@ -592,13 +593,13 @@ export function RefView({ ctx }) {
   const cut = entry?.cutoffs || {}, dcut = d.cutoffs || {};
   const decSt = cardState(data.decision, ctx);
   const facts = [
-    { label: 'Rules met', value: `${met.length} / ${rows.length}`, sub: 'UNVALIDATED', title: 'ATM ±2 strikes showing a rule pattern; no rule here has a measured edge' },
+    { label: 'Rules met', value: `${met.length} / ${rows.length}`, sub: CODES.UNVALIDATED, title: 'ATM ±2 strikes showing a rule pattern; no rule here has a measured edge' },
     { label: 'Agreement', value: isNum(d.agreement_index) ? `${Math.round(d.agreement_index)} / 100` : DASH, sub: 'not a probability', title: `Rule agreement index: ${d.agreement_note || AGREEMENT_NOTE}` },
     { label: 'Confluence', value: isNum(d.confluence_score) ? fixed(d.confluence_score, 1) : DASH, sub: UNCALIBRATED, title: 'Corridor confluence (uncalibrated) / 100' },
     { label: 'Window', value: /\d\d:\d\d/.exec(ctx.windowText || '')?.[0] || DASH, sub: `Δ ${ctx.windowText}` },
   ];
   // T-895 (lead review): a direction from an unmeasured, UNCALIBRATED score is never shown as a large value: a 12 px chip
-  const lean = d.direction && d.direction !== 'NEUTRAL' ? `score leans ${String(d.direction).toLowerCase()} · not measured` : 'score neutral · not measured';
+  const lean = d.direction && d.direction !== 'NEUTRAL' ? `score leans ${String(d.direction).toLowerCase()} · ${CODES.NOT_MEASURED}` : `score neutral · ${CODES.NOT_MEASURED}`;
   const leanChip = (
     <span className={s.weak} data-direction title={`Direction ${d.direction || DASH} (${UNCALIBRATED} ≥ ${dcut.direction_bullish_at_least ?? 60} / ≤ ${dcut.direction_bearish_at_most ?? 40}) · ${d.operational_state || DASH} · ${d.regime_title || ''}. No measured edge.`}>{lean}</span>
   );

@@ -27,7 +27,7 @@ describe('news labels preserve the limits of the evidence', () => {
       .toBe('Reported by 3 outlets (not fact verification)');
   });
 
-  it('marks inferred ticker tags as name matches', () => {
-    expect(tickerMatchText('RELIANCE')).toBe('RELIANCE · name match');
+  it('names the stock an inferred ticker tag mentions (T-1473: was "· name match")', () => {
+    expect(tickerMatchText('RELIANCE')).toBe('mentions RELIANCE');
   });
 });

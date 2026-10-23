@@ -33,7 +33,7 @@ test('T-1435 the Feed KPI drawer names every failed news source with its reason 
   await feed.click();
   const list = page.getByTestId('news-failed-sources');
   await expect(list.locator('li')).toHaveCount(4);
-  for (const [name, why] of [['Reuters India RSS (fixture)', 'fetch_timeout_cancelled'], ['Business Standard RSS (fixture)', 'HTTP 503'],
+  for (const [name, why] of [['Reuters India RSS (fixture)', 'timed out'],   // T-1473: fetch_timeout_cancelled in words ['Business Standard RSS (fixture)', 'HTTP 503'],
     ['Moneycontrol RSS (fixture)', 'certificate has expired'], ['News source', 'plain text failure (fixture)']]) {
     const row = list.locator('li', {hasText: why});
     await expect(row).toContainText(name);

@@ -12,6 +12,9 @@ import {changeTone, kpiState as kpiStateJs} from '@/lib/ui-core/kpi-state.js';
 import {useDrawer} from './Drawer';
 import {useAgeNow} from './use-now';
 import {ageChip as ageChipJs} from '@/lib/ui-core/age.js';
+import {plainText} from '@/lib/ui-core/plain-words.js';
+// T-1473: help, reason and source read in words (lib/ui-core/plain-words); the raw source field stays in the tooltip
+const words = (s?: string) => (plainText as (t?: string) => string)(s);
 
 export type KpiStateName = 'ok' | 'act' | 'crit' | 'dec' | 'info';
 export interface AgeView { state: string; seconds: number | null; text: string; tone: string }
@@ -88,9 +91,9 @@ function basis(kpi: Kpi, v: ReturnType<typeof kpiView>) {
     <div data-kpi-basis={kpi.id}>
       <div className="ui-kpi-value">{v.value}{kpi.unit && kpi.value ? <span className="ui-kpi-unit">{kpi.unit}</span> : null}</div>
       {kpi.change ? <p className="ui-tone" data-tone={v.tone}>{kpi.change}</p> : null}
-      {kpi.reason ? <p>{kpi.reason}</p> : null}
-      {kpi.help ? <p>{kpi.help}</p> : null}
-      <p className="ui-state">Source: {kpi.source || 'not stated'} · {v.exact || 'age not known'}{v.ageText ? ` · ${v.ageText}` : ''}</p>
+      {kpi.reason ? <p>{words(kpi.reason)}</p> : null}
+      {kpi.help ? <p>{words(kpi.help)}</p> : null}
+      <p className="ui-state" title={kpi.source && words(kpi.source) !== kpi.source ? kpi.source : undefined}>Source: {words(kpi.source) || 'not stated'} · {v.exact || 'age not known'}{v.ageText ? ` · ${v.ageText}` : ''}</p>
       {kpi.detail || null}
     </div>
   );

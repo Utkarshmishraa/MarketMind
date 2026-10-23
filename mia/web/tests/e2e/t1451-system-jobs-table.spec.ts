@@ -57,7 +57,7 @@ for (const [w, h] of [[1366, 768], [1568, 800]] as const) {
     expect(facts.rowH, 'a job is one compact row').toBeLessThanOrEqual(36);
     expect(facts.owners, 'the owner is not repeated on every row').toBe(0);
     // the detail opens on the first failed / warning job, not on the first in the list
-    await expect(page.getByRole('region', {name: 'Selected job details'}).getByRole('heading', {level: 2})).toHaveText('After-close: market_events');
+    await expect(page.getByRole('region', {name: 'Selected job details'}).getByRole('heading', {level: 2})).toHaveText('After-close: market events');   // T-1473: the job name in words
     // epoch 0 is "not recorded", never 1970; a duration needs a run time
     const text = await page.locator('body').innerText();
     expect(text).not.toMatch(/1970|1 Jan 1970/);
@@ -74,7 +74,7 @@ for (const [w, h] of [[1366, 768], [1568, 800]] as const) {
     await expect(banner).toContainText('Backtest Run');
     await expect(banner).toContainText('STALE');
     await expect(banner).not.toContainText('needs attention');
-    await expect(table.locator('tr', {hasText: 'After-close: backtest_run'}).locator('td').first()).toHaveText('WARNING');
+    await expect(table.locator('tr', {hasText: 'After-close: backtest run'}).locator('td').first()).toHaveText('WARNING');
     // a stopped AI is a calm word, not a fault
     const ai = table.locator('tr', {hasText: 'AI news writer'});
     await expect(ai.locator('td').first()).toHaveText('AI stopped');

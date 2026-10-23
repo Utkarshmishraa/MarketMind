@@ -199,7 +199,7 @@ describe('breakpoints from the one layout config', () => {
 describe('the core is loadable by the Desk as plain static ES modules', () => {
   it('has no imports, no DOM, no network and no bundler-only syntax', () => {
     const files = readdirSync(CORE).filter(f => f.endsWith('.js'));
-    expect(files.sort()).toEqual(['age.js', 'breakpoint.js', 'kpi-state.js', 'layout-cards.js', 'money.js']);
+    expect(files.sort()).toEqual(['age.js', 'breakpoint.js', 'kpi-state.js', 'layout-cards.js', 'money.js', 'plain-words.js']);   // T-1473: + the shared plain words
     for (const f of files) {
       const src = readFileSync(join(CORE, f), 'utf8');
       expect(src, f).not.toMatch(/^\s*import\b|require\(|\bdocument\.|\bwindow\.|\bfetch\(|localStorage|process\.env|@\//m);
