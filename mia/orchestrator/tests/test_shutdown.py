@@ -18,7 +18,7 @@ from orchestrator import aiad_validation as av
 from orchestrator.api import create_app
 from orchestrator.events import DecisionEvents
 from orchestrator.operations import Operations
-from worker_supervisor import stop_tasks
+from orchestrator.shutdown import stop_tasks
 from orchestrator.tests.test_runtime import make_settings
 
 MIA_ROOT = Path(__file__).resolve().parents[2]

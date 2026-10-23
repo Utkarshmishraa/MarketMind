@@ -23,6 +23,9 @@ import uuid
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import git_env  # noqa: E402  T-1628: one helper builds every git environment
+
 ACTIVE = {"CLAIMED", "IN_PROGRESS", "VALIDATING"}
 AGENTS = {"claude", "codex"}
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
@@ -36,6 +39,8 @@ class Refused(RuntimeError):
 
 
 def run(argv, cwd=None, env=None):
+    # T-1628: an inherited GIT_DIR / GIT_WORK_TREE beats `git -C <dir>`; never let one redirect a run.
+    env = git_env.strip_git_env(env)
     p = subprocess.run(list(map(str, argv)), cwd=cwd, env=env, capture_output=True, text=True)
     if p.returncode:
         # Only Git/gh diagnostics; never include subprocess agent output here.

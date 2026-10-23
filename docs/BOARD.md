@@ -26,18 +26,18 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 24 Oct 2026 04:24 IST (after `be3cfc9e`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 24 Oct 2026 04:57 IST (after `1370cc45`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 8 | 204 | 3 | 102 | 352 |
+| Claude | 7 | 217 | 3 | 96 | 352 |
 | Codex |  | 68 | 1 | 42 | 131 |
 | User |  | 1 |  | 11 | 2 |
-| **All (931)** | **8** | **273** | **4** | **155** | **485** |
+| **All (937)** | **7** | **286** | **4** | **149** | **485** |
 
-**In Progress:** T-1172 (Claude), T-1186 (Claude), T-1394 (Claude), T-1399 (Claude), T-1520 (Claude), T-1607 (Claude), T-1608 (Claude), T-1628 (Claude)
+**In Progress:** T-1172 (Claude), T-1186 (Claude), T-1394 (Claude), T-1399 (Claude), T-1520 (Claude), T-1607 (Claude), T-1608 (Claude)
 
-**In Review:** T-803 (Claude), T-831 (Codex), T-857 (Codex), T-862 (Codex), T-901 (Codex), T-919 (Codex), T-928 (User), T-935 (Codex), T-936 (Codex), T-937 (Claude), T-949 (Codex), T-955 (Codex), T-976 (Codex), T-984 (Codex), T-989 (Codex), T-1002 (Codex), T-1003 (Codex), T-1005 (Codex), T-1007 (Codex), T-1012 (Codex), T-1036 (Codex), T-1045 (Codex), T-1062 (Codex), T-1066 (Codex), T-1073 (Codex), T-1077 (Codex), T-1082 (Codex), T-1085 (Codex), T-1086 (Codex), T-1087 (Codex), T-1090 (Codex), T-1098 (Codex), T-1103 (Claude), T-1111 (Codex), T-1113 (Codex), T-1115 (Codex), T-1120 (Codex), T-1121 (Codex), T-1123 (Codex), T-1124 (Claude), T-1132 (Claude), T-1137 (Claude), T-1148 (Claude), T-1152 (Claude), T-1155 (Claude), T-1168 (Claude), T-1171 (Claude), T-1174 (Claude), T-1176 (Claude), T-1187 (Claude), T-1188 (Claude), T-1194 (Claude), T-1215 (Claude), T-1216 (Claude), T-1218 (Codex), T-1220 (Claude), T-1222 (Claude), T-1242 (Claude), T-1243 (Claude), T-1244 (Claude), T-1245 (Claude), T-1248 (Claude), T-1253 (Claude), T-1256 (Claude), T-1261 (Claude), T-1265 (Claude), T-1270 (Claude), T-1271 (Claude), T-1279 (Claude), T-1284 (Codex), T-1289 (Claude), T-1290 (Claude), T-1292 (Claude), T-1293 (Claude), T-1299 (Claude), T-1301 (Claude), T-1307 (Claude), T-1309 (Codex), T-1310 (Codex), T-1311 (Claude), T-1314 (Claude), T-1316 (Claude), T-1317 (Claude), T-1318 (Claude), T-1327 (Claude), T-1330 (Codex), T-1331 (Codex), T-1336 (Claude), T-1342 (Claude), T-1343 (Claude), T-1344 (Claude), T-1350 (Claude), T-1351 (Claude), T-1355 (Claude), T-1358 (Claude), T-1362 (Codex), T-1376 (Codex), T-1378 (Claude), T-1379 (Claude), T-1386 (Claude), T-1387 (Claude), T-1390 (Claude), T-1391 (Claude), T-1395 (Claude), T-1396 (Claude), T-1398 (Claude), T-1420 (Claude), T-1424 (Claude), T-1425 (Claude), T-1429 (Claude), T-1430 (Claude), T-1431 (Codex), T-1432 (Codex), T-1433 (Codex), T-1434 (Codex), T-1435 (Codex), T-1436 (Claude), T-1437 (Claude), T-1438 (Claude), T-1439 (Codex), T-1440 (Claude), T-1441 (Claude), T-1442 (Claude), T-1443 (Claude), T-1444 (Claude), T-1445 (Claude), T-1446 (Claude), T-1448 (Claude), T-1453 (Claude), T-1454 (Claude), T-1457 (Claude), T-1459 (Claude), T-1464 (Claude), T-1465 (Claude), T-1466 (Claude), T-1467 (Claude), T-1468 (Claude), T-1470 (Claude), T-1472 (Claude), T-1473 (Claude), T-1475 (Claude), T-1476 (Claude), T-1477 (Claude), T-1480 (Claude), T-1483 (Claude), T-1487 (Claude), T-1488 (Claude), T-1489 (Claude), T-1490 (Claude), T-1491 (Claude), T-1492 (Claude), T-1494 (Claude), T-1495 (Claude), T-1497 (Claude), T-1501 (Claude), T-1502 (Claude), T-1503 (Claude), T-1507 (Claude), T-1509 (Claude), T-1510 (Claude), T-1511 (Claude), T-1512 (Claude), T-1513 (Claude), T-1514 (Claude), T-1515 (Claude), T-1516 (Claude), T-1517 (Claude), T-1518 (Claude), T-1519 (Claude), T-1526 (Claude), T-1531 (Claude), T-1534 (Claude), T-1535 (Claude), T-1539 (Claude), T-1541 (Claude), T-1543 (Claude), T-1544 (Claude), T-1545 (Claude), T-1546 (Claude), T-1548 (Claude), T-1549 (Claude), T-1550 (Claude), T-1551 (Claude), T-1552 (Claude), T-1553 (Claude), T-1556 (Claude), T-1557 (Claude), T-1558 (Claude), T-1560 (Claude), T-1561 (Claude), T-1562 (Claude), T-1563 (Claude), T-1564 (Claude), T-1565 (Claude), T-1566 (Claude), T-1568 (Claude), T-1569 (Claude), T-1570 (Claude), T-1571 (Claude), T-1572 (Claude), T-1573 (Claude), T-1575 (Claude), T-1576 (Claude), T-1577 (Claude), T-1578 (Claude), T-1579 (Claude), T-1580 (Claude), T-1581 (Claude), T-1582 (Claude), T-1583 (Claude), T-1587 (Claude), T-1588 (Claude), T-1592 (Claude), T-1594 (Claude), T-1596 (Claude), T-1597 (Claude), T-1598 (Claude), T-1599 (Claude), T-1600 (Claude), T-1601 (Claude), T-1602 (Claude), T-1603 (Claude), T-1605 (Claude), T-1606 (Claude), T-1609 (Claude), T-1610 (Claude), T-1611 (Claude), T-1612 (Claude), T-1401 (Claude), T-1402 (Claude), T-1403 (Claude), T-1404 (Claude), T-1202 (Claude), T-1204 (Claude), T-1205 (Claude), T-825 (Claude), T-824 (Claude), T-820 (Claude), T-817 (Codex), T-757 (Codex), T-758 (Claude), T-756 (Codex), T-754 (Codex), T-753 (Codex), T-749 (Codex), T-287 (Codex), T-292 (Codex), T-367 (Claude), T-373 (Codex), T-376 (Codex), T-442 (Codex), T-452 (Codex), T-488 (Claude), T-490 (Claude), T-491 (Claude), T-494 (Codex), T-495 (Claude), T-496 (Claude), T-498 (Claude), T-499 (Codex), T-501 (Claude), T-502 (Codex), T-503 (Codex), T-508 (Claude), T-516 (Codex), T-523 (Claude), T-548 (Claude), T-564 (Claude), T-568 (Claude), T-585 (Claude), T-586 (Claude), T-590 (Codex), T-732 (Codex)
+**In Review:** T-803 (Claude), T-831 (Codex), T-857 (Codex), T-862 (Codex), T-901 (Codex), T-919 (Codex), T-928 (User), T-935 (Codex), T-936 (Codex), T-937 (Claude), T-949 (Codex), T-955 (Codex), T-976 (Codex), T-984 (Codex), T-989 (Codex), T-1002 (Codex), T-1003 (Codex), T-1005 (Codex), T-1007 (Codex), T-1012 (Codex), T-1036 (Codex), T-1045 (Codex), T-1062 (Codex), T-1066 (Codex), T-1073 (Codex), T-1077 (Codex), T-1082 (Codex), T-1085 (Codex), T-1086 (Codex), T-1087 (Codex), T-1090 (Codex), T-1098 (Codex), T-1103 (Claude), T-1111 (Codex), T-1113 (Codex), T-1115 (Codex), T-1120 (Codex), T-1121 (Codex), T-1123 (Codex), T-1124 (Claude), T-1132 (Claude), T-1137 (Claude), T-1148 (Claude), T-1152 (Claude), T-1155 (Claude), T-1168 (Claude), T-1171 (Claude), T-1174 (Claude), T-1176 (Claude), T-1187 (Claude), T-1188 (Claude), T-1193 (Claude), T-1194 (Claude), T-1215 (Claude), T-1216 (Claude), T-1218 (Codex), T-1220 (Claude), T-1222 (Claude), T-1242 (Claude), T-1243 (Claude), T-1244 (Claude), T-1245 (Claude), T-1248 (Claude), T-1253 (Claude), T-1256 (Claude), T-1261 (Claude), T-1265 (Claude), T-1270 (Claude), T-1271 (Claude), T-1279 (Claude), T-1284 (Codex), T-1289 (Claude), T-1290 (Claude), T-1292 (Claude), T-1293 (Claude), T-1296 (Claude), T-1299 (Claude), T-1301 (Claude), T-1307 (Claude), T-1309 (Codex), T-1310 (Codex), T-1311 (Claude), T-1314 (Claude), T-1316 (Claude), T-1317 (Claude), T-1318 (Claude), T-1327 (Claude), T-1330 (Codex), T-1331 (Codex), T-1336 (Claude), T-1342 (Claude), T-1343 (Claude), T-1344 (Claude), T-1350 (Claude), T-1351 (Claude), T-1355 (Claude), T-1358 (Claude), T-1362 (Codex), T-1376 (Codex), T-1378 (Claude), T-1379 (Claude), T-1386 (Claude), T-1387 (Claude), T-1390 (Claude), T-1391 (Claude), T-1395 (Claude), T-1396 (Claude), T-1398 (Claude), T-1420 (Claude), T-1424 (Claude), T-1425 (Claude), T-1429 (Claude), T-1430 (Claude), T-1431 (Codex), T-1432 (Codex), T-1433 (Codex), T-1434 (Codex), T-1435 (Codex), T-1436 (Claude), T-1437 (Claude), T-1438 (Claude), T-1439 (Codex), T-1440 (Claude), T-1441 (Claude), T-1442 (Claude), T-1443 (Claude), T-1444 (Claude), T-1445 (Claude), T-1446 (Claude), T-1448 (Claude), T-1453 (Claude), T-1454 (Claude), T-1457 (Claude), T-1459 (Claude), T-1464 (Claude), T-1465 (Claude), T-1466 (Claude), T-1467 (Claude), T-1468 (Claude), T-1470 (Claude), T-1472 (Claude), T-1473 (Claude), T-1475 (Claude), T-1476 (Claude), T-1477 (Claude), T-1480 (Claude), T-1483 (Claude), T-1485 (Claude), T-1487 (Claude), T-1488 (Claude), T-1489 (Claude), T-1490 (Claude), T-1491 (Claude), T-1492 (Claude), T-1494 (Claude), T-1495 (Claude), T-1497 (Claude), T-1501 (Claude), T-1502 (Claude), T-1503 (Claude), T-1507 (Claude), T-1509 (Claude), T-1510 (Claude), T-1511 (Claude), T-1512 (Claude), T-1513 (Claude), T-1514 (Claude), T-1515 (Claude), T-1516 (Claude), T-1517 (Claude), T-1518 (Claude), T-1519 (Claude), T-1521 (Claude), T-1522 (Claude), T-1526 (Claude), T-1531 (Claude), T-1532 (Claude), T-1534 (Claude), T-1535 (Claude), T-1539 (Claude), T-1540 (Claude), T-1541 (Claude), T-1543 (Claude), T-1544 (Claude), T-1545 (Claude), T-1546 (Claude), T-1548 (Claude), T-1549 (Claude), T-1550 (Claude), T-1551 (Claude), T-1552 (Claude), T-1553 (Claude), T-1556 (Claude), T-1557 (Claude), T-1558 (Claude), T-1560 (Claude), T-1561 (Claude), T-1562 (Claude), T-1563 (Claude), T-1564 (Claude), T-1565 (Claude), T-1566 (Claude), T-1568 (Claude), T-1569 (Claude), T-1570 (Claude), T-1571 (Claude), T-1572 (Claude), T-1573 (Claude), T-1575 (Claude), T-1576 (Claude), T-1577 (Claude), T-1578 (Claude), T-1579 (Claude), T-1580 (Claude), T-1581 (Claude), T-1582 (Claude), T-1583 (Claude), T-1587 (Claude), T-1588 (Claude), T-1592 (Claude), T-1594 (Claude), T-1596 (Claude), T-1597 (Claude), T-1598 (Claude), T-1599 (Claude), T-1600 (Claude), T-1601 (Claude), T-1602 (Claude), T-1603 (Claude), T-1605 (Claude), T-1606 (Claude), T-1609 (Claude), T-1610 (Claude), T-1611 (Claude), T-1612 (Claude), T-1616 (Claude), T-1618 (Claude), T-1619 (Claude), T-1620 (Claude), T-1625 (Claude), T-1628 (Claude), T-1401 (Claude), T-1402 (Claude), T-1403 (Claude), T-1404 (Claude), T-1202 (Claude), T-1204 (Claude), T-1205 (Claude), T-825 (Claude), T-824 (Claude), T-820 (Claude), T-817 (Codex), T-757 (Codex), T-758 (Claude), T-756 (Codex), T-754 (Codex), T-753 (Codex), T-749 (Codex), T-287 (Codex), T-292 (Codex), T-367 (Claude), T-373 (Codex), T-376 (Codex), T-442 (Codex), T-452 (Codex), T-488 (Claude), T-490 (Claude), T-491 (Claude), T-494 (Codex), T-495 (Claude), T-496 (Claude), T-498 (Claude), T-499 (Codex), T-501 (Claude), T-502 (Codex), T-503 (Codex), T-508 (Claude), T-516 (Codex), T-523 (Claude), T-548 (Claude), T-564 (Claude), T-568 (Claude), T-585 (Claude), T-586 (Claude), T-590 (Codex), T-732 (Codex)
 
 **Blocked:** T-987 (Codex), T-294 (Claude), T-298 (Claude), T-211 (Claude)
 <!-- status:end -->
@@ -155,9 +155,9 @@ history. MIA's **Development** page reads this file.
 | T-916 | MIDCPNIFTY chart loads (chart looks up indices by Kite's real names from the one name map) | Claude | DONE | Owner 17 Oct: 'No Kite instrument token for MIDCPNIFTY'. Kite lists it as NIFTY MID SELECT; chart path must use market_contracts/kite_names.py. Test: `chart history tests per index`. 19 Oct 11:36 live (Chrome / live services, deployed e50e6f0d): MIDCPNIFTY 5-minute chart history loads (27 candles 09:15-11:25, source kite+cache, no error). |
 | T-917 | Live machine knows it is the live machine ('Machine role not set' in Settings) | Claude | DONE | Owner 17 Oct screen. Role must resolve inside the Docker containers and survive redeploys, no secret. Test: `role resolver tests`. 19 Oct 06:45 live sweep (Chrome, 1920x911, 16 pages incl. the 4 System tabs, deployed cc941fd1): no 'Machine role not set' on any page. |
 | T-918 | Settings and Trades pages speak plainly: real times not codes, correct enforcement labels, closed (not STALE) on holidays, no ticket numbers, one-line notice for missing reconcile | Claude | DONE | Owner 17 Oct screens: INDEX.close shown raw; last new entry labelled ADVISORY though enforced; cash-close cut-off line; outdated release window text; internal IDs visible; STALE on Saturday; long T-391.BE2 paragraph. Test: `Playwright settings/trades specs (fixed clock, Saturday)`. 19 Oct 11:25 live (deployed e50e6f0d; settings overview served by the live Orchestrator): System Settings shows anchored times as clock times ('Last entry time 15:15 today', session start 09:15), never INDEX.close. |
-| T-919 | Evening session bundle reads nightly reports from the same folder the jobs write to | Codex | IN REVIEW; e4de1eb3 built 17 Oct: bundle reads scoreboard from the same reports home as the jobs (parity test with reports_dir); bundle test fails on old code; tonight's 22:00 bundle is the live check; gated (cce044ac 27/27) and deployed 17 Oct | scripts/session_bundle.py still reads app_dir/replay_lab/reports; must use the one reports home (replay_lab.paths.reports_dir) after T-915. Test: `session_bundle tests`. 19 Oct 11:22-11:40 live verification (read-only: live services, logs, DB copies; deployed e50e6f0d): not provable yet: no session bundle found in the Docker runtime (evidence/sessions stops 14 Oct; no bundle job); needs a look tonight. Handover 19 Oct 16:30 (owner: Codex completes and tests by Wed 21 Oct; one deployment Thu 22 Oct morning). See docs/handover/2026-10-19-claude-to-codex.md. WAVE 2 (do after wave 1 if time allows). LIVE CHECK FAILED 22 Oct: no session bundle in the Docker runtime (no bundle-* file under local-data; no session_bundle job in mia/config/batches.yaml at f7c1097a); 21 Oct produced live_sessions/2026-10-21 only. |
+| T-919 | Evening session bundle reads nightly reports from the same folder the jobs write to | Codex | IN REVIEW; merged 66a9ea5a | scripts/session_bundle.py still reads app_dir/replay_lab/reports; must use the one reports home (replay_lab.paths.reports_dir) after T-915. Test: `session_bundle tests`. 19 Oct 11:22-11:40 live verification (read-only: live services, logs, DB copies; deployed e50e6f0d): not provable yet: no session bundle found in the Docker runtime (evidence/sessions stops 14 Oct; no bundle job); needs a look tonight. Handover 19 Oct 16:30 (owner: Codex completes and tests by Wed 21 Oct; one deployment Thu 22 Oct morning). See docs/handover/2026-10-19-claude-to-codex.md. WAVE 2 (do after wave 1 if time allows). LIVE CHECK FAILED 22 Oct: no session bundle in the Docker runtime (no bundle-* file under local-data; no session_bundle job in mia/config/batches.yaml at f7c1097a); 21 Oct produced live_sessions/2026-10-21 only. |
 | T-920 | Settings: the 'no trade in the opening minutes' row cites a check that no longer exists | Claude | DONE | settings_registry limits.no_trade_opening enforcement_evidence names the retired opening_window check; state what the code does now. Test: `test_settings_enforcement`. 19 Oct 11:25 live (deployed e50e6f0d; settings overview served by the live Orchestrator): limits.no_trade_opening reads NOT_ENFORCED with its reason (T-874: value null, nothing gates on it). |
-| T-921 | An idea-lifecycle test failed once and passed twice on rerun: find the timing cause | Codex | TODO; not reproduced 17 Oct: combined set 8x in order + 6x shuffled, file alone 30x all pass; wall clock, order, module caches ruled out by reading; next time the gate shows it, keep the log and attach it here (no fix without a root cause) | orchestrator/tests/test_idea_lifecycle_t252.py::test_a_terminal_idea_is_frozen_a_later_trigger_cannot_re_arm_it failed once on 17 Oct in a combined run; no retries or sleeps as a fix; root cause first. Test: `pytest orchestrator/tests/test_idea_lifecycle_t252.py`. Handover 19 Oct 16:30 (owner: Codex completes and tests by Wed 21 Oct; one deployment Thu 22 Oct morning). See docs/handover/2026-10-19-claude-to-codex.md. WAVE 2 (do after wave 1 if time allows). |
+| T-921 | An idea-lifecycle test failed once and passed twice on rerun: find the timing cause | Codex | TODO; watch: not reproduced in ~1,000 runs 24 Oct (load, wall clock, ordering ruled out); tests on ManualClock with diagnostic message (e9698b87) | orchestrator/tests/test_idea_lifecycle_t252.py::test_a_terminal_idea_is_frozen_a_later_trigger_cannot_re_arm_it failed once on 17 Oct in a combined run; no retries or sleeps as a fix; root cause first. Test: `pytest orchestrator/tests/test_idea_lifecycle_t252.py`. Handover 19 Oct 16:30 (owner: Codex completes and tests by Wed 21 Oct; one deployment Thu 22 Oct morning). See docs/handover/2026-10-19-claude-to-codex.md. WAVE 2 (do after wave 1 if time allows). |
 | T-922 | Delete the old removed-code archive folder; git history is the recovery copy | Claude | DONE | Owner 17 Oct: 'archived removed code being pushed to git... do we need that?' 81 KB of dead files (mostly empty placeholders), nothing imports it; recoverable from commit 385e4668. DECISIONS release rule updated (R-107). Test: `git grep archive/removed-code (docs only)`. 19 Oct 11:22-11:40 live verification (read-only: live services, logs, DB copies; deployed e50e6f0d): git ls-files has no removed-code archive; only docs mention it. |
 | T-923 | Research: do order-block zones on stock and index charts predict swing moves? Strict rule + honest backtest before any signal | Claude | DEFERRED to Dec 2026 (owner 17 Oct) | Owner 17 Oct idea. Web research: no peer-reviewed evidence; vendor win rates unreliable. Plan: mechanical OB definition on the underlying (not option premiums), replay_lab backtest on stored Kite daily candles with costs, dev/holdout split, placebo zones, D-16 standard; verdict doc; no UI or alerts unless an edge survives holdout. Never scrape third-party OB sites. Test: `replay_lab order-block backtest tests`. |
 | T-924 | Last leftovers of the removed personal budget: Desk and old dashboard wording, coach text, registry status of the house margins, dead helper | Claude | DONE | From T-878 batch 17 Oct: dashboard.js:710-724 'Daily loss budget used', desk-model.js:1838-1839 'your setting', coach-content.json:59,284 'your risk percent'; settings_registry rules.min_days_to_expiry_option status VALIDATED should be CONVENTION / UNCALIBRATED (and the 7 / 6 entries ~522 / 561); risk_budget.your_setting() is dead code. Do after T-586 (desk-model) and T-920 (registry) land. Test: `guard test for removed vocabulary across served + desk strings`. 19 Oct 11:30 live sweep (Chrome, 9 pages, deployed e50e6f0d): no 'Daily loss budget used' or 'your setting' on Desk, Dashboard or any other page. |
@@ -416,7 +416,7 @@ history. MIA's **Development** page reads this file.
 | T-1190 | Security: service token on every mutating route (orchestrator, tracker, server) | Claude | DONE | Spec 21; W3-R R-001/R-002 OPEN. Mutating routes accept any caller on the backend network. P0 before any cloud or wider exposure. Acceptance: POST without token -> 401 on every mutating route (router sweep). Source: docs/architecture/target-2026-10/README.md "Gap audit and plan" (21 Oct). Test: `pytest per service + tests/ops sweep`. 22 Oct: owner approved (yes). Claude building service token on mutating routes Built 22 Oct (not committed): shared guard mia/market_observability/service_token.py (X-MarketMind-Service-Token, hmac.compare_digest, fail closed 401, logged once) installed in decisions/trades/server; service writers attach it (handoffs, outbox, levels/inbox, tracker sync, ban list push, gateway, telemetry); web routes proxied writes through /api/service-write (token added server-side); compose mounts secrets/ read-only into web+6 MIA services (not ai), dead MARKETMIND_API_TOKEN_REQUIRED removed; runners create local-data/docker/secrets/service-token once. Tests: router sweeps per service, web proxy vitest, compose contract real check, browser smoke PASSED. Needs live check after deploy. Live 22 Oct 06:4x-06:5x IST on f7c1097a: PM check 06:14: POST without token -> 401 on decisions, trades, server from the ai container; browser Start AI Idle->Loading->Loaded through the token proxy. 06:49 Chrome: browser POST /operations/events -> 200 through the proxy. |
 | T-1191 | [owner OK needed, after 15 Nov] Cloud: single live Kite writer lease across hosts | Claude | TODO | Spec 18 / rule 8. Role is env-only (scripts/mm_policy.py:182-186, Run-Docker.ps1:157-161); nothing stops two live hosts capturing. Acceptance: a second live host refuses Kite login and capture while the lease is held. Blocked by the paused cloud move. Source: docs/architecture/target-2026-10/README.md "Gap audit and plan" (21 Oct). Test: `pytest tests/ops two-role simulation`. |
 | T-1192 | Research: historical lot sizes for MODELLED backtest trades | Claude | TODO | Spec 11.3; W3-J. MODELLED trades use today's lot sizes (backtest.yaml:127, engine.py:463). Acceptance: each trade carries lot_size_basis=HISTORICAL from the dated contract master, or is excluded with a reason. Source: docs/architecture/target-2026-10/README.md "Gap audit and plan" (21 Oct). Test: `pytest backtest engine tests`. |
-| T-1193 | Configuration: registry guard covers trading-relevant code constants | Claude | TODO | Spec 12/2.7. 142 module-level numeric constants outside the registry; trading-relevant: signal_engine/rules.py:23-24 NARROW/WIDE_RISK_ATR, ideas/evidence.py:45 COST_BAND_R, vix_context.py:15-17, variants.py:63, observed_signals.py:53-54, signal_engine/validation.py:59-63 (own seed vs validation.yaml). Acceptance: guard fails on an unclassified trading constant. No values change. Source: docs/architecture/target-2026-10/README.md "Gap audit and plan" (21 Oct). Test: `pytest mia/orchestrator/tests/test_settings_registry.py`. |
+| T-1193 | Configuration: registry guard covers trading-relevant code constants | Claude | IN REVIEW; merged 99b2476f: 218 code constants classified (59 trading values/facts with value pin) | Spec 12/2.7. 142 module-level numeric constants outside the registry; trading-relevant: signal_engine/rules.py:23-24 NARROW/WIDE_RISK_ATR, ideas/evidence.py:45 COST_BAND_R, vix_context.py:15-17, variants.py:63, observed_signals.py:53-54, signal_engine/validation.py:59-63 (own seed vs validation.yaml). Acceptance: guard fails on an unclassified trading constant. No values change. Source: docs/architecture/target-2026-10/README.md "Gap audit and plan" (21 Oct). Test: `pytest mia/orchestrator/tests/test_settings_registry.py`. |
 | T-1194 | Runtime: decisions service memory grew from a 432 MiB median to 1.3 GB over 14-21 Oct: leak or working set? | Claude | IN REVIEW | Measured from orchestrator-observability.sqlite3 operational_reports (9,218 samples). T-1172 sets a 2.7 GB limit; a leak would force restarts. Acceptance: root cause with an RSS trend per component; fix or justified limit. Source: docs/architecture/target-2026-10/README.md "Gap audit and plan" (21 Oct). Test: `evidence in the ticket`. 21 Oct investigation (read-only): restarts in operational_reports = deploys (20 Oct 10:35/10:53/11:05/11:33/11:48/12:25/15:48 match deploy-smoke). Per run RSS is ~80-120 MiB at start, ~500 MiB after warm-up, then climbs ONLY 09:00-15:30 IST (19 Oct 554->1321 MiB, 21 Oct 538->1279 MiB, CPU 10-30%) and is flat to the MiB for 15+ h after close (869-870 overnight 19-20 Oct; 1278-1279 on 21 Oct). Verdict: market-hours working set that CPython never gives back, not a steady leak; no run has yet covered two sessions, so day-over-day growth is unproven. Suspects: (1) BarCache ideas/barcache.py:16 + service.py:313/1206/1231, 1m bars for ~235 underlyings plus every picked option, non-slots Bar (series.py:12), cleared only at the day change (service.py:557); (2) sqlite_pool per-thread connections (market_observability/sqlite_pool.py:37,62) x default executor (os.cpu_count 24 -> 28 threads despite cpus:2) x 2 MiB page cache, up to ~450 MiB, plus glibc per-thread arenas; (3) observed_signals.SampleCache (observed_signals.py:159-191) never evicts signal ids, and _memo (345/508) is keyed by any requested session with no eviction: truly unbounded. Bounded: quote cache 64 (providers.py:461), ChartCache 50, chart_locks pruned, _TTLCache 4000, forecast history 10, httpx clients all closed by async with. Fixes: slots Bar + LRU cap on option series; executor max_workers=8 + MALLOC_ARENA_MAX=2 + PRAGMA cache_size; evict SampleCache ids outside today + keep 3 memo sessions. Proof: a tracemalloc test over a synthetic full session; a test that a 2-session run without restart stays under 1.5 GB. 2700m = 2.0x the 1321 MiB peak: safe for one session per restart, tight if a run spans more than two sessions. 21 Oct fix (uncommitted, not yet run: tests go with the release gate). Root cause: market-hours working set that CPython keeps, with two unbounded in-memory holders: observed_signals SampleCache never evicted signal ids and ObservedSignals._memo kept a built view for every session ever requested; plus every 1m/5m Bar carried a __dict__ and BarCache.bars() re-sorted/copied the whole series on every read. Fixed: SampleCache records each signal's session and evict_except(today) runs at the day roll in view(); _memo keeps the MEMO_SESSIONS=3 latest session dates (older views rebuilt from the store); Bar is frozen+slots (venv 3.10.12; deepcopy/pickle verified; nothing sets ad-hoc attributes); BarCache keeps sorted open times on merge and reads by bisect (same returned values). Measured synthetic 300 tokens x 375 1m bars: 44.9 -> 32.9 MiB. Tests: mia/orchestrator/tests/test_t1194_memory_bounds.py (day-roll eviction, 10-session memo bound + older view correct, Bar no __dict__, out-of-order merge parity, no sort on read, 40 MiB tracemalloc budget). Deferred: sqlite_pool per-thread connections x default executor threads and PRAGMA cache_size, MALLOC_ARENA_MAX=2, option-series cap, LRU of underlyings, 2-session RSS proof on live. Live check in session: decisions RSS (494 MiB at 06:47) by 15:30 stays well under 1.3 GB, and a second session without restart stays under 1.5 GB. LIVE CHECK FAILED 22 Oct 11:56: decisions RSS (VmRSS pid 1) 1.67 GB only 46 min after the 11:10 IST restart (hotfix 76286dcc): operational_reports 11:11 690 MiB -> 11:20 1051 -> 11:30 1265 -> 11:37 1512 -> 11:40 1571 MiB, +25-35 MiB/min while CPU 25-45%, cgroup anon 1.55 GB of the 2.637 GiB limit. 21 Oct the same climb was slower (538 MiB at 08:30 -> 1278 MiB at 15:00). Acceptance 'well under 1.3 GB by 15:30' already missed at 11:30; at this rate the 2.7 GB limit is reachable within the session (OOM risk). Today's run never covered two sessions (15+ restarts today), so the 2-session check is also not done. LIVE CHECK FAILED 22 Oct 14:58 (follow-up to 11:56): decisions restarted 11:58, 12:02, 12:19, 12:29, 13:39, 14:52 IST. After the 13:39 start RSS reached 2,687 MiB by 13:58 and sat at the 2.637 GiB cgroup limit (2,646-2,699 MiB) for ~55 min until the 14:52 restart (State.OOMKilled false, so it ran pinned at the limit); 12:29 run 1,453 -> 2,346 MiB in 70 min. At 14:57, 4 min after the 14:52 start, VmRSS was already 2.25 GB. Growth is now far faster than 21 Oct (538 -> 1,278 MiB over a whole session): a regression in today's builds, not only the old working set. Urgent: find the holder (tracemalloc / per-request caches added today) before the next session. LIVE CHECK FAILED 22 Oct 15:03: decisions (started 14:52) at 2.637GiB / 2.637GiB (docker stats), VmRSS 2.59 GB, container UNHEALTHY; GET /api/orchestrator/status and /desk/watch time out (10 s / 40 s, no answer) - the Desk has no backend in the last half hour of the session. INVESTIGATION 22 Oct 15:20 (read-only, no restart): ROOT CAUSE FOUND - the whole day's quote tape is parsed into memory again and again. session_outcomes.build (read when any idea closed at its stop, true today) calls session_tape -> _load_tape, an lru_cache(maxsize=2) keyed by the tape files' size+mtime; the live tape grows every few seconds (this process appends desk_quotes.ndjson on every quote read), so every call misses and builds a NEW TapeReplay of the full day (every line as nested dicts) while the cache still holds the 2 previous copies. Measured on a copy of today's tape (133,805 lines, 86 MB: option_quotes 66,309 + desk_quotes 67,470; 21 Oct had 16k lines / 8.4 MB, 8x less): one TapeReplay = 440 MiB live (3.45 KB per line), 4.4 s CPU on the dev PC (slower on the 2-CPU container). Held 2 + 1 being built = ~1.3 GiB, plus fragmentation from rebuilding (each to_thread load lands in a glibc thread arena: pid 1 smaps shows ten full 64 MiB arenas and large merged anonymous regions; RssAnon 2.54 GB, single uvicorn process, 23 threads). Callers in the decisions container: the pre-market plan 'outcomes' source (premarket_plan_router.py:96-98, builds yesterday AND today, the Desk polls it every 60 s; its TimeoutError lines at 15:10:55 and 15:11:42 match the +360 MiB jump at 15:10:58 and +120 MiB at 15:12:03), the new evening day review (personal_day_review.py:331), session_outcomes_router.py:43, quote_tape_router.py:72. Why faster today and faster after each later restart: the tape is 8x bigger and grows all session, so each copy gets bigger by the hour (at the 400k-lines-per-file cap one copy would be ~1.4 GB per file). Not the holders (measured/bounded): BarCache 611 series / 198,598 bars (~70 MiB, ideas/status timeliness.cache), annot_memo capped 2000 rows and cleared on position change, light/facts/sizing TTL caches, liquidity CACHE (index chains only, per-contract quotes), observed_signals bounded since 21 Oct fix. FIX (proposed, not built): (1) session_outcomes reads the tape TARGETED: only the contracts of today's STOP_HIT ideas and only lines within STOP_TAPE_WINDOW_S of each stop bar (one streaming pass, kept rows only; KBs, not 440 MiB); (2) for the live session, an incremental reader keyed by path that keeps its byte offset and reads only appended lines (no full re-parse, no mtime key); cache maxsize 1 per past session; (3) the pre-market plan stops building today's outcomes on every 60 s poll (today_body from a cached/ticked read, or moved to the jobs container); (4) MALLOC_ARENA_MAX=2 on decisions (fragmentation from thread loads). TESTS: a 400k-line synthetic tape with 5 stop hits -> build() tracemalloc peak under 20 MiB and the same stop quotes as a full TapeReplay (parity); 30 build() calls while the tape grows -> bytes parsed ~ appended bytes only, at most 1 cached tape; pre-market plan polled 10x -> session_tape loaded at most once. LIMIT: 2.637 GiB is NOT too low for the legitimate working set (bars ~70 MiB, 21 Oct full-session peak 1.28 GB which already included smaller tape loads); raising it would not help, the tape copies grow without bound up to the line cap. Live check after the fix: RSS under 1.3 GB at 15:30 with the Desk open. 22 Oct 15:18: building the targeted/incremental tape read fix (session_outcomes, quote_tape, premarket plan). 22 Oct 15:30 FIX BUILT (uncommitted, not deployed): the tape is no longer parsed into memory. quote_tape.TapeReplay keeps an index only (per contract receive time in microseconds + byte location of the line, two array('q'), 16 B a line) and reads a quote's line back from the file when asked; refresh() parses only the bytes appended since the last read, waits for a torn last line to be finished, and rebuilds when a file shrank or was replaced (size < offset, other inode, other first bytes). Order = full-parse order (time, file, line). session_outcomes._load_tape: one cached reader per session file set (TAPE_CACHE_MAX=2, today + one past session), no size/mtime key; a new file set for the same session replaces the old reader; clear_tape_cache() for tests. premarket_plan_router: one build per session at a time (single flight, shielded from the 8 s source timeout) and the report reused for OUTCOMES_CACHE_S=120 s, so the 60 s Desk poll no longer rebuilds yesterday's and today's outcomes. Same public signatures; quote_tape_router, paper_ledger, day review, alert_review, insight replay, replay_gate and thin_backtest read the same TapeReplay API. Measured (tracemalloc, synthetic 400,000-line tape, 2 files, 200 contracts): old full parse 508 MiB per copy (9.1 s CPU) -> new build() peak 6.8 MiB (4.2 s CPU, once). Tests: mia/orchestrator/tests/test_t1194_tape_memory.py 4 passed (400k tape peak < 20 MiB + stop quotes identical to a full parse incl. same-time ties; 30 builds on a growing tape parse each line once and keep 1 reader (old code: 739,680 line parses for 29,004 lines); torn / truncated / rotated files; pre-market outcomes polled 10x -> 1 build of today (old: 10)); test_t859 uses clear_tape_cache(). Suites passed: t859 4, t236 8, breakdowns 3, t365 13, t861 5, t828 6, t860 4, t859_t860 studies 3, insight t827 quote_tape 4, t827 desk_tape 2, t827 replay_service 5, t827 replay_gate 2, t977 book 2, t1336 thin_backtest 9, paper_ledger 10, paper_ledger_api 7, t831 paper_replay 9, premarket_plan 13, t913 4, t1323 day_review 12. Optional follow-up (separate decision, not done): MALLOC_ARENA_MAX=2 on decisions in deploy/ compose. Live check after deploy: decisions RSS under 1.3 GB at 15:30 with the Desk open. Deployed 9ce15700 at 16:06 (tape read incrementally). Decisions 368 MiB at 16:07. DONE needs a full session: memory stays under ~1.3 GB through 15:30 with the Desk open (check 23 Oct). |
 | T-1195 | AI off by default: the server and decisions AI panels say 'AI is off: start it on System' instead of an error | Claude | TODO | T-1172 put aiad/aiad-web behind the 'ai' profile. With AI off, server and decisions still call http://aiad:8766. Acceptance: every AI panel shows the plain off state; no error banners; nothing waits on AI. Also the System 'Start AI' button and the 30-min idle stop (T-1172 remainder). Source: docs/architecture/target-2026-10/README.md "Gap audit and plan" (21 Oct). Test: `e2e AI-off fixture; pytest`. |
 | T-1196 | Logs: console phrases with {placeholders} print the braces for events whose values arrive as fields (ws_reconnected, gap_detected) | Claude | DONE | Found while building T-1188. market_observability/console_text.py phrase templates for events whose values come as structured fields, not in the message, render the literal {placeholder}. Acceptance: every phrase template renders from the event fields; a phrase test per template with fields only. Test: `pytest mia/market_observability`. Built (uncommitted, 22 Oct): root cause: console_text.sentence filled phrases only from the message key=value pairs; events logging values as structured fields (log_fields / extra=) hit KeyError and printed the template. Fix: phrases fill from fields too, used fields are not repeated, a missing value cuts the phrase before its first placeholder. Test: market_observability/tests/test_t1196_phrase_fields.py (one case per template, fields only). Live 22 Oct 06:4x-06:5x IST on f7c1097a: docker logs --since 34m of all 8 prod containers: 0 lines with an unfilled {placeholder}. |
@@ -508,7 +508,7 @@ history. MIA's **Development** page reads this file.
 | T-1293 | Gate quote: a pending or older Insight answer uses the last live quote while its own exchange timestamp is within IDEAS_QUOTE_MAX_AGE_SECONDS (labelled with its cache age); beyond it still NO_QUOTE | Claude | IN REVIEW | Live 22 Oct 10:16-10:21: ~52 PENDING_APPROVAL option cards flap OK/NO_QUOTE between /monitor builds. Files: mia/orchestrator/ideas/liquidity.py (fetch_contract_quote, cache writes, option_quote quote_read), mia/orchestrator/tests/test_liquidity_quote.py. Acceptance: pending answer + cached live quote within the 60 s exchange-timestamp limit -> verdict from that quote, block carries quote_read {read LAST_LIVE, cache_age_s}; pending + cached quote over the limit -> NO_QUOTE; no gate threshold, approval rule or alert change. Test: `cd mia && python -m pytest orchestrator/tests/test_liquidity_quote.py -q`. Built (uncommitted). Root cause: liquidity.fetch_contract_quote (mia/orchestrator/ideas/liquidity.py ~line 168 at HEAD) returned NO_QUOTE for any contract this read had no answer for - Insight answers 'pending' when its Kite fetch outlasts OPTION_QUOTE_WAIT 2 s (mia/insight_data/chain.py:26, :620-624) and _load_batch (~376) does not cache it - and took whatever older copy Insight served (T-792 served-stale body), even when a newer live quote (e.g. the engine WebSocket's, dropped after IDEAS_WS_QUOTE_MAX_AGE_SECONDS 10 s) was already in hand; with 52 cards and the shared 0.8/s Kite quote budget the subset changes every build, so cards flapped OK <-> LIQUIDITY_NO_QUOTE. Fix: every cached live answer is also kept as the contract's newest live quote (by its own exchange timestamp, never replaced by an older one); a pending/unanswered or older answer uses it while its exchange timestamp is within IDEAS_QUOTE_MAX_AGE_SECONDS (60 s, the limit _judge applies), and the block carries quote_read {read LAST_LIVE, cache_age_s}. Beyond 60 s, Kite-missing and unlisted contracts stay NO_QUOTE. No threshold/approval/alert change. Live 10:21 the dominant failure was Insight bodies already 65-104 s old (stale, not pending): T-1295. Tests: test_liquidity_quote 44 passed (4 new T-1293; 2 fail on HEAD code), t1267 8, t1288 4, t976 7, t566 8. Not live-verified. |
 | T-1294 | COFORGE alerted 5 times in 15 min: two derivations of one staged setup replaced each other on every pass (history conflict ping-pong) | Claude | DONE | Live 22 Oct 10:02-10:17 COFORGE26NOV2000CE: a live pass (IDEA bar 10:02, entry 86.9) and restart re-scans of closed bars (IDEA+ACTIVATED 09:45, entry 88.0) withdrew each other's idea as 'history conflict' 4 times, each with new IDEA / ACTIVATED alerts. Re-scans followed the decisions hotfix restarts (10:01, 10:13, 10:20). Root cause: mia/orchestrator/ideas/store.py save_ideas withdrew on every CONFLICT, also for a setup already replaced (successor chain). Fix: once a setup was replaced (chained), a later disagreement keeps the stored idea and is counted (conflicts_kept). Regression: test_idea_lifecycle_t252.py::test_t1293_two_derivations_do_not_replace_each_other_on_every_pass. Test: `pytest orchestrator/tests/test_idea_lifecycle_t252.py orchestrator/tests/test_t361_closed_bar_staged.py`. 23 Oct ~12:40 live evidence: 200 entry alerts on 122 contracts today; only 3 contracts carried two idea ids within 15 min (BIOCON, AMBER, LICHSGFIN 26NOV PE), and in each pair one was backtest-held (no sound, Held section): one actionable alert per contract. |
 | T-1295 | Insight option-quote refetch falls behind on the shared Kite quote budget: served-stale bodies age past the gate's 60 s limit (most pending cards NO_QUOTE 'option chain is stale') | Claude | DONE | Live 22 Oct 10:21 IST (read-only GETs): /monitor queue had ~40 of 46 option cards NO_QUOTE 'option chain is stale (65-104s old)' from KITE_LIVE Insight bodies, only 1-2 'still fetching'. A direct 5-contract option-quotes GET repeated every 12 s took 2.00 s (OPTION_QUOTE_WAIT hit) and returned the same T-792 served-stale bodies aging 4->18->31->45 s; only one contract refreshed. Cause to confirm in mia/insight_data/chain.py option_quotes: one fetch task at a time covering only its starter's misses, each queued on kite_limiter quote 0.8/s shared with every caller, so 52 contracts split across many small serial fetches. Candidate fix: a started fetch takes every expired/served-stale cached contract (up to MAX_OPTION_QUOTES), not only the caller's misses. Files: mia/insight_data/chain.py, mia/insight_data/tests/test_option_quote.py. Test: `cd mia && python -m pytest insight_data/tests/test_option_quote.py -q`. Claude: started 22 Oct ~10:50 IST (market-data option-quote batching) Claude 22 Oct (uncommitted): ROOT CAUSE mia/insight_data/chain.py option_quotes: the one in-flight fetch was started with only its starter's misses (old line 601 ensure_future(_fetch_option_quotes(misses, valid))); every other caller waited on it, then started its own Kite /quote call for its own misses, and expired served-stale entries were only refetched when their own poller started a fetch. With ~10-50 pollers per 10 s TTL cycle that is one serial Kite call per poller on the shared 0.8/s quote budget (and each holds KiteClient._quote_lock, kite.py:126, so index/stock quotes queued behind them); bodies aged past the 60 s gate. FIX: callers register what they want (_optquote_wanted); a fetch builds its batch when it starts (_optquote_batch): starter's misses first, then every contract asked for in the last 60 s that is not fresh, capped at OPTION_QUOTE_FETCH_MAX=200 (Kite /quote max 500, https://kite.trade/docs/connect/v3/market-quotes/, 22 Oct). Limiter target unchanged. Tests: insight_data/tests/test_option_quote.py 15 passed (4 new T-1295 tests + 1 strengthened assertion; 5 fail on the old chain.py: 60 vs 6 Kite calls per simulated minute); test_t951_insight_chain_queue 5, test_t827_replay_service 5, test_t827_quote_tape 4 passed. Needs live check after deploy: option-quotes p50 below 2 s and quote ages under 60 s on the pending cards. Live 22 Oct 11:45 IST: 4 Desk reads (view=desk) 11:44-11:45: option cards 5 OK (KITE_LIVE / KITE_WS_LIVE), 0-2 NO_QUOTE 'no live quote was fetched in this read' (T-1296 0.8 s wait), 0 'option chain is stale' (was ~40 of 46 at 10:21); liquidity as_of 13-30 s old (< 60 s gate); direct market-data option-quotes (5 contracts, 4 reads 10 s apart) 0.01/1.88/0.42/2.00 s (p50 ~1.2 s), all KITE_LIVE with refreshed timestamps. Kite quote family 2,364/h (NEAR_LIMIT, busiest minute 80%). |
-| T-1296 | News page says 'AI is off: not analysed' and Knowledge UNAVAILABLE while AI is running (status read too slow when the model is busy) | Claude | TODO | Live 22 Oct 10:45 /ai/news: 'Stored headlines - AI is off: not analysed' and Knowledge (RAG) 'UNAVAILABLE: AI is running but its status read was too slow', while the model is loaded and answering (AI p95 36 s, Desk explain p95 26 s). The News page treats a slow status read as 'AI off' (wrong); the AIAD operations summary blocks behind model work. Fix: AIAD summary answers from cached facts without waiting on the model/GPU probe; the News and Knowledge cards say 'AI busy, status N s old' with the last known facts instead of OFF/UNAVAILABLE. After 15:45. Test: `pytest aiad/tests -k summary; vitest news`. Board triage 23 Oct: commit 4443fbd4 is mislabelled T-1296 (it is the quote-flapping fix); this ticket (News 'AI off' label) is still open. |
+| T-1296 | News page says 'AI is off: not analysed' and Knowledge UNAVAILABLE while AI is running (status read too slow when the model is busy) | Claude | IN REVIEW; merged 05f0bf05; live check: News shows 'AI busy' not 'AI is off' while AI runs | Live 22 Oct 10:45 /ai/news: 'Stored headlines - AI is off: not analysed' and Knowledge (RAG) 'UNAVAILABLE: AI is running but its status read was too slow', while the model is loaded and answering (AI p95 36 s, Desk explain p95 26 s). The News page treats a slow status read as 'AI off' (wrong); the AIAD operations summary blocks behind model work. Fix: AIAD summary answers from cached facts without waiting on the model/GPU probe; the News and Knowledge cards say 'AI busy, status N s old' with the last known facts instead of OFF/UNAVAILABLE. After 15:45. Test: `pytest aiad/tests -k summary; vitest news`. Board triage 23 Oct: commit 4443fbd4 is mislabelled T-1296 (it is the quote-flapping fix); this ticket (News 'AI off' label) is still open. |
 | T-1297 | Desk refresh 3.4-8.8 s: card risk facts re-read per card what is per underlying / per build | Claude | DONE | Live 22 Oct 10:48 (~50 pending option cards): monitor_build_slow shows annotate.row.card_facts summed 13-26 s per build (annotate.rows 2.3-3.9 s wall). Files: mia/orchestrator/ideas/card_risk.py, mia/orchestrator/ideas/router.py (annotate_gate). Acceptance: signal-engine indicators, daily bars per underlying and India VIX bars read once per build (not per card); identical card facts; no verdict change. Test: mia/orchestrator/tests/test_t1297_card_facts_per_build.py + test_t927_monitor_per_build_reads.py Test: `cd mia && python -m pytest orchestrator/tests/test_t1297_card_facts_per_build.py -q`. Root cause: card_risk.card_facts (mia/orchestrator/ideas/card_risk.py, called per card from router.py _attach_card_facts) read per CARD what is per underlying / per build: one signal-engine /indicators HTTP call (3 s timeout), one stored daily-bar SQLite read + daily_contexts pass for the underlying, one more per open position's underlying, and the India VIX bars. Live 22 Oct 10:48 raw monitor_build_slow (GET /api/operations/events?event=application_log): annotate.row.card_facts 13-26 s summed per build vs backtest 0.1-0.9, option_quote 0.1-2.0, risk_gate 0.2-0.7. Fix: one memo per annotate_gate call (card_risk._once, router card_shared) shares each read across cards; facts identical (display only). Tests: test_t1297_card_facts_per_build.py 3 passed (60 cards/3 underlyings: 3 engine calls + 6 store reads vs 60 + 240); t927 3, t566 8, t1267 8, t495 vix 4 + event_check 19, t564 14, backtest_gate 44, enforce 16, liquidity_quote 45 passed. Not committed; needs live check after deploy. Live 22 Oct 11:45 IST: operational_events monitor_build_slow per 10 min (median): before hotfix 10:30-11:10 total 5.7-6.2 s, annotate.row.card_facts summed 8-15 s, annotate.rows 2.0-2.8 s; after the 11:10 restart (76286dcc) 11:20-11:40 total 3.5-3.7 s, card_facts 4.1-4.4 s, rows 1.0-1.1 s (max total 9.0 s once). Card facts fall ~70%. Remaining: Desk refresh still logs 'Desk refresh took N s (target under N s)' on every build (median 3.6 s; card_facts and option_quote are the largest stages) - candidate follow-up, not this ticket's acceptance. |
 | T-1298 | Every alert sound says where it came from: a 'last sound' line by the sound button and today's sound list under Alerts | Codex | TODO | Owner 22 Oct 10:25: 'i am hearing sound but dont know where alerts are coming from'. Sounds without a banner by design (mia/orchestrator/dashboard/alerts-fx.js EVENTS: PLAN_EXIT_NEAR coins banner:false, TRAIL_PROFIT coins banner:false; desk-v2 new top-ranked idea chime) leave no visible source. Fix: whenever the shell (mia/web/components/alerts-global/useGlobalAlerts.js playEffect) or the Desk frame plays a sound, the shell shows for 60 s next to the sound toggle: '<sound icon> <label> · <contract> · HH:MM' (click = open the Desk focused on that card, ?focus=<id>, T-1261), and keeps today's sounds (label, contract, time, severity) in a list under the Alerts chip. Desk part (Claude): desk-v2 posts {mm:'desk-sound', v:1, id, label, contract, at} to the parent when it chimes. Playwright with a fixed clock: a coins event shows the line and the list entry; click opens the Desk with focus. Test: `npx vitest run tests/global-alerts.test.jsx; Playwright alerts sound line`. Scope note 22 Oct 11:15: the Desk frame plays through mia/orchestrator/dashboard/alerts-fx.js (play ~line 650), a file shared with the web build (hotfix ALSO_IN web); Codex may edit alerts-fx.js for the desk-sound message too (one owner for this ticket). Ships with a web deploy. |
 | T-1299 | live-signals uses the most CPU (15% of a core) and candle-history Kite budget is at ~80% in session: measure the scanner cost and the history fetches | Claude | IN REVIEW; merged 961e4a47: tick path uses CONTINUOUS_OPEN constant (no per-tick strptime); Kite candle half open | Owner 22 Oct 11:27 Docker screenshot: live-signals 15.75% CPU (largest container), decisions 6.3%, market-data 4%; Kite candle-history family 57-83% of limit in session (signal-engine warm-up fetched minute history for ~219 stocks at the open; 212 minute-history calls in 6 min). Find: per-scan cost in signal_engine (indicators recomputed per tick vs per closed bar), and who keeps calling /api/market/historical after the warm-up. Acceptance: same signals, lower CPU and history calls; numbers before/after in the note. After 15:45. Test: `pytest signal_engine/tests`. |
@@ -685,7 +685,7 @@ history. MIA's **Development** page reads this file.
 | T-1482 | Inner-scroll budget per page (Options first, then Desk, Dashboard) | Claude | TODO | Design review #8 (local-data/plugin-reviews/design-2026-10-23.md). Count overflow:auto boxes with hidden content per page, budget in config not literals; detail goes to the drawer. |
 | T-1483 | System: Kite 'Log in again' not the primary button while connected; resolve status contradictions | Claude | IN REVIEW; merged c3ad6555 (button part); status contradictions moved to T-1623 | Design review #10 + #11 (local-data/plugin-reviews/design-2026-10-23.md). e2e on connected/expired fixtures. Note 23 Oct night: local-data/plugin-reviews/dataviz-2026-10-23.md section 7: Nightly jobs tile red while the Jobs card says WARN (severity must agree); 'Incidents 9, none need you' amber on count>0. local-data/plugin-reviews/design-2026-10-23.md section 9 on f314c097: 'Log in again' still filled primary while connected; overall tile says '1 part slow' without naming it. |
 | T-1484 | Keyboard and focus: one tab stop per card, skip to alerts, visible focus, drop the stray 'Pages' button on desktop | Claude | TODO | Design review #12 + #13 (local-data/plugin-reviews/design-2026-10-23.md), WCAG 2.4.3/2.4.7. Keyboard e2e. Note 23 Oct night: local-data/plugin-reviews/design-2026-10-23.md section 8 accessibility: drawer traps focus and returns it on Esc; act-now items announced once through the aria-live region, not on every poll. Section 9: the stray 'Pages' button is fixed (hidden at 1366). |
-| T-1485 | News: headline first and fix wrong-stock tags | Claude | TODO | Design review #14 (local-data/plugin-reviews/design-2026-10-23.md). Tagging by name match mislabels stories; e2e + unit test of the tagger. Note 23 Oct night: local-data/plugin-reviews/design-2026-10-23.md section 9: 'name match' became 'mentions SBIN · BusinessLine · via Googl…', still the bold first line; section 8 News: headline first, then time and outlet, then chips; no 'mentions'/'name match' prefix. |
+| T-1485 | News: headline first and fix wrong-stock tags | Claude | IN REVIEW; merged 69eb512d; live check: headline-first rows, no wrong-stock tags | Design review #14 (local-data/plugin-reviews/design-2026-10-23.md). Tagging by name match mislabels stories; e2e + unit test of the tagger. Note 23 Oct night: local-data/plugin-reviews/design-2026-10-23.md section 9: 'name match' became 'mentions SBIN · BusinessLine · via Googl…', still the bold first line; section 8 News: headline first, then time and outlet, then chips; no 'mentions'/'name match' prefix. |
 | T-1486 | Design token drift clean-up (Options, Dashboard, Charts, Desk CSS) | Claude | TODO | Design review #15 (local-data/plugin-reviews/design-2026-10-23.md). Values not from mia/config/ui tokens; guard test. Note 23 Oct night: local-data/plugin-reviews/dataviz-2026-10-23.md section 0 (proposal 4, validator run): ~25 chart hex values in lib/chart-history.js, catalogue.js, display.js, model.js, LiveChart.jsx; default indicators fail the dark lightness band and light contrast (VWAP 1.87:1, EMA 20 2.14:1); six level hues inseparable under deuteranopia (range grey vs 52W pink ΔE 3.0); Supertrend red/green ΔE 7.4. Use the section 8 token table (market levels one neutral lineStrong + dash patterns, indicators act/dec/muted 1 px, closing band info hatch not act amber) and add a validator run (light + dark) to the UI tests. |
 | T-1487 | One in-session deploy lane: Run-Docker -Service refuses in market hours unless called by mm hotfix | Claude | IN REVIEW; merged 983d71f6; live check next trading day: direct Run-Docker -Service refused 08:15-15:45, mm hotfix still deploys | Engineering review P1 (local-data/plugin-reviews/engineering-2026-10-23.md). -AllowInSession for owner emergencies with reason. tests/ops with -Now 11:00. Note 23 Oct night: local-data/plugin-reviews/engineering-2026-10-23.md section 6 D5: COMMANDS.md 136-140 still lists Run-Docker -Action up as a deploy lane; after this lands keep only the mm.ps1 lines (docs part in T-1538). |
 | T-1488 | Deploy needs gate or hotfix evidence and writes local-data/deploy-smoke/deploys.tsv | Claude | IN REVIEW; merged 8bcd20e7; live check: next mm deploy refuses without a gate log, deploy-log.tsv row has lane + evidence | Engineering review P2 (local-data/plugin-reviews/engineering-2026-10-23.md). mm deploy/rollback refuse a SHA without gate log; every deploy path appends a record. Note: owner weekend rule allows targeted tests; record the lane. |
@@ -721,8 +721,8 @@ history. MIA's **Development** page reads this file.
 | T-1518 | Live sweep 23 Oct night: popovers that never close, page shifts sideways, Performance Net P&L blank, unlabeled Knowledge numbers, BANKNIFTY card shows NIFTY breadth, OI timeline spike, clipped text on 7 pages | Claude | IN REVIEW; merged; 7/7 fixed with fail-on-old specs | From local-data/live-monitor/2026-10-23.md. One shared popover behaviour; drawers never move the page; each with a fixed-clock Playwright test that fails on the old behaviour. Test: `e2e per item`. Note 23 Oct night: local-data/plugin-reviews/design-2026-10-23.md section 9: two GPU lines clipped on the AI page (f314c097). |
 | T-1519 | System: a failing service shows what to do and a safe Restart button | Claude | IN REVIEW; merged; 14+25 new tests, 69 System e2e; needs full deploy (new bind folder + host watchdog) and a live check | Owner 23 Oct 23:00: if any service is failing, the System page should say how to restart it, or give a button. Design (no shell from the web, no docker socket in any app container): each failing/unhealthy service card shows a plain-language cause, the exact command (from docs/COMMANDS.md, e.g. scripts\mm.ps1 rollback / docker restart marketmind-prod-<svc>) with a copy button, and a Restart button. The button posts an allow-listed restart request (service from deploy/docker/services.json, reason, who, time) through the web write proxy with the service token to decisions, which only records it in ops state; the host watchdog (already runs docker) performs it, enforcing: capture services (live-signals, jobs) and decisions refused 08:15-15:45 on trading days unless the owner confirms the in-session cost, restart budget per hour, audit row in incidents, result shown back on the card. Tests: pytest for the request validation and watchdog execution rules on a fake docker; Playwright on mocked data for the card, confirm dialog and result. Test: `pytest -k restart_request; tests/ops -k watchdog; e2e system restart`. |
 | T-1520 | One market-data owner: one tick stream, one bar store, one Kite queue; nobody fetches the same data twice | Claude | IN PROGRESS; stages 1-2 merged 58646b38 (call table, one queue, single flight, day cache: -1.9 % calls, -32 % rows on replay; gateway guard with 10 named exceptions); stage 3 designed, not switched | Owner approved 23 Oct 23:25 ('lets make the necessary changes, you have my ok'). Today 3 services call Kite (server 4 files, insight_data 3, signal_engine 1); decisions made ~32,200 history requests in one session via market-data (78 % of history use, cache hit 0.2 %), restarts re-fetched up to 1,400 windows. Plan, staged and replay-proven: (1) measure every Kite call per service and caller; (2) in market-data: one Kite queue with one rate limiter, merge identical in-flight requests, cache history by (token, interval, day) with completed days immutable; (3) leased contracts: decisions leases idea/position contracts, the engine builds and keeps their minute bars for several days, decisions reads bars from the engine; (4) one price function for every screen; (5) guard test: only the owner holds Kite code. Step 3 changes what ideas are computed from: replay recorded days both ways and compare ideas/entries/exits before switching. Redis not needed. Test: `per stage`. Owner 23:30: the data layer keeps fetching and passes data to other services; no direct Kite call anywhere else. Target: one gateway owns every Kite call (history, quotes, instruments, chains, positions/holdings/orders reads, WS); consumers read via API/change feed; login/session used only by the gateway; non-owner Kite paths become named exceptions removed in a migration order (positions/orders last). |
-| T-1521 | One change-freeze window (08:15-15:45) read from one place and checked on every way into the gate and deploy | Claude | TODO | Source local-data/plugin-reviews/simplify-2026-10-23.md sections 1 and 10 (safety). What: the window is written in ~8 places (market_hours_guard.py:26, mm.ps1:52, release-gate.sh:41-49 with its own holiday heredoc, Volume-Copy.ps1:46, Migrate-ToVolumes.ps1:52, Backup-MarketMindData.ps1:82-86 weekdays only, mm_policy.py:29 stale 08:30 default); deploy/ops.conf, the documented source, is read only for FREEZE_END. Run-Docker.ps1:72 calls Get-MarketHoursHold without -Start so the 08:45 default lets 'Run-Docker -Action up' through at 08:20; run-docker.sh has no guard. Only run-gate.sh runs the guard: .githooks/pre-push, collaboration-wsl-check.sh:8 and collaboration.py:789 call release-gate.sh directly (pre-push also skips wsl-run.sh). Fix: guard and MarketHoursHold.ps1 read the window from ops.conf with one parser; release-gate.sh runs the guard at its top (replaces 41-49) so every entry is covered; Backup, Volume-Copy, Migrate call the shared hold; pre-push goes through wsl-run.sh; delete the 08:30 default and the literal pin in test_t1494_gate_market_hours.py:101-103. Files: scripts/market_hours_guard.py, deploy/docker/MarketHoursHold.ps1, Run-Docker.ps1, run-docker.sh, scripts/release-gate.sh, run-gate.sh, .githooks/pre-push, mm_policy.py, deploy/ops.conf. Acceptance: at 08:20 and 12:00 IST on a trading day every entry (mm gate, run-gate, pre-push, release-gate direct, Run-Docker up, backup) refuses; at 16:00 all allowed; changing ops.conf moves all of them. Related T-1494, T-1505. Test: `pytest tests/ops -k market_hours (fixed clock) + PowerShell -Now stub test`. |
-| T-1522 | One reward:risk per idea everywhere, from the one helper and its basis | Claude | TODO | Source local-data/plugin-reviews/simplify-2026-10-23.md section 2. What: orchestrator/reward_risk.measure is used by risk_gate/router/risk/plain_facts, but ideas/levels.py:147, ideas/picks.py:178-182 (local reward_risk shadows the module), risk_budget.py:346-359, alert_review.py:437, paper_scores.py:58 and ideas/messages.py:225 compute abs(t1-entry)/abs(entry-stop) by hand and ignore rr_basis (t1/t2/blended), so cards, picks, risk budget and review can show a different R:R from the one the gate judged. Also attach R:R on the gate-error path (router._attach_rr) so plain_facts.py:185 only reads it (T-1503; direction check is code-review item 6 under T-1514). Acceptance: one fixture idea with rr_basis=blended shows the same R:R in gate, card, picks, risk budget, alert review and paper scores; grep finds no hand formula. Files: the seven above. Test: `pytest orchestrator/tests -k reward_risk`. |
+| T-1521 | One change-freeze window (08:15-15:45) read from one place and checked on every way into the gate and deploy | Claude | IN REVIEW; merged 70f560a0: ops.conf FREEZE_START/END only | Source local-data/plugin-reviews/simplify-2026-10-23.md sections 1 and 10 (safety). What: the window is written in ~8 places (market_hours_guard.py:26, mm.ps1:52, release-gate.sh:41-49 with its own holiday heredoc, Volume-Copy.ps1:46, Migrate-ToVolumes.ps1:52, Backup-MarketMindData.ps1:82-86 weekdays only, mm_policy.py:29 stale 08:30 default); deploy/ops.conf, the documented source, is read only for FREEZE_END. Run-Docker.ps1:72 calls Get-MarketHoursHold without -Start so the 08:45 default lets 'Run-Docker -Action up' through at 08:20; run-docker.sh has no guard. Only run-gate.sh runs the guard: .githooks/pre-push, collaboration-wsl-check.sh:8 and collaboration.py:789 call release-gate.sh directly (pre-push also skips wsl-run.sh). Fix: guard and MarketHoursHold.ps1 read the window from ops.conf with one parser; release-gate.sh runs the guard at its top (replaces 41-49) so every entry is covered; Backup, Volume-Copy, Migrate call the shared hold; pre-push goes through wsl-run.sh; delete the 08:30 default and the literal pin in test_t1494_gate_market_hours.py:101-103. Files: scripts/market_hours_guard.py, deploy/docker/MarketHoursHold.ps1, Run-Docker.ps1, run-docker.sh, scripts/release-gate.sh, run-gate.sh, .githooks/pre-push, mm_policy.py, deploy/ops.conf. Acceptance: at 08:20 and 12:00 IST on a trading day every entry (mm gate, run-gate, pre-push, release-gate direct, Run-Docker up, backup) refuses; at 16:00 all allowed; changing ops.conf moves all of them. Related T-1494, T-1505. Test: `pytest tests/ops -k market_hours (fixed clock) + PowerShell -Now stub test`. |
+| T-1522 | One reward:risk per idea everywhere, from the one helper and its basis | Claude | IN REVIEW; merged 6413a11e: one formula on rr_basis t2; picks/risk card/sizing now show the T2 figure | Source local-data/plugin-reviews/simplify-2026-10-23.md section 2. What: orchestrator/reward_risk.measure is used by risk_gate/router/risk/plain_facts, but ideas/levels.py:147, ideas/picks.py:178-182 (local reward_risk shadows the module), risk_budget.py:346-359, alert_review.py:437, paper_scores.py:58 and ideas/messages.py:225 compute abs(t1-entry)/abs(entry-stop) by hand and ignore rr_basis (t1/t2/blended), so cards, picks, risk budget and review can show a different R:R from the one the gate judged. Also attach R:R on the gate-error path (router._attach_rr) so plain_facts.py:185 only reads it (T-1503; direction check is code-review item 6 under T-1514). Acceptance: one fixture idea with rr_basis=blended shows the same R:R in gate, card, picks, risk budget, alert review and paper scores; grep finds no hand formula. Files: the seven above. Test: `pytest orchestrator/tests -k reward_risk`. |
 | T-1523 | One price-state word (live / last trade / delayed) sent by the Tracker; Desk, Trades and quick view only show it | Claude | TODO | Source local-data/plugin-reviews/simplify-2026-10-23.md section 3. What: desk-model.js:464 positionPriceWord says 'last trade · no trade since' for KITE_WS_TICK_LAST (T-1327), web components/personal/live-prices.js:18 says 'N s ago · stream live' for the same source, chart/quick-view-model.js:100 quickLtp a third wording. Fix: the Tracker already sends price.label / price_label; add the state word there and delete the three local wordings. Depends on the staleness fix in T-1514 (code-review items 1, 2, 10). Acceptance: one fixture position per source renders the same word on Desk, Trades and the quick view; FUNCTIONAL honest state, UX trader tells live from frozen at a glance. Files: trade_tracker/live_ticks.py, desk-model.js, personal/live-prices.js, chart/quick-view-model.js. Test: `pytest trade_tracker -k price_label; node mia/tests desk-model; vitest live-prices quick-view-model`. |
 | T-1524 | One clock hook and one age rule for web and Desk (delete the duplicate useNow stores and hand-written STALE text) | Claude | TODO | Source local-data/plugin-reviews/simplify-2026-10-23.md sections 4, 5 and 20 (Desk/web dead aliases). What: three useNow hooks (components/ui/use-now.ts, hooks/useNow.ts used only by portfolio/QuoteAge.tsx, useDashboard.js:23 setInterval copy used by Dashboard.jsx:256, PersonalTrades.jsx:226, Session.jsx:90) plus the alias components/ui/index.ts:61 'useAgeNow as useNow'; extra 1 s intervals in InsightScreen.jsx:67 and Shell.jsx:90. Desk writes 'STALE · N min' by hand 7 times (desk-model.js:263/473/580/2511/2517, desk-view.js:173, desk-v2.js:795) with Math.round where ui-core/age.js ageChip floors; desk-model.js:246 QUOTE_BUDGET_S=60 copies monitor.config.quote_stale_seconds; dead aliases desk-format.js:205 ageText and desk-model.js:2334 ageText (only test_t409). Fix: keep one 1 s useNow for the wall clock and useAgeNow for ages; load /ui-core/age.js on the Desk as a global (like MIA_PLAIN); delete the copies, the alias, QUOTE_BUDGET_S and both ageText. Effect: Dashboard/Trades/Session stop rebuilding their view model every second (also helps T-1515). Acceptance: same age gives the same minutes on web and Desk (unit test on both); grep finds one useNow store. Web part touches Codex's lane files. Test: `vitest use-now age; node mia/tests/test_t409_nifty_context_card.js + desk-model tests`. |
 | T-1525 | Closed-trade rule review (KEPT / BROKEN) built once by the Tracker, not three times in the UIs | Claude | TODO | Source local-data/plugin-reviews/simplify-2026-10-23.md section 8. What: desk-model.js:1515 closedReview, desk-review.js:~250-268 and web personal/model.js:519 closedReview each build the review; they already differ (only web marks an overnight hold N/A) and the 'plan exit' edit was made three times. Fix: the Tracker owns fills and early_exit config, so it sends review.checks[]; the Desk and web render it; delete the three builders (~100 lines in desk-model). Acceptance: one fixture closed trade (incl. overnight hold) shows identical checks on Desk and Trades; API contract test on review.checks. Files: trade_tracker/personal_trades.py, the three UI files. Test: `pytest trade_tracker -k closed_review; node desk-model; vitest personal/model`. |
@@ -732,7 +732,7 @@ history. MIA's **Development** page reads this file.
 | T-1529 | Delete the old levels fallbacks (broker_gtt when level_sources is missing, positionTargets wrapper, three per-lot copies) | Claude | TODO | Source local-data/plugin-reviews/simplify-2026-10-23.md section 13. What: desk-model.js:449-453 positionLevels falls back to broker_gtt triggers and web chart/model.js:437-454 tradeLines keeps old 'MY' labels when level_sources is missing, although personal_trades.py:2108 always sets it and monitor.py:1496 passes it through; desk-model.js:707 positionTargets wrapper (callers :1856, api export, test_t389_desk_model.js:710); desk-view.js:202 allTargets recomputes per-lot money because levelFacts (desk-model.js:149) slices to 3, desk-view.js:183 calls M.levelsOfItem twice, personal/plain.js priceLadder perLot is a third copy. Fix: first prove a monitor answer without a Tracker block renders UNAVAILABLE (not 'no stop'), then delete the fallbacks, inline the wrapper, give levelFacts an 'all' option, consider Tracker sending per_lot. Acceptance: fixture without level_sources shows UNAVAILABLE on Desk and chart; per-lot money from one function. Related T-1311. Test: `node mia/tests/test_t389_desk_model.js; vitest chart/model`. |
 | T-1530 | Decisions code: one set per concept (staged families, stop kinds), one percentile and one IST helper, delete dead helpers and test-only shims | Claude | TODO | Source local-data/plugin-reviews/simplify-2026-10-23.md sections 16 and 20 (Python). What: staged families defined 5 times (ideas/lifecycle.py:38, store.py:74, policy.py:12, nifty_context.py:26, session_outcomes.py:69); stop-hit kinds 4 times (personal_trades.py:75 STOP_EVENTS, alerts/facts.py:111, alerts/model.py:63 IDENTITY_KIND, early_exit_study.py:30); alerts/facts.py:114-125 parses TARGET_<n>_HIT names while the Tracker keeps pos['targets_hit'] (personal_trades.py:1451) but does not expose it (touches RECURRING T-1248: do that part with its investigation); three p50/p95 formulas (operations.py:320 = ops_board.py:101, ideas/service.py:380, trade_tracker/analytics.py:97); new IST copies (live_ticks.py:34, batch_health.py, fetch_traded_contracts.py:30, premarket_plan._ist_hhmm) beside clock.py:30; dead ideas/service.py:1921 equity_triggered (tests only); system_status.py:216 hasattr shim only for a test fake; signal_engine/bars_read.py:103 getattr fallback for an attribute that always exists. Fix: one staged-families set, one stop-kind set beside ALERT_CLASS, one percentile in market_observability, one clock.ist_hhmm; delete the dead helper and shims (fix the fake). Acceptance: grep finds one definition each; suites pass. Test: `pytest orchestrator/tests trade_tracker signal_engine -q`. |
 | T-1531 | precheck runs the gate's own suite table, and every test file is run by the gate or deleted | Claude | IN REVIEW; merged f54a4201/253488a7/0aa370e1: precheck = release-gate.sh --area; replay_lab, Windows script tests, e2e node tests now gated | Source local-data/plugin-reviews/simplify-2026-10-23.md section 17 and local-data/plugin-reviews/engineering-2026-10-23.md section 7a. What: scripts/precheck.sh:24-39 copies the web block of release-gate.sh:272-301 and :41-45 hand-lists 8 Python dirs against release-gate.sh:308-328; it has already drifted (no aiad, no test_restart_midday.py, no ADR-8 job, no serial TIMING handling). tests/e2e/smoke-policy.test.cjs and cls-check.cjs are not matched by the gate's *-ui.cjs glob (:383). Fix: one suite table (or a client\|python\|ops subset mode in release-gate.sh) with precheck a thin caller; register or delete the two .cjs files. Acceptance: 'PRECHECK PASSED <area>' runs exactly the gate's suites for that area (guard test compares the two lists); no test file outside the table. Related T-1508. Test: `pytest tests/ops -k 'precheck or gate_selection'`. |
-| T-1532 | Watchdog does less per tick: cache the redactor, one ops.conf parser, ready probe without docker exec every minute, ports from one place | Claude | TODO | Source local-data/plugin-reviews/simplify-2026-10-23.md section 18. What: deploy/docker/watchdog.py:93-96 redact() reloads the redactor (:81-90) on every call; :525-531 read_ready() spawns 'docker exec decisions python -c' every 1-minute tick; :99-109 ops_conf() is a second ops.conf parser that strips inline # comments unlike mm_policy.load_conf; :482 PUBLISHED={'web':3300} and :507 8001 copy compose.yaml (3300 also in mm.ps1:71, post-deploy-smoke.sh/.cjs, go_no_go.py, Run-Docker.ps1); scripts/hotfix_plan.py:36-64 per-service metadata (OWNED, PY_SUITE, PAGES, ALSO_IN) lives outside services.json and slips past the T-1495 guard. Fix: cache the redactor once; one ops.conf parser shared with the freeze-window ticket; decisions writes its ready body to the mounted watchdog/ state folder (or probe every Nth tick); ports and hotfix metadata move into services.json rows. Acceptance: unit test counts one redactor load per process; no docker exec per tick; guard test finds 3300 only in services.json/compose. Medium risk for the probe change. Test: `pytest tests/ops -k 'watchdog or services_json or hotfix'`. |
+| T-1532 | Watchdog does less per tick: cache the redactor, one ops.conf parser, ready probe without docker exec every minute, ports from one place | Claude | IN REVIEW; merged 7254969b | Source local-data/plugin-reviews/simplify-2026-10-23.md section 18. What: deploy/docker/watchdog.py:93-96 redact() reloads the redactor (:81-90) on every call; :525-531 read_ready() spawns 'docker exec decisions python -c' every 1-minute tick; :99-109 ops_conf() is a second ops.conf parser that strips inline # comments unlike mm_policy.load_conf; :482 PUBLISHED={'web':3300} and :507 8001 copy compose.yaml (3300 also in mm.ps1:71, post-deploy-smoke.sh/.cjs, go_no_go.py, Run-Docker.ps1); scripts/hotfix_plan.py:36-64 per-service metadata (OWNED, PY_SUITE, PAGES, ALSO_IN) lives outside services.json and slips past the T-1495 guard. Fix: cache the redactor once; one ops.conf parser shared with the freeze-window ticket; decisions writes its ready body to the mounted watchdog/ state folder (or probe every Nth tick); ports and hotfix metadata move into services.json rows. Acceptance: unit test counts one redactor load per process; no docker exec per tick; guard test finds 3300 only in services.json/compose. Medium risk for the probe change. Test: `pytest tests/ops -k 'watchdog or services_json or hotfix'`. |
 | T-1533 | Stat tiles follow one contract: full label, value, unit, delta with its basis, compact numbers, status text in text colour | Claude | TODO | Source local-data/plugin-reviews/dataviz-2026-10-23.md sections 7 and 9 (proposal 7 parts not about urgency). What: labels truncated ('Stocks up / down…', 'NIFTY range toda…'); 'p95 3990.42 ms ... baseline (100.868 ms)' false precision with no baseline drawn; 'Running' in ok green as text; at 1366 the 6th tile folds with no '+1' hint; large values not compacted (79,78,230 contracts). Fix in components/ui/KpiStrip.tsx and StatTile.tsx: label sentence case never truncated (shorten the label), value semibold proportional figures, unit muted, signed delta naming its basis, optional 24-point sparkline in faint; latency 2 significant figures ('4.0 s vs usual 0.10 s') with a sparkline and dashed baseline; status words in text colour with a StatusChip beside; '+N' hint when tiles fold. Tile colour by urgency is T-1474. Acceptance: FUNCTIONAL fixture tiles at 1366 and 1673 show no ellipsis, latency in 2 s.f., folded count visible; UX value and its basis read in one glance. Playwright on mocked data, fixed clock. Web is Codex's lane (Claude review). Test: `e2e kpi-strip contract (mocked, fixed clock) + vitest StatTile`. |
 | T-1534 | Options charts tell the truth: IV smile scaled to the real smile, change in OI as a true two-way bar, OI ladder legend fixed | Claude | IN REVIEW; merged e8899d8e: IV smile scaled to ATM±10, two-way OI change bars, ladder legend; 4 baselines re-taken with reasons | Source local-data/plugin-reviews/dataviz-2026-10-23.md section 3 (proposals 8 and 9). What: IV smile y-range set by one deep-ITM outlier (61.3 % at 21650) flattens the 10-21 % smile, no y ticks, one x label; change in OI draws a negative change growing the same way as a positive one (hatch only), glyph counts '▼4 △1 / ◆3 ◇2' are a private code; OI ladder legend says solid = largest while the largest strikes are drawn hatched, CE '189.' clipped, bars touch, CE/PE use the up/down price colours for identity. Fix: smile scaled to ATM ±10 strikes (or 5th-95th pct) with clipped carets for outliers, 3 y and 3 x ticks; change in OI as a diverging bar from the strike column (negative toward it, lighter step, minus sign) and words ('Calls: 4 adding, 1 cutting'); legend matches the marks, value column fits, 2 px gap, CE/PE colours from non-direction tokens validated with the dataviz palette validator. Files: components/market-insight/Questions.jsx (IvSmile), doi-mirror, OI ladder. Acceptance: FUNCTIONAL fixture chain with an outlier shows the smile over ≥60 % of the plot height, negative change bars point the other way; UX trader reads build-up vs cutting without a key. Playwright on mocked chain, fixed clock. Test: `e2e options charts (mocked chain, fixed clock) + vitest IvSmile model`. |
 | T-1535 | Backtest page: one expectancy chart across idea families (zero line, interval, trade count), losses in down not red | Claude | IN REVIEW; merged: one expectancy card across families with zero line, likely range, counts | Source local-data/plugin-reviews/dataviz-2026-10-23.md section 5 (proposal 10) and local-data/plugin-reviews/design-2026-10-23.md section 8 Backtest. What: four family cards each show one big red rupee number ('−₹390 per trade after costs'), comparable only by reading, ~60 % of the page empty; red (crit) used for a calm historical fact. Fix: one dot or bar per family with a zero line (loss left in down, profit right in up), a light uncertainty interval, trade count and Target-1 hit rate as text; sorted worst first; a neutral 'Lost money' chip, never red. Acceptance: FUNCTIONAL fixture of 4 families renders 4 marks on one axis with a zero line and the counts; UX trader sees which family is closest to profitable in one look. Playwright on mocked data, fixed clock. Number source agreement with Desk is T-1478. Test: `e2e backtest expectancy chart (mocked)`. |
@@ -740,7 +740,7 @@ history. MIA's **Development** page reads this file.
 | T-1537 | Trade file price ladder: one unit per column (index levels in their own row), labels never wrap | Claude | TODO | Source local-data/plugin-reviews/dataviz-2026-10-23.md sections 2 and 6 (proposal 12). What: 'Invalidation 22,391.11' (an index level) sits in the 'PREMIUM ₹' column of the price ladder; labels wrap to 'Target 3 / if …'. Fix: the index invalidation level moves to its own row labelled 'index pts' (or to the underlying pane of the paired chart, T-1510); labels shortened so they fit. File: components/personal/TradeFile.jsx (and personal/plain.js priceLadder). Acceptance: FUNCTIONAL fixture with an index invalidation shows it outside the premium column with its unit; UX no wrapped labels at 1366 and 390. Playwright on mocked data. Test: `e2e trade-file ladder (mocked)`. |
 | T-1538 | Docs follow the Docker stack: no host curls to unpublished ports, services and batch tables generated from services.json and batches.yaml | Claude | TODO | Source local-data/plugin-reviews/engineering-2026-10-23.md section 6 (D1-D8, D10 and the 'Missing' table). Wrong: RUN-AND-DEBUG.md §1 lists systemd unit names and localhost:8001/8002/3000/8004/8005/8766 curls (only 127.0.0.1:3300 is published); OPERATIONS.md lines 149, 424, 429, 433, 566, 618 same; COMMANDS.md line 30 port 8000 and a path with two BEL bytes ('dockeriad-statei-manual-off' for local-data\docker\aiad-state\ai-manual-off); COMMANDS.md 136-140 lists Run-Docker -Action up as a deploy lane (mark 'not in market hours' until T-1487/T-1488 land, then keep only mm.ps1); README AIAD at 3100 (retired, now 3300 AI tab); ARCHITECTURE.md:133 dev stack 3000 (is 3400); .claude/skills/mm-deploy step 5 has no host/port and ignores degraded (use http://127.0.0.1:3300/mia-backend/orchestrator/api/orchestrator/ideas/status, check degraded and error); CURRENT_STATE.md is from 21 Oct but still in the read order (update after the release). Missing: services.json (COMMANDS 'Start here', ARCHITECTURE §1), watchdog repeat rows (OPERATIONS), ideas DEGRADED/card_errors (OPERATIONS symptom table), bar-cache warm restart, --allow-market-hours on forced jobs (COMMANDS Backtest/Alert review), 8 of 19 batch jobs absent from BATCHES_AND_CALENDAR.md (generate the job table from batches.yaml), deploy-log.tsv in OPERATIONS rollback, wsl-run.sh page-cache drop (COMMANDS known problems), restart_midday failure meaning. Extend test_run_and_debug_doc.py and test_commands_doc.py to reject localhost:80xx host curls and control characters. Acceptance: grep finds no localhost:800[0-9] or :3100 outside history sections; doc tests pass. Related T-1205. Test: `pytest tests/ops -k 'commands_doc or run_and_debug'`. |
 | T-1539 | Post-deploy smoke fails on a page whose API call keeps returning 5xx, and compares failed-request counts with the last good run | Claude | IN REVIEW; merged de15a55c; live check on next deploy: off-market 503 outside the closed-session wording fails a page, last-good-run.txt written | Source local-data/plugin-reviews/engineering-2026-10-23.md section 7a and section 5 P8 (only the evidence-folder part landed under T-1459). What: the live smoke treats 5xx and ERR_FAILED as warnings, so a deploy with a broken API passes. Fix: a page whose /api or mia-backend call returns 5xx after one retry fails the smoke; ERR_FAILED counts recorded per attempt and compared with the last good run. File: scripts/post-deploy-smoke.cjs. Acceptance: a mocked /monitor?view=alerts returning 503 twice fails the smoke; a single 503 then 200 passes. Test: `node test of post-deploy-smoke page check`. |
-| T-1540 | Compose env contract test: every *_URL a service reads is set for that service | Claude | TODO | Source local-data/plugin-reviews/engineering-2026-10-23.md section 7c. What: T-1470 (jobs had no TRADE_TRACKER_URL, so alert_review read no trades) was found by hand. Fix: an ops test that parses deploy/docker/compose.yaml and scans each service's Python/JS for *_URL env reads (AST or a fixed reader list), failing when a read variable is unset for that service. Acceptance: removing TRADE_TRACKER_URL from jobs in a fixture compose makes the test fail. Test: `pytest tests/ops -k compose_env_contract`. |
+| T-1540 | Compose env contract test: every *_URL a service reads is set for that service | Claude | IN REVIEW; merged 119314c9: compose env contract; 4 missing *_URL set | Source local-data/plugin-reviews/engineering-2026-10-23.md section 7c. What: T-1470 (jobs had no TRADE_TRACKER_URL, so alert_review read no trades) was found by hand. Fix: an ops test that parses deploy/docker/compose.yaml and scans each service's Python/JS for *_URL env reads (AST or a fixed reader list), failing when a read variable is unset for that service. Acceptance: removing TRADE_TRACKER_URL from jobs in a fixture compose makes the test fail. Test: `pytest tests/ops -k compose_env_contract`. |
 | T-1541 | Timing tests on an injected clock: start with the two TIMING files that failed most in the last two weeks | Claude | IN REVIEW; merged 85d0f918: limiter tests (RECURRING T-994) on injected clock, 30/30 runs each | Source local-data/plugin-reviews/engineering-2026-10-23.md section 7d. What: 13 files are marked TIMING (run serially, assert seconds) and 21 waitForTimeout calls sit in e2e specs. Fix: count failures per file in local-data/gate-logs/* for the last two weeks, move the top two onto an injected clock asserting counts and ordering instead of seconds, then drop them from the TIMING list; waitForTimeout calls are replaced with state/response waits as part of T-1498's conversions. Acceptance: the two files pass 20 runs in a row under load and leave the TIMING list. Test: `pytest <the two files> --count 20 (or a loop)`. |
 | T-1542 | Owner check (15 min, three times on Monday): what you look at first before the open, in session and after the close | User | TODO | Source local-data/plugin-reviews/design-2026-10-23.md section 7 'Open questions to check with the owner'. On Mon 26 Oct at 09:05, ~11:00 and after 15:30, say aloud what you look at first; it tells whether the phase card order (T-1474) matches real use. Questions: (1) pre-open, NIFTY plan or yesterday's open trades first? (2) in session, should the paired chart open in the drawer or replace the Desk's centre card? (3) on the phone, glance at alerts only, or also decide? (4) 'Rs' or '₹'? (the Desk mixes 'Risk Rs 3,025' and '−₹3,025/lot' on one card). Acceptance: answers recorded in this row; Claude applies them to T-1474 / T-1510 / T-1506. Test: `n/a (owner answers)`. |
 | T-1543 | F&O futures pre-open split is stale since 7 Sep 2026: add a cited 2026-09-07 era | Claude | IN REVIEW; merged with citations retrieved 2026-10-23 | Source local-data/plugin-reviews/rules-research-2026-10-23.md main table row FO.preopen and ranked item 4 (MISMATCH). Repo: session_schedule.yaml:92 and risk.yaml:59-61 encode order entry 09:00-09:08, matching 09:08-09:12 (the NSE/FAOP/73928 consolidated circular of 28 Apr 2026, sec. 1.1, https://nsearchives.nseindia.com/content/circulars/FAOP73928.zip). The review quotes the current rule as: 09:00-09:05 limit and market orders, 09:05-09:10 limit only, random close between 09:08 and 09:10, matching to 09:12, buffer to 09:15; options have no pre-open. Sources (retrieved 2026-10-23): NSE 'Pre-Open Session' (Equity Derivatives) page https://www.nseindia.com/static/products-services/equity-derivatives-pre-open-session ; SEBI circular 16 Jan 2026 'Introduction of Closing Auction Session (CAS)...' para 5.1 https://www.sebi.gov.in/sebi_data/attachdocs/jan-2026/1768576287344.pdf ; NSE/FAOP/74970 'Modifications in the Pre-Open Call Auction framework' (live after mock sessions 29 Aug and 5 Sep 2026 per NSE/FAOP/76186 https://nsearchives.nseindia.com/content/circulars/FAOP76186.pdf; its text was not read: read it before encoding). Fix: add a valid_from 2026-09-07 era with the split exactly as the NSE sources state, citation (URL, title, retrieved date) on the rows; risk.yaml 'search-confirmed only' note replaced. Acceptance: a fixed-clock test at 09:06 on a date after 7 Sep 2026 reports limit-only pre-open for futures, before that date the old split; option open stays 09:15. Urgency low-medium (futures open price only). Test: `pytest -k session_schedule (fixed clock, both eras)`. |
@@ -816,16 +816,22 @@ history. MIA's **Development** page reads this file.
 | T-1613 | Special-session reader: Muhurat Sun 8 Nov 2026 (cited in session_schedule.yaml) must open the app's session, and replays must include Budget Sun 1 Feb | Claude | TODO | Without it Muhurat stays closed (fail closed). Timings FAOP76940/CMTR76941. Needed before 8 Nov. From T-1548. |
 | T-1614 | Cost model: per-contract option tick floor (stock options under Rs 250 tick 0.01 since 3 Nov 2025) | Claude | TODO | 0.05 floor overstates cost for those. FAOP70382. From T-1548. |
 | T-1615 | backtest_version_watch.todays_share: held_on_older may always be 0 (checks routing HELD_BACKTEST, verdict routing stays UNCHANGED) | Claude | TODO | Verify and fix with a test. From T-1358. |
-| T-1616 | Shell layout shifts: Market panel index numbers shift on first load; 'About this page' moves 1241<->1247 px on every poll | Claude | TODO | No budget impact today but they coincide with page shifts (T-1608 Options CLS). Reserve widths in the shell rail. |
-| T-1618 | Pass Kite REST market depth through market-data chain._option_quote_body to the quote tape (not the WebSocket path) | Claude | TODO | One line: q.get('depth') on the REST path only; WS tick_quote fakes a 1-level book. Needed for T-1344 depth on the tape. |
-| T-1619 | supervisor.py reads time through orchestrator.clock (replace the NOT_ENGINE exception added for T-1002) | Claude | TODO | T-1002 added a reasoned exception in tests/ops/architecture/test_engine_clock_seam.py because liquidity now imports supervisor; owner review or remove by moving to the clock seam. |
-| T-1620 | Tag remaining decisions -> market-data calls (market_context chain/indices, option_guide_router, candles) with a caller | Claude | TODO | Explain the other 'unknown' calls on the Kite API use view. From T-1557. |
+| T-1616 | Shell layout shifts: Market panel index numbers shift on first load; 'About this page' moves 1241<->1247 px on every poll | Claude | IN REVIEW; merged bf77d00d: rail no layout shift | No budget impact today but they coincide with page shifts (T-1608 Options CLS). Reserve widths in the shell rail. |
+| T-1618 | Pass Kite REST market depth through market-data chain._option_quote_body to the quote tape (not the WebSocket path) | Claude | IN REVIEW; merged aa946fb7 | One line: q.get('depth') on the REST path only; WS tick_quote fakes a 1-level book. Needed for T-1344 depth on the tape. |
+| T-1619 | supervisor.py reads time through orchestrator.clock (replace the NOT_ENGINE exception added for T-1002) | Claude | IN REVIEW; merged 98daec9e | T-1002 added a reasoned exception in tests/ops/architecture/test_engine_clock_seam.py because liquidity now imports supervisor; owner review or remove by moving to the clock seam. |
+| T-1620 | Tag remaining decisions -> market-data calls (market_context chain/indices, option_guide_router, candles) with a caller | Claude | IN REVIEW; merged 10c8dc19 | Explain the other 'unknown' calls on the Kite API use view. From T-1557. |
 | T-1623 | System status contradictions: Jobs tile vs card severity disagree; incidents tile amber on any count; '1 part slow' does not name the part | Claude | TODO | Left from T-1483. |
 | T-1624 | Squeezed text left: Trades header 'BANK…', side rail 'Data: st…'; verify Dashboard heatmap title at 851 px | Claude | TODO | Left from T-1562 (the card title rule may cover the heatmap). |
-| T-1625 | Task DB records when each ticket changed status (created / started / built / live-checked / done dates) so the board's ages and 'changed this week' are exact | Claude | TODO | T-1612 board guesses ages from dates in ticket text (370 'live-checked this week' on 24 Oct is inflated). tasks.py update stamps the date per status; export carries it; dev-board-view.js reads it. |
+| T-1625 | Task DB records when each ticket changed status (created / started / built / live-checked / done dates) so the board's ages and 'changed this week' are exact | Claude | IN REVIEW; merged f7c2038a: status dates stamped; board schema 2 | T-1612 board guesses ages from dates in ticket text (370 'live-checked this week' on 24 Oct is inflated). tasks.py update stamps the date per status; export carries it; dev-board-view.js reads it. |
 | T-1627 | Web front door answers 503 with a retry hint (not 500) when a backend is restarting | Claude | TODO | From T-1318: Next rewrite gave 500 at 12:18:44 on 22 Oct while decisions restarted. Proxy/route handlers map ECONNREFUSED to 503 + Retry-After; pages show 'restarting, retrying'. |
-| T-1628 | Tests that run git (test_collaboration, collaboration-smoke) must never touch the real repo's config: scrub GIT_DIR/GIT_WORK_TREE/GIT_* from their env | Claude | IN PROGRESS | 25 Oct: shared .git/config got core.worktree=/mnt/... and user=Fixture <fixture@example.invalid> while agents ran tests; fixture identity comes from tests/ops/test_collaboration.py / scripts/collaboration-smoke.py. Guard test: running them leaves .git/config byte-identical. |
+| T-1628 | Tests that run git (test_collaboration, collaboration-smoke) must never touch the real repo's config: scrub GIT_DIR/GIT_WORK_TREE/GIT_* from their env | Claude | IN REVIEW; merged b1a47011 + 0d934abb (snapshot fails closed); owner: a stray 1-byte /.git in WSL root (18 Oct) breaks git on WSL's root FS - remove with 'rm /.git' as root (auto-mode refused it) | 25 Oct: shared .git/config got core.worktree=/mnt/... and user=Fixture <fixture@example.invalid> while agents ran tests; fixture identity comes from tests/ops/test_collaboration.py / scripts/collaboration-smoke.py. Guard test: running them leaves .git/config byte-identical. |
 | T-1629 | Delete journal.record_new_card_verdicts' own held-card quote workaround (T-1605 made approvals quote held cards) | Claude | TODO | From T-1605. |
+| T-1630 | Operations events never pruned in Docker: decisions has no writable archive mount (orchestrator-observability.sqlite3 784 MB) | Claude | TODO | From T-1204 (P19): archive.root /var/lib/mia/archive not mounted, container FS read-only; add a persistent writable archive volume + retention test; storage registry entry. |
+| T-1631 | Server keyword builder (market_config._name_to_keywords) drops first-word shortcuts at the source; delete AIAD's NAME_FILLER_WORDS copy | Claude | TODO | From T-1485. |
+| T-1632 | AI page Knowledge card shows 'AI busy' (not the board's slow-read text) like News | Claude | TODO | From T-1296; components/ai/ai-screens.ts. |
+| T-1633 | scripts/repair_carried_legs.py still defaults to WSL /opt/mia paths | Claude | TODO | From T-1204. |
+| T-1634 | Decisions and market-data reads over their 500 ms p95 budget (22 Oct: 3162 / 1955 ms) per the new budget report | Claude | TODO | From T-491; profile the slowest routes after deploy using budget_reports. |
+| T-1635 | coach.js computes a break-even rate in the browser (statistics maths in the UI) | Claude | TODO | mia/orchestrator/dashboard/coach.js:51; serve it from decisions. From T-1522. |
 | T-1412 | Web data 5/6: chart libraries load only where a chart is shown (next/dynamic + Suspense, fixed-size placeholder) | Codex | DONE | Part of T-1405 (owner 22 Oct: use React hooks/store/Suspense for performance; decision: NO new library - @tanstack/react-query already in mia/web is the one server-data store; components/QueryProvider.jsx keeps its notifyManager microtask scheduler, T-1227). Owner Codex, reviewer Claude. Lane: mia/web only. Do NOT touch: components/shell/*, lib/use-shell-status.js, components/alerts-global/*, components/chart/LiveChart*.jsx, app/globals.css, app/ui-tokens.css, lib/ui-core/*, lib/ui-layout.js, mia/config/ui/* (Claude: one-layout build T-1394 B2-B5, frozen config - the commit hook rejects edits there). Keep every poll interval exactly as today unless the ticket says otherwise. Retire means delete: remove replaced timers/hooks, no wrappers or aliases. UI tests check behaviour, not pixels. Before handing over: scripts/precheck.sh client in WSL must print PRECHECK PASSED. What: recharts and lightweight-charts are in the first-load bundle of pages that show no chart. Wrap each component importing them (grep under components/ and app/; for components/chart/LiveChart*.jsx, owned by Claude, wrap only at the page import site) in next/dynamic with ssr:false and a placeholder with the chart's exact final size (startup CLS must stay under 0.1). Acceptance: next build route table before/after in the ticket note, First Load JS lower on pages without a chart (/, /trades, /system at least); t452 layout audit passes at 1366, 1920 and 390; chart page specs pass. Test: `cd mia/web && npm run build && npx playwright test tests/e2e/t452-layout-audit.spec.ts`. Codex 22-23 Oct night on codex/web-live-query (b8303ae8 + 2b47a7bb); merged into develop by Claude 23 Oct ~04:30: chart bundles deferred with reserved loading frames. Review + gate pending. 23 Oct ~06:25 live: deployed 1851b323 (gate PASSED 4m56s), smoke PASS, all 8 containers on the 1851b323 images. 23 Oct ~12:00 live check in Chrome (Claude review of Codex's work): stock pop-up chart chunks lazy (Charts page imports directly since 09bdc35a fix); gate t452/t1412 pass. |
 | T-1411 | Web data 4/6: small pollers onto useLiveQuery (Dev board, trade journal, idea comparison, orchestrator probe) | Codex | DONE | Part of T-1405 (owner 22 Oct: use React hooks/store/Suspense for performance; decision: NO new library - @tanstack/react-query already in mia/web is the one server-data store; components/QueryProvider.jsx keeps its notifyManager microtask scheduler, T-1227). Owner Codex, reviewer Claude. Lane: mia/web only. Do NOT touch: components/shell/*, lib/use-shell-status.js, components/alerts-global/*, components/chart/LiveChart*.jsx, app/globals.css, app/ui-tokens.css, lib/ui-core/*, lib/ui-layout.js, mia/config/ui/* (Claude: one-layout build T-1394 B2-B5, frozen config - the commit hook rejects edits there). Keep every poll interval exactly as today unless the ticket says otherwise. Retire means delete: remove replaced timers/hooks, no wrappers or aliases. UI tests check behaviour, not pixels. Before handing over: scripts/precheck.sh client in WSL must print PRECHECK PASSED. Needs ticket 1. What: move these data polls to useLiveQuery (same URL and interval) and delete their timers: components/DevelopmentBoard.jsx (30 s, ~46), components/ManualTradeJournal.jsx (REFRESH_MS, ~106), components/chart/IdeaComparisonPanel.jsx (~132; the only chart file allowed), app/orchestrator/page.jsx (PROBE_MS, ~66). Leave alone: 1-second clocks, lib/telemetry.js flush, app/kite-callback/page.jsx, components/chart/poller.js (live candles), lib/use-shell-status.js and components/alerts-global/* (Claude, B4). Acceptance: the specs covering these pages pass; one read per URL per interval and none in a hidden tab (request-count check). Test: `cd mia/web && npx vitest run tests/data && npx playwright test tests/e2e --grep "Development\|journal\|comparison\|orchestrator"`. Codex 22-23 Oct night on codex/web-live-query (b8303ae8 + 2b47a7bb); merged into develop by Claude 23 Oct ~04:30: small pollers unified, hidden test-mode reads paused. Review + gate pending. 23 Oct ~06:25 live: deployed 1851b323 (gate PASSED 4m56s), smoke PASS, all 8 containers on the 1851b323 images. 23 Oct ~12:00 live check in Chrome (Claude review of Codex's work): small pollers on the shared hook; release gate passed with them since 09bdc35a; live pages answer. |
 | T-1410 | Web data 3/6: Dashboard reads through useLiveQuery; delete the timers in useDashboard.js / useDashboardData.js | Codex | DONE | Part of T-1405 (owner 22 Oct: use React hooks/store/Suspense for performance; decision: NO new library - @tanstack/react-query already in mia/web is the one server-data store; components/QueryProvider.jsx keeps its notifyManager microtask scheduler, T-1227). Owner Codex, reviewer Claude. Lane: mia/web only. Do NOT touch: components/shell/*, lib/use-shell-status.js, components/alerts-global/*, components/chart/LiveChart*.jsx, app/globals.css, app/ui-tokens.css, lib/ui-core/*, lib/ui-layout.js, mia/config/ui/* (Claude: one-layout build T-1394 B2-B5, frozen config - the commit hook rejects edits there). Keep every poll interval exactly as today unless the ticket says otherwise. Retire means delete: remove replaced timers/hooks, no wrappers or aliases. UI tests check behaviour, not pixels. Before handing over: scripts/precheck.sh client in WSL must print PRECHECK PASSED. Needs ticket 1. What: components/dashboard/useDashboard.js (its usePoll ~line 55 and setIntervals ~29, ~70) and useDashboardData.js (~24) read through useLiveQuery with the same URLs and intervals; delete the hand timers and the dashboard usePoll export (update importers). Acceptance: Dashboard specs pass unchanged; hydration spec still has no server/browser mismatch; request count (fixed clock, two intervals) = one read per URL per interval; hidden tab = no reads. Test: `cd mia/web && npx vitest run tests/data && npx playwright test tests/e2e/dashboard-hydration.spec.ts tests/e2e/t629-one-screen-pages.spec.ts`. Codex 22-23 Oct night on codex/web-live-query (b8303ae8 + 2b47a7bb); merged into develop by Claude 23 Oct ~04:30: Dashboard timers replaced (+9e109184 hidden-tab index sparks, 8837325b cleanup + heatmap check). Review + gate pending. 23 Oct ~06:25 live: deployed 1851b323 (gate PASSED 4m56s), smoke PASS, all 8 containers on the 1851b323 images. 23 Oct ~12:00 live check in Chrome (Claude review of Codex's work): Dashboard timers replaced: one read per URL per interval on the live page (see T-1408 counts). |
@@ -841,7 +847,7 @@ history. MIA's **Development** page reads this file.
 | T-1201 | Docker: services, images and internal addresses named by their role (web, server, decisions, trades, market-data, live-signals, jobs, ai, ai-web) | Claude | DONE | Owner 21 Oct night: rename the engine/image/name as per their work, no compat aliases. compose service keys, images marketmind/<role>:<tag> (one per service), DNS names in compose env, code defaults (loop.py, signal_engine.yaml, risk_budget_router, loopback_url allowlist, gateway, personal_trades, system_controller probes), Run-Docker.ps1/run-docker.sh/mm.ps1/watchdog.py, dev mirror (production container name), tests. Data: all mounts are bind mounts of unchanged host folders, no named volumes. First deploy: Run-Docker/run-docker.sh remove containers with the old service labels (hotfix refused until then), AI kept on if it was on. Rollback must target a post-rename commit (old code rejects the new hostnames; old images have other names). Acceptance: full gate passes; live deploy shows 7 default containers healthy, Desk/Session/Operations pages read live data, mm ai on/off works. Test: `pytest tests/ops/test_t1179_role_names.py tests/ops/test_docker_compose_contract.py tests/ops/test_docker_linux_runner.py tests/ops/test_t1172_services_on_demand.py tests/ops/test_docker_watchdog.py mia/orchestrator/tests/test_loopback_url.py`. Test command file is tests/ops/test_t1201_role_names.py (new: role names, URL hosts resolve to compose services, no aliases, data folders unchanged, first-deploy migration, loop schedule from batches.yaml). Live 22 Oct 06:4x-06:5x IST on f7c1097a: docker ps: marketmind-prod-{web,server,decisions,trades,market-data,live-signals,jobs} healthy on images marketmind/<role>:prod plus ai; Desk, System and AI pages read live data; mm ai warm loaded qwen3:8b at 06:14. |
 | T-1202 | Docker: remove the one-time rename migration (old service names) from Run-Docker.ps1 and run-docker.sh after the first T-1201 deploy | Claude | IN REVIEW; merged 961e4a47: one-time rename migrations deleted | After the first full deploy of T-1201 on the live PC (and the cloud VM if used): delete the $renamed block and the aiad/aiad-web AI-running check in deploy/docker/Run-Docker.ps1, RENAMED_SERVICES/remove_renamed and the old names in ai_profile in deploy/docker/run-docker.sh, and test_first_deploy_replaces_containers_with_the_old_service_names in tests/ops/test_t1201_role_names.py. Acceptance: docker ps shows no container labelled with an old service name; tests updated. Test: `pytest tests/ops/test_t1201_role_names.py tests/ops/test_t1172_services_on_demand.py`. 22 Oct (T-1200): also delete the one-time host folder rename athena-state -> server-state, athena-candles -> server-candles ($pendingDataDirRenames in deploy/docker/Run-Docker.ps1; LEGACY_DIR_RENAMES/find_pending_renames/rename_legacy_dirs and the check in check_data_dirs in deploy/docker/run-docker.sh) and tests/ops/test_t1200_data_folder_rename.py, after the first full deploy on every host shows no athena-* folder under the data root. Every line to delete carries the marker T-1202 (tests/ops/test_t1200_no_athena.py allows the old name only on those lines); then drop the MIGRATION list there. |
 | T-1203 | Session page: read the F&O ban-list times from mia/config/batches.yaml loop.ban_list_slots_ist, then delete mia/deploy/systemd/mia-ban-list.timer | Codex | TODO | T-1162 made batches.yaml the only schedule; the last unit file kept is mia-ban-list.timer because mia/athena/app/client/components/session-v2/server-config.js (and session-v2.test.jsx) parse it; in Docker the web image has no mia/deploy, so the page's ban-list times are already empty there. Files: server-config.js, tests/session-v2.test.jsx, mia/orchestrator/tests/test_t411_nse_fetch.py, tests/ops/test_no_systemd_units.py (drop the allowance), git rm the timer. Acceptance: Session page shows the 9 ban-list times from batches.yaml in the Docker build; no unit file tracked. Test: `vitest run tests/session-v2.test.jsx; pytest tests/ops/test_no_systemd_units.py`. Note 23 Oct night: local-data/plugin-reviews/simplify-2026-10-23.md section 15 confirms: the timer still feeds web components/session/server-config.js:48 and session/model.js:135 (tests session-page.test.jsx:77, test_t411_nse_fetch.py:78); also delete the comment at market_events.yaml:72 and the ALLOWED entry in tests/ops/test_no_systemd_units.py:16. |
-| T-1204 | Retire the rest of the WSL runtime tier (scripts and launchers that still call systemd, the marketmind WSL CLI or /opt/mia) | Claude | IN REVIEW; merged 961e4a47: old dev scripts deleted, guard test; mm_logs/session_* still call systemctl | Owner 21 Oct: retiring = removing dead code. Left after T-1162/T-1178 cleanup because they are not only systemd files: scripts/marketmind.sh (calls the deleted install-suite.sh), mia/scripts/app.sh, scripts/watchdog.sh, Watch-MarketMindWsl.ps1, Install-WslWatchdog.ps1, post-update.sh, preclean-deployed.sh, coldstart_drill.sh, verify.py, mm_logs.py, watch-stack.sh, operator-group.sh, Test-VasunWslCopy.ps1, machine-data.sh, status_all.py, scripts/go_no_go.py (WSL loopback ports; its systemd timer and Morning-Check launcher are gone), mia/bootstrap.ps1 (logon task starts the deleted mia.target); root launchers still calling WSL: Export-/Import-/Study-MarketMind-Session, Load-FNO-Ban-List, Signal-Engine-Mode, Run-Fault-Drills, Build-MarketMind-Data, Crash-Report (move each to a Docker equivalent or delete); tests pinning them (e.g. test_bootstrap_history_depth, test_logs_retention unit fixture, test_policy_and_go_no_go). Keep what the release gate needs in WSL (bootstrap-wsl.sh venv parts). Acceptance: no tracked file calls systemctl, install-suite.sh or the marketmind WSL CLI; cleanup-check passes. Test: `pytest tests/ops`. 22 Oct, uncommitted, syntax checks only (suites not run, owner). DELETED (git rm): root launchers Build-MarketMind-Data/Crash-Report/Export-/Import-/Study-MarketMind-Session/Load-FNO-Ban-List/MarketMind-Tools/Run-Fault-Drills/Signal-Engine-Mode.cmd; mia/bootstrap.ps1, mia/scripts/app.sh, mia/deploy/env/*; scripts: marketmind.sh (the marketmind CLI incl. update), promote-main.sh, deployed-marker.sh, post-update.sh, status_all.py, coldstart_drill.sh, launch_tasks.py, runtime-perms.sh, operator-group.sh, watchdog.sh, watchdog-lib.sh, Watch-MarketMindWsl.ps1, Install-WslWatchdog.ps1, Test-VasunWslCopy.ps1, preclean-deployed.sh, verify.py, watch-stack.sh, machine-data.sh, migrate-to-monorepo.sh, ollama-port-guard.sh, demo-readiness.sh, ensure-archive.sh, fault-drill.sh, fault_drill.py, ban_list_cli.py, engine_mode.py, state_transfer.py, go-no-go.sh, ai-diagnose.sh, collect-diagnostics.sh, crash_report_wsl.sh, and the PS1s behind the launchers (MarketMind-Ops/Policy/Shared/Tools, Build-MarketMindData, Collect-CrashReport, Export/Import/Study-MarketMindSession, Install-StudySchedule, Load-BanList, Run-FaultDrills, Set-SignalEngineMode); test-runtime-perms.sh, test-deployed-marker.sh, scripts/tests/* and 20 tests/ops files that only covered them. GATE: removed the 'watchdog helpers' job and test-runtime-perms from release-gate.sh + release-gate-parallel.sh (FAIL_ORDER too) and test_t929 guard. EDITED tests (t360, t400, t409, scheduler_clockdrill, disk_guard, root_gitignore_env, t594, t265, t1182, t899, dev_gate, collaboration), pre-push reminder, collaboration.py, ops.conf/mm_policy (DRILL_* gone), workspace tasks, bootstrap-wsl.sh trimmed to the gate env. Docs: CLAUDE.md, README.md, OPERATIONS.md, RUN-AND-DEBUG.md, PROCESS.md, MIGRATION_CHECKLIST.md, CODEX-ONBOARDING.md. KEPT: bootstrap-wsl.sh + install-signal-engine-optional.sh (gate env), test-js.sh (mm.ps1), go_no_go.py + disk_guard.py + mm_policy.py (only morning go/no-go; still probes WSL loopback ports, no Docker launcher: follow-up), session_bundle/transfer/report.py + mm_logs.py + settings_overview.py + their test-*.sh (imported by mia tests), mia-ban-list.timer (T-1203 TODO), Backup-MarketMind-Data.cmd (Docker). Left: personal_trades.py MAINT flag branch (writer gone), mia/web/lib/session-controls.js Install-StudySchedule text (Codex lane). Test: release gate later (tests/ops, orchestrator). LIVE CHECK FAILED 22 Oct: acceptance 'no tracked file calls systemctl' not met in f7c1097a: mia/scripts/dev/deploy-client.sh, status-loop.sh, watch-service.sh and mia/.vscode/tasks.json still call systemctl (mia-client/mia-server units); scripts/mm_logs.py, session_bundle.py, session_report.py also (kept, noted). Retire the dev scripts + vscode task. LIVE CHECK FAILED 22 Oct 11:56 (repo, develop e86af532): acceptance 'no tracked file calls systemctl' still not met: mia/.vscode/tasks.json:65 (sudo systemctl restart mia-server ...), mia/scripts/dev/deploy-client.sh:8,30-32, status-loop.sh:7-8, watch-service.sh:11-16; deploy-client.sh:12 and install-signal-engine-optional.sh:5 still tell the reader to run 'marketmind update'; scripts/mm_logs.py, session_bundle.py, session_report.py also call systemctl (kept). Retire mia/scripts/dev/* and the vscode task. Note 23 Oct night: release-gate-parallel.sh, disk_guard.py, mm_policy subcommands, the retired session tools and their gate shell tests (local-data/plugin-reviews/simplify-2026-10-23.md 9/14, local-data/plugin-reviews/engineering-2026-10-23.md 7a) are ticketed together in T-1526. |
+| T-1204 | Retire the rest of the WSL runtime tier (scripts and launchers that still call systemd, the marketmind WSL CLI or /opt/mia) | Claude | IN REVIEW; merged 66a9ea5a: WSL session tools deleted | Owner 21 Oct: retiring = removing dead code. Left after T-1162/T-1178 cleanup because they are not only systemd files: scripts/marketmind.sh (calls the deleted install-suite.sh), mia/scripts/app.sh, scripts/watchdog.sh, Watch-MarketMindWsl.ps1, Install-WslWatchdog.ps1, post-update.sh, preclean-deployed.sh, coldstart_drill.sh, verify.py, mm_logs.py, watch-stack.sh, operator-group.sh, Test-VasunWslCopy.ps1, machine-data.sh, status_all.py, scripts/go_no_go.py (WSL loopback ports; its systemd timer and Morning-Check launcher are gone), mia/bootstrap.ps1 (logon task starts the deleted mia.target); root launchers still calling WSL: Export-/Import-/Study-MarketMind-Session, Load-FNO-Ban-List, Signal-Engine-Mode, Run-Fault-Drills, Build-MarketMind-Data, Crash-Report (move each to a Docker equivalent or delete); tests pinning them (e.g. test_bootstrap_history_depth, test_logs_retention unit fixture, test_policy_and_go_no_go). Keep what the release gate needs in WSL (bootstrap-wsl.sh venv parts). Acceptance: no tracked file calls systemctl, install-suite.sh or the marketmind WSL CLI; cleanup-check passes. Test: `pytest tests/ops`. 22 Oct, uncommitted, syntax checks only (suites not run, owner). DELETED (git rm): root launchers Build-MarketMind-Data/Crash-Report/Export-/Import-/Study-MarketMind-Session/Load-FNO-Ban-List/MarketMind-Tools/Run-Fault-Drills/Signal-Engine-Mode.cmd; mia/bootstrap.ps1, mia/scripts/app.sh, mia/deploy/env/*; scripts: marketmind.sh (the marketmind CLI incl. update), promote-main.sh, deployed-marker.sh, post-update.sh, status_all.py, coldstart_drill.sh, launch_tasks.py, runtime-perms.sh, operator-group.sh, watchdog.sh, watchdog-lib.sh, Watch-MarketMindWsl.ps1, Install-WslWatchdog.ps1, Test-VasunWslCopy.ps1, preclean-deployed.sh, verify.py, watch-stack.sh, machine-data.sh, migrate-to-monorepo.sh, ollama-port-guard.sh, demo-readiness.sh, ensure-archive.sh, fault-drill.sh, fault_drill.py, ban_list_cli.py, engine_mode.py, state_transfer.py, go-no-go.sh, ai-diagnose.sh, collect-diagnostics.sh, crash_report_wsl.sh, and the PS1s behind the launchers (MarketMind-Ops/Policy/Shared/Tools, Build-MarketMindData, Collect-CrashReport, Export/Import/Study-MarketMindSession, Install-StudySchedule, Load-BanList, Run-FaultDrills, Set-SignalEngineMode); test-runtime-perms.sh, test-deployed-marker.sh, scripts/tests/* and 20 tests/ops files that only covered them. GATE: removed the 'watchdog helpers' job and test-runtime-perms from release-gate.sh + release-gate-parallel.sh (FAIL_ORDER too) and test_t929 guard. EDITED tests (t360, t400, t409, scheduler_clockdrill, disk_guard, root_gitignore_env, t594, t265, t1182, t899, dev_gate, collaboration), pre-push reminder, collaboration.py, ops.conf/mm_policy (DRILL_* gone), workspace tasks, bootstrap-wsl.sh trimmed to the gate env. Docs: CLAUDE.md, README.md, OPERATIONS.md, RUN-AND-DEBUG.md, PROCESS.md, MIGRATION_CHECKLIST.md, CODEX-ONBOARDING.md. KEPT: bootstrap-wsl.sh + install-signal-engine-optional.sh (gate env), test-js.sh (mm.ps1), go_no_go.py + disk_guard.py + mm_policy.py (only morning go/no-go; still probes WSL loopback ports, no Docker launcher: follow-up), session_bundle/transfer/report.py + mm_logs.py + settings_overview.py + their test-*.sh (imported by mia tests), mia-ban-list.timer (T-1203 TODO), Backup-MarketMind-Data.cmd (Docker). Left: personal_trades.py MAINT flag branch (writer gone), mia/web/lib/session-controls.js Install-StudySchedule text (Codex lane). Test: release gate later (tests/ops, orchestrator). LIVE CHECK FAILED 22 Oct: acceptance 'no tracked file calls systemctl' not met in f7c1097a: mia/scripts/dev/deploy-client.sh, status-loop.sh, watch-service.sh and mia/.vscode/tasks.json still call systemctl (mia-client/mia-server units); scripts/mm_logs.py, session_bundle.py, session_report.py also (kept, noted). Retire the dev scripts + vscode task. LIVE CHECK FAILED 22 Oct 11:56 (repo, develop e86af532): acceptance 'no tracked file calls systemctl' still not met: mia/.vscode/tasks.json:65 (sudo systemctl restart mia-server ...), mia/scripts/dev/deploy-client.sh:8,30-32, status-loop.sh:7-8, watch-service.sh:11-16; deploy-client.sh:12 and install-signal-engine-optional.sh:5 still tell the reader to run 'marketmind update'; scripts/mm_logs.py, session_bundle.py, session_report.py also call systemctl (kept). Retire mia/scripts/dev/* and the vscode task. Note 23 Oct night: release-gate-parallel.sh, disk_guard.py, mm_policy subcommands, the retired session tools and their gate shell tests (local-data/plugin-reviews/simplify-2026-10-23.md 9/14, local-data/plugin-reviews/engineering-2026-10-23.md 7a) are ticketed together in T-1526. |
 | T-1205 | Docs: drop the WSL/systemd runtime from README, OPERATIONS, MIGRATION_CHECKLIST, RUN-AND-DEBUG and the AIAD warm.py comment | Claude | IN REVIEW; merged 961e4a47: OPERATIONS/MIGRATION_CHECKLIST Docker wording | After T-1162 deleted the systemd units, install-suite.sh and the WSL launchers, README.md (Installed inside WSL...), docs/OPERATIONS.md, docs/MIGRATION_CHECKLIST.md (new-machine install), docs/RUN-AND-DEBUG.md and aiad/src/aiad/core/warm.py line ~35 (cites install-suite.sh) still describe them. Rewrite to the Docker runtime (docs/COMMANDS.md is the command list). Acceptance: grep finds no current-tense instruction to use systemd, install-suite.sh or Launch-MarketMind.cmd outside docs/audit and docs/reviews. Test: `pytest tests/ops/test_commands_doc.py`. Note 23 Oct night: local-data/plugin-reviews/engineering-2026-10-23.md section 6 found RUN-AND-DEBUG.md §1 and OPERATIONS.md (lines 149, 424-433, 566, 618) still give systemd names and host curls to unpublished ports; the full Docker-docs fix is T-1538. |
 | T-1206 | AIAD: token-guarded POST /v1/knowledge/intake and /v1/warm, called by the jobs container's loop on the batches.yaml schedule when AI is on | Claude | TODO | Why T-1178 could not be done from the jobs container alone (21 Oct night): intake and warm-up are 'ai-router knowledge intake' / 'ai-router warm' (aiad package), which exists only in the ai image; the jobs image is MIA-only, has no Docker socket (by design) and must not write AIAD's knowledge store (aiad-state). So: (1) aiad/src/aiad/api/app.py: two bearer-token service routes (client mia) that run knowledge.intake.run / core.warm.warm, one at a time, 409 while one runs; (2) mia/config/batches.yaml loop: aiad_intake_slots (market cadence 2 min 08:45-15:45 Mon-Fri, 30 min otherwise, as the deleted timers) and warm_ist 08:55 Mon-Fri; (3) mia/batch_scheduler/loop.py: actions that POST to http://ai:8766 with AIAD_CLIENT_TOKEN_FILE; connection refused / DNS failure = 'AI off', skipped and logged once, never an incident. Check first whether warm-up is still needed after T-1169 (model kept per request until the window end). Acceptance: with AI on, intake_runs rows appear every slot; with AI off, the loop logs skipped and nothing fails. Test: `pytest aiad/tests mia/orchestrator/tests/test_batch_scheduler_loop.py`. |
 | T-1207 | Orphan sweep after restructuring (web) | Claude | DONE | 22 Oct night, uncommitted, TypeScript-parser parse + import-graph check of 580 mia/web + desk files only (0 parse errors, 0 unresolved imports); vitest/Playwright/build not run. DELETED: (1) dead modules kept alive only by their own tests: components/NewsCard.jsx, components/SystemLinks.jsx (+SystemLinks.module.css), components/market-insight/TickerBar.jsx, lib/alert-decision.js, lib/chart-window.js, lib/dashboard-time.js, lib/module-insights.js, lib/ticker-query.js, lib/ticker-universe-refresh.js, components/settings/config-context.jsx; their tests alert-decision, dashboard-time, module-insights, ticker-query, ticker-universe-refresh, system-links-summary, settings-page-composition; parts trimmed in ai-chip, t806-ages, committee-ui, ist-format-guard, market-insight-views, market-insight-fields (ticker screen now rendered at its Q5 location), settings-page, kite-credentials-guard. (2) route folders that next.config.js redirects() always sends to /system before any page renders: app/audit, app/ledger-maintenance, app/batches, app/session, app/settings. (3) 30 dead exports: api-client getTradeJournal, saveTradeReview, getSources, createFinanceTransaction, getCandleStorageReport, getOfflineDataStatus, getPortfolios, importPortfolioCsv, deletePortfolio, getTickerUniverse, getActiveBroker, getHoldingsSyncStatus, importManualHoldings, refreshSnapshotLtp, getSessionScreenshots; schedule PHASES/phaseTone, useRiskBudget, market-insight parts Kv/Card/AnswerCard/StateLine, session STATES, Settings READ_PATHS, SHELL_PHASES, nav BRAND, PageHeader StatusPill, INDICATORS_NEED_SERVER_ALIGNMENT, DAY_REFRESH_MS/DAY_BASIS, NO_ENDPOINT, telemetry pendingCount; plus 10 unused imports/locals. (4) CSS: old .dashboard block in MarketDeskLayout.module.css, ticker block in MarketInsight.module.css. (5) manual holdings browser import (lead request): e2e t503 deleted, indicator-calendar-date and t913 seed rows via a mocked GET /zerodha/holdings/manual, t1095/t595 removeItem lines gone, t970 guard has no exception, no retired name left in mia/web. Baselines: all 47 match a live toHaveScreenshot name, none removed. Desk: every file is loaded by index.html or trade-alarm.js and served by api.py; nothing deleted. Deps: all used; react-is has no importer (recharts peer, kept). KEPT/UNCERTAIN: components/ui/AiChip.jsx (no caller, but the owner AI-label rule needs it; follow-up: wire it into AI-written blocks or retire the rule); 50 of 55 app/api route handlers sit under backendUrl DOMAINS, so browser tracedFetch calls bypass them to /mia-backend/server - verify with live request logs before retiring them and their lib/server services; docs/architecture/MODULAR-ARCHITECTURE.md cites app/settings/page.jsx as an example. Test: `scripts/precheck.sh client (vitest + Playwright) in the release gate`. API ROUTE VERDICTS (22 Oct night, static proof, resolves the KEPT/UNCERTAIN app/api item above; uncommitted; parse + import check of 449 mia/web files: 0 errors, 0 unresolved; vitest/Playwright not run). Callers checked per route: (a) lib/backend-transport.js backendUrl(): tracedFetch/backendFetch send /api/{news,sources,ai,knowledge,finance,zerodha,research,tickers,stocks,broker,portfolio,orders,audit,settings,ledger-maintenance}/* to /mia-backend/server/* and /api/backtest/* to /mia-backend/server/wealth/backtest/*; use-shell-status getJson uses backendFetch too; (b) every '/api/' literal in app, components, lib, hooks; (c) next.config.js rewrites/redirects and middleware.js (no /api rewrite to a handler); (d) Desk mia/orchestrator/dashboard: no web /api call; (e) repo outside mia/web: only AIAD :3100 /api/aiad probes and historical docs; (g) compose healthcheck GET / only, watchdog port probe only, COMMANDS.md none. KEPT (8): broker/kite/credentials = LIVE (saveKiteAppCredentials calls raw fetch, bypassing backendUrl; filters the reply to saved/hasApiKey/apiKeyHint); broker/kite/login = LIVE (a href=KITE_LOGIN_PATH in KiteSection, KiteLoginSection, kite-callback CallbackView); zerodha/prices/stream = LIVE (EventSource in subscribeLivePricesStream: LiveChart, IdeaComparisonPanel, PortfolioPage); data-sources = LIVE (not in DOMAINS; fetchDataSources, shell strip); market-insight/[...path] = LIVE (insightGet raw fetch, Session.jsx snapshots/status); market-insight/context = LIVE (insightGet('context'), InsightScreen); shell/context = LIVE (useGlobalAlerts, use-shell-status, PortfolioPage); shell/stream = LIVE (use-shell-status fetchStream). DELETED (47) = DEAD, every caller goes through backendUrl to the Python server and no bypass exists: audit, backtest/run, backtest/runs (rewritten to /wealth), broker/accounts, broker/accounts/[id], broker/active, broker/kite/{complete,connect,diagnostics,disconnect,status}, finance/{accounts,forecast,salary-credit,transactions}, knowledge/sync, ledger-maintenance, news, news/consolidated, news/[...slug], orders, portfolio, research/[...path], settings, sources, stocks/[ticker]/deep-dive, tickers/scan/run, tickers/scan/status, tickers/universe, tickers/[symbol]/analysis, zerodha/candles/{integrity,report,sync}, zerodha/holdings, zerodha/holdings/{import,sync,[symbol]/analysis}, zerodha/live-prices, zerodha/live-prices/refresh-snapshot, zerodha/market-state, zerodha/offline-data/{status,sync}, zerodha/portfolio/insights, zerodha/portfolio/[id], zerodha/portfolio/[id]/import-csv, zerodha/portfolio-analysis, zerodha/portfolios. lib/server deleted: finance/*, live-prices/*, news/*, portfolio/*, portfolio-analysis/*, stocks/*, tickers/* (39 files); broker-controller/dto/service trimmed to saveKiteCredentials + kiteLogin; server-backends serverBackendUrl + serverBackendRequestOptions removed. Tests deleted (only exercised dead code): candle-report, finance-accounts, finance-forecast, finance-salary-credit, finance-transactions, live-prices, news-consolidated, news-route, offline-data-status, portfolio-analysis, stock-deep-dive, ticker-analysis, ticker-scan, ticker-universe, zerodha-holdings (-mvc), research-proxy-route, t425-candles-integrity-unavailable; trimmed: broker-mvc-boundary (2 routes, credentials DTO + redaction), kite-credentials-guard (status-proxy case gone; stale settings/page.jsx scan check now KiteSection.jsx), t490 (completion case gone), server-backends. Note: the deleted status/complete handlers' DTO filters never ran live (backendUrl bypassed them); the server's own mia/server/tests/test_kite_key_exposure.py guards /broker/kite/status. Playwright page.route mocks of the deleted paths are mocks, not callers (left). Duplicates ticketed: T-1208 (shell/context and market-insight/context re-parse mia/config in JS beside the Orchestrator), T-1209 (prices/stream SSE proxy beside the /mia-backend/server rewrite). docs/architecture/MODULAR-ARCHITECTURE.md + tests/ops/test_modular_architecture_doc.py example (broker/kite/credentials) is a kept route: unchanged. Correction: lib/server files deleted = 45 (finance 12, portfolio 9, tickers 9, news 6, live-prices 3, portfolio-analysis 3, stocks 3), not 39. Live 22 Oct 06:4x-06:5x IST on f7c1097a: /api/news -> 404 (deleted), kept /api/shell/context and /api/data-sources -> 200; dashboard, portfolio, system load in Chrome. |
@@ -929,7 +935,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-488 | Claude: ADR-16 database layer: one connect helper in market_contracts, numbered `PRAGMA user_version` migrations with a backup first (01 F9, §4.5, P2-3; T-289 closed without it) | Claude | Claude review agent | IN REVIEW (slice 1, this commit): market_observability/sqlite_migrations.py migrate(): numbered user_version migrations, VACUUM INTO backup first, one BEGIN IMMEDIATE txn per step, re-read under lock, idempotent, refuses downgrade, via sqlite_pool; adopted by the Telegram inbox (v1 = original schema). 15 tests (3 fail on old). REMAINING (row stays open after review): copy-of-live test, adopt other DBs + ALTER TABLE -> migrations, one connect helper, backup retention, gate check user_version>0 | Migration test on a copy of the live DB; no ad-hoc ALTER TABLE left |
 | T-489 | Separate operations events and compact retained evidence | Claude | Claude review agent | DONE; verified 17 Oct: Acceptance evidence recorded 15 Oct (572 decisions, 97,066 -> 13,993 bytes each, rehearsal on snapshot copy, idempotent migrate, integrity ok); live orchestrator-observability.sqlite3 / orchestrator-evidence.sqlite3 are separat... | Migration + rollback rehearsed; bytes per decision measured before and after |
 | T-490 | Harden broker-login role checks, passcodes and incident handling | Claude | Claude review agent (independent) | IN REVIEW (part 1); 16bdd672 built 17 Oct: Kite login live-machine only, host guard on by default, backend write cross-site check, watchdog redaction; tests fail on old code; remaining: API token on write routes, AIAD token scope, owner questions (scope doc); gated (3e4066c5, 4m34s) and deployed 17 Oct | Each item with a test; nothing reads or prints secrets |
-| T-491 | Add cached platform health and performance monitoring | Claude | Claude review agent | IN REVIEW; cached platform-health read model GET /api/system/status (system_status.py, test_t491_system_status.py); open: budget report in the evening bundle (15 Oct board reconciliation: code + tests found by grep for the id; built 10 Oct, landed in release 531eb549) | Regression tests for the middleware errors; budget report in the evening bundle |
+| T-491 | Add cached platform health and performance monitoring | Claude | Claude review agent | IN REVIEW; merged 442066f2: budget_report batch 16:45 | Regression tests for the middleware errors; budget report in the evening bundle |
 | T-492 | Use verified exchange schedules and symbols across engines | Claude | Claude review agent | DONE; verified 17 Oct: orchestrator/tests/test_t492_session_time_literals.py on main (889d4343) ratchets every session-time literal outside session_schedule.yaml with a reason; gated | No session-time literal outside session_schedule.yaml; every rule with URL and date (D-004) |
 | T-493 | Flag conflicting directions across signal engines | Claude | Claude review agent | DONE; verified 17 Oct: desk-model.js markConflicts present; mia/tests/test_t493_engine_conflict.js in the gate node job. | Presentation only; fixture with opposite-side ideas shows CONFLICT |
 | T-494 | Persist journal, alert timing, overrides and carry outcomes | Codex | Claude review agent | IN REVIEW; source SHA 370f00fd; Python precheck passed; 370f00fd; Claude-reviewed 18 Oct, merged to develop | Schema across Orchestrator and Tracker with migration; no trading-value change |
@@ -1124,3 +1130,922 @@ Not tickets: they are not counted in the status block. Already decided and not r
 | R-063 | Code in MarketMind only; MIA and AIAD as folders; AI and RAG out of MIA into AIAD; one board; Codex gets only small tickets | Claude (user) | DONE | T-103, T-104, T-108, T-115 Closed 23 Oct: every child ticket is DONE, SUPERSEDED or DROPPED (docs/board-archive/2026-10.md; owner bulk acceptance on the live machine 9 Oct). Rules that still bind live in CLAUDE.md / DECISIONS.md. |
 | R-062 | Monday readiness: MIA authoritative, AIAD advisory and never blocking, every signal traceable, no-trade invariant | Claude (user) | DONE | T-105–T-107, T-099, T-101 Closed 23 Oct: every child ticket is DONE, SUPERSEDED or DROPPED (docs/board-archive/2026-10.md; owner bulk acceptance on the live machine 9 Oct). Rules that still bind live in CLAUDE.md / DECISIONS.md. |
 | R-061 | MarketMind bundle, launcher, self-healing, test committee, Liquide benchmark | Claude (user) | DONE | T-097, T-109 Closed 23 Oct: every child ticket is DONE, SUPERSEDED or DROPPED (docs/board-archive/2026-10.md; owner bulk acceptance on the live machine 9 Oct). Rules that still bind live in CLAUDE.md / DECISIONS.md. |
+
+<!-- dates:start -->
+## When each ticket changed status
+
+Generated from the task database by `python scripts/tasks.py`; do not edit by hand. The IST day each ticket was created, started (IN PROGRESS), built (IN REVIEW) and done (DONE or SUPERSEDED). A blank cell is a date not known: the record starts 17 Oct 2026 and nothing is guessed.
+
+| Ticket | Created | Started | Built | Done |
+|---|---|---|---|---|
+| T-772 |  |  |  | 2026-10-17 |
+| T-802 |  |  |  | 2026-10-17 |
+| T-805 |  |  |  | 2026-10-19 |
+| T-806 |  |  |  | 2026-10-17 |
+| T-807 |  |  |  | 2026-10-17 |
+| T-809 |  |  |  | 2026-10-17 |
+| T-821 |  |  |  | 2026-10-17 |
+| T-822 |  |  |  | 2026-10-17 |
+| T-823 |  | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-826 |  |  |  | 2026-10-17 |
+| T-828 |  |  |  | 2026-10-17 |
+| T-829 |  | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-830 |  | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-831 |  | 2026-10-17 | 2026-10-17 |  |
+| T-832 |  | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-833 |  | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-834 |  |  |  | 2026-10-17 |
+| T-838 |  |  |  | 2026-10-17 |
+| T-839 |  | 2026-10-17 |  | 2026-10-19 |
+| T-841 |  | 2026-10-17 |  | 2026-10-17 |
+| T-846 |  |  |  | 2026-10-17 |
+| T-847 |  |  |  | 2026-10-22 |
+| T-848 |  |  |  | 2026-10-17 |
+| T-849 |  |  |  | 2026-10-17 |
+| T-850 |  |  |  | 2026-10-19 |
+| T-851 |  |  |  | 2026-10-17 |
+| T-852 |  |  |  | 2026-10-19 |
+| T-857 |  | 2026-10-17 | 2026-10-17 |  |
+| T-858 |  |  |  | 2026-10-17 |
+| T-859 |  | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-860 |  | 2026-10-17 | 2026-10-17 | 2026-10-22 |
+| T-863 |  |  |  | 2026-10-22 |
+| T-864 |  | 2026-10-19 | 2026-10-19 | 2026-10-19 |
+| T-865 |  |  |  | 2026-10-17 |
+| T-866 |  |  |  | 2026-10-17 |
+| T-867 |  | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-868 |  |  |  | 2026-10-17 |
+| T-869 |  |  | 2026-10-18 | 2026-10-19 |
+| T-870 |  |  |  | 2026-10-17 |
+| T-871 |  |  |  | 2026-10-17 |
+| T-872 |  |  |  | 2026-10-17 |
+| T-873 |  |  |  | 2026-10-19 |
+| T-874 |  |  |  | 2026-10-19 |
+| T-875 |  |  |  | 2026-10-19 |
+| T-876 |  |  |  | 2026-10-19 |
+| T-877 |  | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-878 |  | 2026-10-17 |  | 2026-10-19 |
+| T-879 |  | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-881 |  |  |  | 2026-10-17 |
+| T-882 |  |  |  | 2026-10-17 |
+| T-885 |  |  |  | 2026-10-17 |
+| T-887 |  |  |  | 2026-10-17 |
+| T-886 |  |  |  | 2026-10-19 |
+| T-888 |  |  |  | 2026-10-17 |
+| T-889 |  |  |  | 2026-10-17 |
+| T-890 |  |  |  | 2026-10-17 |
+| T-891 |  |  |  | 2026-10-17 |
+| T-892 |  |  |  | 2026-10-17 |
+| T-893 |  |  |  | 2026-10-17 |
+| T-894 |  |  |  | 2026-10-17 |
+| T-895 |  |  |  | 2026-10-19 |
+| T-896 |  |  |  | 2026-10-22 |
+| T-897 |  |  |  | 2026-10-17 |
+| T-898 |  |  |  | 2026-10-17 |
+| T-899 |  |  |  | 2026-10-17 |
+| T-900 |  |  |  | 2026-10-17 |
+| T-901 |  | 2026-10-17 | 2026-10-17 |  |
+| T-902 |  |  |  | 2026-10-17 |
+| T-904 |  |  |  | 2026-10-24 |
+| T-905 |  |  |  | 2026-10-17 |
+| T-906 |  |  |  | 2026-10-17 |
+| T-907 |  | 2026-10-17 | 2026-10-17 | 2026-10-22 |
+| T-908 |  |  |  | 2026-10-17 |
+| T-909 |  |  | 2026-10-17 | 2026-10-19 |
+| T-910 |  |  | 2026-10-17 | 2026-10-18 |
+| T-911 |  |  | 2026-10-18 | 2026-10-19 |
+| T-912 |  | 2026-10-17 |  | 2026-10-17 |
+| T-913 |  | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-914 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-915 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-916 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-917 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-918 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-919 | 2026-10-17 | 2026-10-17 | 2026-10-17 |  |
+| T-920 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-921 | 2026-10-17 | 2026-10-17 |  |  |
+| T-922 | 2026-10-17 |  | 2026-10-17 | 2026-10-19 |
+| T-923 | 2026-10-17 |  |  |  |
+| T-924 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-925 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-927 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-24 |
+| T-928 | 2026-10-17 | 2026-10-17 | 2026-10-17 |  |
+| T-929 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-18 |
+| T-930 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-931 | 2026-10-17 |  | 2026-10-17 | 2026-10-18 |
+| T-932 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-22 |
+| T-933 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-934 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-935 | 2026-10-17 | 2026-10-17 | 2026-10-17 |  |
+| T-936 | 2026-10-17 | 2026-10-17 | 2026-10-17 |  |
+| T-937 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-938 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-939 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-942 | 2026-10-17 |  |  |  |
+| T-943 | 2026-10-17 |  |  |  |
+| T-944 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-18 |
+| T-946 | 2026-10-17 | 2026-10-22 | 2026-10-22 | 2026-10-23 |
+| T-948 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-949 | 2026-10-17 | 2026-10-17 | 2026-10-17 |  |
+| T-950 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-951 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-22 |
+| T-952 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-953 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-954 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-955 | 2026-10-17 | 2026-10-17 | 2026-10-17 |  |
+| T-956 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-957 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-958 | 2026-10-17 |  | 2026-10-22 | 2026-10-22 |
+| T-959 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-960 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-961 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-962 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-963 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-964 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-965 | 2026-10-17 | 2026-10-17 |  | 2026-10-17 |
+| T-966 | 2026-10-17 | 2026-10-17 | 2026-10-17 |  |
+| T-967 | 2026-10-17 |  | 2026-10-18 | 2026-10-19 |
+| T-968 | 2026-10-17 | 2026-10-17 | 2026-10-17 |  |
+| T-969 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-970 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-22 |
+| T-971 | 2026-10-17 | 2026-10-17 | 2026-10-18 | 2026-10-22 |
+| T-972 | 2026-10-17 |  | 2026-10-20 | 2026-10-22 |
+| T-973 | 2026-10-17 | 2026-10-17 |  | 2026-10-17 |
+| T-974 | 2026-10-17 |  | 2026-10-17 | 2026-10-19 |
+| T-976 | 2026-10-17 | 2026-10-17 | 2026-10-17 |  |
+| T-977 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-978 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-22 |
+| T-979 | 2026-10-17 | 2026-10-18 | 2026-10-18 | 2026-10-19 |
+| T-980 | 2026-10-17 | 2026-10-18 |  | 2026-10-24 |
+| T-981 | 2026-10-17 |  | 2026-10-17 | 2026-10-19 |
+| T-982 | 2026-10-17 |  | 2026-10-19 | 2026-10-22 |
+| T-983 | 2026-10-17 | 2026-10-17 | 2026-10-18 | 2026-10-18 |
+| T-984 | 2026-10-17 | 2026-10-22 | 2026-10-22 |  |
+| T-985 | 2026-10-17 | 2026-10-18 | 2026-10-18 | 2026-10-18 |
+| T-986 | 2026-10-17 | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-987 | 2026-10-17 |  |  |  |
+| T-988 | 2026-10-17 |  |  | 2026-10-23 |
+| T-989 | 2026-10-17 | 2026-10-18 | 2026-10-18 |  |
+| T-991 | 2026-10-17 |  |  |  |
+| T-993 | 2026-10-17 |  |  |  |
+| T-994 | 2026-10-17 |  | 2026-10-18 | 2026-10-19 |
+| T-995 | 2026-10-17 |  |  |  |
+| T-996 | 2026-10-17 |  |  |  |
+| T-997 | 2026-10-17 |  |  | 2026-10-24 |
+| T-998 | 2026-10-17 |  |  | 2026-10-24 |
+| T-999 | 2026-10-17 |  |  | 2026-10-24 |
+| T-1000 | 2026-10-18 |  | 2026-10-18 | 2026-10-19 |
+| T-1002 | 2026-10-18 | 2026-10-18 | 2026-10-18 |  |
+| T-1003 | 2026-10-18 |  | 2026-10-18 |  |
+| T-1004 | 2026-10-18 |  | 2026-10-18 | 2026-10-18 |
+| T-1005 | 2026-10-18 |  | 2026-10-18 |  |
+| T-1006 | 2026-10-18 |  |  |  |
+| T-1007 | 2026-10-18 |  | 2026-10-23 |  |
+| T-1008 | 2026-10-18 |  |  |  |
+| T-1009 | 2026-10-18 | 2026-10-22 | 2026-10-19 | 2026-10-23 |
+| T-1010 | 2026-10-18 | 2026-10-22 | 2026-10-19 | 2026-10-23 |
+| T-1011 | 2026-10-18 | 2026-10-18 |  | 2026-10-19 |
+| T-1012 | 2026-10-18 | 2026-10-22 | 2026-10-19 |  |
+| T-1013 | 2026-10-18 |  | 2026-10-19 | 2026-10-22 |
+| T-1014 | 2026-10-18 |  | 2026-10-18 | 2026-10-19 |
+| T-1015 | 2026-10-18 | 2026-10-18 | 2026-10-18 | 2026-10-18 |
+| T-1016 | 2026-10-18 |  |  | 2026-10-18 |
+| T-1017 | 2026-10-18 | 2026-10-18 |  | 2026-10-18 |
+| T-1018 | 2026-10-18 | 2026-10-18 | 2026-10-18 | 2026-10-19 |
+| T-1019 | 2026-10-18 | 2026-10-19 | 2026-10-19 | 2026-10-19 |
+| T-1020 | 2026-10-18 | 2026-10-18 |  | 2026-10-18 |
+| T-1021 | 2026-10-18 | 2026-10-18 |  | 2026-10-19 |
+| T-1022 | 2026-10-18 | 2026-10-18 |  | 2026-10-19 |
+| T-1023 | 2026-10-18 | 2026-10-18 |  |  |
+| T-1024 | 2026-10-18 |  |  | 2026-10-19 |
+| T-1025 | 2026-10-18 |  | 2026-10-18 | 2026-10-18 |
+| T-1026 | 2026-10-18 | 2026-10-18 |  | 2026-10-18 |
+| T-1027 | 2026-10-18 |  | 2026-10-18 | 2026-10-18 |
+| T-1028 | 2026-10-18 |  |  | 2026-10-18 |
+| T-1029 | 2026-10-18 |  | 2026-10-18 | 2026-10-18 |
+| T-1030 | 2026-10-18 | 2026-10-19 |  | 2026-10-19 |
+| T-1031 | 2026-10-18 |  | 2026-10-18 | 2026-10-18 |
+| T-1032 | 2026-10-18 |  |  | 2026-10-18 |
+| T-1033 | 2026-10-18 |  |  | 2026-10-19 |
+| T-1034 | 2026-10-18 |  |  |  |
+| T-1035 | 2026-10-18 |  |  |  |
+| T-1036 | 2026-10-18 |  | 2026-10-18 |  |
+| T-1037 | 2026-10-18 |  |  |  |
+| T-1038 | 2026-10-18 |  |  |  |
+| T-1039 | 2026-10-18 |  |  |  |
+| T-1040 | 2026-10-18 |  |  |  |
+| T-1041 | 2026-10-18 |  |  |  |
+| T-1042 | 2026-10-18 | 2026-10-19 | 2026-10-19 | 2026-10-22 |
+| T-1043 | 2026-10-18 |  |  | 2026-10-24 |
+| T-1044 | 2026-10-18 |  |  |  |
+| T-1045 | 2026-10-18 | 2026-10-18 | 2026-10-18 |  |
+| T-1046 | 2026-10-18 |  |  |  |
+| T-1047 | 2026-10-18 |  |  |  |
+| T-1048 | 2026-10-18 | 2026-10-19 | 2026-10-18 | 2026-10-22 |
+| T-1049 | 2026-10-18 | 2026-10-18 |  | 2026-10-18 |
+| T-1050 | 2026-10-18 | 2026-10-18 | 2026-10-18 | 2026-10-18 |
+| T-1051 | 2026-10-18 | 2026-10-18 | 2026-10-18 | 2026-10-18 |
+| T-1052 | 2026-10-18 | 2026-10-18 | 2026-10-18 | 2026-10-18 |
+| T-1053 | 2026-10-18 | 2026-10-18 | 2026-10-18 | 2026-10-18 |
+| T-1054 | 2026-10-18 | 2026-10-18 | 2026-10-18 | 2026-10-18 |
+| T-1055 | 2026-10-18 | 2026-10-18 | 2026-10-18 | 2026-10-18 |
+| T-1056 | 2026-10-18 | 2026-10-18 | 2026-10-18 | 2026-10-19 |
+| T-1057 | 2026-10-18 | 2026-10-19 |  | 2026-10-19 |
+| T-1058 | 2026-10-18 |  | 2026-10-18 | 2026-10-18 |
+| T-1059 | 2026-10-19 | 2026-10-19 |  | 2026-10-19 |
+| T-1060 | 2026-10-19 | 2026-10-19 |  | 2026-10-19 |
+| T-1061 | 2026-10-19 | 2026-10-19 | 2026-10-19 | 2026-10-19 |
+| T-1062 | 2026-10-19 | 2026-10-19 | 2026-10-19 |  |
+| T-1063 | 2026-10-19 | 2026-10-19 |  | 2026-10-19 |
+| T-1064 | 2026-10-19 |  |  | 2026-10-19 |
+| T-1065 | 2026-10-19 |  |  | 2026-10-19 |
+| T-1066 | 2026-10-19 |  | 2026-10-19 |  |
+| T-1067 | 2026-10-19 |  |  |  |
+| T-1068 | 2026-10-19 | 2026-10-19 | 2026-10-19 | 2026-10-19 |
+| T-1069 | 2026-10-19 | 2026-10-19 |  | 2026-10-19 |
+| T-1070 | 2026-10-19 | 2026-10-19 |  | 2026-10-19 |
+| T-1071 | 2026-10-19 | 2026-10-19 |  | 2026-10-19 |
+| T-1072 | 2026-10-19 | 2026-10-19 |  | 2026-10-19 |
+| T-1073 | 2026-10-19 |  | 2026-10-19 |  |
+| T-1074 | 2026-10-19 |  | 2026-10-19 | 2026-10-19 |
+| T-1075 | 2026-10-19 | 2026-10-19 |  | 2026-10-19 |
+| T-1076 | 2026-10-19 | 2026-10-19 | 2026-10-19 | 2026-10-22 |
+| T-1077 | 2026-10-19 | 2026-10-19 | 2026-10-19 |  |
+| T-1078 | 2026-10-19 |  |  | 2026-10-23 |
+| T-1079 | 2026-10-19 |  | 2026-10-19 | 2026-10-22 |
+| T-1080 | 2026-10-19 |  | 2026-10-19 | 2026-10-22 |
+| T-1081 | 2026-10-19 |  | 2026-10-19 | 2026-10-22 |
+| T-1082 | 2026-10-19 |  | 2026-10-19 |  |
+| T-1083 | 2026-10-19 | 2026-10-19 |  |  |
+| T-1085 | 2026-10-19 |  | 2026-10-22 |  |
+| T-1086 | 2026-10-19 | 2026-10-22 | 2026-10-19 |  |
+| T-1087 | 2026-10-19 | 2026-10-20 | 2026-10-20 |  |
+| T-1088 | 2026-10-19 | 2026-10-19 | 2026-10-19 | 2026-10-22 |
+| T-1089 | 2026-10-19 | 2026-10-20 | 2026-10-19 | 2026-10-22 |
+| T-1090 | 2026-10-19 | 2026-10-20 | 2026-10-19 |  |
+| T-1091 | 2026-10-19 |  | 2026-10-19 | 2026-10-22 |
+| T-1092 | 2026-10-19 |  | 2026-10-19 | 2026-10-22 |
+| T-1093 | 2026-10-19 |  | 2026-10-19 | 2026-10-22 |
+| T-1094 | 2026-10-19 | 2026-10-19 | 2026-10-19 | 2026-10-22 |
+| T-1095 | 2026-10-19 | 2026-10-19 | 2026-10-19 | 2026-10-22 |
+| T-1096 | 2026-10-19 | 2026-10-22 | 2026-10-19 | 2026-10-22 |
+| T-1097 | 2026-10-19 | 2026-10-22 | 2026-10-19 | 2026-10-22 |
+| T-1098 | 2026-10-19 |  | 2026-10-19 |  |
+| T-1099 | 2026-10-19 |  | 2026-10-19 | 2026-10-22 |
+| T-1100 | 2026-10-19 | 2026-10-22 |  | 2026-10-22 |
+| T-1101 | 2026-10-19 |  | 2026-10-19 | 2026-10-22 |
+| T-1102 | 2026-10-19 |  | 2026-10-22 | 2026-10-23 |
+| T-1103 | 2026-10-19 |  | 2026-10-22 |  |
+| T-1104 | 2026-10-19 | 2026-10-19 | 2026-10-19 | 2026-10-22 |
+| T-1105 | 2026-10-19 | 2026-10-19 |  | 2026-10-19 |
+| T-1106 | 2026-10-19 | 2026-10-19 | 2026-10-19 | 2026-10-22 |
+| T-1107 | 2026-10-19 | 2026-10-19 |  | 2026-10-19 |
+| T-1109 | 2026-10-19 |  | 2026-10-19 | 2026-10-22 |
+| T-1110 | 2026-10-19 | 2026-10-19 | 2026-10-19 | 2026-10-22 |
+| T-1111 | 2026-10-19 | 2026-10-19 | 2026-10-19 |  |
+| T-1112 | 2026-10-19 | 2026-10-19 | 2026-10-19 | 2026-10-22 |
+| T-1113 | 2026-10-19 | 2026-10-19 | 2026-10-19 |  |
+| T-1114 | 2026-10-19 | 2026-10-19 | 2026-10-19 | 2026-10-22 |
+| T-1115 | 2026-10-19 | 2026-10-19 | 2026-10-19 |  |
+| T-1116 | 2026-10-19 |  |  |  |
+| T-1117 | 2026-10-19 |  |  | 2026-10-22 |
+| T-1118 | 2026-10-19 | 2026-10-19 |  | 2026-10-19 |
+| T-1119 | 2026-10-19 |  | 2026-10-19 | 2026-10-22 |
+| T-1120 | 2026-10-19 | 2026-10-23 | 2026-10-19 | 2026-10-22 |
+| T-1121 | 2026-10-19 | 2026-10-19 | 2026-10-19 |  |
+| T-1122 | 2026-10-19 | 2026-10-19 | 2026-10-19 | 2026-10-22 |
+| T-1123 | 2026-10-19 | 2026-10-19 | 2026-10-23 |  |
+| T-1124 | 2026-10-19 | 2026-10-19 | 2026-10-20 |  |
+| T-1125 | 2026-10-20 |  | 2026-10-20 | 2026-10-22 |
+| T-1128 | 2026-10-20 |  | 2026-10-20 | 2026-10-22 |
+| T-1129 | 2026-10-20 |  | 2026-10-20 | 2026-10-22 |
+| T-1130 | 2026-10-20 |  | 2026-10-20 | 2026-10-22 |
+| T-1131 | 2026-10-20 | 2026-10-20 | 2026-10-20 | 2026-10-22 |
+| T-1132 | 2026-10-20 | 2026-10-20 | 2026-10-20 |  |
+| T-1133 | 2026-10-20 | 2026-10-20 | 2026-10-20 | 2026-10-22 |
+| T-1134 | 2026-10-20 | 2026-10-20 |  |  |
+| T-1135 | 2026-10-20 | 2026-10-20 | 2026-10-20 | 2026-10-22 |
+| T-1136 | 2026-10-20 |  | 2026-10-20 | 2026-10-22 |
+| T-1137 | 2026-10-20 | 2026-10-20 | 2026-10-20 |  |
+| T-1138 | 2026-10-20 |  | 2026-10-20 | 2026-10-22 |
+| T-1139 | 2026-10-20 | 2026-10-20 | 2026-10-20 | 2026-10-22 |
+| T-1140 | 2026-10-20 |  | 2026-10-20 | 2026-10-22 |
+| T-1141 | 2026-10-20 |  | 2026-10-20 | 2026-10-20 |
+| T-1142 | 2026-10-20 |  | 2026-10-20 | 2026-10-20 |
+| T-1143 | 2026-10-20 |  | 2026-10-20 | 2026-10-20 |
+| T-1144 | 2026-10-20 |  |  | 2026-10-23 |
+| T-1145 | 2026-10-20 | 2026-10-20 | 2026-10-20 | 2026-10-22 |
+| T-1146 | 2026-10-20 | 2026-10-22 | 2026-10-20 | 2026-10-23 |
+| T-1147 | 2026-10-20 |  | 2026-10-20 | 2026-10-22 |
+| T-1148 | 2026-10-20 | 2026-10-24 | 2026-10-24 |  |
+| T-1149 | 2026-10-21 |  |  |  |
+| T-1150 | 2026-10-21 |  |  | 2026-10-24 |
+| T-1151 | 2026-10-21 |  |  |  |
+| T-1152 | 2026-10-21 |  | 2026-10-22 |  |
+| T-1153 | 2026-10-21 |  |  |  |
+| T-1154 | 2026-10-21 |  |  |  |
+| T-1155 | 2026-10-21 |  | 2026-10-22 |  |
+| T-1156 | 2026-10-21 |  |  |  |
+| T-1157 | 2026-10-21 |  |  |  |
+| T-1158 | 2026-10-21 |  | 2026-10-22 | 2026-10-22 |
+| T-1159 | 2026-10-21 |  | 2026-10-22 | 2026-10-22 |
+| T-1160 | 2026-10-21 |  |  |  |
+| T-1161 | 2026-10-21 |  |  |  |
+| T-1162 | 2026-10-21 |  | 2026-10-22 | 2026-10-22 |
+| T-1163 | 2026-10-21 |  |  |  |
+| T-1164 | 2026-10-21 |  |  |  |
+| T-1165 | 2026-10-21 |  |  |  |
+| T-1166 | 2026-10-21 |  |  |  |
+| T-1167 | 2026-10-21 |  |  | 2026-10-23 |
+| T-1168 | 2026-10-21 |  | 2026-10-23 |  |
+| T-1169 | 2026-10-21 |  | 2026-10-22 | 2026-10-22 |
+| T-1170 | 2026-10-22 | 2026-10-22 |  | 2026-10-23 |
+| T-1171 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1172 | 2026-10-22 | 2026-10-22 |  |  |
+| T-1173 | 2026-10-22 |  | 2026-10-22 | 2026-10-24 |
+| T-1174 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1175 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1176 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1177 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1178 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1179 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1180 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1181 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1182 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1183 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1184 | 2026-10-22 |  |  |  |
+| T-1185 | 2026-10-22 |  |  |  |
+| T-1186 | 2026-10-22 | 2026-10-22 |  |  |
+| T-1187 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1188 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1189 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1190 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1191 | 2026-10-22 |  |  |  |
+| T-1192 | 2026-10-22 |  |  |  |
+| T-1193 | 2026-10-22 |  | 2026-10-24 |  |
+| T-1194 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1195 | 2026-10-22 |  |  |  |
+| T-1196 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1197 | 2026-10-22 |  |  | 2026-10-24 |
+| T-1198 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1199 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1200 | 2026-10-22 |  |  | 2026-10-24 |
+| T-1210 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1211 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1212 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1213 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1214 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1215 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1216 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1217 | 2026-10-22 |  | 2026-10-22 | 2026-10-24 |
+| T-1218 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1219 | 2026-10-22 |  | 2026-10-22 | 2026-10-24 |
+| T-1220 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1221 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1222 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1223 | 2026-10-22 |  | 2026-10-22 | 2026-10-24 |
+| T-1224 | 2026-10-22 |  |  |  |
+| T-1225 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1226 | 2026-10-22 |  |  |  |
+| T-1227 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1228 | 2026-10-22 |  |  |  |
+| T-1229 | 2026-10-22 |  |  |  |
+| T-1230 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1231 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1232 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1233 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1234 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1235 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1236 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1237 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1238 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1239 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1240 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1241 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1242 | 2026-10-22 | 2026-10-22 | 2026-10-24 |  |
+| T-1243 | 2026-10-22 | 2026-10-22 | 2026-10-24 |  |
+| T-1244 | 2026-10-22 | 2026-10-22 | 2026-10-24 |  |
+| T-1245 | 2026-10-22 | 2026-10-22 | 2026-10-24 |  |
+| T-1246 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1247 | 2026-10-22 |  | 2026-10-22 | 2026-10-24 |
+| T-1248 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1249 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1250 | 2026-10-22 |  |  |  |
+| T-1251 | 2026-10-22 |  |  |  |
+| T-1252 | 2026-10-22 |  |  |  |
+| T-1253 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1254 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1255 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1256 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1257 | 2026-10-22 |  |  |  |
+| T-1258 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1259 | 2026-10-22 |  |  |  |
+| T-1260 | 2026-10-22 |  |  |  |
+| T-1261 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1262 | 2026-10-22 |  |  |  |
+| T-1263 | 2026-10-22 |  |  |  |
+| T-1264 | 2026-10-22 |  |  |  |
+| T-1265 | 2026-10-22 |  | 2026-10-24 |  |
+| T-1266 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1267 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1269 | 2026-10-22 | 2026-10-22 |  | 2026-10-22 |
+| T-1270 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1271 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1272 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1273 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1275 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1276 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1277 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1278 | 2026-10-22 | 2026-10-22 |  | 2026-10-22 |
+| T-1279 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1280 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1281 | 2026-10-22 | 2026-10-22 |  |  |
+| T-1282 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1283 | 2026-10-22 |  |  |  |
+| T-1284 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1285 | 2026-10-22 |  |  | 2026-10-22 |
+| T-1286 | 2026-10-22 | 2026-10-22 |  | 2026-10-22 |
+| T-1287 | 2026-10-22 |  |  | 2026-10-22 |
+| T-1288 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1289 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1290 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1291 | 2026-10-22 |  |  | 2026-10-22 |
+| T-1292 | 2026-10-22 |  | 2026-10-23 |  |
+| T-1293 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1294 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1295 | 2026-10-22 |  |  | 2026-10-22 |
+| T-1296 | 2026-10-22 |  | 2026-10-24 |  |
+| T-1297 | 2026-10-22 |  |  | 2026-10-22 |
+| T-1298 | 2026-10-22 |  |  |  |
+| T-1299 | 2026-10-22 |  | 2026-10-23 |  |
+| T-1300 | 2026-10-22 |  |  | 2026-10-22 |
+| T-1301 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1302 | 2026-10-22 |  |  | 2026-10-24 |
+| T-1303 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1304 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1305 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1306 | 2026-10-22 |  |  | 2026-10-24 |
+| T-1307 | 2026-10-22 |  | 2026-10-23 |  |
+| T-1308 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1309 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1310 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1311 | 2026-10-22 |  | 2026-10-23 |  |
+| T-1312 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1313 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1314 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1315 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1316 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1317 | 2026-10-22 |  | 2026-10-23 |  |
+| T-1318 | 2026-10-22 |  | 2026-10-24 |  |
+| T-1319 | 2026-10-22 | 2026-10-22 |  | 2026-10-22 |
+| T-1320 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1321 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1322 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1323 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1324 | 2026-10-22 | 2026-10-22 | 2026-10-22 | 2026-10-24 |
+| T-1325 | 2026-10-22 |  |  |  |
+| T-1326 | 2026-10-22 |  |  |  |
+| T-1327 | 2026-10-22 |  | 2026-10-23 |  |
+| T-1328 | 2026-10-22 |  |  |  |
+| T-1329 | 2026-10-22 | 2026-10-22 | 2026-10-22 | 2026-10-23 |
+| T-1330 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1331 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1332 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1333 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1334 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1335 | 2026-10-22 | 2026-10-22 | 2026-10-22 | 2026-10-23 |
+| T-1336 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1337 | 2026-10-22 |  | 2026-10-23 | 2026-10-23 |
+| T-1338 | 2026-10-22 |  | 2026-10-23 | 2026-10-23 |
+| T-1339 | 2026-10-22 | 2026-10-22 | 2026-10-22 | 2026-10-23 |
+| T-1340 | 2026-10-22 | 2026-10-22 | 2026-10-22 | 2026-10-23 |
+| T-1341 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1342 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1343 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1344 | 2026-10-22 |  | 2026-10-24 |  |
+| T-1345 | 2026-10-22 |  | 2026-10-23 | 2026-10-23 |
+| T-1346 | 2026-10-22 |  |  |  |
+| T-1347 | 2026-10-22 | 2026-10-22 |  | 2026-10-23 |
+| T-1348 | 2026-10-22 | 2026-10-22 | 2026-10-22 | 2026-10-23 |
+| T-1349 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1350 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1351 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1352 | 2026-10-22 | 2026-10-22 | 2026-10-22 | 2026-10-23 |
+| T-1353 | 2026-10-22 |  | 2026-10-23 | 2026-10-23 |
+| T-1354 | 2026-10-22 |  | 2026-10-23 | 2026-10-23 |
+| T-1355 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1356 | 2026-10-22 | 2026-10-22 | 2026-10-22 | 2026-10-23 |
+| T-1357 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1358 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1359 | 2026-10-22 | 2026-10-22 | 2026-10-22 | 2026-10-23 |
+| T-1360 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1361 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1362 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1363 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1364 | 2026-10-22 | 2026-10-22 |  | 2026-10-23 |
+| T-1365 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1366 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1367 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1368 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1369 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1370 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1371 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1372 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1373 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1374 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1375 | 2026-10-22 |  |  |  |
+| T-1376 | 2026-10-22 | 2026-10-22 | 2026-10-23 |  |
+| T-1377 | 2026-10-22 |  |  | 2026-10-23 |
+| T-1378 | 2026-10-22 |  | 2026-10-23 |  |
+| T-1379 | 2026-10-22 |  | 2026-10-23 |  |
+| T-1380 | 2026-10-22 | 2026-10-22 | 2026-10-22 | 2026-10-23 |
+| T-1381 | 2026-10-22 | 2026-10-22 | 2026-10-22 | 2026-10-23 |
+| T-1382 | 2026-10-22 |  |  | 2026-10-24 |
+| T-1383 | 2026-10-22 |  |  |  |
+| T-1384 | 2026-10-22 | 2026-10-23 | 2026-10-23 | 2026-10-23 |
+| T-1385 | 2026-10-22 |  |  |  |
+| T-1386 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1387 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1388 | 2026-10-22 | 2026-10-23 | 2026-10-23 | 2026-10-23 |
+| T-1389 | 2026-10-22 | 2026-10-23 | 2026-10-23 | 2026-10-23 |
+| T-1390 | 2026-10-22 | 2026-10-23 | 2026-10-23 |  |
+| T-1391 | 2026-10-22 |  | 2026-10-23 |  |
+| T-1392 | 2026-10-22 |  |  |  |
+| T-1393 | 2026-10-22 |  |  |  |
+| T-1394 | 2026-10-22 | 2026-10-22 |  |  |
+| T-1395 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1396 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1397 | 2026-10-22 | 2026-10-22 | 2026-10-22 | 2026-10-23 |
+| T-1398 | 2026-10-22 | 2026-10-23 | 2026-10-23 |  |
+| T-1399 | 2026-10-22 | 2026-10-23 |  |  |
+| T-1405 | 2026-10-22 |  |  |  |
+| T-1413 | 2026-10-22 | 2026-10-23 | 2026-10-23 | 2026-10-23 |
+| T-1414 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1415 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1416 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1417 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1418 | 2026-10-22 |  | 2026-10-22 | 2026-10-23 |
+| T-1419 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1420 | 2026-10-22 | 2026-10-22 | 2026-10-22 |  |
+| T-1421 | 2026-10-22 |  | 2026-10-23 | 2026-10-23 |
+| T-1422 | 2026-10-23 |  | 2026-10-23 | 2026-10-23 |
+| T-1423 | 2026-10-23 | 2026-10-23 | 2026-10-23 | 2026-10-23 |
+| T-1424 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1425 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1426 | 2026-10-23 |  | 2026-10-23 | 2026-10-23 |
+| T-1427 | 2026-10-23 |  |  | 2026-10-23 |
+| T-1428 | 2026-10-23 | 2026-10-23 |  | 2026-10-23 |
+| T-1429 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1430 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1431 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1432 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1433 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1434 | 2026-10-23 | 2026-10-23 | 2026-10-24 |  |
+| T-1435 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1436 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1437 | 2026-10-23 | 2026-10-23 | 2026-10-24 |  |
+| T-1438 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1439 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1440 | 2026-10-23 | 2026-10-23 | 2026-10-24 |  |
+| T-1441 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1442 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1443 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1444 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1445 | 2026-10-23 | 2026-10-23 | 2026-10-24 |  |
+| T-1446 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1447 | 2026-10-23 |  |  |  |
+| T-1448 | 2026-10-23 | 2026-10-23 | 2026-10-24 |  |
+| T-1449 | 2026-10-23 |  |  |  |
+| T-1450 | 2026-10-23 |  |  |  |
+| T-1451 | 2026-10-23 |  |  |  |
+| T-1452 | 2026-10-23 |  |  |  |
+| T-1453 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1454 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1455 | 2026-10-23 |  |  |  |
+| T-1456 | 2026-10-23 |  |  |  |
+| T-1457 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1458 | 2026-10-23 |  |  |  |
+| T-1459 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1460 | 2026-10-23 |  |  |  |
+| T-1461 | 2026-10-23 |  |  |  |
+| T-1462 | 2026-10-23 |  |  |  |
+| T-1463 | 2026-10-23 |  |  |  |
+| T-1464 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1465 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1466 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1467 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1468 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1469 | 2026-10-23 |  |  |  |
+| T-1470 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1471 | 2026-10-23 |  |  |  |
+| T-1472 | 2026-10-23 | 2026-10-23 | 2026-10-24 |  |
+| T-1473 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1474 | 2026-10-23 |  |  |  |
+| T-1475 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1476 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1477 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1478 | 2026-10-23 |  |  |  |
+| T-1479 | 2026-10-23 |  |  |  |
+| T-1480 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1481 | 2026-10-23 |  |  |  |
+| T-1482 | 2026-10-23 |  |  |  |
+| T-1483 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1484 | 2026-10-23 |  |  |  |
+| T-1485 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1486 | 2026-10-23 |  |  |  |
+| T-1487 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1488 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1489 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1490 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1491 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1492 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1493 | 2026-10-23 |  |  |  |
+| T-1494 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1495 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1496 | 2026-10-23 |  |  |  |
+| T-1497 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1498 | 2026-10-23 |  |  |  |
+| T-1499 | 2026-10-23 |  |  |  |
+| T-1500 | 2026-10-23 |  |  |  |
+| T-1501 | 2026-10-23 | 2026-10-24 | 2026-10-24 |  |
+| T-1502 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1503 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1504 | 2026-10-23 |  |  |  |
+| T-1505 | 2026-10-23 |  |  | 2026-10-24 |
+| T-1506 | 2026-10-23 |  |  |  |
+| T-1507 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1508 | 2026-10-23 |  |  |  |
+| T-1509 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1510 | 2026-10-23 | 2026-10-23 | 2026-10-24 |  |
+| T-1511 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1512 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1513 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1514 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1515 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1516 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1517 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1518 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1519 | 2026-10-23 | 2026-10-23 | 2026-10-24 |  |
+| T-1520 | 2026-10-23 | 2026-10-23 |  |  |
+| T-1521 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1522 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1523 | 2026-10-23 |  |  |  |
+| T-1524 | 2026-10-23 |  |  |  |
+| T-1525 | 2026-10-23 |  |  |  |
+| T-1526 | 2026-10-23 | 2026-10-24 | 2026-10-24 |  |
+| T-1527 | 2026-10-23 |  |  |  |
+| T-1528 | 2026-10-23 |  |  |  |
+| T-1529 | 2026-10-23 |  |  |  |
+| T-1530 | 2026-10-23 |  |  |  |
+| T-1531 | 2026-10-23 | 2026-10-24 | 2026-10-24 |  |
+| T-1532 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1533 | 2026-10-23 |  |  |  |
+| T-1534 | 2026-10-23 | 2026-10-24 | 2026-10-24 |  |
+| T-1535 | 2026-10-23 | 2026-10-24 | 2026-10-24 |  |
+| T-1536 | 2026-10-23 |  |  |  |
+| T-1537 | 2026-10-23 |  |  |  |
+| T-1538 | 2026-10-23 |  |  |  |
+| T-1539 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1540 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1541 | 2026-10-23 | 2026-10-24 | 2026-10-24 |  |
+| T-1542 | 2026-10-23 |  |  |  |
+| T-1543 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1544 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1545 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1546 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1547 | 2026-10-23 |  |  |  |
+| T-1548 | 2026-10-23 | 2026-10-24 | 2026-10-24 |  |
+| T-1549 | 2026-10-23 | 2026-10-24 | 2026-10-24 |  |
+| T-1550 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1551 | 2026-10-23 | 2026-10-24 | 2026-10-24 |  |
+| T-1552 | 2026-10-23 | 2026-10-24 | 2026-10-24 |  |
+| T-1553 | 2026-10-23 | 2026-10-24 | 2026-10-24 |  |
+| T-1554 | 2026-10-23 |  |  |  |
+| T-1555 | 2026-10-23 |  |  |  |
+| T-1556 | 2026-10-23 | 2026-10-24 | 2026-10-24 |  |
+| T-1557 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1558 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1559 | 2026-10-23 |  |  |  |
+| T-1560 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1561 | 2026-10-23 | 2026-10-23 | 2026-10-23 |  |
+| T-1562 | 2026-10-23 |  | 2026-10-24 |  |
+| T-1563 | 2026-10-23 | 2026-10-23 | 2026-10-24 |  |
+| T-1564 | 2026-10-23 | 2026-10-23 | 2026-10-24 |  |
+| T-1565 | 2026-10-23 | 2026-10-24 | 2026-10-24 |  |
+| T-1566 | 2026-10-23 | 2026-10-23 | 2026-10-24 |  |
+| T-1567 | 2026-10-23 |  |  |  |
+| T-1568 | 2026-10-23 | 2026-10-24 | 2026-10-24 |  |
+| T-1569 | 2026-10-23 |  | 2026-10-23 |  |
+| T-1570 | 2026-10-24 |  | 2026-10-24 |  |
+| T-1571 | 2026-10-24 |  | 2026-10-24 |  |
+| T-1572 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1573 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1574 | 2026-10-24 | 2026-10-24 |  | 2026-10-24 |
+| T-1575 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1576 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1577 | 2026-10-24 |  | 2026-10-24 |  |
+| T-1578 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1579 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1580 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1581 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1582 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1583 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1584 | 2026-10-24 |  |  |  |
+| T-1585 | 2026-10-24 |  |  |  |
+| T-1586 | 2026-10-24 |  |  |  |
+| T-1587 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1588 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1589 | 2026-10-24 |  |  |  |
+| T-1590 | 2026-10-24 |  |  |  |
+| T-1591 | 2026-10-24 |  |  |  |
+| T-1592 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1593 | 2026-10-24 |  |  |  |
+| T-1594 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1595 | 2026-10-24 |  |  |  |
+| T-1596 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1597 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1598 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1599 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1600 | 2026-10-24 |  | 2026-10-24 |  |
+| T-1601 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1602 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1603 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1604 | 2026-10-24 |  |  |  |
+| T-1605 | 2026-10-24 |  | 2026-10-24 |  |
+| T-1606 | 2026-10-24 |  | 2026-10-24 |  |
+| T-1607 | 2026-10-24 | 2026-10-24 |  |  |
+| T-1608 | 2026-10-24 | 2026-10-24 |  |  |
+| T-1609 | 2026-10-24 |  | 2026-10-24 |  |
+| T-1610 | 2026-10-24 |  | 2026-10-24 |  |
+| T-1611 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1612 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1613 | 2026-10-24 |  |  |  |
+| T-1614 | 2026-10-24 |  |  |  |
+| T-1615 | 2026-10-24 |  |  |  |
+| T-1616 | 2026-10-24 |  | 2026-10-24 |  |
+| T-1618 | 2026-10-24 |  | 2026-10-24 |  |
+| T-1619 | 2026-10-24 |  | 2026-10-24 |  |
+| T-1620 | 2026-10-24 |  | 2026-10-24 |  |
+| T-1623 | 2026-10-24 |  |  |  |
+| T-1624 | 2026-10-24 |  |  |  |
+| T-1625 | 2026-10-24 |  | 2026-10-24 |  |
+| T-1627 | 2026-10-24 |  |  |  |
+| T-1628 | 2026-10-24 | 2026-10-24 | 2026-10-24 |  |
+| T-1629 | 2026-10-24 |  |  |  |
+| T-1630 | 2026-10-24 |  |  |  |
+| T-1631 | 2026-10-24 |  |  |  |
+| T-1632 | 2026-10-24 |  |  |  |
+| T-1633 | 2026-10-24 |  |  |  |
+| T-1634 | 2026-10-24 |  |  |  |
+| T-1635 | 2026-10-24 |  |  |  |
+| T-1412 | 2026-10-22 | 2026-10-23 | 2026-10-23 | 2026-10-23 |
+| T-1411 | 2026-10-22 | 2026-10-23 | 2026-10-23 | 2026-10-23 |
+| T-1410 | 2026-10-22 | 2026-10-23 | 2026-10-23 | 2026-10-23 |
+| T-1409 | 2026-10-22 | 2026-10-23 | 2026-10-23 | 2026-10-23 |
+| T-1408 | 2026-10-22 |  | 2026-10-23 | 2026-10-23 |
+| T-1406 | 2026-10-22 | 2026-10-22 | 2026-10-22 | 2026-10-22 |
+| T-1407 | 2026-10-22 | 2026-10-23 | 2026-10-23 | 2026-10-23 |
+| T-1400 | 2026-10-22 |  |  |  |
+| T-1401 | 2026-10-22 | 2026-10-23 | 2026-10-23 |  |
+| T-1402 | 2026-10-22 | 2026-10-23 | 2026-10-23 |  |
+| T-1403 | 2026-10-22 | 2026-10-23 | 2026-10-23 |  |
+| T-1404 | 2026-10-22 |  | 2026-10-24 |  |
+| T-1201 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1202 | 2026-10-22 |  | 2026-10-23 |  |
+| T-1203 | 2026-10-22 |  |  |  |
+| T-1204 | 2026-10-22 |  | 2026-10-22 |  |
+| T-1205 | 2026-10-22 |  | 2026-10-23 |  |
+| T-1206 | 2026-10-22 |  |  |  |
+| T-1207 | 2026-10-22 |  | 2026-10-22 | 2026-10-22 |
+| T-1208 | 2026-10-22 |  |  |  |
+| T-1209 | 2026-10-22 |  |  |  |
+| T-883 |  | 2026-10-17 | 2026-10-17 | 2026-10-19 |
+| T-824 |  |  | 2026-10-24 |  |
+| T-820 |  |  | 2026-10-20 |  |
+| T-815 |  |  |  | 2026-10-17 |
+| T-816 |  |  |  | 2026-10-17 |
+| T-817 |  | 2026-10-17 | 2026-10-17 |  |
+| T-818 |  |  |  | 2026-10-17 |
+| T-819 |  |  |  | 2026-10-17 |
+| T-814 |  |  |  | 2026-10-23 |
+| T-813 |  |  |  | 2026-10-17 |
+| T-812 |  |  |  | 2026-10-17 |
+| T-811 |  |  |  | 2026-10-17 |
+| T-757 |  |  | 2026-10-17 |  |
+| T-755 |  |  |  | 2026-10-17 |
+| T-752 |  |  |  | 2026-10-17 |
+| T-751 |  |  |  | 2026-10-17 |
+| T-750 |  |  |  | 2026-10-17 |
+| T-747 |  |  |  | 2026-10-17 |
+| T-744 |  |  |  | 2026-10-17 |
+| T-748 |  |  |  | 2026-10-17 |
+| T-746 |  |  |  | 2026-10-17 |
+| T-745 |  |  |  | 2026-10-17 |
+| T-741 |  |  |  | 2026-10-17 |
+| T-742 |  |  |  | 2026-10-17 |
+| T-743 |  |  |  | 2026-10-17 |
+| T-740 |  |  |  | 2026-10-17 |
+| T-286 |  |  |  | 2026-10-24 |
+| T-292 |  | 2026-10-17 |  |  |
+| T-297 |  |  |  | 2026-10-17 |
+| T-299 |  |  |  | 2026-10-17 |
+| T-305 |  |  |  | 2026-10-17 |
+| T-347 |  |  |  | 2026-10-17 |
+| T-348 |  |  |  | 2026-10-17 |
+| T-366 |  |  |  | 2026-10-17 |
+| T-367 |  | 2026-10-17 | 2026-10-17 |  |
+| T-370 |  |  |  | 2026-10-24 |
+| T-371 |  |  |  | 2026-10-17 |
+| T-373 |  | 2026-10-17 | 2026-10-17 |  |
+| T-376 |  | 2026-10-17 | 2026-10-17 |  |
+| T-414 |  |  |  | 2026-10-17 |
+| T-429 |  |  |  | 2026-10-17 |
+| T-442 |  | 2026-10-17 | 2026-10-17 |  |
+| T-452 |  | 2026-10-17 |  |  |
+| T-485 |  |  |  | 2026-10-17 |
+| T-486 |  |  |  | 2026-10-17 |
+| T-487 |  |  |  | 2026-10-17 |
+| T-489 |  |  |  | 2026-10-17 |
+| T-490 |  | 2026-10-17 | 2026-10-17 |  |
+| T-492 |  |  |  | 2026-10-17 |
+| T-493 |  |  |  | 2026-10-17 |
+| T-494 |  |  | 2026-10-17 |  |
+| T-496 |  | 2026-10-17 | 2026-10-17 |  |
+| T-497 |  |  |  | 2026-10-17 |
+| T-499 |  |  | 2026-10-18 |  |
+| T-500 |  |  |  | 2026-10-17 |
+| T-503 |  |  | 2026-10-17 |  |
+| T-504 |  |  |  | 2026-10-24 |
+| T-505 |  |  |  | 2026-10-17 |
+| T-506 |  |  |  | 2026-10-23 |
+| T-507 |  |  |  | 2026-10-17 |
+| T-514 |  |  |  | 2026-10-17 |
+| T-517 |  |  |  | 2026-10-17 |
+| T-518 |  |  |  | 2026-10-17 |
+| T-520 |  |  |  | 2026-10-17 |
+| T-521 |  |  |  | 2026-10-24 |
+| T-526 |  |  |  | 2026-10-17 |
+| T-530 |  |  |  | 2026-10-17 |
+| T-547 |  |  |  | 2026-10-17 |
+| T-549 |  |  |  | 2026-10-17 |
+| T-552 |  |  |  | 2026-10-17 |
+| T-554 |  |  |  | 2026-10-23 |
+| T-565 |  |  |  | 2026-10-17 |
+| T-566 |  | 2026-10-17 |  | 2026-10-23 |
+| T-567 |  |  |  | 2026-10-17 |
+| T-570 |  |  |  | 2026-10-17 |
+| T-586 |  | 2026-10-17 |  |  |
+| T-587 |  | 2026-10-17 | 2026-10-17 | 2026-10-23 |
+| T-588 |  |  |  | 2026-10-17 |
+| T-589 |  |  |  | 2026-10-17 |
+| T-590 |  |  | 2026-10-17 |  |
+| T-591 |  |  |  | 2026-10-17 |
+| T-592 |  |  |  | 2026-10-17 |
+| T-605 |  |  |  | 2026-10-17 |
+| T-606 |  |  |  | 2026-10-23 |
+| T-607 |  |  |  | 2026-10-17 |
+| T-608 |  |  |  | 2026-10-17 |
+| T-610 |  |  |  | 2026-10-17 |
+| T-611 |  |  |  | 2026-10-17 |
+| T-612 |  |  |  | 2026-10-17 |
+| T-616 |  |  |  | 2026-10-17 |
+| T-618 |  |  |  | 2026-10-17 |
+| T-620 |  |  |  | 2026-10-17 |
+| T-633 |  |  |  | 2026-10-17 |
+| T-642 |  |  |  | 2026-10-17 |
+| T-653 |  |  |  | 2026-10-17 |
+| T-654 |  |  |  | 2026-10-17 |
+| T-657 |  |  |  | 2026-10-17 |
+| T-659 |  |  |  | 2026-10-17 |
+| T-722 |  |  |  | 2026-10-17 |
+| T-725 |  |  |  | 2026-10-17 |
+| T-739 |  |  |  | 2026-10-17 |
+| R-088 |  |  |  | 2026-10-23 |
+| R-089 |  |  |  | 2026-10-23 |
+| R-096 |  |  |  | 2026-10-23 |
+| R-100 |  |  |  | 2026-10-23 |
+| R-099 |  |  |  | 2026-10-23 |
+| R-098 |  |  |  | 2026-10-23 |
+| R-097 |  |  |  | 2026-10-23 |
+| R-095 |  |  |  | 2026-10-23 |
+| R-094 |  |  |  | 2026-10-23 |
+| R-093 |  |  |  | 2026-10-23 |
+| R-091 |  |  |  | 2026-10-23 |
+| R-090 |  |  |  | 2026-10-23 |
+| R-084 |  |  |  | 2026-10-23 |
+| R-083 |  |  |  | 2026-10-23 |
+| R-082 |  |  |  | 2026-10-23 |
+| R-081 |  |  |  | 2026-10-23 |
+| R-080 |  |  |  | 2026-10-23 |
+| R-077 |  |  |  | 2026-10-23 |
+| R-076 |  |  |  | 2026-10-23 |
+| R-074 |  |  |  | 2026-10-23 |
+| R-071 |  |  |  | 2026-10-23 |
+| R-068 |  |  |  | 2026-10-23 |
+| R-067 |  |  |  | 2026-10-23 |
+| R-065 |  |  |  | 2026-10-23 |
+| R-064 |  |  |  | 2026-10-23 |
+| R-063 |  |  |  | 2026-10-23 |
+| R-062 |  |  |  | 2026-10-23 |
+| R-061 |  |  |  | 2026-10-23 |
+<!-- dates:end -->

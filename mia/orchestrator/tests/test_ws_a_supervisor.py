@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from orchestrator.api import create_app
 from orchestrator.providers import ProviderManager
 from orchestrator.storage import Repository
-from worker_supervisor import Supervisor, SupervisorConfig
+from orchestrator.supervisor import Supervisor, SupervisorConfig
 from orchestrator.tests.test_runtime import make_settings
 
 

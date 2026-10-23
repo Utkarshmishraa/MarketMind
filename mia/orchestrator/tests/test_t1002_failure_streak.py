@@ -1,29 +1,32 @@
 """T-1002 (b): a supervised loop that keeps failing raises ONE Operations incident, the first good pass clears it,
-and a single failed pass raises nothing. Fixed clock; no real sleeps."""
+and a single failed pass raises nothing. T-1619: a ManualClock installed on orchestrator.clock; no real sleeps."""
 from __future__ import annotations
 
 import asyncio
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
+import pytest
+
 from orchestrator import batch_health
-from worker_supervisor import Supervisor, SupervisorConfig
+from orchestrator import clock as clk
+from orchestrator.supervisor import Supervisor, SupervisorConfig
+
+T0 = datetime(2026, 10, 26, 4, 0, tzinfo=timezone.utc)
 
 
-class Clock:
-    def __init__(self):
-        self.t = 1000.0
-
-    def __call__(self):
-        return self.t
+@pytest.fixture(autouse=True)
+def clock():
+    with clk.use(clk.ManualClock(T0)) as manual:
+        yield manual
 
 
-def _sv(clock=None, **kw):
+def _sv(**kw):
     events = []
     cfg = SupervisorConfig(backoff_initial=0.0, backoff_max=0.0, failed_after=3, healthy_after=60,
                            incident_after=kw.pop("incident_after", 10),
                            incident_after_seconds=kw.pop("incident_after_seconds", 300.0))
-    return Supervisor(record=lambda e, d: events.append((e, d)), config=cfg, clock=clock or Clock()), events
+    return Supervisor(record=lambda e, d: events.append((e, d)), config=cfg), events
 
 
 def _names(events):
@@ -59,24 +62,23 @@ def test_a_single_blip_or_a_short_run_of_failures_raises_nothing():
     assert events == []                                        # no incident, and no "recovered" for nothing
 
 
-def test_five_minutes_of_failing_raise_the_incident_before_ten_passes():
-    clock = Clock()
-    sv, events = _sv(clock)
+def test_five_minutes_of_failing_raise_the_incident_before_ten_passes(clock):
+    sv, events = _sv()
     sv.report("order_history", TimeoutError("slow"))
-    clock.t += 299
+    clock.advance(299)
     sv.report("order_history", TimeoutError("slow"))
     assert "worker_failing" not in _names(events)
-    clock.t += 2                                               # 301 s since the first failure, 3 failures
+    clock.advance(2)                                           # 301 s since the first failure, 3 failures
     sv.report("order_history", TimeoutError("slow"))
     failing = [d for e, d in events if e == "worker_failing"]
     assert len(failing) == 1 and failing[0]["consecutive_failures"] == 3
     assert failing[0]["failing_for_seconds"] == 301.0
+    assert failing[0]["failing_since"] == T0.isoformat()            # stamped from the installed clock, not the wall
 
 
-def test_one_failure_after_a_long_quiet_time_is_still_a_blip():
-    clock = Clock()
-    sv, events = _sv(clock)
-    clock.t += 10_000
+def test_one_failure_after_a_long_quiet_time_is_still_a_blip(clock):
+    sv, events = _sv()
+    clock.advance(10_000)
     sv.report("personal_sync", OSError("x"))
     assert events == []
 
@@ -94,10 +96,43 @@ def test_streaks_are_per_loop_and_a_new_streak_raises_a_new_incident():
     assert [d["worker"] for e, d in events if e == "worker_recovered"] == ["a"]
 
 
+def test_heartbeats_and_the_back_off_follow_the_installed_clock(clock):
+    """T-1619: heartbeat age, staleness and the restart back-off read orchestrator.clock (old code: time.monotonic and
+    asyncio.sleep, so a ManualClock moved nothing and the back-off waited for real)."""
+    async def run():
+        sv, events = _sv()
+        sv.config = SupervisorConfig(backoff_initial=3600.0, backoff_max=3600.0, failed_after=5, healthy_after=60)
+        crashes = []
+
+        async def beating():
+            await asyncio.sleep(30)
+
+        async def crashing():
+            crashes.append(1)
+            if len(crashes) == 1:
+                raise RuntimeError("x")
+            await asyncio.sleep(30)
+
+        sv.spawn("w", beating, max_silence=120)
+        sv.spawn("c", crashing)
+        for _ in range(50):
+            await asyncio.sleep(0)
+        assert len(crashes) == 2                     # an hour's back-off on the ManualClock only yields
+        clock.advance(100)
+        assert sv.states()["w"] == {**sv.states()["w"], "state": "running", "seconds_since_heartbeat": 100.0}
+        clock.advance(21)
+        assert sv.states()["w"]["state"] == "stale"
+        sv.beat("w")
+        assert sv.states()["w"]["state"] == "running"
+        assert events[0] == ("supervisor_started", {"level": "INFO", "started_at": T0.isoformat()})
+        await sv.stop()
+    asyncio.run(run())
+
+
 def test_report_never_raises_even_when_the_incident_sink_fails():
     def bad_sink(*_):
         raise OSError("sink down")
-    sv = Supervisor(record=bad_sink, config=SupervisorConfig(incident_after=2), clock=Clock())
+    sv = Supervisor(record=bad_sink, config=SupervisorConfig(incident_after=2))
     for _ in range(3):
         sv.report("w", RuntimeError("x"))
     sv.report("w")
@@ -233,7 +268,7 @@ class _Insight:
 
 
 def test_a_failing_liquidity_quote_loop_raises_one_incident_shown_on_system(monkeypatch):
-    import worker_supervisor as supervision
+    from orchestrator import supervisor as supervision
     from orchestrator.ideas import liquidity
     monkeypatch.setenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004")
     liquidity.reset_quote_state()

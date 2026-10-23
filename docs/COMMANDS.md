@@ -52,7 +52,7 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | 16 | `scripts/collaboration-targeted-playwright.sh` exits "no targeted Playwright specs supplied" | it needs the spec paths after the client dir | pass them: `bash scripts/collaboration-targeted-playwright.sh "$PWD/mia/web" tests/e2e/<spec>.spec.ts ...` (all: `$(cd mia/web && ls tests/e2e/*.spec.ts)`) |
 | 17 | A gate "passed" while suites failed (d37fdbf2, 23 Oct) | its work folder in shared `/tmp` was deleted mid-run by another gate / an old shared-tmp cleanup | fixed (T-1561): one gate at a time, own folder under `/var/tmp/marketmind-gate-runs`, missing result = FAIL. Clean up only with `bash scripts/run-gate.sh --cleanup` |
 | 18 | `docker run -v marketmind-dev-...:/v ... ls /v` from Git Bash: `cannot access 'V:/'` (24 Oct, T-1595) | Git Bash (MSYS) rewrites container paths that start with `/` into Windows paths | run `docker run` / `docker exec` with container paths from PowerShell (or `MSYS_NO_PATHCONV=1`); `scripts\dev-replay-day.ps1` is PowerShell |
-| 19 | Every git command on Windows fails "fatal: Invalid path '/mnt'" (25 Oct, twice) | a git command run from WSL inside a Windows worktree (`/mnt/d/MarketMind/.claude/worktrees/...`, e.g. `precheck.sh` run in place or `git worktree repair`) wrote `core.worktree = /mnt/...` into the SHARED `.git/config` | remove that line from `D:\MarketMind\.git\config`; never run git, precheck or the gate from WSL inside a worktree folder: use `scripts/collaboration-wsl-check.sh <objects> <sha> precheck.sh ...` (its own disposable repo) or a `git archive` Linux copy |
+| 19 | Every git command on Windows fails "fatal: Invalid path '/mnt'" (25 Oct, twice) | a git command run from WSL inside a Windows worktree (`/mnt/d/MarketMind/.claude/worktrees/...`, e.g. `precheck.sh` run in place or `git worktree repair`) wrote `core.worktree = /mnt/...` into the SHARED `.git/config` | remove that line from `D:\MarketMind\.git\config`; never run git, precheck or the gate from WSL inside a worktree folder: use `scripts/collaboration-wsl-check.sh <objects> <sha> precheck.sh ...` (its own disposable repo) or a `git archive` Linux copy. T-1628: never export `GIT_DIR` / `GIT_WORK_TREE` to make WSL git work there either: test fixtures then re-init the real repo (core.worktree) and write its `[user]`. Ops tests and fixture scripts strip every `GIT_*` (`scripts/git_env.py`), and every gate/precheck ends `[FAIL] shared git config` when the shared config has a core.worktree or another user |
 | 12 | An agent says "No python on Windows" and edits by hand instead of running `scripts/tasks.py` or a test | `python3` on Windows is the Microsoft Store alias stub (`WindowsApps\python3.exe`), which runs nothing | on Windows always call `python` (Python 3.10, `C:\Users\utkar\AppData\Local\Programs\Python\Python310`) or `.venv-win\Scripts\python.exe`; never `python3`. Tests still run in WSL (`/opt/marketmind/mia/.venv/bin/python`) |
 | 11 | A good deploy reports exit code 127 in Git Bash (255 / -1 in PowerShell) when Run-Docker.ps1 is called as `powershell.exe -Command "& ...; exit $LASTEXITCODE"` | not a missing command: `& docker ... \| Select-Object -First 1` cuts the pipe, so PowerShell 5.1 sets `$LASTEXITCODE = -1`, and the wrapper exits with it | Run-Docker.ps1 takes `@(& docker ...)[0]` and ends with `exit 0`; `mm.ps1` runs it with `-File` and was never affected; guard `tests/ops/test_t1468_native_exit_code.py` |
 
@@ -131,6 +131,9 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
 # T-1494: run-gate.sh and `precheck.sh client|all` refuse 08:15-15:45 IST on trading days themselves (exit 2,
 # scripts/market_hours_guard.py, the same calendar rule as `mm gate`); override only with GATE_IN_SESSION=1
 # GATE_IN_SESSION_REASON="why" (logged in local-data/gate-logs/in-session.tsv). Single test files are never refused.
+# T-1521: the window is deploy/ops.conf FREEZE_START/FREEZE_END only (edit it there; every checker moves with it), and
+# release-gate.sh asks the guard at its top, so the pre-push hook, the collaboration release and a direct call refuse too;
+# deploy/docker/run-docker.sh build/up/rollback/down as well. MM_NOW=<ISO time> fixes the clock for a test.
 # T-1561: fails CLOSED (a missing result, a [FAIL] line or a job that never reported fails it; "Jobs reported: N of N");
 # work dir in /var/tmp/marketmind-gate-runs/run.* (never /tmp), one gate at a time (exit 3 when another runs).
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
@@ -286,6 +289,15 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler
 ```
 - About 20 minutes with 3 workers. Editing the ideas / strategies / costs / validation / risk / backtest config or
   `mia/replay_lab/backtest/gate_store.py` makes the results stale until this rebuild.
+
+## Budget report (T-491: evening p95 per service vs mia/config/ui/perf-budget.json apiP95Ms, read-only, no Kite call)
+
+```powershell
+# The evening job (batches.yaml budget_report, 16:45); re-run one session. Report: local-data\docker\orchestrator-stateudget_reportsudget-<date>.json
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.cli run --job budget_report --force-session <YYYY-MM-DD>"
+# Tests (WSL)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests/test_t491_budget_report.py'
+```
 
 ## Alert review (T-1343: nightly flaw tags, read-only inputs, no Kite call)
 

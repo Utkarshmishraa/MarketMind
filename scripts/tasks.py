@@ -13,6 +13,17 @@ Where the truth lives
   (tests/ops/test_t908_board_from_db.py) fails when BOARD.md is not exactly the rendering of docs/board.json.
 Nobody edits docs/BOARD.md or docs/board.json by hand.
 
+Status dates (T-1625, schema 2)
+- Every ticket carries `dates`: created, started (IN PROGRESS), built (IN REVIEW), done (DONE / SUPERSEDED), as IST
+  calendar days (YYYY-MM-DD). `add` stamps created (and the starting status); a write that moves a ticket into one of
+  those statuses stamps today's IST date for it (a ticket that re-enters a status gets the new date). A date that is not
+  known is absent, never guessed.
+- Migration: a schema-1 docs/board.json is read as before; its dates are backfilled once from the git history of
+  docs/board.json (the first commit whose board shows the ticket, or the ticket in that status). Anything the first
+  board.json (17 Oct 2026) already shows stays unknown: it may be older. The next write or `export` saves schema 2.
+- BOARD.md stays a readable board: the dates are one generated table at its end ("When each ticket changed status"),
+  which the Development page reads; nothing in the ticket rows changes.
+
 Usage (from the repository root, any Python 3.10+):
     python scripts/tasks.py list [--open] [--owner Claude] [--state "IN REVIEW"] [--kind T|R|D]
     python scripts/tasks.py show T-908
@@ -41,7 +52,11 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "mia"))
 from market_observability.sqlite_pool import pooled_connection  # noqa: E402  (WAL + busy_timeout, CLAUDE.md)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2          # 2 (T-1625): items carry status dates; schema 1 is still read (and migrated)
+READABLE_SCHEMAS = (1, 2)
+IST = timezone(timedelta(hours=5, minutes=30))
+STATE_DATE = {"IN PROGRESS": "started", "IN REVIEW": "built", "DONE": "done"}   # board state -> the date it stamps
+DATES_HEADING = "## When each ticket changed status"
 DB_REL = Path(".collaboration") / "tasks.sqlite3"
 JSON_REL = Path("docs") / "board.json"
 MD_REL = Path("docs") / "BOARD.md"
@@ -64,7 +79,8 @@ CREATE TABLE IF NOT EXISTS board_items(
     extra TEXT,          -- JSON list: cells beyond the table's columns (irregular rows, kept verbatim)
     cell_count INTEGER,  -- cells the row had when fewer than the table's columns
     id_cell TEXT,        -- the ID cell when it carries more than the id
-    raw TEXT             -- the row's exact line when the regular rendering would differ; dropped on the next edit
+    raw TEXT,            -- the row's exact line when the regular rendering would differ; dropped on the next edit
+    dates TEXT           -- T-1625: JSON object, created/started/built/done as YYYY-MM-DD (IST); unknown = absent
 );
 CREATE TABLE IF NOT EXISTS board_lines(
     seq INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('line', 'heading', 'status', 'item')),
@@ -142,7 +158,16 @@ def parse_row(line: str, layout: list[str]) -> dict | None:
 def parse_markdown(text: str) -> list[dict]:
     """BOARD.md -> ordered elements: {"line"}, {"heading"}, {"status"}, {"item"}. Lossless by construction:
     every line that is not a recognised ticket row is kept verbatim, and a row whose regular rendering differs keeps
-    its exact line."""
+    its exact line. The generated status-dates table at the end goes back onto the items (T-1625)."""
+    text, dates = split_dates(text)
+    elements = _parse_body(text)
+    for it in _items(elements):
+        if dates.get(it["id"]):
+            it["dates"] = dates[it["id"]]
+    return elements
+
+
+def _parse_body(text: str) -> list[dict]:
     elements, lines, i, layout, seen = [], text.split("\n"), 0, None, set()
     while i < len(lines):
         line = lines[i]
@@ -195,6 +220,122 @@ def render_markdown(elements: list[dict], status_block=None) -> str:
     return "\n".join(out)
 
 
+# --------------------------------------------------------------------------------------------- status dates (T-1625)
+
+def clean_dates(dates) -> dict:
+    """Only the known dates, in the fixed key order (the canonical form)."""
+    dates = dates or {}
+    return {k: dates[k] for k in DATE_KEYS if dates.get(k)}
+
+
+def dates_block(elements: list[dict]) -> str:
+    """The generated table at the end of BOARD.md: one row per ticket with at least one known date."""
+    rows = [f"| {it['id']} | " + " | ".join(it["dates"].get(k, "") for k in DATE_KEYS) + " |"
+            for it in _items(elements) if clean_dates(it.get("dates"))]
+    if not rows:
+        return ""
+    return "\n".join([DATES_START, DATES_HEADING, "",
+                      "Generated from the task database by `python scripts/tasks.py`; do not edit by hand. The IST day "
+                      "each ticket was created, started (IN PROGRESS), built (IN REVIEW) and done (DONE or SUPERSEDED). "
+                      "A blank cell is a date not known: the record starts 17 Oct 2026 and nothing is guessed.", "",
+                      "| Ticket | Created | Started | Built | Done |", "|---|---|---|---|---|", *rows, DATES_END])
+
+
+def split_dates(text: str) -> tuple[str, dict]:
+    """BOARD.md -> (the board without its dates table, {id: dates})."""
+    i = text.rfind("\n" + DATES_START + "\n")
+    if i < 0 or not text.endswith(DATES_END + "\n"):
+        return text, {}
+    return text[:i], {k: clean_dates(v) for k, v in _PAGE.status_dates(text).items()}
+
+
+def ist_day(now: datetime | None = None) -> str:
+    return (now or datetime.now(IST)).astimezone(IST).date().isoformat()
+
+
+def stamp_dates(before: dict[str, str], elements: list[dict], day: str) -> None:
+    """Stamp `day` on what a write changed: a new ticket's created date, and the date of any status it moved into.
+    `before` is {id: state} from before the write."""
+    for it in _items(elements):
+        new = state(it.get("status", ""))
+        dates = dict(it.get("dates") or {})
+        if it["id"] not in before:
+            dates.setdefault("created", day)
+        if (it["id"] not in before or before[it["id"]] != new) and STATE_DATE.get(new):
+            dates[STATE_DATE[new]] = day
+        if clean_dates(dates):
+            it["dates"] = clean_dates(dates)
+
+
+def _states(elements: list[dict]) -> dict[str, str]:
+    return {it["id"]: state(it.get("status", "")) for it in _items(elements)}
+
+
+# one board element per line in docs/board.json; inside a JSON string a quote is always escaped, so the first
+# `, "status": "` on an item line is the status key
+_ITEM_LINE, _STATUS_KEY = '{"item": {"id": "', ', "status": "'
+_STATUS_RX = re.compile(r'((?:[^"\\]|\\.)*)"')
+
+
+def board_history(root: Path) -> list[tuple[int, dict[str, str]]]:
+    """Every version of docs/board.json in the git history of HEAD (all branches merged into it), oldest first, as
+    (commit time, {id: board state}). Empty without git."""
+    def git(*args, data=None):
+        return subprocess.run(["git", "-C", str(root), *args], input=data, capture_output=True, check=False)
+    try:
+        top = git("rev-parse", "--show-toplevel").stdout.decode().strip()
+        if not top or Path(top).resolve() != Path(root).resolve():
+            return []                       # not a checkout of its own (a test folder, the gate's archive)
+        log = git("log", "--full-history", "--format=%H %ct", "HEAD", "--", JSON_REL.as_posix())
+    except OSError:
+        return []
+    commits = [line.split() for line in log.stdout.decode().splitlines() if line.strip()]
+    if log.returncode != 0 or not commits:
+        return []
+    spec = "".join(f"{sha}:{JSON_REL.as_posix()}\n" for sha, _ in commits).encode()
+    blobs = [line.strip() for line in git("cat-file", "--batch-check=%(objectname)", data=spec).stdout.decode()
+             .splitlines()]
+    unique = list(dict.fromkeys(b for b in blobs if re.fullmatch(r"[0-9a-f]{40}", b)))
+    raw = git("cat-file", "--batch", data="".join(b + "\n" for b in unique).encode()).stdout
+    parsed, memo, pos = {}, {}, 0
+    for blob in unique:                     # "<sha> blob <size>\n<content>\n" per object
+        end = raw.index(b"\n", pos)
+        size = int(raw[pos:end].split()[2])
+        text = raw[end + 1:end + 1 + size].decode("utf-8")
+        pos = end + 2 + size
+        states = {}
+        for line in text.split("\n"):
+            if not line.startswith(_ITEM_LINE):
+                continue
+            item_id = line[len(_ITEM_LINE):line.index('"', len(_ITEM_LINE))]
+            at = line.find(_STATUS_KEY)
+            status = _STATUS_RX.match(line, at + len(_STATUS_KEY)).group(1) if at >= 0 else ""
+            if status not in memo:
+                memo[status] = state(json.loads(f'"{status}"'))
+            states[item_id] = memo[status]
+        parsed[blob] = states
+    return sorted(((int(t), parsed[b]) for (_, t), b in zip(commits, blobs) if b in parsed), key=lambda v: v[0])
+
+
+def backfill_dates(elements: list[dict], history: list[tuple[int, dict[str, str]]]) -> None:
+    """The T-1625 migration: the first commit whose board shows a ticket (created) or shows it in a status (started,
+    built, done). Whatever the oldest board.json already shows stays unknown: it may be older than the record."""
+    if not history:
+        return
+    first: dict[str, dict] = defaultdict(dict)
+    baseline = history[0][0]
+    for when, states in history:
+        day = None if when == baseline else ist_day(datetime.fromtimestamp(when, IST))
+        for item_id, st in states.items():
+            first[item_id].setdefault("created", day)
+            if STATE_DATE.get(st):
+                first[item_id].setdefault(STATE_DATE[st], day)
+    for it in _items(elements):
+        known = clean_dates({**first.get(it["id"], {}), **clean_dates(it.get("dates"))})
+        if known:
+            it["dates"] = known
+
+
 # --------------------------------------------------------------------------------------------- status block
 
 def _page_module():
@@ -208,6 +349,8 @@ def _page_module():
 
 
 _PAGE = _page_module()
+# T-1625: the dates table's format has one owner, the page's parser
+DATES_START, DATES_END, DATE_KEYS = _PAGE.DATES_START, _PAGE.DATES_END, _PAGE.DATE_KEYS
 
 
 def state(raw: str) -> str:
@@ -264,7 +407,8 @@ def attach_status(elements: list[dict]) -> None:
 
 def render_board(elements: list[dict]) -> str:
     rows = counted_tickets(_body_without_status(elements))
-    return render_markdown(elements, lambda st: status_block(rows, st))
+    md, dates = render_markdown(elements, lambda st: status_block(rows, st)), dates_block(elements)
+    return md + "\n" + dates + "\n" if dates else md
 
 
 def fresh_stamp(root: Path, now: datetime | None = None) -> dict:
@@ -279,12 +423,13 @@ def fresh_stamp(root: Path, now: datetime | None = None) -> dict:
 
 # --------------------------------------------------------------------------------------------- JSON snapshot
 
-_ITEM_KEYS = ("id", "kind", "id_cell", *FIELDS, "extra", "cell_count", "raw")
+_ITEM_KEYS = ("id", "kind", "id_cell", *FIELDS, "extra", "cell_count", "raw", "dates")
 
 
 def _canon(e: dict) -> dict:
     if "item" in e:
-        return {"item": {k: e["item"][k] for k in _ITEM_KEYS if e["item"].get(k) is not None}}
+        it = {**e["item"], "dates": clean_dates(e["item"].get("dates")) or None}
+        return {"item": {k: it[k] for k in _ITEM_KEYS if it.get(k) is not None}}
     if "status" in e:
         st = e["status"]
         return {"status": {"verbatim": st["verbatim"]} if "verbatim" in st else
@@ -297,10 +442,15 @@ def dump_json(elements: list[dict]) -> str:
     return '{"schema": %d, "elements": [\n%s\n]}\n' % (SCHEMA_VERSION, body)
 
 
+def json_schema(text: str):
+    return json.loads(text).get("schema")
+
+
 def load_json(text: str) -> list[dict]:
     data = json.loads(text)
-    if data.get("schema") != SCHEMA_VERSION:
-        raise SystemExit(f"docs/board.json schema {data.get('schema')} is not {SCHEMA_VERSION}: upgrade scripts/tasks.py")
+    if data.get("schema") not in READABLE_SCHEMAS:
+        raise SystemExit(f"docs/board.json schema {data.get('schema')} is not one of {READABLE_SCHEMAS}: "
+                         "upgrade scripts/tasks.py")
     return data["elements"]
 
 
@@ -309,6 +459,7 @@ def load_json(text: str) -> list[dict]:
 class Board:
     def __init__(self, root: Path = REPO):
         self.root = Path(root)
+        self.migrating = False      # T-1625: the committed docs/board.json is still schema 1
         self.db, self.json, self.md = self.root / DB_REL, self.root / JSON_REL, self.root / MD_REL
 
     # -- sqlite <-> elements
@@ -320,10 +471,12 @@ class Board:
         for seq, e in enumerate(elements):
             if "item" in e:
                 it = e["item"]
-                conn.execute("INSERT INTO board_items VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
+                dates = clean_dates(it.get("dates"))
+                conn.execute("INSERT INTO board_items (id, kind, title, owner, reviewer, status, details, extra, "
+                             "cell_count, id_cell, raw, dates) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (
                     it["id"], it["kind"], it.get("title"), it.get("owner"), it.get("reviewer"), it.get("status"),
                     it.get("details"), json.dumps(it["extra"], ensure_ascii=False) if it.get("extra") else None,
-                    it.get("cell_count"), it.get("id_cell"), it.get("raw")))
+                    it.get("cell_count"), it.get("id_cell"), it.get("raw"), json.dumps(dates) if dates else None))
                 conn.execute("INSERT INTO board_lines VALUES (?,?,?,?)", (seq, "item", None, it["id"]))
             elif "status" in e:
                 conn.execute("INSERT INTO board_lines VALUES (?,?,?,?)", (seq, "status", None, None))
@@ -336,14 +489,15 @@ class Board:
     @staticmethod
     def _read_db(conn) -> list[dict]:
         meta = dict(conn.execute("SELECT key, value FROM board_meta").fetchall())
-        items = {r[0]: r for r in conn.execute("SELECT * FROM board_items")}
+        items = {r[0]: r for r in conn.execute("SELECT id, kind, title, owner, reviewer, status, details, extra, "
+                                               "cell_count, id_cell, raw, dates FROM board_items")}
         out = []
         for seq, kind, text, item_id in conn.execute("SELECT seq, kind, text, item_id FROM board_lines ORDER BY seq"):
             if kind == "item":
                 r = items[item_id]
                 it = {"id": r[0], "kind": r[1], "title": r[2], "owner": r[3], "reviewer": r[4], "status": r[5],
                       "details": r[6], "extra": json.loads(r[7]) if r[7] else None, "cell_count": r[8],
-                      "id_cell": r[9], "raw": r[10]}
+                      "id_cell": r[9], "raw": r[10], "dates": json.loads(r[11]) if r[11] else None}
                 out.append({"item": {k: v for k, v in it.items() if v is not None}})
             elif kind == "status":
                 out.append({"status": {k[7:]: v for k, v in meta.items() if k.startswith("status_")}})
@@ -364,9 +518,23 @@ class Board:
         sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
         row = conn.execute("SELECT value FROM board_meta WHERE key='json_sha256'").fetchone()
         version = conn.execute("SELECT value FROM board_meta WHERE key='schema_version'").fetchone()
+        self.migrating = json_schema(text) != SCHEMA_VERSION
         if not row or row[0] != sha or not version or version[0] != str(SCHEMA_VERSION):
-            self._write_db(conn, load_json(text), sha)
+            elements = load_json(text)
+            if self.migrating:          # T-1625: schema 1 had no dates; backfill them once from git history
+                backfill_dates(elements, board_history(self.root))
+            self._write_db(conn, elements, sha)
         return self._read_db(conn)
+
+    def _hand_edited(self, elements: list[dict]) -> bool:
+        """BOARD.md differs from the database's rendering. While migrating from schema 1 the committed BOARD.md has no
+        dates table yet, so the board without it is compared."""
+        text = self.md.read_text(encoding="utf-8")
+        if self.migrating:
+            undated = [{"item": {k: v for k, v in e["item"].items() if k != "dates"}} if "item" in e else e
+                       for e in elements]
+            return split_dates(text)[0] != render_board(undated)
+        return text != render_board(elements)
 
     def read(self) -> list[dict]:
         with self._connect() as conn:
@@ -389,12 +557,13 @@ class Board:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             elements = self._sync(conn)
-            if not allow_hand_edits and self.md.exists() and \
-                    self.md.read_text(encoding="utf-8") != render_board(elements):
+            if not allow_hand_edits and self.md.exists() and self._hand_edited(elements):
                 raise SystemExit(f"{MD_REL} was edited by hand (it differs from the database). Nothing written. "
                                  "Make the change with scripts/tasks.py instead; to adopt the hand edit run  "
                                  "python scripts/tasks.py import --force")
+            before = _states(elements)
             result = change(elements)
+            stamp_dates(before, elements, ist_day(now))
             for e in elements:
                 if "status" in e:
                     e["status"] = fresh_stamp(self.root, now)
@@ -413,6 +582,8 @@ class Board:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             _ensure_schema(conn)
+            if self.json.exists():      # adopting a hand edit: a status it changed is stamped like any write (T-1625)
+                stamp_dates(_states(load_json(self.json.read_text(encoding="utf-8"))), elements, ist_day())
             self._publish(conn, elements)
         return elements
 
@@ -425,8 +596,7 @@ class Board:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             elements = self._sync(conn)
-            if self.md.exists() and self.md.read_text(encoding="utf-8") != render_board(elements) \
-                    and not discard_hand_edits:
+            if self.md.exists() and self._hand_edited(elements) and not discard_hand_edits:
                 raise SystemExit(f"{MD_REL} differs from the database (a hand edit or a merge). Nothing written. "
                                  "Adopt it with  import --force, or regenerate over it with  export --discard-hand-edits")
             if any("verbatim" in e.get("status", {}) for e in elements):
@@ -450,7 +620,10 @@ def consistency_problems(root: Path = REPO) -> list[str]:
     except (ValueError, KeyError, SystemExit) as exc:
         return [f"{JSON_REL} is not a valid task-database dump: {exc}"]
     problems = []
-    if dump_json(elements) != text:
+    if json_schema(text) != SCHEMA_VERSION:
+        problems.append(f"{JSON_REL} is schema {json_schema(text)}, not {SCHEMA_VERSION}: run  python scripts/tasks.py "
+                        "export  (T-1625 migration: status dates)")
+    elif dump_json(elements) != text:
         problems.append(f"{JSON_REL} is not in canonical form (edited by hand?): change the board only with "
                         "scripts/tasks.py")
     if not md.exists() or md.read_text(encoding="utf-8") != render_board(elements):
@@ -476,6 +649,8 @@ def _ensure_schema(conn) -> None:
     for statement in re.sub(r"--[^\n]*", "", SCHEMA).split(";"):
         if statement.strip():
             conn.execute(statement)
+    if "dates" not in {r[1] for r in conn.execute("PRAGMA table_info(board_items)")}:    # T-1625 migration
+        conn.execute("ALTER TABLE board_items ADD COLUMN dates TEXT")
 
 
 def _atomic_write(path: Path, text: str) -> None:

@@ -18,7 +18,7 @@ from orchestrator.decision_scheduler import CycleRunner, DecisionScheduler
 from orchestrator.providers import ProviderManager
 from orchestrator.session import MarketSessionEngine
 from orchestrator.storage import Repository
-from worker_supervisor import Supervisor, SupervisorConfig
+from orchestrator.supervisor import Supervisor, SupervisorConfig
 from orchestrator.tests.test_runtime import make_settings
 
 IST = timezone(timedelta(hours=5, minutes=30))

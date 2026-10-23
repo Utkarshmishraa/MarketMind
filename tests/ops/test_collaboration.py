@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("git_sandbox")   # T-1628: git runs only in a sandboxed environment
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("collaboration", ROOT / "scripts/collaboration.py")
 m = importlib.util.module_from_spec(spec)

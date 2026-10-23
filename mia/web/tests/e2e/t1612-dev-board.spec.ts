@@ -6,20 +6,24 @@ import {internalTokens} from '../../lib/ui-core/plain-words.js';
 // clock (24 Oct 2026 12:00 IST): waiting on you (with the lead's recommendation), what changed for you by area, the next
 // release, what is being built (stuck first), the flow Idea -> Building -> Built -> Live-checked with counts and ages,
 // tickets by goal, the full searchable list, the Architecture view with its slot, one-click ticket links, plain words,
-// no sideways scroll at the phone and the laptop sizes. Fails on the old page (a Jira-style column per status: none of
+// no sideways scroll at the phone and the laptop sizes.
+// T-1625: ages use the status dates the task database recorded (`dates` on each item); the ticket text is only the
+// fallback when a date is unknown, and an undated ticket says "date unknown". Fails on the old page (a Jira-style column per status: none of
 // these panels, views or flow exist there).
 const NOW = new Date('2026-10-24T12:00:00+05:30');
-const t = (id: string, state: string, title: string, extra: Record<string, string> = {}) => ({id, state, title, category: 'TASK', owner: 'Claude',
+const t = (id: string, state: string, title: string, extra: Record<string, unknown> = {}) => ({id, state, title, category: 'TASK', owner: 'Claude',
   reviewer: 'Codex', priority: 'P1', section: 'SIMULATED board', reported_status: state, scope: '', ...extra});
 const ITEMS = [
   t('T-9001', 'DONE', 'Desk cards stopped shuffling on every quote', {reported_status: 'DONE; verified 23 Oct live'}),
   t('T-9002', 'DONE', 'Chart candles load from the cache', {reported_status: 'DONE; verified 22 Oct live'}),
-  t('T-9003', 'DONE', 'Old option strike fix', {reported_status: 'DONE; verified 2 Oct'}),
+  // the text mentions 23 Oct, but the recorded live-check day is 2 Oct: not "changed for you" (T-1625)
+  t('T-9003', 'DONE', 'Old option strike fix', {reported_status: 'DONE; verified 23 Oct again', dates: {created: '2026-09-28', done: '2026-10-02'}}),
   t('T-9004', 'IN REVIEW', 'Options strike list opens faster', {reported_status: 'IN REVIEW; merged 22 Oct (next release)'}),
   t('T-9005', 'IN REVIEW', 'Trades journal import keeps the fees', {reported_status: 'IN REVIEW; deployed 23 Oct, live check pending'}),
-  t('T-9006', 'IN PROGRESS', 'Desk alert evidence for every approvable idea', {scope: 'Owner 15 Oct asked for it'}),
+  // started 15 Oct by the record although the text's latest date is 22 Oct: stuck for 9 days (T-1625)
+  t('T-9006', 'IN PROGRESS', 'Desk alert evidence for every approvable idea', {scope: 'Owner 22 Oct asked again', dates: {created: '2026-10-14', started: '2026-10-15'}}),
   t('T-9007', 'IN PROGRESS', 'Backtest replay runs twice as fast', {reported_status: 'IN PROGRESS 24 Oct'}),
-  t('T-9008', 'TODO', 'Delete the duplicate news copies (T-1451)', {scope: 'Raised 20 Oct'}),
+  t('T-9008', 'TODO', 'Delete the duplicate news copies (T-1451)', {scope: 'Raised by the lead'}),   // no date anywhere
   t('T-9009', 'TODO', 'Decide: raise the paper-cost spread to the measured value', {owner: 'User', scope: 'Raised 23 Oct. Recommend: raise it, the paper ledger looks too good'}),
   {id: 'D-90', state: 'UNKNOWN', category: 'DECISION', title: 'Renew Kite Connect. Recommend: renew now', owner: 'User', reviewer: '', section: 'Decisions', reported_status: 'PENDING since 18 Oct', scope: ''},
 ];
@@ -65,6 +69,7 @@ test('T-1612 first view: waiting on you, what changed, next release and being bu
   await expect(building.first()).toHaveAttribute('data-ticket', 'T-9006');
   await expect(building.first().locator('[data-stuck-tag]')).toHaveText('Stuck');
   await expect(building.first()).toContainText('9 days');
+  await expect(building.first().locator('[data-date-source="recorded"]')).toHaveAttribute('title', 'Building since 15 Oct');
 
   // the flow with counts and the oldest age per stage
   const flow = root.getByTestId('dev-flow');
@@ -106,6 +111,8 @@ test('T-1612 a flow stage opens the full list on that stage; the list is searcha
   await expect(list.locator('[data-ticket]')).toContainText('Trades journal import keeps the fees');
   await list.getByLabel('Search tasks').fill('T-9008');
   await expect(list.locator('[data-ticket="T-9008"]')).toContainText('Delete the duplicate news copies');
+  // T-1625: a ticket with no recorded date and none in its text says so in words
+  await expect(list.locator('[data-ticket="T-9008"]')).toContainText('date unknown');
 });
 
 test('T-1612 by goal: tickets grouped by what they are for, stuck goals first', async ({page}) => {

@@ -49,9 +49,9 @@ if (-not $DataRoot) { $DataRoot = Join-Path $repoRoot 'local-data\docker' }
 
 # ── 1. the change freeze (the one hold rule, with the freeze window) ──
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
-$hold = Get-MarketHoursHold -Now $Now -CalendarFile $CalendarFile -Start '08:15' -End '15:45'
+$hold = Get-ChangeFreezeHold -Now $Now -CalendarFile $CalendarFile   # T-1521: the window from deploy\ops.conf
 if ($hold.Held -and -not $DryRun) {
-    Write-Host "T-946: refused at $($hold.Clock) IST on trading day $($hold.Day) ($($hold.Calendar)): the migration stops the stack; run it after 15:45 IST." -ForegroundColor Red
+    Write-Host "T-946: refused at $($hold.Clock) IST on trading day $($hold.Day) ($($hold.Calendar)): the migration stops the stack; run it after $($hold.End) IST." -ForegroundColor Red
     exit 3
 }
 
