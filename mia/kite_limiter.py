@@ -157,10 +157,10 @@ def _record(path: Path, granted: float, waited: float) -> None:
 _local_usage: dict[str, list] = {}
 
 
-def _grant_in(path: Path, step: float) -> float:
+def _grant_in(path: Path, step: float, now=time.time, sleep=time.sleep) -> float:
     import fcntl
     path.parent.mkdir(parents=True, exist_ok=True)
-    asked = time.time()
+    asked = now()
     with open(path, "a+") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
@@ -170,11 +170,11 @@ def _grant_in(path: Path, step: float) -> float:
             except ValueError:
                 next_at = 0.0
             while True:
-                delay = next_at - time.time()
+                delay = next_at - now()
                 if delay <= 0:
                     break
-                time.sleep(delay)
-            granted = time.time()
+                sleep(delay)
+            granted = now()
             handle.seek(0)
             handle.truncate()
             handle.write(repr(granted + step))
@@ -185,28 +185,29 @@ def _grant_in(path: Path, step: float) -> float:
     return granted   # T-994: the instant this grant was decided under the lock (what the spacing is measured from)
 
 
-def acquire_sync(family: str) -> float:
+def acquire_sync(family: str, now=time.time, sleep=time.sleep) -> float:
     """Wait for this family's next slot; returns the grant time (T-994: a caller that reads the clock itself after this
-    returns can be paused in between under load, so spacing is measured from the returned grant)."""
+    returns can be paused in between under load, so spacing is measured from the returned grant). ``now`` / ``sleep``
+    are the clock (as for ``reserve``): tests pass a fixed one (T-1541), live uses the wall clock."""
     step, path = interval(family), _state_file(family)
     try:
         try:
-            return _grant_in(path, step)
+            return _grant_in(path, step, now, sleep)
         except OSError:
             fallback = _fallback_dir() / path.name
             if fallback == path:
                 raise
-            return _grant_in(fallback, step)
+            return _grant_in(fallback, step, now, sleep)
     except (ImportError, OSError):
         with _local:
-            asked = time.time()
+            asked = now()
             next_at = _local_next.get(family, 0.0)
             while True:
-                delay = next_at - time.time()
+                delay = next_at - now()
                 if delay <= 0:
                     break
-                time.sleep(delay)
-            granted = time.time()
+                sleep(delay)
+            granted = now()
             _local_next[family] = granted + step
             minute, waited = int(granted // 60) * 60, max(0.0, granted - asked)
             ring = [r for r in _local_usage.get(family, []) if r[0] > minute - USAGE_MINUTES * 60]

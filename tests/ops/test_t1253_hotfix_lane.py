@@ -108,7 +108,9 @@ def test_plan_runs_timing_files_separately_and_always_adds_the_ops_guards():
 
 
 def test_the_plan_reads_the_real_gate_timing_list():
-    assert "mia/orchestrator/tests/test_t413_kite_limiter_shared.py" in hp.timing_files(GATE)
+    assert "mia/orchestrator/tests/test_t530_loop_stall.py" in hp.timing_files(GATE)
+    # T-1541: the limiter test moved to an injected clock and left the timing phase
+    assert "mia/orchestrator/tests/test_t413_kite_limiter_shared.py" not in hp.timing_files(GATE)
 
 
 # ---------------------------------------------------------------- web selection
