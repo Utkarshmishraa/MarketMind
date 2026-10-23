@@ -10,6 +10,9 @@
 // Owner rule 22 Oct ~16:00 ("our ui will keep changing ... let's not hardcode it's layout"): the checks are behaviour and
 // the trader's needs (facts present, nothing cut or overlapping, legible type, actions work, approve needs the reason,
 // rows never lost); sizes are read from desk-v2.css's one layout block, never repeated here.
+// T-1401 (T-1394 6.2, owner-approved space-optimised List): the sections are My trades, Decide now, Waiting for entry and
+// the folded footer (Done today, Hard to exit, Held by backtest); the header row became the KPI strip (Decide now, Losses
+// in a row, NIFTY side) whose drawers hold the details.
 // Run (WSL): node tests/e2e/desk-left-column-ui.cjs   env: PLAYWRIGHT_MODULE, SHOTS (screenshots dir). Exit 0 = passed.
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -80,18 +83,21 @@ async function open(width, height, storage) {
   if (storage) await page.addInitScript(s => { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }, storage);
   await withCards(page);
   await page.goto(`${base}?desk=v2`);
-  await page.waitForSelector('.dv-lane[data-lane="ideas"] .dv-row', {state: 'attached', timeout: 30000});
-  await page.waitForFunction(() => /newest/.test(document.querySelector('.dv-lane[data-lane="hardexit"] .dv-lanetitle')?.textContent || ''), null, {timeout: 15000});
+  await page.waitForSelector('.dv-lane[data-lane="decide"] .dv-row', {state: 'attached', timeout: 30000});
+  await page.waitForFunction(() => /newest/.test(document.querySelector('.dv-lane[data-lane="hardexit"] .dv-lanetitle')?.title || ''), null, {timeout: 15000});
   page.errors = errors;
   return {ctx, page};
 }
 const rowText = (page, key) => page.locator(`.dv-row[data-key="${key}"]`).innerText();
-// a long Ideas list renders only its visible window: scroll the list to that card's place (no card is ever lost)
+// a long section renders only its visible window: scroll the list to that card's place (no card is ever lost); the
+// Waiting for entry rows open from its head first (at 1366 the head is the whole section)
 async function scrollToIdea(page, key) {
-  await page.evaluate(k => { const lane = document.querySelector('.dv-lane[data-lane="ideas"] .dv-lanerows'), list = document.querySelector('.dv-list');
-    const keys = window.MIA_DESK_V2.model().lanes.find(l => l.id === 'ideas').rows.map(r => r.key);
+  const lane = await page.evaluate(k => window.MIA_DESK_V2.model().lanes.find(l => l.rows.some(r => r.key === k))?.id, key);
+  if (lane === 'entry' && await page.locator('.dv-lanenear[aria-expanded="false"]').count()) await page.locator('.dv-lanenear').click();
+  await page.evaluate(([k, id]) => { const lane = document.querySelector(`.dv-lane[data-lane="${id}"] .dv-lanerows`), list = document.querySelector('.dv-list');
+    const keys = window.MIA_DESK_V2.model().lanes.find(l => l.id === id).rows.map(r => r.key);
     const pitch = parseFloat(getComputedStyle(document.getElementById('desk-v2')).getPropertyValue('--dv-row'));
-    list.scrollTop = lane.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop + keys.indexOf(k) * pitch - 60; list.dispatchEvent(new Event('scroll')); }, key);
+    list.scrollTop = lane.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop + keys.indexOf(k) * pitch - 60; list.dispatchEvent(new Event('scroll')); }, [key, lane]);
   await page.locator(`.dv-row[data-key="${key}"]`).waitFor({timeout: 5000});
 }
 
@@ -101,25 +107,27 @@ async function scrollToIdea(page, key) {
   base = `http://127.0.0.1:${f.server.address().port}/`;
   browser = await chromium.launch({headless: true});
   try {
-    await check('sections: My trades, ONE Ideas list, a folded footer (Hard to exit, Held); no stage / segment / tier chips, Watchlist or date tabs', async () => {
+    await check('sections: My trades, Decide now, Waiting for entry, a folded footer (Done today, Hard to exit, Held); no stage / segment / tier chips, Watchlist or date tabs', async () => {
       const {ctx, page} = await open(1366, 768);
-      // My trades above the one Ideas list; Hard to exit and Held at the foot, folded by default
+      // My trades, then Decide now, then Waiting for entry; Done today, Hard to exit and Held at the foot, folded by default
       const order = await page.locator('.dv-lane').evaluateAll(ns => ns.filter(n => !n.hidden).map(n => n.dataset.lane));
-      assert.ok(order.indexOf('active') < order.indexOf('ideas') && order.indexOf('ideas') < order.indexOf('hardexit') && order.indexOf('hardexit') < order.indexOf('held'), order.join(' '));
-      for (const id of ['hardexit', 'held']) assert.equal(await page.locator(`.dv-lane[data-lane="${id}"]`).getAttribute('data-folded'), '1', `${id} folded by default`);
+      assert.deepEqual(order, ['active', 'decide', 'entry', 'done', 'hardexit', 'held']);
+      for (const id of ['done', 'hardexit', 'held']) assert.equal(await page.locator(`.dv-lane[data-lane="${id}"]`).getAttribute('data-folded'), '1', `${id} folded by default`);
       assert.equal(await page.locator('.dv-stagestrip, .dv-desktabs, .dv-filtermenu, .dv-listhead, #dv-watchpanel, #dv-wcards-toggle, .dv-endday, .dw-otw, .dv-lane[data-lane="watching"], .dv-lane[data-lane="approve"]').count(), 0,
         'old Desk: stage chips, desk tabs, the tier filter, the Watchlist and Options to watch, the Ended date picker, separate lanes');
-      assert.match(await page.locator('.dv-lane[data-lane="hardexit"] .dv-lanetitle').textContent(), /^Hard to exit · skipped · newest 11:26$/);
+      // folded, the footer line names each section in short; the full title (with the newest time) is its tooltip
+      assert.equal(await page.locator('.dv-lane[data-lane="hardexit"] .dv-lanetitle').textContent(), 'Hard to exit');
+      assert.match(await page.locator('.dv-lane[data-lane="hardexit"] .dv-lanetitle').getAttribute('title'), /^Hard to exit · skipped · newest 11:26$/);
       assert.equal((await page.locator('.dv-lane[data-lane="hardexit"] .dv-lanehead .num').textContent()).trim(), '1');
-      assert.match(await page.locator('.dv-lane[data-lane="held"] .dv-lanetitle').textContent(), /^Held by backtest · newest 11:24$/);
-      assert.equal(await page.locator('.dv-lane[data-lane="ideas"] .dv-row[data-key="q:thin1348"], .dv-lane[data-lane="ideas"] .dv-row[data-key="q:held1348"]').count(), 0, 'skipped and held cards are not Ideas');
+      assert.match(await page.locator('.dv-lane[data-lane="held"] .dv-lanetitle').getAttribute('title'), /^Held by backtest · newest 11:24$/);
+      assert.equal(await page.locator(':is(.dv-lane[data-lane="decide"], .dv-lane[data-lane="entry"]) :is(.dv-row[data-key="q:thin1348"], .dv-row[data-key="q:held1348"])').count(), 0, 'skipped and held cards are not ideas to decide');
       assert.deepEqual(page.errors, []);
       await ctx.close();
     });
-    await check('Ideas: every card says its phase; a card already past its own stop says PAST SL in red and sorts after the cards to decide', async () => {
+    await check('Decide now: every card says its phase; a card already past its own stop says PAST SL in red and sorts after the cards to decide', async () => {
       const {ctx, page} = await open(1366, 768);
-      // the Ideas list order as the Desk draws it (a long list renders only its visible window, so read the drawn model)
-      const keys = await page.evaluate(() => window.MIA_DESK_V2.model().lanes.find(l => l.id === 'ideas').rows.map(r => r.key));
+      // the section order as the Desk draws it (a long list renders only its visible window, so read the drawn model)
+      const keys = await page.evaluate(() => window.MIA_DESK_V2.model().lanes.find(l => l.id === 'decide').rows.map(r => r.key));
       await scrollToIdea(page, 'q:pastsl1348');
       const past = keys.indexOf('q:pastsl1348'), decide = keys.indexOf('q:25100');
       assert.ok(past > decide && decide >= 0, `past-SL after the cards to decide: ${keys.join(' ')}`);
@@ -152,7 +160,7 @@ async function scrollToIdea(page, key) {
         const v = await page.evaluate(() => {
           const root = document.getElementById('desk-v2');
           const css = name => getComputedStyle(root).getPropertyValue(name).trim();
-          const probe = document.createElement('div'); probe.style.width = 'var(--dv-listw)'; root.appendChild(probe);
+          const probe = document.createElement('div'); probe.style.width = 'var(--dv-listw, var(--list-w))'; root.appendChild(probe);
           const listW = probe.getBoundingClientRect().width; probe.remove();
           const els = [...document.querySelectorAll('.dv-list .dv-row')].filter(n => n.offsetHeight);
           const rows = els.map(n => n.getBoundingClientRect()).sort((a, b) => a.top - b.top);   // a long list is absolutely placed
@@ -184,14 +192,14 @@ async function scrollToIdea(page, key) {
           const box = n => { const r = n.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom, h: r.height}; };
           const over = (a, b) => a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5;
           const inView = r => r.t >= 0 && r.b <= innerHeight + 0.5 && r.l >= 0 && r.r <= innerWidth + 0.5;
-          const blocks = ['.dv-strip', '.dv-hdrrow', '.dv-ticket', '.dv-casebody'].map(s => document.querySelector(s)).filter(n => n && n.offsetHeight).map(box);
+          const blocks = ['.dv-kpis', '.dv-casetop', '.dv-ticket', '.dv-casebody'].map(s => document.querySelector(s)).filter(n => n && n.offsetHeight).map(box);
           const body = document.querySelector('.dv-casebody'), bb = box(body);
           const cards = [...body.children].flatMap(n => (getComputedStyle(n).display === 'contents' ? [...n.children].flatMap(c => (getComputedStyle(c).display === 'contents' ? [...c.children] : [c])) : [n]))
             .filter(n => n.offsetHeight && !n.classList.contains('dv-boxstore'));
           const cb = cards.map(box);
           const facts = [...document.querySelectorAll('.dv-ticket [data-field="entry"], .dv-ticket [data-field="stop"], .dv-ticket [data-field="target"], .dv-ticket [data-field="now"], .dv-ticket [data-field="age"], .dv-ticket .dv-hdec button')]
             .filter(n => n.offsetWidth);
-          const chips = [...document.querySelector('.dv-hdrrow').children].filter(n => !n.hidden && n.offsetWidth && !n.classList.contains('dv-hdrpop')).map(box);
+          const chips = [...document.querySelectorAll('.dv-casetop .dv-banner, .dv-tools > *')].filter(n => !n.hidden && n.offsetWidth).map(box);
           return {blocksOverlap: blocks.some((a, i) => blocks.some((b, j) => j > i && over(a, b))),
             hdrChipsOverlap: chips.some((a, i) => chips.some((b, j) => j > i && over(a, b))),
             facts: facts.map(n => n.dataset.field || n.textContent.trim()), factsInView: facts.every(n => inView(box(n))),
@@ -201,8 +209,8 @@ async function scrollToIdea(page, key) {
         });
         measures[`${w} header/case`] = v;
         console.log(`[measure ${w}] ${JSON.stringify(v)}`);
-        assert.equal(v.blocksOverlap, false, 'the strip, the header chip row, the case card and the case cards never overlap');
-        assert.equal(v.hdrChipsOverlap, false, 'the header chips never overlap');
+        assert.equal(v.blocksOverlap, false, 'the KPI strip, the top line (states, tools), the case card and the case cards never overlap');
+        assert.equal(v.hdrChipsOverlap, false, 'the state lines and the tools never overlap');
         for (const f of ['entry', 'stop', 'target', 'now', 'age', 'Track this trade']) assert.ok(v.facts.includes(f), `case card shows ${f}: ${v.facts}`);
         assert.ok(v.factsInView, 'the key facts and the decision are inside the viewport');
         assert.equal(v.cardH.length, 1, `one case-card height: ${v.cardH}`);
@@ -210,26 +218,32 @@ async function scrollToIdea(page, key) {
         assert.ok(v.cardsFit, 'the shown case cards fit the pane without scrolling');
         assert.ok(v.n <= 10, `at most 10 cards (owner): ${v.n}`);
         assert.deepEqual(v.first, ['plain-card', 'money-card'], 'the four questions and the money come first');
-        assert.ok(v.more, 'the rest behind More (n)');
-        await page.locator('[data-testid="more-cards"]').click();
-        await page.waitForFunction(() => document.querySelector('.dv-casebody')?.dataset.more === '1');
+        // at most LAYOUT.maxCards in the grid's rows; the rest behind More (n) (1920 holds every card of this case)
+        if (w === 1366) assert.ok(v.more, 'the rest behind More (n)');
+        if (v.more) {
+          await page.locator('[data-testid="more-cards"]').click();
+          await page.waitForFunction(() => document.querySelector('.dv-casebody')?.dataset.more === '1');
+        }
         assert.ok(await page.locator('.dv-factcard[data-step="evidence"]').isVisible(), 'More opens the rest in place');
         await page.screenshot({path: path.join(SHOTS, `desk-case-cards-${w}.png`)});
         await ctx.close();
       });
     }
-    await check('header line 2: the day line (why? opens the counts), the NIFTY context + bias, the loss warning chip (advisory) and no extra lines', async () => {
+    await check('KPI strip: Decide now (its drawer has the counts of today and Review › Watching), NIFTY side and the loss warning as Losses in a row (advisory); no header row or loss banner', async () => {
       const {ctx, page} = await open(1366, 768);
-      const day = page.locator('.dv-hdrrow .dv-dayline');
-      assert.match(await day.locator('.dv-daytext').textContent(), /^\d+ open · \d+ to decide · (\d+ alerts today|alerts —)$/);
-      await day.locator('button', {hasText: 'why?'}).click();
-      await page.locator('.dv-hdrpop:not([hidden])').waitFor({timeout: 5000});
-      assert.match(await page.locator('.dv-hdrpop').innerText(), /Review › Watching/);
-      const loss = page.locator('.dv-losschip');
-      await loss.waitFor({state: 'visible', timeout: 10000});
-      assert.match(await loss.textContent(), /^⚠ /);
+      await page.waitForSelector('.ui-kpis[data-kpi-ready="true"]', {timeout: 15000});
+      assert.equal(await page.locator('.dv-hdrrow, .dv-dayline, .dv-losschip').count(), 0, 'old Desk: the header chip row');
+      await page.locator('.ui-kpi[data-kpi="decide"]').click();
+      const d = page.locator('.ui-drawer[data-open="true"]');
+      await d.waitFor({timeout: 5000});
+      assert.match(await d.innerText(), /\d+ open · \d+ to decide · (\d+ alerts today|alerts —)[\s\S]*Review › Watching/);
+      await page.keyboard.press('Escape');
+      const loss = page.locator('.ui-kpi[data-kpi="losses"]');
+      assert.equal(await loss.getAttribute('data-state'), 'act', 'amber: your losing-streak preference');
+      assert.equal((await loss.locator('.ui-kpi-value').textContent()).trim(), '3');
       await loss.click();
-      assert.match(await page.locator('.dv-hdrpop').innerText(), /3 losing trades in a row today/);
+      await d.waitFor({timeout: 5000});
+      assert.match(await d.innerText(), /3 losing trades in a row today[\s\S]*(advisory|nothing is blocked)/i);
       assert.equal(await page.locator('.dv-banners .dv-lossban, .dv-noticeline').count(), 0, 'old Desk: the loss banner line and the F&O notice line');
       await ctx.close();
     });
@@ -276,7 +290,7 @@ async function scrollToIdea(page, key) {
       await page.mouse.move(g.x + 80, g.y + 200, {steps: 4}); await page.mouse.up();
       const after = (await page.locator('.dv-listcol').boundingBox()).width;
       assert.ok(after >= before + 60, `${before} -> ${after}`);
-      await page.reload(); await page.waitForSelector('.dv-lane[data-lane="ideas"] .dv-row');
+      await page.reload(); await page.waitForSelector('.dv-lane[data-lane="decide"] .dv-row');
       assert.ok(Math.abs((await page.locator('.dv-listcol').boundingBox()).width - after) <= 2, 'remembered');
       await ctx.close();
     });

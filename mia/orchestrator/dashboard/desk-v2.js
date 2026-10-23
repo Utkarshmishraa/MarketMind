@@ -393,6 +393,9 @@
       if (b.kpis) kpiHost.style.setProperty('--kpis', String(b.kpis));
     }
     listFoot.hidden = wide;
+    // the Desk's tools: on the case column's top line; on a phone (the case opens over the list) at the top of the list
+    if (phone && tools.parentNode !== listCol) listCol.prepend(tools);
+    else if (!phone && tools.parentNode !== caseTop && ui.view === 'desk') caseTop.appendChild(tools);
     placeLanes();
   }
   // T-1348: ONE list in LANES order on every layout; the folds work everywhere. Nodes move only when their place changes.

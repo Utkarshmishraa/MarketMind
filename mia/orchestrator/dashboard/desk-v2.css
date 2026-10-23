@@ -861,7 +861,8 @@ body.desk-v2-phone #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { grid-template-c
 #desk-v2.dv-3col .dv-case { grid-column: 2; }
 #desk-v2 > .dv-kpis[hidden], #desk-v2 > .dv-kpis:empty { visibility: hidden; }
 #desk-v2 > .dv-kpis[data-state="na"] { display: flex; align-items: center; padding: 0 10px; border: 1px solid var(--dv-line); border-radius: var(--radius); color: var(--dv-mu); font-size: 12px; }
-body.desk-v2-phone #desk-v2 > .dv-kpis { height: var(--kpi-h); margin-bottom: var(--gap); }
+body.desk-v2-phone #desk-v2 > .dv-kpis { height: var(--kpi-h); margin-bottom: var(--gap); min-width: 0; max-width: 100%; flex: none; }   /* the KPI row scrolls sideways inside itself */
+body.desk-v2-phone .dv-listcol > .dv-tools { margin: 0 0 6px; flex-wrap: wrap; height: auto; }
 /* the case column's top line: the one-line states (left) and the Desk's tools (right): Desk | Review, Live | TEST, the
    READ-ONLY / alert load / Insight / backtest / entry-count notes, Tour, ? */
 #desk-v2 .dv-casetop { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 4px 8px 0; min-width: 0; }
@@ -872,7 +873,7 @@ body.desk-v2-phone #desk-v2 > .dv-kpis { height: var(--kpi-h); margin-bottom: va
 .dv-tools .dv-seg button { min-height: 24px; padding: 2px 8px; }
 .dv-review > .dv-viewseg { margin: 0 0 8px; }
 /* the list at the template's budget: section heads of one 20 px line, cards of --row-card with a 4 px gap */
-#desk-v2.dv-3col { --dv-row: calc(var(--row-card) + 4px); --dv-row-gap: 4px; }
+#desk-v2.dv-3col { --dv-row: 90px; --dv-row-gap: 4px; }   /* the pitch = --row-card (86) + the gap; desk-v2.js reads it as a number */
 #desk-v2.dv-3col .dv-list .dv-lanehead { height: 20px; min-height: 20px; padding-top: 0; padding-bottom: 0; align-items: center; font-size: 12px; }
 /* the folded footer is ONE line (Done today · Hard to exit · Held by backtest); an opened section takes the full width */
 #desk-v2.dv-3col .dv-listfooter { display: flex; flex-wrap: wrap; align-content: flex-start; column-gap: 12px; padding: 0 6px; }
@@ -907,3 +908,5 @@ body.desk-v2-phone #desk-v2 > .dv-kpis { height: var(--kpi-h); margin-bottom: va
 #desk-v2.dv-3col .dv-listfooter:not(:has(> .dv-lane[data-folded="0"])) { flex-wrap: nowrap; overflow: hidden; }
 #desk-v2.dv-3col .dv-listfooter > .dv-lane[data-folded="1"] > .dv-lanehead > .dv-lanefold { width: 14px; margin: 0; }
 #desk-v2.dv-3col .dv-listfooter > .dv-lane[data-folded="1"] > .dv-lanehead > .num { margin-left: 2px; }
+/* the drawer is placed in the Desk's box on every screen; slid out it never widens the page (phone included) */
+#desk-v2 { position: relative; overflow-x: clip; }
