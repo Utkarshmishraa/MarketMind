@@ -139,7 +139,7 @@ Owner, ~17:45: "Yes: on a version mismatch, keep holding families whose last com
 with the old version; never release on an old figure; approvable with a reason." In `mode: enforce_negative`, while the
 gate cache's newest complete run is built for another config version (a deploy changed the code before the rebuild),
 an entry whose cell had an expectancy after costs below zero in that run is HELD_BACKTEST with that run's figures and
-'built for older version <v> (as of <date>)'; the verdict itself stays HOLD CONFIG_VERSION_MISMATCH without a figure, so
+'previous build <v> (as of <date>)'; the verdict itself stays HOLD CONFIG_VERSION_MISMATCH without a figure, so
 an old figure never releases an entry or makes anything ELIGIBLE (an older positive or unknown figure keeps the shadow
 routing; in `enforce` a mismatch still holds). Approvable with a written reason as in T-1357. Lead decision with it
 (T-1358, correctness): the config version fingerprints exactly the code the backtest build and the certification load

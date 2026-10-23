@@ -152,7 +152,7 @@ nightly snapshot reads the volumes. Migration and rollback: `docs/COMMANDS.md` "
 ## 9. Alert quality loop
 - **Backtest gate** (owner 22 Oct): `risk.yaml backtest_gate.mode: enforce_negative` - an entry is HELD_BACKTEST only when
   its family's expectancy after costs is negative; on a version mismatch the last complete negative figure still holds
-  (labelled "built for older version"), never releases. Held cards are approvable with a written reason. The version
+  (labelled "previous build"), never releases. Held cards are approvable with a written reason. The version
   fingerprint is the import closure of the backtest build + certification (`replay_lab/backtest/gate_store.py`,
   threshold rules in `gate_rules.py`), so plumbing deploys no longer blind the gate (T-1357, T-1358).
 - **Alert review** (T-1343): nightly flaw tags per live alert (wick activation, premium-only trigger, levels out of
