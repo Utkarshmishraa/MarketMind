@@ -718,3 +718,5 @@ spec passed at 1366x768 and 1673x908. Each new PNG and its diff against the old 
   full colour at ±2 % or more), so its tiles start one key line lower; the breadth bar has a 2 px gap between its
   segments. Linux Chromium on a disposable copy of the worktree, fixture data only, fixed clock; the new and old images
   were opened side by side and only these regions changed.
+- Re-taken again after merging develop (24 Oct): develop's own T-1562 card-head rule moved the panel footer's
+  "About this page" button at 1366x768 (develop alone fails this baseline by that region only); nothing else changed.
