@@ -1,11 +1,15 @@
 'use strict';
 // T-886: presentation only. Prices, risk and side remain the existing model/format helpers' figures.
+// T-1512: every fact row goes through the ONE card-detail formatter (mia/web/lib/ui-core/fact-format.js, shared with the
+// web): the browser reads it from MIA_FACTS (a module script in index.html loads /ui-core/fact-format.js), node tests
+// require it. Without it (an old page) a row keeps the model's compact text.
 (function(root,factory){
-  const api=factory(typeof module!=='undefined'&&module.exports?require('./desk-model.js'):root.MIA_DESK_MODEL,
-    typeof module!=='undefined'&&module.exports?require('./desk-format.js'):root.MIA_FMT);
-  if(typeof module!=='undefined'&&module.exports)module.exports=api;
+  const node=typeof module!=='undefined'&&module.exports;
+  const fx=node?(()=>{const m=require('../../web/lib/ui-core/fact-format.js');return ()=>m;})():()=>(root&&root.MIA_FACTS)||null;
+  const api=factory(node?require('./desk-model.js'):root.MIA_DESK_MODEL,node?require('./desk-format.js'):root.MIA_FMT,fx);
+  if(node)module.exports=api;
   if(root)root.MIA_DESK_VIEW=api;
-})(typeof window!=='undefined'?window:null,function(M,F){
+})(typeof window!=='undefined'?window:null,function(M,F,FX){
   const numeric=v=>typeof v==='number'&&Number.isFinite(v);
   const UNKNOWN='UNKNOWN';
   const forbidden=/\b1R\b|1 R =|daily budget|risk percent/i;
@@ -53,9 +57,65 @@
     return short(v,Math.max(2,budget));
   }
   const PRICE_RE=/\d[\d,]*\.\d+/g;
+  // T-1512: the model's known dump lines said as one short sentence (the model's text stays the tooltip). Each rule reads
+  // only the figures already in the line; anything it does not recognise falls through to the generic formatter.
+  const VERDICT={PASS:'Passed',BLOCK:'Blocked',BLOCKED:'Blocked',UNAVAILABLE:'Not complete',HOLD:'Held back',HELD:'Held back',FAIL:'Failed',OK:'OK',THIN:'Thin','N/A':'Not run'};
+  const verdictWord=v=>VERDICT[v]||v;
+  const MODE_WORDS={enforce_negative:'holds only losing backtests',enforce:'holds unproven ideas',shadow:'only shows, never holds',off:'off'};
+  const btSentence=s=>{   // 'family STAGED_BREAKDOWN PE · n 29279 · T1 55.0% · -₹355/lot · no symbol trades' (F.btStats)
+    const m=/^(?:(family|symbol)\s*)?(?:([A-Z][A-Z0-9_]*(?: (?:CE|PE|BUY|SELL|BULLISH|BEARISH))?)\s*)?(?:·\s*)?(?:n (\d+)|too few trades to judge \(n=(\d+)\))(?: · T1 (\d+(?:\.\d+)?)%)? · ([−-]?₹[\d,.]+)\/lot/.exec(s);
+    if(!m)return null;
+    const n=Number(m[3]||m[4]),who=m[2]?`${m[2]}: `:m[1]==='symbol'?'This stock: ':'';
+    const t1=m[5]?`, T1 first ${m[5]}%`:'';
+    return `${who}${n} trades${m[4]?' (too few to judge)':''}${t1}, ${m[6].replace('-','−')} per lot${/LOSES MONEY/.test(s)?'; loses money':''}`;
+  };
+  function deskSentence(key,raw){
+    let m;
+    if(/^(Quality checks|Checks)$/.test(key)&&(m=/^([A-Z/]+)(?: · | )(\d+)(?: of |\/)(\d+)(?: evaluated)?(?: · (\d+) UNAVAILABLE \(INCOMPLETE\)| \((\d+) UNAVAILABLE\))?/.exec(raw))){
+      const miss=m[4]||m[5];
+      return `${verdictWord(m[1])}: ${m[2]} of ${m[3]} checks ran${miss?`, ${miss} could not run`:''}${/NONE SHOWN/.test(raw)?'; no edge shown':''}`;
+    }
+    if(key==='Backtest'){const b=btSentence(raw);if(b)return b;}
+    if(key==='Backtest gate'&&(m=/^([A-Z/]+) · (.*?) · mode ([a-z_?]+)(.*)$/.exec(raw))){
+      return `${verdictWord(m[1])}: ${m[2]}${/not approvable/.test(m[4])?'; cannot be approved':''}${m[3]!=='?'?`; gate ${MODE_WORDS[m[3]]||m[3]}`:''}`;
+    }
+    if(key==='Backtest gate'&&(m=/^HELD · (.*?) · HELD: not approvable/.exec(raw)))return `Held back: ${m[1]}; cannot be approved`;
+    if(key==='Quote'&&(m=/^([A-Z]+) · bid ([\d,.—]+) \/ ask ([\d,.—]+)(?: · as of (.+))?$/.exec(raw)))return `${verdictWord(m[1])}: bid ${m[2]}, ask ${m[3]}${m[4]?` at ${m[4]}`:''}`;
+    if(key==='Premium now'){
+      const lim=/chase limit ([\d.]+)%/.exec(raw),noLim=/chase limit not in this payload/.test(raw);
+      const tail=lim?`; chase limit ${Number(lim[1])}%`:noLim?'; chase limit not sent':'';
+      if((m=/^now ([\d,.]+)(?: \(([+−-])([\d.]+)%\))?/.exec(raw)))return `Now ${m[1]}${m[2]?`, ${m[3]}% ${m[2]==='+'?'above':'below'} the entry`:''}${/STALE/.test(raw)?' (stale)':''}${tail}`;
+      if((m=/^no live quote(?: \((.*?)\))?/.exec(raw)))return `No live quote${m[1]?` (${m[1]})`:''}${tail}`;
+    }
+    if(key==='Measured'&&(m=/^(below chance|no edge shown|above chance) \(([\d.]+%) vs ([\d.]+%), (?:(\d+) )?(held-out|development|unknown split) sessions, ([A-Za-z_ ]+)\)$/.exec(raw))){
+      return `${m[1]==='no edge shown'?'no edge':m[1]}: ${m[2]} vs ${m[3]} by chance, ${m[4]?`${m[4]} `:''}${m[5]} sessions (${m[6].toLowerCase()})`;
+    }
+    if(key==='Fills'&&(m=/^(BUY|SELL) ([\d,—]+)(?: \((\d+) lots?[^)]*\))? @ ([\d,.—]+)(?:\s*·\s*(.+))?$/.exec(raw))){
+      return `${m[1]==='BUY'?'Bought':'Sold'} ${m[2]}${m[3]?` (${m[3]} lot${m[3]==='1'?'':'s'})`:''} at ${m[4]}${m[5]?`, ${m[5].replace(/\s*·\s*/g,', ')}`:''}`;
+    }
+    return null;
+  }
+  // T-1512 + T-1120: the server's one plain line of sizing facts ("1 lot costs ₹6,500 (premium … × lot size …) · loss at
+  // stop ₹… per lot · your Kite cash ₹… covers N lots · charges per lot ₹… · worst case per lot ₹…") is shown as one fact
+  // row per fact, whole (never cut at 12 words); the first row keeps the line's key and every row the full line as tooltip
+  const SIZING_PARTS=[[/^1 (lot|share) costs (.*)$/,m=>`Cost of 1 ${m[1]}`,m=>m[2]],[/^loss at stop (.*)$/,()=>'Loss at stop',m=>m[1]],
+    [/^your Kite cash (.*)$/,()=>'Kite cash',m=>m[1]],[/^charges per (lot|share) (.*)$/,m=>`Charges per ${m[1]}`,m=>m[2]],[/^worst case per (lot|share) (.*)$/,m=>`Worst case per ${m[1]}`,m=>m[2]]];
+  function expandLine(l){
+    if(l.k!=='Sizing facts'||!/ · /.test(String(l.v||'')))return [l];
+    return String(l.v).split(' · ').map((part,i)=>{
+      for(const [rx,lab,val] of SIZING_PARTS){const m=rx.exec(part);if(m)return {k:i?`Sizing facts: ${lab(m)}`:'Sizing facts',label:lab(m),v:val(m),tone:/unknown/.test(part)?'act':l.tone,tip:l.v,whole:true};}
+      return {k:i?`Sizing facts ${i+1}`:'Sizing facts',label:'Sizing fact',v:part,tone:l.tone,tip:l.v,whole:true};
+    });
+  }
+  // T-1512: the small headings a card's "Show details" groups its other facts under
+  const GROUPS=[[/^(Quality checks|Checks|Backtest gate|Historical expectancy|Risk reward|.*ban list.*|F&O ban)$/i,'Checks'],[/^(Backtest|Rule basis|Measured)$/,'Backtest and study'],
+    [/^(Quote|Spread|Volume \/ OI|Premium now|Premium|Hard to exit|Bid|Ask|Last trade|Spread % of premium|.*lots.*|Exit value|Exit total)$/i,'Price and liquidity'],
+    [/^(Events|India VIX|Conflict)$/,'Context'],[/^(1 lot|1 lot loses|Worst case|Break-even|Open risk|At current stop|Trade R now|Sized on)$/,'Money at risk'],
+    [/^(Lots that fit|Kite cash|Capital|Sizing facts.*)$/,'Size'],[/^(Time|Theta|Stop vs vol|Related|Horizon)$/,'Time and volatility']];
+  const groupOf=r=>{for(const [rx,t] of GROUPS)if(rx.test(r.key))return t;return 'More facts';};
   function factRow(line){
     const raw=String(line.v??'—'),key=String(line.k||'Fact');
-    let value=compact(raw),label=labels[key]||key;
+    let value=line.whole?raw:compact(raw),label=labels[key]||key;   // a split server fact keeps its own figures
     if(key==='Volume / OI'){
       const m=/^([\d,—]+) lots \(limit ≥ ([\d,—]+) lots\) · OI ([\d,—]+) lots \(limit ≥ ([\d,—]+) lots\)/.exec(raw);
       if(m)value=`${m[1]} / ${m[3]} lots (≥ ${m[2]} / ${m[4]})`;
@@ -80,10 +140,19 @@
     if(/^loading\b/i.test(raw))value='loading…';
     if(/P&L|profit/i.test(key)&&/₹/.test(raw)){label='Review';value='See Review';}
     if(forbidden.test(label))label='Account facts';
+    if(line.label)label=line.label;   // a fact split out of a longer line (expandLine) brings its own label
     label=short(label,4);
-    value=fit(value,LINE_WORDS-wordCount(label));
-    const tip=safeTip(raw);
-    return {key,label,value,tone:line.tone||'',tip,more:Boolean(tip)&&value!==tip&&value!==compact(raw)};
+    if(!line.whole)value=fit(value,LINE_WORDS-wordCount(label));
+    const said=/^loading\b/i.test(raw)||forbidden.test(raw)?null:deskSentence(key,raw);
+    if(said)value=said;
+    const X=FX&&FX();
+    if(X){value=X.factValue(value);label=X.factLabel(label);}
+    // T-891 (c) after the words: a code said in words can be longer than the code, so the row is fitted again, at its
+    // last phrase boundary ('; ' then ', '), never mid-phrase; the full text stays the tooltip. A split fact is shown whole.
+    const budget=LINE_WORDS-wordCount(label);
+    while(!line.whole&&wordCount(value)>budget){const i=Math.max(value.lastIndexOf('; '),value.lastIndexOf(', '));if(i<=0){value=short(value,Math.max(2,budget));break;}value=value.slice(0,i);}
+    const tip=safeTip(line.tip||raw);
+    return {key,label,value,tone:line.tone||'calm',tip,more:Boolean(tip)&&value!==tip&&value!==compact(raw)};
   }
   // T-891 (b): with the ticket on screen, the Idea card keeps only what the ticket lacks. A level line (SL, T1-T3, or a
   // 'Levels' summary) whose prices the ticket's levels row already shows large is listed in `inTicket` instead of a row;
@@ -100,16 +169,46 @@
       if(k==='Entry condition'&&ticket.entry&&shown.has(ticket.entry.value)&&p.includes(ticket.entry.value)){
         const m=/\((stop-limit)[^)]*?(limit a little (?:above|below))\)/.exec(String(l.v));
         r.value=m?`${m[1]} · ${m[2]}`:'see the ticket';r.more=true;
+        const X=FX&&FX();if(X)r.value=X.factValue(r.value);
       }
       rows.push(r);
     }
     return {rows,inTicket};
   }
+  // T-1512: a collapsed card shows its 2-4 most important facts (the model's own headline picks, `headline`); "Show
+  // details" shows the rest of its lines grouped under small headings. A headline fact and the full line it summarises
+  // count once (the line moves to the face's tooltip, not to the details).
+  const FACE_MAX=4,FACE_ALWAYS=new Set(['Broker GTT']);
+  const ALIAS={Checks:'Quality checks',Premium:'Premium now','1 lot loses':'1 lot',Risk:'Status'};
+  function faceAndGroups(s,rows,useRows){
+    const head=!useRows&&Array.isArray(s.headline)&&s.headline.length?s.headline.filter(h=>h&&h.k).slice(0,FACE_MAX).map(factRow):[];
+    if(rows.length<=FACE_MAX)return {face:rows,groups:[]};   // a short step shows every line (My trade: fills, LTP, stop, targets)
+    let face=head.length?head:rows.slice(0,Math.min(3,rows.length));
+    // a line the face already shows word for word is not repeated; a face fact that summarises a longer line keeps that
+    // line in the details (the full figures, basis and limits) and its text as the face's tooltip
+    const same=r=>face.some(f=>f.key===r.key&&f.value===r.value);
+    face=face.map(r=>{const k=ALIAS[r.key]||r.key,full=rows.find(x=>x.key===k);return full&&full!==r&&full.tip?{...r,tip:full.tip,more:true}:r;});
+    for(const r of rows)if(face.length<FACE_MAX&&r.tone==='crit'&&!face.some(f=>f.key===r.key||ALIAS[f.key]===r.key))face=[...face,r];
+    // T-900: the broker's GTT always sits on the My trade face, right after the stop (the face keeps at most FACE_MAX facts)
+    for(const r of rows.filter(x=>FACE_ALWAYS.has(x.key)&&!face.some(f=>f.key===x.key))){
+      const at=face.findIndex(f=>/stop/i.test(f.key));face=[...face.slice(0,at+1),r,...face.slice(at+1)];
+      while(face.length>FACE_MAX){const drop=face.map((f,i)=>[f,i]).reverse().find(([f])=>!FACE_ALWAYS.has(f.key)&&f.tone!=='crit');if(!drop)break;face=face.filter((_,i)=>i!==drop[1]);}
+    }
+    const groups=[];
+    for(const r of rows){
+      if(face.includes(r)||same(r))continue;
+      const title=groupOf(r);let g=groups.find(x=>x.title===title);
+      if(!g){g={title,rows:[]};groups.push(g);}
+      g.rows.push(r);
+    }
+    return {face,groups};
+  }
   function factCards(steps,ticket){
     // T-1048: a not-applicable step still gets a card when it carries an action (personal trade: "Track with this plan")
     return (steps||[]).filter(s=>(s.actions||[]).length||(!s.na&&(s.lines||[]).length)).map(s=>{
-      const split=ticket&&s.id==='idea'?ideaRows(s.lines||[],ticket):{rows:(s.lines||[]).map(factRow),inTicket:[]};
-      return {id:s.id,n:s.n,title:s.id==='risk'?'RISK · 1 LOT (facts)':short(s.title),rows:split.rows,inTicket:split.inTicket,
+      const split=ticket&&s.id==='idea'?ideaRows(s.lines||[],ticket):{rows:(s.lines||[]).flatMap(expandLine).map(factRow),inTicket:[]};
+      const {face,groups}=faceAndGroups(s,split.rows,Boolean(ticket&&s.id==='idea'));
+      return {id:s.id,n:s.n,title:s.id==='risk'?'Risk for 1 lot':short(s.title),rows:split.rows,face,groups,inTicket:split.inTicket,
         tip:(s.notes||[]).map(safeTip).filter(Boolean).join('\n'),state:s.state,actionable:Boolean(s.actions?.length)};
     });
   }
@@ -162,9 +261,10 @@
     const facts=M.levelFacts({entry,stop,targets,lotSize:lot,side});
     const perLot=label=>{const value=facts.find(f=>f.label===label)?.perLot;return numeric(value)?fmtRupees(value,true)+'/lot':''};
     const seconds=isPosition?s.quote_age_seconds:isIdea?premium?.ageS:s.price?.age_seconds??s.quote_age_seconds??s.age_seconds;
-    /* T-1327: a position priced from the stream's last trade (no trade since) is neither stale nor ageing: keyed on its source */
+    /* T-1327: a position priced from the stream's last trade (no trade since) is not ageing by its trade time; code review
+       23 Oct #1: it is STALE exactly when the Tracker says so (quote_stale from its own stale answer), never by its source */
     const lastTrade=isPosition&&M.isLastStreamTrade(s);
-    const stale=!closed&&!lastTrade&&(Boolean(s.quote_stale)||Boolean(isIdea&&premium?.stale)||numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds);
+    const stale=!closed&&(lastTrade?Boolean(s.quote_stale):Boolean(s.quote_stale)||Boolean(isIdea&&premium?.stale)||numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds);
     // Half the server stale limit is an ageing presentation cue, never a gate or trading rule.
     const ageing=!lastTrade&&numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds*.5;
     const ageState=closed?'closed':stale?'stale':!numeric(seconds)?'unknown':ageing?'ageing':'fresh';

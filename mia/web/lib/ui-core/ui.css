@@ -61,7 +61,17 @@
   overflow: hidden; text-overflow: ellipsis; min-width: 0; text-align: left; cursor: pointer; }
 .ui-card-title:hover { text-decoration: underline; }
 .ui-card-right { margin-left: auto; display: flex; gap: 4px; align-items: center; flex: none; }
-.ui-card-body { position: relative; padding: 2px 10px 6px; font-size: var(--f14); overflow: auto; flex: 1; min-height: 0; scrollbar-width: thin; }
+.ui-card-body { position: relative; padding: 2px 10px 6px; font-size: var(--f14); overflow: hidden; flex: 1; min-height: 0; scrollbar-width: thin; }
+/* T-1513: the one no-inner-scroll rule (lib/ui-core/card-scroll.js) for web and Desk: a collapsed card never scrolls inside;
+   only a list card of the config (layout.json listCards) does, and a box a component makes scroll inside a collapsed card
+   (marked data-noscroll by clipCard) is clipped here; !important so no component stylesheet can opt out */
+.ui-card[data-scroll="list"] .ui-card-body { overflow: auto; }
+[data-scroll="clip"][data-noscroll], [data-scroll="clip"] [data-noscroll] { overflow-y: hidden !important; }
+/* a card that cuts content fades its last line (absolute: appears after the first paint without moving anything) and
+   shows "more" (Show details: the drawer) in its header, never taller than the title line, so nothing below moves (CLS 0) */
+.ui-card[data-clipped] .ui-card-body::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 20px;
+  background: linear-gradient(to bottom, transparent, var(--panel)); pointer-events: none; }
+.ui-card-right .ui-btn[data-card-details] { line-height: 16px; }
 .ui-card-foot { padding: 0 10px 6px; font-size: var(--f12); color: var(--faint); display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; flex: none; }
 .ui-card[data-state="stale"] .ui-card-title { color: var(--muted); }
 .ui-card[data-state="stale"] .ui-card-body { color: var(--faint); }
@@ -126,3 +136,12 @@
 .ui-card[data-tight] .ui-card-head { padding-top: 3px; }
 .ui-card[data-tight] .ui-card-body { padding-top: 0; padding-bottom: 0; }
 .ui-card[data-tight] .ui-card-foot { padding-bottom: 2px; }
+/* T-1512: fact rows (lib/ui-core/fact-format.js): label | value in the normal font, aligned columns, tabular figures;
+   the KPI drawer (web KpiStrip and Desk ui-kpi.js) and card drawers that list facts (components/ui/FactRows) */
+.ui-facts { display: grid; margin: 8px 0 0; min-width: 0; }
+.ui-fact { display: grid; grid-template-columns: minmax(88px, 34%) minmax(0, 1fr); gap: 2px 12px; align-items: baseline; padding: 4px 0; border-top: 1px solid var(--line); min-width: 0; }
+.ui-fact:first-child { border-top: 0; }
+.ui-fact dt { margin: 0; font-size: var(--f12); line-height: 16px; color: var(--muted); }
+.ui-fact dd { margin: 0; font-size: var(--f14); line-height: 18px; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; }
+.ui-fact dd[data-tone="calm"] { color: var(--text); }
+.ui-factlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--f14); line-height: 18px; font-variant-numeric: tabular-nums; }

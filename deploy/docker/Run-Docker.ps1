@@ -119,7 +119,8 @@ if (-not (Test-Path -LiteralPath $miaContext)) {
         try { $spec = @(& git -C $repoRoot show "${sha}:deploy/docker/context-paths.txt" 2>$null); if ($LASTEXITCODE -ne 0) { $spec = @() } } catch { $spec = @() }
         if (-not $spec) {
             $spec = @('mia', 'aiad/src', 'aiad/pyproject.toml', 're:^docs/BOARD\.md$', 're:^docs/designs/ux-register\.json$',
-                're:^docs/designs/[^/]+\.md$', 're:^docs/designs/design-system/tokens\.json$')
+                're:^docs/designs/[^/]+\.md$', 're:^docs/designs/design-system/tokens\.json$',
+                're:^docs/reviews/[^/]+/[^/]*prereg[^/]*\.md$')
         }
         $spec = @($spec | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
         $patterns = @($spec | Where-Object { $_.StartsWith('re:') } | ForEach-Object { $_.Substring(3) })
@@ -141,6 +142,10 @@ if (-not (Test-Path -LiteralPath $miaContext)) {
         }
         if (Test-Path -LiteralPath (Join-Path $contextRoot 'docs\designs')) {
             Copy-Item -LiteralPath (Join-Path $contextRoot 'docs\designs') -Destination $miaDocs -Recurse -Force
+        }
+        # T-831 follow-up: the replay jobs refuse a candidate whose pre-registration is missing, so they ship with the code
+        if (Test-Path -LiteralPath (Join-Path $contextRoot 'docs\reviews')) {
+            Copy-Item -LiteralPath (Join-Path $contextRoot 'docs\reviews') -Destination $miaDocs -Recurse -Force
         }
         if (-not (Test-Path -LiteralPath (Join-Path $miaDocs 'designs\ux-register.json'))) {
             throw 'Docker context is missing the committed UX register'

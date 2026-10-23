@@ -75,7 +75,7 @@ test('T-1403 News › Knowledge: what the AI knows, with ages; the drawer explai
   await expect(page.locator('[data-card="where"]')).toContainText('labelled');
   await page.locator('[data-kpi="docs"]').click();
   await expect(page.locator('.ui-drawer')).toHaveAttribute('data-open', 'true');
-  await expect(page.locator('.ui-drawer')).toContainText('Source: ai.knowledge.documents');
+  await expect(page.locator('.ui-drawer [data-fact="source"] dd')).toHaveText('ai.knowledge.documents');   // T-1512: a fact row
   await page.keyboard.press('Escape');
   await expect(page.locator('.ui-drawer')).toHaveAttribute('data-open', 'false');
 });

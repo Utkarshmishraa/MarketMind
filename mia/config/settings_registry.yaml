@@ -5756,7 +5756,34 @@ settings:
     or gated by it.
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.kite_limits
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/kite_limits.yaml
+    path: families
+  default:
+    quote: {limit_per_second: 1.0, target_per_second: 0.8}
+    historical: {limit_per_second: 3.0, target_per_second: 2.5}
+    other: {limit_per_second: 10.0, target_per_second: 8.0}
+  label: Kite request limits per endpoint class
+  meaning: 'The documented Kite Connect request limits per API key (quote 1/s, historical candles 3/s, every other read 10/s) and the target every MIA process spaces its Kite REST calls to (mia/kite_limiter.py, one shared budget per endpoint class; a caller waits for its slot, it is never refused). The limits are Kite facts; the targets (80-83 % of each limit) are an architect choice.'
+  unit: requests per second
+  range: 0 < target <= limit
+  risk_class: OPERATIONS
+  status: VALIDATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'mia/kite_limiter.py acquire / acquire_sync: every Kite REST call of market-data (insight_data/kite.py) and the server (broker_positions._get, trade_journal) waits for its family slot (T-374, T-1520).'
+  decided_by: ARCHITECT
+  evidence:
+  - url: https://kite.trade/docs/connect/v3/exceptions/
+    title: 'Kite Connect 3 / API documentation: Exceptions and errors, API rate limit (Quote 1req/second, Historical candle 3req/second, All other endpoints 10req/second; 429 Too many requests)'
+    retrieved: '2026-10-23'
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change. KITE_LIMIT_<FAMILY>_PER_SECOND overrides a target on one machine.'
 ignored:
+- file: mia/config/kite_limits.yaml
+  pattern: source.*
+  reason: Citation of the Kite limits (URL, title, retrieved date); documentation, not a setting.
 - file: mia/config/market_rates.yaml
   pattern: as_of
   reason: Date the rate was read from the source (documentation).

@@ -1,0 +1,240 @@
+"""T-1516 System > Storage, the measuring half: mia/data_backup/storage_survey.py (fixture volume folders and a fixture
+SQLite: days covered, retention values, a missing store, a failed store, secrets skipped) and the watchdog's storage_step
+(backup results incl. a failed copy, daily growth history, read-only mounts, no survey inside the freeze)."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import sqlite3
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ss = _load("t1516_survey", ROOT / "mia" / "data_backup" / "storage_survey.py")
+wd = _load("t1516_watchdog", ROOT / "deploy" / "docker" / "watchdog.py")
+NOW = datetime(2026, 10, 23, 17, 0, tzinfo=timezone.utc)   # 22:30 IST, Friday 23 Oct 2026
+
+CATALOGUE = {"stores": [
+    {"id": "decisions", "name": "Decisions", "volume": "orchestrator-state", "paths": ["main.sqlite3"],
+     "dates": {"kind": "sqlite", "file": "main.sqlite3", "table": "decisions", "column": "created_at"},
+     "retention": {"kept": "forever", "why": "no rule deletes decisions"}},
+    {"id": "broken", "name": "Broken", "volume": "orchestrator-state", "paths": ["main.sqlite3"],
+     "dates": {"kind": "sqlite", "file": "main.sqlite3", "table": "no_such_table", "column": "x"},
+     "retention": {"kept": "forever", "why": "-"}},
+    {"id": "tapes", "name": "Quote tapes", "volume": "replay-data", "paths": ["live_sessions/**"],
+     "dates": {"kind": "names"}, "retention": {"kept": "forever", "why": "never pruned"}},
+    {"id": "spool", "name": "Tick spool", "volume": "replay-data", "paths": ["spool/**"], "dates": {"kind": "names"},
+     "retention": {"config": "signal_engine.yaml", "key": "data.spool_keep_days", "unit": "days",
+                   "rule": "days older than {value} days are removed"}},
+    {"id": "history", "name": "Minute history", "volume": "replay-data", "paths": ["minute_history/**"],
+     "dates": {"kind": "content"}, "retention": {"kept": "forever", "why": "merged"}},
+    {"id": "news", "name": "AI news", "volume": "aiad-state", "paths": ["news.sqlite3"], "dates": {"kind": "none"},
+     "retention": {"env": "AIAD_NEWS_RETENTION_DAYS", "default": 30, "unit": "days", "rule": "kept {value} days"}},
+    {"id": "server", "name": "Server files", "volume": "server-state", "paths": ["**"], "dates": {"kind": "mtime"},
+     "retention": {"env": "SNAP_DAYS", "default": 0, "zero": "kept forever", "rule": "{value} days"}},
+]}
+
+
+def _fixture(tmp_path: Path) -> tuple[Path, Path]:
+    root, config = tmp_path / "v", tmp_path / "config"
+    orch = root / "orchestrator-state"
+    orch.mkdir(parents=True)
+    conn = sqlite3.connect(orch / "main.sqlite3")
+    conn.execute("CREATE TABLE decisions (id INTEGER PRIMARY KEY, created_at TEXT)")
+    # 14 Oct 21:02 UTC is 15 Oct IST: the first day held is the IST day
+    conn.executemany("INSERT INTO decisions (created_at) VALUES (?)",
+                     [("2026-10-14T21:02:53+00:00",), ("2026-10-20T05:00:00+00:00",), ("2026-10-23T09:44:53+00:00",)])
+    conn.commit()
+    conn.close()
+    replay = root / "replay-data"
+    for day, size in (("2026-10-19", 300), ("2026-10-21", 500), ("2026-10-23", 700)):
+        (replay / "live_sessions" / day).mkdir(parents=True)
+        (replay / "live_sessions" / day / "option_quotes.ndjson").write_bytes(b"x" * size)
+    for day in ("2026-10-16", "2026-10-22", "2026-10-23"):
+        (replay / "spool" / day).mkdir(parents=True)
+        (replay / "spool" / day / "part.bin").write_bytes(b"s" * 10)
+    (replay / "minute_history" / "minute").mkdir(parents=True)
+    (replay / "minute_history" / "minute" / "ABB.json").write_text(
+        '{"symbol": "ABB", "from": "2026-08-31", "validated_at": "2026-10-23T16:20:11+05:30", "candles": [["2026-08-31T09:15:00+0530", 1]'
+        + ", [1]" * 200 + ', ["2026-10-23T15:14:00+0530", 2]], "expiry": "2026-11-27"}', encoding="utf-8")
+    server = root / "server-state"
+    server.mkdir()
+    (server / "notes.txt").write_text("n", encoding="utf-8")
+    (server / ".env.local").write_text("FIXTURE_VALUE=never-read", encoding="utf-8")
+    config.mkdir()
+    (config / "signal_engine.yaml").write_text("data:\n  spool_keep_days: 3\n", encoding="utf-8")
+    return root, config
+
+
+def _by_id(body: dict) -> dict:
+    return {s["id"]: s for s in body["stores"]}
+
+
+def test_storage_view_survey_days_sizes_retention_and_failures(tmp_path):
+    root, config = _fixture(tmp_path)
+    body = ss.survey(root, CATALOGUE, config, now=NOW)
+    stores = _by_id(body)
+    dec = stores["decisions"]
+    assert (dec["state"], dec["first_day"], dec["last_day"], dec["span_days"]) == ("ok", "2026-10-15", "2026-10-23", 9)
+    assert dec["retention"]["forever"] and dec["retention"]["text"].startswith("kept forever")
+    # one store's failure is that store's row with a reason, never the survey
+    assert stores["broken"]["state"] == "failed" and "no_such_table" in stores["broken"]["reason"]
+    tapes = stores["tapes"]
+    assert (tapes["bytes"], tapes["files"], tapes["days_with_data"]) == (1500, 3, 3)
+    assert tapes["recent_bytes_by_day"] == {"2026-10-19": 300, "2026-10-21": 500, "2026-10-23": 700}
+    spool = stores["spool"]
+    assert spool["retention"]["value"] == 3 and spool["retention"]["text"] == "days older than 3 days are removed"
+    assert spool["retention"]["setting"] == "signal_engine.yaml data.spool_keep_days" and spool["span_days"] == 8
+    # candle stamps, not the file's expiry (a future date is never "held")
+    assert (stores["history"]["first_day"], stores["history"]["last_day"]) == ("2026-08-31", "2026-10-23")
+    news = stores["news"]
+    assert news["state"] == "missing" and "aiad-state" in news["reason"]
+    assert news["retention"]["text"] == "kept 30 days (code default)"
+    server = stores["server"]
+    assert server["files"] == 1 and server["retention"]["forever"]           # the secret file is never listed
+    assert body["volumes"]["aiad-state"] == {"state": "missing"} and body["disk"]["free_bytes"] > 0
+    assert "never-read" not in json.dumps(body) and ".env" not in json.dumps(body)
+
+
+def test_storage_view_survey_store_with_nothing_on_disk_is_missing(tmp_path):
+    root, config = _fixture(tmp_path)
+    catalogue = {"stores": [{"id": "x", "name": "X", "volume": "replay-data", "paths": ["nothing/**"],
+                             "dates": {"kind": "names"}, "retention": {"kept": "forever", "why": "-"}}]}
+    row = ss.survey(root, catalogue, config, now=NOW)["stores"][0]
+    assert row["state"] == "missing" and "nothing/**" in row["reason"]
+
+
+def test_storage_view_survey_opens_databases_read_only(tmp_path):
+    root, config = _fixture(tmp_path)
+    db = root / "orchestrator-state" / "main.sqlite3"
+    before = db.read_bytes()
+    ss.survey(root, CATALOGUE, config, now=NOW)
+    assert db.read_bytes() == before
+    assert not (root / "orchestrator-state" / "main.sqlite3-wal").exists()
+
+
+def test_storage_view_cli_prints_one_json(tmp_path, capsys):
+    root, config = _fixture(tmp_path)
+    cat = tmp_path / "cat.json"
+    cat.write_text(json.dumps(CATALOGUE), encoding="utf-8")
+    assert ss.main(["--root", str(root), "--catalogue", str(cat), "--config-dir", str(config)]) == 0
+    body = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert body["schema"] == "mm.storage_survey.v1" and len(body["stores"]) == len(CATALOGUE["stores"])
+
+
+def test_storage_view_real_catalogue_names_known_volumes():
+    cat = json.loads((ROOT / "mia" / "config" / "storage_stores.json").read_text(encoding="utf-8"))
+    keys = {v["key"] for v in json.loads((ROOT / "deploy" / "docker" / "data-volumes.json").read_text(encoding="utf-8"))["volumes"]}
+    ids = [s["id"] for s in cat["stores"]]
+    assert len(ids) == len(set(ids))
+    for store in cat["stores"]:
+        vols = store["volume"] if isinstance(store["volume"], list) else [store["volume"]]
+        assert set(vols) <= keys, store["id"]
+        assert store["dates"]["kind"] in ss.DATES_FROM and store.get("holds") and store.get("retention")
+        ret = store["retention"]
+        assert ret.get("kept") == "forever" and ret.get("why") or ret.get("config") and ret.get("key") or ret.get("env")
+        if ret.get("config"):   # the named setting exists in mia/config
+            text = (ROOT / "mia" / "config" / ret["config"]).read_text(encoding="utf-8")
+            assert ret["key"].split(".")[-1] + ":" in text, store["id"]
+
+
+def _jsonl(path: Path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+
+def test_storage_view_backups_last_result_failed_copy_and_paths_hidden(tmp_path):
+    copies, nightly = tmp_path / "copies.jsonl", tmp_path / "nightly.jsonl"
+    _jsonl(copies, [
+        {"at": "2026-10-22T15:00:02Z", "mode": "after-close", "ok": True, "seconds": 1900, "detail": "D:\\MarketMind\\local-data\\volume-backup\\2026-10-22 : 8 volumes", "day": "2026-10-22", "files": 23000},
+        {"at": "2026-10-23T09:30:01Z", "mode": "safety", "ok": True, "seconds": 15, "detail": "ok", "databases": 13},
+        {"at": "2026-10-23T15:00:02Z", "mode": "after-close", "ok": False, "seconds": 40, "detail": "after-close snapshot of marketmind-prod-replay-data failed: disk full; kept at D:\\MarketMind\\local-data\\volume-backup\\2026-10-23.partial"},
+    ])
+    _jsonl(nightly, [{"at": "2026-10-22T23:00:01Z", "seconds": 1309, "ok": True, "snapshot": "20261023-043003", "exit": 0},
+                     {"at": "2026-10-22T23:21:50Z", "event": "mirror", "exit": 0, "detail": "External drive E: not connected: 2 day(s) waiting."}])
+    rows = ss.backups(copies, nightly)
+    after = rows["after_close"]
+    assert (after["state"], after["ok"], after["last_ok_at"]) == ("failed", False, "2026-10-22T15:00:02Z")
+    assert "disk full" in after["detail"] and "D:\\" not in after["detail"] and "the backup folder" in after["detail"]
+    assert rows["safety"]["state"] == "ok" and rows["nightly"]["snapshot"] == "20261023-043003"
+    assert rows["external"]["state"] == "waiting"
+    assert ss.backups(tmp_path / "none.jsonl", tmp_path / "none2.jsonl")["after_close"]["state"] == "none"
+
+
+def test_storage_view_history_one_sample_per_day():
+    s1 = {"day": "2026-10-22", "measured_at": "x", "stores": [{"id": "a", "state": "ok", "bytes": 100}]}
+    s2 = {"day": "2026-10-23", "measured_at": "y", "stores": [{"id": "a", "state": "ok", "bytes": 160},
+                                                            {"id": "b", "state": "failed"}]}
+    s3 = {"day": "2026-10-23", "measured_at": "z", "stores": [{"id": "a", "state": "ok", "bytes": 170}]}
+    hist = ss.merge_history(ss.merge_history(ss.merge_history([], s1), s2), s3)
+    assert hist == [{"day": "2026-10-22", "at": "x", "stores": {"a": 100}}, {"day": "2026-10-23", "at": "z", "stores": {"a": 170}}]
+    assert len(ss.merge_history([{"day": f"2026-09-{d:02d}", "stores": {}} for d in range(1, 30)], None)) == ss.HISTORY_KEEP
+
+
+class _Docker:
+    def __init__(self, body: dict | None, code: int = 0):
+        self.calls, self.body, self.code = [], body, code
+
+    def __call__(self, *args, timeout=None):
+        self.calls.append(args)
+        if args[0] == "inspect":
+            return subprocess.CompletedProcess(args, 0, "marketmind/decisions:prod\n", "")
+        return subprocess.CompletedProcess(args, self.code, "progress\n" + (json.dumps(self.body) if self.body else ""), "boom")
+
+
+def _volumes(tmp_path: Path) -> Path:
+    path = tmp_path / "data-volumes.json"
+    path.write_text(json.dumps({"volumes": [{"key": "orchestrator-state"}, {"key": "replay-data"}, {"key": "client-cache", "copy": False}],
+                                "safety": {"keep": 3}, "after_close": {"keep_days": 5}}), encoding="utf-8")
+    return path
+
+
+def test_storage_view_watchdog_step_mounts_read_only_and_writes_the_file(tmp_path):
+    data_root = tmp_path / "local-data" / "docker"
+    _jsonl(tmp_path / "local-data" / "volume-backup" / "copies.jsonl",
+           [{"at": "2026-10-23T10:40:02Z", "mode": "after-close", "ok": True, "detail": "ok", "day": "2026-10-23"}])
+    survey = {"schema": "mm.storage_survey.v1", "measured_at": NOW.isoformat(), "day": "2026-10-23",
+              "stores": [{"id": "a", "state": "ok", "bytes": 5}], "volumes": {}, "disk": None}
+    docker = _Docker(survey)
+    note = wd.storage_step(data_root, {}, NOW, dry_run=False, docker=docker, survey_mod=ss,
+                           schedule_fn=lambda: None, volumes_file=_volumes(tmp_path))
+    assert note == {"surveyed": True, "error": None}
+    run = next(c for c in docker.calls if c[0] == "run")
+    mounts = [run[i + 1] for i, a in enumerate(run) if a == "-v"]
+    assert mounts == ["marketmind-prod-orchestrator-state:/v/orchestrator-state:ro", "marketmind-prod-replay-data:/v/replay-data:ro"]
+    assert "--network" in run and "none" in run and "data_backup.storage_survey" in run
+    body = json.loads((data_root / "watchdog" / "storage.json").read_text(encoding="utf-8"))
+    assert body["survey"]["stores"][0]["bytes"] == 5 and body["backups"]["after_close"]["state"] == "ok"
+    assert body["policy"]["after_close_keep_days"] == 5 and body["history"][0]["stores"] == {"a": 5}
+    # not due again for six hours: the next run refreshes the backups only and keeps the survey
+    docker2 = _Docker(survey)
+    wd.storage_step(data_root, {}, NOW, dry_run=False, docker=docker2, survey_mod=ss, schedule_fn=lambda: None,
+                    volumes_file=_volumes(tmp_path))
+    assert docker2.calls == [] and json.loads((data_root / "watchdog" / "storage.json").read_text())["survey"] == survey
+
+
+def test_storage_view_watchdog_step_failure_kept_and_freeze_skips(tmp_path):
+    data_root = tmp_path / "local-data" / "docker"
+    docker = _Docker(None, code=1)
+    note = wd.storage_step(data_root, {}, NOW, dry_run=False, docker=docker, survey_mod=ss, schedule_fn=lambda: None,
+                           volumes_file=_volumes(tmp_path))
+    assert note["surveyed"] is False and "exit 1" in note["error"]
+    body = json.loads((data_root / "watchdog" / "storage.json").read_text(encoding="utf-8"))
+    assert body["survey"] is None and "exit 1" in body["survey_error"]
+    # inside the freeze on a trading day no container is started (10:00 IST Friday 23 Oct)
+    session = datetime(2026, 10, 23, 4, 30, tzinfo=timezone.utc)
+    docker3 = _Docker({"stores": []})
+    wd.storage_step(tmp_path / "other" / "docker", {}, session, dry_run=False, docker=docker3, survey_mod=ss,
+                    schedule_fn=lambda: None, volumes_file=_volumes(tmp_path))
+    assert docker3.calls == []
+    assert wd.in_freeze(session, {}, lambda: None) and not wd.in_freeze(NOW, {}, lambda: None)

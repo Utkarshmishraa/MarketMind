@@ -20,7 +20,6 @@ import httpx
 
 KITE_BASE = os.getenv("ZERODHA_API_BASE_URL", "https://api.kite.trade").rstrip("/")
 QUOTE_BATCH = 400          # Kite allows up to 500 instruments per /quote call
-MIN_INTERVAL = 0.35        # seconds between this process's Kite calls of ONE endpoint family (T-951: per family)
 QUOTE_CACHE_TTL = 1.5      # collapse Dashboard / Insight overlap at the shared quote budget (T-1104)
 IST = timezone(timedelta(hours=5, minutes=30))
 INSTRUMENTS_READY = dtime(8, 35)  # Kite's daily instrument dump is available by ~08:30 IST
@@ -75,7 +74,7 @@ class KiteClient:
         # requests queued p50 2.6 s / p90 4.9 s while the historical budget was 35 % used; the orchestrator's 5 s
         # candle reads timed out). Kite's limits are per family; the shared limiter (kite_limiter) still spaces each.
         self._locks: dict[str, asyncio.Lock] = {}
-        self._last_call: dict[str, float] = {}
+        self.queue_granted: dict[str, int] = {}     # T-1520: Kite calls granted per endpoint class since start
         self._quote_lock = asyncio.Lock()
         self._quote_cache: dict[str, tuple[float, dict]] = {}
         self._instruments: dict[str, tuple[str, list[dict], bool]] = {}
@@ -84,8 +83,10 @@ class KiteClient:
         self.instruments_fetched_at: str | None = None
         self.last_error: str | None = None
         self.last_ok_at: float | None = None
-        from insight_data.candle_cache import CandleCache
-        self.candle_cache = CandleCache()   # T-1173: completed candles only, single flight per identical window
+        from insight_data.history_days import HistoryDays
+        # T-1520: history held by (token, interval, day): completed days kept on disk, today's completed bars only,
+        # one Kite call per missing range, identical misses in flight share it.
+        self.candle_cache = HistoryDays(cache_dir / "history_days.sqlite3")
         # Optional, deliberately metadata-only observer installed by the service app.
         self.request_observer = None
 
@@ -103,23 +104,23 @@ class KiteClient:
         api_key, token = credentials()
         if not api_key or not token:
             raise KiteError("Kite is not logged in (log in from MIA Settings)", "UNCONFIGURED")
-        import kite_limiter     # T-374: shared per-key budget by endpoint family (quote 1/s, historical 3/s)
+        import kite_limiter     # T-374: shared per-key budget by endpoint family (limits: mia/config/kite_limits.yaml)
         family = kite_limiter.family_for_path(path)
+        # T-1520: one queue per endpoint class; the queue covers the slot grant only. Spacing is the shared limiter's
+        # alone (the per-process MIN_INTERVAL second limiter is gone), and the HTTP call runs after the grant, so a slow
+        # Kite answer no longer stretches the spacing of the calls queued behind it.
         async with self._locks.setdefault(family, asyncio.Lock()):
-            wait = self._last_call.get(family, 0.0) + MIN_INTERVAL - time.monotonic()
-            if wait > 0:
-                await asyncio.sleep(wait)
             await kite_limiter.acquire(family)
-            self._last_call[family] = time.monotonic()
-            started = time.perf_counter()
-            try:
-                r = await self.client.get(f"{KITE_BASE}{path}", params=params,
-                                          headers={"X-Kite-Version": "3", "Authorization": f"token {api_key}:{token}"})
-            except httpx.HTTPError as exc:
-                self._observe_request(family, 0, (time.perf_counter() - started) * 1000)
-                self.last_error = f"Kite request failed: {type(exc).__name__}"
-                raise KiteError(self.last_error, "DISCONNECTED") from exc
-            self._observe_request(family, r.status_code, (time.perf_counter() - started) * 1000)
+            self.queue_granted[family] = self.queue_granted.get(family, 0) + 1
+        started = time.perf_counter()
+        try:
+            r = await self.client.get(f"{KITE_BASE}{path}", params=params,
+                                      headers={"X-Kite-Version": "3", "Authorization": f"token {api_key}:{token}"})
+        except httpx.HTTPError as exc:
+            self._observe_request(family, 0, (time.perf_counter() - started) * 1000)
+            self.last_error = f"Kite request failed: {type(exc).__name__}"
+            raise KiteError(self.last_error, "DISCONNECTED") from exc
+        self._observe_request(family, r.status_code, (time.perf_counter() - started) * 1000)
         if r.status_code == 403:
             self.last_error = "Kite session expired: log in again from MIA Settings"
             raise KiteError(self.last_error, "TOKEN_EXPIRED")
@@ -203,14 +204,11 @@ class KiteClient:
             self.master_error = f"{type(exc).__name__}: {exc}"[:200]
 
     async def historical(self, token: int | str, interval: str, start: datetime, end: datetime, oi: bool = True) -> list[list]:
-        """Kite candles through the T-1173 cache: the key is what Kite is sent (token, interval, from, to, oi), with a
-        ``to`` strictly inside a bar keyed by that bar's open (T-1313: same bars selected), so every caller of one
-        window shares it; only completed windows are stored, never an error."""
-        from insight_data.candle_cache import window_key
-        params = {"from": start.strftime("%Y-%m-%d %H:%M:%S"), "to": end.strftime("%Y-%m-%d %H:%M:%S"), "oi": int(oi)}
-        key = (str(token).strip(), interval, params["from"], window_key(interval, end), params["oi"])
-
-        async def fetch():
+        """Kite candles through the T-1520 day-piece cache (``history_days``): held days are served without a Kite
+        call, and the one Kite call of a miss asks only for the range not held (never wider than the caller's)."""
+        async def fetch(span_from: datetime, span_to: datetime):
+            params = {"from": span_from.strftime("%Y-%m-%d %H:%M:%S"), "to": span_to.strftime("%Y-%m-%d %H:%M:%S"),
+                      "oi": int(oi)}
             data = await self._get(f"/instruments/historical/{token}/{interval}", params=params)
             return (data or {}).get("candles") or []
-        return await self.candle_cache.get(key, interval, end, fetch, caller=CALLER.get())
+        return await self.candle_cache.get(token, interval, start, end, oi, fetch, caller=CALLER.get())
