@@ -135,10 +135,10 @@
       {"id": "INS-04", "sel": "data-testid=market-insight-source"},
       {"id": "INS-07", "sel": "role=group[name=\"Context index\"]"},
       {"id": "INS-16", "sel": "data-testid=mi-ladder"},
-      {"id": "INS-17", "sel": "#mi-tab-q3"},
-      {"id": "INS-18", "sel": "#mi-tab-q5"},
-      {"id": "INS-19", "sel": "#mi-tab-ref"},
-      {"id": "INS-20", "sel": "#mi-tab-q1"},
+      {"id": "INS-17", "sel": "[data-card=\"liquidity\"]"},
+      {"id": "INS-18", "sel": "[data-card=\"move\"]"},
+      {"id": "INS-19", "sel": "[data-card=\"ref\"]"},
+      {"id": "INS-20", "sel": "[data-card=\"means\"]"},
       {"id": "INS-21", "sel": "[data-drawer-launcher]"}
     ]},
     {"page": "Charts", "path": "/chart", "mock": "board", "items": [
