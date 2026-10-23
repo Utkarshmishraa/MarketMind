@@ -24,6 +24,7 @@ import {CLOSED_PHASES, openRiskView, sessionView} from './market-panel';
 import {quoteStaleLimit} from '@/lib/ui-core/age.js';
 import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/ContractQuickView';
 import {tabTitle} from './model';
+import {setBaseTitle} from '@/components/alerts-global/tab-title';
 import {PAGES, SHORTCUTS, documentTitleFor, isTypingTarget, pageFor, pageMenuItems, pageTabs} from './nav';
 import {TOUR, readLearn, writeLearn} from './teaching';
 
@@ -91,7 +92,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
     window.addEventListener(MIA_REFRESHED_EVENT, onRefreshed);
     return () => { clearInterval(tick); window.removeEventListener(MIA_REFRESHED_EVENT, onRefreshed); };
   }, []);
-  useEffect(() => { document.title = tabTitle(documentName); }, [documentName]);
+  useEffect(() => { setBaseTitle(tabTitle(documentName)); }, [documentName]);   // T-1607: the one title writer (alerts-global/tab-title.js)
   useEffect(() => { setPageMenuOpen(false); setHelp(false); setTour(false); }, [pathname]);
 
   // Esc closes the phone page menu / help / tour (focus returns to the trigger).

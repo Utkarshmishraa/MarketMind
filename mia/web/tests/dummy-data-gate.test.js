@@ -3,7 +3,11 @@ import {describe, expect, it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {demoPolicy, testGate, TEST_LABEL} from '../lib/test-mode.js';
+import {demoPolicy} from '../lib/test-mode.js';
+import F from '../../orchestrator/dashboard/desk-format.js';
+
+// T-1607: ONE test-mode gate (desk-format.js testGate) for both Desks and every page; lib/test-mode.js has none of its own
+const {testGate, TEST_LABEL} = F;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIVE = {enabled: true, active: false, available: false, market_live: true, reason: 'MARKET_SESSION_LIVE',
@@ -47,6 +51,11 @@ describe('demoPolicy', () => {
 
 describe('screens use the shared gate (no ad-hoc demo rendering)', () => {
   const read = rel => fs.readFileSync(path.join(HERE, '..', rel), 'utf8');
+  it('one gate: lib/test-mode.js defines none; useTestMode and the React Desk use desk-format.js testGate', () => {
+    expect(read('lib/test-mode.js')).not.toMatch(/function testGate|TEST_LABEL/);
+    expect(read('hooks/useTestMode.js')).toMatch(/deskFormat\.testGate\(status\)/);
+    expect(read('components/desk/useDeskTest.js')).not.toMatch(/testGate\(/);
+  });
   it('Personal trades v2 withholds DEMO positions through demoPolicy', () => {
     // T-1227: the page's mapper (page-model.js) applies the gate; the container builds lanes only from its posData
     const src = read('components/personal/page-model.js');

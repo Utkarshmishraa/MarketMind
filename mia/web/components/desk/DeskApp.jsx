@@ -16,7 +16,7 @@ import {M, V, ackState, deskReadOnly} from './desk-core';
 import {useCaseDetail, useDeskNow, useDeskReads, useDeskRefresh} from './useDeskReads';
 import {useDeskActions} from './useDeskActions';
 import {useAiCore} from './AiNote';
-import DeskList from './DeskList';
+import DeskList, {useDeskFolds} from './DeskList';
 import DeskCase from './DeskCase';
 import {caseCards} from './deskCards';
 import ReviewDrawer from './ReviewDrawer';
@@ -27,8 +27,11 @@ import styles from './Desk.module.css';
 import {useDeskTest} from './useDeskTest';
 import {AlertLine, CapLine, TestBanner, TestSwitch, useAlertMarks} from './DeskTools';
 import {DeskChartKeys} from './DeskChart';
-import {PhoneTabs, usePhoneBack, usePhoneTab} from './DeskPhone';
+import {BootMask, PhoneTabs, useBootHold, usePhoneBack, usePhoneTab} from './DeskPhone';
 import {useDeskInPage} from '@/components/alerts-global/desk-presence';
+// T-1607 (part C): keys, the help sheet, the first-run tour and the tab title's CRITICAL count
+import {DeskHelp, DeskTour, TourChip, useDeskKeys, useDeskTour} from './DeskKeys';
+import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 
 function RowButtons({rows, empty, extra, onSelect}) {
   const drawer = useDrawer();
@@ -66,9 +69,27 @@ function kpiDetail(k, desk, reads, now, onSelect) {
   return null;
 }
 
+const openReview = (drawer, src, now) => drawer.open({id: 'desk-review', title: 'Review', body: <ReviewDrawer src={src} now={now} />});
 function ReviewButton({src, now}) {
   const drawer = useDrawer();
-  return <button type="button" className="ui-btn" data-testid="desk-review-open" onClick={() => drawer.open({id: 'desk-review', title: 'Review', body: <ReviewDrawer src={src} now={now} />})}>Review</button>;
+  return <button type="button" className="ui-btn" data-testid="desk-review-open" onClick={() => openReview(drawer, src, now)}>Review</button>;
+}
+/** The Desk's keys (inside the page template: the drawer's context); `?` opens the help sheet. */
+function DeskKeys({ctx, tour, src, now}) {
+  const openHelp = useHelp(tour, src, now);
+  useDeskKeys({...ctx, openHelp});
+  return null;
+}
+/** ? : the Desk's help sheet (keys, sound, tour, glossary, Review) in the drawer; key ? opens it too. */
+function useHelp(tour, src, now) {
+  const drawer = useDrawer();
+  return () => (drawer.openId === 'desk-help' ? drawer.close()
+    : drawer.open({id: 'desk-help', title: 'Desk help', body: <DeskHelp onTour={tour.start} onReview={() => openReview(drawer, src, now)} />}));
+}
+function HelpButton({tour, src, now}) {
+  const onHelp = useHelp(tour, src, now);
+  return <button type="button" className="ui-btn" data-testid="desk-help-open" aria-haspopup="dialog" aria-label="Desk help: keys, glossary, tour, alert settings"
+    title="Desk keys, the glossary, the tour, Learn mode and the alert settings" onClick={onHelp}>?</button>;
 }
 
 export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
@@ -76,14 +97,17 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
   const now = useDeskNow();
   const [phase, setPhase] = useState(null);
   const [selected, setSelected] = useState(null);
+  const [folds, setFolds] = useDeskFolds();
   const selectedKind = useRef(null);
   const reads = useDeskReads({outcomes: phase === 'closed' || selectedKind.current === 'closed'});
   const test = useDeskTest();
   const phoneTab = usePhoneTab();
   useDeskInPage();
-  const [env, setEnv] = useState({readOnly: true, bp: '1366', phone: false});
+  // the page renders only in the browser (app/orchestrator/page.jsx picks the Desk in an effect), so the first render knows the screen
+  const readEnv = () => { const bp = breakpointFor(window.innerWidth, LAYOUT); return {readOnly: deskReadOnly(window), bp, phone: bp === 'phone'}; };
+  const [env, setEnv] = useState(readEnv);
   useEffect(() => {
-    const read = () => { const bp = breakpointFor(window.innerWidth, LAYOUT); setEnv({readOnly: deskReadOnly(window), bp, phone: bp === 'phone'}); };
+    const read = () => setEnv(readEnv());
     read();
     window.addEventListener('resize', read);
     return () => window.removeEventListener('resize', read);
@@ -139,12 +163,21 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
   const head = row && T ? V.caseHead(row, steps, T, src, {now, phase: desk.phase}) : null;
   const kpis = M.deskKpiFacts(desk, reads, now).map(k => ({...k, detail: kpiDetail(k, desk, reads, now, setSelected)}));
   const loading = !reads.monitor && !reads.monitorError;
+  const down = V.monitorDownLine(reads.monitor, reads.monitorError);   // T-1607: the old Desk's line; the rows stay the last known
   const back = useCallback(() => setSelected(null), []);
   usePhoneBack(env.phone && Boolean(row), back);
   useAlertMarks(desk, {test: test.on, readOnly: env.readOnly});
   const offQueueRow = () => setSelected(s => (s && /^q:/.test(s) ? null : s));   // a live / TEST idea row leaves with its data
   // T-1601: on a phone the tabs and the list sit under the Desk's tools; a tapped row's case replaces them (‹ Back)
-  const list = <DeskList desk={env.phone ? phoneTab.list(desk) : desk} selected={selected} glossary={glossary} onSelect={setSelected} bp={env.bp} phone={env.phone}
+  const tour = useDeskTour(desk.phase?.id || null);
+  const cardIds = row && T ? V.factCards(steps, T).map(c => c.id) : [];
+  const keyCtx = {desk, row, selected, cardIds, isAcked, actions, readOnly: env.readOnly, select: setSelected, folds,
+    unfold: id => setFolds(f => ({...f, [id]: false}))};
+  // T-1607: the tab title counts every unacknowledged CRITICAL (any section or none); the shell's "(!)" flash wins over it
+  const crit = desk.critical?.length || 0;
+  useEffect(() => { setPageTitle(M.composeTitle(crit, null, baseTitle()).title); }, [crit]);
+  useEffect(() => () => setPageTitle(null), []);
+  const list = <DeskList desk={env.phone ? phoneTab.list(desk) : desk} selected={selected} glossary={glossary} onSelect={setSelected} bp={env.bp} phone={env.phone} folds={folds} setFolds={setFolds}
     isAcked={isAcked} laneFoot={lane => <CapLine lane={lane} test={test} />} />;
   const top = (
     <>
@@ -155,9 +188,13 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
         <button type="button" className="ui-btn" onClick={onUseOld}>Back to the current Desk</button>
         <ReviewButton src={src} now={now} />
         <TestSwitch test={test} onChange={offQueueRow} />
-        {reads.monitorError ? <span className={styles.note} role="alert">Orchestrator not answering ({reads.monitorError}); rows may be stale.</span> : null}
+        <TourChip tour={tour} />
+        <HelpButton tour={tour} src={src} now={now} />
+        {down ? <span className={styles.note} role="alert" data-testid="desk-monitor-down" title={down.title}>{down.text}</span> : null}
       </div>
       <TestBanner test={test} />
+      <DeskTour tour={tour} />
+      <DeskKeys ctx={keyCtx} tour={tour} src={src} now={now} />
       <AlertLine desk={desk} isAcked={isAcked} actions={actions} readOnly={env.readOnly} onSelect={setSelected} />
       <DeskChartKeys row={row} test={test.on} />
       {env.phone && !row ? <><PhoneTabs desk={desk} tab={phoneTab.tab} onTab={phoneTab.setTab} />{list}</> : null}
@@ -167,9 +204,11 @@ export default function DeskApp({onUseOld, onSaveNew, savedNew = false}) {
     </>
   );
   const live = useMemo(() => ({desk, reads, src, now, select: setSelected}), [desk, reads, src, now]);   // T-1601: what drawers read
+  const boot = useBootHold(env.phone, reads, test.capAnswered);   // T-937: the phone shows the Desk once, settled
   const cards = row && T ? caseCards(row, {T, steps, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, test: test.on}) : undefined;
   return (
-    <div data-testid="react-desk" data-case={row ? row.key : ''} data-test={test.on ? 'true' : undefined} data-phone={env.phone ? 'true' : undefined} data-pending={row?.src?._detail === 'loading' ? 'detail' : ''}>
+    <div className={styles.root} data-testid="react-desk" data-boot={boot} data-case={row ? row.key : ''} data-test={test.on ? 'true' : undefined} data-phone={env.phone ? 'true' : undefined} data-pending={row?.src?._detail === 'loading' ? 'detail' : ''}>
+      <BootMask state={boot} />
       <DeskLiveProvider value={live}>
       <PageLayout label="Desk" kpis={kpis} list={env.phone ? null : list}
         top={top} cards={cards}>{cards ? null : <span />}</PageLayout>
