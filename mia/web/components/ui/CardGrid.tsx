@@ -52,7 +52,7 @@ export function useGridCols(hasList: boolean): number | null {
   return width === null ? null : gridCols(width, hasList, LAYOUT);
 }
 
-function CardView({p, now, grown, onMore, plainH}: {p: {card: GridCard; r0: number; c0: number; w: number; h: number}; now: number | null; grown: boolean; onMore: (id: string) => void; plainH: number}) {
+function CardView({p, now, grown, onMore, plainH, tight}: {p: {card: GridCard; r0: number; c0: number; w: number; h: number}; now: number | null; grown: boolean; onMore: (id: string) => void; plainH: number; tight: boolean}) {
   const drawer = useDrawer();
   const c = p.card;
   const style = {gridColumn: `${p.c0 + 1} / span ${p.w}`, gridRow: `${p.r0 + 1} / span ${p.h}`};
@@ -64,7 +64,7 @@ function CardView({p, now, grown, onMore, plainH}: {p: {card: GridCard; r0: numb
   const open = () => drawer.open({id: `card:${c.id}`, title: c.title, state: c.chip || null,
     body: c.detail || <>{c.body}{c.full || null}{c.footer ? <p className="ui-state">{c.footer}</p> : null}</>});
   return (
-    <article className="ui-card" data-card={c.id} data-state={state} data-rows={p.h} data-cols={p.w} style={style}>
+    <article className="ui-card" data-card={c.id} data-state={state} data-tight={tight || undefined} data-rows={p.h} data-cols={p.w} style={style}>
       <header className="ui-card-head">
         <button type="button" className="ui-card-title" onClick={open} title={age?.exact ? `Open the details · ${age.exact}` : 'Open the details'}>{c.title}</button>
         {/* drawn only when it has something, so a chip that arrives later is inserted, never shifts a box (CLS 0) */}
@@ -114,10 +114,13 @@ export function growOneRow<T extends Placed>(placed: T[], id: string, rows: numb
  * Owner 23 Oct 2026 ("small cards have a scrollbar despite having space"): the rows each card's content needs, measured
  * from the rendered grid (body scrollHeight over clientHeight). The layout then gives a card that many rows when its
  * column has room (lib/ui-core/layout-cards.js); only a card that still does not fit scrolls. Needs only grow while the
- * columns stay the same, so a card cannot flip between two sizes.
+ * columns stay the same, so a card cannot flip between two sizes. A card that overflows by only a few pixels (a line
+ * and a bit) is not given a row it cannot always have: it gets tighter padding (`tight`, TIGHT_PX) so no scrollbar shows for it.
  */
+const TIGHT_PX = 14;
 function useCardNeeds(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null) {
   const [needs, setNeeds] = useState<Record<string, number>>({});
+  const [tight, setTight] = useState<Record<string, true>>({});
   const colsRef = useRef(cols);
   const measure = (flush = false) => {
     const grid = gridRef.current;
@@ -130,24 +133,26 @@ function useCardNeeds(gridRef: React.RefObject<HTMLDivElement | null>, cols: num
     const rowH = (ref.offsetHeight - (rows - 1) * gap) / rows;
     if (!(rowH > 10)) return;
     const found: Record<string, number> = {};
+    const foundTight: Record<string, true> = {};
     for (const el of els) {
       const body = el.querySelector<HTMLElement>('.ui-card-body');
       if (!body) continue;
       const extra = body.scrollHeight - body.clientHeight;
       if (extra <= 1) continue;
+      if (extra <= TIGHT_PX) foundTight[el.dataset.card as string] = true;
       found[el.dataset.card as string] = Math.ceil((el.offsetHeight + extra + gap) / (rowH + gap) - 0.02);
     }
-    const apply = () => setNeeds((prev) => {
+    const apply = () => { setTight((prev) => (Object.keys(foundTight).some((id) => !prev[id]) ? {...prev, ...foundTight} : prev)); setNeeds((prev) => {
       let next: Record<string, number> | null = null;
       for (const [id, n] of Object.entries(found)) if (n > (prev[id] || 0)) { next = next || {...prev}; next[id] = n; }
       return next || prev;
-    });
+    }); };
     // data that arrives after the first paint is measured and re-laid-out BEFORE the next paint (observers run ahead of it),
     // so a card never visibly jumps from its small slot to its final one (CLS)
     if (flush) flushSync(apply); else apply();
   };
   useLayoutEffect(() => {
-    if (colsRef.current !== cols) { colsRef.current = cols; setNeeds({}); }
+    if (colsRef.current !== cols) { colsRef.current = cols; setNeeds({}); setTight({}); }
     measure();
   });
   useEffect(() => {
@@ -160,7 +165,7 @@ function useCardNeeds(gridRef: React.RefObject<HTMLDivElement | null>, cols: num
     mo.observe(grid, {childList: true, subtree: true, characterData: true});
     return () => { ro?.disconnect(); mo.disconnect(); };
   }, [cols]);
-  return needs;
+  return {needs, tight};
 }
 
 export default function CardGrid({cards, hasList = false, label = 'Cards'}: {cards: GridCard[]; hasList?: boolean; label?: string}) {
@@ -169,7 +174,7 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
   const drawer = useDrawer();
   const [grown, setGrown] = useState<string | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
-  const needs = useCardNeeds(gridRef, cols);
+  const {needs, tight} = useCardNeeds(gridRef, cols);
   // a card that is empty for the whole session is left out by the page; here every given card is placed
   // spec 3.6: on a phone (one column) every card is stacked at its natural height; the 4-row capacity and the More card
   // are the desktop grid's (they hid every Trades card after the third behind More on a phone)
@@ -187,7 +192,7 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
   return (
     <div ref={gridRef} className="ui-grid" role="region" aria-label={label} data-grid-cols={cols ?? ''} data-grid-rows={LAYOUT.rows}
       style={cols ? {'--cols': String(cols)} as React.CSSProperties : undefined}>
-      {placed.map((p: any) => (p.card.more ? <MoreCard key="more" p={p} /> : <CardView key={p.card.id} p={p} now={now} grown={grown === p.card.id} onMore={onMore} plainH={plain.get(p.card.id) ?? p.h} />))}
+      {placed.map((p: any) => (p.card.more ? <MoreCard key="more" p={p} /> : <CardView key={p.card.id} p={p} now={now} grown={grown === p.card.id} onMore={onMore} plainH={plain.get(p.card.id) ?? p.h} tight={Boolean(tight[p.card.id])} />))}
     </div>
   );
 }

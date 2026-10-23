@@ -15,7 +15,12 @@ const SIZES = [[1366, 768], [1707, 898], [1920, 1080]] as const;
 const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
 const iso = (agoMs: number) => new Date(SHELL_NOW.getTime() - agoMs).toISOString();
 
-/** Cards with a scrollbar although the empty room below them in their column would show everything they hide. */
+/**
+ * Cards with a scrollbar although the room below them in their column would show everything they hide. Room = the empty
+ * gap down to the next card or the grid's end, plus the unused space of the cards below it (a tall card with three lines
+ * could give rows to the card above; the layout must move them, not scroll the short one). Unused space counts only when
+ * it is at least 40 px: a card's own breathing room is not room to give.
+ */
 async function wasted(page: Page) {
   return page.evaluate(() => {
     const grid = document.querySelector('.ui-grid') as HTMLElement;
@@ -30,8 +35,17 @@ async function wasted(page: Page) {
       seen.push(`${el.dataset.card}:${Math.round(r.height)}${hidden > 1 ? `+${hidden}` : ''}`);
       if (hidden <= 1) continue;
       let limit = gridBottom;
-      for (const o of cards) if (o.el !== el && o.r.top >= r.bottom - 1 && o.r.left < r.right - 1 && r.left < o.r.right - 1) limit = Math.min(limit, o.r.top);
-      const free = Math.max(0, limit - r.bottom - 8);
+      const below = cards.filter((o) => o.el !== el && o.r.top >= r.bottom - 1 && o.r.left < r.right - 1 && r.left < o.r.right - 1);
+      for (const o of below) limit = Math.min(limit, o.r.top);
+      let free = Math.max(0, limit - r.bottom - 8);
+      for (const o of below) {
+        const b = o.el.querySelector<HTMLElement>('.ui-card-body');
+        if (!b || b.scrollHeight > b.clientHeight + 1) continue;
+        const kids = Array.from(b.children) as HTMLElement[];
+        const natural = kids.length ? Math.max(...kids.map((k) => k.getBoundingClientRect().bottom)) - b.getBoundingClientRect().top + 8 : 0;
+        const slack = b.clientHeight - natural;
+        if (slack >= 40) free += slack;
+      }
       if (free + 1 >= hidden) out.push(`${el.dataset.card} h${Math.round(r.height)} hides ${hidden}px with ${Math.round(free)}px free below`);
     }
     return {out, seen};
