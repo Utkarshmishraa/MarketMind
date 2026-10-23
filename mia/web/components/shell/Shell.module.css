@@ -83,6 +83,8 @@
 .age { text-align: right; color: var(--faint); }
 .mkt[data-state='stale'] .num, .mkt[data-state='unreadable'] .num, .mktTable tr[data-age-state='stale'] .num { color: var(--faint); }
 .mktTable tr[data-age-state='stale'] .age { color: var(--act); }
+.mktTable td[data-tick='up'] { color: var(--up); text-decoration: underline; }
+.mktTable td[data-tick='down'] { color: var(--down); text-decoration: underline; }
 .mktTable .age[data-age-tone='crit'] { color: var(--crit); }
 .mkt[data-warn] .mktTable th, .mkt[data-warn] .mktTable td { height: 16px; line-height: 16px; }
 .mktWarn { margin: 2px 0 0; padding: 1px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 16px; border: 1px solid var(--actL); border-radius: var(--r-control); background: var(--actBg); color: var(--act);

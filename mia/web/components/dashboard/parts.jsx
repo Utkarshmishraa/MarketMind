@@ -116,7 +116,7 @@ export function IndexTile({row, phase, selected, can, onSelect, stale, rowAge, s
     <>
       {/* T-1399 (T-1394 section 2.2): the index price and its change are shown once, in the Market & status panel; this
           tile keeps what the panel does not show: today's shape, range and move from the open */}
-      <span className={styles.idxName} title={name}>{name} today</span>
+      <span className={styles.idxName} title={name}>{name}</span>
       {row.move_label ? <small className={styles.idxMoveLabel}>{row.move_label}</small> : null}
       <IndexSpark symbol={row.symbol} closes={spark} previous={row.previous_close} />
       <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} />

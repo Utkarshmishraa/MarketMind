@@ -9,7 +9,7 @@ import {useOpsBoard} from '@/hooks/useOpsBoard';
 import type {OpsBoard} from '@/hooks/useOpsBoard';
 import {useAiModel, useStartAi} from '@/hooks/useAiModel';
 import {AiModelBody} from './AiModelCard';
-import {aiIsOn, knowledgeCards, knowledgeKpis, loadedModel, shortModel, systemAiCards, systemAiKpis, type AiCardSpec, type AiKpi} from './ai-screens';
+import {aiIsOn, knowledgeCards, knowledgeKpis, loadedModel, modelKnown, shortModel, systemAiCards, systemAiKpis, type AiCardSpec, type AiKpi, type ModelCheck} from './ai-screens';
 import styles from './AiScreens.module.css';
 
 const selectAi = (board: OpsBoard) => board.ai;
@@ -43,21 +43,24 @@ function StartAi() {
     starting={start.isPending} startError={start.error instanceof Error ? start.error.message : undefined} onStart={() => start.mutate()} />;
 }
 
-function label(ai: OpsBoard['ai'] | undefined) {
-  if (!ai) return null;   // not read yet: no label rather than a guess
+function label(ai: OpsBoard['ai'] | undefined, model: ModelCheck | null = null) {
+  if (aiIsOn(ai)) return <AiLabel model={shortModel(loadedModel(ai))} local />;
+  if (model?.state === 'loaded') return <AiLabel model={shortModel(model.models?.[0]?.name || null)} local />;   // T-1329: its own check
+  if (!ai || modelKnown(model)) return null;   // not read yet, or idle / loading: no label rather than a guess
   return aiIsOn(ai) ? <AiLabel model={shortModel(loadedModel(ai))} local /> : <AiLabel off reason={ai?.message || ''} />;
 }
 
 /** System › AI (spec 6.9): is the local AI ready and how fast it answers. */
 export function SystemAi() {
   const query = useOpsBoard(selectAi);
+  const model = useAiModel().data ?? null;   // the same React Query key as Start AI: one read
   const ai = query.data;
   const at = (ai?.fetched_at as string) || null;
   const cards: GridCard[] = [
-    {id: 'start', title: 'Local model', chip: label(ai), body: <StartAi />, nogrow: false},
-    ...systemAiCards(ai).map((c) => toCard(c, at)),
+    {id: 'start', title: 'Local model', chip: label(ai, model), body: <StartAi />, nogrow: false},
+    ...systemAiCards(ai, model).map((c) => toCard(c, at)),
   ];
-  const kpis = systemAiKpis(ai).map(toKpi);
+  const kpis = systemAiKpis(ai, model).map(toKpi);
   if (query.isError && !ai) kpis.forEach((k) => { k.value = null; k.reason = 'the operations board did not answer'; });
   return (
     <main className={styles.screen} data-page="system-ai" data-ai={ai ? (aiIsOn(ai) ? 'on' : 'off') : 'unknown'}>

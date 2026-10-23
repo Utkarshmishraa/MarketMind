@@ -329,7 +329,7 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
   });
 
   it('T-1266 / T-1291 the mode comes from the readiness read on pages without the settings overview', () => {
-    expect(statusView({overviewNotRequested: true, today: null}, now, null).mode).toMatchObject({text: 'Mode ?', full: 'mode UNAVAILABLE', tone: 'act'});
+    expect(statusView({overviewNotRequested: true, today: null}, now, null).mode).toMatchObject({text: 'Mode —', full: 'mode UNAVAILABLE', tone: 'act'});
     expect(statusView({overviewNotRequested: true}, now, null).mode.text).toBe('Mode …');
     const today = {checks: [{name: 'Trading mode SHADOW', status: 'PASS', detail: 'Mode SHADOW'}]};
     expect(statusView({overviewNotRequested: true, today}, now, null).mode).toMatchObject({text: 'SHADOW', tone: 'info'});
@@ -377,7 +377,7 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
     // pre-open: the last session's close and move, labelled, never today's 0.00 %
     const pre = {indices: [{symbol: 'NIFTY', last: 22811.35, percent_change: 0, timestamp: at,
       last_session: {date: '2026-10-07', close: 22811.35, previous_close: 22888.95, change: -77.6, change_pct: -0.34}}], orchestrator: {observed_at: at}};
-    expect(indicesView({indices: pre, context: {staleSeconds: 60}}, now, {id: 'PREOPEN'}).rows[0]).toMatchObject({change: '▼ −0.34%', age: 'close', title: 'last session · 2026-10-07'});
+    expect(indicesView({indices: pre, context: {staleSeconds: 60}}, now, {id: 'PREOPEN'}).rows[0]).toMatchObject({change: '▼ −0.34%', age: 'close', title: '−77.60 pts · last session · 2026-10-07'});
     expect(indicesView({indices: pre, context: {staleSeconds: 60}}, now, {id: 'SESSION'}).rows[0].change).toBe('• 0.00%');
   });
 });

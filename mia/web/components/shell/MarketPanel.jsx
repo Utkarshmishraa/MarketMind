@@ -8,6 +8,7 @@
 import Link from 'next/link';
 import {useEffect, useRef, useState} from 'react';
 import {marketPanelView} from './market-panel';
+import LiveValue from '../dashboard/LiveValue';
 import {systemHealthLine} from './system-health';
 import {WHY, phaseWhy, quoteWhy} from './teaching';
 import styles from './Shell.module.css';
@@ -41,17 +42,18 @@ export default function MarketPanel({status, now, risk, learn = false}) {
         <button type="button" className={`ui-q ${styles.why}`} data-control="status-why" aria-expanded={details} aria-controls="market-why"
           aria-label="What these mean (mode, Kite, data, stream, system)" onClick={() => setOpen((x) => !x)}>?</button>
       </div>
-      <Link href="/personal-trades" prefetch={false} className={styles.mktRisk} data-testid="open-risk" data-state={v.risk.state}
+      <Link href="/personal-trades" prefetch={false} className={styles.mktRisk} data-testid="market-open-risk" data-state={v.risk.state}
         data-tone={v.risk.tone} title={v.risk.title || v.risk.text}>{v.risk.text}</Link>
       <table className={styles.mktTable} data-testid="market-indices" aria-label="Index prices">
         <colgroup><col className={styles.cName} /><col className={styles.cLast} /><col className={styles.cChg} /><col className={styles.cAge} /></colgroup>
         <tbody>
           {v.indices.rows.map((r) => (
-            <tr key={r.name} data-index={r.name} data-age-state={r.ageState}>
+            <tr key={r.name} data-index={r.name} data-age-state={r.ageState} title={r.title || undefined}>
               <th scope="row">{r.name}</th>
-              <td className={styles.num}>{r.last}</td>
+              {/* a new price cues up / down for 400 ms (the Dashboard tiles' tick, T-584) */}
+              <LiveValue as="td" className={styles.num} value={r.lastValue}>{r.last}</LiveValue>
               <td className={`${styles.num} ui-tone`} data-tone={r.tone}>{r.change}</td>
-              <td className={styles.age} data-age-tone={r.ageTone} title={r.title || undefined}>{r.age}</td>
+              <td className={styles.age} data-age-tone={r.ageTone}>{r.age}</td>
             </tr>
           ))}
         </tbody>

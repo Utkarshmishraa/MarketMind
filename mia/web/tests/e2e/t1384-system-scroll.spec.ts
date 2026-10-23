@@ -28,7 +28,7 @@ for (const input of ['wheel', 'keyboard']) {
       });
       if (visible) break;
       if (input === 'wheel') {
-        await page.mouse.move(1300, 650);
+        await page.mouse.move(700, 650);   // T-1399: x 1300 is the right rail now; wheel over the page
         await page.mouse.wheel(0, 160);
       } else {
         await page.keyboard.press('ArrowDown');

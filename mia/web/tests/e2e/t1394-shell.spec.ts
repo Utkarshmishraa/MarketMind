@@ -57,8 +57,8 @@ test('T-1399 Market panel: session, SHADOW · Kite · data age, open risk (never
   await expect(p.locator('[data-chip="mode"]')).toHaveText('SHADOW');
   await expect(p.locator('[data-chip="kite"]')).toHaveText('Kite OK');
   await expect(p.locator('[data-chip="data"]')).toHaveText(/^Data \d+ s$/);
-  await expect(p.getByTestId('open-risk')).toHaveText('Open 3 · risk ₹16,394 at stops');
-  await expect(p.getByTestId('open-risk')).toHaveAttribute('href', '/personal-trades');
+  await expect(p.getByTestId('market-open-risk')).toHaveText('Open 3 · risk ₹16,394 at stops');
+  await expect(p.getByTestId('market-open-risk')).toHaveAttribute('href', '/personal-trades');
   await expect(p).not.toContainText(/P&L|42,264|realised/i);
   const rows = await p.locator('tr[data-index]').evaluateAll(trs => trs.map(tr => [...tr.children].map(c => c.textContent)));
   expect(rows).toEqual([

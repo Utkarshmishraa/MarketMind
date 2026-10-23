@@ -1,5 +1,5 @@
-import {pageMetadata} from '@/lib/page-names';
+import {routeMetadata} from '@/components/shell/nav';
 
-export const metadata = pageMetadata('/personal-trades');
+export const metadata = routeMetadata('/personal-trades');
 
 export default function PageLayout({children}) { return children; }

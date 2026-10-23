@@ -121,6 +121,6 @@ test('FT-53 current chart displays the schedule-based entry close', async ({page
   await setup(page);
   await page.route('**/api/orchestrator/session/mode*', route => route.fulfill({json: {mode: 'LIVE', session: 'ACTIVE', trading_day: true, calendar_verified: true}}));
   await page.goto('/chart');
-  // T-1141: the session (with its entry cut-off) is shown once, in the app's top bar
-  await expect(page.getByTestId('shell-header-status').locator('[data-chip="phase"]')).toContainText('entries to 15:15');
+  // T-1399: the session (with its entry cut-off in its full words) is shown once, in the Market & status panel
+  await expect(page.getByTestId('market-panel').locator('[data-chip="phase"]')).toHaveAttribute('title', /entries to 15:15/);
 });

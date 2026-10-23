@@ -5,7 +5,9 @@ import {BASE_URL} from './support/env';
 // phones and short landscape screens kept the desktop fixed-height box with a pinned 49 px bar and a pinned 131-175 px
 // footer, so each page got 136-416 px and scrolled inside that slot. Now the page scrolls as one document: the top bar
 // stays pinned, the footer follows the content. Fails on the old shell: content 416 px at 360x640, 136 px at 740x360.
-const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/ai', '/ai/news', '/backtesting', '/system', '/development', '/portfolio'];
+// T-1399 (one layout): the footer is gone; on the phone the index ticker sits under the bar and the Alert box is a bottom
+// bar, so the page gets everything between them; from 780 px the rail sits beside the page. Same checks, new zones.
+const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/system?tab=ai', '/news', '/backtesting', '/system', '/development', '/portfolio'];
 const SIZES = [[360, 640], [412, 780], [740, 360], [915, 412]] as const;
 
 for (const [width, height] of SIZES) {
@@ -23,18 +25,22 @@ for (const [width, height] of SIZES) {
     const problems: string[] = [];
     for (const path of PAGES) {
       await page.goto(path);
-      const header = page.locator('[data-shell="app"] > header');
+      const header = page.getByTestId('shell-header');
       await expect(header).toBeVisible();
       const m = await page.evaluate(() => {
-        const bar = document.querySelector('[data-shell="app"] > header')!.getBoundingClientRect();
-        const content = document.querySelector('[data-shell="app"] > .app-content') as HTMLElement;
-        const footer = document.querySelector('[data-shell="app"] > footer')!.getBoundingClientRect();
+        const bar = document.querySelector('[data-testid="shell-header"]')!.getBoundingClientRect();
+        const content = document.querySelector('[data-shell="app"] .app-content') as HTMLElement;
+        const phone = matchMedia('(max-width: 779px)').matches;
+        // on the phone the ticker (Market panel) and the Alert bottom bar are the other two fixed zones
+        const ticker = phone ? document.querySelector('[data-testid="market-panel"]')!.getBoundingClientRect().height : 0;
+        const alertBar = phone ? document.querySelector('[data-testid="alert-bar"]')!.getBoundingClientRect().height : 0;
         const help = document.querySelector('.page-learning-help')?.getBoundingClientRect();
-        return {bar: bar.height, content: content.getBoundingClientRect().height, footerTop: footer.top + scrollY,
+        return {bar: bar.height + ticker, alertBar, content: content.getBoundingClientRect().height,
+          footers: document.querySelectorAll('[data-shell="app"] > footer, [data-shell="app"] > div > footer').length,
           docW: document.documentElement.scrollWidth, helpBottom: help ? help.bottom : 0};
       });
-      if (m.content < height - m.bar - 1) problems.push(`${path}: page gets ${Math.round(m.content)} px of a ${height - m.bar} px screen under the bar`);
-      if (m.footerTop < height - 1) problems.push(`${path}: footer pinned on screen at ${Math.round(m.footerTop)} px`);
+      if (m.content < height - m.bar - m.alertBar - 1) problems.push(`${path}: page gets ${Math.round(m.content)} px of a ${height - m.bar - m.alertBar} px screen under the bar`);
+      if (m.footers) problems.push(`${path}: a footer is back`);
       if (m.docW > width + 1) problems.push(`${path}: page ${m.docW} px wide in ${width} px`);
       if (m.helpBottom > height + 1) problems.push(`${path}: help button below the screen`);
       await page.mouse.wheel(0, 400);

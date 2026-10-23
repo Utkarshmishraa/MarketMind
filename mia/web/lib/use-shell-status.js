@@ -167,7 +167,8 @@ export function useShellStatus(fetchers = null, path = '') {
 
   useMiaRefresh(async () => {
     setBusy(true);
-    try { await load('refresh'); } finally { setBusy(false); }
+    // the Refresh button re-reads the status and the index prices (the one indices poll is the shell's, T-1399)
+    try { await Promise.all([load('refresh'), indicesQuery.refetch()]); } finally { setBusy(false); }
   });
 
   const indices = indicesQuery.data;
