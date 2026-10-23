@@ -184,3 +184,15 @@ test('closed market: a closed-market display quote names the last premium, its t
  const none=V.ticketOf({...r,src:{...held,quote_display:{display_only:true,state:'MARKET_CLOSED',ltp:null,reason:'market closed: no stored quote for this contract (nothing is fetched while closed)'}}},[],preOpen,NOW);
  assert.match(none.act.dist.text,/^market closed · no stored quote for this contract/);assert.doesNotMatch(none.act.dist.text,/no live price/);
 });
+// T-1561 (gate d37fdbf2, desk-case-order-ui): after the close the Evidence "Premium now" row read "Last premium ₹104 at
+// 15:29, 4.0% above entry": the 12-word fit dropped "(market closed)", the key fact, and compact() rounded the premium
+// to whole rupees. It keeps both; the chase limit goes to the tooltip when the row is full.
+test('T-1561: the closed-market Premium now row keeps its paise and "(market closed)"',()=>{
+ const [card]=V.factCards([{n:3,id:'evidence',title:'Evidence',notes:[],
+  lines:[{k:'Premium now',v:'last premium ₹104.35 at 15:29 (market closed) · 4.0% above entry · chase limit 10%'}]}]);
+ const row=card.rows.find(r=>r.key==='Premium now');
+ assert.equal(row.value,'Last premium ₹104.35 at 15:29 (market closed), 4.0% above entry');
+ assert.match(row.tip,/chase limit 10%/);
+ const [bare]=V.factCards([{n:3,id:'evidence',title:'Evidence',notes:[],lines:[{k:'Premium now',v:'last premium ₹1,204.50 at 22 Oct 15:29 (market closed) · chase limit 10%'}]}]);
+ assert.match(bare.rows[0].value,/^Last premium ₹1,204\.50 at 22 Oct 15:29 \(market closed\)/);
+});
