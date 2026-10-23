@@ -18,12 +18,14 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from market_contracts.kite_history import HISTORY_MAX_DAYS
 from insight_data.gateway_client import historical, instruments
 
 IST = ZoneInfo("Asia/Kolkata")
 HISTORY_DIR = Path(__file__).resolve().parents[1] / "data" / "history"
-# Kite historical API: maximum calendar days per request for each interval.
-MAX_DAYS = {"day": 1900, "60minute": 390, "15minute": 190, "5minute": 95, "minute": 55}
+# Most calendar days per Kite historical request: the one shared cap (mia/config/kite_limits.yaml history_max_days,
+# T-1548; UNVALIDATED there: Kite documents no cap).
+MAX_DAYS = HISTORY_MAX_DAYS
 EQUITY_INTERVALS = {"day": 450, "60minute": 120, "15minute": 60, "5minute": 20}
 OPTION_INTERVALS = {"day": 90, "15minute": 45, "5minute": 20}
 
