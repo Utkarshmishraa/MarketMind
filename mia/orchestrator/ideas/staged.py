@@ -623,7 +623,8 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
             approach = None
         if setup is None and at_signal is None:
             if approach is not None:
-                ideas += _approaching_only(root, side, prev, bars[0].session, approach, contracts, params, index)
+                ideas += _approaching_only(root, side, prev, bars[0].session, approach, contracts, params, index,
+                                           clock_at=now or bars[-1].ts + timedelta(minutes=1))
             continue
         watched = setup is not None
         if setup is None:
@@ -761,10 +762,19 @@ def _emit_approaching(idea: Idea, prev: DailyContext, side: str, approach: tuple
               distance_atr=distance, volume_ratio=ratio)
 
 
+APPROACHING_EXPIRED_REASON = "Expired: the entry was never reached"
+
+
 def _approaching_only(root: str, side: str, prev: DailyContext, session: date, approach: tuple,
-                      contracts: list[Contract], params: dict, index: bool) -> list[Idea]:
+                      contracts: list[Contract], params: dict, index: bool, clock_at: datetime) -> list[Idea]:
     """An APPROACHING notice whose break has not (yet) come: same idea id as cycle 1, so a later live pass
-    that sees the break appends WATCHLIST / IDEA to it."""
+    that sees the break appends WATCHLIST / IDEA to it.
+
+    T-1424 (live 22 Oct DRREDDY 1250 CE: APPROACHING at 11:25, still APPROACHING at the close): the notice ends at the
+    lane's entry cut-off (``staged.idea_expiry``, the same cut-off an untriggered PENDING idea expires at) once the
+    clock (``clock_at``: the live pass's ``now`` or the last closed bar) has passed it: status EXPIRED with an
+    IDEA_EXPIRED that has no entry price. A terminal idea no longer holds its contract (T-1352) and is no longer live
+    for the direction arbiter (T-1353). Before the cut-off it stays APPROACHING."""
     contract = choose_staged_contract(contracts, approach[1], side, session, prev.atr, params, index)
     if contract is None:
         return []
@@ -774,6 +784,10 @@ def _approaching_only(root: str, side: str, prev: DailyContext, session: date, a
                 reasons=[] if index else [STOCK_OPTION_CARRY_NOTICE], opened_session=session,
                 contract=contract_payload(contract), underlying_invalidation=None, status="APPROACHING")
     _emit_approaching(idea, prev, side, approach)
+    expiry = datetime.combine(session, time.fromisoformat(params["idea_expiry"]), IST)
+    if clock_at >= expiry:
+        idea.status = "EXPIRED"
+        idea.emit("IDEA_EXPIRED", expiry, None, reason=APPROACHING_EXPIRED_REASON)
     return [idea]
 
 
