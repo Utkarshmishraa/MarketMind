@@ -2,7 +2,7 @@
 // T-394.2: ONE shared status hook for the App shell strip. It reads, every 15 s while the tab is
 // visible (paused while hidden, re-read at once when the tab becomes visible again):
 //   - the Orchestrator session mode (exchange calendar)        GET /api/orchestrator/session/mode
-//   - the Kite connection (booleans only)                      GET /api/broker/kite/status
+//   - the Kite connection (booleans only)                      GET /broker/kite/status (query cache entry shared with System)
 //   - the market data source selection                         GET /api/data-sources
 //   - the index prices for the Market panel, the ONE poll of the app GET /api/market/indices (Orchestrator relay)
 //   - the mode (SHADOW, forwarding) every 4th poll             GET /api/orchestrator/settings-overview
@@ -15,7 +15,8 @@ import {fetchDataSources} from './data-sources';
 import {loadSettingsOverview} from './settings-overview';
 import {useMiaRefresh} from './mia-refresh';
 import {quoteStaleLimit} from './ui-core/age.js';
-import {useQuery} from '@tanstack/react-query';
+import {useQuery, useQueryClient} from '@tanstack/react-query';
+import {kiteStatusQuery} from '@/hooks/useSystem';
 import {QUERY_KEYS} from '@/hooks/query-core';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
@@ -63,10 +64,6 @@ export function kiteBooleans(body) {
     tokenUnverified: Boolean(body.tokenUnverified),
     // T-839: when the Kite login was saved (a time, never a credential)
     connectedSince: typeof body.connectedSince === 'string' && Number.isFinite(Date.parse(body.connectedSince)) ? body.connectedSince : null};
-}
-
-export async function fetchKite(fetcher) {
-  return kiteBooleans(await getJson('/api/broker/kite/status', 6000, fetcher));
 }
 
 export async function fetchSelection() {
@@ -142,7 +139,11 @@ export function useShellStatus(fetchers = null, path = '') {
   const indicesQuery = useMarketIndices(shellIndicesPollMs(state.session), true, {poll: true});
   const [busy, setBusy] = useState(false);
   const count = useRef(0);
-  const f = {fetchStream, fetchToday, ...(fetchers || {fetchSessionMode, fetchKite, fetchSelection})};
+  // T-1561: the Kite read goes through the query cache entry System's cards read (hooks/useSystem kiteStatusQuery), so a
+  // page that shows the Kite status shares this request instead of sending its own; the strip still keeps four booleans
+  const client = useQueryClient();
+  const fetchKiteShared = () => client.fetchQuery({...kiteStatusQuery, staleTime: SHELL_POLL_MS - 1000}).then(kiteBooleans, () => null);
+  const f = {fetchStream, fetchToday, ...(fetchers || {fetchSessionMode, fetchKite: fetchKiteShared, fetchSelection})};
 
   const load = useCallback(async (why = 'poll') => {
     const n = count.current++;
