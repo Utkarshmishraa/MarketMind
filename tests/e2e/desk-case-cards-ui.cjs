@@ -92,12 +92,15 @@ async function run() {
       });
       await check(`${w}x${h}: KPI strip: ${bp.kpis} of the six KPIs, each with a value and its age (or the reason)`, async () => {
         const k = await frame.$$eval('.ui-kpi', ns => ns.map(n => ({id: n.dataset.kpi, hidden: n.dataset.kpiHidden === 'true', value: n.querySelector('.ui-kpi-value')?.textContent || '',
-          age: n.querySelector('.ui-kpi-age')?.textContent || '', state: n.dataset.state, box: n.getBoundingClientRect().width})));
+          age: n.querySelector('.ui-kpi-age')?.textContent || '', ageState: n.dataset.age, title: n.getAttribute('title') || '', state: n.dataset.state, box: n.getBoundingClientRect().width})));
         assert.deepEqual(k.map(x => x.id), KPIS);
         assert.equal(k.filter(x => !x.hidden).length, bp.kpis);
         for (const x of k.filter(y => !y.hidden)) {
           assert.ok(x.value, `${x.id} has a value or a reason`);
-          if (x.value !== 'Not available') assert.match(x.age, /\d+ s|\d+ min|close|STALE/, `${x.id} age "${x.age}"`);
+          // T-1445: a fresh figure shows no age chip (its exact time "updated HH:MM:SS" is the tooltip); stale / closed a coarse chip
+          if (x.value === 'Not available') continue;
+          if (x.ageState === 'fresh') { assert.equal(x.age, '', `${x.id} fresh: no age chip`); assert.match(x.title, /updated \d\d:\d\d:\d\d/, `${x.id} exact time in the tooltip`); }
+          else assert.match(x.age, /^STALE · \d+ (min|h|d)$|^Closed · \d\d:\d\d$/, `${x.id} age "${x.age}"`);
         }
         const by = Object.fromEntries(k.map(x => [x.id, x]));
         assert.equal(by.open.value, '3'); assert.equal(by.losses.value, '3'); assert.equal(by.losses.state, 'act');
