@@ -590,6 +590,8 @@ services:
       INSIGHT_DATA_BASE_URL: http://market-data:8004
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
+      # T-831: the nightly paper ledger and its REPLAY read the recorded quote tape (without this every fill was FALLBACK)
+      ORCH_QUOTE_TAPE_DIR: /opt/mia/replay_lab/data/live_sessions
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
       MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
       SIGNAL_ENGINE_URL: http://live-signals:8005

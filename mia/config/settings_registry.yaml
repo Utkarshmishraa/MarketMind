@@ -3097,6 +3097,29 @@ settings:
     max_retries: 0
     kite_heavy: false
     require_output: true
+  - name: paper_replay
+    config_error_exit_codes:
+    - 2
+    module: orchestrator.paper_replay
+    args:
+    - --rule-version
+    - current
+    - --rule-version
+    - t857-cap2-15m
+    - --rule-version
+    - t857-cap4-15m
+    - --rule-version
+    - t857-nifty-agrees
+    - --sessions
+    - '{session}'
+    schedule:
+      after_close_minutes: 75
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300
+    max_retries: 0
+    kite_heavy: false
+    require_output: true
   - name: alert_review
     config_error_exit_codes:
     - 2
