@@ -14,7 +14,7 @@ These rules apply to Codex, Claude Code, Copilot and any other agent working in 
 ## Runtime rule (user, 3 Oct 2026)
 
 - Superseded (T-1204, T-1575): the services run in Docker Desktop, in two environments only: the live app on
-  127.0.0.1:3300 and the local copy on localhost:3400 (`docs/architecture/routes-and-environments.md` at the
+  127.0.0.1:4000 and the local copy on localhost:3000 (`docs/architecture/routes-and-environments.md` at the
   repository root). The web app is the only published port; never start a service by hand on another port.
 - AI responsibility (models, AI runtime, RAG/knowledge, chat, AI/Data views) is moving to AIAD (user, 4 Oct
   2026). Do not add new AI features to MIA; see the migration plan in MarketMind `docs/AI_MIGRATION_PLAN.md`.

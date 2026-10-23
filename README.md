@@ -4,7 +4,7 @@ Market Minds Intelli Assist — one bundle for two projects that run together on
 
 | Project | What it does | URL |
 |---|---|---|
-| **MIA** — Market Inteli Assist (`mia/`) | Market dashboard, Orchestrator (ideas, risk gates, approval inbox), Trade Tracker. Decision support only — **never places orders**. | <http://127.0.0.1:3300> |
+| **MIA** — Market Inteli Assist (`mia/`) | Market dashboard, Orchestrator (ideas, risk gates, approval inbox), Trade Tracker. Decision support only — **never places orders**. | <http://127.0.0.1:4000> |
 | **AIAD** (`aiad/`) | The AI backend: local models, news, knowledge; no page of its own (its screens are the MIA app's AI tab) | inside the app |
 
 > **Something broken and nobody around to help?** Follow [docs/OPERATIONS.md](docs/OPERATIONS.md) — every command,
@@ -23,8 +23,8 @@ launchers, the `marketmind` and `mia` CLIs, the WSL watchdog and the systemd uni
 21-22 Oct 2026). WSL Ubuntu-22.04 keeps only the release gate's test environment (`mia/scripts/bootstrap-wsl.sh`).
 
 Start here as the owner: [docs/OWNER-GUIDE.md](docs/OWNER-GUIDE.md) (one page). Symptom → fix table and data
-locations: [docs/OPERATIONS.md](docs/OPERATIONS.md); the two environments (live http://127.0.0.1:3300, local
-http://localhost:3400), ports and routes: [routes and environments](docs/architecture/routes-and-environments.md).
+locations: [docs/OPERATIONS.md](docs/OPERATIONS.md); the two environments (live http://127.0.0.1:4000, local
+http://localhost:3000), ports and routes: [routes and environments](docs/architecture/routes-and-environments.md).
 Developing: commit on `develop`, run the release gate (`scripts/mm.ps1 gate`), raise a develop -> main pull request
 the owner merges, then deploy the gated SHA (`scripts/mm.ps1 deploy <sha>`).
 
