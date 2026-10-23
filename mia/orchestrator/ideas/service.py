@@ -566,10 +566,11 @@ class IdeasService:
             return await fetch_zerodha_candles(client=self.manager.client, instrument_token=token_, interval=interval_,
                                                from_dt=start_, to_dt=end_, strict=True)
 
+        # T-1552: an option contract's read carries the switch; an underlying's call is exactly as before
+        option = ({"option_contract": True, "option_source": getattr(self, "option_bars", bar_source.KITE_HISTORY)}
+                  if token in getattr(self, "_option_tokens", ()) else {})
         candles = await bar_source.read_candles(token, interval, start, end, history=history,
-                                                engine=self.engine_bars, client=self.manager.client,
-                                                option_contract=token in self._option_tokens,
-                                                option_source=self.option_bars)
+                                                engine=self.engine_bars, client=self.manager.client, **option)
         return to_bars(candles)
 
     async def _bars(self, token: int, interval: str, start: datetime, now: datetime, urgent: bool = True,
