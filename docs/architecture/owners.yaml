@@ -507,6 +507,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: mia/replay_lab/replay_ideas.py, imports: insight_data, reason: *JI, ticket: T-1250}
     - {path: mia/replay_lab/replay_ideas.py, imports: orchestrator, reason: *JO, ticket: T-1250}
     - {path: mia/replay_lab/sandbox/ports.py, imports: orchestrator, reason: "Test a day: the replay bars / quotes ports implement orchestrator.ideas.ports on the clock seam so the sandbox runs the live engine on a recorded day", ticket: T-1389}
+    - {path: mia/replay_lab/sandbox/ports.py, imports: signal_engine, reason: "Stage 3 proof: an option contract's stream bars are rebuilt from its recorded tick tape by the engine's own lease code (signal_engine.leases.ContractRuntime), never a second bar builder", ticket: T-1552}
     - {path: mia/replay_lab/sandbox/run_day.py, imports: orchestrator, reason: "Test a day: the driver runs the live IdeasService passes, idea store, inbox and alert service on a sandbox copy of the day on the simulated clock", ticket: T-1390}
     - {path: mia/replay_lab/sandbox/report.py, imports: orchestrator, reason: "Test a day: the report measures the sandbox copy and a read-only copy of the live day with the live outcome, paper-ledger, alert-review and score code (one engine per job)", ticket: T-1391}
     - {path: mia/replay_lab/selection/dataset.py, imports: orchestrator, reason: *JO, ticket: T-1250}
