@@ -98,8 +98,10 @@ def open_b(up, ltp=121.5, product="MIS"):
 
 
 def test_alert_classes_only_two_interrupt():
-    # T-887: DAILY_BUDGET_USED is removed with the personal daily budget; STOP_HIT and PLAN_EXIT_REACHED interrupt
-    assert sorted(k for k, v in ALERT_CLASS.items() if v == "CRITICAL") == ["PLAN_EXIT_REACHED", "STOP_HIT"]
+    # T-887: DAILY_BUDGET_USED is removed with the personal daily budget; STOP_HIT and PLAN_EXIT_REACHED interrupt.
+    # T-1115: a trailed stop hit is still the stop hit (its own kind TRAILING_STOP_HIT, critical in alerts.yaml too).
+    assert sorted(k for k, v in ALERT_CLASS.items() if v == "CRITICAL") == ["PLAN_EXIT_REACHED", "STOP_HIT",
+                                                                            "TRAILING_STOP_HIT"]
 
 
 def test_example_5_stop_near_fires_once_at_one_atr_from_the_invalidation(env):

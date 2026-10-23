@@ -45,8 +45,8 @@ def _signal_engine_symbol(symbol: str) -> str:
 
 # R-083 / T-253: LIMIT_STOP_ADVISED and LIMIT_LOSS_EXIT are retired (the rupee budget is sizing information, never a
 # stop). They are no longer produced; stored events keep their type and the UI labels them "retired rule".
-EVENT_TYPES = ("PERSONAL_OPENED", "STOP_NEAR", "STOP_HIT", "TARGET_n_HIT", "TRAIL_MOVED", "PERSONAL_CLOSED",
-               "POSITION_ADDED", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED", "USER_STOP_MOVED", "WATCH_LOST")
+EVENT_TYPES = ("PERSONAL_OPENED", "STOP_NEAR", "STOP_HIT", "TRAILING_STOP_HIT", "TARGET_n_HIT", "TRAIL_MOVED",
+               "PERSONAL_CLOSED", "POSITION_ADDED", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED", "USER_STOP_MOVED", "WATCH_LOST")
 # T-905 / SSOT-04: retired types (LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT, and the DAILY_LIMIT_* / DAILY_BUDGET_* types of
 # the removed personal limits, T-400 / T-887) have ONE home, config/alerts.yaml `retired.events`, read through
 # market_contracts.alert_types (was LEGACY_EVENT_TYPES + RETIRED_EVENT_TYPES here and a different copy on the Desk).
@@ -62,11 +62,16 @@ def retired_event_types() -> frozenset[str]:
         log.warning("retired alert types unavailable (events shown without the retired label): %s", exc)
         return frozenset()
 # T-400 alert classes (design 7): only STOP_HIT and PLAN_EXIT_REACHED interrupt (CRITICAL).
-ALERT_CLASS = {"STOP_HIT": "CRITICAL", "PLAN_EXIT_REACHED": "CRITICAL",
+ALERT_CLASS = {"STOP_HIT": "CRITICAL", "TRAILING_STOP_HIT": "CRITICAL", "PLAN_EXIT_REACHED": "CRITICAL",
                "STOP_NEAR": "ACTION", "PLAN_EXIT_NEAR": "ACTION",
                "POSITION_ADDED": "INFO", "USER_STOP_MOVED": "INFO", "WATCH_LOST": "ACTION"}
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 log = logging.getLogger(__name__)
+
+# T-1115: a stop exit of a leg. TRAILING_STOP_HIT = the stop that was hit had been moved by the MIA trailing rule
+# (TRAIL_MOVED), the same kind the idea engine raises for a trailed idea stop (ideas/lifecycle.py), so the alert is
+# labelled "Trailing stop reached" and carries the trail history; STOP_HIT = the rule stop as first set.
+STOP_EVENTS = ("STOP_HIT", "TRAILING_STOP_HIT")
 
 # T-1338: levels that are an idea's plan (Orchestrator levels.apply_plan), not rule levels computed from the fill
 PLAN_BASES = ("APPROVED_PLAN", "ALERTED_IDEA_PLAN")
@@ -488,6 +493,37 @@ def entries_advisory(entries_today: int | None, limit: int | None, history: dict
     return out
 
 
+LEVEL_RULE = ("SL and targets are MIA's own rule levels (with its trail); your GTT triggers and your own stop are "
+              "yours, shown beside them for reference, never as SL")
+
+
+def level_sources(pos: dict) -> dict:
+    """T-1311 (owner 22 Oct: "system should keep its own sl and mine for reference"; "sl should stay unified across"):
+    the ONE level block of an open leg, read by every view (Desk row, Trades, /chart, alerts). ``mia`` is the SL and
+    targets (MIA_RULE: the rule or adopted-plan levels, the trailed stop as current_stop); ``yours`` is the owner's own
+    broker GTT triggers and own stop with their source and time. Before, the Desk row mixed them (SL = MIA 4.05, T1 =
+    GTT 11.00) and the Orchestrator monitor's current_stop was the risk stop (the farther of MIA / own / GTT stop)."""
+    levels = pos.get("levels") or {}
+    available = levels.get("status") == "AVAILABLE"
+    initial, current = (_num(levels.get("stop")), _num(pos.get("current_stop"))) if available else (None, None)
+    broker = pos.get("broker_gtt") or {}
+    triggers = (broker.get("triggers") or []) if broker.get("status") == "AVAILABLE" else []
+
+    def gtt(label: str) -> float | None:
+        values = [_num(t.get("trigger")) for t in triggers if t.get("label") == label and t.get("covers_position")]
+        values = [v for v in values if v is not None]
+        return values[0] if len(values) == 1 else None   # two different covering triggers: no single GTT level
+    user = pos.get("user_plan") or {}
+    return {"rule": LEVEL_RULE,
+            "mia": {"source": "MIA_RULE", "status": levels.get("status"), "basis": levels.get("basis"),
+                    "method": levels.get("method"), "stop": current, "initial_stop": initial,
+                    "trailed": None not in (current, initial) and current != initial,
+                    "targets": list(levels.get("targets") or []) if available else []},
+            "yours": {"source": "BROKER_GTT", "gtt_status": broker.get("status"), "gtt_as_of": broker.get("as_of"),
+                      "gtt_stop": gtt("STOP_TRIGGER"), "gtt_target": gtt("TARGET_TRIGGER"),
+                      "own_stop": _num(user.get("stop")), "own_stop_source": "USER_PLAN" if _num(user.get("stop")) is not None else None}}
+
+
 def stop_for_risk(pos: dict) -> tuple[float | None, str | None]:
     """The stop that defines the money at risk on an OPEN leg: the farther from price of the MIA rule stop (with its
     trail) and the user's own current stop (conservative); (None, None) when neither exists."""
@@ -626,8 +662,9 @@ class PersonalTracker(LivePriceMixin):
                          (pos["id"], session, json.dumps(facts, sort_keys=True, allow_nan=False), _iso(now)))
 
     def _emit(self, conn, pos: dict, type_: str, discriminator: str, price: float | None, now: datetime,
-              text: str) -> bool:
-        """Insert once; an existing event_id means it was already raised (dedupe across polls and restarts)."""
+              text: str, extra: dict | None = None) -> bool:
+        """Insert once; an existing event_id means it was already raised (dedupe across polls and restarts).
+        ``extra``: event-specific payload keys (T-1115: a trail move's previous / new stop, a trailed stop's history)."""
         event_id = sha256(f"{pos['id']}|{type_}|{discriminator}".encode()).hexdigest()[:24]
         levels = pos.get("levels") or {}
         quote_at, quote_basis = self._price_time(pos)   # a live tick's Kite time, else the server's REST fetch time
@@ -654,7 +691,7 @@ class PersonalTracker(LivePriceMixin):
                                                          "label", "config_version")},
                    "current_stop": pos.get("current_stop"),
                    "provenance": _provenance(),   # T-365: code commit + effective config id that raised it
-                   "message": f"{PREFIX}. {text}"}
+                   "message": f"{PREFIX}. {text}", **(extra or {})}
         cursor = conn.execute("INSERT OR IGNORE INTO personal_events (event_id, position_id, type, at, payload)"
                               " VALUES (?,?,?,?,?)", (event_id, pos["id"], type_, _iso(now),
                                                       json.dumps(payload, sort_keys=True, allow_nan=False)))
@@ -1342,7 +1379,7 @@ class PersonalTracker(LivePriceMixin):
                 and pos.get("status") == "OPEN" and first is not None
                 and (now - first).total_seconds() <= self.cfg.plan_link_window_seconds
                 and (now - asked).total_seconds() >= self.cfg.plan_recheck_seconds
-                and not pos.get("targets_hit") and "STOP_HIT" not in (pos.get("events_seen") or [])
+                and not pos.get("targets_hit") and not set(STOP_EVENTS) & set(pos.get("events_seen") or [])
                 and pos.get("current_stop") == levels.get("stop") and not pos.get("user_plan"))
 
     async def _ensure_levels(self, client, pos: dict, now: datetime) -> None:
@@ -1399,7 +1436,7 @@ class PersonalTracker(LivePriceMixin):
         name = pos["tradingsymbol"]
         near = await self._stop_near_inputs(client, pos, now)
         with self.repo.connect() as conn:
-            stop_hit = any(e == "STOP_HIT" for e in pos.get("events_seen", []))
+            stop_hit = any(e in STOP_EVENTS for e in pos.get("events_seen", []))
             for n, target in enumerate(targets, start=1):
                 if n > pos.get("targets_hit", 0) and sign * (ltp - target) >= 0 and not stop_hit:
                     pos["targets_hit"] = n
@@ -1408,10 +1445,15 @@ class PersonalTracker(LivePriceMixin):
                         pos["events_seen"].append(f"TARGET_{n}_HIT")
             loss = self._loss_text(pos, stop)
             if not stop_hit and sign * (ltp - stop) <= 0:
-                if self._emit(conn, pos, "STOP_HIT", "", ltp, now,
-                              f"{name} traded {ltp} — at or through the MIA rule stop {stop}.{loss} No SL-M on "
-                              f"options: exit with a limit order."):
-                    pos["events_seen"].append("STOP_HIT")
+                trail = self._trail_detail(conn, pos, initial, stop)
+                if trail:   # T-1115: the stop hit is the trailed one: say so and show where it came from
+                    kind, what = "TRAILING_STOP_HIT", f"the MIA trailing stop {stop} ({trail['text']})"
+                else:
+                    kind, what = "STOP_HIT", f"the MIA rule stop {stop}"
+                if self._emit(conn, pos, kind, "", ltp, now,
+                              f"{name} traded {ltp} — at or through {what}.{loss} No SL-M on "
+                              f"options: exit with a limit order.", {"detail": {"trail": trail}} if trail else None):
+                    pos["events_seen"].append(kind)
                 stop_hit = True
             elif not stop_hit and near and near.get("broken"):
                 if self._emit(conn, pos, "STOP_HIT", "INVALIDATION", ltp, now,
@@ -1446,8 +1488,31 @@ class PersonalTracker(LivePriceMixin):
                 pos["current_stop"], pos["trail_state"] = new_stop, moved.get("state")
                 pos["levels"]["trailing"] = moved
                 self._emit(conn, pos, "TRAIL_MOVED", str(new_stop), ltp, now,
-                           f"{name}: MIA trailing rule moves the stop from {stop} to {new_stop} (peak {peak}).")
+                           f"{name}: MIA trailing rule moves the stop from {stop} to {new_stop} (peak {peak}).",
+                           {"previous_stop": stop, "new_stop": new_stop, "peak": peak})
             self._save(conn, pos, now)
+
+    @staticmethod
+    def _trail_detail(conn, pos: dict, initial, stop) -> dict | None:
+        """T-1115: the trail behind a stop that is no longer the rule stop as first set: the initial stop, the stop now
+        and each TRAIL_MOVED of the leg (time, from, to, peak; an event stored before T-1115 has no previous / new stop
+        and reads them from its stored current_stop). None when the stop was never trailed (the plain STOP_HIT)."""
+        if _num(stop) is None or _num(initial) is None or _num(stop) == _num(initial):
+            return None
+        rows = conn.execute("SELECT at, payload FROM personal_events WHERE position_id=? AND type='TRAIL_MOVED' "
+                            "ORDER BY at, rowid", (pos["id"],)).fetchall()
+        history, previous = [], _num(initial)
+        for row in rows:
+            payload = json.loads(row["payload"])
+            to = _num(payload["new_stop"] if payload.get("new_stop") is not None else payload.get("current_stop"))
+            start = _num(payload["previous_stop"]) if payload.get("previous_stop") is not None else previous
+            history.append({"at": row["at"], "from": start, "to": to, "peak": _num(payload.get("peak"))})
+            previous = to if to is not None else previous
+        moved_at = _parse(history[-1]["at"]) if history else None
+        text = f"trailed from {_num(initial):g}" + (
+            f", last moved at {moved_at.astimezone(IST):%H:%M} IST" if moved_at else "")
+        return {"initial_stop": _num(initial), "stop": _num(stop), "moves": len(history), "history": history,
+                "text": text}
 
     @staticmethod
     def _rb_cfg() -> dict:
@@ -1979,6 +2044,13 @@ class PersonalTracker(LivePriceMixin):
         return {**base, **self.live_quote(now, base)}   # 8 Oct: source KITE_WS (live) or KITE_REST (delayed)
 
     def _view(self, pos: dict, now: datetime | None = None, entries_today: float | None = None) -> dict:
+        price = None
+        if pos["status"] == "OPEN":   # T-1327: the one price (and its age) the 1 s price feed serves, never a second
+            price = self.position_price(pos, now or datetime.now(timezone.utc))
+            if price["ltp"] is not None and price["ltp"] != pos.get("ltp"):
+                un = self._unrealised(pos, price["ltp"])
+                pos = {**pos, "ltp": price["ltp"], **({"pnl": un, "unrealised": un, "leg_pnl": None if pos.get(
+                    "realised") is None else round(pos["realised"] + un, 2)} if un is not None else {})}
         levels = pos.get("levels") or {}
         risk = levels.get("risk") or {}
         entry, ltp = pos.get("avg_price"), pos.get("ltp")
@@ -2023,7 +2095,11 @@ class PersonalTracker(LivePriceMixin):
                 "carry_outcomes": self.carry_outcomes_for(pos["id"]),
                 "idea_link": self.idea_link_for(pos["id"])}
         view["user_plan"] = pos.get("user_plan")
+        view["level_sources"] = level_sources(pos) if is_open else None   # T-1311: one level source, MIA vs yours
         view["price_source"], view["price_at"] = pos.get("price_source"), pos.get("price_at")   # live tick vs REST
+        if price is not None:   # T-1327: the price block every reader shows: source, its own time, age, label
+            view["price"] = price
+            view["price_source"], view["price_at"] = price["source"], price["price_at"]
         view["first_seen"] = pos.get("first_seen")
         view["anchor_entry"] = pos.get("anchor_entry")
         if pos.get("kind") == "OPTION":
@@ -2265,8 +2341,8 @@ class PersonalTracker(LivePriceMixin):
         r_net = round(net / trade_risk, 2) if net is not None and trade_risk else None
         last_stop = _num(pos.get("current_stop")) if pos.get("current_stop") is not None else _num(user_plan.get("stop"))
         slip = None
-        if None not in (last_stop, exit_, quantity) and sign * (exit_ - last_stop) < 0 and "STOP_HIT" in \
-                [e["event_type"] for e in self.events_for(pos["id"])]:
+        if None not in (last_stop, exit_, quantity) and sign * (exit_ - last_stop) < 0 and set(STOP_EVENTS) & \
+                {e["event_type"] for e in self.events_for(pos["id"])}:
             slip_rs = round(abs(last_stop - exit_) * quantity, 2)
             # T-887: points, rupees and the share of the trade's OWN risk (trade R); no R against a personal 1R
             slip = {"points": round(abs(last_stop - exit_), 2), "rupees": slip_rs, "stop": last_stop,
@@ -2276,12 +2352,12 @@ class PersonalTracker(LivePriceMixin):
                             + (f" ({slip_rs / trade_risk:.2f} of the trade's risk)" if trade_risk else "")}
         opened, closed = _parse(pos.get("opened_at")), _parse(pos.get("closed_at"))
         types = [e["event_type"] for e in self.events_for(pos["id"])]
-        first = next((t for t in types if t in {"TARGET_1_HIT", "STOP_HIT"}), None)
+        first = next((t for t in types if t in {"TARGET_1_HIT", *STOP_EVENTS}), None)
         # 6 Oct ("outcome is coming as no levels"): the old NO_LEVELS hid WHY. A leg has a stop only when the MIA rule
         # levels were AVAILABLE while it was open; a leg that opened and closed between two reads (backfilled from
         # fills) or whose levels request failed has none. Nothing is invented after the fact.
         has_stop = _num(stop) is not None
-        outcome = ("T1_BEFORE_STOP" if first == "TARGET_1_HIT" else "STOP_FIRST" if first == "STOP_HIT"
+        outcome = ("T1_BEFORE_STOP" if first == "TARGET_1_HIT" else "STOP_FIRST" if first in STOP_EVENTS
                    else "NEITHER" if has_stop else "NO_STOP_RECORDED")
         levels = pos.get("levels") or {}
         no_stop_reason = None if has_stop else (

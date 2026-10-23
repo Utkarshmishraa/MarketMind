@@ -1468,6 +1468,9 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "quantity": position.get("quantity"), "lots": position.get("lots"),
                 "lot_size": quote_contract.get("lot_size") or position.get("lot_size"),
                 "avg_price": position.get("avg_price"), "ltp": position.get("ltp"), "quote_age_seconds": age,
+                # T-1327: the Tracker's one price block for this leg (source, its own time, age, label): the same
+                # price and age the 1 s price feed (/personal/prices) serves; quote_age_seconds stays the sync's age
+                "price": position.get("price"),
                 # 8 Oct 2026: outside the session an old quote is the last price at the close, not STALE (the Tracker's
                 # quote.state for personal legs when it says so; else the session schedule). Unknown session = as before.
                 **_quote_state(position, age, cfg, now, open_by_kind),
@@ -1482,8 +1485,15 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "display_name": position.get("display_name"),
                 "broker_gtt": position.get("broker_gtt"),
                 "risk_now": position.get("risk_now"), "product_reconciliation": position.get("product_reconciliation"),
-                "stop": levels.get("stop"), "current_stop": (position.get("risk_now") or {}).get("stop") if (position.get("risk_now") or {}).get("stop") is not None else levels.get("current_stop"),
-                "current_stop_source": (position.get("risk_now") or {}).get("stop_source"),
+                # T-1311: SL is MIA's own stop (rule / adopted plan, trailed) on every view and every stop check; the
+                # risk stop (the farther of MIA / your own / your GTT stop, for the money at risk) is its own field and
+                # your GTT levels are in level_sources.yours. Before, current_stop WAS the risk stop, so a GTT stop could
+                # show as SL and drive STOP_APPROACHING.
+                "stop": levels.get("stop"), "current_stop": levels.get("current_stop"),
+                "current_stop_source": "MIA_RULE" if levels.get("current_stop") is not None else None,
+                "risk_stop": (position.get("risk_now") or {}).get("stop"),
+                "risk_stop_source": (position.get("risk_now") or {}).get("stop_source"),
+                "level_sources": position.get("level_sources"),
                 "trailing_stop": levels.get("trailing_stop"), "targets": levels.get("targets") or [],
                 "levels_status": levels.get("status"), "verdict": position.get("verdict"),
                 # 9 Oct rehearsal: ONE trade R for an open leg, the Tracker's (risk_now.r_multiple_now, from its anchor
