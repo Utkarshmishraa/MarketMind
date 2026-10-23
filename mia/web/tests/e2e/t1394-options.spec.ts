@@ -138,3 +138,37 @@ test('T-1402 Options: no layout shift on load and across three polls (CLS 0)', a
   const {cls, shifts} = await page.evaluate(() => { const w = window as unknown as {__cls: number; __shifts: string[]}; return {cls: w.__cls, shifts: w.__shifts}; });
   expect(cls, `layout shifts: ${shifts.join(' | ')}`).toBeLessThanOrEqual(0.001);
 });
+
+// Gate aaab946c (CLS 0.0011): the Near-the-money card drew a one-line "loading" body, then its four rows; the grid measured
+// a different fit for the two (CardGrid's tight padding), so its footer moved 4 px when the ATM ±2 read landed after the
+// first paint (in the gate in the same frame as the shell's first index prices). Deterministic here: the ATM ±2 answer is
+// held until the card is painted loading. Fails on the old body (footer 553 -> 557 px, a layout shift inside the card).
+test('T-1402 Options: the Near-the-money card does not move when its ATM ±2 read lands after the first paint', async ({page}) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as {__atmShifts: string[]};
+    w.__atmShifts = [];
+    new PerformanceObserver(list => {
+      for (const e of list.getEntries() as unknown as {value: number; sources?: {node?: Node; previousRect: DOMRectReadOnly; currentRect: DOMRectReadOnly}[]}[]) {
+        for (const x of e.sources || []) {
+          const el = x.node && x.node.nodeType === 3 ? x.node.parentElement : (x.node as Element | undefined);
+          if (el?.closest('[data-card="atm"]')) w.__atmShifts.push(`${el.nodeName}.${el.className}: y ${x.previousRect.y} -> ${x.currentRect.y}, h ${x.previousRect.height} -> ${x.currentRect.height}`);
+        }
+      }
+    }).observe({type: 'layout-shift', buffered: true});
+  });
+  await page.clock.install({time: new Date(F.NOW)});
+  await mockOptions(page);
+  let release!: () => void;
+  const held = new Promise<void>(r => { release = r; });
+  await page.route('**/api/market-insight/signals/atm-signals*', async r => { await held; await r.fulfill(json(F.ATM)); });
+  await openOptions(page);
+  const card = page.locator('[data-card="atm"]');
+  await expect(card.getByText(/Loading the ATM ±2 rows/)).toBeVisible();
+  const foot = await card.locator('.ui-card-foot').boundingBox();
+  release();
+  await expect(card.getByTestId('near-money')).toBeVisible();
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  expect(await card.locator('.ui-card-foot').boundingBox(), 'the footer keeps its place').toEqual(foot);
+  const shifts = await page.evaluate(() => (window as unknown as {__atmShifts: string[]}).__atmShifts);
+  expect(shifts, 'layout shifts inside the Near-the-money card').toEqual([]);
+});

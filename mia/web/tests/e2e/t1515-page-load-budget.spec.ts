@@ -13,6 +13,8 @@ import {POSITIONS, TRADES} from './support/trades-fixtures';
 // the decisions service's own page and has its own load case (tests/e2e/desk-v2-cases.cjs T-966).
 // The JS fetched up to the load event is recorded as an annotation against jsKB, not asserted (only a production build's
 // bundles count). Live 23 Oct, with the chunks fetched in the first 30 s, the routes moved 254-319 KB against 230.
+// @timing (gate aaab946c): a wall-clock budget, so scripts/client-e2e.sh runs it after the other specs on one worker
+// (beside 8 workers and the gate's Python shards these pages took 1509-1892 ms; alone 290-520 ms on the same build).
 const BUDGET = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../config/ui/perf-budget.json'), 'utf8'));
 const pageBudget = (name: string) => ({...BUDGET.defaults, ...Object.fromEntries(
   Object.entries(BUDGET.pages[name] || {}).filter(([, v]) => v !== null))});
@@ -50,7 +52,7 @@ async function mockAll(page: Page) {
 }
 
 for (const [route, name] of PAGES) {
-  test(`T-1515 ${route}: first content within the page budget, one read per URL on load`, async ({page}, info) => {
+  test(`T-1515 ${route}: first content within the page budget, one read per URL on load @timing`, async ({page}, info) => {
     const budget = pageBudget(name);
     await page.clock.setFixedTime(new Date(AT));
     await mockAll(page);
