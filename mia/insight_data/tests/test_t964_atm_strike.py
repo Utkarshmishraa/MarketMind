@@ -1,6 +1,6 @@
 """T-964 (audit T-912 row 11): one ATM strike rule, ties to the higher strike.
 
-Before: insight_data.options.atm_strike used Python round() (half-to-even: 24575 -> 24600 but 24525 -> 24500),
+Before: insight_data.strikes.atm_strike used Python round() (half-to-even: 24575 -> 24600 but 24525 -> 24500),
 history_api._atm and market_context.atm_buildup took the first nearest strike in list order (24575 -> 24550).
 """
 from __future__ import annotations
@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from insight_data import history_api
-from insight_data import options
+from market_contracts import strikes
 from orchestrator import market_context as mc
 
 
@@ -24,15 +24,15 @@ from orchestrator import market_context as mc
     (101.25, 2.5, 102.5),      # 40.5 units -> 41 (old half-even: 40 -> 100.0)
 ])
 def test_atm_strike_rounds_half_up(spot, step, expected):
-    assert options.atm_strike(spot, step) == expected
+    assert strikes.atm_strike(spot, step) == expected
 
 
 def test_tie_rule_is_documented():
-    assert "HALF_UP" in options.ATM_TIE_RULE and "higher strike" in options.ATM_TIE_RULE
+    assert "HALF_UP" in strikes.ATM_TIE_RULE and "higher strike" in strikes.ATM_TIE_RULE
 
 
 def test_atm_from_strikes_uses_the_same_tie_rule():
-    atm_from_strikes, atm_strike = options.atm_from_strikes, options.atm_strike
+    atm_from_strikes, atm_strike = strikes.atm_from_strikes, strikes.atm_strike
     assert atm_from_strikes(24575, [24550, 24600]) == 24600.0
     assert atm_from_strikes(24575, [24600, 24550]) == 24600.0     # order does not matter
     assert atm_from_strikes(24560, [24550, 24600]) == 24550.0

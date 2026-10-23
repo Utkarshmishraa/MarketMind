@@ -30,6 +30,7 @@ from fastapi import APIRouter, Query
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "market_context.yaml"
 CONFIG_ENV = "MARKET_CONTEXT_CONFIG"
 INSIGHT_ENV, ENGINE_ENV = "INSIGHT_DATA_BASE_URL", "SIGNAL_ENGINE_URL"
+CALLER = "orchestrator-market-context"   # T-1620: the X-MarketMind-Caller tag of this module's reads
 IST = timezone(timedelta(hours=5, minutes=30))
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
 BUILDUP_LABEL = {"LONG_BUILDUP": "Long build-up", "SHORT_BUILDUP": "Short build-up",
@@ -181,7 +182,7 @@ def atm_buildup(chain: Any, atm: Any, cfg: dict) -> dict | None:
     if not rows or not _real(atm):
         return None
     n = int(cfg["buildup"]["atm_strikes_each_side"])
-    from insight_data.options import atm_from_strikes   # T-964: the one ATM tie rule (equidistant -> higher strike)
+    from market_contracts.strikes import atm_from_strikes   # T-964: the one ATM tie rule (equidistant -> higher strike)
 
     centre_strike = atm_from_strikes(atm, [r["strikePrice"] for r in rows])
     centre = next(i for i, r in enumerate(rows) if float(r["strikePrice"]) == centre_strike)
@@ -387,8 +388,11 @@ class MarketContext:
         return require_loopback(url, default, env)
 
     def _client(self, timeout: float):
-        from orchestrator.loopback_url import service_client   # T-1381: shared TLS context (no CA-bundle load on the loop)
-        return self._factory(timeout) if self._factory else service_client(timeout)
+        # T-1381: shared TLS context (no CA-bundle load on the loop). T-1620: tagged with this module's caller, so
+        # market-data's "Kite API use" counts the chain / analytics / indices / confluence reads (and the served-list
+        # read) as orchestrator-market-context, not "unknown".
+        from orchestrator.loopback_url import caller_headers, service_client
+        return self._factory(timeout) if self._factory else service_client(timeout, headers=caller_headers(CALLER))
 
     @staticmethod
     async def _get(client, url: str, expired: list | None = None, timeout: float | None = None,

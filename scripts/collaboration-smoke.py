@@ -4,11 +4,21 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import git_env  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("collaboration", Path(__file__).with_name("collaboration.py"))
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
+
+# T-1628: no inherited GIT_DIR / GIT_WORK_TREE, no real HOME or system config for the fixture repositories
+git_home = tempfile.TemporaryDirectory(prefix="marketmind-git-home-")
+sandbox = git_env.sandbox_git_env(git_home.name)
+os.environ.clear()   # in place, so every git child of this process and of collaboration.py inherits only the sandbox
+os.environ.update(sandbox)
 
 with tempfile.TemporaryDirectory(prefix="marketmind-collaboration-") as folder:
     repo = Path(folder)
@@ -41,3 +51,4 @@ with tempfile.TemporaryDirectory(prefix="marketmind-collaboration-") as folder:
     assert replacement["lease"] != task["lease"]
     c.freeze("smoke")
     print(json.dumps({"os": os.name, "result": "PASS", "checks": 6}))
+git_home.cleanup()

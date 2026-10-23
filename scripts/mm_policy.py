@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """MarketMind operations policy (T-255): trading-day calendar, F&O session window, machine role. Standard library only.
 
-A library for the morning go/no-go (scripts/go_no_go.py) and the nightly session bundle (scripts/session_bundle.py),
-read from deploy/ops.conf and the exchange calendar. The change freeze itself is checked by scripts/market_hours_guard.py
+A library for the morning go/no-go (scripts/go_no_go.py), read from deploy/ops.conf and the exchange calendar. The change freeze itself is checked by scripts/market_hours_guard.py
 (T-1526: this file's own command line had no caller and is deleted).
+
+T-1521: load_conf is the ONE ops.conf parser in Python (the guard, the go/no-go and the host watchdog load it;
+deploy/docker/MarketHoursHold.ps1 Read-MmOpsConf is its PowerShell twin, same rules) and freeze_window the one reading
+of FREEZE_START / FREEZE_END: no reader carries its own copy of the window.
 """
 from __future__ import annotations
 
@@ -17,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULTS = {
-    "FREEZE_TZ": "Asia/Kolkata", "FREEZE_END": "15:45",
+    "FREEZE_TZ": "Asia/Kolkata",
     "CALENDAR_FILE": "mia/config/market_calendar.json", "LIVE_MACHINES_FILE": "deploy/live-machines.txt",
     "DISK_WARN_GB": "20", "DISK_FAIL_GB": "10", "CLOCK_WARN_SECONDS": "10", "CLOCK_FAIL_SECONDS": "60",
     "CLOCK_REFERENCE_URL": "https://github.com", "BATCH_MAX_AGE_SESSIONS": "1",
@@ -26,17 +29,42 @@ DEFAULTS = {
 }
 
 
+# the whole trading day: what the freeze holds when ops.conf has no valid FREEZE_START / FREEZE_END (hold more, never less)
+FREEZE_FAIL_SAFE = ("00:00", "23:59")
+_CONF_LINE = re.compile(r'^\s*([A-Z][A-Z0-9_]*)=(.*)$')
+_HHMM = re.compile(r'^([01]\d|2[0-3]):[0-5]\d$')
+
+
+def conf_value(raw: str) -> str:
+    """One KEY=VALUE right-hand side as bash's `. file` reads it: a quoted value up to its closing quote, an unquoted
+    one up to the first whitespace-started '#' comment."""
+    raw = raw.strip()
+    if raw[:1] in ('"', "'"):
+        end = raw.find(raw[0], 1)
+        return raw[1:end] if end > 0 else raw[1:]
+    return re.split(r'\s+#', raw, 1)[0].strip()
+
+
 def load_conf(path: Path | None = None, root: Path = ROOT) -> dict[str, str]:
     conf = dict(DEFAULTS)
     path = path or root / "deploy" / "ops.conf"
     try:
         for line in path.read_text(encoding="utf-8").splitlines():
-            m = re.match(r'^\s*([A-Z][A-Z0-9_]*)=(.*?)\s*$', line)
+            m = _CONF_LINE.match(line)
             if m:
-                conf[m.group(1)] = m.group(2).strip().strip('"').strip("'")
+                conf[m.group(1)] = conf_value(m.group(2))
     except OSError:
         pass
     return conf
+
+
+def freeze_window(conf: dict[str, str]) -> tuple[str, str]:
+    """(start, end) "HH:MM" IST of the change freeze from ops.conf FREEZE_START / FREEZE_END. Missing, malformed or
+    start >= end: FREEZE_FAIL_SAFE, the whole trading day (a broken file never opens the session to a gate or deploy)."""
+    start, end = str(conf.get("FREEZE_START", "")).strip(), str(conf.get("FREEZE_END", "")).strip()
+    if _HHMM.match(start) and _HHMM.match(end) and start < end:
+        return start, end
+    return FREEZE_FAIL_SAFE
 
 
 def hm(value: str) -> time:
@@ -86,7 +114,18 @@ def fo_close(day: date, root: Path = ROOT) -> time | None:
     return w[1] if w else None
 
 
+def special_session_span(day: date, root: Path = ROOT) -> tuple[time, time] | None:
+    """T-1613: [start, end) of a served special session on ``day`` from mia/config/session_schedule.yaml (Muhurat
+    Sun 8 Nov 2026: 14:05-15:50), else None (also when the schedule reader is missing)."""
+    mod = market_schedule(root)
+    if mod is None:
+        return None
+    return mod.load(root / "mia" / "config" / "session_schedule.yaml").session_span(day)
+
+
 def is_trading_day(day: date, conf: dict[str, str], root: Path = ROOT) -> bool:
+    if special_session_span(day, root) is not None:      # T-1613: a special session on an otherwise closed day
+        return True
     return day.weekday() < 5 and day.isoformat() not in holidays(conf, root)
 
 

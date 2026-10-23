@@ -1,15 +1,41 @@
-// T-1070 (owner 19 Oct: one colour code on every page, from the Desk and Dashboard): the chart colours every candle
-// chart uses, read for the current theme. Same values as components/chart/LiveChart.jsx and the Dashboard tokens:
-// up = blue, down = orange (never green / red, which mean healthy / critical). Charts need real colour strings, so
-// this returns hex / rgba, not var(--...).
+// T-1070 / T-1486: the ONE source of every chart colour (canvas series, price lines, markers, swatches), read from the
+// UI token file mia/config/ui/tokens.json for the current theme. Charts need real colour strings, so this returns hex /
+// rgba, not var(--...). Up = blue, down = orange (never green / red, which mean healthy / critical).
+// T-1486 (dataviz review 23 Oct, section 8, validator run in tests/t1486-chart-tokens.test.js): a chart colour is a
+// TONE, a token name (`up`, `act`, `lineStrong`, ...), resolved here; no chart file holds a colour value of its own.
+// The plot surface is the midpoint of `bg` and `panel` (in dark exactly the design system's plot colour); tokens.json has no
+// plot token and is frozen (T-1395), so it is derived rather than added.
+import tokens from '../../config/ui/tokens.json';
 
-const DARK = {plot: '#12161c', text: '#a9b2bf', grid: '#2b3340', up: '#79b8ff', down: '#f0883e',
-  upSoft: 'rgba(121,184,255,0.35)', downSoft: 'rgba(240,136,62,0.30)', cross: 'rgba(201,179,255,0.55)', neutral: 'rgba(169,178,191,0.40)'};
-const LIGHT = {plot: '#fbfcfd', text: '#4a5462', grid: '#d5dae1', up: '#1f5f99', down: '#944308',
-  upSoft: 'rgba(31,95,153,0.30)', downSoft: 'rgba(148,67,8,0.28)', cross: 'rgba(91,52,163,0.50)', neutral: 'rgba(74,84,98,0.35)'};
+const hex2 = n => Math.round(n).toString(16).padStart(2, '0');
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const mix = (a, b, w = 0.5) => `#${rgb(a).map((v, i) => hex2(v * (1 - w) + rgb(b)[i] * w)).join('')}`;
+/** A token colour at an opacity, as rgba(). */
+export const withAlpha = (hex, alpha) => `rgba(${rgb(hex).join(',')},${alpha})`;
 
+export const themeOf = (doc = typeof document === 'undefined' ? null : document) =>
+  (doc?.documentElement?.dataset?.theme === 'light' ? 'light' : 'dark');
+
+/** The token colours of one theme ('dark' | 'light'), plus the derived plot surface. */
+export function themeTokens(theme = themeOf()) {
+  const t = tokens.color[theme === 'light' ? 'light' : 'dark'];
+  return { ...t, plot: mix(t.bg, t.panel) };
+}
+
+/** One tone (a token name) in the current theme, optionally at an opacity. An unknown tone is `muted`. */
+export function chartColor(tone, { alpha = 1, theme = themeOf() } = {}) {
+  const t = themeTokens(theme);
+  const hex = t[tone] || t.muted;
+  return alpha === 1 ? hex : withAlpha(hex, alpha);
+}
+
+/** The palette every candle chart uses, for the current theme. */
 export function chartPalette(doc = typeof document === 'undefined' ? null : document) {
-  return doc?.documentElement?.dataset?.theme === 'light' ? LIGHT : DARK;
+  const t = themeTokens(themeOf(doc));
+  const light = themeOf(doc) === 'light';
+  return {plot: t.plot, text: t.muted, grid: t.line, up: t.up, down: t.down,
+    upSoft: withAlpha(t.up, light ? 0.30 : 0.35), downSoft: withAlpha(t.down, light ? 0.28 : 0.30),
+    cross: withAlpha(t.dec, light ? 0.50 : 0.55), neutral: withAlpha(t.muted, light ? 0.35 : 0.40)};
 }
 
 /** Candle series options in the house colours. */

@@ -78,6 +78,7 @@ JOB_WORDS = {
     "paper_ledger": "paper results of every entered idea",
     "paper_replay": "replay of the candidate rule versions",
     "alert_review": "flaw tags per entered idea",
+    "budget_report": "how fast each service answered vs its budget",
     "kite_archive": "the day's Kite data as Parquet + checksums",
     "backtest_fetch": "more Kite history for the backtest",
     "backtest_run": "backtest of the idea families + gate cache",

@@ -17,6 +17,7 @@ import {
 import { stepCrosshairIndex } from '../lib/chart-interaction.js';
 import { pairForIdea, pairForTrade } from '../components/chart/pairing.js';
 import { INDICATORS_DEFAULT, LEVEL_GROUPS_DEFAULT } from '../lib/chart-history.js';
+import { themeTokens } from '../lib/chart-palette.js';
 
 // T-398 Live chart. Config is MIA's REAL files (session_schedule.yaml, market_calendar.json, ideas.yaml), so a
 // schedule change moves these tests with it. Every candle, position, fill and idea below is SIMULATED.
@@ -308,7 +309,7 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
     const titles = lines.map(l => l.title);
     expect(titles).toEqual(['YOUR OPEN AVG 118.60 (3 fills)', 'YOUR FIRST ENTRY 118.20', 'MIA STOP AT ENTRY 108.00', 'MIA STOP NOW 112.00', 'MIA T1 131.60', 'MIA T2 140.00']);   // T-1510: the rule levels are MIA's in every payload
     expect(notes).toEqual([]);
-    expect(lines.every(l => l.color !== '#f59e0b')).toBe(true);   // never the PDH/PDL amber
+    expect(lines.every(l => l.color !== themeTokens('dark').lineStrong)).toBe(true);   // never the market levels' grey (T-1486)
   });
   it('T-1311: with level_sources the rule stop and targets are labelled MIA and the broker GTT and your own stop YOUR', () => {
     const sources = { mia: { source: 'MIA_RULE', initial_stop: 108, stop: 112, trailed: true, targets: [131.6, 140] },

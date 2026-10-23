@@ -7,6 +7,11 @@ objects="$1"; sha="$2"; script="$3"; shift 3
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 2
 case "$script" in dev-gate.sh|precheck.sh|release-gate.sh) ;; *) exit 2;; esac
 test -d "$objects"
+# T-1628: an inherited GIT_DIR / GIT_WORK_TREE would turn the `git init` below into a re-init of the real repository
+# (the same rule as scripts/git_env.py strip_git_env: every GIT_* variable goes)
+for v in $(compgen -e); do case "$v" in GIT_*) unset "$v" ;; esac; done
+# the gate's shared-config guard checks the real repository's config, not this disposable copy's
+export MARKETMIND_GUARD_GIT_CONFIG="$(cd "$objects/.." && pwd)/config"
 work="$(mktemp -d /tmp/collaboration-check.XXXXXX)"
 trap 'rm -rf -- "$work"' EXIT
 git init -q "$work"

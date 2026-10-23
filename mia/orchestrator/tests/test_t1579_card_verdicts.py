@@ -26,7 +26,8 @@ NOW = datetime(2026, 10, 1, 10, 55, tzinfo=IST)
 
 def thin_quote(*_a, **_k):
     async def run():
-        return {"verdict": "THIN", "bid": 10.0, "ask": 10.4, "ltp": 10.2, "spread_pct": 3.9, "volume_lots": 2,
+        # T-1605: priced at the card (entry 51, stop 42) so the quote is only thin; a held card's approval reads it now
+        return {"verdict": "THIN", "bid": 50.0, "ask": 52.0, "ltp": 51.0, "spread_pct": 3.9, "volume_lots": 2,
                 "oi_lots": 48, "lot_size": 350, "as_of": (NOW - timedelta(seconds=12)).isoformat(),
                 "source": "SIMULATED", "reasons": ["volume 2 lots below minimum 100"]}
     return run()
@@ -57,7 +58,7 @@ def test_worker_pass_stores_quote_and_gate_verdict_of_pending_and_held_cards_onc
         got = rows(path)
         h, p = got[held["event_id"]], got[pending["event_id"]]
         for row in (h, p):
-            assert (row["quote_verdict"], row["bid"], row["ask"], row["ltp"], row["spread_pct"]) == ("THIN", 10.0, 10.4, 10.2, 3.9)
+            assert (row["quote_verdict"], row["bid"], row["ask"], row["ltp"], row["spread_pct"]) == ("THIN", 50.0, 52.0, 51.0, 3.9)
             assert (row["volume_lots"], row["oi_lots"], row["quote_age_s"]) == (2, 48, 12.0)
             assert row["risk_verdict"] in ("PASS", "BLOCK", "UNAVAILABLE")
             checks = json.loads(row["risk_checks_json"])

@@ -124,3 +124,36 @@ def test_the_three_list_reads_are_delta_reads():
                                      "/api/orchestrator/session-outcomes": "idea_id"}
     assert set(http_perf.DELTA_READS) <= set(http_perf.VERSIONED_READS)
     assert http_perf.split_since(b"mode=live&since=abc&limit=4") == (b"mode=live&limit=4", "abc")
+
+
+def test_one_canonical_pass_gives_the_same_etag_and_row_hashes_as_hashing_each_separately():
+    """T-1515 (gate aaab946c, /inbox p95 536 ms): the read ETag and the row hashes each serialised every row (two full
+    canonical passes over a 0.8 MB body). Now one pass; the ETag and every row hash are byte for byte the old ones,
+    so a browser's kept ETag and delta cursor stay valid across the release."""
+    import hashlib
+    rows = [{"event_id": f"e{n}", "status": "PENDING", "zeta": [n, {"b": 1, "a": "ü"}], "as_of": "kept in a row",
+             "quote_display": {"ltp": 10.5 + n, "age_s": n, "cache_age_s": 2, "read": "HIT", "state": "FRESH"}}
+            for n in range(30)]
+    body = json.dumps({"mode": "LIVE", "as_of": "2026-10-24T10:00:00+05:30", "items": rows, "counts": {"B": 1, "A": 2},
+                       "quote_display": {"age_s": 3, "ltp": 1}}).encode("utf-8")
+    etag, parsed, index = http_perf._read_answer("inbox", body, "event_id")
+    old = json.loads(body)
+    assert etag == f'"inbox-{hashlib.blake2b(http_perf._canonical(old), digest_size=12).hexdigest()}"'
+    assert index["order"] == [r["event_id"] for r in rows] and parsed == old
+    assert index["hashes"] == {r["event_id"]: hashlib.blake2b(http_perf._canonical(r, False), digest_size=12).hexdigest()
+                               for r in rows}
+
+
+def test_json_body_writes_the_bytes_fastapi_writes():
+    """T-1515: json_body skips jsonable_encoder for a plain-JSON body (~25 ms on the inbox) with the same bytes, and
+    still encodes what json cannot write as is."""
+    from datetime import datetime, timezone
+
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.responses import JSONResponse
+    plain = {"items": [{"a": 1.5, "b": None, "c": [True, "ü", (1, 2)], 3: "int key"}], "text": "x y"}
+    assert http_perf.json_body(plain).body == JSONResponse(jsonable_encoder(plain)).body
+    rich = {"at": datetime(2026, 10, 24, tzinfo=timezone.utc), "tags": {"a"}}
+    assert http_perf.json_body(rich).body == JSONResponse(jsonable_encoder(rich)).body
+    with pytest.raises(ValueError):
+        http_perf.json_body({"x": float("nan")})

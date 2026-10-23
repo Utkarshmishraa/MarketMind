@@ -63,7 +63,7 @@ def _aware(value: Any) -> datetime | None:
 
 
 def _is_trading_day(day: date, holidays: set[str]) -> bool:
-    return day.weekday() < 5 and day.isoformat() not in holidays
+    return market_schedule.may_be_session(day, holidays)   # T-1613: the one counting rule (special sessions count)
 
 
 def add_trading_days(start: date, n: int, holidays: set[str]) -> date:

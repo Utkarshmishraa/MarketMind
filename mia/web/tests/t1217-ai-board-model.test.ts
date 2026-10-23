@@ -96,7 +96,7 @@ describe('News under AI mapper (T-1223)', () => {
     const feed = mapFeed([NEWS_BODY as never], {}, NOW);
     expect(feed.pinned.map((s) => s.title)).toEqual(['Rates and currency update (fixture)', 'Oil inventories (fixture)']);
     expect(feed.stories.map((s) => s.title)).toEqual(['Global markets steady (fixture)']);
-    expect(feed.pinned[0]).toMatchObject({attribution: 'The Economic Times · via Google News RSS', tickers: 'mentions RELIANCE'});
+    expect(feed.pinned[0]).toMatchObject({attribution: 'The Economic Times · via Google News RSS', outlet: 'The Economic Times', symbols: ['RELIANCE']});
     expect(feed.status).toContain('4 of 7 feeds responded');
     expect(feed.regions).toEqual(['All', 'IN', 'Global']);
   });

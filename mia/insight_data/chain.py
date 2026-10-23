@@ -17,7 +17,8 @@ import index_constituents
 import market_schedule
 import stream_quote
 from insight_data.kite import QUOTE_CACHE_TTL, KiteClient, KiteError
-from insight_data.options import IST, IV_BASIS, analytics, atm_strike, option_side
+from insight_data.options import IST, IV_BASIS, analytics, option_side
+from market_contracts.strikes import atm_strike
 from quote_tape import QuoteTape
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
@@ -922,7 +923,7 @@ class InsightData:
         now = time.monotonic()
         for s in symbols:
             q = dict(raw.get(f"NFO:{s}") or {})
-            body = {**self._option_quote_body(s, insts[s], q), "feed": FEED_REST} if q else {}
+            body = {**self._option_quote_body(s, insts[s], q, depth=True), "feed": FEED_REST} if q else {}
             self._cache[f"optquote:{s}"] = (now, body)
             tape = getattr(self, "tape", None)
             if body and tape is not None:
@@ -941,7 +942,10 @@ class InsightData:
         hit = self._cache.get(f"optquote:{symbol}")
         return hit[1] if hit and time.monotonic() - hit[0] < self._optquote_ttl() else None
 
-    def _option_quote_body(self, symbol: str, inst: dict, q: dict) -> dict:
+    def _option_quote_body(self, symbol: str, inst: dict, q: dict, depth: bool = False) -> dict:
+        """The served option-quote body. ``depth`` (T-1618, REST path only): carry Kite's five-level market depth so the
+        quote tape records it (quote_tape.book_depth, T-1344); the WebSocket tick_quote's book is a made-up one-level
+        top of book, so that path never passes it."""
         expiry = date.fromisoformat(inst["expiry"])
         stamp = kite_time(q.get("timestamp") or q.get("last_trade_time"))
         q["_tradingsymbol"] = symbol
@@ -951,7 +955,8 @@ class InsightData:
         return {"source": self._source([stamp]), "provider": "KITE", "timestamp": stamp.isoformat() if stamp else None,
                 "tradingsymbol": symbol, "underlying": inst.get("name"), "strike": strike,
                 "option_type": inst["instrument_type"], "expiry": expiry.isoformat(),
-                "lot_size": int(inst["lot_size"]) if inst.get("lot_size") else None, "leg": leg}
+                "lot_size": int(inst["lot_size"]) if inst.get("lot_size") else None, "leg": leg,
+                **({"depth": q["depth"]} if depth and isinstance(q.get("depth"), dict) else {})}
 
     # ── OI analytics / active strikes / candles ────────────────────────────
     async def oi_analytics(self, symbol: str) -> dict:

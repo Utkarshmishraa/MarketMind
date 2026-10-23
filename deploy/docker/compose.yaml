@@ -251,9 +251,11 @@ services:
         target: /var/lib/mia/insight-session
         bind:
           create_host_path: true
+      # T-1567: read-only (the server only checks the session recorder's log age; jobs owns replay_lab/data)
       - type: volume
         source: replay-data
         target: /opt/mia/replay_lab/data
+        read_only: true
         volume:
           nocopy: true
     networks: [backend, kite-egress]
@@ -295,6 +297,12 @@ services:
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       AIAD_URL: http://ai:8766
       AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
+      # T-1540 (tests/ops/test_compose_env_contract.py): every *_URL this code reads is set here, never left to a
+      # loopback default. The web app's origin for a direct visit, the ops-board web probe, the ban-list push (the
+      # Retry NSE fetch path; same address as jobs).
+      MARKETMIND_WEB_URL: http://127.0.0.1:${MARKETMIND_WEB_PORT:-4000}
+      WEB_INTERNAL_URL: http://web:3000
+      MARKET_EVENTS_BAN_PUSH_URL: http://decisions:8001/api/orchestrator/ban-list
       # T-1211: scripts/go_no_go.py (Windows, scheduled 08:30) writes go-no-go-*.md to
       # local-data/docker/orchestrator-state/morning-check; the Desk pre-market checklist reads it from here.
       MARKETMIND_VERIFY_DIR: /var/lib/mia/orchestrator/morning-check
@@ -610,6 +618,9 @@ services:
       # T-1470 / T-1454: alert_review and traded_contracts read the owner's trades from the Tracker's read API over the
       # backend network (without it the jobs fell back to 127.0.0.1:8002 inside their own container and read no trades)
       TRADE_TRACKER_URL: http://trades:8002
+      # T-1540: the batches import the ideas store, which hands idea events to AIAD validation. No AIAD token is mounted
+      # here, so validation stays off in jobs; the address is still the real one, not 127.0.0.1:8766 in this container.
+      AIAD_URL: http://ai:8766
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1 / run-docker.sh), read-only
       - type: bind
