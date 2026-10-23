@@ -20,7 +20,8 @@ Commands: `docs/COMMANDS.md` ("Start here: scripts/mm.ps1", "Deploy", "Release")
    back to the last good SHA on a failed smoke. Never patch a live container.
 5. After a `decisions` deploy, check that `/api/orchestrator/ideas/status` shows no error. After any deploy, `docker ps`
    shows every container healthy; then run `mm-live-check` for the shipped tickets.
-6. Failure: read the smoke folder `local-data/deploy-smoke/<sha>/` first; `mm.ps1 rollback -DryRun` shows what a
+6. Failure: read `local-data/deploy-smoke/deploy-log.tsv` (one row per attempt) and that attempt's folder
+   `local-data/deploy-smoke/<UTC stamp>-<sha8>/` (`attempt.txt`, `result.json`, screenshots; never overwritten) first; `mm.ps1 rollback -DryRun` shows what a
    rollback would reuse. Unknown cause: ask a fresh expert agent with the raw logs.
 
 ## Release
