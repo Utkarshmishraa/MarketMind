@@ -149,62 +149,75 @@
       {"id": "CHART-13", "sel": "section[aria-label=\"Chart\"]"},
       {"id": "CHART-20", "sel": "aside[aria-label=\"Context\"]"}
     ]},
-    {"page": "AI board", "path": "/ai", "mock": "board", "items": [
-      {"id": "AI-01", "sel": "role=navigation[name=\"AI pages\"]"},
-      {"id": "AI-03", "sel": "#ai-start"},
+    {"page": "System AI", "path": "/system?tab=ai", "mock": "board", "items": [
+      {"id": "AI-01", "sel": "data-testid=page-tabs >> role=link[name=\"AI\"]"},
+      {"id": "AI-03", "sel": "[data-card=\"start\"]"},
       {"id": "AI-04", "sel": "role=button[name=/Start AI|Starting AI/]"},
-      {"id": "AI-06", "sel": "#ai-model"},
-      {"id": "AI-07", "sel": "#ai-queue"},
-      {"id": "AI-08", "sel": "#ai-answers"},
-      {"id": "AI-09", "sel": "#ai-usefulness"},
-      {"id": "AI-10", "sel": "#ai-helped"},
-      {"id": "AI-12", "sel": "#ai-jobs"}
+      {"id": "AI-06", "sel": "[data-card=\"model\"]"},
+      {"id": "AI-07", "sel": "[data-card=\"queue\"]"},
+      {"id": "AI-08", "sel": "[data-kpi=\"p50\"]"},
+      {"id": "AI-09", "sel": "[data-kpi=\"pass\"]"},
+      {"id": "AI-10", "sel": "[data-card=\"tasks\"]"},
+      {"id": "AI-12", "sel": "[data-card=\"jobs\"]"}
     ]},
-    {"page": "AI news", "path": "/ai/news", "mock": "board", "items": [
+    {"page": "News India", "path": "/news", "mock": "board", "items": [
       {"id": "NEWS-02", "sel": "role=button[name=/Refresh news|Refreshing feed/]"},
       {"id": "NEWS-03", "sel": "label=Publication window"},
       {"id": "NEWS-04", "sel": "label=Search headlines"},
       {"id": "NEWS-05", "sel": "label=NSE-linked stories"},
-      {"id": "NEWS-06", "sel": "label=Region"},
-      {"id": "NEWS-11", "sel": "data-testid=news-feed-state"},
-      {"id": "NEWS-12", "sel": "data-testid=knowledge-card"}
+      {"id": "NEWS-06", "sel": "data-testid=page-tabs >> role=link[name=\"World\"]"},
+      {"id": "NEWS-17", "sel": "role=button[name=/Load more stories|End of available records|Loading/]"}
     ]},
-    {"page": "Backtesting", "path": "/backtesting", "mock": "board", "items": [
-      {"id": "BT-02", "sel": "role=tablist[name=\"Backtest results\"]"},
-      {"id": "BT-03", "sel": "data-testid=backtest-families"},
+    {"page": "News feed state", "path": "/news", "mock": "board", "steps": [{"click": "[data-kpi=\"feed\"]"}], "items": [
+      {"id": "NEWS-11", "sel": "data-testid=news-feed-state"}
+    ]},
+    {"page": "News knowledge", "path": "/news?tab=knowledge", "mock": "board", "items": [
+      {"id": "NEWS-12", "sel": "[data-card=\"read\"]"}
+    ]},
+    {"page": "Backtest idea families", "path": "/backtesting", "mock": "board", "items": [
+      {"id": "BT-02", "sel": "data-testid=page-tabs >> role=link[name=\"Run a test\"]"},
+      {"id": "BT-03", "sel": "data-testid=backtest-families"}
+    ]},
+    {"page": "Backtest run a test", "path": "/backtesting?tab=run", "mock": "board", "items": [
       {"id": "BT-07", "sel": "data-testid=replay-day"},
-      {"id": "BT-13", "sel": "data-testid=backtest-paper-live"},
-      {"id": "BT-13b", "sel": "data-testid=backtest-paper-replay"},
+      {"id": "BT-10", "sel": "data-testid=my-strategies"},
       {"id": "BT-14", "sel": "role=form[name=\"Run a backtest\"]"},
       {"id": "BT-16", "sel": "section[aria-label=\"Saved runs\"]"}
     ]},
-    {"page": "Backtesting my strategies", "path": "/backtesting", "mock": "board", "steps": [{"click": "#tab-my-strategies"}], "items": [
-      {"id": "BT-10", "sel": "data-testid=my-strategies"}
+    {"page": "Backtest paper", "path": "/paper-ledger", "mock": "board", "items": [
+      {"id": "BT-13", "sel": "[data-kpi=\"paper\"]"},
+      {"id": "BT-13b", "sel": "[data-kpi=\"replay\"]"}
     ]},
     {"page": "Paper ledger", "path": "/paper-ledger", "mock": "board", "items": [
       {"id": "PAPER-01", "sel": "data-testid=paper-ledger-page"},
       {"id": "PAPER-02", "sel": "data-testid=paper-ledger-banner"},
       {"id": "PAPER-03", "sel": "role=group[name=\"Score source\"]"},
-      {"id": "PAPER-04", "sel": "label=Session date"}
+      {"id": "PAPER-04", "sel": "role=combobox[name=\"Session date\"]"}
     ]},
     {"page": "System", "path": "/system", "mock": "board", "items": [
       {"id": "SYS-01", "sel": "[data-system-page]"},
-      {"id": "SYS-02", "sel": "role=navigation[name=\"System views\"]"},
-      {"id": "SYS-05", "sel": "data-testid=board-overall"},
-      {"id": "SYS-06", "sel": "data-testid=board-kite"},
-      {"id": "SYS-07", "sel": "data-testid=board-incidents"},
-      {"id": "SYS-08", "sel": "data-testid=board-watchdog"},
+      {"id": "SYS-02", "sel": "data-testid=page-tabs >> role=link[name=\"Checks\"]"},
+      {"id": "SYS-05", "sel": "[data-kpi=\"overall\"]"},
+      {"id": "SYS-06", "sel": "[data-kpi=\"kiteuse\"]"},
+      {"id": "SYS-07", "sel": "[data-kpi=\"incidents\"]"},
       {"id": "SYS-09", "sel": "[data-system-section=\"kite\"]"},
       {"id": "SYS-12", "sel": "details[aria-label=\"Load F&O ban list\"]"},
-      {"id": "SYS-13", "sel": "[data-system-section=\"health\"]"},
-      {"id": "SYS-15", "sel": "[data-system-section=\"jobs\"]"},
+      {"id": "SYS-13", "sel": "[data-card=\"kite\"] a[href=\"/system?view=checks\"]"},
+      {"id": "SYS-15", "sel": "[data-card=\"jobs\"]"},
+      {"id": "SYS-16", "sel": "[data-card=\"jobs\"] summary:has-text(\"Research scans\")"}
+    ]},
+    {"page": "System watchdog", "path": "/system", "mock": "board", "steps": [{"click": "[data-kpi=\"overall\"]"}], "items": [
+      {"id": "SYS-08", "sel": "data-testid=board-watchdog"}
+    ]},
+    {"page": "System settings search", "path": "/system", "mock": "board", "steps": [{"click": "role=button[name=\"Search every setting\"]"}], "items": [
       {"id": "SYS-17", "sel": "#system-settings-search"}
     ]},
     {"page": "System checks", "path": "/system?view=checks", "mock": "board", "items": [
       {"id": "SYS-21", "sel": "[data-session-page]"},
       {"id": "SYS-22", "sel": "section[aria-label=\"Before you trade\"]"},
       {"id": "SYS-25", "sel": "section[aria-label=\"Notes for the evening review\"]"},
-      {"id": "SYS-27", "sel": "details[aria-label=\"Controls\"]"}
+      {"id": "SYS-27", "sel": "details[aria-label=\"Controls\"]"},
+      {"id": "SYS-13b", "sel": "section[aria-label=\"Before you trade\"] [data-check]"}
     ]},
     {"page": "System settings", "path": "/system?view=settings", "mock": "board", "items": [
       {"id": "SYS-28", "sel": "role=navigation[name=\"Settings sections\"]"}

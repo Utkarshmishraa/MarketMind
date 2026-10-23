@@ -65,7 +65,7 @@ export function BacktestFamilies() {
         ...(older ? [{id: 'version', title: 'Rules version', state: 'stale', chip: <Chip tone="act">OLDER VERSION</Chip>,
           body: <p className={own.line} data-testid="backtest-older">{view.older || 'These results were built for an older version of the rules.'}</p>}] : []),
       ];
-  return <main className={own.screen} data-page="backtest-families">
+  return <main className={own.screen} data-page="backtest-families" data-testid="backtest-families">
     <h1 className="ui-sr">Backtest · Idea families</h1>
     <PageLayout label="Backtest · Idea families" kpis={kpis} cards={families.status === 'pending' ? [] : cards} />
   </main>;

@@ -10,6 +10,7 @@
 import {useMemo, useState} from 'react';
 import {PageLayout, Chip, Sparkline, useDrawer} from '@/components/ui';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
+import {mapBoard} from '@/components/ai/model';
 import {useBatchHealth, useKiteStatus, useSettingsOverview} from '@/hooks/useSystem';
 import {banListHint} from '@/lib/batch-health';
 import ResearchOperations from '@/components/session/ResearchOperations';
@@ -87,6 +88,16 @@ export default function SystemHealth({config, kiteConfig = null}) {
   const jobs = jobsCard(batch.data);
   const usage = board.data?.header?.kite_usage || null;
   const services = serviceCards(board.data);
+  // the watchdog (it checks every service and restarts a stuck one) and the slow parts are the drawer of Overall
+  const overallKpi = kpis.find(k => k.id === 'overall');
+  if (overallKpi && board.data) {
+    const head = mapBoard(board.data).header;
+    overallKpi.detail = <div data-testid="board-overall">
+      <p className={styles.line}>{head.degrading.length ? `Slow: ${head.degrading.join(', ')}` : 'No part is slow.'}{head.computedAt ? ` · as of ${head.computedAt}` : ''}</p>
+      <p className={styles.line} data-testid="board-watchdog" data-state={head.watchdog.state} title={head.watchdog.title || undefined}>
+        Watchdog: {head.watchdog.state}{head.watchdog.detail ? ` · ${head.watchdog.detail}` : ''}{head.watchdog.title ? ` · ${head.watchdog.title}` : ''}</p>
+    </div>;
+  }
   // Kite API use per family (quotes, candle history, other calls) is the drawer of its KPI
   const summary = kiteUsageSummary(usage, board.isError ? 'Operations summary unavailable' : '');
   const useKpi = kpis.find(k => k.id === 'kiteuse');
@@ -99,13 +110,13 @@ export default function SystemHealth({config, kiteConfig = null}) {
       <KiteLoginSection config={kiteConfig || config} Section={Bare} />
       {/* owner 20 Oct: the F&O ban-list load is a morning action like the Kite login, so it sits right under it */}
       <BanListPanel missing={missingBan} onLoaded={() => batch.refetch()} />
-      <p className={styles.links}><a href="/system?view=accounts">Broker accounts and imports →</a></p>
+      <p className={styles.links}><a href="/system?view=checks">Today's checks and readiness →</a><a href="/system?view=accounts">Broker accounts and imports →</a></p>
     </>},
     {id: 'jobs', title: 'Nightly jobs', h: 2, asOf: batch.data?.observed_at || batch.data?.as_of || null, staleAfterS: 600,
-      state: batch.isError ? 'na' : 'ok', reason: batch.isError ? 'Nightly job status is unavailable.' : undefined,
       body: <>
+        {batch.isError ? <p role="alert" className={styles.warn}>Nightly job status is unavailable.</p> : null}
         {jobs.staleBacktest ? <p className={styles.warn} role="status" title={jobs.staleBacktest.title}>{jobs.staleBacktest.text}</p> : null}
-        {batch.isPending ? <p role="status" className="ui-state">Checking nightly jobs…</p> : <Rows rows={jobs.rows} />}
+        {batch.isPending ? <p role="status" className="ui-state">Checking nightly jobs…</p> : batch.isError ? null : <Rows rows={jobs.rows} />}
       </>,
       full: <details><summary>Research scans</summary><ResearchOperations now={Date.now()} /></details>},
     ...(board.data ? services.map(svc => ({id: svc.id, title: svc.title, chip: <Chip tone={HEALTH_TONE[svc.health] || 'act'}>{svc.health}</Chip>,
