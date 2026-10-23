@@ -170,7 +170,7 @@ def test_wiring_and_display_only_js():
     root = Path(__file__).resolve().parents[1]
     assert "'alert-acks'" in (root / "api.py").read_text(encoding="utf-8")
     assert "build_alert_acks_router" in (root / "api.py").read_text(encoding="utf-8")
-    assert "'alert-acks.js'" in (root.parent / "web/lib/orchestrator-routes.cjs").read_text(encoding="utf-8")
+    assert '"alert-acks.js"' in (root.parent / "web/lib/front-door-routes.json").read_text(encoding="utf-8")
     assert '<script src="/alert-acks.js"></script>' in (DASH / "index.html").read_text(encoding="utf-8")
     js = (DASH / "alert-acks.js").read_text(encoding="utf-8")
     for banned in ("innerHTML", "insertAdjacentHTML", "eval(", "MutationObserver", "localStorage", "place_order", "modify_order", "cancel_order"):
