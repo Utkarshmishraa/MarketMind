@@ -216,6 +216,12 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         candles = await data.kite.historical(instrument_token, interval, start, end, oi=oi)
         return {"candles": candles, "provider": "KITE", "mode": "MONITOR_ONLY"}
 
+    @app.get("/api/market/option-chain-symbols")
+    async def option_chain_symbols():
+        """T-1566: the underlyings this service builds an option chain for (config/instruments.yaml rows with an
+        option_root); any other symbol is answered 400 "Unknown symbol", so callers ask only for these."""
+        return {"symbols": sorted(data.symbols), "provider": KITE}
+
     @app.get("/api/market/option-chain/{symbol}")
     async def option_chain(symbol: str, expiry: str | None = None):
         chain = await sources.option_chain(symbol, expiry)

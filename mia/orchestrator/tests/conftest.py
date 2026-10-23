@@ -25,6 +25,7 @@ def no_background_idea_scans(monkeypatch):
     monkeypatch.setenv("CAPITAL_SNAPSHOT_WORKER_ENABLED", "false")   # T-948: no Kite margins read in unit tests
     monkeypatch.setenv("OPERATIONS_SUMMARY_CACHE_SECONDS", "0")
     monkeypatch.setenv("MARKET_CONTEXT_WARM_ENABLED", "false")   # T-968: no warm-up Insight reads in unit tests
+    monkeypatch.setenv("CHAIN_SYMBOLS_READ_ENABLED", "false")    # T-1566: no background served-list read in unit tests
     monkeypatch.setenv("ORCHESTRATOR_ENGINE_BARS", "false")   # T-1176: no read of a live engine's bars in unit tests
 
 
@@ -53,10 +54,12 @@ def fresh_liquidity_state():
     passed alone but failed in the full run. Live option approval reads a quote through liquidity.option_quote, whose
     module-level CACHE (incl. cached 'Insight down' failures) and _INFLIGHT tasks (bound to a finished TestClient
     loop) outlive a test. Reset both around every test so no test sees another's quote state."""
+    from orchestrator import chain_symbols
     from orchestrator.ideas import liquidity
     liquidity.CACHE.clear()
     liquidity._INFLIGHT.clear()
     liquidity.reset_quote_state()
+    chain_symbols.reset()   # T-1566: the served chain list and refusals never leak between tests
     yield
     liquidity.CACHE.clear()
     liquidity._INFLIGHT.clear()
