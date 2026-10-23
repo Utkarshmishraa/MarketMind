@@ -8,6 +8,9 @@
 // T-1539: a page whose /api or /mia-backend read still answers 5xx after one retry FAILS the smoke (5xx was only a
 // console warning, so a deploy with a broken API passed); requests that failed in the browser (net::ERR_FAILED ...)
 // are counted per page and compared with the last good run (--baseline <its result.json>).
+// T-1404 (T-1394 section 10, F2): a read-only performance probe per page, reported against that page's budget in the one
+// config (mia/config/ui/perf-budget.json): first content, LCP, CLS, transfer / JS / CSS / data KB, DOM nodes. Over budget
+// is a WARNING with both figures (the budgets gate in the release gate's Playwright specs, not in the live smoke).
 // Usage: node scripts/post-deploy-smoke.cjs [--base <url, default production's>] [--sha <deployed sha>] [--out <dir>]
 //        [--pages /a,/b] [--stamp <sha|none>] [--baseline <last good run's result.json>]
 // Exit 0 = PASS, 1 = FAIL (the caller rolls back). Console errors are recorded as warnings (Kite-off days log them).
@@ -113,6 +116,87 @@ function compareFailed(pagePath, failed, baseline) {
   return failed.total > before ? `${failed.total} failed request(s), last good run${baseline.sha ? ` ${baseline.sha}` : ''} had ${before}` : null;
 }
 
+// --- T-1404: the per-page performance probe against the budget config -------------------------------------------
+/** The smoke's page -> its name in perf-budget.json (a page not listed there is held to the defaults). */
+const BUDGET_PAGE = {'/dashboard': 'dashboard', '/orchestrator': 'desk', '/personal-trades': 'trades', '/market-insight': 'options',
+  '/chart': 'charts', '/news': 'news', '/backtesting': 'backtest', '/system': 'system'};
+
+/** A page's budget = the defaults overridden by pages[name]; a null value = that figure is not budgeted there. */
+function pageBudget(pagePath, budget = BUDGET) {
+  const name = BUDGET_PAGE[pagePath];
+  const own = name && budget.pages[name];
+  return {...budget.defaults, ...(own || {}), name: own ? name : 'defaults'};
+}
+
+// [figure measured, its budget key, label, unit]
+const PERF_METRICS = [
+  ['firstContentMs', 'kpiReadyMs', 'first content', ' ms'], ['lcpMs', 'lcpMs', 'LCP', ' ms'], ['cls', 'cls', 'CLS', ''],
+  ['transferKB', 'transferKB', 'transfer', ' KB'], ['jsKB', 'jsKB', 'JS', ' KB'], ['cssKB', 'cssKB', 'CSS', ' KB'],
+  ['dataKB', 'dataKB', 'data', ' KB'], ['domNodes', 'domNodes', 'DOM nodes', ''],
+];
+
+/** Every budgeted figure against its budget: {checks: [{metric, value, budget, over}], warnings: [over-budget lines]}. */
+function budgetReport(perf, budget) {
+  const checks = [], warnings = [];
+  for (const [metric, key, label, unit] of PERF_METRICS) {
+    const value = perf[metric], limit = budget[key];
+    if (value == null || limit == null) continue;
+    const over = value > limit;
+    checks.push({metric, value, budget: limit, over});
+    if (over) warnings.push(`${label} ${value}${unit} over budget ${limit}${unit}`);
+  }
+  return {checks, warnings};
+}
+
+/** In each frame of the page (read-only): load time, bytes moved by kind, LCP, layout shift and DOM size. */
+async function framePerf() {
+  const nav = performance.getEntriesByType('navigation')[0];
+  let transferB = nav ? nav.transferSize || 0 : 0, jsB = 0, cssB = 0, dataB = 0;
+  for (const e of performance.getEntriesByType('resource')) {
+    const size = e.transferSize || 0;   // 0 for a cached file or a cross-origin one without Timing-Allow-Origin
+    const file = e.name.split('?')[0];
+    transferB += size;
+    if (e.initiatorType === 'script' || /\.m?js$/.test(file)) jsB += size;
+    else if (e.initiatorType === 'css' || /\.css$/.test(file)) cssB += size;
+    else if (e.initiatorType === 'fetch' || e.initiatorType === 'xmlhttprequest') dataB += size;
+  }
+  const buffered = type => new Promise(resolve => {
+    try {
+      const got = [];
+      const o = new PerformanceObserver(list => got.push(...list.getEntries()));
+      o.observe({type, buffered: true});
+      setTimeout(() => { o.disconnect(); resolve(got); }, 50);
+    } catch { resolve(null); }
+  });
+  const lcp = await buffered('largest-contentful-paint');
+  const shifts = await buffered('layout-shift');
+  return {
+    loadMs: nav && nav.loadEventEnd ? Math.round(nav.loadEventEnd) : null, transferB, jsB, cssB, dataB,
+    lcpMs: lcp && lcp.length ? Math.round(lcp[lcp.length - 1].startTime) : null,
+    cls: shifts ? shifts.filter(s => !s.hadRecentInput).reduce((a, s) => a + s.value, 0) : null,
+    domNodes: document.getElementsByTagName('*').length,
+  };
+}
+
+/** The page's figures: bytes, layout shift and DOM nodes summed over its frames (the Desk runs in one); load time and
+ * LCP from the top frame. */
+function mergeFrames(frames, firstContent) {
+  const top = frames[0];
+  const sum = k => frames.reduce((a, f) => a + (f[k] || 0), 0);
+  const kb = k => Math.round(sum(k) / 1024);
+  const cls = frames.some(f => f.cls != null) ? Math.round(sum('cls') * 1000) / 1000 : null;
+  return {firstContentMs: firstContent, loadMs: top ? top.loadMs : null, lcpMs: top ? top.lcpMs : null, cls,
+    transferKB: kb('transferB'), jsKB: kb('jsB'), cssKB: kb('cssB'), dataKB: kb('dataB'), domNodes: sum('domNodes')};
+}
+
+async function measurePerf(page, firstContent) {
+  const frames = [];
+  for (const frame of page.frames()) {
+    try { frames.push(await frame.evaluate(`(${framePerf.toString()})()`)); } catch { /* a frame that navigated away */ }
+  }
+  return mergeFrames(frames, firstContent);
+}
+
 const READ_METHODS = ['GET', 'HEAD', 'OPTIONS'];
 
 // --- one page --------------------------------------------------------------------------------------------------
@@ -145,9 +229,13 @@ async function checkPage(browser, p, baseline) {
     r.settledMs = settle.settledMs;
     r.streams = settle.streams;
     if (settle.timedOut) r.warnings.push(`data reads still running after ${settle.settledMs / 1000} s: ${settle.busy.join(' ')}`);
-    const kpiReady = BUDGET.defaults.kpiReadyMs;
     if (content == null) r.warnings.push('no card or main content with text within 15 s');
-    else if (content > kpiReady) r.warnings.push(`first content after ${content} ms (budget ${kpiReady} ms)`);
+    // T-1404: every budgeted figure of this page against its budget (over = a warning with both figures)
+    const budget = pageBudget(p);
+    const perf = await measurePerf(page, content);
+    const report = budgetReport(perf, budget);
+    r.perf = {budget: budget.name, ...perf, checks: report.checks};
+    r.warnings.push(...report.warnings);
     const text = await page.locator('body').innerText();
     if (text.trim().length < 200) r.fails.push(`almost empty page (${text.trim().length} chars)`);
     if (STAMP && STAMP !== 'none' && p === '/dashboard' && !(await page.content()).includes(STAMP.slice(0, 7))) r.fails.push(`build stamp is not ${STAMP.slice(0, 7)}`);
@@ -196,11 +284,15 @@ async function main() {
     const failedReq = r.failedRequests && r.failedRequests.total ? ` · ${r.failedRequests.total} failed request(s)` : '';
     console.log(`${r.fails.length ? 'FAIL' : 'ok  '} ${r.page.padEnd(17)} ${String(r.ms).padStart(6)} ms${timing}${failedReq}${r.warnings.length ? ` · ${r.warnings.length} warning(s)` : ''}${r.fails.length ? ` · ${r.fails.join(' | ')}` : ''}`);
   }
+  // T-1404: the per-page speed report against the budgets ('!' = over budget)
+  for (const r of results.filter(x => x.perf)) {
+    console.log(`perf ${r.page.padEnd(17)} [${r.perf.budget}] ${r.perf.checks.map(c => `${c.over ? '!' : ''}${c.metric} ${c.value}/${c.budget}`).join(', ')}`);
+  }
   console.log(failed.length ? `[FAIL] post-deploy smoke — ${failed.length} of ${results.length} checks (${OUT})` : `[PASS] post-deploy smoke — ${results.length - 1} pages + write probe (${OUT})`);
   return failed.length ? 1 : 0;
 }
 
-module.exports = {isApiRead, isHonestUnavailable, errorDetail, apiWatch, apiVerdicts, countFailed, readBaseline, compareFailed};
+module.exports = {pageBudget, budgetReport, mergeFrames, isApiRead, isHonestUnavailable, errorDetail, apiWatch, apiVerdicts, countFailed, readBaseline, compareFailed};
 
 if (require.main === module) {
   main().then(code => process.exit(code), e => { console.log(`[FAIL] post-deploy smoke — ${e.message}`); process.exit(1); });

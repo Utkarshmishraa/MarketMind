@@ -88,6 +88,7 @@ function fakeApp(monitor) {
       res.writeHead(422, {'Content-Type': 'application/json'}); res.end('{"detail":[]}'); return;
     }
     if (req.url === '/dashboard') { res.writeHead(200, {'Content-Type': 'text/html'}); res.end(PAGE); return; }
+    if (req.url === '/system') { res.writeHead(200, {'Content-Type': 'text/html'}); res.end(PAGE.replace('<main>', `<main>${'<span></span>'.repeat(2000)}`)); return; }
     if (req.url === '/mia-backend/orchestrator/monitor?view=alerts') {
       const [status, body] = monitor[Math.min(n, monitor.length - 1)];
       n += 1;
@@ -99,21 +100,21 @@ function fakeApp(monitor) {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({server, base: `http://127.0.0.1:${server.address().port}`, calls: () => n})));
 }
 
-function runSmoke(base, out, extra = []) {
+function runSmoke(base, out, extra = [], pages = '/dashboard') {
   const env = {...process.env, NODE_PATH: process.env.NODE_PATH || '/opt/marketmind/mia/web/node_modules'};
   return new Promise(resolve => {
-    execFile(process.execPath, [SMOKE, '--base', base, '--pages', '/dashboard', '--stamp', 'none', '--out', out, ...extra], {env, timeout: 90000},
+    execFile(process.execPath, [SMOKE, '--base', base, '--pages', pages, '--stamp', 'none', '--out', out, ...extra], {env, timeout: 90000},
       (err, stdout, stderr) => resolve({code: err ? err.code : 0, stdout: stdout + stderr}));
   });
 }
 
-async function smokeAgainst(monitor, extra) {
+async function smokeAgainst(monitor, extra, pages = '/dashboard') {
   const app = await fakeApp(monitor);
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-run-'));
   try {
-    const run = await runSmoke(app.base, out, extra);
+    const run = await runSmoke(app.base, out, extra, pages);
     const result = JSON.parse(fs.readFileSync(path.join(out, 'result.json'), 'utf8'));
-    return {...run, page: result.results.find(r => r.page === '/dashboard'), monitorCalls: app.calls()};
+    return {...run, page: result.results.find(r => r.page === pages), monitorCalls: app.calls()};
   } finally {
     app.server.close();
     fs.rmSync(out, {recursive: true, force: true});
@@ -151,4 +152,51 @@ test('smoke: a closed-market 503 stays a warning (off-market deploys are not rol
   const run = await smokeAgainst([[503, '{"detail":"Market session is not active"}']]);
   assert.equal(run.code, 0, run.stdout);
   assert.ok(run.page.warnings.some(w => /503 by design \(Market session is not active\)/.test(w)), run.page.warnings.join('\n'));
+});
+
+// --- T-1404: the per-page performance probe against the budget config -------------------------------------------
+// Old smoke: only first content was compared, with the DEFAULT budget for every page; nothing else was measured.
+const BUDGET = JSON.parse(fs.readFileSync(path.join(ROOT, 'mia', 'config', 'ui', 'perf-budget.json'), 'utf8'));
+
+test('each page is held to its own budget from the one config (defaults overridden; null = not budgeted)', () => {
+  const desk = smoke.pageBudget('/orchestrator');
+  assert.equal(desk.name, 'desk');
+  assert.equal(desk.transferKB, BUDGET.pages.desk.transferKB);
+  assert.equal(desk.jsKB, null);
+  assert.equal(desk.kpiReadyMs, BUDGET.defaults.kpiReadyMs);
+  assert.equal(smoke.pageBudget('/dashboard').name, 'dashboard');
+  assert.deepEqual({...smoke.pageBudget('/portfolio'), name: undefined}, {...BUDGET.defaults, name: undefined});
+  assert.equal(smoke.pageBudget('/portfolio').name, 'defaults');
+});
+
+test('the report names every figure over its budget with both numbers and skips unbudgeted or unmeasured ones', () => {
+  const perf = {firstContentMs: 2609, lcpMs: 900, cls: 0.2, transferKB: 700, jsKB: 500, cssKB: null, dataKB: 10, domNodes: 100};
+  const {checks, warnings} = smoke.budgetReport(perf, smoke.pageBudget('/orchestrator'));
+  assert.deepEqual(warnings, [
+    `first content 2609 ms over budget ${BUDGET.defaults.kpiReadyMs} ms`,
+    `CLS 0.2 over budget ${BUDGET.defaults.cls}`,
+    `transfer 700 KB over budget ${BUDGET.pages.desk.transferKB} KB`,
+  ]);
+  assert.equal(checks.find(c => c.metric === 'jsKB'), undefined);   // the Desk's JS is not budgeted
+  assert.equal(checks.find(c => c.metric === 'cssKB'), undefined);  // not measured
+  assert.deepEqual(checks.find(c => c.metric === 'lcpMs'), {metric: 'lcpMs', value: 900, budget: BUDGET.defaults.lcpMs, over: false});
+});
+
+test('a page with a frame: bytes, shift and DOM nodes add up; load time and LCP come from the top frame', () => {
+  const top = {loadMs: 400, lcpMs: 500, cls: 0.01, transferB: 2048, jsB: 1024, cssB: 0, dataB: 512, domNodes: 100};
+  const frame = {loadMs: 900, lcpMs: 950, cls: 0.02, transferB: 1024, jsB: 1024, cssB: 1024, dataB: 512, domNodes: 50};
+  assert.deepEqual(smoke.mergeFrames([top, frame], 300),
+    {firstContentMs: 300, loadMs: 400, lcpMs: 500, cls: 0.03, transferKB: 3, jsKB: 2, cssKB: 1, dataKB: 1, domNodes: 150});
+});
+
+test('smoke: every page records its read-only speed figures against its budget, over budget = a warning', async () => {
+  const run = await smokeAgainst([OK], [], '/system');
+  assert.equal(run.code, 0, run.stdout);                               // a budget is reported, it never fails the deploy
+  const perf = run.page.perf;
+  assert.equal(perf.budget, 'system');
+  for (const k of ['firstContentMs', 'loadMs', 'transferKB', 'domNodes']) assert.equal(typeof perf[k], 'number', k);
+  assert.ok(perf.domNodes > BUDGET.defaults.domNodes, String(perf.domNodes));
+  assert.ok(perf.checks.some(c => c.metric === 'domNodes' && c.over), JSON.stringify(perf.checks));
+  assert.ok(run.page.warnings.some(w => w.startsWith('DOM nodes ') && w.endsWith(`over budget ${BUDGET.defaults.domNodes}`)), run.page.warnings.join('\n'));
+  assert.match(run.stdout, new RegExp(`perf /system\\s+\\[system\\] .*!domNodes \\d+/${BUDGET.defaults.domNodes}`));
 });
