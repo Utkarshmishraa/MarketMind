@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import s from './InsightScreen.module.css';
 import { GLOSSARY, TOUR } from './teach';
 import { DRAWERS, freshChip } from './model';
+import { plainNode } from '@/components/ui/plain-node';
 
 export function Pill({ tone, children, title }) {
   return <span className={s.pill} data-tone={tone} title={title}>{children}</span>;
@@ -43,7 +44,7 @@ export function Info({ label, children, align = 'left' }) {
   return (
     <details className={s.info} data-info data-align={align} onToggle={keepPopupOnScreen}>
       <summary aria-label={`About: ${label}`} title={typeof children === 'string' ? children : label}>ⓘ</summary>
-      <div className={s.infoPop} role="note">{children}</div>
+      <div className={s.infoPop} role="note">{plainNode(children)}</div>
     </details>
   );
 }

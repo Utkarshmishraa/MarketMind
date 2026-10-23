@@ -207,7 +207,7 @@ export function timeState(p = {}, now = Date.now(), config = {}) {
 export function physicalSettlementNote(p = {}, config = {}) {
   const indices = config?.facts?.indices;
   if (!['CE', 'PE'].includes(String(p.option_type || '').toUpperCase())) return null;
-  if (!Array.isArray(indices)) return `${UNAVAILABLE}: the index list (risk.yaml idea_gate.ban_exempt_underlyings) is not readable, so physical settlement cannot be ruled out`;
+  if (!Array.isArray(indices)) return `${UNAVAILABLE}: the index list (risk settings: indices exempt from the ban) is not readable, so physical settlement cannot be ruled out`;
   if (indices.includes(String(p.underlying || '').toUpperCase())) return null;
   return 'Stock option: physically settled if held in the money at expiry (R-16)';
 }
@@ -532,7 +532,7 @@ export function closedReview(t = {}, {config, now = Date.now()} = {}) {
   if (t.carried || t.entry_at_basis === 'CARRIED_FROM_EARLIER_SESSION') {
     checks.push({id: 'window', label: 'Entry inside the entry window', status: 'N/A', detail: 'carried from an earlier session'});
   } else if (!f.marketOpen || !f.lastEntry) {   // T-874: no opening no-trade window (minutes 0 when unset)
-    checks.push({id: 'window', label: 'Entry inside the entry window', status: UNAVAILABLE, detail: 'risk.yaml market_open_ist / last_new_entry_time_ist not readable'});
+    checks.push({id: 'window', label: 'Entry inside the entry window', status: UNAVAILABLE, detail: 'the entry window (market open and last new entry time in the risk settings) is not readable'});
   } else {
     const [h, m] = f.marketOpen.split(':').map(Number);
     const startMin = h * 60 + m + (isNum(f.openingMinutes) ? Number(f.openingMinutes) : 0);
@@ -553,7 +553,7 @@ export function closedReview(t = {}, {config, now = Date.now()} = {}) {
   } else checks.push({id: 'exitStop', label: 'Exit at or before the stop', status: 'KEPT', detail: hasEventType(t, 'STOP_HIT') ? 'stop reached; exit not past it' : 'stop not reached'});
   // 5 exit before the plan time
   const exitDay = istDay(t.exit_at), entryDay = istDay(t.entry_at);
-  if (!f.planExit) checks.push({id: 'plan', label: 'Exit before the plan time', status: UNAVAILABLE, detail: 'early_exit.yaml time_stop.last_exit_ist not readable'});
+  if (!f.planExit) checks.push({id: 'plan', label: 'Exit before the plan time', status: UNAVAILABLE, detail: 'the plan exit time (exit-time settings) is not readable'});
   else if (exitDay && entryDay && exitDay !== entryDay) checks.push({id: 'plan', label: `Exit before the plan time ${f.planExit}`, status: 'N/A', detail: `held overnight (${t.product || 'product unknown'}; D-001: shown, not judged)`});
   else {
     const at = istHM(t.exit_at);

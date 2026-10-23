@@ -912,8 +912,8 @@
   function paintRow(entry, row) {
     const weak = row.kind === 'idea' || row.kind === 'position' ? M.weakEntryOf(row.src) : null;
     const line2 = row.line2 || row.sub, line3 = row.holdLine || row.lvl || '';
-    const plain = row.kind === 'idea' ? M.plainOf(row.src, plainGlossary(), {limits: data.limits}) : null;
-    const sig =JSON.stringify([row.name, row.side, line2, row.sub, row.dist, line3, row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, ui.selected === row.key, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])]);
+    const plain = row.kind === 'idea' ? M.plainOf(row.src, plainGlossary()) : null;
+    const sig = JSON.stringify([row.name, row.side, line2, row.sub, row.dist, line3, row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, ui.selected === row.key, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])]);
     if (entry.sig === sig) return;
     entry.sig = sig;
     hide(entry.weak, !weak);
@@ -1381,7 +1381,7 @@
     // T-1359: "In plain words" is the first card: the four answers, what happens next, rupees per lot. Everything technical
     // (the step cards but Decision, the score, market context) sits behind "Show details" (remembered on this browser);
     // a card without the server's plain block keeps every card shown.
-    const plain = row.kind === 'idea' ? M.plainOf(row.src, plainGlossary(), {limits: data.limits}) : null;
+    const plain = row.kind === 'idea' ? M.plainOf(row.src, plainGlossary()) : null;
     if (T && plain) { flow.insertBefore(moneyCard(plain, row), flow.firstChild); flow.insertBefore(plainCard(plain), flow.firstChild); }
     const lvl = T ? levelsCard(T) : null;
     if (lvl) flow.insertBefore(lvl, flow.firstChild);
@@ -1464,8 +1464,6 @@
   function moneyCard(p, row) {
     const c = el('section', 'dv-factcard dv-moneycard'); c.dataset.step = 'money'; c.dataset.testid = 'money-card';
     const h = el('div', 'dv-fchead'); h.append(el('h3', null, 'Money')); const q = qmark('lot'); if (q) h.appendChild(q);
-    // T-1477: the gain-vs-loss answer in one line beside the rupees it is made of (same levels, same colour as the question)
-    if (p.rr) { const g = el('span', 'dv-moneyrr num', `${p.rr.short} (${p.rr.where})`); g.dataset.testid = 'money-rr'; g.dataset.tone = M.PLAIN_TONE[p.rr.colour] || 'unk'; g.title = p.rr.basis; h.appendChild(g); }
     c.appendChild(h);
     const lines = p.rupeeLines && p.rupeeLines.length ? p.rupeeLines : [];
     const ul = el('ul', 'dv-moneylist');

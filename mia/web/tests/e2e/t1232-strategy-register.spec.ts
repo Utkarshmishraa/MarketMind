@@ -46,12 +46,12 @@ for (const [name, size] of [['desktop', {width: 1366, height: 768}], ['phone', {
 
     const cards = section.locator('[data-family]');
     await expect(cards).toHaveCount(4);
-    await expect(section.getByTestId('stage-counts')).toContainText('UNCALIBRATED');
+    await expect(section.getByTestId('stage-counts')).toContainText('NOT YET TESTED');   // T-1473: the UNCALIBRATED stage in words
     await expect(section.getByTestId('stage-counts')).toContainText('SHADOW');
 
     const breakout = section.locator('[data-family="BREAKOUT"]');
     await expect(breakout).toHaveAttribute('data-stage', 'UNCALIBRATED');
-    await expect(breakout.getByRole('status', {name: /UNCALIBRATED/})).toBeVisible();
+    await expect(breakout.getByRole('status', {name: /NOT YET TESTED/})).toBeVisible();   // T-1473: the UNCALIBRATED stage in words
     await expect(breakout.getByTestId('live-line')).toHaveText('T1 before stop 55% (95% 40%–69%) · expectancy +0.12 R after costs (95% -0.05 to +0.30) · n 42');
     await expect(breakout.getByTestId('trend-line')).toHaveText('better than the previous rules');
     await expect(breakout.getByTestId('backtest-line')).toContainText('FAILED');

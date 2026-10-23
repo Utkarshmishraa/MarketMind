@@ -344,6 +344,7 @@ window.MIA_CHART = (function () {
   return {create};
 })();
 </script>
+<script type="module">/* T-1473: the one plain-words map (shared with the web) for the classic Desk scripts (desk-format.js reads it when it renders) */ import * as P from '/ui-core/plain-words.js'; globalThis.MIA_PLAIN = P;</script>
 <script src="/desk-format.js"></script>   <!-- T-938: first, so dashboard.js / related-charts.js format times with its IST stamp -->
 <script src="dashboard.js"></script>
 <script src="/chart-library.js"></script>

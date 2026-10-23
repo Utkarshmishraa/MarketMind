@@ -11,6 +11,7 @@ import {LAYOUT} from '@/lib/ui-layout.js';
 import PageBar from '../ui/PageBar';
 import Icon from '../ui/Icon';
 import styles from './Shell.module.css';
+import {plainText} from '@/lib/plain-words';
 
 /** "11:42" and "Thu 8 Oct" in IST (HH:MM: layout.json header.clock.format). */
 export function istHeaderClock(now) {
@@ -57,7 +58,7 @@ function HelpMenu({learn, onLearn, density, onDensity, onHelp, onTour, version})
             <button type="button" className="ui-plain" aria-pressed={density === 'comfort'} onClick={() => onDensity('comfort')} title="Comfort: larger rows">Comfort</button>
             <button type="button" className="ui-plain" aria-pressed={density === 'compact'} onClick={() => onDensity('compact')} title="Compact: denser rows">Compact</button>
           </div>
-          <span className={styles.menuVersion} role="none" data-testid="marketmind-version" aria-label={`Version ${version}`} title={`Version ${version}`}>Version {version}</span>
+          <span className={styles.menuVersion} role="none" data-testid="marketmind-version" aria-label={`Version ${version}`} title={`Version ${version}`}>Version {plainText(version)}</span>
         </div>
       ) : null}
     </div>

@@ -95,15 +95,15 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
 
     // M25b + M25a / M27 / M4: the rule readings (T-895: in Reference) read patterns, and the cut-offs sit beside UNCALIBRATED
     const q4 = await ask(page, 'ref');
-    await expect(q4.locator('[data-viz="rules"] tr', {hasText: 'CE long build-up pattern'})).toHaveAttribute('title', /pattern: call-side confluence 72 \(UNCALIBRATED\) · 25000 CE long build-up/);
+    await expect(q4.locator('[data-viz="rules"] tr', {hasText: 'CE long build-up pattern'})).toHaveAttribute('title', /pattern: call-side confluence 72 \(not yet tested on past data\) · 25000 CE long build-up/);
     const cut = q4.getByTestId('mi-rule-cutoffs');
     await expect(cut).toBeVisible();
     await cut.locator('summary').click();   // the cut-offs open from their chip (T-895)
-    for (const part of ['Cut-offs UNCALIBRATED', 'rule score ≥ 65', '≥ 55', 'HIGH ≥ 85', 'MEDIUM ≥ 70', 'direction ≥ 60 / ≤ 40', 'PCR votes ≥ 1.20 / ≤ 0.80']) {
+    for (const part of ['Cut-offs not yet tested on past data', 'rule score ≥ 65', '≥ 55', 'HIGH ≥ 85', 'MEDIUM ≥ 70', 'direction ≥ 60 / ≤ 40', 'PCR votes ≥ 1.20 / ≤ 0.80']) {
       await expect(cut).toContainText(part);
     }
-    await expect(q4.getByText('MEDIUM · UNCALIBRATED')).toBeVisible();
-    await expect(q4.locator('[data-direction]')).toHaveText('score leans bullish · not measured');   // T-895: a small chip, never a large verdict
+    await expect(q4.getByText('MEDIUM · not yet tested on past data')).toBeVisible();
+    await expect(q4.locator('[data-direction]')).toHaveText('score leans bullish · not yet tested on past data');   // T-895: a small chip, never a large verdict
     await expect(cut).toContainText('Direction ≥ 60 / ≤ 40');
     await page.keyboard.press('Escape');
 
@@ -112,7 +112,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     const matrix = page.locator('[data-drawer="matrix"]');
     await expect(matrix).toBeVisible();
     await expect(matrix.getByText('CE long build-up pattern').first()).toBeVisible();
-    await expect(matrix).toContainText('Balanced range (UNCALIBRATED ≥ 1.20 / ≤ 0.80)');
+    await expect(matrix).toContainText('Balanced range (cut-offs ≥ 1.20 / ≤ 0.80, not yet tested on past data)');
     expect(await matrix.innerText()).not.toMatch(ADVICE);
     expect(await matrix.innerText()).not.toMatch(/T1:|SL:|Credit:|Tgt:/);
     await page.keyboard.press('Escape');

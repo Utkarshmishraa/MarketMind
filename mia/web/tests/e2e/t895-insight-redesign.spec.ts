@@ -441,7 +441,7 @@ test('T-895 no directional word (BULLISH / BEARISH) renders above 14 px, and the
     }
   }
   const ref = await ask(page, 'ref');
-  await expect(ref.locator('[data-direction]')).toHaveText('score leans bullish · not measured');
+  await expect(ref.locator('[data-direction]')).toHaveText('score leans bullish · not yet tested on past data');
   await expect(page.getByTestId('market-insight-screen')).not.toContainText(/Smart trade bot|paper trading/i);
 });
 
