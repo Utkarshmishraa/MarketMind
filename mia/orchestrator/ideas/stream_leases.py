@@ -1,0 +1,119 @@
+"""Stage 3 (T-1552 / T-1553): decisions lease the option contracts of active ideas and open positions into the stream.
+
+docs/architecture/market-data-owner.md section 2. Every fast pass renews ``POST {SIGNAL_ENGINE_URL}/leases`` with
+the contracts it will read next (the engine's lease lasts ``leases.ttl_s``, 5 minutes, after the last renewal):
+
+* tier D (never evicted by C): contracts of open positions (idea position links ENTERED) and of ACTIVE option ideas;
+* tier C: today's option ideas still waiting for their entry (PENDING / APPROACHING / WATCH).
+
+The engine then subscribes them on its one Kite WebSocket, records their tick tape (so a replay can prove stage 3)
+and builds their 1-minute bars. Reading those bars is a separate switch (``ideas.option_bars_source``, default
+kite_history): leasing changes no idea, no entry and no exit. Lease failures are logged at most once a minute and never
+fail a pass. Off with ``ideas.option_bars_lease: false``. No Kite call here, no order API.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+
+from orchestrator import clock as clk
+
+_log = logging.getLogger(__name__)
+
+ENGINE_URL_ENV = "SIGNAL_ENGINE_URL"
+TIMEOUT_S = 1.5
+LEASE_TTL_S = 300.0                 # the engine's default (config/signal_engine.yaml leases.ttl_s)
+MAX_PER_CALL = 200                  # the engine's per-request limit
+OPTION_EXCHANGES = ("NFO", "BFO")
+WAITING = ("PENDING", "APPROACHING", "WATCH")
+_SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,39}$")
+
+
+def _contract(item: dict) -> tuple[int, str] | None:
+    contract = item.get("contract") if isinstance(item.get("contract"), dict) else {}
+    token, symbol = contract.get("instrument_token"), str(contract.get("tradingsymbol") or "").upper()
+    exchange = contract.get("exchange")
+    if isinstance(token, bool) or not isinstance(token, int) or token <= 0 or not _SYMBOL.match(symbol):
+        return None
+    if exchange is not None and exchange not in OPTION_EXCHANGES:
+        return None
+    return token, symbol
+
+
+def lease_targets(active_ideas: list[dict], today_ideas: list[dict], entered_links: list[dict]) -> dict[str, dict[int, str]]:
+    """{"D": {token: tradingsymbol}, "C": {...}}: what the next passes read. A token in D is never also in C."""
+    held: dict[int, str] = {}
+    waiting: dict[int, str] = {}
+    for link in entered_links:
+        token, symbol = link.get("instrument_token"), str(link.get("tradingsymbol") or "").upper()
+        if (link.get("state") == "ENTERED" and isinstance(token, int) and not isinstance(token, bool) and token > 0
+                and _SYMBOL.match(symbol) and (link.get("exchange") or "NFO") in OPTION_EXCHANGES):
+            held[token] = symbol
+    for item in active_ideas:
+        if item.get("kind") == "OPTION" and item.get("status") == "ACTIVE" and (c := _contract(item)):
+            held[c[0]] = c[1]
+    for item in today_ideas:
+        if item.get("kind") == "OPTION" and item.get("status") in WAITING and (c := _contract(item)) and c[0] not in held:
+            waiting[c[0]] = c[1]
+    return {"D": held, "C": waiting}
+
+
+def enabled(params: dict | None) -> bool:
+    value = (params or {}).get("option_bars_lease", True)
+    return value is True or str(value).strip().lower() in ("true", "1", "yes", "on")
+
+
+class StreamLeases:
+    """Renews the engine's bar leases. Holds only counters and the log throttle; the HTTP client is the caller's."""
+
+    def __init__(self, base: str | None = None, clock=clk.monotonic) -> None:
+        self._base, self._clock = base, clock
+        self._logged_at = -1e18
+        self.counters = {"renewals": 0, "leased": 0, "refused": 0, "failed": 0, "last_tokens": 0}
+        self.last_refused: dict[str, str] = {}
+
+    def base(self) -> str:
+        if self._base:
+            return self._base.rstrip("/")
+        from orchestrator.loopback_url import require_loopback
+        return require_loopback(os.getenv(ENGINE_URL_ENV), "http://127.0.0.1:8005", ENGINE_URL_ENV)
+
+    def _warn(self, text: str, *args) -> None:
+        now = self._clock()
+        if now - self._logged_at >= 60:
+            self._logged_at = now
+            _log.warning(text, *args)
+
+    async def renew(self, client, targets: dict[str, dict[int, str]], ttl_s: float = LEASE_TTL_S) -> dict:
+        """One POST per tier (D first, so it is never refused for room a C lease took). Never raises."""
+        out = {"leased": 0, "refused": {}, "failed": 0}
+        if client is None:
+            return out
+        for tier in ("D", "C"):
+            rows = [{"token": t, "symbol": s} for t, s in sorted((targets.get(tier) or {}).items())]
+            for i in range(0, len(rows), MAX_PER_CALL):
+                try:
+                    response = await client.post(f"{self.base()}/leases", timeout=TIMEOUT_S,
+                                                 json={"contracts": rows[i:i + MAX_PER_CALL], "tier": tier, "ttl_s": ttl_s})
+                    body = response.json() if getattr(response, "status_code", 0) == 200 else None
+                except Exception as exc:   # noqa: BLE001 - leasing is an optimisation; a pass never fails on it
+                    body, error = None, type(exc).__name__
+                else:
+                    error = f"HTTP {getattr(response, 'status_code', 0)}"
+                if not isinstance(body, dict):
+                    out["failed"] += 1
+                    self._warn("stream_lease_failed tier=%s error=%s", tier, error)
+                    continue
+                out["leased"] += len(body.get("started") or []) + len(body.get("renewed") or [])
+                out["refused"].update({str(k): str(v) for k, v in (body.get("refused") or {}).items()})
+        self.counters["renewals"] += 1
+        self.counters["leased"] = out["leased"]
+        self.counters["refused"] = len(out["refused"])
+        self.counters["failed"] += out["failed"]
+        self.counters["last_tokens"] = sum(len(v) for v in targets.values())
+        self.last_refused = dict(list(out["refused"].items())[:20])
+        if out["refused"]:
+            self._warn("stream_lease_refused count=%d reasons=%s", len(out["refused"]),
+                       ",".join(sorted(set(out["refused"].values()))))
+        return out

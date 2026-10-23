@@ -23,8 +23,8 @@ def load_compose():
 def test_docker_publishes_only_the_loopback_app_and_no_wifi_gateway():
     services = load_compose()["services"]
     assert set(services) == EXPECTED_SERVICES
-    # T-1137: production publishes 3300 (default); the dev stack sets MARKETMIND_WEB_PORT=3400
-    assert services["web"]["ports"] == ["127.0.0.1:${MARKETMIND_WEB_PORT:-3300}:3000"]
+    # T-1603: production publishes 4000 (default); the dev stack sets MARKETMIND_WEB_PORT=3000 (environments.json)
+    assert services["web"]["ports"] == ["127.0.0.1:${MARKETMIND_WEB_PORT:-4000}:3000"]
     # T-1225: the AI app's own page (ai-web, :3100) is retired; the web app is the only published port
     assert all("ports" not in service for name, service in services.items() if name != "web")
     assert "3100" not in COMPOSE.read_text(encoding="utf-8")
@@ -37,8 +37,10 @@ def test_windows_runner_points_to_docker_port_and_no_bind_address_option():
     assert "[int]$Port" not in runner
     assert "BindAddress" not in runner
     assert "MARKETMIND_DOCKER_PORT" not in runner
-    assert "http://localhost:3300" in runner
-    assert "tailscale serve --bg http://127.0.0.1:3300" in runner
+    # T-1575: the URLs come from deploy/docker/environments.json (Get-MmEnvironment), not literals in the runner
+    assert '"Production URL: $($StackEnv.url)"' in runner
+    assert '"Tailnet URL: run tailscale serve --bg $($StackEnv.url), then tailscale serve status."' in runner
+    assert "4000" not in runner and "3300" not in runner and "3400" not in runner
 
 
 def test_windows_runner_does_not_create_a_phone_passcode_or_extra_ingress():
@@ -147,7 +149,9 @@ def test_state_uses_project_local_windows_bind_mounts_and_api_urls_use_service_d
     assert mount_targets["decisions"]["/opt/mia/replay_lab/data"]["source"] == "replay-data"
     assert mount_targets["market-data"]["/opt/mia/replay_lab/data"]["source"] == "replay-data"  # T-946: one replay volume
     assert "$env:MARKETMIND_DATA_ROOT = $dataRoot.Replace('\\', '/')" in DOCKER_RUNNER.read_text(encoding="utf-8")
-    assert "Join-Path $repoRoot 'local-data\\docker'" in DOCKER_RUNNER.read_text(encoding="utf-8")
+    # T-1575: the data folder is the environment's (deploy/docker/environments.json: local-data/docker for prod)
+    assert "$dataRoot = Join-Path $repoRoot ($StackEnv.data_dir.Replace('/', '\\'))" in DOCKER_RUNNER.read_text(encoding="utf-8")
+    assert json.loads((ROOT / "deploy" / "docker" / "environments.json").read_text(encoding="utf-8"))["environments"]["prod"]["data_dir"] == "local-data/docker"
     assert services["web"]["environment"]["ORCHESTRATOR_INTERNAL_URL"] == "http://decisions:8001"
     assert services["web"]["environment"]["SERVER_INTERNAL_URL"] == "http://server:8000"
     assert services["web"]["environment"]["TRACKER_INTERNAL_URL"] == "http://trades:8002"

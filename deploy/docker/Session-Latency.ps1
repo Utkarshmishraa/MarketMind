@@ -2,16 +2,18 @@
 .SYNOPSIS
   T-1134 (owner 20 Oct 2026: "improve system performance so it becomes resilient and durable during market hours"):
   measure, during the live session, how fast the pages and data feeds the trader uses answer. Read-only GETs against
-  the production web app (127.0.0.1:3300); no Kite call of its own, nothing written to the app. One JSON line per run in
+  the production web app (127.0.0.1:4000); no Kite call of its own, nothing written to the app. One JSON line per run in
   local-data\latency\<IST date>.jsonl: {at, endpoint, ms, status}. Runs only inside the trading-day window of MarketHoursHold.ps1
   (holiday-aware); -Force runs it any time (a test). Scheduled every 5 minutes by
   Install-SessionLatency.ps1. Targets read back afterwards: Desk monitor p95 < 1 s, market context p95 < 1.5 s,
   quotes without 503.
 #>
-param([switch]$Force, [string]$Base = 'http://127.0.0.1:3300')
+param([switch]$Force, [string]$Base = '')   # T-1575: default = production's URL (deploy/docker/environments.json)
 $ErrorActionPreference = 'Continue'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
+. (Join-Path $PSScriptRoot 'Environments.ps1')
+if (-not $Base) { $Base = (Get-MmEnvironment prod).url }
 $hold = Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')
 $ist = [DateTime]::UtcNow.AddMinutes(330)
 # the one holiday-aware window (MarketHoursHold.ps1, trading days 08:45-15:45 IST): no session times copied here

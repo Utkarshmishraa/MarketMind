@@ -1,6 +1,9 @@
-// T-618: ONE base-URL convention for every client Playwright spec. The release gate and `scripts/precheck.sh client`
-// serve the production build with `next start` on a free port and export PLAYWRIGHT_BASE_URL; locally it defaults to
-// the dev server on :3000 (playwright.config.ts starts it when PLAYWRIGHT_BASE_URL is unset). Specs use relative
+// T-618: ONE base-URL convention for every client Playwright spec. The release gate, `scripts/precheck.sh client` and
+// `scripts/collaboration-targeted-playwright.sh` serve the production build with `next start` on a free port and export
+// PLAYWRIGHT_BASE_URL (docs/COMMANDS.md). T-1575 (owner 24 Oct: one local and one prod env): there is no third
+// "dev server on :3000" any more, so an unset PLAYWRIGHT_BASE_URL is an error, never a guessed port. Specs use relative
 // page.goto paths and BASE_URL only to tell same-origin page assets from backend calls in their catch-all routes.
-export const BASE_URL = (process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
+const raw = process.env.PLAYWRIGHT_BASE_URL;
+if (!raw) throw new Error('PLAYWRIGHT_BASE_URL is not set: run the specs through scripts/client-e2e.sh or scripts/collaboration-targeted-playwright.sh (docs/COMMANDS.md)');
+export const BASE_URL = raw.replace(/\/$/, '');
 export const BASE_ORIGIN = new URL(BASE_URL).origin;

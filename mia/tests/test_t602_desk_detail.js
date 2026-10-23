@@ -93,7 +93,10 @@ test('a full row (no view=desk, e.g. replay) is unchanged: no loading state with
 
 test('desk-v2, alerts-fx and desk-live-prices poll ONE /monitor url with view=desk', () => {
   const read = f => fs.readFileSync(path.join(DASH, f), 'utf8');
-  const urls = ['desk-v2.js', 'alerts-fx.js', 'desk-live-prices.js'].map(f => {
+  // T-1574: desk-v2.js reads the Desk's sources from desk-model.js SOURCES (shared with the React Desk)
+  assert.match(read('desk-v2.js'), /Object\.entries\(M\.SOURCES\)/);
+  assert.equal(M.SOURCES.monitor.url, '/api/orchestrator/monitor?mode=live&view=desk');
+  const urls = ['desk-model.js', 'alerts-fx.js', 'desk-live-prices.js'].map(f => {
     const found = [...read(f).matchAll(/\/monitor\?mode=live[^'`"\s)]*/g)].map(m => m[0]);
     assert.ok(found.length, `${f} reads /monitor`);
     return [f, [...new Set(found)]];

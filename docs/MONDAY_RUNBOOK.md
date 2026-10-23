@@ -53,7 +53,7 @@ A structured form follows later (T-166).
 
 ## 9–10. Verify Qwen and MIA → AIAD
 
-- AIAD: open the app's AI tab (http://127.0.0.1:3300/ai) → the AI card shows the model loaded.
+- AIAD: open the app's AI tab (http://127.0.0.1:4000/ai) → the AI card shows the model loaded.
 - MIA → AIAD: `curl -s http://127.0.0.1:8001/api/orchestrator/ai-validations?limit=5`
   → `"enabled": true`; after the first WATCH/ARMED/ALERT signal a row appears with `status`
   `SUPPORTED | CONTRADICTED | INCONCLUSIVE | UNAVAILABLE | ERROR`, `error_code`, `model_used`, `latency_ms`.

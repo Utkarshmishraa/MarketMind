@@ -4,6 +4,8 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-DeployImages.ps1
 $dockerDir = Split-Path $PSScriptRoot -Parent
 . (Join-Path $dockerDir 'DeployImages.ps1')
+. (Join-Path $dockerDir 'Environments.ps1')   # T-1575: production's container prefix
+$prodName = (Get-MmEnvironment prod).name
 $global:Images = @{}      # 'repo:tag' -> image id
 $global:Calls = New-Object System.Collections.Generic.List[string]
 $global:Listing = @()     # docker images --format rows for the cleanup
@@ -102,21 +104,21 @@ Check 'coverage: a one-service deploy covers only that service' ((@(Get-MmDeploy
 Set-Stack '7aa6bd1a' @{ Image = 'idx-ai-dc69'; Running = $true; Label = 'plat-ai-9a31' }
 $legacy = (& docker inspect -f '{{if .State.Running}}{{.Image}}{{end}}' marketmind-prod-ai) -ne (& docker image inspect -f '{{.Id}}' 'marketmind/ai:7aa6bd1a')
 Check 'reproduced: the old index-id rule flags the unchanged ai (the 23 Oct false NOT DEPLOYED)' $legacy
-$m = @(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Services $all)
+$m = @(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Prefix $prodName -Services $all)
 Check "ai-always, ai kept with the same content: deployed ($($m -join '; '))" ($m.Count -eq 0)
 # 5b. attempt 1: ai docker-stopped by hand, compose started it (same content)
 Set-Stack '7aa6bd1a' @{ Image = 'idx-ai-dc69'; Running = $true; Label = 'plat-ai-9a31' }
-Check 'ai-always, ai stopped by hand then started by the deploy: deployed' (@(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Services $all).Count -eq 0)
+Check 'ai-always, ai stopped by hand then started by the deploy: deployed' (@(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Prefix $prodName -Services $all).Count -eq 0)
 # 5c. ai really on an older image: still NOT DEPLOYED
 Set-Stack '7aa6bd1a' @{ Image = 'idx-ai-old'; Running = $true; Label = 'plat-ai-old' }
-$m = @(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Services $all)
+$m = @(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Prefix $prodName -Services $all)
 Check "ai on a different image: NOT DEPLOYED ($($m -join '; '))" ($m.Count -eq 1 -and $m[0] -match 'marketmind-prod-ai does not run marketmind/ai:7aa6bd1a')
 # 5d. ai-always and ai not running after the deploy: named (the old check only looked at running containers)
 Set-Stack '7aa6bd1a' @{ Image = 'idx-ai-dc69'; Running = $false; Label = 'plat-ai-9a31' }
-$m = @(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Services (Get-MmDeployServices -AllServices $all -AiAlways $true))
+$m = @(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Prefix $prodName -Services (Get-MmDeployServices -AllServices $all -AiAlways $true))
 Check "ai-always, ai left stopped: NOT DEPLOYED ($($m -join '; '))" ($m.Count -eq 1 -and $m[0] -match 'marketmind-prod-ai is not running')
 # 5e. on demand with AI off: ai is not covered, so a stopped or absent ai is fine
-$m = @(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Services (Get-MmDeployServices -AllServices $all -AiAlways $false -AiRunning $false))
+$m = @(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Prefix $prodName -Services (Get-MmDeployServices -AllServices $all -AiAlways $false -AiRunning $false))
 Check 'on demand, AI off: deployed without ai' ($m.Count -eq 0)
 # 5f. on demand with AI running before the deploy: Run-Docker's ai-running probe and the covered list agree
 Set-Stack '7aa6bd1a' @{ Image = 'idx-ai-dc69'; Running = $true; Label = 'plat-ai-9a31' }
@@ -125,14 +127,14 @@ Check 'on demand, AI running: probe true and ai covered' ($was -and (Get-MmDeplo
 # 5g. classic image store (no index, no --platform): the plain Id decides
 Set-Stack '7aa6bd1a' @{ Image = 'idx-ai-0d82'; Running = $true; Label = '' }
 $global:NoPlatform = $true
-Check 'classic store: the same image id is deployed' (@(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Services $all).Count -eq 0)
+Check 'classic store: the same image id is deployed' (@(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Prefix $prodName -Services $all).Count -eq 0)
 $global:Ctrs['marketmind-prod-ai'].Image = 'idx-ai-dc69'
-Check 'classic store: a different image id is NOT DEPLOYED' (@(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Services $all).Count -eq 1)
+Check 'classic store: a different image id is NOT DEPLOYED' (@(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Prefix $prodName -Services $all).Count -eq 1)
 $global:NoPlatform = $false
 # 5h. the commit image missing altogether
 Set-Stack '7aa6bd1a' @{ Image = 'idx-ai-dc69'; Running = $true; Label = 'plat-ai-9a31' }
 $global:Refs.Remove('marketmind/web:7aa6bd1a')
-$m = @(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Services $all)
+$m = @(Get-MmShaMismatch -Sha8 '7aa6bd1a' -Prefix $prodName -Services $all)
 Check "a missing commit image: NOT DEPLOYED ($($m -join '; '))" ($m.Count -eq 1 -and $m[0] -match 'marketmind/web:7aa6bd1a is missing')
 $global:Refs = @{}; $global:Ctrs = @{}
 

@@ -38,21 +38,20 @@ _UI_SCRIPTS = frozenset({"ui-kpi", "ui-grid", "ui-drawer"})
 def web_desk_url(request: Request) -> str:
     """T-1401: where a top-level visit to the Desk page goes: the web app's Desk page. Behind the web app's proxy (it sets
     x-forwarded-host) that is the same origin's /orchestrator; a direct visit to this service goes to MARKETMIND_WEB_URL
-    (the web app's origin; default the same host on the live web port 3300)."""
+    (the web app's origin; default the same host on MARKETMIND_WEB_PORT, which compose sets from the stack's published
+    port in deploy/docker/environments.json, T-1603)."""
     if request.headers.get("x-forwarded-host"):
         return "/orchestrator"
     base = os.environ.get("MARKETMIND_WEB_URL", "").strip().rstrip("/")
     if not base:
         host = request.url.hostname or "127.0.0.1"
-        base = f"{request.url.scheme}://{'[' + host + ']' if ':' in host else host}:3300"
+        port = os.environ.get("MARKETMIND_WEB_PORT", "").strip() or "4000"
+        base = f"{request.url.scheme}://{'[' + host + ']' if ':' in host else host}:{port}"
     return f"{base}/orchestrator"
 _CANONICAL_PROVIDERS = {"ZERODHA", "FYERS"}
 _INSTRUMENT_PATTERN = re.compile(
     r"^(NSE|BSE):([A-Z0-9][A-Z0-9&_-]*(?: [A-Z0-9&_-]+)*)$"
 )
-_DOCUMENTATION = {
-    "readme": _PROJECT_ROOT / "README.md",   # case matters on the Linux deploy
-}
 
 
 import logging as _logging
@@ -852,13 +851,6 @@ def create_app(
             media_type="text/javascript",
         )
 
-    @app.get("/documentation/{document_id}", include_in_schema=False)
-    async def documentation(document_id: str) -> FileResponse:
-        document = _DOCUMENTATION.get(document_id)
-        if document is None:
-            raise HTTPException(status_code=404, detail="Documentation not found")
-        return FileResponse(document, media_type="text/markdown")
-
     health_probe_cache: dict[str, Any] = {}   # T-374 (M-008): outbound probe results shared for a few seconds
 
     @app.get("/health/live")
@@ -893,7 +885,7 @@ def create_app(
                 "as_of": datetime.now(timezone.utc).isoformat()}
         return JSONResponse(status_code=200 if ready else 503, content=body)
 
-    # T-585: the same aggregate under the proxied prefix. The desk page is served behind the client (Docker :3300), which
+    # T-585: the same aggregate under the proxied prefix. The desk page is served behind the client (the published web port), which
     # proxies /api/orchestrator/* but not /health, so the old health bar's /health read was a 404 there (every service red).
     @app.get("/api/orchestrator/health")
     @app.get("/health")

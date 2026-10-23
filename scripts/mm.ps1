@@ -21,8 +21,9 @@
     hotfix <sha> <service>    market-hours lane (T-1131, T-1253): changed-area checks at low priority, refusal rules,
                               that one service only, its pages' smoke, auto rollback; evidence in
                               local-data\deploy-smoke\hotfix. Any time; the full gate still runs after 15:45.
-    dev up|down [-Mirror]     the agents' dev stack (T-1137) on http://localhost:3400: own containers/data/images, Kite
-                              login refused; replay data, or -Mirror = production's live market data read-only. Any time.
+    dev up|down [-Mirror]     the local copy (T-1137, T-1575: its one URL is in deploy/docker/environments.json): own
+                              containers/data/images, Kite login refused; replay data, or -Mirror = production's live
+                              market data read-only. Prints the URL; exit 0 only when the stack came up. Any time.
     ai on|off|status          the AI service (T-1172, T-1258). ai-mode on-demand: start/stop only the ai container
                               (its screens are the web app's AI tab, T-1225), from the image the last full deploy built.
                               ai-mode always (this PC): the container stays up (it writes the news); on/off only load or
@@ -52,6 +53,9 @@ function MarketHours {
     return (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json') -Start '08:15' -End '15:45').Held
 }
 $lastGood = Join-Path $repo 'local-data\deploy-smoke\last-good.txt'
+. (Join-Path $repo 'deploy\docker\Environments.ps1')   # T-1575: the one list of environments (prod, dev)
+$ProdEnv = Get-MmEnvironment prod
+$DevEnv = Get-MmEnvironment dev
 function LatestSmoke {
     # T-1459: post-deploy-smoke.sh keeps one folder per attempt (<UTC stamp>-<sha8>) and names the newest in latest.txt
     $f = Join-Path (Split-Path $lastGood) 'latest.txt'
@@ -68,7 +72,7 @@ function Record([string]$sha, [string]$service, [string]$outcome, [string]$folde
 . (Join-Path $repo 'deploy\docker\DeployImages.ps1')   # T-1416: commit-tagged images and the good-commit history
 function Smoke([string]$sha, [string]$stamp = '', [string]$pages = '') {
     if (-not $stamp) { $stamp = $sha }   # 'none': the web app was not part of this deploy, its stamp is not checked
-    $smokeArgs = @($sha, 'http://127.0.0.1:3300', $stamp)
+    $smokeArgs = @($sha, $ProdEnv.url, $stamp)
     if ($pages) { $smokeArgs += $pages }   # T-1253: a hotfix smokes its service's pages
     $code = InWsl 'scripts/post-deploy-smoke.sh' $smokeArgs
     if ($code -eq 0 -and $sha) {
@@ -113,7 +117,7 @@ function AiStatus {
     Say "ai-mode $($aiHost.Mode), news writer $($aiHost.NewsWriter)"
     $rows = @()
     foreach ($svc in @('ai')) {
-        $rows += @(& docker ps -a --filter 'label=com.docker.compose.project=marketmind-prod' --filter "label=com.docker.compose.service=$svc" --format '{{.Names}} {{.Status}}')
+        $rows += @(& docker ps -a --filter "label=com.docker.compose.project=$($ProdEnv.name)" --filter "label=com.docker.compose.service=$svc" --format '{{.Names}} {{.Status}}')
     }
     $rows = @($rows | Where-Object { $_ })
     if (-not $rows) {
@@ -135,13 +139,13 @@ function RunningShaMismatch([string]$sha, [string]$service, [bool]$aiWasRunning)
     # before the deploy), and the image is compared by content (Get-MmImageContentId), as compose decides a recreate.
     $aiHost = AiHostMode
     $covered = Get-MmDeployServices -AllServices $KnownServices -Service @($service | Where-Object { $_ }) -AiAlways ($aiHost -and $aiHost.Mode -eq 'always') -AiRunning $aiWasRunning
-    return @(Get-MmShaMismatch -Sha8 (Get-MmSha8 $sha) -Services $covered -Prefix 'marketmind-prod')
+    return @(Get-MmShaMismatch -Sha8 (Get-MmSha8 $sha) -Services $covered -Prefix $ProdEnv.name)
 }
 function DeployWithSmoke([string]$sha, [string]$service, [string]$pages = '', [switch]$Reuse) {
     $prev = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
-    $aiWasRunning = Test-MmAiRunning -Project 'marketmind-prod'   # T-1550: read before the up, as Run-Docker reads it
+    $aiWasRunning = Test-MmAiRunning -Project $ProdEnv.name   # T-1550: read before the up, as Run-Docker reads it
     Deploy $sha $service -Reuse:$Reuse
-    for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' marketmind-prod-web 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }   # T-972 name
+    for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' "$($ProdEnv.name)-web" 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }   # T-972 name
     $stamp = if (-not $service -or $service -eq 'web') { $sha } else { 'none' }
     $mismatch = @(RunningShaMismatch $sha $service $aiWasRunning)
     $deployExit = $script:RunDockerExit
@@ -230,6 +234,9 @@ switch ($Command) {
         if ($Rest -contains '-Mirror') { $a += '-Mirror' }
         Say "dev stack $act$(if ($Rest -contains '-Mirror') { ' (live mirror)' })"
         & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Removed|Error|error:|refus|Could not|FAIL|URL|MIRROR|smoke' } | ForEach-Object { Write-Host "  $_" }
+        $devExit = $LASTEXITCODE   # T-1575: a failed up was reported as success (exit 0) before
+        if ($devExit -ne 0) { Say "dev stack $act FAILED (Run-Docker exit $devExit)"; exit 1 }
+        if ($act -eq 'up') { Say "local app: $($DevEnv.url)" }
         if ($act -eq 'down') {
             # T-1569: the dev stack builds its own marketmind/<service>:dev set (~8 GB of tags); it goes with the stack
             $devImages = @(& docker images --format '{{.Repository}}:{{.Tag}}' 2>$null | Where-Object { $_ -match '^marketmind/[a-z-]+:dev$' })

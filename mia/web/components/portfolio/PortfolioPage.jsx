@@ -15,7 +15,7 @@ import { usePortfolio } from '@/hooks/usePortfolio';
 import { useHoldings } from '@/hooks/useHoldings';
 import QuoteAge from './QuoteAge';
 import { mapPortfolioView, mapPortfolioReadState, dayGainPercentage, applyLivePrices, buildManualHolding, mapKiteHoldings, holdingValue, portfolioDecisionFields, livePriceState, livePriceCounts } from './model';
-import {PageGrid, PageLayout, Card, StatTile, StatusChip, DataTable, EmptyState, ErrorState, Loading, KeyValueRows, Sparkline} from '@/components/ui';
+import {PageGrid, PageLayout, Card, StatTile, StatusChip, DataTable, ErrorState, Loading, KeyValueRows, Sparkline, useGridCols} from '@/components/ui';
 import {ContractLink} from '@/components/chart/ContractQuickView';
 
 const StockAnalysisModal = dynamic(() => import('@/components/StockAnalysisModal'), {
@@ -612,6 +612,7 @@ export default function PortfolioPage() {
   const kiteRows = portfolio.kiteHoldings.data?.ok && Array.isArray(portfolio.kiteHoldings.data.rows)
     ? portfolio.kiteHoldings.data.rows : [];
   const riskDay = useQuery(riskDayQuery(true));   // the shell's own key: the Market panel's open risk read, no second request
+  const gridCols = useGridCols(false);
   const holdingsRead = mapPortfolioReadState({isLoading: portfolio.holdings.isLoading, isError: portfolio.holdings.isError, data: portfolio.holdings.data});
   const insightsLoading = portfolio.insights.isPending;
   const runInsights = portfolio.insights.mutateAsync;
@@ -964,7 +965,7 @@ export default function PortfolioPage() {
       {/* ── CSV format hint ──────────────────────── */}
       {rows.length === 0 && !showAddForm && holdingsRead.state === 'empty' && <details className={styles.emptyLine} data-testid="portfolio-empty-import">
         <summary>No imported holdings yet. Kite holdings stay separate.</summary>
-        <div><span>Imported holdings are stored in this browser.</span>
+        <div><span>Imported holdings are saved by MIA on this machine, not in this browser.</span>
           <button type="button" onClick={() => fileRef.current?.click()}>Upload CSV / Excel</button></div>
       </details>}
 
@@ -1002,7 +1003,7 @@ export default function PortfolioPage() {
 
       </div>);
   const insightsBody = (<div data-testid="portfolio-insights">
-        {rows.length === 0 && <p className={styles.empty}>Add or upload holdings in the Holdings view to run position insights.</p>}
+        {rows.length === 0 && <p className={styles.empty}>Add or upload holdings in the Imported list to run position insights.</p>}
       {/* ── Portfolio Insights ───────────────────── */}
       {rows.length > 0 && (
         <div style={{
@@ -1209,7 +1210,8 @@ export default function PortfolioPage() {
       </div>);
   const summaryBody = (<div data-testid="portfolio-summary">
       {rows.length > 0 && <HoldingsSummary summary={summary} showRupees={showRupees} />}
-        {rows.length === 0 && <Card title="Portfolio summary"><EmptyState kind="portfolio" title="Portfolio summary">Portfolio summary is available after you add or upload holdings.</EmptyState></Card>}
+      {/* T-1577: the card's own title already says "Portfolio summary"; the empty state is one plain sentence */}
+      {rows.length === 0 && <p className="ui-state" data-testid="portfolio-summary-empty">Totals appear after you add or upload holdings.</p>}
       {/* ── Analysis panel ───────────────────────── */}
       {rows.length > 0 && (
         <div style={{
@@ -1323,21 +1325,30 @@ export default function PortfolioPage() {
   const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, cash: riskDay.data ? (isFinite(Number(account?.live_cash)) ? Number(account.live_cash) : null) : undefined,
     cashAt: account?.live_cash_as_of || null, cashReason, imported: rows.length, importedPnl: rows.length ? summary.totalPnl : null,
     importedState: holdingsRead.state, showRupees, closed: !marketOpen});
-  const cards = [
-    ...holdingCards(kite, {showRupees, kiteAt}),
-    {id: 'kite', title: 'Kite holdings', asOf: kite ? kiteAt : undefined, staleAfterS: 300, w: 2, h: 2,   // wide (spec 3.3 R3: a table): its 6 columns never fit one column (t1095)
-      ...(kite ? {} : {state: kiteReason ? 'na' : undefined, reason: kiteReason || undefined}),
-      chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{kite ? 'read-only' : 'not read'}</span>,
-      body: <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} />},
-    {id: 'cash', title: 'Cash and margin', asOf: account?.live_cash_as_of || undefined, staleAfterS: 900,
-      body: <dl className={styles.facts}>
-        <div><dt>Cash in Kite</dt><dd>{showRupees && isFinite(Number(account?.live_cash)) ? fmtCur(account.live_cash) : showRupees ? cashReason || 'reading…' : HIDDEN}</dd></div>
-        <div><dt>Day start</dt><dd>{showRupees && isFinite(Number(account?.opening_balance)) ? fmtCur(account.opening_balance) : '—'}</dd></div>
-      </dl>},
-    {id: 'imported', title: 'Imported list', w: 2, h: 2, chip: rows.length ? <span className="ui-chip">{rows.length} stocks</span> : null, body: importedBody},
-    {id: 'insights', title: 'Insights', w: 2, h: 2, body: insightsBody},   // wide: beside the 2-wide Imported list it fills the bottom rows at 4 columns (no blank cell, t595)
-    {id: 'summary', title: 'Portfolio summary', body: summaryBody},
-  ];
+  // T-1576 (lead decision 24 Oct; t595 empty band at 1673): with nothing imported, the Imported list, Insights and the
+  // Portfolio summary each have one line to say, so they take one row and the Kite holdings card takes the height:
+  // at 4 columns the Kite card spans all four rows beside them (its allocation chart grows, its table has room for a
+  // long list), at 3 columns cash sits with the holding cards and the summary and insights stack beside the Kite card.
+  // With imported rows the list, summary and insights keep their 2 x 2 slots (unchanged).
+  const noImport = rows.length === 0;
+  const fourCols = (gridCols ?? 0) >= 4;
+  const kiteTall = noImport && fourCols;
+  const kiteCard = {id: 'kite', title: 'Kite holdings', asOf: kite ? kiteAt : undefined, staleAfterS: 300, w: 2, h: kiteTall ? 4 : 2,   // wide (spec 3.3 R3: a table): its 6 columns never fit one column (t1095)
+    ...(kite ? {} : {state: kiteReason ? 'na' : undefined, reason: kiteReason || undefined}),
+    chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{kite ? 'read-only' : 'not read'}</span>,
+    body: <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={portfolio.kiteHoldings.data?.syncedAt} tall={kiteTall} />};
+  const cashCard = {id: 'cash', title: 'Cash and margin', asOf: account?.live_cash_as_of || undefined, staleAfterS: 900,
+    body: <dl className={styles.facts}>
+      <div><dt>Cash in Kite</dt><dd>{showRupees && isFinite(Number(account?.live_cash)) ? fmtCur(account.live_cash) : showRupees ? cashReason || 'reading…' : HIDDEN}</dd></div>
+      <div><dt>Day start</dt><dd>{showRupees && isFinite(Number(account?.opening_balance)) ? fmtCur(account.opening_balance) : '—'}</dd></div>
+    </dl>};
+  const importedCard = {id: 'imported', title: 'Imported list', w: 2, h: noImport ? 1 : 2, chip: rows.length ? <span className="ui-chip">{rows.length} stocks</span> : null, body: importedBody};
+  const insightsCard = {id: 'insights', title: 'Insights', w: noImport && !fourCols ? 1 : 2, h: noImport ? 1 : 2, body: insightsBody};   // wide beside the 2-wide Imported list: no blank cell at 4 columns (t595)
+  const summaryCard = {id: 'summary', title: 'Portfolio summary', body: summaryBody};
+  const tiles = holdingCards(kite, {showRupees, kiteAt});
+  const cards = !noImport ? [...tiles, kiteCard, cashCard, importedCard, insightsCard, summaryCard]
+    : fourCols ? [...tiles, kiteCard, cashCard, summaryCard, importedCard, insightsCard]
+    : [...tiles, cashCard, kiteCard, summaryCard, importedCard, insightsCard];
   return (
     <main className={styles.holdingsPage} data-testid="portfolio-page">
       <h1 className="ui-sr">Trades · Holdings</h1>
@@ -1348,9 +1359,10 @@ export default function PortfolioPage() {
 }
 
 /** The Kite holdings card: the broker state in words, the allocation and the holdings table (read-only, from Kite). */
-export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, checkedAt = null}) {
+export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, checkedAt = null, tall = false}) {
   const kite = kiteFigures(rows);
-  return <section aria-label="Kite holdings overview" className={styles.kiteBody}>
+  // tall (the card spans the grid's height, T-1576): the allocation chart is larger and the parts share the height
+  return <section aria-label="Kite holdings overview" className={styles.kiteBody} data-tall={tall || undefined}>
     {broker ? <p className="ui-state" role="status" data-state={broker.state} title={broker.detail}>{broker.title}{showRupees ? '' : ' · P&L values hidden on this host'}</p> : null}
     {kite.valued.length ? <>
       <KiteAllocation kite={kite} rows={rows} />

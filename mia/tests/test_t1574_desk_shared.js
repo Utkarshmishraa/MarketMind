@@ -1,0 +1,103 @@
+// T-1574 (owner 24 Oct 2026: the Desk moves into the web app, staged): the pure pieces both Desks now share, moved out of
+// desk-v2.js into desk-model.js / desk-view.js (the React Desk in mia/web/components/desk imports them). Run on the old
+// Desk's SIMULATED HTTP fixture (tests/e2e/desk-fixture.cjs) with its fixed clock T0; never market or account data.
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const {test, before, after} = require('node:test');
+const dash = path.join(__dirname, '../orchestrator/dashboard');
+const M = require(path.join(dash, 'desk-model.js'));
+const V = require(path.join(dash, 'desk-view.js'));
+const {createServer, T0} = require(path.join(__dirname, '../../tests/e2e/desk-fixture.cjs'));
+
+let fx, src, desk;
+before(async () => {
+  fx = createServer();
+  await new Promise(r => fx.server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${fx.server.address().port}`;
+  const get = async u => (await fetch(base + u)).json();
+  const reads = {};
+  for (const [name, s] of Object.entries(M.SOURCES)) if (!['testQueue', 'outcomes'].includes(name)) reads[name] = await get(s.url);
+  const cfg = reads.config;
+  src = M.srcBundle({...reads, ideas: reads.ideas.items, history: M.decidedEntriesToday(reads.history.items, T0),
+    limits: {...cfg.risk_limits, backtest_gate: cfg.backtest_gate || null}, alertHistory: reads.alertHistory.items});
+  desk = M.buildDesk(src, {now: T0, isAcked: () => false, isSnoozed: () => false});
+});
+after(() => fx.server.close());
+
+test('srcBundle: one bundle shape, null for a source not read yet', () => {
+  const b = M.srcBundle({monitor: {a: 1}});
+  assert.deepEqual(b.monitor, {a: 1});
+  assert.equal(b.ideas, null);
+  assert.deepEqual(b.limits, {});
+  assert.ok(b.seen instanceof Map);
+  assert.equal(b.soundNote({}), '');
+});
+
+test('withCaseDetail merges only the evidence keys of GET /inbox/{id}; list fields stay the /monitor row\'s', () => {
+  const row = desk.byKey.get('q:25100');
+  assert.ok(M.caseDetailNeeded(row, 'desk'));
+  assert.equal(M.caseDetailNeeded(row, undefined), false, 'a full /monitor body (replay) needs no detail read');
+  assert.equal(M.withCaseDetail(row, null, 'desk').src._detail, 'loading');
+  assert.equal(M.withCaseDetail(row, {state: 'error', reason: 'HTTP 503'}, 'desk').src._detail_reason, 'HTTP 503');
+  const merged = M.withCaseDetail(row, {state: 'ok', body: {sizing: {x: 1}, status: 'REJECTED', message: 'm'}}, 'desk').src;
+  assert.equal(merged._detail, 'ok');
+  assert.deepEqual(merged.sizing, {x: 1});
+  assert.equal(merged.status, row.src.status, 'the list field is not overwritten by the detail');
+});
+
+test('deskKpiFacts: the six KPIs in order, from the reads, with their age and reason', () => {
+  const k = M.deskKpiFacts(desk, {monitor: src.monitor, riskDay: src.riskDay, watch: src.watch, at: {monitor: T0, riskDay: T0, watch: T0}, err: {}}, T0);
+  assert.deepEqual(k.map(x => x.id), ['open', 'decide', 'waiting', 'losses', 'nifty', 'done']);
+  assert.equal(k[0].value, String(desk.lanes.find(l => l.id === 'active').total));
+  assert.equal(k[0].state, 'crit', 'an open trade is at its stop');
+  const down = M.deskKpiFacts(desk, {monitorError: 'HTTP 503', at: {}, err: {riskDay: 'x'}}, T0);
+  assert.match(down[1].reason, /Orchestrator not answering \(HTTP 503\)/);
+  assert.equal(down[3].reason, 'risk-day not readable');
+});
+
+test('focusTarget: latest = the newest CRITICAL; an alert id opens the row that carries it', () => {
+  assert.equal(M.focusTarget(desk, 'latest', () => false).key, 'pos:p3');
+  assert.equal(M.focusTarget(desk, 'al-crit', () => false).key, 'pos:p3');
+  assert.equal(M.focusTarget({critical: [], rows: []}, 'latest'), null);
+});
+
+test('rowView: at most two chips, the row\'s status chip always among them; line 3 is the held numbers first', () => {
+  const v = M.rowView({kind: 'pick', name: 'SIM', flags: ['CHASE', 'EXPIRES TODAY'], chip: {text: 'BLOCKED', tone: 'crit'}});
+  assert.deepEqual(v.chips.map(c => c.text), ['CHASE', 'BLOCKED']);
+  assert.equal(M.rowView({kind: 'pick', name: 'SIM', holdLine: 'H', lvl: 'L'}).line3, 'H');
+  assert.equal(M.rowView(desk.byKey.get('pos:p3')).glyph, 'critical');
+});
+
+test('entryLaneView: none at 1366, the nearest 3 wider, all when opened or on a phone', () => {
+  const rows = [1, 2, 3, 4, 5].map(i => ({name: `NIFTY ${i}`, dist: `${i}%`}));
+  assert.equal(M.entryLaneView(rows, {bp: '1366'}).shown, 0);
+  assert.equal(M.entryLaneView(rows, {bp: '1920'}).shown, 3);
+  assert.equal(M.entryLaneView(rows, {bp: '1366', all: true}).shown, 5);
+  assert.equal(M.entryLaneView(rows, {phone: true}).shown, 5);
+  assert.equal(M.entryLaneView(rows, {bp: '1366'}).head, 'nearest NIFTY 1% · all (5) ▸');
+  assert.equal(M.entryLaneView([], {}).hidden, true);
+});
+
+test('caseEvents: this row\'s alert groups newest first, in words', () => {
+  const ev = M.caseEvents(desk.byKey.get('pos:p3'), () => false);
+  assert.ok(ev.length >= 1);
+  assert.match(ev[0].text, /stop hit at 89\.50/);
+  assert.equal(M.caseEvents(desk.byKey.get('pos:p3'), () => true)[0].tier, 'acked');
+});
+
+test('levelsCardOf / caseHead: the full ladder, the act-now facts and the ranked warnings of the case header', () => {
+  const row = desk.byKey.get('pos:p3');
+  const steps = M.caseSteps(row, src, {now: T0, isAcked: () => false, isSnoozed: () => false, readOnly: false});
+  const T = V.ticketOf(row, steps, src, T0);
+  const L = V.levelsCardOf(T);
+  assert.deepEqual(L.rows.map(r => [r.label, r.value]), [['AVG', '100.00'], ['CURRENT STOP', '90.00'], ['T1', '130.00']]);
+  assert.equal(L.label, 'option premium in ₹, per lot where known');
+  const h = V.caseHead(row, steps, T, src, {now: T0});
+  assert.equal(h.status.text, 'STOP REACHED');
+  assert.deepEqual(h.cells.map(c => c.field), ['entry', 'stop', 'dist', 'target', 'now']);
+  assert.equal(h.cells.find(c => c.field === 'dist').value, '18.9% above the stop');
+  assert.equal(V.WARN_RANK('PAST SL'), 0);
+  assert.ok(V.WARN_RANK('HARD TO EXIT') < V.WARN_RANK('HELD'));
+  assert.equal(V.levelsCardOf({entry: {label: 'TRIGGER'}, ladder: {}}), null, 'an approaching idea has no levels card');
+  assert.deepEqual(V.CARD_ORDER.slice(0, 3), ['levels', 'decision', 'alert']);
+});

@@ -52,7 +52,8 @@ from typing import Any, Callable
 
 from replay_lab.backtest import data_root, load_config
 from replay_lab.backtest.stats import LABELLED, cell_metrics, gate_cells, known_as_of, layer_key, month_folds
-from replay_lab.splits import calibration_sessions, embargo_sessions, embargoed_split, load_validation
+from replay_lab.splits import (calibration_sessions, embargo_sessions, embargoed_split, horizon_embargo,
+                               load_validation, widen_embargo)
 from strategy_lab.stats import deflated_sharpe_from_returns
 
 CERTIFIED, FAILED = "CERTIFIED", "FAILED"
@@ -148,7 +149,8 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
                                    calibration_sessions(validation), embargo_sessions(validation))
     dev, gap, hold = split_result["development"], split_result["embargo"], split_result["holdout"]
     dev_set, hold_set = set(dev), set(hold)
-    folds = month_folds(dev, int(split.get("walk_forward_min_train", 10)), split_result["embargo_sessions"])
+    min_train = int(split.get("walk_forward_min_train", 10))
+    folds_memo: dict[int, list[str]] = {}
     families, classes = library.get("families") or {}, library.get("classes") or {}
     results, dev_ok, p_values, dev_series = [], {}, {}, {}
     for key, rows in sorted(candidate_cells(trades, gate, library).items()):
@@ -167,8 +169,14 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
             entry.update(status="MODELLED_SCREEN_ONLY",
                          note="modelled evidence may only hold; certification needs real-option trades")
             continue
+        # T-1581: the cell's gap before its holdout is at least its longest labelling horizon (a 10-session stock
+        # idea entered on the last development day must not be scored on holdout bars); development is unchanged
+        cell_split = widen_embargo(split_result, horizon_embargo(rows, validation))
+        cell_embargo = cell_split["embargo_sessions"]
+        if cell_embargo not in folds_memo:
+            folds_memo[cell_embargo] = month_folds(dev, min_train, cell_embargo)
         first = recorded(key)
-        cell_hold = list(hold)
+        cell_hold = list(cell_split["holdout"])
         used: set[str] = set()
         if key not in repeat:
             if first and first.get("config_version") == config_version:
@@ -176,8 +184,8 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
                              note="holdout already evaluated once for this config version; a repeat needs --repeat")
                 continue
             # T-1155: sessions spent by ANY earlier evaluation of this cell are never untouched again, whatever the config
-            used = set(spent(key, list(hold))) if spent else (set(hold) if first else set())
-            cell_hold = [s for s in hold if s not in used]
+            used = set(spent(key, list(cell_hold))) if spent else (set(cell_hold) if first else set())
+            cell_hold = [s for s in cell_hold if s not in used]
             if used and not cell_hold:
                 entry.update(status="REFUSED_SPENT_HOLDOUT", recorded=(first or {}).get("verdict"),
                              spent_sessions=len(used),
@@ -186,7 +194,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
                 continue
         dev_rows = [t for t in rows if t["session"] in dev_set and known_as_of(t, None)
                     and t.get("outcome") in LABELLED]
-        metrics = cell_metrics(dev_rows, cache_cfg, "|".join(("CERT",) + key), folds)
+        metrics = cell_metrics(dev_rows, cache_cfg, "|".join(("CERT",) + key), folds_memo[cell_embargo])
         entry["development"] = _summary(metrics)
         reasons = threshold_reasons(metrics, gate, min_trades)
         p_values[key] = metrics.get("p_value")

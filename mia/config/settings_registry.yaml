@@ -602,6 +602,63 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Recommended by the lead (docs/LIQUIDE_PLAN.md T-053, commit fccc746d, 5 Oct 2026; research docs/research/T-053-ambiguous-bars.md: AmiBroker loss-first default, LEAN worst-case fills); accepted by the owner 5 Oct 2026. T-879. T-1240 (22 Oct 2026): design or policy value chosen by the lead, accepted by the owner, not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. Approval: owner 5 Oct 2026 (T-053).'
+- id: data.option_bars_source
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: option_bars_source
+  default: kite_history
+  label: Option contract bars from
+  meaning: 'Where decisions read option contracts'' intraday (1m / 5m / 15m) bars. kite_history = the market-data history endpoint only (the behaviour before stage 3). stream = the signal engine''s 1-minute bars of the leased contract, built from its WebSocket ticks; any window the engine cannot prove complete and current falls through to history for the whole window.'
+  unit: choice
+  range: kite_history | stream
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Only after a replay of a recorded day with option tick tapes gives identical ideas, entries and exits both ways (python -m replay_lab.tools.stage3_compare); then ask your developer or assistant.'
+  note: 'T-1552 (owner 24 Oct 2026): default stays kite_history; the switch to stream needs the replay proof first (stream-built and Kite history bars differ in known ways: docs/architecture/market-data-owner.md section 3). Expected saving when switched: about 24,000 of 41,271 daily Kite history calls (23 Oct call table). UNCALIBRATED: no recorded option tick tape before 26 Oct 2026.'
+- id: data.option_bars_lease
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: option_bars_lease
+  default: true
+  label: Lease option contracts into the stream
+  meaning: 'Every fast pass leases the option contracts of open positions (tier D) and of active or waiting option ideas (tier C) into the signal engine''s one Kite WebSocket, so their tick tape is recorded (replay proof) and their 1-minute bars built. Changes no idea, entry or exit while option_bars_source is kite_history.'
+  unit: on/off
+  range: true | false
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1552 / T-1553 (24 Oct 2026). A load control, not a market value. Costs one market-data history read per new lease (the minutes before the stream started, through the day cache).'
+- id: engine.leases
+  group: engine
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: leases
+  default:
+    enabled: true
+    max_contracts: 400
+    ttl_s: 300
+    max_ttl_s: 900
+    backfill: true
+    backfill_sessions: 1
+  label: Engine option-contract leases
+  meaning: 'How many option contracts decisions may lease into the engine''s stream at once (inside ws.watch_max), how long a lease lives after its last renewal, and the one back-fill per lease (the closed minutes before the stream started, from market-data''s day cache). Leased contracts get 1-minute bars and a recorded tick tape like the engine universe.'
+  unit: block
+  range: 'max_contracts 0-3000 (clamped to ws.watch_max); ttl_s <= max_ttl_s <= 3600; backfill_sessions 1-10'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1552 / T-1553 (24 Oct 2026). Kite allows 3000 instruments per WebSocket connection and 3 connections per API key (https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-10-22); 400 leases plus the universe (at most 303) stays far inside one connection. The 23 Oct replay read 161 distinct option contracts in 94 minutes. UNCALIBRATED first guess, a load control, not a market rule.'
 - id: rules.staged_levels
   group: rules
   source:
@@ -2054,6 +2111,49 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: alerts.personal_account_reads
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/tracker.yaml
+    path: tracker.account_reads
+  default: poll
+  label: How the Tracker reads your Kite account
+  meaning: 'poll (today): positions, GTTs and the trade journal every 3 s in session. events (T-1556): a Kite order update reads them at once and keeps the 3 s cadence for a short burst; between updates they are read on the reconcile intervals. Stop and target checks keep running every pass on the live tick price; any open position without a fresh tick, an unhealthy update stream or a failed read brings back the 3 s cadence by itself. The environment TRACKER_ACCOUNT_READS overrides it on one machine.'
+  unit: mode
+  range: poll | events
+  risk_class: OPERATIONS
+  status: DECISION_PENDING
+  enforcement: ENFORCED
+  enforcement_evidence: 'mia/trade_tracker/account_reads.py AccountReadSchedule.due, called by PersonalTracker.session_pass every pass.'
+  decided_by: USER
+  note: 'Owner 24 Oct 2026: default poll until the Monday live check of events mode passes.'
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant; needs a Tracker restart outside market hours.'
+- id: alerts.personal_account_read_intervals
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/tracker.yaml
+    path: tracker.events
+  default:
+    positions_reconcile_seconds: 20
+    gtts_reconcile_seconds: 60
+    trades_reconcile_seconds: 300
+    burst_seconds: 15
+    stream_silence_seconds: 15
+    stream_heartbeat_seconds: 5
+    stream_path: /orders/stream
+  label: Account read intervals (events mode)
+  meaning: 'Only in events mode: positions every 20 s (capped at two thirds of the 30 s quote age), GTTs every 60 s, the trade journal every 5 min and after each fill; 15 s of the 3 s cadence after an update; the update stream counts as unhealthy after 15 s without a message.'
+  unit: seconds
+  range: 1-600
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'mia/trade_tracker/account_reads.py load_config / AccountReadSchedule.due.'
+  decided_by: ARCHITECT
+  note: 'Load and staleness trade-off; no primary source. Message format of Kite order updates: https://kite.trade/docs/connect/v3/websocket/ (retrieved 2026-10-24).'
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant; needs a Tracker restart outside market hours.'
 - id: alerts.personal_plan_exit
   group: alerts
   source:
@@ -3283,6 +3383,25 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'UNCALIBRATED: no primary source; chosen before any scoring and only changed through a recorded review (phase 2, T-1346).'
+- id: alerts.held_track_promotion
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alert_review.yaml
+    path: held_track.promotion
+  default:
+    min_regime_sessions: 30
+    min_session_t: 2.0
+  label: Held-idea paper track promotion bars
+  meaning: 'T-1588: every idea the backtest gate held is scored on paper (recorded ask at the trigger, recorded bid at the exit, costs) per family and market type. A held family of one market type is put to the owner for a manual decision only after this many forward sessions of that market type and this session-clustered t, with positive expectancy under doubled slippage and the same sign as the 10-year modelled cell. Nothing is released automatically and no verdict changes.'
+  unit: sessions, t
+  range: 'sessions 10-200, t 1-4'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: USER
+  how_to_change: 'Owner decision only: ask your developer or assistant to make the change.'
+  note: 'Process bars proposed by the quant review of 24 Oct 2026 (local-data/plugin-reviews/quant-specialist-2026-10-24.md) and accepted as T-1588; not a market rule.'
 - id: ops.batch_recovery
   group: ops
   source:
@@ -3861,8 +3980,6 @@ settings:
     universe: total_market
     min_daily_sessions: 60
     notional_rupees: 100000
-    horizon_sessions: null
-    short_intraday_only: true
   label: Backtest equity
   meaning: Equity backtest bar size, notional and universe.
   unit: block
