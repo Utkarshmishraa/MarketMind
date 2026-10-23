@@ -1,0 +1,13 @@
+{
+  "_doc": "T-1495: the one list of the stack's services (compose.yaml defines them; tests/ops/test_t1495_services_list.py checks the two agree). tier 1 = always runs, checked by the morning go/no-go and the watchdog; tier 3 = on demand (T-1172). capture = records market data, never rebuilt or restarted in session (T-1130). dev = part of the agents' dev stack (T-1137). Hotfixable = tier 1 and not capture. Readers: Run-Docker.ps1, scripts/mm.ps1, scripts/go_no_go.py, scripts/hotfix_plan.py, deploy/docker/watchdog.py, deploy/docker/tests/Test-DeployImages.ps1, tests/ops.",
+  "services": [
+    {"name": "web", "tier": 1, "capture": false, "dev": true},
+    {"name": "server", "tier": 1, "capture": false, "dev": true},
+    {"name": "decisions", "tier": 1, "capture": false, "dev": true},
+    {"name": "trades", "tier": 1, "capture": false, "dev": true},
+    {"name": "market-data", "tier": 1, "capture": false, "dev": true},
+    {"name": "live-signals", "tier": 1, "capture": true, "dev": true},
+    {"name": "jobs", "tier": 1, "capture": true, "dev": false},
+    {"name": "ai", "tier": 3, "capture": false, "dev": false}
+  ]
+}

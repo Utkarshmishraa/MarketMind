@@ -1,10 +1,12 @@
 """T-1137 (owner 20 Oct 2026: "localhost for you and production docker build for me to debug ... one login can logout
 another"): Run-Docker -Stack dev is a second stack that can never touch production or its Kite session."""
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
 COMPOSE = (ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
+SERVICES = json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]   # T-1495
 
 
 def test_dev_stack_has_its_own_project_data_images_port_and_role():
@@ -19,7 +21,8 @@ def test_dev_stack_has_its_own_project_data_images_port_and_role():
     for want in ("MARKETMIND_ROLE = 'dev'", "MARKETMIND_IMAGE_TAG = 'dev'", "MARKETMIND_WEB_PORT = '3400'",
                  "MARKETMIND_MARKET_SOURCE = 'replay'"):
         assert want in dev
-    assert "$DevServices = @('web', 'server', 'decisions', 'trades', 'market-data', 'live-signals')" in RUN
+    assert "$DevServices = Get-MmServices -Kind dev" in RUN   # T-1495: services.json; no jobs, no ai in dev
+    assert not {s["name"] for s in SERVICES if s["dev"]} & {"jobs", "ai"}
     assert "${MARKETMIND_IMAGE_TAG:-prod}" in COMPOSE and "127.0.0.1:${MARKETMIND_WEB_PORT:-3300}:3000" in COMPOSE
 
 
@@ -28,7 +31,7 @@ def test_production_keeps_the_capture_hold_and_dev_never_finds_production_contai
     assert '"label=com.docker.compose.project=$Project"' in RUN and '"$($env:MARKETMIND_NAME_PREFIX)-web"' in RUN
     # T-972: containers say what they do; the prefix keeps the two stacks' names apart
     assert "MARKETMIND_NAME_PREFIX = 'marketmind-dev'" in RUN and "MARKETMIND_NAME_PREFIX = 'marketmind-prod'" in RUN
-    for purpose in ("web", "server", "decisions", "trades", "market-data", "live-signals", "jobs", "ai"):
+    for purpose in (s["name"] for s in SERVICES):
         assert f"container_name: ${{MARKETMIND_NAME_PREFIX:-marketmind-prod}}-{purpose}" in COMPOSE
 
 

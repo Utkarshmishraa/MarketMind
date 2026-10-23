@@ -40,7 +40,8 @@ STATE_DIR = DATA_ROOT / "watchdog"
 DIAG_SERVICES = {"decisions"}          # services that get a stack dump + log capture before a restart
 # T-1172 (owner 21 Oct, tier 3 on demand): the AI service sits behind the compose profile 'ai' (T-1225: its ai-web page is retired). Absent or stopped is a
 # normal state ("AI off"): never an action, incident or warning. Running and unhealthy is healed like any other service.
-ON_DEMAND = {"ai"}
+SERVICES = json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]   # T-1495
+ON_DEMAND = {s["name"] for s in SERVICES if s["tier"] != 1}
 AI_MODES = ("always", "on-demand")
 NEWS_WRITERS = ("aiad", "server")
 

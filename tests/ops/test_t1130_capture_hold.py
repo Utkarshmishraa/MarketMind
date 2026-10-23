@@ -13,7 +13,7 @@ def test_the_capture_hold_runs_before_the_lock_and_any_build():
     assert hold < RUN.index("Enter-RunDockerLock") < RUN.index("git -C $repoRoot archive")
     block = RUN[hold:RUN.index("# T-897")]
     assert "Get-MarketHoursHold" in block and "market_calendar.json" in block   # the one hold rule, holiday-aware
-    assert "$CaptureServices = @('live-signals', 'jobs')" in block
+    assert "$CaptureServices = Get-MmServices -Kind capture" in block   # T-1495: services.json
     for refusal in ("'down' refused", "a full '$Action' refused", "capture market data and are not rebuilt"):
         assert refusal in block
     assert "-not $AllowInSession" in block
@@ -24,5 +24,5 @@ def test_the_runner_never_hotfixes_capture_and_its_behaviour_test_exists():
     # capture services; Run-Docker keeps its own market-hours hold underneath (Test-RunDockerCaptureHold.ps1)
     assert "scripts/hotfix-check.sh" in MM
     plan = (ROOT / "scripts" / "hotfix_plan.py").read_text(encoding="utf-8")
-    assert 'CAPTURE = ("live-signals", "jobs")' in plan
+    assert 'CAPTURE = tuple(s["name"] for s in _SERVICES if s["capture"])' in plan   # T-1495: services.json
     assert (ROOT / "deploy" / "docker" / "tests" / "Test-RunDockerCaptureHold.ps1").is_file()
