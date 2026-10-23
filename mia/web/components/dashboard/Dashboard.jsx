@@ -125,7 +125,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     showPre: PRE_PHASES.has(phase.id), plan: plan?.data, planError: plan?.error || '', planAsOf: plan?.data?.as_of || null,
     dashboardSource: `Dashboard company quotes · ${universe?.source || 'Kite quote snapshot'}`,
     dashboardAsOf: heatStamp, dashboardStale: heatFresh.stale || Boolean(frozen),
-    dashboardLoading: universe?.status === 'LOADING' || universe?.status === 'SWITCHING',
+    dashboardLoading: ['LOADING', 'SWITCHING', 'FILLING'].includes(universe?.status),
     moverLists, briefMovers,
     sectorLeaders: best ? [{...best, displayMove: signedPct(best.avg)}] : [],
     sectorLaggards: worst ? [{...worst, displayMove: signedPct(worst.avg)}] : [],
@@ -161,6 +161,10 @@ export function dashboardCards({view, ui, set, universe, sparks = {}}) {
   const closed = view.closed;
   const indexAge = row => (row?.timestamp ? {asOf: row.timestamp, staleAfterS: stale, closed} : {});
   const heatAge = view.dashboardAsOf ? {asOf: view.dashboardAsOf, staleAfterS: stale, closed: closed || Boolean(view.frozen)} : {};
+  // T-1328: the heatmap heading is the index just picked; the Sectors and Biggest moves cards name the index their
+  // figures come from, and say which one is loading while the previous list is still shown
+  const picked = String(ui.selected || '').replace(/^NSE:/, '') || universe.name || 'Index';
+  const dataIndex = universe.status === 'SWITCHING' ? `${universe.name} (loading ${universe.switchingTo})` : universe.name || 'index';
   // T-584: until the shell's first index answer arrives the index cards say they are reading, never "not in the feed"
   const reading = <p className="ui-state" role="status" aria-label="Loading indices">Reading the index feed…</p>;
   // h 2: an index day card's range, spark and selector need two rows; declaring them keeps the reading skeleton at its
@@ -194,14 +198,14 @@ export function dashboardCards({view, ui, set, universe, sparks = {}}) {
     {id: 'plan', title: 'Levels to watch', ...(view.planAsOf ? {asOf: view.planAsOf, staleAfterS: 24 * 3600} : {}),
       ...(view.plan || !view.planError ? {} : {state: 'na', reason: `pre-market plan: ${view.planError}`}),
       body: <LevelsBody prevRanges={view.prevRanges} events={view.events} />},
-    {id: 'sectors', title: `Sectors · ${universe.name || 'index'}`, ...heatAge, body: <SectorBars sectors={view.sectors} frozen={view.frozen} />},
-    {id: 'moves', title: `Biggest moves · ${universe.name || 'index'}`, ...heatAge,
+    {id: 'sectors', title: `Sectors · ${dataIndex}`, ...heatAge, body: <SectorBars sectors={view.sectors} frozen={view.frozen} />},
+    {id: 'moves', title: `Biggest moves · ${dataIndex}`, ...heatAge,
       body: <MoversBody lists={view.moverLists} basis={ui.moversBasis} onBasis={set.moversBasis} onOpen={set.research} frozen={view.frozen} />},
     {id: 'news', title: 'Market news', ...(view.news.asOf ? {asOf: view.news.asOf, staleAfterS: 900} : {}),
       chip: view.news.about.length ? <Chip tone="dec">{view.news.about.length} about your stocks</Chip> : null,
       body: <NewsBody news={view.news} mine={view.news.symbols} />, detail: <NewsBody news={view.news} limit={20} mine={view.news.symbols} />},
     // the heatmap's age sits in its footer: its head holds the index chooser and order, which must not move when an age arrives
-    {id: 'heat', title: `${universe.name || 'Index'} heatmap`, w: 2, h: 2,
+    {id: 'heat', title: `${picked} heatmap`, w: 2, h: 2,
       chip: <HeatControls mode={ui.heatMode} onMode={set.heatMode} choices={view.choices} more={view.more} selected={ui.selected} onSelect={set.selected} />,
       body: <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} />,
       // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
