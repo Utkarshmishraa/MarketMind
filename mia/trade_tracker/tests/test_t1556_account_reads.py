@@ -6,6 +6,7 @@ saved and that a stop alert is never later than today. Never a Kite call: everyt
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
@@ -147,15 +148,24 @@ def build(tmp_path, cfg: AccountReadsConfig, trades: list[Trade], name: str = "t
     return tracker, upstream, clock
 
 
+ENGINE = {"seq": 0}   # the fake live-signals passthrough's update counter (GET /orders/stream body, T-1552 item 5)
+
+
+def _ws(connected: bool) -> dict:
+    return {"state": "connected" if connected else "disconnected", "connected": connected}
+
+
 def heartbeat(connected: bool = True) -> dict:
-    return {"ws": {"state": "connected" if connected else "disconnected", "connected": connected}, "orders": []}
+    return {"seq": ENGINE["seq"], "first_seq": 1, "missed": False, "updates": [], "ws": _ws(connected),
+            "source": "KITE_WEBSOCKET_ORDER_UPDATE"}
 
 
 def order_update(tr: Trade, status: str, filled: int) -> dict:
-    return {"ws": {"state": "connected", "connected": True},
-            "orders": [{"type": "order", "data": {"order_id": f"{tr.k}{'01' if filled and status == 'COMPLETE' else '00'}",
-                                                  "status": status, "filled_quantity": filled,
-                                                  "tradingsymbol": tr.symbol}}]}
+    ENGINE["seq"] += 1
+    order = {"order_id": f"{tr.k}{'01' if filled and status == 'COMPLETE' else '00'}", "status": status,
+             "filled_quantity": filled, "tradingsymbol": tr.symbol}
+    return {**heartbeat(), "updates": [{"seq": ENGINE["seq"], "received_at": "2026-10-05T04:00:00+00:00",
+                                         "order": order}]}
 
 
 @dataclass
@@ -351,6 +361,41 @@ def test_unhealthy_stream_restores_the_3_second_cadence(tmp_path):
     assert not feed.healthy()
     feed.apply(heartbeat())
     assert feed.healthy() and not feed.healthy(now=EVENTS.stream_silence_seconds + 0.1)   # silent beyond the limit
+
+
+def test_feed_reads_the_passthrough_contract_cursor_missed_and_restart():
+    """GET /orders/stream (T-1552 item 5): updates once each, after= the cursor on reconnect, `missed` and an engine
+    restart (seq below the cursor) count as a fill (read everything)."""
+    bodies = [{"seq": 7, "first_seq": 1, "missed": False, "updates": [], "ws": _ws(True)},
+              {"seq": 8, "first_seq": 1, "missed": False, "ws": _ws(True), "updates": [
+                  {"seq": 8, "received_at": "x", "order": {"order_id": "1", "status": "OPEN", "filled_quantity": 0}}]},
+              {"seq": 9, "first_seq": 1, "missed": False, "ws": _ws(True), "updates": [
+                  {"seq": 8, "received_at": "x", "order": {"order_id": "1", "status": "OPEN", "filled_quantity": 0}},
+                  {"seq": 9, "received_at": "x", "order": {"order_id": "1", "status": "OPEN", "filled_quantity": 350}}]}]
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(dict(request.url.params))
+        text = "".join(f"data: {json.dumps(b)}\n\n" for b in bodies)
+        return httpx.Response(200, text=text, headers={"content-type": "text/event-stream"})
+
+    feed = OrderUpdateFeed("http://127.0.0.1:8005", EVENTS, transport=httpx.MockTransport(handler))
+    seen = []
+
+    async def collect(updates):
+        seen.extend(updates)
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(feed._read(collect))
+    assert asked[0]["after"] == "0" and feed.cursor == 9
+    assert seen == [{"fill": False, "status": "OPEN"}, {"fill": True, "status": "OPEN"}]   # seq 8 once; 9 partial fill
+    with pytest.raises(RuntimeError):
+        asyncio.run(feed._read(collect))
+    assert asked[1]["after"] == "9"                                     # reconnect resumes after the cursor
+    assert feed.apply({"seq": 9, "missed": True, "updates": [], "ws": _ws(True)}) == [{"fill": True, "status": "MISSED"}]
+    assert feed.apply({"seq": 2, "missed": False, "updates": [], "ws": _ws(True)}) == [
+        {"fill": True, "status": "ENGINE_RESTARTED"}]
+    assert feed.cursor == 2
 
 
 def test_failed_read_and_untick_position_keep_today_cadence():

@@ -16,11 +16,13 @@ Safety (alerts drive stops; nothing here relaxes T-1514):
 * an update or a recovery -> every read every pass for ``burst_seconds`` (Kite's positions and trades may trail the
   postback by a moment; partial fills come as several updates).
 
-Consumed contract (live-signals passthrough; this side accepts both shapes):
-``GET {SIGNAL_ENGINE_URL}{stream_path}?heartbeat_s=N`` server-sent events, one ``data:`` JSON per message:
-``{"ws": {"connected": bool, "state": str}, "orders": [<Kite order postback payload> | {"type": "order", "data": {...}}],
-"as_of": iso}``; a heartbeat is the same with ``orders: []``. Only ``status``, ``filled_quantity`` and ``order_id`` are
-read (to tell a fill from a placement); nothing of an update is stored or logged. Read-only: no order API anywhere.
+Consumed contract (live-signals passthrough, T-1552 item 5, docs/architecture/market-data-owner.md section 7):
+``GET {SIGNAL_ENGINE_URL}/orders/stream?after=<seq>&heartbeat_s=N`` server-sent events, one ``data:`` JSON per batch
+and per heartbeat: ``{"seq": int, "first_seq": int, "missed": bool, "updates": [{"seq", "received_at", "order":
+{...}}], "ws": {"connected": bool, "state": str, ...}}``. The reader keeps the last ``seq`` it handled and reconnects
+``after=`` it; ``missed`` (the engine's ring dropped updates) or an engine restart (``seq`` below the cursor) counts as
+an update with a fill (read everything). Only ``status``, ``filled_quantity`` and ``order_id`` are read (to tell a fill
+from a placement); nothing of an update is stored or logged. Read-only: no order API anywhere.
 """
 from __future__ import annotations
 
@@ -114,12 +116,11 @@ async def sleep_or_wake(wake: asyncio.Event, seconds: float) -> bool:
     return True
 
 
-def _order_of(item: Any) -> dict | None:
-    if not isinstance(item, dict):
+def _int(value: Any) -> int | None:
+    try:
+        return None if isinstance(value, bool) else int(value)
+    except (TypeError, ValueError):
         return None
-    if item.get("type") == "order" and isinstance(item.get("data"), dict):
-        return item["data"]
-    return item if ("status" in item or "order_id" in item) else None
 
 
 class OrderUpdateFeed:
@@ -136,6 +137,7 @@ class OrderUpdateFeed:
         self.fills = 0
         self.error: str | None = None
         self._filled: dict[str, float] = {}   # order id -> filled quantity seen (memory only, never logged)
+        self.cursor: int | None = None        # the last update seq handled (reconnects ask after= it)
         self._stopping = False
 
     def healthy(self, now: float | None = None) -> bool:
@@ -150,15 +152,24 @@ class OrderUpdateFeed:
                 "updates": self.updates, "fills": self.fills, "error": self.error}
 
     def apply(self, payload: dict) -> list[dict]:
-        """One message -> the order updates it carries, each tagged ``fill`` (True when it filled quantity)."""
+        """One message -> the new order updates it carries, each tagged ``fill`` (True when it filled quantity). A
+        ``missed`` ring or an engine restart is one synthetic fill update (the positions read is the authority)."""
         self.connected, self.last_message, self.error = True, self.clock(), None
         ws = payload.get("ws") if isinstance(payload.get("ws"), dict) else {}
         self.ws_connected = bool(ws.get("connected"))
         out = []
-        for item in payload.get("orders") or []:
-            order = _order_of(item)
-            if order is None:
+        head = _int(payload.get("seq"))
+        if head is not None and self.cursor is not None and head < self.cursor:   # the engine restarted: seq from 1
+            self.cursor = 0
+            out.append({"fill": True, "status": "ENGINE_RESTARTED"})
+        if payload.get("missed"):
+            out.append({"fill": True, "status": "MISSED"})
+        for item in payload.get("updates") or []:
+            seq = _int(item.get("seq")) if isinstance(item, dict) else None
+            order = item.get("order") if isinstance(item, dict) else None
+            if seq is None or not isinstance(order, dict) or (self.cursor is not None and seq <= self.cursor):
                 continue
+            self.cursor = seq
             oid = str(order.get("order_id") or "")
             try:
                 filled = float(order.get("filled_quantity") or 0)
@@ -171,13 +182,15 @@ class OrderUpdateFeed:
             self.updates += 1
             self.fills += 1 if fill else 0
             out.append({"fill": fill, "status": str(order.get("status") or "").upper()})
+        if head is not None and (self.cursor is None or head > self.cursor) and not payload.get("updates"):
+            self.cursor = head   # first heartbeat: start after what the engine already holds
         return out
 
     def mark_down(self, error: str) -> None:
         self.connected, self.ws_connected, self.error = False, False, error
 
     async def _read(self, on_updates: Callable[[list[dict]], Awaitable[None]]) -> None:
-        params = {"heartbeat_s": self.cfg.stream_heartbeat_seconds}
+        params = {"heartbeat_s": self.cfg.stream_heartbeat_seconds, "after": self.cursor or 0}
         timeout = httpx.Timeout(connect=5.0, read=max(10.0, 3 * self.cfg.stream_heartbeat_seconds), write=5.0, pool=5.0)
         async with httpx.AsyncClient(timeout=timeout, transport=self.transport) as client:
             async with client.stream("GET", self.base + self.cfg.stream_path, params=params) as response:

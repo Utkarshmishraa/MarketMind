@@ -103,7 +103,7 @@ option contracts the engine does not stream. Leasing those contracts into the st
 `mia/config/tracker.yaml` `tracker.account_reads`: **poll** (default, today: positions, GTTs and the trade journal on
 every 3 s Tracker pass) or **events** (`mia/trade_tracker/account_reads.py`): a Kite order update (WebSocket order
 postback, https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-10-24) passed through by live-signals
-(`GET :8005/orders/stream`, contract in the module docstring) reads positions + GTTs at once (+ the trade journal on a
+(`GET :8005/orders/stream`, contract: [market-data-owner.md](market-data-owner.md) section 7) reads positions + GTTs at once (+ the trade journal on a
 fill, + the order book) and keeps the 3 s cadence for 15 s; between updates positions every 20 s, GTTs every 60 s, the
 journal every 5 min (all UNCALIBRATED). Today's 3 s cadence comes back by itself while the update stream is unhealthy
 (down, Kite socket down, or 15 s without a message), after a failed positions read, while any open position has no fresh
