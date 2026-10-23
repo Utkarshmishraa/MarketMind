@@ -574,3 +574,11 @@ Linux Chromium, fixture data only, fixed clock; each PNG was opened and only the
 - `session-research-tools` 1366x768 and 1673x908: System › Health with the research-scans drawer; the spec now steps its paused clock until the shell's refused first reads settle (it used to time out waiting for the Market panel and the Alert box).
 
 - `t629-one-screen-pages` market-news-one-screen (re-taken again, 23 Oct 20:40): News story cards became compact rows, many per card, with a `+n more` line to the drawer.
+
+## 23 Oct 2026 night: Trades trade file (T-1472) and Dashboard index cards, baselines re-taken
+
+Linux Chromium, fixture data only, fixed clock; each PNG was opened. One line per spec:
+
+- `t607-personal-trades-fit` personal-trades-v2-1366x768 / 1673x908: T-1472 - Targets & stop and the result card share the first row, the ladder is one line per level with position and per-lot rupees and fills its card, "How the money is counted" is three short facts (the rest in its drawer); T-1445 ages.
+- `t757-broker-risk` broker-risk-390: same "Your plan and GTT" card, its text moved by a sub-pixel because the Targets & stop card above it changed height (T-1472).
+- `t552-dashboard-single-screen` dashboard-v2-1366x768 / 1673x908, `t1087-main-text-token` dashboard-1366x768, `t1100-light-theme` t1100-light-dashboard-1366x768: the NIFTY 50 / NIFTY BANK today cards declare two rows (no 141 -> 290 px jump while reading) and their day line fills the card; T-1445 ages (fresh = no chip).
