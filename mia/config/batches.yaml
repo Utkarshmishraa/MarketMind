@@ -227,6 +227,23 @@ jobs:
     require_output: true                      # expected = entered ideas; a session with none is not a failure
 
 
+  - name: paper_replay
+    # T-831: REPLAY / SIMULATED scoring of the pre-registered candidate rule versions over the session's recorded ideas
+    # (orchestrator/paper_replay.py) into the paper-ledger file's own paper_replay table, never into LIVE scores. Local
+    # data only, no Kite call, never an order. Without this job nothing ever ran the replay (22 Oct: 0 REPLAY rows).
+    # Idempotent per rule version and session.
+    module: orchestrator.paper_replay
+    args: ["--rule-version", "current", "--rule-version", "t857-cap2-15m", "--rule-version", "t857-cap4-15m",
+           "--rule-version", "t857-nifty-agrees", "--sessions", "{session}"]
+    schedule: {after_close_minutes: 75}      # 16:45 IST, listed after paper_ledger (runs after it in the same pass)
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300                      # local reads, seconds in practice
+    max_retries: 0                            # a transient failure is retried by later passes (T-930 back-off)
+    kite_heavy: false
+    config_error_exit_codes: [2]              # idea database not found / pre-registration missing: not retried
+    require_output: true
+
   - name: alert_review
     # T-1343: flaw tags per LIVE entered idea of the session (orchestrator/alert_review.py; review labels, never a rule
     # change or an order) from the paper ledger above, the idea events and the archived 1-minute bars (minute_history),

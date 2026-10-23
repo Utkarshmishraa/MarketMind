@@ -280,10 +280,24 @@ class Context:
         self.members_memo: dict = {}   # T-971: point-in-time universe per session cutoff (shared by every stock)
 
 
+def staged_params_for_bars(staged: dict, minutes: int) -> dict:
+    """T-1007: the staged parameters for bars of ``minutes`` minutes. ``entry_rule: last_5m_high`` builds its reference
+    from five consecutive 1-minute bars (``staged._five_minute_highs``); coarse bars presented as one "last minute"
+    each (``as_last_minute``) never form such a bucket, so the watch-then-pullback entry (every index idea, and every
+    stock idea that is not an immediate volume-surge entry) could never fire in a coarse-bar backtest. On 5-minute bars
+    each bar IS a completed 5-minute bucket, so the reference is the last bar's high (``recent_minutes_high`` over one
+    bar): the same price the live rule takes. For other bar sizes the same rule is the nearest available (the last
+    completed bar's high), labelled by the caller's data_basis."""
+    if minutes <= 1 or staged.get("entry_rule") != "last_5m_high":
+        return staged
+    return {**staged, "entry_rule": "recent_minutes_high", "recent_minutes": 1}
+
+
 def _staged_ideas(ctx: Context, underlying: str, prev: DailyContext, bars: list[Bar], contracts: list[Contract],
-                  option_bars: Callable[[Contract], list[Bar]], profile=None) -> list:
+                  option_bars: Callable[[Contract], list[Bar]], profile=None, minutes: int = 1) -> list:
     symbol = "NIFTY 50" if underlying == "NIFTY" else underlying
-    return simulate_staged(symbol, prev, bars, contracts, option_bars, ctx.staged, volume_profile=profile)
+    return simulate_staged(symbol, prev, bars, contracts, option_bars, staged_params_for_bars(ctx.staged, minutes),
+                           volume_profile=profile)
 
 
 def _volume_profile(sessions_bars: dict, sessions: list[date], session: date, params: dict):
@@ -486,14 +500,15 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
             return memo[contract.tradingsymbol]
 
         extra = {"iv": round(vol, 4), "iv_source": "REALISED_PROXY", "regime": regime(session),
-                 "data_basis": f"underlying {interval} bars, Black-Scholes premium; synthetic strike grid",
+                 "data_basis": f"underlying {interval} bars, Black-Scholes premium; synthetic strike grid"
+                              + ("" if minutes <= 1 else f"; pullback entry above the last completed {minutes}-minute bar high"),
                  "strike_basis": "CONFIGURED_FALLBACK_PERCENT_OF_SPOT",
                  **_horizon_fields(window, ctx.horizon)}
         profile = _volume_profile(sessions_bars, sessions, session, ctx.params)   # T-876
         if ctx.families & set(STAGED.values()):
             engine_bars = as_last_minute(bars, minutes)
             shifted = lambda c: as_last_minute(session_premium(c), minutes)
-            for idea in _staged_ideas(ctx, underlying, prev, engine_bars, contracts, shifted, profile):
+            for idea in _staged_ideas(ctx, underlying, prev, engine_bars, contracts, shifted, profile, minutes):
                 hit = _activated(idea)
                 if hit is None:
                     _record_rejection(rejected_candidates, MODELLED, interval, underlying, idea,

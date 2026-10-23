@@ -323,6 +323,11 @@ def main(argv=None) -> int:
     ledger = PaperLedger(Path(args.ledger) if args.ledger else ledger_path(db))
     result = run(store, ledger, sessions, list(dict.fromkeys(args.rule_version)), costs_cfg, args.tapes,
                  context_timeline(db))
+    rows = sum(int(w.get("rows", 0)) for w in result["written"])
+    detail = (f"paper replay (REPLAY / SIMULATED) {args.sessions}: {len(result['written'])} rule-version run(s), "
+              f"{rows} rows")
+    from orchestrator.paper_ledger import report_job
+    report_job(rows, rows, rows, detail=detail)   # T-831: the batch runner's result file (the nightly paper_replay job)
     text = json.dumps(result, indent=1, default=str)
     if args.json:
         Path(args.json).write_text(text, encoding="utf-8")
