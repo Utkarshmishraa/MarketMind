@@ -228,3 +228,17 @@ def test_bar_source_serves_a_5m_window_from_the_engine_without_history(tmp_path)
 
     candles = asyncio.run(run())
     assert [c.open_time for c in candles] == [at(10, m).astimezone(UTC) for m in range(0, 30, 5)]
+
+
+def test_t1299_tick_path_does_not_parse_a_time_string_per_tick(tmp_path, monkeypatch):
+    """Profile of a replayed Oct-22 hour (1.3 M ticks): strptime('09:15') per tick was 12.4 s of 36.8 s in on_tick."""
+    import _strptime
+    eng, rt, clock = make(tmp_path, at(10, 35, 30))
+    calls = []
+    real = _strptime._strptime_datetime
+    monkeypatch.setattr(_strptime, "_strptime_datetime", lambda *a, **k: calls.append(1) or real(*a, **k))
+    for i in range(3):
+        t = at(10, 35, 31 + i).astimezone(UTC)
+        eng.on_tick(Tick(token=11, symbol="AAA", ts_exchange=t, ts_recv=t, ltp=101.0, volume_cum=None, ltq=None,
+                         prev_close=100.0))
+    assert calls == []
