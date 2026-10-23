@@ -67,9 +67,10 @@ export function dashboardKpis(view) {
       rules: [{op: '<', value: 0, state: 'act'}, {op: '>', value: 0, state: 'ok'}]}
     : unavailable(view.heatError || 'needs company quotes');
 
-  const range = nifty && isNum(nifty.high) && isNum(nifty.low) && n(nifty.high) >= n(nifty.low)
+  // a zero-width pre-open tick (high = low) is not a day range yet
+  const range = nifty && isNum(nifty.high) && isNum(nifty.low) && n(nifty.high) > n(nifty.low)
     ? {value: (n(nifty.high) - n(nifty.low)).toLocaleString('en-IN', {maximumFractionDigits: 0}), unit: 'pts', change: fit(`low ${price(nifty.low, 0)}`)}
-    : unavailable(indexError || 'NIFTY high and low not in the index feed');
+    : unavailable(indexError || (nifty && isNum(nifty.high) && n(nifty.high) === n(nifty.low) ? 'one price so far: no day range yet' : 'NIFTY high and low not in the index feed'));
 
   const day = view.yourDay || {};
   const myDay = day.loading ? {value: null, loading: true}

@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { riskNowLine } from '../lib/personal-trades.js';
 import { riskSentence } from '../components/personal/plain.js';
 import { stopRisk } from '../components/personal/model.js';
-import { openRiskView } from '../components/shell/market-panel.js';   // T-1399: open risk is shown once, in the Market panel
+// T-1402 (T-1394 2.1): open risk is shown in one place, the Market & status panel (the Dashboard and Trades no longer repeat it)
+import { openRiskView } from '../components/shell/market-panel.js';
 
 const require = createRequire(import.meta.url);
 const desk = require('../../orchestrator/dashboard/desk-model.js');
@@ -27,11 +28,11 @@ describe('T-513 one risk at the stop, one open-risk figure', () => {
     expect(desk.riskAtStopNow(monitorRow, riskDay)).toBe(8563.48);
     expect(JSON.stringify([riskNowLine(item), riskSentence(item)])).not.toMatch(/3,155\.75|45,045/);
   });
-  it('the Market panel (every page, the Dashboard included) shows the same open risk as Personal trades (both GET /risk-day), no budget', () => {
-    const dash = openRiskView(riskDay);
-    expect(dash.risk).toBe(8563.48);
-    expect(dash.text).toBe('Open 1 · risk ₹8,563 at stops');
+  it('the Market panel shows the same open risk as the Trades model (both GET /risk-day open_risk), no budget', () => {
+    const panel = openRiskView(riskDay);
+    expect(panel).toMatchObject({ risk: 8563.48, state: 'ok' });
+    expect(panel.text).toBe('Open 1 · risk ₹8,563 at stops');
     expect(stopRisk({ riskDay }).text).toBe('₹8,563.48');
-    expect(JSON.stringify([dash, stopRisk({ riskDay })])).not.toMatch(/budget|1R|account R|R \(acct\)/i);
+    expect(JSON.stringify([panel, stopRisk({ riskDay })])).not.toMatch(/budget|1R|account R|R \(acct\)/i);
   });
 });

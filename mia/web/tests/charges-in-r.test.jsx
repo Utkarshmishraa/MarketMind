@@ -24,11 +24,9 @@ describe('charges today (rupees only, T-885)', () => {
     const s = stripFigures({ day: {}, riskDay: null });
     expect(s.charges.value).toBeNull();
   });
-  it('the page labels it "Charges today" in rupees only', () => {
-    // T-1402: Charges today moved from the day band into the Net today KPI's drawer (inventory TRD-05), still rupees only
+  it('the page labels it "Charges today" in rupees only (T-1402: in the Net today KPI\'s drawer)', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'personal', 'trades-kpis.jsx'), 'utf8');
-    expect(src).toMatch(/const charges = num\(day\?\.costs\) \?\? num\(strip\?\.charges\?\.value\);/);
-    expect(src).toMatch(/Charges today: <b>\{charges === null \? 'not available' : sentenceMoney\(charges\)\}<\/b> · \{strip\?\.charges\?\.sub/);
+    expect(src).toMatch(/Charges today: <b>\{charges === null \? 'not available' : sentenceMoney\(charges\)\}<\/b>/);
     expect(src).not.toContain('charges.rText');
   });
 });

@@ -43,9 +43,8 @@ describe('one /monitor reader per tab', () => {
     const hook = read('../components/dashboard/useDashboard.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
     expect(hook).toMatch(/key: \['orchestrator', DASHBOARD_MONITOR_PATH\]/);   // the shared live-query key is the endpoint path
     expect(hook).toMatch(/DASHBOARD_MONITOR_PATH/);
-    // T-1399: the Dashboard no longer shows alerts, so it reads no acknowledgement state; the Alert box does (one reader)
-    expect(hook).not.toMatch(/useMonitorFeed|\/alerts\/acks/);
-    expect(read('../components/alerts-global/AlertBox.jsx')).toMatch(/useMonitorFeed\(\)/);
+    // T-1402: the Dashboard shows no Needs-you counts (the Alert box has them), so it reads no acknowledgement state at all
+    expect(hook).not.toMatch(/useMonitorFeed|useAcks/);
   });
 
   it('the feed keeps the last payload on a failed poll and forwards an early-read request to the shell poll', () => {
