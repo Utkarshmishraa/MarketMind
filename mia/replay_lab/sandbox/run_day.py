@@ -1,0 +1,608 @@
+"""T-1390 (Test a day 5/8): run the live idea lanes over one recorded session in a sandbox, on a simulated clock.
+
+    python -m replay_lab.sandbox.run_day --date 2026-10-22 --out /var/tmp/test-a-day/2026-10-22
+    python -m replay_lab.sandbox.run_day --date 2026-10-22 --out <dir> --source local-data/volume-backup/2026-10-22
+    python -m replay_lab.sandbox.run_day --date 2026-10-22 --out <dir> --start 09:15 --end 10:15 --speed 60
+
+What runs: the LIVE ideas worker's two loops, exactly the code the decisions service runs (orchestrator.ideas.service
+``IdeasService.fast_pass``: staged option lane, stop watch, NIFTY index plan; ``slow_pass``: equity 15m lane and the
+intraday option lane), on the live pass grid (every 1-minute close + ``bar_settle_s``; the slow loop every
+``slow_interval_s`` close + settle), through the REAL idea store, approval inbox and alert service, writing to a COPY
+of the day's decisions database inside the run folder. Market data is the recorded day only (replay_lab.sandbox.ports:
+1-minute bars, the quote tape, the instrument catalogue), on a ``SimClock``: every read the engine makes of the time
+answers the simulated instant, and nothing after it is ever served.
+
+Inputs (read-only; never the live volumes): ``--source`` an after-close volume backup (default
+``local-data/volume-backup/<date>``: ``orchestrator-state/data/orchestrator.sqlite3`` + ``replay-data/data``), or
+``--orchestrator-db`` / ``--data-dir`` explicitly. The database copy is REWOUND to the run's start: every row stamped
+at or after it is deleted (the day's ideas, events, inbox, alerts, scans, daily bars of the day, snapshots), so the
+engine starts from what live held at the open. The day's recorded NIFTY regime snapshots are kept apart and served by
+capture time (the regime an entry is stamped with is the one live had at that instant).
+
+Fenced: the run installs replay_lab.sandbox.guard first (no sockets, no processes, no writes outside the run folder,
+no SQLite outside it except the read-only gate cache, no Kite client), refuses 08:15-15:45 IST on a trading day, and
+places no orders (nothing on this path can). Deterministic: one process, worker-thread calls run inline on the loop,
+time moves only between passes, so two runs of one day give the same event list (``fingerprint``).
+
+Output (``--out``): ``sandbox/orchestrator.sqlite3`` (the sandbox database after the run), ``events.jsonl`` (every
+idea event, inbox row and alert event the run produced, with its simulated time, sorted), ``passes.jsonl`` (one line
+per pass: sim time, lane, ideas created, wall seconds) and ``manifest.json`` (inputs, versions, the DATA_GAP list,
+duration, peak memory, the sim vs live counts, the fingerprint). Every file says SIMULATED / replay of <date>.
+
+Not run (stated in the manifest): the NIFTY decision pipeline (decision_scheduler / pipeline / engine: not on the
+clock seam; its regime is replayed from the recorded snapshots instead), the picks board, the early-exit and
+observed-signal workers (tracker / engine inputs), the end-of-day scan (it runs after the close, for the next day).
+Decision support only: nothing here places, modifies or cancels an order.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+import sqlite3
+import sys
+import time
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from orchestrator.clock import ManualClock
+
+IST = timezone(timedelta(hours=5, minutes=30), "IST")
+UTC = timezone.utc
+SCHEMA = "run_day/1"
+LABEL = "SIMULATED"
+FREEZE = ("08:15", "15:45")       # docs/PROCESS.md change freeze; a run is CPU-heavy and shares the live machine
+DEFAULT_START, DEFAULT_END = "09:15", "15:45"
+DEFAULT_BUDGET_MB = 1200.0      # a run shares the WSL VM with the live stack (23 Oct: two runs filled its swap)
+REPO = Path(__file__).resolve().parents[3]
+SANDBOX_DB = "sandbox/orchestrator.sqlite3"
+REGIME_TABLE = "replay_regime_snapshots"
+
+# (table, time expression, kind) of the rows the rewind deletes: 'ts' = an ISO stamp compared as an instant with the
+# run start; 'day' = an IST session date compared with the run's date. A table not listed is kept as copied.
+REWIND = [
+    ("idea_events", "COALESCE(detected_at, at)", "ts"),
+    ("idea_notify_log", "session", "day"),
+    ("idea_outcomes", "session", "day"),
+    ("idea_marks", "recorded_at", "ts"),
+    ("idea_alert_snapshots", "received_at", "ts"),
+    ("idea_position_links", "session", "day"),
+    ("idea_daily_bars", "session", "day"),
+    ("idea_scans", "created_at", "ts"),
+    ("notification_inbox", "received_at", "ts"),
+    ("alerts", "first_fired_at", "ts"),
+    ("alert_events", "at", "ts"),
+    ("alert_refs", "at", "ts"),
+    ("alert_history", "recorded_at", "ts"),
+    ("alert_history_marks", "marked_at", "ts"),
+    ("alert_acks", "acked_at", "ts"),
+    ("contract_checks", "checked_at", "ts"),
+    ("engine_signals", "received_at", "ts"),
+    ("observed_signal_outcomes", "session", "day"),
+    ("picks_events", "at", "ts"),
+    ("picks_rows", "session", "day"),
+    ("picks_sessions", "session", "day"),
+    ("early_exit_warnings", "fired_at", "ts"),
+    ("decisions", "created_at", "ts"),
+    ("forecasts", "created_at", "ts"),
+    ("ai_validations", "requested_at", "ts"),
+    ("observations", "received_at", "ts"),
+    ("regime_snapshots", "captured_at", "ts"),
+    ("technical_snapshots", "captured_at", "ts"),
+    ("breadth_snapshots", "captured_at", "ts"),
+    ("capital_snapshots", "first_read_at", "ts"),
+    ("config_snapshots", "captured_at", "ts"),
+    ("index_membership_snapshots", "fetched_at", "ts"),
+    ("fno_ban_list_attempts", "attempted_at", "ts"),
+]
+# The F&O ban list of a day is published the evening before; a later reload of the same list re-stamps its rows
+# (added_at / loaded_at), so a list is kept when a successful fetch of it (fno_ban_list_attempts) came before the start.
+BAN_TABLES = (("fno_ban_list", "added_at"), ("fno_ban_list_loads", "loaded_at"))
+ENTRY_TYPES = {"NEW_IDEA", "ACTIVATED"}
+NOT_RUN = {
+    "nifty_decision_pipeline": "decision_scheduler / pipeline / engine are not on the clock seam; the NIFTY regime an "
+                               "entry is stamped with is replayed from the day's recorded snapshots instead",
+    "picks_board": "PicksService worker (not an alert lane)",
+    "early_exit_worker": "needs the Trade Tracker's live positions",
+    "observed_signals": "needs the signal engine's live signals",
+    "end_of_day_scan": "runs after the close for the next session (the copy keeps the previous evening's scan)",
+}
+
+
+class RefusedInFreeze(SystemExit):
+    pass
+
+
+class SimClock(ManualClock):
+    """The run's clock (on ManualClock): it moves only when the driver sets the next pass time; ``sleep`` only yields
+    and ``monotonic`` follows simulated time, so a pass deadline never trips while a pass runs (time is frozen)."""
+    label = "SIMULATED"
+
+    def __init__(self, start: datetime, session: date) -> None:
+        super().__init__(start)
+        self.replay_of = session.isoformat()
+
+
+def ist_at(text: str, day: date) -> datetime:
+    hour, minute = (int(x) for x in text.split(":"))
+    return datetime(day.year, day.month, day.day, hour, minute, tzinfo=IST)
+
+
+def epoch(text) -> float | None:
+    """An ISO stamp (UTC or +05:30, 'Z' allowed) as epoch seconds; None when it is not one."""
+    if text is None:
+        return None
+    try:
+        at = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=UTC)
+    return at.timestamp()
+
+
+def in_freeze(wall: datetime, trading_day) -> bool:
+    """True inside 08:15-15:45 IST of a trading day (``trading_day(date) -> bool``)."""
+    local = wall.astimezone(IST)
+    start, end = (ist_at(t, local.date()) for t in FREEZE)
+    return start <= local < end and bool(trading_day(local.date()))
+
+
+def ro_uri(path: Path) -> str:
+    return f"{Path(path).resolve().as_uri()}?mode=ro"
+
+
+# ----------------------------------------------------------------------------- the sandbox database
+
+def _repository(path: Path):
+    from orchestrator.storage import Repository   # the shared pool: WAL + busy_timeout (SQLite rule)
+    return Repository(path)
+
+
+def copy_database(source: Path, dest: Path) -> None:
+    """A consistent copy of ``source`` (its WAL included) through SQLite's backup API; the source is opened read-only."""
+    src = sqlite3.connect(ro_uri(source), uri=True)
+    try:
+        with _repository(dest).connect() as conn:
+            src.backup(conn)
+    finally:
+        src.close()
+
+
+def rewind(db: Path, session: date, start: datetime) -> dict:
+    """Delete from the copied database every row stamped at or after ``start`` (REWIND), keep the day's recorded
+    NIFTY regime snapshots apart (REGIME_TABLE) and put ideas opened before the day back in the state they had at the
+    open (the day's events are gone; an idea with an entry left is ACTIVE again). Returns what it did."""
+    cutoff, day = start.timestamp(), session.isoformat()
+    report: dict = {"cutoff": start.isoformat(), "deleted": {}, "kept_tables": [], "reopened_ideas": []}
+    with _repository(db).connect() as conn:
+        conn.create_function("ts_epoch", 1, epoch, deterministic=True)
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "regime_snapshots" in tables:
+            conn.execute(f"DROP TABLE IF EXISTS {REGIME_TABLE}")
+            conn.execute(f"CREATE TABLE {REGIME_TABLE} AS SELECT instrument, captured_at, payload_json FROM "
+                         "regime_snapshots WHERE ts_epoch(captured_at) >= ? AND substr(captured_at, 1, 10) <= ?",
+                         (cutoff - 86400, day))
+        # the append-only triggers of the live store (idea history, evidence) guard LIVE records; the sandbox copy is
+        # cut back to the start once, here, with them lifted for this one transaction and put back unchanged after it
+        triggers = conn.execute("SELECT name, sql FROM sqlite_master WHERE type='trigger' AND sql IS NOT NULL").fetchall()
+        for name, _ in triggers:
+            conn.execute(f'DROP TRIGGER "{name}"')
+        touched = []
+        if "ideas" in tables:   # ideas opened before the day whose state the day changed
+            touched = [r[0] for r in conn.execute(
+                "SELECT idea_id FROM ideas WHERE opened_session < ? AND ts_epoch(updated_at) >= ?", (day, cutoff))]
+            cur = conn.execute("DELETE FROM ideas WHERE opened_session >= ?", (day,))
+            report["deleted"]["ideas"] = cur.rowcount
+        if "fno_ban_list_attempts" in tables:
+            known = {r[0] for r in conn.execute(
+                "SELECT file_trade_date FROM fno_ban_list_attempts WHERE status='OK' AND ts_epoch(attempted_at) < ?"
+                " AND file_trade_date IS NOT NULL", (cutoff,))}
+            report["ban_lists_known_at_start"] = sorted(known)
+            for table, column in BAN_TABLES:
+                if table in tables:
+                    marks = ",".join("?" * len(known)) or "''"
+                    cur = conn.execute(f"DELETE FROM {table} WHERE ts_epoch({column}) >= ? AND as_of_date NOT IN"
+                                       f" ({marks})", (cutoff, *sorted(known)))
+                    report["deleted"][table] = cur.rowcount
+        for table, column, kind in REWIND:
+            if table not in tables:
+                continue
+            if kind == "day":
+                cur = conn.execute(f"DELETE FROM {table} WHERE {column} >= ?", (day,))
+            else:
+                cur = conn.execute(f"DELETE FROM {table} WHERE ts_epoch({column}) >= ?", (cutoff,))
+            report["deleted"][table] = cur.rowcount
+        if "idea_events" in tables and "ideas" in tables:
+            conn.execute("DELETE FROM idea_events WHERE idea_id NOT IN (SELECT idea_id FROM ideas)")
+        for idea_id in touched:
+            types = [r[0] for r in conn.execute("SELECT type FROM idea_events WHERE idea_id=? ORDER BY rowid",
+                                                (idea_id,))]
+            status = "ACTIVE" if ENTRY_TYPES & set(types) else "PENDING"
+            row = conn.execute("SELECT payload_json FROM ideas WHERE idea_id=?", (idea_id,)).fetchone()
+            payload = json.loads(row[0]) if row and row[0] else {}
+            payload["status"] = status
+            payload["events"] = [e for e in payload.get("events") or []
+                                 if (epoch(e.get("detected_at") or e.get("at")) or 0) < cutoff]
+            conn.execute("UPDATE ideas SET status=?, payload_json=?, updated_at=? WHERE idea_id=?",
+                         (status, json.dumps(payload, sort_keys=True, default=str), start.isoformat(), idea_id))
+            report["reopened_ideas"].append({"idea_id": idea_id, "status": status})
+        for _, sql in triggers:
+            conn.execute(sql)
+        report["triggers_restored"] = len(triggers)
+        report["kept_tables"] = sorted(tables - {t for t, _, _ in REWIND} - {t for t, _ in BAN_TABLES}
+                                       - {"ideas", REGIME_TABLE})
+    return report
+
+
+def regime_source(db: Path):
+    """The NIFTY regime as live had it at the simulated instant: the newest recorded snapshot captured by then."""
+    from orchestrator import clock as clk
+    from orchestrator import regime_vocab
+    repo = _repository(db)
+    rows: list[tuple[float, str, str]] = []
+    with repo.connect() as conn:
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if REGIME_TABLE in tables:
+            rows = sorted((epoch(r[0]) or 0.0, r[0], r[1]) for r in conn.execute(
+                f"SELECT captured_at, payload_json FROM {REGIME_TABLE} WHERE instrument='NIFTY'"))
+
+    def source():
+        now = clk.epoch()
+        known = [r for r in rows if r[0] <= now]
+        if not known:
+            return None
+        return regime_vocab.evidence_regime(json.loads(known[-1][2]), known[-1][1])
+    return source
+
+
+# ----------------------------------------------------------------------------- what the run produced
+
+def collect(db: Path, start: datetime) -> list[dict]:
+    """Every idea event, inbox row and alert event stamped at or after ``start``, with its simulated time, sorted."""
+    cutoff, out = start.timestamp(), []
+    with _repository(db).connect() as conn:
+        conn.create_function("ts_epoch", 1, epoch, deterministic=True)
+        for r in conn.execute(
+                "SELECT e.event_id, e.idea_id, e.type, e.at, e.price, e.detected_at, e.data_source, i.family, i.symbol,"
+                " i.kind, i.side FROM idea_events e LEFT JOIN ideas i ON i.idea_id = e.idea_id"
+                " WHERE ts_epoch(COALESCE(e.detected_at, e.at)) >= ?", (cutoff,)):
+            out.append({"stream": "idea_event", "sim_at": r["detected_at"] or r["at"], "event_id": r["event_id"],
+                        "idea_id": r["idea_id"], "type": r["type"], "bar_time": r["at"], "price": r["price"],
+                        "family": r["family"], "symbol": r["symbol"], "kind": r["kind"], "side": r["side"],
+                        "data_source": r["data_source"]})
+        for r in conn.execute("SELECT event_id, received_at, event_at, source, category, symbol, status, title"
+                              " FROM notification_inbox WHERE ts_epoch(received_at) >= ?", (cutoff,)):
+            out.append({"stream": "inbox", "sim_at": r["received_at"], "event_id": r["event_id"],
+                        "event_at": r["event_at"], "source": r["source"], "category": r["category"],
+                        "symbol": r["symbol"], "status": r["status"], "title": r["title"]})
+        for r in conn.execute(
+                "SELECT e.alert_id, e.at, e.action, e.producer, e.producer_ref, e.reason, e.severity, a.kind,"
+                " a.subject FROM alert_events e LEFT JOIN alerts a ON a.alert_id = e.alert_id"
+                " WHERE ts_epoch(e.at) >= ?", (cutoff,)):
+            out.append({"stream": "alert_event", "sim_at": r["at"], "alert_id": r["alert_id"], "action": r["action"],
+                        "kind": r["kind"], "subject": r["subject"], "producer": r["producer"],
+                        "producer_ref": r["producer_ref"], "reason": r["reason"], "severity": r["severity"]})
+    for row in out:
+        row["sim_at"] = datetime.fromtimestamp(epoch(row["sim_at"]) or 0, IST).isoformat()
+    out.sort(key=lambda r: (r["sim_at"], r["stream"], json.dumps(r, sort_keys=True, default=str)))
+    return out
+
+
+def fingerprint(events: list[dict]) -> str:
+    digest = hashlib.sha256()
+    for row in events:
+        digest.update(json.dumps(row, sort_keys=True, default=str).encode("utf-8") + b"\n")
+    return digest.hexdigest()
+
+
+def counts(events: list[dict]) -> dict:
+    ideas = {e["idea_id"] for e in events if e["stream"] == "idea_event"}
+    out = {"ideas_touched": len(ideas), "idea_events": {}, "inbox": {}, "alerts_fired": {}}
+    for e in events:
+        if e["stream"] == "idea_event":
+            out["idea_events"][e["type"]] = out["idea_events"].get(e["type"], 0) + 1
+        elif e["stream"] == "inbox":
+            out["inbox"][e["category"]] = out["inbox"].get(e["category"], 0) + 1
+        elif e["action"] == "FIRED":
+            out["alerts_fired"][e["kind"]] = out["alerts_fired"].get(e["kind"], 0) + 1
+    out["ideas_opened"] = len({e["idea_id"] for e in events if e["stream"] == "idea_event"
+                               and e["type"] in ("IDEA", "WATCHLIST", "NEW_IDEA", "APPROACHING")})
+    return out
+
+
+def live_counts(source_db: Path, session: date, start: datetime, end: datetime) -> dict:
+    """What live recorded for the same window (read-only on the source copy; the comparison the step-6 report reads)."""
+    lo, hi, day = start.timestamp(), end.timestamp(), session.isoformat()
+    out: dict = {"source": str(source_db), "label": "LIVE RECORD (read-only)"}
+    conn = sqlite3.connect(ro_uri(source_db), uri=True)   # the guard's read-only snapshot form, never a write
+    try:
+        conn.create_function("ts_epoch", 1, epoch, deterministic=True)
+        q = lambda sql, *a: conn.execute(sql, a).fetchall()   # noqa: E731
+        out["ideas_opened"] = q("SELECT COUNT(*) FROM ideas WHERE mode='LIVE' AND opened_session=?", day)[0][0]
+        out["ideas_by_family"] = dict(q("SELECT family, COUNT(*) FROM ideas WHERE mode='LIVE' AND opened_session=?"
+                                        " GROUP BY 1 ORDER BY 1", day))
+        out["idea_events"] = dict(q("SELECT type, COUNT(*) FROM idea_events WHERE mode='LIVE' AND"
+                                    " ts_epoch(COALESCE(detected_at, at)) BETWEEN ? AND ? GROUP BY 1 ORDER BY 1", lo, hi))
+        out["inbox"] = dict(q("SELECT category, COUNT(*) FROM notification_inbox WHERE COALESCE(test,0)=0 AND"
+                              " source='IDEAS' AND ts_epoch(received_at) BETWEEN ? AND ? GROUP BY 1 ORDER BY 1", lo, hi))
+        out["alerts_fired"] = dict(q("SELECT a.kind, COUNT(*) FROM alert_events e JOIN alerts a ON a.alert_id=e.alert_id"
+                                     " WHERE COALESCE(a.test,0)=0 AND e.action='FIRED' AND ts_epoch(e.at) BETWEEN ? AND ?"
+                                     " GROUP BY 1 ORDER BY 1", lo, hi))
+    except sqlite3.Error as exc:
+        out["error"] = f"{type(exc).__name__}: {exc}"
+    finally:
+        conn.close()
+    return out
+
+
+def sim_counts_by_family(db: Path, session: date) -> dict:
+    with _repository(db).connect() as conn:
+        return {"ideas_opened": conn.execute("SELECT COUNT(*) FROM ideas WHERE opened_session=?",
+                                             (session.isoformat(),)).fetchone()[0],
+                "ideas_by_family": {r[0]: r[1] for r in conn.execute(
+                    "SELECT family, COUNT(*) FROM ideas WHERE opened_session=? GROUP BY 1 ORDER BY 1",
+                    (session.isoformat(),))}}
+
+
+# ----------------------------------------------------------------------------- the driver
+
+def pass_grid(start: datetime, end: datetime, settle_s: float, slow_minutes: int) -> list[tuple[datetime, str]]:
+    """(sim time, lane) of every pass, the live worker's grid: both loops at the start, then the fast loop at every
+    1-minute close + settle and the slow loop at every ``slow_minutes`` close + settle (passes take no sim time, so
+    each starts on its due time). Same instant: fast before slow."""
+    from orchestrator.ideas.service import next_bar_close
+    grid = []
+    for lane, minutes in (("fast", 1), ("slow", slow_minutes)):
+        at = start
+        while at <= end:
+            grid.append((at, lane))
+            at = next_bar_close(at, minutes) + timedelta(seconds=settle_s)
+    grid.sort(key=lambda item: (item[0], item[1] != "fast"))
+    return grid
+
+
+FAST_STATE = ("fast_universe", "fast_checked", "fast_skipped", "fast_armed", "fast_screened")
+SLOW_STATE = ("slow_symbols", "slow_equity_urgent", "slow_equity_quiet", "slow_equity_triggered", "slow_option_lane")
+
+
+class _Manager:
+    """The service's manager in the sandbox: no HTTP client and no credentials (every market read goes through the
+    installed ports; anything else would be refused by the guard anyway)."""
+    client = None
+
+    @staticmethod
+    def zerodha_credentials():
+        return None, None
+
+
+async def _inline(func, /, *args, **kwargs):
+    """asyncio.to_thread in the sandbox: run on the loop (one thread, deterministic order; same calls, same results)."""
+    return func(*args, **kwargs)
+
+
+class MemoryBudgetExceeded(RuntimeError):
+    pass
+
+
+def rss_mb() -> float | None:
+    """This process's resident memory now (Linux /proc; None elsewhere)."""
+    try:
+        pages = int(Path("/proc/self/statm").read_text().split()[1])
+    except (OSError, ValueError, IndexError):
+        return None
+    return round(pages * os.sysconf("SC_PAGE_SIZE") / 2 ** 20, 1)
+
+
+def drive(service, clock, grid: list[tuple[datetime, str]], speed: float, log,
+          budget_mb: float | None = None) -> list[dict]:
+    """Run the passes of ``grid``. A run shares the machine with the live stack: past ``budget_mb`` of resident memory
+    it stops after the pass (MemoryBudgetExceeded; the manifest then says ABORTED), it never swaps on."""
+    asyncio.to_thread = _inline
+    passes: list[dict] = []
+
+    async def run() -> None:
+        wall0, sim0 = time.monotonic(), grid[0][0] if grid else None
+        for at, lane in grid:
+            if at > clock.now():
+                clock.set(at)
+            if speed > 0:   # pace: ``speed`` simulated seconds per wall second
+                lag = (at - sim0).total_seconds() / speed - (time.monotonic() - wall0)
+                if lag > 0:
+                    time.sleep(lag)
+            began = time.perf_counter()
+            error = None
+            try:
+                created = await (service.fast_pass() if lane == "fast" else service.slow_pass())
+            except Exception as exc:  # noqa: BLE001 - a failed pass is recorded; the live loop also carries on
+                created, error = 0, f"{type(exc).__name__}: {exc}"[:300]
+            view = service.state.get("timeliness") or {}
+            keys = FAST_STATE if lane == "fast" else SLOW_STATE
+            row = {"sim_at": at.astimezone(IST).isoformat(), "lane": lane, "created": created,
+                   "wall_s": round(time.perf_counter() - began, 3), "error": error,
+                   "state": {k: view.get(k) for k in keys if k in view}}
+            row["rss_mb"] = rss_mb()
+            passes.append(row)
+            log(row)
+            if budget_mb and row["rss_mb"] and row["rss_mb"] > budget_mb:
+                raise MemoryBudgetExceeded(f"resident memory {row['rss_mb']:.0f} MB > budget {budget_mb:.0f} MB "
+                                           f"at sim {row['sim_at']}")
+    asyncio.run(run())
+    return passes
+
+
+def resolve_inputs(args) -> tuple[Path, Path]:
+    source = Path(args.source) if args.source else REPO / "local-data" / "volume-backup" / args.date
+    db = Path(args.orchestrator_db) if args.orchestrator_db else source / "orchestrator-state" / "data" / "orchestrator.sqlite3"
+    data = Path(args.data_dir) if args.data_dir else source / "replay-data" / "data"
+    if not db.is_file():
+        raise SystemExit(f"no decisions database to copy at {db}")
+    if not data.is_dir():
+        raise SystemExit(f"no recorded market data at {data}")
+    return db.resolve(), data.resolve()
+
+
+def peak_rss_mb() -> float | None:
+    try:
+        import resource
+    except ImportError:
+        return None
+    return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)   # KiB on Linux
+
+
+def run(args) -> dict:
+    session = date.fromisoformat(args.date)
+    start, end = ist_at(args.start, session), ist_at(args.end, session)
+    out = Path(args.out).resolve()
+    source_db, data_dir = resolve_inputs(args)
+    wall_started = datetime.now(UTC)
+    from orchestrator.session import MarketSessionEngine
+    calendar = MarketSessionEngine()
+    if not args.allow_during_freeze and in_freeze(wall_started, calendar.is_market_open_today):
+        raise RefusedInFreeze("refused: 08:15-15:45 IST on a trading day (change freeze; a run is CPU-heavy)")
+    if (out / "manifest.json").exists() or (out / SANDBOX_DB).exists():
+        raise SystemExit(f"{out} already holds a run; pick a new --out")
+    out.mkdir(parents=True, exist_ok=True)
+    try:   # one run per folder: a second run started on the same --out would write into the same sandbox database
+        os.close(os.open(out / "run.lock", os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        raise SystemExit(f"{out} is taken by another run (run.lock); pick a new --out") from None
+    if args.memory_cap_mb:
+        import resource
+        cap = int(args.memory_cap_mb) * 1024 * 1024
+        resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
+
+    # everything the run imports is loaded BEFORE the guard (an import after it could not write its bytecode)
+    sys.dont_write_bytecode = True
+    from orchestrator import clock as clk
+    from orchestrator import provenance
+    from orchestrator.ban_list import BanListStore
+    from orchestrator.ideas import liquidity, ports  # noqa: F401 - loaded before the fence
+    from orchestrator.ideas.service import IdeasService
+    from orchestrator.ideas.store import IdeaStore
+    from orchestrator.watch_market import WatchMarket
+    from quote_tape import TapeReplay
+    from replay_lab.sandbox import guard
+    from replay_lab.sandbox.ports import RecordedBars, ReplayBars, ReplayCatalogue, ReplayQuotes
+    code_commit = provenance.code_commit()
+
+    gate_db = data_dir / "backtest" / "gate.sqlite3"
+    os.environ["MIA_BACKTEST_DATA_DIR"] = str(data_dir)   # the gate cache of the recorded day (read-only)
+    fence = guard.install(out, allowed_ro_paths=[gate_db, source_db])
+    import logging
+    logging.basicConfig(filename=str(out / "engine.log"), level=logging.WARNING, force=True,
+                        format=f"%(asctime)s {LABEL} %(name)s %(levelname)s %(message)s")   # wall time; sim time is in passes
+    db = out / SANDBOX_DB
+    db.parent.mkdir(parents=True, exist_ok=True)
+    copy_database(source_db, db)
+    rewound = rewind(db, session, start)
+    live = live_counts(source_db, session, start, end)
+
+    clock = SimClock(start, session)
+    clk.install(clock)
+    catalogue = ReplayCatalogue(data_dir, session)
+    bars = ReplayBars(RecordedBars(data_dir, session), catalogue.names())
+    tape_dir = data_dir / "live_sessions" / session.isoformat()
+    tapes = [p for p in (tape_dir / "option_quotes.ndjson", tape_dir / "desk_quotes.ndjson") if p.is_file()]
+    tape = TapeReplay(tapes) if tapes else None
+    quotes = ReplayQuotes(tape, bars)
+    ports.install(bars, quotes, catalogue)
+
+    store = IdeaStore(db, "LIVE")          # the live store, on the sandbox copy
+    store.data_source = "SANDBOX_REPLAY"   # every event it writes says where its bars came from
+    store.initialize()
+    store.regime_source = regime_source(db)
+    ban = BanListStore(db)
+    ban.initialize()
+    service = IdeasService(None, _Manager(), WatchMarket(_Manager()), store, ban_list=ban)
+    grid = pass_grid(start, end, service.tuning.bar_settle_s, max(1, round(service.tuning.slow_interval_s / 60)))
+
+    passes_file = (out / "passes.jsonl").open("w", encoding="utf-8")
+    passes_file.write(json.dumps({"label": f"{LABEL}: replay of {session}", "schema": SCHEMA}) + "\n")
+    began = time.monotonic()
+    passes: list[dict] = []
+    aborted = None
+
+    def log(row):
+        passes.append(row)
+        passes_file.write(json.dumps(row) + "\n")
+        passes_file.flush()
+    try:
+        drive(service, clock, grid, float(args.speed or 0), log, args.memory_budget_mb)
+    except MemoryBudgetExceeded as exc:
+        aborted = f"ABORTED_MEMORY_BUDGET: {exc}"
+    finally:
+        passes_file.close()
+    duration = round(time.monotonic() - began, 1)
+
+    events = collect(db, start)
+    with (out / "events.jsonl").open("w", encoding="utf-8") as handle:
+        handle.write(json.dumps({"label": f"{LABEL}: replay of {session}", "schema": SCHEMA,
+                                 "events": len(events)}) + "\n")
+        for row in events:
+            handle.write(json.dumps(row, sort_keys=True, default=str) + "\n")
+    gaps = sorted({**{f"bars:{k}": v for k, v in bars.gaps.items()},
+                   **{f"quotes:{k}": v for k, v in quotes.gaps.items()},
+                   **catalogue.gaps}.items())
+    if tape is None:
+        gaps.append(("quotes:tape", f"no quote tape recorded for {session}"))
+    sim = counts(events)
+    sim.update(sim_counts_by_family(db, session))
+    manifest = {
+        "schema": SCHEMA, "label": f"{LABEL}: replay of {session} (TEST / HISTORICAL REPLAY, not live)",
+        "session": session.isoformat(), "window": {"start": start.isoformat(), "end": end.isoformat()},
+        "status": "ABORTED" if aborted else "DATA_GAP" if gaps else "CLEAR", "aborted": aborted,
+        "inputs": {"orchestrator_db": str(source_db), "data_dir": str(data_dir), "gate_cache": str(gate_db),
+                   "tapes": [str(p) for p in tapes], "catalogue": catalogue.source},
+        "versions": {"code_commit": code_commit, "clock": clock.label, "ports": LABEL,
+                     "config": "as-is (the checkout's config files at run time)"},
+        "lanes_run": ["fast_pass (staged option lane, stop watch, NIFTY index plan)",
+                      "slow_pass (equity 15m lane, intraday option lane)"],
+        "lanes_not_run": NOT_RUN,
+        "rewind": rewound, "guard": fence, "guard_violations": guard.violations(),
+        "passes": {"total": len(passes), "fast": sum(p["lane"] == "fast" for p in passes),
+                   "slow": sum(p["lane"] == "slow" for p in passes),
+                   "failed": [p for p in passes if p["error"]][:50]},
+        "timing": {"wall_seconds": duration, "sim_seconds": (end - start).total_seconds(),
+                   "peak_rss_mb": peak_rss_mb(), "memory_budget_mb": args.memory_budget_mb,
+                   "speed": float(args.speed or 0),
+                   "note": "a pass takes no simulated time: detected_at = bar close + settle (live passes took "
+                           "real seconds, so live latencies are longer)"},
+        "data_gaps": [{"key": k, "detail": v, "state": "DATA_GAP"} for k, v in gaps],
+        "sim": sim, "live": live,
+        "events": len(events), "fingerprint": fingerprint(events),
+        "outputs": {"sandbox_db": SANDBOX_DB, "events": "events.jsonl", "passes": "passes.jsonl",
+                    "engine_log": "engine.log"},
+    }
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True, default=str), encoding="utf-8")
+    return manifest
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Run one recorded session through the live idea lanes in a sandbox "
+                                                 "(SIMULATED; no Kite, no network, no orders).")
+    parser.add_argument("--date", required=True, help="the recorded session, YYYY-MM-DD")
+    parser.add_argument("--out", required=True, help="a new run folder (sandbox database, events, manifest)")
+    parser.add_argument("--source", help="an after-close volume backup (default local-data/volume-backup/<date>)")
+    parser.add_argument("--orchestrator-db", help="the decisions database to copy (default from --source)")
+    parser.add_argument("--data-dir", help="the recorded market data folder (default from --source)")
+    parser.add_argument("--start", default=DEFAULT_START, help="IST start, HH:MM (default 09:15)")
+    parser.add_argument("--end", default=DEFAULT_END, help="IST end, HH:MM (default 15:45)")
+    parser.add_argument("--speed", type=float, default=0, help="simulated seconds per wall second (0 = flat out)")
+    parser.add_argument("--memory-cap-mb", type=int, help="address-space cap of the run process (RLIMIT_AS)")
+    parser.add_argument("--memory-budget-mb", type=float, default=DEFAULT_BUDGET_MB,
+                        help=f"stop after the pass that takes resident memory past this (default {DEFAULT_BUDGET_MB:.0f})")
+    parser.add_argument("--allow-during-freeze", action="store_true",
+                        help="tests and tiny fixture runs only: skip the 08:15-15:45 trading-day refusal")
+    args = parser.parse_args(argv)
+    manifest = run(args)
+    print(json.dumps({k: manifest[k] for k in ("label", "status", "events", "fingerprint")}
+                     | {"wall_seconds": manifest["timing"]["wall_seconds"], "data_gaps": len(manifest["data_gaps"]),
+                        "sim": manifest["sim"].get("ideas_opened"), "live": manifest["live"].get("ideas_opened")}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

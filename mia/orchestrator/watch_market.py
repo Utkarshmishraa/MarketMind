@@ -56,6 +56,16 @@ def parse_instruments(text, today=None):
     return rows
 
 
+def _catalogue_csv(instruments):
+    """The Insight catalogue rows as the instrument-master CSV parse_instruments reads (T-876: tick_size kept)."""
+    csv_rows = io.StringIO()
+    fields = ('instrument_token', 'tradingsymbol', 'name', 'expiry', 'strike', 'lot_size',
+              'instrument_type', 'segment', 'exchange', 'tick_size')
+    writer = csv.DictWriter(csv_rows, fieldnames=fields, extrasaction='ignore')
+    writer.writeheader(); writer.writerows(instruments)
+    return csv_rows.getvalue()
+
+
 class UnknownInstrument(ValueError):
     """No catalogue entry for the token (a caller error), as opposed to an unavailable/ambiguous catalogue."""
 
@@ -74,7 +84,13 @@ class WatchMarket:
             if self.rows and clk.monotonic() - self.loaded_at < 3600:
                 return self.rows
             rows = []
+            from orchestrator.ideas import ports
+            port = ports.catalogue()   # T-1390: a sandbox run's recorded catalogue; None = the live Insight request
             for exchange in ('NSE', 'NFO'):
+                if port is not None:
+                    rows.extend(await asyncio.to_thread(parse_instruments,
+                        _catalogue_csv(await port.instruments(exchange)), clk.now(ZoneInfo('Asia/Kolkata')).date()))
+                    continue
                 import httpx
                 try:
                     response = await self.manager.client.get(
@@ -86,12 +102,7 @@ class WatchMarket:
                 payload = response.json()
                 if payload.get('provider') != 'KITE' or payload.get('exchange') != exchange:
                     raise ValueError('Insight returned an invalid instrument catalogue')
-                csv_rows = io.StringIO()
-                fields = ('instrument_token', 'tradingsymbol', 'name', 'expiry', 'strike', 'lot_size',
-                          'instrument_type', 'segment', 'exchange', 'tick_size')   # T-876: tick_size kept
-                writer = csv.DictWriter(csv_rows, fieldnames=fields, extrasaction='ignore')
-                writer.writeheader(); writer.writerows(payload.get('instruments') or [])
-                rows.extend(await asyncio.to_thread(parse_instruments, csv_rows.getvalue(),
+                rows.extend(await asyncio.to_thread(parse_instruments, _catalogue_csv(payload.get('instruments') or []),
                     clk.now(ZoneInfo('Asia/Kolkata')).date()))
             if not rows:
                 raise ValueError('Kite returned no supported instruments')

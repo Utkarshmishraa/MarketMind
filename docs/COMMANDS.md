@@ -240,6 +240,20 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
 - Read: `GET /api/orchestrator/alert-review/board?weeks=1` (Desk Review > "Alert flaws & tuning"). Desk test:
   `node tests/e2e/desk-alert-review-ui.cjs` (WSL).
 
+## Test a day (T-1383 sandbox: the live idea lanes over one recorded session, SIMULATED, no Kite / network / orders)
+
+```powershell
+# One recorded day from its after-close volume backup (default --source local-data/volume-backup/<date>); refused
+# 08:15-15:45 IST on trading days (CPU-heavy, ~1 h for a full day, ~0.8 GB RAM); output on the WSL disk, never a live volume
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m replay_lab.sandbox.run_day --date 2026-10-22 --out /var/tmp/test-a-day/2026-10-22-a'
+# Tests (fixture day, two runs compared)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider replay_lab/tests -k run_day'
+```
+- Options: `--start/--end HH:MM` (IST window, default 09:15-15:45), `--speed N` (simulated seconds per wall second, 0 =
+  flat out), `--orchestrator-db` / `--data-dir` (instead of `--source`), `--memory-cap-mb`. The run folder holds
+  `sandbox/orchestrator.sqlite3` (the copy, rewound to the start, after the run), `events.jsonl`, `passes.jsonl`,
+  `engine.log` and `manifest.json` (DATA_GAP list, sim vs live counts, duration, peak RAM, fingerprint).
+
 ## Cleanup
 
 ```powershell

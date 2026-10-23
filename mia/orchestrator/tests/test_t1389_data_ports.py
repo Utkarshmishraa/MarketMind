@@ -50,8 +50,9 @@ def recorded(tmp_path):
                                ("universe/options_minute", CONTRACT, kite_rows("09:15", 15, 20.0))):
         path = tmp_path / folder / f"{name}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        prev = [["2026-10-21T15:29:00+0530", 1, 1, 1, 1, 1]]   # another session in the same file: never served
-        path.write_text(json.dumps({"candles": prev + rows}), encoding="utf-8")
+        prev = [["2026-10-21T15:29:00+0530", 1, 1, 1, 1, 1]]   # an earlier session: closed before the clock (T-1390)
+        later = [["2026-10-23T09:15:00+0530", 9, 9, 9, 9, 9]]  # a later session in the same file: never served
+        path.write_text(json.dumps({"candles": prev + rows + later}), encoding="utf-8")
     tape = tmp_path / "live_sessions" / SESSION.isoformat() / "desk_quotes.ndjson"
     tape.parent.mkdir(parents=True)
     lines = []
@@ -115,9 +116,10 @@ def test_data_ports_replay_bars_never_after_the_clock(recorded, manual):
             got = run(bars.candles(TOKEN, interval, at("09:15"), at("15:30")))
             assert all(c.is_closed and c.close_time <= now for c in got), (interval, now)
         got_1m = run(bars.candles(TOKEN, "1m", at("09:15"), at("15:30")))
-        expected = [c for c in bars.recorded.minute("INFY") if c.close_time <= now]
+        expected = [c for c in bars.recorded.minute("INFY") if c.close_time <= now and c.open_time >= at("09:15")]
         assert got_1m == expected
-    assert all(c.open_time.astimezone(IST).date() == SESSION for c in bars.recorded.minute("INFY"))
+    days = {c.open_time.astimezone(IST).date() for c in bars.recorded.minute("INFY")}
+    assert days == {SESSION - timedelta(days=1), SESSION}   # T-1390: the lookback is served, a later session never
 
 
 def test_data_ports_replay_bars_window_is_by_open_time(recorded, manual):
@@ -224,7 +226,7 @@ def test_data_ports_quote_screen_reads_the_port(recorded, manual, monkeypatch):
     monkeypatch.setattr(service, "_prev_context", lambda symbol, today: prev)
     with ports.use(bars=bars, quotes=quotes):
         distances = run(service._hot_symbols(SESSION, [("INFY", TOKEN, "CE"), ("TCS", 1, "CE")]))
-    last_close = bars.recorded.minute("INFY")[4].close    # 09:19 bar, the last one closed by 09:20:30
+    last_close = bars.recorded.minute("INFY")[5].close    # 09:19 bar (after the 21 Oct one), the last closed by 09:20:30
     assert distances["INFY"] == pytest.approx((1510.0 - last_close) / 10.0)
     assert distances["TCS"] is None and "NSE:TCS" in quotes.gaps
 

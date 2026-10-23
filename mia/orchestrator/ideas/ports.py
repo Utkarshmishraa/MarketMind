@@ -1,9 +1,10 @@
-"""T-1389 (Test a day 4/8): the bars and quotes ports of the ideas engine.
+"""T-1389 (Test a day 4/8): the bars and quotes ports of the ideas engine (T-1390: and the instrument catalogue).
 
 The engine reads market data at three points: closed bars (``IdeasService._history``: engine 1m bars, else the
 insight_data history endpoint, orchestrator.bar_source), the equity / index quote screen (``fetch_zerodha_batch_quotes``
 in the slow and fast passes) and option quotes (``liquidity.prefetch_contract_quotes``: engine WebSocket, else one
-Insight option-quotes request; the chain read ``liquidity.fetch_chain``). Live nothing is installed here and every one
+Insight option-quotes request; the chain read ``liquidity.fetch_chain``) and (T-1390) the Kite instrument catalogue
+(``watch_market.WatchMarket.catalogue``: one Insight request per exchange). Live nothing is installed here and every one
 of those reads runs exactly as before. A Test-a-day sandbox run (replay_lab.sandbox, T-1390) installs a replay
 implementation for its own process, reading the recorded day (1-minute bars, the quote tape) on the clock of
 orchestrator.clock; it never contacts Kite, Insight or the engine.
@@ -56,7 +57,16 @@ class QuotesPort(Protocol):
         nothing recorded is left out (the screen then treats it as unquoted, as live)."""
 
 
-_installed: dict = {"bars": None, "quotes": None}
+class CataloguePort(Protocol):
+    label: str
+
+    async def instruments(self, exchange: str) -> list[dict]:
+        """The day's Kite instrument rows of ``exchange`` ("NSE" | "NFO") in the Insight catalogue shape
+        (instrument_token, tradingsymbol, name, expiry, strike, lot_size, instrument_type, segment, exchange,
+        tick_size); watch_market parses them exactly as the live answer."""
+
+
+_installed: dict = {"bars": None, "quotes": None, "catalogue": None}
 
 
 def bars() -> BarsPort | None:
@@ -69,16 +79,23 @@ def quotes() -> QuotesPort | None:
     return _installed["quotes"]
 
 
-def install(bars: BarsPort | None = None, quotes: QuotesPort | None = None) -> tuple:
-    """Install both ports (None = live for that one); returns the (bars, quotes) pair it replaced."""
-    previous = (_installed["bars"], _installed["quotes"])
-    _installed.update(bars=bars, quotes=quotes)
+def catalogue() -> CataloguePort | None:
+    """The installed catalogue port; None = the live Insight catalogue."""
+    return _installed["catalogue"]
+
+
+def install(bars: BarsPort | None = None, quotes: QuotesPort | None = None,
+            catalogue: CataloguePort | None = None) -> tuple:
+    """Install the ports (None = live for that one); returns the (bars, quotes, catalogue) it replaced."""
+    previous = (_installed["bars"], _installed["quotes"], _installed["catalogue"])
+    _installed.update(bars=bars, quotes=quotes, catalogue=catalogue)
     return previous
 
 
 @contextmanager
-def use(bars: BarsPort | None = None, quotes: QuotesPort | None = None) -> Iterator[None]:
-    previous = install(bars, quotes)
+def use(bars: BarsPort | None = None, quotes: QuotesPort | None = None,
+        catalogue: CataloguePort | None = None) -> Iterator[None]:
+    previous = install(bars, quotes, catalogue)
     try:
         yield
     finally:
