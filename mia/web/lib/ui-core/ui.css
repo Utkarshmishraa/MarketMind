@@ -119,3 +119,6 @@
   .ui-grid > .ui-card { flex: none; min-height: 120px; }
   .ui-drawer { width: 100%; }
 }
+
+/* T-1445: the quiet "Updated HH:MM" in the header, beside the page's tabs */
+.ui-updated { font-size: var(--f12); color: var(--faint); white-space: nowrap; margin-left: 4px; }

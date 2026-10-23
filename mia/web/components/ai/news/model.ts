@@ -80,11 +80,33 @@ export interface FeedView {
   nextOffset: number;
   status: string;
   refreshing: boolean;
-  errors: Array<{source: string; error: string}>;
+  errors: FailedSource[];
   noSources: string;
 }
 
-type Body = NewsPageBody & {fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: Array<{source?: string; error?: string}>}};
+type Body = NewsPageBody & {fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]}};
+
+export interface FailedSource { source: string; error: string; at: string | null }
+const pick = (o: Record<string, unknown>, keys: string[]) => {
+  for (const k of keys) { const v = o[k]; if (typeof v === 'string' && v.trim()) return v.trim(); }
+  return '';
+};
+/**
+ * T-1435: every source the last feed read could not fetch, named, with the reason and when. The server sends
+ * ingestion.errors as [{source, error}] (aiad collector); a string entry or another key name (name, outlet, message,
+ * reason) is read too, so a failed source is never reduced to a count. "when" = the entry's own time, else the feed's
+ * fetchedAt (the read the failure belongs to).
+ */
+export function failedSources(ingestion: {errors?: unknown[]} | null | undefined, fetchedAt?: string | null): FailedSource[] {
+  const list = Array.isArray(ingestion?.errors) ? ingestion!.errors! : [];
+  return list.map((e): FailedSource => {
+    if (typeof e === 'string') return {source: 'News source', error: e, at: fetchedAt || null};
+    const o = (e && typeof e === 'object' ? e : {}) as Record<string, unknown>;
+    return {source: pick(o, ['source', 'name', 'outlet', 'feed', 'url']) || 'News source',
+      error: pick(o, ['error', 'message', 'reason', 'detail']) || 'Request failed',
+      at: pick(o, ['at', 'failed_at', 'failedAt', 'when', 'timestamp']) || fetchedAt || null};
+  });
+}
 
 /** Merge the loaded pages (offset order), then filter by region and search words, pin the two newest India stories. */
 export function mapFeed(pages: ReadonlyArray<NewsPageBody | undefined>, {region = 'All', linkedOnly = false, search = ''} = {}, now = Date.now()): FeedView {
@@ -123,7 +145,7 @@ export function mapFeed(pages: ReadonlyArray<NewsPageBody | undefined>, {region 
       : first?.fetchedAt ? `Feed updated ${formatPublishedAt(first.fetchedAt, now)} · ${feedResponseText(ingestion)}`
         : 'Waiting for the first source response',
     refreshing,
-    errors: (ingestion?.errors || []).slice(0, 8).map((e) => ({source: e.source || 'News source', error: e.error || 'Request failed'})),
+    errors: failedSources(ingestion, first?.fetchedAt),
     noSources: ingestion?.sourceCount ? `${feedResponseText(ingestion)}, but no recent stories were returned.`
       : 'No configured news sources responded. Check the AI service logs, then try refreshing.',
   };

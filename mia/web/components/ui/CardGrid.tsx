@@ -6,13 +6,13 @@
 // blank and the page never scrolls; a card's body scrolls inside. "more" grows a card one row in place when the cell
 // below is free, else opens the drawer; the title opens the drawer. The grid renders after mount, once the width is
 // known (the area is reserved, so nothing shifts). Presentation only.
-import {useMemo, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {layoutCards} from '@/lib/ui-core/layout-cards.js';
 import {gridCols} from '@/lib/ui-core/breakpoint.js';
-import {ageOf} from './KpiStrip';
+import {ageChip} from '@/lib/ui-core/age.js';
 import {useDrawer} from './Drawer';
-import {useNow} from './use-now';
+import {useAgeNow} from './use-now';
 import {UnavailableState} from './StateLine';
 
 export interface GridCard {
@@ -55,7 +55,8 @@ function CardView({p, now, grown, onMore}: {p: {card: GridCard; r0: number; c0: 
   const drawer = useDrawer();
   const c = p.card;
   const style = {gridColumn: `${p.c0 + 1} / span ${p.w}`, gridRow: `${p.r0 + 1} / span ${p.h}`};
-  const age = c.asOf !== undefined && now !== null ? ageOf({asOf: c.asOf, now, staleAfterS: c.staleAfterS, closed: c.closed}) : null;
+  // T-1445: a fresh card shows no age (its exact time is the title tooltip); stale / closed / no data show one coarse chip
+  const age = c.asOf !== undefined && now !== null ? (ageChip as (o: object) => {chip: string; exact: string; state: string; tone: string})({asOf: c.asOf, now, staleAfterS: c.staleAfterS, closed: c.closed}) : null;
   const state = c.state === 'na' ? 'na' : c.state === 'stale' || age?.state === 'stale' ? 'stale' : 'ok';
   const tall = p.h >= 2 || grown;
   const open = () => drawer.open({id: `card:${c.id}`, title: c.title, state: c.chip || null,
@@ -63,11 +64,11 @@ function CardView({p, now, grown, onMore}: {p: {card: GridCard; r0: number; c0: 
   return (
     <article className="ui-card" data-card={c.id} data-state={state} data-rows={p.h} data-cols={p.w} style={style}>
       <header className="ui-card-head">
-        <button type="button" className="ui-card-title" onClick={open} title="Open the details">{c.title}</button>
+        <button type="button" className="ui-card-title" onClick={open} title={age?.exact ? `Open the details · ${age.exact}` : 'Open the details'}>{c.title}</button>
         {/* drawn only when it has something, so a chip that arrives later is inserted, never shifts a box (CLS 0) */}
-        {c.chip || (age && age.state !== 'unavailable') || c.full ? <span className="ui-card-right">
+        {c.chip || age?.chip || c.full ? <span className="ui-card-right">
           {c.chip || null}
-          {age && age.state !== 'unavailable' ? <span className="ui-age" data-state={age.state} data-tone={age.tone}>{age.text}</span> : null}
+          {age?.chip ? <span className="ui-age" data-state={age.state} data-tone={age.tone}>{age.chip}</span> : null}
           {c.full && !tall ? <button type="button" className="ui-btn" data-card-more="" onClick={() => onMore(c.id)}>more</button> : null}
           {c.full && grown ? <button type="button" className="ui-btn" data-card-more="" onClick={() => onMore(c.id)}>less</button> : null}
         </span> : null}
@@ -107,16 +108,69 @@ export function growOneRow<T extends Placed>(placed: T[], id: string, rows: numb
   return busy ? null : placed.map((q) => (q === p ? {...q, h: q.h + 1} : q));
 }
 
+/**
+ * Owner 23 Oct 2026 ("small cards have a scrollbar despite having space"): the rows each card's content needs, measured
+ * from the rendered grid (body scrollHeight over clientHeight). The layout then gives a card that many rows when its
+ * column has room (lib/ui-core/layout-cards.js); only a card that still does not fit scrolls. Needs only grow while the
+ * columns stay the same, so a card cannot flip between two sizes.
+ */
+function useCardNeeds(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null) {
+  const [needs, setNeeds] = useState<Record<string, number>>({});
+  const colsRef = useRef(cols);
+  const measure = () => {
+    const grid = gridRef.current;
+    if (!grid || !cols || cols === 1) return;
+    const els = Array.from(grid.querySelectorAll<HTMLElement>('article.ui-card[data-card]'));
+    const ref = els.find((e) => Number(e.dataset.rows) >= 1);
+    if (!ref) return;
+    const gap = parseFloat(getComputedStyle(grid).rowGap) || LAYOUT.gap;
+    const rows = Number(ref.dataset.rows);
+    const rowH = (ref.offsetHeight - (rows - 1) * gap) / rows;
+    if (!(rowH > 10)) return;
+    const found: Record<string, number> = {};
+    for (const el of els) {
+      const body = el.querySelector<HTMLElement>('.ui-card-body');
+      if (!body) continue;
+      const extra = body.scrollHeight - body.clientHeight;
+      if (extra <= 1) continue;
+      found[el.dataset.card as string] = Math.ceil((el.offsetHeight + extra + gap) / (rowH + gap) - 0.02);
+    }
+    setNeeds((prev) => {
+      let next: Record<string, number> | null = null;
+      for (const [id, n] of Object.entries(found)) if (n > (prev[id] || 0)) { next = next || {...prev}; next[id] = n; }
+      return next || prev;
+    });
+  };
+  useLayoutEffect(() => {
+    if (colsRef.current !== cols) { colsRef.current = cols; setNeeds({}); }
+    measure();
+  });
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return undefined;
+    let raf = 0;
+    const later = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(measure); };
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(later) : null;
+    ro?.observe(grid);
+    const mo = new MutationObserver(later);
+    mo.observe(grid, {childList: true, subtree: true, characterData: true});
+    return () => { cancelAnimationFrame(raf); ro?.disconnect(); mo.disconnect(); };
+  }, [cols]);
+  return needs;
+}
+
 export default function CardGrid({cards, hasList = false, label = 'Cards'}: {cards: GridCard[]; hasList?: boolean; label?: string}) {
   const cols = useGridCols(hasList);
-  const now = useNow();
+  const now = useAgeNow();
   const drawer = useDrawer();
   const [grown, setGrown] = useState<string | null>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const needs = useCardNeeds(gridRef, cols);
   // a card that is empty for the whole session is left out by the page; here every given card is placed
   // spec 3.6: on a phone (one column) every card is stacked at its natural height; the 4-row capacity and the More card
   // are the desktop grid's (they hid every Trades card after the third behind More on a phone)
   const base = useMemo(() => (cols === 1 ? cards.map((c, i) => ({card: {...c, w: 1, h: 1}, r0: i, c0: 0, w: 1, h: 1})) as unknown as Placed[]
-    : cols ? layoutCards(cards.map((c) => ({...c, w: c.w || 1, h: c.h || 1})), cols, LAYOUT) as unknown as Placed[] : []), [cards, cols]);
+    : cols ? layoutCards(cards.map((c) => ({...c, w: c.w || 1, h: c.h || 1, need: needs[c.id]})), cols, LAYOUT) as unknown as Placed[] : []), [cards, cols, needs]);
   const placed = useMemo(() => (grown ? growOneRow(base, grown, LAYOUT.rows) || base : base), [base, grown]);
   const onMore = (id: string) => {
     if (grown === id) { setGrown(null); return; }
@@ -125,7 +179,7 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
     if (c) drawer.open({id: `card:${c.id}`, title: c.title, state: c.chip || null, body: c.detail || <>{c.body}{c.full || null}</>});
   };
   return (
-    <div className="ui-grid" role="region" aria-label={label} data-grid-cols={cols ?? ''} data-grid-rows={LAYOUT.rows}
+    <div ref={gridRef} className="ui-grid" role="region" aria-label={label} data-grid-cols={cols ?? ''} data-grid-rows={LAYOUT.rows}
       style={cols ? {'--cols': String(cols)} as React.CSSProperties : undefined}>
       {placed.map((p: any) => (p.card.more ? <MoreCard key="more" p={p} /> : <CardView key={p.card.id} p={p} now={now} grown={grown === p.card.id} onMore={onMore} />))}
     </div>

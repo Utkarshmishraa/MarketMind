@@ -7,7 +7,7 @@
 import {LAYOUT} from '/ui-layout.js';
 import {layoutCards} from '/ui-core/layout-cards.js';
 import {gridCols} from '/ui-core/breakpoint.js';
-import {ageOf} from '/ui-core/age.js';
+import {ageChip} from '/ui-core/age.js';
 import {h} from '/ui-drawer.js';
 
 const line = (kind, head, reason, lastGood) => h('p', {class: 'ui-state', 'data-kind': kind, role: 'status'},
@@ -37,18 +37,18 @@ export function growOneRow(placed, id, rows) {
 
 function cardView(p, {now, grown, onMore, drawer}) {
   const c = p.card;
-  const age = c.asOf !== undefined && now !== null ? ageOf({asOf: c.asOf, now, staleAfterS: c.staleAfterS, closed: c.closed}) : null;
+  const age = c.asOf !== undefined && now !== null ? ageChip({asOf: c.asOf, now, staleAfterS: c.staleAfterS, closed: c.closed}) : null;
   const state = c.state === 'na' ? 'na' : c.state === 'stale' || (age && age.state === 'stale') ? 'stale' : 'ok';
   const tall = p.h >= 2 || grown;
   const open = () => drawer && drawer.open({id: `card:${c.id}`, title: c.title, state: chipNode(c.chip),
     body: content(c.detail) || [content(c.body), content(c.full), c.footer ? h('p', {class: 'ui-state'}, content(c.footer)) : null]});
   return h('article', {class: 'ui-card', 'data-card': c.id, 'data-state': state, 'data-rows': p.h, 'data-cols': p.w, style: span(p)},
     h('header', {class: 'ui-card-head'},
-      h('button', {type: 'button', class: 'ui-card-title', title: 'Open the details', onClick: open}, c.title),
+      h('button', {type: 'button', class: 'ui-card-title', title: age && age.exact ? `Open the details · ${age.exact}` : 'Open the details', onClick: open}, c.title),
       // drawn only when it has something (as CardGrid.tsx): a chip that arrives later is inserted, never shifts a box
-      c.chip || (age && age.state !== 'unavailable') || c.full ? h('span', {class: 'ui-card-right'},
+      c.chip || (age && age.chip) || c.full ? h('span', {class: 'ui-card-right'},
         chipNode(c.chip),
-        age && age.state !== 'unavailable' ? h('span', {class: 'ui-age', 'data-state': age.state, 'data-tone': age.tone}, age.text) : null,
+        age && age.chip ? h('span', {class: 'ui-age', 'data-state': age.state, 'data-tone': age.tone}, age.chip) : null,
         c.full && !tall ? h('button', {type: 'button', class: 'ui-btn', 'data-card-more': true, onClick: () => onMore(c.id)}, 'more') : null,
         c.full && grown ? h('button', {type: 'button', class: 'ui-btn', 'data-card-more': true, onClick: () => onMore(c.id)}, 'less') : null) : null),
     h('div', {class: 'ui-card-body'},

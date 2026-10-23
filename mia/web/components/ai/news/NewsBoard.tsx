@@ -9,6 +9,7 @@ import {useState, type ReactNode} from 'react';
 import {useQueries, useQueryClient} from '@tanstack/react-query';
 import {Chip, PageLayout, type GridCard} from '@/components/ui';
 import {getMarketNews} from '@/lib/api-client';
+import {istDateTime} from '@/lib/ist-format';
 import {newsQuery} from '@/hooks/useNews';
 import type {NewsPageBody} from '@/hooks/useNews';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
@@ -79,7 +80,8 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
     (feedKpi as {detail?: ReactNode}).detail = <div data-testid="news-feed-state" data-ai={aiOff ? 'off' : ai.data ? 'on' : 'unknown'}>
       <p className={own.text}>{feed.status}</p>
       {aiOff ? <p className={own.text}>AI is off (on demand; trading never waits on it). These are the stored headlines; nothing new is analysed until AI starts.</p> : null}
-      {feed.errors.length ? <ul>{feed.errors.map((e, i) => <li key={`${e.source}-${i}`}>{e.source}: {e.error}</li>)}</ul> : <p className={own.text}>No source failed.</p>}
+      {feed.errors.length ? <><p className={own.text}>{feed.errors.length} source{feed.errors.length === 1 ? '' : 's'} failed in the last read:</p>
+        <ul data-testid="news-failed-sources">{feed.errors.map((e, i) => <li key={`${e.source}-${i}`} data-failed-source={e.source}><strong>{e.source}</strong>: {e.error}{e.at ? <> · <span>{istDateTime(e.at)}</span></> : null}</li>)}</ul></> : <p className={own.text}>No source failed.</p>}
     </div>;
   }
 

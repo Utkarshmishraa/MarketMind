@@ -10,12 +10,14 @@ import {LAYOUT} from '@/lib/ui-layout.js';
 import {ageOf as ageOfJs} from '@/lib/ui-core/age.js';
 import {changeTone, kpiState as kpiStateJs} from '@/lib/ui-core/kpi-state.js';
 import {useDrawer} from './Drawer';
-import {useNow} from './use-now';
+import {useAgeNow} from './use-now';
+import {ageChip as ageChipJs} from '@/lib/ui-core/age.js';
 
 export type KpiStateName = 'ok' | 'act' | 'crit' | 'dec' | 'info';
 export interface AgeView { state: string; seconds: number | null; text: string; tone: string }
 // the shared core is plain JS (no types); these are its contracts (lib/ui-core/age.js, kpi-state.js)
 export const ageOf = ageOfJs as (o: {asOf?: unknown; now: number; staleAfterS?: number; closed?: boolean}) => AgeView;
+const ageChip = ageChipJs as (o: {asOf?: unknown; now: number; staleAfterS?: number; closed?: boolean}) => {chip: string; exact: string; state: string};
 const kpiState = kpiStateJs as (o: {value?: number; age?: AgeView; rules?: KpiRule[]}) => {state: string; word: string; greyed: boolean};
 export interface KpiRule { op: '>' | '>=' | '<' | '<=' | '==' | '!='; value: number; state: KpiStateName; word?: string }
 
@@ -62,9 +64,10 @@ const asOfFor = (kpi: Kpi, now: number) => (kpi.asOf !== undefined && kpi.asOf !
 export function kpiView(kpi: Kpi, now: number | null) {
   const age = now === null ? {state: 'pending', seconds: null, text: '', tone: 'info'}
     : ageOf({asOf: asOfFor(kpi, now), now, staleAfterS: kpi.staleAfterS, closed: kpi.closed});
-  if (kpi.loading) return {age, ageState: 'pending', state: 'info' as KpiStateName, word: 'Loading', value: '…', ageText: '', tone: 'info'};
+  if (kpi.loading) return {age, ageState: 'pending', state: 'info' as KpiStateName, word: 'Loading', value: '…', ageText: '', exact: '', tone: 'info'};
   const missing = kpi.value === null || kpi.value === undefined || kpi.value === '';
   const ageState = missing ? 'unavailable' : age.state;
+  const chip = now === null ? {chip: '', exact: ''} : ageChip({asOf: asOfFor(kpi, now), now, staleAfterS: kpi.staleAfterS, closed: kpi.closed});
   const st = missing ? {state: 'info', word: 'Not available', greyed: true}
     : kpi.state && age.state !== 'stale' ? {state: kpi.state, word: '', greyed: false}
       : kpiState({value: kpi.numeric ?? undefined, age: age.state === 'pending' ? undefined : age, rules: kpi.rules || []});
@@ -73,7 +76,9 @@ export function kpiView(kpi: Kpi, now: number | null) {
     state: st.state as KpiStateName, word: st.word,
     value: missing ? 'Not available' : kpi.value as string,
     // a value with no stamp (e.g. "No trades") shows no age, not "Not available" beside a real value (t607 T-1012)
-    ageText: missing ? (kpi.lastGood ? `last ${kpi.lastGood}` : '') : age.state === 'unavailable' ? '' : age.text,
+    // T-1445: a fresh figure shows no age (the exact time is in the tooltip and the drawer); stale / closed show a coarse chip
+    ageText: missing ? (kpi.lastGood ? `last ${kpi.lastGood}` : '') : age.state === 'unavailable' ? '' : chip.chip,
+    exact: chip.exact,
     tone: Number.isFinite(kpi.changeValue) ? changeTone(kpi.changeValue, kpi.changeKind || 'price') : 'info',
   };
 }
@@ -85,7 +90,7 @@ function basis(kpi: Kpi, v: ReturnType<typeof kpiView>) {
       {kpi.change ? <p className="ui-tone" data-tone={v.tone}>{kpi.change}</p> : null}
       {kpi.reason ? <p>{kpi.reason}</p> : null}
       {kpi.help ? <p>{kpi.help}</p> : null}
-      <p className="ui-state">Source: {kpi.source || 'not stated'} · age {v.ageText || 'not known'}</p>
+      <p className="ui-state">Source: {kpi.source || 'not stated'} · {v.exact || 'age not known'}{v.ageText ? ` · ${v.ageText}` : ''}</p>
       {kpi.detail || null}
     </div>
   );
@@ -94,7 +99,7 @@ function basis(kpi: Kpi, v: ReturnType<typeof kpiView>) {
 export function KpiCard({kpi, now, hidden = false, extra = []}: {kpi: Kpi; now: number | null; hidden?: boolean; extra?: Kpi[]}) {
   const drawer = useDrawer();
   const v = kpiView(kpi, now);
-  const title = [kpi.label, v.value, kpi.change, v.word, kpi.reason, kpi.source ? `source: ${kpi.source}` : ''].filter(Boolean).join(' · ');
+  const title = [kpi.label, v.value, kpi.change, v.word, kpi.reason, v.exact, kpi.source ? `source: ${kpi.source}` : ''].filter(Boolean).join(' · ');
   const open = () => drawer.open({id: `kpi:${kpi.id}`, title: kpi.label, state: v.ageText ? <span className="ui-age" data-state={v.ageState}>{v.ageText}</span> : null,
     body: <>{basis(kpi, v)}{extra.map((k) => <section key={k.id} data-kpi-extra={k.id}><h3>{k.label}</h3>{basis(k, kpiView(k, now))}</section>)}</>});
   return (
@@ -118,7 +123,7 @@ export function KpiCard({kpi, now, hidden = false, extra = []}: {kpi: Kpi; now: 
  * Which KPIs the screen hides is read from the layout (the strip's own column count), after mount, for a11y only.
  */
 export default function KpiStrip({kpis, label = 'Key figures'}: {kpis: Kpi[]; label?: string}) {
-  const now = useNow();
+  const now = useAgeNow();
   const ref = useRef<HTMLDivElement>(null);
   const list = (kpis || []).slice(0, LAYOUT.kpiMax);
   const ready = now !== null && list.every((k) => !k.loading && ((k.value !== null && k.value !== undefined && k.value !== '') || Boolean(k.reason)));

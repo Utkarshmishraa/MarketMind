@@ -2,7 +2,7 @@
 // (lib/use-shell-status.js: session mode, Kite booleans, WS stream, data source, mode, the ONE /api/market/indices poll)
 // and the shared risk-day read (/api/orchestrator/risk-day open_risk + its open legs; no maths here). Unit-tested in
 // tests/t1399-market-panel.test.js. Open risk only, never a P&L figure (owner 22 Oct).
-import {ageOf} from '../../lib/ui-core/age.js';
+import {ageOf, quoteStaleLimit} from '../../lib/ui-core/age.js';
 import {timestampAge} from '../../lib/ist-format';
 import {kpiMoney} from '../../lib/ui-core/money.js';
 import {changeTone} from '../../lib/ui-core/kpi-state.js';
@@ -37,7 +37,7 @@ export function statusView(status, now, phase) {
   const ctx = status?.context || null;
   const mode = status?.overviewNotRequested ? readinessModeView(status?.today)
     : status?.overview === undefined ? {text: 'mode …', tone: 'info'} : modeView(status.overview);
-  const kite = kiteView({kite: status?.kite, machine: ctx?.machine ?? null, phase, stamps: status?.stamps, staleSeconds: ctx?.staleSeconds ?? null, now});
+  const kite = kiteView({kite: status?.kite, machine: ctx?.machine ?? null, phase, stamps: status?.stamps, staleSeconds: quoteStaleLimit(ctx), now});
   const ws = wsView(status?.stream);
   const data = dataSourcePill(status?.selection);
   const kiteWord = kite.kind === 'dev' ? 'dev PC: no Kite' : kite.kind === 'checking' ? 'Kite …' : kite.kind === 'unknown' ? 'Kite —'
@@ -84,7 +84,7 @@ export function openRiskView(riskDay, {loading = false, error = ''} = {}) {
 /** One row per index (last, change %, direction cue, age) and the panel's honest state. */
 export function indicesView(status, now, phase) {
   const body = status?.indices || null;
-  const staleAfterS = Number(status?.context?.staleSeconds) > 0 ? Number(status.context.staleSeconds) : 60;
+  const staleAfterS = quoteStaleLimit(status?.context) ?? 60;
   const closed = Boolean(phase && CLOSED_PHASES.has(phase.id));
   const rows = Array.isArray(body?.indices) ? body.indices : [];
   const bySymbol = new Map(rows.map((r) => [String(r?.symbol || '').toUpperCase(), r]));

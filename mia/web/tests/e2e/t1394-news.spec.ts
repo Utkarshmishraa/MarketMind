@@ -54,7 +54,8 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     await expect(page.locator('[data-kpi="today"]')).toContainText('+3 in 1 h');
     await expect(page.locator('[data-kpi="stocks"]')).toContainText('RELIANCE, SBIN');
     await expect(page.locator('[data-kpi="newest"]')).toContainText('20');
-    await expect(page.locator('[data-kpi="newest"] .ui-kpi-age')).toHaveText(/^(1 min|60 s)$/);
+    await expect(page.locator('[data-kpi="newest"] .ui-kpi-age')).toHaveText('');   // T-1445: fresh = no ticking age (was '1 min')
+    await expect(page.locator('[data-kpi="newest"]')).toHaveAttribute('title', /updated \d\d:\d\d:\d\d/);
     await expect(page.locator('[data-kpi="outlets"]')).toContainText('3 on the top story');
     await expect(page.getByLabel('NSE-linked stories')).toBeChecked();   // T-1097: India + NSE-linked by default
     // pinned India-effect story first, then newest first, undated last; the story with no stock is filtered out

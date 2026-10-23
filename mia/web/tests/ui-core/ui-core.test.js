@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {layoutCards} from '@/lib/ui-core/layout-cards.js';
+import {ageChip, quoteStaleLimit, coarseDuration} from '@/lib/ui-core/age.js';
 import {kpiMoney, sentenceMoney, MINUS, NO_VALUE} from '@/lib/ui-core/money.js';
 import {ageOf, durationText} from '@/lib/ui-core/age.js';
 import {kpiState, changeTone} from '@/lib/ui-core/kpi-state.js';
@@ -204,5 +205,47 @@ describe('the core is loadable by the Desk as plain static ES modules', () => {
       expect(src, f).not.toMatch(/^\s*import\b|require\(|\bdocument\.|\bwindow\.|\bfetch\(|localStorage|process\.env|@\//m);
       expect(src, f).toMatch(/^export (function|const) /m);
     }
+  });
+});
+
+// T-1445: what an age shows (no seconds, nothing while fresh) and T-1431: the one stale-limit reader.
+describe('ageChip (T-1445)', () => {
+  const now = Date.parse('2026-10-23T12:03:00+05:30');
+  const ago = (s) => now - s * 1000;
+  it('fresh: no chip, the exact time for the tooltip', () => {
+    expect(ageChip({asOf: ago(7), now, staleAfterS: 120})).toMatchObject({chip: '', exact: 'updated 12:02:53'});
+  });
+  it('stale: minutes, never seconds', () => {
+    expect(ageChip({asOf: ago(130), now, staleAfterS: 120}).chip).toBe('STALE · 2 min');
+    expect(ageChip({asOf: ago(121), now, staleAfterS: 120}).chip).toBe('STALE · 2 min');
+    expect(ageChip({asOf: ago(3 * 3600), now, staleAfterS: 120}).chip).toBe('STALE · 3 h');
+    expect(coarseDuration(59)).toBe('1 min');
+  });
+  it('closed and unknown', () => {
+    expect(ageChip({asOf: Date.parse('2026-10-23T15:30:00+05:30'), now: Date.parse('2026-10-23T18:00:00+05:30'), closed: true}).chip).toBe('Closed · 15:30');
+    expect(ageChip({asOf: null, now}).chip).toBe('No data');
+  });
+});
+describe('quoteStaleLimit (T-1431)', () => {
+  it('a positive number of seconds, else null (never a guess)', () => {
+    expect(quoteStaleLimit({staleSeconds: 120})).toBe(120);
+    expect(quoteStaleLimit({staleSeconds: '60'})).toBe(60);
+    for (const bad of [null, undefined, {}, {staleSeconds: null}, {staleSeconds: 0}, {staleSeconds: 'x'}]) expect(quoteStaleLimit(bad)).toBeNull();
+  });
+});
+describe('layoutCards content awareness (grow before scroll)', () => {
+  const L = {rows: 4, maxCards: 10};
+  const cards = (needs) => needs.map((need, i) => ({id: `c${i}`, w: 1, h: 1, nogrow: true, need}));
+  it('a card whose content needs 3 rows gets 3 rows when the column has room', () => {
+    const r = layoutCards(cards([3]), 1, L);
+    expect(r[0].h).toBe(3);
+  });
+  it('a wish that would push another card out is dropped, longest need first', () => {
+    const r = layoutCards(cards([4, 1, 1, 1, 1]), 1, L);
+    expect(r.filter((p) => !p.card.more).map((p) => p.card.id)).toEqual(['c0', 'c1', 'c2']);   // the plain layout: three cards and More (2); c0's 4-row wish would hide more
+    expect(r.find((p) => p.card.id === 'c0').h).toBe(1);
+  });
+  it('no need given: the plain layout', () => {
+    expect(layoutCards(cards([undefined, undefined]), 1, L).map((p) => p.h)).toEqual([1, 1]);
   });
 });

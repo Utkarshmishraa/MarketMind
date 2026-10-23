@@ -56,7 +56,8 @@ for(const route of ['/dashboard','/market-insight','/chart','/personal-trades','
     await expect(niftyAge).toHaveText('0 s');
     await expect(niftyAge).toHaveAttribute('title',TITLE);
     // T-1394 port: the Dashboard's index cards carry the clamped age; the skew explanation is on the panel row (above)
-    if(route==='/dashboard') {await expect(page.locator('[data-card="n50"] .ui-card-head .ui-age')).toHaveText('0 s');}
+    // T-1445: a fresh (clamped, never negative) card shows no age chip; its tooltip carries the exact time
+    if(route==='/dashboard') {await expect(page.locator('[data-card="n50"] .ui-card-head .ui-age')).toHaveCount(0);await expect(page.locator('[data-card="n50"] .ui-card-title')).toHaveAttribute('title',/updated \d\d:\d\d:\d\d/);}
     // T-1394 port: the PCR card became the "Puts vs calls" KPI (its age clamps, no title); the page's own source ages are
     // the freshness chips of its cards (OI ladder, change in OI), which keep the clamped "0 s" and the skew explanation
     if(route==='/market-insight') {

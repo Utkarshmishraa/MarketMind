@@ -34,7 +34,9 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     await expect(kpis).toHaveCount(LAYOUT.bp[bp].kpis);
     await expect(page.locator('[data-kpi="ai"]')).toContainText('Ready');
     await expect(page.locator('[data-kpi="ai"]')).toContainText('qwen2.5 7b');
-    await expect(page.locator('[data-kpi="ai"] .ui-kpi-age')).toHaveText('40 s');
+    // T-1445: a fresh figure shows no ticking age (was '40 s'); its exact time is in the tooltip
+    await expect(page.locator('[data-kpi="ai"] .ui-kpi-age')).toHaveText('');
+    await expect(page.locator('[data-kpi="ai"]')).toHaveAttribute('title', /updated \d\d:\d\d:\d\d/);
     await expect(page.locator('[data-kpi="p95"]')).toContainText('6.4');
     await expect(page.locator('[data-kpi="pass"]')).toContainText('88');
     // the AI surface carries its provider and "not advice"; nothing approves, sizes or places a trade
