@@ -1298,7 +1298,10 @@ settings:
   - url: https://www.sebi.gov.in/acts/stockreg1.pdf
     title: 'SEBI (Stock Brokers) Regulations, Schedule III: turnover fee 0.0001 percent (Rs 10 per crore)'
     retrieved: '2026-10-22'
-  note: 'T-1240 (22 Oct 2026): every statutory and broker component (brokerage, STT, NSE, SEBI, stamp, DP, GST) re-read from the evidence sources and found equal; slippage_pct_per_side 0.05 is an engineering estimate (costs.yaml: UNCALIBRATED), so the block as a whole is UNCALIBRATED, not VALIDATED. No value changed.'
+  - url: https://nsearchives.nseindia.com/content/circulars/FA73061.pdf
+    title: 'NSE/FA/73061, 27 Feb 2026: Revision in Transaction Charges, Cash Market Rs 306.99 + Rs 0.01 IPFT = Rs 307 per crore each side (0.00307 %), from 1 Mar 2026'
+    retrieved: '2026-10-24'
+  note: 'T-1548 (24 Oct 2026): nse_txn_pct 0.00307 now cited to the NSE circular itself (it was the Zerodha page only), and the cash STT rates (delivery 0.1 % each side, intraday 0.025 % sell) re-read in NSE/FATAX/73524 (no change for equity). T-1240 (22 Oct 2026): every statutory and broker component (brokerage, STT, NSE, SEBI, stamp, DP, GST) re-read from the evidence sources and found equal; slippage_pct_per_side 0.05 is an engineering estimate (costs.yaml: UNCALIBRATED), so the block as a whole is UNCALIBRATED, not VALIDATED. No value changed.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_equity_delivery
   group: rules
@@ -1341,7 +1344,10 @@ settings:
   - url: https://www.sebi.gov.in/acts/stockreg1.pdf
     title: 'SEBI (Stock Brokers) Regulations, Schedule III: turnover fee 0.0001 percent (Rs 10 per crore)'
     retrieved: '2026-10-22'
-  note: 'T-1240 (22 Oct 2026): every statutory and broker component (brokerage, STT, NSE, SEBI, stamp, DP, GST) re-read from the evidence sources and found equal; slippage_pct_per_side 0.05 is an engineering estimate (costs.yaml: UNCALIBRATED), so the block as a whole is UNCALIBRATED, not VALIDATED. No value changed.'
+  - url: https://nsearchives.nseindia.com/content/circulars/FA73061.pdf
+    title: 'NSE/FA/73061, 27 Feb 2026: Revision in Transaction Charges, Cash Market Rs 306.99 + Rs 0.01 IPFT = Rs 307 per crore each side (0.00307 %), from 1 Mar 2026'
+    retrieved: '2026-10-24'
+  note: 'T-1548 (24 Oct 2026): nse_txn_pct 0.00307 now cited to the NSE circular itself (it was the Zerodha page only), and the cash STT rates (delivery 0.1 % each side, intraday 0.025 % sell) re-read in NSE/FATAX/73524 (no change for equity). T-1240 (22 Oct 2026): every statutory and broker component (brokerage, STT, NSE, SEBI, stamp, DP, GST) re-read from the evidence sources and found equal; slippage_pct_per_side 0.05 is an engineering estimate (costs.yaml: UNCALIBRATED), so the block as a whole is UNCALIBRATED, not VALIDATED. No value changed.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.indicator_min_candles
   group: rules
@@ -1743,6 +1749,9 @@ settings:
   - url: https://nsearchives.nseindia.com/content/circulars/FAOP70616.pdf
     title: 'NSE circular NSE/FAOP/70616, 3 Oct 2025: revision in market lot of index derivatives (NIFTY 65, BANKNIFTY 30, FINNIFTY 60, MIDCPNIFTY 120)'
     retrieved: '2026-10-22'
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP73928.zip
+    title: 'NSE/FAOP/73928 consolidated F&O circular, 28 Apr 2026, sec. 1.11 Strike Price: index option strike interval NIFTY 50, BANKNIFTY 100, MIDCPNIFTY 25, FINNIFTY 50 (near month)'
+    retrieved: '2026-10-24'
   - url: https://api.kite.trade/instruments/NFO
     title: 'Kite Connect public instrument dump, NFO (lot_size and strikes of every listed contract)'
     retrieved: '2026-10-22'
@@ -1756,7 +1765,7 @@ settings:
     title: 'Kite Connect public instrument dump, BSE (SENSEX index token 265)'
     retrieved: '2026-10-22'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Lot sizes verified against the Kite list on 4 Oct 2026 (T-146). T-1240 (22 Oct 2026): lot sizes, strike steps near the money and Kite index tokens (the trading facts of this row) re-read from the evidence sources: they match the Kite dumps of 22 Oct 2026 on every listed expiry; no NSE lot revision after NSE/FAOP/70616 was found. Names, Fyers and Insight symbols are labels, not market rules. SENSEX 20 becomes 25 for Jan 2027+ expiries (BSE notice 20260930-58, effective 30 Oct 2026, not opened here): re-check after 30 Oct.'
+  note: 'Lot sizes verified against the Kite list on 4 Oct 2026 (T-146). T-1240 (22 Oct 2026): lot sizes, strike steps near the money and Kite index tokens (the trading facts of this row) re-read from the evidence sources: they match the Kite dumps of 22 Oct 2026 on every listed expiry; no NSE lot revision after NSE/FAOP/70616 was found. Names, Fyers and Insight symbols are labels, not market rules. SENSEX 20 becomes 25 for Jan 2027+ expiries per a broker bulletin only; BSE notice 20260930-58 (30 Sep 2026, body read 24 Oct 2026, T-1548) confirms ONE index lot revised upward from 30 Oct 2026 for Jan 2027+ expiries, but its annexure naming the index is not retrievable (owner download, T-1547): re-check after 30 Oct. T-1548 (24 Oct 2026): the NSE strike steps (50 / 100 / 50 / 25) equal NSE/FAOP/73928 sec. 1.11; the SENSEX step 100 has no BSE primary source read here (owner list, T-1547).'
 - id: engine.mode
   group: engine
   source:
@@ -5294,7 +5303,7 @@ settings:
     file: mia/config/broker_rules.yaml
     path: zerodha
   default:
-    verified_on: '2026-10-08'
+    verified_on: '2026-10-24'
     sources:
     - https://support.zerodha.com/category/trading-and-markets/trading-faqs/market-sessions/articles/intraday-auto-square-off-timings
     - https://support.zerodha.com/category/account-opening/resident-individual/ri-charges/articles/auto-square-off
@@ -5315,7 +5324,14 @@ settings:
   enforcement_evidence: 'orchestrator/option_guide.time_facts and the Tracker PLAN_EXIT_* alerts (information only).'
   decided_by: ARCHITECT
   how_to_change: 'Re-check the Zerodha pages and bump verified_on when Zerodha changes them.'
-  note: 'T-400.7 (8 Oct 2026). T-1546 (dated, no value change): the SEBI 15 Oct 2026 CAS review moves the CAS to 15:30-15:40 and the F&O close to 15:45 from 7 Dec 2026; re-check these Zerodha square-off times before then. T-1544: the exchange rejects an index order above the freeze quantity (rules.exchange_freeze_quantity); splitting is a broker feature, not verified.'
+  evidence:
+  - url: https://support.zerodha.com/category/trading-and-markets/trading-faqs/market-sessions/articles/intraday-auto-square-off-timings
+    title: 'Zerodha support: intraday (MIS) auto square-off timings: CAS stocks 3:12 PM, non-CAS stocks 3:25 PM, F&O contracts 3:26 PM'
+    retrieved: '2026-10-24'
+  - url: https://support.zerodha.com/category/account-opening/resident-individual/ri-charges/articles/auto-square-off
+    title: 'Zerodha support: Rs 50 + 18 % GST per order when Zerodha squares off intraday (MIS, CO) positions'
+    retrieved: '2026-10-24'
+  note: 'T-400.7 (8 Oct 2026). T-1548 (24 Oct 2026): both pages re-read against the CAS timings, every value equal. T-1546 (dated, no value change): the SEBI 15 Oct 2026 CAS review moves the CAS to 15:30-15:40 and the F&O close to 15:45 from 7 Dec 2026; re-check these Zerodha square-off times before then. T-1544: the exchange rejects an index order above the freeze quantity (rules.exchange_freeze_quantity); splitting is a broker feature, not verified.'
 - id: rules.exchange_freeze_quantity
   group: limits
   source:
@@ -5945,6 +5961,32 @@ settings:
     title: 'Kite Connect 3 / API documentation: Exceptions and errors, API rate limit (Quote 1req/second, Historical candle 3req/second, All other endpoints 10req/second; 429 Too many requests)'
     retrieved: '2026-10-23'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change. KITE_LIMIT_<FAMILY>_PER_SECOND overrides a target on one machine.'
+- id: data.kite_history_max_days
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/kite_limits.yaml
+    path: history_max_days
+  default:
+    minute: 60
+    3minute: 100
+    5minute: 100
+    10minute: 100
+    15minute: 100
+    30minute: 100
+    60minute: 400
+    day: 2000
+  label: Kite history days per request
+  meaning: 'The most calendar days asked of Kite historical candles in one request, by interval: the one shared cap (T-1548). The live-chart pager (server chart_history_service) and replay_lab/tools/fetch_history.py read it; the other fetchers keep smaller chunk sizes checked against it.'
+  unit: calendar days
+  range: positive whole number per interval
+  risk_class: OPERATIONS
+  status: UNVALIDATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'market_contracts/kite_history.py HISTORY_MAX_DAYS, its one reader (a missing or malformed block is an import error); orchestrator/tests/test_t1548_kite_history_cap.py.'
+  decided_by: ARCHITECT
+  how_to_change: 'Change only after reading Kite''s own error text for a longer request on the live machine, off-market (never from the dev machine).'
+  note: 'T-1548 (24 Oct 2026): Kite publishes no per-request cap (https://kite.trade/docs/connect/v3/historical/, retrieved 2026-10-24, lists the intervals and no range limit). The values are at or below the working caps reported from Kite error text on the Kite forum (secondary: minute 60, 3/5/10minute 100, 15/30minute 200, 60minute 400, day 2000); 15/30minute 100 is conservative. Before T-1548 the server used these values and fetch_history its own smaller set (15minute 190, 60minute 390).'
 ignored:
 - file: mia/config/kite_limits.yaml
   pattern: source.*

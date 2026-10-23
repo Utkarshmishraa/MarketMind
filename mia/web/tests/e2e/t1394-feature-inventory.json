@@ -382,11 +382,11 @@
     },
     {
      "id": "DESK-38c",
-     "sel": "[data-lane=\"hardexit\"]"
+     "sel": "[data-lane=\"care\"]"
     },
     {
      "id": "DESK-38d",
-     "sel": "[data-lane=\"held\"]"
+     "sel": "[data-lane=\"care\"] button.dv-row:has-text(\"BACKTEST SAYS THIS LOSES\")"
     },
     {
      "id": "DESK-40",

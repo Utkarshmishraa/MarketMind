@@ -13,7 +13,8 @@ describe('target architecture reference', () => {
   it('every diagram the Development page links exists in public/architecture, and nothing there is unlinked', () => {
     const linked = [...ARCHITECTURE, ...ARCHITECTURE_DETAIL].map(([, file]) => file);
     for (const file of linked) expect(fs.existsSync(path.join(PUBLIC, file)), file).toBe(true);
-    expect(fs.readdirSync(PUBLIC).sort()).toEqual([...linked].sort());
+    // current/ is the generated CURRENT architecture (T-1611, scripts/architecture_diagrams.py), not a target image
+    expect(fs.readdirSync(PUBLIC).filter((f) => f !== 'current').sort()).toEqual([...linked].sort());
   });
   it('the page renders the links in its Architecture view (T-1612: one click away), with the current-architecture slot', () => {
     const html = renderToStaticMarkup(<DevelopmentBoard initialView="architecture" />);

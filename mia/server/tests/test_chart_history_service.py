@@ -112,6 +112,15 @@ def test_page_windows_respect_kite_limits_per_interval():
         assert wins[0][1] == to and wins[-1][0] == to - timedelta(days=cap * 3 + 1)   # newest first, oldest last
 
 
+def test_the_page_cap_is_the_one_shared_kite_history_cap():
+    """T-1548: the pager reads mia/config/kite_limits.yaml history_max_days (market_contracts.kite_history), not a copy."""
+    import yaml
+    from market_contracts import kite_history
+    config = Path(svc.__file__).resolve().parents[3] / "config" / "kite_limits.yaml"
+    assert svc.KITE_MAX_DAYS == yaml.safe_load(config.read_text(encoding="utf-8"))["history_max_days"]
+    assert svc.KITE_MAX_DAYS == kite_history.HISTORY_MAX_DAYS
+
+
 def test_minute_year_is_paged_through_the_shared_gateway(tmp_path):
     fake = FakeKite(1)
     now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)

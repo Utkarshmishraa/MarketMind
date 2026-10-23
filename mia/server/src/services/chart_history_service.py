@@ -3,10 +3,9 @@
 User feedback (6 Oct): the Live chart showed at most 1 day; ranges up to MAX and scroll-back are needed, breakout
 levels must be clearly marked and more indicators are wanted. One implementation serves all of it:
 
-- Kite historical limits per request (Kite Connect v3 historical API; the per-interval caps are the ones Kite
-  enforces with "interval exceeds limit" — minute 60 days, 3/5/10/15/30-minute 100 days, 60minute 400 days,
-  day 2000 days). A longer window is paged server-side, oldest page last. Every page is read through the
-  insight_data history endpoint (T-1176: insight_data is the one Kite REST history gateway; it owns Kite pacing,
+- Kite historical days per request: the shared cap of mia/config/kite_limits.yaml history_max_days (T-1548;
+  UNVALIDATED: Kite documents no cap). A longer window is paged server-side, oldest page last. Every page is read
+  through the insight_data history endpoint (T-1176: insight_data is the one Kite REST history gateway; it owns Kite pacing,
   the completed-candle cache and single flight). This module never calls Kite historical itself.
 - Display cache: one JSON file per symbol+interval under data/zerodha (the day file is the existing
   candles_{SYMBOL}_day.json kept by candle_sync, same row shape). Only the missing head/tail of a request is read,
@@ -36,6 +35,16 @@ import numpy as np
 
 from src.services import wilder_indicators as wi
 
+try:  # T-1548: the one Kite history days-per-request cap; by path in a checkout without the mia root (never a copy)
+    from market_contracts.kite_history import HISTORY_MAX_DAYS
+except ImportError:  # pragma: no cover - mia root not on sys.path
+    import importlib.util as _ilu
+    _hspec = _ilu.spec_from_file_location("market_contracts_kite_history",
+                                          Path(__file__).resolve().parents[3] / "market_contracts" / "kite_history.py")
+    _khist = _ilu.module_from_spec(_hspec)
+    _hspec.loader.exec_module(_khist)
+    HISTORY_MAX_DAYS = _khist.HISTORY_MAX_DAYS
+
 _log = logging.getLogger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -44,9 +53,9 @@ CANDLE_DIR = Path(__file__).resolve().parents[2] / "data" / "zerodha"
 
 INTERVAL_MINUTES: dict[str, int] = {"minute": 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute": 15,
                                     "30minute": 30, "60minute": 60, "day": 375}
-# Maximum calendar days Kite returns per historical request, by interval.
-KITE_MAX_DAYS: dict[str, int] = {"minute": 60, "3minute": 100, "5minute": 100, "10minute": 100, "15minute": 100,
-                                 "30minute": 100, "60minute": 400, "day": 2000}
+# Most calendar days asked of Kite per historical request, by interval: the shared cap of mia/config/kite_limits.yaml
+# history_max_days through its one reader market_contracts.kite_history (T-1548; UNVALIDATED: Kite documents no cap).
+KITE_MAX_DAYS: dict[str, int] = dict(HISTORY_MAX_DAYS)
 # Ranges the UI offers (calendar days) and the timeframes that make sense for each — Kite keeps intraday
 # candles for a limited history, so the long ranges are day candles only.
 RANGE_DAYS: dict[str, int] = {"1D": 1, "5D": 7, "1M": 31, "3M": 92, "6M": 183, "1Y": 366, "5Y": 1827, "MAX": 7305}

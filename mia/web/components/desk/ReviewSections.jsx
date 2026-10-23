@@ -6,7 +6,7 @@
 // orders or hides anything.
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
-import {getJson} from '@/hooks/query-core';
+import {getJson} from '@/lib/get-json';
 import {ALERT_CAP_PATH} from '@/lib/session-controls';
 import {useDrawer} from '@/components/ui/Drawer';
 import alertFx from '@/components/alerts-global/fx';

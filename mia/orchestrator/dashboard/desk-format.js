@@ -214,12 +214,15 @@
   // (the server's session engine + holiday calendar). Missing status, or a live / unverified session: NOT available, and
   // the reason is shown on the disabled TEST switch. Fails closed: no status means live data only.
   const TEST_TITLE = 'REPLAY / TEST DATA: recorded sessions only, never forwarded, never approvable. Only outside market hours. Not remembered across reloads.';
+  // T-1607: THE test-mode gate of the whole client (the web's hooks/useTestMode reads it too; lib/test-mode.js no longer
+  // has its own): {available, enabled, marketLive, label, reason}.
+  const TEST_LABEL = 'TEST / HISTORICAL REPLAY';
   function testGate(status) {
-    if (!status || typeof status !== 'object') return {available: false, enabled: false, reason: 'TEST data is off: the Orchestrator has not reported the test-mode status (live data only).', label: 'TEST / HISTORICAL REPLAY'};
+    if (!status || typeof status !== 'object') return {available: false, enabled: false, marketLive: null, reason: 'TEST data is off: the Orchestrator has not reported the test-mode status (live data only).', label: TEST_LABEL};
     const available = status.available === undefined ? status.active === true : status.available === true;
     const why = String(status.reason || 'UNKNOWN').toLowerCase().replace(/_/g, ' ');
-    return {available, enabled: status.enabled === true, label: status.label || 'TEST / HISTORICAL REPLAY',
-      reason: available ? '' : (status.disabled_reason || `TEST data is off: ${why}.`)};
+    return {available, enabled: status.enabled === true, marketLive: typeof status.market_live === 'boolean' ? status.market_live : null,
+      label: status.label || TEST_LABEL, reason: available ? '' : (status.disabled_reason || `TEST data is off: ${why}.`)};
   }
 
   // ── 9 Oct 2026 clarity pass (user: "numbers floating everywhere; the user is an inexperienced trader"). Pure helpers
@@ -522,7 +525,7 @@
   // T-1473: the ONE plain-words map shared with the web (mia/web/lib/ui-core/plain-words.js, an ES module the page hands
   // over as globalThis.MIA_PLAIN). Read when text is rendered; without it (a page that does not load it) text passes unchanged.
   const plainText = s => { const P = globalThis.MIA_PLAIN; return P && typeof s === 'string' ? P.plainText(s) : s; };
-  const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
+  const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
     approveBlockReason, pctText, lotsText, ageLabel, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows});
   if (typeof module !== 'undefined' && module.exports) module.exports = MIA_FMT;
