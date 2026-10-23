@@ -267,12 +267,19 @@ def _fresh_db(path: Path) -> Path:
     return path
 
 
-def inbox_rows(database: Path) -> list[dict]:
-    """The inbox rows a replay persisted, in event-time order (ties in arrival order), as the inbox reads them."""
+def inbox_rows(database: Path, since: datetime | None = None) -> list[dict]:
+    """The inbox rows a replay persisted, in event-time order (ties in arrival order), as the inbox reads them.
+    ``since``: only rows received at or after that instant (T-1391: a sandbox copy also holds the live history)."""
     conn = sqlite3.connect(f"file:{Path(database).as_posix()}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     try:
-        rows = conn.execute("SELECT * FROM notification_inbox ORDER BY COALESCE(event_at, received_at), rowid").fetchall()
+        where, args = "", ()
+        if since is not None:
+            conn.create_function("ts_epoch", 1, lambda v: (_parse(v).timestamp() if _parse(v) else None),
+                                 deterministic=True)
+            where, args = " WHERE ts_epoch(received_at) >= ?", (since.timestamp(),)
+        rows = conn.execute(f"SELECT * FROM notification_inbox{where} ORDER BY COALESCE(event_at, received_at), rowid",
+                            args).fetchall()
     finally:
         conn.close()
     out = []

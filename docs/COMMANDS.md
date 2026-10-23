@@ -248,7 +248,18 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m replay_lab.sandbox.run_day --date 2026-10-22 --out /var/tmp/test-a-day/2026-10-22-a'
 # Tests (fixture day, two runs compared)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider replay_lab/tests -k run_day'
+# The report of a run (T-1391): REPORT.md + report.json in the run folder; light (seconds), writes only into the run folder.
+# Live side default = the store the run was copied from (read-only); or --live-db PATH / --snapshot <day_snapshot dir>;
+# --trades-file F (owner's trades, JSON list of Tracker items) for the chased-fill tag
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m replay_lab.sandbox.report --run /var/tmp/test-a-day/2026-10-22-a'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider replay_lab/tests -k sandbox_report'
 ```
+- The report: per alert the card facts, backtest-gate verdict, shown / held (and why), the written-rule check
+  (alert_check R1-R10 vs the alert service), the paper outcome (T1 / stop / other exit, net after costs, MFE / MAE) and
+  the nightly flaw tags; trades / stops / targets per family, gate verdict and alert filter (one day is
+  INSUFFICIENT_SAMPLE), the held alerts' COUNTERFACTUAL; the diff vs live (SAME / TIMING / LEVELS / OUTCOME /
+  ALERT_DIFF / LIVE_DEFECT / SANDBOX_ONLY / LIVE_ONLY with DATA_GAP / CONFIG_DRIFT / UNEXPLAINED), live latency vs the
+  ideal (bar close + settle) and long live silences; the DATA_GAP list by kind. Every figure says SIMULATED or LIVE RECORD.
 - Options: `--start/--end HH:MM` (IST window, default 09:15-15:45), `--speed N` (simulated seconds per wall second, 0 =
   flat out), `--orchestrator-db` / `--data-dir` (instead of `--source`), `--memory-cap-mb`. The run folder holds
   `sandbox/orchestrator.sqlite3` (the copy, rewound to the start, after the run), `events.jsonl`, `passes.jsonl`,
