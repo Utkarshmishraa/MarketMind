@@ -162,9 +162,10 @@
     const facts=M.levelFacts({entry,stop,targets,lotSize:lot,side});
     const perLot=label=>{const value=facts.find(f=>f.label===label)?.perLot;return numeric(value)?fmtRupees(value,true)+'/lot':''};
     const seconds=isPosition?s.quote_age_seconds:isIdea?premium?.ageS:s.price?.age_seconds??s.quote_age_seconds??s.age_seconds;
-    /* T-1327: a position priced from the stream's last trade (no trade since) is neither stale nor ageing: keyed on its source */
+    /* T-1327: a position priced from the stream's last trade (no trade since) is not ageing by its trade time; code review
+       23 Oct #1: it is STALE exactly when the Tracker says so (quote_stale from its own stale answer), never by its source */
     const lastTrade=isPosition&&M.isLastStreamTrade(s);
-    const stale=!closed&&!lastTrade&&(Boolean(s.quote_stale)||Boolean(isIdea&&premium?.stale)||numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds);
+    const stale=!closed&&(lastTrade?Boolean(s.quote_stale):Boolean(s.quote_stale)||Boolean(isIdea&&premium?.stale)||numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds);
     // Half the server stale limit is an ageing presentation cue, never a gate or trading rule.
     const ageing=!lastTrade&&numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds*.5;
     const ageState=closed?'closed':stale?'stale':!numeric(seconds)?'unknown':ageing?'ageing':'fresh';

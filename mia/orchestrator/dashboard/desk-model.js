@@ -464,6 +464,10 @@
   function positionPriceWord(r) {
     const block = r && r.price && typeof r.price === 'object' ? r.price : {};
     const source = r?.price_source || block.source || null;
+    // after the close the Tracker's own label is the last price and its time ("last price 15:29 (market closed)"):
+    // never "live" (live 23 Oct 17:07: the quick view said "9.30 live · Kite stream · Closed")
+    const label = r?.price_label || block.label || '';
+    if (/\(market closed\)$/.test(label)) return label;
     if (source === 'KITE_WS_TICK') return 'live';
     if (source === 'KITE_WS_TICK_LAST') return r.price_label || (block.source === source && block.label) || LAST_TRADE_WORDS;
     if (source === 'KITE_REST_POSITIONS') return 'delayed (Kite snapshot)';
@@ -475,12 +479,12 @@
     linkedIdea = linkedIdea || r.idea || null;
     if (root && root.MIA_LIVE_PRICES) r = root.MIA_LIVE_PRICES.overlay(r, now);   // 8 Oct: live LTP from the Kite stream (desk-live-prices.js)
     const closed = Boolean((phase && phase.id === 'closed') || r.quote_state === 'MARKET_CLOSED');   // 8 Oct: after the close an old quote is the closing price, not STALE
-    const stale = Boolean(r.quote_stale) && !closed && !isLastStreamTrade(r);
+    const stale = Boolean(r.quote_stale) && !closed;   // code review 23 Oct #1: the Tracker's stale answer, never overridden by the source
     const asOf = num(r.quote_age_seconds) ? new Date(now - r.quote_age_seconds * 1000).toISOString() : null;
     const carried = r.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || !r.opened_at;
     const levels = positionLevels(r), stopNow = levels.stop;
     const priceWord = positionPriceWord(r);
-    const priceTail = `${closed ? ' · market closed' : stale ? ` · ${staleWord(r.quote_age_seconds)}` : ''}${priceWord ? ` · ${priceWord}` : ''}`;
+    const priceTail = `${closed && !/\(market closed\)$/.test(priceWord) ? ' · market closed' : closed ? '' : stale ? ` · ${staleWord(r.quote_age_seconds)}` : ''}${priceWord ? ` · ${priceWord}` : ''}`;
     const rNow = num(r.r_multiple_now) ? r.r_multiple_now : null;
     return baseRow({key: `pos:${r.key}`, lane: 'active', kind: 'position', src: r, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
       exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
@@ -1376,7 +1380,7 @@
     return {realised: num(day.realised) ? day.realised : null, unrealised: num(day.unrealised) ? day.unrealised : null,
       basis: day.basis || m.closed_today?.basis || null, riskDay: rd, oneR,
       kiteAge: ages.length ? Math.max(...ages) : null, staleLimit: m.config?.quote_stale_seconds ?? null, marketClosed: closed,
-      anyStale: !closed && open.some(r => r.quote_stale && r.quote_state !== 'MARKET_CLOSED' && !isLastStreamTrade(r)),
+      anyStale: !closed && open.some(r => r.quote_stale && r.quote_state !== 'MARKET_CLOSED'),
       entriesToday: num(day.entries_today) ? day.entries_today : null, openCount: open.length,
       discipline: dayStripFacts(m.closed_today?.day || null)};
   }
