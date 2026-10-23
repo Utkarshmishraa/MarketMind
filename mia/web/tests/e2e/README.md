@@ -606,3 +606,10 @@ each PNG was opened and compared with its old one:
   Kite holdings / Portfolio summary cards fade and show "more".
 - `t629-one-screen-pages` system-page-one-screen-1366x768: System › Health's Jobs card fades and shows "more".
 - `t757-broker-risk` broker-risk-1366: "Your plan and GTT" shows "more" beside its GTT ON chip; its time facts are in the drawer.
+
+T-1512 (owner 23 Oct 22:20, card details read like a dump) refreshes the three `t758-desk-data` Desk fixture baselines: the
+case card facts are in the normal proportional font as phrases in words (no monospace "·" dumps, no capitals such as
+UNKNOWN), the collapsed My trade card shows its key facts, and the Levels card shows the rupees per lot muted beside the price.
+
+- `broker-desk-1366-linux.png` and `broker-desk-1920-linux.png`: My trade reads "Bought 2 (1 lot) at 10.00", "SL 8.00, Target 12.00, qty 2"; Risk is "Risk for 1 lot"; "Context: not available".
+- `broker-desk-390-linux.png`: the phone boxes read "Unknown: no stop at entry", "None set" and "SL 8.00, Target 12.00, qty 2" in the normal font.

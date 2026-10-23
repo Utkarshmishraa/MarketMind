@@ -101,6 +101,8 @@
   const setAttr = (n, k, v) => { v = v == null ? '' : String(v); if (n.getAttribute(k) !== v) { n.setAttribute(k, v); stats.writes += 1; } };
   const btn = (text, cls, onClick, title) => { const b = el('button', `dv-btn ${cls || ''}`.trim(), text); b.type = 'button'; if (title) b.title = title; if (onClick) b.addEventListener('click', onClick); return b; };
   const tag = (text, tone) => el('span', `dv-tag t-${tone || 'mute'}`, text);
+  // T-1512: a fact value in words through the one card-detail formatter (/ui-core/fact-format.js as MIA_FACTS)
+  const factText = s => { const X = window.MIA_FACTS; return X && typeof s === 'string' ? X.factValue(s) : s; };
   // T-1348: a layout size from desk-v2.css (the one place sizes live), in px; the fallback only before the sheet loads
   const cssPx = (n, name, fallback) => { const v = parseFloat(getComputedStyle(n).getPropertyValue(name)); return Number.isFinite(v) && v > 0 ? v : fallback; };
   const istTime = iso => F.hhmm(iso);
@@ -1434,11 +1436,11 @@
     for (const a of p.answers) {
       const li = el('li', 'dv-plainq'); li.dataset.tone = a.tone; li.dataset.q = a.id; li.title = a.basis ? `${a.question} ${a.text} (${a.basis})` : `${a.question} ${a.text}`;
       const dot = el('i', 'dv-pdot'); dot.dataset.tone = a.tone;
-      li.append(dot, el('span', 'dv-plainqq', a.question), el('span', 'dv-plaina', a.text));
+      li.append(dot, el('span', 'dv-plainqq', a.question), el('span', 'dv-plaina', factText(a.text)));
       ul.appendChild(li);
     }
     c.appendChild(ul);
-    if (p.next) c.appendChild(el('p', 'dv-plainnext', p.next));
+    if (p.next) c.appendChild(el('p', 'dv-plainnext', factText(p.next)));
     c.appendChild(el('p', 'dv-plainlabel', p.label));
     return c;
   }
@@ -1451,7 +1453,13 @@
     const c = el('section', 'dv-factcard dv-levelscard'); c.dataset.step = 'levels'; c.dataset.testid = 'levels-card';
     const h = el('div', 'dv-fchead'); h.append(el('h3', null, 'Levels')); c.appendChild(h);
     const ul = el('ul', 'dv-moneylist');
-    const line = (key, label, value, sub, tone) => { const li = el('li', 'dv-money'); li.dataset.tone = tone || ''; li.dataset.level = key; li.append(el('span', 'dv-moneyk', label), el('span', 'dv-moneyv num', sub ? `${value} · ${sub}` : value)); ul.appendChild(li); };
+    // T-1512: the price and its rupees per lot are two parts of one value (the rupees muted), never a '·' dump
+    const line = (key, label, value, sub, tone) => {
+      const li = el('li', 'dv-money'); li.dataset.tone = tone || ''; li.dataset.level = key;
+      const v = el('span', 'dv-moneyv', value);
+      if (sub) v.append(' ', el('span', 'dv-moneysub', factText(sub.replace(/\s*·\s*/g, ', '))));
+      li.append(el('span', 'dv-moneyk', label), v); ul.appendChild(li);
+    };
     line('entry', T.entry.label, T.entry.value, '');
     line('stop', T.stop.label, T.stop.value, [T.stop.sub === 'current stop' ? '' : T.stop.sub, T.stop.note].filter(Boolean).join(' · '), 'act');
     (T.allTargets || []).forEach(t => line(t.label, t.label, t.value, t.sub));
@@ -1553,10 +1561,18 @@
         ib.addEventListener('click', () => { tip.hidden = !tip.hidden; ib.setAttribute('aria-expanded', String(!tip.hidden)); });
         h.appendChild(ib); card.append(h, tip);
       } else card.appendChild(h);
-      if (c.rows.length) {
+      // T-1512: the collapsed card shows its 2-4 key facts (label | value, proportional font, tabular figures); "Show
+      // details" shows the rest under small headings (desk-view.js factCards face / groups, ui-core/fact-format.js)
+      const factList = rows => {
         const dl = el('dl', 'dv-frows');
-        c.rows.forEach(r => { const d = el('div', 'dv-frow'); d.dataset.key = r.key; const dd = el('dd', 'num', r.value); dd.dataset.tone = r.tone || ''; if (r.tip && r.tip !== r.value) dd.title = r.tip; if (r.more) dd.dataset.more = '1'; d.append(el('dt', null, r.label), dd); dl.appendChild(d); });
-        card.appendChild(dl);
+        rows.forEach(r => { const d = el('div', 'dv-frow'); d.dataset.key = r.key; const dd = el('dd', null, r.value); dd.dataset.tone = r.tone || 'calm'; if (r.tip && r.tip !== r.value) dd.title = r.tip; if (r.more) dd.dataset.more = '1'; d.append(el('dt', null, r.label), dd); dl.appendChild(d); });
+        return dl;
+      };
+      if (c.face.length) card.appendChild(factList(c.face));
+      if (c.groups.length) {
+        const more = el('div', 'dv-fmore'); more.dataset.testid = 'card-more-facts';
+        c.groups.forEach(g => { const sec = el('section', 'dv-fgroup'); sec.append(el('h4', null, g.title), factList(g.rows)); more.appendChild(sec); });
+        card.appendChild(more);
       }
       if (c.id === 'decision' && (st.actions || []).length) card.appendChild(el('p', 'dv-fnote', 'Track this trade / Reject in the ticket · recorded only'));
       const store = el('div', 'dv-boxstore'); store.hidden = true; store.appendChild(node);
@@ -1782,7 +1798,8 @@
       }
       if (face.length) {
         const dl = el('dl', 'dv-bfacts');
-        for (const h of face) { const dd = el('dd', 'num', h.v); dd.dataset.tone = h.tone || ''; dd.dataset.key = h.k; dl.append(el('dt', null, h.k), dd); }
+        // T-1512: the phone's box faces read through the same formatter (words, sentence case, proportional font)
+        for (const h of face) { const v = factText(h.v), dd = el('dd', null, v); if (v !== h.v) dd.title = h.v; dd.dataset.tone = h.tone || ''; dd.dataset.key = h.k; dl.append(el('dt', null, h.k), dd); }
         dl.addEventListener('click', () => toggleBox(st.id));
         box.appendChild(dl);
       }
@@ -2025,7 +2042,7 @@
     }
     if (st.lines.length) {
       const dl = el('dl', 'dv-kv');
-      st.lines.forEach(l => { const d = el('div'); const dd = el('dd', null, l.v); dd.dataset.tone = l.tone || ''; d.append(el('dt', null, l.k), dd); dl.appendChild(d); });
+      st.lines.forEach(l => { const d = el('div'); const v = factText(l.v), dd = el('dd', null, v); if (v !== l.v) dd.title = l.v; dd.dataset.tone = l.tone || ''; d.append(el('dt', null, l.k), dd); dl.appendChild(d); });   // T-1512
       host.appendChild(dl);
     }
     st.notes.forEach(t => host.appendChild(el('p', 'dv-note', t)));
@@ -2126,8 +2143,8 @@
     // keeps its block hidden until Insight answers, so the line below stays until the block is VISIBLE, and says
     // "unavailable: reason" when no answer came within CONTEXT_WAIT_MS of the card being on screen.
     const panel = window.MIA_CONTEXT?.evidence;
-    // T-886 spec 3: one short line ("Context: loading…" / "Context: UNAVAILABLE"); the full sentence is its tooltip
-    const say = state => { const t = F.contextText(state, symbol); setText(msg, state === 'loading' ? 'Context: loading…' : 'Context: UNAVAILABLE'); msg.title = t; msg.dataset.state = state === 'loading' ? 'loading' : 'unavailable'; };
+    // T-886 spec 3: one short line ("Context: loading…" / "Context: not available", T-1512 sentence case); the full sentence is its tooltip
+    const say = state => { const t = F.contextText(state, symbol); setText(msg, state === 'loading' ? 'Context: loading…' : 'Context: not available'); msg.title = t; msg.dataset.state = state === 'loading' ? 'loading' : 'unavailable'; };
     const msg = el('p', 'dv-empty'); msg.dataset.testid = 'ctx-msg';
     say(!symbol ? 'nosymbol' : !panel ? 'nopanel' : 'loading');
     card.appendChild(msg);

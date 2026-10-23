@@ -198,12 +198,16 @@ describe('breakpoints from the one layout config', () => {
 });
 
 describe('the core is loadable by the Desk as plain static ES modules', () => {
-  it('has no imports, no DOM, no network and no bundler-only syntax', () => {
+  it('has no imports (but a sibling core file), no DOM, no network and no bundler-only syntax', () => {
     const files = readdirSync(CORE).filter(f => f.endsWith('.js'));
-    expect(files.sort()).toEqual(['age.js', 'breakpoint.js', 'card-scroll.js', 'kpi-state.js', 'layout-cards.js', 'money.js', 'plain-words.js']);   // T-1473: + the shared plain words; T-1513: + the no-inner-scroll rule
+    // T-1473: + the shared plain words; T-1513: + the no-inner-scroll rule; T-1512: + the card-detail formatter (it imports
+    // its sibling plain-words.js)
+    expect(files.sort()).toEqual(['age.js', 'breakpoint.js', 'card-scroll.js', 'fact-format.js', 'kpi-state.js', 'layout-cards.js', 'money.js', 'plain-words.js']);
     for (const f of files) {
       const src = readFileSync(join(CORE, f), 'utf8');
-      expect(src, f).not.toMatch(/^\s*import\b|require\(|\bdocument\.|\bwindow\.|\bfetch\(|localStorage|process\.env|@\//m);
+      // the one import form a static Desk page can load: a sibling file of this folder by its relative path
+      for (const m of src.matchAll(/^\s*import\b.*$/gm)) expect(m[0], f).toMatch(/^\s*import \{[^}]+\} from '\.\/[a-z-]+\.js';$/);
+      expect(src.replace(/^\s*import \{[^}]+\} from '\.\/[a-z-]+\.js';$/gm, ''), f).not.toMatch(/^\s*import\b|require\(|\bdocument\.|\bwindow\.|\bfetch\(|localStorage|process\.env|@\//m);
       expect(src, f).toMatch(/^export (function|const) /m);
     }
   });

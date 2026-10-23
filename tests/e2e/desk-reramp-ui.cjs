@@ -90,7 +90,7 @@ async function fields(page,reduced=false){
   assert.equal(await chip.getAttribute('data-verdict'),'BELOW_CHANCE');const tip=await chip.getAttribute('title');
   assert.match(tip,/rules fitted to 15 alerts of an external app/);assert.match(tip,/46\.4% vs 51\.9%/);assert.match(tip,/never a gate/);
   const box=await chip.boundingBox(),pane=await p.locator('.dv-case').boundingBox();assert.ok(box&&box.y+box.height<=768&&box.x+box.width<=pane.x+pane.width+1,JSON.stringify({box,pane}));
-  const ev=p.locator('.dv-factcard[data-step="evidence"]');await expect(ev).toContainText('rules fitted to 15 alerts of an external app');await expect(ev).toContainText('below chance');
+  const ev=p.locator('.dv-factcard[data-step="evidence"]');await expect(ev).toContainText(/rules fitted to 15 alerts of an external app/i);await expect(ev).toContainText(/below chance/i);   // T-1512: sentence case
   await expect(p.locator('.dv-hdec button').filter({hasText:/^Track this trade$/})).toBeVisible();   // never a gate: the idea stays approvable
   await select(p,'q:25150');await expect(p.locator('.dv-ticket [data-field="measured"]')).toHaveText('Measured: family not stated');
   await fixture(p,'/__fixture/familyevidence?mode=fail');await p.evaluate(()=>window.MIA_DESK_POLL.refreshNow('/api/orchestrator/family-evidence'));await select(p,'q:25100');

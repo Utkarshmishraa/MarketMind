@@ -78,8 +78,9 @@ test('the Idea card drops the levels the ticket shows and keeps side, entry mech
  const [card]=V.factCards([{n:2,id:'idea',title:'Idea',lines,notes:[]}],t);
  assert.deepEqual(card.rows.map(r=>r.key),['Side','Entry condition','Horizon']);assert.deepEqual(card.inTicket,['SL','T1','T2']);
  assert.doesNotMatch(card.rows.map(r=>r.value).join(' '),/100\.00|80\.00|130\.00|150\.00/);
- assert.equal(card.rows[1].value,'stop-limit · limit a little above');assert.match(card.rows[1].tip,/trades above 100\.00/);
- assert.equal(card.rows[2].value,'OPTION · may carry');assert.match(card.rows[2].tip,/overnight risk/);
+ // T-1512: one phrase list in sentence case, never a '·' dump (the model's text stays the tooltip)
+ assert.equal(card.rows[1].value,'Stop-limit, limit a little above');assert.match(card.rows[1].tip,/trades above 100\.00/);
+ assert.equal(card.rows[2].value,'OPTION, may carry');assert.match(card.rows[2].tip,/overnight risk/);
  // a level the ticket does NOT show (an approved stop that differs from the current one) stays on the card
  const other=V.factCards([{n:2,id:'idea',title:'Idea',lines:[{k:'SL',v:'SL 75.00 (−25.00)'}],notes:[]}],t)[0];assert.deepEqual(other.rows.map(r=>r.key),['SL']);
  // without a ticket (phone, unit callers) nothing is dropped
@@ -93,7 +94,8 @@ test('long model lines become short label + value lines with the full text as th
  const rows=V.factCards([{n:3,id:'evidence',title:'Evidence',lines,notes:[]}])[0].rows;
  const by=Object.fromEntries(rows.map(r=>[r.key,r]));
  assert.equal(by['Volume / OI'].value,'480 / 5,200 lots (≥ 50 / 500)');assert.equal(by['At current stop'].value,'−₹650 gross');assert.equal(by['Open risk'].value,'₹1,724 at the stops');
- assert.equal(by.Time.value,'plan exit 12:30 · F&O close 15:40 · DTE 14');assert.equal(by['Lots that fit'].value,'UNAVAILABLE');assert.equal(by['Premium now'].value,'now 101.50 (+1.5%) · chase limit 10.0%');
+ // T-1512: sentences and sentence-case status words instead of '·' dumps and capitals
+ assert.equal(by.Time.value,'Plan exit 12:30, F&O close 15:40, DTE 14');assert.equal(by['Lots that fit'].value,'Not available');assert.equal(by['Premium now'].value,'Now 101.50, 1.5% above the entry; chase limit 10%');
  for(const r of rows){assert.ok(V.wordCount(r.label)+V.wordCount(r.value)<=12,`${r.label} | ${r.value}`);assert.equal(r.tip,lines.find(l=>l.k===r.key).v);}
  assert.ok(rows.filter(r=>r.value!==r.tip).every(r=>r.more),'a shortened value is flagged so the view marks it (tooltip)');
 });
@@ -121,4 +123,49 @@ test('T-1288: APPROACHING option ticket reads the display quote and names the tr
  assert.equal(old.ageState,'stale');assert.match(old.age,/STALE/);
  const none=V.ticketOf({...r,src:{...appr,quote_display:{display_only:true,state:'UNAVAILABLE',reason:'the live quote is being fetched in the background'}}},[],src,NOW);
  assert.equal(none.now.value,'UNKNOWN');assert.match(none.age,/no quote · the live quote is being fetched/);
+});
+// T-1512 (owner 23 Oct 22:20: "data in the card details seems like a dump"): the live Evidence / Risk / Outcome / My trade
+// lines read as sentences with codes in words, numbers grouped and status words in sentence case; a card's face is its
+// 2-4 headline facts and the other lines wait under headings. Old code: the raw '·' dumps with STAGED_BREAKDOWN,
+// enforce_negative, UNPROVEN, MODELLED, UNAVAILABLE and T1 BEFORE STOP, every line on the card face.
+test('T-1512: the owner-reported dumps read as sentences, and the card face is 2-4 facts with the rest grouped',()=>{
+ const P=require('../web/lib/ui-core/plain-words.js');
+ const lines=[{k:'Quality checks',v:'PASS · 1 of 2 evaluated · 1 UNAVAILABLE (INCOMPLETE) · edge NONE SHOWN'},
+  {k:'Backtest',v:'family STAGED_BREAKDOWN PE · n 29279 · T1 55% · −₹355/lot · no symbol trades · UNPROVEN · LOSES MONEY in this backtest',tone:'crit'},
+  {k:'Backtest gate',v:'HOLD · STAGED_BREAKDOWN is UNPROVEN · mode enforce_negative'},{k:'Quote',v:'OK · bid 101.00 / ask 101.50 · as of 11:29'},
+  {k:'Premium now',v:'no live quote · chase limit not in this payload'},{k:'Rule basis',v:'rules fitted to 15 alerts of an external app'},
+  {k:'Measured',v:'no edge shown (65.0% vs 60.4%, 8 held-out sessions, MODELLED)'},{k:'India VIX',v:'UNAVAILABLE: not read'}];
+ const headline=[{k:'Checks',v:'PASS 1/2 (1 UNAVAILABLE)'},{k:'Backtest',v:'STAGED_BREAKDOWN PE · n 29279 · T1 55% · −₹355/lot · UNPROVEN',tone:'crit'},{k:'Measured',v:'no edge shown (65.0% vs 60.4%, 8 held-out sessions, MODELLED)'}];
+ const [card]=V.factCards([{n:3,id:'evidence',title:'Evidence',lines,headline,notes:[]}]);
+ const by=Object.fromEntries(card.rows.map(r=>[r.key,r.value]));
+ assert.equal(by['Quality checks'],'Passed: 1 of 2 checks ran, 1 could not run');
+ // a fact row stays within 12 words with its label (T-891 c): the tail after the last '; ' goes to the tooltip
+ assert.equal(by.Backtest,'Staged breakdown PE: 29,279 trades, T1 first 55%, −₹355 per lot');
+ assert.equal(by['Backtest gate'],'Held back: staged breakdown is not proven');
+ assert.ok(card.rows.every(r=>V.wordCount(r.label)+V.wordCount(r.value)<=12),JSON.stringify(card.rows.map(r=>r.value)));
+ assert.equal(by.Quote,'OK: bid 101.00, ask 101.50 at 11:29');assert.equal(by['Premium now'],'No live quote; chase limit not sent');
+ assert.equal(by['Rule basis'],'Rules fitted to 15 alerts of an external app');
+ assert.equal(by.Measured,'No edge: 65.0% vs 60.4% by chance, 8 held-out sessions (modelled)');
+ assert.equal(by['India VIX'],'Not available: not read');
+ const text=JSON.stringify(card.rows.map(r=>[r.label,r.value]));
+ assert.deepEqual(P.internalTokens(text),[]);assert.doesNotMatch(text,/·|\*\*|\bUNPROVEN|UNAVAILABLE|MODELLED|HOLD\b/);
+ // the face: the model's three headline facts; the rest under headings; a line the face shows word for word is not
+ // repeated, a longer line the face summarises (Quality checks) stays in the details
+ assert.deepEqual(card.face.map(r=>r.label),['Checks','Backtest','Measured']);assert.equal(card.face[1].tone,'crit');
+ assert.deepEqual(card.groups.map(g=>g.title),['Checks','Price and liquidity','Backtest and study','Context']);
+ assert.deepEqual(card.groups.flatMap(g=>g.rows.map(r=>r.key)).sort(),['Backtest gate','India VIX','Premium now','Quality checks','Quote','Rule basis']);
+ // My trade, Outcome and Risk lines
+ const [t]=V.factCards([{n:6,id:'trade',title:'My trade',lines:[{k:'Fills',v:'BUY 65 (1 lot × 65) @ 100.00 · 10:00'},{k:'Outcome',v:'T1 BEFORE STOP'},{k:'Worst case',v:'UNAVAILABLE (no server sizing)'}],notes:[]}]);
+ assert.deepEqual(t.rows.map(r=>r.value),['Bought 65 (1 lot) at 100.00, 10:00','Target 1 before the stop','Not available: no server sizing']);
+ assert.equal(t.rows[0].tone,'calm');
+});
+// T-1512 + T-1120: the server's sizing facts line is one whole fact row per fact (never cut at 12 words)
+test('T-1512: the sizing facts line becomes whole fact rows, the first keeping its key and the line as tooltip',()=>{
+ const LINE='1 lot costs ₹6,500 (premium ₹100.00 × lot size 65) · loss at stop ₹1,300 per lot · your Kite cash ₹2,85,000 covers 43 lots · charges per lot ₹62.70 · worst case per lot ₹6,512';
+ const [card]=V.factCards([{n:4,id:'risk',title:'Risk and size',lines:[{k:'Sizing facts',v:LINE,tone:''},{k:'Open risk',v:'Open risk at the stops ₹1,724.28 (your tracked trades)'}],notes:[]}]);
+ const sz=card.rows.filter(r=>/^Sizing facts/.test(r.key));
+ assert.deepEqual(sz.map(r=>`${r.label} | ${r.value}`),['Cost of 1 lot | ₹6,500 (premium ₹100.00 × lot size 65)','Loss at stop | ₹1,300 per lot','Kite cash | ₹2,85,000 covers 43 lots','Charges per lot | ₹62.70','Worst case per lot | ₹6,512']);
+ assert.equal(sz[0].key,'Sizing facts');assert.ok(sz.every(r=>r.tip===LINE));
+ const unk=V.factCards([{n:4,id:'risk',title:'Risk',lines:[{k:'Sizing facts',v:'unknown: the server sent no sizing facts (its Kite cash read failed)',tone:'act'}],notes:[]}])[0].rows[0];
+ assert.equal(unk.key,'Sizing facts');assert.equal(unk.tone,'act');assert.match(unk.value,/^Unknown: the server sent no sizing facts/);
 });

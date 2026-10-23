@@ -345,6 +345,7 @@ window.MIA_CHART = (function () {
 })();
 </script>
 <script type="module">/* T-1473: the one plain-words map (shared with the web) for the classic Desk scripts (desk-format.js reads it when it renders) */ import * as P from '/ui-core/plain-words.js'; globalThis.MIA_PLAIN = P;</script>
+<script type="module">/* T-1512: the one card-detail formatter (shared with the web) for the Desk's fact rows, levels and AI text; a case drawn before it loaded is drawn again */ import * as FX from '/ui-core/fact-format.js'; globalThis.MIA_FACTS = FX; try { if (window.MIA_DESK_V2) window.MIA_DESK_V2.render(true); if (window.MIA_DESK_AI) window.MIA_DESK_AI.render(); } catch { /* presentation only */ }</script>
 <script src="/desk-format.js"></script>   <!-- T-938: first, so dashboard.js / related-charts.js format times with its IST stamp -->
 <script src="dashboard.js"></script>
 <script src="/chart-library.js"></script>
