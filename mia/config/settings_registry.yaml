@@ -349,7 +349,7 @@ settings:
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'PROVISIONAL (T-496, 17 Oct 2026): value kept after the one-session liquidity study (docs/reviews/2026-10/t496-liquidity-calibration.md); re-scored after 10 more taped sessions. OWNER DECISION 22 Oct 2026 (docs/DECISIONS.md): a contract that fails this limit (THIN) is approvable with a written override reason like any other gate BLOCK and is an entry alert again (no longer watch-only); the card keeps its hard-to-exit warning. The value itself is unchanged.'
+  note: 'PROVISIONAL (T-496, 17 Oct 2026): value kept after the one-session liquidity study (docs/reviews/2026-10/t496-liquidity-calibration.md); re-scored after 10 more taped sessions. OWNER DECISION 22 Oct 2026 (docs/DECISIONS.md): a contract that fails this limit (THIN) is approvable with a written override reason like any other gate BLOCK and is an entry alert again (no longer watch-only); the card keeps its hard-to-exit warning. The value itself is unchanged. OWNER DECISION 24 Oct 2026: 500 -> 250 lots as a trial after the 24 Oct study (local-data/perf/liquidity-calibration-2026-10-24.md: 209 owner orders, 5 taped sessions, 59 sessions of option bars; at 250-500 lots round-trip cost ~1.6 % of premium vs ~1.2 % above 1,000, bad exits 8 -> 10 %); spread 2 % and day volume 100 unchanged; re-score after 5 near-month sessions from 28 Oct and return to 500 if near-month contracts at 250-500 lots exit badly more than 25 % of the time.'
   enforcement_evidence: 'orchestrator/ideas/risk_gate.py FAILs this check (overridable: not in idea_gate.non_overridable_checks); orchestrator/ideas/router.py approval_decision lists Liquidity THIN under override (written reason), never under REFUSED; only NO_QUOTE (no usable live quote) stays never-approvable.'
 - id: rules.min_option_volume
   group: rules
@@ -375,9 +375,9 @@ settings:
     kind: yaml
     file: mia/config/risk.yaml
     path: option_quality.min_option_oi
-  default: 500
+  default: 250
   label: Smallest open interest
-  meaning: 'Open interest (OI) is how many contracts are open. Low OI means few buyers and sellers, so wide spreads and hard exits. Minimum accepted: 500.'
+  meaning: 'Open interest (OI) is how many contracts are open. Low OI means few buyers and sellers, so wide spreads and hard exits. Minimum accepted: 250 lots.'
   unit: contracts
   range: 100-10000
   risk_class: TRADING_RULE
@@ -2644,6 +2644,23 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: ops.owner_restart_budget
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: OWNER_RESTART_BUDGET
+  default: 2
+  label: Restarts from the System page per hour
+  meaning: How many times one service may be restarted with the System page's Restart button in a rolling hour; more requests are refused until the hour passes.
+  unit: restarts per service per hour
+  range: 1-5
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
+  note: 'T-1519 (24 Oct 2026): design value for the safe Restart button, not a market fact, so NOT_APPLICABLE. Enforced twice: decisions refuses to record a request over budget and the host watchdog re-checks before it restarts.'
 - id: ops.freeze_start
   group: ops
   source:
