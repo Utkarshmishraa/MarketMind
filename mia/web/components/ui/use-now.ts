@@ -1,7 +1,8 @@
 'use client';
-// T-1398: one shared clock for ages in the layout components (KPI ages, card ages, the header clock). One 1 s interval
-// for the whole app, started on the first subscriber; null on the server and before mount, so the first paint never
-// shows an age computed from the server's clock (no hydration mismatch). Tests fix it with page.clock.
+// T-1398: THE clock of the app (owner 24 Oct: one copy; the Dashboard's and hooks/useNow's are folded in here): one 1 s
+// interval for the whole app, started on the first subscriber; null on the server and before mount, so the first paint
+// never shows an age computed from the server's clock (no hydration mismatch). It stops telling while the tab is hidden
+// and tells once when it is visible again. Tests fix it with page.clock.
 import {useSyncExternalStore} from 'react';
 import {AGE_TICK_MS} from '@/lib/ui-core/age.js';
 
@@ -9,15 +10,19 @@ let now: number | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 const listeners = new Set<() => void>();
 
+const hidden = () => typeof document !== 'undefined' && document.hidden;
+const tell = () => { if (hidden()) return; now = Date.now(); listeners.forEach((l) => l()); };
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   if (!timer && typeof window !== 'undefined') {
     now = Date.now();
-    timer = setInterval(() => { now = Date.now(); listeners.forEach((l) => l()); }, 1000);
+    timer = setInterval(tell, 1000);
+    document.addEventListener('visibilitychange', tell);
   }
   return () => {
     listeners.delete(listener);
-    if (!listeners.size && timer) { clearInterval(timer); timer = null; }
+    if (!listeners.size && timer) { clearInterval(timer); timer = null; document.removeEventListener('visibilitychange', tell); }
   };
 }
 

@@ -1,7 +1,7 @@
 'use client';
 // T-1475: the ONE data hook of the Contract quick view (components/chart/ContractQuickView.jsx). It adds no endpoint and
 // no server logic; it reuses the reads the pages already share:
-// - your legs: the Tracker positions read (usePersonalTrades personalPositionsQuery: the same React Query key as Trades,
+// - your legs: the Tracker positions read (the positions dataset, query-core DATASETS: the same React Query key as Trades,
 //   so an open Trades page and the quick view make one request), with each leg's `price` (T-1327) and `level_sources`
 //   (T-1311) blocks;
 // - the shell's alerts feed (monitor-feed.js, view=alerts: no new read): the leg's link to an idea, a queue item's
@@ -19,7 +19,7 @@ import {orchestratorBaseUrl, serverBaseUrl} from '@/lib/backend-transport';
 import {subscribeLivePricesStream} from '@/lib/api-client';
 import {istDateKey} from '@/lib/ist-format';
 import {useMonitorFeed} from '@/components/alerts-global/monitor-feed';
-import {personalPositionsQuery} from '@/hooks/usePersonalTrades';
+import {datasetQuery} from '@/hooks/query-core';
 import {cleanHistory, tickFor, withLiveCandle} from '@/components/chart/pane-data';
 import {nextLiveCandle} from '@/components/chart/live-candle';
 import {HISTORY_EXCHANGES, HISTORY_TIMEOUT_MS, historyRequest, splitForming} from '@/components/chart/model';
@@ -78,7 +78,7 @@ function useLiveTick(symbol, exchange, staleSeconds, closedRef) {
  * `staleSeconds` / `closed`: the shell's quote stale limit and whether the market is shut.
  */
 export function useContractQuickViewData(contract, {nowMs, staleSeconds = null, closed = false} = {}) {
-  const positions = useQuery(personalPositionsQuery());
+  const positions = useQuery(datasetQuery('personalPositions'));
   const feed = useMonitorFeed();
   const session = istDateKey(new Date(nowMs || Date.now()));
   const ideas = useRead(quickViewIdeasQuery(session));

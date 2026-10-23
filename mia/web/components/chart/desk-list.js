@@ -5,8 +5,7 @@
 // by backtest), their rows and their order are the Desk's. Only the row -> rail item mapping lives here. Pure.
 import deskModel from '../../../orchestrator/dashboard/desk-model.js';
 
-export const DESK_IDEAS_PATH = '/api/orchestrator/ideas?mode=live&limit=400&notified_only=true';
-export const DESK_HISTORY_PATH = '/api/orchestrator/inbox?mode=live&limit=200';
+// the reads themselves are the query-core datasets monitorDesk, deskIdeas and deskInbox (the Desk's own URLs)
 
 /** One Desk row -> one rail item: an open position opens its Tracker leg; any other row its contract or stock. */
 export function railItem(row) {

@@ -10,12 +10,11 @@
 import Link from 'next/link';
 import {usePathname, useRouter, useSearchParams} from 'next/navigation';
 import {Suspense, useCallback, useEffect, useState} from 'react';
-import {useQuery} from '@tanstack/react-query';
 import {isTrustedAppLocation} from '@/lib/app-access';
 import {requestRefresh, MIA_REFRESHED_EVENT} from '@/lib/mia-refresh';
 import {MARKETMIND_VERSION} from '@/lib/version';
 import {SHELL_POLL_MS, useShellStatus} from '@/lib/use-shell-status';
-import {riskDayQuery} from '@/hooks/usePersonalTrades';
+import {useDataset} from '@/hooks/query-core';
 import GlobalAlerts from '../alerts-global/GlobalAlerts';
 import CardGuide from '../CardGuide';
 import styles from './Shell.module.css';
@@ -48,7 +47,7 @@ function SearchReader({onSearch}) {
  * `pathname` and `local` default to the current route and to this browser's location (known after mount); tests pass
  * them to render one route or one machine without a router.
  */
-export default function Shell({children, pathname: pathnameProp, local: localProp, statusFetchers = null}) {
+export default function Shell({children, pathname: pathnameProp, local: localProp}) {
   const router = useRouter();
   const routePath = usePathname();
   const pathname = pathnameProp ?? routePath;
@@ -56,9 +55,9 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const [trusted, setTrusted] = useState(null);   // null until known: no Log out flash on this PC
   const local = localProp ?? trusted;
   const [density, setDensity] = useState('comfort');
-  const status = useShellStatus(statusFetchers, pathname);
-  // open risk for the Market panel: the Trades page's own risk-day read (one React Query key, shared)
-  const riskQuery = useQuery(riskDayQuery(true));
+  const status = useShellStatus(pathname);
+  // open risk for the Market panel: the risk-day dataset (one key and one read for the browser, shared with Trades)
+  const riskQuery = useDataset('riskDay');
   const risk = {data: riskQuery.data ?? null, loading: riskQuery.isPending, error: riskQuery.error ? riskQuery.error.message : ''};
   const [now, setNow] = useState(null);
   const [pageMenuOpen, setPageMenuOpen] = useState(false);

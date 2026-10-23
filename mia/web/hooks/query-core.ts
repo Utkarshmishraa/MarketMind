@@ -3,9 +3,16 @@
 // - polls use refetchInterval with refetchIntervalInBackground false, so React Query's focusManager pauses them while
 //   the tab is hidden (document visibilitychange) and resumes them when it is visible again;
 // - `select` hands a component only its slice, and it re-renders only when that slice changes;
-// - reads go through lib/api-client backendFetch, so createReadTransport's dedupe and the request telemetry stay
-//   underneath. No AbortSignal is passed down: a signal would bypass that dedupe.
-import {backendFetch} from '@/lib/api-client';
+// - reads go through lib/get-json.js (the one JSON read: the tab's data hub, one leader tab per browser, ETag 304s and
+//   list deltas underneath, the request telemetry of lib/api-client backendFetch).
+import {useEffect} from 'react';
+import {useQuery, type QueryClient, type UseQueryResult} from '@tanstack/react-query';
+import {orchestratorBaseUrl, serverBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
+import {canonicalKey, getDataHub, pushCovered, PUSH_SAFETY_MS} from '@/lib/data-hub';
+import {getJson} from '@/lib/get-json';
+import {personalPollMs} from '@/lib/personal-trades';
+import {LIVE_PRICES_MS} from '@/components/personal/live-prices';
+import {DASHBOARD_MONITOR_PATH, DESK_MONITOR_PATH, MONITOR_PATH} from '@/components/alerts-global/model';
 
 export const QUERY_KEYS = {
   // T-1266: shell and page readers share the same endpoint cache; these tuples also match the System page keys.
@@ -18,13 +25,10 @@ export const QUERY_KEYS = {
   paperLedger: (kind: 'LIVE' | 'REPLAY') => ['orchestrator', '/api/orchestrator/paper-ledger', kind] as const,
   aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)
   news: (params: Record<string, string | number | boolean>) => ['news', params] as const,
-  // T-1227: Personal trades (hooks/usePersonalTrades.ts) and Market insight (hooks/useMarketInsight.ts)
-  personalPositions: ['tracker-personal-positions'] as const,
-  personalPrices: ['tracker-personal-prices'] as const,
+  // T-1227: Personal trades (hooks/usePersonalTrades.ts) and Market insight (hooks/useMarketInsight.ts); the positions and
+  // prices are datasets (DATASET keys below)
   personalTrades: (range: {from?: string; to?: string}) => ['tracker-personal-trades', range] as const,
   personalAnalytics: (period: string) => ['tracker-personal-analytics', period] as const,
-  // T-1399: one key for every reader of /risk-day (the shell's open-risk line, Trades, Dashboard, System) = one read per poll
-  riskDay: ['orchestrator', '/api/orchestrator/risk-day'] as const,
   kitePositions: ['broker-kite-positions'] as const,
   contractFacts: ['orchestrator-contract-facts'] as const,
   insight: (path: string, params: Record<string, string | number | boolean | null> = {}) => ['market-insight', path, params] as const,
@@ -52,35 +56,118 @@ export function pollState<T>(query: {data?: T; error: unknown; isLoading: boolea
   return {data: query.data ?? null, error, loading: query.isLoading, at: query.dataUpdatedAt || null, reload: () => query.refetch()};
 }
 
-// T-1564: the last ETag and body per URL (memory only, this tab), sent back as If-None-Match; a 304 returns that same
-// body, so React Query keeps the data (structural sharing: no re-render) and every age on screen is still computed from
-// the body's own timestamps. 'no-store' stays: the validator is ours, the browser cache is not used.
-const validators = new Map<string, {etag: string; body: unknown}>();
-const MAX_VALIDATORS = 100;
-
-/** GET a JSON body; a non-2xx answer or a non-JSON body is an error (a page shows ErrorState, never a green panel).
- * A 304 to the If-None-Match this sends is the last body again (T-1564). */
-export async function getJson<T>(url: string): Promise<T> {
-  const memo = validators.get(url);
-  const response = await backendFetch(url, memo ? {cache: 'no-store', headers: {'If-None-Match': memo.etag}} : {cache: 'no-store'});
-  if (response.status === 304 && memo) return memo.body as T;
-  let body: unknown = null;
-  try { body = await response.json(); } catch { body = null; }
-  if (!response.ok) {
-    const detail = body && typeof body === 'object' ? (body as {detail?: string; message?: string}).detail || (body as {message?: string}).message : null;
-    throw new Error(detail || `${url} answered HTTP ${response.status}`);
-  }
-  if (body === null) throw new Error(`${url} returned no JSON body`);
-  const etag = response.headers?.get?.('ETag') || null;
-  validators.delete(url);
-  if (etag) {
-    validators.set(url, {etag, body});
-    if (validators.size > MAX_VALIDATORS) validators.delete(validators.keys().next().value as string);
-  }
-  return body as T;
-}
-
 export const POLL_DEFAULTS = {
   refetchIntervalInBackground: false,
   refetchOnWindowFocus: false,
 } as const;
+
+// ── T-586 follow-up (owner 24 Oct): ONE shared hook per dataset, ONE poller per browser ────────────────────────────
+// Every page, the shell and the Charts list read these datasets through useDataset(name) (canonical key DATASET_KEYS
+// [name]; no page keeps a copy of its own). Each read goes through lib/get-json.js -> the tab's data hub: the leader tab
+// of the browser fetches (ETag / delta) and broadcasts, so N tabs make one request per period; a broadcast answer lands
+// in every tab's cache at once (useDataHubBridge). Push first: while the Orchestrator event stream is open, a dataset an
+// event names (desk-poll.js CHANGE_PATHS) polls only at PUSH_SAFETY_MS and its change event re-reads it at once. Polls
+// pause while the tab is hidden (React Query's focus manager); a change event still re-reads an active dataset.
+type DatasetBase = 'orchestrator' | 'tracker' | 'server' | 'next';
+export interface Dataset {
+  base: DatasetBase;
+  path: string;
+  /** poll period in ms; a function of the last body for a cadence that follows the data (false = no poll) */
+  intervalMs: number | ((data: unknown) => number | false);
+  timeoutMs?: number;
+}
+export const DATASETS = {
+  // the Desk's own list read (desk-v2.js polls the same URL; the Charts Desk list shows it, T-1510)
+  monitorDesk: {base: 'orchestrator', path: DESK_MONITOR_PATH, intervalMs: 15_000},
+  // the Dashboard's full monitor read (T-1269)
+  monitorDashboard: {base: 'orchestrator', path: DASHBOARD_MONITOR_PATH, intervalMs: 15_000},
+  // the shell's compact alerts view (T-1267), every page
+  monitorAlerts: {base: 'orchestrator', path: MONITOR_PATH, intervalMs: 15_000},
+  // T-1510: the Desk's ideas and decided-entries lists (the same URLs desk-v2.js polls)
+  deskIdeas: {base: 'orchestrator', path: '/api/orchestrator/ideas?mode=live&limit=400&notified_only=true', intervalMs: 60_000},
+  deskInbox: {base: 'orchestrator', path: '/api/orchestrator/inbox?mode=live&limit=200', intervalMs: 60_000},
+  topIdeas: {base: 'orchestrator', path: '/api/orchestrator/ideas/top?n=10', intervalMs: 60_000},
+  // T-1399: the one /risk-day read (the shell's open-risk line, Trades, Dashboard, System)
+  riskDay: {base: 'orchestrator', path: '/api/orchestrator/risk-day', intervalMs: 60_000},
+  sessionMode: {base: 'orchestrator', path: '/api/orchestrator/session/mode', intervalMs: 15_000, timeoutMs: 4_000},
+  sessionToday: {base: 'server', path: '/session/today', intervalMs: 60_000, timeoutMs: 6_000},
+  // the shell strip (lib/use-shell-status.js) and System: the server's Kite booleans, the data-source choice, the WS line
+  kiteStatus: {base: 'server', path: '/broker/kite/status', intervalMs: 15_000, timeoutMs: 10_000},
+  dataSources: {base: 'next', path: '/api/data-sources', intervalMs: 15_000, timeoutMs: 6_000},
+  shellStream: {base: 'next', path: '/api/shell/stream', intervalMs: 15_000, timeoutMs: 4_000},
+  premarketPlan: {base: 'orchestrator', path: '/api/orchestrator/premarket-plan', intervalMs: 300_000, timeoutMs: 12_000},
+  // T-1227: positions every 5 s while the session or a position is open, else 15 s; prices every 1 s
+  personalPositions: {base: 'tracker', path: '/api/tracker/personal/positions?status=all',
+    intervalMs: (data: unknown) => personalPollMs(data as any)},
+  personalPrices: {base: 'tracker', path: '/api/tracker/personal/prices', intervalMs: LIVE_PRICES_MS},
+} as const satisfies Record<string, Dataset>;
+export type DatasetName = keyof typeof DATASETS;
+
+const BASES: Record<DatasetBase, () => string> = {orchestrator: orchestratorBaseUrl, tracker: trackerBaseUrl, server: serverBaseUrl,
+  next: () => ''};
+export const datasetUrl = (name: DatasetName) => `${BASES[DATASETS[name].base]()}${DATASETS[name].path}`;
+/** The canonical React Query key of a dataset: ['data', name]. */
+export const datasetKey = (name: DatasetName) => ['data', name] as const;
+/** A poll reuses an answer of any tab at most this share of its period old, so N tabs make one request per period. */
+export const SHARE_OF_PERIOD = 0.8;
+
+function periodOf(name: DatasetName, data: unknown): number | false {
+  const def: Dataset = DATASETS[name];
+  const ms = typeof def.intervalMs === 'function' ? def.intervalMs(data) : def.intervalMs;
+  if (!ms) return false;
+  const hub = getDataHub();
+  return hub && hub.streamOpen() && pushCovered(def.path) ? Math.max(ms, PUSH_SAFETY_MS) : ms;
+}
+
+/** Reads one dataset: an answer any tab of this browser fetched within SHARE_OF_PERIOD of its period is reused (pass
+ * maxAgeMs 0 for a fresh read); timeoutMs defaults to the dataset's own limit. */
+export function readDataset<T = unknown>(name: DatasetName, {maxAgeMs, timeoutMs}: {maxAgeMs?: number; timeoutMs?: number} = {}): Promise<T> {
+  const age = maxAgeMs ?? Math.floor((Number(periodOf(name, undefined)) || 0) * SHARE_OF_PERIOD);
+  return getJson(datasetUrl(name), {maxAgeMs: age, timeoutMs: timeoutMs || (DATASETS[name] as Dataset).timeoutMs || 8_000}) as Promise<T>;
+}
+
+export interface DatasetOptions<T> {
+  enabled?: boolean;
+  select?: (data: any) => T;
+  /** another loader of the same dataset (e.g. System's staged time limits); it must read through readDataset */
+  load?: () => Promise<unknown>;
+}
+/** React Query options of a dataset (useDataset; also for useQueries / fetchQuery). */
+export function datasetQuery<T = unknown>(name: DatasetName, {enabled = true, select, load}: DatasetOptions<T> = {}) {
+  return {
+    queryKey: datasetKey(name),
+    queryFn: () => (load ? load() : readDataset(name)),
+    meta: {hub: canonicalKey(datasetUrl(name))},
+    enabled, select,
+    refetchInterval: (query: {state: {data?: unknown}}) => periodOf(name, query.state.data),
+    refetchIntervalInBackground: false, refetchOnWindowFocus: true, retry: false,
+    staleTime: Math.min(Number(periodOf(name, undefined)) || 15_000, 15_000),
+  };
+}
+/** THE hook of a dataset. */
+export function useDataset<T = unknown>(name: DatasetName, options: DatasetOptions<T> = {}) {
+  return useQuery(datasetQuery<T>(name, options) as any) as UseQueryResult<T>;
+}
+
+/** QueryProvider: answers another tab fetched land in this tab's cache at once; a change event re-reads what it names. */
+export function useDataHubBridge(client: QueryClient) {
+  useEffect(() => {
+    const hub = getDataHub();
+    if (!hub) return undefined;
+    const ofKey = (key: string) => client.getQueryCache().findAll({predicate: q => (q.meta as {hub?: string} | undefined)?.hub === key});
+    const offData = hub.onData((key: string, data: unknown, at: number) => {
+      for (const q of ofKey(key)) {
+        if (q.state.fetchStatus === 'fetching' || q.state.dataUpdatedAt >= at) continue;   // this tab's own read lands by itself
+        client.setQueryData(q.queryKey, data, {updatedAt: at});
+      }
+    });
+    const offEvents = hub.onEvent((type: string, ev: {stale?: string[]}) => {
+      if (type === 'resync') client.invalidateQueries({predicate: q => Boolean((q.meta as {hub?: string} | undefined)?.hub)});
+      else if (type === 'change' && ev.stale?.length) {
+        const stale = new Set(ev.stale);
+        client.invalidateQueries({predicate: q => stale.has((q.meta as {hub?: string} | undefined)?.hub || '')});
+      }
+    });
+    return () => { offData(); offEvents(); };
+  }, [client]);
+}

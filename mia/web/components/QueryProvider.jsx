@@ -2,6 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider, notifyManager } from '@tanstack/react-query';
+import { useDataHubBridge } from '@/hooks/query-core';
+import { getDataHub } from '@/lib/data-hub';
+
+// T-586 follow-up: the tab's data hub starts as the app's code loads, so its hello reaches the other tabs of this browser
+// (and their answer comes back) before the first read of the page: a new tab joins as a follower and loads from the
+// leader's answers instead of fetching everything once more.
+if (typeof window !== 'undefined') getDataHub();
 
 // T-1227 root cause: React Query hands every result to the components through notifyManager, whose default scheduler is
 // setTimeout(0). A frozen page clock (Playwright clock.pauseAt in the fixed-time specs; a throttled background tab)
@@ -30,6 +37,9 @@ export default function QueryProvider({ children }) {
         },
       })
   );
+
+  // T-586 follow-up: answers another tab of this browser fetched land here at once; change events re-read what they name
+  useDataHubBridge(client);
 
   useEffect(() => {
     // Enables TanStack Query browser devtools integrations to locate the app client.

@@ -2,8 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
-import {useQuery} from '@tanstack/react-query';
-import {riskDayQuery} from '@/hooks/usePersonalTrades';
+import {useDataset} from '@/hooks/query-core';
 import { randomId } from '@/lib/uuid';
 import styles from '@/app/portfolio/portfolio.module.css';
 import {fmtRupees} from '@/lib/personal-trades';
@@ -611,7 +610,7 @@ export default function PortfolioPage() {
   const broker = brokerHoldingsState(portfolio.kiteConnection.data, portfolio.kiteHoldings.data);
   const kiteRows = portfolio.kiteHoldings.data?.ok && Array.isArray(portfolio.kiteHoldings.data.rows)
     ? portfolio.kiteHoldings.data.rows : [];
-  const riskDay = useQuery(riskDayQuery(true));   // the shell's own key: the Market panel's open risk read, no second request
+  const riskDay = useDataset('riskDay');   // the shell's dataset: the Market panel's open risk read, no second request
   const holdingsRead = mapPortfolioReadState({isLoading: portfolio.holdings.isLoading, isError: portfolio.holdings.isError, data: portfolio.holdings.data});
   const insightsLoading = portfolio.insights.isPending;
   const runInsights = portfolio.insights.mutateAsync;

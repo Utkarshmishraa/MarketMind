@@ -3,7 +3,9 @@
 // (symbol, Premium/Underlying, range, timeframe), one chart instance updated with setData (never recreated), context
 // panel (indicators, levels, on this symbol). Read-only: no order code, nothing here is a buy or sell signal.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { serverBaseUrl, orchestratorBaseUrl, trackerBaseUrl } from '@/lib/backend-transport';
+import { serverBaseUrl } from '@/lib/backend-transport';
+import { getJson } from '@/lib/get-json';
+import { useDataset } from '@/hooks/query-core';
 import { subscribeLivePricesStream } from '@/lib/api-client';
 import { istDateTimeLong, clampAge, sourceClockSkewTitle, istTickFormatter } from '@/lib/ist-format';
 import { chartInteractionOptions, wireChartInteraction, wireTouchPan, stepCrosshairIndex } from '@/lib/chart-interaction';
@@ -15,15 +17,13 @@ import {
 import { deriveChart } from './derive';
 import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, emptyState, defaultSelection, fmtPrice, historyRequest, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
 import { pairForTrade, paneLevels, resolvePair, timesSignature, withWhitespace } from './pairing';
-import { DESK_HISTORY_PATH, DESK_IDEAS_PATH, deskSections } from './desk-list';
+import { deskSections } from './desk-list';
 import { useShellSession } from '@/lib/shell-session';
-import { DESK_MONITOR_PATH } from '@/components/alerts-global/model';
-import { useLiveQuery } from '@/lib/use-live-query';
+import { liveResult } from '@/lib/use-live-query';
 import { coarseDuration } from '@/lib/ui-core/age.js';
 import { createVisibilityPoller } from './poller';
 import { PRICE_AXIS_PX, RIGHT_OFFSET, createTimeSync } from './time-sync';
 import { nextLiveCandle, liveIntervalSeconds } from './live-candle';
-import { PERSONAL_POLL_ACTIVE_MS } from '@/lib/personal-trades';
 import { LiveChartView } from './LiveChartView';
 import { SHOW_DEFAULT, drawnLines, drawnMarkers, sessionDividers, loadShow, paintPriceLines, parseChartLink, parseReplayLink, replayLines, replayNote, saveShow } from './display';
 import { CHART_INDICATORS as INDICATORS, CHART_INDICATORS_DEFAULT as INDICATORS_DEFAULT, SUPERTREND_UP, SUPERTREND_DOWN } from './catalogue';
@@ -33,27 +33,11 @@ const OVERLAYS = ['ema9', 'ema20', 'ema50', 'ema200', 'supertrend', 'vwap'];
 const VOLUME_COLOR = '#6b7a8f';   // >= 3:1 on the plot in both themes (review: #3a4352 was 1.82:1)
 const FREEZE_FILL = 'rgba(242, 181, 68, 0.16)';
 const FROZEN_EDGE = '#f2b544';
-const IDEAS_POLL_MS = 60_000;
-// Live 8 Oct 2026 ("UI shows my trades late"): the rail read the Tracker every 60 s, so a new or closed trade took up to
-// a minute to show. The Tracker read is a local database read (the Tracker alone reads Kite, through the server).
-export const POSITIONS_POLL_MS = PERSONAL_POLL_ACTIVE_MS;
-
-// T-1105 (owner 19 Oct 09:38 "charts are just loading one candle and not showing anything on scroll"): loadOlder passed
-// HISTORY_TIMEOUT_MS (a number) as the signal since 58d060ee (16 Oct), so fetch threw "Failed to convert value to
-// 'AbortSignal'" and older candles never loaded. A number is now a time limit; an AbortSignal is used as given.
-export function fetchSignal(signalOrTimeout) {
-  if (typeof signalOrTimeout === 'number' && Number.isFinite(signalOrTimeout)) return AbortSignal.timeout(signalOrTimeout);
-  return signalOrTimeout && typeof signalOrTimeout === 'object' && 'aborted' in signalOrTimeout ? signalOrTimeout : undefined;
-}
-
-async function getJson(url, signalOrTimeout) {
-  const res = await fetch(url, { cache: 'no-store', signal: fetchSignal(signalOrTimeout) });
-  const json = res.headers.get('content-type')?.includes('application/json');
-  const body = json ? await res.json() : null;
-  if (!res.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : `HTTP ${res.status}`);
-  if (!json) throw new Error(`HTTP ${res.status}: not JSON`);
-  return body;
-}
+// T-1105: the candle reads pass HISTORY_TIMEOUT_MS as a time limit or the load's AbortSignal (lib/get-json takes either).
+// T-586 follow-up: the rail's legs, the ideas and the Desk list are the query-core datasets (one read per browser,
+// re-read on their change events): personalPositions (5 s while a session or position is open, else 15 s), deskIdeas,
+// monitorDesk and deskInbox.
+const itemsOf = (body) => (Array.isArray(body) ? body : body?.ideas || body?.items || []);
 
 function focusPriceScale(chart, level) {
   const price = Number(level?.price);
@@ -67,43 +51,8 @@ function focusPriceScale(chart, level) {
   } catch { return false; }
 }
 
-/** Refresh ideas on committed Orchestrator change hints; the 60 s GET is recovery, paused while hidden. */
-export function startIdeasPoll(onIdeas, { doc, fetcher = getJson, base = orchestratorBaseUrl(), setTimer, clearTimer,
-  EventSourceClass = globalThis.EventSource, eventsUrl = '/api/orchestrator/events',
-  sessionDate = () => istDate(Math.floor(Date.now() / 1000)), onError = () => {} } = {}) {
-  const documentRef = doc ?? globalThis.document;
-  let stopped = false;
-  let requestedSession = null;
-  const load = () => {
-    if (stopped || documentRef?.hidden) return;
-    const session = sessionDate();
-    if (requestedSession !== null && requestedSession !== session) onIdeas([]);
-    requestedSession = session;
-    // T-1510: the Desk's own ideas read (same filters), so the Charts list and the Desk see the same ideas
-    fetcher(`${base}${DESK_IDEAS_PATH}`)
-      .then(b => { onIdeas(Array.isArray(b) ? b : (b?.ideas || b?.items || [])); onError(null); })
-      .catch(error => { if (!stopped) onError(error); });
-  };
-  const stopPolling = createVisibilityPoller({ intervalMs: IDEAS_POLL_MS, doc: documentRef, setTimer, clearTimer, load });
-  let stream = null;
-  try {
-    if (typeof EventSourceClass === 'function') {
-      stream = new EventSourceClass(eventsUrl);
-      const onChange = event => {
-        try {
-          const change = JSON.parse(event.data || '{}');
-          if (change.type === 'resync' || ['new_idea', 'idea_state_changed'].includes(change.type)) load();
-        } catch { /* the recovery poll remains available */ }
-      };
-      stream.addEventListener('change', onChange);
-      stream.addEventListener('resync', onChange);
-    }
-  } catch { /* SSE is an acceleration path; the recovery poll remains available */ }
-  return () => { stopped = true; stopPolling(); stream?.close?.(); };
-}
-
 export default function LiveChart({ config }) {
-  const SERVER = serverBaseUrl(), TRACKER = trackerBaseUrl(), ORCH = orchestratorBaseUrl();
+  const SERVER = serverBaseUrl();
   const containerRef = useRef(null), chartRef = useRef(null), seriesRef = useRef({}), linesRef = useRef([]), markersRef = useRef(null);
   const stockRef = useRef(null), requestRef = useRef(null), cacheRef = useRef(new Map()), armedRef = useRef(false);
   const olderRef = useRef({ loading: false, exhausted: false }), loadOlderRef = useRef(() => {}), fitKeyRef = useRef(''), alignFitRef = useRef('');
@@ -132,10 +81,12 @@ export default function LiveChart({ config }) {
   const [retryAt, setRetryAt] = useState(null);
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(false);
-  const [positions, setPositions] = useState([]);
+  const positionsRead = useDataset('personalPositions');
+  const positions = useMemo(() => positionsRead.data?.items || [], [positionsRead.data]);
   const [journal, setJournal] = useState(null);
-  const [ideas, setIdeas] = useState([]);
-  const [ideasError, setIdeasError] = useState('');
+  const ideasRead = useDataset('deskIdeas', { select: itemsOf });
+  const ideas = useMemo(() => ideasRead.data || [], [ideasRead.data]);
+  const ideasError = ideasRead.error ? 'Idea refresh failed; listed rows may be stale.' : '';
   const [indOn, setIndOn] = useState(INDICATORS_DEFAULT);
   const [groupsOn, setGroupsOn] = useState({ ...LEVEL_GROUPS_DEFAULT, mine: true });
   const [show, setShow] = useState(SHOW_DEFAULT);   // T-521 "Show:" toggles (display preference only)
@@ -192,17 +143,15 @@ export default function LiveChart({ config }) {
   }, []);
   useEffect(() => {
     const fallback = window.setTimeout(() => { if (!pickedDefault.current) { pickedDefault.current = true; setSelection(s => s || { kind: 'index', symbol: 'NIFTY' }); } }, 4000);
-    const stop = createVisibilityPoller({
-      intervalMs: POSITIONS_POLL_MS,
-      load: () => getJson(`${TRACKER}/api/tracker/personal/positions?status=all`).then(b => b?.items || []).catch(() => null).then(items => {
-        if (items) setPositions(items);
-        if (!pickedDefault.current) { pickedDefault.current = true; setSelection(s => s || defaultSelection(items || [])); }
-      }),
-    });
-    return () => { stop(); window.clearTimeout(fallback); };
-  }, [TRACKER]);
-
-  useEffect(() => startIdeasPoll(setIdeas, { onError: error => setIdeasError(error ? 'Idea refresh failed; listed rows may be stale.' : '') }), []);
+    return () => window.clearTimeout(fallback);
+  }, []);
+  // the first answer of the legs (or its failure) picks the default chart: an open leg first
+  const positionsSettled = positionsRead.isSuccess || positionsRead.isError;
+  useEffect(() => {
+    if (!positionsSettled || pickedDefault.current) return;
+    pickedDefault.current = true;
+    setSelection(s => s || defaultSelection(positions));
+  }, [positionsSettled, positions]);
 
   const view = useMemo(() => resolveView(selection, positions), [selection, positions]);
   // T-1510: every chart that can be paired is: a leg or a contract (an idea's option from the Desk list, a typed or linked
@@ -212,8 +161,8 @@ export default function LiveChart({ config }) {
     return own?.mode === 'pair' ? { ...own, main: 'contract', source: view.trade ? 'trade' : selection?.ideaId ? 'idea' : 'symbol' } : null;
   }, [view, selection?.ideaId]);
   // T-1510: the Desk's list, from the Desk's reads and the Desk's row model (desk-list.js)
-  const deskMonitor = useLiveQuery({ key: ['charts-desk-monitor'], url: `${ORCH}${DESK_MONITOR_PATH}`, intervalMs: 15_000 });
-  const deskHistory = useLiveQuery({ key: ['charts-desk-history'], url: `${ORCH}${DESK_HISTORY_PATH}`, intervalMs: 60_000 });
+  const deskMonitor = liveResult(useDataset('monitorDesk'));
+  const deskHistory = liveResult(useDataset('deskInbox'));
   const deskSession = useShellSession();   // the shell's one session/mode read (T-1515: one read per URL)
   const listError = ideasError || (deskMonitor.error ? `Desk list refresh failed (${deskMonitor.error}); rows may be stale.` : '');
   const tradeId = view.trade?.id || null;

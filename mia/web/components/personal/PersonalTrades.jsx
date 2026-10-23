@@ -19,7 +19,7 @@ import {usePersonalActions, usePersonalTrades} from '@/hooks/usePersonalTrades';
 import {PageLayout, useGridCols} from '@/components/ui';
 import {useDismiss} from '@/components/ui/Popover';
 import {readLearn} from '@/components/shell/teaching';
-import {useNow} from '../dashboard/useDashboard';
+import {useNow} from '../ui/use-now';
 import {
   ageText, closedSummary, istDay, istHM, istHMS, matchesFilter, readPlan, rowView, UNAVAILABLE,
 } from './model';
@@ -219,7 +219,7 @@ export function PersonalTradesView(props) {
 export default function PersonalTrades({config}) {
   const params = useSearchParams();
   const tab = params?.get('tab') === 'history' ? 'history' : 'today';
-  const now = useNow(1000);
+  const now = useNow() ?? Date.now();
   const [view, setView] = useState('trade');
   const [filter, setFilter] = useState('all');
   const [range, setRange] = useState(() => defaultRange());

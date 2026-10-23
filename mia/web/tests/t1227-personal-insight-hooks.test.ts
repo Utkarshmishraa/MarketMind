@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {environmentManager, focusManager, QueryClient, QueryObserver} from '@tanstack/react-query';
-import {QUERY_KEYS, pollState} from '../hooks/query-core';
-import {kitePositionsQuery, personalPositionsQuery, personalTradesQuery, rangeProblem, riskDayQuery} from '../hooks/usePersonalTrades';
+import {datasetKey, datasetQuery, QUERY_KEYS, pollState} from '../hooks/query-core';
+import {kitePositionsQuery, personalTradesQuery, rangeProblem} from '../hooks/usePersonalTrades';
 import {INSIGHT_QUERIES} from '../hooks/useMarketInsight';
 import {personalLanes, personalPositions, personalScreen} from '../components/personal/page-model.js';
 import {insightScreenModel} from '../components/market-insight/screen-model.js';
@@ -52,7 +52,7 @@ afterEach(() => {
 describe('Personal trades hooks', () => {
   it('positions poll 5 s while the session is open and every read bypasses the 15 s GET cache', async () => {
     answers['/personal/positions'] = [{items: [], sync: {market: 'OPEN'}}];
-    watch(personalPositionsQuery());
+    watch(datasetQuery('personalPositions'));
     await vi.advanceTimersByTimeAsync(10);
     expect(calls('/personal/positions?status=all')).toBe(1);
     await vi.advanceTimersByTimeAsync(5_000);
@@ -60,7 +60,7 @@ describe('Personal trades hooks', () => {
   });
   it('a failed refresh keeps the last rows and reports the Tracker reason', async () => {
     answers['/personal/positions'] = [{items: [{id: 'p1', status: 'CLOSED', quantity: 0}], sync: {market: 'CLOSED'}}, json({detail: 'Tracker busy'}, 503)];
-    const o = watch(personalPositionsQuery());
+    const o = watch(datasetQuery('personalPositions'));
     await vi.advanceTimersByTimeAsync(10);
     await vi.advanceTimersByTimeAsync(15_000);
     const state = pollState(o.getCurrentResult() as never);
@@ -71,7 +71,7 @@ describe('Personal trades hooks', () => {
   it('"From" after "To" reads nothing and says why; risk-day and Kite positions have one key each', () => {
     expect(rangeProblem({from: '2026-10-09', to: '2026-10-01'})).toBe('"From" must be on or before "To".');
     expect(personalTradesQuery({from: '2026-10-09', to: '2026-10-01'}, true).enabled).toBe(false);
-    expect(riskDayQuery().queryKey).toEqual(QUERY_KEYS.riskDay);
+    expect(datasetQuery('riskDay').queryKey).toEqual(datasetKey('riskDay'));
     expect(kitePositionsQuery().queryKey).toEqual(QUERY_KEYS.kitePositions);
   });
 });
