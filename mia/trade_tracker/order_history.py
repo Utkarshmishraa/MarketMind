@@ -28,6 +28,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
+from market_observability.incidents import IncidentLog
 
 IST = timezone(timedelta(hours=5, minutes=30))
 log = logging.getLogger(__name__)
@@ -133,6 +134,7 @@ class OrderRecorder:
         # by the server's shared kite_limiter (10 req/s "other" family, https://kite.trade/docs/connect/v3/exceptions/).
         self.poll_seconds = max(30.0, _env_float("ORDER_HISTORY_POLL_SECONDS", 120))
         self.state: dict[str, Any] = {"last_poll_at": None, "last_status": None, "last_error": None}
+        self._incident = IncidentLog(log, "order_history_poll_failed")   # T-1467: one WARN per outage, then recovery
         self.beat: Any = lambda: None
         # T-1002: the supervisor's pass report (error or None); only a raised error counts, not a DEGRADED read.
         self.report: Any = lambda error=None: None
@@ -281,11 +283,11 @@ class OrderRecorder:
             if self.enabled and getattr(self.pcfg, "enabled", True):
                 try:
                     await self.poll_once()
+                    self._incident.recovered("")
                     self.report(None)
                 except Exception as exc:   # noqa: BLE001 - reported (class only), the loop goes on
                     self.state.update(last_status="DEGRADED", last_error=type(exc).__name__)
-                    log.warning("order_history_poll_failed error=%s", type(exc).__name__,
-                                extra={"error_class": type(exc).__name__})
+                    self._incident.failed("", type(exc).__name__, next_try_s=f"{self.poll_seconds:g}")
                     self.report(exc)
             await asyncio.sleep(self.poll_seconds)
 

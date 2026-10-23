@@ -26,6 +26,7 @@ from typing import Any
 from urllib.parse import quote, urlparse
 
 import httpx
+from market_observability.incidents import IncidentLog
 from market_observability.service_token import service_headers   # T-1190
 from fastapi import APIRouter, Body, HTTPException, Query
 
@@ -626,6 +627,8 @@ class PersonalTracker(LivePriceMixin):
         self._started_at: datetime | None = None
         self._had_ok = False
         self._outage: dict[str, Any] | None = None
+        # T-1467: a failing positions read is ONE warning per outage and one recovery line, not one per poll
+        self._read_incident = IncidentLog(log, "personal_positions_unavailable")
         self._missing: dict[str, int] = {}
         self.beat: Any = lambda: None   # T-261: the Tracker's supervisor heartbeat, called once per worker pass
         self.report: Any = lambda error=None: None   # T-1002: the supervisor's pass report (raised errors only)
@@ -882,13 +885,20 @@ class PersonalTracker(LivePriceMixin):
                 if error is not None:  # fail-safe: nothing closes; only the WATCH_LOST fact below
                     exc = error
                     self.state.update(last_sync_at=_iso(now), last_sync_status="DEGRADED", last_error=str(exc)[:300])
-                    log.warning("personal_positions_unavailable error=%s", type(exc).__name__)
+                    # T-1467 (live 23 Oct 12:25-12:31 IST: 21 warnings in six minutes while the Docker host stalled):
+                    # the first failure warns with what happens next; repeats are counted; the next good read logs
+                    # personal_positions_unavailable_recovered with the count and the outage length
+                    next_try = (max(self.cfg.poll_seconds, POLL_FLOOR_SECONDS) if price_alerts
+                                else self.cfg.offhours_seconds)
+                    self._read_incident.failed("", type(exc).__name__, next_try_s=f"{next_try:g}",
+                                               kept="last_good_positions")
                     self._missing.clear()   # T-408: missing-position reads are counted afresh after a failed read
                     if self._watch_lost_due(now):
                         self._watch_lost(now, exc)
                     await self.deliver_pending()
                     return dict(self.state)
                 self._had_ok, self._outage = True, None
+                self._read_incident.recovered("")
                 self.state["watch_lost_suppressed"] = None
                 quote_at = _parse(body.get("as_of"))
                 self._quote_at = quote_at

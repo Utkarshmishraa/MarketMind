@@ -15,12 +15,13 @@ import contextvars
 import logging
 import os
 
-from orchestrator.ideas.liquidity import IncidentLog
+from market_observability.incidents import IncidentLog
+from orchestrator import clock as clk
 
 _log = logging.getLogger(__name__)
 MAX_TOKENS = 200          # the engine's /ticks/latest limit per request
 SOURCE = "KITE_WS_LIVE"
-_INCIDENTS = IncidentLog(_log, "idea_ws_quote_failed")   # T-1290: one WARN per outage, not one per read
+_INCIDENTS = IncidentLog(_log, "idea_ws_quote_failed", monotonic=lambda: clk.monotonic())   # T-1290: one WARN per outage, not one per read
 # T-1290: why THIS task's last fetch got no answer from the engine (None = it answered, or nothing was asked), so the
 # caller can tell an engine read failure (timeout, refused) from "no fresh complete book yet" without a new return shape.
 LAST_FAILURE: contextvars.ContextVar[str | None] = contextvars.ContextVar("idea_ws_quote_failure", default=None)
