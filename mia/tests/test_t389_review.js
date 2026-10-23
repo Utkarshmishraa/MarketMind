@@ -56,7 +56,7 @@ test('T-400 step 4: design 9.1 lines from item.sizing, risk_day, stop_check, tim
   const v = k => (step.lines.find(l => l.k === k) || {}).v;
   // T-882: no 1R, daily budget or capital-cap lines (no personal rules), even when the budget body still carries them
   assert.equal(v('1R'), undefined); assert.equal(v('Daily budget'), undefined);
-  assert.deepEqual(step.lines.map(l => l.k).slice(0, 5), ['Open risk', '1 lot', 'Kite cash', 'Lots that fit', 'Worst case']);
+  assert.deepEqual(step.lines.map(l => l.k).slice(0, 6), ['Sizing facts', 'Open risk', '1 lot', 'Kite cash', 'Lots that fit', 'Worst case']);   // T-1120: the one facts line first
   assert.equal(v('Open risk'), 'Open risk at the stops ₹1,724.28 (your tracked trades)');
   assert.doesNotMatch(v('Open risk'), /budget|left|\bR\b|−₹1,411/);   // T-612.7 (Q3): no realised P&L figure
   assert.equal(v('Kite cash'), '₹2,85,000');

@@ -69,3 +69,24 @@ def test_t857_variants_are_preregistered_and_no_live_key_exists():
     assert "BEFORE any REPLAY run" in text and "Holm" in text
     ideas_yaml = (MIA / "config" / "ideas.yaml").read_text(encoding="utf-8")
     assert "t857" not in ideas_yaml.lower() and "same_direction" not in ideas_yaml   # default behaviour unchanged
+
+
+def test_code_review_11_the_job_result_tells_nothing_to_replay_from_a_replay_that_wrote_nothing(tmp_path, monkeypatch):
+    """Code review 23 Oct #11: produced = present = expected = rows made 0 / 0 / 0 look the same whether the night had
+    nothing to replay or the replay broke. expected is now the rows the entered LIVE ideas owe, counted apart."""
+    from batch_scheduler.result import judge
+    from orchestrator import paper_ledger, paper_scores
+    monkeypatch.setattr(paper_ledger, "entered_items", lambda *a, **k: ([], None, {}))
+    monkeypatch.setattr(paper_scores, "replay_scores_view", lambda *a, **k: {})
+    monkeypatch.setattr(pr, "check_preregistration", lambda *a, **k: None)
+    day = T0.date()
+    result = pr.run(None, None, [day], ["current"], None)
+    produced, present, expected, detail = pr.job_counts(result, day.isoformat())
+    assert (produced, present, expected) == (0, 0, 0)
+    assert "0 of 1 session(s) had entered LIVE ideas: nothing to replay" in detail
+    assert judge({"produced": 0, "present": 0, "expected": expected, "detail": detail}, True)[0] == "OK"
+    # the sessions owed 4 rows (2 ideas x 2 rule versions) and none were written: FAILED, not a quiet success
+    broken = {"written": [], "sessions_asked": 1, "sessions_with_ideas": 1, "expected_rows": 4}
+    produced, present, expected, detail = pr.job_counts(broken, day.isoformat())
+    assert expected == 4 and judge({"produced": produced, "present": present, "expected": expected,
+                                    "detail": detail}, True)[0] == "FAILED"

@@ -61,3 +61,46 @@ describe('T-799 future source clocks', () => {
     expect(sourceClockSkewTitle(0)).toBeUndefined();
   });
 });
+
+// Closed-market fix, 23 Oct night (live 23 Oct: the Trades page called both tick sources "stream live" while the stream was connected, also for a
+// stored tick the Tracker marks KITE_WS_TICK_OLD / stale). The row word follows the server's price block. SIMULATED rows.
+describe('Closed-market fix position price word follows the server', () => {
+  const now = Date.parse('2026-10-23T05:00:00Z');   // 10:30 IST (fixed clock)
+  const ago = s => new Date(now - s * 1000).toISOString();
+  const connected = {state: 'LIVE', stream: {connected: true}};
+  it('a stored tick the stream no longer vouches for is delayed, with its age and the reason', async () => {
+    const {positionPriceStatus} = await import('../components/personal/live-prices.js');
+    const old = {price_source: 'KITE_WS_TICK_OLD', price_at: ago(300), price_stale: false,
+      price_label: 'delayed · last Kite stream tick 10:25:00 (contract not held on the stream)'};
+    expect(positionPriceStatus(old, connected, now)).toEqual(
+      {text: 'delayed · last stream tick 5 min old (contract not held on the stream)', delayed: true, stale: false});
+    expect(positionPriceStatus(old, connected, now).text).not.toMatch(/stream live/);
+  });
+  it('the server stale flag wins over a connected stream, and only a fresh tick says stream live', async () => {
+    const {positionPriceStatus} = await import('../components/personal/live-prices.js');
+    expect(positionPriceStatus({price_source: 'KITE_WS_TICK_LAST', price_at: ago(200), price_stale: true}, connected, now))
+      .toEqual({text: 'STALE · 3 min old', delayed: true, stale: true});
+    expect(positionPriceStatus({price_source: 'KITE_WS_TICK_LAST', price_at: ago(40), price_stale: false}, connected, now).text)
+      .toBe('last trade 40 s ago · no trade since');
+    expect(positionPriceStatus({price_source: 'KITE_WS_TICK', price_at: ago(1), price_stale: false}, connected, now).text)
+      .toBe('last exchange update 1 s ago · stream live');
+    // the positions read's own price block is read when the 1 s feed has not merged yet
+    expect(positionPriceStatus({price: {source: 'KITE_WS_TICK', price_at: ago(90), stale: true, label: 'live · Kite stream'}}, connected, now).text)
+      .toBe('STALE · 90 s old');
+  });
+  it('after the close the word is the last price and its time (market closed)', async () => {
+    const {positionPriceStatus} = await import('../components/personal/live-prices.js');
+    const closedAt = '2026-10-23T09:59:58Z';   // 15:29:58 IST
+    const later = Date.parse('2026-10-23T14:00:00Z');
+    expect(positionPriceStatus({price_source: 'KITE_WS_TICK_OLD', price_at: closedAt, price_label: 'last price 15:29 (market closed)'},
+      {state: 'MARKET_CLOSED', stream: {connected: true}}, later)).toEqual({text: 'last price 15:29 (market closed)', delayed: false, closed: true});
+  });
+  it('merges the server stale flag and label, and a stale position makes the strip STALE', () => {
+    const body1 = {items: [{id: 'p1', status: 'OPEN', quantity: 75, ltp: 160}], quote: {state: 'LIVE'}};
+    const live = {receivedAt: now, items: [{id: 'p1', ltp: 161, age_seconds: 200, source: 'KITE_WS_TICK_OLD', delayed: true, stale: true,
+      price_label: 'delayed · last Kite stream tick 10:26:40 (live stream down)'}], quote: {state: 'LIVE', label: 'live · Kite stream', delayed: false}};
+    expect(mergeLivePrices(body1, live).items[0]).toMatchObject({price_stale: true, price_label: live.items[0].price_label});
+    expect(livePriceLine(live, now)).toMatchObject({stale: true, delayed: true});
+    expect(livePriceLine(live, now).text).not.toMatch(/live · Kite stream/);
+  });
+});

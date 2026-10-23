@@ -210,7 +210,14 @@ settings:
   enforcement_evidence: 'T-928: orchestrator/session.py opening_phase_minutes reads it into MarketSessionEngine; session_boundaries ends MarketSession.OPENING that many minutes after the INDEX open (invalid -> UNKNOWN, fail closed); orchestrator/pipeline.py passes is_opening_period to orchestrator/risk.py RiskEngine.evaluate, which adds the hard block OPENING_SESSION_NO_TRADE (not in _SOFT_CODES). Not an idea-gate check (opening_window is in REMOVED_CHECKS of orchestrator/ideas/risk_gate.py).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-874 / D-006: personal timing rules are not gates; this convention is kept only until the owner decides from the replay evidence. Was the literal session._OPENING_MINUTES.'
+  note: 'T-874 / D-006: personal timing rules are not gates; this convention is kept only until the owner decides from the replay evidence. Was the literal session._OPENING_MINUTES. T-1543 (23 Oct 2026): the F&O futures pre-open split since 7 Sep 2026 (09:00-09:05 limit and market orders, 09:05-09:10 limit only, random close 09:08-09:10, matching to 09:12, buffer 09:12-09:15; options excluded) is session_schedule.yaml era NSE-CAS-2026-09 (NSE/FAOP/74970 supersedes the 09:00-09:08 entry of NSE/FAOP/73928 sec. 1.1). The evidence cites the pre-open, not this 15-minute convention.'
+  evidence:
+  - url: https://www.nseindia.com/static/products-services/equity-derivatives-pre-open-session
+    title: 'NSE Pre-Open Session (Equity Derivatives): order entry 09:00-09:05 limit and market, 09:05-09:10 limit only, random close 09:08-09:10, matching to 09:12, buffer to 09:15; options excluded'
+    retrieved: '2026-10-23'
+  - url: https://www.sebi.gov.in/sebi_data/attachdocs/jan-2026/1768576287344.pdf
+    title: 'SEBI circular 16 Jan 2026, Introduction of Closing Auction Session (CAS) in the equity cash segment, para 5.1 (pre-open session)'
+    retrieved: '2026-10-23'
 - id: limits.last_entry_time
   group: limits
   source:
@@ -229,6 +236,11 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   glance: last_entry
+  note: 'T-1546 (dated, no value change): the SEBI circular of 15 Oct 2026 (CAS review, effective 7 Dec 2026) moves the CAS start, and so INDEX.close and this last entry time, from 15:15 to 15:30 from 7 Dec 2026. It takes effect when that schedule era is added to session_schedule.yaml.'
+  evidence:
+  - url: https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf
+    title: 'SEBI circular 15 Oct 2026, Review of certain aspects of the Closing Auction Session (CAS), market timings and settlement methodology, para 4.2'
+    retrieved: '2026-10-23'
 - id: limits.market_open
   group: limits
   source:
@@ -5138,7 +5150,65 @@ settings:
   enforcement_evidence: 'orchestrator/option_guide.time_facts and the Tracker PLAN_EXIT_* alerts (information only).'
   decided_by: ARCHITECT
   how_to_change: 'Re-check the Zerodha pages and bump verified_on when Zerodha changes them.'
-  note: T-400.7 (8 Oct 2026).
+  note: 'T-400.7 (8 Oct 2026). T-1546 (dated, no value change): the SEBI 15 Oct 2026 CAS review moves the CAS to 15:30-15:40 and the F&O close to 15:45 from 7 Dec 2026; re-check these Zerodha square-off times before then. T-1544: the exchange rejects an index order above the freeze quantity (rules.exchange_freeze_quantity); splitting is a broker feature, not verified.'
+- id: rules.exchange_freeze_quantity
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/instruments.yaml
+    path: freeze_quantity
+  default:
+    effective_from: '2026-10-05'
+    verified_on: '2026-10-23'
+    sources:
+    - https://nsearchives.nseindia.com/content/circulars/FAOP76693.pdf
+    - https://nsearchives.nseindia.com/content/circulars/FAOP73928.zip
+    index_units:
+      NIFTY: 3510
+      BANKNIFTY: 1440
+      FINNIFTY: 3240
+      MIDCPNIFTY: 5760
+      NIFTYNXT50: 1125
+  label: Exchange quantity freeze limits (index F&O)
+  meaning: 'The largest quantity (units, not lots) NSE accepts in one index F&O order, fixed from 5 Oct 2026; a larger order is rejected by the exchange. Option entry cards show it in the sizing facts and say when the lots the Kite cash covers exceed it. Stock F&O: the lesser of 1 % of the MWPL or about Rs 2.5 crore (stated, not computed). Never a gate, size or order split.'
+  unit: units per order
+  range: whole units > 0 per underlying
+  risk_class: TRADING_RULE
+  status: VALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'orchestrator/risk_budget.py freeze_quantity_fact (sizing.freeze_quantity on option entry cards, information only; no gate, approval or size reads it).'
+  decided_by: ARCHITECT
+  evidence:
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP76693.pdf
+    title: 'NSE/FAOP/76693, Quantity Freeze Limits for Indices (1 Oct 2026, effective 5 Oct 2026): NIFTY 3,510, BANKNIFTY 1,440, FINNIFTY 3,240, MIDCPNIFTY 5,760, NIFTYNXT50 1,125'
+    retrieved: '2026-10-23'
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP73928.zip
+    title: 'NSE/FAOP/73928 consolidated F&O circular (28 Apr 2026), ch. 1.9 quantity freeze: index orders above the limit are rejected; stocks the lesser of 1 % of MWPL or about Rs 2.5 crore'
+    retrieved: '2026-10-23'
+  how_to_change: 'Only from a new NSE freeze-limit circular: update the units, effective_from and sources together.'
+  note: T-1544 (23 Oct 2026, owner approved 23:25).
+- id: data.candle_max_jump_pct
+  group: data
+  source:
+    kind: manual
+    file: mia/data_quality/validate.py
+    key: candle_quality.max_jump_pct
+  default: 20.0
+  label: Bar-to-bar jump that marks a candle SUSPECT
+  meaning: 'A stock or index minute bar whose close moved more than this percent from the previous bar of the same day is refused as SUSPECT before it reaches the archive. A data-quality heuristic, not an exchange limit: NSE futures bands flex past 20 % and option ranges are delta-based, so it is not "beyond any NSE band". Not applied to option premiums.'
+  unit: percent
+  range: '> 0'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'data_quality/validate.py candle_quality (default argument), used by split_valid in replay_lab/tools/fetch_minute_history.py for STOCK and INDEX bars.'
+  decided_by: ARCHITECT
+  evidence:
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP73928.zip
+    title: 'NSE/FAOP/73928 consolidated F&O circular, sec. 1.6(A)-(C): futures dynamic +/-10 % band flexing +5, +5, +3, +3, then +2 %; options delta-based operating ranges (why 20 % is not an exchange bound)'
+    retrieved: '2026-10-23'
+  how_to_change: 'Code default in mia/data_quality/validate.py; calibrate from refused-bar counts before changing.'
+  note: T-1545 (23 Oct 2026). UNCALIBRATED heuristic; the old comment claimed it was beyond any NSE price band, which is false.
 - id: rules.option_guide_model
   group: rules
   source:
@@ -5686,7 +5756,34 @@ settings:
     or gated by it.
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.kite_limits
+  group: data
+  source:
+    kind: yaml
+    file: mia/config/kite_limits.yaml
+    path: families
+  default:
+    quote: {limit_per_second: 1.0, target_per_second: 0.8}
+    historical: {limit_per_second: 3.0, target_per_second: 2.5}
+    other: {limit_per_second: 10.0, target_per_second: 8.0}
+  label: Kite request limits per endpoint class
+  meaning: 'The documented Kite Connect request limits per API key (quote 1/s, historical candles 3/s, every other read 10/s) and the target every MIA process spaces its Kite REST calls to (mia/kite_limiter.py, one shared budget per endpoint class; a caller waits for its slot, it is never refused). The limits are Kite facts; the targets (80-83 % of each limit) are an architect choice.'
+  unit: requests per second
+  range: 0 < target <= limit
+  risk_class: OPERATIONS
+  status: VALIDATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'mia/kite_limiter.py acquire / acquire_sync: every Kite REST call of market-data (insight_data/kite.py) and the server (broker_positions._get, trade_journal) waits for its family slot (T-374, T-1520).'
+  decided_by: ARCHITECT
+  evidence:
+  - url: https://kite.trade/docs/connect/v3/exceptions/
+    title: 'Kite Connect 3 / API documentation: Exceptions and errors, API rate limit (Quote 1req/second, Historical candle 3req/second, All other endpoints 10req/second; 429 Too many requests)'
+    retrieved: '2026-10-23'
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change. KITE_LIMIT_<FAMILY>_PER_SECOND overrides a target on one machine.'
 ignored:
+- file: mia/config/kite_limits.yaml
+  pattern: source.*
+  reason: Citation of the Kite limits (URL, title, retrieved date); documentation, not a setting.
 - file: mia/config/market_rates.yaml
   pattern: as_of
   reason: Date the rate was read from the source (documentation).

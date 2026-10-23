@@ -54,6 +54,23 @@ def test_idea_stop_and_tracker_trailing_stop_of_one_linked_trade_are_one_alert(s
     assert title.endswith("trailing stop 48") and detail == {"trail": {"text": "trailed"}}
 
 
+def test_code_review_9_a_trailing_stop_stored_under_its_old_id_is_found_after_an_in_session_deploy(store):
+    """Code review 23 Oct #9: the build before IDENTITY_KIND hashed TRAILING_STOP_HIT under its own kind. A report
+    after a deploy inside the session missed that row and FIRED a second critical while the old one stayed FIRING."""
+    import hashlib
+    with store.connect() as conn:
+        first = service.report_in(conn, _trail_stop("pos-trail-old"), T0 + timedelta(seconds=5), cfg=CFG)
+        session = conn.execute("SELECT session FROM alerts WHERE alert_id=?", (first["alert_id"],)).fetchone()[0]
+        legacy = hashlib.sha256(f"TRAILING_STOP_HIT|pos:P-SIM-1|{session}".encode()).hexdigest()[:24]
+        for table in ("alerts", "alert_refs"):   # as the old build stored it (alert_events is append-only)
+            conn.execute(f"UPDATE {table} SET alert_id=? WHERE alert_id=?", (legacy, first["alert_id"]))
+        again = service.report_in(conn, _trail_stop("pos-trail-new"), T0 + timedelta(seconds=20), cfg=CFG)
+        rows = _open_criticals(conn)
+        ref = conn.execute("SELECT alert_id FROM alert_refs WHERE producer_ref='pos-trail-new'").fetchone()[0]
+    assert again["alert_id"] == legacy and ref == legacy
+    assert len(rows) == 1                                                  # old code: two open criticals
+
+
 def test_plain_stop_ids_unchanged_and_other_kinds_stay_apart():
     assert alert_id("TRAILING_STOP_HIT", "pos:P", "2026-10-19") == alert_id("STOP_HIT", "pos:P", "2026-10-19")
     assert alert_id("STOP_NEAR", "pos:P", "2026-10-19") != alert_id("STOP_HIT", "pos:P", "2026-10-19")

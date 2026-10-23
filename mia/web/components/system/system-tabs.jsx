@@ -6,6 +6,7 @@ export const SYSTEM_VIEWS = Object.freeze([
   ['settings', 'Kite', 'Kite connection, account facts, the key rules with their enforcement and source, rules and strategies with their results and changes, data-source health, broker accounts'],
   ['accounts', 'Accounts', 'Broker accounts (add, sync, remove), holdings import, mutual funds, system status'],
   ['jobs', 'Jobs', 'Every nightly job with schedule, duration, error, latest result and run history; incidents and warnings'],
+  ['storage', 'Storage', 'What each data store holds, how many days it keeps, size, growth, retention, the copies and disk left'],   // T-1516
 ]);
 
 export const viewOf = value => (SYSTEM_VIEWS.some(([id]) => id === value) ? value : 'overview');

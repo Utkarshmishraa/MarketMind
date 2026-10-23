@@ -100,7 +100,7 @@ test('T-1398 drawer: a KPI, a card title and More open it; Esc and Close close i
   await kpi.click();
   await expect(drawer).toHaveAttribute('data-open', 'true');
   await expect(drawer.locator('.ui-drawer-title')).toHaveText('Open trades');
-  await expect(drawer).toContainText('Source: fixture positions items');
+  await expect(drawer.locator('[data-fact="source"] dd')).toHaveText('Fixture positions items');   // T-1512: a fact row
   await expect(drawer.locator('[data-drawer-close]')).toBeFocused();
   // the drawer sits over the content, never over the shell header or rail, and takes drawerPct of the page area
   const [db, pb] = await Promise.all([drawer.boundingBox(), page.locator('.ui-page').boundingBox()]);
