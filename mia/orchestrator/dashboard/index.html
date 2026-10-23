@@ -7,6 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='%2300d4aa'/><text y='24' x='5' font-size='22' fill='%23060608' font-family='monospace' font-weight='bold'>M</text></svg>" />
 <script>/* T-345: density class before first paint (Comfort default; localStorage mia.density) */try{document.documentElement.classList.add(localStorage.getItem('mia.density')==='compact'?'density-compact':'density-comfort');}catch(e){document.documentElement.classList.add('density-comfort');}</script>
 <link rel="preload" href="/desk-v2.css" as="style" />
+<style>body:not(.desk-v2-on) > *{display:none}</style><!-- 23 Oct: the Desk is the only layout; until the inline script below marks the body (end of the page) nothing of the old #app markup may paint, or a paint before desk-v2.js ran showed it and the Desk then shifted it (boot CLS 0.68 on the framed phone, timing-dependent) -->
 <link rel="stylesheet" href="dashboard.css" />
 <link rel="stylesheet" href="/coach.css" />
 <!-- T-1401: the one-layout tokens and component styles (KPI strip, drawer), the same files the web app uses -->

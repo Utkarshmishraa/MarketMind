@@ -243,6 +243,7 @@
   // (config/risk.yaml entry.max_premium_chase_percent, carried in the check's `limit`; never a number of our own).
   // T-1288: a row the gate never judges (APPROACHING notice, WATCHLIST) carries the server's display-only quote
   // (item.quote_display: state LIVE | STALE | UNAVAILABLE, its age and reason) instead; the gate's item.liquidity wins.
+  const QUOTE_BUDGET_S = 60;   // the server's quote age limit (IDEAS_QUOTE_MAX_AGE_SECONDS default): a quote older than this is no longer usable as live
   function premiumFacts(item, now) {
     const gateQ = item && item.liquidity && typeof item.liquidity === 'object' ? item.liquidity : null;
     const disp = !gateQ && item && item.quote_display && typeof item.quote_display === 'object' ? item.quote_display : null;
@@ -256,11 +257,15 @@
     const chase = (num(vsEntry) && num(limit) && vsEntry > limit) || (chk ? chk.status === 'FAIL' : false);
     const stale = Boolean(disp && disp.state === 'STALE');
     const reason = disp && disp.state !== 'LIVE' ? String(disp.reason || '') : '';
-    const ageText = num(ageS) ? (ageS < 90 ? `${ageS} s` : `${Math.round(ageS / 60)} min`) : 'age UNKNOWN';
+    // T-1445 (owner 23 Oct: "we dont want timer running everywhere"): a fresh quote shows NO age; the age (coarse, minutes, no
+    // seconds) shows only once the quote is older than its stale budget, as STALE. The exact time is the tooltip (asOfText).
+    const showAge = stale || (num(ageS) && ageS > QUOTE_BUDGET_S);
+    const ageText = num(ageS) ? `${Math.max(1, Math.round(ageS / 60))} min` : 'age UNKNOWN';
     const text = num(live)
-      ? `now ${price(live)}${num(vsEntry) ? ` (${vsEntry > 0 ? '+' : vsEntry < 0 ? '−' : ''}${Math.abs(vsEntry).toFixed(1)}%)` : ''}${disp ? ` · ${stale ? `STALE ${ageText}${reason ? ` (${reason})` : ''}` : ageText}` : num(ageS) ? ` · ${ageS} s` : ''}`
+      ? `now ${price(live)}${num(vsEntry) ? ` (${vsEntry > 0 ? '+' : vsEntry < 0 ? '−' : ''}${Math.abs(vsEntry).toFixed(1)}%)` : ''}${showAge ? ` · STALE ${ageText}${stale && reason ? ` (${reason})` : ''}` : ''}`
       : `no live quote${reason ? ` (${reason})` : ''}`;
-    return {live, ageS, vsEntry, limit, chase, stale, display: Boolean(disp), reason, basis: q ? (num(q.ask) ? 'ask' : num(q.ltp) ? 'LTP' : 'bid') : null, text};
+    const asOfText = q && q.as_of && !Number.isNaN(Date.parse(q.as_of)) ? `quote of ${hhmm(q.as_of)} IST` : '';
+    return {live, ageS, vsEntry, limit, chase, stale, showAge, asOfText, display: Boolean(disp), reason, basis: q ? (num(q.ask) ? 'ask' : num(q.ltp) ? 'LTP' : 'bid') : null, text};
   }
   // Liquidity as numbers: bid/ask, spread in ₹ and ₹ per lot (and as % of the one-lot risk), volume and OI in lots.
   function liquidityFacts(item) {
@@ -449,9 +454,9 @@
       exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
       adoptableIdeaId: !r.link && Array.isArray(r.hint?.idea_ids) && r.hint.idea_ids.length === 1 ? r.hint.idea_ids[0] : null,
       sortAt: tsOf(r.opened_at || r.first_seen), carried, group: carried ? 'carried' : null, name: r.name || r.tradingsymbol || '—',
-      sub: `${r.link ? `MIA idea · ${r.link.adopted_after_entry ? 'adopted after entry · ' : ''}${ideaTimeLabel(linkedIdea, 'ACTIVE')}` : 'personal'} · ${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? hhmm(asOf) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''}`,
+      sub: `${r.link ? `MIA idea · ${r.link.adopted_after_entry ? 'adopted after entry · ' : ''}${ideaTimeLabel(linkedIdea, 'ACTIVE')}` : 'personal'} · ${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? hhmm(asOf) : '?'}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''}`,
       // T-1348: the price line of the one row format: LTP, its age (or STALE / market closed), live or delayed; and who it is
-      line2: `LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? hhmm(asOf) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''} · ${r.link ? 'MIA idea' : 'personal'}${num(r.lots) ? ` · ${r.lots} lot` : ''}`,
+      line2: `LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? hhmm(asOf) : '?'}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''} · ${r.link ? 'MIA idea' : 'personal'}${num(r.lots) ? ` · ${r.lots} lot` : ''}`,
       side: [r.side, r.option_type].filter(Boolean).join(' ') || '',
       // T-1311 rule (owner 22 Oct ~14:50: "sl should stay unfined across"): SL is MIA's own stop; a stop read from the
       // broker GTT is the owner's, so the row shows it only as "your GTT"
@@ -539,8 +544,9 @@
   }
   function premiumLine(prem) {
     if (!prem || !num(prem.live)) return `no live quote${prem && prem.reason ? ` (${prem.reason})` : ''}`;
-    const age = num(prem.ageS) ? (prem.ageS < 90 ? `${prem.ageS} s` : `${Math.round(prem.ageS / 60)} min`) : '';
-    return [price(prem.live), prem.stale ? `STALE ${age}`.trim() : age, prem.basis].filter(Boolean).join(' · ');
+    // T-1445: no ticking age on a fresh quote; STALE + whole minutes once it is older than its budget
+    const age = prem.showAge && num(prem.ageS) ? `${Math.max(1, Math.round(prem.ageS / 60))} min` : '';
+    return [price(prem.live), age ? `STALE ${age}` : '', prem.basis].filter(Boolean).join(' · ');
   }
   function toEntryText(vsEntry) {
     if (!num(vsEntry)) return '';
@@ -1824,7 +1830,7 @@
       const exits = row.alerts.filter(g => /TIME_EXIT|EXPIRY_EXIT/.test(String(g.latest.event_type)));
       steps.push({n: 6, id: 'trade', title: 'My trade', state: stale ? 'warn' : row.chip.tone === 'crit' ? 'now' : 'done', chip: {text: row.chip.text, tone: row.chip.tone},
         lines: [kv('Fills', `${r.side || ''} ${r.quantity ?? '—'}${num(r.lots) ? ` (${r.lots} lot × ${lotOf(r.lot_size) ?? '?'})` : ''} @ ${price(r.avg_price)}${r.opened_at ? ` · ${stamp(r.opened_at)}` : ' · carried'}`),
-          kv('LTP', `${price(r.ltp)}${row.marketClosed ? ' · market closed (last price at the close)' : stale ? ` · STALE as of ${asOfText}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)} old` : ''}`, stale ? 'stale' : ''),
+          kv('LTP', `${price(r.ltp)}${row.marketClosed ? ' · market closed (last price at the close)' : stale ? ` · STALE as of ${asOfText}` : ''}`, stale ? 'stale' : ''),
           kv('Current stop', `${price(stop)}${r.stop_trailed && num(r.initial_stop) ? ` (initial ${price(r.initial_stop)}, trailed)` : ''}`),
           kv('Targets', t.map(price).join(' / ') || '—'),
           // T-758: the broker's own GTT exit plan as a visible line beside MIA's stop (the full wording stays in the note)
@@ -1840,7 +1846,7 @@
         ladder: {unit: instrumentOf(row).kind === 'EQUITY' ? 'price' : 'premium', entry: num(r.avg_price) ? r.avg_price : null, stop: num(stop) ? stop : null, targets: t.filter(num).slice(0, 3),
           ltp: num(r.ltp) ? r.ltp : null, ltpLabel: stale ? 'LTP (STALE)' : 'LTP'},
         headline: [kv('Fills', `${r.side || ''} ${r.quantity ?? '—'}${num(r.lots) ? ` (${r.lots} lot)` : ''} @ ${price(r.avg_price)}`.trim()),
-          kv('LTP', `${price(r.ltp)}${row.marketClosed ? ' · market closed' : stale ? ` · STALE as of ${asOfText}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)} old` : ' · age UNKNOWN'}`, stale ? 'stale' : ''),
+          kv('LTP', `${price(r.ltp)}${row.marketClosed ? ' · market closed' : stale ? ` · STALE as of ${asOfText}` : num(r.quote_age_seconds) ? '' : ' · age UNKNOWN'}`, stale ? 'stale' : ''),
           kv('Stop', num(stop) ? `${price(stop)}${r.stop_trailed ? ' (trailed)' : ''}` : ideaStopText(r), num(stop) ? 'crit' : 'act'),
           exits.length ? kv('Exit rule', `${words(exits[0].latest.event_type)} ${hhmm(exits[0].latest.event_at)}`, 'act') : kv('Targets', t.map(price).join(' / ') || 'none set', t.length ? 'up' : 'act')]});
     } else if (kind === 'waiting') {
@@ -2473,13 +2479,13 @@
     const inr = v => `₹${Math.abs(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
     const whole = v => `₹${Math.round(Math.abs(v)).toLocaleString('en-IN')}`;
     if (c.state === 'STALE') {
-      const age = num(c.age_s) ? `Price ${Math.round(c.age_s)} s old` : 'Price age unknown';
+      const age = num(c.age_s) ? `Price ${Math.max(1, Math.round(c.age_s / 60))} min old` : 'Price age unknown';   // T-1445: whole minutes, never seconds
       const text = `${age}: how far it is past MIA's entry${num(c.entry) ? ` ${inr(c.entry)}` : ''} is not worked out from an old price`;
       return {state: 'STALE', tone: 'info', text, short: age, tip: `${text}. ${ADVISORY_TEXT}.`};
     }
     if (c.state !== 'PAST_ENTRY' || !num(c.moved) || !num(c.price) || !num(c.entry)) return null;
     const mine = c.basis === 'your average fill';
-    const what = mine ? `Your average fill ${inr(c.price)}` : `Live buy price ${inr(c.price)}${num(c.age_s) ? ` (${Math.round(c.age_s)} s old)` : ''}`;
+    const what = mine ? `Your average fill ${inr(c.price)}` : `Live buy price ${inr(c.price)}${num(c.age_s) && c.age_s > QUOTE_BUDGET_S ? ` (${Math.max(1, Math.round(c.age_s / 60))} min old)` : ''}`;
     const parts = [`${what} is ${inr(c.moved)} past MIA's entry ${inr(c.entry)}`];
     if (num(c.per_lot)) parts.push(`${whole(c.per_lot)} per lot`);
     if (num(c.share_of_t1)) parts.push(`${Math.round(c.share_of_t1)}% of the way to T1`);
