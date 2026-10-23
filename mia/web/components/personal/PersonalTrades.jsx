@@ -81,7 +81,7 @@ function Row({row, ctx, selected, onSelect, viewed}) {
     data-testid="trade-row" data-row-kind={row.kind} data-levels={v.levels ? 'true' : undefined} title={[v.name, v.sub, v.priceTitle, v.underlying?.title].filter(Boolean).join(' · ')}>
     <span className={styles.lname}>{v.name}</span>
     <LiveNumber className={styles.num} tone={tone(v.metricValue)} value={v.metric} />
-    <span className={styles.lsub}>{v.sub}{v.underlying ? <span data-testid="row-underlying-spot"> · {v.underlying.listText}</span> : null}</span>
+    <span className={styles.lsub}>{v.sub}{v.underlying ? <span data-testid="row-underlying-spot" title={v.underlying.title}> · {v.underlying.listText}</span> : null}</span>
     <span className={styles.ltags}>{v.product ? <Tag tier="info">{v.product}</Tag> : null}{ready ? <Tag tier="ok">REVIEW READY</Tag> : null}<Tag tier={v.chip.tier}>{v.chip.word}</Tag></span>
     {v.levels ? <span className={styles.llevels} role="list" aria-label="Levels" data-testid="row-levels">
       {v.levels.map((l, i) => <span key={l.key} role="listitem" title={l.title}>{i ? ' · ' : ''}{l.label} {l.value}{l.secondary ? <span title={l.secondaryTitle}> ({l.secondary})</span> : null}</span>)}

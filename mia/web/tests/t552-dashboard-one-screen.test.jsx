@@ -38,7 +38,7 @@ const noop = () => {};
 const set = Object.fromEntries(['selected', 'heatMode', 'moversBasis', 'moversSide', 'toggleLearn', 'why', 'tour', 'glossary', 'phoneTab', 'research'].map(k => [k, noop]));
 const render = (extra = {}) => {
   const view = buildView({ config, now: NOW, insight, universe, catalogue: { rows: [] }, monitor: { data: monitorData, error: '' }, acks: { data: { acks: [] }, error: '' },
-    riskDay: { data: { daily_budget: null, one_r: null, used: 2210.4, open_risk: 2210.4, used_pct: null }, error: '' }, plan: { data: null, error: '' },
+    riskDay: { data: { daily_budget: null, one_r: null, used: 2210.4, open_risk: 2210.4, used_pct: null }, error: '' }, plan: { data: null, error: 'HTTP 404' },
     today: { data: { checks: [] } }, ui, ...extra });
   return renderToStaticMarkup(<DashboardView view={view} ui={ui} set={set} universe={universe} now={NOW} />);
 };
@@ -47,35 +47,38 @@ const region = (html, testid) => {
   expect(start, testid).toBeGreaterThan(-1);
   return html.slice(start, start + 2500);
 };
-const pcBlock = css.slice(css.indexOf('@media (min-width: 1181px) {'), css.indexOf('@media (min-width: 1181px) and (max-height'));
+const uiCss = readFileSync(path.resolve(here, '../lib/ui-core/ui.css'), 'utf8');
+const kpi = (html, id) => html.match(new RegExp(`<button[^>]*data-kpi="${id}"[^>]*>`))?.[0] || '';
 
+// T-1402: the T-552 board became the one-layout template (KPI strip + card grid, T-1394 section 3). The one-screen
+// rules are the template's (ui.css; geometry e2e: t1394-components, t552-dashboard-single-screen); this file keeps
+// the Dashboard's own checks on it.
 describe('T-552 one screen: the layout fills the viewport height', () => {
   it('the root is the full-height one-screen column and the board a grid that takes the rest', () => {
     const html = render();
-    expect(html).toMatch(/<main class="[^"]*_screen_[^"]*"[^>]*data-layout="one-screen"/);
-    expect(html).toContain('data-testid="dash-board"');
-    expect(pcBlock).toMatch(/\.screen\s*\{[^}]*height:\s*100%[^}]*overflow:\s*hidden/);
-    expect(pcBlock).toMatch(/\.board\s*\{[^}]*flex:\s*1 1 0[^}]*display:\s*grid[^}]*align-items:\s*stretch/);
-    expect(pcBlock).toMatch(/grid-template-rows:\s*minmax\(0, 1fr\)/);
+    expect(html).toMatch(/<main class="[^"]*_screen_[^"]*"[^>]*data-page="dashboard"/);
+    expect(html).toContain('data-ui-page="Dashboard"');
+    expect(html).toMatch(/class="ui-grid"/);
+    expect(uiCss).toMatch(/\.ui-page\s*\{[^}]*height:\s*100%;[^}]*display:\s*grid;\s*grid-template-rows:\s*var\(--kpi-h\) minmax\(0, 1fr\)/);
+    expect(uiCss).toMatch(/\.ui-grid\s*\{[^}]*flex:\s*1;\s*min-height:\s*0/);
   });
   it('every panel stretches to its cell and scrolls inside only when it overflows', () => {
-    expect(pcBlock).toMatch(/\.panel\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column[^}]*height:\s*100%/);
-    expect(pcBlock).toMatch(/\.fillBody\s*\{[^}]*flex:\s*1 1 0[^}]*overflow-y:\s*auto/);
+    expect(uiCss).toMatch(/\.ui-card-body\s*\{[^}]*overflow:\s*auto;[^}]*flex:\s*1;\s*min-height:\s*0/);
     const html = render();
-    for (const label of ['Movers', 'From the desk', 'Sectors']) expect(html).toMatch(new RegExp(`<section class="[^"]*_panel_[^"]*" aria-label="${label}"`));
-    expect(html).toMatch(/<section class="[^"]*_panel_[^"]*" aria-label="NIFTY 50 companies, price move only"/);
+    for (const id of ['n50', 'bank', 'breadth', 'plan', 'sectors', 'moves', 'news', 'heat']) expect(html, id).toMatch(new RegExp(`data-card="${id}"`));
+    expect(html).toContain('aria-label="NIFTY 50 companies, price move only"');
     expect(css).not.toMatch(/28vh/);
   });
 });
 
 describe('T-552 visuals from the data already on the page', () => {
-  it('index tiles carry the change colour and a day-range bar; no invented sparkline', () => {
+  it('index cards carry the move from the open and a day-range bar; no line without its own data', () => {
     const html = render();
     expect((html.match(/data-testid="index-range"/g) || []).length).toBe(2);
-    expect(html).toMatch(/_idxTile_[^"]*" data-dir="up"/);
-    expect(html).toMatch(/_idxTile_[^"]*" data-dir="down"/);
-    expect(text(html)).toContain('L 25,061.00');
-    expect(html).not.toMatch(/sparkline|<polyline/i);   // the index feed has no intraday series; none is drawn
+    expect(html).toMatch(/title="Now against today's open" data-dir="up"|data-dir="up" title="Now against today's open"/);   // NIFTY above its open
+    expect(html).toMatch(/title="Now against today's open" data-dir="down"|data-dir="down" title="Now against today's open"/);   // BANK NIFTY below
+    expect(text(html)).toContain('Low 25,061.00');
+    expect(html).not.toMatch(/<polyline/i);   // the day line is drawn only from its own read (T-1412); none was given
   });
   it('breadth is a stacked bar sized from the counts, with the quoted n', () => {
     const b = region(render(), 'breadth-bar');
@@ -91,18 +94,15 @@ describe('T-552 visuals from the data already on the page', () => {
     expect(sectors).toMatch(/left:50%;width:50%/);   // the biggest |avg| spans the half-track
     expect(region(html, 'movers-bars')).toMatch(/BEL[\s\S]*width:100%/);
   });
-  it('"Your day" is KPI tiles and "Needs you" count chips', () => {
+  it('"My day" is one KPI (net after charges, wins of trades); the alerts and desk counts left the page', () => {
     const html = render();
-    const day = text(region(html, 'your-day-tiles'));
-    expect(day).toContain('Realised net −₹331.96');
-    expect(day).toContain('Open (gross) +₹356.75');
-    const needs = text(region(html, 'needs-chips'));
-    expect(needs).toMatch(/1 critical 3 to decide 1 active 2 waiting/);
+    expect(kpi(html, 'day')).toMatch(/aria-label="My day, net · −₹332 · 1 of 2 won/);
+    // T-1399: CRITICAL alerts are in the Alert box and the open / waiting counts on the Desk; no "Needs you" chips here
+    expect(html).not.toContain('data-testid="needs-chips"');
   });
   it('honest states stay: UNAVAILABLE with the reason when the desk is down', () => {
     const html = render({ monitor: { data: null, error: 'HTTP 503' } });
-    expect(text(region(html, 'needs-chips'))).toContain('UNAVAILABLE · HTTP 503');
-    expect(text(region(html, 'your-day-tiles'))).toContain('UNAVAILABLE');
+    expect(kpi(html, 'day')).toMatch(/aria-label="My day, net · [^"]*HTTP 503/);
   });
 });
 
@@ -121,18 +121,16 @@ describe('T-547 loading before the first answer, UNAVAILABLE only for a real err
     await expect(fetchStaged(always, { hasData: true })).rejects.toThrow('timed out');   // after data: an error, values kept
   });
   it('the page shows loading… (not UNAVAILABLE) until the monitor answers, then the values', () => {
-    const loading = render({ monitor: { data: null, error: '' }, riskDay: { data: null, error: '' } });
-    const day = text(region(loading, 'your-day-tiles'));
-    expect(day).toContain('loading…');
-    expect(day).not.toContain('UNAVAILABLE');
-    expect(text(region(loading, 'needs-chips'))).toContain('loading… · waiting for the desk monitor');
-    expect(text(region(loading, 'open-risk'))).toContain('loading…');
-    expect(text(region(loading, 'open-risk'))).not.toMatch(/^UNAVAILABLE/);
+    const loading = render({ monitor: { data: null, error: '' } });
+    expect(kpi(loading, 'day')).toMatch(/data-age="pending"/);
+    expect(kpi(loading, 'day')).toMatch(/aria-label="My day, net · …/);
+    expect(kpi(loading, 'day')).not.toContain('UNAVAILABLE');
+    // open risk loads in the Market panel (shell.test.jsx: "Open risk …" while /risk-day has not answered)
     const loaded = render();
-    expect(text(region(loaded, 'your-day-tiles'))).toContain('−₹331.96');
-    expect(text(region(loaded, 'open-risk'))).toContain('₹2,210.40');
+    expect(kpi(loaded, 'day')).toContain('−₹332');
     expect(loaded).not.toMatch(/Daily budget|account R|1R/);
     const failed = render({ monitor: { data: null, error: 'timed out' } });
-    expect(text(region(failed, 'needs-chips'))).toContain('UNAVAILABLE · timed out');
+    expect(kpi(failed, 'day')).toMatch(/aria-label="My day, net · [^"]*timed out/);
+    expect(kpi(failed, 'day')).not.toMatch(/data-age="pending"/);
   });
 });

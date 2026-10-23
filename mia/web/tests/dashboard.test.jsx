@@ -5,17 +5,23 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { parseYamlSubset, phaseAt, phaseLabel, dayStatus } from '../components/dashboard/schedule.js';
 import {
-  openRiskView, deskSummary, freshness, gapFor, movers, premiumFacts, readinessLine, vixView, yourDayView, criticalAlerts,
+  freshness, gapFor, movers, premiumFacts, yourDayView, toApprove,
   breadthView, fromOpen, indexName, eventsView, ageText,
 } from '../components/dashboard/model.js';
+// T-1399 / T-1402: open risk, India VIX and the index prices moved to the shell's Market & status panel, CRITICAL alerts
+// to the Alert box: their checks below read those owners (one fact, one place)
+import { openRiskView, indicesView } from '../components/shell/market-panel.js';
+import { criticalAlertKeys } from '../components/alerts-global/model.js';
+import { QUERY_KEYS } from '../hooks/query-core';
 import { sectionValue } from '../components/dashboard/server-config.js';
 import { WHY, GLOSSARY } from '../components/dashboard/teaching.js';
 import { POLL_PATHS } from '../components/dashboard/useDashboard.js';
 import { buildView, DashboardView } from '../components/dashboard/Dashboard.jsx';
+import { dashboardKpis } from '../components/dashboard/template.js';
 import { DrawerBody, liveChartHref } from '../components/dashboard/ResearchDrawer.jsx';
 import LiveValue, {nextTick} from '../components/dashboard/LiveValue.jsx';
 import {dashboardPollIntervals} from '../components/dashboard/useDashboardData.js';
-import {HeatBand, IndexTile, MarketLine, TopBar} from '../components/dashboard/parts.jsx';
+import {GlossaryBody, HeatBody, IndexToday} from '../components/dashboard/parts.jsx';
 
 // T-395 Dashboard. Config fixtures are MIA's REAL config files (schedule, calendar, risk.yaml, ideas.yaml), so a
 // schedule change moves these phases with it. Market payloads below are SIMULATED.
@@ -65,8 +71,8 @@ describe('schedule and config are read, not hard-coded', () => {
 
 describe('Dashboard live feel', () => {
   it('does not mark the private remote owner view read-only', () => {
-    const markup = renderToStaticMarkup(<TopBar onGlossary={noop} />);
-    expect(markup).not.toContain('Read-only (remote)');
+    // T-1402: the page toolbar is gone (one-layout template); the whole page still never says it
+    expect(page(ist(D, '11:00:00')).html).not.toContain('Read-only (remote)');
   });
   it('flashes only numeric changes and rate-limits each cell to one cue per second', () => {
     expect(nextTick(100, 101, 1000, null)).toEqual({direction: 'up', at: 1000});
@@ -81,15 +87,17 @@ describe('Dashboard live feel', () => {
     expect(dashboardPollIntervals('CLOSED')).toEqual({indices: 60000, companies: 60000});
   });
   it('keeps the final panel shape while the first index and company responses load', () => {
-    const market = renderToStaticMarkup(<MarketLine rows={[]} loading kpis={[]} breadth={{}} phase={{}} fresh={{text: ''}} frozen=""
-      selected="" selectable={new Set()} onSelect={noop} rowAge={() => ''} why="" onWhy={noop} />);
-    const heat = renderToStaticMarkup(<HeatBand universe={{name: 'NIFTY 50', items: [], status: 'LOADING'}} groups={[]}
-      mode="sector" onMode={noop} choices={[]} more={[]} selected="NSE:NIFTY 50" onSelect={noop} onOpen={noop}
-      frozen="" fresh={{text: ''}} learn={false} />);
-    expect(market).toContain('aria-label="Loading indices"');
-    expect((market.match(/idxTileSkeleton/g) || []).length).toBeGreaterThan(1);
+    // T-1402: the template reserves the KPI strip and the grid; the cards are placed once, when the reads that decide
+    // which cards exist have answered (no card appears and then moves). Old check: index and heatmap skeleton tiles.
+    const {view, html} = page(ist(D, '11:00:00'), {monitor: {data: null, error: ''}});
+    expect(view.cardsPending).toBe(true);
+    expect(html).toMatch(/data-ui-page="Dashboard"/);
+    expect((html.match(/data-kpi="/g) || []).length).toBe(6);
+    expect(html).not.toMatch(/data-card="/);
+    expect(html).toMatch(/data-kpi="day"[^>]*data-age="pending"/);   // My day says loading, never UNAVAILABLE (T-547)
+    const heat = renderToStaticMarkup(<HeatBody universe={{name: 'NIFTY 50', items: [], status: 'LOADING'}} groups={[]}
+      mode="sector" onOpen={noop} frozen="" fresh={{text: ''}} />);
     expect(heat).toContain('aria-label="Loading companies"');
-    expect((heat.match(/heatSkeletonTile/g) || []).length).toBe(18);
   });
 });
 
@@ -156,7 +164,7 @@ const noop = () => {};
 const set = { selected: noop, heatMode: noop, moversBasis: noop, moversSide: noop, why: noop, glossary: noop, phoneTab: noop, research: noop };
 const inputs = (now, extra = {}) => ({ config, now, insight: insightAt(`${D}T11:42:07+05:30`), universe, catalogue: { rows: [] },
   monitor: { data: monitor, error: '' }, acks: { data: { acks: [{ key: 'a2', acked: true }] }, error: '' }, risk: { data: null, error: 'HTTP 503' },
-  plan: { data: null, error: '' }, today: { data: { checks: [{ name: 'Zerodha session', status: 'PASS' }, { name: 'Services', status: 'FAIL' }] } }, ui, ...extra });
+  plan: { data: null, error: 'HTTP 404' }, today: { data: { checks: [{ name: 'Zerodha session', status: 'PASS' }, { name: 'Services', status: 'FAIL' }] } }, ui, ...extra });
 const page = (now, extra = {}) => {
   const view = buildView(inputs(now, extra));
   return { view, html: renderToStaticMarkup(<DashboardView view={view} ui={extra.ui || ui} set={set} universe={extra.universe || universe} now={now} />) };
@@ -192,27 +200,35 @@ describe('pre-open honesty (must-fix 1)', () => {
     const ts = `${D}T09:09:30+05:30`;
     const {view} = page(ist(D, '09:10:00'), {insight: insightAt(ts, {last: 22363.8, change: 0.45, previous_close: 22363.35,
       percent_change: 0, high: 22363.8, low: 22363.8})});
-    expect(view.kpis.find(k => k.id === 'nifty').sub).toContain('+0.002%');
-    expect(view.kpis.find(k => k.id === 'breadth').sub).toContain('pre-open · as of 09:09:30 · 30 s');
-    expect(view.kpis.find(k => k.id === 'breadth').sub).not.toContain('last session close');
+    // T-1402: the index move is the panel's (shell.test.jsx); on this page the small move is the Gap KPI, sign kept
+    const gap = dashboardKpis(view).find(k => k.id === 'gap');
+    expect(gap.changeValue).toBeCloseTo((22363.8 / 22363.35 - 1) * 100, 6);
+    expect(gap.change).toBe('gap up');
+    expect(view.indexFresh.text).toContain('pre-open · as of 09:09:30 · 30 s');
+    expect(view.indexFresh.text).not.toContain('last session close');
   });
   it('does not claim a zero-width pre-open tick is a day range', () => {
-    const html = renderToStaticMarkup(<IndexTile row={indexRow('NIFTY', {low: 22364.15, high: 22364.15, last: 22364.15})}
-      phase={at('09:10:00')} selected={false} can={false} onSelect={() => {}} stale={false} rowAge={() => ''} />);
-    expect(text(html)).toContain('L — H —');
+    const html = renderToStaticMarkup(<IndexToday row={indexRow('NIFTY', {low: 22364.15, high: 22364.15, last: 22364.15})}
+      phase={at('09:10:00')} can={false} onSelect={() => {}} />);
+    expect(text(html)).toContain('Low — · High —');
+    expect(html).toContain('aria-label="Day range unavailable"');
   });
   it('India VIX before the open is the previous close, never a fresh value or a change', () => {
-    const v = vixView({ current: 13.12, change: -0.28, percent_change: -2.09 }, at('08:55:00'));
-    expect(v.sub).toBe('previous close 13.12 · updates from 09:15 · context only');
-    expect(v.sub).not.toContain('%');
-    expect(vixView({ current: 12.84, percent_change: -2.13 }, at('11:00:00')).sub).toContain('▼ −2.13%');
+    // T-1399: India VIX is one row of the Market & status panel (the Dashboard has no VIX tile)
+    const vixAt = (vix, phase) => indicesView({indices: {indices: [], vix}}, ist(D, '08:55:00'), phase).rows.find(r => r.name === 'India VIX');
+    const v = vixAt({ current: 13.12, change: -0.28, percent_change: -2.09 }, at('08:55:00'));
+    expect(v).toMatchObject({last: '13.12', change: '—'});
+    expect(v.title).toBe('India VIX previous close · updates when the session opens · context only');
+    expect(JSON.stringify(v)).not.toMatch(/2\.09|0\.28/);
+    expect(vixAt({ current: 12.84, percent_change: -2.13 }, at('11:00:00')).change).toBe('▼ −2.13%');
+    expect(page(ist(D, '08:55:00')).html).not.toMatch(/India VIX|data-kpi="vix"/);
   });
   it('the EARLY page shows the pre-open card with market facts (readiness is in the app shell, T-1141)', () => {
     const { html } = page(ist(D, '08:55:00'), { insight: insightAt('2026-10-07T15:30:00+05:30') });
     const t = text(html);
-    expect(t).toContain('Pre-open · before you trade');
+    expect(t).toContain('Before you trade');   // T-1402: the pre-open card of the template
     expect(t).toContain('Gap NIFTY 50 (open vs previous close) Pre-open prices from about 09:08');
-    expect(t).toContain('previous close 13.12 · updates from 09:15');
+    // the VIX previous close is in the Market & status panel (checked above with indicesView)
     expect(t).toContain('GIFT Nifty not available from Kite');
     expect(t).not.toMatch(/ban list|Kite logged in/i);   // readiness is owned by Session control, not duplicated
   });
@@ -247,16 +263,16 @@ describe('closing auction freeze (must-fix 4)', () => {
   it('15:20 greys the heatmap, movers, breadth and sectors with the auction window; indices say frozen', () => {
     const { view, html } = page(ist(D, '15:20:00'), { insight: insightAt(`${D}T15:14:58+05:30`) });
     expect(view.frozen).toBe('auction 15:15–15:35 · official close after 15:35 · these prices are frozen, not live');
-    expect(view.indexFrozen).toBe('index frozen 15:15–15:35 · official close after 15:35');
     const t = text(html);
     expect(view.phase.id).toBe('AUCTION');
     // T-1399: the index freeze is said once, by the Market & status panel's session (AUCTION, cash and index frozen)
     expect(t).not.toContain('index frozen 15:15–15:35');
-    expect(html).toMatch(/data-testid="heat-age"[^>]*>auction 15:15–15:35/);
+    // T-1402: the heatmap, sectors and breadth cards each say the auction window (the old heat-age chip is the card's)
+    expect(html).toMatch(/data-card="heat"[\s\S]*auction 15:15–15:35/);
     expect(html).toContain('data-frozen="true"');
     expect(html).toContain('frozen in the closing auction. Open research.');
-    expect(view.kpis.find(k => k.id === 'breadth').sub).toContain('frozen (auction)');
-    expect(view.kpis.find(k => k.id === 'sectors').stale).toBe(true);
+    expect(html).toMatch(/data-testid="sector-bars"[^>]*data-stale="true"|data-stale="true"[^>]*data-testid="sector-bars"/);
+    expect(view.dashboardStale).toBe(true);   // the company-quote figures (sectors, movers) are not live during the auction
   });
   it('13:00 is not frozen', () => {
     expect(page(ist(D, '13:00:00')).view.frozen).toBe('');
@@ -281,38 +297,39 @@ describe('data age (must-fix 6)', () => {
 });
 
 describe('UNAVAILABLE paths', () => {
+  // T-1399: open risk is shown once, in the shell's Market & status panel (the Dashboard has no open-risk tile); the
+  // T-885 rules below now check that panel's view of the same GET /risk-day body
   it('open risk at the stops (T-885): unreadable, a leg without a stop, then the server figure from GET /risk-day', () => {
-    expect(openRiskView(monitor, { riskDayError: 'HTTP 503' })).toMatchObject({ main: 'UNAVAILABLE', reason: 'risk-day HTTP 503' });
-    expect(openRiskView(monitor).reason).toBe('open risk unreadable (/api/orchestrator/risk-day)');
+    expect(openRiskView(null, { error: 'risk-day HTTP 503' })).toMatchObject({ text: 'Open risk not known', title: 'risk-day HTTP 503', state: 'unavailable' });
+    expect(openRiskView(null).title).toBe('risk-day unreadable');
     // T-882 /risk-day shape: no daily budget or 1R; open_risk is a fact
-    const rd = { used: 1794, open_risk: 1794, daily_budget: null, one_r: null, used_pct: null, unavailable: { daily_budget: 'removed (T-882)' } };
-    const noStop = { ...monitor, active: [...monitor.active, { display_name: 'RELIANCE OCT 1420 CE', stop: null, current_stop: null, closing: false }] };
-    const v = openRiskView(noStop, { riskDay: rd });
-    expect(v.main).toBe('UNAVAILABLE');
-    expect(v.reason).toBe('RELIANCE OCT 1420 CE has no stop, so the loss if every stop fills is not known');
-    expect(openRiskView(monitor, { riskDay: { open_risk: null, unavailable: { used: 'charges unknown on X' } } }).reason).toBe('charges unknown on X');
-    const ok = openRiskView(monitor, { riskDay: rd });
-    expect(ok.main).toBe('+₹1,794.00');
-    expect(ok.sub).toBe('loss if every open stop fills, from entry, charges and slippage included');
+    const rd = { used: 1794, open_risk: 1794, daily_budget: null, one_r: null, used_pct: null, unavailable: { daily_budget: 'removed (T-882)' },
+      legs: [{ name: 'NIFTY 25200 CE', pnl_at_stop: -1794, current_stop: 85 }] };
+    const v = openRiskView({ ...rd, legs: [...rd.legs, { name: 'RELIANCE OCT 1420 CE', pnl_at_stop: null, current_stop: null }] });
+    expect(v.state).toBe('unavailable');
+    expect(v.title).toBe('RELIANCE OCT 1420 CE has no stop, so the loss if every stop fills is not known');
+    expect(openRiskView({ open_risk: null, legs: [], unavailable: { used: 'charges unknown on X' } }).state).toBe('none');
+    expect(openRiskView({ open_risk: null, legs: [{ name: 'X', current_stop: 1 }], unavailable: { used: 'charges unknown on X' } }).title).toBe('charges unknown on X');
+    const ok = openRiskView(rd);
+    expect(ok).toMatchObject({ text: 'Open 1 · risk ₹1,794 at stops', risk: 1794, state: 'ok' });
+    expect(ok.title).toContain('If every open stop fills, from your entry, charges and slippage included');
     expect(JSON.stringify([v, ok])).not.toMatch(/UNKNOWN|acct|account R|budget|1R|%/);
   });
   it('T-513 (D-02): the live 9 Oct figures on the T-882 shape: /risk-day open risk shows what the desk shows', () => {
     const rd = { one_r: null, daily_budget: null, realised_net: 0.0, open_risk: 8563.48, used: 8563.48,
       remaining: null, used_pct: null, unavailable: { daily_budget: 'removed (T-882)' },
       legs: [{ name: 'NIFTY 13th w OCT 22200 CE', pnl_at_stop: -8563.48, current_stop: 214.3 }] };
-    const live = { ...monitor, active: [{ display_name: 'NIFTY 13th w OCT 22200 CE', stop: 119, current_stop: 214.3, closing: false }] };
-    const v = openRiskView(live, { riskDay: rd });
-    expect(v.main).toBe('+₹8,563.48');
-    expect(v.value).toBe(8563.48);
-    expect(v.source).toBe('GET /api/orchestrator/risk-day');
-    expect(POLL_PATHS.riskDay).toBe('/api/orchestrator/risk-day');   // the page polls the same endpoint as the desk
+    const v = openRiskView(rd);
+    expect(v.text).toBe('Open 1 · risk ₹8,563 at stops');   // KPI money: whole rupees (the drawer and Trades keep paise)
+    expect(v.risk).toBe(8563.48);
+    expect(QUERY_KEYS.riskDay).toEqual(['orchestrator', '/api/orchestrator/risk-day']);   // the panel reads the desk's endpoint, one key
   });
   it('your day, readiness and breadth show unavailable; events use plain fallback copy', () => {
     expect(yourDayView(null, 'timed out')).toEqual({ main: 'UNAVAILABLE', sub: 'timed out' });
     expect(yourDayView(monitor)).toMatchObject({ main: '−₹331.96', sub: 'realised net · open +₹356.75 gross' });
     expect(yourDayView({ closed_today: { day: { trades: 1, closed_net: -1 } } }).main).toBe('UNAVAILABLE: No trades closed today');
-    expect(readinessLine(null, 'HTTP 502').text).toBe('System UNAVAILABLE · HTTP 502');
-    // T-1141: readiness is shown once, in the app shell footer; the Dashboard no longer repeats it or polls for it
+    // T-1141 / T-1399: readiness and system health are shown once, by the Market panel's health pill
+    // (tests/t1330-system-health.test.js); the Dashboard no longer repeats them or polls for them
     const html = page(ist(D, '11:00:00')).html;
     expect(html).not.toMatch(/data-testid="readiness"|readinessReserve|System \d+\/\d+/);
     expect(html).not.toContain('Index prices · ');   // T-1399: the index price age is in the Market & status panel
@@ -326,9 +343,9 @@ describe('UNAVAILABLE paths', () => {
   it('the page renders UNAVAILABLE with reasons when the desk and the index feed are down', () => {
     const { html } = page(ist(D, '11:00:00'), { monitor: { data: null, error: 'HTTP 503' }, insight: { data: null, error: 'Kite session expired' } });
     const t = text(html);
-    expect(t).toContain('UNAVAILABLE · HTTP 503');
-    expect(t).toContain('Kite session expired');
-    expect(html).toContain('data-testid="open-risk"');
+    expect(html).toMatch(/data-kpi="day"[^>]*aria-label="[^"]*HTTP 503/);   // My day says why (the desk monitor is down)
+    expect(t).toContain('Kite session expired');   // the index cards say why
+    expect(html).not.toContain('data-testid="open-risk"');   // T-1399: open risk is the Market panel's (checked above)
     expect(html).not.toContain('data-testid="daily-budget"');
   });
 });
@@ -342,11 +359,14 @@ describe('from the desk', () => {
     expect(premiumFacts(option('X', 10, 10.5, null), ist(D, '11:42:07')).chase).toBe(false);   // no limit in the payload: never a number of ours
   });
   it('needs you counts unacknowledged CRITICAL alerts and labels "top 2 of 3"', () => {
-    expect(criticalAlerts(monitor, { acks: [{ key: 'a2', acked: true }] }).map(a => a.event_id)).toEqual(['a1']);
-    const d = deskSummary(monitor, { acks: [{ key: 'a2', acked: true }] }, ist(D, '11:42:07'));
-    expect(d).toMatchObject({ critical: 1, toDecide: 3, topLabel: 'top 2 of 3' });
+    // T-1399: CRITICAL alerts are shown once, in the Alert box, which pins the unacknowledged ones (AlertBox.jsx, its
+    // e2e specs); the Dashboard keeps the ideas waiting on the Desk
+    expect(criticalAlertKeys(monitor)).toEqual(['a1', 'a2']);
+    const d = toApprove({ ...monitor, queue: { items: monitor.queue.items.slice(0, 2) } }, ist(D, '11:42:07'));
+    expect(d).toMatchObject({ count: 3, label: 'top 2 of 3' });
+    expect(toApprove(monitor, ist(D, '11:42:07')).label).toBe('3');
     const t = text(page(ist(D, '11:42:07')).html);
-    expect(t).toContain('To approve · top 2 of 3');
+    expect(t).toContain('To approve · 3');
     expect(t).toContain('CHASE');
     expect(t).toContain('Open the desk');
     expect(t).not.toMatch(/Approve\b|Reject\b|Buy research|Sell research/);
@@ -392,11 +412,16 @@ describe('one canonical dashboard', () => {
 
 describe('teaching and phone', () => {
   it("every KPI has a why? and Help explains the page terms", () => {
-    const { html } = page(ist(D, '11:00:00'));
-    expect((html.match(/aria-label="Why: /g) || []).length).toBeGreaterThanOrEqual(6);
+    // T-1402: every KPI carries its why (the "?" mark; the words open in the KPI's drawer) and the glossary is a drawer
+    // opened from the heatmap card's footer
+    const { view, html } = page(ist(D, '11:00:00'));
+    const kpis = dashboardKpis(view);
+    expect(kpis).toHaveLength(6);
+    for (const k of kpis) expect(k.help, k.id).toBeTruthy();
+    expect((html.match(/class="ui-q" aria-hidden="true">\?</g) || []).length).toBeGreaterThanOrEqual(6);
     expect(html).not.toContain('<b>Learn</b>');
-    const glossary = renderToStaticMarkup(<DashboardView view={buildView(inputs(ist(D, '11:00:00')))} ui={{ ...ui, glossary: true }} set={set} universe={universe} now={ist(D, '11:00:00')} />);
-    expect(glossary).not.toContain('<b>Learn</b>');
+    expect(text(html)).toContain('Glossary');
+    const glossary = renderToStaticMarkup(<GlossaryBody />);
     for (const term of ['India VIX', 'Breadth', 'Previous close', 'Gap', 'Day range', 'Frozen / auction']) expect(text(glossary)).toContain(term);
     expect(glossary).not.toMatch(/max pain|PCR|OI build/i);
   });
@@ -424,7 +449,7 @@ describe('plain dashboard toolbar and session wording', () => {
     expect(html).not.toContain('data-testid="phase-pill"');
     expect(html).not.toContain('data-testid="kite-age"');
     expect(html).not.toContain('data-kpi="vix"');
-    expect(text(html)).toContain('Help');
+    expect(text(html)).toContain('Glossary');   // T-1402: the page's one help entry (the app Help and tour are in the ? menu)
     expect(text(html)).not.toMatch(/Learn OFF|Tour|\b[DT]-\d{3}\b/);
   });
   it('explains every why and glossary entry without internal IDs', () => {

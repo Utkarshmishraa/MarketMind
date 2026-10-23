@@ -67,6 +67,12 @@ export function openRiskView(riskDay, {loading = false, error = ''} = {}) {
   const legs = Array.isArray(riskDay.legs) ? riskDay.legs.length : null;
   const risk = num(riskDay.open_risk);
   if (legs === 0) return {text: 'No open trades', tone: 'info', state: 'none', open: 0};
+  // a leg without a stop has no loss-at-stop: the total is not known, whatever the server summed (Dashboard T-885 rule)
+  const noStop = (riskDay.legs || []).find((l) => l && 'current_stop' in l && !Number.isFinite(num(l.current_stop)));
+  if (noStop) {
+    return {text: `Open ${legs} · risk not known`, title: `${noStop.name || 'a leg'} has no stop, so the loss if every stop fills is not known`,
+      tone: 'act', state: 'unavailable', open: legs};
+  }
   if (!Number.isFinite(risk)) {
     const why = riskDay.unavailable?.open_risk || riskDay.unavailable?.used || 'the server could not compute it';
     return {text: `Open ${legs ?? '?'} · risk not known`, title: why, tone: 'act', state: 'unavailable', open: legs};
@@ -111,7 +117,13 @@ export function indicesView(status, now, phase) {
     return r ? make(name, prev ? prev.close : r.last, prev ? prev.change_pct : r.percent_change, r.timestamp || observed, prev, prev ? prev.change : r.change) : {name, last: '—', change: '—', tone: 'info', age: '—', ageState: 'unavailable'};
   });
   const vix = body?.vix;
-  list.push(vix && Number.isFinite(num(vix.current)) ? make(VIX, vix.current, vix.percent_change, observed, null, vix.change)
+  // before the open India VIX is the previous close: never a change, never a fresh value (the Dashboard's must-fix 1)
+  const vixRow = () => {
+    if (!preOpen) return make(VIX, vix.current, vix.percent_change, observed, null, vix.change);
+    const why = 'India VIX previous close · updates when the session opens · context only';
+    return {...make(VIX, vix.current, null, observed, {date: ''}, null), title: why, ageTitle: why};
+  };
+  list.push(vix && Number.isFinite(num(vix.current)) ? vixRow()
     : {name: VIX, last: '—', change: '—', tone: 'info', age: '—', ageState: 'unavailable'});
   // one short line (it fits the rail); the full sentence and the server's reason are its title
   let state = 'live', warn = '', warnTitle = '';
