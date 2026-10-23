@@ -409,7 +409,7 @@ async def run_analysis(
                 option_blocks.append(facts_reason)
                 raise ValueError(f'Kite contract facts for {option_symbol} are unavailable: {facts_reason}')
             step = facts.strike_step
-            from insight_data.options import atm_strike as one_atm_strike   # T-967: the one ATM rule (midpoint -> higher)
+            from market_contracts.strikes import atm_strike as one_atm_strike   # T-967: the one ATM rule (midpoint -> higher)
             atm_strike = one_atm_strike(tech.close, step)
             if float(atm_strike).is_integer():
                 atm_strike = int(atm_strike)

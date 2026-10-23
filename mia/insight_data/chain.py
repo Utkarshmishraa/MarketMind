@@ -17,7 +17,8 @@ import index_constituents
 import market_schedule
 import stream_quote
 from insight_data.kite import QUOTE_CACHE_TTL, KiteClient, KiteError
-from insight_data.options import IST, IV_BASIS, analytics, atm_strike, option_side
+from insight_data.options import IST, IV_BASIS, analytics, option_side
+from market_contracts.strikes import atm_strike
 from quote_tape import QuoteTape
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
