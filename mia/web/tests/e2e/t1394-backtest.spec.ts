@@ -32,7 +32,7 @@ async function open(page: Page, path: string, {size = LAYOUT.viewports.laptop, s
   await mockShell(page);
   const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/api/orchestrator/backtest/families*', route => route.fulfill(json(FAMILIES(state))));
-  await page.route('**/api/orchestrator/paper-ledger?*', route => route.fulfill(json(PAPER(new URL(route.request().url()).searchParams.get('kind') || 'LIVE'))));
+  await page.route(u => u.pathname.endsWith('/api/orchestrator/paper-ledger'), route => route.fulfill(json(PAPER(new URL(route.request().url()).searchParams.get('kind') || 'LIVE'))));
   await page.route('**/api/orchestrator/replay/alert-check*', route => route.fulfill(json({days: ['2026-10-21'], seconds_per_day: 211, label: 'TEST / HISTORICAL REPLAY'})));
   await page.addInitScript(() => {
     (window as any).__cls = 0;
