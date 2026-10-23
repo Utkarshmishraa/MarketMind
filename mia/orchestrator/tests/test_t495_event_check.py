@@ -143,8 +143,12 @@ def test_event_not_yet_known_is_not_used():
 
 
 def test_freshness_skips_weekend_and_holidays():
-    monday = datetime(2026, 11, 9, 10, 0, tzinfo=IST)
-    assert event_check.fresh_since(monday, set()) == datetime(2026, 11, 6, 15, 30, tzinfo=IST)
+    monday = datetime(2026, 11, 16, 10, 0, tzinfo=IST)
+    assert event_check.fresh_since(monday, set()) == datetime(2026, 11, 13, 15, 30, tzinfo=IST)
+    # T-1613: Sun 8 Nov 2026 is the Muhurat session (NSE/CMTR/76941: non-CAS cash to 15:30), so it is Monday's
+    # previous session; before, the weekend skip went back to Fri 6 Nov
+    after_muhurat = datetime(2026, 11, 9, 10, 0, tzinfo=IST)
+    assert event_check.fresh_since(after_muhurat, set()) == datetime(2026, 11, 8, 15, 30, tzinfo=IST)
     wednesday = datetime(2026, 11, 25, 10, 0, tzinfo=IST)   # 24 Nov is a holiday in the fixture set
     assert event_check.fresh_since(wednesday, {"2026-11-24"}) == datetime(2026, 11, 23, 15, 30, tzinfo=IST)
 
