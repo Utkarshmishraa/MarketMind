@@ -445,8 +445,14 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .range { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
 .range input { min-height: 24px; padding: 0 4px; }
 .head { display: flex; align-items: center; gap: 8px; min-width: 0; flex: none; height: 28px; position: relative; }
-.headName { margin: 0; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.headKind { font-size: 12px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* T-1624 (live: the name read "BANK…" while "Open now · NRML · expiry" kept its words): the trade's name gives way
+   last. Where it is (Open now · product · expiry, also in the tooltip and the list row) shrinks first, to nothing, then
+   the state chip (its word is its tooltip and is on the list row); only then does the name shrink. Flex shares a squeeze
+   in proportion, so the factors are a million apart: at 1000:1 the name still lost ~0.1 px (and the chip 0.6 px), enough
+   for a box with an ellipsis to draw "…" over its last word. */
+.headName { margin: 0; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 0.000001 auto; }
+.head > .tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.headKind { font-size: 12px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1000000 auto; }
 .headActs { margin-left: auto; display: flex; gap: 6px; align-items: center; flex: none; }
 .headActs .btn { min-height: 24px; padding: 0 8px; font-size: 12px; }
 .head > .whyWrap { flex: none; }

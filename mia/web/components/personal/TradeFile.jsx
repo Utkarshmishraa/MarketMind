@@ -30,8 +30,8 @@ import {plainText} from '@/lib/plain-words';   // T-1473: rule-check sources in 
 const IN = v => Number(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
 
-export function Tag({tier, children}) {
-  return <span className={styles.tag} data-tier={tier}>{children}</span>;
+export function Tag({tier, title, children}) {
+  return <span className={styles.tag} data-tier={tier} title={title}>{children}</span>;
 }
 
 function KV({items}) {
@@ -242,11 +242,13 @@ export function TradeHead({row, ctx}) {
     <h2 className={styles.headName} title={name}><ContractLink contract={{...p, positionId: p.id, label: name}} data-testid="trade-head-quick-view">{name}</ContractLink></h2>
     <span className={styles.headKind} title={`${where}${product ? ` · ${product}` : ''}${expiry ? ` · expiry ${expiry}` : ''} · not linked to an MIA idea`}>
       {where}{product ? <> · <Tag tier="info">{product}</Tag></> : ` · product ${UNKNOWN}`}{expiry ? ` · expiry ${expiry}` : ''}</span>
-    <Tag tier={chip.tier}>{chip.word}</Tag>
-    <Popover wrapClassName={styles.whyWrap} triggerClassName={styles.why} panelClassName={styles.whyText} trigger="Why am I seeing this?" width={520}>{WHY[chip.why] || ''}</Popover>
+    <Tag tier={chip.tier} title={chip.word}>{chip.word}</Tag>
+    {/* T-1624: the head's short words ("Why?", "Chart (F)") leave the trade's name whole; the full words are the button's name */}
+    <Popover wrapClassName={styles.whyWrap} triggerClassName={styles.why} panelClassName={styles.whyText} trigger="Why?" label="Why am I seeing this?"
+      title="Why am I seeing this?" width={520}>{WHY[chip.why] || ''}</Popover>
     <span className={styles.headActs}>
       {p.underlying ? <a className={styles.btn} href={`/chart?symbol=${encodeURIComponent(p.underlying)}`} target="_blank" rel="noreferrer"
-        aria-keyshortcuts="F" data-chart-link="true" title="Opens the Live chart page in a new tab; nothing is loaded here until you ask">{p.underlying} chart (F)</a> : null}
+        aria-keyshortcuts="F" data-chart-link="true" title={`Opens the ${p.underlying} Live chart page in a new tab; nothing is loaded here until you ask`}>Chart (F)</a> : null}
       <CopyKiteSymbol symbol={p.tradingsymbol} exchange={p.exchange} compact />
     </span>
   </div>;

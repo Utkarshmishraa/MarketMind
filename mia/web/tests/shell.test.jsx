@@ -344,7 +344,10 @@ describe('T-1399 Market & status panel model (one place for session, mode, Kite,
       .toMatchObject({text: 'Kite logged out', tone: 'crit', loggedOut: true});
     expect(statusView({kite: undefined, context: {machine: 'dev'}}, now, phase).kite.text).toBe('dev PC: no Kite');
     expect(statusView({at: now - 2000, stream: {connected: true, subscribed: 42, lastTickAgeS: 1}}, now, phase).data.text).toBe('Data 2 s');
-    expect(statusView({at: now - 2000, stream: {connected: false, state: 'down'}}, now, phase).data).toMatchObject({text: 'Data: stream down', tone: 'act'});
+    // T-1624: the rail's data slot (about 60 px) shows a word that fits whole; the full words are its tooltip
+    expect(statusView({at: now - 2000, stream: {connected: false, state: 'down'}}, now, phase).data).toMatchObject({text: 'No feed', tone: 'act'});
+    expect(statusView({at: now - 2000, stream: {connected: false, state: 'down'}}, now, phase).data.full).toMatch(/Kite stream down/);
+    expect(statusView({at: now - 2000, selection: {indices: 'REPLAY'}}, now, phase).data).toMatchObject({text: 'REPLAY', tone: 'act'});
     expect(statusView({at: now, stream: {state: 'unreadable', reason: 'timeout'}}, now, phase).data.full).toContain('Kite stream unreadable: timeout');
   });
 

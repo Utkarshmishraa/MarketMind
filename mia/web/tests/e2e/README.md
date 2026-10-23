@@ -710,3 +710,19 @@ spec passed at 1366x768 and 1673x908. Each new PNG and its diff against the old 
   sits directly below it, so "Waiting for entry price" moves further down the left rail. Only the left rail's lane
   headings and rows changed; the chart panes, toolbar, side panel and header are pixel-identical. Linux Chromium on a
   disposable copy of the fix commit, fixture data only, fixed clock; the old/new diff was checked to touch only the rail.
+### 24 Oct 2026: the selected trade's name is whole in the Trades head (T-1624)
+
+- `t607-personal-trades-fit` personal-trades-v2-1366x768 and -1673x908: the old 1366 baseline showed the live defect
+  itself, the trade's name cut to "BANK…" while "Open now", the "Why am I seeing this?" pill and "BANKNIFTY chart (F)"
+  kept their width. Now the head reads "BANKNIFTY OCT 56500 CE" whole: "Why?" and "Chart (F)" are the short words (the
+  full words are the button's name and the tooltip), "where it is" gives way first and the state chip second. Only the
+  head line above the cards changed (1599 px differ, all in that line); the KPI strip, list, cards and rail are
+  unchanged. Both old images pass on the base 404ecbcc and fail on the fix; Linux Chromium on a disposable copy, fixture
+  data only, fixed clock.
+- `t452-layout-audit` chart-phone-status (T-1624): the status row's data word read "Data: stre" (cut) for a stopped Kite
+  stream; it now reads "No feed", whole (full words in its tooltip). Nothing else moved.
+- `t629-one-screen-pages` system-page-one-screen-1366x768 (T-1623 + T-1624): the rail's "Data: st…" is now "No feed";
+  the Overall tile names the slow part ("Market data", was "1 part slow"); the Nightly jobs tile is amber like the Jobs
+  card's WARN (was green beside it) and the Nightly jobs card carries the same WARN chip. Cards, sizes and the other
+  tiles are unchanged. The old image passes on the base 404ecbcc. The t452 /development audit, t1087, t1100 and t608
+  images fail on the base too (not touched here).
