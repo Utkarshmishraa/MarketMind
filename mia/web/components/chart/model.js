@@ -42,8 +42,8 @@ export function contractLabel(p) {
 export const isOptionTrade = p => p?.kind === 'OPTION' || p?.option_type === 'CE' || p?.option_type === 'PE';
 
 /**
- * The symbol rail: the indices, then the Desk's own lanes (desk-list.deskSections: My trades, Decide now, Waiting for
- * entry, Done today, Hard to exit, Held by backtest), in the Desk's order with the Desk's rows. T-1510: the Charts page
+ * The symbol rail: the indices, then the Desk's own lanes (desk-list.deskSections: My trades, Ready to take, Take with
+ * care, Waiting for entry price, Watch only, Finished), in the Desk's order with the Desk's rows. T-1510: the Charts page
  * built its own trades and ideas lists (another read with other filters, another grouping) and is now the Desk's list.
  */
 export function railModel({ desk = [] } = {}) {

@@ -58,7 +58,7 @@
   // The last /monitor row of each position this page saw while it was open (memory only, never stored): the after-close
   // review reads its stop, link and early-exit evidence, which the closed-trade rows do not carry.
   const seen = new Map();
-  // T-1348 / T-1580: the footer section Expired folds on every layout (Take with care never folds); the choice is remembered
+  // T-1348 / T-1580: the footer section Finished folds on every layout (Take with care never folds); the choice is remembered
   // on this browser only ({lane id: true when folded}); without storage it renders folded (M.FOLDED_BY_DEFAULT)
   const FOLD_PREF = 'mia-dv-folds';
   const savedFolds = (() => { try { const v = JSON.parse(localStorage.getItem(FOLD_PREF) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } })();
@@ -311,7 +311,7 @@
   for (let i = 0; i < 5; i += 1) skeleton.appendChild(el('div', 'dv-skeleton-row'));
   // T-1261 (owner 22 Oct): "No active alerts" when the shell's Alerts button opened the Desk and nothing is waiting
   const focusNote = el('p', 'dv-focusnote', 'No active alerts'); focusNote.hidden = true; focusNote.setAttribute('role', 'status'); focusNote.dataset.testid = 'focus-note';
-  // T-1348 / T-1401 / T-1580: Expired (the ideas that ended today) sits in a footer under the list, folded by default; it
+  // T-1348 / T-1401 / T-1580: Finished (the ideas that ended today) sits in a footer under the list, folded by default; it
   // expands in place (the footer then scrolls inside, capped height)
   const listFooter = el('div', 'dv-listfooter'); listFooter.setAttribute('aria-label', 'Ideas that ended today');
   listCol.append(tabs, focusNote, newPill, skeleton, list, listFooter, listFoot);
@@ -436,7 +436,7 @@
     const keys = el('div', 'dv-keys');
     [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['1 … 7', "bring that step's card into view (flash)"], ['Esc', 'clear the flash · back to the list · close the chart or a popover'],
       ['a', 'acknowledge the selected row\'s alert'], ['Shift+A', 'acknowledge all ACTION alerts (never CRITICAL)'], ['s', 'snooze the selected ACTION alert 15 min (never CRITICAL)'],
-      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['g then 1-6', 'jump to a section: 1 My trades, 2 Ready to take, 3 Take with care, 4 Waiting for entry price, 5 Watch only, 6 Expired'], ['?', 'this sheet']]
+      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['g then 1-6', 'jump to a section: 1 My trades, 2 Ready to take, 3 Take with care, 4 Waiting for entry price, 5 Watch only, 6 Finished'], ['?', 'this sheet']]
       .forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
     const settings = el('div');
     const oldTools = document.querySelector('.topbar-tools');   // alerts/day, density and Learn from the hidden #app
@@ -641,9 +641,9 @@
   // T-1574: the six facts are desk-model.js deskKpiFacts (shared with the React Desk); the drawer bodies are this page's
   function deskKpis(now) {
     const DETAIL = {
-      open: () => rowButtons(lane('active').rows, 'No open trades.'),
+      open: () => rowButtons(lane('active').rows, M.laneEmpty('active')),
       decide: () => dayDetail(lane('decide').rows),
-      waiting: () => rowButtons(lane('entry').rows, 'No idea is waiting for its entry.', r => r.dist || r.chip?.text || ''),
+      waiting: () => rowButtons(lane('entry').rows, M.laneEmpty('entry'), r => r.dist || r.chip?.text || ''),
       losses: k => lossDetail(k.loss),
       nifty: () => { ui.ctxOpen = true; ui.ctxSig = null; renderContext(Date.now(), true); return ctxBox; },
       done: () => doneDetail(lane('done')),
@@ -669,7 +669,7 @@
     const d = M.dayLine(deskModel, data.monitor);
     const box = el('div', 'dv-daydetail');
     const s = data.monitor?.alert_stats;
-    box.append(rowButtons(rows, 'Nothing to decide now.'), el('h3', null, 'Today'), el('p', 'dv-notice', d.text));
+    box.append(rowButtons(rows, M.laneEmpty('decide')), el('h3', null, 'Today'), el('p', 'dv-notice', d.text));
     if (s) box.appendChild(el('p', 'dv-notice', `Alert load: ${s.current_window} alerts in the last ${s.window_minutes} min (${String(s.level).toUpperCase()})`));
     d.details.forEach(l => box.appendChild(el('p', 'dv-notice', l.text)));
     if (d.details.length) box.appendChild(el('p', 'dv-notice-why', d.details[0].why));
@@ -695,7 +695,7 @@
   }
   function doneDetail(done) {
     const box = el('div', 'dv-donedetail');
-    box.append(el('p', 'dv-notice', done.summary || 'No idea has ended today.'), rowButtons(done.rows, 'No idea has ended today.'),
+    box.append(el('p', 'dv-notice', done.summary || 'No idea has ended today.'), rowButtons(done.rows, M.laneEmpty('done')),
       btn('Your closed trades (Review)', 'dv-btn-small', () => { if (drawer) drawer.close(); showView('review'); window.MIA_DESK_REVIEW?.open?.('closed'); }, 'Review › Your closed trades: what happened and what to learn'));
     return box;
   }
@@ -745,34 +745,13 @@
     ctxPanel.replaceChildren(...parts);
   }
 
-  // T-1448: the session plan in the NIFTY side drawer. Words only from the service (status, close time); the bias age is
-  // shown in minute steps and only when the service marks the bias stale (T-1445: no ticking timer).
-  function sessionPlanRows(sp, now) {
-    const lv = n => (num(n) ? Number(n).toLocaleString('en-IN', {maximumFractionDigits: 2}) : null);
-    const b = sp && sp.bias || null;
-    const mins = b && b.stale && b.as_of && Number.isFinite(Date.parse(b.as_of)) ? Math.max(0, Math.floor((now - Date.parse(b.as_of)) / 60000)) : null;
-    const staleText = b && b.stale ? (mins === null ? 'STALE' : `STALE · ${mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h`}`) : '';
-    const rows = [['Bias', b ? `${b.value || 'UNAVAILABLE'}${b.as_of ? ` · as of ${hhmm(b.as_of)}` : ''}${staleText ? ` · ${staleText}` : ''}` : 'UNAVAILABLE', b && b.stale ? 'warn' : '']];
-    const t = sp && sp.today;
-    if (!t) return {rows: [...rows, ['Plan', `UNAVAILABLE (${(sp && sp.reason) || 'the premarket plan has no session plan'})`, 'mute']], status: 'UNAVAILABLE'};
-    const status = t.status === 'LAPSED' ? `window closed ${t.window_closes_ist || t.lapsed_at_ist || 'UNAVAILABLE'}`
-      : t.status === 'PENDING' ? (t.window_closes_ist ? `window open until ${t.window_closes_ist}` : 'window open') : words(String(t.status || ''));
-    const l = t.levels || {};
-    rows.push(['Set', t.set_at_ist ? `${t.set_at_ist} IST` : 'UNAVAILABLE (set time not recorded)', ''],
-      ['Status', status, t.status === 'LAPSED' ? 'mute' : 'info'],
-      ['Bullish above', `${lv(l.bullish_above) || 'UNAVAILABLE'}${(l.upside || []).length ? ` → ${l.upside.map(lv).join(' → ')}` : ''}`, ''],
-      ['Bearish below', `${lv(l.bearish_below) || 'UNAVAILABLE'}${(l.downside || []).length ? ` → ${l.downside.map(lv).join(' → ')}` : ''}`, '']);
-    for (const side of ['CE', 'PE']) {
-      const c = t.contracts && t.contracts[side], why = t.contract_reasons && t.contract_reasons[side];
-      if (c || why) rows.push([`${side} to watch`, c ? `${c.label}${c.lot_size ? ` (lot ${c.lot_size})` : ''}` : why, c ? '' : 'mute']);
-    }
-    return {rows, status};
-  }
+  // T-1448 / T-1601: the session plan in the NIFTY side drawer (desk-watch.js sessionPlanView, shared with the React Desk)
   function renderSessionPlan(now) {
     const sp = data.plan && data.plan.session_plan || null;
-    const view = sessionPlanRows(sp, now);
-    const hist = (sp && sp.history) || [];
-    const sig = JSON.stringify([view.rows, hist.map(h => [h.session, h.status, h.levels])]);
+    const W = window.MIA_DESK_WATCH;
+    if (!W) return;
+    const view = W.sessionPlanView(sp, now);
+    const sig = JSON.stringify([view.rows, view.history]);
     if (sig === ui.planSig) return;
     ui.planSig = sig;
     const dl = el('dl', 'dv-ctxkv');
@@ -784,14 +763,8 @@
     }
     const parts = [el('h4', null, "Today's NIFTY plan"), dl];
     const list = el('ul', 'dv-ctxnote dv-planhist'); list.dataset.testid = 'desk-nifty-plan-history';
-    for (const h of hist) {
-      const l = h.levels || {};
-      list.appendChild(el('li', null, `${h.session} · set ${h.set_at_ist || '?'} · above ${num(l.bullish_above) ? Number(l.bullish_above).toLocaleString('en-IN', {maximumFractionDigits: 2}) : 'UNAVAILABLE'}`
-        + ` · below ${num(l.bearish_below) ? Number(l.bearish_below).toLocaleString('en-IN', {maximumFractionDigits: 2}) : 'UNAVAILABLE'}`
-        + ` · ${h.status === 'LAPSED' ? `closed ${h.window_closes_ist || h.lapsed_at_ist || ''}`.trim() : words(String(h.status || ''))}`));
-    }
-    parts.push(el('h4', null, 'Last sessions'), hist.length ? list : el('p', 'dv-ctxnote', 'No earlier NIFTY plans recorded.'),
-      el('p', 'dv-ctxnote', 'The 09:30 plan from the opening range; context, not a signal. Nothing here places an order.'));
+    for (const h of view.history) list.appendChild(el('li', null, h));
+    parts.push(el('h4', null, 'Last sessions'), view.history.length ? list : el('p', 'dv-ctxnote', view.empty), el('p', 'dv-ctxnote', view.note));
     planBox.replaceChildren(...parts);
   }
 
@@ -1111,7 +1084,6 @@
     if (window.parent !== window && ev.source === window.parent && ev.origin === window.location.origin && ev.data && ev.data.mm === 'shell-focus' && ev.data.v === 1) focusAlert(ev.data.id);
   });
   let contextSpec = null;
-  const CONTEXT_WAIT_MS = 6000;   // Insight usually answers in < 1 s; after this the card says unavailable
   // T-602: the open idea card's evidence (server ideas/router.py DESK_DETAIL_KEYS) from GET /inbox/{event_id}, read
   // only while its case file is open and refreshed every DETAIL_REFRESH_MS (the server caches it and drops the cache
   // on a change hint). Only these keys are merged: list fields (status, gate verdict, liquidity, approval) stay the
@@ -2051,8 +2023,10 @@
   }
   function contextCard(row) {   // R-089 market context from Insight (context-panel.js reads it, memoised); loaded on selection
     const card = el('section', 'dv-card dv-contextcard'); card.appendChild(el('h3', null, 'Market context (Insight)'));
-    const c = row.kind === 'idea' ? M.levelsOfItem(row.src, row.idea).c : null;
-    const symbol = c?.underlying || row.src.underlying || (row.kind === 'plan' || row.kind === 'watch' ? 'NIFTY' : row.kind === 'pick' ? row.symbol : null);
+    // T-1601: what to ask for and how long to wait are context-panel.js's (shared with the React Desk)
+    const CTX = window.MIA_CONTEXT || null;
+    const spec = CTX ? CTX.rowSpec(row, M) : null;
+    const symbol = spec ? spec.symbol : null;
     // 9 Oct 2026 (user: "Market context (Insight)" with nothing under it): the card always says something. context-panel
     // keeps its block hidden until Insight answers, so the line below stays until the block is VISIBLE, and says
     // "unavailable: reason" when no answer came within CONTEXT_WAIT_MS of the card being on screen.
@@ -2060,15 +2034,15 @@
     // T-886 spec 3: one short line ("Context: loading…" / "Context: not available", T-1512 sentence case); the full sentence is its tooltip
     const say = state => { const t = F.contextText(state, symbol); setText(msg, state === 'loading' ? 'Context: loading…' : 'Context: not available'); msg.title = t; msg.dataset.state = state === 'loading' ? 'loading' : 'unavailable'; };
     const msg = el('p', 'dv-empty'); msg.dataset.testid = 'ctx-msg';
-    say(!symbol ? 'nosymbol' : !panel ? 'nopanel' : 'loading');
+    say(!CTX ? 'nopanel' : !symbol ? 'nosymbol' : !panel ? 'nopanel' : 'loading');
     card.appendChild(msg);
-    const block = symbol && panel ? panel({symbol, side: c?.option_type, strike: Number(c?.strike), action: 'BUY'}) : null;
+    const block = spec && panel ? panel(spec) : null;
     if (!block) { if (symbol && panel) say('none'); return card; }
     card.appendChild(block);
     const shown = () => { const v = block.querySelector('.ctx-block'); return Boolean(v && !v.hidden); };
     const sync = () => { msg.hidden = shown(); };
     new MutationObserver(sync).observe(block, {subtree: true, attributes: true, attributeFilter: ['hidden']});
-    const giveUp = () => setTimeout(() => { if (!shown()) say('none'); sync(); }, CONTEXT_WAIT_MS);
+    const giveUp = () => setTimeout(() => { if (!shown()) say('none'); sync(); }, CTX.CONTEXT_WAIT_MS);
     if (typeof IntersectionObserver === 'function') {
       const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); giveUp(); } });
       io.observe(card);

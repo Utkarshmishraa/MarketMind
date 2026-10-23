@@ -328,9 +328,9 @@ C('T-612', async () => {
           closed: document.querySelectorAll('#desk-v2 .dv-row[data-key^="closed:"], #desk-v2 .dv-closedgrp').length,
           stripText: document.querySelector('.dv-kpis').textContent, metrics: [...document.querySelectorAll('.dv-lane[data-lane="active"] .dv-rmetric')].map(n => n.textContent),
           docH: document.documentElement.scrollHeight, ih: innerHeight, ov: document.documentElement.scrollWidth - innerWidth}));
-        // T-1580: My trades, Ready to take, Take with care, Waiting for entry price, Watch only, then the folded Expired
+        // T-1580: My trades, Ready to take, Take with care, Waiting for entry price, Watch only, then the folded Finished
         const order = ['active', 'decide', 'care', 'entry', 'watch', 'done'].map(id => w.lanes.indexOf(id));
-        assert.ok(order.every((v, i) => v >= 0 && (!i || v > order[i - 1])), `${tag}: My trades, Ready to take, Take with care, Waiting for entry price, Watch only, then Expired ${w.lanes.join(' ')}`);
+        assert.ok(order.every((v, i) => v >= 0 && (!i || v > order[i - 1])), `${tag}: My trades, Ready to take, Take with care, Waiting for entry price, Watch only, then Finished ${w.lanes.join(' ')}`);
         assert.equal(w.right, 0, `${tag}: no section outside the left column`);
         assert.equal(w.closed, 0, `${tag}: no closed trade and no closed fold on the desk`);
         assert.doesNotMatch(w.stripText, /P&L|Net [−+-]?₹|Back ₹/, `${tag}: no P&L figure in the KPI strip`);
@@ -360,7 +360,7 @@ C('T-612', async () => {
         assert.ok(paper && paper.flags.includes('PAPER') && /paper: T1 ✓/.test(paper.sub), `${tag}: the unapproved idea's result is a labelled paper outcome ${JSON.stringify(paper)}`);
         assert.equal(active.some(k => /paper/.test(k)), false, `${tag}: a paper idea is never Active (Q8)`);
         // j / k walk the sections in order; g then n jumps to one (T-1580: 1 My trades, 2 Ready to take, 3 Take with care,
-        // 4 Waiting for entry price, 5 Watch only, 6 Expired)
+        // 4 Waiting for entry price, 5 Watch only, 6 Finished)
         const decideNow = await lane('decide');
         await page.locator(`.dv-row[data-key="${active[active.length - 1]}"]`).click();
         await page.keyboard.press('j');
@@ -370,7 +370,7 @@ C('T-612', async () => {
         await page.keyboard.press('g'); await page.keyboard.press('2');
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), decideNow[0].k, `${tag}: g then 2 = Decide now`);
         await page.keyboard.press('g'); await page.keyboard.press('6');
-        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), ideasNow[0].k, `${tag}: g then 6 = Expired (it opens)`);
+        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), ideasNow[0].k, `${tag}: g then 6 = Finished (it opens)`);
         await page.evaluate(k => window.MIA_DESK_V2.select(k), ended[0].k);
         await page.waitForSelector('.dv-case .dv-factcard[data-step="alert"]', {state: 'attached'});   // T-886: a fact card (was the step box)
         assert.match(await page.locator('.dv-case .dv-kind').textContent(), /Ended today · read-only/);
@@ -430,7 +430,7 @@ C('T-612', async () => {
         const stacked = await page.locator('.dv-listcol .dv-lane').evaluateAll(ns => ns.filter(n => !n.hidden).map(n => n.dataset.lane));
         assert.ok(stacked.indexOf('active') < stacked.indexOf('decide') && stacked.indexOf('decide') < stacked.indexOf('entry') && stacked.indexOf('entry') < stacked.indexOf('done') && stacked.indexOf('decide') < stacked.indexOf('care') && stacked.indexOf('care') < stacked.indexOf('entry'), `T-612 1180: section order ${stacked}`);
         // T-1348 / T-1401: only the footer sections fold (folded by default on every layout)
-        assert.deepEqual(await page.locator('.dv-lanefold:visible').evaluateAll(ns => ns.map(n => n.closest('.dv-lane').dataset.lane)), ['done'], 'T-612 1180 / T-1580: only Expired folds');
+        assert.deepEqual(await page.locator('.dv-lanefold:visible').evaluateAll(ns => ns.map(n => n.closest('.dv-lane').dataset.lane)), ['done'], 'T-612 1180 / T-1580: only Finished folds');
         await ctx.close();
       }
       await fetchFixture('/__fixture/t603?on=0');
@@ -903,7 +903,7 @@ C('T-863', async () => {
       // T-612: the wide desk's left list = the idea lifecycle; the right column holds Watching
       // T-1348: My trades, the one Ideas list, then the footer (Hard to exit, Held), all in the left column on every layout
       // T-1401: My trades, Decide now, Waiting for entry, then the folded footer (Done today, Hard to exit, Held)
-      // T-1580: My trades, Ready to take, Take with care (never folded), Waiting for entry price, Watch only, Expired (folded)
+      // T-1580: My trades, Ready to take, Take with care (never folded), Waiting for entry price, Watch only, Finished (folded)
       const want = ['active', 'decide', 'care', 'entry', 'watch', 'done'];
       assert.deepEqual(lanes.filter(l => want.includes(l)), want, `${tag}: sections in order ${lanes}`);
       if (!phone) assert.deepEqual(await page.locator('.dv-case .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), [], `${tag}: T-846 no lane outside the list`);

@@ -155,7 +155,7 @@ async function run() {
           await frame.click('.ui-kpi[data-kpi="nifty"]');
           await d.waitFor({timeout: 3000});
           const t = await d.innerText();
-          assert.match(t, /Expired/, 'the sixth KPI in the fifth KPI drawer (T-1580: was Done today)');
+          assert.match(t, /Finished/, 'the sixth KPI in the fifth KPI drawer (T-1580 / T-1601: was Done today, then Expired)');
           assert.ok(await frame.locator('.ui-drawer #dv-watchslot .dw-chip').count() === 1, 'the bias chip with its contract and checks');
           assert.match(t, /NIFTY context|NIFTY ·|context/i);
           await frame.click('.ui-drawer [data-drawer-close]');

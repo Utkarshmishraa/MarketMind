@@ -80,6 +80,8 @@ services:
         COPY orchestrator/dashboard/desk-quick-view.js /opt/mia/orchestrator/dashboard/desk-quick-view.js
         COPY orchestrator/dashboard/desk-ai.js /opt/mia/orchestrator/dashboard/desk-ai.js
         COPY orchestrator/dashboard/desk-review.js /opt/mia/orchestrator/dashboard/desk-review.js
+        COPY orchestrator/dashboard/desk-watch.js /opt/mia/orchestrator/dashboard/desk-watch.js
+        COPY orchestrator/dashboard/context-panel.js /opt/mia/orchestrator/dashboard/context-panel.js
         ARG MARKETMIND_BUILD_SHA
         ARG SERVER_INTERNAL_URL=http://server:8000
         ARG ORCHESTRATOR_INTERNAL_URL=http://decisions:8001
@@ -111,6 +113,8 @@ services:
         COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-quick-view.js /opt/mia/orchestrator/dashboard/desk-quick-view.js
         COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-ai.js /opt/mia/orchestrator/dashboard/desk-ai.js
         COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-review.js /opt/mia/orchestrator/dashboard/desk-review.js
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-watch.js /opt/mia/orchestrator/dashboard/desk-watch.js
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/context-panel.js /opt/mia/orchestrator/dashboard/context-panel.js
         RUN mkdir -p /opt/mia/web/.next/cache && chown -R node:node /opt/mia/web/.next
         USER node
         CMD ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0", "--port", "3000"]

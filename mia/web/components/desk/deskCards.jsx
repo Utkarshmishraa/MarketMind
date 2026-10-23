@@ -11,6 +11,7 @@ import {M, V, F} from './desk-core';
 import {Chip} from './DeskList';
 import StepActions from './StepActions';
 import AiNote from './AiNote';
+import MarketContextCard, {CONTEXT_TITLE} from './MarketContextCard';
 import {CardChartButton} from './DeskChart';
 import styles from './Desk.module.css';
 
@@ -91,6 +92,7 @@ export function caseCards(row, ctx) {
       body: stepBody(c, st, row, ctx), full: stepFull(c)}});
   }
   out.push({key: 'ai', card: {id: 'ai', title: V.CARD_NAMES.ai, body: <AiNote core={ctx.aiCore} row={row} />}});
+  out.push({key: 'context', card: {id: 'context', title: CONTEXT_TITLE, body: <MarketContextCard key={row.key} row={row} />}});   // T-1601
   out.push({key: 'events', card: {id: 'events', title: V.CARD_NAMES.events, body: eventsBody(M.caseEvents(row, ctx.isAcked))}});
   const sp = row.idea && row.idea.score_parts;
   if (sp && Array.isArray(sp.parts) && sp.parts.length) out.push({key: 'score', card: {id: 'score', title: V.CARD_NAMES.score, body: scoreBody(sp)}});

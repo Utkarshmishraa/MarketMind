@@ -39,9 +39,9 @@ const src = (over = {}) => ({monitor: monitor(), budget, session: session(), lim
   plan: {session: '2026-10-13', as_of: iso(180), backdrop: {indices: {NIFTY: {spot: 25184}}, regime: {canonical: 'TREND_UP'}}, checklist: []}, ...over});
 const laneKeys = desk => Object.fromEntries(desk.lanes.map(l => [l.id, l.rows.map(r => r.key)]));
 
-test('sections: My trades, Ready to take, Take with care, Waiting for entry price, Watch only, then the folded Expired (T-1580)', () => {
+test('sections: My trades, Ready to take, Take with care, Waiting for entry price, Watch only, then the folded Finished (T-1580)', () => {
   const desk = M.buildDesk(src(), {now: NOW});
-  assert.deepEqual(desk.lanes.map(l => l.id), ['active', 'decide', 'care', 'entry', 'watch', 'done']);   // T-1580: the sections, Expired folded
+  assert.deepEqual(desk.lanes.map(l => l.id), ['active', 'decide', 'care', 'entry', 'watch', 'done']);   // T-1580: the sections, Finished folded
   const k = laneKeys(desk);
   assert.deepEqual(k.active, ['pos:25200', 'pos:25100']);   // newest entry first; T-612 (Q4): no closed fold, no closed row on the desk
   // tracked-waiting first, then the cards to decide (nearest to entry, then newest; BLOCKED is a card too), then the
