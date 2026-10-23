@@ -134,3 +134,14 @@ def test_approaching_stored_notice_the_corrected_rule_no_longer_finds_is_withdra
     assert gone == ["n1"]                                              # old: no path ended it (APPROACHING all day)
     assert IdeasService._vanished_approaches("X", "X", PREV, path({"09:15": 97.0, "10:00": 99.5}), PARAMS,
                                             at("11:30"), stored, profile=FLAT) == []
+
+
+def test_approaching_stored_index_notice_is_withdrawn_without_a_volume_profile():
+    from orchestrator.ideas.service import IdeasService
+    bars = path({"09:15": 97.0, "10:00": 99.5})
+    bars[1] = Bar(bars[1].ts, 99.0, 100.1, 98.9, 99.0, 1000)
+    stored = [{"idea_id": "n1", "symbol": "NIFTY", "family": "STAGED_BREAKOUT", "status": "APPROACHING"}]
+    assert IdeasService._vanished_approaches("NIFTY 50", "NIFTY", PREV, bars, PARAMS, at("11:30"), stored,
+                                             profile=None) == ["n1"]           # old: [] (index never has a profile)
+    assert IdeasService._vanished_approaches("X", "X", PREV, bars, PARAMS, at("11:30"),
+                                             [{**stored[0], "symbol": "X"}], profile=None) == []   # stock: unknown
