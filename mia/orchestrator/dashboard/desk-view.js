@@ -546,7 +546,9 @@
   // Desks); '' when nothing waits below. BELOW_LANES = the sections that carry it.
   const BELOW_LANES=Object.freeze(['decide','care','entry','watch','done']);
   const belowText=(shown,total,below)=>(below>0?`Showing ${shown} of ${total} · ${below} more below ↓`:'');
+  // T-1607: the Decide KPI drawer's pointer to the rows that left the Desk (both Desks)
+  const DECIDE_NOTE="Today's plan, picks and observed signals: Review › Watching. Earlier days: Review › Results by day.";
   return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount,phraseCut,caseHead,kindLabel,WARN_RANK,levelsCardOf,CARD_ORDER,CARD_NAMES,
     chartSourceOf,chartLevelsOf,chartLevelList,chartStatus,CHART_TFS,chartDefaultTf,chartRequest,testBanner,monitorDownLine,capLineOf,looseTagOf,looseAckRow,alertLineOf,displayMarks,PHONE_TABS,phoneTabOf,phoneTabCounts,
-    STEP_IDS,KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase,BELOW_LANES,belowText});
+    STEP_IDS,KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase,BELOW_LANES,belowText,DECIDE_NOTE});
 });

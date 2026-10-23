@@ -19,7 +19,8 @@ import {useAiCore} from './AiNote';
 import DeskList, {useDeskFolds} from './DeskList';
 import DeskCase from './DeskCase';
 import {caseCards} from './deskCards';
-import ReviewDrawer from './ReviewDrawer';
+import ReviewDrawer, {REVIEW_KEY} from './ReviewDrawer';
+import {useDeskLive} from './DeskLive';
 import NiftyDrawer from './NiftyDrawer';
 import {DeskLiveProvider} from './DeskLive';
 import styles from './Desk.module.css';
@@ -53,7 +54,8 @@ function kpiDetail(k, desk, reads, now, onSelect) {
       {d.details.length ? <p className={styles.state}>{d.details[0].why}</p> : null}
       {d.kept.rows.length ? <div><p className={styles.state}>{`Kept for review (not sent to you): ${d.kept.rows.length}${d.kept.more ? ` newest of ${d.kept.rows.length + d.kept.more}` : ''}`}</p>
         {d.kept.rows.map((r, i) => <p key={i} className={styles.notice}>{r.text}</p>)}</div> : null}
-      <p className={styles.notice}>{d.info ? d.info : 'No info alerts today.'}</p></div>;
+      <p className={styles.notice}>{d.info ? `${d.info} ` : 'No info alerts today. '}<ReviewAt section="alerts" title="Review → Alert history: every alert today">Alert history</ReviewAt></p>
+      <p className={styles.notice}>{V.DECIDE_NOTE}</p></div>;
   }
   if (k.id === 'losses') {
     const loss = k.loss;
@@ -70,6 +72,15 @@ function kpiDetail(k, desk, reads, now, onSelect) {
 }
 
 const openReview = (drawer, src, now) => drawer.open({id: 'desk-review', title: 'Review', body: <ReviewDrawer src={src} now={now} />});
+/** A button that opens the Review on one section (the old Desk's "Alert history" in the Decide drawer). */
+function ReviewAt({section, title, children}) {
+  const drawer = useDrawer();
+  const live = useDeskLive();
+  return <button type="button" className="ui-btn" title={title} onClick={() => {
+    try { window.localStorage.setItem(REVIEW_KEY, section); } catch { /* preference only */ }
+    drawer.close(); openReview(drawer, live?.src, live?.now);
+  }}>{children}</button>;
+}
 function ReviewButton({src, now}) {
   const drawer = useDrawer();
   return <button type="button" className="ui-btn" data-testid="desk-review-open" onClick={() => openReview(drawer, src, now)}>Review</button>;

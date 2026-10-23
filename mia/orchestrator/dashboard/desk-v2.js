@@ -650,7 +650,7 @@
     }
     const info = el('p', 'dv-notice', d.info ? `${d.info} ` : 'No info alerts today. ');
     info.appendChild(btn('Alert history', 'dv-btn-small', () => { if (drawer) drawer.close(); showView('review'); window.MIA_DESK_REVIEW?.open?.('alerts'); }, 'Review → Alert history: every alert today'));
-    box.append(info, el('p', 'dv-notice', "Today's plan, picks and observed signals: Review › Watching. Earlier days: Review › Results by day."));
+    box.append(info, el('p', 'dv-notice', V.DECIDE_NOTE));
     return box;
   }
   // T-1320 / T-1321 (owner 22 Oct 2026): the advisory loss warning from the risk-day read; it never blocks (D-006)

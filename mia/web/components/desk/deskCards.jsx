@@ -51,7 +51,9 @@ function stepBody(c, st, row, ctx) {
   </div>;
 }
 function stepFull(c) {
-  if (!c.groups.length) return null;
+  // T-1607: a step with notes and no detail groups (the Decision card: why approving needs a written reason) shows its
+  // notes in its details, as the old Desk's card info button did; before, they were dropped
+  if (!c.groups.length) return c.tip ? <div className={styles.facts} data-testid="card-more-facts"><p className={styles.state}>{c.tip}</p></div> : null;
   return <div className={styles.facts} data-testid="card-more-facts">
     {c.groups.map(g => <section key={g.title}><h4>{g.title}</h4><FactRows rows={rows(g.rows)} label={g.title} /></section>)}
     {c.tip ? <p className={styles.state}>{c.tip}</p> : null}
