@@ -34,7 +34,7 @@ for (const path of ['/dashboard', '/ai/news']) {
     await page.goto(path);
     // T-1399: the status words are in the Market panel, which is the sideways ticker under the header on the phone
     const mode = page.locator('[data-testid="market-panel"] [data-chip="mode"]');
-    await expect(mode).toHaveText('Mode ?');   // T-1399: an unreported mode, full words in its title
+    await expect(mode).toHaveText('Mode —');   // T-1399: an unreported mode, full words in its title
     await expect(mode).toHaveAttribute('title', 'mode UNAVAILABLE');
     const clipped = await page.locator('[data-testid="market-panel"] [data-chip]').evaluateAll(chips =>
       chips.filter(el => el.checkVisibility() && el.scrollWidth > el.clientWidth + 1).map(el => el.getAttribute('data-chip')));

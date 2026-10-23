@@ -23,7 +23,7 @@ test('T-650 frame fills the shell and Orchestrator help moves into the ? menu', 
     await expect(page.getByText('About', {exact: true})).toHaveCount(0);
     await expect(page.getByTestId('orchestrator-frame-page').getByRole('link', {name: 'Open Orchestrator standalone'})).toBeVisible();
 
-    const shell = await page.locator('[data-shell="app"] > header').boundingBox();
+    const shell = await page.getByTestId('shell-header').boundingBox();
     const laneBox = await lane.boundingBox();
     const frameBox = await page.locator('iframe[title="Market Orchestrator dashboard"]').boundingBox();
     expect(shell && laneBox && frameBox).toBeTruthy();

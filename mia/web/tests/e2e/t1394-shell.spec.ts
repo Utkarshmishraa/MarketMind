@@ -57,8 +57,8 @@ test('T-1399 Market panel: session, SHADOW · Kite · data age, open risk (never
   await expect(p.locator('[data-chip="mode"]')).toHaveText('SHADOW');
   await expect(p.locator('[data-chip="kite"]')).toHaveText('Kite OK');
   await expect(p.locator('[data-chip="data"]')).toHaveText(/^Data \d+ s$/);
-  await expect(p.getByTestId('open-risk')).toHaveText('Open 3 · risk ₹16,394 at stops');
-  await expect(p.getByTestId('open-risk')).toHaveAttribute('href', '/personal-trades');
+  await expect(p.getByTestId('market-open-risk')).toHaveText('Open 3 · risk ₹16,394 at stops');
+  await expect(p.getByTestId('market-open-risk')).toHaveAttribute('href', '/personal-trades');
   await expect(p).not.toContainText(/P&L|42,264|realised/i);
   const rows = await p.locator('tr[data-index]').evaluateAll(trs => trs.map(tr => [...tr.children].map(c => c.textContent)));
   expect(rows).toEqual([
@@ -68,7 +68,8 @@ test('T-1399 Market panel: session, SHADOW · Kite · data age, open risk (never
   // "?" shows each part in full words, including the Kite stream and the system health that left the footer
   await p.locator('[data-control="status-why"]').click();
   await expect(p.getByTestId('market-why')).toContainText('Kite stream connected');
-  await expect(p.getByTestId('market-why').locator('[data-chip="system"]')).toContainText('System OK');
+  await expect(p.locator('[data-chip="system"]')).toHaveText('OK');
+  await expect(p.getByTestId('market-why-system')).toContainText('System OK');
 });
 
 test('T-1399 Market panel honest states: stale prices, prices not readable, market closed, Kite logged out', async ({page}) => {
@@ -133,9 +134,9 @@ test('T-1399 every old footer item has its new place (owner 22 Oct 19:05: lose n
   await page.goto('/personal-trades');
   const hdr = page.getByTestId('shell-header');
   // status pills of the old footer / top bar -> the Market panel
-  for (const chip of ['phase', 'mode', 'kite', 'data']) await expect(panel(page).locator(`[data-chip="${chip}"]`), chip).toHaveCount(1);
+  for (const chip of ['phase', 'mode', 'kite', 'data', 'system']) await expect(panel(page).locator(`[data-chip="${chip}"]`), chip).toBeVisible();
   await panel(page).locator('[data-control="status-why"]').click();
-  for (const chip of ['ws', 'system']) await expect(panel(page).locator(`[data-chip="${chip}"]`), chip).toHaveCount(1);
+  await expect(panel(page).locator('[data-chip="ws"]'), 'the Kite stream in full words').toHaveCount(1);
   // clock, Refresh + refreshed time -> header right end
   await expect(hdr.locator('[data-chip="clock"]')).toHaveAttribute('title', /12:03 IST · .* · refreshed \d+ s ago/);
   await expect(hdr.locator('[data-control="refresh"]')).toHaveAttribute('title', /refreshed \d+ s ago/);

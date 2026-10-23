@@ -1,11 +1,17 @@
 import SystemHealth from '@/components/system/SystemHealth';
 import {SystemAi} from '@/components/ai/AiScreens';
+import {routeMetadata} from '@/components/shell/nav';
 import SystemView from '@/components/system/SystemViews';
 import {viewOf} from '@/components/system/system-tabs';
 import {loadSessionConfig} from '@/components/session/server-config';
 import {loadSettingsConfig} from '@/components/settings/server-config';
 
 export const dynamic = 'force-dynamic';
+
+// T-1011 / T-1399: the first title names the tab (System · AI, System · Jobs), like the hydrated one
+export async function generateMetadata({searchParams}) {
+  return routeMetadata('/system', new URLSearchParams((await searchParams) || {}).toString());
+}
 
 export default async function SystemPage({searchParams}) {
   const params = (await searchParams) || {};

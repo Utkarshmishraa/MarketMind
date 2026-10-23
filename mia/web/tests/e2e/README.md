@@ -516,3 +516,9 @@ B4b: the Dashboard's index price / change, its India VIX tile and its "Index pri
 AI board is System › AI and News › Knowledge on the one-layout template. Whole-page captures wait for the panel's and the
 Alert box's first reads to settle (support/visual shellSettled); the version is no longer masked (it sits in the closed
 ? menu). Fixture data only, fixed clocks, no live P&L.
+
+T-1329 on System › AI (23 Oct 2026, ui/t1394-port): new baselines t1329-ai-{loaded,idle,unavailable} capture the
+`[data-page="system-ai"]` page (the old captures were of the retired /ai board). Reason: the AI screens moved onto the
+one-layout template. When the activity report does not answer, the AI KPI follows the model's own check, an "Activity
+figures not available" card says so, and when the model check does not answer either no "AI off" label or "Off" KPI is
+shown. Fixture data only, fixed clock.

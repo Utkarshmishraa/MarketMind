@@ -100,15 +100,16 @@
 @media (prefers-reduced-motion: reduce) { .ui-drawer, .ui-drawer[data-open="true"] { transition: none; } }
 
 /* ---- header page tabs (section 3.1): the current page's tabs after a divider, plus at most one control ---- */
-.ui-tabs { display: flex; flex: none; gap: 2px; align-items: center; padding-left: 10px; border-left: 1px solid var(--line); white-space: nowrap; }
-.ui-tab { color: var(--muted); text-decoration: none; padding: 4px 8px; border-radius: var(--r-control); font-size: var(--f14); line-height: 18px; }
+.ui-tabs { display: flex; flex: none; gap: 2px; align-items: center; padding-left: 8px; border-left: 1px solid var(--line); white-space: nowrap; }
+.ui-tab { color: var(--muted); text-decoration: none; padding: 4px 6px; border-radius: var(--r-control); font-size: var(--f14); line-height: 18px; }
 .ui-tab:hover { color: var(--text); }
 .ui-tab[aria-current="page"] { background: var(--panel2); color: var(--text); }
 .ui-tabs-ctl { margin-left: 6px; display: flex; gap: 6px; align-items: center; font-size: var(--f12); color: var(--muted); }
 
 /* ---- phone (layout.json bp.phone.maxWidth = 779): KPIs scroll sideways, cards stack at their natural height ---- */
 @media (max-width: 779px) {
-  .ui-page { height: auto; overflow: visible; grid-template-rows: auto auto; }
+  /* the rows keep their natural height: stretched auto rows grew the KPI strip while the cards loaded (T-452 CLS 0.13) */
+  .ui-page { height: auto; overflow: visible; grid-template-rows: auto auto; align-content: start; }
   .ui-kpis { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: var(--kpi-w); height: auto; overflow-x: auto; overflow-y: hidden; }
   .ui-content, .ui-content[data-list] { grid-template-columns: minmax(0, 1fr); }
   .ui-list { border-right: 0; padding-right: 0; overflow: visible; }

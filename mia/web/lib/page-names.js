@@ -13,4 +13,4 @@ export const PAGE_NAMES = Object.freeze({
   '/paper-ledger': 'Paper',   // T-1399: Backtest > Paper
 });
 
-export const pageMetadata = pathname => ({title: `${PAGE_NAMES[pathname]} · MarketMind`});
+// T-1399: route metadata is components/shell/nav routeMetadata (the same name the header shows, its tab included)

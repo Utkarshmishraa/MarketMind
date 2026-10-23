@@ -1,265 +1,1268 @@
 {
-  "_about": "T-1394 no-loss guard. One entry per inventory item worth guarding (docs/designs/T-1394-feature-inventory.md). When an item moves, update its path/steps/sel to the new place; never delete an item without the owner's decision recorded in the inventory. sel is a Playwright selector (role=, data-testid=, css, text=); label=X uses getByLabel.",
-  "pages": [
-    {"page": "Shell", "path": "/paper-ledger", "mock": "board", "items": [
-      {"id": "SHELL-01", "sel": "data-testid=shell-brand"},
-      {"id": "SHELL-02", "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"Dashboard\"]"},
-      {"id": "SHELL-02b", "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"Desk\"]"},
-      {"id": "SHELL-02c", "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"Trades\"]"},
-      {"id": "SHELL-02d", "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"Insight\"]"},
-      {"id": "SHELL-02e", "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"Charts\"]"},
-      {"id": "SHELL-02f", "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"AI\"]"},
-      {"id": "SHELL-02g", "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"Backtest\"]"},
-      {"id": "SHELL-02h", "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"System\"]"},
-      {"id": "SHELL-06", "sel": "[data-control=\"sound\"]"},
-      {"id": "SHELL-07", "sel": "#shell-content"},
-      {"id": "SHELL-08", "sel": "[data-chip=\"phase\"]"},
-      {"id": "SHELL-09", "sel": "[data-chip=\"kite\"]"},
-      {"id": "SHELL-10", "sel": "[data-chip=\"ws\"]"},
-      {"id": "SHELL-11", "sel": "[data-chip=\"alerts\"]"},
-      {"id": "SHELL-12", "sel": "time[data-chip=\"clock\"]"},
-      {"id": "SHELL-14", "sel": "[data-chip=\"mode\"]"},
-      {"id": "SHELL-15", "sel": "[data-chip=\"system\"]"},
-      {"id": "SHELL-19", "sel": "role=button[name=\"Explain this information\"]"},
-      {"id": "SHELL-20", "sel": "[data-control=\"learn\"]"},
-      {"id": "SHELL-21", "sel": "[data-control=\"tour\"]"},
-      {"id": "SHELL-22", "sel": "[data-control=\"help\"]"},
-      {"id": "SHELL-23", "sel": "[data-control=\"refresh\"]"},
-      {"id": "SHELL-24", "sel": "role=group[name=\"Display density\"]"},
-      {"id": "SHELL-25", "sel": "data-testid=marketmind-version"},
-      {"id": "SHELL-28", "sel": "role=navigation[name=\"Other pages\"] >> role=link[name=\"Portfolio\"]"},
-      {"id": "SHELL-28b", "sel": "role=navigation[name=\"Other pages\"] >> role=link[name=\"Paper ledger\"]"},
-      {"id": "SHELL-29", "sel": "role=link[name=\"Skip to content\"]"},
-      {"id": "SHELL-30", "sel": "[data-page-menu]"}
-    ]},
-    {"page": "Shell keys", "path": "/paper-ledger", "mock": "board", "steps": [{"press": "?"}], "items": [
-      {"id": "SHELL-27", "sel": "role=dialog[name=\"Keyboard shortcuts\"]"}
-    ]},
-    {"page": "Shell g-shortcut", "path": "/paper-ledger", "mock": "board", "steps": [{"press": "g"}, {"press": "c"}], "url": "/chart", "items": [
-      {"id": "SHELL-26", "sel": "data-testid=chart"}
-    ]},
-    {"page": "Dashboard", "path": "/dashboard", "mock": "dashboard", "items": [
-      {"id": "DASH-02", "sel": "[data-testid=\"market-panel\"] tr[data-index=\"NIFTY 50\"]"},
-      {"id": "DASH-03", "sel": "role=button[name=\"Glossary\"]"},
-      {"id": "DASH-08", "sel": ".ui-kpis"},
-      {"id": "DASH-11", "sel": "[data-testid=\"market-panel\"] tr[data-index=\"BANK NIFTY\"]"},
-      {"id": "DASH-13", "sel": "[data-testid=\"market-panel\"] tr[data-index=\"India VIX\"]"},
-      {"id": "DASH-14", "sel": "[data-kpi=\"stocks\"]"},
-      {"id": "DASH-15", "sel": "data-testid=alert-box"},
-      {"id": "DASH-16", "sel": "[data-kpi=\"day\"]"},
-      {"id": "DASH-17", "sel": "select[aria-label=\"Heatmap index\"]"},
-      {"id": "DASH-18", "sel": "role=group[name=\"Heatmap order\"]"},
-      {"id": "DASH-19", "sel": "data-testid=heatmap"},
-      {"id": "DASH-21", "sel": "[data-card=\"sectors\"]"},
-      {"id": "DASH-22", "sel": "[data-card=\"moves\"]"},
-      {"id": "DASH-23", "sel": "role=navigation[name=\"Movers basis\"]"},
-      {"id": "DASH-24", "sel": "data-testid=alert-box"},
-      {"id": "DASH-25", "sel": "[data-testid=\"market-panel\"] [data-testid=\"open-risk\"]"},
-      {"id": "DASH-29", "sel": "role=link[name=\"Open the desk\"]"},
-      {"id": "DASH-30", "sel": "nav[aria-label=\"Dashboard sections\"]"},
-      {"id": "DASH-26", "sel": "data-testid=to-approve"},
-      {"id": "DASH-12", "sel": "[data-card=\"n50\"]"}
-    ]},
-    {"page": "Dashboard drawer", "path": "/dashboard", "mock": "dashboard", "steps": [{"click": "[data-testid=\"heatmap\"] button[aria-label*=\"Open research\"]"}], "items": [
-      {"id": "DASH-28", "sel": "role=dialog >> role=button[name=\"Close (Esc)\"]"}
-    ]},
-    {"page": "Desk web page", "path": "/orchestrator", "mock": "board", "items": [
-      {"id": "DESKW-01", "sel": "data-testid=orchestrator-frame-page"},
-      {"id": "DESKW-03", "sel": "iframe[title=\"Market Orchestrator dashboard\"]"}
-    ]},
-    {"page": "Desk in the shell", "path": "/orchestrator", "mock": "board", "items": [
-      {"id": "DESK-02", "sel": "[data-chip=\"phase\"]"},
-      {"id": "DESK-02b", "sel": "[data-chip=\"clock\"]"},
-      {"id": "DESK-03", "sel": "[data-index=\"NIFTY 50\"]"},
-      {"id": "DESK-04", "sel": "[data-index=\"BANK NIFTY\"]"},
-      {"id": "DESK-05", "sel": "[data-index=\"India VIX\"]"},
-      {"id": "DESK-07", "sel": "[data-chip=\"kite\"]"},
-      {"id": "DESK-08", "sel": "[data-chip=\"mode\"]"},
-      {"id": "DESK-11", "sel": "data-testid=open-risk"},
-      {"id": "DESK-15", "sel": "[data-control=\"refresh\"]"}
-    ]},
-    {"page": "Desk", "desk": true, "path": "?desk=v2", "items": [
-      {"id": "DESK-01", "sel": "#desk-v2"},
-      {"id": "DESK-14", "sel": "role=group[name=\"Live or TEST data\"]"},
-      {"id": "DESK-18", "sel": ".dv-help"},
-      {"id": "DESK-20", "sel": "role=group[name=\"Desk or Review\"]"},
-      {"id": "DESK-22", "sel": ".ui-kpi[data-kpi=\"decide\"]"},
-      {"id": "DESK-24", "sel": ".ui-kpi[data-kpi=\"nifty\"]"},
-      {"id": "DESK-26", "sel": ".ui-kpi[data-kpi=\"losses\"]"},
-      {"id": "DESK-57", "sel": ".ui-kpi[data-kpi=\"waiting\"]"},
-      {"id": "DESK-38", "sel": "[data-lane=\"active\"]"},
-      {"id": "DESK-38b", "sel": "[data-lane=\"decide\"]"},
-      {"id": "DESK-38e", "sel": "[data-lane=\"entry\"]"},
-      {"id": "DESK-58", "sel": "[data-lane=\"done\"]"},
-      {"id": "DESK-38c", "sel": "[data-lane=\"hardexit\"]"},
-      {"id": "DESK-38d", "sel": "[data-lane=\"held\"]"},
-      {"id": "DESK-40", "sel": "button.dv-row"},
-      {"id": "DESK-43", "sel": "section.dv-case"},
-      {"id": "DESK-06", "sel": "data-testid=insight-check"},
-      {"id": "DESK-09", "sel": "data-testid=day-discipline"},
-      {"id": "DESK-10", "sel": "data-testid=alert-load"},
-      {"id": "DESK-13", "sel": "data-testid=backtest-freshness"},
-      {"id": "DESK-17", "sel": ".dv-tourslot"},
-      {"id": "DESK-21", "sel": "data-testid=read-only"},
-      {"id": "DESK-28", "sel": "data-testid=loose-alerts"},
-      {"id": "DESK-31", "sel": "data-testid=desk-notes"},
-      {"id": "DESK-41", "sel": ".dv-listgrip"},
-      {"id": "DESK-42", "sel": ".dv-listfoot"}
-    ]},
-    {"page": "Desk help", "desk": true, "path": "?desk=v2", "steps": [{"click": ".dv-help"}], "items": [
-      {"id": "DESK-18b", "sel": "role=dialog[name=\"Help and settings\"]"},
-      {"id": "DESK-19", "sel": "#alert-cap"},
-      {"id": "DESK-42b", "sel": ".dv-keys"}
-    ]},
-    {"page": "Desk review", "desk": true, "path": "?desk=v2", "steps": [{"click": "role=group[name=\"Desk or Review\"] >> role=button[name=\"Review\"]"}], "items": [
-      {"id": "DESK-53", "sel": "role=navigation[name=\"Review sections\"] >> role=button[name=\"Day replay\"]"},
-      {"id": "DESK-54", "sel": "role=navigation[name=\"Review sections\"] >> role=button[name=\"Your closed trades\"]"},
-      {"id": "DESK-54b", "sel": "role=navigation[name=\"Review sections\"] >> role=button[name=\"Alert history\"]"}
-    ]},
-    {"page": "Trades", "path": "/personal-trades", "mock": "trades", "items": [
-      {"id": "TRD-01", "sel": "data-testid=pt-page"},
-      {"id": "TRD-11", "sel": "[data-testid=\"shell-header\"] [data-testid=\"page-tabs\"] >> role=link[name=\"History\"]"},
-      {"id": "TRD-12", "sel": "role=group[name=\"Status and filters\"]"},
-      {"id": "TRD-13", "sel": "[data-filter=\"broken\"]"},
-      {"id": "TRD-14", "sel": "role=button[name=/Sync now|Syncing/]"},
-      {"id": "TRD-16", "sel": "data-testid=fills-sync"},
-      {"id": "TRD-18", "sel": "data-testid=reconcile-state"},
-      {"id": "TRD-21", "sel": "data-testid=history-link"},
-      {"id": "TRD-26", "sel": "[data-card=\"now\"]"},
-      {"id": "TRD-29", "sel": "[data-chart-link=\"true\"]"},
-      {"id": "TRD-37", "sel": "role=button[name=\"Why am I seeing this?\"]"},
-      {"id": "PORT-02", "sel": "[data-card=\"basis\"]"}
-    ]},
-    {"page": "Trades performance", "path": "/personal-trades?tab=history", "mock": "trades", "steps": [{"click": "[data-testid=\"history-views\"] >> role=button[name=\"Performance\"]"}], "items": [
-      {"id": "TRD-22", "sel": "data-testid=range"},
-      {"id": "TRD-34", "sel": "data-testid=performance"}
-    ]},
-    {"page": "Trades journal", "path": "/personal-trades?tab=history", "mock": "trades", "steps": [{"click": "[data-testid=\"history-views\"] >> role=button[name=\"Journal and import\"]"}], "items": [
-      {"id": "TRD-35", "sel": "role=form[name=\"Import Zerodha Console tradebook\"]"},
-      {"id": "TRD-36", "sel": "form[aria-label=\"Record a manual trade\"]"}
-    ]},
-    {"page": "Portfolio", "path": "/portfolio", "mock": "board", "items": [
-      {"id": "PORT-01", "sel": "[data-testid=\"shell-header\"] [data-testid=\"page-tabs\"] >> role=link[name=\"Holdings\"]"},
-      {"id": "PORT-04", "sel": "text=Upload CSV / Excel"},
-      {"id": "PORT-05", "sel": "text=Add Stock"},
-      {"id": "PORT-13", "sel": "[data-card=\"kite\"]"},
-      {"id": "PORT-15", "sel": "[data-card=\"insights\"]"},
-      {"id": "PORT-17", "sel": "[data-card=\"summary\"]"}
-    ]},
-    {"page": "Insight redirect", "path": "/insight", "mock": "board", "url": "/market-insight", "items": [
-      {"id": "INS-01", "sel": "data-testid=market-insight-screen"}
-    ]},
-    {"page": "Insight", "path": "/market-insight", "mock": "board", "items": [
-      {"id": "INS-02", "sel": "role=group[name=\"Index pair\"]"},
-      {"id": "INS-04", "sel": "data-testid=market-insight-source"},
-      {"id": "INS-07", "sel": "role=group[name=\"Context index\"]"},
-      {"id": "INS-16", "sel": "data-testid=mi-ladder"},
-      {"id": "INS-17", "sel": "[data-card=\"liquidity\"]"},
-      {"id": "INS-18", "sel": "[data-card=\"move\"]"},
-      {"id": "INS-19", "sel": "[data-card=\"ref\"]"},
-      {"id": "INS-20", "sel": "[data-card=\"means\"]"},
-      {"id": "INS-21", "sel": "[data-drawer-launcher]"}
-    ]},
-    {"page": "Charts", "path": "/chart", "mock": "board", "items": [
-      {"id": "CHART-01", "sel": "data-testid=live-chart-toolbar"},
-      {"id": "CHART-02", "sel": "data-testid=live-chart-range"},
-      {"id": "CHART-03", "sel": "data-testid=live-chart-timeframe"},
-      {"id": "CHART-05", "sel": "data-testid=live-chart-indicators-menu"},
-      {"id": "CHART-06", "sel": "data-testid=live-chart-levels-menu"},
-      {"id": "CHART-07", "sel": "data-testid=live-chart-overlay-menu"},
-      {"id": "CHART-08", "sel": "data-testid=live-chart-last-price"},
-      {"id": "CHART-10", "sel": "[data-rail=\"indices\"]"},
-      {"id": "CHART-11", "sel": "[data-rail=\"ideas\"]"},
-      {"id": "CHART-11b", "sel": "[data-rail=\"trades\"]"},
-      {"id": "CHART-12", "sel": "#live-chart-stock"},
-      {"id": "CHART-13", "sel": "section[aria-label=\"Chart\"]"},
-      {"id": "CHART-20", "sel": "aside[aria-label=\"Context\"]"}
-    ]},
-    {"page": "System AI", "path": "/system?tab=ai", "mock": "board", "items": [
-      {"id": "AI-01", "sel": "data-testid=page-tabs >> role=link[name=\"AI\"]"},
-      {"id": "AI-03", "sel": "[data-card=\"start\"]"},
-      {"id": "AI-04", "sel": "role=button[name=/Start AI|Starting AI/]"},
-      {"id": "AI-06", "sel": "[data-card=\"model\"]"},
-      {"id": "AI-07", "sel": "[data-card=\"queue\"]"},
-      {"id": "AI-08", "sel": "[data-kpi=\"p50\"]"},
-      {"id": "AI-09", "sel": "[data-kpi=\"pass\"]"},
-      {"id": "AI-10", "sel": "[data-card=\"tasks\"]"},
-      {"id": "AI-12", "sel": "[data-card=\"jobs\"]"}
-    ]},
-    {"page": "News India", "path": "/news", "mock": "board", "items": [
-      {"id": "NEWS-02", "sel": "role=button[name=/Refresh news|Refreshing feed/]"},
-      {"id": "NEWS-03", "sel": "label=Publication window"},
-      {"id": "NEWS-04", "sel": "label=Search headlines"},
-      {"id": "NEWS-05", "sel": "label=NSE-linked stories"},
-      {"id": "NEWS-06", "sel": "data-testid=page-tabs >> role=link[name=\"World\"]"},
-      {"id": "NEWS-17", "sel": "role=button[name=/Load more stories|End of available records|Loading/]"}
-    ]},
-    {"page": "News feed state", "path": "/news", "mock": "board", "steps": [{"click": "[data-kpi=\"feed\"]"}], "items": [
-      {"id": "NEWS-11", "sel": "data-testid=news-feed-state"}
-    ]},
-    {"page": "News knowledge", "path": "/news?tab=knowledge", "mock": "board", "items": [
-      {"id": "NEWS-12", "sel": "[data-card=\"read\"]"}
-    ]},
-    {"page": "Backtest idea families", "path": "/backtesting", "mock": "board", "items": [
-      {"id": "BT-02", "sel": "data-testid=page-tabs >> role=link[name=\"Run a test\"]"},
-      {"id": "BT-03", "sel": "data-testid=backtest-families"}
-    ]},
-    {"page": "Backtest run a test", "path": "/backtesting?tab=run", "mock": "board", "items": [
-      {"id": "BT-07", "sel": "data-testid=replay-day"},
-      {"id": "BT-10", "sel": "data-testid=my-strategies"},
-      {"id": "BT-14", "sel": "role=form[name=\"Run a backtest\"]"},
-      {"id": "BT-16", "sel": "section[aria-label=\"Saved runs\"]"}
-    ]},
-    {"page": "Backtest paper", "path": "/paper-ledger", "mock": "board", "items": [
-      {"id": "BT-13", "sel": "[data-kpi=\"paper\"]"},
-      {"id": "BT-13b", "sel": "[data-kpi=\"replay\"]"}
-    ]},
-    {"page": "Paper ledger", "path": "/paper-ledger", "mock": "board", "items": [
-      {"id": "PAPER-01", "sel": "data-testid=paper-ledger-page"},
-      {"id": "PAPER-02", "sel": "data-testid=paper-ledger-banner"},
-      {"id": "PAPER-03", "sel": "role=group[name=\"Score source\"]"},
-      {"id": "PAPER-04", "sel": "role=combobox[name=\"Session date\"]"}
-    ]},
-    {"page": "System", "path": "/system", "mock": "board", "items": [
-      {"id": "SYS-01", "sel": "[data-system-page]"},
-      {"id": "SYS-02", "sel": "data-testid=page-tabs >> role=link[name=\"Checks\"]"},
-      {"id": "SYS-05", "sel": "[data-kpi=\"overall\"]"},
-      {"id": "SYS-06", "sel": "[data-kpi=\"kiteuse\"]"},
-      {"id": "SYS-07", "sel": "[data-kpi=\"incidents\"]"},
-      {"id": "SYS-09", "sel": "[data-system-section=\"kite\"]"},
-      {"id": "SYS-12", "sel": "details[aria-label=\"Load F&O ban list\"]"},
-      {"id": "SYS-13", "sel": "[data-card=\"kite\"] a[href=\"/system?view=checks\"]"},
-      {"id": "SYS-15", "sel": "[data-card=\"jobs\"]"}
-    ]},
-    {"page": "System research scans", "path": "/system", "mock": "board", "steps": [{"click": "[data-card=\"jobs\"] >> role=button[name=\"Research scans\"]"}], "items": [
-      {"id": "SYS-16", "sel": "data-testid=system-research-scans"}
-    ]},
-    {"page": "System watchdog", "path": "/system", "mock": "board", "steps": [{"click": "[data-kpi=\"overall\"]"}], "items": [
-      {"id": "SYS-08", "sel": "data-testid=board-watchdog"}
-    ]},
-    {"page": "System settings search", "path": "/system", "mock": "board", "steps": [{"click": "role=button[name=\"Search every setting\"]"}], "items": [
-      {"id": "SYS-17", "sel": "#system-settings-search"}
-    ]},
-    {"page": "System checks", "path": "/system?view=checks", "mock": "board", "items": [
-      {"id": "SYS-21", "sel": "[data-session-page]"},
-      {"id": "SYS-22", "sel": "section[aria-label=\"Before you trade\"]"},
-      {"id": "SYS-25", "sel": "section[aria-label=\"Notes for the evening review\"]"},
-      {"id": "SYS-27", "sel": "details[aria-label=\"Controls\"]"},
-      {"id": "SYS-13b", "sel": "section[aria-label=\"Before you trade\"] [data-check]"}
-    ]},
-    {"page": "System settings", "path": "/system?view=settings", "mock": "board", "items": [
-      {"id": "SYS-28", "sel": "role=navigation[name=\"Settings sections\"]"}
-    ]},
-    {"page": "System accounts", "path": "/system?view=accounts", "mock": "board", "items": [
-      {"id": "SYS-37", "sel": "data-testid=system-accounts"}
-    ]},
-    {"page": "Development", "path": "/development", "mock": "board", "items": [
-      {"id": "DEV-01", "sel": "[data-development-board]"},
-      {"id": "DEV-04", "sel": "data-testid=dev-architecture"}
-    ]},
-    {"page": "Kite callback", "path": "/kite-callback", "mock": "board", "items": [
-      {"id": "KCB-01", "sel": "section[aria-live=\"polite\"][data-phase]"},
-      {"id": "KCB-06", "sel": "role=link[name=\"Back to System\"]"}
-    ]}
-  ]
+ "_about": "T-1394 no-loss guard. One entry per inventory item worth guarding (docs/designs/T-1394-feature-inventory.md). When an item moves, update its path/steps/sel to the new place; never delete an item without the owner's decision recorded in the inventory. sel is a Playwright selector (role=, data-testid=, css, text=); label=X uses getByLabel.",
+ "pages": [
+  {
+   "page": "Shell",
+   "path": "/paper-ledger",
+   "mock": "board",
+   "steps": [
+    {
+     "click": "[data-testid=\"market-panel\"] [data-control=\"status-why\"]"
+    },
+    {
+     "click": "[data-testid=\"shell-header\"] [data-control=\"menu\"]"
+    }
+   ],
+   "items": [
+    {
+     "id": "SHELL-01",
+     "sel": "data-testid=shell-brand"
+    },
+    {
+     "id": "SHELL-02",
+     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Dashboard\"]"
+    },
+    {
+     "id": "SHELL-02b",
+     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Desk\"]"
+    },
+    {
+     "id": "SHELL-02c",
+     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Trades\"]"
+    },
+    {
+     "id": "SHELL-02d",
+     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Options\"]"
+    },
+    {
+     "id": "SHELL-02e",
+     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Charts\"]"
+    },
+    {
+     "id": "SHELL-02f",
+     "sel": "role=navigation[name=\"Page tabs\"] >> role=link[name=\"AI\"]"
+    },
+    {
+     "id": "SHELL-02g",
+     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Backtest\"]"
+    },
+    {
+     "id": "SHELL-02h",
+     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"System\"]"
+    },
+    {
+     "id": "SHELL-06",
+     "sel": "[data-testid=\"alert-box\"] [data-control=\"sound\"]"
+    },
+    {
+     "id": "SHELL-07",
+     "sel": "#shell-content"
+    },
+    {
+     "id": "SHELL-08",
+     "sel": "[data-testid=\"market-panel\"] [data-chip=\"phase\"]"
+    },
+    {
+     "id": "SHELL-09",
+     "sel": "[data-testid=\"market-panel\"] [data-chip=\"kite\"]"
+    },
+    {
+     "id": "SHELL-10",
+     "sel": "[data-testid=\"market-why\"] [data-chip=\"ws\"]"
+    },
+    {
+     "id": "SHELL-11",
+     "sel": "[data-testid=\"alert-box\"]"
+    },
+    {
+     "id": "SHELL-12",
+     "sel": "[data-testid=\"shell-header\"] time[data-chip=\"clock\"]"
+    },
+    {
+     "id": "SHELL-14",
+     "sel": "[data-testid=\"market-panel\"] [data-chip=\"mode\"]"
+    },
+    {
+     "id": "SHELL-15",
+     "sel": "[data-testid=\"market-panel\"] [data-chip=\"system\"]"
+    },
+    {
+     "id": "SHELL-19",
+     "sel": "role=button[name=\"Explain this information\"]"
+    },
+    {
+     "id": "SHELL-20",
+     "sel": "role=menu[name=\"Help and display\"] >> [data-control=\"learn\"]"
+    },
+    {
+     "id": "SHELL-21",
+     "sel": "role=menu[name=\"Help and display\"] >> [data-control=\"tour\"]"
+    },
+    {
+     "id": "SHELL-22",
+     "sel": "role=menu[name=\"Help and display\"] >> [data-control=\"help\"]"
+    },
+    {
+     "id": "SHELL-23",
+     "sel": "[data-testid=\"shell-header\"] [data-control=\"refresh\"]"
+    },
+    {
+     "id": "SHELL-24",
+     "sel": "role=menu[name=\"Help and display\"] >> role=group[name=\"Display density\"]"
+    },
+    {
+     "id": "SHELL-25",
+     "sel": "role=menu[name=\"Help and display\"] >> data-testid=marketmind-version"
+    },
+    {
+     "id": "SHELL-28",
+     "sel": "role=navigation[name=\"Other pages\"] >> role=link[name=\"Portfolio\"]"
+    },
+    {
+     "id": "SHELL-28b",
+     "sel": "data-testid=page-tabs >> role=link[name=\"Paper\"]"
+    },
+    {
+     "id": "SHELL-29",
+     "sel": "role=link[name=\"Skip to content\"]"
+    },
+    {
+     "id": "SHELL-30",
+     "sel": "[data-page-menu]"
+    }
+   ]
+  },
+  {
+   "page": "Shell keys",
+   "path": "/paper-ledger",
+   "mock": "board",
+   "steps": [
+    {
+     "press": "?"
+    }
+   ],
+   "items": [
+    {
+     "id": "SHELL-27",
+     "sel": "role=dialog[name=\"Keyboard shortcuts\"]"
+    }
+   ]
+  },
+  {
+   "page": "Shell g-shortcut",
+   "path": "/paper-ledger",
+   "mock": "board",
+   "steps": [
+    {
+     "press": "g"
+    },
+    {
+     "press": "c"
+    }
+   ],
+   "url": "/chart",
+   "items": [
+    {
+     "id": "SHELL-26",
+     "sel": "data-testid=chart"
+    }
+   ]
+  },
+  {
+   "page": "Dashboard",
+   "path": "/dashboard",
+   "mock": "dashboard",
+   "items": [
+    {
+     "id": "DASH-02",
+     "sel": "[data-testid=\"market-panel\"] tr[data-index=\"NIFTY 50\"]"
+    },
+    {
+     "id": "DASH-03",
+     "sel": "role=button[name=\"Glossary\"]"
+    },
+    {
+     "id": "DASH-08",
+     "sel": ".ui-kpis"
+    },
+    {
+     "id": "DASH-11",
+     "sel": "[data-testid=\"market-panel\"] tr[data-index=\"BANK NIFTY\"]"
+    },
+    {
+     "id": "DASH-13",
+     "sel": "[data-testid=\"market-panel\"] tr[data-index=\"India VIX\"]"
+    },
+    {
+     "id": "DASH-14",
+     "sel": "[data-kpi=\"stocks\"]"
+    },
+    {
+     "id": "DASH-15",
+     "sel": "data-testid=alert-box"
+    },
+    {
+     "id": "DASH-16",
+     "sel": "[data-kpi=\"day\"]"
+    },
+    {
+     "id": "DASH-17",
+     "sel": "select[aria-label=\"Heatmap index\"]"
+    },
+    {
+     "id": "DASH-18",
+     "sel": "role=group[name=\"Heatmap order\"]"
+    },
+    {
+     "id": "DASH-19",
+     "sel": "data-testid=heatmap"
+    },
+    {
+     "id": "DASH-21",
+     "sel": "[data-card=\"sectors\"]"
+    },
+    {
+     "id": "DASH-22",
+     "sel": "[data-card=\"moves\"]"
+    },
+    {
+     "id": "DASH-23",
+     "sel": "role=navigation[name=\"Movers basis\"]"
+    },
+    {
+     "id": "DASH-24",
+     "sel": "data-testid=alert-box"
+    },
+    {
+     "id": "DASH-25",
+     "sel": "[data-testid=\"market-panel\"] [data-testid=\"open-risk\"]"
+    },
+    {
+     "id": "DASH-29",
+     "sel": "role=link[name=\"Open the desk\"]"
+    },
+    {
+     "id": "DASH-30",
+     "sel": "nav[aria-label=\"Dashboard sections\"]"
+    },
+    {
+     "id": "DASH-26",
+     "sel": "data-testid=to-approve"
+    },
+    {
+     "id": "DASH-12",
+     "sel": "[data-card=\"n50\"]"
+    }
+   ]
+  },
+  {
+   "page": "Dashboard drawer",
+   "path": "/dashboard",
+   "mock": "dashboard",
+   "steps": [
+    {
+     "click": "[data-testid=\"heatmap\"] button[aria-label*=\"Open research\"]"
+    }
+   ],
+   "items": [
+    {
+     "id": "DASH-28",
+     "sel": "role=dialog >> role=button[name=\"Close (Esc)\"]"
+    }
+   ]
+  },
+  {
+   "page": "Desk web page",
+   "path": "/orchestrator",
+   "mock": "board",
+   "items": [
+    {
+     "id": "DESKW-01",
+     "sel": "data-testid=orchestrator-frame-page"
+    },
+    {
+     "id": "DESKW-03",
+     "sel": "iframe[title=\"Market Orchestrator dashboard\"]"
+    },
+    {
+     "id": "DESKW-02",
+     "sel": "role=link[name=\"Open Orchestrator standalone\"]"
+    }
+   ]
+  },
+  {
+   "page": "Desk in the shell",
+   "path": "/orchestrator",
+   "mock": "board",
+   "items": [
+    {
+     "id": "DESK-02",
+     "sel": "[data-chip=\"phase\"]"
+    },
+    {
+     "id": "DESK-02b",
+     "sel": "[data-chip=\"clock\"]"
+    },
+    {
+     "id": "DESK-03",
+     "sel": "[data-index=\"NIFTY 50\"]"
+    },
+    {
+     "id": "DESK-04",
+     "sel": "[data-index=\"BANK NIFTY\"]"
+    },
+    {
+     "id": "DESK-05",
+     "sel": "[data-index=\"India VIX\"]"
+    },
+    {
+     "id": "DESK-07",
+     "sel": "[data-chip=\"kite\"]"
+    },
+    {
+     "id": "DESK-08",
+     "sel": "[data-chip=\"mode\"]"
+    },
+    {
+     "id": "DESK-11",
+     "sel": "data-testid=open-risk"
+    },
+    {
+     "id": "DESK-15",
+     "sel": "[data-control=\"refresh\"]"
+    }
+   ]
+  },
+  {
+   "page": "Desk",
+   "desk": true,
+   "path": "?desk=v2",
+   "items": [
+    {
+     "id": "DESK-01",
+     "sel": "#desk-v2"
+    },
+    {
+     "id": "DESK-14",
+     "sel": "role=group[name=\"Live or TEST data\"]"
+    },
+    {
+     "id": "DESK-18",
+     "sel": ".dv-help"
+    },
+    {
+     "id": "DESK-20",
+     "sel": "role=group[name=\"Desk or Review\"]"
+    },
+    {
+     "id": "DESK-22",
+     "sel": ".ui-kpi[data-kpi=\"decide\"]"
+    },
+    {
+     "id": "DESK-24",
+     "sel": ".ui-kpi[data-kpi=\"nifty\"]"
+    },
+    {
+     "id": "DESK-26",
+     "sel": ".ui-kpi[data-kpi=\"losses\"]"
+    },
+    {
+     "id": "DESK-57",
+     "sel": ".ui-kpi[data-kpi=\"waiting\"]"
+    },
+    {
+     "id": "DESK-38",
+     "sel": "[data-lane=\"active\"]"
+    },
+    {
+     "id": "DESK-38b",
+     "sel": "[data-lane=\"decide\"]"
+    },
+    {
+     "id": "DESK-38e",
+     "sel": "[data-lane=\"entry\"]"
+    },
+    {
+     "id": "DESK-58",
+     "sel": "[data-lane=\"done\"]"
+    },
+    {
+     "id": "DESK-38c",
+     "sel": "[data-lane=\"hardexit\"]"
+    },
+    {
+     "id": "DESK-38d",
+     "sel": "[data-lane=\"held\"]"
+    },
+    {
+     "id": "DESK-40",
+     "sel": "button.dv-row"
+    },
+    {
+     "id": "DESK-43",
+     "sel": "section.dv-case"
+    },
+    {
+     "id": "DESK-06",
+     "sel": "data-testid=insight-check"
+    },
+    {
+     "id": "DESK-09",
+     "sel": "data-testid=day-discipline"
+    },
+    {
+     "id": "DESK-10",
+     "sel": "data-testid=alert-load"
+    },
+    {
+     "id": "DESK-13",
+     "sel": "data-testid=backtest-freshness"
+    },
+    {
+     "id": "DESK-17",
+     "sel": ".dv-tourslot"
+    },
+    {
+     "id": "DESK-21",
+     "sel": "data-testid=read-only"
+    },
+    {
+     "id": "DESK-28",
+     "sel": "data-testid=loose-alerts"
+    },
+    {
+     "id": "DESK-31",
+     "sel": "data-testid=desk-notes"
+    },
+    {
+     "id": "DESK-41",
+     "sel": ".dv-listgrip"
+    },
+    {
+     "id": "DESK-42",
+     "sel": ".dv-listfoot"
+    },
+    {
+     "id": "DESK-02",
+     "sel": ".dv-phase"
+    },
+    {
+     "id": "DESK-03",
+     "sel": ".dv-q[data-src^=\"nifty\"]"
+    },
+    {
+     "id": "DESK-07",
+     "sel": ".dv-kite"
+    },
+    {
+     "id": "DESK-08",
+     "sel": ".dv-modepill"
+    },
+    {
+     "id": "DESK-11",
+     "sel": ".dv-budget"
+    },
+    {
+     "id": "DESK-15",
+     "sel": "role=button[name=\"Refresh now\"]"
+    }
+   ]
+  },
+  {
+   "page": "Desk help",
+   "desk": true,
+   "path": "?desk=v2",
+   "steps": [
+    {
+     "click": ".dv-help"
+    }
+   ],
+   "items": [
+    {
+     "id": "DESK-18b",
+     "sel": "role=dialog[name=\"Help and settings\"]"
+    },
+    {
+     "id": "DESK-19",
+     "sel": "#alert-cap"
+    },
+    {
+     "id": "DESK-42b",
+     "sel": ".dv-keys"
+    }
+   ]
+  },
+  {
+   "page": "Desk review",
+   "desk": true,
+   "path": "?desk=v2",
+   "steps": [
+    {
+     "click": "role=group[name=\"Desk or Review\"] >> role=button[name=\"Review\"]"
+    }
+   ],
+   "items": [
+    {
+     "id": "DESK-53",
+     "sel": "role=navigation[name=\"Review sections\"] >> role=button[name=\"Day replay\"]"
+    },
+    {
+     "id": "DESK-54",
+     "sel": "role=navigation[name=\"Review sections\"] >> role=button[name=\"Your closed trades\"]"
+    },
+    {
+     "id": "DESK-54b",
+     "sel": "role=navigation[name=\"Review sections\"] >> role=button[name=\"Alert history\"]"
+    }
+   ]
+  },
+  {
+   "page": "Trades",
+   "path": "/personal-trades",
+   "mock": "trades",
+   "items": [
+    {
+     "id": "TRD-01",
+     "sel": "data-testid=pt-page"
+    },
+    {
+     "id": "TRD-11",
+     "sel": "[data-testid=\"shell-header\"] [data-testid=\"page-tabs\"] >> role=link[name=\"History\"]"
+    },
+    {
+     "id": "TRD-12",
+     "sel": "role=group[name=\"Status and filters\"]"
+    },
+    {
+     "id": "TRD-13",
+     "sel": "[data-filter=\"broken\"]"
+    },
+    {
+     "id": "TRD-14",
+     "sel": "role=button[name=/Sync now|Syncing/]"
+    },
+    {
+     "id": "TRD-16",
+     "sel": "data-testid=fills-sync"
+    },
+    {
+     "id": "TRD-18",
+     "sel": "data-testid=reconcile-state"
+    },
+    {
+     "id": "TRD-21",
+     "sel": "data-testid=history-link"
+    },
+    {
+     "id": "TRD-26",
+     "sel": "[data-card=\"now\"]"
+    },
+    {
+     "id": "TRD-29",
+     "sel": "[data-chart-link=\"true\"]"
+    },
+    {
+     "id": "TRD-37",
+     "sel": "role=button[name=\"Why am I seeing this?\"]"
+    },
+    {
+     "id": "PORT-02",
+     "sel": "[data-card=\"basis\"]"
+    },
+    {
+     "id": "TRD-22",
+     "sel": "data-testid=range"
+    }
+   ]
+  },
+  {
+   "page": "Trades performance",
+   "path": "/personal-trades?tab=history",
+   "mock": "trades",
+   "steps": [
+    {
+     "click": "[data-testid=\"history-views\"] >> role=button[name=\"Performance\"]"
+    }
+   ],
+   "items": [
+    {
+     "id": "TRD-22",
+     "sel": "data-testid=range"
+    },
+    {
+     "id": "TRD-34",
+     "sel": "data-testid=performance"
+    }
+   ]
+  },
+  {
+   "page": "Trades journal",
+   "path": "/personal-trades?tab=history",
+   "mock": "trades",
+   "steps": [
+    {
+     "click": "[data-testid=\"history-views\"] >> role=button[name=\"Journal and import\"]"
+    }
+   ],
+   "items": [
+    {
+     "id": "TRD-35",
+     "sel": "role=form[name=\"Import Zerodha Console tradebook\"]"
+    },
+    {
+     "id": "TRD-36",
+     "sel": "form[aria-label=\"Record a manual trade\"]"
+    }
+   ]
+  },
+  {
+   "page": "Portfolio",
+   "path": "/portfolio",
+   "mock": "board",
+   "items": [
+    {
+     "id": "PORT-01",
+     "sel": "[data-testid=\"shell-header\"] [data-testid=\"page-tabs\"] >> role=link[name=\"Holdings\"]"
+    },
+    {
+     "id": "PORT-04",
+     "sel": "text=Upload CSV / Excel"
+    },
+    {
+     "id": "PORT-05",
+     "sel": "text=Add Stock"
+    },
+    {
+     "id": "PORT-13",
+     "sel": "[data-card=\"kite\"]"
+    },
+    {
+     "id": "PORT-15",
+     "sel": "[data-card=\"insights\"]"
+    },
+    {
+     "id": "PORT-17",
+     "sel": "[data-card=\"summary\"]"
+    },
+    {
+     "id": "PORT-02",
+     "sel": "data-testid=portfolio-pnl-contract"
+    }
+   ]
+  },
+  {
+   "page": "Insight redirect",
+   "path": "/insight",
+   "mock": "board",
+   "url": "/market-insight",
+   "items": [
+    {
+     "id": "INS-01",
+     "sel": "data-testid=market-insight-screen"
+    }
+   ]
+  },
+  {
+   "page": "Insight",
+   "path": "/market-insight",
+   "mock": "board",
+   "items": [
+    {
+     "id": "INS-02",
+     "sel": "role=group[name=\"Index pair\"]"
+    },
+    {
+     "id": "INS-04",
+     "sel": "data-testid=market-insight-source"
+    },
+    {
+     "id": "INS-07",
+     "sel": "role=group[name=\"Context index\"]"
+    },
+    {
+     "id": "INS-16",
+     "sel": "data-testid=mi-ladder"
+    },
+    {
+     "id": "INS-17",
+     "sel": "[data-card=\"liquidity\"]"
+    },
+    {
+     "id": "INS-18",
+     "sel": "[data-card=\"move\"]"
+    },
+    {
+     "id": "INS-19",
+     "sel": "[data-card=\"ref\"]"
+    },
+    {
+     "id": "INS-20",
+     "sel": "[data-card=\"means\"]"
+    },
+    {
+     "id": "INS-21",
+     "sel": "[data-drawer-launcher]"
+    }
+   ]
+  },
+  {
+   "page": "Charts",
+   "path": "/chart",
+   "mock": "board",
+   "items": [
+    {
+     "id": "CHART-01",
+     "sel": "data-testid=live-chart-toolbar"
+    },
+    {
+     "id": "CHART-02",
+     "sel": "data-testid=live-chart-range"
+    },
+    {
+     "id": "CHART-03",
+     "sel": "data-testid=live-chart-timeframe"
+    },
+    {
+     "id": "CHART-05",
+     "sel": "data-testid=live-chart-indicators-menu"
+    },
+    {
+     "id": "CHART-06",
+     "sel": "data-testid=live-chart-levels-menu"
+    },
+    {
+     "id": "CHART-07",
+     "sel": "data-testid=live-chart-overlay-menu"
+    },
+    {
+     "id": "CHART-08",
+     "sel": "data-testid=live-chart-last-price"
+    },
+    {
+     "id": "CHART-10",
+     "sel": "[data-rail=\"indices\"]"
+    },
+    {
+     "id": "CHART-11",
+     "sel": "[data-rail=\"ideas\"]"
+    },
+    {
+     "id": "CHART-11b",
+     "sel": "[data-rail=\"trades\"]"
+    },
+    {
+     "id": "CHART-12",
+     "sel": "#live-chart-stock"
+    },
+    {
+     "id": "CHART-13",
+     "sel": "section[aria-label=\"Chart\"]"
+    },
+    {
+     "id": "CHART-20",
+     "sel": "aside[aria-label=\"Context\"]"
+    }
+   ]
+  },
+  {
+   "page": "System AI",
+   "path": "/system?tab=ai",
+   "mock": "board",
+   "items": [
+    {
+     "id": "AI-01",
+     "sel": "data-testid=page-tabs >> role=link[name=\"AI\"]"
+    },
+    {
+     "id": "AI-03",
+     "sel": "[data-card=\"start\"]"
+    },
+    {
+     "id": "AI-04",
+     "sel": "role=button[name=/Start AI|Starting AI/]"
+    },
+    {
+     "id": "AI-06",
+     "sel": "[data-card=\"model\"]"
+    },
+    {
+     "id": "AI-07",
+     "sel": "[data-card=\"queue\"]"
+    },
+    {
+     "id": "AI-08",
+     "sel": "[data-kpi=\"p50\"]"
+    },
+    {
+     "id": "AI-09",
+     "sel": "[data-kpi=\"pass\"]"
+    },
+    {
+     "id": "AI-10",
+     "sel": "[data-card=\"tasks\"]"
+    },
+    {
+     "id": "AI-12",
+     "sel": "[data-card=\"jobs\"]"
+    }
+   ]
+  },
+  {
+   "page": "News India",
+   "path": "/news",
+   "mock": "board",
+   "items": [
+    {
+     "id": "NEWS-02",
+     "sel": "role=button[name=/Refresh news|Refreshing feed/]"
+    },
+    {
+     "id": "NEWS-03",
+     "sel": "label=Publication window"
+    },
+    {
+     "id": "NEWS-04",
+     "sel": "label=Search headlines"
+    },
+    {
+     "id": "NEWS-05",
+     "sel": "label=NSE-linked stories"
+    },
+    {
+     "id": "NEWS-06",
+     "sel": "data-testid=page-tabs >> role=link[name=\"World\"]"
+    },
+    {
+     "id": "NEWS-17",
+     "sel": "role=button[name=/Load more stories|End of available records|Loading/]"
+    }
+   ]
+  },
+  {
+   "page": "News feed state",
+   "path": "/news",
+   "mock": "board",
+   "steps": [
+    {
+     "click": "[data-kpi=\"feed\"]"
+    }
+   ],
+   "items": [
+    {
+     "id": "NEWS-11",
+     "sel": "data-testid=news-feed-state"
+    }
+   ]
+  },
+  {
+   "page": "News knowledge",
+   "path": "/news?tab=knowledge",
+   "mock": "board",
+   "items": [
+    {
+     "id": "NEWS-12",
+     "sel": "[data-card=\"read\"]"
+    }
+   ]
+  },
+  {
+   "page": "Backtest idea families",
+   "path": "/backtesting",
+   "mock": "board",
+   "items": [
+    {
+     "id": "BT-02",
+     "sel": "data-testid=page-tabs >> role=link[name=\"Run a test\"]"
+    },
+    {
+     "id": "BT-03",
+     "sel": "data-testid=backtest-families"
+    }
+   ]
+  },
+  {
+   "page": "Backtest run a test",
+   "path": "/backtesting?tab=run",
+   "mock": "board",
+   "items": [
+    {
+     "id": "BT-07",
+     "sel": "data-testid=replay-day"
+    },
+    {
+     "id": "BT-10",
+     "sel": "data-testid=my-strategies"
+    },
+    {
+     "id": "BT-14",
+     "sel": "role=form[name=\"Run a backtest\"]"
+    },
+    {
+     "id": "BT-16",
+     "sel": "section[aria-label=\"Saved runs\"]"
+    }
+   ]
+  },
+  {
+   "page": "Backtest paper",
+   "path": "/paper-ledger",
+   "mock": "board",
+   "items": [
+    {
+     "id": "BT-13",
+     "sel": "[data-kpi=\"paper\"]"
+    },
+    {
+     "id": "BT-13b",
+     "sel": "[data-kpi=\"replay\"]"
+    }
+   ]
+  },
+  {
+   "page": "Paper ledger",
+   "path": "/paper-ledger",
+   "mock": "board",
+   "items": [
+    {
+     "id": "PAPER-01",
+     "sel": "data-testid=paper-ledger-page"
+    },
+    {
+     "id": "PAPER-02",
+     "sel": "data-testid=paper-ledger-banner"
+    },
+    {
+     "id": "PAPER-03",
+     "sel": "role=group[name=\"Score source\"]"
+    },
+    {
+     "id": "PAPER-04",
+     "sel": "role=combobox[name=\"Session date\"]"
+    }
+   ]
+  },
+  {
+   "page": "System",
+   "path": "/system",
+   "mock": "board",
+   "items": [
+    {
+     "id": "SYS-01",
+     "sel": "[data-system-page]"
+    },
+    {
+     "id": "SYS-02",
+     "sel": "data-testid=page-tabs >> role=link[name=\"Checks\"]"
+    },
+    {
+     "id": "SYS-05",
+     "sel": "[data-kpi=\"overall\"]"
+    },
+    {
+     "id": "SYS-06",
+     "sel": "[data-kpi=\"kiteuse\"]"
+    },
+    {
+     "id": "SYS-07",
+     "sel": "[data-kpi=\"incidents\"]"
+    },
+    {
+     "id": "SYS-09",
+     "sel": "[data-system-section=\"kite\"]"
+    },
+    {
+     "id": "SYS-12",
+     "sel": "details[aria-label=\"Load F&O ban list\"]"
+    },
+    {
+     "id": "SYS-13",
+     "sel": "[data-card=\"kite\"] a[href=\"/system?view=checks\"]"
+    },
+    {
+     "id": "SYS-15",
+     "sel": "[data-card=\"jobs\"]"
+    },
+    {
+     "id": "SYS-08",
+     "sel": "data-testid=board-watchdog"
+    },
+    {
+     "id": "SYS-17",
+     "sel": "#system-settings-search"
+    }
+   ]
+  },
+  {
+   "page": "System research scans",
+   "path": "/system",
+   "mock": "board",
+   "steps": [
+    {
+     "click": "[data-card=\"jobs\"] >> role=button[name=\"Research scans\"]"
+    }
+   ],
+   "items": [
+    {
+     "id": "SYS-16",
+     "sel": "data-testid=system-research-scans"
+    }
+   ]
+  },
+  {
+   "page": "System watchdog",
+   "path": "/system",
+   "mock": "board",
+   "steps": [
+    {
+     "click": "[data-kpi=\"overall\"]"
+    }
+   ],
+   "items": [
+    {
+     "id": "SYS-08",
+     "sel": "data-testid=board-watchdog"
+    }
+   ]
+  },
+  {
+   "page": "System settings search",
+   "path": "/system",
+   "mock": "board",
+   "steps": [
+    {
+     "click": "role=button[name=\"Search every setting\"]"
+    }
+   ],
+   "items": [
+    {
+     "id": "SYS-17",
+     "sel": "#system-settings-search"
+    }
+   ]
+  },
+  {
+   "page": "System checks",
+   "path": "/system?view=checks",
+   "mock": "board",
+   "items": [
+    {
+     "id": "SYS-21",
+     "sel": "[data-session-page]"
+    },
+    {
+     "id": "SYS-22",
+     "sel": "section[aria-label=\"Before you trade\"]"
+    },
+    {
+     "id": "SYS-25",
+     "sel": "section[aria-label=\"Notes for the evening review\"]"
+    },
+    {
+     "id": "SYS-27",
+     "sel": "details[aria-label=\"Controls\"]"
+    },
+    {
+     "id": "SYS-13b",
+     "sel": "section[aria-label=\"Before you trade\"] [data-check]"
+    }
+   ]
+  },
+  {
+   "page": "System settings",
+   "path": "/system?view=settings",
+   "mock": "board",
+   "items": [
+    {
+     "id": "SYS-28",
+     "sel": "role=navigation[name=\"Settings sections\"]"
+    }
+   ]
+  },
+  {
+   "page": "System accounts",
+   "path": "/system?view=accounts",
+   "mock": "board",
+   "items": [
+    {
+     "id": "SYS-37",
+     "sel": "data-testid=system-accounts"
+    }
+   ]
+  },
+  {
+   "page": "Development",
+   "path": "/development",
+   "mock": "board",
+   "items": [
+    {
+     "id": "DEV-01",
+     "sel": "[data-development-board]"
+    },
+    {
+     "id": "DEV-04",
+     "sel": "data-testid=dev-architecture"
+    }
+   ]
+  },
+  {
+   "page": "Kite callback",
+   "path": "/kite-callback",
+   "mock": "board",
+   "items": [
+    {
+     "id": "KCB-01",
+     "sel": "section[aria-live=\"polite\"][data-phase]"
+    },
+    {
+     "id": "KCB-06",
+     "sel": "role=link[name=\"Back to System\"]"
+    }
+   ]
+  },
+  {
+   "page": "Shell on System",
+   "path": "/system",
+   "items": [
+    {
+     "id": "SHELL-02f",
+     "sel": "data-testid=page-tabs >> role=link[name=\"AI\"]"
+    }
+   ]
+  },
+  {
+   "page": "Shell on Trades",
+   "path": "/personal-trades",
+   "items": [
+    {
+     "id": "SHELL-28",
+     "sel": "data-testid=page-tabs >> role=link[name=\"Holdings\"]"
+    }
+   ]
+  },
+  {
+   "page": "AI board",
+   "path": "/system?tab=ai",
+   "mock": "board",
+   "items": [
+    {
+     "id": "AI-01",
+     "sel": "data-testid=page-tabs >> role=link[name=\"AI\"]"
+    },
+    {
+     "id": "AI-03",
+     "sel": "[data-card=\"start\"]"
+    },
+    {
+     "id": "AI-04",
+     "sel": "role=button[name=/Start AI|Starting AI/]"
+    },
+    {
+     "id": "AI-06",
+     "sel": "[data-card=\"model\"]"
+    },
+    {
+     "id": "AI-07",
+     "sel": "[data-card=\"queue\"]"
+    },
+    {
+     "id": "AI-08",
+     "sel": "[data-kpi=\"p50\"]"
+    },
+    {
+     "id": "AI-09",
+     "sel": "[data-kpi=\"pass\"]"
+    },
+    {
+     "id": "AI-10",
+     "sel": "[data-card=\"tasks\"]"
+    },
+    {
+     "id": "AI-12",
+     "sel": "[data-card=\"jobs\"]"
+    }
+   ]
+  },
+  {
+   "page": "AI news",
+   "path": "/news",
+   "mock": "board",
+   "items": [
+    {
+     "id": "NEWS-02",
+     "sel": "role=button[name=/Refresh news|Refreshing feed/]"
+    },
+    {
+     "id": "NEWS-03",
+     "sel": "label=Publication window"
+    },
+    {
+     "id": "NEWS-04",
+     "sel": "label=Search headlines"
+    },
+    {
+     "id": "NEWS-05",
+     "sel": "label=NSE-linked stories"
+    },
+    {
+     "id": "NEWS-06",
+     "sel": "label=Region"
+    },
+    {
+     "id": "NEWS-11",
+     "sel": "data-testid=news-feed-state"
+    }
+   ]
+  },
+  {
+   "page": "Backtesting",
+   "path": "/backtesting",
+   "mock": "board",
+   "items": [
+    {
+     "id": "BT-02",
+     "sel": "role=tablist[name=\"Backtest results\"]"
+    },
+    {
+     "id": "BT-03",
+     "sel": "data-testid=backtest-families"
+    },
+    {
+     "id": "BT-07",
+     "sel": "data-testid=replay-day"
+    },
+    {
+     "id": "BT-13",
+     "sel": "data-testid=backtest-paper-live"
+    },
+    {
+     "id": "BT-13b",
+     "sel": "data-testid=backtest-paper-replay"
+    },
+    {
+     "id": "BT-14",
+     "sel": "role=form[name=\"Run a backtest\"]"
+    },
+    {
+     "id": "BT-16",
+     "sel": "section[aria-label=\"Saved runs\"]"
+    }
+   ]
+  },
+  {
+   "page": "Backtesting my strategies",
+   "path": "/backtesting",
+   "mock": "board",
+   "steps": [
+    {
+     "click": "#tab-my-strategies"
+    }
+   ],
+   "items": [
+    {
+     "id": "BT-10",
+     "sel": "data-testid=my-strategies"
+    }
+   ]
+  }
+ ]
 }

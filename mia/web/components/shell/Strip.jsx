@@ -43,7 +43,7 @@ function HelpMenu({learn, onLearn, density, onDensity, onHelp, onTour, version})
   return (
     <div className={styles.menuWrap} ref={ref}>
       <button type="button" className={`${styles.iconBtn} ui-plain`} data-control="menu" aria-haspopup="menu" aria-expanded={open} aria-controls="shell-help-menu"
-        aria-label="Help, Learn mode, density and version" title="Help · Tour · Learn mode · Density · version" onClick={() => setOpen((x) => !x)}>?</button>
+        aria-label="Help menu" title="Help · Tour · Learn mode · Density · version" onClick={() => setOpen((x) => !x)}>?</button>
       {open ? (
         <div id="shell-help-menu" className={styles.menu} role="menu" aria-label="Help and display">
           <button type="button" className="ui-plain" role="menuitem" data-control="help" onClick={pick(onHelp)}>Help: keyboard shortcuts</button>

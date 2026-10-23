@@ -12,6 +12,6 @@ test('root redirects to the canonical Dashboard without hydration mismatch error
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/dashboard(?:\?|$)/);
-  await expect(page.getByRole('navigation', {name: 'Page tabs'}).getByRole('link', {name: 'Dashboard', exact: true})).toBeVisible();
+  await expect(page.getByRole('navigation', {name: 'Pages'}).getByRole('link', {name: 'Dashboard', exact: true})).toBeVisible();
   expect(reactErrors, reactErrors.join('\n')).toEqual([]);
 });

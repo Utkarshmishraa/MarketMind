@@ -82,6 +82,12 @@ export function pageNameFor(pathname, search = '') {
 // T-1011: titles use the same page name as navigation and initial server metadata.
 export const documentTitleFor = (pathname, search = '') => pageNameFor(pathname, search);
 
+/** The server metadata of a route (T-1011: the first title equals the hydrated one, tabs included: "System · AI"). */
+export function routeMetadata(pathname, search = '') {
+  const name = pageNameFor(pathname, search);
+  return {title: name ? `${name} · MarketMind` : 'MarketMind'};
+}
+
 export const isActive = (pathname, href) => {
   const page = pageFor(pathname);
   return Boolean(page && page.href === routeOf(href));

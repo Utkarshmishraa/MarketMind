@@ -222,5 +222,7 @@ test('old /chat links go to the in-app News › Knowledge page (T-1225: the AIAD
   const response = await page.request.get('/chat?symbol=RELIANCE', { maxRedirects: 0 });
   expect([307, 308]).toContain(response.status());
   const location = new URL(response.headers()['location'], 'http://x');
-  expect(location.pathname + location.search).toBe('/news?tab=knowledge');   // T-1403
+  expect(location.pathname).toBe('/news');   // T-1403: News › Knowledge
+  expect(location.searchParams.get('tab')).toBe('knowledge');
+  expect(location.searchParams.get('symbol')).toBe('RELIANCE');   // the old link's query is kept
 });

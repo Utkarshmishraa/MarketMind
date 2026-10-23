@@ -31,12 +31,14 @@ async function mockBackends(page: Page, base: string) {
   const appOrigins = new Set([origin]);
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
-    // T-1225: /chat redirects to the same-origin /ai/news page (the separate AIAD web app is retired).
+    // T-1225: /chat redirects to the same-origin News › Knowledge page (T-1403: /news?tab=knowledge; the AIAD web app is retired).
     if (url.origin === origin && url.pathname === '/chat' && request.resourceType() === 'document') {
       const response = await route.fetch({maxRedirects: 0});
       expect(response.status(), 'MIA /chat should redirect').toBe(307);
-      expect(new URL(response.headers()['location'] || '', origin).pathname, 'MIA /chat should open News & knowledge').toBe('/ai/news');
-      return route.fulfill({response});   // the browser then follows the redirect to /ai/news
+      const location = new URL(response.headers()['location'] || '', origin);
+      expect(location.pathname, 'MIA /chat should open News › Knowledge').toBe('/news');
+      expect(location.searchParams.get('tab'), 'MIA /chat should open the Knowledge tab').toBe('knowledge');
+      return route.fulfill({response});   // the browser then follows the redirect to /news?tab=knowledge
     }
     // T-771: the Desk frame is the Orchestrator dashboard proxied at /orchestrator-ui on this origin (a backend page).
     if (url.origin === origin && url.pathname.startsWith('/orchestrator-ui')) {
@@ -61,7 +63,7 @@ test('legacy dashboard and Insight URLs resolve to their single canonical pages'
 
   await page.goto('/?index=NIFTY', {waitUntil: 'domcontentloaded'});
   await expect(page).toHaveURL(/\/dashboard\?index=NIFTY$/);
-  await expect(page.getByRole('navigation', {name: 'Page tabs'}).getByRole('link', {name: 'Dashboard', exact: true})).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('navigation', {name: 'Pages'}).getByRole('link', {name: 'Dashboard', exact: true})).toHaveAttribute('aria-current', 'page');
 
   await page.goto('/insight?index=NIFTY&q=q3&strike=25200CE', {waitUntil: 'domcontentloaded'});
   const target = new URL(page.url());

@@ -28,6 +28,11 @@ describe('System › AI', () => {
     expect(cards.map((c) => c.id)).toEqual(['off', 'tasks']);
     expect(cards[1]).toMatchObject({state: 'na', reason: off.message});
   });
+  it('T-1329: neither the activity report nor the model check answered: the AI KPI says why, never Off', () => {
+    const k = byId(systemAiKpis(off, {state: 'unavailable', detail: 'ReadTimeout: SIMULATED'}));
+    expect(k.ai).toMatchObject({value: null, reason: 'the AI status check did not answer'});
+    expect(k.ai.value).not.toBe('Off');
+  });
   it('board not read yet: no number is invented', () => {
     expect(systemAiKpis(undefined).every((k) => k.value === null && k.loading === true)).toBe(true);
   });

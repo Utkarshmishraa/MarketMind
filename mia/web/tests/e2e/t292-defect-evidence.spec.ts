@@ -85,6 +85,8 @@ test('FT-33 System settings can display the human-readable database value', asyn
   await settings.getByRole('searchbox', {name: 'Search settings'}).fill('Database Size');
   await expect(settings).toContainText('225.4 MB');
   await expect(page.locator('main')).not.toContainText('236318720');
+  // the shared fixture's batch-health route may still be waiting on a frame when the checks above are done
+  await page.unrouteAll({behavior: 'ignoreErrors'});
 });
 
 test('FT-34 chart displays a rejected parameter response without crashing', async ({page}) => {
@@ -121,6 +123,6 @@ test('FT-53 current chart displays the schedule-based entry close', async ({page
   await setup(page);
   await page.route('**/api/orchestrator/session/mode*', route => route.fulfill({json: {mode: 'LIVE', session: 'ACTIVE', trading_day: true, calendar_verified: true}}));
   await page.goto('/chart');
-  // T-1141: the session (with its entry cut-off) is shown once, in the app's top bar
-  await expect(page.getByTestId('shell-header-status').locator('[data-chip="phase"]')).toContainText('entries to 15:15');
+  // T-1399: the session (with its entry cut-off in its full words) is shown once, in the Market & status panel
+  await expect(page.getByTestId('market-panel').locator('[data-chip="phase"]')).toHaveAttribute('title', /entries to 15:15/);
 });

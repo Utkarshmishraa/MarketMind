@@ -123,8 +123,12 @@ test('T-1086 Dashboard keeps last-session index moves and result colours before 
     await page.goto('/dashboard');
     const main = page.locator('main[data-phase]');
     await expect(main).toContainText('last session · 2026-10-16');
-    await expect(main).toContainText('+148.80');
-    await expect(main).toContainText('−5.20');
+    // T-1399: the index move (points and %) is shown once, in the Market & status panel, labelled with its session
+    const panel = page.getByTestId('market-panel');
+    await expect(panel.locator('tr[data-index="NIFTY 50"]')).toHaveAttribute('title', /^\+148\.80 pts · last session · 2026-10-16$/);
+    await expect(panel.locator('tr[data-index="NIFTY 50"]')).toContainText('▲ +0.65%');
+    await expect(panel.locator('tr[data-index="BANK NIFTY"]')).toHaveAttribute('title', /^−5\.20 pts · last session/);
+    await expect(panel.locator('tr[data-index="BANK NIFTY"]')).toContainText('▼ −0.04%');
     await expect(main.locator('[class*="idxTile"]').first()).toContainText('last session · 2026-10-16');
     await expect(main.locator('[class*="idxTile"][data-dir="up"]').first()).toBeVisible();
     await expect(main.locator('[class*="idxTile"][data-dir="down"]').first()).toBeVisible();
@@ -202,12 +206,12 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   }));
 
   releaseIndices();
-  const nifty = page.getByRole('button', {name: /^NIFTY 50/});
-  const bank = page.getByRole('button', {name: /^NIFTY BANK/});
-  const niftyValue = nifty.locator('[class*="idxLast"]');
-  const bankValue = bank.locator('[class*="idxLast"]');
+  // T-1399: the price (and its tick cue) is shown once, in the Market & status panel; the tiles keep shape and range
+  const panel = page.getByTestId('market-panel');
+  const niftyValue = panel.locator('tr[data-index="NIFTY 50"] td').first();
+  const bankValue = panel.locator('tr[data-index="BANK NIFTY"] td').first();
   await expect(niftyValue).toBeVisible({timeout: 30_000});
-  await expect(niftyValue).toContainText('25,184.3', {timeout: 30_000});
+  await expect(niftyValue).toContainText('25,184.30', {timeout: 30_000});
   await expect.poll(() => page.evaluate(() => (window as any).__TANSTACK_QUERY_CLIENT__
     ?.getQueryCache().find({queryKey: ['orchestrator', '/api/market/indices']})?.state.fetchStatus), {timeout: 10_000}).toBe('idle');
   const loadedSizes = await page.locator('main[data-phase] [class*="idxTile"]:not([class*="Skeleton"])').evaluateAll(items => items.map(item => {
@@ -225,8 +229,8 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
     w.__ticks = [];
     new MutationObserver(records => records.forEach(r => {
       const el = r.target as HTMLElement, tick = el.getAttribute('data-tick');
-      if (tick) w.__ticks.push(`${el.closest('button')?.getAttribute('aria-label') || el.closest('button')?.textContent || ''}|${tick}`);
-    })).observe(document.querySelector('main[data-phase]')!, {subtree: true, attributes: true, attributeFilter: ['data-tick']});
+      if (tick) w.__ticks.push(`${el.closest('tr')?.getAttribute('data-index') || ''}|${tick}`);
+    })).observe(document.querySelector('[data-testid="market-panel"]')!, {subtree: true, attributes: true, attributeFilter: ['data-tick']});
   });
   const requestsBeforeChange = indexRequests;
   changed = true;
@@ -235,10 +239,10 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   await expect.poll(() => indexRequests, {timeout: 10_000}).toBeGreaterThan(requestsBeforeChange);
   // 16 Oct: 10/10 alone, but twice red in the parallel release gate (the refetch landed, the re-render came after the
   // 5 s default); the same 10 s budget as the request poll above, same content asserted
-  await expect(niftyValue).toContainText('25,185.3', {timeout: 10_000});
+  await expect(niftyValue).toContainText('25,185.30', {timeout: 10_000});
   const ticks = () => page.evaluate(() => (window as unknown as {__ticks: string[]}).__ticks);
   await expect.poll(async () => (await ticks()).filter(t => /^NIFTY 50/.test(t)), {timeout: 5_000}).toEqual([expect.stringMatching(/\|up$/)]);
-  expect((await ticks()).filter(t => /^NIFTY BANK/.test(t))).toEqual([]);
+  expect((await ticks()).filter(t => /^BANK NIFTY/.test(t))).toEqual([]);
   await expect(bankValue).not.toHaveAttribute('data-tick');
   await expect(niftyValue).not.toHaveAttribute('data-tick', 'up', {timeout: 1_000});
 });
@@ -445,15 +449,17 @@ for (const state of [
     expect(bounds!.width).toBeLessThanOrEqual(content!.width * 2 / 3 + 1);
     await expect(glossary).not.toContainText(/\b[DT]-\d{3}\b/);
     await glossary.getByRole('button', {name: 'Close glossary'}).click();
-    const strip = page.getByTestId('shell-strip');
-    await strip.getByRole('button', {name: 'Learn OFF', exact: true}).click();
-    await expect(page.getByRole('list', {name: 'Learn: what the strip says'})).toBeVisible();
-    await strip.getByRole('button', {name: 'Learn ON', exact: true}).click();
-    await expect(page.getByRole('list', {name: 'Learn: what the strip says'})).toHaveCount(0);
-    await strip.getByRole('button', {name: 'Tour', exact: true}).click();
-    await expect(page.getByRole('list', {name: 'Tour of the status strip'})).toBeVisible();
-    await strip.getByRole('button', {name: 'Tour', exact: true}).click();
-    await expect(page.getByRole('list', {name: 'Tour of the status strip'})).toHaveCount(0);
+    // T-1399: Learn and Tour moved from the footer strip to the header's ? menu; Learn explains the Market panel
+    const menuButton = page.getByTestId('shell-header').locator('[data-control="menu"]');
+    await menuButton.click();
+    await page.getByRole('menuitemcheckbox', {name: 'Learn mode OFF'}).click();
+    await expect(page.getByTestId('market-why')).toBeVisible();
+    await page.getByRole('menuitemcheckbox', {name: 'Learn mode ON'}).click();
+    await expect(page.getByTestId('market-why')).toHaveCount(0);
+    await page.getByRole('menuitem', {name: 'Tour of the screen'}).click();
+    await expect(page.getByRole('dialog', {name: 'Tour of the screen'})).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', {name: 'Tour of the screen'})).toHaveCount(0);
     await expect(main.locator('footer')).toContainText('Decision support only. MarketMind never places, modifies or cancels an order.');
     await expect(main.getByText('On a phone the heatmap, sectors and research are hidden; open on the PC.', {exact: true})).not.toBeVisible();
     await page.setViewportSize({width: 375, height: 812});

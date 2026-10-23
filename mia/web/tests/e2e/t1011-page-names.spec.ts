@@ -2,10 +2,14 @@ import {test, expect, type Page} from './support/test';
 import {BASE_URL} from './support/env';
 
 // Independent expected names: do not import the production map into the regression.
+// T-1399 (T-1394 one layout): [path, title name, page heading, the header page that is current, the page tab]; Insight is
+// named Options (its page heading moves with P4), the AI board is System › AI (/ai redirects), the Development board is System › Dev board.
 const PAGES = [
-  ['/dashboard', 'Dashboard'], ['/orchestrator', 'Desk'], ['/personal-trades', 'Trades'],
-  ['/market-insight', 'Insight'], ['/chart', 'Charts'], ['/ai', 'AI'],
-  ['/backtesting', 'Backtest'], ['/system', 'System'], ['/development', 'Development board'],
+  ['/dashboard', 'Dashboard', 'Dashboard', 'Dashboard', ''], ['/orchestrator', 'Desk', 'Desk', 'Desk', ''],
+  ['/personal-trades', 'Trades', 'Trades', 'Trades', 'Today'], ['/market-insight', 'Options', 'Insight', 'Options', ''],   // the page's own h1 still says Insight until P4 moves it
+  ['/chart', 'Charts', 'Charts', 'Charts', ''], ['/system?tab=ai', 'System · AI', 'System · AI', 'System', 'AI'],
+  ['/backtesting', 'Backtest', 'Backtest', 'Backtest', 'Idea families'], ['/system', 'System', 'System', 'System', 'Health'],
+  ['/development', 'System · Dev board', 'Development board', 'System', 'Dev board'],
 ] as const;
 
 async function mockPages(page: Page) {
@@ -28,7 +32,7 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]] as const) {
     await page.setViewportSize({width, height});
     await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
     await mockPages(page);
-    for (const [path, name] of PAGES) {
+    for (const [path, name, heading, current, tab] of PAGES) {
       const response = await page.goto(path);
       expect(response?.ok(), `${path} document loads`).toBe(true);
       // This checks the server response itself, so a later useEffect cannot hide a loading-title flash.
@@ -36,18 +40,19 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]] as const) {
       const titles = [...html.matchAll(/<title>([^<]*)<\/title>/g)].map(match => match[1]);
       expect(titles, `${path} title before hydration`).toEqual([`${name} · MarketMind`]);
       await expect(page).toHaveTitle(`${name} · MarketMind`);
-      await expect(page.getByRole('heading', {name, level: 1, exact: true})).toHaveCount(1);
+      await expect(page.getByRole('heading', {name: heading, level: 1, exact: true})).toHaveCount(1);
       if (width === 390) {
         await page.getByRole('button', {name: 'Open page menu'}).click();
         const menu = page.getByRole('dialog', {name: 'Pages'});
-        await expect(menu.getByRole('link', {name, exact: true})).toHaveText(name);
+        const menuName = name === 'System · Dev board' ? 'System · Dev board' : name;
+        await expect(menu.getByRole('link', {name: menuName, exact: true})).toHaveText(menuName);
         await page.keyboard.press('Escape');
         await expect(menu).toHaveCount(0);
       } else {
-        const link = page.getByRole('navigation', {name: 'Page tabs'}).getByRole('link', {name, exact: true});
+        const link = page.getByRole('navigation', {name: 'Pages'}).getByRole('link', {name: current, exact: true});
         await expect(link).toBeVisible();
-        await expect(link).toHaveText(name === 'Development board' ? 'Dev board' : name);   // T-1141: short tab text, full name as its label
         await expect(link).toHaveAttribute('aria-current', 'page');
+        if (tab) await expect(page.getByTestId('page-tabs').getByRole('link', {name: tab, exact: true})).toHaveAttribute('aria-current', 'page');
       }
       await info.attach(`${name}-${width}`, {body: await page.screenshot(), contentType: 'image/png'});
     }

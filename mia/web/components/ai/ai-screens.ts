@@ -46,8 +46,16 @@ export function shortModel(name: string | null): string | null {
 const offKpi = (id: string, label: string, help: string, source: string, ai: OpsBoardAi | undefined | null): AiKpi =>
   (ai ? {id, label, value: null, reason: ai.message || AI_OFF_TEXT, help, source} : {id, label, value: null, loading: true, help, source});
 
+/** The model's own check (GET /ai/model, hooks/useAiModel): loaded | idle | loading | unavailable. */
+export interface ModelCheck { state?: string; models?: {name?: string}[] }
+const MODEL_WORD: Record<string, string> = {loaded: 'Ready', idle: 'Idle', loading: 'Loading'};
+/** T-1329: an unreadable activity report never means the model is off; the AI KPI follows the model's own check. */
+export function modelKnown(model: ModelCheck | null | undefined) {
+  return Boolean(model && model.state && model.state !== 'unavailable');
+}
+
 /** System › AI KPIs (spec 6.9): AI, Answer time, Slowest answers, Errors 24 h, Answers that pass, GPU memory free. */
-export function systemAiKpis(ai: OpsBoardAi | undefined | null): AiKpi[] {
+export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelCheck | null = null): AiKpi[] {
   const on = aiIsOn(ai);
   const at = str(ai?.fetched_at);
   const runtime = rec(ai?.runtime), latency = rec(ai?.latency), errors = rec(ai?.errors);
@@ -55,14 +63,26 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null): AiKpi[] {
   const gpu = rec(list(runtime.gpus)[0]);
   const base = {asOf: at, staleAfterS: AI_STALE_AFTER_S};
   if (!on) {
+    const m = modelKnown(model) ? model! : null;
+    const activityWhy = m ? 'the activity report is not available; the model status comes from its own check' : null;
+    const aiKpi: AiKpi = m
+      ? {id: 'ai', label: 'AI', value: MODEL_WORD[m.state!] || m.state!, change: m.state === 'loaded' ? shortModel(m.models?.[0]?.name || null) || 'model loaded'
+        : m.state === 'idle' ? 'start on need' : undefined, state: m.state === 'loaded' ? 'ok' : 'info',
+        help: 'Is the local AI ready (its own model check). Trading never waits on it.', source: 'GET /ai/model state', asOf: null}
+      : model?.state === 'unavailable'   // T-1329: neither the activity report nor the model check answered: not "Off"
+        ? {id: 'ai', label: 'AI', value: null, reason: 'the AI status check did not answer', state: 'info',
+          help: 'Is the local AI ready. Trading never waits on it.', source: 'GET /ai/model state', asOf: null}
+        : {id: 'ai', label: 'AI', value: ai ? 'Off' : null, change: ai ? 'on demand' : undefined, state: 'info', loading: !ai,
+          help: 'Is the local AI ready. Trading never waits on it.', source: 'ai.runtime.state', asOf: null};
+    const off = (id: string, label: string, help: string, source: string): AiKpi =>
+      ({...offKpi(id, label, help, source, ai), ...(activityWhy ? {reason: activityWhy, loading: false} : {})});
     return [
-      {id: 'ai', label: 'AI', value: ai ? 'Off' : null, change: ai ? 'on demand' : undefined, state: 'info', loading: !ai,
-        help: 'Is the local AI ready. Trading never waits on it.', source: 'ai.runtime.state', asOf: null},
-      offKpi('p50', 'Answer time', 'How long a typical answer takes', 'ai.latency.p50_seconds', ai),
-      offKpi('p95', 'Slowest answers', 'The slowest 1 in 20 answers', 'ai.latency.p95_seconds', ai),
-      offKpi('errors', 'Errors, 24 h', 'Share of AI requests that failed in the last 24 h', 'ai.errors.error_rate', ai),
-      offKpi('pass', 'Answers that pass', 'Share of checked answers whose numbers match their evidence, 7 days', 'ai.usefulness.validation.pass_rate', ai),
-      offKpi('gpu', 'GPU memory free', 'Free graphics memory for the model', 'ai.runtime.gpus[0].vram_free', ai),
+      aiKpi,
+      off('p50', 'Answer time', 'How long a typical answer takes', 'ai.latency.p50_seconds', ai),
+      off('p95', 'Slowest answers', 'The slowest 1 in 20 answers', 'ai.latency.p95_seconds'),
+      off('errors', 'Errors, 24 h', 'Share of AI requests that failed in the last 24 h', 'ai.errors.error_rate'),
+      off('pass', 'Answers that pass', 'Share of checked answers whose numbers match their evidence, 7 days', 'ai.usefulness.validation.pass_rate'),
+      off('gpu', 'GPU memory free', 'Free graphics memory for the model', 'ai.runtime.gpus[0].vram_free'),
     ];
   }
   const state = str(runtime.state);
@@ -102,7 +122,16 @@ const TASK_WORDS: Record<string, string> = {
 export const plainTask = (task: string) => TASK_WORDS[task] || task.replace(/[-_]/g, ' ');
 
 /** System › AI cards: Start AI is drawn by the page (it has an action); these carry the facts. */
-export function systemAiCards(ai: OpsBoardAi | undefined | null): AiCardSpec[] {
+export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelCheck | null = null): AiCardSpec[] {
+  if (!aiIsOn(ai) && ai && (modelKnown(model) || model?.state === 'unavailable')) {
+    // T-1329: the activity report is missing: say that, never "AI is off" (the model status above is its own check)
+    return [
+      {id: 'activity', title: 'Activity figures not available', text: modelKnown(model)
+        ? 'The activity report did not answer. The model status above comes from its own check.'
+        : 'The activity report did not answer, and neither did the model check. Nothing here is guessed.', w: 2},
+      {id: 'tasks', title: 'What it does', state: 'na', reason: 'the activity report is not available'},
+    ];
+  }
   if (!aiIsOn(ai)) {
     const why = ai ? (ai.message || AI_OFF_TEXT) : 'the operations board has not answered yet';
     return [

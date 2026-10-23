@@ -40,7 +40,7 @@ export function statusView(status, now, phase) {
   const kite = kiteView({kite: status?.kite, machine: ctx?.machine ?? null, phase, stamps: status?.stamps, staleSeconds: ctx?.staleSeconds ?? null, now});
   const ws = wsView(status?.stream);
   const data = dataSourcePill(status?.selection);
-  const kiteWord = kite.kind === 'dev' ? 'dev PC: no Kite' : kite.kind === 'checking' ? 'Kite …' : kite.kind === 'unknown' ? 'Kite ?'
+  const kiteWord = kite.kind === 'dev' ? 'dev PC: no Kite' : kite.kind === 'checking' ? 'Kite …' : kite.kind === 'unknown' ? 'Kite —'
     : status?.kite?.connected ? (kite.kind === 'stale' ? 'Kite STALE' : 'Kite OK')
       : kite.kind === 'expired' || kite.kind === 'none' ? 'Kite logged out' : 'Kite unverified';
   const kiteTone = status?.kite?.connected && kite.kind !== 'stale' ? 'ok' : kite.kind === 'dev' || kite.kind === 'checking' ? 'info'
@@ -51,8 +51,8 @@ export function statusView(status, now, phase) {
   const dataWord = data ? data.text : wsDown ? 'Data: stream down' : dataAge === null ? 'Data …' : `Data ${ageText(dataAge)}`;
   const dataTone = data || wsDown ? 'act' : 'info';
   return {
-    // a mode the server did not report reads "Mode ?" here (the full words are its title); a reported mode is shown as is
-    mode: {text: mode.mode ? (mode.short || mode.mode) : /…/.test(mode.text) ? 'Mode …' : 'Mode ?', full: mode.text,
+    // a mode the server did not report reads "Mode —" here (the full words are its title); a reported mode is shown as is
+    mode: {text: mode.mode ? (mode.short || mode.mode) : /…/.test(mode.text) ? 'Mode …' : 'Mode —', full: mode.text,
       tone: mode.tone === 'action' || (!mode.mode && !/…/.test(mode.text)) ? 'act' : 'info'},
     kite: {text: kiteWord, full: kite.title || kite.text, tone: kiteTone, loggedOut: kite.kind === 'expired' || kite.kind === 'none'},
     data: {text: dataWord, full: [data ? data.text : null, data ? data.detail : null, ws.title].filter(Boolean).join(' · '), tone: dataTone},
@@ -85,26 +85,33 @@ export function indicesView(status, now, phase) {
   const observed = body?.orchestrator?.observed_at || null;
   // pre-open honesty (the Dashboard's review must-fix 1): before the first tick of the day the row shows the last
   // session's close and move, labelled, never a 0.00 % "change" of today
+  // (also when the session is not known and today has no move yet: a 0.00 % is not a fact about today)
   const preOpen = Boolean(phase && (phase.id === 'EARLY' || phase.id === 'PREOPEN'));
+  const unknownToday = (r) => (!phase || phase.id === 'UNVERIFIED') && !num(r?.change) && !num(r?.percent_change);
   const lastSession = (r) => {
     const p = r?.last_session;
-    return preOpen && p && [p.close, p.change_pct].every((v) => Number.isFinite(num(v))) ? p : null;
+    return (preOpen || unknownToday(r)) && p && [p.close, p.change_pct].every((v) => Number.isFinite(num(v))) ? p : null;
   };
-  const make = (name, last, pct, asOf, prev = null) => {
+  const make = (name, last, pct, asOf, prev = null, points = null) => {
     const age = ageOf({asOf, now, staleAfterS, closed: closed || Boolean(prev)});
-    const p = num(pct);
-    return {name, last: Number.isFinite(num(last)) ? PRICE.format(num(last)) : '—',
+    const p = num(pct), pts = num(points);
+    const ptsText = Number.isFinite(pts) ? `${pts > 0 ? '+' : pts < 0 ? '−' : ''}${PRICE.format(Math.abs(pts))} pts` : '';
+    return {name, last: Number.isFinite(num(last)) ? PRICE.format(num(last)) : '—', lastValue: Number.isFinite(num(last)) ? num(last) : null,
+      points: ptsText,
       change: Number.isFinite(p) ? `${p > 0 ? '▲' : p < 0 ? '▼' : '•'} ${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p).toFixed(2)}%` : '—',
       tone: changeTone(p, 'price'), age: age.text === 'Not available' ? '—' : age.state === 'stale' ? age.text.replace('STALE ', '') : age.text,
-      ageState: age.state, ageTone: age.tone, title: prev ? `last session · ${prev.date || ''}`.trim() : timestampAge(asOf, now).title || ''};   // T-806: a source clock ahead of ours is explained
+      ageState: age.state, ageTone: age.tone,
+      ageTitle: prev ? `last session · ${prev.date || ''}`.trim() : timestampAge(asOf, now).title || '',   // T-806: the age explains a source clock ahead of ours
+      // the move in points and the basis are the row's title (the Dashboard tiles showed them before T-1399)
+      title: [ptsText, prev ? `last session · ${prev.date || ''}`.trim() : timestampAge(asOf, now).title || ''].filter(Boolean).join(' · ')};   // T-806: a source clock ahead of ours is explained
   };
   const list = PANEL_INDICES.map(([sym, name]) => {
     const r = bySymbol.get(sym);
     const prev = lastSession(r);
-    return r ? make(name, prev ? prev.close : r.last, prev ? prev.change_pct : r.percent_change, r.timestamp || observed, prev) : {name, last: '—', change: '—', tone: 'info', age: '—', ageState: 'unavailable'};
+    return r ? make(name, prev ? prev.close : r.last, prev ? prev.change_pct : r.percent_change, r.timestamp || observed, prev, prev ? prev.change : r.change) : {name, last: '—', change: '—', tone: 'info', age: '—', ageState: 'unavailable'};
   });
   const vix = body?.vix;
-  list.push(vix && Number.isFinite(num(vix.current)) ? make(VIX, vix.current, vix.percent_change, observed)
+  list.push(vix && Number.isFinite(num(vix.current)) ? make(VIX, vix.current, vix.percent_change, observed, null, vix.change)
     : {name: VIX, last: '—', change: '—', tone: 'info', age: '—', ageState: 'unavailable'});
   // one short line (it fits the rail); the full sentence and the server's reason are its title
   let state = 'live', warn = '', warnTitle = '';
