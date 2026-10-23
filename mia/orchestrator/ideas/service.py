@@ -6,6 +6,7 @@ session's closed bars so far; stable IDs make repeated passes idempotent.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import csv
 import io
 import json
@@ -21,7 +22,7 @@ import httpx
 from orchestrator import bar_source
 from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes, fetch_zerodha_candles
 from orchestrator.ideas import backtest_gate, ban_gate, cash_short, liquidity, ports
-from orchestrator.ideas.barcache import BarCache
+from orchestrator.ideas.barcache import BarCache, BarCacheStore
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.evidence import compute_outcome, entry_event
 from orchestrator.ideas.index_targets import index_targets
@@ -63,6 +64,10 @@ OPTION_LANE_CHUNK = 4      # T-1312: option underlyings fetched together (= Pass
                            # are saved as soon as simulated
 # the families simulate_options opens (ideas/simulate.py); one per symbol, side and session
 INTRADAY_OPTION_FAMILIES = frozenset({"INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"})
+# T-1429: which pass a history read belongs to (set at the start of each pass; the tasks it starts inherit it), so each
+# pass reports its own history calls (the engine reader's counters are process-wide)
+_PASS_LANE: contextvars.ContextVar[str] = contextvars.ContextVar("ideas_pass_lane", default="other")
+BAR_CACHE_FILE = "ideas-bar-cache.sqlite3"   # T-1429: next to the decisions database (decisions state volume)
 
 
 class LimiterDeadline(Exception):
@@ -386,7 +391,7 @@ def to_bars(candles) -> list[Bar]:
 
 class IdeasService:
     def __init__(self, settings, manager, watch_market, store: IdeaStore, session_engine=None,
-                 ban_list=None) -> None:
+                 ban_list=None, bar_cache_path=None) -> None:
         from orchestrator.session import MarketSessionEngine
         self.settings, self.manager, self.watch_market, self.store = settings, manager, watch_market, store
         self.sessions = session_engine or MarketSessionEngine()
@@ -399,7 +404,12 @@ class IdeasService:
         self.limiter = RateLimiter(rps)
         self.quote_limiter = RateLimiter(1.0)    # Kite quote endpoint: separate budget from history
         self.tuning = PassTuning.from_env()
-        self.cache = BarCache()
+        # T-1429: the day's closed bars on disk, so a restart starts warm (None = memory only: tests, replay)
+        self.bar_store = BarCacheStore(bar_cache_path) if bar_cache_path is not None else None
+        self.cache = BarCache(record=self.bar_store is not None)
+        self._bars_restored: date | None = None
+        self._restore_lock = asyncio.Lock()
+        self.history_calls: dict[str, int] = defaultdict(int)   # T-1429: history (Kite) reads per pass lane
         self.engine_bars = bar_source.default_engine()   # T-1176: engine 1m bars first, insight_data history second
         self.cache_day: date | None = None
         self.save_lock = asyncio.Lock()          # policy + save of one pass at a time (fetches overlap freely)
@@ -526,6 +536,7 @@ class IdeasService:
 
         async def history(token_: int, interval_: str, start_: datetime, end_: datetime):
             await self.limiter.wait(urgent, deadline)
+            self.history_calls[_PASS_LANE.get()] += 1
             return await fetch_zerodha_candles(client=self.manager.client, instrument_token=token_, interval=interval_,
                                                from_dt=start_, to_dt=end_, strict=True)
 
@@ -699,6 +710,50 @@ class IdeasService:
             self._profile_fetched.clear()
             self._started_at = clk.monotonic()
             self.cache_day = today
+
+    async def _day_ready(self, today: date) -> None:
+        """``_reset_day`` and, once per trading day, the T-1429 warm start: the bars this day's earlier process merged
+        are put back into the cache before any pass asks Kite for anything, so a restart asks only for the bars closed
+        since (the same incremental reads a warm process makes). Off in a sandbox run (bars port) and without a store.
+        A file that cannot be read starts cold, exactly as before."""
+        self._reset_day(today)
+        if self.bar_store is None or ports.bars() is not None or self._bars_restored == today:
+            return
+        async with self._restore_lock:
+            if self._bars_restored == today:
+                return
+            began = clk.monotonic()
+            try:
+                series = await asyncio.to_thread(self.bar_store.load, today)
+            except Exception as exc:   # noqa: BLE001 - a broken file means a cold start, never a failed pass
+                _log.warning("idea_bar_cache_restore_failed error=%s", type(exc).__name__)
+                series = {}
+            count, bars = self.cache.install(series) if self.cache_day == today else (0, 0)
+            self._bars_restored = today
+            self.state["bar_cache"] = {"restored_series": count, "restored_bars": bars,
+                                       "restore_seconds": round(clk.monotonic() - began, 2), "written_bars": 0,
+                                       "write_failures": 0}
+            if count:
+                _log.info("idea_bar_cache_restored series=%d bars=%d seconds=%.2f", count, bars,
+                          clk.monotonic() - began)
+
+    async def _persist_bars(self, today: date) -> None:
+        """T-1429: write this pass's merges to the day's store (in a worker thread). A failed write is put back in
+        front of the queue and retried with the next pass, so the file never skips a merge."""
+        if self.bar_store is None or ports.bars() is not None or self.cache_day != today:
+            return
+        ops = self.cache.take_pending()
+        if not ops:
+            return
+        view = self.state.setdefault("bar_cache", {"written_bars": 0, "write_failures": 0})
+        try:
+            written = await asyncio.to_thread(self.bar_store.write, today, ops)
+            view["written_bars"] = view.get("written_bars", 0) + written
+        except Exception as exc:   # noqa: BLE001 - persistence never fails a pass
+            if self.cache_day == today:
+                self.cache.requeue(ops)
+            view["write_failures"] = view.get("write_failures", 0) + 1
+            _log.warning("idea_bar_cache_write_failed error=%s pending_ops=%d", type(exc).__name__, len(ops))
 
     def _live(self, now: datetime) -> bool:
         return self.sessions.current_session(now).value in LIVE_SESSIONS
@@ -932,14 +987,16 @@ class IdeasService:
         scan = await asyncio.to_thread(self.store.latest_scan)   # T-564: off the loop
         if not scan:
             return 0
+        _PASS_LANE.set("slow")
+        today = now.astimezone(IST).date()
+        await self._day_ready(today)          # T-1429: a restart's one-off warm start, before the budget starts
+        history_before = self.history_calls["slow"]
         began = clk.monotonic()
         deadline = began + self.tuning.slow_budget_s
         # T-1249: the urgent equity sweep may not start requests in the option lane's reserved slice of the budget
         equity_deadline = began + self.tuning.slow_budget_s * (1.0 - self.tuning.option_budget_share)
         params = self.params()
         tokens, contracts = await self.catalogue()
-        today = now.astimezone(IST).date()
-        self._reset_day(today)
         start = datetime.combine(today - timedelta(days=21), datetime.strptime("09:15", "%H:%M").time(), IST)
         five_start = self._five_start(today)
         active_ideas = await asyncio.to_thread(self.store.ideas, "ACTIVE", 5000, None, False, 0, "none")
@@ -1000,16 +1057,18 @@ class IdeasService:
         lane = self._option_lane_summary(candidates, done, saved, clk.monotonic() - option_began)
         # T-568: the quiet equity symbols last, within the same budget (still visited; they cannot enter now)
         created += await self._equity_sweep(background, tokens, start, now, deadline, params, sectors)
+        await self._persist_bars(today)
+        history = self.history_calls["slow"] - history_before
         self.state["last_intraday_pass"] = now.isoformat()
         self.state.setdefault("timeliness", {}).update(
             last_slow_pass_seconds=round(clk.monotonic() - began, 1),
             slow_symbols=len(watch) + len(background) + len(candidates),
             slow_equity_urgent=len(watch), slow_equity_quiet=len(background), slow_equity_triggered=len(triggered),
-            slow_option_lane=lane)
+            slow_option_lane=lane, slow_history_calls=history)
         _log.info("idea_slow_pass seconds=%.1f equity_urgent=%d equity_quiet=%d option_candidates=%d option_reached=%d"
-                  " option_skipped=%d option_entries=%d option_late=%d option_max_entry_delay_s=%s",
+                  " option_skipped=%d option_entries=%d option_late=%d option_max_entry_delay_s=%s history_calls=%d",
                   clk.monotonic() - began, len(watch), len(background), lane["candidates"], lane["reached"],
-                  lane["skipped"], lane["entries"], lane["late"], lane["max_entry_delay_s"])
+                  lane["skipped"], lane["entries"], lane["late"], lane["max_entry_delay_s"], history)
         return created
 
     async def _option_candidates(self, today: date, tokens: dict[str, int], contracts: dict[str, list[Contract]],
@@ -1071,8 +1130,15 @@ class IdeasService:
             return 0, done, saved
 
         def fetch(chunk: list[int]):
-            return asyncio.ensure_future(self._prefetch([(tokens[candidates[i][0]], "5m", five_start) for i in chunk],
-                                                        now, False, deadline))
+            # T-1429: the chunk's held contracts (ACTIVE intraday ideas) are topped up together with its underlyings,
+            # so their limiter waits overlap (the same requests; _simulate_option_symbol then finds them current)
+            # instead of queueing one symbol after another behind the staged lane's urgent hold. The first
+            # len(chunk) answers are the underlyings' (who counts as reached is unchanged).
+            held = [(token, "5m", five_start) for i in chunk for token in sorted(
+                set((held_contracts or {}).get(candidates[i][0], ()))
+                & {c.instrument_token for c in contracts[candidates[i][0]]})]
+            return asyncio.ensure_future(self._prefetch(
+                [(tokens[candidates[i][0]], "5m", five_start) for i in chunk] + held, now, False, deadline))
         pending = fetch(chunks[0])
         try:
             for index, chunk in enumerate(chunks):
@@ -1120,7 +1186,9 @@ class IdeasService:
             await self._prefetch([(token, "5m", five_start) for token in topped], now, False, deadline)
         five = self.cache.bars(tokens[symbol], "5m", five_start)
         sessions = sorted({b.session for b in five})[-5:]
+        today = now.astimezone(IST).date()
         ideas: list[Idea] = []
+        topped_up: set[int] = set()
         for _ in range(3):
             notes = []
             option_bars = {}
@@ -1131,10 +1199,18 @@ class IdeasService:
             ideas = simulate_options(symbol, daily, five, sessions, contracts[symbol], option_bars, params, notes)
             missing = {by_symbol[n.detail].instrument_token for n in notes
                        if n.code == "OPTION_HISTORY_MISSING" and n.detail in by_symbol} - set(option_bars)
-            if not missing:
+            # T-1429: a contract cached by an earlier pass (an older session's signal chose it) whose premium is now
+            # behind TODAY's signal (STALE_OPTION_PREMIUM) gets its bars closed since then, once per call. Only a cold
+            # cache after a restart used to refresh it, so with the warm start such an entry would wait all day. An
+            # older session's stale premium is final data (its bars cannot change) and is never asked again.
+            behind = {by_symbol[n.detail].instrument_token for n in notes
+                      if n.code == "STALE_OPTION_PREMIUM" and n.session == today and n.detail in by_symbol} - topped_up
+            if not missing and not behind:
                 break
-            await self._prefetch([(token, "5m", five_start) for token in sorted(missing)], now, False, deadline)
-            if not any(self.cache.bars(token, "5m", five_start) for token in missing):
+            topped_up |= behind
+            await self._prefetch([(token, "5m", five_start) for token in sorted(missing | behind)], now, False,
+                                 deadline)
+            if not behind and not any(self.cache.bars(token, "5m", five_start) for token in missing):
                 break   # nothing came back (failed or deadline): do not loop on the same gap
         return ideas
 
@@ -1201,10 +1277,13 @@ class IdeasService:
         scan = await asyncio.to_thread(self.store.latest_scan)   # T-564: off the loop
         if not scan:
             return 0
+        _PASS_LANE.set("fast")
+        today = now.astimezone(IST).date()
+        await self._day_ready(today)          # T-1429: a restart's one-off warm start, before the pass clock starts
+        history_before = self.history_calls["fast"]
         began = clk.monotonic()
         params = self.params()
         tokens, contracts = await self.catalogue()
-        self._reset_day(now.astimezone(IST).date())
         sectors = {s: m.get("industry", s) for s, m in (scan.get("members") or {}).items()}
         created = 0
 
@@ -1213,8 +1292,10 @@ class IdeasService:
             created += await self._commit([], fresh, at, params, sectors, None)
 
         await self.staged_pass(now, tokens, contracts, scan, commit=commit, clock=None if frozen else self.clock)
+        await self._persist_bars(today)
         self.state["last_intraday_pass"] = now.isoformat()
         self.state.setdefault("timeliness", {}).update(
+            fast_history_calls=self.history_calls["fast"] - history_before,
             last_fast_pass_seconds=round(clk.monotonic() - began, 1), requests_granted=self.limiter.granted,
             cache=self.cache.stats(),
             bar_source=dict(self.engine_bars.counters) if self.engine_bars is not None else None)   # T-1176
