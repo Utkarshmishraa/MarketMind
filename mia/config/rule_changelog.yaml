@@ -111,6 +111,16 @@ entries:
     evidence: T-1428 board row; NIFTY 1m candles 23 Oct (Kite history via decisions); test_t1428_approaching_moves_away.py
     approval_ref: owner chat 23 Oct 2026 ("find root cause", NIFTY26N0322700CE)
   - {<<: *approachfix, family: STAGED_BREAKDOWN}
+  - &approachstrict
+    family: STAGED_BREAKOUT
+    from_version: staged-v1@dffa633fb726
+    to_version: staged-v1@dffa633fb726
+    date: "2026-10-23"
+    what: APPROACHING notice only (never approvable, entries, levels and lifecycle unchanged; code rule, no config key, so the config hash is unchanged) - a NEW notice is not raised once the session has traded through the previous-day level (high at or above it for CE, low at or below it for PE) and been pushed back, nor at a window close lower (CE) / higher (PE) than the close one window earlier (moving away; a later window can still qualify). Stored-aware - an idea already stored this session is re-derived with exactly the notice it was stored with (or none), so positional event ids never shift (the 13:27 failure).
+    why: Live 23 Oct NIFTY traded 22,787.25 at 09:16 against the 22,785 previous-day high, was rejected, and the 09:30 notice fired on a falling price (22,713).
+    evidence: T-1430 board row; test_t1428_approaching_moves_away.py (NIFTY 23 Oct replica, stored re-derivation keeps event ids); IdeaStore.staged_approaching
+    approval_ref: owner chat 23 Oct 2026 (T-1428 / T-1430 desired rules)
+  - {<<: *approachstrict, family: STAGED_BREAKDOWN}
 
   # ---- 22 Oct 2026: risk-free rate refreshed from RBI (T-1255, owner approved 22 Oct)
   - &rfrate
