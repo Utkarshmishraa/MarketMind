@@ -36,10 +36,10 @@ function familyCard(c, basis) {
       <p className={own.big} data-tone={c.tone}>{c.value}</p>
       <p className={own.line}>{c.word} · {c.line}</p>
     </div>,
-    full: <p className={own.line}>Sessions {c.sessions} · {c.verdict} · {c.examplesLabel}</p>,
+    full: <p className={own.line}>Sessions {c.sessions} · certification: {c.certWord} · {c.examplesLabel}</p>,
     detail: <>
       <p className={own.big} data-tone={c.tone}>{c.value} <span className={own.line}>per trade after costs</span></p>
-      <p className={own.line}>{c.word} · {c.line} · sessions {c.sessions} · certification: {c.verdict}</p>
+      <p className={own.line}>{c.word} · {c.line} · sessions {c.sessions} · certification: {c.certWord}</p>
       <h3 className={own.sub}>Newest example wins and stops</h3>
       <Examples rows={c.examples} />
       {basis ? <p className={styles.note}>{basis}</p> : null}

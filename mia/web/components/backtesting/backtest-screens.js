@@ -93,6 +93,8 @@ export function familyCards(families, istStamp) {
     return {id: `fam-${r.key}`, family: r.family, title: `${r.name} · ${r.side}`, value: v === null ? 'Not tested' : `${rupees(v)}`,
       tone: v === null ? 'info' : v > 0 ? 'ok' : v < 0 ? 'crit' : 'info', word: resultWord(v),
       line: `per trade after costs · ${r.trades} trades · Target 1 hit ${r.t1}`, sessions: r.sessions, verdict: r.verdict,
+      // spec 6.7: no "Unproven" next to a figure; the holdout verdict in plain words
+      certWord: r.certification === 'NOT_CERTIFIED' ? 'not certified yet' : r.verdict,
       certification: r.certification, examples: r.examples, examplesLabel: r.examplesLabel, row: r};
   });
   return {cards, view};

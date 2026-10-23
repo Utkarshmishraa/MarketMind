@@ -98,7 +98,7 @@ export default function NewsBoard({tab = 'india'}: {tab?: 'india' | 'world'}) {
         {loadingMore ? 'Loading…' : feed.hasMore ? 'Load more stories' : 'End of available records'}</button>
     </span>
     {refreshError ? <p role="alert" className={own.text}>Refresh failed: {refreshError}</p> : null}
-  </div>, nogrow: false};
+  </div>, h: 2};
 
   const stories = [...feed.pinned.map((s) => storyCard(s, true)), ...feed.stories.map((s) => storyCard(s, false))];
   const empty: GridCard[] = first.isError ? [{id: 'none', title: 'Market news', state: 'na', reason: first.error instanceof Error ? first.error.message : 'Could not load market news'}]
