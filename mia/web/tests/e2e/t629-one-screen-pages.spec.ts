@@ -80,27 +80,24 @@ test('T-1286 System combines platform operations, readiness, jobs, and settings 
   await info.attach('system-page-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });
 
-test('T-629 Development keeps board counts visible and long columns collapsed at 1366x768 @visual', async ({page}, info) => {
+test('T-629 Development fits one screen at 1366x768: the flow and the four panels, long lists folded @visual', async ({page}, info) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
   await mockReadOnlyBackends(page);
   await page.goto('/development');
   const root = page.getByRole('heading', {name: 'Development board'}).locator('xpath=ancestor::main[1]');
   await expect(root).toBeVisible();
-  await expect(root.getByText('42 matching tasks/reviews')).toBeVisible();
-  // owner 21 Oct 2026: the target architecture is one click away above the board, and the app serves the diagrams
-  const arch = root.getByTestId('dev-architecture');
-  await expect(arch.getByRole('link', {name: '1 System'})).toHaveAttribute('href', '/architecture/01-system-architecture.png');
-  const image = await page.request.get('/architecture/01-system-architecture.png');
-  expect(image.status()).toBe(200);
-  expect(image.headers()['content-type']).toContain('image/png');
-  const todo = root.getByRole('region', {name: 'TODO'});
-  await expect(todo.locator(':scope > button')).toHaveCount(2);
-  const more = todo.locator('details');
-  await expect(more).toContainText('Show 4 more');
+  // T-1612 (owner 24 Oct: "more meaningful than to just look like jira"): the flow with counts, then the panels; a long
+  // panel folds behind "Show n more" (the card grows; it never scrolls inside). Behaviour: t1612-dev-board.spec.ts.
+  const flow = root.getByTestId('dev-flow');
+  await expect(flow.locator('li')).toHaveText([/Idea\s*12/, /Building\s*12/, /Built\s*12/, /Live-checked\s*6/]);
+  const building = root.locator('[data-panel="building"]');
+  await expect(building.locator(':scope > ul > li')).toHaveCount(5);
+  const more = building.locator('details');
+  await expect(more).toContainText('Show 7 more');
   await expect(more).not.toHaveAttribute('open', '');
   await more.locator('summary').click();
-  await expect(more.locator('button')).toHaveCount(4);
+  await expect(more.locator('li')).toHaveCount(7);
   const bounds = await page.evaluate(() => {
     const heading = Array.from(document.querySelectorAll('h1')).find(item => item.textContent?.includes('Development board'));
     const root = heading?.closest('main') as HTMLElement;
@@ -109,7 +106,8 @@ test('T-629 Development keeps board counts visible and long columns collapsed at
   expect(bounds.documentHeight, 'Development has no page-level scroll').toBeLessThanOrEqual(769);
   expect(bounds.bottom, 'Development root fits below the shell').toBeLessThanOrEqual(769);
   await more.locator('summary').click();
-  await todo.evaluate(element => { element.scrollTop = 0; });
+  await root.locator('[role="tabpanel"]').evaluate(element => { element.scrollTop = 0; });
+  await page.mouse.move(0, 0);
   await shellSettled(page);
   await expect(page).toHaveScreenshot('development-board-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
   await info.attach('development-board-1366x768', {body: await page.screenshot(), contentType: 'image/png'});

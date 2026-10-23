@@ -15,8 +15,9 @@ describe('target architecture reference', () => {
     for (const file of linked) expect(fs.existsSync(path.join(PUBLIC, file)), file).toBe(true);
     expect(fs.readdirSync(PUBLIC).sort()).toEqual([...linked].sort());
   });
-  it('the page renders the links (always visible, above the board)', () => {
-    const html = renderToStaticMarkup(<DevelopmentBoard />);
+  it('the page renders the links in its Architecture view (T-1612: one click away), with the current-architecture slot', () => {
+    const html = renderToStaticMarkup(<DevelopmentBoard initialView="architecture" />);
+    expect(html).toContain('data-architecture-slot=');
     expect(html).toContain('data-testid="dev-architecture"');
     for (const [, file] of ARCHITECTURE) expect(html).toContain(`href="/architecture/${file}"`);
   });
