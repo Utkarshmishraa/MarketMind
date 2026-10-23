@@ -17,7 +17,6 @@ from __future__ import annotations
 import ast
 import copy
 import re
-import subprocess
 from functools import lru_cache
 from pathlib import Path
 
@@ -153,8 +152,10 @@ def python_reads(path: Path) -> set[str]:
 
 
 def web_reads() -> dict[str, set[str]]:
-    files = subprocess.run(["git", "ls-files", "mia/web"], cwd=ROOT, capture_output=True, text=True,
-                           check=True).stdout.split()
+    # T-1608: walk the tree, not `git ls-files` (the gate and precheck run on a git-archive copy with no .git)
+    skip = {"node_modules", ".next", "test-results", "playwright-report"}
+    files = [p.relative_to(ROOT).as_posix() for p in (ROOT / "mia" / "web").rglob("*")
+             if p.is_file() and not skip.intersection(p.relative_to(ROOT).parts)]
     out: dict[str, set[str]] = {}
     for rel in files:
         if not re.search(r"\.(js|cjs|mjs|jsx|ts|tsx|json)$", rel) or re.search(
