@@ -10,6 +10,7 @@ import {
 } from '@/lib/personal-trades';
 import CopyKiteSymbol from './CopyKiteSymbol';
 import PnlContractFigures from './PnlContractFigures';
+import {plainBasis} from './plain-basis';
 import SetStopForm from './SetStopForm';
 import {
   closedReview, entryStopOf, eventsOf, exitAfterStop, exitSourceOf, fillsTable, fmtTradeR, istDay, istHM, partialExit,
@@ -154,7 +155,7 @@ function Execution({p}) {
           <td className={styles.num}>{r.wait}</td><td className={styles.num}>{r.limit}</td><td>{r.book}</td><td>{r.touch}</td>
           <td className={styles.num}>{r.changes}</td><td>{r.cancelled}</td><td>{r.liquidity}</td></tr>)}</tbody>
       </table>
-      <p className={styles.dim}>{ex.basis}</p>
+      <p className={styles.dim} title={plainBasis(ex.basis).title}>{plainBasis(ex.basis).text}</p>
     </Details>
   </div>;
 }
@@ -166,7 +167,7 @@ function Review({p, ctx}) {
   const sq = squareOffFact(p, ctx.config);
   return <>
     <Execution p={p} />
-    {out.noStop ?<p className={styles.warn}>NO_STOP_RECORDED: {p.no_stop_reason || 'no stop was recorded while it was open'}. trade R is never imputed.</p> : null}
+    {out.noStop ?<p className={styles.warn}>No stop was recorded: {p.no_stop_reason || 'none was set while the trade was open'}. Trade R is never guessed.</p> : null}
     {p.exit_slip?.text ? <p className={styles.crit} data-testid="exit-slip">Stop slip: {IN(p.exit_slip.points)} pts · {fmtRupees(p.exit_slip.rupees, {signed: false})}{isNum(p.exit_slip.of_trade_risk) ? ` · ${IN(p.exit_slip.of_trade_risk)} trade R` : ''} past the stop {fmtPrice(p.exit_slip.stop)}</p> : null}
     {sq ? <p className={styles.warn} data-testid="square-off">{sq}</p> : null}
     <p className={styles.learnBox} data-testid="to-learn"><b>To learn:</b> {review.learn} <span className={styles.dim}>From your own rules and fills, not advice.</span></p>
@@ -308,6 +309,10 @@ export function tradeCards(row, ctx) {
   const gtt = p.broker_gtt;
   const gttOn = open && gtt && (gtt.triggers || []).length;
   return [
+    {id: 'targets', title: 'Targets & stop',
+      body: <><p className={styles.lead} data-testid="levels-lead">{lv.available ? `MIA's rule stop ₹${fmtPrice(lvStop?.value)}${lvT1 ? `, first target ₹${fmtPrice(lvT1.value)}` : ''}, measured from your entry (decision support, not advice).`
+        : `MIA rule levels are ${UNAVAILABLE} for this trade.`}</p><Ladder p={p} open={open} /></>,
+      full: <><RuleLevels p={p} />{learn.idea ? <p className={styles.learnLine}>{learn.idea}</p> : null}</>},
     {id: 'now', title: open ? 'Now' : 'Result', ...age,
       body: <div data-testid="trade-summary">
         <p className={styles.big} data-tone={stale ? undefined : tone(money)}>{fmtRupees(money)}<small> {open ? 'before charges' : isNum(p.net_since_entry) ? 'net after charges' : 'gross'}</small></p>
@@ -324,10 +329,6 @@ export function tradeCards(row, ctx) {
         {learn.risk ? <p className={styles.learnLine}>{learn.risk}</p> : null}
       </>,
       full: <Risk p={p} ctx={{...ctx, hideSetStop: true}} open={open} />},
-    {id: 'targets', title: 'Targets',
-      body: <><p className={styles.lead} data-testid="levels-lead">{lv.available ? `MIA's rule stop ₹${fmtPrice(lvStop?.value)}${lvT1 ? `, first target ₹${fmtPrice(lvT1.value)}` : ''}, measured from your entry (decision support, not advice).`
-        : `MIA rule levels are ${UNAVAILABLE} for this trade.`}</p><Ladder p={p} open={open} /></>,
-      full: <><RuleLevels p={p} />{learn.idea ? <p className={styles.learnLine}>{learn.idea}</p> : null}</>},
     {id: 'plan', title: 'Your plan and GTT', chip: open && gtt ? <Tag tier={gttOn ? 'ok' : 'info'}>{gttOn ? 'GTT ON' : 'NO GTT'}</Tag> : null,
       body: <>
         {open && gtt ? <p className={styles.note} data-testid="broker-gtt">Broker GTT: {(gtt.triggers || []).length
@@ -350,13 +351,16 @@ export function tradeCards(row, ctx) {
       full: <Review p={p} ctx={ctx} />}]),
     {id: 'events', title: 'Events', body: <div data-testid="trade-events"><EventsList p={p} now={ctx.now} /></div>},
     {id: 'basis', title: 'How the money is counted',
-      body: <p className={styles.note}>Your own Kite fills via the Trade Tracker, first in first out; charges from the contract note rates. MIA rule levels are decision support; MIA never places, modifies or cancels an order. Facts only: MIA sets no personal limits.</p>,
+      body: <p className={styles.note} data-testid="basis-short">Profit and loss come from your own Kite fills, first in first out. Charges are estimated from MIA's rate table. MIA never places, modifies or cancels an order.</p>,
       full: <>
-        <PnlContractFigures items={p} testid="pnl-contract" />
-        <PnlContractFigures items={p} scope="today" testid="pnl-contract-today" />
-        {!open ? <p className={styles.note} data-testid="charges-line">Charges: {fmtRupees(p.charges_since_entry, {signed: false})} · {p.charges_since_entry_basis || `UNAVAILABLE: ${p.charges_since_entry_reason || 'Tracker did not send charges_since_entry'}`}</p> : null}
-        <dl className={styles.terms} aria-label="What these words mean">{termsFor(p, {open}).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-        <ul className={styles.naRow} data-testid="na-steps" aria-label="Steps that do not apply to this trade">{NA_STEPS(open, learn).map(t => <li key={t} className={styles.naChip}>{t}</li>)}</ul>
+        <p className={styles.note}>Net is gross minus charges. Gross stays before charges until the trade closes.</p>
+        <Details label="More">
+          <PnlContractFigures items={p} testid="pnl-contract" />
+          <PnlContractFigures items={p} scope="today" testid="pnl-contract-today" />
+          {!open ? <p className={styles.note} data-testid="charges-line" title={plainBasis(p.charges_since_entry_basis).title}>Charges: {fmtRupees(p.charges_since_entry, {signed: false})} · {plainBasis(p.charges_since_entry_basis).text || `UNAVAILABLE: ${plainBasis(p.charges_since_entry_reason).text || 'Tracker did not send charges_since_entry'}`}</p> : null}
+          <dl className={styles.terms} aria-label="What these words mean">{termsFor(p, {open}).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+          <ul className={styles.naRow} data-testid="na-steps" aria-label="Steps that do not apply to this trade">{NA_STEPS(open, learn).map(t => <li key={t} className={styles.naChip}>{t}</li>)}</ul>
+        </Details>
       </>},
   ];
 }

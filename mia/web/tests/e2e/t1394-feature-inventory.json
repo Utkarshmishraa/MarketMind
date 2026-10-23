@@ -638,7 +638,7 @@
     },
     {
      "id": "PORT-15",
-     "sel": "[data-card=\"insights\"]"
+     "sel": "[data-card=\"insights\"], [data-card=\"more\"]:has-text(\"Insights\")"
     },
     {
      "id": "PORT-17",

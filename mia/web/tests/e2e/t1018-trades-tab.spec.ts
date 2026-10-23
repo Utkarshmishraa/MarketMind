@@ -129,7 +129,9 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
     expect(after!.width).toBeCloseTo(before!.width, 0);
     expect(after!.height).toBeCloseTo(before!.height, 0);
     expect(after!.x).toBeCloseTo(before!.x, 0);
-    expect(await pageBox()).toEqual(stripBefore);
+    // on a phone the content scrolls to reach the view buttons, so only the place across and the size must stay
+    const stripAfter = await pageBox();
+    expect(width < 780 ? {...stripAfter, y: 0} : stripAfter).toEqual(width < 780 ? {...stripBefore, y: 0} : stripBefore);
     await expect(views.getByRole('button', {name: 'Selected trade', exact: true})).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await views.getByRole('button', {name: 'Selected trade', exact: true}).click();

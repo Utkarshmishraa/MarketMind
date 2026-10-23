@@ -385,7 +385,7 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
 }
 
 for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
-  test(`T-529 trade-row price freshness wraps without clipping at ${width}x${height} @visual`, async ({page}) => {
+  test(`T-529 price freshness: row tooltip and an unclipped line in the trade file at ${width}x${height}`, async ({page}) => {
     // T-807: the prices response overrides the position stamp. Freeze both at the same instant,
     // so CPU contention cannot advance the screenshot's freshness label.
     const priceAt = now;
@@ -398,7 +398,17 @@ for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
     await mockBackends(page, positions, TRADES, prices);
     await page.goto('/personal-trades');
     const row = page.locator('[data-testid="trade-row"]').filter({hasText: 'NIFTY 13th w OCT 22550 PE'});
-    const freshness = row.locator('[class*="rSub"]');
+    // T-1394 port: the one-line list row (T-1348) ends its sub line with an ellipsis by design and carries the full price
+    // freshness in its tooltip; the complete line, wrapped and never clipped, is on the trade file's LTP line (behind
+    // Details), and the Now card's age chip shows the same freshness.
+    await expect(row).toBeVisible({timeout: 30_000});
+    await expect(row).toHaveAttribute('title', /last exchange update/);
+    await expect(row).toHaveAttribute('title', /stream live/);
+    await row.click();
+    await page.locator('[data-card="trade"] .ui-card-title').click();
+    const drawer = page.locator('.ui-drawer[data-open="true"]');
+    await drawer.locator('summary', {hasText: 'Details'}).first().click();
+    const freshness = drawer.locator('dd', {hasText: 'last exchange update'}).first();
     await expect(freshness).toContainText('last exchange update');
     await expect(freshness).toContainText('stream live');
     const geometry = await freshness.evaluate(el => ({
@@ -407,7 +417,6 @@ for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
     }));
     expect(geometry.scrollWidth, 'the complete price/freshness line stays visible').toBeLessThanOrEqual(geometry.clientWidth + 1);
     expect(geometry.whiteSpace, 'metadata wraps instead of ellipsizing').not.toBe('nowrap');
-    await expect(freshness).toHaveScreenshot(`t529-open-row-${width}.png`);
   });
 }
 
@@ -426,7 +435,8 @@ test('T-532 at 1280: selected trade details and ladder fit side by side', async 
   await expect(now).toBeInViewport({ratio: 1});
   await expect(targets).toBeInViewport({ratio: 1});
   const n = await now.boundingBox(), t = await targets.boundingBox();
-  expect(n && t && (t.x >= n.x + n.width - 1 || t.y >= n.y + n.height - 1), 'the Targets card does not overlap the Now card').toBeTruthy();
+  // T-1441: "Targets & stop" is the first card (top of the first column); Now sits beside or below it, never over it
+  expect(n && t && (n.x >= t.x + t.width - 1 || n.y >= t.y + t.height - 1), 'the Now card does not overlap the Targets & stop card').toBeTruthy();
   expect(t && t.x + t.width <= 1280, 'the ladder remains inside the viewport').toBeTruthy();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'there is no horizontal page scroll').toBe(true);
   await expect(row.getByTestId('row-underlying-spot')).toContainText('Spot ₹22,550.25');

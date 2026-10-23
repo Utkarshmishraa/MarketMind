@@ -9,6 +9,7 @@ import {
   DASH, aggregatePnlContract, displayNameOf, fmtInt, fmtPrice, fmtRMultiple, fmtRupees, isNum, kiteSymbol,
 } from '@/lib/personal-trades';
 import {positionPriceStatus} from './live-prices';
+import {plainText} from './plain-basis';
 import {marketSession} from '@/lib/trading-window';
 
 const num = v => (isNum(v) ? Number(v) : null);
@@ -242,11 +243,11 @@ export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf,
   const todayNet = aggregatePnlContract(closedToday, 'net_today');
   const noClosedToday = closedToday.length === 0;
   out.realised = {value: todayNet.value, label: 'Realised today', sub: todayNet.value == null
-    ? (noClosedToday ? 'No trades closed today' : `net ${UNAVAILABLE}: ${todayNet.reason}`) : todayNet.basis || 'Tracker net_today contract'};
+    ? (noClosedToday ? 'No trades closed today' : `net ${UNAVAILABLE}: ${plainText(todayNet.reason)}`) : plainText(todayNet.basis) || 'Tracker net_today contract'};
   out.gross = {value: todayGross.value, sub: todayGross.value == null
-    ? (noClosedToday ? '' : `${UNAVAILABLE}: ${todayGross.reason}`) : todayGross.basis || 'Tracker pnl_today contract'};
+    ? (noClosedToday ? '' : `${UNAVAILABLE}: ${plainText(todayGross.reason)}`) : plainText(todayGross.basis) || 'Tracker pnl_today contract'};
   out.charges = {value: todayCharges.value,
-    sub: todayCharges.value == null ? (noClosedToday ? '' : `${UNAVAILABLE}: ${todayCharges.reason}`) : todayCharges.basis || 'Tracker charges_today contract'};
+    sub: todayCharges.value == null ? (noClosedToday ? '' : `${UNAVAILABLE}: ${plainText(todayCharges.reason)}`) : plainText(todayCharges.basis) || 'Tracker charges_today contract'};
   const openSnapshot = Array.isArray(positions) ? openPnlSnapshot(positions) : null;
   out.open = openSnapshot
     ? {...openSnapshot, sub: 'gross · open trade rows'}
