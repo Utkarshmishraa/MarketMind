@@ -98,7 +98,18 @@ def fo_close(day: date, root: Path = ROOT) -> time | None:
     return w[1] if w else None
 
 
+def special_session_span(day: date, root: Path = ROOT) -> tuple[time, time] | None:
+    """T-1613: [start, end) of a served special session on ``day`` from mia/config/session_schedule.yaml (Muhurat
+    Sun 8 Nov 2026: 14:05-15:50), else None (also when the schedule reader is missing)."""
+    mod = market_schedule(root)
+    if mod is None:
+        return None
+    return mod.load(root / "mia" / "config" / "session_schedule.yaml").session_span(day)
+
+
 def is_trading_day(day: date, conf: dict[str, str], root: Path = ROOT) -> bool:
+    if special_session_span(day, root) is not None:      # T-1613: a special session on an otherwise closed day
+        return True
     return day.weekday() < 5 and day.isoformat() not in holidays(conf, root)
 
 
@@ -120,6 +131,10 @@ def freeze_state(now: datetime, conf: dict[str, str] | None = None, root: Path =
     today, t = local.date(), local.time().replace(second=0, microsecond=0)
     start, end, eve = hm(conf["FREEZE_START"]), hm(conf["FREEZE_END"]), hm(conf["EVE_WARN_START"])
     trading = is_trading_day(today, conf, root)
+    span = special_session_span(today, root)
+    if span is not None:      # T-1613: a special session freezes its own span (Muhurat 8 Nov 2026: 14:05-15:50)
+        start, end = span
+        conf = {**conf, "FREEZE_START": start.strftime("%H:%M"), "FREEZE_END": end.strftime("%H:%M")}
     stamp = local.strftime("%a %d %b %H:%M IST")
     warn = str(conf.get("OUTSIDE_FREEZE_WARN", "true")).strip().lower() not in ("false", "0", "no", "off")
     if trading and start <= t <= end:

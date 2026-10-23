@@ -28,6 +28,6 @@
     "2026-04-03", "2026-04-14", "2026-05-01", "2026-05-28", "2026-06-26",
     "2026-09-14", "2026-10-02", "2026-10-20", "2026-11-10", "2026-11-24", "2026-12-25"
   ],
-  "special_sessions_pending_times": ["2026-11-08"],
-  "special_sessions_note": "T-1548: 2026-11-08 Muhurat timings are notified (NSE/FAOP/76940, NSE/CMTR/76941, 19 Oct 2026) and recorded with their citations in session_schedule.yaml special_sessions; the day stays pending here (not a trading day, no new alerts: fail closed) until the schedule readers serve a special session's own windows."
+  "special_sessions_pending_times": [],
+  "special_sessions_note": "T-1613: 2026-11-08 Muhurat (NSE/FAOP/76940, NSE/CMTR/76941, 19 Oct 2026) and 2026-02-01 Budget (NSE/FAOP/72352, NSE/CMTR/72349) are served from session_schedule.yaml special_sessions with their own windows (mia/market_schedule.py). List a date here only while its timings are not yet notified (not a trading day, no new alerts: fail closed)."
 }

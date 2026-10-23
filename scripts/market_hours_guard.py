@@ -5,7 +5,9 @@
 `bash scripts/run-gate.sh` or `bash scripts/precheck.sh client` from WSL did not, and loaded the VM the live Docker
 stack runs in. This is the same rule in Python for the bash scripts: a trading day is a weekday that is not a holiday
 in mia/config/market_calendar.json; a calendar that is missing, unreadable or for another year counts every weekday
-(fail safe: hold more, never less); IST is UTC+05:30 all year.
+(fail safe: hold more, never less); IST is UTC+05:30 all year. T-1613: a served special session of
+mia/config/session_schedule.yaml (Muhurat Sun 8 Nov 2026) is a trading day whose freeze is the session's own span
+(14:05-15:50), read through scripts/mm_policy.py and mia/market_schedule.py (the one schedule reader).
 
     python3 scripts/market_hours_guard.py "release gate"     # exit 0 = go on, 2 = refused (message on stderr)
 
@@ -15,6 +17,7 @@ pytest never comes here, so it stays allowed.
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import sys
@@ -26,10 +29,26 @@ IST = timezone(timedelta(hours=5, minutes=30))
 START, END = "08:15", "15:45"      # the change freeze (CLAUDE.md, docs/PROCESS.md)
 
 
+def special_span(day, root: Path):
+    """T-1613: the special session span of ``day`` (mm_policy.special_session_span), None without the policy file."""
+    path = Path(__file__).with_name("mm_policy.py")
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("_mh_guard_mm_policy", path)
+    policy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(policy)
+    return policy.special_session_span(day, root)
+
+
 def hold(now: datetime, calendar_file: Path) -> tuple[bool, str]:
     """(held, why) for `now` under the freeze rule."""
     ist = now.astimezone(IST)
     day = ist.strftime("%Y-%m-%d")
+    span = special_span(ist.date(), Path(calendar_file).resolve().parents[2])
+    if span is not None:
+        clock = ist.strftime("%H:%M")
+        start, end = span[0].strftime("%H:%M"), span[1].strftime("%H:%M")
+        return start <= clock < end, f"{day} {clock} IST, special session {start}-{end} (session_schedule.yaml)"
     note = "calendar verified"
     holiday = False
     try:

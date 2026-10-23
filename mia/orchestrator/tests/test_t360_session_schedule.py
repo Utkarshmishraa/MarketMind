@@ -100,7 +100,7 @@ def test_day_states_holiday_weekend_and_unverified():
     assert s.status(date(2026, 10, 10)).state == ms.WEEKEND
     unverified = s.status(date(2027, 1, 4))                                         # no 2027 holiday list yet
     assert unverified.state == ms.UNVERIFIED and "2027" in unverified.reasons[0] and s.is_trading_day(date(2027, 1, 4)) is None
-    assert s.status(date(2026, 11, 8)).state == ms.UNVERIFIED                       # Muhurat timings pending
+    assert s.status(date(2026, 11, 8)).state == ms.OPEN       # T-1613: Muhurat served (NSE/FAOP/76940, CMTR76941)
     health = s.health(at(date(2027, 1, 4), 10, 0))
     assert health["new_alerts_allowed"] is False and health["state"] == "UNVERIFIED"
     assert s.health(at(CAS, 10, 0))["new_alerts_allowed"] is True
