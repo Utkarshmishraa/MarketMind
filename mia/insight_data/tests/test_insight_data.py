@@ -184,6 +184,12 @@ def test_t599_recorder_stores_two_nearest_expiries_without_mixing_history(monkey
     day, heads, by_id, expiry, _ = _load(store, "NIFTY", "2026-10-05")
     assert day == "2026-10-05" and expiry == "2026-10-06"
     assert len(heads) == 1 and len(by_id) == 1
+    # live 23 Oct (Options OI timeline drawn as a flat block with spikes): the timeline is ONE expiry per minute, never
+    # both recorded chains interleaved; the default is the front expiry, and the page's expiry can be asked for.
+    line = store.timeline("NIFTY", "2026-10-05")
+    assert [(p["time"], p["expiry"]) for p in line] == [("11:00", "2026-10-06")]
+    assert [p["expiry"] for p in store.timeline("NIFTY", "2026-10-05", "2026-10-13")] == ["2026-10-13"]
+    assert store.timeline("NIFTY", "2026-10-04") == []
 
 
 def test_t599_migrates_existing_snapshot_key_without_losing_rows(tmp_path):

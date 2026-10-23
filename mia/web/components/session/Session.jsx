@@ -20,6 +20,7 @@ import {
 } from './model';
 import {GLOSSARY, LEARN, readLearn, TOUR, writeLearn} from './teaching';
 import styles from './Session.module.css';
+import Popover from '../ui/Popover';
 import ResearchOperations from './ResearchOperations';
 
 /** Every read path this page uses (all existing GET routes; tests assert the list). */
@@ -281,7 +282,6 @@ function Notes({notes, error, handlers, screenshots}) {
 export function SessionView({routine, machine, checks, ready, readMark: readAt, risk, controls, notes, notesError, screenshots, learn, onLearn = () => {}, message, handlers = {}, operations}) {
   const [tour, setTour] = useState(-1);
   const [glossary, setGlossary] = useState(false);
-  const [machineInfo, setMachineInfo] = useState(false);
   const live = useMemo(() => ['LIVE', 'UNVERIFIED', 'UNAVAILABLE'].includes(routine.id), [routine.id]);
   const readinessText = ready.state === 'NO CHECKS' ? 'Checks not started' : ready.text;
   return <main className={styles.root} data-session-page>
@@ -289,12 +289,10 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
       <h1 className={styles.title}>Session and checks</h1>
       <span className={`${styles.pill} ${styles.machinePill}`} data-machine={machine?.role || 'unknown'} data-testid="machine-status">
         <span>{machine?.role === 'live' ? 'Live machine' : machine?.role === 'dev' ? 'Development PC' : 'Machine role not set'}</span>
-        <button type="button" className={styles.machineInfoButton} aria-label="Machine details" aria-expanded={machineInfo}
-          aria-controls="machine-details" onClick={() => setMachineInfo(value => !value)}>ⓘ</button>
-        {machineInfo && <span id="machine-details" className={styles.machineNote} role="note">
+        <Popover triggerClassName={styles.machineInfoButton} panelClassName={styles.machineNote} label="Machine details" id="machine-details" trigger="ⓘ">
           This machine role comes from the environment, not a browser setting{machine?.source ? ` · source: ${W(machine.source)}` : ''}.
           {machine?.role === 'dev' ? ' Do not log in to Kite here.' : ''}
-        </span>}
+        </Popover>
       </span>
       <span className={styles.pill} data-tone={live ? 'decide' : 'info'} data-testid="routine-line" title={routine.text}>{W(routine.text)}</span>
       <a href="#readiness" className={styles.pill} data-tone={ready.state === 'PASS' ? 'ok' : ready.state === 'FAIL' ? 'critical' : 'info'}>{readinessText}</a>

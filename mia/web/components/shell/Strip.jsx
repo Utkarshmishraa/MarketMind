@@ -10,6 +10,7 @@ import {istClock, istDateWeekday, refreshedAgo, timestampAge} from '@/lib/ist-fo
 import {LAYOUT} from '@/lib/ui-layout.js';
 import PageBar from '../ui/PageBar';
 import Icon from '../ui/Icon';
+import {useDismiss} from '../ui/Popover';
 import styles from './Shell.module.css';
 import {plainText} from '@/lib/plain-words';
 
@@ -33,19 +34,12 @@ export function clockView(now, refreshedAt, statusAt, pollMs) {
 
 function HelpMenu({learn, onLearn, density, onDensity, onHelp, onTour, version}) {
   const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    const onKey = (e) => { if (e.key === 'Escape') { setOpen(false); ref.current?.querySelector('button')?.focus(); } };
-    document.addEventListener('pointerdown', onDoc);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('pointerdown', onDoc); document.removeEventListener('keydown', onKey); };
-  }, [open]);
+  const ref = useRef(null), button = useRef(null);
+  useDismiss(open, () => setOpen(false), [ref], button);   // the shared popover behaviour (Esc, a click outside, focus back)
   const pick = (fn) => () => { fn(); setOpen(false); };
   return (
     <div className={styles.menuWrap} ref={ref}>
-      <button type="button" className={`${styles.iconBtn} ui-plain`} data-control="menu" aria-haspopup="menu" aria-expanded={open} aria-controls="shell-help-menu"
+      <button type="button" ref={button} className={`${styles.iconBtn} ui-plain`} data-control="menu" aria-haspopup="menu" aria-expanded={open} aria-controls="shell-help-menu"
         aria-label="Help menu" title="Help · Tour · Learn mode · Density · version" onClick={() => setOpen((x) => !x)}>?</button>
       {open ? (
         <div id="shell-help-menu" className={styles.menu} role="menu" aria-label="Help and display">

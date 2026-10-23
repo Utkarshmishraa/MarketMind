@@ -3,7 +3,7 @@
 // (Targets & stop, Now / Result and outcome, At the stop, Your plan and GTT, Fills and orders, Events, How the money is counted) and a one-line
 // head (name, state, why, chart link F, Copy Kite symbol). Pure render from the Tracker payload, risk-day and config; the only write control is "Set my stop"
 // (PC only), which records a stop for R and the outcome and places no order.
-import {useState} from 'react';
+import Popover from '../ui/Popover';
 import {
   DASH, LEVELS_LABEL, displayNameOf, eventLabel, fmtHold, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum,
   kiteExpiryLabel, outcomeLabel, riskNowLine, sizingOf, sortedEvents, verdictOf,
@@ -151,11 +151,14 @@ function Execution({p}) {
     {ex.lesson ? <p className={styles.learnBox} data-testid="execution-lesson"><b>Exit:</b> {ex.lesson}</p> : null}
     {ex.entryLesson ? <p className={styles.note} data-testid="execution-entry-lesson"><b>Entry:</b> {ex.entryLesson}</p> : null}
     <Details label="Details: orders and the book at placement">
-      <table className={styles.table} data-testid="execution-table" aria-label="Orders of this trade">
-        <thead><tr><th>Order</th><th>Placed</th><th>Filled</th><th>Waited</th><th>Limit</th><th>Book at placement</th><th>Limit vs book</th><th>Price changes</th><th>Cancelled attempts</th><th>Contract volume</th></tr></thead>
-        <tbody>{ex.rows.map(r => <tr key={r.key}><td>{r.role} · {r.order}</td><td className={styles.num}>{r.placed}</td><td className={styles.num}>{r.filled}</td>
-          <td className={styles.num}>{r.wait}</td><td className={styles.num}>{r.limit}</td><td>{r.book}</td><td>{r.touch}</td>
-          <td className={styles.num}>{r.changes}</td><td>{r.cancelled}</td><td>{r.liquidity}</td></tr>)}</tbody>
+      {/* live 23 Oct: ten one-fact columns ran past the drawer's right edge (Price changes, Cancelled attempts and Contract
+          volume cut off). Five columns, each fact on its own line, so the table fits the drawer and no figure is split. */}
+      <table className={`${styles.table} ${styles.execTable}`} data-testid="execution-table" aria-label="Orders of this trade">
+        <thead><tr><th>Order</th><th>Placed → filled</th><th>Limit and the book at placement</th><th>Changes</th><th>Contract volume</th></tr></thead>
+        <tbody>{ex.rows.map(r => <tr key={r.key}><td>{r.role} · {r.order}</td>
+          <td><span className={styles.num}>{r.placed}</span> → <span className={styles.num}>{r.filled}</span><span className={styles.cellLine}>waited {r.wait}</span></td>
+          <td><span className={styles.num}>limit {r.limit}</span><span className={styles.cellLine}>{r.book}</span><span className={styles.cellLine}>{r.touch}</span></td>
+          <td><span className={styles.cellLine}>price changes {r.changes}</span><span className={styles.cellLine}>{r.cancelled === 'none' ? 'no cancelled attempt' : r.cancelled}</span></td><td>{r.liquidity}</td></tr>)}</tbody>
       </table>
       <p className={styles.dim} title={plainBasis(ex.basis).title}>{plainBasis(ex.basis).text}</p>
     </Details>
@@ -228,7 +231,6 @@ const NA_STEPS = (open, learn) => [
 
 /** The one-line head of the selected trade: name, where it is, its state chip, why, the chart link (F) and Copy Kite symbol. */
 export function TradeHead({row, ctx}) {
-  const [why, setWhy] = useState(false);
   if (!row) return <p className={styles.headEmpty} data-testid="trade-head">Select a trade on the left to see its cards.</p>;
   const p = row.p, open = row.kind === 'open';
   const chip = rowChip(row, ctx);
@@ -241,13 +243,12 @@ export function TradeHead({row, ctx}) {
     <span className={styles.headKind} title={`${where}${product ? ` · ${product}` : ''}${expiry ? ` · expiry ${expiry}` : ''} · not linked to an MIA idea`}>
       {where}{product ? <> · <Tag tier="info">{product}</Tag></> : ` · product ${UNKNOWN}`}{expiry ? ` · expiry ${expiry}` : ''}</span>
     <Tag tier={chip.tier}>{chip.word}</Tag>
-    <button type="button" className={styles.why} aria-expanded={why} onClick={() => setWhy(v => !v)}>Why am I seeing this?</button>
+    <Popover wrapClassName={styles.whyWrap} triggerClassName={styles.why} panelClassName={styles.whyText} trigger="Why am I seeing this?" width={520}>{WHY[chip.why] || ''}</Popover>
     <span className={styles.headActs}>
       {p.underlying ? <a className={styles.btn} href={`/chart?symbol=${encodeURIComponent(p.underlying)}`} target="_blank" rel="noreferrer"
         aria-keyshortcuts="F" data-chart-link="true" title="Opens the Live chart page in a new tab; nothing is loaded here until you ask">{p.underlying} chart (F)</a> : null}
       <CopyKiteSymbol symbol={p.tradingsymbol} exchange={p.exchange} compact />
     </span>
-    {why ? <p className={styles.whyText} role="note">{WHY[chip.why] || ''}</p> : null}
   </div>;
 }
 
