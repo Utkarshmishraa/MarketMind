@@ -251,9 +251,11 @@ services:
         target: /var/lib/mia/insight-session
         bind:
           create_host_path: true
+      # T-1567: read-only (the server only checks the session recorder's log age; jobs owns replay_lab/data)
       - type: volume
         source: replay-data
         target: /opt/mia/replay_lab/data
+        read_only: true
         volume:
           nocopy: true
     networks: [backend, kite-egress]
