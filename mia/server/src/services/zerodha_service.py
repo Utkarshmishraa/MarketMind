@@ -146,7 +146,8 @@ def _load_snapshot_holdings() -> list[dict]:
                 "dataComplete": item.get("dataComplete", all(_known(item.get(k)) is not None
                                                              for k in ("quantity", "avgPrice", "ltp", "pnl"))),
                 "missingFields": list(item.get("missingFields") or []),
-                "dayChangePct": float(item.get("dayChangePct", 0) or 0),
+                # T-1438: a day change the broker did not send stays None (the page says so), never 0.00 %.
+                "dayChangePct": _known(item.get("dayChangePct")),
                 "sector": str(item.get("sector", "Unknown") or "Unknown"),
                 "exchange": str(item.get("exchange", "") or ""),
                 "instrumentToken": item.get("instrument_token") or item.get("instrumentToken"),
@@ -161,12 +162,12 @@ def _normalize_holding(item: dict) -> dict:
     # T-154: CSV and snapshot-fallback holdings follow the same rule as live ones — unknown stays None.
     if {"symbol", "avgPrice", "ltp"}.issubset(item.keys()):
         quantity, avg_price, ltp = _known(item.get("quantity")), _known(item.get("avgPrice")), _known(item.get("ltp"))
-        day_change_pct = float(item.get("dayChangePct", 0) or 0)
+        day_change_pct = _known(item.get("dayChangePct"))
         symbol = item.get("symbol") or "UNKNOWN"
     else:
         quantity = _known(item.get("quantity"))
         avg_price, ltp = _known(item.get("average_price")), _known(item.get("last_price"))
-        day_change_pct = float(item.get("day_change_percentage", 0) or 0)
+        day_change_pct = _known(item.get("day_change_percentage"))
         symbol = item.get("tradingsymbol") or item.get("instrument_token") or "UNKNOWN"
     pnl = _known(item.get("pnl"))
     if pnl is None and None not in (ltp, avg_price, quantity):
