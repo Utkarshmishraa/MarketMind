@@ -18,6 +18,7 @@ version hashes, machine-local signal-engine override) degrades to null instead o
 """
 from __future__ import annotations
 
+import ast
 import fnmatch
 import json
 import os
@@ -415,6 +416,110 @@ def registry_problems(registry: dict, root: Path | None = None) -> list[str]:
         rels = settings_files(root) if item.get("file") == "*" else [item.get("file")]
         if not any(fnmatch.fnmatchcase(leaf, item.get("pattern", "")) for rel in rels for leaf in file_leaves(rel, root)):
             problems.append(f"ignored {item.get('file')} {item.get('pattern')}: matches no key (stale)")
+    return problems
+
+
+# ── code constants (T-1193) ───────────────────────────────────────────────────────────────────────────────
+# A trading value written as a module constant must not escape the registry. Every module-level UPPER_CASE constant
+# whose value is a number, or a tuple/list/dict of numbers, in the `code_constants.scope` folders must be classified
+# by exactly one `code_constants.constants` entry. TRADING_VALUE and MARKET_FACT entries name one constant and record
+# its value (a silent change fails the guard) and status; VALIDATED needs evidence. Other classes give a reason.
+
+CODE_VALUE_CLASSES = ("TRADING_VALUE", "MARKET_FACT")
+CODE_OTHER_CLASSES = ("OPERATIONS", "PROTOCOL", "MATH", "DISPLAY")
+_CONST_NAME = re.compile(r"_?[A-Z][A-Z0-9_]*")
+
+
+def _numeric_node(node: Any) -> bool:
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        node = node.operand
+    if isinstance(node, (ast.Tuple, ast.List)) and node.elts:
+        return all(_numeric_node(e) for e in node.elts)
+    if isinstance(node, ast.Dict) and node.values:
+        return (all(isinstance(k, ast.Constant) for k in node.keys)        # literal keys only (not names / ** spread)
+                and all(_numeric_node(v) for v in node.values))
+    return isinstance(node, ast.Constant) and type(node.value) in (int, float)
+
+
+def _plain(value: Any) -> Any:
+    if isinstance(value, (tuple, list)):
+        return [_plain(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    return value
+
+
+def code_constants_found(scope: list[str], root: Path | None = None) -> dict[tuple[str, str], Any]:
+    """(repo-relative file, NAME) -> literal value of every numeric module-level constant in ``scope`` (tests excluded)."""
+    base = Path(root or REPO_ROOT)
+    files: list[Path] = []
+    for rel in scope:
+        path = base / rel
+        files.extend([path] if path.is_file() else sorted(path.rglob("*.py")))
+    found: dict[tuple[str, str], Any] = {}
+    for path in files:
+        rel = path.relative_to(base).as_posix()
+        if "/tests/" in f"/{rel}" or path.name.startswith("test_") or path.name == "conftest.py":
+            continue
+        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                name, value = node.targets[0].id, node.value
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+                name, value = node.target.id, node.value
+            else:
+                continue
+            if _CONST_NAME.fullmatch(name) and _numeric_node(value):
+                found[(rel, name)] = _plain(ast.literal_eval(value))
+    return found
+
+
+def code_constant_problems(registry: dict, root: Path | None = None) -> list[str]:
+    """Unclassified constants, entries naming a constant that does not exist, wrong recorded values, bad fields."""
+    block = registry.get("code_constants") or {}
+    scope = block.get("scope") or []
+    if not scope:
+        return ["code_constants.scope is missing"]
+    found = code_constants_found(scope, root)
+    problems: list[str] = []
+    claimed: dict[tuple[str, str], int] = {}
+    status = {"VALIDATED", "UNVALIDATED", "UNCALIBRATED"}
+    for i, entry in enumerate(block.get("constants") or []):
+        cls, rel = entry.get("class"), entry.get("file", "")
+        names = [entry["name"]] if entry.get("name") else list(entry.get("names") or [])
+        where = f"code_constants[{i}] {rel} {','.join(names) or '?'}"
+        if not names:
+            problems.append(f"{where}: no name")
+        for name in names:
+            key = (rel, name)
+            claimed[key] = claimed.get(key, 0) + 1
+            if key not in found:
+                problems.append(f"{where}: {rel} has no numeric constant {name} (stale entry)")
+        if cls in CODE_VALUE_CLASSES:
+            if not entry.get("name"):
+                problems.append(f"{where}: a {cls} entry names exactly one constant (name:)")
+            elif (rel, entry["name"]) in found and _plain(entry.get("value")) != found[(rel, entry["name"])]:
+                problems.append(f"{where}: recorded value {entry.get('value')!r} differs from the code "
+                                f"{found[(rel, entry['name'])]!r} (a trading value changed without the registry)")
+            if entry.get("status") not in status:
+                problems.append(f"{where}: bad status {entry.get('status')}")
+            if not entry.get("meaning"):
+                problems.append(f"{where}: missing meaning")
+            if entry.get("status") == "VALIDATED":
+                evidence = entry.get("evidence") or []
+                if not evidence or not all(isinstance(e, dict) and str(e.get("url", "")).startswith("https://")
+                                           and e.get("title") and e.get("retrieved") for e in evidence):
+                    problems.append(f"{where}: VALIDATED needs evidence [{{url, title, retrieved}}]")
+        elif cls in CODE_OTHER_CLASSES:
+            if not entry.get("reason"):
+                problems.append(f"{where}: missing reason")
+        else:
+            problems.append(f"{where}: bad class {cls}")
+    for key in sorted(found):
+        if claimed.get(key, 0) == 0:
+            problems.append(f"{key[0]} {key[1]} = {found[key]!r}: unclassified code constant (add it to "
+                            "code_constants in mia/config/settings_registry.yaml)")
+        elif claimed[key] > 1:
+            problems.append(f"{key[0]} {key[1]}: classified more than once")
     return problems
 
 
