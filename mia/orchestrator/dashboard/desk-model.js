@@ -618,12 +618,17 @@
     const p = (item && item.payload) || {};
     const h = p.backtest_hold && typeof p.backtest_hold === 'object' ? p.backtest_hold : {};
     const cell = p.backtest_gate?.cell?.own || {};
-    const fam = h.family || p.backtest_gate?.family || p.family || null;
-    const n = num(h.n) ? h.n : num(cell.n) ? cell.n : null;
-    const t1 = num(h.t1_rate) ? h.t1_rate : cell.t1_rate, be = num(h.break_even_rate) ? h.break_even_rate : cell.break_even_t1_rate;
-    const ex = num(h.expectancy_after_costs) ? h.expectancy_after_costs : cell.expectancy;
-    const st = num(h.stressed) ? h.stressed : cell.stressed_expectancy;
-    const asOf = h.as_of || cell.to_session || null;
+    // T-1572: the server sends the held card's numbers in backtest_hold.figures (backtest_gate.py hold_figures: n,
+    // t1_rate, break_even_t1_rate, expectancy, stressed_expectancy, as_of); the top-level keys and the gate cell stay
+    // fallbacks. The first figure that is a number wins; a missing one is said, never invented.
+    const g = h.figures && typeof h.figures === 'object' ? h.figures : {};
+    const pick = (...vs) => vs.find(num);
+    const fam = g.family || h.family || p.backtest_gate?.family || p.family || null;
+    const n = pick(g.n, h.n, cell.n) ?? null;
+    const t1 = pick(g.t1_rate, h.t1_rate, cell.t1_rate), be = pick(g.break_even_t1_rate, h.break_even_rate, cell.break_even_t1_rate);
+    const ex = pick(g.expectancy, h.expectancy_after_costs, cell.expectancy);
+    const st = pick(g.stressed_expectancy, h.stressed, cell.stressed_expectancy);
+    const asOf = g.as_of || h.as_of || cell.to_session || null;
     if (n === null && !num(t1) && !num(ex)) return `${fam || 'family not stated'} · backtest numbers not in this answer (${h.reason || h.code || p.backtest_gate?.code || 'no reason recorded'})`;
     return `${fam || 'family not stated'} · n ${n ?? '—'} · T1 ${pctOf(t1)} vs break-even ${pctOf(be)} · expectancy ${rupeesLot(ex)}/lot after costs (stressed ${rupeesLot(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}`;
   }
@@ -2625,13 +2630,183 @@
     if (st.n >= 2) { st.shown = raw; st.n = 0; }
     return st.shown;
   }
+  // T-1574 (owner 24 Oct: the Desk moves into the web app, staged): what the old Desk (desk-v2.js) and the React Desk
+  // (mia/web/components/desk) share for the case file and the KPI strip, pure, so both draw the same facts.
+  // An entry card's evidence (server ideas/router.py DESK_DETAIL_KEYS) is left out of /monitor?view=desk and read from
+  // GET /inbox/{event_id} when the case opens. caseDetailNeeded says whether a row needs that read; withCaseDetail merges
+  // its answer ({state: 'loading' | 'ok' | 'error', body, reason}) into the row: only these keys, so the list fields
+  // (status, gate verdict, liquidity, approval) stay the fresher /monitor row's. A held card also gets its full backtest
+  // records (T-1563).
+  // T-1261: the card an Alerts-button focus request opens: the alert group with that id (or 'latest' = the newest
+  // unacknowledged CRITICAL, else the newest open CRITICAL / ACTION on a row). {key, row, group} or null.
+  function focusTarget(model, id, isAcked) {
+    const acked = typeof isAcked === 'function' ? isAcked : () => false;
+    const atOf = g => Date.parse(g?.latest?.event_at || '') || 0;
+    const hit = g => g && !acked(g) && (String(g.id) === id || (g.ids || []).map(String).includes(id));
+    const crit = [...(model.critical || [])].sort((x, y) => atOf(y.group) - atOf(x.group));
+    const byId = id !== 'latest' && crit.find(c => hit(c.group));
+    if (byId) return byId;
+    const open = model.rows.filter(r => r.lane !== 'ended').flatMap(r => (r.alerts || []).filter(g => !acked(g) && (g.tier === 'critical' || g.tier === 'action')).map(g => ({key: r.key, row: r, group: g})));
+    return (id !== 'latest' && open.find(o => hit(o.group))) || crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
+  }
+  // This row's events, newest first, at most 40: its alert groups (T-1270: a service kind in plain words), a position's
+  // leg events and the idea's own lifecycle events. {at, tier ('acked' once acknowledged), text}.
+  function caseEvents(row, isAcked) {
+    const acked = typeof isAcked === 'function' ? isAcked : () => false;
+    const items = [];
+    (row.alerts || []).forEach(g => items.push({at: g.latest.event_at, tier: acked(g) ? 'acked' : g.tier, text: `${serviceAlertText(g.latest) || words(g.latest.event_type).toLowerCase()}${g.count > 1 ? ` ×${g.count}` : ''}${num(g.latest.price) ? ` at ${price(g.latest.price)}` : ''}`}));
+    if (row.kind === 'position') items.push(...legEvents(row.src).filter(e => !items.some(i => i.at === e.at)));
+    if (row.idea?.events) row.idea.events.forEach(e => items.push({at: e.at, tier: 'info', text: `${words(e.type).toLowerCase()}${num(e.price) ? ` at ${price(e.price)}` : ''}`}));
+    items.sort((a, b) => tsOf(b.at) - tsOf(a.at));
+    return items.slice(0, 40);
+  }
+  // T-1348: what one list card shows (four lines in a fixed-height card), for both Desks. Line 1 the contract; line 2 the
+  // price with its age and source and the distance to the entry; line 3 E / SL / T1 (a held card: its backtest numbers,
+  // T-1357); line 4 the side, the weak-entry chip (T-1322), the four plain answers as dots (T-1359) and at most two chips,
+  // the row's own status chip always among them (audit 9 Oct).
+  const CHIP_TONE = f => (f === PAST_SL ? 'crit' : f === 'CHASE' || /EXIT|EXPIRES/.test(f) ? 'act' : 'info');
+  function rowView(row, glossary, selected) {
+    const weak = row.kind === 'idea' || row.kind === 'position' ? weakEntryOf(row.src) : null;
+    const plain = row.kind === 'idea' ? plainOf(row.src, glossary || null) : null;
+    const chips = [...(row.flags || []).map(f => [f, CHIP_TONE(f)]), ...(row.chip ? [[row.chip.text, row.chip.tone]] : []),
+      ...(row.snoozed ? [['SNOOZED', 'mute']] : []), ...(row.capped ? [['CAPPED', 'mute']] : [])].slice(0, 2);
+    if (row.chip && !chips.some(([t]) => t === row.chip.text)) chips[chips.length - 1] = [row.chip.text, row.chip.tone];
+    const line2 = row.line2 || row.sub || '';
+    const answers = plain && plain.answers.length ? plain.answers : [];
+    return {
+      weak, line2, subTitle: row.sub || line2, dist: row.dist || '',
+      distTone: row.pastSl ? 'crit' : typeof row.distPct === 'number' && row.distPct <= 0.5 ? 'near' : '',
+      line3: row.holdLine || row.lvl || '',
+      line3Title: row.holdLine ? `Backtest: ${row.holdLine}${row.lvl ? ` · ${row.lvl} (${unitOf(row)})` : ''}` : row.lvl ? `${row.lvl} (${unitOf(row)})` : '',
+      metric: row.metric, metricTone: row.metricTone || '', side: row.side || '',
+      glyph: row.tier === 'acked' ? 'acked' : row.tier || 'none',
+      glyphTitle: row.tier === 'acked' ? 'alert acknowledged' : row.tier ? `${row.tier} tier` : 'no alert',
+      dots: answers.map(a => ({id: a.id, tone: a.tone})),
+      dotsTitle: answers.map(a => `${a.question} ${a.text}`).join('\n'),
+      dotsLabel: answers.map(a => `${a.question} ${a.colour.toLowerCase()}: ${a.text}`).join('. '),
+      chips: chips.map(([text, tone]) => ({text, tone})),
+      dim: Boolean(row.dim), test: Boolean(row.test), capped: Boolean(row.capped), pastSl: Boolean(row.pastSl),
+      ariaLabel: `${row.name}${row.side ? ` · ${row.side}` : ''}. ${row.chip ? row.chip.text : ''}${row.pastSl ? `. ${PAST_SL}` : ''}${weak ? `. ${weak.text}` : ''}`,
+      sig: [row.name, row.side, line2, row.sub, row.dist, row.holdLine || row.lvl || '', row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, selected, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])],
+    };
+  }
+  // T-1401: the Waiting-for-entry section: how many rows show (all on a phone or when opened; none at the 1366
+  // breakpoint, the nearest 3 wider) and its head ("nearest NIFTY 0.4% · all (5) ▸"). bp = ui-core breakpointFor's key.
+  function entryLaneView(rows, {bp, phone, all} = {}) {
+    const list = Array.isArray(rows) ? rows : [];
+    const shown = phone || all ? list.length : Math.min(list.length, bp === '1366' || !bp ? 0 : 3);
+    const first = list[0];
+    const head = !list.length ? '' : `${first && first.dist ? `nearest ${String(first.name || '').split(' ')[0]} ${first.dist}` : ''}${shown < list.length ? ` · all (${list.length}) ▸` : all ? ' · fewer ▴' : ''}`;
+    return {shown, head, hidden: !list.length || Boolean(phone && !first?.dist), expanded: shown === list.length};
+  }
+  // T-1401: a folded footer section's short title (its full title, with the newest time, is the tooltip)
+  const FOOTER_SHORT = Object.freeze({done: 'Done today', hardexit: 'Hard to exit', held: 'Held by backtest'});
+  // The read bundle buildDesk / caseSteps / ticketOf take, from the Desk's reads (one shape for both Desks)
+  function srcBundle(d) {
+    const r = d || {};
+    return {monitor: r.monitor || null, testQueue: r.testQueue || null, picks: r.picks || null, observed: r.observed || null, plan: r.plan || null,
+      ideas: r.ideas || null, history: r.history || null, budget: r.budget || null, session: r.session || null, limits: r.limits || {},
+      outcomes: r.outcomes || null, riskDay: r.riskDay || null, seen: r.seen || new Map(), alertHistory: r.alertHistory || null,
+      dayPolicy: r.dayPolicy || null, familyEvidence: r.familyEvidence || null, soundNote: typeof r.soundNote === 'function' ? r.soundNote : () => ''};
+  }
+  // The Desk's same-origin reads and their poll periods (ms), one list for both Desks.
+  const API_BASE = '/api/orchestrator';
+  const SOURCES = Object.freeze({
+    // T-602: view=desk leaves each entry card's evidence out (CASE_DETAIL_KEYS); the case file reads it from
+    // GET /inbox/{event_id} when the card opens. alerts-fx.js and desk-live-prices.js poll this SAME url.
+    monitor: {url: `${API_BASE}/monitor?mode=live&view=desk`, ms: 15000},
+    picks: {url: `${API_BASE}/picks`, ms: 10000}, observed: {url: `${API_BASE}/observed-signals`, ms: 10000},
+    plan: {url: `${API_BASE}/premarket-plan`, ms: 60000}, session: {url: `${API_BASE}/session/mode`, ms: 30000},
+    budget: {url: `${API_BASE}/risk-budget`, ms: 60000}, riskDay: {url: `${API_BASE}/risk-day`, ms: 30000},
+    ideas: {url: `${API_BASE}/ideas?mode=live&limit=400&notified_only=true`, ms: 60000}, config: {url: `${API_BASE}/ideas/config`, ms: 300000},
+    history: {url: `${API_BASE}/inbox?mode=live&limit=200`, ms: 60000}, testMode: {url: `${API_BASE}/test-mode`, ms: 60000},
+    testQueue: {url: `${API_BASE}/inbox?mode=replay&view=queue&limit=500`, ms: 15000}, outcomes: {url: `${API_BASE}/session-outcomes`, ms: 60000},
+    // the SAME source key alert-acks.js polls (60 s); its loader adds today's IST date (?date=)
+    alertHistory: {url: `${API_BASE}/alerts/history`, ms: 60000},
+    // 8 Oct 2026: the SAME source key alerts-fx.js polls (new-idea sound policy, ranked shortlist, NSE calendar for carried ideas)
+    dayPolicy: {url: `${API_BASE}/desk/day-policy`, ms: 300000},
+    // T-409 / U1: the NIFTY market-context card (read-only)
+    niftyCtx: {url: `${API_BASE}/nifty-context`, ms: 30000},
+    // T-870 / T-872: each idea family's rule basis and latest measured edge (read-only; changes nightly at most)
+    familyEvidence: {url: `${API_BASE}/family-evidence`, ms: 600000},
+    // T-1401: the NIFTY side KPI (the SAME source key desk-watch.js polls: no extra request)
+    watch: {url: `${API_BASE}/desk/watch`, ms: 15000},
+    // alert-acks.js's source: which alert groups are acknowledged / snoozed
+    acks: {url: `${API_BASE}/alerts/acks`, ms: 60000},
+  });
+  const CASE_DETAIL_KEYS = Object.freeze(['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest']);
+  function caseDetailNeeded(row, monitorView) {
+    const s = row && row.kind === 'idea' ? row.src : null;
+    return Boolean(s && s.event_id && monitorView === 'desk' && !CASE_DETAIL_KEYS.some(k => k in s));
+  }
+  function withCaseDetail(row, detail, monitorView) {
+    if (!caseDetailNeeded(row, monitorView)) return row;
+    const s = row.src;
+    if (detail && detail.body) {
+      const merged = {...s, _detail: 'ok'};
+      for (const k of CASE_DETAIL_KEYS) if (k in detail.body) merged[k] = detail.body[k];
+      const dp = detail.body.payload;
+      if (s.payload && typeof s.payload.backtest_family === 'string' && dp && typeof dp === 'object') {
+        merged.payload = {...s.payload};
+        for (const k of ['backtest_gate', 'backtest_hold']) if (dp[k] && typeof dp[k] === 'object') merged.payload[k] = dp[k];
+      }
+      return {...row, src: merged};
+    }
+    return {...row, src: {...s, _detail: (detail && detail.state) || 'loading', _detail_reason: (detail && detail.reason) || null}};
+  }
+  // T-1401 (T-1394 section 6.2): the KPI strip's six facts in priority order, each from one field the Desk already reads,
+  // with the age of that read and its basis. `reads`: {monitor, monitorError, riskDay, watch, at: {source: epoch ms},
+  // err: {source: message}}. The drawer body of each KPI is the caller's (by id); `loss` rides on the losses KPI.
+  function deskKpiFacts(desk, reads, now) {
+    const d = reads || {}, at = d.at || {}, err = d.err || {};
+    const lane = id => (desk && desk.lanes ? desk.lanes.find(l => l.id === id) : null) || {rows: [], total: 0};
+    const pct = v => (num(v) ? `${Math.abs(v) < 1 ? v.toFixed(2) : v.toFixed(1)}%` : '');
+    const mon = !d.monitorError && d.monitor ? at.monitor || null : null;
+    const monReason = d.monitorError ? `Orchestrator not answering (${d.monitorError})` : '';
+    const loading = !d.monitor && !d.monitorError;
+    const act = lane('active'), dec = lane('decide'), ent = lane('entry'), done = lane('done');
+    const atStop = act.rows.filter(r => r.chip?.text === 'STOP REACHED' || r.pastSl).length;
+    const near = act.rows.filter(r => r.chip?.text === 'STOP NEAR').length;
+    const newest = Math.max(0, ...dec.rows.map(r => r.sortAt || 0));
+    const nearest = ent.rows[0] || null;
+    const k = [];
+    k.push({id: 'open', label: 'Open trades', loading, value: desk.trackerDown ? null : String(act.total), reason: desk.trackerDown ? 'Trade Tracker unavailable: positions UNKNOWN' : monReason,
+      change: atStop ? `${atStop} at its stop` : near ? `${near} near stop` : '', state: atStop ? 'crit' : near ? 'act' : 'info',
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor active (Tracker positions)', help: 'Your open trades; red when one is at its stop'});
+    k.push({id: 'decide', label: 'Decide now', loading, value: String(dec.total), unit: dec.total === 1 ? 'idea' : 'ideas', reason: monReason,
+      change: newest ? `newest ${hhmm(new Date(newest).toISOString())}` : '', state: dec.total ? 'dec' : 'info',
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue: entry reached, tracked ideas waiting for your buy', help: 'Ideas whose entry is reached and the ideas you track that wait for your buy'});
+    k.push({id: 'waiting', label: 'Waiting for entry', loading, value: String(ent.total), reason: monReason,
+      change: nearest && num(nearest.distPct) ? `nearest ${pct(nearest.distPct)}` : '', state: 'info',
+      asOf: mon, staleAfterS: 60, source: 'GET /monitor watch: ideas waiting for their entry, nearest first', help: 'Ideas still waiting for their trigger or entry price'});
+    const pat = d.riskDay?.pattern || null, streak = (Array.isArray(pat?.checks) ? pat.checks : []).find(c => c && c.name === 'loss_streak') || null;
+    const loss = lossPatternBanner(pat, now);
+    const lossN = num(pat?.facts?.losses_in_a_row) ? pat.facts.losses_in_a_row : num(streak?.value) ? streak.value : null;
+    k.push({id: 'losses', label: 'Losses in a row', loading: !at.riskDay && !err.riskDay, value: lossN === null ? null : String(lossN),
+      reason: !d.riskDay ? 'risk-day not readable' : pat?.status === 'UNKNOWN' ? 'your trades today could not be read' : pat?.enabled === false ? 'loss warnings are off' : 'not in the risk-day answer',
+      change: num(streak?.limit) ? `warns at ${streak.limit}` : '', state: loss && loss.state === 'WARN' ? 'act' : 'info',
+      asOf: at.riskDay || null, staleAfterS: 120, source: 'GET /risk-day pattern.facts.losses_in_a_row (your preference, advisory)', help: 'Losing trades in a row today; advisory only, nothing is blocked', loss});
+    const b = d.watch?.bias || null;
+    const side = b && b.state !== 'UNAVAILABLE' && b.side ? ({CALLS: 'Calls', PUTS: 'Puts', NONE: 'None'}[b.side] || words(b.side)) : null;
+    const watchAt = at.watch || null;
+    k.push({id: 'nifty', label: 'NIFTY side', loading: !watchAt && !err.watch, value: side, reason: b ? (b.reason || 'NIFTY bias unavailable') : 'GET /desk/watch not readable',
+      change: b && b.since_ist ? `since ${b.since_ist}` : '', state: b && b.state === 'STALE' ? 'act' : 'info',
+      asOf: watchAt && b && num(b.age_seconds) ? watchAt - b.age_seconds * 1000 : watchAt, staleAfterS: 600,
+      source: 'GET /desk/watch bias (NIFTY context, closed 5-minute bars): context, not a price and not a signal', help: 'Which side the NIFTY context favours; context only'});
+    const closed = desk.closedRows ? desk.closedRows.length : 0;
+    k.push({id: 'done', label: 'Done today', loading, value: String(closed + done.total), reason: monReason,
+      change: `${closed} exit${closed === 1 ? '' : 's'} · ${done.total} ended`, state: 'info',
+      asOf: mon, staleAfterS: 120, source: 'closed trades today (Tracker) + ideas that ended today', help: 'Your exits today and the ideas that ended'});
+    return k;
+  }
   const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, positionLevels, positionPriceWord, isLastStreamTrade, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, SECTION_OF, FOLDABLE_LANES, FOLDED_BY_DEFAULT, ideaStage, endedCounts, laneOrder, lanesInOrder, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines, exitValueText,
     unitOf, instrumentOf, plainOf, PLAIN_TONE, glossaryText, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, dayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,
     carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText, familyEvidence, VERDICT_WORDS, CHANGE_SOURCES, changeSources,
-    ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf, joinBacktestFamilies});
+    ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf, joinBacktestFamilies,
+    focusTarget, srcBundle, caseEvents, rowView, entryLaneView, FOOTER_SHORT, API_BASE, SOURCES, CASE_DETAIL_KEYS, caseDetailNeeded, withCaseDetail, deskKpiFacts});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.MIA_DESK_MODEL = api;
 })(typeof window !== 'undefined' ? window : null);

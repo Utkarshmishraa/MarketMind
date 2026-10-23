@@ -242,6 +242,16 @@ def _followup(flash: Idea, entry: float, entry_at: datetime, session: date, prev
     return idea
 
 
+def time_limit_sessions(horizon: str, params: dict) -> int:
+    """Sessions an equity idea of ``horizon`` stays open at most, counting its entry session as 1: an INTRADAY cash
+    short closes the session it opened (T-514); FLASH and SHORT_TERM close at the session close of ideas.yaml
+    ``equity.flash`` / ``equity.short_term`` ``max_sessions``. The one source for the live time limit and the
+    backtest's equity labelling horizon (T-1581)."""
+    if horizon == "INTRADAY":
+        return 1
+    return int(params["equity"]["flash" if horizon == "FLASH" else "short_term"]["max_sessions"])
+
+
 def close_session_equity(idea: Idea, ctx: DailyContext, at: datetime, params: dict,
                          can_convert: bool = True) -> list[IdeaEvent]:
     """Count held sessions; an idea at its time limit closes with TIME_EXIT at the session close (result recorded).
@@ -256,7 +266,7 @@ def close_session_equity(idea: Idea, ctx: DailyContext, at: datetime, params: di
         # the session close (a missing square-off bar), it closes now and is marked late, never carried overnight.
         return intraday_square_off(idea, ctx.close, at, late=True)
     idea.sessions_held += 1
-    limit = params["equity"]["flash" if idea.horizon == "FLASH" else "short_term"]["max_sessions"]
+    limit = time_limit_sessions(idea.horizon, params)
     if idea.sessions_held < limit:
         return []
     if idea.horizon == "FLASH" and can_convert and params["equity"].get("convert_on_flash_stop", False):

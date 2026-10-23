@@ -50,9 +50,6 @@ _CANONICAL_PROVIDERS = {"ZERODHA", "FYERS"}
 _INSTRUMENT_PATTERN = re.compile(
     r"^(NSE|BSE):([A-Z0-9][A-Z0-9&_-]*(?: [A-Z0-9&_-]+)*)$"
 )
-_DOCUMENTATION = {
-    "readme": _PROJECT_ROOT / "README.md",   # case matters on the Linux deploy
-}
 
 
 import logging as _logging
@@ -850,13 +847,6 @@ def create_app(
             _DASHBOARD_DIR / "dashboard.js",
             media_type="text/javascript",
         )
-
-    @app.get("/documentation/{document_id}", include_in_schema=False)
-    async def documentation(document_id: str) -> FileResponse:
-        document = _DOCUMENTATION.get(document_id)
-        if document is None:
-            raise HTTPException(status_code=404, detail="Documentation not found")
-        return FileResponse(document, media_type="text/markdown")
 
     health_probe_cache: dict[str, Any] = {}   # T-374 (M-008): outbound probe results shared for a few seconds
 

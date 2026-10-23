@@ -351,7 +351,9 @@ test('8 Oct (live, NRML leg NIFTY26O1322200CE carried after the close): product,
   assert.equal(M.productTag({product: 'MIS'}, now), 'MIS · INTRADAY');
   assert.equal(M.productTag({}, now), null);
   const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /tag\(row\.product/); assert.match(v2, /M\.legEvents\(row\.src\)/);
+  assert.match(v2, /tag\(row\.product/); assert.match(v2, /M\.caseEvents\(row, isAcked\)/);
+  // T-1574: this row's events (both Desks) carry the leg events, newest first
+  assert.deepEqual(M.caseEvents({kind: 'position', src: leg, alerts: []}).map(e => e.text), ev.map(e => e.text));
 });
 test('8 Oct: v1 paper ideas: "Current stop (trailed)" with the stop at entry beside it, newest first', () => {
   assert.deepEqual(F.paperStop({stop: 105, initial_stop: 80, stop_trailed: true}), {label: 'Current stop (trailed)', value: 105, sub: 'stop at entry 80.00'});
@@ -750,4 +752,20 @@ test('T-1311: position SL and T1 come from level_sources.mia; your GTT from leve
   assert.equal(M.caseSteps(nb, s2, {now: NOW}).find(x => x.id === 'trade').lines.find(l => l.k === 'Current stop').v, 'NO STOP');
   // the dead BROKER_GTT stop-source branch is gone from the model
   assert.doesNotMatch(fs.readFileSync(path.join(dash, 'desk-model.js'), 'utf8'), /current_stop_source === 'BROKER_GTT'/);
+});
+
+// T-1572: a held card's numbers arrive in payload.backtest_hold.figures (orchestrator/ideas/backtest_gate.py hold_record /
+// hold_figures, the shape /monitor?view=desk sends); the line used to read them at the top level and said "backtest numbers
+// not in this answer" on every live held card. SIMULATED figures.
+test('T-1572 backtestHoldLine reads backtest_hold.figures (the server shape)', () => {
+  const item = {payload: {backtest_hold: {gate: 'BACKTEST', status: 'HELD_BACKTEST', mode: 'enforce_negative', code: 'NEGATIVE_EXPECTANCY_AFTER_COSTS',
+    reason: 'backtest expectancy after costs -355 rupees per lot is negative (n 29279)',
+    figures: {family: 'STAGED_BREAKDOWN', n: 29279, t1_rate: 0.55, break_even_t1_rate: 0.6, expectancy: -355, stressed_expectancy: -420, as_of: '2026-10-22'}}}};
+  const line = M.backtestHoldLine(item);
+  assert.doesNotMatch(line, /not in this answer/);
+  assert.match(line, /^STAGED_BREAKDOWN · n 29279 · T1 55% vs break-even 60% · expectancy −₹355\/lot after costs \(stressed −₹420\) · as of 2026-10-22$/);
+  // the old top-level keys still read (older stored events)
+  assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'X', n: 12, t1_rate: 0.5, break_even_rate: 0.4, expectancy_after_costs: 10, stressed: 5, as_of: '2026-10-01'}}}), /^X · n 12 · T1 50% vs break-even 40%/);
+  // no figures anywhere: says so with the reason
+  assert.match(M.backtestHoldLine({payload: {backtest_hold: {family: 'Y', code: 'NO_CELL', figures: {}}}}), /^Y · backtest numbers not in this answer \(NO_CELL\)$/);
 });

@@ -34,7 +34,7 @@ param(
     [string[]]$Only = @(),
     [string]$Ref = 'HEAD',
     [string]$Image = 'marketmind/decisions:prod',
-    [string]$Project = 'marketmind-prod',
+    [string]$Project = '',   # T-1575: default = production's name from deploy/docker/environments.json
     [string]$Now = '',
     [string]$CalendarFile = '',
     [string]$DataRoot = '',
@@ -56,6 +56,8 @@ if ($hold.Held -and -not $DryRun) {
 }
 
 . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
+. (Join-Path $PSScriptRoot 'Environments.ps1')
+if (-not $Project) { $Project = (Get-MmEnvironment prod).name }
 $volumes = @(Get-MmDataVolumes -Prefix $Project | Where-Object { $_.Copy })
 $Only = @($Only | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })   # -File passes "a,b" as one string
 if ($Only.Count -gt 0) {

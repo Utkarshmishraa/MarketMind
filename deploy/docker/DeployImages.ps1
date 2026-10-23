@@ -84,7 +84,7 @@ function Get-MmDeployServices {
 function Get-MmShaMismatch {
     # T-1422 / T-1550: every service the deploy covers must run, and run the image content this SHA built
     # (marketmind/<service>:<sha8>, T-1416). Returns one line per problem; empty = deployed.
-    param([Parameter(Mandatory)] [string]$Sha8, [Parameter(Mandatory)] [string[]]$Services, [string]$Prefix = 'marketmind-prod')
+    param([Parameter(Mandatory)] [string]$Sha8, [Parameter(Mandatory)] [string[]]$Services, [Parameter(Mandatory)] [string]$Prefix)
     $bad = @()
     foreach ($svc in $Services) {
         $n = "$Prefix-$svc"

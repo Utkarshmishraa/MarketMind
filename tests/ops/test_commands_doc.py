@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMANDS = ROOT / "docs" / "COMMANDS.md"
-LINKING_DOCS = ["CLAUDE.md", "AGENTS.md", "docs/AGENT_GUIDE.md", "docs/RUN-AND-DEBUG.md", "docs/CODEX-ONBOARDING.md"]
+LINKING_DOCS = ["CLAUDE.md", "AGENTS.md", "docs/AGENT_GUIDE.md", "docs/OWNER-GUIDE.md", "docs/CODEX-ONBOARDING.md"]
 
 
 def test_the_command_list_is_dated_and_every_script_it_names_exists():

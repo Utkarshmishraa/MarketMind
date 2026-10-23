@@ -1,0 +1,7 @@
+{
+  "_doc": "T-1575 (owner 24 Oct: one localhost and one prod env): the ONE list of MarketMind environments. prod = the owner's live app (the only Kite login); dev = the local copy for trying changes (replay data, or -Mirror = production's market data read-only; Kite login refused). name = the compose project and the container/volume prefix; port = the web app's published loopback port (the only published port); data_dir = the host folder for secrets and host-written files; kite_login false = the stack runs with MARKETMIND_ROLE=dev, so the server refuses Kite login, keys and token exchange (T-490). Readers: deploy/docker/Environments.ps1 (Run-Docker.ps1, scripts/mm.ps1, the volume/backup/cleanup scripts), deploy/docker/run-docker.sh, deploy/docker/watchdog.py, scripts/go_no_go.py, scripts/post-deploy-smoke.sh/.cjs, mia/web/playwright.verification.config.ts. compose.yaml cannot read JSON: its prod defaults are checked against this file by tests/ops/test_t1575_routes_and_environments.py. Doc: docs/architecture/routes-and-environments.md.",
+  "environments": {
+    "prod": {"url": "http://127.0.0.1:3300", "port": 3300, "name": "marketmind-prod", "image_tag": "prod", "kite_login": true, "market_source": "kite", "data_dir": "local-data/docker"},
+    "dev": {"url": "http://localhost:3400", "port": 3400, "name": "marketmind-dev", "image_tag": "dev", "kite_login": false, "market_source": "replay", "data_dir": "local-data/docker-dev"}
+  }
+}

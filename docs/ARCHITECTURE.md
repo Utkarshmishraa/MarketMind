@@ -25,6 +25,10 @@ JSON APIs) and serves no page; **every screen is in MIA** (`mia/web`, the AI tab
 `tests/ops/architecture` (domain `ui` in `docs/architecture/owners.yaml`) fails on a web app or HTML route under `aiad/`.
 Morning check (T-1211): `scripts/go_no_go.py` on Windows, scheduled 08:30 IST on trading days, reads the containers and
 the web origin only, and writes GO / NO-GO to `local-data/docker/orchestrator-state/morning-check/`.
+Two environments only (T-1575, `deploy/docker/environments.json`): production (`marketmind-prod`, 127.0.0.1:3300) and
+the local copy (`marketmind-dev`, localhost:3400, replay or mirrored data, Kite login refused). The web app is the one
+front door: every browser route is in `mia/web/lib/front-door-routes.json`; the list with reasons is
+[routes and environments](architecture/routes-and-environments.md).
 
 ## 2. Source of truth: one owner per domain
 Each dataset, decision and setting has exactly one owner. Everything else reads it and is non-authoritative.
@@ -130,7 +134,7 @@ including the AI screens (System > AI, News + Knowledge; AIAD serves no page) - 
   Facts, never a score (D-008/D-009).
 - Performance budgets enforced by the gate: KPI strip visible <= 800 ms, CLS 0 across polls, page weight <= 330 KB (Desk
   600 -> 400 KB with the one-writer snapshot T-1380), drawer/more <= 100 ms, each API URL read once per poll.
-- Review path: mockup -> preview on the dev stack `localhost:3000` (real data, no Kite login) -> gate -> `:3300`.
+- Review path: mockup -> preview on the local copy `localhost:3400` (replay or mirrored data, no Kite login) -> gate -> `:3300`.
 - Tests check behaviour and the trader's needs (facts with ages, no overlap, legibility, no layout shift), never frozen
   pixels; layout values come from the one config (owner rule 22 Oct).
 - Build tickets: F1 freeze guard, B0 tokens/config, B1 shared core, B2+B3 components, B4 shell + Market panel + Alert box,

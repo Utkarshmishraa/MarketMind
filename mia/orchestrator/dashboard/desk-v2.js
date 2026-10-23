@@ -13,27 +13,9 @@
   const {SETTINGS} = M;
   const {num, money, price, signedMoney, hhmm, stamp, words, tsOf} = F;
   const API = '/api/orchestrator';
-  const URLS = {
-    // T-602: view=desk leaves each entry card's evidence out (DESK_DETAIL_KEYS); the case file reads it from
-    // GET /inbox/{event_id} when the card opens (withDetail). alerts-fx.js and desk-live-prices.js poll this SAME url.
-    monitor: `${API}/monitor?mode=live&view=desk`, picks: `${API}/picks`, observed: `${API}/observed-signals`, plan: `${API}/premarket-plan`,
-    session: `${API}/session/mode`, budget: `${API}/risk-budget`, riskDay: `${API}/risk-day`, ideas: `${API}/ideas?mode=live&limit=400&notified_only=true`,
-    config: `${API}/ideas/config`, history: `${API}/inbox?mode=live&limit=200`, testMode: `${API}/test-mode`,
-    testQueue: `${API}/inbox?mode=replay&view=queue&limit=500`, outcomes: `${API}/session-outcomes`,
-    // the SAME source key alert-acks.js polls (60 s): joining it costs no extra request; its loader adds today's IST date
-    alertHistory: `${API}/alerts/history`,
-    // 8 Oct 2026: the SAME source key alerts-fx.js polls (new-idea sound policy, ranked shortlist, NSE calendar for carried ideas)
-    dayPolicy: `${API}/desk/day-policy`,
-    // T-409 / U1: the NIFTY market-context card (read-only)
-    niftyCtx: `${API}/nifty-context`,
-    // T-870 / T-872: each idea family's rule basis and latest measured edge (read-only; changes nightly at most)
-    familyEvidence: `${API}/family-evidence`,
-    // T-1401: the NIFTY side KPI (the SAME source key desk-watch.js polls: no extra request)
-    watch: `${API}/desk/watch`,
-  };
-  const CADENCE = {monitor: 15000, picks: 10000, observed: 10000, plan: 60000, session: 30000, budget: 60000, ideas: 60000, config: 300000,
-    history: 60000, testMode: 60000, testQueue: 15000, outcomes: 60000, alertHistory: 60000, riskDay: 30000, dayPolicy: 300000,
-    niftyCtx: 30000, familyEvidence: 600000, watch: 15000};
+  // T-1574: the Desk's reads (url + period) are desk-model.js SOURCES, shared with the React Desk
+  const URLS = Object.fromEntries(Object.entries(M.SOURCES).map(([k, s]) => [k, s.url]));
+  const CADENCE = Object.fromEntries(Object.entries(M.SOURCES).map(([k, s]) => [k, s.ms]));
   // T-1564: through the poller's conditional GET (If-None-Match with the last ETag; a 304 reuses the last body)
   const LOADERS = {alertHistory: () => POLL.getJson(`${API}/alerts/history?date=${encodeURIComponent(F.todayIst())}`)};
 
@@ -551,11 +533,10 @@
   function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(false); }); }
   let deskModel = null;
   function srcBundle() {
-    return {monitor: data.monitor, testQueue: data.testQueue, picks: data.picks, observed: data.observed, plan: data.plan, ideas: data.ideas,
-      history: data.history, budget: data.budget, session: data.session, limits: data.limits || {}, outcomes: data.outcomes,
-      riskDay: data.riskDay, seen, alertHistory: data.alertHistory, dayPolicy: data.dayPolicy, familyEvidence: data.familyEvidence,
+    // T-1574: the bundle's shape is desk-model.js srcBundle (shared with the React Desk)
+    return M.srcBundle({...data, seen,
       // 8 Oct 2026 (user decision): why a new idea did or did not chime (alerts-fx.js; '' before it loads)
-      soundNote: item => { try { return window.MIA_ALERT_FX?.ideaSoundNote?.(item) || ''; } catch { return ''; } }};
+      soundNote: item => { try { return window.MIA_ALERT_FX?.ideaSoundNote?.(item) || ''; } catch { return ''; } }});
   }
   function render(force) {
     const t0 = performance.now();
@@ -647,7 +628,6 @@
   // drawer at 1366). Each comes from one field the Desk already reads, carries the age of that read and opens its basis,
   // and the list behind it, in the drawer. Open risk, index prices, session and Kite are the shell's Market panel.
   const lane = id => (deskModel && deskModel.lanes ? deskModel.lanes.find(l => l.id === id) : null) || {rows: [], total: 0};
-  const readAt = name => data.at[name] || null;
   const rowButtons = (rows, empty, extra) => {
     if (!rows.length) return el('p', 'dv-note', empty);
     const ul = el('ul', 'dv-drawlist');
@@ -658,51 +638,18 @@
     });
     return ul;
   };
-  const pct = v => (num(v) ? `${Math.abs(v) < 1 ? v.toFixed(2) : v.toFixed(1)}%` : '');
+  // T-1574: the six facts are desk-model.js deskKpiFacts (shared with the React Desk); the drawer bodies are this page's
   function deskKpis(now) {
-    const mon = !data.monitorError && data.monitor ? readAt('monitor') : null;
-    const monReason = data.monitorError ? `Orchestrator not answering (${data.monitorError})` : '';
-    const loading = !data.monitor && !data.monitorError;
-    const act = lane('active'), dec = lane('decide'), ent = lane('entry'), done = lane('done');
-    const atStop = act.rows.filter(r => r.chip?.text === 'STOP REACHED' || r.pastSl).length;
-    const near = act.rows.filter(r => r.chip?.text === 'STOP NEAR').length;
-    const newest = Math.max(0, ...dec.rows.map(r => r.sortAt || 0));
-    const nearest = ent.rows[0] || null;
-    const k = [];
-    k.push({id: 'open', label: 'Open trades', loading, value: deskModel.trackerDown ? null : String(act.total), reason: deskModel.trackerDown ? 'Trade Tracker unavailable: positions UNKNOWN' : monReason,
-      change: atStop ? `${atStop} at its stop` : near ? `${near} near stop` : '', state: atStop ? 'crit' : near ? 'act' : 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor active (Tracker positions)', help: 'Your open trades; red when one is at its stop',
-      get detail() { return rowButtons(act.rows, 'No open trades.'); }});
-    k.push({id: 'decide', label: 'Decide now', loading, value: String(dec.total), unit: dec.total === 1 ? 'idea' : 'ideas', reason: monReason,
-      change: newest ? `newest ${hhmm(new Date(newest).toISOString())}` : '', state: dec.total ? 'dec' : 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor queue: entry reached, tracked ideas waiting for your buy', help: 'Ideas whose entry is reached and the ideas you track that wait for your buy',
-      get detail() { return dayDetail(dec.rows); }});
-    k.push({id: 'waiting', label: 'Waiting for entry', loading, value: String(ent.total), reason: monReason,
-      change: nearest && num(nearest.distPct) ? `nearest ${pct(nearest.distPct)}` : '', state: 'info',
-      asOf: mon, staleAfterS: 60, source: 'GET /monitor watch: ideas waiting for their entry, nearest first', help: 'Ideas still waiting for their trigger or entry price',
-      get detail() { return rowButtons(ent.rows, 'No idea is waiting for its entry.', r => r.dist || r.chip?.text || ''); }});
-    const pat = data.riskDay?.pattern || null, streak = (Array.isArray(pat?.checks) ? pat.checks : []).find(c => c && c.name === 'loss_streak') || null;
-    const loss = M.lossPatternBanner(pat, now);
-    const lossN = num(pat?.facts?.losses_in_a_row) ? pat.facts.losses_in_a_row : num(streak?.value) ? streak.value : null;
-    k.push({id: 'losses', label: 'Losses in a row', loading: !readAt('riskDay') && !data.err.riskDay, value: lossN === null ? null : String(lossN),
-      reason: !data.riskDay ? 'risk-day not readable' : pat?.status === 'UNKNOWN' ? 'your trades today could not be read' : pat?.enabled === false ? 'loss warnings are off' : 'not in the risk-day answer',
-      change: num(streak?.limit) ? `warns at ${streak.limit}` : '', state: loss && loss.state === 'WARN' ? 'act' : 'info',
-      asOf: readAt('riskDay'), staleAfterS: 120, source: 'GET /risk-day pattern.facts.losses_in_a_row (your preference, advisory)', help: 'Losing trades in a row today; advisory only, nothing is blocked',
-      get detail() { return lossDetail(loss); }});
-    const b = data.watch?.bias || null;
-    const side = b && b.state !== 'UNAVAILABLE' && b.side ? ({CALLS: 'Calls', PUTS: 'Puts', NONE: 'None'}[b.side] || words(b.side)) : null;
-    const watchAt = readAt('watch');
-    k.push({id: 'nifty', label: 'NIFTY side', loading: !readAt('watch') && !data.err.watch, value: side, reason: b ? (b.reason || 'NIFTY bias unavailable') : 'GET /desk/watch not readable',
-      change: b && b.since_ist ? `since ${b.since_ist}` : '', state: b && b.state === 'STALE' ? 'act' : 'info',
-      asOf: watchAt && b && num(b.age_seconds) ? watchAt - b.age_seconds * 1000 : watchAt, staleAfterS: 600,
-      source: 'GET /desk/watch bias (NIFTY context, closed 5-minute bars): context, not a price and not a signal', help: 'Which side the NIFTY context favours; context only',
-      get detail() { ui.ctxOpen = true; ui.ctxSig = null; renderContext(Date.now(), true); return ctxBox; }});
-    const closed = deskModel.closedRows ? deskModel.closedRows.length : 0;
-    k.push({id: 'done', label: 'Done today', loading, value: String(closed + done.total), reason: monReason,
-      change: `${closed} exit${closed === 1 ? '' : 's'} · ${done.total} ended`, state: 'info',
-      asOf: mon, staleAfterS: 120, source: 'closed trades today (Tracker) + ideas that ended today', help: 'Your exits today and the ideas that ended',
-      get detail() { return doneDetail(done); }});
-    return k;
+    const DETAIL = {
+      open: () => rowButtons(lane('active').rows, 'No open trades.'),
+      decide: () => dayDetail(lane('decide').rows),
+      waiting: () => rowButtons(lane('entry').rows, 'No idea is waiting for its entry.', r => r.dist || r.chip?.text || ''),
+      losses: k => lossDetail(k.loss),
+      nifty: () => { ui.ctxOpen = true; ui.ctxSig = null; renderContext(Date.now(), true); return ctxBox; },
+      done: () => doneDetail(lane('done')),
+    };
+    return M.deskKpiFacts(deskModel, {monitor: data.monitor, monitorError: data.monitorError, riskDay: data.riskDay, watch: data.watch, at: data.at, err: data.err}, now)
+      .map(k => Object.defineProperty(k, 'detail', {get() { return DETAIL[k.id](k); }, enumerable: true}));
   }
   let kpiSig = '';
   function renderKpis(now) {
@@ -919,45 +866,38 @@
     n.addEventListener('dblclick', () => select(row.key, {focus: true}));
     return {n, g, name, sideL, subl, dist, lvl, metric, chips, weak, dots, sig: null};
   }
-  const CHIP_TONE = f => (f === M.PAST_SL ? 'crit' : f === 'CHASE' || /EXIT|EXPIRES/.test(f) ? 'act' : 'info');
+  // T-1574: what a list card shows is desk-model.js rowView (shared with the React Desk); this writes it into the card
   function paintRow(entry, row) {
-    const weak = row.kind === 'idea' || row.kind === 'position' ? M.weakEntryOf(row.src) : null;
-    const line2 = row.line2 || row.sub, line3 = row.holdLine || row.lvl || '';
-    const plain = row.kind === 'idea' ? M.plainOf(row.src, plainGlossary()) : null;
-    const sig = JSON.stringify([row.name, row.side, line2, row.sub, row.dist, line3, row.metric, row.metricTone, row.chip, row.tier, row.flags, row.dim, row.test, row.snoozed, row.capped, ui.selected === row.key, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])]);
+    const v = M.rowView(row, plainGlossary(), ui.selected === row.key);
+    const sig = JSON.stringify(v.sig);
     if (entry.sig === sig) return;
     entry.sig = sig;
-    hide(entry.weak, !weak);
-    setText(entry.weak, weak ? weak.short : ''); setAttr(entry.weak, 'title', weak ? weak.tip : '');   // the row is narrow: the short form, full text in the title
-    const glyph = row.tier === 'acked' ? 'acked' : row.tier || 'none';
+    hide(entry.weak, !v.weak);
+    setText(entry.weak, v.weak ? v.weak.short : ''); setAttr(entry.weak, 'title', v.weak ? v.weak.tip : '');   // the row is narrow: the short form, full text in the title
     // every write is guarded: a changed age label rewrites that text only, nothing else in the row
-    setAttr(entry.g, 'class', `dv-g g-${glyph}`);
-    setAttr(entry.g, 'title', row.tier === 'acked' ? 'alert acknowledged' : row.tier ? `${row.tier} tier` : 'no alert');
+    setAttr(entry.g, 'class', `dv-g g-${v.glyph}`);
+    setAttr(entry.g, 'title', v.glyphTitle);
     setText(entry.name, row.name); setAttr(entry.name, 'title', row.name);
-    setText(entry.sideL, row.side || ''); hide(entry.sideL, !row.side);
-    hide(entry.dots, !plain || !plain.answers.length);
-    if (plain) {
-      entry.dots.replaceChildren(...plain.answers.map(a => { const d = el('i', 'dv-pdot'); d.dataset.tone = a.tone; d.dataset.q = a.id; return d; }));
-      entry.dots.title = plain.answers.map(a => `${a.question} ${a.text}`).join('\n');
-      entry.dots.setAttribute('aria-label', plain.answers.map(a => `${a.question} ${a.colour.toLowerCase()}: ${a.text}`).join('. '));
+    setText(entry.sideL, v.side); hide(entry.sideL, !v.side);
+    hide(entry.dots, !v.dots.length);
+    if (v.dots.length) {
+      entry.dots.replaceChildren(...v.dots.map(a => { const d = el('i', 'dv-pdot'); d.dataset.tone = a.tone; d.dataset.q = a.id; return d; }));
+      entry.dots.title = v.dotsTitle;
+      entry.dots.setAttribute('aria-label', v.dotsLabel);
     }
-    setText(entry.subl, line2); setAttr(entry.subl, 'title', row.sub || line2);
-    setText(entry.dist, row.dist || ''); hide(entry.dist, !row.dist);
-    setAttr(entry.dist, 'data-tone', row.pastSl ? 'crit' : typeof row.distPct === 'number' && row.distPct <= 0.5 ? 'near' : '');
-    setText(entry.lvl, line3); setAttr(entry.lvl, 'title', row.holdLine ? `Backtest: ${row.holdLine}${row.lvl ? ` · ${row.lvl} (${M.unitOf(row)})` : ''}` : row.lvl ? `${row.lvl} (${M.unitOf(row)})` : '');   // T-603: the unit is named
-    setText(entry.metric, row.metric); setAttr(entry.metric, 'data-tone', row.metricTone || '');
-    const chips = [...(row.flags || []).map(f => [f, CHIP_TONE(f)]), ...(row.chip ? [[row.chip.text, row.chip.tone]] : []),
-      ...(row.snoozed ? [['SNOOZED', 'mute']] : []), ...(row.capped ? [['CAPPED', 'mute']] : [])].slice(0, 2);
-    // audit 9 Oct: two flags (e.g. CHASE + EXPIRES TODAY) used to cut the row's own status chip (BLOCKED / HELD / DECIDE)
-    if (row.chip && !chips.some(([t]) => t === row.chip.text)) chips[chips.length - 1] = [row.chip.text, row.chip.tone];
-    const chipSig = JSON.stringify(chips);
-    if (entry.chipSig !== chipSig) { entry.chipSig = chipSig; entry.chips.replaceChildren(...chips.map(([t, tone]) => tag(t, tone))); }
-    cls(entry.n, 'is-dim', row.dim);
-    cls(entry.n, 'is-test', row.test);
-    cls(entry.n, 'is-capped', row.capped);
-    cls(entry.n, 'is-pastsl', Boolean(row.pastSl));
+    setText(entry.subl, v.line2); setAttr(entry.subl, 'title', v.subTitle);
+    setText(entry.dist, v.dist); hide(entry.dist, !v.dist);
+    setAttr(entry.dist, 'data-tone', v.distTone);
+    setText(entry.lvl, v.line3); setAttr(entry.lvl, 'title', v.line3Title);   // T-603: the unit is named
+    setText(entry.metric, v.metric); setAttr(entry.metric, 'data-tone', v.metricTone);
+    const chipSig = JSON.stringify(v.chips);
+    if (entry.chipSig !== chipSig) { entry.chipSig = chipSig; entry.chips.replaceChildren(...v.chips.map(c => tag(c.text, c.tone))); }
+    cls(entry.n, 'is-dim', v.dim);
+    cls(entry.n, 'is-test', v.test);
+    cls(entry.n, 'is-capped', v.capped);
+    cls(entry.n, 'is-pastsl', v.pastSl);
     setAttr(entry.n, 'aria-selected', String(ui.selected === row.key));
-    setAttr(entry.n, 'aria-label', `${row.name}${row.side ? ` · ${row.side}` : ''}. ${row.chip ? row.chip.text : ''}${row.pastSl ? `. ${M.PAST_SL}` : ''}${weak ? `. ${weak.text}` : ''}`);
+    setAttr(entry.n, 'aria-label', v.ariaLabel);
   }
   const phoneLaneTab = id => (id === 'active' ? 'active' : 'ideas');
   function renderList(phone, force) {
@@ -973,16 +913,15 @@
       hide(L.lane, Boolean(lane.hideLane));   // T-1348: "Tracked · waiting for your buy" only while it has rows
       let rows = lane.rows;
       if (lane.id === 'entry') {   // T-1401: the head names the nearest; at 1366 the rows open on "all", wider the nearest few show
-        const shown = phone || ui.entryAll ? rows.length : Math.min(rows.length, root.dataset.bp === '1366' || !root.dataset.bp ? 0 : 3);
-        const first = rows[0];
+        const ev = M.entryLaneView(rows, {bp: root.dataset.bp, phone, all: ui.entryAll});   // T-1574: shared with the React Desk
         const nearBtn = L.head.querySelector('.dv-lanenear');
-        setText(nearBtn, !rows.length ? '' : `${first && first.dist ? `nearest ${first.name.split(' ')[0]} ${first.dist}` : ''}${shown < rows.length ? ` · all (${rows.length}) ▸` : ui.entryAll ? ' · fewer ▴' : ''}`);
-        hide(nearBtn, !rows.length || (phone && !first?.dist));
-        setAttr(nearBtn, 'aria-expanded', String(shown === rows.length));
-        rows = rows.slice(0, shown);
+        setText(nearBtn, ev.head);
+        hide(nearBtn, ev.hidden);
+        setAttr(nearBtn, 'aria-expanded', String(ev.expanded));
+        rows = rows.slice(0, ev.shown);
       }
       // T-1401: a folded footer section is one short word group on the footer line; its full title (newest time) is the tooltip
-      const short = lane.footer && L.lane.dataset.folded === '1' ? {done: 'Done today', hardexit: 'Hard to exit', held: 'Held by backtest'}[lane.id] : null;
+      const short = lane.footer && L.lane.dataset.folded === '1' ? M.FOOTER_SHORT[lane.id] : null;
       setText(L.ht, short || lane.title || '');   // TEST: the replay day shown (rehearsal 9 Oct)
       setAttr(L.ht, 'title', lane.title || '');
       if (L.sumLine) { setText(L.sumLine, lane.summary || ''); hide(L.sumLine, !lane.summary); }
@@ -1155,15 +1094,7 @@
   // unfolds a folded lane), scrolls it into view and flashes it (data-focus stays, data-flash for 3 s); with no
   // unacknowledged alert it says "No active alerts" near the top. Applied once the first /monitor answer is in.
   let focusReq = null, focusTimer = 0;
-  const atOf = g => Date.parse(g?.latest?.event_at || '') || 0;
-  function focusTarget(model, id) {
-    const hit = g => g && !isAcked(g) && (String(g.id) === id || (g.ids || []).map(String).includes(id));
-    const crit = [...(model.critical || [])].sort((x, y) => atOf(y.group) - atOf(x.group));
-    const byId = id !== 'latest' && crit.find(c => hit(c.group));
-    if (byId) return byId;
-    const open = model.rows.filter(r => r.lane !== 'ended').flatMap(r => (r.alerts || []).filter(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action')).map(g => ({key: r.key, row: r, group: g})));
-    return (id !== 'latest' && open.find(o => hit(o.group))) || crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
-  }
+  const focusTarget = (model, id) => M.focusTarget(model, id, isAcked);   // T-1574: shared with the React Desk
   function focusAlert(id) { focusReq = {id: String(id || 'latest')}; if (deskModel) applyFocus(); }
   function applyFocus() {
     if (!focusReq || !deskModel || !(data.monitor || data.monitorError)) return;
@@ -1195,7 +1126,6 @@
   // only while its case file is open and refreshed every DETAIL_REFRESH_MS (the server caches it and drops the cache
   // on a change hint). Only these keys are merged: list fields (status, gate verdict, liquidity, approval) stay the
   // /monitor row's, which is the fresher poll. Until it answers the card says "loading"; a failed read says so.
-  const DETAIL_KEYS = ['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest'];
   const DETAIL_REFRESH_MS = 15000;
   const detail = new Map();   // event_id -> {state: 'loading' | 'ok' | 'error', body, reason, at}
   async function fetchDetail(id) {
@@ -1214,24 +1144,12 @@
     if (detail.size > 60) for (const k of [...detail.keys()].slice(0, detail.size - 60)) detail.delete(k);
     if (rowOf(ui.selected)?.src?.event_id === id) render(true);
   }
+  // T-1574: the merge is desk-model.js withCaseDetail (shared with the React Desk); this keeps only the read schedule
   function withDetail(row) {
-    const s = row && row.kind === 'idea' ? row.src : null;
-    if (!s || !s.event_id || data.monitor?.view !== 'desk' || DETAIL_KEYS.some(k => k in s)) return row;   // full rows (replay) need nothing
-    const d = detail.get(s.event_id);
-    if (!d || (!d.busy && Date.now() - d.at > DETAIL_REFRESH_MS) || (d.state === 'error' && !d.busy && Date.now() - d.at > 5000)) fetchDetail(s.event_id);
-    const now = detail.get(s.event_id);
-    if (now?.body) {
-      const merged = {...s, _detail: 'ok'};
-      for (const k of DETAIL_KEYS) if (k in now.body) merged[k] = now.body[k];
-      // T-1563: a held card's full backtest records (the list carries only the fields the cards read) come with the detail
-      const dp = now.body.payload;
-      if (s.payload && typeof s.payload.backtest_family === 'string' && dp && typeof dp === 'object') {
-        merged.payload = {...s.payload};
-        for (const k of ['backtest_gate', 'backtest_hold']) if (dp[k] && typeof dp[k] === 'object') merged.payload[k] = dp[k];
-      }
-      return {...row, src: merged};
-    }
-    return {...row, src: {...s, _detail: now?.state || 'loading', _detail_reason: now?.reason || null}};
+    if (!M.caseDetailNeeded(row, data.monitor?.view)) return row;   // full rows (replay) need nothing
+    const id = row.src.event_id, d = detail.get(id);
+    if (!d || (!d.busy && Date.now() - d.at > DETAIL_REFRESH_MS) || (d.state === 'error' && !d.busy && Date.now() - d.at > 5000)) fetchDetail(id);
+    return M.withCaseDetail(row, detail.get(id), data.monitor?.view);
   }
   function renderCase(now, force) {
     const row = withDetail(rowOf(ui.selected));
@@ -1291,14 +1209,14 @@
       const status = tag(T.status, row.chip?.tone || 'info'); status.dataset.field = 'status';
       l1.append(dir, status);
       if (T.horizon) { const hz = tag(T.horizon, 'mute'); hz.dataset.field = 'horizon'; hz.title = T.horizonTip || T.horizon; l1.appendChild(hz); }
-      if (!sd) l1.appendChild(el('span', 'dv-kind', `${row.kindLabel || {position: row.src.link ? 'Active · from an MIA idea' : 'Active · personal position', ended: 'Ended today · read-only', closed: 'Closed today', decided: 'Decided today', pick: "Today's pick", observed: 'Observed signal', plan: "Today's plan", watch: 'Index watch', approaching: 'Paper idea (approaching)'}[row.kind] || words(row.kind)}`));
+      if (!sd) l1.appendChild(el('span', 'dv-kind', V.kindLabel(row)));   // T-1574: one kind label (desk-view.js)
       if (gone) tags.appendChild(tag('LEFT THE LIST', 'mute'));
     } else if (sd) {
       const kind = el('span', 'dv-kind'), st = el('strong', 'dv-sidetag', sd.label); st.dataset.side = sd.side;
       kind.append(st, document.createTextNode(row.kind === 'idea' ? ' idea' : ' · approved, waiting for your entry'));
       if (gone) kind.appendChild(document.createTextNode(' · this row has left the list'));
       l1.appendChild(kind);
-    } else l1.appendChild(el('span', 'dv-kind', `${row.kindLabel || {position: row.src.link ? 'Active · from an MIA idea' : 'Active · personal position', ended: 'Ended today · read-only', waiting: 'Approved idea · waiting for your entry', idea: 'Idea to approve', pick: "Today's pick", observed: 'Observed signal', plan: "Today's plan", watch: 'Index watch', approaching: 'Paper idea (approaching)', closed: 'Closed today', decided: 'Decided today'}[row.kind] || row.kind}${gone ? ' · this row has left the list' : ''}`));
+    } else l1.appendChild(el('span', 'dv-kind', `${V.kindLabel(row)}${gone ? ' · this row has left the list' : ''}`));
     // T-886: in the ticket the product / carry / rule-match words are the horizon field and the basis row
     if (T) { /* the horizon field (line 1) and the basis row carry them */ }
     else if (row.kind === 'position' && row.product) tags.appendChild(tag(row.product, row.product.startsWith('MIS') ? 'info' : 'act'));   // 8 Oct: NRML · carried overnight
@@ -1419,7 +1337,7 @@
   }
   // T-1348: line 1 of the compact case card: name · side · expiry · status, then the two most important warnings (past SL,
   // weak entry, hard to exit, held, conflict, then the rest) and a "+n" chip holding the others (click shows them).
-  const WARN_RANK = t => (/PAST SL/.test(t) ? 0 : /weak|R:R/i.test(t) ? 1 : /HARD TO EXIT/.test(t) ? 2 : /HELD/.test(t) ? 3 : /CONFLICT/.test(t) ? 4 : /CHASE/.test(t) ? 5 : 6);
+  const WARN_RANK = t => V.WARN_RANK(t);   // T-1574: one ranking (desk-view.js), shared with the React Desk
   function compactLine1(l1, tags, row, weak, guards, exp) {
     const status = l1.querySelector('[data-field="status"]'), hz = l1.querySelector('[data-field="horizon"]');
     if (exp && hz) { hz.textContent = exp.text; hz.dataset.tone = exp.today ? 'act' : ''; }
@@ -1462,25 +1380,21 @@
   // Owner 23 Oct: the Levels card comes FIRST (top-left of the case grid): entry (or average), the stop (current / trailed) and
   // EVERY target T1..Tn with its rupees per lot. The case header keeps its one compact line (E, SL, T1-T3, NOW); this card is
   // the full ladder, so it is the only place that lists T4 and beyond.
-  function levelsCard(T) {
-    const lad = T.ladder || {};
-    if (T.entry.label === 'TRIGGER' || !(num(lad.entry) || num(lad.stop) || (T.allTargets || []).length)) return null;
+  function levelsCard(T) {   // T-1574: the rows are desk-view.js levelsCardOf (shared with the React Desk)
+    const L = V.levelsCardOf(T);
+    if (!L) return null;
     const c = el('section', 'dv-factcard dv-levelscard'); c.dataset.step = 'levels'; c.dataset.testid = 'levels-card';
     const h = el('div', 'dv-fchead'); h.append(el('h3', null, 'Levels')); c.appendChild(h);
     const ul = el('ul', 'dv-moneylist');
     // T-1512: the price and its rupees per lot are two parts of one value (the rupees muted), never a '·' dump
-    const line = (key, label, value, sub, tone) => {
-      const li = el('li', 'dv-money'); li.dataset.tone = tone || ''; li.dataset.level = key;
-      const v = el('span', 'dv-moneyv', value);
-      if (sub) v.append(' ', el('span', 'dv-moneysub', factText(sub.replace(/\s*·\s*/g, ', '))));
-      li.append(el('span', 'dv-moneyk', label), v); ul.appendChild(li);
-    };
-    line('entry', T.entry.label, T.entry.value, '');
-    line('stop', T.stop.label, T.stop.value, [T.stop.sub === 'current stop' ? '' : T.stop.sub, T.stop.note].filter(Boolean).join(' · '), 'act');
-    (T.allTargets || []).forEach(t => line(t.label, t.label, t.value, t.sub));
-    if (T.yours && T.yours.text) line('yours', T.yours.label || 'Your GTT', T.yours.text, 'yours, for reference', 'mute');   // T-1311: never SL / T1
+    for (const r of L.rows) {
+      const li = el('li', 'dv-money'); li.dataset.tone = r.tone || ''; li.dataset.level = r.key;
+      const v = el('span', 'dv-moneyv', r.value);
+      if (r.sub) v.append(' ', el('span', 'dv-moneysub', factText(r.sub)));
+      li.append(el('span', 'dv-moneyk', r.label), v); ul.appendChild(li);
+    }
     c.appendChild(ul);
-    c.appendChild(el('p', 'dv-plainlabel', `${lad.unit === 'premium' ? 'option premium' : 'price'} in ₹, per lot where known`));
+    c.appendChild(el('p', 'dv-plainlabel', L.label));
     return c;
   }
   // T-1361 spec 2.1 card 2: money in rupees (per lot at the stop and the targets, the lots your cash allows); never points
@@ -1645,9 +1559,9 @@
   // --dv-card-rows, --dv-card-gap), read here, never repeated
   // owner 23 Oct: the Levels card (entry, stop, every target) first, then by priority: what to do now (decision, alert, my trade),
   // risk at the stop and money, evidence and the four questions, the idea's details, outcome, market context, this row's events
-  const CARD_ORDER = ['levels', 'decision', 'alert', 'trade', 'risk', 'money', 'evidence', 'plain', 'ai', 'idea', 'outcome', 'context', 'events', 'score'];
+  const CARD_ORDER = V.CARD_ORDER;   // T-1574: one card order (desk-view.js), shared with the React Desk
   const cardKey = n => n.dataset.step || (n.classList.contains('dai') ? 'ai' : n.classList.contains('dv-eventscard') ? 'events' : n.classList.contains('dv-contextcard') ? 'context' : n.classList.contains('dv-score') ? 'score' : 'other');
-  const CARD_NAMES = {ai: 'AI note', events: "This row's events", context: 'Market context', score: 'How it was ranked'};
+  const CARD_NAMES = V.CARD_NAMES;
   const cardTitle = n => (CARD_NAMES[cardKey(n)] || n.querySelector('h3')?.textContent || cardKey(n)).replace(/\s+/g, ' ').trim();
   function layoutFacts() {
     const ctx = factCtx;
@@ -2138,15 +2052,10 @@
   }
   function eventsCard(row) {
     const card = el('section', 'dv-card dv-eventscard'); card.appendChild(el('h3', null, "This row's events"));
-    const items = [];
-    // T-1270: a service kind (idea cancelled / monitoring failed) says what happened in plain words, not its inbox event type
-    row.alerts.forEach(g => items.push({at: g.latest.event_at, tier: isAcked(g) ? 'acked' : g.tier, text: `${M.serviceAlertText(g.latest) || words(g.latest.event_type).toLowerCase()}${g.count > 1 ? ` ×${g.count}` : ''}${num(g.latest.price) ? ` at ${price(g.latest.price)}` : ''}`}));
-    if (row.kind === 'position') items.push(...M.legEvents(row.src).filter(e => !items.some(i => i.at === e.at)));
-    if (row.idea?.events) row.idea.events.forEach(e => items.push({at: e.at, tier: 'info', text: `${words(e.type).toLowerCase()}${num(e.price) ? ` at ${price(e.price)}` : ''}`}));
-    items.sort((a, b) => tsOf(b.at) - tsOf(a.at));
+    const items = M.caseEvents(row, isAcked);   // T-1574: shared with the React Desk
     if (!items.length) { card.appendChild(el('p', 'dv-empty', 'No events for this row yet.')); return card; }
     const ol = el('ol', 'dv-events');
-    items.slice(0, 40).forEach(i => { const li = el('li'); li.append(el('span', 'tm', hhmm(i.at)), el('span', `dv-g g-${i.tier}`), el('span', null, i.text)); ol.appendChild(li); });
+    items.forEach(i => { const li = el('li'); li.append(el('span', 'tm', hhmm(i.at)), el('span', `dv-g g-${i.tier}`), el('span', null, i.text)); ol.appendChild(li); });
     card.appendChild(ol);
     return card;
   }
