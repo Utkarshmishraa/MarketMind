@@ -6,7 +6,8 @@
 // India VIX (last, change %, direction cue, age) from the shell's ONE /api/market/indices poll. The clock is in the
 // header, not repeated here. "?" opens the full words of each part (mode, Kite, Kite stream, data source, system health).
 import Link from 'next/link';
-import {useEffect, useRef, useState} from 'react';
+import {useRef, useState} from 'react';
+import {useDismiss} from '../ui/Popover';
 import {marketPanelView} from './market-panel';
 import LiveValue from '../dashboard/LiveValue';
 import {systemHealthLine, systemPillText} from './system-health';
@@ -21,12 +22,8 @@ export default function MarketPanel({status, now, risk, learn = false}) {
   const ref = useRef(null);
   const sys = systemHealthLine(status, now);
   const details = open || learn;
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open]);
+  const whyButton = useRef(null), whyPanel = useRef(null);
+  useDismiss(open, () => setOpen(false), [whyButton, whyPanel], whyButton);   // the shared popover behaviour
   const ctx = status?.context || null;
   return (
     // one warning line at most (Kite logged out explains stale prices too); the rows tighten to make room, so the panel
@@ -44,7 +41,7 @@ export default function MarketPanel({status, now, risk, learn = false}) {
         <span className={styles.slotMode} data-chip="mode" title={v.status.mode.full}>{v.status.mode.text}</span>
         <span className={`${styles.slotKite} ui-tone`} data-chip="kite" data-tone={v.status.kite.tone} title={v.status.kite.full}>{v.status.kite.text}</span>
         <span className={`${styles.slotData} ui-tone`} data-chip="data" data-tone={v.status.data.tone} title={v.status.data.full}>{v.status.data.text}</span>
-        <button type="button" className={`ui-q ${styles.why}`} data-control="status-why" aria-expanded={details} aria-controls="market-why"
+        <button type="button" ref={whyButton} className={`ui-q ${styles.why}`} data-control="status-why" aria-expanded={details} aria-controls="market-why"
           aria-label="What these mean (mode, Kite, data, stream, system)" onClick={() => setOpen((x) => !x)}>?</button>
       </div>
       <Link href="/personal-trades" prefetch={false} className={styles.mktRisk} data-testid="market-open-risk" data-state={v.risk.state}
@@ -68,7 +65,7 @@ export default function MarketPanel({status, now, risk, learn = false}) {
         title="Kite logged out: prices stop updating. Log in on System › Kite (the live PC only).">
         Log in to Kite: <Link href="/system?view=settings" prefetch={false}>System › Kite</Link></p> : null}
       {details ? (
-        <div id="market-why" className={styles.mktWhy} role="note" data-testid="market-why">
+        <div id="market-why" ref={whyPanel} className={styles.mktWhy} role="note" data-testid="market-why">
           <p><b>Mode.</b> {v.status.mode.full}. {WHY.mode}</p>
           <p><b>Kite.</b> {v.status.kite.full}. {learn ? `${WHY.kite} ${quoteWhy(ctx?.staleSeconds ?? null)}` : ''}</p>
           <p data-chip="ws"><b>Kite stream.</b> {v.status.ws.title}</p>

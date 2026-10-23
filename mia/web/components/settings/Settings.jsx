@@ -19,6 +19,7 @@ import {
 import {Glossary, Tag} from './parts';
 import {TOUR, glossaryItems, readLearn, writeLearn} from './teaching';
 import styles from './Settings.module.css';
+import Popover from '../ui/Popover';
 
 export const SECTIONS = [
   ['Connection', 'kite', 'Zerodha Kite'],
@@ -86,7 +87,6 @@ export function SettingsView({config, now = Date.now(), learn = false, onLearn, 
     [overview.data, phase]);
   const current = section || (kite.loading ? null : initialSection(state));   // T-1080: no section until the status is known
   const [tour, setTour] = useState(false);
-  const [machineDetails, setMachineDetails] = useState(false);
   const machine = config?.machine?.role;
   const cashLine = budget.data
     ? (budget.data.equity != null ? `${baseLine(budget.data)}${frozenAt(budget.data) ? ` · read ${frozenAt(budget.data)}` : ''}` : `${UNAVAILABLE}: ${budget.data.unavailable?.base || 'not read yet'}`)
@@ -98,11 +98,9 @@ export function SettingsView({config, now = Date.now(), learn = false, onLearn, 
       <header className={styles.strip}>
         <span className={styles.machineLabel}>
           <b data-testid="machine-label">{machine === 'live' ? 'Live machine' : machine === 'dev' ? 'Development PC: never log in here' : 'Machine role not set'}</b>
-          <button type="button" className={styles.machineInfoButton} aria-label="Machine details" aria-expanded={machineDetails}
-            aria-controls="settings-machine-details" onClick={() => setMachineDetails(value => !value)}>ⓘ</button>
-          {machineDetails && <span id="settings-machine-details" role="note" className={styles.machineNote}>
+          <Popover triggerClassName={styles.machineInfoButton} panelClassName={styles.machineNote} label="Machine details" id="settings-machine-details" trigger="ⓘ">
             This machine role comes from the environment, not a browser setting{config?.machine?.source ? ` · source: ${config.machine.source}` : ''}.
-          </span>}
+          </Popover>
         </span>
         <span className={styles.pill}>Kite: <Tag tone={state.tone}>{state.tag}</Tag></span>
         <span className={styles.grow} />

@@ -47,7 +47,7 @@
 .appContent, .root :global(.app-content) { position: relative; min-height: 0; min-width: 0; height: auto !important; display: flex; flex-direction: column; overflow: hidden; }
 .content { position: relative; flex: 1; min-height: 0; }
 /* a page on the one-layout template (ui/PageLayout) fills the area itself: no extra padding, no scroll of its own */
-.content:has(:global(.ui-page)) { padding: 0 !important; overflow: hidden !important; }
+.content:has(:global(.ui-page)) { padding: 0 !important; overflow: hidden !important; overflow: clip !important; }   /* clip: never scrolled sideways by a focus move (ui.css .ui-page) */
 /* the page's floating card guide sits left of the rail, never over the Alert box */
 .root :global(.page-learning-help) { right: calc(var(--rail-w) + 16px); }
 

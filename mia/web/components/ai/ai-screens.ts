@@ -145,8 +145,8 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
   return [
     {id: 'model', title: 'Model and GPU', rows: [
       {label: 'Loaded', value: list(runtime.loaded).map(String).join(', ') || 'none'},
-      ...gpus.flatMap((g, i) => [{label: `${str(g.name) || `GPU ${i}`} free`, value: `${fmtBytes(g.vram_free) ?? '—'}${fmtBytes(g.vram_total) ? ` of ${fmtBytes(g.vram_total)}` : ''}`},
-        {label: `${str(g.name) || `GPU ${i}`} busy`, value: num(g.utilization_percent) === null ? '—' : `${g.utilization_percent} %`}]),
+      ...gpus.flatMap((g, i) => [{label: `${gpuName(g.name) || `GPU ${i}`} free`, value: `${fmtBytes(g.vram_free) ?? '—'}${fmtBytes(g.vram_total) ? ` of ${fmtBytes(g.vram_total)}` : ''}`},
+        {label: `${gpuName(g.name) || `GPU ${i}`} busy`, value: num(g.utilization_percent) === null ? '—' : `${g.utilization_percent} %`}]),
     ]},
     {id: 'queue', title: 'Queue', rows: [
       {label: 'Waiting', value: fmtCount(queue.queued) ?? '—'}, {label: 'Running', value: fmtCount(queue.running) ?? '—'},
@@ -203,6 +203,26 @@ export function knowledgeKpis(ai: OpsBoardAi | undefined | null): AiKpi[] {
 }
 
 /** News › Knowledge cards. */
+/** Plain words for AIAD's knowledge source types. AIAD sends `sourceTypes: [{sourceType, count}]`
+ * (aiad/knowledge/store.py); the card read `type` / `name`, so live it showed 14,343 and 4,521 with no label (23 Oct). */
+const SOURCE_TYPE_WORDS: Record<string, string> = {
+  news: 'News stories', market_event: 'Market events', orchestrator_evidence: 'Desk evidence', evidence: 'Desk evidence',
+  research: 'Research notes', report: 'Reports', daily_report: 'Daily reports', document: 'Documents', note: 'Notes',
+};
+export function sourceTypeLabel(value: unknown): string {
+  const key = String(value ?? '').trim();
+  if (!key) return 'Source not named';
+  const known = SOURCE_TYPE_WORDS[key.toLowerCase()];
+  if (known) return known;
+  const words = key.replace(/[_-]+/g, ' ').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** A GPU's name without the vendor words that every card repeats ("NVIDIA GeForce RTX 2060 SUPER" -> "RTX 2060 SUPER"). */
+export function gpuName(name: unknown): string {
+  return String(name ?? '').replace(/^\s*(NVIDIA|AMD|Intel\(R\))\s+(GeForce\s+|Radeon\s+)?/i, '').trim();
+}
+
 export function knowledgeCards(ai: OpsBoardAi | undefined | null): AiCardSpec[] {
   const on = aiIsOn(ai);
   const k = rec(ai?.knowledge);
@@ -211,7 +231,8 @@ export function knowledgeCards(ai: OpsBoardAi | undefined | null): AiCardSpec[] 
   const read: AiCardSpec = why ? {id: 'read', title: 'What it has read', state: 'na', reason: why}
     : {id: 'read', title: 'What it has read', rows: list(k.source_types).map((t) => {
       const r = rec(t);
-      return typeof t === 'string' ? {label: t, value: ''} : {label: String(r.type ?? r.name ?? ''), value: fmtCount(r.documents ?? r.count) ?? ''};
+      return typeof t === 'string' ? {label: sourceTypeLabel(t), value: ''}
+        : {label: sourceTypeLabel(r.sourceType ?? r.source_type ?? r.type ?? r.name), value: fmtCount(r.documents ?? r.count) ?? ''};
     }), footer: [fmtCount(k.chunks) ? `${fmtCount(k.chunks)} chunks` : null, str(k.reason)].filter(Boolean).join(' · ') || undefined};
   return [
     read,
