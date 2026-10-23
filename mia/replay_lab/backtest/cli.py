@@ -185,7 +185,8 @@ def compute_line(summary: dict) -> str:
     return (f"compute {summary.get('seconds')} s with {summary.get('workers')} worker(s), {summary.get('units')} "
             f"units; {summary.get('computed_sessions')} of {summary.get('sessions')} sub-unit sessions computed "
             f"({'incremental store' if summary.get('incremental') else 'no store'}"
-            f"{', full requested' if summary.get('full_requested') else ''}): {parts or '-'}")
+            f"{', full requested' if summary.get('full_requested') else ''}): {parts or '-'}"
+            f"{'; ' + str(summary['checkpoint_units']) + ' units from the restarted run checkpoint' if summary.get('checkpoint_units') else ''}")
 
 
 def _report_fetch(summary: dict, config: dict, args) -> int:
